@@ -605,6 +605,16 @@ fn ts_types(args: &[String]) -> Result<String, String> {
         ));
     }
 
+    let twice = names_given_twice(&String::from_utf8_lossy(&out.stdout));
+    if !twice.is_empty() {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(format!(
+            "several Rust types write the same file of shared/generated, and the last one \
+             wins: {}. Give each a name of its own.",
+            twice.join(", "),
+        ));
+    }
+
     let fresh = read_ts_dir(&staging)?;
     if fresh.is_empty() {
         let _ = fs::remove_dir_all(&staging);
@@ -700,6 +710,18 @@ fn read_ts_dir(dir: &Path) -> Result<Vec<(String, String)>, String> {
     }
     out.sort();
     Ok(out)
+}
+
+/// The types whose file more than one of them wrote, as the tests that write them are
+/// called: `test shapes::export_bindings_circle ... ok`.
+fn names_given_twice(tests: &str) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    let written = tests.lines().filter_map(|line| {
+        let name = line.split("export_bindings_").nth(1)?;
+        name.split_whitespace().next()
+    });
+    let twice: BTreeSet<&str> = written.filter(|name| !seen.insert(*name)).collect();
+    twice.into_iter().map(str::to_owned).collect()
 }
 
 /// What changed, by NAME. A count would say "31 files, expected 32" and leave
@@ -1913,6 +1935,16 @@ mod tests {
 
     fn pair(name: &str, body: &str) -> (String, String) {
         (name.to_string(), body.to_string())
+    }
+
+    #[test]
+    fn two_types_of_one_name_are_named() {
+        let tests = "running 3 tests\n\
+            test expansion::export_bindings_shown ... ok\n\
+            test grouping::export_bindings_grouping ... ok\n\
+            test sources::export_bindings_shown ... ok\n";
+        assert_eq!(names_given_twice(tests), ["shown"]);
+        assert!(names_given_twice("test a::export_bindings_shown ... ok").is_empty());
     }
 
     /// The drift report NAMES what moved. A count ("31 files, expected 32")

@@ -41,7 +41,7 @@ fn asked(others: Vec<Event>, group: Option<EventGroup>) -> Grouping {
     grouping(&dentist(), "dentist", group, &week(events), &calendars)
 }
 
-fn said(rows: &[GroupingRow]) -> Vec<String> {
+fn said(rows: &[GroupingEvent]) -> Vec<String> {
     rows.iter().map(|row| say("de", &row.said)).collect()
 }
 
