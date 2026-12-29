@@ -19,13 +19,22 @@ pub enum Step<T> {
     /// Nothing is done yet: start it again with an answer to this.
     Ask(Question),
     /// All is answered, and nothing is done yet: put the last question away and start
-    /// it again to go ahead. What it does may take a while.
-    Ready,
+    /// it again to go ahead.
+    Ready(Ahead),
     /// It does not go, or did not.
     Refused {
         why: Message,
     },
     Done(T),
+}
+
+/// Nothing is left to ask.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct Ahead {
+    /// It is written one step after the other, which can take up to a minute: a frontend
+    /// says so meanwhile.
+    pub in_steps: bool,
 }
 
 /// The answers given so far: the choice taken, by the question's id.
@@ -53,7 +62,7 @@ impl Said {
         if Sure::answered(&self.answers).is_none() {
             return Some(Step::Ask(question()));
         }
-        (!self.goes()).then_some(Step::Ready)
+        (!self.goes()).then(|| Step::Ready(Ahead::default()))
     }
 }
 
@@ -65,6 +74,10 @@ pub struct Question {
     pub title: Message,
     pub text: Message,
     pub choices: Vec<Choice>,
+    /// It is the last one: put it away once it is answered, and go ahead.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub then: Option<Ahead>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -96,6 +109,7 @@ pub trait Choices: Copy + PartialEq + 'static {
             title: title.into(),
             text: text.into(),
             choices: Vec::new(),
+            then: None,
         }
     }
 
@@ -123,6 +137,37 @@ impl Question {
         self.choices.push(choice);
         self
     }
+
+    /// A last question about `text`, which is read anew before it goes ahead. Whoever takes
+    /// `yes` agrees to that text alone ([`Self::is_agreed`]).
+    pub fn to_agree(id: &str, title: Sentence, text: Message, yes: Agree, then: Ahead) -> Self {
+        let Agree { label, destructive } = yes;
+        // Whatever it asks about, by its words.
+        let choice = format!("{text:?}");
+        Self {
+            id: id.to_owned(),
+            title: title.into(),
+            text,
+            choices: vec![Choice {
+                id: choice,
+                label: label.into(),
+                destructive,
+            }],
+            then: Some(then),
+        }
+    }
+
+    /// Whether `answers` agree to all that this asks about.
+    pub fn is_agreed(&self, answers: &Answers) -> bool {
+        let taken = answers.get(&self.id);
+        self.choices.iter().any(|choice| Some(&choice.id) == taken)
+    }
+}
+
+/// The only choice of a question that is agreed to, or not.
+pub struct Agree {
+    pub label: Sentence,
+    pub destructive: bool,
 }
 
 /// Whether something is to go at all.
@@ -176,6 +221,22 @@ mod tests {
     }
 
     #[test]
+    fn you_agree_to_what_you_were_asked_and_to_nothing_else() {
+        let about = |count: u32| {
+            let text = key("q").with("count", count).into();
+            let yes = Agree {
+                label: key("y"),
+                destructive: true,
+            };
+            Question::to_agree("sure", key("t"), text, yes, Ahead::default())
+        };
+        let answers = Answers::from([("sure".to_owned(), about(1).choices[0].id.clone())]);
+        assert!(about(1).is_agreed(&answers));
+        assert!(!about(2).is_agreed(&answers), "one more is lost by now");
+        assert!(!about(1).is_agreed(&Answers::new()));
+    }
+
+    #[test]
     fn a_frontend_reads_how_far_it_has_come() {
         let question = Colour::ask(key("t"), key("q"))
             .or(Colour::Red.choice(key("r")))
@@ -193,6 +254,11 @@ mod tests {
                     { "id": "blue", "label": sentence("b"), "destructive": true },
                 ],
             })
+        );
+        let ready = Step::<()>::Ready(Ahead { in_steps: true });
+        assert_eq!(
+            serde_json::to_value(ready).unwrap(),
+            serde_json::json!({ "step": "ready", "in_steps": true })
         );
     }
 }

@@ -192,6 +192,8 @@ pub mod write_refusal;
 // Which tzdata zone runs a clock a provider defines by its rules; it reads
 // offsets, so it is behind the `zones` feature with cal-zone.
 #[cfg(feature = "zones")]
+pub mod written_anew;
+#[cfg(feature = "zones")]
 pub mod zone_clock;
 // The names and the search are in every build; the offsets are behind the
 // `zones` feature, which pulls in cal-zone (jiff and the bundled tzdata).
