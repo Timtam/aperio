@@ -415,8 +415,8 @@ impl DayStarts<'_> {
         let can = writes
             .operations
             .task_capabilities(&writes.account_of(&task.list_id));
-        let day = self
-            .day_of(to)
+        let day = to
+            .day(self.today)
             .map(|day| day_for(task, day, can.reschedule_single_occurrence));
         let put = put_on(day).made(task, self.tasks.changed_in(&task.list_id));
         let saved = match put == *task {

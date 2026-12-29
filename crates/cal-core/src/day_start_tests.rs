@@ -473,12 +473,13 @@ fn what_comes_up_is_counted() {
         planned("u", 20),
         due("d", 20),
         due("c", 21),
+        due("later", 25),
     ];
     let lists = lists();
     let on = |date| DayStart::of(&tasks, &lists, date).comes_up(&within(3));
     assert_eq!(on(today()), 5);
     // On a day still ahead, by what it is until then.
-    assert_eq!(on(day(22)), 4);
+    assert_eq!(on(day(22)), 6);
     let quiet = Settings {
         remind_untimed_today: false,
         remind_deadline_arrived: false,
