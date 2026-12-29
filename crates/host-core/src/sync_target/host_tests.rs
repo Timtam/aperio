@@ -40,7 +40,7 @@ impl Device {
     fn started(db: DbHandle, secrets: Arc<dyn SecretStore>, dir: tempfile::TempDir) -> Self {
         let plugins = Arc::new(PluginManager::new("0.0.0"));
         Self {
-            parts: open(&db, dir.path(), &secrets, &plugins, "0.0.0"),
+            parts: open(&db, dir.path(), &secrets, &plugins),
             shared: db.shared(),
             db,
             secrets,

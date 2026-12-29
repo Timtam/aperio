@@ -114,7 +114,6 @@ pub fn open(
     let _inside = runtime.inner().enter();
     Host::open(Setup {
         db_path: data_dir.join("aperio.sqlite"),
-        version: env!("CARGO_PKG_VERSION"),
         secrets: Arc::new(KeyringSecretStore),
         plugins,
         logs,

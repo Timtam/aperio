@@ -3,6 +3,11 @@
 //! This crate has no dependency on any concrete adapter. All adapters
 //! depend on `cal-core`, never the other way around.
 
+/// The version of the core. The devices that sync, and the plugins, compare this one:
+/// what they read and write is the core's. A frontend has a version of its own, which
+/// only its people see.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub mod account_gate;
 pub mod adapter;
 pub mod attendee;

@@ -62,7 +62,7 @@ impl Device {
         let db = DbHandle::open(dir.path().join("aperio.sqlite")).unwrap();
         let shared = db.shared();
         let plugins = Arc::new(plugins());
-        let parts = open(&db, dir.path(), &secrets, &plugins, "0.0.0");
+        let parts = open(&db, dir.path(), &secrets, &plugins);
         UserPrefsRepo::new(&shared)
             .set(PREF_E2E_ENABLED, "true")
             .unwrap();

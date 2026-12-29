@@ -645,7 +645,7 @@ pub struct PluginManifest {
     pub abi_version: u32,
 
     /// Minimum Aperio version that can run this plugin. Compared
-    /// against the host's `CARGO_PKG_VERSION` via
+    /// against [`cal_core::VERSION`] via
     /// [`crate::check_min_app_version`].
     pub min_app_version: String,
 
@@ -996,8 +996,7 @@ impl PluginManifest {
 
     /// Run the host-side compatibility gates: ABI match + min app
     /// version. Returns `Ok(())` when the manifest can be loaded
-    /// against the supplied `app_version` (typically
-    /// `env!("CARGO_PKG_VERSION")` at the call site).
+    /// against the supplied `app_version` ([`cal_core::VERSION`]).
     pub fn compatible_with(&self, app_version: &str) -> PluginResult<()> {
         check_abi_version(self.abi_version)?;
         check_min_app_version(&self.min_app_version, app_version)?;
