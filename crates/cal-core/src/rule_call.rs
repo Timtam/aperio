@@ -35,7 +35,6 @@ use crate::container::{
     container_offers, places_for, ContainerFacts, ContainerOffer, ListPlace, ListPlaces,
 };
 use crate::day_grid::{day_grid, drop_minute, DayWindow, GridItem, GridSlot};
-use crate::day_start::{self, DayStartListSettings};
 #[cfg(feature = "zones")]
 use crate::expansion::{GivenRow, GivenSeries};
 use crate::failure_words::{
@@ -243,54 +242,12 @@ rules! {
     /// The day a repeating task comes back after `scheduled`.
     next_task_occurrence(input: NextOccurrenceInput) -> Option<NaiveDate> =
         Ok(next_task_occurrence(input.scheduled, input.rule.as_ref()));
-    /// The day an occurrence dropped on another day lands on.
-    occurrence_move_target(input: MoveTargetInput) -> MoveTarget = Ok(occurrence_move_target(
-        input.scheduled_date,
-        input.recurrence.as_ref(),
-        input.date,
-        input.can_reschedule_occurrence,
-    ));
     /// How many people a list's tasks can have.
     task_assignment_mode(input: AssignmentModeInput) -> TaskAssignment =
         Ok(task_assignment_mode(input.capabilities.as_ref()));
     /// The positions of the assignees a list keeps.
     clamp_assignees(input: ClampAssigneesInput) -> Vec<usize> =
         Ok(clamp_assignees(input.mode, input.assignees.len()));
-    /// Open tasks whose deadline lies before the day, as positions.
-    overdue(tasks: Vec<DayStartTask>, today: String, identities: Vec<DayStartIdentity>)
-        -> Vec<usize> = Ok(day_start::overdue(&tasks, &today, &identities));
-    /// Tasks whose plan lapsed, as positions. `coupled_lists` are the lists
-    /// whose status coupling is on.
-    carried_over(
-        tasks: Vec<DayStartTask>,
-        today: String,
-        identities: Vec<DayStartIdentity>,
-        coupled_lists: Vec<String>,
-    ) -> Vec<usize> =
-        Ok(day_start::carried_over(&tasks, &today, &identities, &coupled_lists));
-    /// The tasks below one that are still open, as positions.
-    actionable_descendants(tasks: Vec<DayStartTask>, root_id: String) -> Vec<usize> =
-        Ok(day_start::actionable_descendants(&tasks, &root_id));
-    /// The same for several roots, one answer each. With identities, only
-    /// tasks that are mine or nobody's come along.
-    actionable_descendants_of(
-        tasks: Vec<DayStartTask>,
-        root_ids: Vec<String>,
-        identities: Vec<DayStartIdentity>,
-    ) -> Vec<Vec<usize>> =
-        Ok(day_start::actionable_descendants_of(&tasks, &root_ids, &identities));
-    /// The dates of a task whose lapsed deadline moves to today.
-    moved_to_today(today: String, scheduled_date: Option<String>) -> DayStartMoved =
-        Ok(day_start::moved_to_today(&today, scheduled_date.as_deref()));
-    /// Tasks due on the day and not planned for it, as positions.
-    deadline_pin_targets(
-        tasks: Vec<DayStartTask>,
-        today: String,
-        identities: Vec<DayStartIdentity>,
-    ) -> Vec<usize> = Ok(day_start::deadline_pin_targets(&tasks, &today, &identities));
-    /// Whole days until a deadline, `null` without one.
-    days_until_deadline(deadline_date: Option<String>, from: String) -> Option<i32> =
-        Ok(day_start::days_until_deadline(deadline_date.as_deref(), &from));
     /// A reminder in words, for a row that is read and not edited.
     reminder_phrase(kind: ReminderKind, of: ItemKind, all_day: bool) -> Message =
         Ok(reminder_phrase(&kind, of, all_day));
@@ -300,38 +257,6 @@ rules! {
     /// What the address asks for that opened the app; `null` where it is no tap.
     #[cfg(feature = "zones")]
     tap_of_address(address: String) -> Option<Tap> = Ok(Tap::of_address(&address));
-    /// The three groups of the day's task reminders.
-    reminder_groups(
-        tasks: Vec<DayStartTask>,
-        today: String,
-        identities: Vec<DayStartIdentity>,
-        settings: DayStartReminderSettings,
-    ) -> DayStartReminderGroups =
-        Ok(day_start::reminder_groups(&tasks, &today, &identities, &settings));
-    /// Whether the start of the day fires now. `trigger` is `app-start` or
-    /// `HH:MM`, `last_fired` the day it last fired; the time is local.
-    should_fire_today(
-        trigger: String,
-        last_fired: Option<String>,
-        today: String,
-        now_hour: u32,
-        now_minute: u32,
-    ) -> bool = Ok(day_start::should_fire_today(
-        &trigger,
-        last_fired.as_deref(),
-        &today,
-        now_hour,
-        now_minute,
-    ));
-    /// The whole morning: what is overdue, asked about, carried and reminded.
-    day_start_plan(
-        tasks: Vec<DayStartTask>,
-        today: String,
-        identities: Vec<DayStartIdentity>,
-        lists: Vec<DayStartListSettings>,
-        settings: DayStartReminderSettings,
-    ) -> DayStartPlan =
-        Ok(day_start::plan(&tasks, &today, &identities, &lists, &settings));
     /// The settings where nothing is set: what a frontend shows until the host told it more.
     unset_settings() -> Settings = Ok(Settings::default());
     /// The settings after a change, to be shown at once; the host stores it.

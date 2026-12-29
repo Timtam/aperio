@@ -90,32 +90,6 @@ pub struct NextOccurrenceInput {
     pub rule: Option<TaskRecurrence>,
 }
 
-/// The question [`occurrence_move_target`] answers, over the wire.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct MoveTargetInput {
-    #[serde(default)]
-    pub scheduled_date: Option<NaiveDate>,
-    #[serde(default)]
-    pub recurrence: Option<TaskRecurrence>,
-    /// The day asked for; none = clearing the date.
-    #[serde(default)]
-    pub date: Option<NaiveDate>,
-    /// Whether the task's source can store an arbitrary day on a repeating
-    /// task (most can; iOS Reminders cannot — there the date is the series
-    /// anchor).
-    pub can_reschedule_occurrence: bool,
-}
-
-/// What the move can be: the day to write, and whether it is the series
-/// advanced by one step rather than the day that was asked for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct MoveTarget {
-    pub date: Option<NaiveDate>,
-    pub advanced: bool,
-}
-
 /// Rendered occurrences per task when the caller names no cap.
 pub const DEFAULT_MAX_PER_TASK: usize = 400;
 
@@ -220,41 +194,6 @@ pub fn next_task_occurrence(
         return None;
     }
     Some(next)
-}
-
-/// What "move this task to `date`" can actually be, given what its source
-/// supports. Most backends store the due date on the task, so the answer is
-/// the day asked for. Where the source owns the date of a repeating task (iOS
-/// Reminders: the date is the series anchor, and an arbitrary day does not
-/// survive the round trip), the honest equivalent is the series advanced by
-/// one step — the move "skip this occurrence" already makes — and `advanced`
-/// says so, so the caller can tell the user. Clearing the date, a task that
-/// does not repeat, an undated one, or a series with no later turn: the
-/// requested day, unchanged — failing to move is better than moving somewhere
-/// invented.
-pub fn occurrence_move_target(
-    scheduled_date: Option<NaiveDate>,
-    recurrence: Option<&TaskRecurrence>,
-    date: Option<NaiveDate>,
-    can_reschedule_occurrence: bool,
-) -> MoveTarget {
-    let as_asked = MoveTarget {
-        date,
-        advanced: false,
-    };
-    if date.is_none() || can_reschedule_occurrence {
-        return as_asked;
-    }
-    let (Some(scheduled), Some(rule)) = (scheduled_date, recurrence) else {
-        return as_asked;
-    };
-    match next_task_occurrence(scheduled, Some(rule)) {
-        Some(next) => MoveTarget {
-            date: Some(next),
-            advanced: true,
-        },
-        None => as_asked,
-    }
 }
 
 /// The contract with the TypeScript this replaced.
@@ -363,30 +302,6 @@ mod contract {
         }
     }
 
-    #[test]
-    fn every_move_holds() {
-        let doc = doc();
-        let base = &doc["baseTask"];
-        let cases = doc["move"].as_array().expect("move is an array");
-        has_row(cases, "advances-the-series-where-the-source-owns-the-date");
-        has_row(cases, "an-ended-series-keeps-the-requested-day");
-        for case in cases {
-            let row = task(&case["input"]["task"], base);
-            let t: OccurrenceTask = serde_json::from_value(row).expect("a task row deserializes");
-            let asked: Option<NaiveDate> =
-                serde_json::from_value(case["input"]["dateKey"].clone()).expect("a day or null");
-            let got = occurrence_move_target(
-                t.scheduled_date,
-                t.recurrence.as_ref(),
-                asked,
-                case["input"]["canRescheduleOccurrence"]
-                    .as_bool()
-                    .expect("a bool"),
-            );
-            assert_eq!(json!(got), case["expect"], "{}", case["name"]);
-        }
-    }
-
     /// The task itself is where it is planned, and what comes after it is where its rule
     /// has it.
     #[test]
@@ -448,15 +363,6 @@ mod contract {
             crate::rule_call::ask("next_task_occurrence", r#"{"scheduled": "2026-05-01"}"#)
                 .expect("valid"),
             "null"
-        );
-        assert_eq!(
-            crate::rule_call::ask(
-                "occurrence_move_target",
-                r#"{"scheduled_date": null, "recurrence": null, "date": "2026-05-02",
-                    "can_reschedule_occurrence": false}"#
-            )
-            .expect("valid"),
-            r#"{"date":"2026-05-02","advanced":false}"#
         );
     }
 }

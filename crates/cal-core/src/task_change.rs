@@ -34,6 +34,14 @@ pub enum TaskChange {
     /// Back to the backlog. It keeps its deadline: when it is due is another thing than
     /// when you meant to do it. A task that was done is open again.
     ToBacklog,
+    /// Due on this day, at the time it was due. Its own day comes along where that is
+    /// before it: it would stay behind.
+    DueOn {
+        #[cfg_attr(feature = "ts-export", ts(type = "string"))]
+        day: NaiveDate,
+    },
+    /// Back to the backlog without its deadline, and open.
+    Undate,
     /// Out of the future ones, before its day has come.
     BringBack,
     Priority {
@@ -74,6 +82,21 @@ impl TaskChange {
                     now.completed_at = None;
                 }
             }
+            Self::DueOn { day } => {
+                now.deadline_date = Some(day);
+                if stays_behind(task, day) {
+                    now.scheduled_date = Some(day);
+                }
+            }
+            Self::Undate => {
+                now.scheduled_date = None;
+                now.scheduled_time = None;
+                now.scheduled_end_time = None;
+                now.deadline_date = None;
+                now.deadline_time = None;
+                now.status = TaskStatus::Open;
+                now.completed_at = None;
+            }
             Self::BringBack => now.resurface_date = None,
             Self::Priority { to } => now.priority = to,
         }
@@ -102,6 +125,11 @@ impl TaskChange {
                 None => said(key("actions.taskPlannedDayOnly").with("date", date(day))),
             },
             Self::ToBacklog => said(key("actions.taskToBacklog")),
+            Self::DueOn { day } => said(key(match stays_behind(task, day) {
+                true => "dialogs.dayStartReview.deadlines.announceDeadlineAndPlanToday",
+                false => "dialogs.dayStartReview.deadlines.announceDeadlineToday",
+            })),
+            Self::Undate => said(key("dialogs.dayStartReview.deadlines.announceBackToBacklog")),
             Self::BringBack => said(key("chipMenu.broughtToBacklog")),
             Self::Priority { to } => match at.scale {
                 PriorityScale::Two if to.is_important() => said(key("chipMenu.importantSet")),
@@ -121,6 +149,11 @@ pub fn priority_word(priority: TaskPriority) -> Sentence {
         TaskPriority::Medium => "dialogs.task.priority.medium",
         TaskPriority::High => "dialogs.task.priority.high",
     })
+}
+
+/// Its own day would be over once it is due on `day`.
+fn stays_behind(task: &Task, day: NaiveDate) -> bool {
+    task.scheduled_date.is_some_and(|planned| planned < day)
 }
 
 fn clock(minute: u32) -> Option<NaiveTime> {
@@ -263,6 +296,55 @@ mod tests {
         };
         let back = TaskChange::ToBacklog.made(&begun, TIMES);
         assert_eq!(back.status, TaskStatus::InProgress);
+    }
+
+    #[test]
+    fn a_new_deadline_keeps_its_time_and_takes_a_day_along_that_is_over() {
+        let due = task(json!({
+            "scheduled_date": "2026-06-18", "scheduled_time": "09:00:00",
+            "deadline_date": "2026-06-20", "deadline_time": "14:00:00",
+        }));
+        let change = TaskChange::DueOn { day: day(22) };
+        let now = change.made(&due, TIMES);
+        assert_eq!(
+            (now.deadline_date, now.deadline_time),
+            (Some(day(22)), at(14, 0))
+        );
+        assert_eq!(
+            (now.scheduled_date, now.scheduled_time),
+            (Some(day(22)), at(9, 0))
+        );
+        let said = |task: &Task| say("de", &change.words(task, TIMES, false));
+        assert_eq!(
+            said(&due),
+            "„Kartons\" ist jetzt heute fällig und für heute eingeplant."
+        );
+        for planned in [None, Some(day(22)), Some(day(25))] {
+            let own = Task {
+                scheduled_date: planned,
+                scheduled_time: None,
+                ..due.clone()
+            };
+            assert_eq!(change.made(&own, TIMES).scheduled_date, planned);
+            assert_eq!(said(&own), "„Kartons\" ist jetzt heute fällig.");
+        }
+    }
+
+    #[test]
+    fn a_task_without_a_day_and_a_deadline_is_open() {
+        let begun = Task {
+            status: TaskStatus::InProgress,
+            deadline_time: at(14, 0),
+            ..block()
+        };
+        let now = TaskChange::Undate.made(&begun, TIMES);
+        let days = (now.scheduled_date, now.deadline_date);
+        assert_eq!(days, (None, None));
+        let times = [now.scheduled_time, now.scheduled_end_time, now.deadline_time];
+        assert_eq!(times, [None; 3]);
+        assert_eq!(now.status, TaskStatus::Open);
+        let said = say("de", &TaskChange::Undate.words(&begun, TIMES, false));
+        assert_eq!(said, "„Kartons\" zurück in Backlog.");
     }
 
     #[test]
