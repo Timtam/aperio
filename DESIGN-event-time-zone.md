@@ -3466,8 +3466,8 @@ wandert und wo er landet. Ohne Rückfrage festgelegt (Toni kann es ändern):
     Der deutsche Satz „auf {{date}} um {{time}} verschoben“ hatte ein
     gerades schließendes Anführungszeichen; er hat jetzt das deutsche.
 
-**3.3 gebaut, das Urteil des Kerns:** Die Tür der Zonen des Formulars
-(`event_zone_form`) hat eine neue Frage, `intoCalendar`: die Zeile, die ein
+**3.3 gebaut, das Urteil des Kerns** (seit Stufe 3-8 der Oberflächen nur
+noch im Kern, `zones_into_calendar`): Gefragt wird mit der Zeile, die ein
 Kopieren, Verschieben oder Duplizieren schreiben würde (bei einer Serie ihr
 Kopf, bei einem Vorkommen der Einzeltermin, der es dort wird), oder ein
 Termin der Importliste, und der Zielkalender. Die Antwort ist die des
@@ -3483,18 +3483,11 @@ des Beginns, die der Kalender nicht speichern kann, dann die des Endes
 (E4, kanonisch verglichen; keine Zone, UTC und ein unbekannter Name passen
 immer), dann zwei Uhren, wo der Kalender kein eigenes Ende behält (T4).
 Nichts nimmt eine Zone weg (H3 fragt nur im eigenen Kalender), nichts
-bekommt die des Geräts. `shared` fragt es mit `zonesIntoCalendar` und sagt
-es mit `intoCalendarRefusalText` an drei Stellen: im Dialog und beim Ziehen
+bekommt die des Geräts. Gesagt wird es an drei Stellen: im Dialog und beim Ziehen
 auf die Seitenleiste mit dem Ausweg „anderer Kalender oder Zeitzone im
 Termin“ (K2), beim Duplizieren im eigenen Kalender nur mit der Zeitzone im
-Termin, in der Importliste als Grund der Zeile (K3). Beide Türen (WASM,
-UniFFI) reichen die Frage durch; `eventZoneForm.json` hält fünf Zeilen
-dafür. Noch ruft es niemand: 3.4 und 3.5. Mit ihnen stimmen drei Texte
-nicht mehr, die heute F3 beschreiben, und ändern sich dort: der Kommentar
-von `CalendarZones` (`calendar_zones.rs`), T4 („Kopiert, verschoben oder
-importiert speichert das iPhone die Zone des Beginns“) und die Hilfe zur
-Fehlerbehebung (Kopieren, Verschieben, Import lassen die Zone weg). Die
-Ränder zählen, wie die Zeile sie gibt: Ein Ende ohne Zone neben einem
+Termin, in der Importliste als Grund der Zeile (K3). Die Ränder zählen, wie
+die Zeile sie gibt: Ein Ende ohne Zone neben einem
 Beginn mit Zone sind zwei Uhren; ein fehlendes Ende hat schon der Leser
 eines Anbieters mit der Zone des Beginns gefüllt. Ohne Rückfrage festgelegt
 (Toni kann es ändern):
@@ -3509,7 +3502,7 @@ eines Anbieters mit der Zone des Beginns gefüllt. Ohne Rückfrage festgelegt
 
 **3.4 gebaut, Kopieren, Verschieben und Duplizieren lehnen ab (K2):** Die
 Zeile, die geschrieben wird, geht vor jedem Schreiben durch das Urteil des
-Kerns (`zonesWrittenInto` in `shared/intoCalendar.ts`): der Kopf einer Serie
+Kerns (seit Stufe 3-4 der Oberflächen im Host, `bring_event`): der Kopf einer Serie
 (wie die Schreibweise ihn lädt) oder ein Einzeltermin, bei „Nur diesen
 Termin“ das Vorkommen als der Einzeltermin, der es wird, ohne Regel und mit
 den Zonen, auf denen es stand (E6, T9). Geschrieben werden die Zonen des
@@ -3550,10 +3543,9 @@ Hilfe zur Fehlerbehebung, das Tutorial „Termine“, T4 und der Kommentar von
     auswählen.“, ohne „Fehler:“ davor: Sie meldet keinen Fehler, sondern was
     der Kalender nicht kann.
 
-**3.5 gebaut, die Importliste lehnt ab (K3):** `zoneRefusedRows` in
-`shared/fileImport.ts` fragt für jede Zeile der Datei das Urteil des Kerns
-wie beim Kopieren (`intoCalendarRefusalOf`, eine Zeile als die, die sie in
-der Datei ist), gegen den gewählten Kalender. Eine abgelehnte Zeile ist
+**3.5 gebaut, die Importliste lehnt ab (K3):** Für jede Zeile der Datei gilt
+das Urteil des Kerns wie beim Kopieren (`cal_core::import_into`, eine Zeile
+als die, die sie in der Datei ist), gegen den gewählten Kalender. Eine abgelehnte Zeile ist
 abgewählt und lässt sich nicht anwählen; ihr Etikett endet mit dem Grund
 („Zeitzone New York kann dieser Kalender nicht speichern“), ein Hinweis
 unter dem Kalender nennt alle mit Titel und Grund und den Auswegen: „wähle
@@ -3566,12 +3558,9 @@ bleiben dabei Zeilen aus, die geschrieben werden sollten (gewählt: weder von
 der Person abgewählt noch als vorhanden, I4; eine abgelehnte Zeile wird
 abgewählt gezeigt, ihre Wahl bleibt darunter), bleibt die Liste
 offen und sagt nach dem Ergebnis „Nicht importiert, weil „Arbeit“ das nicht
-speichern kann: „Messe“ (Zeitzone New York).“ mit denselben Auswegen
-(`importedNotice`). Der Editor lehnt nach E4 ab und lässt eine andere Zone
+speichern kann: „Messe“ (Zeitzone New York).“ mit denselben Auswegen. Der Editor lehnt nach E4 ab und lässt eine andere Zone
 wählen; eine dort importierte Zeile nennt die Liste nicht mehr.
-`importedCreate` schreibt
-die Zonen des Kerns (`zonesWrittenInto`, also auch K7) und wirft für eine
-abgelehnte Zeile. Beide Geräte; die Hilfe zur Fehlerbehebung, das Tutorial
+Geschrieben werden die Zonen des Kerns (also auch K7). Beide Geräte; die Hilfe zur Fehlerbehebung, das Tutorial
 „Termine“, T4 und der Kommentar von `CalendarZones` sagen es. Ohne
 Rückfrage festgelegt (Toni kann es
 ändern):
@@ -4466,7 +4455,7 @@ anderen Bögen. Der letzte vorläufige Satz stand im Kern
 carve out every copy“). Die Hilfe ist mit jedem Schritt mitgegangen; die
 Suche fand dort nichts Vorläufiges zu Stufe 3. Die Entwickler-Doku
 (`architecture.md`) nennt die beiden Fragen, die Stufe 3 an die Tür
-`eventZoneForm` gab (`intoCalendar`, `ontoCopy`). Der Punkt „Eigene Zone
+`eventZoneForm` gab (seit Stufe 3 der Oberflächen steht dort keine mehr). Der Punkt „Eigene Zone
 eines Einzeltermins beim Speichern behalten“ in TODO.md steht jetzt unter
 „Erledigt“, und mit ihm ein in 3.7b gegenstandslos gewordener Punkt; die
 Live-Messungen stehen hier im Stufenplan.

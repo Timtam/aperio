@@ -300,6 +300,18 @@ Nach dem Speichern reicht die Oberfläche weiter, was ihr der Kern mitgegeben ha
 - Der Editor bleibt offen, bis das durch ist. Dann folgt die Frage nach der Datei für die Gäste.
 - Auf dem Desktop steht eine Frage mit vielen Sätzen, oder eine, die nur zu lesen ist, Satz für Satz da, jeder einzeln mit Tab erreichbar. Das Handy zeigt alles als Hinweisfenster des Systems.
 
+### 3.33 Termine aus einer Datei importieren
+
+Drei Aufrufe: eine Datei öffnen (`open_calendar_file`), einen Kalender fragen, was er daraus macht (`look_into_calendar`), und die gewählten Termine anlegen (`import_events`). Beide Oberflächen halten ihre Liste in `shared/fileImport.ts` und zeichnen sie nur. Was ein Kalender aus einem Termin macht, entscheidet `cal_core::import_into`.
+
+- Beim Öffnen trägt der Host auch die Antworten von Gästen ein, die in der Datei stehen. Der Satz danach nennt beides, Antworten und Termine. Gibt es keinen Kalender, in den Aperio schreiben kann, sagt er das statt der Termine.
+- Für jeden Termin steht fest, was er in dem Kalender wird, bevor du importierst: neu, dein eigener ohne Teilnehmer, oder die Einladung eines anderen; ob er dort schon steht; und warum der Kalender ihn nicht nimmt.
+- Hat Aperio den Zeitraum in diesem Kalender noch nie gelesen, liest es ihn dafür zuerst und wartet darauf. Sonst hielte es einen Termin für neu, der längst dort steht.
+- Vor dem Anlegen kommt höchstens eine Frage. Sie nennt alles zusammen, was dabei verloren geht oder doppelt würde.
+- Die Termine werden nacheinander angelegt. Ist der Anbieter nicht zu erreichen oder überlastet, hört Aperio beim ersten auf und nennt die übrigen mit demselben Grund.
+- Ein Termin, der vielleicht nur zum Teil angekommen ist, wird nicht noch einmal angeboten: Ein zweiter Versuch könnte ihn doppelt anlegen.
+- Ein einzelner Termin öffnet den Editor. Gespeichert wird er wie jeder andere (3.31); was der Kalender aus ihm macht, reicht der Editor mit.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |

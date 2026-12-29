@@ -253,20 +253,6 @@ export function isProviderBusy(err: unknown): boolean {
 }
 
 /**
- * Whether the sentence for `err` says the provider is busy: a busy provider
- * ({@link isProviderBusy}), or a new series taken back because it was busy
- * (a series whose deletions were not kept, for the reason `busy`, decision
- * 276). Such a sentence ends with "try again later" (decisions 272, 278).
- */
-export function saysBusy(err: unknown): boolean {
-  const facts = writeErrorOf(err);
-  return (
-    facts?.refusal === 'provider-busy' ||
-    (facts?.refusal === 'deletions-not-kept' && facts.why === 'busy')
-  );
-}
-
-/**
  * Whether a failed write certainly changed nothing at the provider
  * ({@link landedOf}): a refusal, a refusing kind, or a request never sent.
  * Anything else may have reached the provider before its answer was lost:

@@ -2,7 +2,7 @@
 // core chooses the sentence (`cal_core::failure_words`).
 
 import { coreRule } from './core';
-import { failureOf, saysBusy, wellFormed } from './eventWriteError';
+import { failureOf, wellFormed } from './eventWriteError';
 import type { Frame } from './generated/Frame';
 import type { Slot } from './generated/Slot';
 import { say } from './say';

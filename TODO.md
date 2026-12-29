@@ -277,6 +277,7 @@ Siehe DESIGN §4.2.
       ziehen.
     - [x] 3-6: einen Termin im Editor speichern.
     - [x] 3-7: eine Änderung bei den anderen Kopien einer Verabredung mitziehen.
+    - [x] 3-8: Termine aus einer Datei importieren.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
@@ -6107,7 +6108,7 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       zeigt (K1); eine ganze Serie rückt um die gezogenen Tage auf ihrer Uhr
       (K6), und die Ansage nennt eine auf dem Gerät gewanderte Uhrzeit.
       3.3 gebaut: Der Kern urteilt, welche Zonen eine Zeile in einen
-      Kalender mitnimmt und warum er sie ablehnt (`intoCalendar`), nach der
+      Kalender mitnimmt und warum er sie ablehnt, nach der
       Regel des Editors. 3.4 gebaut: Kopieren und Verschieben (auf beiden
       Geräten) und Duplizieren fragen es vor dem Schreiben; ein
       abgelehnter Termin schreibt nichts, der Dialog bleibt offen und sagt
