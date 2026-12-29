@@ -317,7 +317,7 @@
       "status": "its done status"
     },
     "quotedTitle": "\"{{title}}\"",
-    "moveDropped": "“{{title}}” was not moved: Aperio had a question first, but the calendar list had already changed.",
+    "moveDropped": "“{{title}}” was not moved: Aperio had a question first, but the view had already changed.",
     "duplicateDropped": "“{{title}}” was not duplicated: Aperio had a question first, but the view had already changed.",
     "duplicateFailed": "\"{{title}}\" could not be duplicated: {{reason}}.",
     "taskPlanned": "\"{{title}}\" scheduled for {{date}}.",

@@ -48,6 +48,7 @@ import { colourMenu, colourTaken, OTHER_COLOUR } from '../../state/colourMenu';
 import { useContainerActions } from '../../state/useContainerActions';
 import { useQuestions } from '../../state/useQuestions';
 import { useTaskActions, useTellTask } from '../../state/useTaskActions';
+import { useTaskDrop } from '../../state/useTaskDrop';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useTasks } from '../../state/useTasks';
@@ -219,9 +220,10 @@ export function TaskView() {
   const listRef = useAutoFocus<HTMLUListElement>(!loading);
 
   const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
-  const { duplicate, move } = useTaskActions();
+  const { duplicate } = useTaskActions();
   const tell = useTellTask();
-  const { inTurn, questionDialog } = useQuestions();
+  const { drop, questionDialog } = useTaskDrop();
+  const { begin, questionDialog: sectionQuestion } = useQuestions();
   // Section whose custom ("other…") color is being composed in the
   // ColorPickerModal, opened from the section-header context menu.
   const [sectionColorTarget, setSectionColorTarget] = useState<Section | null>(
@@ -309,11 +311,9 @@ export function TaskView() {
       setDragOverSectionId(null);
       const task = readTaskDrag(e.dataTransfer);
       if (!task) return;
-      if (task.list_id === sectionListId && task.section_id === sectionId) return;
-      const target = { list_id: sectionListId, section_id: sectionId };
-      inTurn((asker) => tell(move({ task, target }, asker)));
+      drop(task, { list_id: sectionListId, section_id: sectionId });
     },
-    [inTurn, move, tell],
+    [drop],
   );
 
   // Shared toggle: WeekView and DayView use the same hook so the
@@ -735,6 +735,7 @@ export function TaskView() {
       </ul>
 
       {questionDialog}
+      {sectionQuestion}
       {taskDeleteDialog}
       <ColorPickerModal
         isOpen={sectionColorTarget !== null}
