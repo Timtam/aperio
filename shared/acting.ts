@@ -8,7 +8,7 @@ import type { Stands } from './generated/Stands';
 import { say } from './say';
 import { type Asker, type Step, through } from './steps';
 
-export type { Stands };
+export type { Outcome, Stands };
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 

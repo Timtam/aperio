@@ -45,7 +45,9 @@ let useActing: () => Acting;
 beforeAll(async () => {
   ({ useActing } = (await import(/* @vite-ignore */ PATH)) as { useActing: () => Acting });
 });
-beforeEach(() => Object.assign(h, { said: [], isAsking: false }));
+beforeEach(() => {
+  Object.assign(h, { said: [], isAsking: false });
+});
 
 const became = (said: string, stands: Became['stands'] = 'whole'): Became => ({
   said,

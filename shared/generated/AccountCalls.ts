@@ -8,6 +8,7 @@ import type { AdapterKindInfo } from "./AdapterKindInfo";
 import type { CallShape } from "./CallShape";
 import type { FormValues } from "./FormValues";
 import type { NewAccount } from "./NewAccount";
+import type { Outcome } from "./Outcome";
 import type { Redirect } from "./Redirect";
 import type { SignInPage } from "./SignInPage";
 
@@ -54,7 +55,7 @@ connect_account: CallShape<{ request: NewAccount, }, Account>,
 /**
  * Save an account's form. A password field left empty keeps the one there is.
  */
-update_account: CallShape<{ account_id: string, display_name: string, values: FormValues, }, Account>, rename_account: CallShape<{ id: string, new_name: string, }, Account>, 
+update_account: CallShape<{ account_id: string, display_name: string, values: FormValues, }, Account>, rename_account: CallShape<{ id: string, new_name: string, }, Outcome>, 
 /**
  * Close an account and forget its password. The local one cannot go, nor
  * the one this device syncs through.
