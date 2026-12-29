@@ -91,7 +91,7 @@ struct ContainerKind<T> {
     scope: SyncScope,
     what: &'static str,
     read: fn(&CacheStore, &str) -> DbResult<Vec<T>>,
-    replace: fn(&CacheStore, &str, &[T]) -> DbResult<bool>,
+    replace: fn(&CacheStore, &str, &[T], u64) -> DbResult<bool>,
     /// Tell the registry which account a container belongs to, so that its
     /// items can be read and written.
     route: fn(&AdapterRegistry, &T, &str),
@@ -120,7 +120,7 @@ impl ReadHost<'_> {
                 scope: SyncScope::Calendars,
                 what: "calendars listing",
                 read: CacheStore::read_calendars,
-                replace: CacheStore::replace_calendars,
+                replace: CacheStore::replace_calendars_if_current,
                 route: |registry, calendar: &Calendar, account| {
                     registry.note_calendar_route(&calendar.id, account)
                 },
@@ -175,7 +175,7 @@ impl ReadHost<'_> {
                 scope: SyncScope::TaskLists,
                 what: "task-lists listing",
                 read: CacheStore::read_task_lists,
-                replace: CacheStore::replace_task_lists,
+                replace: CacheStore::replace_task_lists_if_current,
                 route: |registry, list: &TaskList, account| {
                     registry.note_task_list_route(&list.id, account)
                 },
@@ -240,7 +240,7 @@ impl ReadHost<'_> {
                 scope: SyncScope::ContactLists,
                 what: "contact-lists listing",
                 read: CacheStore::read_contact_lists,
-                replace: CacheStore::replace_contact_lists,
+                replace: CacheStore::replace_contact_lists_if_current,
                 route: |registry, list: &ContactList, account| {
                     registry.note_contact_list_route(&list.id, account)
                 },
@@ -887,7 +887,7 @@ impl ReadHost<'_> {
                 for row in &rows {
                     route(&registry, row, &acc);
                 }
-                Ok(replace(&cache, &acc, &rows).unwrap_or_else(|err| {
+                Ok(replace(&cache, &acc, &rows, generation).unwrap_or_else(|err| {
                     tracing::warn!(target: "aperio::cache", ?err, "background refresh: cache write failed");
                     false
                 }))

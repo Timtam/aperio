@@ -19,9 +19,7 @@ use cal_core::outcome::{Outcome, Stands};
 use cal_core::question::{Ahead, Choices, Halt, Said, Step};
 use cal_core::save_question::{ask_save, import_reasons, OnUtc, SaveLoses};
 use cal_core::series_split::{plan_series_split, rule_from_cut, SeriesSplitPlan, SplitKind};
-use cal_core::written_anew::{
-    moves_itself, reasons, reminders_lost, Brought, Here, Part, RemindersLost, Way,
-};
+use cal_core::written_anew::{moves_itself, reasons, reminders_lost, Brought, Here, Part, Way};
 use cal_core::{
     device_zone, override_id, series_master_id, Error, Event, EventRecurrence, Landed, NewEvent,
     Reminder, WriteError, WriteRefusal, OVERRIDE_ID_MARKER,
@@ -42,7 +40,6 @@ use crate::event_write::event_at_target;
 use crate::registry::{calendar_not_routable, LOCAL_ID};
 use crate::series_read::{KeptSeries, WholeSeries};
 use crate::waiting_words::{SavedItem, WaitingFacts};
-use crate::wire::CalendarRow;
 
 /// An event an editor is to save.
 #[derive(Clone, Debug, Deserialize)]
@@ -300,7 +297,7 @@ impl EventMoves<'_> {
         let lost = |of: &[Event]| {
             reminders_lost(
                 of.iter().map(|it| it.reminders.as_slice()),
-                &target.reminders,
+                target.reminders,
             )
         };
         SaveLoses {
@@ -345,7 +342,7 @@ impl EventMoves<'_> {
             let target = &between.target;
             let loses = SaveLoses {
                 calendar: &target.name,
-                reminders: reminders_lost([edited.reminders.as_slice()], &target.reminders),
+                reminders: reminders_lost([edited.reminders.as_slice()], target.reminders),
                 can_keep_reminders: between.into.account_id != LOCAL_ID,
                 ..SaveLoses::default()
             };
@@ -471,7 +468,7 @@ impl EventMoves<'_> {
         };
         match (opened.occurrence, opened.scope) {
             (Some(slot), EditScope::Occurrence) => self.one_occurrence(&edit, slot),
-            (Some(slot), EditScope::ThisAndFuture) => self.from_there_on(&edit, slot).await,
+            (Some(slot), EditScope::ThisAndFuture) => self.rest_from(&edit, slot).await,
             _ => self.all_of_it(&edit).await,
         }
     }
@@ -534,7 +531,7 @@ impl EventMoves<'_> {
 
     /// The open occurrence and all that follow. Where nothing is shown before it, that is
     /// the series itself (118).
-    async fn from_there_on(&self, edit: &Edit<'_>, slot: DateTime<Utc>) -> Result<Ready, Halt> {
+    async fn rest_from(&self, edit: &Edit<'_>, slot: DateTime<Utc>) -> Result<Ready, Halt> {
         let edited = &edit.save.edited;
         let shown = &edit.opened.shown;
         let stored = self.series_of(edit)?;

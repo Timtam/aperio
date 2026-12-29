@@ -1,8 +1,9 @@
 use super::*;
 use crate::expansion::GivenRow;
-use crate::given_series::read_rows;
 use crate::series_clock_change::{series_clock_change, ClockChangeAnswer, ClockChangeQuestion};
-use crate::series_fixture::{at, cancelled, changed, foreign, mondays, repeating, texts};
+use crate::series_fixture::{
+    at, cancelled, changed, foreign, mondays, read_rows, repeating, texts,
+};
 
 const CUT: &str = "2026-08-24 08:00";
 const NO_DAYS: [DateTime<Utc>; 0] = [];

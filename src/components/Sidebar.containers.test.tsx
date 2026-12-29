@@ -132,6 +132,36 @@ describe('renaming', () => {
     expect(document.activeElement).toBe(tree);
   });
 
+  it('leaves the field of another row open while the provider takes a name', async () => {
+    const asked: string[] = [];
+    let taken = () => {};
+    const done = { said: words('Umbenannt.'), stands: 'whole' };
+    const tree = await on('Haus', {
+      show_context_menu: () => 'rename',
+      rename_container: ({ name }: { name: string }) => {
+        asked.push(name);
+        if (asked.length > 1) return done;
+        return new Promise((resolve) => void (taken = () => resolve(done)));
+      },
+    });
+    const press = (key: string) =>
+      act(async () => void fireEvent.keyDown(screen.getByRole('textbox'), { key }));
+    const type = (value: string) =>
+      fireEvent.change(screen.getByRole('textbox'), { target: { value } });
+    await openMenu(tree);
+    type('Heim');
+    await press('Enter');
+    await press('Escape');
+    fireEvent.click(screen.getByText('Einkauf'));
+    await openMenu(tree);
+    type('Besorgen');
+    await act(async () => taken());
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('Besorgen');
+    await press('Enter');
+    expect(asked).toEqual(['Heim', 'Besorgen']);
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
   it('says what an empty name does only where it does it', async () => {
     const own = await rename('Haus', 'nothing');
     expect(own.field.getAttribute('aria-label')).not.toMatch(/leer/);
@@ -164,7 +194,5 @@ describe('deleting', () => {
     await act(async () => deleted());
     await waitFor(() => expect(h.announced).toEqual(['Gelöscht.']));
     expect(document.activeElement).toBe(elsewhere);
-    // The list can have been a calendar too.
-    expect(refreshCalendars).toHaveBeenCalled();
   });
 });

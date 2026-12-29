@@ -145,6 +145,7 @@
   "rust-pub-items|crates/host-core/src/account_gate.rs|unnamed_at",
   "rust-pub-items|crates/host-core/src/cache/mod.rs|age_counted_round",
   "rust-pub-items|crates/host-core/src/cache/mod.rs|read_contacts",
+  "rust-pub-items|crates/host-core/src/cache/mod.rs|replace_contact_lists",
   "rust-pub-items|crates/host-core/src/cache/own_identity.rs|note_address",
   "rust-pub-items|crates/host-core/src/registry.rs|note_registered",
   "rust-pub-items|crates/host-core/src/registry.rs|place_for_tests",
