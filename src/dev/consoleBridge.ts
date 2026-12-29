@@ -33,7 +33,10 @@ export function installConsoleBridge(): void {
 function format(value: unknown): string {
   if (typeof value === 'string') return value;
   if (value instanceof Error) {
-    return `${value.name}: ${value.message}`;
+    // What the host refused has a code beside its message (`hostCall`).
+    const { code } = value as { code?: unknown };
+    const of = typeof code === 'string' ? ` (${code})` : '';
+    return `${value.name}${of}: ${value.message}`;
   }
   try {
     return JSON.stringify(value);

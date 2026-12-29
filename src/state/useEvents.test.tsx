@@ -95,12 +95,24 @@ function renderLogged() {
 }
 
 it('reads again once the host shows the cancelled ones, or no longer does', async () => {
-  const { rerender } = renderHook(() => useEvents(WEEK_1));
-  await waitFor(() => expect(getEventsMock).toHaveBeenCalledTimes(2));
-  stored.shown = false;
-  rerender();
-  await waitFor(() => expect(getEventsMock).toHaveBeenCalledTimes(4));
-  stored.shown = true;
+  const { result, rerender, log } = renderLogged();
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  rerender({ range: WEEK_2 });
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(getEventsMock).toHaveBeenCalledTimes(4);
+  try {
+    stored.shown = false;
+    rerender({ range: WEEK_2 });
+    await waitFor(() => expect(getEventsMock).toHaveBeenCalledTimes(6));
+    // A week read before may show what is hidden now: it is read anew, not shown first.
+    const before = log.length;
+    rerender({ range: WEEK_1 });
+    expect(log[before]).toEqual({ loading: true, ids: [] });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(getEventsMock).toHaveBeenCalledTimes(8);
+  } finally {
+    stored.shown = true;
+  }
 });
 
 describe('useEvents key changes', () => {

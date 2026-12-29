@@ -272,11 +272,17 @@ function testModules(text) {
     )
     .map(read)
     .join('\n');
+  // Either app may be the one that asks.
+  const askers = files
+    .filter((f) => /^src\/.*\.tsx?$/.test(f) && !/\.test\./.test(f))
+    .map(read)
+    .concat(phoneJs)
+    .join('\n');
   const hostCalls = 'shared/generated/HostCalls.ts';
   if (!files.includes(hostCalls)) skip('host-calls-never-asked', hostCalls);
   else {
     for (const [, name] of read(hostCalls).matchAll(/\b([a-z_0-9]+): CallShape</g)) {
-      if (!new RegExp(`['"\`]${name}['"\`]`).test(phoneJs)) add('host-calls-never-asked', { file: hostCalls, name });
+      if (!new RegExp(`['"\`]${name}['"\`]`).test(askers)) add('host-calls-never-asked', { file: hostCalls, name });
     }
   }
   const moduleTs = 'mobile/modules/cal-ffi/src/CalFfiModule.ts';
