@@ -57,11 +57,13 @@ fn removal(day: Option<u32>) -> EventRemoval {
     EventRemoval {
         event_id: "ev-1".into(),
         calendar_id: "cal-a".into(),
+        title: "Standup".into(),
         occurrence: day.map(|day| august(day, 8)),
         reach: None,
         tells_guests: None,
         language: "de".into(),
         answers: Answers::new(),
+        go: false,
     }
 }
 
@@ -106,11 +108,18 @@ impl Office {
         let mut asked = Vec::new();
         loop {
             let step = self.meetings().remove(&removal).await;
-            let Step::Ask(question) = &step else {
+            if removal.go {
                 return (asked, step);
-            };
+            }
             // Nothing happens before the last answer.
             assert!(self.provider.asked().is_empty());
+            let Step::Ask(question) = &step else {
+                if step != Step::Ready {
+                    return (asked, step);
+                }
+                removal.go = true;
+                continue;
+            };
             assert!(!say("de", &question.text).is_empty());
             asked.push(question.id.clone());
             let taken = take.iter().find(|(id, _)| *id == question.id);
@@ -121,6 +130,27 @@ impl Office {
             removal.answers.insert((*id).into(), (*choice).into());
         }
     }
+}
+
+/// A frontend takes the last question off the screen before the deletion, which may wait
+/// for its provider.
+#[tokio::test]
+async fn it_says_that_nothing_is_left_to_ask() {
+    let office = Office::holding(&[event("ev-1", "cal-a")], Provider::default());
+    let sure = EventRemoval {
+        answers: Answers::from([("sure".into(), "yes".into())]),
+        ..removal(None)
+    };
+    assert_eq!(office.meetings().remove(&sure).await, Step::Ready);
+    assert!(office.provider.asked().is_empty());
+    // Who goes ahead without an answer is asked all the same.
+    let unasked = EventRemoval {
+        go: true,
+        ..removal(None)
+    };
+    let step = office.meetings().remove(&unasked).await;
+    assert!(matches!(step, Step::Ask(_)));
+    assert!(office.provider.asked().is_empty());
 }
 
 #[tokio::test]
@@ -242,6 +272,25 @@ async fn the_guests_hear_of_it_where_you_want_that() {
     }
 }
 
+/// Also of a series that only ends sooner. What its provider keeps of the dates after the
+/// end goes with them.
+#[tokio::test]
+async fn a_shortened_series_tells_the_guests_too() {
+    for (choice, tells) in [("tell", true), ("leave", false)] {
+        let office = Office::holding(&[with_guests(mondays())], Provider::default()).telling();
+        let take = [("reach", "this_and_future"), ("guests", choice)];
+        let (asked, step) = office.remove(removal(Some(17)), &take).await;
+        assert_eq!(asked, ["reach", "guests"]);
+        done(step);
+        let changed = office.provider.changed.lock().unwrap();
+        let [shortened] = &changed[..] else {
+            panic!("it is written once: {changed:?}");
+        };
+        assert_eq!(shortened.send_invitations, tells);
+        assert!(shortened.truncate_tail_overrides);
+    }
+}
+
 /// Its online meeting is a question of its own, the last one.
 #[tokio::test]
 async fn the_meeting_goes_where_you_want_that() {
@@ -284,19 +333,25 @@ async fn what_cannot_be_deleted_is_not_asked_about() {
         read_only: true,
         ..calendar(id)
     }));
-    let gone = EventRemoval {
+    // A birthday is in such a calendar, and kept nowhere.
+    let unkept = || EventRemoval {
         event_id: "ev-9".into(),
         ..removal(None)
     };
-    for removal in [removal(None), gone] {
+    let writable = Office::holding(&[], Provider::default());
+    for (office, removal, is_named) in [
+        (&office, removal(None), true),
+        (&office, unkept(), true),
+        (&writable, unkept(), false),
+    ] {
         let (asked, step) = office.remove(removal, &[]).await;
         assert!(asked.is_empty());
         let Step::Refused { why } = step else {
             panic!("it is refused");
         };
-        assert!(!say("de", &why).is_empty());
+        assert_eq!(say("de", &why).contains("Standup"), is_named);
+        assert!(office.provider.asked().is_empty());
     }
-    assert!(office.provider.asked().is_empty());
 }
 
 #[tokio::test]
@@ -314,20 +369,27 @@ async fn a_provider_that_refuses_is_said_in_words() {
 /// at once, or not at all.
 #[tokio::test]
 async fn a_meeting_by_file_goes_at_once_or_not_at_all() {
-    let row = by_file(event("ev-1", "cal-a"));
-    for (lost, sent) in [(&[][..], true), (&["delete"], false)] {
+    let whole = (event("ev-1", "cal-a"), None, "delete ev-1 in cal-a");
+    let date = (mondays(), Some(17), "skip ev-1 in cal-a on 2026-08-17");
+    for ((row, day, asked), sent) in [
+        (whole.clone(), true),
+        (whole, false),
+        (date.clone(), true),
+        (date, false),
+    ] {
         let provider = Provider {
-            lost,
+            lost: if sent { &[] } else { &["delete", "skip"] },
             ..Provider::default()
         };
-        let office = Office::holding(std::slice::from_ref(&row), provider);
+        let office = Office::holding(&[by_file(row)], provider);
         office.store.operations.pause(ACC, true).unwrap();
-        let (_, step) = office.remove(removal(None), &[("sure", "yes")]).await;
-        assert_eq!(office.provider.asked(), ["delete ev-1 in cal-a"]);
+        let take = [("sure", "yes"), ("reach", "occurrence")];
+        let (_, step) = office.remove(removal(day), &take).await;
+        assert_eq!(office.provider.asked(), [asked]);
         match step {
             Step::Done(removed) => assert!(sent && removed.to_send.is_some()),
             Step::Refused { .. } => assert!(!sent),
-            Step::Ask(question) => panic!("nothing is left to ask: {question:?}"),
+            step => panic!("nothing is left to ask: {step:?}"),
         }
     }
 }
@@ -380,6 +442,12 @@ async fn the_mail_to_the_guests_is_offered() {
             "{reach}"
         );
     }
+    // Of a date whose guests have no address nobody can be told.
+    let office = Office::holding(&rows, Provider::default());
+    let (_, step) = office
+        .remove(removal(Some(24)), &[("reach", "occurrence")])
+        .await;
+    assert_eq!(done(step).to_send, None);
     // The dates before the cut stay, with their guests.
     let office = Office::holding(&rows, Provider::default());
     let (_, step) = office

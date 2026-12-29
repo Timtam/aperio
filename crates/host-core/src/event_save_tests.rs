@@ -26,6 +26,8 @@ struct Provider {
     asked: Mutex<Vec<String>>,
     /// What it was given to create.
     made: Mutex<Vec<NewEvent>>,
+    /// And what to change.
+    changed: Mutex<Vec<Event>>,
     /// Where this store's tied event lay when a deletion was asked for.
     watches: OnceLock<DbHandle>,
     tied_then: Mutex<(Vec<String>, Vec<String>)>,
@@ -127,6 +129,7 @@ impl CalendarFeature for Provider {
             id, calendar_id, ..
         } = &event;
         self.answer("update", format!("{id} in {calendar_id}"))?;
+        self.changed.lock().unwrap().push(event.clone());
         let id = match self.mints {
             true => format!("{id}+"),
             false => id.clone(),

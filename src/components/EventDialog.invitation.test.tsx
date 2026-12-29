@@ -196,7 +196,7 @@ describe('EventDialog → an invitation somebody else organizes', () => {
     expect(sent.send_invitations).toBe(false);
     expect(sent.reminders.length).toBeGreaterThan(0);
     // Nothing was carved out of the series.
-    expect(invokeMock.mock.calls.some((call) => call[0] === 'add_event_exdate')).toBe(false);
+    expect(invokeMock.mock.calls.some((call) => call[0] === 'remove_event')).toBe(false);
     expect(invokeMock.mock.calls.some((call) => call[0] === 'create_event')).toBe(false);
   });
 

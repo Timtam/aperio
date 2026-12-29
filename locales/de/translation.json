@@ -2234,7 +2234,7 @@
       "more_one": "Mit der ganzen Serie wird auch ein weiteres Meeting gelöscht, das ein einzelner Termin hat.",
       "more_other": "Mit der ganzen Serie werden auch {{count}} weitere Meetings gelöscht, die einzelne Termine haben.",
       "made": "Aperio hat für „{{title}}\" ein {{service}}-Meeting erzeugt. Soll es mit gelöscht werden?",
-      "linked": "Zu „{{title}}\" gehört ein {{service}}-Meeting. Soll es mit gelöscht werden?",
+      "linked": "Zu „{{title}}\" gehört ein {{service}}-Meeting, das nicht Aperio erzeugt hat. Soll es mit gelöscht werden?",
       "keep": "Meeting behalten",
       "delete": "Meeting auch löschen"
     },

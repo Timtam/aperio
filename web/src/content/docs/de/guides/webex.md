@@ -162,12 +162,10 @@ Meeting bei Webex trotzdem gleich. Der Link verschwindet aus dem Termin, sobald
 der Kalender wieder antwortet; bis dahin steht das unter
 **Ausstehende Änderungen**.
 
-**Löschst du einen Termin, der ein Meeting hat**, fragt Aperio im selben Dialog,
-ob das Meeting mitgehen soll: **Webex-Meeting auch löschen**. Das Häkchen ist
-gesetzt, wenn Aperio das Meeting angelegt hat, und nicht gesetzt, wenn du es nur
-übernommen hast. Am Handy ist das am Ende eine eigene Frage mit **Meeting
-behalten** und **Meeting auch löschen**. Sagt Webex den Teilnehmern selbst ab,
-weil dein Kalender das nicht kann, steht das dabei.
+**Löschst du einen Termin, der ein Meeting hat**, fragt Aperio zuletzt, ob das
+Meeting mitgehen soll: **Meeting behalten** oder **Meeting auch löschen**. Die
+Frage sagt, ob Aperio das Meeting angelegt hat. Sagt Webex den Teilnehmern selbst ab, weil dein Kalender das nicht kann,
+steht das dabei.
 
 - Das Meeting geht erst, wenn der Termin wirklich gelöscht ist. Muss das Löschen
   des Termins warten, wartet auch das Meeting. Ist nur Webex nicht zu erreichen,

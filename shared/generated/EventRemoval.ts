@@ -10,6 +10,11 @@ export type EventRemoval = {
  */
 event_id: string, calendar_id: string, 
 /**
+ * What it is called where you picked it. Some that cannot be deleted are kept
+ * nowhere: a birthday is made up of the contact.
+ */
+title: string, 
+/**
  * The occurrence of the series you picked, by the place it has there.
  */
 occurrence?: string | null, 
@@ -28,4 +33,8 @@ language: string,
 /**
  * The answers to the questions so far.
  */
-answers?: { [key in string]: string }, };
+answers?: { [key in string]: string }, 
+/**
+ * Nothing was left to ask ([`Step::Ready`]): delete it.
+ */
+go?: boolean, };
