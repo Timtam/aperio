@@ -68,14 +68,13 @@ export function buildSidebarTree(input: {
   const accountsById = new Map(accounts.map((account) => [account.id, account]));
   // By account as well: two accounts of one provider can name their address
   // books alike. And by kind: one collection can be a calendar and a task list.
-  const rowsOf = { calendars, tasks: taskLists, contacts: contactLists };
-  const containers = new Map(
-    (['calendars', 'tasks', 'contacts'] as const).flatMap((kind) =>
-      rowsOf[kind].map(
-        (row) => [`account:${row.account_id}#${kind}#${row.id}`, row] as const,
-      ),
-    ),
-  );
+  const containers = new Map<string, Calendar | TaskList | ContactListRow>();
+  const keep = (kind: SourceKind, rows: readonly (Calendar | TaskList | ContactListRow)[]) => {
+    for (const row of rows) containers.set(`account:${row.account_id}#${kind}#${row.id}`, row);
+  };
+  keep('calendars', calendars);
+  keep('tasks', taskLists);
+  keep('contacts', contactLists);
   const leaf = (account: string, kind: SourceKind, source: Source): LeafNode => {
     const key = `${account}#${kind}#${source.id}`;
     const row = containers.get(key);
