@@ -693,7 +693,7 @@ impl EventMoves<'_> {
                     kept: copy.kept,
                     opened: copy.event.clone(),
                 };
-                let outcome = match Box::pin(split_series(&self.writes, split)).await {
+                let outcome = match split_series(&self.writes, split).await {
                     Ok(outcome) => outcome,
                     Err(err) => return not_written(&err.to_write_error(), false),
                 };
