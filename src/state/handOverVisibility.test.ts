@@ -16,7 +16,9 @@ vi.mock('@react-native-async-storage/async-storage', storage);
 vi.mock('../../mobile/node_modules/@react-native-async-storage/async-storage', storage);
 vi.mock('../../mobile/src/api/logs', () => ({ logLine: async () => {} }));
 
-beforeEach(() => vi.spyOn(console, 'error').mockImplementation(() => {}));
+beforeEach(() => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
 afterEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();

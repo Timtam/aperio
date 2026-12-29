@@ -1,12 +1,15 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-
 import type { Task } from '@aperio/shared';
-import { freshSettings, planDayStart, settingsOfList, todayIsoKey } from '@aperio/shared';
+import {
+  freshSettings,
+  planDayStart,
+  readShownIds,
+  settingsOfList,
+  todayIsoKey,
+} from '@aperio/shared';
 
-import { getTasks } from '../api/client';
+import { getTasks, listTaskLists } from '../api/client';
 import { meForTasks } from '../state/currentUser';
 import { readDayStartSnoozeUntil } from '../state/dayStartSnooze';
-import { STORAGE_KEY, type PersistedSelection } from '../state/selection';
 
 // Ahead-of-time DAY-START notifications. The in-app day-start checks
 // (useDayStartChecks) only run while the app is OPEN — with the app closed at
@@ -53,15 +56,11 @@ export function dayStartPreschedulesOsNotification(trigger: string): boolean {
   return Number(m[1]) <= 23 && Number(m[2]) <= 59;
 }
 
-/** The persisted task-list selection (the day-start review's scope — mirrors
- *  useTasks/useDayStartChecks reading the SELECTED lists). Empty/unreadable ⇒
- *  no selection ⇒ no notifications (the in-app review is gated the same way). */
-async function readSelectedListIds(): Promise<string[]> {
+/** The task lists this device shows: the review looks at no others. None where
+ *  they cannot be read, and nothing is planned then. */
+async function shownTaskListIds(): Promise<string[]> {
   try {
-    const raw = await AsyncStorage.getItem(STORAGE_KEY);
-    if (raw == null) return [];
-    const parsed = JSON.parse(raw) as PersistedSelection;
-    return parsed.taskLists ?? [];
+    return [...(await readShownIds('tasks', await listTaskLists()))];
   } catch {
     return [];
   }
@@ -104,12 +103,7 @@ export async function upcomingDayStartNotifications(
   // overdue/ask counts below fire regardless of the reminder knobs, exactly
   // like the in-app review does.
 
-  // NB: this reads the raw persisted selection blob; the in-app review uses
-  // the store's RECONCILED selection (which auto-selects never-seen lists).
-  // On a fresh install / right after a peer syncs a NEW list in, the two can
-  // briefly differ — it heals on the next reschedule pass after the store
-  // persists. Accepted: the notification is a nudge, not the truth.
-  const listIds = await readSelectedListIds();
+  const listIds = await shownTaskListIds();
   if (listIds.length === 0) return [];
   const per = await Promise.all(
     listIds.map((id) => getTasks(id).catch(() => [] as Task[])),

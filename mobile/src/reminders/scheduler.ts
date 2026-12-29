@@ -236,9 +236,6 @@ async function rescheduleOnce(): Promise<void> {
     }
     const due = items
       .filter((r) => new Date(r.trigger_at).getTime() > now)
-      // Hidden calendars (the Calendars-screen toggles) silence their event
-      // reminders; tasks are unaffected (visibility is calendar-only).
-      .filter((r) => !(r.item_kind === 'event' && hidden.has(r.container_id)))
       .filter((r) => !covered.has(reminderKeyId(r)))
       .slice(0, Math.max(0, MAX_SCHEDULED - dayStarts.length));
     for (const r of due) {

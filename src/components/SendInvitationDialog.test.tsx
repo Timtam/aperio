@@ -38,7 +38,7 @@ const { invokeMock, said, answer } = vi.hoisted(() => {
   // One mail, as the host answers for a meeting without guests of single
   // occurrences; a list stands as it is.
   const asMails = (sent: unknown) => asPlanned(Array.isArray(sent) ? sent : [{ sent }]);
-  const invokeMock = vi.fn((command: string, payload?: unknown) => {
+  const invokeMock = vi.fn((command: string, _payload?: unknown) => {
     if (command === 'send_invitation_mail') {
       if (answer.fails !== undefined) return Promise.reject(answer.fails);
       return (answer.held ?? Promise.resolve(answer.sent)).then(asMails);

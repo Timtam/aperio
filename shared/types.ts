@@ -88,6 +88,7 @@ export type { RecurrenceAnchor } from './generated/RecurrenceAnchor';
 export type { RecurrencePlacement } from './generated/RecurrencePlacement';
 export type { MonthDay } from './generated/MonthDay';
 export type { Weekday } from './generated/Weekday';
+export type { ReplyAddress } from './generated/ReplyAddress';
 
 // Grouping
 // The task view's grouping, `cal_core::task_grouping` — what it is asked

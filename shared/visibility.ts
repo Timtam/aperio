@@ -56,6 +56,15 @@ export function hiddenCalendarsOf({ calendars }: Visibility): Set<string> {
   return new Set(Object.keys(calendars).filter((id) => !calendars[id]));
 }
 
+/** Which of `listed` this device shows, for who draws nothing. */
+export async function readShownIds(
+  kind: SourceKind,
+  listed: readonly ListedSource[],
+): Promise<Set<string>> {
+  await visibilityStored();
+  return shownIds(await hostCall('visibility'), kind, listed);
+}
+
 /** The calendars this device hides, for who draws nothing. */
 export async function readHiddenCalendars(): Promise<Set<string>> {
   await visibilityStored();
