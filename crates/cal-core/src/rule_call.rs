@@ -55,7 +55,6 @@ use crate::reminder_rows::{
 };
 #[cfg(feature = "zones")]
 use crate::reminder_tap::{Carried, Tap};
-use crate::reminder_words::reminder_phrase;
 use crate::row_offers::{sends_by_file, task_offers, TaskOffer, TaskRowFacts};
 #[cfg(feature = "zones")]
 use crate::series_times::{carried_end, times_from_occurrence, EventTimes};
@@ -263,9 +262,6 @@ rules! {
     /// How many subtasks of each task are done.
     subtask_progress(input: SubtaskProgressInput) -> BTreeMap<String, SubtaskProgress> =
         Ok(subtask_progress(&input.tasks));
-    /// A reminder in words, for a row that is read and not edited.
-    reminder_phrase(kind: ReminderKind, of: ItemKind, all_day: bool) -> Message =
-        Ok(reminder_phrase(&kind, of, all_day));
     /// The reminders of a form, as they are shown.
     #[cfg(feature = "zones")]
     reminders_shown(
