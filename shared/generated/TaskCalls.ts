@@ -33,9 +33,9 @@ list_task_lists: CallShape<Record<symbol, never>, Array<TaskListRow>>,
  */
 get_tasks: CallShape<{ list_id: string, }, Array<Task>>, 
 /**
- * One task of this device by its id.
+ * One task by its id. Without its list only one of this device is found.
  */
-get_task_by_id: CallShape<{ id: string, }, Task | null>, 
+get_task_by_id: CallShape<{ id: string, list_id?: string | null, }, Task | null>, 
 /**
  * The subtasks a task takes along when it moves.
  */
