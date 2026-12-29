@@ -658,7 +658,7 @@ Jede Stufe ist eine PR-Reihe, und jeder PR hält Desktop und Handy gleich.
     - **Ein zweites Teilen derselben Serie,** nachdem das erste abgelehnt wurde, lässt den ersten Eintrag, wie er ist: Sein versteckter Schnitt gehört zu ihm und fällt nicht als überholt weg.
     - **Besprechungen einzelner Termine** ab dem Schnitt gehören zum neuen Teil. Löschst du den alten samt seinen Besprechungen, bleiben sie (`Operations::cut_from`).
   - **8-16 (gebaut 2026-12-27): Einzeln geänderte Termine gehen beim Teilen mit (S9).** Betrifft Termine ab dem Schnitt, die schon vor dem Teilen in einer anderen App geändert waren (`occurrencesAfterCut` in `shared/writtenAnew.ts`).
-    - **Mit gehen sie,** wo der Kalender geänderte Termine in einer Serie hält (`takes_changed_occurrences`) und sich weder Tag, Uhrzeit, Zeitzone noch Wiederholung ändern. Sonst fragt der Editor vorher und nennt die Anzahl (`savedMoveQuestion`).
+    - **Mit gehen sie,** wo der Kalender geänderte Termine in einer Serie hält (`takes_changed_occurrences`) und sich weder Tag, Uhrzeit, Zeitzone noch Wiederholung ändern. Sonst fragt der Editor vorher und nennt die Anzahl (`cal_core::save_question`).
     - **Der Termin, ab dem geteilt wird,** zählt immer mit, wenn er einzeln geändert war: Der neue Teil beginnt mit dem, was du im Editor aus der Serie machst.
     - **Kopien einer Gruppe** werden gleich behandelt. Das Angebot nennt die Kopien, in denen etwas verloren geht, mit der Anzahl.
     - **Farben dieses Geräts** an Terminen nach dem Schnitt gelten auch im neuen Teil (`OverridesRepo::event_colors_go_on`).

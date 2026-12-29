@@ -515,9 +515,8 @@ export interface DialogStateValue {
   /**
    * The wait of a surface without a dialog of its own (decisions 227, 265):
    * while a write in steps runs, the "please wait" dialog; when it fails, the
-   * same dialog says `failure(err)`, focused, with only Close (210), and the
-   * error comes back marked as said (`shownInNotice`). Settles after the
-   * dialog is gone on success.
+   * same dialog says `failure(err)`, focused, with only Close (210). Settles
+   * after the dialog is gone on success.
    */
   stepWriteWait: (failure: (err: unknown) => string) => StepWriteWait;
   /**

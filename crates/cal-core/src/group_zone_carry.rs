@@ -11,7 +11,7 @@
 //!
 //! "This and all following" asks the same of the series' tail and each
 //! copy's own tail, each from its own cut (DESIGN-event-time-zone.md, step
-//! 3.8c, K5, K8; `tailZoneMove` and `futureCarryFor` in `shared`): a tail
+//! 3.8c, K5, K8; `futureCarryFor` in `shared`): a tail
 //! is a series of its own, so the rule needs no cut of its own.
 //!
 //! # How far a copy moves

@@ -1,8 +1,7 @@
 // The series clock form model — stage 10 of DESIGN-series-time-zone.md.
 //
 // What stays whoever answers the zones: the zones a calendar stores
-// (`calendarZonesOf`), read by every form; what a save writes
-// (`savedSeries`), read by every save, and what it moved
+// (`calendarZonesOf`), read by every form; what a save moved
 // (`seriesZoneChanged`, `zoneMoveOf`), read after it; what an answer of the
 // core does to the fields (`applyClockChange`, `nextZoneAnswer`,
 // `zoneAppliedSeries`) and what a save reads of the series and of an
@@ -72,7 +71,7 @@ export function occurrenceZonesToSave(args: {
 }
 
 /** The series after an answer of the core: the fields, and the rule and the
- *  exceptions the editor keeps in its state and saves (`savedSeries`). */
+ *  exceptions the editor keeps in its state and saves. */
 export interface ClockChangeApplied {
   fields: ClockFields;
   rrule: string;

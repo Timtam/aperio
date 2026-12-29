@@ -265,7 +265,7 @@ Ein Termin geht in einen anderen Kalender, als Kopie dorthin oder als Kopie nebe
 - Nach „nichts steht“ bleibt der Dialog offen, nach „ein Teil steht“ lässt er sich nur schließen: Noch einmal verschieben ergäbe einen zweiten Termin.
 - Wird ein Termin woandershin gezogen, solange er noch unterwegs ist, geht er danach von dort weiter (`src/state/onTheirWay.ts`). Bei Aufgaben ist es dasselbe.
 
-Der Kalenderwechsel beim Speichern im Editor gehört nicht dazu.
+Wechselt ein Termin den Kalender im Editor, gehört das zum Speichern (3.31); gezählt und gefragt wird mit denselben Regeln.
 
 ### 3.30 Einen Termin auf einen Tag oder eine Uhrzeit ziehen
 
@@ -275,6 +275,16 @@ Die Oberfläche sagt nur, was losgelassen wurde und wo: der Tag und, im Stundenr
 - Verlöre der Anbieter dabei geänderte Termine der Serie, weiß das nur er. Darum kommt diese Frage erst, nachdem er abgelehnt hat (Entscheidung 250), und danach geht derselbe Aufruf noch einmal los.
 - Gesagt wird erst, wo der Termin jetzt steht, dann, was sonst daraus wurde: gelöschte Termine, die wieder da sind, ein Original, das stehen blieb, eine Änderung, die wartet.
 - Wo er schon war, wird nichts geschrieben und nichts gesagt.
+
+### 3.31 Einen Termin speichern
+
+Der Editor schickt, was er geöffnet hat und was jetzt in seinen Feldern steht (`save_event`, `host_core::event_edit`). Er sagt nicht, was zu schreiben ist. Das entscheidet der Kern: ein neuer Termin, der eine Termin einer Serie, dieser und alle folgenden oder die ganze Serie. Die Rechnungen stehen in `cal_core::event_edit` und den Modulen, die auch das Teilen (3.28) und das Ziehen (3.30) benutzen.
+
+- Vor dem Schreiben gibt es höchstens eine Frage. Sie nennt alle Gründe zusammen: was eine Datei betrifft, was beim Kalenderwechsel oder Teilen verloren geht, eine Zeitzone, die der Kalender nicht speichern kann, Erinnerungen, die er nicht kennt (`cal_core::save_question`). Die Frage, ob der Anbieter Termine der Serie verlieren darf, kommt wie beim Ziehen erst nach seiner Absage.
+- Ein fremder oder nur lesbarer Termin wird nicht geprüft. Geschrieben werden seine Erinnerungen und seine Farbe, sonst nichts.
+- Die Antwort sagt, was gesprochen wird, ob es auch zu lesen ist, bevor der Editor schließt (`notice`), und ob nach einem Fehler trotzdem etwas stehen kann (`may_stand`). Dann lässt sich der Editor nur schließen: Noch einmal speichern ergäbe einen zweiten Termin.
+- Die Antwort nennt auch, was wo geschrieben wurde. Daraus fragt die Oberfläche, ob die anderen Kopien einer Verabredung mitgehen und ob die Gäste eine Datei bekommen (`afterSave` in `shared/eventSave.ts`).
+- In den Oberflächen bleiben bis Stufe 4 die Prüfungen der Felder und die Fragen zur Zeitzone. Sie laufen vor dem Aufruf.
 
 ## 4. Stufen
 

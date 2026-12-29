@@ -275,6 +275,7 @@ Siehe DESIGN §4.2.
     - [x] 3-4: einen Termin verschieben, kopieren und duplizieren.
     - [x] 3-5: einen Termin auf einen anderen Tag oder eine andere Uhrzeit
       ziehen.
+    - [x] 3-6: einen Termin im Editor speichern.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
@@ -943,17 +944,10 @@ Vorschläge sind nicht aufgenommen.
       Abhaken bräuchte dasselbe: die Kennung des Tipps im Journal merken und
       einen zweiten mit ihr übergehen.
 
-- [ ] **Serie, die woanders geändert wurde, seit die Ansicht sie las, über den
-      Editor in einen anderen Kalender** (Prüfrunde 3 von #356, geprüft
-      2026-12-23): Die Rückfrage liest die Serie frisch vom Anbieter, das
-      Speichern rechnet zum Teil mit dem Stand, den der Editor geöffnet hat.
-      Zwei seltene Folgen (`prepareSavedMove` in shared/writtenAnew.ts):
-      Wurde die Serie woanders auf eine frühere Zeit verschoben und du wählst
-      auf ihrem ersten Termin „Diesen und alle folgenden“, geht die ganze
-      Serie ohne Rückfrage hinüber, und ihre einzeln geänderten Termine
-      fehlen. Bekam sie woanders eine andere Regel, zählt die Rückfrage am
-      Desktop nach der alten. Beide Male das Speichern und die Rückfrage aus
-      derselben gelesenen Serie rechnen lassen.
+- [x] **Serie, die woanders geändert wurde, seit die Ansicht sie las, über den
+      Editor in einen anderen Kalender** (Prüfrunde 3 von #356): Rückfrage und
+      Speichern rechnen seit 3-6 aus derselben gelesenen Serie
+      (`host_core::event_edit`).
 
 - [ ] **Ganztägige Serie, die an einem Tag ohne Mitternacht beginnt**
       (Prüfrunde 2 von #356, geprüft 2026-12-23): In Kairo oder Santiago
@@ -1523,7 +1517,7 @@ Vorschläge sind nicht aufgenommen.
       das Feld und das Speichern schieben die Regel auf den 3., obwohl das
       Datum blieb. Die Art merkt `RuleSetAt` seit 2g-3d (`allDay`): Die
       Umrechnung in einen anderen Rahmen und das Umschreiben ab dem ersten
-      Vorkommen nehmen den gemerkten Beginn in ihr (`cutRuleSetAt`). Gelesen
+      Vorkommen nehmen den gemerkten Beginn in ihr (`event_edit`). Gelesen
       wird er danach aber in der Art des Formulars jetzt, im selben Rahmen
       wie in einem anderen: „Diesen und alle folgenden“ mit „Ganztägig“ an,
       Regel setzen, „Ganztägig“ aus, auf „Alle Termine“ wechseln (Serie Los
@@ -1533,7 +1527,7 @@ Vorschläge sind nicht aufgenommen.
       (`shared/ruleSetAt.ts`) den Tag des Formulars vergleichen, also den
       Beginn des Rahmens (`written`) um die Tage zurückschieben, um die sich
       das Datum seither bewegt hat (`SeriesClock::moved` in
-      `cal_core::series_times`); `cutRuleSetAt`
+      `cal_core::series_times`); `cal_core::event_edit`
       liest diesen Beginn dann in der Art des Formulars, nicht in der
       gemerkten, sonst rechnet es ihn ein zweites Mal um. Nicht für einen mit
       Uhrzeit gemerkten Beginn bei ganztägigem Formular: Ihn als
@@ -4207,7 +4201,7 @@ Vorteil.
     folgenden“** für die Wochen vor dem Teilungspunkt.
   - **„Nur dieses Vorkommen“ mit Kalenderwechsel**: ging als Ausnahme, die
     es im anderen Kalender nicht geben kann.
-  Jetzt, in `shared/privateReminderWrites.ts` für beide Editoren: Lebt der
+  Jetzt, in `host_core::event_save` für beide Editoren: Lebt der
   Termin des alten Schlüssels weiter (Heraustrennen, Teilen, Ausnahme), bleibt
   der Schlüssel unangetastet. Hat der Termin ihn verlassen (neue Id oder
   anderer Kalender), wird er OHNE Kennung geleert
@@ -4533,7 +4527,7 @@ Vorteil.
       weiter** (PR 8b, Entscheidungen 224, 259-262): Eine ganze Serie, in einen
       anderen Kalender verschoben, kopiert, mit Strg+D dupliziert oder im
       Editor in einen anderen Kalender gespeichert, bekommt genau ihre echten
-      Löschungen mit (`newSeriesRecurrence`, dieselbe Regel wie beim Teilen).
+      Löschungen mit (`new_series_recurrence`, dieselbe Regel wie beim Teilen).
       Ein einzeln geänderter Termin, etwa in Outlook, kommt zu seiner üblichen
       Zeit zurück, statt in der neuen Serie gelöscht zu sein. Jede Löschung
       bleibt an ihrem Platz, wie sie geschrieben war, weil sich Beginn und

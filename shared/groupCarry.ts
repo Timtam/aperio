@@ -787,7 +787,7 @@ export type FutureCarry<T> =
  * series was cut. `before`, `after` and `changed` are the plan's; `repeats`
  * whether the tail still repeats after its save (a cleared rule writes it as
  * a single, and a series copy then does not get its zones, K4). `zoneMove`
- * is how the tail moved onto another clock (`tailZoneMove`), `null` where it
+ * is how the tail moved onto another clock (`afterSave`), `null` where it
  * did not; `today` the surface's clock, `device` this device, for a single
  * turning timed (K12).
  *

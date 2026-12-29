@@ -2893,7 +2893,7 @@ mod tests {
             "2026-06-01T09:00:00Z",
         )
         .unwrap();
-        // The save, in `privateReminderWrites`' order.
+        // The save, in the order of `EventWriteHost::keep_private`.
         repo.set(
             "cal",
             "S:item|ck2",

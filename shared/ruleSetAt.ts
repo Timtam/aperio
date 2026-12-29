@@ -33,7 +33,7 @@ import { wallOf } from './wallClock';
  *  way, as a form of the kind it was noted in, so the rule moves only by
  *  the days the form's start moved from the one it is noted at; so does the
  *  series "this and all following" rewrites from its first occurrence
- *  (`cutRuleSetAt`). Where no frame reads the rule (a start date or time
+ *  (`cal_core::event_edit`). Where no frame reads the rule (a start date or time
  *  half typed), the field shows it as noted, unmoved, the parts it derives
  *  from the start too (`ruleStartDayOf`): a rule changed there keeps the
  *  start it was noted at, or the opened one. "Nur dieser Termin" reads none

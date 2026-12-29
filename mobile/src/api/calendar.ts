@@ -167,7 +167,7 @@ export const detachOccurrence = (detach: Detach): Promise<CalendarEvent> =>
   hostCall('detach_occurrence', { detach });
 
 /** "This and all following": the new series is created, then the old one ends ahead of it.
- *  Resolves also where that failed halfway (`splitSaid`); it rejects where nothing was
+ *  Resolves also where that failed halfway (`carriedSplitDoubt`); it rejects where nothing was
  *  written. Mirrors the desktop. */
 export const splitSeries = async (split: SeriesSplit): Promise<SeriesSplitOutcome> => {
   const outcome = await hostCall('split_series', { split });
