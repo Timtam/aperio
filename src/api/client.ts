@@ -13,8 +13,6 @@ import {
   type AdapterKind,
   type AttendeeStatus,
   type CalendarEvent,
-  type Contact,
-  type ContactPhoto,
   type EventCreate,
   type FeedbackDraft,
   type HostCalls,
