@@ -27,6 +27,7 @@ mod events;
 mod invitations;
 mod labels;
 mod overview;
+mod pending;
 mod people;
 mod refresh;
 mod reminders;

@@ -18,7 +18,15 @@ import { hostThat } from '../testing/host';
  *  `moveActions.parity.test.ts`). */
 const PHONE_NOTICE = '../../mobile/src/state/pendingNotice';
 
-const NOTHING: PendingLeft = { waiting: [], questions: [], failed: [], signIn: [], goesNow: false };
+type Counts = Omit<PendingLeft, 'forYou'>;
+const NOTHING: Counts = { waiting: [], questions: [], failed: [], signIn: [], goesNow: false };
+/** What is left as the host says it: of what needs you, how many stand where. */
+const said = (left: Counts): PendingLeft => ({
+  ...left,
+  forYou: (['questions', 'failed', 'signIn'] as const)
+    .filter((where) => left[where].length > 0)
+    .map((where) => ({ words: `${where} ${left[where].length}.` })),
+});
 
 const h = vi.hoisted(() => ({
   os: 'ios',
@@ -37,7 +45,7 @@ const h = vi.hoisted(() => ({
   sheet: false,
   /** How often background time is held. */
   held: 0,
-  left: {} as unknown,
+  left: {} as Counts,
   /** What the module and the system were asked, in order. */
   calls: [] as string[],
   /** The notification the system shows. */
@@ -183,9 +191,9 @@ beforeEach(async () => {
         h.calls.push(`send ${within_ms}`);
         expect(h.held, 'iOS stops an app without it').toBeGreaterThan(0);
         await h.sending;
-        return h.left;
+        return said(h.left);
       },
-      pending_left: () => h.left,
+      pending_left: () => said(h.left),
     }),
   );
   module = await import(PHONE_NOTICE);
@@ -212,7 +220,7 @@ describe('an iPhone that is left', () => {
     expect(h.calls).toEqual(['send 20000', 'notify']);
     expect(h.shown).toMatchObject({
       title: 'title',
-      body: 'status.failed 1 left 2',
+      body: 'failed 1. left 2',
       loud: true,
     });
     expect(h.shown?.data).toEqual({ kind: 'pending_changes' });
@@ -284,7 +292,7 @@ describe('an iPhone that is left', () => {
     expect(h.calls).toEqual([]);
     h.left = { ...NOTHING, waiting: ['a'], questions: ['b'] };
     await module.noticePendingAfterRound();
-    expect(h.shown).toMatchObject({ body: 'status.question 1 left 1', loud: true });
+    expect(h.shown).toMatchObject({ body: 'questions 1. left 1', loud: true });
     h.left = NOTHING;
     await module.noticePendingAfterRound();
     expect(h.shown).toBeNull();
@@ -295,10 +303,10 @@ describe('an iPhone that is left', () => {
     await goes('background');
     h.left = { ...NOTHING, waiting: ['b', 'c'], failed: ['a'] };
     await module.noticePendingAfterRound();
-    expect(h.shown).toMatchObject({ body: 'status.failed 1 left 2', loud: true });
+    expect(h.shown).toMatchObject({ body: 'failed 1. left 2', loud: true });
     h.left = { ...NOTHING, waiting: ['c'], failed: ['a'], signIn: ['b'] };
     await module.noticePendingAfterRound();
-    expect(h.shown).toMatchObject({ body: 'status.failed 1 status.signIn 1 left 1', loud: true });
+    expect(h.shown).toMatchObject({ body: 'failed 1. signIn 1. left 1', loud: true });
   });
 
   it('puts right without a sound what it said once part of it arrived', async () => {
@@ -333,7 +341,7 @@ describe('an iPhone that is left', () => {
     await goes('background');
     arrive();
     await settled();
-    expect(h.shown).toMatchObject({ body: 'status.failed 1' });
+    expect(h.shown).toMatchObject({ body: 'failed 1.' });
     expect(h.calls).not.toContain('dismiss');
   });
 
@@ -344,7 +352,7 @@ describe('an iPhone that is left', () => {
     await goes('active');
     expect(h.shown).toBeNull();
     await goes('background');
-    expect(h.shown).toMatchObject({ body: 'status.failed 1', loud: false });
+    expect(h.shown).toMatchObject({ body: 'failed 1.', loud: false });
   });
 
   it('stands until Aperio is unlocked', async () => {
@@ -352,7 +360,7 @@ describe('an iPhone that is left', () => {
     await goes('background');
     await locks(true);
     await goes('active');
-    expect(h.shown).toMatchObject({ body: 'status.failed 1' });
+    expect(h.shown).toMatchObject({ body: 'failed 1.' });
     await locks(false);
     expect(h.shown).toBeNull();
   });
@@ -379,7 +387,7 @@ describe('an Android phone that is left', () => {
   it('says what it cannot send before you signed in again', async () => {
     h.left = { ...NOTHING, waiting: ['b'], signIn: ['a'], goesNow: true };
     await goes('background');
-    expect(h.shown).toMatchObject({ body: 'status.signIn 1', loud: true });
+    expect(h.shown).toMatchObject({ body: 'signIn 1.', loud: true });
   });
 
   it('is not left where the system asks for its code', async () => {
@@ -407,7 +415,7 @@ describe('an Android phone that is left', () => {
       'channel pending-changes',
       'notify',
     ]);
-    expect(h.shown).toMatchObject({ body: 'status.failed 2', loud: true });
+    expect(h.shown).toMatchObject({ body: 'failed 2.', loud: true });
     h.changed();
     await settled();
     expect(h.calls.slice(6)).toEqual(['plan']);
@@ -422,7 +430,7 @@ describe('an Android phone that is left', () => {
     expect(h.shown).toBeNull();
     h.left = { ...NOTHING, failed: ['a'] };
     await module.noticePendingAfterRound();
-    expect(h.shown).toMatchObject({ body: 'status.failed 1', loud: true });
+    expect(h.shown).toMatchObject({ body: 'failed 1.', loud: true });
   });
 
   it('says nothing while it is in front', async () => {

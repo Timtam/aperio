@@ -244,8 +244,8 @@ Siehe DESIGN §4.2.
     - [x] 2-8: Backlog-Spalte, Tag einer Aufgabe, Verfügbarkeit der Gäste,
       Farbe von Terminen, Aufgaben, Kalendern und Listen, Namen der
       Adressbücher vom Adapter, Kontaktliste nach Adressbuch.
-    - [ ] Gruppendialog, Uhr der Erinnerungen, Einstellungen,
-      Ausstehende Änderungen, Seitenleiste.
+    - [x] 2-9: Gruppendialog, Ausstehende Änderungen, Wiederholung in Worten.
+    - [ ] Uhr der Erinnerungen, Einstellungen, Seitenleiste.
   - [ ] Stufe 3: Schreiben.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.

@@ -76,11 +76,8 @@ const invokeMock = vi.hoisted(() =>
         return Promise.resolve(CALDAV_SPEC);
       case 'get_user_pref':
         return Promise.resolve(null);
-      case 'pending_changes':
-        return Promise.resolve({
-          accounts: [],
-          changes: [aChange({ account_id: 'acc-1' })],
-        });
+      case 'account_removal_question':
+        return Promise.resolve([{ words: 'Dort fehlt noch 1 Änderung.' }]);
       default:
         return Promise.resolve(null);
     }
@@ -111,7 +108,6 @@ vi.mock('../state/useRefreshErrors', () => ({
 }));
 
 import { AccountsPanel } from './AccountsPanel';
-import { aChange } from '../testing/pendingChanges';
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -185,6 +181,6 @@ describe('AccountsPanel delete', () => {
       fireEvent.keyDown(list, { key: 'Delete' });
     });
     const question = await screen.findByRole('dialog', { name: 'Konto entfernen' });
-    expect(question.textContent).toMatch(/Dort ist noch 1 Änderung nicht angekommen\./);
+    expect(question.textContent).toContain('Dort fehlt noch 1 Änderung.');
   });
 });

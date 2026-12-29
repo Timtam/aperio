@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Calendar, CalendarEvent } from '../../api/types';
-import { anEvent } from '../../testing/pendingChanges';
+import { anEvent } from '../../testing/items';
 import { asks, removed } from '../../testing/removals';
 
 /** An event deleted in a view, or dragged while its provider cannot be reached: the view

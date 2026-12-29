@@ -607,11 +607,10 @@ pro Kachel, und auf dem Telefon wäre jede Frage eine Überfahrt über die nativ
 Brücke für ein Wort, das sich zur Laufzeit nie ändert. Dazu zählt der Kern den
 Fortschritt der Unteraufgaben für alle Eltern einer Liste in einer Überfahrt.
 Ebenso die Wiederholung in Worten (84a): `cal_core::recurrence_summary`
-antwortet mit Schlüsseln und Werten — „jeden“ plus eine Wochentagsliste, ein
-Ende als Anzahl oder als Tag —, und `shared/recurrenceSummary.ts` setzt daraus
-den Satz in der Sprache des Lesers, mit den Wochentags- und Monatsnamen der
-Plattform. Eine Regel, die der Kern nicht in Worte fassen kann, sagt das
-(`Undescribed` mit dem Grund und der Häufigkeit); geraten wird nichts.
+antwortet mit einer Meldung (`Message`) aus Schlüsseln und Werten — „jeden“
+plus eine Liste von Wochentagen, ein Ende als Anzahl oder als Tag —, die
+`shared/say.ts` in der Sprache des Lesers sagt. Eine Regel, die der Kern nicht
+in Worte fassen kann, sagt das samt ihrer Häufigkeit; geraten wird nichts.
 
 Die Glyphen (○ ◐ ● ⊘, `!`/`★`) bleiben pro Oberfläche, genauso jede mit `t`
 gebaute Endung: das ist die Entscheidung vom 2026-09-09, ein E-Ink-Gerät will

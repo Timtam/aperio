@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
-import { hostTold, installHost } from '@aperio/shared';
+import { hostTold, installHost, type ToldNews } from '@aperio/shared';
 
 import { hostThat } from '../testing/host';
+import { words } from '../testing/removals';
 
 /**
  * The phone says once what became of the changes that waited
@@ -23,8 +24,13 @@ const h = vi.hoisted(() => ({
   toApp: (() => {}) as () => void,
   watching: 0,
   locked: false,
-  news: [] as unknown[],
+  /** What came since it was last asked for, a sentence each. */
+  news: [] as string[],
+  refused: [] as string[],
+  over: [] as string[],
   asked: 0,
+  /** What it was told that was requested. */
+  requested: [] as unknown[],
   said: [] as [string, unknown][],
   alerts: [] as string[],
   /** Nothing can be stored any more. */
@@ -59,14 +65,7 @@ const phone = vi.hoisted(() => ({
 }));
 vi.mock('react-native', phone.reactNative);
 vi.mock('../../mobile/node_modules/react-native', phone.reactNative);
-vi.mock('../../mobile/i18n', () => ({
-  default: {
-    t: (key: string, values?: { title?: string; count?: number }) =>
-      [key.replace('pendingChanges.news.', ''), values?.title ?? values?.count]
-        .filter((part) => part != null)
-        .join(' '),
-  },
-}));
+vi.mock('../../mobile/i18n', () => ({ default: { t: (key: string) => key, language: 'de' } }));
 vi.mock('../../mobile/modules/cal-ffi', () => ({
   default: {},
 }));
@@ -88,18 +87,6 @@ const storage = vi.hoisted(() => () => {
 });
 vi.mock('@react-native-async-storage/async-storage', storage);
 
-const news = (state: string, title: string) => ({
-  id: title,
-  item: title,
-  account_id: 'google',
-  account_name: null,
-  kind: 'edit_task',
-  state,
-  title,
-  occurrence: null,
-  reason: null,
-  back: [],
-});
 /** The host tells that the list is another. */
 const changed = () => hostTold({ kind: 'pending_changes' });
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
@@ -113,9 +100,15 @@ async function start() {
 beforeEach(() => {
   installHost(
     hostThat({
-      pending_news: () => {
+      pending_news: ({ requested }): ToldNews => {
         h.asked += 1;
-        return h.news.splice(0);
+        h.requested = requested;
+        return {
+          said: h.news.splice(0).flatMap(words),
+          urgent: false,
+          refused_requests: h.refused.splice(0).map((item) => ({ item, said: words(`${item} ging nicht.`) })),
+          requests_over: h.over.splice(0),
+        };
       },
     }),
   );
@@ -126,7 +119,8 @@ afterEach(async () => {
   for (const [text] of h.said) h.finished(text);
   await pass(0);
   vi.useRealTimers();
-  Object.assign(h, { locked: false, news: [], asked: 0, said: [], alerts: [], watching: 0, full: false });
+  Object.assign(h, { locked: false, asked: 0, watching: 0, full: false });
+  Object.assign(h, { news: [], refused: [], over: [], requested: [], said: [], alerts: [] });
   h.app.currentState = 'active';
 });
 
@@ -138,58 +132,47 @@ describe('the news of the changes that waited, on the phone', () => {
     noteRequest('event', { id: 'Zahnarzt', pending: 'not_sent' });
     noteRequest('task', { id: 'Milch', pending: 'not_saved' });
     noteRequest('task', { id: 'Brot', pending: 'not_sent' });
+    // It arrived at once: nothing becomes of it any more.
     noteRequest('task', { id: 'Eier' });
-    const refused = (title: string) => ({
-      ...news('refused', title),
-      reason: { class: 'forbidden', refusal: 'server-refused' },
-    });
-    h.news.push(refused('Milch'), refused('Eier'), news('landed', 'Brot'));
+    h.news.push('Brot ist da.');
+    Object.assign(h, { refused: ['Milch'], over: ['Milch', 'Brot'] });
     await start();
     await pass(2_000);
+    expect(h.requested).toEqual([
+      { item: 'Zahnarzt', of: 'event' },
+      { item: 'Milch', of: 'task' },
+      { item: 'Brot', of: 'task' },
+    ]);
     // Everything else is said as ever, and heard whole before the alert opens.
-    const text = 'refused.edit Eier landed.edit Brot where';
-    expect(h.said.map(([said]) => said)).toEqual([text]);
+    expect(h.said.map(([said]) => said)).toEqual(['Brot ist da.']);
     expect(h.alerts).toEqual([]);
-    h.finished(text);
+    h.finished('Brot ist da.');
     await pass(0);
-    expect(h.alerts).toEqual(['mobile.spoken.task.failed Milch where']);
+    expect(h.alerts).toEqual(['Milch ging nicht.']);
 
-    // What waited is said when it is turned away, and only then.
-    h.news.push(refused('Zahnarzt'), refused('Brot'));
-    changed();
-    await pass(2_000);
-    expect(h.said.at(-1)?.[0]).toBe('refused.edit Brot where');
-    h.finished('refused.edit Brot where');
-    await pass(0);
-    expect(h.alerts[1]).toBe('mobile.spoken.event.failed Zahnarzt where');
-
-    // Its list is gone: not the new task is what the provider does not find. Where nothing
-    // can be kept for an alert it is said.
-    noteRequest('task', { id: 'Tee', pending: 'not_sent' });
-    noteRequest('task', { id: 'Saft', pending: 'not_sent' });
-    h.news.push({ ...refused('Tee'), reason: { class: 'not_found', refusal: null } });
-    changed();
-    await pass(2_000);
-    expect(h.alerts[2]).toBe('refused.gone.create Tee where');
+    // What is over is not asked about again. Where nothing can be kept for an alert, it is
+    // said, before the rest.
     h.full = true;
-    h.news.push(refused('Saft'));
+    h.news.push('Tee ist da.');
+    Object.assign(h, { refused: ['Zahnarzt'], over: ['Zahnarzt'] });
     changed();
     await pass(2_000);
-    expect(h.said.at(-1)?.[0]).toBe('refused.edit Saft where');
-    expect(h.alerts).toHaveLength(3);
+    expect(h.requested).toEqual([{ item: 'Zahnarzt', of: 'event' }]);
+    expect(h.said.at(-1)?.[0]).toBe('Zahnarzt ging nicht. Tee ist da.');
+    expect(h.alerts).toHaveLength(1);
   });
 
   it('collects what arrives one after the other, queued behind what is being said', async () => {
     const hook = await start();
     await pass(2_000);
     expect(h.said).toEqual([]);
-    h.news.push(news('landed', 'Milch'));
+    h.news.push('Milch ist da.');
     changed();
     await pass(1_000);
-    h.news.push(news('landed', 'Brot'));
+    h.news.push('Brot ist da.');
     changed();
     await pass(2_000);
-    expect(h.said).toEqual([['landed.many 2', { queue: true }]]);
+    expect(h.said).toEqual([['Milch ist da. Brot ist da.', { queue: true }]]);
     hook.unmount();
     expect(h.watching).toBe(0);
     const { asked } = h;
@@ -205,10 +188,10 @@ describe('the news of the changes that waited, on the phone', () => {
     const over = vi.fn();
     await whenNothingHeld().then(over);
     expect(over).toHaveBeenCalledTimes(1);
-    h.news.push(news('landed', 'Milch'));
+    h.news.push('Milch ist da.');
     await start();
     await pass(2_000);
-    const text = 'landed.edit Milch';
+    const text = 'Milch ist da.';
     expect(h.said).toEqual([[text, { queue: true }]]);
     announceAround('Refreshed.');
     expect(h.said.at(-1)).toEqual(['Refreshed.', { queue: true }]);
@@ -224,7 +207,7 @@ describe('the news of the changes that waited, on the phone', () => {
 
   it('waits while the app is in the background', async () => {
     h.app.currentState = 'background';
-    h.news.push(news('question', 'Milch'));
+    h.news.push('Milch fragt.');
     await start();
     changed();
     await pass(2_000);
@@ -233,18 +216,18 @@ describe('the news of the changes that waited, on the phone', () => {
     h.app.currentState = 'active';
     h.toApp();
     await pass(2_000);
-    expect(h.said).toEqual([['question.edit Milch where', { queue: true }]]);
+    expect(h.said).toEqual([['Milch fragt.', { queue: true }]]);
   });
 
   it('waits behind the lock, which would let titles through', async () => {
     h.locked = true;
-    h.news.push(news('refused', 'Milch'));
+    h.news.push('Milch ging nicht.');
     const hook = await start();
     await pass(2_000);
     expect(h.asked).toBe(0);
     h.locked = false;
     hook.rerender();
     await pass(2_000);
-    expect(h.said).toEqual([['refused.edit Milch where', { queue: true }]]);
+    expect(h.said).toEqual([['Milch ging nicht.', { queue: true }]]);
   });
 });

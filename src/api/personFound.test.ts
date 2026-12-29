@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { currentUserMemo, installHost } from '@aperio/shared';
 import type { StatusesWritten } from '@aperio/shared';
 
-import { aTask } from '../testing/pendingChanges';
+import { aTask } from '../testing/items';
 import { taskStands } from '../testing/taskEdit';
 import { statusTaken, subtaskStands, TASK_GONE, written } from '../testing/taskStatus';
 

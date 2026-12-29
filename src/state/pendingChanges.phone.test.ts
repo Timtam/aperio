@@ -1,17 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { PendingChange, PendingChanges } from '@aperio/shared';
+import type { PendingEntry, PendingList } from '@aperio/shared';
 import { isReordered, pendingFocusAfter } from '../../mobile/src/state/pendingFocus';
 import { hostThat } from '../testing/host';
-import { aChange } from '../testing/pendingChanges';
+import { anEntry, landed, listOf as listWith } from '../testing/pendingChanges';
 
 /** The phone's side of the pending changes that is no screen: the one list the
  *  whole app reads, and where the focus goes after a button did something. */
 
 const native = vi.hoisted(() => ({
-  answers: [] as (() => Promise<PendingChanges>)[],
+  answers: [] as (() => Promise<PendingList>)[],
 }));
-vi.mock('../../mobile/modules/cal-ffi', () => ({ default: {} }));
+vi.mock('../../mobile/i18n', () => ({ default: { language: 'de' } }));
 
 // By a path the type checker does not follow: the phone's packages are not
 // installed where it runs over the desktop.
@@ -19,15 +19,15 @@ const PHONE = '../../mobile/src/state/pendingChanges';
 interface PhoneStore {
   reloadPendingChanges: () => Promise<void>;
   watchPendingChanges: () => () => void;
-  pendingListNow: () => PendingChanges | null;
-  usePendingChanges: () => { list: PendingChanges | null };
+  pendingListNow: () => PendingList | null;
+  usePendingChanges: () => { list: PendingList | null };
 }
 
-const listOf = (...ids: string[]): PendingChanges => ({
-  accounts: [],
-  changes: ids.map((id) => aChange({ id })),
-});
-const answer = (list: PendingChanges) => () => Promise.resolve(list);
+const entries = (...ids: string[]): PendingEntry[] => ids.map((id) => anEntry({ id }));
+const listOf = (...ids: string[]): PendingList => listWith(...entries(...ids));
+const idsOf = (list: PendingList | null) =>
+  list?.groups.flatMap((group) => group.entries.map(({ id }) => id));
+const answer = (list: PendingList) => () => Promise.resolve(list);
 
 describe('the list the app holds', () => {
   let store: PhoneStore;
@@ -43,7 +43,7 @@ describe('the list the app holds', () => {
     store = (await import(/* @vite-ignore */ PHONE)) as PhoneStore;
     const { renderHook } = await import('@testing-library/react');
     const seen = renderHook(() => store.usePendingChanges());
-    ids = () => seen.result.current.list?.changes.map(({ id }) => id) ?? null;
+    ids = () => idsOf(seen.result.current.list) ?? null;
   });
   const settled = async (work: () => Promise<unknown> | void) => {
     const { act } = await import('@testing-library/react');
@@ -68,7 +68,7 @@ describe('the list the app holds', () => {
   });
 
   it('keeps the newer answer when an older read ends later', async () => {
-    let late: (value: PendingChanges) => void = () => {};
+    let late: (value: PendingList) => void = () => {};
     native.answers = [() => new Promise((resolve) => (late = resolve)), answer(listOf('new'))];
     await settled(async () => {
       const older = store.reloadPendingChanges();
@@ -80,12 +80,12 @@ describe('the list the app holds', () => {
   });
 
   it('is there once a read is over, also one that a later read overtook', async () => {
-    let late: (value: PendingChanges) => void = () => {};
+    let late: (value: PendingList) => void = () => {};
     native.answers = [answer(listOf('old')), () => new Promise((resolve) => (late = resolve))];
     let there: (string[] | undefined)[] = [];
     await settled(async () => {
       const older = store.reloadPendingChanges().then(() => {
-        there = [store.pendingListNow()?.changes.map(({ id }) => id)];
+        there = [idsOf(store.pendingListNow())];
       });
       const newer = store.reloadPendingChanges();
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -105,15 +105,13 @@ describe('the list the app holds', () => {
 });
 
 describe('where the focus goes', () => {
-  const after = (...ids: string[]) => ids.map((id) => aChange({ id }));
-
   it('stays while the button is there, else goes onto the entry', () => {
-    const focus = (now: PendingChange[], moved = false) =>
+    const focus = (now: PendingEntry[], moved = false) =>
       pendingFocusAfter(['a'], now, 'a', 'retry', moved);
-    expect(focus(after('a'))).toEqual({ to: 'stay' });
-    expect(focus([aChange({ id: 'a', state: 'landed' })])).toEqual({ to: 'entry', id: 'a' });
+    expect(focus(entries('a'))).toEqual({ to: 'stay' });
+    expect(focus([landed({ id: 'a' })])).toEqual({ to: 'entry', id: 'a' });
     // The button is there, but was taken out with its entry and put in again.
-    expect(focus(after('a'), true)).toEqual({ to: 'entry', id: 'a' });
+    expect(focus(entries('a'), true)).toEqual({ to: 'entry', id: 'a' });
   });
 
   it('knows an entry that changed its place, and not one that came or went', () => {
@@ -126,11 +124,11 @@ describe('where the focus goes', () => {
   it('goes to the entry after the one that went, else before it', () => {
     const before = ['a', 'b', 'c'];
     const to = (id: string) => ({ to: 'entry', id });
-    expect(pendingFocusAfter(before, after('a', 'c'), 'b', 'discard', false)).toEqual(to('c'));
-    expect(pendingFocusAfter(before, after('a', 'b'), 'c', 'discard', false)).toEqual(to('b'));
-    expect(pendingFocusAfter(before, after('a'), 'b', 'discard', false)).toEqual(to('a'));
+    expect(pendingFocusAfter(before, entries('a', 'c'), 'b', 'discard', false)).toEqual(to('c'));
+    expect(pendingFocusAfter(before, entries('a', 'b'), 'c', 'discard', false)).toEqual(to('b'));
+    expect(pendingFocusAfter(before, entries('a'), 'b', 'discard', false)).toEqual(to('a'));
     // Everything it knew is gone, and something new is there.
-    expect(pendingFocusAfter(before, after('d'), 'b', 'discard', false)).toEqual(to('d'));
+    expect(pendingFocusAfter(before, entries('d'), 'b', 'discard', false)).toEqual(to('d'));
     expect(pendingFocusAfter(before, [], 'b', 'discard', false)).toEqual({ to: 'start' });
   });
 });

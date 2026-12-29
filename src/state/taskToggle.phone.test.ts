@@ -9,13 +9,8 @@ import { statusTaken } from '../testing/taskStatus';
  * its module runs here.
  */
 
-const { changeTaskStatus, pendingChanges } = vi.hoisted(() => ({
-  changeTaskStatus: vi.fn(),
-  pendingChanges: vi.fn(async () => ({ accounts: [], changes: [] })),
-}));
+const { changeTaskStatus } = vi.hoisted(() => ({ changeTaskStatus: vi.fn() }));
 vi.mock('../../mobile/src/api/client', () => ({ changeTaskStatus }));
-vi.mock('../../mobile/src/api/accounts', () => ({ listAccounts: async () => [] }));
-vi.mock('../../mobile/src/api/pendingChanges', () => ({ pendingChanges }));
 vi.mock('../../mobile/src/api/logs', () => ({ logLine: async () => undefined }));
 
 /** Through a path the type checker does not follow (see
@@ -29,7 +24,6 @@ const BUSY = coreError(Facts.busy());
 // Braces: a function returned from beforeEach runs as its teardown.
 beforeEach(() => {
   changeTaskStatus.mockReset();
-  pendingChanges.mockClear();
 });
 
 describe('a status pressed on the phone', () => {

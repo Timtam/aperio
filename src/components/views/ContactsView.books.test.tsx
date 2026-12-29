@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { ContactListRow } from '../../api/types';
 import { aBook } from '../../testing/contactBooks';
-import { aContact } from '../../testing/pendingChanges';
+import { aContact } from '../../testing/items';
 import { ContactsView } from './ContactsView';
 
 /** Which books the contacts view asks for, and what it shows of them. */

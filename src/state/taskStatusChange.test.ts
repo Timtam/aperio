@@ -12,7 +12,7 @@ import type { StatusChanged, StatusPress, Task } from '@aperio/shared';
 import i18n from '../i18n';
 import { Facts } from '../testing/coreErrors';
 import { hostThat } from '../testing/host';
-import { aTask } from '../testing/pendingChanges';
+import { aTask } from '../testing/items';
 import { statusNotTaken, statusTaken, TASK_GONE, written } from '../testing/taskStatus';
 import { waitingHost } from '../testing/waiting';
 

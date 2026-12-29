@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { deletedOrWaiting, installHost, withWaiting } from '@aperio/shared';
 import i18n from '../i18n';
 import { hostThat } from '../testing/host';
-import { aContact, anEvent, aTask } from '../testing/pendingChanges';
+import { aContact, anEvent, aTask } from '../testing/items';
 import { words } from '../testing/removals';
 
 /** What an action says once a save of it waits: the sentence is the core's

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Calendar, CalendarEvent } from '../api/types';
-import { anEvent } from '../testing/pendingChanges';
+import { anEvent } from '../testing/items';
 import { asks, refused, removed } from '../testing/removals';
 
 /** Deleting from the editor: the core asks and deletes, the editor shows its questions and

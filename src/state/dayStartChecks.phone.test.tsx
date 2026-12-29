@@ -142,10 +142,6 @@ vi.mock('../../mobile/src/api/client', () => ({
   },
 }));
 vi.mock('../../mobile/src/api/logs', () => ({ logLine: () => Promise.resolve() }));
-vi.mock('../../mobile/src/api/accounts', () => ({ listAccounts: () => Promise.resolve([]) }));
-vi.mock('../../mobile/src/api/pendingChanges', () => ({
-  pendingChanges: () => Promise.resolve({ accounts: [], changes: [] }),
-}));
 vi.mock('../../mobile/src/navigation/navigationRef', () => ({
   navigationRef: {
     isReady: () => true,

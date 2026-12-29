@@ -29,6 +29,8 @@ tracing.workspace = true
 
 [dev-dependencies]
 async-trait.workspace = true
+# What the core answers, in words.
+cal-core = { workspace = true, features = ["test-support"] }
 # The tests open a host as the phone does, with every bundled adapter. The
 # crate itself links none: the frontend hands over a filled `PluginManager`.
 host-plugins = { workspace = true, features = ["static"] }

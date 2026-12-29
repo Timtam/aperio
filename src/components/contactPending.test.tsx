@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 
 import type { Contact, ContactListRow } from '../api/types';
 import { aBook } from '../testing/contactBooks';
-import { aContact } from '../testing/pendingChanges';
+import { aContact } from '../testing/items';
 
 /** A contact whose change has not reached its provider: what its row and its
  *  editor say, and what a save or a deletion that waits does. */

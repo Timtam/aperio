@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
-import { anEvent } from '../testing/pendingChanges';
+import { anEvent } from '../testing/items';
 
 /** The event editor where the provider cannot be reached: a change of the whole
  *  event and its deletion wait, and the editor says so. A save that something is

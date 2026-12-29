@@ -19,7 +19,7 @@ Früher entschieden und weiter gültig: `cal-core` ist der Kern für alles, was 
 
 Vermessen am 2026-12-28 (sechs Kartierungen, jede gegengeprüft):
 
-- **Lesen:** das Ausrollen von Serien (`shared/recurrence.ts` mit rrule.js; seit 2-1 `cal_core::expansion`), das Kalenderfenster mit Gruppen und Dubletten (seit 2-2 `cal_core::calendar_window`), Farben, Sichtbarkeit und Auswahl, die Zeitpläne für Abgleich und Erinnerungen am Desktop (`src-tauri`), die Seitenleiste, die Stundenraster-Rechnung.
+- **Lesen:** das Ausrollen von Serien (`shared/recurrence.ts` mit rrule.js; seit 2-1 `cal_core::expansion`), das Kalenderfenster mit Gruppen und Dubletten (seit 2-2 `cal_core::calendar_window`), Farben, Sichtbarkeit und Auswahl, die Zeitpläne für Abgleich und Erinnerungen am Desktop (`src-tauri`), die Seitenleiste, die Stundenraster-Rechnung, die Gruppen (`cal_core::grouping`) und die Sätze zu ausstehenden Änderungen (`host_core::pending_words`).
 - **Schreiben:** die Abläufe von Speichern, Teilen einer Serie, Verschieben, Kopieren, Löschen, Gruppen-Übertrag, Import und Tagesstart, samt ihren Rückfragen und Fehlersätzen. Desktop und Handy haben sie je einmal gebaut.
 - **Formulare:** Aufgabe, Termin, Kontakt, Konto.
 - **Der Host des Handys** steckte in `cal-ffi`, der des Desktops in `src-tauri/src/commands`. Beide riefen `host-core`, jeder mit eigener Verdrahtung.
@@ -112,6 +112,18 @@ Für Flächen außerhalb der Ansichten antwortet der Kern fertig: `upcoming_item
 - `task_day_words` nennt den einen Tag einer Aufgabe, der heute zählt: erledigt am, taucht auf, geplant, fällig oder ohne Datum.
 - `check_availability` sagt je Gast, ob er frei ist, und in einem Satz, wie es insgesamt steht. Konnte die Frage nicht beantwortet werden, ist das ein Fehler mit Grund, nie „alle frei“.
 - Eine Kalenderwoche trägt ihren Namen (`CalendarWeek::name`) und ihr Kürzel (`label`) als Meldung.
+
+### 3.12 Gruppen von Terminen
+
+`grouping` beantwortet den ganzen Dialog zu einem Termin: seine Gruppe, was der Tag sonst zeigt und was davon dazugehören könnte. `group_with`, `leave_group` und `decline_group_suggestion` schreiben und sagen, was geworden ist. Ob zwei Termine gleich aussehen und zusammengelegt werden könnten, steht schon im Kalenderfenster (`WindowDay::look_alike`, höchstens ein Paar je Tag).
+
+### 3.13 Ausstehende Änderungen
+
+`pending_changes` liefert die ganze Liste fertig: nach Konten geordnet, je Eintrag Name, was er tut, wo er steht, was er ändert, und was du mit ihm tun kannst, samt den Namen der Knöpfe. Die Regel steht in `host_core::pending_words`; sie liest dafür auch, wie Listen, Abschnitte und Farben heißen.
+
+- Ein Knopf bekommt als Antwort den Satz, der danach gesagt wird. Ist die Änderung inzwischen fort oder unterwegs, sagt er das.
+- `pending_news` fasst zusammen, was seit dem letzten Mal neu ist, jede Änderung einmal. Was über Siri verlangt und abgelehnt wurde, kommt gesondert: Das Handy zeigt es in einem Fenster.
+- Die Marken an Aufgaben, Kontakten und Terminen (Zeichen und Zusatz zum Namen) bleiben bei der Oberfläche.
 
 ## 4. Stufen
 

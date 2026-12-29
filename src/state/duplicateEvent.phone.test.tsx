@@ -18,7 +18,6 @@ const PHONE_LISTS = '../../mobile/src/state/afterWrite';
 
 const phone = vi.hoisted(() => ({
   alert: vi.fn(),
-  waiting: [] as unknown[],
   getEventById: vi.fn(),
   getWholeSeries: vi.fn(),
   createEvent: vi.fn(),
@@ -45,12 +44,6 @@ vi.mock('../../mobile/src/state/whenAlertCanShow', () => ({
   whenAlertCanShow: () => phone.inFront(),
 }));
 vi.mock('../../mobile/src/api/client', () => ({ updateTask: vi.fn() }));
-vi.mock('../../mobile/src/api/accounts', () => ({
-  listAccounts: () => Promise.resolve([{ id: 'google', display_name: 'Google' }]),
-}));
-vi.mock('../../mobile/src/api/pendingChanges', () => ({
-  pendingChanges: () => Promise.resolve({ accounts: [], changes: phone.waiting }),
-}));
 
 const PLUGIN = vi.hoisted(() => ({ type: '3rdParty', init: () => {} }));
 
@@ -139,7 +132,6 @@ function onItsWay() {
 describe('useDuplicateEvent (phone)', () => {
   beforeEach(() => {
     german.t = i18n.getFixedT('de') as unknown as typeof german.t;
-    phone.waiting = [];
     phone.inFront = () => Promise.resolve(false);
     phone.getEventById.mockResolvedValue(SERIES);
     phone.getWholeSeries.mockResolvedValue({ series: SERIES, rows: [CHANGED] });
