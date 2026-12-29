@@ -11,14 +11,14 @@ use super::*;
 use crate::event_removal::{EventRemoval, EventRemoved, OfferedMail};
 
 /// "ev-1" of "cal-a", at that hour of that day of August.
-fn august(day: u32, hour: u32) -> DateTime<Utc> {
+pub(super) fn august(day: u32, hour: u32) -> DateTime<Utc> {
     format!("2026-08-{day:02}T{hour:02}:00:00Z")
         .parse()
         .unwrap()
 }
 
 /// "ev-1", every Monday of August from the 3rd on.
-fn mondays() -> Event {
+pub(super) fn mondays() -> Event {
     Event {
         recurrence: Some(EventRecurrence {
             rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
@@ -29,7 +29,7 @@ fn mondays() -> Event {
 }
 
 /// The date of [`mondays`] on that day as a row of its own.
-fn row_of(day: u32) -> Event {
+pub(super) fn row_of(day: u32) -> Event {
     Event {
         id: override_id("ev-1", august(day, 8)),
         start: august(day, 10),
@@ -68,17 +68,17 @@ fn removal(day: Option<u32>) -> EventRemoval {
     }
 }
 
-/// What a deletion that went through left behind.
-fn done(step: Step<EventRemoved>) -> EventRemoved {
+/// What it answers once it went through.
+pub(super) fn done<T: std::fmt::Debug>(step: Step<T>) -> T {
     match step {
-        Step::Done(removed) => removed,
+        Step::Done(answer) => answer,
         step => panic!("it is not through: {step:?}"),
     }
 }
 
 impl Office {
     /// An office whose "cal-a" has `rows`.
-    fn holding(rows: &[Event], provider: Provider) -> Self {
+    pub(super) fn holding(rows: &[Event], provider: Provider) -> Self {
         let office = Self::new(provider, Rooms::default());
         let kept = office.store.cache.replace_calendar_events(
             ACC,

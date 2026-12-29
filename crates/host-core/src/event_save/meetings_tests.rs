@@ -16,6 +16,8 @@ use crate::operations::PendingChange;
 use crate::reads::ReadHost;
 use crate::write_fixture::NoViews;
 
+#[path = "anew_tests.rs"]
+mod anew;
 #[path = "meeting_deletion_tests.rs"]
 mod deletion;
 #[path = "meeting_follows_tests.rs"]

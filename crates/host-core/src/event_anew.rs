@@ -345,7 +345,7 @@ fn between(calendars: Vec<CalendarRow>, bring: &EventToBring) -> Result<Option<B
         _ => {}
     }
     let into = find(into)?;
-    if into.inner.read_only {
+    if bring.way == Way::Move && into.inner.read_only {
         let refused = key("views.readOnlyCalendar.dropRefused").with("title", title);
         return Err(told(refused.with("calendar", into.inner.name.as_str())));
     }
