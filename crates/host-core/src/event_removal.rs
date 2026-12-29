@@ -12,7 +12,7 @@ use cal_core::message::{key, Message};
 use cal_core::operation::PendingMark;
 use cal_core::question::{Answers, Choices, Question, Step};
 use cal_core::series_split::{plan_series_split, SplitKind};
-use cal_core::{occurrence_of, override_id, Error, Event, Row};
+use cal_core::{occurrence_of, override_id, split_override_id, Error, Event, Row};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
