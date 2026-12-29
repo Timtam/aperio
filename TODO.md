@@ -3401,7 +3401,8 @@ Vorteil.
   `eventGroups` (drei Helfer sind JavaScript-Kleber um erzeugte Typen —
   Map-Schlüssel als JSON, Map-Index, Wire-Objekt aus dem Termin; dieselbe
   Begründung wie `eventKey.ts`), `planTaskDates` (liest die Uhr, formatiert)
-  und `syncConflictGroups` (Listen-Gruppierung; wenn, dann im Host).
+  und `syncConflictGroups` (Listen-Gruppierung; wenn, dann im Host — dort
+  steht sie inzwischen: `crates/host-core/src/pending_words/conflicts.rs`).
   `birthdays` braucht einen Entwurf: der Host liefert den Namen eines
   Geburtstagskalenders als Schlüssel plus Listenname statt „Birthdays – "
   (DESIGN §4.5 a), dann fallen die Schere und die Präfix-Zwillinge.

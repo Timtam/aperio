@@ -3666,7 +3666,7 @@
       "cascadeSuffix_other": "{{count}} weitere Aufgaben wurden mit aktualisiert.",
       "statusChangeFailed": "„{{title}}\" konnte nicht geändert werden: {{message}}",
       "cascadePartial_one": "{{applied}} von {{total}} weiteren Aufgaben mit aktualisiert, eine fehlgeschlagen.",
-      "cascadePartial_other": "{{applied}} von {{total}} weiteren Aufgaben mit aktualisiert, {{failed}} fehlgeschlagen."
+      "cascadePartial_other": "{{applied}} von {{total}} weiteren Aufgaben mit aktualisiert, {{count}} fehlgeschlagen."
     },
     "contacts": {
       "heading": "Kontakte",

@@ -193,8 +193,9 @@ still, und nur Neueres gewinnt.
   löschen, wird er geleert, damit kein späterer Versuch ihn noch einmal teilt;
   einen Rest, den diese App-Sitzung schon schrieb, schreibt sie nicht noch
   einmal; ein Rest nimmt keinen Namen, den der Sync-Speicher schon hat.
-  Auch `push_now`, der Push nach jeder Änderung und auf dem Handy der übliche,
-  holt `meta.json` und prüft Mindestversion und Verschlüsselung wie die Runde.
+  Auch `push_now`, das nur hochlädt (beim Verlassen der App und solange sie im
+  Hintergrund ist), holt `meta.json` und prüft Mindestversion und
+  Verschlüsselung wie die Runde.
 - **Gemerkte Längen.** Die 256 neuesten (nach Namen), nicht nach `gc_horizon`
   beschnitten: Eine noch laufende Sitzung mit altem Namen muss ihr Wachstum
   weiter zeigen. Grenze: Liegen mehr als 256 Dateien vor, ist die älteste jede
