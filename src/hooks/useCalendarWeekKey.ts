@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { calendarWeekOf, calendarWeekSentence, localDateKey } from '@aperio/shared';
+import { calendarWeekOf, localDateKey, say } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { CALENDAR_VIEWS } from '../state/calendarDay';
@@ -45,7 +45,7 @@ export function useCalendarWeekKey(): void {
         e.target.closest<HTMLElement>('[data-active-day]')?.dataset.activeDay ??
         localDateKey(anchor);
       const week = calendarWeekOf(day, weekStartsOn);
-      announce(calendarWeekSentence(t, i18n.language, week));
+      announce(say(week.sentence, t, i18n.language));
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);

@@ -12,8 +12,6 @@ import {
   type AgendaRow,
   agendaRows,
   type CalendarWeek,
-  calendarWeekLabel,
-  calendarWeekName,
   calendarWeeks,
   eventInstanceKey,
   groupBadge,
@@ -22,9 +20,9 @@ import {
   offersOf,
   pendingSuffix,
   resolveEventColor,
-  weekOpenings,
   rangeOf,
   viewDays,
+  say,
 } from '@aperio/shared';
 import { useCalendarStore } from '../../state/calendarStoreContext';
 import { useCalendarView } from '../../state/useCalendarView';
@@ -114,10 +112,12 @@ export function AgendaView() {
     if (!weekNumbers) return new Map<string, string>();
     const dayKeys = [...new Set(occurrences.map((occ) => occ.dayKey))];
     return new Map(
-      weekOpenings(dayKeys, weekStartsOn).map((answer) => [
-        answer.day,
-        calendarWeekLabel(t, answer.week),
-      ]),
+      calendarWeeks(dayKeys, weekStartsOn)
+        .filter((answer) => answer.opens)
+        .map((answer) => [
+          answer.day,
+          say(answer.week.label, t),
+        ]),
     );
   }, [occurrences, weekNumbers, weekStartsOn, t]);
   // The entry a step lands on names its week when the step crossed into
@@ -355,7 +355,7 @@ function renderOccurrences(
     const week = i === focusIndex && ctx.weekCue ? ctx.weekOf(i) : undefined;
     const ariaBase = ctx.t(week ? 'views.agenda.eventLabelWeek' : 'views.agenda.eventLabel', {
       day: ctx.fmt.format(day, 'PPPP'),
-      week: week ? calendarWeekName(ctx.t, week) : undefined,
+      week: week ? say(week.name, ctx.t) : undefined,
       title: ev.title,
       time: timeLabel,
       calendar: cal?.name ?? '—',

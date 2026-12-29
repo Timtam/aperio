@@ -10,8 +10,6 @@
         "weekYear": 2026,
         "firstDay": "2026-11-02",
         "lastDay": "2026-11-08",
-        "sameMonth": true,
-        "spansYears": false,
         "name": [
           {
             "key": "views.week.kwSpoken",
@@ -25,6 +23,53 @@
             "key": "views.week.kw",
             "slots": {
               "week": 45
+            }
+          }
+        ],
+        "range": [
+          {
+            "key": "views.week.rangeSameMonth",
+            "slots": {
+              "fromDay": 2,
+              "month": [
+                {
+                  "key": "dates.months.11",
+                  "slots": {}
+                }
+              ],
+              "toDay": 8,
+              "year": 2026
+            }
+          }
+        ],
+        "sentence": [
+          {
+            "key": "views.week.kwSentence",
+            "slots": {
+              "name": [
+                {
+                  "key": "views.week.kwSpoken",
+                  "slots": {
+                    "week": 45
+                  }
+                }
+              ],
+              "range": [
+                {
+                  "key": "views.week.rangeSameMonth",
+                  "slots": {
+                    "fromDay": 2,
+                    "month": [
+                      {
+                        "key": "dates.months.11",
+                        "slots": {}
+                      }
+                    ],
+                    "toDay": 8,
+                    "year": 2026
+                  }
+                }
+              ]
             }
           }
         ]
@@ -39,8 +84,6 @@
         "weekYear": 2020,
         "firstDay": "2020-12-28",
         "lastDay": "2021-01-03",
-        "sameMonth": false,
-        "spansYears": true,
         "name": [
           {
             "key": "views.week.kwSpokenYear",
@@ -56,6 +99,48 @@
             "slots": {
               "week": 53,
               "year": 2020
+            }
+          }
+        ],
+        "range": [
+          {
+            "key": "views.week.range",
+            "slots": {
+              "from": {
+                "date": "2020-12-28"
+              },
+              "to": {
+                "date": "2021-01-03"
+              }
+            }
+          }
+        ],
+        "sentence": [
+          {
+            "key": "views.week.kwSentence",
+            "slots": {
+              "name": [
+                {
+                  "key": "views.week.kwSpokenYear",
+                  "slots": {
+                    "week": 53,
+                    "year": 2020
+                  }
+                }
+              ],
+              "range": [
+                {
+                  "key": "views.week.range",
+                  "slots": {
+                    "from": {
+                      "date": "2020-12-28"
+                    },
+                    "to": {
+                      "date": "2021-01-03"
+                    }
+                  }
+                }
+              ]
             }
           }
         ]
@@ -70,8 +155,6 @@
         "weekYear": 2020,
         "firstDay": "2020-12-28",
         "lastDay": "2021-01-03",
-        "sameMonth": false,
-        "spansYears": true,
         "name": [
           {
             "key": "views.week.kwSpokenYear",
@@ -87,6 +170,48 @@
             "slots": {
               "week": 53,
               "year": 2020
+            }
+          }
+        ],
+        "range": [
+          {
+            "key": "views.week.range",
+            "slots": {
+              "from": {
+                "date": "2020-12-28"
+              },
+              "to": {
+                "date": "2021-01-03"
+              }
+            }
+          }
+        ],
+        "sentence": [
+          {
+            "key": "views.week.kwSentence",
+            "slots": {
+              "name": [
+                {
+                  "key": "views.week.kwSpokenYear",
+                  "slots": {
+                    "week": 53,
+                    "year": 2020
+                  }
+                }
+              ],
+              "range": [
+                {
+                  "key": "views.week.range",
+                  "slots": {
+                    "from": {
+                      "date": "2020-12-28"
+                    },
+                    "to": {
+                      "date": "2021-01-03"
+                    }
+                  }
+                }
+              ]
             }
           }
         ]
@@ -101,8 +226,6 @@
         "weekYear": 2025,
         "firstDay": "2024-12-30",
         "lastDay": "2025-01-05",
-        "sameMonth": false,
-        "spansYears": true,
         "name": [
           {
             "key": "views.week.kwSpokenYear",
@@ -118,6 +241,48 @@
             "slots": {
               "week": 1,
               "year": 2025
+            }
+          }
+        ],
+        "range": [
+          {
+            "key": "views.week.range",
+            "slots": {
+              "from": {
+                "date": "2024-12-30"
+              },
+              "to": {
+                "date": "2025-01-05"
+              }
+            }
+          }
+        ],
+        "sentence": [
+          {
+            "key": "views.week.kwSentence",
+            "slots": {
+              "name": [
+                {
+                  "key": "views.week.kwSpokenYear",
+                  "slots": {
+                    "week": 1,
+                    "year": 2025
+                  }
+                }
+              ],
+              "range": [
+                {
+                  "key": "views.week.range",
+                  "slots": {
+                    "from": {
+                      "date": "2024-12-30"
+                    },
+                    "to": {
+                      "date": "2025-01-05"
+                    }
+                  }
+                }
+              ]
             }
           }
         ]
@@ -132,8 +297,6 @@
         "weekYear": 2026,
         "firstDay": "2025-12-29",
         "lastDay": "2026-01-04",
-        "sameMonth": false,
-        "spansYears": true,
         "name": [
           {
             "key": "views.week.kwSpokenYear",
@@ -149,6 +312,48 @@
             "slots": {
               "week": 1,
               "year": 2026
+            }
+          }
+        ],
+        "range": [
+          {
+            "key": "views.week.range",
+            "slots": {
+              "from": {
+                "date": "2025-12-29"
+              },
+              "to": {
+                "date": "2026-01-04"
+              }
+            }
+          }
+        ],
+        "sentence": [
+          {
+            "key": "views.week.kwSentence",
+            "slots": {
+              "name": [
+                {
+                  "key": "views.week.kwSpokenYear",
+                  "slots": {
+                    "week": 1,
+                    "year": 2026
+                  }
+                }
+              ],
+              "range": [
+                {
+                  "key": "views.week.range",
+                  "slots": {
+                    "from": {
+                      "date": "2025-12-29"
+                    },
+                    "to": {
+                      "date": "2026-01-04"
+                    }
+                  }
+                }
+              ]
             }
           }
         ]
@@ -163,8 +368,6 @@
         "weekYear": 2026,
         "firstDay": "2026-12-28",
         "lastDay": "2027-01-03",
-        "sameMonth": false,
-        "spansYears": true,
         "name": [
           {
             "key": "views.week.kwSpokenYear",
@@ -180,6 +383,48 @@
             "slots": {
               "week": 53,
               "year": 2026
+            }
+          }
+        ],
+        "range": [
+          {
+            "key": "views.week.range",
+            "slots": {
+              "from": {
+                "date": "2026-12-28"
+              },
+              "to": {
+                "date": "2027-01-03"
+              }
+            }
+          }
+        ],
+        "sentence": [
+          {
+            "key": "views.week.kwSentence",
+            "slots": {
+              "name": [
+                {
+                  "key": "views.week.kwSpokenYear",
+                  "slots": {
+                    "week": 53,
+                    "year": 2026
+                  }
+                }
+              ],
+              "range": [
+                {
+                  "key": "views.week.range",
+                  "slots": {
+                    "from": {
+                      "date": "2026-12-28"
+                    },
+                    "to": {
+                      "date": "2027-01-03"
+                    }
+                  }
+                }
+              ]
             }
           }
         ]
@@ -194,8 +439,6 @@
         "weekYear": 2026,
         "firstDay": "2026-12-28",
         "lastDay": "2027-01-03",
-        "sameMonth": false,
-        "spansYears": true,
         "name": [
           {
             "key": "views.week.kwSpokenYear",
@@ -211,6 +454,48 @@
             "slots": {
               "week": 53,
               "year": 2026
+            }
+          }
+        ],
+        "range": [
+          {
+            "key": "views.week.range",
+            "slots": {
+              "from": {
+                "date": "2026-12-28"
+              },
+              "to": {
+                "date": "2027-01-03"
+              }
+            }
+          }
+        ],
+        "sentence": [
+          {
+            "key": "views.week.kwSentence",
+            "slots": {
+              "name": [
+                {
+                  "key": "views.week.kwSpokenYear",
+                  "slots": {
+                    "week": 53,
+                    "year": 2026
+                  }
+                }
+              ],
+              "range": [
+                {
+                  "key": "views.week.range",
+                  "slots": {
+                    "from": {
+                      "date": "2026-12-28"
+                    },
+                    "to": {
+                      "date": "2027-01-03"
+                    }
+                  }
+                }
+              ]
             }
           }
         ]
@@ -225,8 +510,6 @@
         "weekYear": 2027,
         "firstDay": "2027-01-04",
         "lastDay": "2027-01-10",
-        "sameMonth": true,
-        "spansYears": false,
         "name": [
           {
             "key": "views.week.kwSpoken",
@@ -240,6 +523,53 @@
             "key": "views.week.kw",
             "slots": {
               "week": 1
+            }
+          }
+        ],
+        "range": [
+          {
+            "key": "views.week.rangeSameMonth",
+            "slots": {
+              "fromDay": 4,
+              "month": [
+                {
+                  "key": "dates.months.1",
+                  "slots": {}
+                }
+              ],
+              "toDay": 10,
+              "year": 2027
+            }
+          }
+        ],
+        "sentence": [
+          {
+            "key": "views.week.kwSentence",
+            "slots": {
+              "name": [
+                {
+                  "key": "views.week.kwSpoken",
+                  "slots": {
+                    "week": 1
+                  }
+                }
+              ],
+              "range": [
+                {
+                  "key": "views.week.rangeSameMonth",
+                  "slots": {
+                    "fromDay": 4,
+                    "month": [
+                      {
+                        "key": "dates.months.1",
+                        "slots": {}
+                      }
+                    ],
+                    "toDay": 10,
+                    "year": 2027
+                  }
+                }
+              ]
             }
           }
         ]
@@ -254,8 +584,6 @@
         "weekYear": 2026,
         "firstDay": "2026-10-26",
         "lastDay": "2026-11-01",
-        "sameMonth": false,
-        "spansYears": false,
         "name": [
           {
             "key": "views.week.kwSpoken",
@@ -269,6 +597,47 @@
             "key": "views.week.kw",
             "slots": {
               "week": 44
+            }
+          }
+        ],
+        "range": [
+          {
+            "key": "views.week.range",
+            "slots": {
+              "from": {
+                "day": "2026-10-26"
+              },
+              "to": {
+                "date": "2026-11-01"
+              }
+            }
+          }
+        ],
+        "sentence": [
+          {
+            "key": "views.week.kwSentence",
+            "slots": {
+              "name": [
+                {
+                  "key": "views.week.kwSpoken",
+                  "slots": {
+                    "week": 44
+                  }
+                }
+              ],
+              "range": [
+                {
+                  "key": "views.week.range",
+                  "slots": {
+                    "from": {
+                      "day": "2026-10-26"
+                    },
+                    "to": {
+                      "date": "2026-11-01"
+                    }
+                  }
+                }
+              ]
             }
           }
         ]
@@ -283,8 +652,6 @@
         "weekYear": 2026,
         "firstDay": "2026-11-01",
         "lastDay": "2026-11-07",
-        "sameMonth": true,
-        "spansYears": false,
         "name": [
           {
             "key": "views.week.kwSpoken",
@@ -298,6 +665,53 @@
             "key": "views.week.kw",
             "slots": {
               "week": 45
+            }
+          }
+        ],
+        "range": [
+          {
+            "key": "views.week.rangeSameMonth",
+            "slots": {
+              "fromDay": 1,
+              "month": [
+                {
+                  "key": "dates.months.11",
+                  "slots": {}
+                }
+              ],
+              "toDay": 7,
+              "year": 2026
+            }
+          }
+        ],
+        "sentence": [
+          {
+            "key": "views.week.kwSentence",
+            "slots": {
+              "name": [
+                {
+                  "key": "views.week.kwSpoken",
+                  "slots": {
+                    "week": 45
+                  }
+                }
+              ],
+              "range": [
+                {
+                  "key": "views.week.rangeSameMonth",
+                  "slots": {
+                    "fromDay": 1,
+                    "month": [
+                      {
+                        "key": "dates.months.11",
+                        "slots": {}
+                      }
+                    ],
+                    "toDay": 7,
+                    "year": 2026
+                  }
+                }
+              ]
             }
           }
         ]
@@ -312,8 +726,6 @@
         "weekYear": 2026,
         "firstDay": "2026-10-31",
         "lastDay": "2026-11-06",
-        "sameMonth": false,
-        "spansYears": false,
         "name": [
           {
             "key": "views.week.kwSpoken",
@@ -329,6 +741,47 @@
               "week": 45
             }
           }
+        ],
+        "range": [
+          {
+            "key": "views.week.range",
+            "slots": {
+              "from": {
+                "day": "2026-10-31"
+              },
+              "to": {
+                "date": "2026-11-06"
+              }
+            }
+          }
+        ],
+        "sentence": [
+          {
+            "key": "views.week.kwSentence",
+            "slots": {
+              "name": [
+                {
+                  "key": "views.week.kwSpoken",
+                  "slots": {
+                    "week": 45
+                  }
+                }
+              ],
+              "range": [
+                {
+                  "key": "views.week.range",
+                  "slots": {
+                    "from": {
+                      "day": "2026-10-31"
+                    },
+                    "to": {
+                      "date": "2026-11-06"
+                    }
+                  }
+                }
+              ]
+            }
+          }
         ]
       }
     },
@@ -341,8 +794,6 @@
         "weekYear": 2026,
         "firstDay": "2026-12-27",
         "lastDay": "2027-01-02",
-        "sameMonth": false,
-        "spansYears": true,
         "name": [
           {
             "key": "views.week.kwSpokenYear",
@@ -360,6 +811,48 @@
               "year": 2026
             }
           }
+        ],
+        "range": [
+          {
+            "key": "views.week.range",
+            "slots": {
+              "from": {
+                "date": "2026-12-27"
+              },
+              "to": {
+                "date": "2027-01-02"
+              }
+            }
+          }
+        ],
+        "sentence": [
+          {
+            "key": "views.week.kwSentence",
+            "slots": {
+              "name": [
+                {
+                  "key": "views.week.kwSpokenYear",
+                  "slots": {
+                    "week": 53,
+                    "year": 2026
+                  }
+                }
+              ],
+              "range": [
+                {
+                  "key": "views.week.range",
+                  "slots": {
+                    "from": {
+                      "date": "2026-12-27"
+                    },
+                    "to": {
+                      "date": "2027-01-02"
+                    }
+                  }
+                }
+              ]
+            }
+          }
         ]
       }
     },
@@ -372,8 +865,6 @@
         "weekYear": 2027,
         "firstDay": "2027-01-03",
         "lastDay": "2027-01-09",
-        "sameMonth": true,
-        "spansYears": false,
         "name": [
           {
             "key": "views.week.kwSpoken",
@@ -387,6 +878,53 @@
             "key": "views.week.kw",
             "slots": {
               "week": 1
+            }
+          }
+        ],
+        "range": [
+          {
+            "key": "views.week.rangeSameMonth",
+            "slots": {
+              "fromDay": 3,
+              "month": [
+                {
+                  "key": "dates.months.1",
+                  "slots": {}
+                }
+              ],
+              "toDay": 9,
+              "year": 2027
+            }
+          }
+        ],
+        "sentence": [
+          {
+            "key": "views.week.kwSentence",
+            "slots": {
+              "name": [
+                {
+                  "key": "views.week.kwSpoken",
+                  "slots": {
+                    "week": 1
+                  }
+                }
+              ],
+              "range": [
+                {
+                  "key": "views.week.rangeSameMonth",
+                  "slots": {
+                    "fromDay": 3,
+                    "month": [
+                      {
+                        "key": "dates.months.1",
+                        "slots": {}
+                      }
+                    ],
+                    "toDay": 9,
+                    "year": 2027
+                  }
+                }
+              ]
             }
           }
         ]
@@ -401,8 +939,6 @@
         "weekYear": 2026,
         "firstDay": "2026-10-26",
         "lastDay": "2026-11-01",
-        "sameMonth": false,
-        "spansYears": false,
         "name": [
           {
             "key": "views.week.kwSpoken",
@@ -416,6 +952,47 @@
             "key": "views.week.kw",
             "slots": {
               "week": 44
+            }
+          }
+        ],
+        "range": [
+          {
+            "key": "views.week.range",
+            "slots": {
+              "from": {
+                "day": "2026-10-26"
+              },
+              "to": {
+                "date": "2026-11-01"
+              }
+            }
+          }
+        ],
+        "sentence": [
+          {
+            "key": "views.week.kwSentence",
+            "slots": {
+              "name": [
+                {
+                  "key": "views.week.kwSpoken",
+                  "slots": {
+                    "week": 44
+                  }
+                }
+              ],
+              "range": [
+                {
+                  "key": "views.week.range",
+                  "slots": {
+                    "from": {
+                      "day": "2026-10-26"
+                    },
+                    "to": {
+                      "date": "2026-11-01"
+                    }
+                  }
+                }
+              ]
             }
           }
         ]
@@ -438,8 +1015,6 @@
           "weekYear": 2026,
           "firstDay": "2026-10-26",
           "lastDay": "2026-11-01",
-          "sameMonth": false,
-          "spansYears": false,
           "name": [
             {
               "key": "views.week.kwSpoken",
@@ -455,8 +1030,50 @@
                 "week": 44
               }
             }
+          ],
+          "range": [
+            {
+              "key": "views.week.range",
+              "slots": {
+                "from": {
+                  "day": "2026-10-26"
+                },
+                "to": {
+                  "date": "2026-11-01"
+                }
+              }
+            }
+          ],
+          "sentence": [
+            {
+              "key": "views.week.kwSentence",
+              "slots": {
+                "name": [
+                  {
+                    "key": "views.week.kwSpoken",
+                    "slots": {
+                      "week": 44
+                    }
+                  }
+                ],
+                "range": [
+                  {
+                    "key": "views.week.range",
+                    "slots": {
+                      "from": {
+                        "day": "2026-10-26"
+                      },
+                      "to": {
+                        "date": "2026-11-01"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
           ]
-        }
+        },
+        "opens": true
       },
       {
         "day": "2026-11-02",
@@ -465,8 +1082,6 @@
           "weekYear": 2026,
           "firstDay": "2026-11-02",
           "lastDay": "2026-11-08",
-          "sameMonth": true,
-          "spansYears": false,
           "name": [
             {
               "key": "views.week.kwSpoken",
@@ -482,8 +1097,56 @@
                 "week": 45
               }
             }
+          ],
+          "range": [
+            {
+              "key": "views.week.rangeSameMonth",
+              "slots": {
+                "fromDay": 2,
+                "month": [
+                  {
+                    "key": "dates.months.11",
+                    "slots": {}
+                  }
+                ],
+                "toDay": 8,
+                "year": 2026
+              }
+            }
+          ],
+          "sentence": [
+            {
+              "key": "views.week.kwSentence",
+              "slots": {
+                "name": [
+                  {
+                    "key": "views.week.kwSpoken",
+                    "slots": {
+                      "week": 45
+                    }
+                  }
+                ],
+                "range": [
+                  {
+                    "key": "views.week.rangeSameMonth",
+                    "slots": {
+                      "fromDay": 2,
+                      "month": [
+                        {
+                          "key": "dates.months.11",
+                          "slots": {}
+                        }
+                      ],
+                      "toDay": 8,
+                      "year": 2026
+                    }
+                  }
+                ]
+              }
+            }
           ]
-        }
+        },
+        "opens": true
       },
       {
         "day": "2026-11-08",
@@ -492,8 +1155,6 @@
           "weekYear": 2026,
           "firstDay": "2026-11-02",
           "lastDay": "2026-11-08",
-          "sameMonth": true,
-          "spansYears": false,
           "name": [
             {
               "key": "views.week.kwSpoken",
@@ -509,8 +1170,56 @@
                 "week": 45
               }
             }
+          ],
+          "range": [
+            {
+              "key": "views.week.rangeSameMonth",
+              "slots": {
+                "fromDay": 2,
+                "month": [
+                  {
+                    "key": "dates.months.11",
+                    "slots": {}
+                  }
+                ],
+                "toDay": 8,
+                "year": 2026
+              }
+            }
+          ],
+          "sentence": [
+            {
+              "key": "views.week.kwSentence",
+              "slots": {
+                "name": [
+                  {
+                    "key": "views.week.kwSpoken",
+                    "slots": {
+                      "week": 45
+                    }
+                  }
+                ],
+                "range": [
+                  {
+                    "key": "views.week.rangeSameMonth",
+                    "slots": {
+                      "fromDay": 2,
+                      "month": [
+                        {
+                          "key": "dates.months.11",
+                          "slots": {}
+                        }
+                      ],
+                      "toDay": 8,
+                      "year": 2026
+                    }
+                  }
+                ]
+              }
+            }
           ]
-        }
+        },
+        "opens": false
       },
       {
         "day": "2026-11-09",
@@ -519,8 +1228,6 @@
           "weekYear": 2026,
           "firstDay": "2026-11-09",
           "lastDay": "2026-11-15",
-          "sameMonth": true,
-          "spansYears": false,
           "name": [
             {
               "key": "views.week.kwSpoken",
@@ -536,8 +1243,56 @@
                 "week": 46
               }
             }
+          ],
+          "range": [
+            {
+              "key": "views.week.rangeSameMonth",
+              "slots": {
+                "fromDay": 9,
+                "month": [
+                  {
+                    "key": "dates.months.11",
+                    "slots": {}
+                  }
+                ],
+                "toDay": 15,
+                "year": 2026
+              }
+            }
+          ],
+          "sentence": [
+            {
+              "key": "views.week.kwSentence",
+              "slots": {
+                "name": [
+                  {
+                    "key": "views.week.kwSpoken",
+                    "slots": {
+                      "week": 46
+                    }
+                  }
+                ],
+                "range": [
+                  {
+                    "key": "views.week.rangeSameMonth",
+                    "slots": {
+                      "fromDay": 9,
+                      "month": [
+                        {
+                          "key": "dates.months.11",
+                          "slots": {}
+                        }
+                      ],
+                      "toDay": 15,
+                      "year": 2026
+                    }
+                  }
+                ]
+              }
+            }
           ]
-        }
+        },
+        "opens": true
       }
     ]
   }

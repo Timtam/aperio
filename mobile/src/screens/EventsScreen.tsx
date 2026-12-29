@@ -3,12 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
-  calendarWeekName,
   calendarWeekOf,
   localDateKey,
   otherPeriod,
   rangeOf,
   viewDays,
+  say,
 } from '@aperio/shared';
 
 import { CalendarActions } from '../components/CalendarActions';
@@ -88,7 +88,7 @@ export default function EventsScreen({ navigation, route }: RootStackScreenProps
   }
   const daySpoken =
     weekNumbers && crossedWeek
-      ? t('views.day.dayWithWeek', { day: dayLabel, week: calendarWeekName(t, week) })
+      ? t('views.day.dayWithWeek', { day: dayLabel, week: say(week.name, t) })
       : dayLabel;
   // Read through a ref: the announcement is keyed on the day, and a week pref
   // that arrives late must not sound like paging.

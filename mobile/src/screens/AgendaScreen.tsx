@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { readErrorMessage } from '@aperio/shared';
+import { calendarWeeks, readErrorMessage, say } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -218,10 +218,12 @@ export default function AgendaScreen({
   const headerWeeks = useMemo(() => {
     if (!weekNumbers) return new Map<string, { name: string; label: string }>();
     return new Map(
-      weekOpenings([...dayCounts.keys()], weekStart).map((answer) => [
-        answer.day,
-        { name: calendarWeekName(t, answer.week), label: calendarWeekLabel(t, answer.week) },
-      ]),
+      calendarWeeks([...dayCounts.keys()], weekStart)
+        .filter((answer) => answer.opens)
+        .map((answer) => [
+          answer.day,
+          { name: say(answer.week.name, t), label: say(answer.week.label, t) },
+        ]),
     );
   }, [dayCounts, t, weekNumbers, weekStart]);
 

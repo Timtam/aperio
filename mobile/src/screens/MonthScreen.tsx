@@ -3,12 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
-  calendarWeekLabel,
-  calendarWeekName,
+  calendarWeeks,
   localDateKey,
   rangeOf,
   viewDays,
-  weekOpenings,
+  say,
 } from '@aperio/shared';
 
 import { CalendarActions } from '../components/CalendarActions';
@@ -67,10 +66,12 @@ export default function MonthScreen({ navigation, route }: RootStackScreenProps<
   const headerWeeks = useMemo(() => {
     if (!weekNumbers) return undefined;
     return new Map(
-      weekOpenings(days.map(localDateKey), weekStart).map((answer) => [
-        answer.day,
-        { name: calendarWeekName(t, answer.week), label: calendarWeekLabel(t, answer.week) },
-      ]),
+      calendarWeeks(days.map(localDateKey), weekStart)
+        .filter((answer) => answer.opens)
+        .map((answer) => [
+          answer.day,
+          { name: say(answer.week.name, t), label: say(answer.week.label, t) },
+        ]),
     );
   }, [days, t, weekNumbers, weekStart]);
 

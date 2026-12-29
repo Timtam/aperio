@@ -51,7 +51,6 @@ import type {
 } from '../../api/types';
 import {
   assigneeSuffix,
-  calendarWeekName,
   calendarWeekOf,
   dropMinute,
   effortSizeModifier,
@@ -81,6 +80,7 @@ import {
   gridSlots,
   rangeOf,
   viewDays,
+  say,
 } from '@aperio/shared';
 import { clockAt, timesOn } from './clockAt';
 import { placeOnGrid } from './placeOnGrid';
@@ -582,7 +582,7 @@ export function DayView() {
     withWeek
       ? t('views.day.dayWithWeek', {
           day: fmt.format(anchor, 'PPPP'),
-          week: calendarWeekName(t, dayWeek),
+          week: say(dayWeek.name, t),
         })
       : fmt.format(anchor, 'PPPP');
   const dayName = dayWithWeek(weekNumbers && dayStep.crossedWeek);

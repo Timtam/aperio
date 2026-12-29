@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 
-import { calendarWeekLabel, calendarWeekName, calendarWeekOf, localDateKey } from '@aperio/shared';
+import { calendarWeekOf, localDateKey, say } from '@aperio/shared';
 
 import { useDateFormat } from '../intl/dateFormat';
 import { selectedCalendarDay } from '../state/calendarDay';
@@ -157,8 +157,8 @@ export function Toolbar() {
           <>
             {/* "KW 45" for the eye, "Kalenderwoche 45" for the ear: the
                 abbreviation is spelled out letter by letter. */}
-            <span aria-hidden="true"> · {calendarWeekLabel(t, week)}</span>
-            <span className="sr-only">, {calendarWeekName(t, week)}</span>
+            <span aria-hidden="true"> · {say(week.label, t)}</span>
+            <span className="sr-only">, {say(week.name, t)}</span>
           </>
         )}
       </div>

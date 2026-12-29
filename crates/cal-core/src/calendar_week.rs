@@ -16,7 +16,7 @@
 use chrono::{Datelike, Duration, NaiveDate};
 use serde::{Deserialize, Serialize};
 
-use crate::message::{key, Message};
+use crate::message::{key, Message, Sentence, Slot};
 
 /// A displayed week and the number it carries.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -33,18 +33,17 @@ pub struct CalendarWeek {
     pub first_day: NaiveDate,
     /// Last day of the displayed week, inclusive.
     pub last_day: NaiveDate,
-    /// Whether first and last day lie in one month: how a range is written
-    /// ("2. bis 8. November 2026", not "2. November bis 8. November 2026").
-    pub same_month: bool,
-    /// Whether the week touches two calendar years. The texts then name the
-    /// year the number counts in, `week_year`.
-    pub spans_years: bool,
     /// The week as it is spoken: "Kalenderwoche 45", or "Kalenderwoche 53 des Jahres
     /// 2026". Never "KW 45", which a speech synthesizer spells out letter by letter, and
     /// never with a full stop after the number, which it would read as an ordinal.
     pub name: Message,
     /// The week as it is seen: "KW 45", or "KW 53 (2026)".
     pub label: Message,
+    /// Its days, first to last: "2. bis 8. November 2026", "26. Oktober bis 1. November
+    /// 2026". Never with a dash, which a synthesizer reads as "minus" or skips.
+    pub range: Message,
+    /// Both in one sentence: "Kalenderwoche 45, 2. bis 8. November 2026".
+    pub sentence: Message,
 }
 
 /// The first day of the displayed week `day` falls in. `week_starts_on` is
@@ -67,16 +66,43 @@ pub fn calendar_week(day: NaiveDate, week_starts_on: u32) -> CalendarWeek {
         false => key(plain),
     };
     let words = |plain, with_year| Message::from(words(plain, with_year).with("week", iso.week()));
+    let name = words("views.week.kwSpoken", "views.week.kwSpokenYear");
+    let range = Message::from(range(first_day, last_day));
     CalendarWeek {
         week: iso.week(),
         week_year: iso.year(),
         first_day,
         last_day,
-        same_month: first_day.year() == last_day.year() && first_day.month() == last_day.month(),
-        spans_years,
-        name: words("views.week.kwSpoken", "views.week.kwSpokenYear"),
         label: words("views.week.kw", "views.week.kwYear"),
+        sentence: key("views.week.kwSentence")
+            .with("name", name.clone())
+            .with("range", range.clone())
+            .into(),
+        name,
+        range,
     }
+}
+
+/// The days from `first` to `last`, naming their month and year once where they share it.
+fn range(first: NaiveDate, last: NaiveDate) -> Sentence {
+    if first.year() != last.year() {
+        return key("views.week.range")
+            .with("from", Slot::Date { date: first })
+            .with("to", Slot::Date { date: last });
+    }
+    if first.month() != last.month() {
+        return key("views.week.range")
+            .with("from", Slot::Day { day: first })
+            .with("to", Slot::Date { date: last });
+    }
+    key("views.week.rangeSameMonth")
+        .with("fromDay", first.day())
+        .with("toDay", last.day())
+        .with(
+            "month",
+            Message::from(key(format!("dates.months.{}", last.month()))),
+        )
+        .with("year", last.year().unsigned_abs())
 }
 
 /// The question the rule `calendar_weeks` answers: the weeks of many days at
@@ -97,14 +123,19 @@ pub struct CalendarWeeksInput {
 pub struct DayCalendarWeek {
     pub day: NaiveDate,
     pub week: CalendarWeek,
+    /// Whether it is the first of the days asked about that lies in its week: a list that
+    /// skips days still names every week it reaches.
+    pub opens: bool,
 }
 
 /// The calendar week of each of `days`, in their order.
 pub fn calendar_weeks(days: &[NaiveDate], week_starts_on: u32) -> Vec<DayCalendarWeek> {
+    let mut before = None;
     days.iter()
         .map(|&day| {
             let week = calendar_week(day, week_starts_on);
-            DayCalendarWeek { day, week }
+            let opens = before.replace(week.first_day) != Some(week.first_day);
+            DayCalendarWeek { day, week, opens }
         })
         .collect()
 }
@@ -114,6 +145,7 @@ mod contract {
     //! The shared fixture, computed with Python's `date.isocalendar()`.
 
     use super::*;
+    use crate::message::spoken::say;
     use serde_json::Value;
 
     const CONTRACT: &str = include_str!(concat!(
@@ -160,6 +192,90 @@ mod contract {
         )
         .expect("the answer parses");
         assert_eq!(answer, batch["expect"]);
+    }
+
+    #[test]
+    fn a_week_is_written_and_spoken() {
+        let said = |language, day: &str, start| {
+            let week = calendar_week(day.parse().unwrap(), start);
+            [week.label, week.sentence].map(|words| say(language, &words))
+        };
+        for (language, day, start, label, sentence) in [
+            (
+                "de",
+                "2026-11-04",
+                1,
+                "KW 45",
+                "Kalenderwoche 45, 2. bis 8. November 2026",
+            ),
+            (
+                "de",
+                "2026-11-01",
+                0,
+                "KW 45",
+                "Kalenderwoche 45, 1. bis 7. November 2026",
+            ),
+            (
+                "de",
+                "2026-10-28",
+                1,
+                "KW 44",
+                "Kalenderwoche 44, 26. Oktober bis 1. November 2026",
+            ),
+            (
+                "de",
+                "2027-01-01",
+                1,
+                "KW 53 (2026)",
+                "Kalenderwoche 53 des Jahres 2026, 28. Dezember 2026 bis 3. Januar 2027",
+            ),
+            (
+                "en",
+                "2026-11-04",
+                1,
+                "Week 45",
+                "Week 45, November 2 to 8, 2026",
+            ),
+            (
+                "en",
+                "2026-10-28",
+                1,
+                "Week 44",
+                "Week 44, October 26 to November 1, 2026",
+            ),
+            (
+                "en",
+                "2027-01-01",
+                1,
+                "Week 53 (2026)",
+                "Week 53 of 2026, December 28, 2026 to January 3, 2027",
+            ),
+        ] {
+            assert_eq!(said(language, day, start), [label, sentence]);
+        }
+    }
+
+    #[test]
+    fn a_week_is_opened_by_the_first_day_of_it_in_the_list() {
+        let opened = |days: &[&str], start| -> Vec<String> {
+            let days: Vec<_> = days.iter().map(|day| day.parse().unwrap()).collect();
+            calendar_weeks(&days, start)
+                .into_iter()
+                .filter(|answer| answer.opens)
+                .map(|answer| answer.day.format("%d.").to_string())
+                .collect()
+        };
+        let around = ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-08"];
+        assert_eq!(opened(&around, 1), ["01.", "02."]);
+        assert_eq!(opened(&around, 0), ["01.", "08."]);
+        let skipping = [
+            "2026-11-03",
+            "2026-11-05",
+            "2026-11-12",
+            "2026-11-13",
+            "2026-11-30",
+        ];
+        assert_eq!(opened(&skipping, 1), ["03.", "12.", "30."]);
     }
 
     #[test]
