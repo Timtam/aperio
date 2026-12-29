@@ -199,13 +199,11 @@ describe('EventDialog → an appointment from a file', () => {
   });
 
   it('gives a series the file keeps in UTC no zone of the device', async () => {
-    const { EventDialog } = await import('./EventDialog');
-    const utcSeries: ImportedEvent = {
+    await openImport(undefined, {
       ...SERIES,
       recurrence: { rrule: 'FREQ=DAILY;COUNT=3', exceptions: [] },
       tzid: undefined,
-    };
-    render(<EventDialog isOpen onClose={() => {}} event={null} importFrom={utcSeries} />);
+    });
     create();
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(edited()).toMatchObject({ tzid: null, repeat: { rrule: 'FREQ=DAILY;COUNT=3' } });

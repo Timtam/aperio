@@ -83,7 +83,7 @@ export function useFileImport(): {
         // it read, inflated and sent first.
         content = toBase64(await readBytes(file.slice(0, IMPORT_MAX_BYTES + 1)));
       } catch (err) {
-        present(notOpened(err, t));
+        present(notOpened(err, t, file.name));
         return;
       }
       present(await openCalendarFile({ name: file.name, from: { content } }, t, language));

@@ -15,6 +15,7 @@ import type { AttendeeStatus } from "./AttendeeStatus";
 import type { Availability } from "./Availability";
 import type { CacheRefreshStatus } from "./CacheRefreshStatus";
 import type { CalendarEvent } from "./CalendarEvent";
+import type { CalendarFile } from "./CalendarFile";
 import type { CalendarRow } from "./CalendarRow";
 import type { CalendarSetting } from "./CalendarSetting";
 import type { CalendarSettings } from "./CalendarSettings";
@@ -52,12 +53,15 @@ import type { EventToBring } from "./EventToBring";
 import type { EventToColour } from "./EventToColour";
 import type { EventToDrop } from "./EventToDrop";
 import type { EventToSave } from "./EventToSave";
+import type { EventsImported } from "./EventsImported";
+import type { EventsToImport } from "./EventsToImport";
 import type { FamilyMove } from "./FamilyMove";
 import type { FeedbackDraft } from "./FeedbackDraft";
 import type { FeedbackFailure } from "./FeedbackFailure";
 import type { FeedbackInfo } from "./FeedbackInfo";
 import type { FeedbackOutcome } from "./FeedbackOutcome";
-import type { FileImport } from "./FileImport";
+import type { FileIntoCalendar } from "./FileIntoCalendar";
+import type { FileOpened } from "./FileOpened";
 import type { FormValues } from "./FormValues";
 import type { Grouping } from "./Grouping";
 import type { GroupingOf } from "./GroupingOf";
@@ -66,8 +70,8 @@ import type { HostDetails } from "./HostDetails";
 import type { HostKeyPinInfo } from "./HostKeyPinInfo";
 import type { HostKeyPreview } from "./HostKeyPreview";
 import type { ImportFormat } from "./ImportFormat";
+import type { ImportedEvent } from "./ImportedEvent";
 import type { InvitationFile } from "./InvitationFile";
-import type { InvitationReply } from "./InvitationReply";
 import type { InvitationToSend } from "./InvitationToSend";
 import type { LabelSaved } from "./LabelSaved";
 import type { LastUsed } from "./LastUsed";
@@ -93,7 +97,6 @@ import type { RefreshFailures } from "./RefreshFailures";
 import type { Regrouped } from "./Regrouped";
 import type { ReminderOverview } from "./ReminderOverview";
 import type { ReplyAddress } from "./ReplyAddress";
-import type { ReplyOutcome } from "./ReplyOutcome";
 import type { RequestedItem } from "./RequestedItem";
 import type { ResolutionChoice } from "./ResolutionChoice";
 import type { RetriedChange } from "./RetriedChange";
@@ -431,14 +434,19 @@ list_event_local_reminders: CallShape<Record<symbol, never>, Array<EventLocalRem
  */
 file_import_formats: CallShape<{ lang: string, }, Array<ImportFormat>>, 
 /**
- * What is in the file at `path`. Nothing is written.
+ * What is in a calendar file, and what there is to say of it. The answers of guests in
+ * it are entered at their meetings.
  */
-read_import_file: CallShape<{ path: string, }, FileImport>, 
+open_calendar_file: CallShape<{ file: CalendarFile, }, FileOpened>, 
 /**
- * Read a file whose bytes came without a path, as one dropped on a window
- * does. `content` is Base64.
+ * What events of a file become in a calendar. `language`: the one calendars are named in.
  */
-read_import_content: CallShape<{ file_name: string, content: string, }, FileImport>, 
+look_into_calendar: CallShape<{ calendar_id: string, events: Array<ImportedEvent>, language: string, }, FileIntoCalendar>, 
+/**
+ * Create events of a file in a calendar: what comes back is the question before it, or
+ * what became of them.
+ */
+import_events: CallShape<{ events: EventsToImport, said: Said, }, Step<EventsImported>>, 
 /**
  * Who each mail of a send goes to, before anything is written: a guest of
  * single occurrences gets a mail of their own.
@@ -450,11 +458,6 @@ invitation_mail_plan: CallShape<{ mail: InvitationToSend, }, Array<MailPlan>>,
  * mail per changed occurrence to those who are guests of it alone.
  */
 write_invitation_files: CallShape<{ mail: InvitationToSend, reply_to: string, dir: string, }, Array<InvitationFile>>, 
-/**
- * Enter the answers a file brought, each at its meeting, and say what
- * became of each, in order.
- */
-apply_invitation_replies: CallShape<{ replies: Array<InvitationReply>, }, Array<ReplyOutcome>>, 
 /**
  * How the guests of a meeting answered that was sent out as a file; nothing
  * for any other. `occurrence` is the slot of an occurrence of its series.

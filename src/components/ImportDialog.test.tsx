@@ -230,6 +230,15 @@ describe('ImportDialog → what a calendar makes of them', () => {
     expect(imports()).toEqual([]);
   });
 
+  it('keeps you on the note while the calendar answers', async () => {
+    let answer = (_: FileIntoCalendar) => {};
+    becomes.home = () => new Promise((resolve) => (answer = resolve));
+    await open();
+    screen.getByText(/Aperio prüft/).focus();
+    await act(async () => answer(looked([goes(), goes()], { notes: ['Nichts davon steht dort.'] })));
+    expect(document.activeElement?.textContent).toBe('Nichts davon steht dort.');
+  });
+
   it('asks once more where that failed', async () => {
     becomes.home = () => Promise.reject({ code: 'internal', message: 'locked' });
     await open();

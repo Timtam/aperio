@@ -214,7 +214,7 @@ describe('to leave the review', () => {
     await changes(reviewOf());
     expect(dialogs.close).not.toHaveBeenCalled();
     const notice = screen.getByRole('dialog');
-    expect(notice.textContent).toContain('Das hat nicht geklappt: kaputt.');
+    expect(notice.textContent).toMatch(/Das hat nicht geklappt: .*kaputt/);
     expect(notice.textContent).toContain('Alle Einträge bearbeitet.');
     fireEvent.click(within(notice).getByRole('button', { name: 'Schließen' }));
     expect(dialogs.close).toHaveBeenCalledOnce();

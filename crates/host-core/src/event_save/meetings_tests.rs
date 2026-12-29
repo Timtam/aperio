@@ -14,7 +14,6 @@ use crate::event_meetings::{
 use crate::meetings::{EventMeeting, Origin};
 use crate::operations::PendingChange;
 use crate::reads::ReadHost;
-use crate::write_fixture::NoViews;
 
 #[path = "anew_tests.rs"]
 mod anew;
@@ -176,7 +175,7 @@ impl Office {
                 db: &self.store.db,
                 event_log: &self.store.log,
                 runtime: tokio::runtime::Handle::current(),
-                observer: Arc::new(NoViews),
+                observer: self.store.views.clone(),
             },
             writes: host(&self.store),
         }

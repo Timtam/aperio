@@ -46,7 +46,7 @@ export function useFileImport(navigation: Navigation): {
     };
     try {
       const file = await pick().catch((err: unknown) => notOpened(err, t));
-      if (file) await showFile(file, t, (screen, params) => navigation.navigate(screen, params));
+      if (file) await showFile(file, t, (...to) => navigation.navigate(...to));
     } finally {
       busyRef.current = false;
       setBusy(false);

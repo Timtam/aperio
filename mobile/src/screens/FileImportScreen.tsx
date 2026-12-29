@@ -16,6 +16,7 @@ import {
   goesIn,
   importChosen,
   importList,
+  importEditLabel,
   importRowText,
   importWaits,
   say,
@@ -185,8 +186,9 @@ export default function FileImportScreen({
           disabled={busy}
         />
       )}
-      {notes.map((note) => (
-        <Text key={note} style={styles.hint} accessibilityRole="text">
+      {notes.map((note, index) => (
+        // By its place: whoever stands on one while the calendar answers stays there.
+        <Text key={index} style={styles.hint} accessibilityRole="text">
           {note}
         </Text>
       ))}
@@ -206,7 +208,7 @@ export default function FileImportScreen({
             );
           }
           const checked = goesIn(state, index);
-          const editLabel = t('fileImport.list.editLabel', { title: row.event.title });
+          const editLabel = importEditLabel(row, t, language);
           return (
             <View key={key} style={styles.row}>
               <Pressable
