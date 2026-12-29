@@ -22,11 +22,7 @@ const LOOK: Duration = Duration::from_millis(100);
 /// What is left of the changes.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(
-    feature = "ts-export",
-    derive(ts_rs::TS),
-    ts(export, rename = "PendingLeft")
-)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub struct Left {
     /// The changes that go out by themselves as long as Aperio runs: neither
     /// those that need you, or wait behind one that does, nor those of an
