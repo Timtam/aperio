@@ -6,12 +6,12 @@ use crate::EventGroupMember;
 
 const ROOM: &str = "https://example.webex.com/meet/j.doe";
 
-fn at(text: &str) -> DateTime<Utc> {
+pub(crate) fn at(text: &str) -> DateTime<Utc> {
     text.parse().expect("an instant")
 }
 
 /// An event of an hour.
-fn event(id: &str, calendar: &str, start: &str) -> Event {
+pub(crate) fn event(id: &str, calendar: &str, start: &str) -> Event {
     let start = at(start);
     serde_json::from_value(json!({
         "id": id,
@@ -33,7 +33,7 @@ fn event(id: &str, calendar: &str, start: &str) -> Event {
     .expect("an event")
 }
 
-fn repeating(mut event: Event, rrule: &str) -> Event {
+pub(crate) fn repeating(mut event: Event, rrule: &str) -> Event {
     event.recurrence = Some(crate::EventRecurrence {
         rrule: rrule.to_owned(),
         exceptions: Vec::new(),
@@ -46,7 +46,7 @@ fn at_link(mut event: Event, link: &str) -> Event {
     event
 }
 
-fn group(id: &str, members: &[(&str, &str)]) -> EventGroup {
+pub(crate) fn group(id: &str, members: &[(&str, &str)]) -> EventGroup {
     let member = |(calendar, event): &(&str, &str)| EventGroupMember {
         calendar_id: (*calendar).to_owned(),
         event_id: (*event).to_owned(),
@@ -63,7 +63,7 @@ fn group(id: &str, members: &[(&str, &str)]) -> EventGroup {
 }
 
 /// The week from Monday 8 June 2026 in Berlin.
-fn week(events: Vec<Event>) -> EventsInView {
+pub(crate) fn week(events: Vec<Event>) -> EventsInView {
     EventsInView::of(
         events,
         Zone::named("Europe/Berlin").expect("tzdata knows it"),

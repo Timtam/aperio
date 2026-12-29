@@ -40,7 +40,7 @@ use crate::failure_words::{
     Frame, LossWords,
 };
 use crate::group_carry::{CarryRowInput, PlanCarryInput};
-use crate::group_suggestion::{MateInput, SuggestionInput};
+use crate::group_suggestion::SuggestionInput;
 use crate::message::Message;
 use crate::operation::{mail_before, OperationKind};
 #[cfg(feature = "zones")]
@@ -185,12 +185,6 @@ rules! {
     /// Copies worth offering as a group among one day's rows, as positions.
     find_group_suggestions(input: SuggestionInput) -> Vec<GroupSuggestion> =
         Ok(find_group_suggestions(&input.events, &input.groups, &input.declines));
-    /// The position of the row that most looks like a copy of the anchor.
-    suggest_group_mate(input: MateInput) -> Option<usize> =
-        Ok(suggest_group_mate(&input.anchor, &input.candidates));
-    /// The positions that survive the filter for meetings listed twice.
-    without_duplicate_meetings(events: Vec<MeetingFilterEvent>) -> Vec<usize> =
-        Ok(without_duplicate_meetings(&events));
     /// One row per group and per event outside any.
     collapse_event_groups(input: FoldInput) -> Vec<CollapsedRow> =
         Ok(collapse_event_groups(&input.events, &input.groups));

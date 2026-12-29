@@ -8,7 +8,6 @@ use cal_core::{
 };
 use chrono::{DateTime, Utc};
 use host_core::cache::{series_rows, SeriesRows};
-use host_core::event_groups::{EventGroupsRepo, NewMember, Removal};
 use host_core::event_meetings::{
     AdoptMeetingRequest, AttachMeetingRequest, AttachedMeeting, EventMeetingInspection,
     MeetingEvent,
@@ -174,33 +173,6 @@ host_calls! { EventCalls, host;
     Write adopt_meeting(request: AdoptMeetingRequest) -> EventMeeting =
         host.meetings().adopt(request);
 
-    /// Say that these events mean the same appointment. `event_group_conflict`
-    /// where two of them are grouped with others already.
-    Write group_events(members: Vec<GroupedEvent>) -> EventGroup =
-        host.event_links()
-            .group(&members.into_iter().map(NewMember::from).collect::<Vec<_>>());
-    /// Take an event out of its group, and answer the group as it then stands;
-    /// `null` where there is none left. `bookkeeping` where nobody asked for it,
-    /// as for an event that is gone.
-    Write ungroup_event(
-        calendar_id: String,
-        event_id: String,
-        bookkeeping: Option<bool>,
-    ) -> Option<EventGroup> =
-        host.event_links().ungroup(&calendar_id, &event_id, removal(bookkeeping));
-    /// Dissolve a group. Its events stay as they are.
-    Write dissolve_event_group(group_id: String) -> () = host.event_links().dissolve(&group_id);
-    /// Say that two events are NOT the same appointment: it is not offered again.
-    Write decline_group_suggestion(first: EventRef, second: EventRef) -> () =
-        host.event_links().decline_suggestion(first.pair(), second.pair());
-    Read group_suggestion_declines() -> Vec<SuggestionDecline> =
-        EventGroupsRepo::new(&host.db.shared()).declined_suggestions();
-    /// The groups any of these events is in, each with all its members.
-    Read event_groups_for_events(events: Vec<EventRef>) -> Vec<EventGroup> =
-        EventGroupsRepo::new(&host.db.shared()).groups_for_events(
-            &events.into_iter().map(|e| (e.calendar_id, e.event_id)).collect::<Vec<_>>(),
-        );
-
     /// The reminders Aperio keeps to itself, one entry per event that has some.
     Read list_event_local_reminders() -> Vec<EventLocalReminders> =
         EventRemindersRepo::new(&host.db.shared()).list().map_err(HostError::internal);
@@ -228,50 +200,6 @@ host_calls! { EventCalls, host;
     /// does. `content` is Base64.
     Short read_import_content(file_name: String, content: String) -> FileImport =
         import_base64(&host.plugin_manager, &file_name, &content).await;
-}
-
-/// One event by its calendar and its id.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct EventRef {
-    pub calendar_id: String,
-    pub event_id: String,
-}
-
-impl EventRef {
-    fn pair(&self) -> (&str, &str) {
-        (&self.calendar_id, &self.event_id)
-    }
-}
-
-/// An event that joins a group, and what it looks like as it does: to find it
-/// again once its provider gave it another id.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct GroupedEvent {
-    pub calendar_id: String,
-    pub event_id: String,
-    pub title: String,
-    pub starts_at: String,
-}
-
-impl From<GroupedEvent> for NewMember {
-    fn from(member: GroupedEvent) -> Self {
-        Self {
-            calendar_id: member.calendar_id,
-            event_id: member.event_id,
-            title: member.title,
-            starts_at: member.starts_at,
-        }
-    }
-}
-
-fn removal(bookkeeping: Option<bool>) -> Removal {
-    if bookkeeping.unwrap_or(false) {
-        Removal::Bookkeeping
-    } else {
-        Removal::ByUser
-    }
 }
 
 /// Whether cancelled events are shown. They are, as in Outlook, until somebody

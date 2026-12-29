@@ -59,6 +59,8 @@ pub mod group_suggestion;
 // tzdata's clocks, so behind `zones` with cal-zone.
 #[cfg(feature = "zones")]
 pub mod group_zone_carry;
+#[cfg(feature = "zones")]
+pub mod grouping;
 pub mod invitation;
 pub mod live_activity;
 pub mod meeting_events;
@@ -225,9 +227,7 @@ pub use group_suggestion::{
 #[cfg(feature = "zones")]
 pub use group_zone_carry::{zone_carry, CopyFacts, SeriesFacts, ZoneCarry, ZoneCarryQuestion};
 pub use invitation::{reply_only_change, reply_only_verdict, ReplyOnlyVerdict};
-pub use meeting_events::{
-    join_url_of, meeting_join_url, without_duplicate_meetings, MeetingFilterEvent,
-};
+pub use meeting_events::join_url_of;
 pub use meeting_link_grouping::{
     find_meeting_link_pairs, normalize_join_url, LinkableEvent, MeetingLinkPair,
 };

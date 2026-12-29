@@ -277,15 +277,6 @@ pub struct SuggestionInput {
     pub declines: Vec<SuggestionDecline>,
 }
 
-/// Everything [`suggest_group_mate`] needs, in one JSON value.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct MateInput {
-    pub anchor: SuggestibleEvent,
-    pub candidates: Vec<SuggestibleEvent>,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

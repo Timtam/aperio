@@ -2,7 +2,7 @@
 
 import type { Message } from './generated/Message';
 import type { Slot } from './generated/Slot';
-import { formatDayMonth, formatLongDay, formatDayAndTime } from './intlNames';
+import { formatClock, formatDayAndTime, formatDayMonth, formatLongDay } from './intlNames';
 import { joinNames } from './listWords';
 import { localDateKey } from './dateKey';
 
@@ -22,6 +22,7 @@ export function say(message: Message, t: Translate, language = 'en'): string {
     if ('day' in slot) return formatDayMonth(slot.day, language);
     if ('date' in slot) return formatLongDay(slot.date, language);
     if ('moment' in slot) return formatDayAndTime(slot.moment, language);
+    if ('time' in slot) return formatClock(slot.time, language);
     const days = slot.days.map((day) => formatLongDay(localDateKey(new Date(day)), language));
     return joinNames(days, t);
   };

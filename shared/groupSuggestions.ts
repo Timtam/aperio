@@ -5,8 +5,8 @@
 // detected and SUGGESTED, confirmed once, then remembered. Two questions live
 // behind it, and they are deliberately not the same one:
 //
-//   - `suggestGroupMate` answers "which of these is a copy of THAT one" for a
-//     user who has already opened the grouping dialog.
+//   - "which of these is a copy of THAT one", for a user who has already opened
+//     the grouping dialog: the core answers it there (`cal_core::grouping`).
 //   - `findGroupSuggestions` answers the question nobody asked — are there
 //     copies in this day at all? — and is therefore far more careful, because
 //     it speaks unprompted. Three rules keep it from becoming noise: the same
@@ -19,7 +19,7 @@
 // commitment behind a copy of something else. So the rule is precision over
 // recall, and what it produces is never applied, only offered.
 //
-// Both are asked while a view is drawn. They build the question and lay the
+// It is asked while a view is drawn. It builds the question and lays the
 // answer, positions, back over the caller's own rows.
 
 import { coreRule } from './core';
@@ -55,25 +55,6 @@ function wireEvent(event: SuggestibleEvent, seriesId: string): SuggestibleEventW
     start: event.start,
     all_day: event.all_day ?? false,
   };
-}
-
-/**
- * The event that most looks like a copy of `anchor`, or `null`.
- *
- * Three conditions, all required: the same title ignoring case, padding and
- * the width of the gaps between words; the same start (the same day for
- * all-day rows); and a DIFFERENT calendar. Ties go to the first candidate in
- * the order the caller supplied, which is the order the user sees.
- */
-export function suggestGroupMate<E extends SuggestibleEvent>(
-  anchor: SuggestibleEvent,
-  candidates: readonly E[],
-): E | null {
-  const at = coreRule('suggest_group_mate', {
-    anchor: wireEvent(anchor, anchor.id),
-    candidates: candidates.map((c) => wireEvent(c, c.id)),
-  });
-  return at == null ? null : (candidates[at] ?? null);
 }
 
 /**

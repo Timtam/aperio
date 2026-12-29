@@ -14,32 +14,18 @@
 //! almost no evidence, and the times drift apart precisely when an event is
 //! moved, which is when a user most wants the two seen as one.
 //!
-//! # Why the whole day crosses at once
-//!
-//! This decides about a SET: which rows a window holds is the question, and an
-//! adapter asked for one calendar cannot know what the others hold. The rule
-//! therefore takes the window.
-//!
-//! It used to sit in `shared/meetingEvents.ts` and reach the detection through
-//! the door once PER ROW — twice, in fact, since the filter reads each row's
-//! link on the way in and again on the way out. A day view crossed the
-//! boundary forty times to answer one question about forty rows. Now it
-//! crosses once, with the same bytes.
-
-use serde::{Deserialize, Serialize};
+//! Which rows a day holds is the question, and an adapter asked for one calendar cannot
+//! know what the others hold. The rule therefore takes the day.
 
 use crate::conferencing::{detect_conference, ConferenceSources};
 use crate::group_suggestion::is_meeting_calendar;
 
 /// The least a row needs for the duplicate filter.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct MeetingFilterEvent {
-    pub calendar_id: String,
-    #[serde(default)]
-    pub location: Option<String>,
-    #[serde(default)]
-    pub description: Option<String>,
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct MeetingRow<'a> {
+    pub calendar_id: &'a str,
+    /// Its join URL ([`join_url_of`]).
+    pub link: Option<&'a str>,
     /// Whether this row is already a member of a group.
     ///
     /// A grouped meeting row must NOT be dropped: the folding is what hides it
@@ -50,7 +36,6 @@ pub struct MeetingFilterEvent {
     /// This is also the transition. As automatic grouping spreads, the filter
     /// quietly stops applying to the pairs it covers, and what is left is the
     /// case it was written for: a meeting whose partner is not in view.
-    #[serde(default)]
     pub grouped: bool,
 }
 
@@ -60,15 +45,6 @@ pub struct MeetingFilterEvent {
 /// readers that disagreed would mean a row this filter drops and the
 /// meeting-link grouping never pairs — the duplicate gone with nothing to say
 /// where.
-pub fn meeting_join_url(event: &MeetingFilterEvent) -> Option<String> {
-    join_url_of(event.location.as_deref(), event.description.as_deref())
-}
-
-/// The same reading, by the two fields it actually looks at.
-///
-/// Separate from [`meeting_join_url`] so a sibling rule can ask without
-/// building a filter row it has no other use for — and so there is still only
-/// one place that decides what a row's link is.
 pub fn join_url_of(location: Option<&str>, description: Option<&str>) -> Option<String> {
     detect_conference(&ConferenceSources {
         provider_field: None,
@@ -85,30 +61,7 @@ pub fn join_url_of(location: Option<&str>, description: Option<&str>) -> Option<
 /// Order-independent and stable: real events are never dropped, only the
 /// synthesized ones, and only when something else in view already shows that
 /// exact meeting.
-pub fn without_duplicate_meetings(events: &[MeetingFilterEvent]) -> Vec<usize> {
-    let links: Vec<_> = events.iter().map(meeting_join_url).collect();
-    let rows: Vec<_> = events
-        .iter()
-        .zip(&links)
-        .map(|(event, link)| MeetingRow {
-            calendar_id: &event.calendar_id,
-            link: link.as_deref(),
-            grouped: event.grouped,
-        })
-        .collect();
-    without_duplicates(&rows)
-}
-
-/// What the filter decides by, with the link already read.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct MeetingRow<'a> {
-    pub calendar_id: &'a str,
-    pub link: Option<&'a str>,
-    pub grouped: bool,
-}
-
-/// [`without_duplicate_meetings`], over rows whose links are known.
-pub(crate) fn without_duplicates(rows: &[MeetingRow<'_>]) -> Vec<usize> {
+pub(crate) fn without_duplicate_meetings(rows: &[MeetingRow<'_>]) -> Vec<usize> {
     // The links REAL events carry: a second synthesized event for the same
     // meeting (two accounts on one site, say) must not suppress the first.
     let claimed: std::collections::HashSet<&str> = rows
@@ -131,11 +84,10 @@ mod tests {
     const JOIN: &str = "https://example.webex.com/meet/j.doe";
     const OTHER: &str = "https://example.webex.com/meet/a.other";
 
-    fn row(calendar_id: &str, location: Option<&str>) -> MeetingFilterEvent {
-        MeetingFilterEvent {
-            calendar_id: calendar_id.into(),
-            location: location.map(str::to_string),
-            description: None,
+    fn row<'a>(calendar_id: &'a str, link: Option<&'a str>) -> MeetingRow<'a> {
+        MeetingRow {
+            calendar_id,
+            link,
             grouped: false,
         }
     }

@@ -22,6 +22,7 @@ mod accounts;
 mod contacts;
 mod device;
 mod error;
+mod event_groups;
 mod events;
 mod invitations;
 mod labels;

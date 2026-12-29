@@ -37,7 +37,7 @@ use serde::Serialize;
 
 use crate::event_group_fold::{collapse_event_groups, FoldableEvent};
 use crate::group_suggestion::is_meeting_calendar;
-use crate::meeting_events::{join_url_of, without_duplicate_meetings, MeetingFilterEvent};
+use crate::meeting_events::{join_url_of, without_duplicate_meetings, MeetingRow};
 use crate::EventGroup;
 
 /// How long before an appointment starts Android may ask to PROMOTE its
@@ -287,26 +287,27 @@ fn appointments(input: &LiveActivityInput) -> Vec<Appointment> {
         });
 
         // A meeting whose invitation is in view is that invitation's copy.
-        let filter_rows: Vec<MeetingFilterEvent> = rows
-            .iter()
-            .map(|&i| MeetingFilterEvent {
-                calendar_id: occurrences[i].calendar_id.clone(),
-                location: occurrences[i].location.clone(),
-                description: occurrences[i].description.clone(),
-                grouped: group_of(&occurrences[i]).is_some(),
-            })
-            .collect();
-        let kept: Vec<usize> = without_duplicate_meetings(&filter_rows)
-            .into_iter()
-            .map(|pos| rows[pos])
-            .collect();
-        let kept_set: HashSet<usize> = kept.iter().copied().collect();
         let link_of = |i: usize| {
             join_url_of(
                 occurrences[i].location.as_deref(),
                 occurrences[i].description.as_deref(),
             )
         };
+        let links: Vec<_> = rows.iter().map(|&i| link_of(i)).collect();
+        let meetings: Vec<_> = rows
+            .iter()
+            .zip(&links)
+            .map(|(&i, link)| MeetingRow {
+                calendar_id: &occurrences[i].calendar_id,
+                link: link.as_deref(),
+                grouped: group_of(&occurrences[i]).is_some(),
+            })
+            .collect();
+        let kept: Vec<usize> = without_duplicate_meetings(&meetings)
+            .into_iter()
+            .map(|pos| rows[pos])
+            .collect();
+        let kept_set: HashSet<usize> = kept.iter().copied().collect();
 
         // Groups fold the rest, exactly as the views fold them.
         let foldable: Vec<FoldableEvent> = kept

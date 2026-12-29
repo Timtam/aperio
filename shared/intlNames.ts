@@ -72,6 +72,11 @@ export function formatDayMonth(dayKey: string, language: string): string {
   }).format(new Date(`${dayKey}T00:00:00Z`));
 }
 
+/** The time of an instant on this device. */
+export function formatClock(instant: string, language: string): string {
+  return new Intl.DateTimeFormat(language, { timeStyle: 'short' }).format(new Date(instant));
+}
+
 /** The day and the time of an instant on this device. */
 export function formatDayAndTime(instant: string, language: string): string {
   return new Intl.DateTimeFormat(language, { dateStyle: 'long', timeStyle: 'short' }).format(

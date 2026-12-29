@@ -79,6 +79,17 @@ impl<'a> EventLinks<'a> {
         Ok(grouped.group)
     }
 
+    /// The group that holds this event, and the id it holds it by
+    /// ([`EventGroupsRepo::holding`]).
+    pub fn holding(
+        &self,
+        calendar_id: &str,
+        event_id: &str,
+    ) -> Result<Option<(EventGroup, String)>, EventGroupsError> {
+        let (calendar, event) = self.by_now(calendar_id, event_id);
+        EventGroupsRepo::new(&self.db.shared()).holding(&calendar, &event)
+    }
+
     /// Take one event out of its group: the group as it stands afterwards, or
     /// `None` where that dissolved it (fewer than two members left) or the
     /// event was in none.

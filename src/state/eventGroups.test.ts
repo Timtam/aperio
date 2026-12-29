@@ -1,17 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { eventGroupMemberKey, memberFromEvent } from '@aperio/shared';
+import { memberFromEvent } from '@aperio/shared';
 
 describe('event groups', () => {
-  it('keeps two members apart when a separator moves', () => {
-    // Why the key is JSON and not a joined string: a provider id may contain
-    // any character, so `("a b", "c")` and `("a", "b c")` must not collide. A
-    // collision here claims a stranger belongs to a group.
-    expect(eventGroupMemberKey('a b', 'c')).not.toBe(
-      eventGroupMemberKey('a', 'b c'),
-    );
-  });
-
   it('takes the signature from the event as it is now', () => {
     expect(
       memberFromEvent({

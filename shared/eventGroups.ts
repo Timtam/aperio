@@ -15,27 +15,9 @@
 // comment saying so — the same arrangement that let the container rows drift
 // apart and offer a repeat shape Vikunja could not store.
 //
-// What stays below is the JavaScript around it: the key of a `Map`, and the
-// payload of a call.
+// What stays below is the payload of a call.
 export type { EventGroup } from './generated/EventGroup';
 export type { EventGroupMember } from './generated/EventGroupMember';
-
-/**
- * The key a list of members is kept by.
- *
- * JSON rather than a joined string: a provider id may contain any character,
- * including whatever separator looked safe, and `("a b", "c")` must not
- * collide with `("a", "b c")` — a collision here would claim a stranger
- * belongs to a group. JSON escapes the ambiguity away and stays readable in a
- * debugger, which a control character does not (this line used to hold a
- * literal NUL, which also made the whole file binary to git).
- */
-export function eventGroupMemberKey(
-  calendarId: string,
-  eventId: string,
-): string {
-  return JSON.stringify([calendarId, eventId]);
-}
 
 /**
  * The member payload for a grouping call: the reference plus the signature.

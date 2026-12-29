@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, NaiveTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -50,6 +50,8 @@ pub enum Slot {
     Date { date: NaiveDate },
     /// The day and the time of an instant here.
     Moment { moment: DateTime<Utc> },
+    /// The time of an instant here, without its day.
+    Time { time: DateTime<Utc> },
 }
 
 /// The sentence `key`, its slots still empty.
@@ -202,10 +204,10 @@ impl Texts {
             Slot::Date { date } => self.long_day(*date),
             Slot::Moment { moment } => {
                 let moment = here(moment);
-                let day = self.long_day(moment.date());
-                let time = moment.format("%H:%M").to_string();
+                let (day, time) = (self.long_day(moment.date()), clock(moment.time()));
                 fill(self.text("dates.moment"), [("day", day), ("time", time)])
             }
+            Slot::Time { time } => clock(here(time).time()),
         }
     }
 
@@ -236,6 +238,10 @@ impl Texts {
         let and = self.text("recurrenceSummary.list.and");
         fill(and, [("rest", rest), ("last", last)])
     }
+}
+
+fn clock(time: NaiveTime) -> String {
+    time.format("%H:%M").to_string()
 }
 
 /// The key of the text for one or for many, where the sentence counts.

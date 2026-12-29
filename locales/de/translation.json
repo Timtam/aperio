@@ -2217,6 +2217,7 @@
       "suggestHint": "„{{title}}“ sieht nach derselben Verabredung aus — gleicher Name, gleiche Zeit, anderer Kalender. Bestätigen oder etwas anderes wählen.",
       "noCandidates": "An diesem Tag liegt kein weiterer Termin.",
       "candidate": "{{title}}, {{time}}, {{calendar}}",
+      "candidateHidden": "{{title}}, {{time}}, {{calendar}} (Kalender ausgeblendet)",
       "allDay": "ganztägig",
       "add": "Gruppieren",
       "removeSelf": "Diesen Termin herauslösen",
@@ -2225,8 +2226,7 @@
       "grouped": "„{{title}}“ und „{{other}}“ meinen jetzt dieselbe Verabredung.",
       "ungrouped": "„{{title}}“ ist nicht mehr gruppiert.",
       "dissolved": "Gruppe aufgelöst. Die Termine bleiben unverändert.",
-      "conflict": "Beide Termine gehören bereits zu verschiedenen Gruppen. Lösen Sie einen davon zuerst heraus — zwei Gruppen zusammenzuführen entscheidet Aperio nicht für Sie.",
-      "candidateHiddenSuffix": " (Kalender ausgeblendet)",
+      "conflict": "Beide Termine gehören schon zu verschiedenen Gruppen. Löse erst einen davon heraus: Zwei Gruppen führt Aperio nicht zusammen.",
       "membersLabel": "Die Termine dieser Gruppe",
       "memberHint": "Öffnet diese Kopie im Editor"
     },

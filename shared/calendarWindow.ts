@@ -11,6 +11,7 @@ import type { CalendarEvent } from './generated/CalendarEvent';
 import type { CalendarWindow } from './generated/CalendarWindow';
 import type { DayOfEvent } from './generated/DayOfEvent';
 import type { EventDays } from './generated/EventDays';
+import type { ShownOccurrence } from './generated/ShownOccurrence';
 import { occurrenceRow } from './recurrence';
 
 /** One row of a day, and the part of the day it takes up. */
@@ -40,12 +41,17 @@ export const EMPTY_VIEW: CalendarView = {
   groups: [],
 };
 
+/** An event as it is shown, or one occurrence of it as a row of its own. */
+export function shownRow(
+  event: CalendarEvent,
+  occurrence: ShownOccurrence | null,
+): CalendarEvent {
+  if (occurrence === null) return event;
+  return occurrenceRow(event, new Date(occurrence.start), new Date(occurrence.end));
+}
+
 export function calendarView({ events, shown, groups, days }: CalendarWindow): CalendarView {
-  const drawnAs = shown.map(({ event, occurrence }) =>
-    occurrence === null
-      ? events[event]
-      : occurrenceRow(events[event], new Date(occurrence.start), new Date(occurrence.end)),
-  );
+  const drawnAs = shown.map(({ event, occurrence }) => shownRow(events[event], occurrence));
   const groupById = new Map(groups.map((group) => [group.id, group]));
   const drawn = new Set<number>();
   const byDay = new Map(
