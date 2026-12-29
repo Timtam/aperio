@@ -1792,7 +1792,7 @@ function LeafRow({
   const { t } = useTranslation();
   const announce = useAnnouncer();
   const { invalidateData, readWait, stepWriteWait } = useDialogState();
-  const { calendars, taskLists } = useCalendarStore();
+  const { calendars } = useCalendarStore();
   const [dropActive, setDropActive] = useState(false);
   // A drop on its way: a second one while it reads or writes would move it
   // twice.

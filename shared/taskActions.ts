@@ -4,6 +4,7 @@
 import { writeErrorMessage } from './errors';
 import { notePersonFound } from './currentUserMemo';
 import type { FamilyMove } from './generated/FamilyMove';
+import type { NewTask } from './generated/NewTask';
 import type { SavedBy } from './generated/SavedBy';
 import type { Stands } from './generated/Stands';
 import type { TaskChange } from './generated/TaskChange';
@@ -17,7 +18,19 @@ import { type Answers, type Asker, type Step, through } from './steps';
 import { todayIsoKey } from './taskDay';
 import type { Task, TaskStatus } from './types';
 
-export type { FamilyMove, Stands, TaskChange, TaskDone, TaskEdit, TaskToCopy, TaskToCreate };
+export type { StatusChange } from './generated/StatusChange';
+export type { SubtaskToCreate } from './generated/SubtaskToCreate';
+export type { TaskToDelete } from './generated/TaskToDelete';
+export type {
+  FamilyMove,
+  NewTask,
+  Stands,
+  TaskChange,
+  TaskDone,
+  TaskEdit,
+  TaskToCopy,
+  TaskToCreate,
+};
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 

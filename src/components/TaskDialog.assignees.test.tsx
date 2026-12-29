@@ -188,8 +188,6 @@ describe('TaskDialog → "Assigned to"', () => {
       parent_id: null,
       section_id: null,
     } as unknown as Task;
-    const child = { ...task, id: 't2', title: 'Milch', parent_id: 't1' } as Task;
-    TASKS.rows = [task, child];
     render(<TaskDialog isOpen onClose={() => {}} task={task} />);
     await screen.findByRole('button', { name: /bob entfernen|remove bob/i });
 

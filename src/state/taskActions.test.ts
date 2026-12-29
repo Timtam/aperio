@@ -13,9 +13,10 @@ const TASK = aTask({ id: 't1', title: 'Milch' });
 
 function acting(answer: (payload: unknown) => unknown) {
   const calls: [string, unknown][] = [];
-  installHost(async (name, args) => {
-    calls.push([name, args]);
-    return answer(args);
+  installHost(async (name, argumentsJson) => {
+    const taken: unknown = JSON.parse(argumentsJson);
+    calls.push([name, taken]);
+    return JSON.stringify({ ok: await answer(taken) });
   });
   const wrote = vi.fn();
   return { actions: taskActions(i18n.getFixedT('de'), 'de', wrote), wrote, calls };

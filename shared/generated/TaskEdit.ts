@@ -19,11 +19,6 @@ edited: Task,
  */
 status_chosen?: boolean, 
 /**
- * Its subtasks go without their times, as the person agreed to for a list that keeps
- * whole days.
- */
-without_times?: boolean, 
-/**
  * The titles of the subtasks to create under it.
  */
 subtasks?: Array<string>, 
