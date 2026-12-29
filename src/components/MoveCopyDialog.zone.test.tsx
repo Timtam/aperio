@@ -100,9 +100,7 @@ const writes = () =>
 
 function open(event: CalendarEvent, mode: 'move' | 'copy', onClose: () => void = () => {}) {
   render(
-    <div id="app-root">
-      <MoveCopyDialog isOpen onClose={onClose} target={{ kind: 'event', event, defaultMode: mode }} />
-    </div>,
+    <MoveCopyDialog isOpen onClose={onClose} target={{ kind: 'event', event, defaultMode: mode }} />,
   );
 }
 

@@ -26,7 +26,6 @@ import {
   sectionsUnread,
   SeriesNotLoadedError,
   withWaiting,
-  writeErrorMessage,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';

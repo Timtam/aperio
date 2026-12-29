@@ -1024,7 +1024,6 @@ export default function TaskEditorModal({
     navigation,
     parentId,
     t,
-    taskId,
     draftSubtasks,
     showNotice,
   ]);

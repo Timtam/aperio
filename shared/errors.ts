@@ -67,6 +67,11 @@ export function writeErrorMessage(err: unknown, t: Translate): string {
   return say(coreRule('write_failed', failureOf(err)), t);
 }
 
+/** The same where nothing beside it says that something failed. */
+export function writeFailedSaid(err: unknown, t: Translate): string {
+  return say(coreRule('write_failed_said', failureOf(err)), t);
+}
+
 /**
  * The sentence for a write that failed, in a frame of the caller's ("That
  * could not be undone: {reason}"; decision 273). Where part of it landed, the

@@ -275,7 +275,8 @@ describe('TaskDialog → a section written where none could be read', () => {
     const field = within(picker.closest('.form__field') as HTMLElement);
     const press = async (name: string) => {
       fireEvent.click(field.getByRole('button', { name: 'Löschen' }));
-      fireEvent.click(await screen.findByRole('button', { name }));
+      const question = await screen.findByRole('dialog', { name: 'Aufgabe löschen' });
+      fireEvent.click(within(question).getByRole('button', { name }));
     };
     await press('Abbrechen');
     await waitFor(() => expect(screen.queryByText('Wirklich löschen?')).toBeNull());

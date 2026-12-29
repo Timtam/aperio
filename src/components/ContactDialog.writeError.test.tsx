@@ -61,7 +61,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 const BOOK = { id: 'book-1', name: 'Freunde', read_only: false } as unknown as ContactListRow;
 // One object for every render: a fresh list each time re-runs the editor's
 // effects without end.
-const STORE = { contactLists: [BOOK] };
+const STORE = { contactLists: [BOOK], selectedContactListIds: new Set([BOOK.id]) };
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => ({ invalidateData }) }));
 const announce = vi.hoisted(() => vi.fn());

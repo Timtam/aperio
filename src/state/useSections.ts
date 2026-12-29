@@ -38,19 +38,30 @@ export function useSeenSections(
 }
 const NONE: ReadonlySet<string> = new Set();
 
+const listsOf = (tasks: readonly Task[]): string[] =>
+  [...new Set(tasks.map((task) => task.list_id))].sort();
+
 /** The sections of every list these tasks are in, as far as they are known, by list. */
 export function useSectionsOfTasks(tasks: readonly Task[]): Record<string, Section[]> {
-  const listIds = useMemo(() => [...new Set(tasks.map((task) => task.list_id))].sort(), [tasks]);
+  return useSectionsOf(useMemo(() => listsOf(tasks), [tasks]));
+}
+
+function useSectionsOf(listIds: string[]): Record<string, Section[]> {
   const look = useAllKept(listedSections, listIds);
   return useMemo(() => sectionsByList(listIds, look), [listIds, look]);
 }
 
-/** The colour of each of them: what a task takes that has none of its own. */
+/** The colour of each of them: what a task takes that has none of its own. A list stays
+ *  known while the view does: on a page not read yet there are no tasks, and those that
+ *  come would stand in another colour first. */
 export function useSectionColors(
   tasks: readonly Task[],
   labelsById: LabelsById,
 ): Map<string, string> {
-  const sections = useSectionsOfTasks(tasks);
+  const [listIds, setListIds] = useState(() => listsOf(tasks));
+  const further = listsOf(tasks).filter((id) => !listIds.includes(id));
+  if (further.length > 0) setListIds([...listIds, ...further]);
+  const sections = useSectionsOf(listIds);
   return useMemo(
     () => sectionColorMap(Object.values(sections).flat(), labelsById),
     [sections, labelsById],

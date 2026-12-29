@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 
-import { type CalendarView, localTimeZone, tasksOn } from '@aperio/shared';
+import {
+  type CalendarView,
+  calendarView,
+  localTimeZone,
+  taskBehind,
+  tasksOn,
+} from '@aperio/shared';
 
 import type { CalendarEvent, Task } from '../api/types';
 
@@ -175,6 +181,51 @@ describe('with tasks', () => {
     ]);
   });
 
+  it('shows no tasks of lists that were on when another week was read', async () => {
+    const { result, rerender } = renderHook(
+      ({ range }) => {
+        const { view, loading } = useCalendarView(range, { tasks: true });
+        return { titles: tasksOn(view, '2026-06-02').map((it) => it.task.title), loading };
+      },
+      { initialProps: { range: WEEK_1 } },
+    );
+    await waitFor(() => expect(result.current.titles).toEqual(['Post']));
+    rerender({ range: WEEK_2 });
+    await waitFor(() => expect(calendarWindow).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    const lists = stored.lists;
+    try {
+      stored.lists = new Set(['L3']);
+      rerender({ range: WEEK_2 });
+      await waitFor(() => expect(calendarWindow).toHaveBeenCalledTimes(3));
+      rerender({ range: WEEK_1 });
+      expect(result.current).toEqual({ titles: [], loading: true });
+      await act(async () => {});
+    } finally {
+      stored.lists = lists;
+    }
+  });
+
+  it('knows the stored task behind a turn to come', () => {
+    const post = task('Post');
+    const turns = { Post: ['2026-06-05'] };
+    const view = calendarView(windowOf([], { tasks: [post], turns }));
+    const [{ task: turn }] = tasksOn(view, '2026-06-05');
+    expect(turn).toMatchObject({ title: 'Post', scheduled_date: '2026-06-05' });
+    expect(turn.id).not.toBe('Post');
+    // How far its subtasks are is said of the turn that stands there now.
+    const progress = { done: 2, total: 3 };
+    const window = windowOf([], { tasks: [post], turns });
+    const half = window.tasks.map((it) => ({ ...it, below: progress }));
+    const now = calendarView({ ...window, tasks: half });
+    expect(tasksOn(now, '2026-06-02')[0].below).toEqual(progress);
+    expect(tasksOn(now, '2026-06-05')[0].below).toBeNull();
+    expect(taskBehind(view, turn)).toBe(post);
+    // One that is in no list on show is the only one there is.
+    const elsewhere = task('Elsewhere');
+    expect(taskBehind(view, elsewhere)).toBe(elsewhere);
+  });
+
   it('reads again once a list keeps its finished tasks in the calendar', async () => {
     const { result, rerender } = renderTasks();
     await waitFor(() => expect(result.current.titles).toEqual(['Post']));
@@ -184,6 +235,8 @@ describe('with tasks', () => {
     try {
       stored.finished = ['L1'];
       rerender();
+      // Until then what was there stays, and the entry you are on with it.
+      expect(result.current).toEqual({ titles: ['Post'], loading: false });
       await waitFor(() => expect(result.current.titles).toEqual(['Post', 'Müll']));
     } finally {
       stored.finished = [];

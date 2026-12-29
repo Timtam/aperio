@@ -53,10 +53,6 @@ delete_contact: CallShape<{ id: string, list_id?: string | null, }, Contact | nu
  */
 get_contact_photo: CallShape<{ id: string, list_id?: string | null, }, ContactPhoto | null>, set_contact_photo: CallShape<{ id: string, list_id?: string | null, photo: ContactPhoto, }, null>, delete_contact_photo: CallShape<{ id: string, list_id?: string | null, }, null>, 
 /**
- * Create an address book on this device.
- */
-create_contact_list: CallShape<{ name: string, color_label?: string | null, }, ContactListRow>, delete_contact_list: CallShape<{ id: string, }, null>, 
-/**
  * Read the contacts of every account again, those that cannot be changed
  * too where that is set or asked for here. `false` where a pass was under
  * way already.

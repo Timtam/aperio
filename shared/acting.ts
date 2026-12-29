@@ -1,14 +1,14 @@
 // Doing something with the core: it asks what there is to ask, writes, and says what became
 // of it. A frontend shows its questions and says its words.
 
-import { writeErrorMessage } from './errors';
+import { writeFailedSaid } from './errors';
 import type { Outcome } from './generated/Outcome';
 import type { Said } from './generated/Said';
 import type { Stands } from './generated/Stands';
 import { say } from './say';
 import { type Asker, type Step, through } from './steps';
 
-export type { Stands };
+export type { Outcome, Stands };
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
@@ -51,7 +51,7 @@ export function acting(t: Translate, language: string): Acting {
       try {
         return became(await call);
       } catch (err) {
-        return failed(writeErrorMessage(err, t));
+        return failed(writeFailedSaid(err, t));
       }
     },
     async asked(call, asker) {
@@ -60,7 +60,7 @@ export function acting(t: Translate, language: string): Acting {
         if (step === null) return null;
         return step.step === 'done' ? became(step) : failed(say(step.why, t, language));
       } catch (err) {
-        return failed(writeErrorMessage(err, t));
+        return failed(writeFailedSaid(err, t));
       }
     },
   };

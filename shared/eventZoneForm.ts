@@ -12,7 +12,6 @@
 import { coreRule } from './core';
 import {
   clocksOf,
-  DEVICE_CLOCK,
   fieldInstant,
   keepingInstants,
   onEdgeClocks,
