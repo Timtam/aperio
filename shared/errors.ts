@@ -89,16 +89,6 @@ export function writeFailureSentence(
 }
 
 /**
- * `sentence` with "Try again later." after it where `err` says the provider
- * is busy ({@link saysBusy}; decisions 272, 278): a sentence that names the
- * reason alone does not say it.
- */
-export function withLaterForBusy(sentence: string, err: unknown, t: Translate): string {
-  if (!saysBusy(err)) return sentence;
-  return say([{ words: sentence }, { key: 'common.tryAgainLater', slots: {} }], t);
-}
-
-/**
  * The sentence for a meeting that could not be created, removed or taken over
  * (decision 273): {@link writeFailureSentence} in the meeting's frame. Where
  * part of it landed — the meeting exists, the event does not carry it — the

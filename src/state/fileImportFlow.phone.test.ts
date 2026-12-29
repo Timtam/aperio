@@ -50,6 +50,7 @@ const t: Translate = (key, values) => i18n.t(key, values);
 
 beforeEach(() => {
   h.alert.mockClear();
+  h.calendars.mockReset();
   h.calendars.mockResolvedValue([
     { id: 'feed', read_only: true },
     { id: 'home', read_only: false },
