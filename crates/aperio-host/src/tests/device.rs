@@ -86,7 +86,7 @@ fn a_device_delete_without_access_is_refused_not_reported_done() {
     )));
     host.registry.note_calendar_route("device-cal", &account);
     let kept = an_event("ev-1", "device-cal", "2026-06-15T08:00:00Z");
-    let kept: Event = serde_json::from_value(kept).unwrap();
+    let kept: cal_core::Event = serde_json::from_value(kept).unwrap();
     host.cache
         .replace_calendar_events(&account, "device-cal", unbounded_window(), &[kept])
         .unwrap();

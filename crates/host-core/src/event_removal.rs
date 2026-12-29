@@ -12,7 +12,7 @@ use cal_core::message::{key, Message};
 use cal_core::operation::PendingMark;
 use cal_core::question::{Answers, Choices, Question, Step};
 use cal_core::rule_before::{rule_before, RuleFacts};
-use cal_core::{occurrence_of, override_id, split_override_id, Error, Event};
+use cal_core::{override_id, split_override_id, Error, Event};
 use chrono::{DateTime, Duration, Utc};
 use rrule::Tz as RruleTz;
 use serde::{Deserialize, Serialize};
@@ -286,7 +286,7 @@ impl EventMeetings<'_> {
         let service = account.map(|account| {
             kind_name_for(
                 self.writes.plugins,
-                &account.adapter_kind,
+                account.adapter_kind.as_str(),
                 &removal.language,
             )
             .1
