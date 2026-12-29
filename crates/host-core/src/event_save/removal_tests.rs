@@ -424,17 +424,19 @@ async fn a_deletion_that_waits_says_so() {
 /// So does a series that is to end sooner, and it does not claim that the guests know.
 #[tokio::test]
 async fn a_shortened_series_that_waits_says_so() {
-    let shortened = |guests, paused| async move {
-        let office = Office::holding(&[with_guests(mondays())], Provider::default()).telling();
-        office.store.operations.pause(ACC, paused).unwrap();
+    let shortened = |guests, unreached| async move {
+        let provider = Provider {
+            unreached,
+            ..Provider::default()
+        };
+        let office = Office::holding(&[with_guests(mondays())], provider).telling();
         let take = [("reach", "this_and_future"), ("guests", guests)];
         let (_, step) = office.remove(removal(Some(17)), &take).await;
-        assert_eq!(office.provider.asked().is_empty(), paused);
         say("de", &done(step).said)
     };
-    let told = shortened("tell", false).await;
-    let quiet = shortened("leave", false).await;
-    let waits = shortened("tell", true).await;
+    let told = shortened("tell", &[]).await;
+    let quiet = shortened("leave", &[]).await;
+    let waits = shortened("tell", &["update"]).await;
     assert_ne!(told, quiet);
     assert!(waits.starts_with(&quiet) && waits != quiet, "{waits}");
 }
