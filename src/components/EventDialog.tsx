@@ -21,7 +21,6 @@ import {
   importInto,
   importIntoSentence,
   importOwner,
-  type InvitationSendOffer,
   providerWayLabel,
   savesInvitesByFile,
   sendsByFile,
@@ -42,13 +41,7 @@ import { focusReturned } from '../a11y/focusReturned';
 import { keepingCaret } from '../a11y/keepingCaret';
 import { DescriptionLinks } from './DescriptionLinks';
 import { SignatureButton } from './SignatureButton';
-import {
-  checkAvailability,
-  eventGroupsForEvents,
-  getEventById,
-  getSeriesRows,
-  getWholeSeries,
-} from '../api/client';
+import { checkAvailability, getEventById } from '../api/client';
 import type { Availability, CalendarEvent, ImportedEvent } from '../api/types';
 import {
   eventPrefillFrom,
@@ -57,33 +50,10 @@ import {
   invitationLocked,
   lastOccurrenceDayKey,
   pickerMisreadsRule,
-  planCarry,
-  groupHolding,
   pendingEditorNote,
-  onSavedEventIdChange,
-  savedSeriesKeys,
-  type SavedEventIdChange,
   repeatText,
   readFailureSentence,
   seriesDayKey,
-  worthCarrying,
-  carryTargetKey,
-  zoneOffer,
-  zoneVerdictFor,
-  asksCopyZones,
-  carriedZoneOf,
-  copyZonesBeforeOffer,
-  copyZonesOffer,
-  occurrenceCopiesBeforeOffer,
-  occurrenceOffer,
-  seriesAllDayOf,
-  futureCopiesBeforeOffer,
-  zonesAroundSave,
-  type CopyZonesAsked,
-  type FutureCopiesAsked,
-  type OccurrenceCopiesAsked,
-  type CarryableFields,
-  type ZoneCarry,
 } from '@aperio/shared';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
@@ -108,14 +78,15 @@ import {
   isToBeCreated,
   timeInput,
   SAVE_QUESTION,
-  afterSave,
   edgeZoneSentences,
   editedRepeat,
   fromFile,
   saveEvent,
+  sendsAfter,
   zoneOfField,
   type Asker,
-  type CarryOffer,
+  carryChange,
+  type ChangeToCarry,
   type EditedTimes,
   type EventInEditor,
 } from '@aperio/shared';
@@ -133,7 +104,6 @@ import {
   calendarZonesOf,
   calendarZoneFacts,
   changeClockField,
-  deviceDefaultZone,
   clockFieldGaps,
   clockFieldLabel,
   deviceHint,
@@ -216,7 +186,6 @@ import {
   openedWithLink,
   ownRuleScope,
   placeWithLink,
-  readSeriesRows,
   ruleFramesOf,
   type RuleScopeFrame,
   type RuleSetAt,
@@ -524,7 +493,7 @@ export function EventDialog({
   const { t, i18n } = useTranslation();
   const fmt = useDateFormat();
   const announce = useAnnouncer();
-  const { openEventGroupCarry, openSendInvitation, invalidateData } = useDialogState();
+  const { openSendInvitation, invalidateData } = useDialogState();
   const { calendars, colorLabels, selectedCalendarIds } = useCalendarStore();
   const homes = useHomes('calendars', calendars, selectedCalendarIds);
   const home = homes.forNew(defaultCalendarId) ?? '';
@@ -664,260 +633,6 @@ export function EventDialog({
     attachedDefaults,
     privateSeed.reminders,
   ]);
-
-  // The series this editor's saves renamed or moved, so the offer to carry
-  // looks the group up where the save left it.
-  const savedIdChanges = useRef<SavedEventIdChange[]>([]);
-  useEffect(
-    () =>
-      onSavedEventIdChange((change) => {
-        savedIdChanges.current.push(change);
-      }),
-    [],
-  );
-
-  /**
-   * Offer to carry a saved edit to the group's other copies.
-   *
-   * Silent when the event is in no group, when nothing that travels changed,
-   * or when every other copy is read-only — a dialog that can only say "there
-   * is nothing to do" is worse than no dialog. The editor closes first: the
-   * question is about what happens NEXT, and stacking it over the editor it
-   * came from is how focus ends up somewhere nobody asked for.
-   */
-  // "Send the invitation now?" (`send`) is asked once that is answered (E11).
-  const offerToCarry = useCallback(
-    async (
-      { before: saved, edited, scope, occurrence, zoneMove }: CarryOffer,
-      next: CalendarEvent,
-      followUp: InvitationSendOffer<CalendarEvent> | null,
-    ): Promise<boolean> => {
-      const fieldsOf = (ev: CalendarEvent): CarryableFields => {
-        // The event's own zones travel in every scope: "Ganze Serie" (a
-        // single's save is one, 3.9a: E12, E7, T10), "Nur diesen Termin"
-        // (3.9c: K5, E11, K12) and "Diesen und alle folgenden" (3.9d: E7,
-        // T10, K12 in the tail).
-        const zone = carriedZoneOf(ev, calendars.find((c) => c.id === ev.calendar_id));
-        return {
-          title: ev.title,
-          start: ev.start,
-          end: ev.end,
-          all_day: ev.all_day,
-          location: ev.location,
-          description: ev.description,
-          ...(zone ? { zone } : {}),
-        };
-      };
-      try {
-        // Where the save left the series: a provider may hand it back under a
-        // new id (Exchange's ChangeKey), and the hosts move its membership
-        // there at once. Asked under the old id, a grouped Exchange event was
-        // never offered the carry (Toni's manual round, 2026-11-28).
-        const keys = savedSeriesKeys(saved, savedIdChanges.current);
-        const held = groupHolding(await eventGroupsForEvents(keys), keys);
-        if (!held) return false;
-        const { group, anchor } = held;
-        // After a zone move the edit is measured against the series as its
-        // zone answers left it, as the save measured it: a start the answer
-        // moved is no change of the user's, and the copies take it with the
-        // zone. Only a move made after the choice is named as Start.
-        const stood: CarryableFields = zoneMove
-          ? {
-              ...fieldsOf(saved),
-              start: zoneMove.appliedStart,
-              end: new Date(
-                Date.parse(zoneMove.appliedStart) +
-                  (Date.parse(saved.end) - Date.parse(saved.start)),
-              ).toISOString(),
-              zone: { tzid: zoneMove.anchorBefore.tzid, end_tzid: zoneMove.anchorBefore.endTzid },
-            }
-          : fieldsOf(saved);
-        const repeats = Boolean(edited.recurrence?.rrule);
-        const becameSeries = repeats && !saved.recurrence?.rrule;
-        const own = fieldsOf(edited);
-        // A single that became a series is measured on the clocks it stood
-        // and stands on (E10): the zone the save gave it is the device's
-        // clock it stood on already (H2), no change to carry; another, UTC's
-        // among them, is one. Where its calendar cannot store the device's
-        // zone (22a) or its zones are only read (H4), the save gave none.
-        const savedZone = deviceZoneName();
-        const zonesRead = saved.zones_read_only === true && saved.calendar_id === edited.calendar_id;
-        const zones = zonesAroundSave({
-          before: stood.zone ?? undefined,
-          after: own.zone ?? undefined,
-          becameSeries: becameSeries && !zoneMove,
-          deviceZone: savedZone,
-          defaultZone: zonesRead
-            ? null
-            : (deviceDefaultZone(
-                calendarZoneFacts(calendars.find((c) => c.id === edited.calendar_id)),
-                deviceZoneFacts(savedZone, []),
-              ).zone ?? null),
-        });
-        const before: CarryableFields = zones.before ? { ...stood, zone: zones.before } : stood;
-        const after: CarryableFields = zoneMove
-          ? {
-              ...own,
-              zone: { tzid: zoneMove.anchorAfter.tzid, end_tzid: zoneMove.anchorAfter.endTzid },
-            }
-          : zones.after
-            ? { ...own, zone: zones.after }
-            : own;
-        const plan = planCarry(
-          group,
-          anchor,
-          before,
-          after,
-          (id) => {
-            const cal = calendars.find((c) => c.id === id);
-            return cal != null && !cal.read_only;
-          },
-          (_cal, ev) => ev,
-        );
-        if (!worthCarrying(plan)) return false;
-        // Each copy as it is now, asked how it takes the zone, before the
-        // offer opens: the offer leaves out the copies already right and names
-        // the ones that cannot take it (146a). A copy whose read fails has no
-        // verdict and counts as one to write; the carry reads it again.
-        let zoneVerdicts: Record<string, ZoneCarry> | null = null;
-        if (scope === 'series' && zoneMove && plan.changed.includes('start_zone')) {
-          const today = new Date().toISOString();
-          const verdicts = new Map<string, ZoneCarry>();
-          for (const target of plan.targets) {
-            try {
-              const copy = await getEventById(target.event_id, target.calendar_id);
-              if (copy == null) continue;
-              verdicts.set(
-                carryTargetKey(target),
-                zoneVerdictFor(
-                  zoneMove,
-                  copy,
-                  calendars.find((c) => c.id === target.calendar_id),
-                  today,
-                ),
-              );
-            } catch {
-              // No verdict: the carry reads this copy again.
-            }
-          }
-          // Every copy already stands as the series does and nothing else
-          // changed: there is nothing to ask.
-          if (zoneOffer(plan, verdicts).silent) return false;
-          zoneVerdicts = Object.fromEntries(verdicts);
-        }
-        // The event's own zones changed, or it got times of day (3.9a): each
-        // copy as it is now, asked how it takes them, before the offer
-        // opens, as for a series' zone above.
-        let copyZones: CopyZonesAsked | null = null;
-        if (asksCopyZones(scope, plan, after, zoneMove)) {
-          const question = { repeats, becameSeries };
-          const verdicts = await copyZonesBeforeOffer({
-            plan,
-            after,
-            question,
-            calendarOf: (id) => calendars.find((c) => c.id === id),
-            read: getEventById,
-            device: deviceZoneFacts(deviceZoneName(), []),
-          });
-          if (copyZonesOffer(plan, new Map(Object.entries(verdicts)), after).silent) return false;
-          copyZones = { question, verdicts };
-        }
-        // "Nur diesen Termin" (3.9b): what it does to each copy, asked
-        // before the offer opens, so that it names a copy with no occurrence
-        // there once (K11). The slot is where the series' rule put it, so the
-        // series says whether it names a day (`seriesAllDayOf`).
-        let occurrences: OccurrenceCopiesAsked | null = null;
-        if (scope === 'occurrence' && occurrence) {
-          const slot = occurrence;
-          occurrences = await occurrenceCopiesBeforeOffer({
-            plan,
-            slot,
-            slotAllDay: await seriesAllDayOf(saved, getEventById),
-            before,
-            after,
-            calendarOf: (id) => calendars.find((c) => c.id === id),
-            read: getEventById,
-            rowsOf: async (copy) => (await readSeriesRows(copy, getSeriesRows)).rows,
-            device: deviceZoneFacts(deviceZoneName(), []),
-          });
-          // Every copy's occurrence stands on the zones already and nothing
-          // else changed: there is nothing to ask (3.9c).
-          if (occurrenceOffer(plan, occurrences, after).silent) return false;
-        }
-        // "Diesen und alle folgenden" (3.9d): what it does to each copy from
-        // the cut, asked before the offer opens, so that it names a copy with
-        // no occurrence from there, or whose rule cannot move, once, and the
-        // ones that do not get the zones with their reason. A zone picked for
-        // the tail is asked of each copy from its own cut (K5, K8, K13).
-        // Every other copy is cut all the same, so there is always something
-        // to ask.
-        let future: FutureCopiesAsked | null = null;
-        if (scope === 'future' && occurrence) {
-          const cutoffIso = occurrence;
-          future = await futureCopiesBeforeOffer({
-            plan,
-            cutoffIso,
-            before,
-            after,
-            repeats,
-            zoneMove,
-            calendarOf: (id) => calendars.find((c) => c.id === id),
-            read: getEventById,
-            rowsOf: async (copy) => (await getWholeSeries(copy, false, copy.calendar_id)).rows,
-            today: new Date().toISOString(),
-            device: deviceZoneFacts(deviceZoneName(), []),
-          });
-        }
-        // An occurrence edit and a "this and all following" edit both leave a
-        // NEW row behind, outside the group. The copies the carry makes are
-        // outside it too, so they are tied to this one afterwards — otherwise
-        // the appointment the user just made one row would be four again from
-        // that point on.
-        // Not for a row whose id carries `::rid::`: that is a provider-side
-        // override, every group lookup resolves such a row through
-        // `seriesIdOf` to its MASTER, and a member registered under the
-        // composite id could never be matched by anything. The copies' new
-        // rows are still tied to each other.
-        const successor =
-          scope === 'series' || seriesIdOf(next) !== next.id
-            ? null
-            : {
-                calendar_id: next.calendar_id,
-                event_id: next.id,
-                title: next.title,
-                starts_at: next.start,
-              };
-        // CLOSE FIRST, then ask. The editor's own `onClose` pops the top frame,
-        // and pushing before it meant popping the question instead of the
-        // editor: the dialog never appeared and the editor stayed open — stage
-        // 2 did nothing at all on this platform.
-        onClose();
-        openEventGroupCarry({
-          group,
-          anchor,
-          before,
-          after,
-          scope,
-          occurrence,
-          successor,
-          // A series' zone move goes with the verdicts it was asked of; a
-          // tail's with what its cut does to each copy (3.9d-2).
-          zoneMove: zoneVerdicts || future ? zoneMove : null,
-          zoneVerdicts,
-          copyZones,
-          occurrences,
-          future,
-          followUp,
-        });
-        return true;
-      } catch {
-        // The grouping lookup is bookkeeping beside a save that already
-        // succeeded; failing it must not report the save as failed.
-        return false;
-      }
-    },
-    [calendars, onClose, openEventGroupCarry],
-  );
 
 
   const [form, setForm] = useState<FormState>(initialState);
@@ -2678,6 +2393,24 @@ export function EventDialog({
 
   // What the core asks: before a save, and before the event is deleted.
   const { begin, questionDialog } = useQuestions();
+  /** Ask whether the other copies of the appointment follow, and let them; the form stays
+   *  until that is through. */
+  const carry = useCallback(
+    async (change: ChangeToCarry) => {
+      const run = shownRef.current ? begin() : null;
+      if (run === null) return;
+      const said = await carryChange(change, t, i18n.language, {
+        asker: run,
+        begins: () => announce(t('dialogs.eventGroupCarry.carrying')),
+        wait: async (inSteps, call) => {
+          if (inSteps) await focusReturned();
+          return wait(inSteps, call);
+        },
+      });
+      if (said) announce(said);
+    },
+    [begin, t, i18n.language, announce, wait],
+  );
   /**
    * Save the form at the times and in the zones its checks named. The core asks what there
    * is to ask, writes, and says what became of it (`host_core::event_edit`); then the other
@@ -2774,11 +2507,9 @@ export function EventDialog({
         }
         void rememberInvitationWay();
         const goOn = async () => {
-          const { carry, send } = written
-            ? afterSave(written, saving, event)
-            : { carry: null, send: null };
-          if (carry && written && (await offerToCarry(carry, written.saved, send))) return;
+          if (answer?.carry) await carry(answer.carry);
           onClose();
+          const send = written && sendsAfter(written, event);
           if (send) openSendInvitation(send);
         };
         if (!answer?.notice) {
@@ -2823,7 +2554,7 @@ export function EventDialog({
       wait,
       onImported,
       rememberInvitationWay,
-      offerToCarry,
+      carry,
       onClose,
       openSendInvitation,
       announce,

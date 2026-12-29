@@ -1,6 +1,5 @@
-// Saving what an editor holds of an event (`host_core::event_edit`), and what is asked once
-// that stands: whether the other copies of the appointment follow, and whether its guests
-// get a file.
+// Saving what an editor holds of an event (`host_core::event_edit`), and what its guests are
+// offered once that stands.
 
 import { acting, type Became } from './acting';
 import type { FieldClock } from './clockFields';
@@ -13,7 +12,6 @@ import type { EventToSave } from './generated/EventToSave';
 import type { EventWritten } from './generated/EventWritten';
 import type { FromFile } from './generated/FromFile';
 import type { ImportedEvent } from './generated/ImportedEvent';
-import type { CarryScope } from './groupCarry';
 import { noteUsed } from './homes';
 import { hostCall } from './hostCall';
 import {
@@ -26,7 +24,7 @@ import { openedCopy } from './occurrenceWrite';
 import { isSeriesOccurrence, localTimeZone, seriesIdOf } from './recurrence';
 import type { RuleSetAt } from './ruleSetAt';
 import { noteSavedEvent } from './savedEventIds';
-import { seriesZoneChanged, zoneMoveOf, type ZoneAnswer, type ZoneMove } from './seriesZoneForm';
+import type { ZoneAnswer } from './seriesZoneForm';
 import type { Asker } from './steps';
 import type { CalendarEvent } from './types';
 
@@ -123,50 +121,20 @@ export async function saveEvent(
   return told;
 }
 
-/** What is offered to the other copies of a saved appointment. */
-export interface CarryOffer {
-  /** What stood there, and what was made of it. */
-  before: CalendarEvent;
-  edited: CalendarEvent;
-  scope: CarryScope;
-  occurrence: string | null;
-  zoneMove: ZoneMove | null;
-}
-
-/** What is asked after a save, one after the other. */
-export interface AfterSave {
-  carry: CarryOffer | null;
-  send: InvitationSendOffer<CalendarEvent> | null;
-}
-
 /**
- * What to ask once `written` stands. `row` is what the editor was opened on: what goes to the
- * guests is made from the series that has it.
+ * What to offer the guests of an event invited by a file, once `written` stands. `row` is
+ * what the editor was opened on: what goes to them is made from the series that has it.
  */
-export function afterSave(
+export function sendsAfter(
   { part, sent, saved, stood, occurrence }: EventWritten,
-  { opened, edited }: EventInEditor,
   row: CalendarEvent | null,
-): AfterSave {
-  if (opened == null || row === null || stood === null) {
-    return { carry: null, send: sendsAfterSave(saved, null) };
-  }
-  const slot = occurrence && new Date(occurrence).toISOString();
-  const carry = (before: CalendarEvent, scope: CarryScope, zoneMove: ZoneMove | null = null) => ({
-    before,
-    edited: sent,
-    scope,
-    occurrence: slot,
-    zoneMove,
-  });
+): InvitationSendOffer<CalendarEvent> | null {
+  if (row === null || stood === null) return sendsAfterSave(saved, null);
   switch (part) {
     case 'occurrence': {
+      const slot = occurrence && new Date(occurrence).toISOString();
       const zones = { tzid: sent.tzid ?? null, end_tzid: sent.end_tzid ?? null };
-      const stays = isSeriesOccurrence(saved);
-      return {
-        carry: carry(stood, 'occurrence'),
-        send: occurrenceUpdateOffer(saved, stood, stays, row, slot, zones),
-      };
+      return occurrenceUpdateOffer(saved, stood, isSeriesOccurrence(saved), row, slot, zones);
     }
     case 'of_its_own': {
       // The guests of the series hear of the gap first, once there is one, and then of the
@@ -174,27 +142,11 @@ export function afterSave(
       const invites = sendsAfterSave(saved, null);
       const hasGuests = row.invites_by_file === true && row.attendees.length > 0;
       const tells = hasGuests && leavesItsSeries(saved);
-      return {
-        carry: carry(stood, 'occurrence'),
-        send: tells ? { event: row, offer: 'update', then: invites } : invites,
-      };
+      return tells ? { event: row, offer: 'update', then: invites } : invites;
     }
-    default: {
-      const answer = edited.repeat.answer ?? null;
-      const zoneMove = zoneMoveOf(stood, sent, answer);
-      // The core was not asked how the copies take that zone: they would get the times
-      // without it (137a). A new part without one was in a calendar that keeps none.
-      const isUnasked =
-        zoneMove === null &&
-        seriesZoneChanged(stood, sent) &&
-        (part !== 'rest' || edited.repeat.clock != null);
-      if (part === 'rest') {
-        // Against what the editor showed: its provider may have moved that occurrence.
-        const offer = carry(opened.shown, 'future', zoneMove);
-        return { carry: isUnasked ? null : offer, send: null };
-      }
-      const offer = carry(stood, part === 'from_first' ? 'future' : 'series', zoneMove);
-      return { carry: isUnasked ? null : offer, send: sendsAfterSave(saved, stood) };
-    }
+    case 'rest':
+      return null;
+    default:
+      return sendsAfterSave(saved, stood);
   }
 }

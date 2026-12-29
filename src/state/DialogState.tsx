@@ -22,20 +22,11 @@ import {
   onInvitationSendOffer,
 } from '@aperio/shared';
 import type {
-  CarryableFields,
-  CarryScope,
-  EventGroup,
   EventOpening,
   InvitationOffer,
   InvitationSendOffer,
-  GroupedEvent,
   OccurrenceCancel,
   ReplyOutcome,
-  CopyZonesAsked,
-  FutureCopiesAsked,
-  OccurrenceCopiesAsked,
-  ZoneCarry,
-  ZoneMove,
 } from '@aperio/shared';
 
 import { getEventById } from '../api/client';
@@ -179,50 +170,6 @@ export type DialogMode =
       goneUnread?: boolean;
       /** The send to offer once this one is sent or left. */
       then?: InvitationSendOffer<CalendarEvent> | null;
-    }
-  | {
-      // "Carry this change to the other copies?" — asked AFTER an edit to a
-      // grouped event was saved (DESIGN-event-groups.md, Stufe 2).
-      kind: 'eventGroupCarry';
-      group: EventGroup;
-      anchor: { calendar_id: string; event_id: string };
-      before: CarryableFields;
-      after: CarryableFields;
-      scope?: CarryScope;
-      occurrence?: string | null;
-      /**
-       * The row the anchor's edit LEFT BEHIND, when the edit made one.
-       *
-       * An occurrence edit carves a standalone event out of the series; a
-       * "this and all following" edit cuts the series in two and starts a new
-       * one. Either way the anchor's new row is outside the group, and so is
-       * every copy the carry creates — from that point on the appointment
-       * would be back to being read out four times. They are grouped with each
-       * other once the carry is done, and this is the anchor's half of it.
-       */
-      successor?: GroupedEvent | null;
-      /** A whole-series save that moved the series onto another zone (stage
-       *  13), and each copy's verdict as read before the offer opened, keyed
-       *  by `carryTargetKey`. Both or neither, except for "Diesen und alle
-       *  folgenden": a zone picked for the tail (3.9d-2) comes without
-       *  verdicts, and `future` holds what it does to each copy. */
-      zoneMove?: ZoneMove | null;
-      zoneVerdicts?: Record<string, ZoneCarry> | null;
-      /** A save that changed the event's own zones or gave it times of day
-       *  (3.9a), and each copy's verdict on them as read before the offer
-       *  opened (`copyZonesBeforeOffer`). */
-      copyZones?: CopyZonesAsked | null;
-      /** "Nur diesen Termin": what it does to each copy as read before the
-       *  offer opened, and whether the changed occurrence's series is
-       *  all-day (3.9b, `occurrenceCopiesBeforeOffer`). */
-      occurrences?: OccurrenceCopiesAsked | null;
-      /** "Diesen und alle folgenden": what it does to each copy from its
-       *  cut as read before the offer opened, and whether the tail still
-       *  repeats (3.9d, `futureCopiesBeforeOffer`). */
-      future?: FutureCopiesAsked | null;
-      /** "Send the invitation now?", asked once the carry question is
-       *  answered (E11). */
-      followUp?: InvitationSendOffer<CalendarEvent> | null;
     }
   | { kind: 'planTask'; task: Task }
   | { kind: 'sectionEdit'; listId: string; section: Section | null }
@@ -414,28 +361,6 @@ export interface DialogStateValue {
   openSendInvitation: (
     payload: InvitationSendOffer<CalendarEvent> | { event: CalendarEvent; offer: 'menu' },
   ) => void;
-  /** Ask whether a just-saved edit should travel to the group's other copies. */
-  openEventGroupCarry: (payload: {
-    group: EventGroup;
-    anchor: { calendar_id: string; event_id: string };
-    before: CarryableFields;
-    after: CarryableFields;
-    scope?: CarryScope;
-    occurrence?: string | null;
-    /** The anchor's new row, when the edit made one — see the frame type. */
-    successor?: GroupedEvent | null;
-    /** A zone move and the copies' verdicts — see the frame type. */
-    zoneMove?: ZoneMove | null;
-    zoneVerdicts?: Record<string, ZoneCarry> | null;
-    /** The copies' verdicts on the event's own zones — see the frame type. */
-    copyZones?: CopyZonesAsked | null;
-    /** What "Nur diesen Termin" does to each copy — see the frame type. */
-    occurrences?: OccurrenceCopiesAsked | null;
-    /** What "Diesen und alle folgenden" does to each copy — see the frame
-     *  type. */
-    future?: FutureCopiesAsked | null;
-    followUp?: InvitationSendOffer<CalendarEvent> | null;
-  }) => void;
   openPlanTask: (task: Task) => void;
   /** Open the create/rename section dialog. Pass `section=null` (or omit)
    *  to create a new section in `listId`; pass an existing Section to
@@ -879,25 +804,6 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
   // A delete the user asked for offers the cancellation of a meeting invited
   // by file once it landed, from wherever it was started (stage 7).
   useEffect(() => onInvitationSendOffer(openSendInvitation), [openSendInvitation]);
-  const openEventGroupCarry = useCallback(
-    (payload: {
-      group: EventGroup;
-      anchor: { calendar_id: string; event_id: string };
-      before: CarryableFields;
-      after: CarryableFields;
-      scope?: CarryScope;
-      occurrence?: string | null;
-      /** The anchor's new row, when the edit made one — see the frame type. */
-      successor?: GroupedEvent | null;
-      zoneMove?: ZoneMove | null;
-      zoneVerdicts?: Record<string, ZoneCarry> | null;
-      copyZones?: CopyZonesAsked | null;
-      occurrences?: OccurrenceCopiesAsked | null;
-      future?: FutureCopiesAsked | null;
-      followUp?: InvitationSendOffer<CalendarEvent> | null;
-    }) => push({ kind: 'eventGroupCarry', ...payload }),
-    [push],
-  );
   const openPlanTask = useCallback(
     (task: Task) => push({ kind: 'planTask', task }),
     [push],
@@ -1109,7 +1015,6 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
       openMoveCopy,
       openEventGroup,
       openSendInvitation,
-      openEventGroupCarry,
       openPlanTask,
       openSectionDialog,
       openTaskMembers,
@@ -1146,7 +1051,6 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
       openMoveCopy,
       openEventGroup,
       openSendInvitation,
-      openEventGroupCarry,
       openPlanTask,
       openSectionDialog,
       openTaskMembers,

@@ -274,7 +274,7 @@ impl EventMoves<'_> {
         // A new series without one was in a calendar that keeps no zones.
         let needs_one = *part != WrittenPart::Rest || repeat.clock.is_some();
         let around = (before.clone(), written.sent.clone());
-        let change = CopyChange::new(reach, around, answer, needs_one)?;
+        let change = CopyChange::new(reach, around, stood, answer, needs_one)?;
         let is_new = reach != Reach::Whole && !saved.id.contains(OVERRIDE_ID_MARKER);
         Some(ChangeToCarry {
             change,

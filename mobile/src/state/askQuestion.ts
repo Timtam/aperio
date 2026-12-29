@@ -19,7 +19,7 @@ export function beginQuestions(
 ): Asker | null {
   const words = (message: Question['text']) => say(message, t, language);
   return takeTurn({
-    ask: async ({ title, text, choices }) => {
+    ask: async ({ title, text, choices, leave }) => {
       // It comes some time after the tap: the app may have gone to the background, where
       // iOS loses an alert.
       await whenAlertCanShow();
@@ -28,7 +28,7 @@ export function beginQuestions(
         show({
           title: words(title),
           message: words(text),
-          cancelLabel: t('dialogs.confirm.cancel'),
+          cancelLabel: leave ? words(leave) : t('dialogs.confirm.cancel'),
           onCancel: () => resolve(null),
           options: choices.map(({ id, label, destructive }) => ({
             key: id,

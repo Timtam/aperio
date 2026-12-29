@@ -127,9 +127,11 @@ pub enum Reach {
 }
 
 /// A series that came onto another clock.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct NewClock {
+    /// As it stood, from the first occurrence on that is meant.
+    pub stood: Event,
     /// Where that put its start. How far you moved it then is a change like any other.
     pub start: DateTime<Utc>,
     /// How far that moved each of its occurrences, in minutes of their clock.
@@ -149,7 +151,8 @@ pub struct CopyChange {
 }
 
 impl CopyChange {
-    /// `answer` says where the occurrences of a series go in its new zone.
+    /// `answer` says where the occurrences of a series go in its new zone, which `stood` like
+    /// that from the first one on that is meant.
     ///
     /// `None` where it came onto another clock without one, though it `needs_one`: how its
     /// copies would take that was never asked, and without it they got the times of another
@@ -157,14 +160,16 @@ impl CopyChange {
     pub fn new(
         reach: Reach,
         (before, after): (Event, Event),
+        stood: &Event,
         answer: Option<&TailZoneAnswer>,
         needs_one: bool,
     ) -> Option<Self> {
         let is_timed_series = |it: &Event| !it.all_day && rule_of(it).is_some();
-        let is_on_another = is_timed_series(&before)
+        let is_on_another = is_timed_series(stood)
             && is_timed_series(&after)
-            && !one_clock(before.tzid.as_deref(), after.tzid.as_deref());
+            && !one_clock(stood.tzid.as_deref(), after.tzid.as_deref());
         let clock = answer.filter(|_| is_on_another).map(|answer| NewClock {
+            stood: stood.clone(),
             start: answer.start,
             moved_minutes: answer.moved_minutes,
         });
@@ -370,8 +375,9 @@ fn zones_around(
     device: &EventZoneDevice,
 ) -> (Option<CarriedZone>, Option<CarriedZone>) {
     let CopyChange { before, after, .. } = change;
-    if change.clock.is_some() {
-        return (Some(CarriedZone::of(before)), Some(CarriedZone::of(after)));
+    if let Some(clock) = &change.clock {
+        let was = CarriedZone::of(&clock.stood);
+        return (Some(was), Some(CarriedZone::of(after)));
     }
     let of = |event: &Event, calendar: &EventZoneCalendar| {
         let has_them = !event.all_day && calendar.time_zones != CalendarZones::NoZone;
@@ -421,7 +427,7 @@ impl<'a> Carrying<'a> {
             ..
         } = change;
         let was = times_of(before);
-        let was = clock.map_or(was, |clock| was.from(clock.start));
+        let was = clock.as_ref().map_or(was, |clock| was.from(clock.start));
         let (stood, zones) = zones_around(change, calendars, device);
         let edges = |of: &Option<CarriedZone>| {
             let of = of.clone();
@@ -627,7 +633,7 @@ impl<'a> Carrying<'a> {
         };
         if rule_of(own).is_none() {
             let event = self.moved(self.with_texts(own.clone()), at);
-            let (zones, to) = match self.change.clock {
+            let (zones, to) = match &self.change.clock {
                 // It is no series, so its zone is not for it (K13).
                 Some(_) => (self.on_its_clock(own, copy).err(), None),
                 None => {
@@ -825,23 +831,23 @@ impl<'a> Carrying<'a> {
             why: ZoneRefused { reason, rule },
             times_stay: true,
         };
-        let CopyChange {
-            before,
-            after,
-            clock,
-            ..
-        } = self.change;
-        let Some(clock) = clock else {
+        let CopyChange { after, clock, .. } = self.change;
+        let Some(NewClock {
+            stood,
+            start,
+            moved_minutes,
+        }) = clock
+        else {
             return Err(ZonesTaken::AsItIs);
         };
         let length = |event: &Event| (event.end - event.start).num_milliseconds();
         let zones = &copy.target.zones;
         let verdict = zone_carry(&ZoneCarryQuestion {
-            anchor_before: SeriesFacts::of(before),
+            anchor_before: SeriesFacts::of(stood),
             anchor_after: SeriesFacts::of(after),
-            applied_start: instant_text(clock.start),
-            moved_minutes: clock.moved_minutes,
-            new_length_ms: (length(before) != length(after)).then(|| length(after)),
+            applied_start: instant_text(*start),
+            moved_minutes: *moved_minutes,
+            new_length_ms: (length(stood) != length(after)).then(|| length(after)),
             copy: CopyFacts::of(series),
             time_zones: zones.time_zones.clone(),
             ends_by_date: copy.ends_by_date,
