@@ -64,7 +64,7 @@ host_calls! { EventCalls, host;
     ) -> CalendarWindow = {
         let range = DateRange::new(start, end);
         let device = device.as_deref();
-        let window = host.calendar_window(&calendar_ids, range.clone(), device).await?;
+        let window = host.calendar_window(&calendar_ids, range, device).await?;
         match list_ids.is_empty() {
             true => Ok(window),
             false => {
