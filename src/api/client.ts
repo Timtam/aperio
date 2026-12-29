@@ -33,7 +33,6 @@ import {
   type Meeting,
   type MemberRight,
   type NewTask,
-  type OccurrenceCancel,
   type Reminder,
   type ResolutionChoice,
   type SearchFilters,
