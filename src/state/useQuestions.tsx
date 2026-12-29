@@ -12,8 +12,15 @@ import { QuestionDialog } from '../components/QuestionDialog';
  * question stays up after its answer until the next one comes or nothing more is asked:
  * between two of them the focus would be in the view behind, which would be read out and
  * take the next key.
+ *
+ * `inTurn` starts a run once those before it are through: a drop during a slow write would
+ * otherwise be lost without a word.
  */
-export function useQuestions(): { begin: () => Asker | null; questionDialog: ReactNode } {
+export function useQuestions(): {
+  begin: () => Asker | null;
+  inTurn: (run: (asker: Asker) => Promise<unknown>) => void;
+  questionDialog: ReactNode;
+} {
   const [question, setQuestion] = useState<Question | null>(null);
   const [takeTurn] = useState(oneRunAtATime);
   const answerRef = useRef<((choice: string | null) => void) | null>(null);
@@ -50,6 +57,18 @@ export function useQuestions(): { begin: () => Asker | null; questionDialog: Rea
     });
   }, [takeTurn]);
 
+  const last = useRef<Promise<unknown>>(Promise.resolve());
+  const inTurn = useCallback(
+    (run: (asker: Asker) => Promise<unknown>) => {
+      const next = async () => {
+        const asker = begin();
+        if (asker !== null) await run(asker);
+      };
+      last.current = last.current.then(next, next);
+    },
+    [begin],
+  );
+
   // A question whose view goes is left without an answer.
   useEffect(() => {
     isShown.current = true;
@@ -61,6 +80,7 @@ export function useQuestions(): { begin: () => Asker | null; questionDialog: Rea
 
   return {
     begin,
+    inTurn,
     questionDialog: question && (
       <QuestionDialog
         key={question.id}
