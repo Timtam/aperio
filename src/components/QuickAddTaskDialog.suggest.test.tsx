@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Task, TaskList } from '../api/types';
+import { offered } from '../testing/earlier';
 
 /**
  * The task twin of `QuickAddDialog.suggest.test.tsx`.
@@ -51,7 +52,7 @@ vi.mock('../state/useTitleSuggestions', async () => {
   const actual = await vi.importActual<
     typeof import('../state/useTitleSuggestions')
   >('../state/useTitleSuggestions');
-  return { ...actual, useTitleSuggestions: () => MATCHES.rows };
+  return { ...actual, useTitleSuggestions: () => offered(MATCHES.rows) };
 });
 const MATCHES: { rows: Task[] } = { rows: [SOURCE] };
 

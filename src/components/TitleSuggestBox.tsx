@@ -27,7 +27,7 @@ import { useAnnouncer } from '../a11y/announcerContext';
  *     presses to get out of a popup.
  */
 export interface TitleSuggestOption {
-  /** Which earlier item this is (`offerKey`: its container and its id). */
+  /** Which earlier item this is. */
   id: string;
   /** Its title, as it was written. */
   title: string;

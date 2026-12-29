@@ -11,6 +11,7 @@ import { AnnouncerProvider } from '../a11y/Announcer';
 import { DialogStateProvider } from '../state/DialogState';
 import { useDialogState } from '../state/dialogStateContext';
 import { DialogHost } from './DialogHost';
+import { offered } from '../testing/earlier';
 
 /**
  * What the screen reader is actually left with after the quick-add hands an
@@ -67,7 +68,7 @@ vi.mock('../state/useTitleSuggestions', async () => {
   const actual = await vi.importActual<
     typeof import('../state/useTitleSuggestions')
   >('../state/useTitleSuggestions');
-  return { ...actual, useTitleSuggestions: () => [OFFER] };
+  return { ...actual, useTitleSuggestions: () => offered([OFFER], CALENDARS) };
 });
 
 afterEach(() => {

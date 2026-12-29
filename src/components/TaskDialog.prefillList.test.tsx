@@ -5,6 +5,7 @@ import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 
 import type { Task, TaskList } from '../api/types';
 import { storedSettings } from '../testing/settings';
+import { offered } from '../testing/earlier';
 
 /**
  * The task editor filled from an offer whose list it cannot use (decision
@@ -70,7 +71,7 @@ vi.mock('../state/useTitleSuggestions', async () => {
   const actual = await vi.importActual<typeof import('../state/useTitleSuggestions')>(
     '../state/useTitleSuggestions',
   );
-  return { ...actual, useTitleSuggestions: () => MATCHES.rows };
+  return { ...actual, useTitleSuggestions: () => offered(MATCHES.rows) };
 });
 const MATCHES: { rows: Task[] } = { rows: [] };
 

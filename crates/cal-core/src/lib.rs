@@ -34,6 +34,7 @@ pub mod day_grid;
 pub mod day_marker;
 pub mod day_parts;
 pub mod day_start;
+pub mod earlier;
 pub mod error;
 pub mod event_anchor;
 // Which end a waiting cut gives a series is read on that series' clock.

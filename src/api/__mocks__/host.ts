@@ -23,13 +23,16 @@ function refusal(error: unknown): { code: string; message: string } {
 /** What it answers by itself. */
 const own = { ...waitingHost, ...settingsHost } as Record<string, (taken: unknown) => unknown>;
 
+/** What a call answers that a test says nothing of, where that is not nothing. */
+const none: Record<string, unknown> = { earlier_events: [], earlier_tasks: [] };
+
 export const door: HostDoor = async (name, argumentsJson) => {
   const taken = JSON.parse(argumentsJson) as Record<string, unknown>;
   const itself = own[name];
   try {
     if (itself) return JSON.stringify({ ok: itself(taken) ?? null });
     const answer = await (Object.keys(taken).length > 0 ? invoke(name, taken) : invoke(name));
-    return JSON.stringify({ ok: answer ?? null });
+    return JSON.stringify({ ok: answer ?? none[name] ?? null });
   } catch (error) {
     return JSON.stringify({ error: refusal(error) });
   }

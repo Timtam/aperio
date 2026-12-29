@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import type { Calendar, CalendarEvent } from '../api/types';
 import { stored } from '../testing/settingsHost';
+import { offered } from '../testing/earlier';
 
 /**
  * A calendar's own signature stands in a new appointment by itself and goes
@@ -41,7 +42,7 @@ vi.mock('../state/useTitleSuggestions', async () => ({
   ...(await vi.importActual<typeof import('../state/useTitleSuggestions')>(
     '../state/useTitleSuggestions',
   )),
-  useTitleSuggestions: () => OFFERS.events,
+  useTitleSuggestions: () => offered(OFFERS.events),
 }));
 
 afterEach(() => {

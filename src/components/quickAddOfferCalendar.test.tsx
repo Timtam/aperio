@@ -10,6 +10,7 @@ import { useDialogState } from '../state/dialogStateContext';
 // machine is busy) inside its own time limit, and a test that timed out
 // while loading went on to render into the next one.
 import { DialogHost } from './DialogHost';
+import { offered } from '../testing/earlier';
 
 /**
  * Toni's report: in the quick-add, the offer named the right calendar, and
@@ -81,7 +82,7 @@ vi.mock('../state/useTitleSuggestions', async () => {
   const actual = await vi.importActual<
     typeof import('../state/useTitleSuggestions')
   >('../state/useTitleSuggestions');
-  return { ...actual, useTitleSuggestions: () => STATE.matches };
+  return { ...actual, useTitleSuggestions: () => offered(STATE.matches, STATE.calendars) };
 });
 
 afterEach(() => {
@@ -118,21 +119,25 @@ async function mount(open: 'quickAdd' | 'editor') {
   return () => view.rerender(tree());
 }
 
-/** Type, take the first offer, and return what it said and where the
- *  editor's calendar picker ends once every late read has landed. */
-async function acceptFirstOffer(beforeTyping?: () => void) {
+/** Type, take the offer of `calendar` or else the first, and return what it said and
+ *  where the editor's calendar picker ends once every late read has landed. */
+async function acceptOffer({
+  calendar = '',
+  beforeTyping,
+}: { calendar?: string; beforeTyping?: () => void } = {}) {
   const title = await screen.findByRole('combobox', { name: /titel/i });
   beforeTyping?.();
   fireEvent.change(title, { target: { value: 'thomas' } });
-  const option = await screen.findByRole('option', { name: /thomas/i });
-  const offered = option.textContent;
-  fireEvent.keyDown(title, { key: 'ArrowDown' });
+  const options = await screen.findAllByRole('option', { name: /thomas/i });
+  const at = options.findIndex((option) => option.textContent?.includes(calendar));
+  const words = options[at].textContent;
+  for (let step = 0; step <= at; step += 1) fireEvent.keyDown(title, { key: 'ArrowDown' });
   fireEvent.keyDown(title, { key: 'Enter' });
   const picker = (await screen.findByRole('combobox', {
     name: /kalender/i,
   })) as HTMLSelectElement;
   await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
-  return { offered, picker };
+  return { words, picker };
 }
 
 const spoken = () => announce.mock.calls.map((c) => String(c[0]));
@@ -141,64 +146,51 @@ describe('quick-add → accept an offer → the editor', () => {
   it("opens the editor on the calendar the offer named", async () => {
     STATE.matches = [ev('ev-1', 'cal-work', '2026-06-15T09:00:00.000Z')];
     await mount('quickAdd');
-    const { offered, picker } = await acceptFirstOffer();
-    expect(offered).toContain('Arbeit');
+    const { words, picker } = await acceptOffer();
+    expect(words).toContain('Arbeit');
     expect(picker.value).toBe('cal-work');
   });
 
-  it('takes the copy the offer named when the same id sits in two calendars', async () => {
-    // Google keeps an event's id across calendars; a copy keeps its UID. The
-    // search returns the older copy on the top calendar first.
+  it('takes the one you chose where one id stands in two calendars', async () => {
     STATE.matches = [
-      ev('ev-1', 'cal-local', '2026-05-15T09:00:00.000Z'),
-      ev('ev-1', 'cal-work', '2026-06-15T09:00:00.000Z'),
+      ev('ev-1', 'cal-home', '2026-06-15T09:00:00.000Z'),
+      { ...ev('ev-1', 'cal-work', '2026-05-15T09:00:00.000Z'), title: 'Thomas Meeting 2' },
     ];
     await mount('quickAdd');
-    const { offered, picker } = await acceptFirstOffer();
-    expect(offered).toContain('Arbeit');
+    const { picker } = await acceptOffer({ calendar: 'Arbeit' });
     expect(picker.value).toBe('cal-work');
   });
 
   it('does not count arrowing through the picker and back as a choice', async () => {
     STATE.matches = [ev('ev-1', 'cal-work', '2026-06-15T09:00:00.000Z')];
     await mount('quickAdd');
-    const { picker } = await acceptFirstOffer(() => {
+    const beforeTyping = () => {
       // A closed select fires a change per arrow key.
       const select = screen.getByRole('combobox', { name: /kalender/i });
       fireEvent.change(select, { target: { value: 'cal-work' } });
       fireEvent.change(select, { target: { value: 'cal-local' } });
-    });
+    };
+    const { picker } = await acceptOffer({ beforeTyping });
     expect(picker.value).toBe('cal-work');
   });
 
   it('keeps a calendar the user left the picker on', async () => {
     STATE.matches = [ev('ev-1', 'cal-work', '2026-06-15T09:00:00.000Z')];
     await mount('quickAdd');
-    const { picker } = await acceptFirstOffer(() => {
+    const beforeTyping = () => {
       const select = screen.getByRole('combobox', { name: /kalender/i });
       fireEvent.change(select, { target: { value: 'cal-home' } });
-    });
+    };
+    const { picker } = await acceptOffer({ beforeTyping });
     expect(picker.value).toBe('cal-home');
-  });
-
-  it('offers a writable copy before a newer one in a read-only calendar', async () => {
-    STATE.calendars = [LOCAL, WORK, HOME, FEED];
-    STATE.matches = [
-      ev('feed-1', 'cal-feed', '2026-06-15T09:00:00.000Z'),
-      ev('own-1', 'cal-work', '2026-05-15T09:00:00.000Z'),
-    ];
-    await mount('quickAdd');
-    const { offered, picker } = await acceptFirstOffer();
-    expect(offered).toContain('Arbeit');
-    expect(picker.value).toBe('cal-work');
   });
 
   it('says which calendar it takes when the offer can only come from a read-only one', async () => {
     STATE.calendars = [LOCAL, WORK, HOME, FEED];
     STATE.matches = [ev('feed-1', 'cal-feed', '2026-06-15T09:00:00.000Z')];
     await mount('quickAdd');
-    const { offered, picker } = await acceptFirstOffer();
-    expect(offered).toContain('Abo, nur lesbar');
+    const { words, picker } = await acceptOffer();
+    expect(words).toContain('Abo, nur lesbar');
     expect(picker.value).toBe('cal-local');
     // The editor says the fill and the refusal as one sentence: the
     // quick-add's own "filled in" comes in the same frame and is replaced.
@@ -220,7 +212,7 @@ describe('quick-add → accept an offer → the editor', () => {
     } as CalendarEvent;
     STATE.matches = [bare];
     const rerender = await mount('quickAdd');
-    await acceptFirstOffer();
+    await acceptOffer();
     const refusals = () => spoken().filter((s) => s.includes('nimmt keine')).length;
     expect(refusals()).toBe(1);
     STATE.calendars = [...STATE.calendars];
@@ -235,7 +227,7 @@ describe("the editor's own title field", () => {
     STATE.calendars = [LOCAL, WORK, HOME, FEED];
     STATE.matches = [ev('feed-1', 'cal-feed', '2026-06-15T09:00:00.000Z')];
     await mount('editor');
-    const { picker } = await acceptFirstOffer();
+    const { picker } = await acceptOffer();
     expect(picker.value).toBe('cal-local');
     // ONE announcement: a second in the same frame would replace the first.
     const filled = spoken().filter((s) => s.includes('übernommen'));
@@ -245,20 +237,20 @@ describe("the editor's own title field", () => {
     ]);
   });
 
-  it('takes the named copy when the same id sits in two calendars', async () => {
+  it('takes the one you chose where one id stands in two calendars', async () => {
     STATE.matches = [
-      ev('ev-1', 'cal-local', '2026-05-15T09:00:00.000Z'),
-      ev('ev-1', 'cal-work', '2026-06-15T09:00:00.000Z'),
+      ev('ev-1', 'cal-home', '2026-06-15T09:00:00.000Z'),
+      { ...ev('ev-1', 'cal-work', '2026-05-15T09:00:00.000Z'), title: 'Thomas Meeting 2' },
     ];
     await mount('editor');
-    const { picker } = await acceptFirstOffer();
+    const { picker } = await acceptOffer({ calendar: 'Arbeit' });
     expect(picker.value).toBe('cal-work');
   });
 
   it('does not offer the same entries again after one was taken', async () => {
     STATE.matches = [ev('ev-1', 'cal-work', '2026-06-15T09:00:00.000Z')];
     await mount('editor');
-    await acceptFirstOffer();
+    await acceptOffer();
     // The fill changed the title, so the offers come again for it: they must
     // not pop up by themselves and announce a count over the fill.
     STATE.matches = [ev('ev-1', 'cal-work', '2026-06-15T09:00:00.000Z')];

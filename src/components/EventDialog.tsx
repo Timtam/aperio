@@ -27,7 +27,6 @@ import {
   occurrenceUpdateOffer,
   organizerOf,
   providerWayLabel,
-  rankEventSuggestions,
   savesInvitesByFile,
   sendsAfterSave,
   sendsByFile,
@@ -69,9 +68,7 @@ import {
   asNewSeries,
   newSeriesRecurrence,
   eventPrefillFrom,
-  findOffer,
   offerOptions,
-  offerUsable,
   prefillTarget,
   deletionsBackSentence,
   lastLookMissedSentence,
@@ -1144,16 +1141,7 @@ export function EventDialog({
    * not offer to overwrite it with an older version of itself.
    */
   const titleMatches = useTitleSuggestions(form.title, 'events', !isEdit && isOpen);
-  const titleOptions = useMemo(
-    () =>
-      offerOptions(
-        rankEventSuggestions(titleMatches, form.title, offerUsable(calendars)),
-        (e) => e.calendar_id,
-        calendars,
-        (name) => t('suggestions.hintReadOnly', { name }),
-      ),
-    [titleMatches, form.title, calendars, t],
-  );
+  const titleOptions = useMemo(() => offerOptions(titleMatches, t), [titleMatches, t]);
   /**
    * Fill the editor from an earlier appointment.
    *
@@ -1266,7 +1254,7 @@ export function EventDialog({
   const acceptTitleSuggestion = useCallback(
     (key: string) => {
       // By container AND id: the same id can sit in two calendars.
-      const source = findOffer(titleMatches, key, (e) => e.calendar_id);
+      const source = titleMatches.find((offer) => offer.key === key)?.item;
       return source ? applyEventPrefill(source) : null;
     },
     [titleMatches, applyEventPrefill],
