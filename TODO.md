@@ -246,7 +246,8 @@ Siehe DESIGN §4.2.
       Adressbücher vom Adapter, Kontaktliste nach Adressbuch.
     - [x] 2-9: Gruppendialog, Ausstehende Änderungen, Wiederholung in Worten.
     - [x] 2-10: Seitenleiste.
-    - [ ] Uhr der Erinnerungen, Einstellungen.
+    - [x] 2-11: Einstellungen, ein Datensatz für beide Oberflächen.
+    - [ ] Uhr der Erinnerungen, was je Kalender eingestellt ist.
   - [ ] Stufe 3: Schreiben.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.

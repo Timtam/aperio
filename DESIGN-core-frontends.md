@@ -129,6 +129,15 @@ Für Flächen außerhalb der Ansichten antwortet der Kern fertig: `upcoming_item
 
 `source_tree` (`cal_core::sources`) ordnet Kalender, Aufgabenlisten und Adressbücher: das lokale Konto zuerst, die anderen nach Namen, Unterlisten unter ihrer Liste, und je Ebene, wie viel davon gezeigt wird. Der Desktop zeichnet daraus den Baum der Seitenleiste, das Handy seine drei Listen in derselben Reihenfolge. Ob ein Konto überhaupt Daten hält oder nur Ablage für den Abgleich ist, steht an der Kontozeile (`holds_data`).
 
+### 3.15 Einstellungen
+
+Was auf allen Geräten gleich eingestellt ist, ist ein Datensatz: `cal_core::settings::Settings`. Unter welchen Schlüsseln und in welcher Schreibweise er gespeichert ist, weiß nur Rust.
+
+- `settings` liest ihn, `set_setting` ändert genau eine Einstellung und antwortet mit dem neuen Stand und dem Satz, was sich dabei mitverschoben hat (die andere Grenze der sichtbaren Stunden). Geschrieben wird nur, was danach anders ist, und ein Standardwert nie: Er würde beim Abgleich über den Wert eines anderen Geräts siegen.
+- Beide Oberflächen halten den Datensatz an einer Stelle (`shared/settings.ts`). Eine Änderung zeigt sich sofort und springt zurück, wenn sie nicht gespeichert werden konnte; das wird gesagt. Ändert ein anderes Gerät etwas, zeigen es alle offenen Ansichten, und eine offene Einstellungsseite sagt es.
+- `setting_choices` nennt, was zur Wahl steht, `settings_of_list`, was für die Aufgaben einer Liste gilt.
+- Nicht darin: was nur ein Gerät betrifft (Design, Symbol im Infobereich, App-Sperre), und was zu einem Kalender, einer Liste oder einem Konto gehört.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |
