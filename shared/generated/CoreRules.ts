@@ -35,7 +35,6 @@ import type { DayStartTask } from "./DayStartTask";
 import type { DayWindow } from "./DayWindow";
 import type { EventZoneAnswer } from "./EventZoneAnswer";
 import type { EventZoneQuestion } from "./EventZoneQuestion";
-import type { ExpansionClock } from "./ExpansionClock";
 import type { Failure } from "./Failure";
 import type { Frame } from "./Frame";
 import type { GivenRow } from "./GivenRow";
@@ -405,10 +404,6 @@ series_clock_zone: RuleShape<[string | null], string | null>,
  * name.
  */
 canonical_zone: RuleShape<[string], string | null>, 
-/**
- * Which clock a series is read on.
- */
-expansion_clock: RuleShape<[boolean, string | null], ExpansionClock>, 
 /**
  * What rows show between two instants, in the order it starts.
  */

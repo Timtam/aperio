@@ -19,14 +19,12 @@
 
 import { coreRule } from './core';
 import type { ClockChangeQuestion } from './generated/ClockChangeQuestion';
-import type { ExpansionClock } from './generated/ExpansionClock';
 import type { SeriesClockChange } from './generated/SeriesClockChange';
 import type { SlotMove } from './generated/SlotMove';
 import type { SlotMoveQuestion } from './generated/SlotMoveQuestion';
 
 export type { ClockChangeAnswer } from './generated/ClockChangeAnswer';
 export type { ClockChangeRefusal } from './generated/ClockChangeRefusal';
-export type { ExpansionClock } from './generated/ExpansionClock';
 export type { RuleFit } from './generated/RuleFit';
 export type { ClockChangeQuestion, SeriesClockChange, SlotMove, SlotMoveQuestion };
 
@@ -45,21 +43,6 @@ export function seriesClockZone(tzid: string | null | undefined): string | null 
  */
 export function canonicalZone(name: string): string | null {
   return coreRule('canonical_zone', name);
-}
-
-/**
- * Which clock a series' rule is read on: an all-day series repeats on the
- * CALENDAR DAYS of the device, whatever zone it carries (decision 48a), a
- * series with a zone on that zone's wall clock, everything else on UTC.
- *
- * Which zone the device is in is not the core's business — it reads no clock —
- * so the caller supplies it (`localTimeZone()` in `recurrence.ts`).
- */
-export function expansionClock(
-  allDay: boolean,
-  tzid: string | null | undefined,
-): ExpansionClock {
-  return coreRule('expansion_clock', allDay, tzid ?? null);
 }
 
 /**

@@ -225,7 +225,6 @@ pub fn written_zone(tzid: Option<&str>, all_day: bool) -> Option<&str> {
 /// The clock a series' rule is read on — the answer [`expansion_clock`] gives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum ExpansionClock {
     /// UTC: a series with no zone of its own repeats on it.
     Utc,

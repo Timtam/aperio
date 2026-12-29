@@ -3,7 +3,6 @@ import type { GivenClock } from './generated/GivenClock';
 import type { GivenRow } from './generated/GivenRow';
 import type { GivenSeries } from './generated/GivenSeries';
 import {
-  expansionClock,
   seriesClockZone,
   type ClockChangeAnswer,
   type SeriesClockChange,
