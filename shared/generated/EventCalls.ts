@@ -4,8 +4,10 @@ import type { Answered } from "./Answered";
 import type { AttachMeetingRequest } from "./AttachMeetingRequest";
 import type { AttachedMeeting } from "./AttachedMeeting";
 import type { AttendeeStatus } from "./AttendeeStatus";
+import type { Availability } from "./Availability";
 import type { CalendarEvent } from "./CalendarEvent";
 import type { CalendarRow } from "./CalendarRow";
+import type { CalendarWindow } from "./CalendarWindow";
 import type { CallShape } from "./CallShape";
 import type { Detach } from "./Detach";
 import type { EventCreate } from "./EventCreate";
@@ -17,7 +19,6 @@ import type { EventRef } from "./EventRef";
 import type { EventRemoval } from "./EventRemoval";
 import type { EventRemoved } from "./EventRemoved";
 import type { FileImport } from "./FileImport";
-import type { FreeBusy } from "./FreeBusy";
 import type { GroupedEvent } from "./GroupedEvent";
 import type { ImportFormat } from "./ImportFormat";
 import type { KeptSeries } from "./KeptSeries";
@@ -33,9 +34,10 @@ import type { WholeSeries } from "./WholeSeries";
 export type EventCalls = { 
 /**
  * Every calendar with its account and what can be done in it, those with
- * the birthdays of your contacts included. Asked before any event is.
+ * the birthdays of your contacts included. Asked before any event is. An
+ * address book its provider has no name for is named in `lang`.
  */
-list_calendars: CallShape<Record<symbol, never>, Array<CalendarRow>>, 
+list_calendars: CallShape<{ lang?: string | null, }, Array<CalendarRow>>, 
 /**
  * Create a calendar on this device.
  */
@@ -44,6 +46,13 @@ create_calendar: CallShape<{ name: string, color_label?: string | null, }, Calen
  * Delete a calendar of this device, and its events with it.
  */
 delete_calendar: CallShape<{ id: string, }, null>, 
+/**
+ * What the calendars show between two moments, day by day on the clock of
+ * `device`: series laid out, the copies of an appointment in one row, a
+ * meeting left out where its appointment stands. Every view is drawn from
+ * it. Without the cancelled events where they are not to be shown.
+ */
+calendar_window: CallShape<{ calendar_ids: Array<string>, start: string, end: string, device?: string | null, }, CalendarWindow>, 
 /**
  * The events of one calendar in a range. A series comes once, with its
  * rule; the view works out its days. Without the cancelled ones where they
@@ -100,11 +109,10 @@ set_event_color: CallShape<{ event_id: string, calendar_id: string, color_label_
  */
 respond_to_event: CallShape<{ calendar_id: string, event_id: string, status: AttendeeStatus, seen?: CalendarEvent | null, }, Answered>, 
 /**
- * When these people are busy, as the account of the calendar knows it.
- * Empty where it cannot say; an error where its provider is busy, so that
- * nobody reads that as "free" (decision 270).
+ * Whether these guests are free, as the account of the calendar knows it. An error
+ * where it cannot be known, so that nobody reads that as "free" (decision 270).
  */
-query_free_busy: CallShape<{ calendar_id: string, emails: Array<string>, range_start: string, range_end: string, }, Array<FreeBusy>>, 
+check_availability: CallShape<{ calendar_id: string, attendees: Array<string>, start: string, end: string, }, Availability>, 
 /**
  * Make a meeting for an event and write its link into it.
  */

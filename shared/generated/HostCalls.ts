@@ -13,9 +13,11 @@ import type { Asked } from "./Asked";
 import type { AttachMeetingRequest } from "./AttachMeetingRequest";
 import type { AttachedMeeting } from "./AttachedMeeting";
 import type { AttendeeStatus } from "./AttendeeStatus";
+import type { Availability } from "./Availability";
 import type { CacheRefreshStatus } from "./CacheRefreshStatus";
 import type { CalendarEvent } from "./CalendarEvent";
 import type { CalendarRow } from "./CalendarRow";
+import type { CalendarWindow } from "./CalendarWindow";
 import type { CallShape } from "./CallShape";
 import type { ColorLabel } from "./ColorLabel";
 import type { CompactionReport } from "./CompactionReport";
@@ -48,7 +50,6 @@ import type { FeedbackInfo } from "./FeedbackInfo";
 import type { FeedbackOutcome } from "./FeedbackOutcome";
 import type { FileImport } from "./FileImport";
 import type { FormValues } from "./FormValues";
-import type { FreeBusy } from "./FreeBusy";
 import type { GroupedEvent } from "./GroupedEvent";
 import type { GuestAnswer } from "./GuestAnswer";
 import type { HostDetails } from "./HostDetails";
@@ -88,6 +89,7 @@ import type { Section } from "./Section";
 import type { SeriesRows } from "./SeriesRows";
 import type { SeriesSplit } from "./SeriesSplit";
 import type { SeriesSplitOutcome } from "./SeriesSplitOutcome";
+import type { ShownBook } from "./ShownBook";
 import type { SignInPage } from "./SignInPage";
 import type { StatusChange } from "./StatusChange";
 import type { StatusChanged } from "./StatusChanged";
@@ -101,6 +103,8 @@ import type { SyncRoundReport } from "./SyncRoundReport";
 import type { SyncStatus } from "./SyncStatus";
 import type { SyncTargetSummary } from "./SyncTargetSummary";
 import type { SyncTrigger } from "./SyncTrigger";
+import type { Tap } from "./Tap";
+import type { TapOpens } from "./TapOpens";
 import type { Task } from "./Task";
 import type { TaskDeleted } from "./TaskDeleted";
 import type { TaskEdit } from "./TaskEdit";
@@ -111,6 +115,7 @@ import type { TaskToCopy } from "./TaskToCopy";
 import type { TaskToCreate } from "./TaskToCreate";
 import type { TaskToDelete } from "./TaskToDelete";
 import type { TaskUser } from "./TaskUser";
+import type { Upcoming } from "./Upcoming";
 import type { UpcomingReminder } from "./UpcomingReminder";
 import type { WholeSeries } from "./WholeSeries";
 
@@ -182,9 +187,19 @@ begin_account_reconnect: CallShape<{ account_id: string, }, SignInPage>,
  */
 complete_account_reconnect: CallShape<{ account_id: string, redirect: Redirect, client_secret?: string | null, }, Account>, 
 /**
- * Every address book with its account and what can be done in it.
+ * Every address book with its account and what can be done in it, one its
+ * provider has no name for named in `lang`.
  */
-list_contact_lists: CallShape<Record<symbol, never>, Array<ContactListRow>>, 
+list_contact_lists: CallShape<{ lang?: string | null, }, Array<ContactListRow>>, 
+/**
+ * The contacts of this device and of the accounts by address book, without
+ * the books in `hidden`.
+ */
+contact_books: CallShape<{ hidden: Array<string>, language: string, }, Array<ShownBook>>, 
+/**
+ * Those of them that match, asked of every account that has some.
+ */
+found_contacts: CallShape<{ query: string, hidden: Array<string>, language: string, }, Array<ShownBook>>, 
 /**
  * The contacts of one address book.
  */
@@ -254,9 +269,10 @@ device_calendar_access: CallShape<Record<symbol, never>, OsAccessReport>,
 request_device_calendar_access: CallShape<{ events: boolean, reminders: boolean, }, boolean>, 
 /**
  * Every calendar with its account and what can be done in it, those with
- * the birthdays of your contacts included. Asked before any event is.
+ * the birthdays of your contacts included. Asked before any event is. An
+ * address book its provider has no name for is named in `lang`.
  */
-list_calendars: CallShape<Record<symbol, never>, Array<CalendarRow>>, 
+list_calendars: CallShape<{ lang?: string | null, }, Array<CalendarRow>>, 
 /**
  * Create a calendar on this device.
  */
@@ -265,6 +281,13 @@ create_calendar: CallShape<{ name: string, color_label?: string | null, }, Calen
  * Delete a calendar of this device, and its events with it.
  */
 delete_calendar: CallShape<{ id: string, }, null>, 
+/**
+ * What the calendars show between two moments, day by day on the clock of
+ * `device`: series laid out, the copies of an appointment in one row, a
+ * meeting left out where its appointment stands. Every view is drawn from
+ * it. Without the cancelled events where they are not to be shown.
+ */
+calendar_window: CallShape<{ calendar_ids: Array<string>, start: string, end: string, device?: string | null, }, CalendarWindow>, 
 /**
  * The events of one calendar in a range. A series comes once, with its
  * rule; the view works out its days. Without the cancelled ones where they
@@ -321,11 +344,10 @@ set_event_color: CallShape<{ event_id: string, calendar_id: string, color_label_
  */
 respond_to_event: CallShape<{ calendar_id: string, event_id: string, status: AttendeeStatus, seen?: CalendarEvent | null, }, Answered>, 
 /**
- * When these people are busy, as the account of the calendar knows it.
- * Empty where it cannot say; an error where its provider is busy, so that
- * nobody reads that as "free" (decision 270).
+ * Whether these guests are free, as the account of the calendar knows it. An error
+ * where it cannot be known, so that nobody reads that as "free" (decision 270).
  */
-query_free_busy: CallShape<{ calendar_id: string, emails: Array<string>, range_start: string, range_end: string, }, Array<FreeBusy>>, 
+check_availability: CallShape<{ calendar_id: string, attendees: Array<string>, start: string, end: string, }, Availability>, 
 /**
  * Make a meeting for an event and write its link into it.
  */
@@ -428,17 +450,37 @@ delete_color_label: CallShape<{ id: string, }, null>,
  */
 list_day_markers: CallShape<Record<symbol, never>, Array<DayMarker>>, create_day_marker: CallShape<{ name: string, symbol?: string | null, color_label?: string | null, }, DayMarker>, 
 /**
- * Save a marker whole: its name, symbol, colour and place.
+ * Save the name, symbol and colour of a marker; its place is moved.
  */
 update_day_marker: CallShape<{ marker: DayMarker, }, DayMarker>, delete_day_marker: CallShape<{ id: string, }, null>, 
 /**
+ * Bring a marker to a place in your order, 0 being the first. Answers the
+ * markers as they stand then.
+ */
+move_day_marker: CallShape<{ id: string, to: number, }, Array<DayMarker>>, 
+/**
  * What you noted for a day (`YYYY-MM-DD`); an empty log where nothing is.
  */
-move_day_marker: CallShape<{ id: string, to: number, }, Array<DayMarker>>, day_log: CallShape<{ day: string, }, DayLog>, 
+day_log: CallShape<{ day: string, }, DayLog>, 
 /**
- * The days from `from` to `to`, both included, for which something is noted.
+ * What the calendar says of the days from `from` to `to`, both included; a
+ * day without a marker is not among them.
  */
-day_notes: CallShape<{ from: string, to: string, }, Array<DayNote>>, mark_day: CallShape<{ day: string, marker: string, marked: boolean, }, DayLog>, 
+day_notes: CallShape<{ from: string, to: string, }, Array<DayNote>>, 
+/**
+ * Give a day a marker, or take it away.
+ */
+mark_day: CallShape<{ day: string, marker: string, marked: boolean, }, DayLog>, 
+/**
+ * The appointments and tasks of the next `days` days, soonest first and at most
+ * `limit`. Without the calendars hidden on this device; a task list is never hidden.
+ */
+upcoming_items: CallShape<{ hidden_calendars: Array<string>, days: number, limit: number, device?: string | null, language: string, }, Upcoming>, 
+/**
+ * How many appointments and tasks are still ahead today, of every calendar and every
+ * list.
+ */
+left_today: CallShape<{ device?: string | null, }, number>, 
 /**
  * Your address at the account of the calendar you opened, to tell whether
  * you were invited or invite yourself; `null` where it has none.
@@ -572,6 +614,11 @@ live_activity_plan: CallShape<{ horizon_minutes: number, hidden_calendars: Array
  * per device. One of a hidden calendar waits until that is shown again.
  */
 app_start_reminders: CallShape<{ hidden_calendars: Array<string>, }, Array<UpcomingReminder>>, 
+/**
+ * What a tap on the notification of a reminder, or its row in the list, opens.
+ * `device` is the zone of this device, for the days of a series.
+ */
+tap_opens: CallShape<{ tap: Tap, device?: string | null, }, TapOpens>, 
 /**
  * Remember which of them were shown, so that none rings again.
  */
