@@ -4,7 +4,7 @@
 use cal_core::question::Step;
 use cal_core::{
     device_zone, AttendeeStatus, CalendarWindow, ColorLabelId, DateRange, Event, EventGroup,
-    EventLocalReminders, EventsInView, FileImport, FreeBusy, Reminder, SuggestionDecline,
+    EventLocalReminders, EventsInView, FileImport, Reminder, SuggestionDecline,
 };
 use chrono::{DateTime, Utc};
 use host_core::cache::{series_rows, SeriesRows};
@@ -19,6 +19,7 @@ use host_core::event_save::{
     self, Answered, Detach, EventCreate, EventSave, SeriesSplit, SeriesSplitOutcome,
 };
 use host_core::file_import::{import_base64, import_file, import_formats, ImportFormat};
+use host_core::free_busy::{availability, Availability};
 use host_core::meeting_groups::groups_in_view;
 use host_core::meetings::EventMeeting;
 use host_core::series_read::{KeptSeries, WholeSeries};
@@ -144,16 +145,15 @@ host_calls! { EventCalls, host;
             seen.as_ref(),
         )
         .await;
-    /// When these people are busy, as the account of the calendar knows it.
-    /// Empty where it cannot say; an error where its provider is busy, so that
-    /// nobody reads that as "free" (decision 270).
-    Slow query_free_busy(
+    /// Whether these guests are free, as the account of the calendar knows it. An error
+    /// where it cannot be known, so that nobody reads that as "free" (decision 270).
+    Slow check_availability(
         calendar_id: String,
-        emails: Vec<String>,
-        range_start: DateTime<Utc>,
-        range_end: DateTime<Utc>,
-    ) -> Vec<FreeBusy> =
-        host.free_busy(&calendar_id, &emails, DateRange::new(range_start, range_end)).await;
+        attendees: Vec<String>,
+        start: DateTime<Utc>,
+        end: DateTime<Utc>,
+    ) -> Availability =
+        host.availability(&calendar_id, &attendees, DateRange::new(start, end)).await;
 
     /// Make a meeting for an event and write its link into it.
     Slow attach_meeting(request: AttachMeetingRequest) -> AttachedMeeting =
@@ -341,15 +341,13 @@ impl Host {
         Ok(events)
     }
 
-    async fn free_busy(
+    async fn availability(
         &self,
         calendar_id: &str,
-        emails: &[String],
+        attendees: &[String],
         range: DateRange,
-    ) -> HostResult<Vec<FreeBusy>> {
-        let account = self.route(calendar_id).ok().flatten();
-        let emails: Vec<&str> = emails.iter().map(String::as_str).collect();
-        let busy = host_core::free_busy::query_free_busy(account.as_deref(), &emails, range);
-        Ok(busy.await?)
+    ) -> HostResult<Availability> {
+        let account = self.route(calendar_id)?;
+        Ok(availability(account.as_deref(), attendees, range).await?)
     }
 }

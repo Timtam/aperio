@@ -201,21 +201,14 @@ export const getEventById = (id: string, calendarId?: string) =>
   });
 
 /** Look up attendee availability through the account that owns `calendarId`.
- *  Best-effort: returns `[]` for local calendars or when the provider can't
- *  answer; a busy provider rejects (decision 270), and the editor says the
- *  check could not be made. `rangeStart`/`rangeEnd` are ISO 8601 strings. */
-export const queryFreeBusy = (
+ *  Rejects where it cannot be known (decision 270). `start`/`end` are ISO 8601
+ *  strings. */
+export const checkAvailability = (
   calendarId: string,
-  emails: string[],
-  rangeStart: string,
-  rangeEnd: string,
-) =>
-  hostCall('query_free_busy', {
-      calendar_id: calendarId,
-      emails,
-      range_start: rangeStart,
-      range_end: rangeEnd,
-  });
+  attendees: string[],
+  start: string,
+  end: string,
+) => hostCall('check_availability', { calendar_id: calendarId, attendees, start, end });
 
 /** What became of an invitation sent as a file (`send_invitation_mail`). */
 export type InvitationSent =

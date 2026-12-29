@@ -296,8 +296,7 @@ export type { EventMeetingInspection } from './generated/EventMeetingInspection'
 export type { EventRef } from './generated/EventRef';
 export type { EventTypeFilter } from './generated/EventTypeFilter';
 export type { FormValues } from './generated/FormValues';
-export type { FreeBusy } from './generated/FreeBusy';
-export type { FreeBusySlot } from './generated/FreeBusySlot';
+export type { Availability } from './generated/Availability';
 export type { GroupedEvent } from './generated/GroupedEvent';
 export type { HostKeyPinInfo } from './generated/HostKeyPinInfo';
 export type { HostKeyPreview } from './generated/HostKeyPreview';

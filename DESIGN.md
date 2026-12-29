@@ -1761,9 +1761,10 @@ Teilnehmer im aktuell eingegebenen Zeitfenster. Pro Teilnehmer wird frei/belegt
 angezeigt plus eine Zusammenfassung; das Ergebnis wird über die Live-Region
 angekündigt. Best-Effort: Ein Anbieter, der nicht antworten darf (fehlende
 Berechtigung, kein Outbox), liefert leere Slots ⇒ „frei/unbekannt" statt Fehler;
-ein ausgelasteter Anbieter wird gesagt, nie als „alle frei“ gelesen (270).
+eine gescheiterte Abfrage wird mit ihrem Grund gesagt, nie als „alle frei“
+gelesen (270, seit Stufe 2-8 jeder Fehler).
 Die Abfrage läuft über `CalendarFeature::get_free_busy(emails, range)` und den
-Host-Befehl `query_free_busy`.
+Host-Befehl `check_availability` (Regel: `host_core::free_busy`).
 
 | Anbieter | Mechanismus |
 |---|---|

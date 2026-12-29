@@ -1080,16 +1080,15 @@ Vorschläge sind nicht aufgenommen.
       die App wieder in den Vordergrund kommt; vorher genauso (das Deckblatt
       kam über den Wartedialog gar nicht). Beim Lösen des Deckblatt-Punkts
       mitdenken: den Wartedialog unter dem Deckblatt ausblenden.
-- [ ] **Verfügbarkeit: jeder andere Fehler heißt „alle frei“.** Seit PR 7
-      sagt eine Verfügbarkeitsprüfung, die ein ausgelasteter Anbieter
-      abweist, das in Worten (`host_core::free_busy::query_free_busy`, beide
-      Geräte). Jeder andere Fehler (Netz, Rechte, ein Anbieter ohne
-      Frei/Belegt) gibt weiter eine leere Antwort, und der Editor sagt „Alle
-      Teilnehmer sind zu dieser Zeit frei.“ Zu entscheiden: welche Fehler
-      einen Satz bekommen (ein Anbieter ohne Frei/Belegt ist keiner). Google
-      meldet Fehler auch je Kalender in der Antwort (`calendars.<id>.errors`);
-      die liest Aperio nicht, so dass eine unbekannte Adresse als frei
-      erscheint. Aus der Planung von PR 7 (2026-10-23).
+- [ ] **Verfügbarkeit: eine unbekannte Adresse erscheint als frei.** Eine
+      gescheiterte Prüfung sagt Aperio seit Stufe 2-8 mit ihrem Grund
+      (`host_core::free_busy`). Kennt der Anbieter aber nur eine einzelne
+      Adresse nicht, liefert er für sie nichts, und das liest Aperio als
+      frei: Google meldet es je Kalender in der Antwort
+      (`calendars.<id>.errors`), Exchange, Graph und CalDAV je Empfänger; ein
+      CalDAV-Server ohne Terminpostfach weiß von niemandem etwas. Dazu
+      bräuchte `FreeBusy` ein „unbekannt“ neben den Zeiten. Aus der Planung
+      von PR 7 (2026-10-23).
 - [ ] **Google: eine Unteraufgabe lösen erreicht Google nicht.**
       `tasks::update_task` schickt `/move` nur mit einer neuen übergeordneten
       Aufgabe. Ist `parent_id` leer, die Aufgabe bei Google aber noch
