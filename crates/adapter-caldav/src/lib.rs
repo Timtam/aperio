@@ -2463,7 +2463,7 @@ mod tests {
         assert_eq!(err.class(), cal_core::ErrorClass::Unreached, "{err:?}");
         failing.assert_async().await;
         // Nor is anybody said to be free.
-        let start = Utc.with_ymd_and_hms(2026, 11, 2, 9, 0, 0).unwrap();
+        let start = "2026-11-02T09:00:00Z".parse().unwrap();
         let hour = DateRange::new(start, start + chrono::Duration::hours(1));
         assert!(adapter.get_free_busy(&["b@c.de"], hour).await.is_err());
         failing.remove_async().await;
