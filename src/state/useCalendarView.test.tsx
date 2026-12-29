@@ -181,6 +181,31 @@ describe('with tasks', () => {
     ]);
   });
 
+  it('shows no tasks of lists that were on when another week was read', async () => {
+    const { result, rerender } = renderHook(
+      ({ range }) => {
+        const { view, loading } = useCalendarView(range, { tasks: true });
+        return { titles: tasksOn(view, '2026-06-02').map((it) => it.task.title), loading };
+      },
+      { initialProps: { range: WEEK_1 } },
+    );
+    await waitFor(() => expect(result.current.titles).toEqual(['Post']));
+    rerender({ range: WEEK_2 });
+    await waitFor(() => expect(calendarWindow).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    const lists = stored.lists;
+    try {
+      stored.lists = new Set(['L3']);
+      rerender({ range: WEEK_2 });
+      await waitFor(() => expect(calendarWindow).toHaveBeenCalledTimes(3));
+      rerender({ range: WEEK_1 });
+      expect(result.current).toEqual({ titles: [], loading: true });
+      await act(async () => {});
+    } finally {
+      stored.lists = lists;
+    }
+  });
+
   it('knows the stored task behind a turn to come', () => {
     const post = task('Post');
     const turns = { Post: ['2026-06-05'] };

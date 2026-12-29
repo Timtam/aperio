@@ -33,8 +33,6 @@ const answers = new Map<string, Answer>();
 
 interface Answer {
   view: CalendarView;
-  /** The calendars and the days it is of. */
-  of: string;
   /** The `dataVersion` it was read under. */
   version: number;
 }
@@ -42,18 +40,21 @@ interface Answer {
 interface Shown {
   /** The question this answers. */
   key: string;
+  /** The calendars and the days it is of. */
+  of: string;
   view: CalendarView;
   loading: boolean;
 }
 
-function known(key: string, of: string, version: number): Shown {
-  const answer = answers.get(key) ?? [...answers.values()].reverse().find((it) => it.of === of);
-  if (answer === undefined) return { key, view: EMPTY_VIEW, loading: true };
+function known(key: string, of: string, version: number, onScreen?: Shown): Shown {
+  if (onScreen?.of === of && !onScreen.loading) return { ...onScreen, key };
+  const answer = answers.get(key);
+  if (answer === undefined) return { key, of, view: EMPTY_VIEW, loading: true };
   // Two that look alike may have been answered for since, on another of their days: that
   // question must not come again.
   const isLast = answer.version === version;
   const view = isLast ? answer.view : { ...answer.view, lookAlikes: EMPTY_VIEW.lookAlikes };
-  return { key, view, loading: false };
+  return { key, of, view, loading: false };
 }
 
 /** Each test starts without answers. */
@@ -99,16 +100,15 @@ export function useCalendarView(
   // what is known of it here: the effect below runs after that render, which
   // would show the days of the question before.
   const [state, setState] = useState<Shown>(() => known(key, of, dataVersion));
-  const shown = state.key === key ? state : known(key, of, dataVersion);
+  const shown = state.key === key ? state : known(key, of, dataVersion, state);
 
   useEffect(() => {
     // The rest of the store may take longer than the calendars do.
     if (isListing) return;
     let superseded = false;
     const settle = (view: CalendarView) => {
-      answers.delete(key);
-      answers.set(key, { view, of, version: dataVersion });
-      setState({ key, view, loading: false });
+      answers.set(key, { view, version: dataVersion });
+      setState({ key, of, view, loading: false });
     };
     if (ids.length === 0 && listIds.length === 0) {
       settle(EMPTY_VIEW);
@@ -128,7 +128,7 @@ export function useCalendarView(
       (err: unknown) => {
         if (superseded) return;
         console.warn('reading the calendars failed', err);
-        setState({ ...known(key, of, dataVersion), loading: false });
+        setState((now) => ({ ...known(key, of, dataVersion, now), loading: false }));
       },
     );
     return () => {
