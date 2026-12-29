@@ -80,7 +80,7 @@ describe('deleting an event', () => {
     const steps = [asks('sure', 'Löschen?', { yes: '!Löschen' }), READY, removed('Weg.')];
     installHost(
       hostThat({
-        remove_event: ({ removal }: { removal: { go: boolean } }) => {
+        remove_event: ({ removal }: { removal: { go?: boolean } }) => {
           order.push(removal.go ? 'delete' : 'ask');
           return steps.shift();
         },
