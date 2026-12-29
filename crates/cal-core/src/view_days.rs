@@ -13,7 +13,11 @@ use crate::calendar_week::first_day_of_week;
 pub enum DatedView {
     Day,
     Week,
+    /// A month, day by day.
     Month,
+    /// A month in whole weeks, with the days of its neighbours that fill the first and
+    /// the last one.
+    MonthGrid,
     Year,
     /// What comes from a day on.
     Agenda,
@@ -32,9 +36,6 @@ const AGENDA: Days = Days::new(30);
 const ONE_WEEK: Days = Days::new(7);
 
 /// The days `view` shows around `day`. `week_starts_on`: 0 = Sunday … 6 = Saturday.
-///
-/// A month is shown in whole weeks, with the days of its neighbours that fill the first
-/// and the last one.
 pub fn view_days(view: DatedView, day: NaiveDate, week_starts_on: u32) -> ViewDays {
     let first_of = |month: u32| day.with_day(1).and_then(|day| day.with_month(month));
     let whole = |from: Option<NaiveDate>, months: u32| {
@@ -53,8 +54,9 @@ pub fn view_days(view: DatedView, day: NaiveDate, week_starts_on: u32) -> ViewDa
             first: week(day),
             last: week(day) + Days::new(6),
         },
-        DatedView::Month => {
-            let month = whole(first_of(day.month()), 1);
+        DatedView::Month => whole(first_of(day.month()), 1),
+        DatedView::MonthGrid => {
+            let month = view_days(DatedView::Month, day, week_starts_on);
             ViewDays {
                 first: week(month.first),
                 last: week(month.last) + Days::new(6),
@@ -82,7 +84,7 @@ pub fn other_period(view: DatedView, day: NaiveDate, back: bool) -> NaiveDate {
     let there = match view {
         DatedView::Day => days(Days::new(1)),
         DatedView::Week => days(ONE_WEEK),
-        DatedView::Month | DatedView::Agenda => months(1),
+        DatedView::Month | DatedView::MonthGrid | DatedView::Agenda => months(1),
         DatedView::Year => months(12),
     };
     there.unwrap_or(day)
@@ -178,16 +180,17 @@ mod tests {
     fn a_month_is_shown_in_whole_weeks() {
         let on = "2026-07-31";
         assert_eq!(
-            shown(DatedView::Month, on, MONDAY),
+            shown(DatedView::MonthGrid, on, MONDAY),
             days("2026-06-29", "2026-08-02")
         );
         assert_eq!(
-            shown(DatedView::Month, on, SUNDAY),
+            shown(DatedView::MonthGrid, on, SUNDAY),
             days("2026-06-28", "2026-08-01")
         );
+        assert_eq!(shown(DatedView::Month, on, MONDAY), days("2026-07-01", on));
         for month in 1..=12 {
             let on = NaiveDate::from_ymd_opt(2028, month, 29).unwrap();
-            let shown = view_days(DatedView::Month, on, MONDAY);
+            let shown = view_days(DatedView::MonthGrid, on, MONDAY);
             assert_eq!(((shown.last - shown.first).num_days() + 1) % 7, 0);
             assert!(shown.first <= on.with_day(1).unwrap() && on <= shown.last);
         }
@@ -202,7 +205,7 @@ mod tests {
             // A month without a 31st.
             (DatedView::Month, false, "2026-02-28"),
             (DatedView::Agenda, false, "2026-02-28"),
-            (DatedView::Month, true, "2025-12-31"),
+            (DatedView::MonthGrid, true, "2025-12-31"),
             (DatedView::Year, false, "2027-01-31"),
         ] {
             let on = other_period(view, day("2026-01-31"), back);

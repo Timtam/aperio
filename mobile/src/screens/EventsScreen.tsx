@@ -2,7 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { calendarWeekName, calendarWeekOf, localDateKey } from '@aperio/shared';
+import {
+  calendarWeekName,
+  calendarWeekOf,
+  localDateKey,
+  otherPeriod,
+  rangeOf,
+  viewDays,
+} from '@aperio/shared';
 
 import { CalendarActions } from '../components/CalendarActions';
 import { useNewEventOnDay } from '../components/useNewEventOnDay';
@@ -33,12 +40,6 @@ import { chrome } from '../theme/uiScale';
 // suppressed (showDayHeaders={false}) because the date already shows in the nav
 // bar — a second date heading would just clutter screen-reader heading nav.
 
-function addDays(date: Date, days: number): Date {
-  const next = new Date(date);
-  next.setDate(next.getDate() + days);
-  return next;
-}
-
 /** Local-midnight clone of `date`. */
 function localMidnight(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -60,17 +61,11 @@ export default function EventsScreen({ navigation, route }: RootStackScreenProps
   // The single visible day + the instant range covering it; CalendarDayList
   // loads + expands the day's events and tasks within this window.
   const { days, range } = useMemo(() => {
-    const start = localMidnight(day);
-    const end = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 23, 59, 59, 999);
-    return { days: [start], range: { start, end } };
+    const shown = viewDays('day', day, 1);
+    return { days: shown, range: rangeOf(shown) };
   }, [day]);
 
-  const dayLabel = day.toLocaleDateString(i18n.language, {
-    weekday: 'long',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  });
+  const dayLabel = formatFullDay(day, i18n.language);
 
   // The synced week prefs, from the values the app read at launch, re-read
   // whenever the screen regains focus (Settings, another device).
@@ -132,7 +127,7 @@ export default function EventsScreen({ navigation, route }: RootStackScreenProps
   const goToday = useCallback(() => setDay(localMidnight(new Date())), []);
 
   const stepDay = useCallback(
-    (delta: number) => setDay((d) => addDays(d, delta)),
+    (delta: number) => setDay((d) => otherPeriod('day', d, delta < 0)),
     [],
   );
 

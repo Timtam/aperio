@@ -8,6 +8,9 @@ import {
   calendarWeekRange,
   calendarWeekSentence,
   localDateKey,
+  otherPeriod,
+  rangeOf,
+  viewDays,
 } from '@aperio/shared';
 
 import { CalendarActions } from '../components/CalendarActions';
@@ -41,21 +44,6 @@ function localMidnight(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
-function addDays(date: Date, days: number): Date {
-  const next = new Date(date);
-  next.setDate(next.getDate() + days);
-  return next;
-}
-
-/** Local-midnight start of `date`'s week for the given visual start day —
- *  matches date-fns `startOfWeek(date, { weekStartsOn })` (the desktop's). */
-function startOfWeekLocal(date: Date, weekStartsOn: WeekStart): Date {
-  const d = localMidnight(date);
-  const diff = (d.getDay() - weekStartsOn + 7) % 7;
-  d.setDate(d.getDate() - diff);
-  return d;
-}
-
 export default function WeekScreen({ navigation, route }: RootStackScreenProps<'Week'>) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
@@ -83,11 +71,8 @@ export default function WeekScreen({ navigation, route }: RootStackScreenProps<'
 
   // The seven visible days (local midnights) + the fetch range covering them.
   const { days, range } = useMemo(() => {
-    const start = startOfWeekLocal(anchor, weekStart);
-    const ds = Array.from({ length: 7 }, (_, i) => addDays(start, i));
-    const end = new Date(ds[6]);
-    end.setHours(23, 59, 59, 999);
-    return { days: ds, range: { start: ds[0], end } };
+    const shown = viewDays('week', anchor, weekStart);
+    return { days: shown, range: rangeOf(shown) };
   }, [anchor, weekStart]);
 
   const fmtShortDate = useCallback(
@@ -169,7 +154,7 @@ export default function WeekScreen({ navigation, route }: RootStackScreenProps<'
   const goToday = useCallback(() => setAnchor(localMidnight(new Date())), []);
 
   const stepWeek = useCallback(
-    (delta: number) => setAnchor((a) => localMidnight(addDays(a, delta * 7))),
+    (delta: number) => setAnchor((a) => otherPeriod('week', a, delta < 0)),
     [],
   );
 

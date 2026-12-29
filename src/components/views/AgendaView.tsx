@@ -20,6 +20,8 @@ import {
   groupBadge,
   pendingSuffix,
   weekOpenings,
+  rangeOf,
+  viewDays,
 } from '@aperio/shared';
 import { useCalendarStore } from '../../state/calendarStoreContext';
 import { useCalendarView } from '../../state/useCalendarView';
@@ -27,7 +29,6 @@ import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useDialogState } from '../../state/dialogStateContext';
 import { useEventDeleteRequest } from '../../state/useEventDeleteRequest';
 import { useViewState } from '../../state/viewStateContext';
-import { visibleRange } from '../../state/viewMath';
 import { DayCheckInButton } from '../DayCheckInButton';
 import { useDuplicateEvent } from '../useDuplicateEvent';
 import { PendingGlyph } from '../PendingGlyph';
@@ -56,7 +57,7 @@ export function AgendaView() {
   const { openEventDialog, openMoveCopy } = useDialogState();
   const { duplicate, duplicateDialog } = useDuplicateEvent();
 
-  const range = useMemo(() => visibleRange('agenda', anchor), [anchor]);
+  const range = useMemo(() => rangeOf(viewDays('agenda', anchor, 1)), [anchor]);
   const { view, calendarById, loading } = useCalendarView(range);
   const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest();
   const { openForEvent: openEventMenu } = useChipContextMenu({

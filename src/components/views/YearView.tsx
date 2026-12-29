@@ -1,22 +1,18 @@
 import { useCallback, useId, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  addDays,
   addMonths,
   addYears,
-  endOfMonth,
-  endOfWeek,
   isSameDay,
   isSameMonth,
   setMonth,
-  startOfMonth,
-  startOfWeek,
 } from 'date-fns';
+
+import { viewDays } from '@aperio/shared';
 
 import { useAutoFocus } from '../../hooks/useAutoFocus';
 import { usePageTurnAnnouncement } from '../../hooks/usePageTurnAnnouncement';
 import { useDateFormat } from '../../intl/dateFormat';
-import { type WeekStart } from '../../state/viewMath';
 import { useViewState } from '../../state/viewStateContext';
 
 /**
@@ -119,7 +115,7 @@ export function YearView() {
         className="year-grid"
       >
         {months.map((month, i) => {
-          const cells = buildMiniGrid(month, weekStartsOn);
+          const cells = viewDays('month_grid', month, weekStartsOn);
           const isCurrentMonth = isSameMonth(month, today);
           const focused = i === focusIndex;
           return (
@@ -170,18 +166,4 @@ export function YearView() {
       </div>
     </section>
   );
-}
-
-function buildMiniGrid(month: Date, weekStartsOn: WeekStart): Date[] {
-  const first = startOfMonth(month);
-  const last = endOfMonth(month);
-  const start = startOfWeek(first, { weekStartsOn });
-  const end = endOfWeek(last, { weekStartsOn });
-  const out: Date[] = [];
-  let cur = start;
-  while (cur <= end) {
-    out.push(cur);
-    cur = addDays(cur, 1);
-  }
-  return out;
 }

@@ -33,7 +33,6 @@ import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useTasks } from '../../state/useTasks';
 import { useViewState } from '../../state/viewStateContext';
-import { visibleRange } from '../../state/viewMath';
 import {
   expandScheduledRecurringTasks,
   filterTasksOnDay,
@@ -64,7 +63,7 @@ import {
   canSetTaskTime,
   compactDaySummary,
   type DayLog,
-  dropMinuteInWindow,
+  dropMinute,
   effortSizeModifier,
   effortSuffix,
   eventBlockFactor,
@@ -72,12 +71,10 @@ import {
   goesBy,
   groupBadge,
   lastingKey,
-  layoutDayColumn,
   localDateKey,
   MINUTES_PER_DAY,
-  minutesFromMidnight,
   pendingSuffix,
-  type PositionedSpan,
+  type GridSlot,
   priorityMarker,
   type PriorityScale,
   prioritySuffix,
@@ -88,11 +85,14 @@ import {
   statusMarker,
   subtaskParentSuffix,
   subtaskProgressSuffix,
-  type TimedSpan,
   withWaiting,
   writeErrorMessage,
+  gridSlots,
+  rangeOf,
+  viewDays,
 } from '@aperio/shared';
 import { clockAt, timesOn } from './clockAt';
+import { placeOnGrid } from './placeOnGrid';
 import { useEventDrop } from './useEventDrop';
 
 /** Base block height (rem) a LIST-mode event row gets at `eventBlockFactor === 1`
@@ -131,7 +131,7 @@ function effortSlotFactor(effortMod: string): number {
  *  window, which may be < 24h) — used by the TOP clamp that keeps a floored
  *  min-height option (a window-edge point) from extending below the canvas. */
 function slotStyle(
-  p: PositionedSpan,
+  p: GridSlot,
   minFraction = MIN_SLOT_FRACTION,
 ): React.CSSProperties {
   const eh = Math.min(1, Math.max(p.heightFraction, minFraction));
@@ -221,7 +221,7 @@ export function DayView() {
   const { openEventDialog, openTaskDialog, openMoveCopy, invalidateData } = useDialogState();
   const { duplicate, duplicateDialog } = useDuplicateEvent();
 
-  const range = useMemo(() => visibleRange('day', anchor), [anchor]);
+  const range = useMemo(() => rangeOf(viewDays('day', anchor, weekStartsOn)), [anchor, weekStartsOn]);
   const { view, calendarById, loading } = useCalendarView(range);
   const { tasks, taskListById } = useTasks();
   const {
@@ -240,7 +240,7 @@ export function DayView() {
   const listMode = dayViewMode === 'list';
   // Visible day window (synced pref). The hour-grid spans [dayStartMin, dayEndMin]
   // instead of a fixed 0–24, so the canvas height + ruler shrink to the window
-  // and timed items are positioned relative to it (see slotByIdx / layoutDayColumn).
+  // and timed items are positioned relative to it (see slotByIdx).
   // Default 0/1440 reproduces the full day exactly. `--day-hours` drives the CSS
   // height; `--day-grid-line-frac` shifts the hourly gridline pattern so the lines
   // land on whole hours even when the window starts on a half-hour.
@@ -410,44 +410,14 @@ export function DayView() {
   // the item's index so the chip map applies it; DOM order (and therefore
   // SR/keyboard nav) is untouched. Mirrors WeekView's per-column logic for the
   // single day column.
-  const slotByIdx = useMemo(() => {
-    const map = new Map<number, PositionedSpan>();
-    const spans: TimedSpan[] = [];
-    const slotIdxs: number[] = [];
-    timedItems.forEach((item, idx) => {
-      let s: TimedSpan | null = null;
-      if (item.kind === 'event') {
-        // All-day events stay out of the timed grid (they have no meaningful
-        // hour placement); they still render in DOM order without a slot.
-        if (!item.event.all_day) {
-          s = rowOf(view, item.event, dayKey) ?? null;
-        }
-      } else {
-        // A timed task is a point unless the user planned a block for it, in
-        // which case it occupies its hours exactly like an event does — that
-        // is what a planned block IS. An unparseable time falls back to
-        // midnight so the item ALWAYS gets a slot and never flows static
-        // inside the positioned canvas (which would corrupt the grid).
-        const m = minutesFromMidnight(item.entry.time ?? '');
-        const end = minutesFromMidnight(item.entry.endTime ?? '');
-        const startMin = m ?? 0;
-        s = {
-          startMin,
-          endMin: end != null && end > startMin ? end : startMin,
-        };
-      }
-      if (s) {
-        spans.push(s);
-        slotIdxs.push(idx);
-      }
-    });
-    const positions = layoutDayColumn(spans, {
-      startMin: dayStartMin,
-      endMin: dayEndMin,
-    });
-    slotIdxs.forEach((idx, k) => map.set(idx, positions[k]));
-    return map;
-  }, [timedItems, view, dayKey, dayStartMin, dayEndMin]);
+  const slotByIdx = useMemo(
+    () =>
+      gridSlots(timedItems, (item) => placeOnGrid(item, view, dayKey), {
+        startMin: dayStartMin,
+        endMin: dayEndMin,
+      }),
+    [timedItems, view, dayKey, dayStartMin, dayEndMin],
+  );
 
   // Items ENTIRELY outside the visible window (placement 'before' / 'after')
   // aren't placed on the canvas: their listbox option is clipped (visually
@@ -787,10 +757,7 @@ export function DayView() {
 
   /** Minute of day the pointer let go on, from the canvas geometry. */
   const dropMinuteFrom = (e: React.DragEvent<HTMLElement>): number => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const fraction =
-      rect.height > 0 ? (e.clientY - rect.top) / rect.height : 0;
-    return dropMinuteInWindow(fraction, {
+    return dropMinute(e.clientY, e.currentTarget.getBoundingClientRect(), {
       startMin: dayStartMin,
       endMin: dayEndMin,
     });

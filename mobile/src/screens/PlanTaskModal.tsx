@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { eventWriteLeftover, withWaiting, writeErrorMessage } from '@aperio/shared';
+import {
+  dayOffers,
+  eventWriteLeftover,
+  parseDayKey,
+  withWaiting,
+  writeErrorMessage,
+} from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -12,22 +18,23 @@ import {
 } from 'react-native';
 
 import type { Task } from '@aperio/shared';
-import { isoNextMonday, isoToday, isoTomorrow } from '@aperio/shared';
 
 import { getTaskById, updateTask } from '../api/client';
 import { DateTimeFieldButton } from '../components/DateTimeFieldButton';
 import { FormScrollView } from '../components/FormScrollView';
 import { CloseOnlyNotice } from '../components/CloseOnlyNotice';
 import { useCancelHeader } from '../components/useCancelHeader';
+import { formatFullDay } from '../intl/dateFormat';
 import { formatLocalDate } from '../intl/dateTimeField';
+import { peekWeekStart } from '../settings/weekStart';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
 // Plan-from-backlog quick scheduler — the RN twin of the desktop PlanTaskDialog
-// (DESIGN.md §9.3). Picks a scheduled day three ways: quick presets (Today /
-// Tomorrow / Next Monday), a custom YYYY-MM-DD field, or "back to backlog"
+// (DESIGN.md §9.3). Picks a scheduled day three ways: quick presets (the days the
+// core offers by name), a custom YYYY-MM-DD field, or "back to backlog"
 // (clears scheduled+deadline and reopens a completed task). The full-overwrite
 // update round-trips the task exactly as read so the store-managed
 // series_id/resurface_date survive; the store then refetches via invalidateData.
@@ -97,15 +104,8 @@ export default function PlanTaskModal({ route, navigation }: RootStackScreenProp
 
   const fmtDate = useCallback(
     (iso: string): string => {
-      const d = new Date(`${iso}T00:00:00`);
-      return Number.isNaN(d.getTime())
-        ? iso
-        : d.toLocaleDateString(i18n.language, {
-            weekday: 'long',
-            year: 'numeric',
-            month: 'long',
-            day: 'numeric',
-          });
+      const day = parseDayKey(iso);
+      return day === null ? iso : formatFullDay(day, i18n.language);
     },
     [i18n.language],
   );
@@ -174,11 +174,12 @@ export default function PlanTaskModal({ route, navigation }: RootStackScreenProp
     void commit({ kind: 'date', iso: customDate.trim() });
   }, [commit, customDate, t]);
 
-  const presets: { key: string; iso: string; label: string; ref?: typeof todayRef }[] = [
-    { key: 'today', iso: isoToday(), label: t('dialogs.plan.today'), ref: todayRef },
-    { key: 'tomorrow', iso: isoTomorrow(), label: t('dialogs.plan.tomorrow') },
-    { key: 'nextWeek', iso: isoNextMonday(), label: t('dialogs.plan.nextWeek') },
-  ];
+  const presets = dayOffers(peekWeekStart()).map(({ name, day }, at) => ({
+    key: name,
+    iso: day,
+    label: t(`dialogs.quickDate.${name}`, { date: fmtDate(day) }),
+    ref: at === 0 ? todayRef : undefined,
+  }));
 
   if (notice != null) {
     return <CloseOnlyNotice title={t('mobile.plan')} sentence={notice} onClose={closeNotice} />;

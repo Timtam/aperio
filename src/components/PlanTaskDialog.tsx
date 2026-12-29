@@ -5,16 +5,16 @@ import { useAnnouncer } from '../a11y/announcerContext';
 import { updateTask } from '../api/client';
 import type { Task } from '../api/types';
 import {
+  dayOffers,
   eventWriteLeftover,
-  formatIsoDate,
-  isoNextMonday,
-  isoToday,
-  isoTomorrow,
+  parseDayKey,
   withWaiting,
   writeErrorMessage,
 } from '@aperio/shared';
-import { CloseOnlyNotice } from './CloseOnlyNotice';
+import { useDateFormat } from '../intl/dateFormat';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
+import { useViewState } from '../state/viewStateContext';
+import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { Modal } from './Modal';
 
 /**
@@ -23,8 +23,8 @@ import { Modal } from './Modal';
  * Triggered by Shift+D on a focused task. Lets the user pick a
  * scheduled date with three flavours:
  *
- *   - **Quick presets** (Heute / Morgen / Nächste Woche) — radio-button
- *     style buttons, the dominant interaction for backlog grooming
+ *   - **Quick presets** (today, tomorrow, the weekend, next week) — each
+ *     says its date, the dominant interaction for backlog grooming
  *   - **Custom date** — native `<input type="date">` for any other
  *     date; tab-accessible, screen reader friendly via aria-label
  *   - **Back to backlog** — clears `scheduled_date` only (KEEPS the
@@ -56,6 +56,8 @@ export function PlanTaskDialog({
   onPlanned,
 }: PlanTaskDialogProps) {
   const { t } = useTranslation();
+  const fmt = useDateFormat();
+  const { weekStartsOn } = useViewState();
   const announce = useAnnouncer();
   const titleId = useId();
   const hintId = useId();
@@ -78,6 +80,14 @@ export function PlanTaskDialog({
     setError(null);
     queueMicrotask(() => todayRef.current?.focus());
   }, [isOpen, task]);
+
+  const inWords = useCallback(
+    (dayKey: string) => {
+      const day = parseDayKey(dayKey);
+      return day === null ? dayKey : fmt.format(day, 'PPPP');
+    },
+    [fmt],
+  );
 
   const commit = useCallback(
     async (choice: Choice) => {
@@ -111,7 +121,7 @@ export function PlanTaskDialog({
           choice.kind === 'date'
             ? t('dialogs.plan.plannedAnnouncement', {
                 title: task.title,
-                date: formatIsoDate(choice.iso),
+                date: inWords(choice.iso),
               })
             : t('dialogs.plan.backloggedAnnouncement', {
                 title: task.title,
@@ -132,14 +142,10 @@ export function PlanTaskDialog({
         setSubmitting(false);
       }
     },
-    [task, t, announce, onPlanned, onClose, showNotice],
+    [task, t, inWords, announce, onPlanned, onClose, showNotice],
   );
 
   if (!task) return null;
-
-  const todayIso = isoToday();
-  const tomorrowIso = isoTomorrow();
-  const nextWeekIso = isoNextMonday();
 
   if (notice) {
     return (
@@ -176,31 +182,18 @@ export function PlanTaskDialog({
           {t('dialogs.plan.quickPresets')}
         </h3>
         <div className="plan-dialog__presets">
-          <button
-            ref={todayRef}
-            type="button"
-            className="form__action"
-            onClick={() => void commit({ kind: 'date', iso: todayIso })}
-            aria-disabled={submitting || undefined}
-          >
-            {t('dialogs.plan.today')}
-          </button>
-          <button
-            type="button"
-            className="form__action"
-            onClick={() => void commit({ kind: 'date', iso: tomorrowIso })}
-            aria-disabled={submitting || undefined}
-          >
-            {t('dialogs.plan.tomorrow')}
-          </button>
-          <button
-            type="button"
-            className="form__action"
-            onClick={() => void commit({ kind: 'date', iso: nextWeekIso })}
-            aria-disabled={submitting || undefined}
-          >
-            {t('dialogs.plan.nextWeek')}
-          </button>
+          {dayOffers(weekStartsOn).map(({ name, day }, at) => (
+            <button
+              key={name}
+              ref={at === 0 ? todayRef : undefined}
+              type="button"
+              className="form__action"
+              onClick={() => void commit({ kind: 'date', iso: day })}
+              aria-disabled={submitting || undefined}
+            >
+              {t(`dialogs.quickDate.${name}`, { date: inWords(day) })}
+            </button>
+          ))}
         </div>
 
         <label className="form__field plan-dialog__custom">

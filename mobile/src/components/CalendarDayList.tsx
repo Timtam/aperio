@@ -38,12 +38,11 @@ import {
 import type {
   ColorLabel,
   DayGridItem,
-  PositionedSpan,
+  GridSlot,
   PriorityScale,
   Section,
   Task,
   TaskList,
-  TimedSpan,
 } from '@aperio/shared';
 import {
   calendarView,
@@ -68,14 +67,13 @@ import {
   effortSuffix,
   eventBlockFactor,
   expandScheduledRecurringTasks,
+  gridSlots,
   groupTasksByDay,
   type DayTaskEntry,
   isRecurringProjection,
-  layoutDayColumn,
   localDateKey,
   mergeDayItems,
   MINUTES_PER_DAY,
-  minutesFromMidnight,
   parseDayKey,
   parseDefaultDate,
   pendingSuffix,
@@ -163,7 +161,7 @@ function buildTimeDate(key: string, time: string): Date {
 // Mirrors the desktop DayView/WeekView grid. Only the single-day caller
 // (EventsScreen, dayLayout='grid') renders the timed lane as a 24h-tall
 // positioned canvas; multi-day callers (Week/Month/Agenda) stay the linear
-// list. The overlap math lives in the shared, tested `layoutDayColumn`.
+// list. The core says where an item stands (`day_grid`).
 
 // The hour-grid is laid out in absolute pixels, so — unlike free-flowing text —
 // it does NOT grow when the OS font scale (iOS Dynamic Type / Android font size)
@@ -307,13 +305,13 @@ const GRID_TASK_EFFORT_PX = {
 /** Absolute placement of a timed chip inside the (windowed) canvas (purely
  *  visual; source order is unchanged). top/height by start+duration, left/width
  *  by the overlap column. The fractions are WINDOW-RELATIVE (the shared
- *  `layoutDayColumn` already classified the item 'in' and clamped it to the
+ *  `gridSlots` already classified the item 'in' and clamped it to the
  *  visible window), so they're multiplied by `canvasPx` — the WINDOWED canvas
  *  height, not a fixed 24h — to land at the right pixel. A short span keeps a
  *  `floorPx` min-height so it stays tappable; a timed task passes its per-effort
  *  floor (GRID_TASK_EFFORT_PX) so a higher-effort task reads as a taller block.
  *  Events use the default MIN_SLOT_PX. */
-function slotStyle(p: PositionedSpan, canvasPx: number, floorPx = MIN_SLOT_PX) {
+function slotStyle(p: GridSlot, canvasPx: number, floorPx = MIN_SLOT_PX) {
   // The floor itself is capped at the canvas: a degenerate day window shorter
   // than the largest effort floor (e.g. a 1h window vs the 72px large floor)
   // must not push the top clamp negative and draw the chip above the canvas.
@@ -472,7 +470,7 @@ export function CalendarDayList({
   // `dayEndMin`, minutes from midnight; default 0/1440 = the full day). The
   // single-day grid spans only [dayStartMin, dayEndMin]: the canvas height +
   // ruler shrink to the window and timed items are positioned window-relative
-  // (see computeSlots / layoutDayColumn). Read alongside the effort pref so one
+  // (see computeSlots). Read alongside the effort pref so one
   // focus-refresh covers both; default 0/1440 reproduces today's full-day grid
   // exactly. Window applies to the GRID only — the compact list ignores it.
   const [dayStartMin, setDayStartMin] = useState(0);
@@ -576,13 +574,7 @@ export function CalendarDayList({
   );
 
   const fmtFullDate = useCallback(
-    (d: Date) =>
-      d.toLocaleDateString(i18n.language, {
-        weekday: 'long',
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-      }),
+    (d: Date) => formatFullDay(d, i18n.language),
     [i18n.language],
   );
   const fmtDateOnly = useMemo(() => {
@@ -620,7 +612,7 @@ export function CalendarDayList({
   // Derived from the synced [dayStartMin, dayEndMin] window. Mirrors the desktop
   // DayView: windowMin = the visible span (≥ 1), dayHours = its hours, and the
   // canvas height = dayHours × HOUR_PX so the column shrinks to the window. The
-  // shared layoutDayColumn returns WINDOW-RELATIVE fractions for in-window items,
+  // shared gridSlots returns WINDOW-RELATIVE fractions for in-window items,
   // so multiplying by `canvasPx` (not a fixed 24h) lands each chip correctly.
   // Default 0/1440 → windowMin 1440, dayHours 24, canvasPx HOUR_PX*24 — the exact
   // pre-window full-day canvas.
@@ -1462,7 +1454,7 @@ export function CalendarDayList({
   const renderEventRow = (
     row: WindowRow,
     dayKey: string,
-    slot?: PositionedSpan,
+    slot?: GridSlot,
     extraStyle?: StyleProp<ViewStyle>,
   ) => {
     const { event: ev, dayOfEvent } = row;
@@ -1664,7 +1656,7 @@ export function CalendarDayList({
     );
   };
 
-  const renderTaskRow = (entry: DayTaskEntry, key: string, slot?: PositionedSpan) => {
+  const renderTaskRow = (entry: DayTaskEntry, key: string, slot?: GridSlot) => {
     const { task, time, endTime, deadlineChip } = entry;
     const done = task.status === 'completed';
     const grid = slot != null;
@@ -1900,36 +1892,15 @@ export function CalendarDayList({
   // untouched. Every timed task ALWAYS gets a slot (unparseable time → midnight)
   // so nothing flows static and corrupts the positioned canvas. Mirrors the
   // desktop DayView's `slotByIdx`.
-  const computeSlots = (b: DayBucket): Map<number, PositionedSpan> => {
-    const map = new Map<number, PositionedSpan>();
-    const spans: TimedSpan[] = [];
-    const slotIdxs: number[] = [];
-    b.timed.forEach((item, idx) => {
-      let s: TimedSpan | null = null;
-      if (item.kind === 'event') {
-        s = item.event;
-      } else {
-        // A timed task is a zero-duration point; an unparseable time falls back
-        // to midnight so it ALWAYS gets a slot.
-        // A planned block occupies its hours here exactly as it does on the
-        // desktop grid; without one the task stays a point.
-        const m = minutesFromMidnight(item.entry.time ?? '');
-        const end = minutesFromMidnight(item.entry.endTime ?? '');
-        const startMin = m ?? 0;
-        s = {
-          startMin,
-          endMin: end != null && end > startMin ? end : startMin,
-        };
-      }
-      if (s) {
-        spans.push(s);
-        slotIdxs.push(idx);
-      }
-    });
-    const positions = layoutDayColumn(spans, dayWindow);
-    slotIdxs.forEach((idx, k) => map.set(idx, positions[k]));
-    return map;
-  };
+  const computeSlots = (b: DayBucket): Map<number, GridSlot> =>
+    gridSlots(
+      b.timed,
+      (item) =>
+        item.kind === 'event'
+          ? { startMin: item.event.startMin, endMin: item.event.endMin }
+          : { time: item.entry.time, endTime: item.entry.endTime },
+      dayWindow,
+    );
 
   // The day's +event / +task create buttons — shared by the list and grid
   // layouts (in the grid they sit below the canvas, still reachable).
@@ -2006,7 +1977,7 @@ export function CalendarDayList({
     // fractions are 0 and they live in the bands, not on the canvas).
     const slotTops = inWindow
       .map(({ idx }) => slots.get(idx))
-      .filter((p): p is PositionedSpan => p != null && p.placement === 'in')
+      .filter((p): p is GridSlot => p != null && p.placement === 'in')
       .map((p) => p.topFraction * canvasPx);
     const earliestSlotTopPx = slotTops.length > 0 ? Math.min(...slotTops) : null;
     return (

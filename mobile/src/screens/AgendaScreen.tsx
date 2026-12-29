@@ -22,6 +22,9 @@ import {
   rowTimes,
   calendarWeekLabel,
   calendarWeekName,
+  otherPeriod,
+  rangeOf,
+  viewDays,
   weekOpenings,
 } from '@aperio/shared';
 
@@ -65,23 +68,9 @@ import { chrome } from '../theme/uiScale';
 // (shared with desktop). Each day gets an accessible header row; the full day is also folded into every event row's
 // label so a row read in isolation still announces its date.
 
-const AGENDA_DAYS = 30;
-
 /** Local-midnight clone of `date`. */
 function localMidnight(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
-}
-
-function addDays(date: Date, days: number): Date {
-  const next = new Date(date);
-  next.setDate(next.getDate() + days);
-  return next;
-}
-
-function addMonths(date: Date, months: number): Date {
-  const next = new Date(date);
-  next.setMonth(next.getMonth() + months);
-  return next;
 }
 
 
@@ -143,25 +132,14 @@ export default function AgendaScreen({
     [colorLabels],
   );
 
-  // The visible window: anchor 00:00 → end of (anchor + 30 days).
-  const range = useMemo(() => {
-    const start = localMidnight(anchor);
-    const end = addDays(start, AGENDA_DAYS);
-    end.setHours(23, 59, 59, 999);
-    return { start, end };
-  }, [anchor]);
+  // The week start does not move it.
+  const range = useMemo(() => rangeOf(viewDays('agenda', anchor, 1)), [anchor]);
   useEffect(() => {
     setWriteError(null);
   }, [range]);
 
   const fmtFullDate = useCallback(
-    (d: Date) =>
-      d.toLocaleDateString(i18n.language, {
-        weekday: 'long',
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-      }),
+    (d: Date) => formatFullDay(d, i18n.language),
     [i18n.language],
   );
   const fmtShortDate = useCallback(
@@ -300,7 +278,7 @@ export default function AgendaScreen({
   const goToday = useCallback(() => setAnchor(localMidnight(new Date())), []);
 
   const stepMonths = useCallback(
-    (delta: number) => setAnchor((a) => localMidnight(addMonths(a, delta))),
+    (delta: number) => setAnchor((a) => otherPeriod('agenda', a, delta < 0)),
     [],
   );
 
@@ -310,8 +288,8 @@ export default function AgendaScreen({
 
   const rangeLabel = useMemo(
     () =>
-      `${fmtShortDate(range.start)} – ${fmtShortDate(localMidnight(addDays(anchor, AGENDA_DAYS)))}`,
-    [anchor, fmtShortDate, range.start],
+      `${fmtShortDate(range.start)} – ${fmtShortDate(range.end)}`,
+    [fmtShortDate, range],
   );
 
   // Announce the period on navigation (the three-finger swipe / prev-next shift

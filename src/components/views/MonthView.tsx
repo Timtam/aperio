@@ -2,12 +2,8 @@ import { Fragment, useCallback, useEffect, useId, useMemo, useState } from 'reac
 import { useTranslation } from 'react-i18next';
 import {
   addDays,
-  endOfMonth,
-  endOfWeek,
   isSameDay,
   isSameMonth,
-  startOfMonth,
-  startOfWeek,
 } from 'date-fns';
 
 import { useAnnouncer } from '../../a11y/announcerContext';
@@ -38,6 +34,8 @@ import {
   subtaskProgressSuffix,
   withWaiting,
   writeErrorMessage,
+  rangeOf,
+  viewDays,
 } from '@aperio/shared';
 import { useDateFormat } from '../../intl/dateFormat';
 import {
@@ -66,7 +64,6 @@ import { useTasks } from '../../state/useTasks';
 import { useTaskListShowCompleted } from '../../state/useTaskListShowCompleted';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useViewState } from '../../state/viewStateContext';
-import { visibleRange, type WeekStart } from '../../state/viewMath';
 import type { CalendarEvent, Task } from '../../api/types';
 import { BacklogRail } from '../BacklogRail';
 import { timesOn } from './clockAt';
@@ -115,7 +112,7 @@ export function MonthView() {
     useDialogState();
 
   const cells = useMemo(
-    () => buildMonthGrid(anchor, weekStartsOn),
+    () => viewDays('month_grid', anchor, weekStartsOn),
     [anchor, weekStartsOn],
   );
   // Each row's calendar week, from the core (`cal_core::calendar_week`): one
@@ -129,11 +126,7 @@ export function MonthView() {
       ).map((answer) => answer.week),
     [cells, weekStartsOn],
   );
-  // The same week start as the grid: the range has to hold every day it draws.
-  const range = useMemo(
-    () => visibleRange('month', anchor, weekStartsOn),
-    [anchor, weekStartsOn],
-  );
+  const range = useMemo(() => rangeOf(cells), [cells]);
   const { view, calendarById, loading } = useCalendarView(range);
   const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest();
   const {
@@ -487,12 +480,12 @@ export function MonthView() {
           return;
         case 'Home': {
           e.preventDefault();
-          setAnchor(startOfWeek(anchor, { weekStartsOn }));
+          setAnchor(viewDays('week', anchor, weekStartsOn)[0]);
           return;
         }
         case 'End': {
           e.preventDefault();
-          setAnchor(endOfWeek(anchor, { weekStartsOn }));
+          setAnchor(viewDays('week', anchor, weekStartsOn)[6]);
           return;
         }
         case 'PageUp':
@@ -1220,20 +1213,6 @@ export function MonthView() {
       {eventDropDialogs}
     </section>
   );
-}
-
-function buildMonthGrid(anchor: Date, weekStartsOn: WeekStart): Date[] {
-  const first = startOfMonth(anchor);
-  const last = endOfMonth(anchor);
-  const gridStart = startOfWeek(first, { weekStartsOn });
-  const gridEnd = endOfWeek(last, { weekStartsOn });
-  const out: Date[] = [];
-  let cur = gridStart;
-  while (cur <= gridEnd) {
-    out.push(cur);
-    cur = addDays(cur, 1);
-  }
-  return out;
 }
 
 function keyOf(d: Date): string {

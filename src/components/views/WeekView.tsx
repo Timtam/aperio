@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { addDays, isSameDay, startOfWeek } from 'date-fns';
+import { addDays, isSameDay } from 'date-fns';
 
 import { useAnnouncer } from '../../a11y/announcerContext';
 import { useAutoFocus } from '../../hooks/useAutoFocus';
@@ -37,7 +37,6 @@ import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useTasks } from '../../state/useTasks';
 import { useViewState } from '../../state/viewStateContext';
-import { visibleRange } from '../../state/viewMath';
 import {
   expandScheduledRecurringTasks,
   groupTasksByDay,
@@ -51,6 +50,7 @@ import { useTaskCascadeEnabled } from '../../state/taskCascadeContext';
 import type { CalendarEvent, Task } from '../../api/types';
 import { BacklogRail } from '../BacklogRail';
 import { clockAt, timesOn } from './clockAt';
+import { placeOnGrid } from './placeOnGrid';
 import { useEventDrop } from './useEventDrop';
 import { PendingGlyph } from '../PendingGlyph';
 import {
@@ -61,7 +61,7 @@ import {
   calendarWeekRange,
   calendarWeekSentence,
   canSetTaskTime,
-  dropMinuteInWindow,
+  dropMinute,
   effortSizeModifier,
   effortSuffix,
   eventBlockFactor,
@@ -69,12 +69,10 @@ import {
   goesBy,
   groupBadge,
   lastingKey,
-  layoutDayColumn,
   localDateKey,
   MINUTES_PER_DAY,
-  minutesFromMidnight,
   pendingSuffix,
-  type PositionedSpan,
+  type GridSlot,
   priorityMarker,
   type PriorityScale,
   prioritySuffix,
@@ -84,9 +82,11 @@ import {
   statusMarker,
   subtaskParentSuffix,
   subtaskProgressSuffix,
-  type TimedSpan,
   withWaiting,
   writeErrorMessage,
+  gridSlots,
+  rangeOf,
+  viewDays,
 } from '@aperio/shared';
 
 /** Base block height (rem) a LIST-mode event chip gets at `eventBlockFactor === 1`
@@ -133,7 +133,7 @@ function effortSlotFactor(effortMod: string): number {
  *  (heightFraction ≥ minFraction ending ≤ window end) is unaffected; only a
  *  floored chip in the last ~30min shifts up a hair. */
 function slotStyle(
-  p: PositionedSpan,
+  p: GridSlot,
   minFraction = MIN_SLOT_FRACTION,
 ): React.CSSProperties {
   const eh = Math.min(1, Math.max(p.heightFraction, minFraction));
@@ -243,10 +243,8 @@ export function WeekView() {
   const { openEventDialog, openTaskDialog, openCreateChooser, invalidateData } =
     useDialogState();
 
-  const range = useMemo(
-    () => visibleRange('week', anchor, weekStartsOn),
-    [anchor, weekStartsOn],
-  );
+  const days = useMemo(() => viewDays('week', anchor, weekStartsOn), [anchor, weekStartsOn]);
+  const range = useMemo(() => rangeOf(days), [days]);
   const { view, calendarById, loading } = useCalendarView(range);
   const { tasks, taskListById } = useTasks();
   const {
@@ -266,7 +264,7 @@ export function WeekView() {
   // Visible day window (synced pref) — each day column's hour-grid spans
   // [dayStartMin, dayEndMin] instead of a fixed 0–24, so the canvas height +
   // ruler shrink to the window and timed chips position relative to it (see
-  // layoutDayColumn below). Default 0/1440 reproduces the full day exactly.
+  // gridSlots below). Default 0/1440 reproduces the full day exactly.
   // Mirrors DayView, the proven reference (commits a8c7d65 + c41b9a2 + fa5aae8).
   const windowMin = Math.max(1, dayEndMin - dayStartMin);
   const dayHours = windowMin / 60;
@@ -329,15 +327,6 @@ export function WeekView() {
   );
   useEffect(() => needSections(listIdsWithTasks), [listIdsWithTasks, needSections]);
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
-
-  const weekStart = useMemo(
-    () => startOfWeek(anchor, { weekStartsOn }),
-    [anchor, weekStartsOn],
-  );
-  const days = useMemo(
-    () => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)),
-    [weekStart],
-  );
 
   // What each day in the window was marked with. ONE range read for the whole
   // window, hung on the cells' own accessible names — the overview costs no
@@ -434,49 +423,19 @@ export function WeekView() {
   // visible window [dayStartMin, dayEndMin]. All-day chips stay clipped in the
   // lane (no slot). Items entirely outside the window get a 'before'/'after'
   // placement (clipped + shown in the cell's outside band). Keyed by the day key
-  // → (item index → PositionedSpan); DOM order (SR/keyboard nav) is untouched.
+  // → (item index → GridSlot); DOM order (SR/keyboard nav) is untouched.
   // Hoisted to ONE memo (shared by the render loop + the outside-band builder)
-  // so layoutDayColumn runs once per day. Mirrors DayView's single slotByIdx.
+  // so it is laid out once per day. Mirrors DayView's single slotByIdx.
   const slotByDay = useMemo(() => {
-    const out = new Map<string, Map<number, PositionedSpan>>();
+    const out = new Map<string, Map<number, GridSlot>>();
     for (const day of days) {
       const dayKey = keyOf(day);
       const timedItems = dayItemsByDay.get(dayKey)?.timed ?? [];
-      const map = new Map<number, PositionedSpan>();
-      const spans: TimedSpan[] = [];
-      const slotIdxs: number[] = [];
-      timedItems.forEach((item, idx) => {
-        let s: TimedSpan | null = null;
-        if (item.kind === 'event') {
-          // All-day events stay clipped in the lane (no meaningful hour slot).
-          if (!item.event.all_day) {
-            s = rowOf(view, item.event, dayKey) ?? null;
-          }
-        } else {
-          // A timed task is a point unless the user planned a block for it,
-          // in which case it occupies its hours exactly like an event does —
-          // that is what a planned block IS. An unparseable time falls back to
-          // midnight so the item ALWAYS gets a slot and never flows static
-          // inside the positioned canvas (which would corrupt the grid).
-          const m = minutesFromMidnight(item.entry.time ?? '');
-          const end = minutesFromMidnight(item.entry.endTime ?? '');
-          const startMin = m ?? 0;
-          s = {
-            startMin,
-            endMin: end != null && end > startMin ? end : startMin,
-          };
-        }
-        if (s) {
-          spans.push(s);
-          slotIdxs.push(idx);
-        }
-      });
-      const positions = layoutDayColumn(spans, {
+      const slots = gridSlots(timedItems, (item) => placeOnGrid(item, view, dayKey), {
         startMin: dayStartMin,
         endMin: dayEndMin,
       });
-      slotIdxs.forEach((idx, k) => map.set(idx, positions[k]));
-      out.set(dayKey, map);
+      out.set(dayKey, slots);
     }
     return out;
   }, [days, dayItemsByDay, view, dayStartMin, dayEndMin]);
@@ -760,10 +719,7 @@ export function WeekView() {
       ) {
         return; // double-click misfire, not a reposition
       }
-      const rect = e.currentTarget.getBoundingClientRect();
-      const fraction =
-        rect.height > 0 ? (e.clientY - rect.top) / rect.height : 0;
-      const minute = dropMinuteInWindow(fraction, {
+      const minute = dropMinute(e.clientY, e.currentTarget.getBoundingClientRect(), {
         startMin: dayStartMin,
         endMin: dayEndMin,
       });
@@ -992,11 +948,11 @@ export function WeekView() {
           return;
         case 'Home':
           e.preventDefault();
-          setAnchor(weekStart);
+          setAnchor(days[0]);
           return;
         case 'End':
           e.preventDefault();
-          setAnchor(addDays(weekStart, 6));
+          setAnchor(days[6]);
           return;
         case 'Enter':
         case ' ':
@@ -1021,7 +977,7 @@ export function WeekView() {
     },
     [
       anchor,
-      weekStart,
+      days,
       setAnchor,
       goPrev,
       goNext,
@@ -1048,7 +1004,7 @@ export function WeekView() {
   const today = useMemo(() => new Date(), []);
   // The number is the core's (`cal_core::calendar_week`): ISO 8601, the ISO
   // week most of the displayed days fall in, whatever the week start.
-  const weekKey = localDateKey(weekStart);
+  const weekKey = localDateKey(days[0]);
   const week = useMemo(
     () => calendarWeekOf(weekKey, weekStartsOn),
     [weekKey, weekStartsOn],
@@ -1085,7 +1041,7 @@ export function WeekView() {
         <h2>
           <span aria-hidden="true">
             {weekNumbers && <>{calendarWeekLabel(t, week)} · </>}
-            {fmt.format(weekStart, 'PPP')} – {fmt.format(days[6], 'PPP')}
+            {fmt.format(days[0], 'PPP')} – {fmt.format(days[6], 'PPP')}
           </span>
           <span className="sr-only">
             {weekNumbers ? weekSentence : weekRange}
@@ -1320,7 +1276,7 @@ export function WeekView() {
               const untimedTasks = merged?.untimed ?? [];
               // Hour-grid placement for this day (computed once in slotByDay,
               // shared with the outside-band builder). Each non-all-day timed
-              // item maps to a PositionedSpan: 'in' → absolute slot inside the
+              // item maps to a GridSlot: 'in' → absolute slot inside the
               // window canvas; 'before'/'after' → clipped, shown in the cell's
               // outside band. All-day chips stay clipped in the lane (no slot).
               // DOM order (and therefore SR/keyboard nav) is untouched.
@@ -1432,10 +1388,7 @@ export function WeekView() {
                     // it stays a day-only move.
                     let minute: number | null = null;
                     if (!listMode) {
-                      const box = e.currentTarget.getBoundingClientRect();
-                      const fraction =
-                        box.height > 0 ? (e.clientY - box.top) / box.height : 0;
-                      minute = dropMinuteInWindow(fraction, {
+                      minute = dropMinute(e.clientY, e.currentTarget.getBoundingClientRect(), {
                         startMin: dayStartMin,
                         endMin: dayEndMin,
                       });

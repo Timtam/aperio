@@ -2,7 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { calendarWeekLabel, calendarWeekName, localDateKey, weekOpenings } from '@aperio/shared';
+import {
+  calendarWeekLabel,
+  calendarWeekName,
+  localDateKey,
+  rangeOf,
+  viewDays,
+  weekOpenings,
+} from '@aperio/shared';
 
 import { CalendarActions } from '../components/CalendarActions';
 import { useNewEventOnDay } from '../components/useNewEventOnDay';
@@ -64,13 +71,9 @@ export default function MonthScreen({ navigation, route }: RootStackScreenProps<
 
   // Every day of the anchor's calendar month (1st → last) + the covering range.
   const { days, range } = useMemo(() => {
-    const y = anchor.getFullYear();
-    const m = anchor.getMonth();
-    const daysInMonth = new Date(y, m + 1, 0).getDate();
-    const ds = Array.from({ length: daysInMonth }, (_, i) => new Date(y, m, i + 1));
-    const end = new Date(y, m, daysInMonth, 23, 59, 59, 999);
-    return { days: ds, range: { start: new Date(y, m, 1), end } };
-  }, [anchor]);
+    const shown = viewDays('month', anchor, weekStart);
+    return { days: shown, range: rangeOf(shown) };
+  }, [anchor, weekStart]);
 
   // The headers that name their week: the first day of each week in the
   // list, and the 1st, which opens the list's first week wherever it falls.
