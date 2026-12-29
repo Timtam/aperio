@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
+import { saved, savedBy } from '../testing/saving';
 
 /**
  * An invitation somebody else organizes, on a provider that takes only this
@@ -15,20 +16,17 @@ import type { Calendar, CalendarEvent } from '../api/types';
  * Deleting stays too, and says that the organizer gets a decline (83b).
  */
 
-const { invokeMock, onFile } = vi.hoisted(() => {
-  const onFile: { loaded: unknown } = { loaded: null };
+const { invokeMock } = vi.hoisted(() => {
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
-    if (command === 'update_event') {
-      return Promise.resolve((payload as { event: unknown }).event);
-    }
-    if (command === 'get_event_by_id') return Promise.resolve(onFile.loaded);
+    if (command === 'save_event') return Promise.resolve(saved(payload));
+    if (command === 'get_event_by_id') return Promise.resolve(null);
     if (command === 'calendar_current_user_email') {
       return Promise.resolve('me@example.com');
     }
     if (command === 'get_user_pref') return Promise.resolve(null);
     return Promise.resolve([]);
   });
-  return { invokeMock, onFile };
+  return { invokeMock };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -75,7 +73,6 @@ const STORE = {
   selectedCalendarIds: new Set(['cal-icloud']),
 };
 const DIALOG_STATE = {
-  openEventGroupCarry: () => {},
   invalidateData: () => {},
 };
 
@@ -86,8 +83,9 @@ vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
 afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
-  onFile.loaded = null;
 });
+
+const sent = () => savedBy(invokeMock.mock.calls);
 
 async function open(event: CalendarEvent = INVITATION) {
   const { EventDialog } = await import('./EventDialog');
@@ -168,30 +166,19 @@ describe('EventDialog → an invitation somebody else organizes', () => {
     ).toBeInTheDocument();
   });
 
-  it('saves the row the provider has, with only its reminders changed', async () => {
-    // The provider's copy says something the form does not: only sending the
-    // loaded row can carry it.
-    onFile.loaded = { ...INVITATION, description: 'Vom Server, nicht aus dem Formular' };
+  it('is saved as it was opened, with the reminder added', async () => {
     await open();
     fireEvent.click(
       screen.getByRole('button', { name: /erinnerung hinzufügen|add reminder/i }),
     );
     fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some((call) => call[0] === 'update_event')).toBe(true),
-    );
-    const update = invokeMock.mock.calls.filter((call) => call[0] === 'update_event').pop();
-    const sent = (update?.[1] as { event: CalendarEvent }).event;
-    // The row as the provider has it: the form's values never reach the wire.
-    expect(sent.id).toBe('ev-inv');
-    expect(sent.title).toBe('Aperio R6 fremde');
-    expect(sent.description).toBe('Vom Server, nicht aus dem Formular');
-    expect(sent.attendees).toEqual(INVITATION.attendees);
-    expect(sent.send_invitations).toBe(false);
-    expect(sent.reminders.length).toBeGreaterThan(0);
-    // Nothing was carved out of the series.
-    expect(invokeMock.mock.calls.some((call) => call[0] === 'remove_event')).toBe(false);
-    expect(invokeMock.mock.calls.some((call) => call[0] === 'create_event')).toBe(false);
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    const { start, end } = INVITATION;
+    expect(sent()[0]).toMatchObject({
+      opened: { shown: INVITATION, scope: 'series' },
+      edited: { start, end, title: INVITATION.title, attendees: INVITATION.attendees },
+    });
+    expect(sent()[0].edited.reminders.length).toBeGreaterThan(0);
   });
 
   it('names the stored rule beside the controls that would rewrite it (87b)', async () => {
@@ -263,20 +250,15 @@ describe('EventDialog → an invitation opened from the reminder of one occurren
     expect(start.value).not.toMatch(new RegExp(`\\b${seriesDay(INVITATION.start)}\\.`));
   });
 
-  it('still saves the row the provider has, its times included', async () => {
-    onFile.loaded = INVITATION;
+  it("still hands over the series' own times", async () => {
     await openShown(INVITATION, /organisiert jemand anderes|organizes this meeting/i);
     fireEvent.click(
       screen.getByRole('button', { name: /erinnerung hinzufügen|add reminder/i }),
     );
     fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some((call) => call[0] === 'update_event')).toBe(true),
-    );
-    const update = invokeMock.mock.calls.filter((call) => call[0] === 'update_event').pop();
-    const sent = (update?.[1] as { event: CalendarEvent }).event;
-    expect(sent.start).toBe(INVITATION.start);
-    expect(sent.end).toBe(INVITATION.end);
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    const { start, end } = INVITATION;
+    expect(sent()[0].edited).toMatchObject({ start, end });
   });
 
   it('ignores it for a series one may edit: saved, it would move the series', async () => {

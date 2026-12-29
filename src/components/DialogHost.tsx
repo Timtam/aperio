@@ -7,7 +7,6 @@ import { EventDialog } from './EventDialog';
 import { FirstLaunchWizardDialog } from './FirstLaunchWizardDialog';
 import { NotificationShortcutHintDialog } from './NotificationShortcutHintDialog';
 import { ImportDialog } from './ImportDialog';
-import { EventGroupCarryDialog } from './EventGroupCarryDialog';
 import { EventGroupDialog } from './EventGroupDialog';
 import { MoveCopyDialog } from './MoveCopyDialog';
 import { PlanTaskDialog } from './PlanTaskDialog';
@@ -181,32 +180,6 @@ export function DialogHost() {
             close();
             if (then) openSendInvitation(then);
           }}
-        />
-      );
-    case 'eventGroupCarry':
-      return (
-        <EventGroupCarryDialog
-          isOpen
-          onClose={() => {
-            // Then the invitation file, where the save had something to tell
-            // the guests (E11; review round 1, finding 17).
-            const followUp = mode.followUp;
-            close();
-            if (followUp) openSendInvitation(followUp);
-          }}
-          group={mode.group}
-          anchor={mode.anchor}
-          before={mode.before}
-          after={mode.after}
-          scope={mode.scope}
-          occurrence={mode.occurrence}
-          successor={mode.successor}
-          zoneMove={mode.zoneMove ?? null}
-          zoneVerdicts={mode.zoneVerdicts ?? null}
-          copyZones={mode.copyZones ?? null}
-          occurrences={mode.occurrences ?? null}
-          future={mode.future ?? null}
-          onChanged={invalidateData}
         />
       );
     case 'planTask':

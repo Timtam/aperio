@@ -591,8 +591,8 @@ the iCalendar reader):
   place. Without the user's consent (`Event::accepts_exception_loss`) it sends
   nothing and refuses with `exceptions-would-be-lost`, what it rewrites and
   how many changed and deleted occurrences it would lose as the refusal's
-  `loss` (`cal_core::SeriesLoss`); both editors ask and send the same save
-  again with the consent (`shared/exceptionsLoss.ts`) — only on the series'
+  `loss` (`cal_core::SeriesLoss`); the core asks and sends the same save
+  again with the consent (`host_core::event_edit`) — only on the series'
   own save: a split's cut refused this way says the sentence, as a yes would
   write the new series twice. Afterwards it deletes each placeable deleted
   occurrence again: the index the new rule gives, that index and its

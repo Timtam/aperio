@@ -245,6 +245,61 @@ Ein neuer Termin kommt in einen Kalender, eine neue Aufgabe in eine Liste, ein n
 - Jedes Gerät merkt sich sein zuletzt benutztes selbst (`device.lastUsed`), wie auch, was es zeigt. Der Sync trägt es nicht weiter.
 - Das schnelle Hinzufügen eines Termins ist ein Aufruf (`add_event`): Titel, Tag und Uhrzeit. Der Host macht daraus einen Termin von einer Stunde in der Zeitzone dieses Geräts, mit den Standard-Erinnerungen des Kalenders, und sagt, was fehlt oder daraus wurde.
 
+### 3.28 Eine Serie teilen
+
+Wo eine Serie endet und die nächste beginnt, was von ihrer Regel, ihren Löschungen und ihren einzeln geänderten Terminen auf welche Seite fällt, rechnet der Kern (`cal_core::series_split`, `series_tail`, `series_times`). Der Host löscht damit „diesen und alle folgenden“, die Editoren speichern damit.
+
+- `plan_series_split` sagt, ob es überhaupt einen vorderen Teil gibt: Ab dem ersten Termin ist es die ganze Serie.
+- Der hintere Teil bekommt seinen neuen Beginn, seine Regel und die Löschungen, die darauf noch einen Platz haben (`tail_series`), auch wenn du ihn auf eine andere Zeitzone stellst (`answered_tail`).
+- Dieselben Regeln verschieben eine Serie als Ganzes und zählen, welche geänderten Termine mitkommen (`changed_occurrences`).
+- `cal_core::day_drag` sagt, wo ein gezogener Termin landet, `occurrence_pairs`, welche Termine zweier Serien zusammengehören.
+
+Gerechnet wird auf der Uhr der Serie, nie auf der des Geräts; nur eine Serie ohne eigene Zeitzone läuft auf der des Geräts, und die nennt der Aufrufer.
+
+### 3.29 Verschieben, kopieren, duplizieren
+
+Ein Termin geht in einen anderen Kalender, als Kopie dorthin oder als Kopie neben sich selbst. Für alle drei gibt es einen Aufruf (`bring_event`, `host_core::event_anew`), aus dem Dialog, dem Menü, mit Strg+D und beim Ablegen in der Seitenleiste.
+
+- Ein neuer Termin trägt nicht alles, was der alte hatte: geänderte Termine einer Serie, Erinnerungen, die der Kalender nicht kennt, Gäste, denen abgesagt wird. Was verloren geht, zählt `cal_core::written_anew` und stellt es in einer Frage zusammen, zuerst die nach einer fremden Einladung.
+- Nichts wird zwischen den Aufrufen gemerkt. Zum Schreiben liest der Host noch einmal; ist der Termin bis dahin ein anderer, wird neu gefragt.
+- Eine Frage kann sagen, dass sie die letzte ist (`Question::then`), und dass es danach länger dauert (`in_steps`). Die Oberfläche nimmt sie dann weg, zeigt wenn nötig „Bitte warten“ und ruft nur noch einmal.
+- Nach „nichts steht“ bleibt der Dialog offen, nach „ein Teil steht“ lässt er sich nur schließen: Noch einmal verschieben ergäbe einen zweiten Termin.
+- Wird ein Termin woandershin gezogen, solange er noch unterwegs ist, geht er danach von dort weiter (`src/state/onTheirWay.ts`). Bei Aufgaben ist es dasselbe.
+
+Wechselt ein Termin den Kalender im Editor, gehört das zum Speichern (3.31); gezählt und gefragt wird mit denselben Regeln.
+
+### 3.30 Einen Termin auf einen Tag oder eine Uhrzeit ziehen
+
+Die Oberfläche sagt nur, was losgelassen wurde und wo: der Tag und, im Stundenraster, die Minute (`drop_event`, `host_core::event_drop`). Wo der Termin damit steht, rechnet `cal_core::event_drop`.
+
+- Bei einem Serientermin kommt die Frage nach „nur diesen“ oder „ganze Serie“. Ob die ganze Serie überhaupt dorthin kann, steht vorher fest: Kann sie es nicht, nennt schon diese Frage den Grund und bietet nur den einen Termin an.
+- Verlöre der Anbieter dabei geänderte Termine der Serie, weiß das nur er. Darum kommt diese Frage erst, nachdem er abgelehnt hat (Entscheidung 250), und danach geht derselbe Aufruf noch einmal los.
+- Gesagt wird erst, wo der Termin jetzt steht, dann, was sonst daraus wurde: gelöschte Termine, die wieder da sind, ein Original, das stehen blieb, eine Änderung, die wartet.
+- Wo er schon war, wird nichts geschrieben und nichts gesagt.
+
+### 3.31 Einen Termin speichern
+
+Der Editor schickt, was er geöffnet hat und was jetzt in seinen Feldern steht (`save_event`, `host_core::event_edit`). Er sagt nicht, was zu schreiben ist. Das entscheidet der Kern: ein neuer Termin, der eine Termin einer Serie, dieser und alle folgenden oder die ganze Serie. Die Rechnungen stehen in `cal_core::event_edit` und den Modulen, die auch das Teilen (3.28) und das Ziehen (3.30) benutzen.
+
+- Vor dem Schreiben gibt es höchstens eine Frage. Sie nennt alle Gründe zusammen: was eine Datei betrifft, was beim Kalenderwechsel oder Teilen verloren geht, eine Zeitzone, die der Kalender nicht speichern kann, Erinnerungen, die er nicht kennt (`cal_core::save_question`). Die Frage, ob der Anbieter Termine der Serie verlieren darf, kommt wie beim Ziehen erst nach seiner Absage.
+- Ein fremder oder nur lesbarer Termin wird nicht geprüft. Geschrieben werden seine Erinnerungen und seine Farbe, sonst nichts.
+- Die Antwort sagt, was gesprochen wird, ob es auch zu lesen ist, bevor der Editor schließt (`notice`), und ob nach einem Fehler trotzdem etwas stehen kann (`may_stand`). Dann lässt sich der Editor nur schließen: Noch einmal speichern ergäbe einen zweiten Termin.
+- Die Antwort nennt auch, was wo geschrieben wurde. Daraus fragt die Oberfläche, ob die Gäste eine Datei bekommen (`sendsAfter` in `shared/eventSave.ts`). Steht der Termin auch in anderen Kalendern, gibt die Antwort mit, was dorthin mitgehen kann (3.32).
+- In den Oberflächen bleiben bis Stufe 4 die Prüfungen der Felder und die Fragen zur Zeitzone. Sie laufen vor dem Aufruf.
+
+### 3.32 Die anderen Kopien einer Verabredung mitziehen
+
+Nach dem Speichern reicht die Oberfläche weiter, was ihr der Kern mitgegeben hat (`carry_change`, `host_core::event_carry`), und fragt, was er zu fragen hat (`carryChange` in `shared/groupCarry.ts`). Was jede Kopie bekommt, entscheidet `cal_core::group_carry`; die Sätze dazu stehen in `cal_core::group_carry_words`.
+
+- Die Frage kommt nach dem Speichern, nie davor. Sie nennt jede Kopie, die nicht einfach folgt, mit dem Grund: nur lesbar, von jemand anderem eingeladen, kein entsprechender Termin, eine Zeitzone, die ihr Kalender nicht nimmt, einzeln geänderte Termine, die verloren gingen. Was dort stand, wird danach nicht wiederholt.
+- Ist gar nichts mitzuziehen, fragt niemand. Kann keine Kopie die Änderung bekommen, steht das nur da, wo die Zeitzone geändert wurde: Dann findet diese Kopie jetzt zu einer anderen Zeit statt.
+- Bevor geschrieben wird, liest der Kern jede Serie, die geteilt wird, bei ihrem Anbieter. Gingen dort mehr geänderte Termine verloren als angesagt, bleibt die Kopie stehen und wird danach genannt; sie noch einmal zu versuchen ist die Zustimmung.
+- Lief alles wie angekündigt, wird nur ein kurzer Satz gesprochen. Sonst steht der Bericht zum Lesen da, mit dem Grund je Kopie, und mit „Rest erneut versuchen“, wo etwas übrig ist. Eine Kopie, die jetzt doppelt stehen kann, wird nicht noch einmal versucht.
+- Der Kern merkt sich zwischen zwei Fragen nichts: Was noch fehlt, gibt er der Oberfläche mit, und die reicht es nur zurück.
+- Eine Kopie, deren Serie an einem anderen Tag begann, wird um denselben Abstand verschoben und bekommt nicht den Beginn der anderen. Gezählt wird auf der Uhr jeder Kopie: Eine Uhrzeit bleibt dieselbe, auch wenn nur eine der beiden über eine Zeitumstellung wandert. Eine Kopie, die schon dort steht, wo die geänderte jetzt ist, wandert nicht weiter.
+- Der Editor bleibt offen, bis das durch ist. Dann folgt die Frage nach der Datei für die Gäste.
+- Auf dem Desktop steht eine Frage mit vielen Sätzen, oder eine, die nur zu lesen ist, Satz für Satz da, jeder einzeln mit Tab erreichbar. Das Handy zeigt alles als Hinweisfenster des Systems.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |

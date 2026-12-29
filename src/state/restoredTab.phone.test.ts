@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
  */
 
 /** Through a path the type checker does not follow (see
- *  `moveActions.parity.test.ts`). */
+ *  `useDuplicateEvent.phone.test.tsx`). */
 const RESTORED_TAB = '../../mobile/src/navigation/restoredTab';
 
 interface Tab {

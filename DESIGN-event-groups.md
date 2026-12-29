@@ -214,18 +214,17 @@ was der Termin IST (Titel, wann, wo, Beschreibung); Erinnerungen, Farbe, Kalende
 und Teilnehmer gehören der Kopie. Nur-lese-Kalender werden VOR der Entscheidung
 genannt, nicht still übersprungen.
 
-Die Regel liegt seit 2026-09-10 in `cal_core::group_carry` — erreicht über die
-synchrone Tür, weil der Editor beim Speichern entscheidet, ob die Frage
-überhaupt gestellt wird. Der Kern antwortet mit FELDWERTEN, nie mit fertigen
-Zeilen: die Zeile einer Kopie trägt weit mehr als diese Felder, und was der
-Kern nicht kennt, kann er auch nicht überschreiben — das ist zugleich, was die
-Erinnerung einer Kopie unangetastet lässt.
+Was jede Kopie bekommt, entscheidet `cal_core::group_carry`; gelesen, gefragt
+und geschrieben wird seit 2026-12-29 im Host (`host_core::event_carry`,
+DESIGN-core-frontends.md 3.32). Geändert werden nur die Felder, die der Termin
+IST. Alles andere an der Zeile einer Kopie bleibt, wie es dort steht, auch ihre
+Erinnerung.
 
 Seit der Zeitzonen-Stufe 13 (Kern 2026-11-28, DESIGN-series-time-zone.md,
 23b, 143a bis 146a) kennt die Mitnahme auch die Zeitzone einer Serie mit
 Uhrzeit: Sie steht zuerst in der Liste der Änderungen und wird nie auf eine
 Kopie kopiert. Jede Kopie wird einzeln gefragt, wie sie die Zone bekommt
-(`cal_core::zone_carry`), mit ihrer eigenen Regel und ihren eigenen Zeiten.
+(`cal_core::group_zone_carry`), mit ihrer eigenen Regel und ihren eigenen Zeiten.
 Eine reine Zonenänderung ist auch dann ein Angebot wert, wenn jede andere
 Kopie nur lesbar ist: Sie werden genannt. Die Dialoge folgen mit Teil 4.
 Seit Schritt 3.6 der Zonen jedes Termins (DESIGN-event-time-zone.md, E12,
@@ -235,11 +234,8 @@ E7, K4) nennt die Mitnahme die Zone jedes Randes eigens (`start_zone`,
 geändertes Ende einer Serie, wie der Editor der Kopie eine Wahl nähme; eine
 Kopie der anderen Art (Serie gegen Einzeltermin) bekommt sie nicht.
 
-Und ein Schnittpunkt, der sich nicht lesen lässt, trägt jetzt NICHTS statt zu
-werfen: die betroffene Kopie wird als nicht geändert gemeldet. Vorher brach ein
-solcher Fall den ganzen Übertrag mitten in der Schleife ab. (Seit 3.9d-1 der
-Zeitzonen-Arbeit gilt sie als Fehler und wird wieder angeboten, eine Kopie ohne
-Vorkommen ab dem Schnitt dagegen einmal genannt; siehe unten.)
+Eine Kopie, deren Zeiten sich nicht lesen lassen, nennt die Frage einmal, und
+sie bleibt, wie sie ist.
 
 „**Nur dieses Vorkommen**" zieht ebenfalls mit, und zwar richtig: Jede Kopie
 bekommt die Änderung an IHREM Vorkommen, das dem bearbeiteten entspricht
@@ -260,14 +256,11 @@ Kopie sie halten kann; eine Kopie, deren Vorkommen sie nicht bekommt
 hält), bekommt die übrigen Änderungen und wird mit dem Grund genannt (3.9c der
 Zeitzonen-Arbeit).
 
-„**Dieses und alle folgenden**" zieht ebenfalls mit. Zuerst wurde die heikle
-Rechnung — COUNT-Arithmetik, EXDATE-Übergabe an den Rest, die Zone des
-Fortsetzungs-Teils, Benachrichtigung auf BEIDEN Schreibvorgängen und das
-Löschen des Rests, wenn das Kürzen des Kopfes abgelehnt wurde (erst der Rest,
-dann das Kürzen, 136) — aus den beiden Editoren in `shared/seriesSplit.ts`
-gezogen (`planSeriesSplit` rechnet); schreiben, in der richtigen Reihenfolge
-und mit dem Zurücknehmen, tut seit Stufe 8 der Schreib-Vorgänge der Kern
-(`split_series`). Die gelöschten Termine des Rests schreibt
+„**Dieses und alle folgenden**" zieht ebenfalls mit. Die heikle Rechnung —
+COUNT-Arithmetik, EXDATE-Übergabe an den Rest, die Zone des Fortsetzungs-Teils
+— steht in `cal_core::series_split`; schreiben, in der richtigen Reihenfolge
+(erst der Rest, dann das Kürzen, 136) und mit dem Zurücknehmen, tut
+`split_series` im Host. Die gelöschten Termine des Rests schreibt
 der Anbieter: CalDAV mit der Serie, Exchange, Google und Microsoft 365 danach
 einzeln (Google sagt sie ab, die anderen löschen sie), und nur die ab heute;
 die davor erscheinen dort wieder (202-213, 263). Sie je Mitglied zu
@@ -276,12 +269,10 @@ wiederholen hätte sie sonst an vier Stellen stehen lassen.
 Geteilt wird jede Kopie an IHREM eigenen nächsten Vorkommen ab dem Schnitt —
 meist ist das der Schnitt selbst; eine anders getaktete Kopie (zweiwöchentlich
 gegen wöchentlich) hat dort keines und wird an ihrem nächsten geteilt. Was der
-Schnitt mit jeder Kopie macht, fragt der Editor vor dem Angebot
-(`futureCarryFor`, 3.9d-1 der Zeitzonen-Arbeit). Eine Kopie, die ab dem
+Schnitt mit jeder Kopie macht, steht vor der Frage fest. Eine Kopie, die ab dem
 Schnitt gar keines mehr hat, oder deren Wiederholung nicht mit dem neuen Datum
 oder der neuen Uhrzeit wandern kann, nennt das Angebot einmal statt sie still
-zu übergehen, und sie wird nie wieder angeboten; eine, deren Schnitt sich nicht
-lesen lässt, gilt als Fehler. Jede andere wird geschrieben (geteilt, als Ganzes
+zu übergehen, und sie wird nie wieder angeboten. Jede andere wird geschrieben (geteilt, als Ganzes
 umgeschrieben oder als Einzeltermin geändert), auch wo sonst nichts von der
 Änderung für sie gilt, damit sie mit dem Rest in eine Gruppe kommt. Eine
 allein geänderte Zeitzone am Ende und die Zeitzonen eines Rests, der Uhrzeiten
@@ -297,22 +288,14 @@ außerhalb der Gruppe. Ohne einen zweiten Schritt hätte das Mitziehen die
 Gruppierung ab dieser Stelle also aufgehoben: Was gerade eine Zeile geworden
 war, wäre wieder vier. Am Ende des Mitziehens werden die neuen Zeilen darum zu
 einer eigenen Gruppe zusammengefasst (die alte behält die Köpfe). Scheitert
-das, sagt der Dialog genau das — geschrieben ist trotzdem alles.
+das, sagt der Bericht genau das — geschrieben ist trotzdem alles —, und „Rest
+erneut versuchen" holt es nach.
 
-**Am Handy fragt der Editor selbst** (Toni, 2026-11-30: die Frage nativ, der
-Bildschirm nur als Bericht). Die Mitzieh-Frage ist ein Pop-up des Systems
-(`Alert.alert`), dessen Text alles sagt, was der Dialog vor der Entscheidung
-sagt: die Frage mit Zone, Tagen und der Zahl der Kopien ohne Zone, welche
-Vorkommen sie betrifft, die Kopien je Kalender, warum eine Kopie die Zone
-nicht bekommt, und die nur lesbaren (`mobile/src/state/carryOffer.ts`,
-`carryQuestion`). Erst nach dem Ja öffnet der Mitzieh-Bildschirm; er beginnt
-sofort und berichtet, was geschrieben ist, mit „Rest erneut versuchen". Der
-Bericht nennt das Ergebnis, die nur lesbaren Kopien und die Hinweise der
-Durchgänge (Zweifel, Zone), wie am Desktop; die Gründe der Frage wiederholt
-er nicht. Kann keine Kopie
-die Änderung bekommen, sagt ein Pop-up mit einem Knopf genau das, und nichts
-öffnet. Die Verlust-Frage bei Exchange ist ebenfalls ein Pop-up. Der Desktop
-behält seinen Dialog.
+**Gefragt wird im Editor**, auf beiden Geräten: am Handy mit einem Pop-up des
+Systems (Toni, 2026-11-30), am Desktop mit einem Dialog. Beide sagen denselben
+Text. Einen eigenen Bildschirm gibt es dafür nicht mehr: Lief alles wie
+angekündigt, wird es nur angesagt, sonst folgt der Bericht als nächstes Pop-up
+oder nächster Dialog, mit „Rest erneut versuchen", wo etwas übrig ist.
 
 **Stufe 3** — Erkennung und Vorschlag; das Meeting wandert an die Gruppe, die
 heutige Verknüpfungs-Rückfrage entfällt.

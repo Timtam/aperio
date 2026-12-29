@@ -38,7 +38,7 @@ import {
   readTaskDrag,
   setTaskDrag,
   TASK_DND_TYPE,
-} from '../state/moveActions';
+} from '../state/dragged';
 import {
   BACKLOG_WIDTH_MAX,
   BACKLOG_WIDTH_MIN,

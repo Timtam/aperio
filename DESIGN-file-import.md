@@ -223,8 +223,8 @@ Zielkalender über den Zeitraum der Termine.
   (`importFailureSentence`; eine zu große Datei an der Leseablehnung
   `import-too-large`, seit Stufe 2-3f ein Feld des Fehlers statt der Marke
   vor seinem Text). Die vorläufige Regel `importedForEditor` galt bis I6;
-  seit I6b gelten `importInto`, `importPeople` und `importEditorPeople` in
-  Editor und Liste.
+  seit I6b gelten `importInto` und `importPeople` in der Liste, im Editor
+  `importInto` und beim Speichern der Kern (`cal_core::save_question`).
 - **I4 UID**, in drei Teilen:
   - **I4a** Lesen (gebaut): `Event::ical_uid` bei CalDAV, Exchange, Google,
     Graph und lokal, durch Abgleich, Schnappschuss und Zwischenspeicher
@@ -280,8 +280,8 @@ Zielkalender über den Zeitraum der Termine.
     (`importToken`, `importIndex`) als Route-Parameter; Titel „Termin aus
     Datei“, die Hinweise vor dem ersten Feld, eine fremde Einladung
     gesperrt wie eine empfangene (`fieldsLocked`; Kalender, Erinnerungen
-    und Farbe bleiben wählbar), die Personen beim Anlegen aus
-    `importEditorPeople` (gemeinsam mit dem Desktop), die UID der Datei,
+    und Farbe bleiben wählbar), die Personen beim Anlegen wie am
+    Desktop vom Kern (`host_core::event_edit`), die UID der Datei,
     die Zone der Datei. Anders als am Desktop lädt das Handy die Kalender
     erst nach dem Öffnen: Bis dahin gilt eine fremde Einladung als „wird
     geprüft“, sonst läse ein Kalender, der Einladungen behält, kurz als

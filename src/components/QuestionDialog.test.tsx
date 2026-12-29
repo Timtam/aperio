@@ -1,12 +1,14 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { asks } from '../testing/removals';
+import type { Question } from '@aperio/shared';
+
+import { asks, words } from '../testing/removals';
 import { QuestionDialog } from './QuestionDialog';
 
-function show(choices: Record<string, string>) {
+function show(choices: Record<string, string>, more: Partial<Question> = {}) {
   const onAnswer = vi.fn();
-  const question = asks('reach', 'Wie viel davon?', choices);
+  const question = { ...asks('reach', 'Wie viel davon?', choices), ...more };
   render(<QuestionDialog question={question} onAnswer={onAnswer} />);
   return onAnswer;
 }
@@ -46,5 +48,34 @@ describe('a question of the core', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(onAnswer.mock.calls).toEqual([['yes'], [null], [null]]);
+  });
+
+  it('names the button that takes no choice as the core does', () => {
+    const onAnswer = show({ yes: 'Ja, ändern' }, { leave: words('Nein, so lassen') });
+    expect(labels()).toEqual(['Nein, so lassen', 'Ja, ändern']);
+    fireEvent.click(screen.getByRole('button', { name: 'Nein, so lassen' }));
+    expect(onAnswer.mock.calls).toEqual([[null]]);
+  });
+
+  it('has a report read sentence by sentence, with a button to close it', () => {
+    const text = ['Privat: geändert.', 'Verein: nur lesbar.'].flatMap(words);
+    show({}, { text, leave: words('Schließen') });
+    expect(labels()).toEqual(['Schließen']);
+    // Each a stop of its own: a dialog here is an application for NVDA.
+    for (const sentence of ['Privat: geändert.', 'Verein: nur lesbar.']) {
+      expect(screen.getByText(sentence)).toHaveAttribute('tabindex', '0');
+    }
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(
+      'Privat: geändert. Verein: nur lesbar.',
+    );
+  });
+
+  it('has a long question read sentence by sentence, a short one at once', () => {
+    const text = ['Eins.', 'Zwei.', 'Drei.', 'Vier.'].flatMap(words);
+    show({ yes: 'Ja' }, { text });
+    expect(screen.getByText('Drei.')).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('button', { name: 'Ja' })).toHaveFocus();
+    show({ yes: 'Ja' }, { text: text.slice(1) });
+    expect(screen.getByText('Zwei. Drei. Vier.')).not.toHaveAttribute('tabindex');
   });
 });

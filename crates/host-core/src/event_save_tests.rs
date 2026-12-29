@@ -6,7 +6,8 @@ use std::sync::{Mutex, OnceLock};
 use async_trait::async_trait;
 use cal_core::operation::OperationState;
 use cal_core::{
-    BusyDetail, BusyReach, Calendar, DateRange, EventRecurrence, FreeBusy, MovedEvent, NewEvent,
+    BusyDetail, BusyReach, Calendar, DateRange, ErrorClass, EventRecurrence, FreeBusy, MovedEvent,
+    NewEvent, SeriesLoss, SeriesRewrite,
 };
 use chrono::TimeZone as _;
 
@@ -37,7 +38,7 @@ struct Provider {
     lost: &'static [&'static str],
     /// And these it turns down.
     refused: &'static [&'static str],
-    /// And for these there is no connection.
+    /// And for these there is no connection, as for "read", a series as it stands there.
     unreached: &'static [&'static str],
     /// Whether it moves an event itself, and whether it can read it back there.
     moves: bool,
@@ -46,12 +47,16 @@ struct Provider {
     mints: bool,
     /// The event as it stands there, where saves are held against its version.
     stands: Option<Event>,
+    /// Its occurrences that were changed on their own.
+    apart: Vec<Event>,
     /// Whether it says that the event is gone.
     gone: bool,
     /// The deleted occurrences a save brings back and leaves there.
     leaves_back: Vec<DateTime<Utc>>,
     /// A save makes an event of its own, and the one it was made from stays beside it.
     leaves_original: bool,
+    /// A save of a series would lose two of its occurrences, unless that is agreed to.
+    loses: bool,
 }
 
 impl Provider {
@@ -116,8 +121,11 @@ impl CalendarFeature for Provider {
         if self.gone {
             return Err(Error::NotFound("the event is gone".into()));
         }
+        if self.unreached.contains(&"read") {
+            return Err(Error::unreached("offline"));
+        }
         let stands = self.stands.clone();
-        let rows = stands.map(|event| vec![event]);
+        let rows = stands.map(|event| [vec![event], self.apart.clone()].concat());
         rows.ok_or_else(|| Error::Unsupported("reads no single event".into()))
     }
     async fn update_event(&self, event: Event) -> cal_core::Result<Event> {
@@ -129,6 +137,10 @@ impl CalendarFeature for Provider {
             id, calendar_id, ..
         } = &event;
         self.answer("update", format!("{id} in {calendar_id}"))?;
+        if self.loses && !event.accepts_exception_loss {
+            let loss = SeriesLoss::new(SeriesRewrite::Slot, 2, 0);
+            return Err(Error::exceptions_would_be_lost(ErrorClass::Forbidden, loss));
+        }
         self.changed.lock().unwrap().push(event.clone());
         let id = match self.mints {
             true => format!("{id}+"),

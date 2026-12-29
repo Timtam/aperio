@@ -3,7 +3,7 @@
 //!
 //! Splitting a series creates a new one from the occurrence the user picked; a
 //! whole-series edit from there rewrites it in place. Either way the occurrences
-//! the calendar shows nothing for (the shell's `deletedSlots`) have to stay
+//! the calendar shows nothing for ([`crate::series_split::deleted_slots`]) have to stay
 //! deleted, or they come back with the edit. An exception names one occurrence
 //! by its instant, so it only keeps doing that while the occurrence keeps its
 //! instant. Three edits move occurrences away from their old instants:
@@ -54,42 +54,36 @@
 //! is saving — unless the whole series is rewritten from its own start
 //! (`old_start`, decision 198), whose first occurrence may stay deleted.
 //!
-//! The shell expands both series — the device's zone is the shell's to know,
-//! and the core reads no clock — and hands over each occurrence with the day it
-//! falls on, on its series' own clock and on the device's calendar. The
-//! decisions are made here: which old occurrence a deletion names, by place or
-//! by day, what is dropped, and how a kept deletion is spelled: as the instant
-//! of the new series' own occurrence, which is what every writer and every
-//! reader matches.
+//! [`crate::series_tail`] expands both series and hands over each occurrence with the
+//! day it falls on, on its series' own clock and on the device's calendar. What is
+//! decided here: which old occurrence a deletion names, by place or by day, and what is
+//! dropped. A deletion that is kept stands at the new series' own occurrence, which is
+//! what every writer and every reader matches.
 //!
-//! Pinned row by row in `tests/fixtures/tailExceptions.json`; the `contract`
-//! module below reads it, and so does the TypeScript contract test through the
-//! WebAssembly door.
+//! Pinned row by row in `tests/fixtures/tailExceptions.json`.
 
-use chrono::{DateTime, Datelike, NaiveDate};
-use serde::{Deserialize, Serialize};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 
 // The rule is read once, for every module that asks (`rrule_parts`).
 use crate::rrule_parts::{parse_freq, parse_interval, parse_parts, part, Freq, WEEKDAY_TOKENS};
-use crate::series_clock::{canonical_zone, expansion_clock, ExpansionClock, SAME_DAY_MS};
+use crate::series_clock::{canonical_zone, expansion_clock, same_slot, ExpansionClock};
 use crate::series_shift::{days_follow_start, shift_series, week_start_matters, SeriesShift};
 
-/// One occurrence as the shell expanded it.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+/// One occurrence, and the day it falls on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 pub struct TailSlot {
-    /// The instant, RFC 3339, as the shell's expansion wrote it.
-    pub at: String,
-    /// The day it falls on, `YYYY-MM-DD`, on the clock its series repeats on:
-    /// its zone, the device's days for an all-day series, or UTC.
-    pub day: String,
-    /// The day it falls on on the device's calendar: the day the user sees it.
-    pub device_day: String,
+    pub at: DateTime<Utc>,
+    /// On the clock its series repeats on: its zone, the device's days for an all-day
+    /// series, or UTC.
+    pub day: NaiveDate,
+    /// On the device's calendar: the day it is seen on.
+    pub device_day: NaiveDate,
 }
 
-/// The question the door takes.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+/// Both series, and what is deleted.
+#[derive(Debug, Clone)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 pub struct TailExceptionsQuestion {
     /// The old series' occurrences from the cut on, in order, as its rule
     /// generates them with no exception: the first is the one the cut names.
@@ -104,34 +98,27 @@ pub struct TailExceptionsQuestion {
     /// The new series' occurrences from its start on, in order, as its rule
     /// generates them with no exception.
     pub tail: Vec<TailSlot>,
-    /// The new series' rule.
     pub tail_rule: String,
-    /// The instant the new series starts at.
-    pub tail_start: String,
-    /// Whether the new series is all-day, and its zone.
+    pub tail_start: DateTime<Utc>,
     pub tail_all_day: bool,
     pub tail_tzid: Option<String>,
-    /// The old series' occurrences from the cut on that the calendar shows
-    /// nothing for, as the shell's `deletedSlots` spelled them.
-    pub deleted: Vec<String>,
-    /// Exceptions that stay as they are spelled: occurrences a row of the
-    /// series still stands in for, kept when the series is rewritten in place.
-    #[serde(default)]
-    pub standing: Vec<String>,
-    /// The start of a whole series rewritten from it (decision 198), when that
-    /// is what is written: then the old series is read from its own start,
-    /// which may lie off its rule, and its first occurrence is no occurrence
-    /// the user is saving, so it may stay deleted. Absent, the first old slot
-    /// is the cut, and the new series' first occurrence the one being saved.
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
-    pub old_start: Option<String>,
+    /// The old series' occurrences from the cut on that nothing is shown for.
+    pub deleted: Vec<DateTime<Utc>>,
+    /// Exceptions that stay as they are: a row of the series still stands in for them,
+    /// where it is rewritten in place.
+    #[cfg_attr(test, serde(default))]
+    pub standing: Vec<DateTime<Utc>>,
+    /// The start of a whole series rewritten from it (decision 198): then the old series
+    /// is read from its own start, which may lie off its rule, and its first occurrence
+    /// may stay deleted. `None` where the first old slot is the cut, and the first
+    /// occurrence of the new series the one being saved.
+    #[cfg_attr(test, serde(default))]
+    pub old_start: Option<DateTime<Utc>>,
 }
 
 /// How the deleted occurrences went over to the new series.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(serde::Deserialize), serde(rename_all = "snake_case"))]
 pub enum TailCarry {
     /// By their place in the series (decision 152).
     Place,
@@ -140,17 +127,15 @@ pub enum TailCarry {
 }
 
 /// The new series' exceptions.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 pub struct TailExceptions {
-    /// The exceptions to write, earliest first, each instant once.
-    pub exceptions: Vec<String>,
-    /// How the deleted occurrences were carried over.
+    /// Earliest first, each instant once.
+    pub exceptions: Vec<DateTime<Utc>>,
     pub carried_by: TailCarry,
-    /// The deleted occurrences that name no occurrence of the new series, as
-    /// they were given: past its end, on a day its rule does not meet, or not
-    /// an occurrence of the old series at all.
-    pub dropped: Vec<String>,
+    /// The deleted occurrences that name none of the new series: past its end, on a day
+    /// its rule does not meet, or not an occurrence of the old series at all.
+    pub dropped: Vec<DateTime<Utc>>,
 }
 
 /// What a rule repeats by, whatever it is spelled like and wherever it ends:
@@ -240,11 +225,6 @@ fn rule_freq(rule: &str) -> Option<Freq> {
         .and_then(|(_, parts)| part(&parts, "FREQ").and_then(parse_freq))
 }
 
-/// The day a slot falls on, read on the clock the caller chose.
-fn date_of(slot: &TailSlot, day_of: &impl Fn(&TailSlot) -> String) -> Option<NaiveDate> {
-    NaiveDate::parse_from_str(&day_of(slot), "%Y-%m-%d").ok()
-}
-
 /// The unit the occurrences moved in, when the new series' rule is the old one
 /// moving with the start (`start`, the new series' first occurrence) — whoever
 /// wrote it and however it is spelled (decision 196). `None` when it is not:
@@ -266,9 +246,9 @@ fn moved_unit(
     tail_rule: &str,
     cut: Option<&TailSlot>,
     start: Option<&TailSlot>,
-    day_of: &impl Fn(&TailSlot) -> String,
+    day_of: &impl Fn(&TailSlot) -> NaiveDate,
 ) -> Option<Freq> {
-    let to = date_of(start?, day_of)?;
+    let to = day_of(start?);
     if days_follow_start(old_rule) {
         let old = pattern_from(old_rule, to)?;
         return if Some(old) == pattern_from(tail_rule, to) {
@@ -277,7 +257,7 @@ fn moved_unit(
             None
         };
     }
-    let from = date_of(cut?, day_of)?;
+    let from = day_of(cut?);
     let days = i32::try_from((to - from).num_days()).ok()?;
     if days == 0 {
         return None;
@@ -304,7 +284,7 @@ fn moved_alike(
     unit: Freq,
     old: &[TailSlot],
     tail: &[TailSlot],
-    day_of: &impl Fn(&TailSlot) -> String,
+    day_of: &impl Fn(&TailSlot) -> NaiveDate,
 ) -> bool {
     let step = |date: NaiveDate| -> i64 {
         match unit {
@@ -313,13 +293,9 @@ fn moved_alike(
             _ => i64::from(date.num_days_from_ce()),
         }
     };
-    let at = |slot: &TailSlot| date_of(slot, day_of).map(step);
     let mut moved = None;
     for (before, after) in old.iter().zip(tail) {
-        let (Some(before), Some(after)) = (at(before), at(after)) else {
-            return false;
-        };
-        let by = after - before;
+        let by = step(day_of(after)) - step(day_of(before));
         if *moved.get_or_insert(by) != by {
             return false;
         }
@@ -341,53 +317,26 @@ fn same_clock(
             || a_tzid.and_then(canonical_zone) == b_tzid.and_then(canonical_zone))
 }
 
-/// An RFC 3339 instant in milliseconds.
-fn instant_ms(iso: &str) -> Option<i64> {
-    DateTime::parse_from_rfc3339(iso)
-        .ok()
-        .map(|at| at.timestamp_millis())
-}
-
-/// Whether two instants name the same occurrence of a series: exactly for a
-/// timed series, the same day for a series of days (the shell's `slotMatcher`).
-fn same_slot(all_day: bool, tzid: Option<&str>) -> impl Fn(i64, i64) -> bool {
-    let by_day = expansion_clock(all_day, tzid) == ExpansionClock::DeviceDays;
-    move |a, b| {
-        if by_day {
-            (a - b).abs() < SAME_DAY_MS
-        } else {
-            a == b
-        }
-    }
-}
-
 /// The new series' exceptions for this question.
 pub fn tail_exceptions(question: &TailExceptionsQuestion) -> TailExceptions {
-    let same_old = same_slot(question.old_all_day, question.old_tzid.as_deref());
-    let same_tail = same_slot(question.tail_all_day, question.tail_tzid.as_deref());
+    let same_old = |one, other| same_slot(one, other, question.old_all_day);
+    let same_tail = |one, other| same_slot(one, other, question.tail_all_day);
 
     // By place only when every occurrence moves with the start: the same
     // pattern with days taken from the start, or a rule moved with it, and the
     // new series starting on an occurrence of its own rule.
-    let tail_start = instant_ms(&question.tail_start);
+    //
     // Both series start on their own rule, or — a whole series that began
     // off it, moved as a whole (decision 198) — both start off it: then their
     // first occurrences are the first places either way.
-    let on_rule =
-        |slot: Option<&TailSlot>, start: Option<i64>, same: &dyn Fn(i64, i64) -> bool| match (
-            slot.and_then(|s| instant_ms(&s.at)),
-            start,
-        ) {
-            (Some(at), Some(start)) => same(at, start),
-            _ => false,
-        };
-    let tail_on_rule = on_rule(question.tail.first(), tail_start, &same_tail);
-    let aligned = match question.old_start.as_deref() {
+    let first_of_tail = question.tail.first();
+    let tail_on_rule = first_of_tail.is_some_and(|it| same_tail(it.at, question.tail_start));
+    let aligned = match question.old_start {
         None => tail_on_rule,
         Some(old_start) => {
-            !question.tail.is_empty()
-                && tail_on_rule
-                    == on_rule(question.old_slots.first(), instant_ms(old_start), &same_old)
+            let first = question.old_slots.first();
+            first_of_tail.is_some()
+                && tail_on_rule == first.is_some_and(|it| same_old(it.at, old_start))
         }
     };
     // A day on the clock both series repeat on, or the device's when they have
@@ -398,11 +347,11 @@ pub fn tail_exceptions(question: &TailExceptionsQuestion) -> TailExceptions {
         question.tail_all_day,
         question.tail_tzid.as_deref(),
     );
-    let day_of = |slot: &TailSlot| -> String {
+    let day_of = |slot: &TailSlot| {
         if shared_clock {
-            slot.day.clone()
+            slot.day
         } else {
-            slot.device_day.clone()
+            slot.device_day
         }
     };
     // The unit the occurrences are compared in: the rule's own for a rule
@@ -411,7 +360,7 @@ pub fn tail_exceptions(question: &TailExceptionsQuestion) -> TailExceptions {
         &question.old_rule,
         &question.tail_rule,
         question.old_slots.first(),
-        question.tail.first(),
+        first_of_tail,
         &day_of,
     );
     let carried_by = match unit {
@@ -423,71 +372,40 @@ pub fn tail_exceptions(question: &TailExceptionsQuestion) -> TailExceptions {
         _ => TailCarry::Day,
     };
 
-    let old: Vec<Option<i64>> = question
-        .old_slots
-        .iter()
-        .map(|slot| instant_ms(&slot.at))
-        .collect();
-    let mut kept: Vec<(i64, String)> = Vec::new();
+    let on_its_day = |old: &TailSlot| {
+        // An occurrence that did not move keeps its deletion as it is: the same
+        // instant in the new series.
+        let unmoved = question.tail.iter().find(|it| it.at == old.at);
+        unmoved.or_else(|| {
+            let day = day_of(old);
+            let mut on_day = question.tail.iter().filter(|it| day_of(it) == day);
+            // Two occurrences on one day (a rule that repeats within it): which one was
+            // meant cannot be told, so neither.
+            match (on_day.next(), on_day.next()) {
+                (Some(only), None) => Some(only),
+                _ => None,
+            }
+        })
+    };
+    let mut exceptions = question.standing.clone();
     let mut dropped = Vec::new();
     for deleted in &question.deleted {
-        let target = instant_ms(deleted)
-            .and_then(|at| {
-                old.iter()
-                    .position(|slot| slot.is_some_and(|s| same_old(s, at)))
-            })
-            .and_then(|place| match carried_by {
-                TailCarry::Place => question.tail.get(place),
-                TailCarry::Day => {
-                    // An occurrence that did not move keeps its deletion as
-                    // it is: the same instant in the new series.
-                    let unmoved = old[place].and_then(|at| {
-                        question
-                            .tail
-                            .iter()
-                            .find(|occ| instant_ms(&occ.at) == Some(at))
-                    });
-                    unmoved.or_else(|| {
-                        let day = day_of(&question.old_slots[place]);
-                        let mut on_day = question.tail.iter().filter(|occ| day_of(occ) == day);
-                        // Two occurrences on one day (a rule that repeats
-                        // within it): which one was meant cannot be told, so
-                        // neither.
-                        match (on_day.next(), on_day.next()) {
-                            (Some(only), None) => Some(only),
-                            _ => None,
-                        }
-                    })
-                }
-            })
-            .and_then(|occ| instant_ms(&occ.at).map(|at| (at, occ.at.clone())))
-            // Never the occurrence the user is saving — which a whole series
-            // rewritten from its own start does not name.
-            .filter(|(at, _)| {
-                question.old_start.is_some()
-                    || !tail_start.is_some_and(|start| same_tail(*at, start))
-            });
+        let mut slots = question.old_slots.iter();
+        let place = slots.position(|slot| same_old(slot.at, *deleted));
+        let target = place.and_then(|place| match carried_by {
+            TailCarry::Place => question.tail.get(place),
+            TailCarry::Day => on_its_day(&question.old_slots[place]),
+        });
+        // Never the occurrence that is being saved, which a whole series rewritten from
+        // its own start does not name.
+        let is_saved = |at| question.old_start.is_none() && same_tail(at, question.tail_start);
         match target {
-            Some(found) => kept.push(found),
-            None => dropped.push(deleted.clone()),
+            Some(found) if !is_saved(found.at) => exceptions.push(found.at),
+            _ => dropped.push(*deleted),
         }
     }
-    for standing in &question.standing {
-        // A spelling that is no instant still stands: it is the provider's,
-        // and the series is rewritten with it as it was.
-        kept.push((instant_ms(standing).unwrap_or(i64::MAX), standing.clone()));
-    }
-    // Earliest first; two spellings of one instant are one exception.
-    kept.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-    let mut exceptions: Vec<String> = Vec::new();
-    let mut last: Option<i64> = None;
-    for (at, iso) in kept {
-        if at != i64::MAX && last == Some(at) {
-            continue;
-        }
-        last = Some(at);
-        exceptions.push(iso);
-    }
+    exceptions.sort();
+    exceptions.dedup();
     TailExceptions {
         exceptions,
         carried_by,
@@ -500,12 +418,21 @@ mod tests {
     use super::*;
 
     /// A slot whose day is the same on its series' clock and on the device's.
-    fn slot(at: &str, day: &str) -> TailSlot {
+    fn slot(moment: &str, day: &str) -> TailSlot {
+        let day = day.parse().expect("a day");
         TailSlot {
-            at: at.to_string(),
-            day: day.to_string(),
-            device_day: day.to_string(),
+            at: at(moment),
+            day,
+            device_day: day,
         }
+    }
+
+    fn at(moment: &str) -> DateTime<Utc> {
+        moment.parse().expect("an instant")
+    }
+
+    fn all<const N: usize>(moments: [&str; N]) -> Vec<DateTime<Utc>> {
+        moments.map(at).to_vec()
     }
 
     fn question(
@@ -514,7 +441,7 @@ mod tests {
         deleted: &[&str],
     ) -> TailExceptionsQuestion {
         TailExceptionsQuestion {
-            tail_start: tail.first().map(|s| s.at.clone()).unwrap_or_default(),
+            tail_start: tail.first().map(|s| s.at).unwrap_or_default(),
             old_slots: old,
             old_all_day: false,
             old_tzid: None,
@@ -523,7 +450,7 @@ mod tests {
             tail_rule: "FREQ=WEEKLY".into(),
             tail_all_day: false,
             tail_tzid: None,
-            deleted: deleted.iter().map(|d| d.to_string()).collect(),
+            deleted: deleted.iter().map(|it| at(it)).collect(),
             standing: Vec::new(),
             old_start: None,
         }
@@ -544,7 +471,7 @@ mod tests {
         ];
         let answer = tail_exceptions(&question(old, tail, &["2026-09-07T08:00:00.000Z"]));
         assert_eq!(answer.carried_by, TailCarry::Place);
-        assert_eq!(answer.exceptions, vec!["2026-09-08T08:00:00.000Z"]);
+        assert_eq!(answer.exceptions, all(["2026-09-08T08:00:00.000Z"]));
         assert!(answer.dropped.is_empty());
     }
 
@@ -569,8 +496,8 @@ mod tests {
         q.tail_rule = "FREQ=WEEKLY;INTERVAL=2".into();
         let answer = tail_exceptions(&q);
         assert_eq!(answer.carried_by, TailCarry::Day);
-        assert_eq!(answer.exceptions, vec!["2026-09-07T08:00:00.000Z"]);
-        assert_eq!(answer.dropped, vec!["2026-08-31T08:00:00.000Z"]);
+        assert_eq!(answer.exceptions, all(["2026-09-07T08:00:00.000Z"]));
+        assert_eq!(answer.dropped, all(["2026-08-31T08:00:00.000Z"]));
     }
 
     #[test]
@@ -597,7 +524,7 @@ mod tests {
         q.tail_all_day = true;
         let answer = tail_exceptions(&q);
         assert_eq!(answer.carried_by, TailCarry::Place);
-        assert_eq!(answer.exceptions, vec!["2026-08-26T22:00:00.000Z"]);
+        assert_eq!(answer.exceptions, all(["2026-08-26T22:00:00.000Z"]));
     }
 
     #[test]
@@ -617,10 +544,10 @@ mod tests {
         let mut q = question(old, tail, &["2026-09-07T08:00:00.000Z"]);
         q.old_rule = "FREQ=WEEKLY;BYDAY=MO".into();
         q.tail_rule = "FREQ=WEEKLY;BYDAY=MO".into();
-        q.tail_start = "2026-08-25T08:00:00.000Z".into();
+        q.tail_start = at("2026-08-25T08:00:00.000Z");
         let answer = tail_exceptions(&q);
         assert_eq!(answer.carried_by, TailCarry::Day);
-        assert_eq!(answer.exceptions, vec!["2026-09-07T08:00:00.000Z"]);
+        assert_eq!(answer.exceptions, all(["2026-09-07T08:00:00.000Z"]));
     }
 
     #[test]
@@ -640,24 +567,23 @@ mod tests {
         assert!(answer.exceptions.is_empty());
         assert_eq!(
             answer.dropped,
-            vec!["2026-08-25T08:00:00.000Z", "2026-08-30T08:00:00.000Z"]
+            all(["2026-08-25T08:00:00.000Z", "2026-08-30T08:00:00.000Z"])
         );
     }
 
     #[test]
-    fn standing_exceptions_stay_as_spelled_in_order_and_once() {
+    fn standing_exceptions_stay_in_order_and_once() {
         let old = vec![
             slot("2026-08-24T08:00:00.000Z", "2026-08-24"),
             slot("2026-08-31T08:00:00.000Z", "2026-08-31"),
         ];
         let tail = old.clone();
         let mut q = question(old, tail, &["2026-08-31T08:00:00.000Z"]);
-        q.standing = vec!["2026-08-31T08:00:00Z".into(), "2026-08-24T08:00:00Z".into()];
+        q.standing = all(["2026-08-31T08:00:00Z", "2026-08-24T08:00:00Z"]);
         let answer = tail_exceptions(&q);
-        // The 31st is one instant in two spellings: once, the first in order.
         assert_eq!(
             answer.exceptions,
-            vec!["2026-08-24T08:00:00Z", "2026-08-31T08:00:00.000Z"]
+            all(["2026-08-24T08:00:00Z", "2026-08-31T08:00:00.000Z"])
         );
     }
 
@@ -676,7 +602,7 @@ mod tests {
         q.tail_rule = "FREQ=DAILY;BYHOUR=9,21".into();
         let answer = tail_exceptions(&q);
         assert!(answer.exceptions.is_empty());
-        assert_eq!(answer.dropped, vec!["2026-08-24T20:00:00.000Z"]);
+        assert_eq!(answer.dropped, all(["2026-08-24T20:00:00.000Z"]));
     }
 
     #[test]
@@ -700,7 +626,7 @@ mod tests {
         q.tail_rule = "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR".into();
         let answer = tail_exceptions(&q);
         assert_eq!(answer.carried_by, TailCarry::Day);
-        assert_eq!(answer.exceptions, vec!["2026-08-27T06:00:00.000Z"]);
+        assert_eq!(answer.exceptions, all(["2026-08-27T06:00:00.000Z"]));
     }
 
     #[test]
@@ -747,7 +673,7 @@ mod tests {
         q.tail_rule = "FREQ=MONTHLY".into();
         let answer = tail_exceptions(&q);
         assert_eq!(answer.carried_by, TailCarry::Place);
-        assert_eq!(answer.exceptions, vec!["2026-11-02T09:00:00.000Z"]);
+        assert_eq!(answer.exceptions, all(["2026-11-02T09:00:00.000Z"]));
     }
 
     #[test]
@@ -769,7 +695,7 @@ mod tests {
         q.tail_rule = "FREQ=DAILY;BYHOUR=9,21".into();
         let answer = tail_exceptions(&q);
         assert_eq!(answer.carried_by, TailCarry::Day);
-        assert_eq!(answer.exceptions, vec!["2026-08-25T07:00:00.000Z"]);
+        assert_eq!(answer.exceptions, all(["2026-08-25T07:00:00.000Z"]));
     }
 
     #[test]
@@ -829,7 +755,7 @@ mod tests {
         q.tail_rule = "FREQ=WEEKLY;BYDAY=TU".into();
         let answer = tail_exceptions(&q);
         assert_eq!(answer.carried_by, TailCarry::Place);
-        assert_eq!(answer.exceptions, vec!["2026-09-08T07:00:00.000Z"]);
+        assert_eq!(answer.exceptions, all(["2026-09-08T07:00:00.000Z"]));
 
         // Every weekday, moved a day on, is Tuesday to Saturday: the deleted
         // Thursday is the deleted Friday, though Thursday still occurs.
@@ -850,7 +776,7 @@ mod tests {
         q.tail_rule = "FREQ=WEEKLY;BYDAY=TU,WE,TH,FR,SA".into();
         let answer = tail_exceptions(&q);
         assert_eq!(answer.carried_by, TailCarry::Place);
-        assert_eq!(answer.exceptions, vec!["2026-08-28T07:00:00.000Z"]);
+        assert_eq!(answer.exceptions, all(["2026-08-28T07:00:00.000Z"]));
 
         // The 10th of each month moved to the 11th, an end and all.
         let old = vec![
@@ -868,7 +794,7 @@ mod tests {
         q.tail_rule = "FREQ=MONTHLY;BYMONTHDAY=11;UNTIL=20270101T000000Z".into();
         let answer = tail_exceptions(&q);
         assert_eq!(answer.carried_by, TailCarry::Place);
-        assert_eq!(answer.exceptions, vec!["2026-10-11T07:00:00.000Z"]);
+        assert_eq!(answer.exceptions, all(["2026-10-11T07:00:00.000Z"]));
     }
 
     #[test]
@@ -880,7 +806,7 @@ mod tests {
         q.tail_rule = "FREQ=WEEKLY;BYDAY=TU".into();
         let answer = tail_exceptions(&q);
         assert_eq!(answer.carried_by, TailCarry::Place);
-        assert_eq!(answer.exceptions, vec!["2026-09-08T07:00:00.000Z"]);
+        assert_eq!(answer.exceptions, all(["2026-09-08T07:00:00.000Z"]));
 
         // And the other way: "every Monday" moved, written as plain weekly.
         q.old_rule = "FREQ=WEEKLY;BYDAY=MO".into();
@@ -933,7 +859,7 @@ mod tests {
         q.tail_rule = "FREQ=MONTHLY;BYMONTHDAY=2;COUNT=4".into();
         let answer = tail_exceptions(&q);
         assert_eq!(answer.carried_by, TailCarry::Place);
-        assert_eq!(answer.exceptions, vec!["2026-11-02T08:00:00.000Z"]);
+        assert_eq!(answer.exceptions, all(["2026-11-02T08:00:00.000Z"]));
     }
 
     #[test]
@@ -978,7 +904,7 @@ mod tests {
         q.tail_rule = "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU;COUNT=3".into();
         let answer = tail_exceptions(&q);
         assert_eq!(answer.carried_by, TailCarry::Place);
-        assert_eq!(answer.exceptions, vec!["2026-09-22T07:00:00.000Z"]);
+        assert_eq!(answer.exceptions, all(["2026-09-22T07:00:00.000Z"]));
     }
 
     #[test]
@@ -989,14 +915,14 @@ mod tests {
         let mut q = question(mondays(0), mondays(1), &["2026-09-07T07:00:00.000Z"]);
         q.old_rule = "FREQ=WEEKLY;BYDAY=MO".into();
         q.tail_rule = "FREQ=WEEKLY;BYDAY=TU".into();
-        q.old_start = Some("2026-08-19T07:00:00.000Z".into());
-        q.tail_start = "2026-08-20T07:00:00.000Z".into();
+        q.old_start = Some(at("2026-08-19T07:00:00.000Z"));
+        q.tail_start = at("2026-08-20T07:00:00.000Z");
         let answer = tail_exceptions(&q);
         assert_eq!(answer.carried_by, TailCarry::Place);
-        assert_eq!(answer.exceptions, vec!["2026-09-08T07:00:00.000Z"]);
+        assert_eq!(answer.exceptions, all(["2026-09-08T07:00:00.000Z"]));
 
         // One on its rule and one off it do not line up.
-        q.old_start = Some("2026-08-24T07:00:00.000Z".into());
+        q.old_start = Some(at("2026-08-24T07:00:00.000Z"));
         assert_eq!(tail_exceptions(&q).carried_by, TailCarry::Day);
     }
 
@@ -1007,10 +933,10 @@ mod tests {
         let mut q = question(mondays(0), mondays(1), &["2026-08-24T07:00:00.000Z"]);
         q.old_rule = "FREQ=WEEKLY;BYDAY=MO".into();
         q.tail_rule = "FREQ=WEEKLY;BYDAY=TU".into();
-        q.old_start = Some("2026-08-24T07:00:00.000Z".into());
+        q.old_start = Some(at("2026-08-24T07:00:00.000Z"));
         assert_eq!(
             tail_exceptions(&q).exceptions,
-            vec!["2026-08-25T07:00:00.000Z"]
+            all(["2026-08-25T07:00:00.000Z"])
         );
         // Split there instead, it is the occurrence being saved.
         q.old_start = None;
@@ -1038,7 +964,7 @@ mod tests {
         let mut q = question(mondays(0), mondays(1), &["2026-09-07T07:00:00.000Z"]);
         q.old_rule = "FREQ=WEEKLY;BYDAY=MO".into();
         q.tail_rule = "FREQ=WEEKLY;BYDAY=TU".into();
-        q.tail_start = "2026-08-26T07:00:00.000Z".into();
+        q.tail_start = at("2026-08-26T07:00:00.000Z");
         assert_eq!(tail_exceptions(&q).carried_by, TailCarry::Day);
 
         // "The second Tuesday" cannot move by a day, so no rule is that move.
@@ -1073,7 +999,7 @@ mod tests {
         let answer = tail_exceptions(&q);
         assert_eq!(answer.carried_by, TailCarry::Day);
         assert!(answer.exceptions.is_empty());
-        assert_eq!(answer.dropped, vec!["2026-08-25T08:00:00.000Z"]);
+        assert_eq!(answer.dropped, all(["2026-08-25T08:00:00.000Z"]));
     }
 
     #[test]
@@ -1082,9 +1008,9 @@ mod tests {
         // under a new rule, the deleted Monday evening is the Tuesday the user
         // saw it on.
         let old = vec![TailSlot {
-            at: "2026-09-07T23:00:00.000Z".into(),
-            day: "2026-09-07".into(),
-            device_day: "2026-09-08".into(),
+            at: at("2026-09-07T23:00:00.000Z"),
+            day: "2026-09-07".parse().unwrap(),
+            device_day: "2026-09-08".parse().unwrap(),
         }];
         let tail = vec![
             slot("2026-09-06T22:00:00.000Z", "2026-09-07"),
@@ -1095,30 +1021,28 @@ mod tests {
         q.old_rule = "FREQ=DAILY".into();
         q.tail_rule = "FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR,SA,SU".into();
         q.tail_all_day = true;
-        q.tail_start = "2026-08-24T22:00:00.000Z".into();
+        q.tail_start = at("2026-08-24T22:00:00.000Z");
         let answer = tail_exceptions(&q);
         assert_eq!(answer.carried_by, TailCarry::Day);
-        assert_eq!(answer.exceptions, vec!["2026-09-07T22:00:00.000Z"]);
-    }
-
-    #[test]
-    fn the_door_names_a_question_it_cannot_read() {
-        assert!(crate::rule_call::ask("tail_exceptions", "not json").is_err());
-        assert!(crate::rule_call::ask("tail_exceptions", "{}").is_err());
+        assert_eq!(answer.exceptions, all(["2026-09-07T22:00:00.000Z"]));
     }
 }
 
-/// The rows of `tests/fixtures/tailExceptions.json`, asked by name as the
-/// surfaces ask it: the same file the desktop's contract test reads, so core and
-/// surfaces cannot drift apart.
+/// The rows of `tests/fixtures/tailExceptions.json`.
 #[cfg(test)]
 mod contract {
     use serde_json::Value;
+
+    use super::*;
 
     const CONTRACT: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/tailExceptions.json"
     ));
+
+    fn read<T: serde::de::DeserializeOwned>(from: &Value, name: &str) -> T {
+        serde_json::from_value(from.clone()).unwrap_or_else(|err| panic!("{name}: {err}"))
+    }
 
     #[test]
     fn every_row_answers_as_the_contract_says() {
@@ -1143,10 +1067,9 @@ mod contract {
         }
         for row in rows {
             let name = row["name"].as_str().expect("a name");
-            let answered = crate::rule_call::ask("tail_exceptions", &row["question"].to_string())
-                .unwrap_or_else(|e| panic!("{name}: {e}"));
-            let answered: Value = serde_json::from_str(&answered).expect("the answer parses");
-            assert_eq!(answered, row["expected"], "{name}");
+            let question: TailExceptionsQuestion = read(&row["question"], name);
+            let expected: TailExceptions = read(&row["expected"], name);
+            assert_eq!(tail_exceptions(&question), expected, "{name}");
         }
     }
 }

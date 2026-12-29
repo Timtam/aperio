@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  exceptionsAtSeriesTime,
-  expandAll,
-  seriesTimesFromOccurrenceEdit,
-  wallOf,
-} from '@aperio/shared';
+import { seriesTimesFromOccurrenceEdit, wallOf } from '@aperio/shared';
 
 
 // A weekly series at 09:00 New York time, written in June (EDT, UTC-4). The
@@ -139,72 +134,5 @@ describe('seriesTimesFromOccurrenceEdit', () => {
       start: local(2026, 6, 17),
       end: local(2026, 6, 19),
     });
-  });
-});
-
-describe('exceptionsAtSeriesTime', () => {
-  // The zone is the series' own, on the event (T1), handed in beside its repeat.
-  const recurrence = {
-    rrule: 'FREQ=WEEKLY;BYDAY=MO',
-    exceptions: ['2026-06-22T13:00:00.000Z', '2026-12-14T14:00:00.000Z'],
-  };
-
-  it('moves every exception to the new time of day on the series clock', () => {
-    expect(
-      exceptionsAtSeriesTime(recurrence, NY, SERIES.start, '2026-06-15T14:30:00.000Z', false),
-    ).toEqual({
-      ...recurrence,
-      // 10:30 in New York: 14:30 UTC in summer, 15:30 UTC in winter.
-      exceptions: ['2026-06-22T14:30:00.000Z', '2026-12-14T15:30:00.000Z'],
-    });
-  });
-
-  // The case needs a device on which both instants share a date: one on New
-  // York's clock (or within an hour or so of it) sees the user change the
-  // date as well, which moves only the series start, and skips here by name.
-  const sameDeviceDate =
-    new Date('2026-06-15T01:00:00.000Z').toDateString() ===
-    new Date('2026-06-15T05:00:00.000Z').toDateString();
-  it.skipIf(!sameDeviceDate)(
-    'moves an exception a day when the new time crosses midnight on the series clock (device date unchanged)',
-    () => {
-      // 21:00 in New York becomes 01:00 the next day there, on the same date on
-      // the device. The occurrences move a day on the series' clock; an exception
-      // left on its day would cancel the occurrence before the one it cancelled.
-      const daily = { rrule: 'FREQ=DAILY', exceptions: ['2026-06-18T01:00:00.000Z'] };
-      expect(
-        exceptionsAtSeriesTime(daily, NY, '2026-06-15T01:00:00.000Z', '2026-06-15T05:00:00.000Z', false),
-      ).toEqual({ ...daily, exceptions: ['2026-06-18T05:00:00.000Z'] });
-    },
-  );
-
-  it('keeps exceptions on their day for a rule that names its weekdays', () => {
-    // Mondays at 21:00 in New York, moved to 01:00 there: the editors write the
-    // rule back as it is, so the series stays on Mondays on its clock, and the
-    // exception has to stay on its Monday to cancel that occurrence.
-    const weekly = {
-      rrule: 'FREQ=WEEKLY;BYDAY=MO',
-      exceptions: ['2026-06-23T01:00:00.000Z'],
-    };
-    const start = '2026-06-16T05:00:00.000Z';
-    const moved = exceptionsAtSeriesTime(weekly, NY, '2026-06-16T01:00:00.000Z', start, false);
-    const occurrences = expandAll(
-      [{ id: 's', start, end: '2026-06-16T06:00:00.000Z', recurrence: moved, tzid: NY }],
-      { start: new Date('2026-06-01T00:00:00.000Z'), end: new Date('2026-07-10T00:00:00.000Z') },
-    ).map((o) => o.start);
-    expect(occurrences).not.toContain('2026-06-22T05:00:00.000Z');
-    expect(occurrences).toContain('2026-06-29T05:00:00.000Z');
-  });
-
-  it('leaves the exceptions alone when only the date moved', () => {
-    expect(exceptionsAtSeriesTime(recurrence, NY, SERIES.start, '2026-06-16T13:00:00.000Z', false)).toBe(
-      recurrence,
-    );
-  });
-
-  it('leaves an all-day series alone', () => {
-    expect(exceptionsAtSeriesTime(recurrence, NY, SERIES.start, '2026-06-15T14:30:00.000Z', true)).toBe(
-      recurrence,
-    );
   });
 });

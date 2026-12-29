@@ -30,7 +30,7 @@ export const attachMeeting = async (
   const attached = await hostCall('attach_meeting', { request });
   // Writing the link is a save, and it may hand the event back under a new id
   // (Exchange's ChangeKey): whoever holds it by id follows, as after
-  // `updateEvent`. Mirrors the desktop.
+  // any other. Mirrors the desktop.
   noteSavedEvent({ id: request.event_id, calendar_id: request.calendar_id }, attached.event);
   return attached;
 };

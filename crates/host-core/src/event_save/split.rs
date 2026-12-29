@@ -6,7 +6,6 @@ use cal_core::event_diff::is_as_seen;
 use cal_core::operation::{self, Asked, OperationKind, Subject};
 use cal_core::{Error, ErrorClass, Event, Reminder, WriteError, WriteRefusal};
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
 
 use super::{
     a_move_can_wait, as_kept, create_event, create_in_place_of, cut_series, delete_event,
@@ -18,9 +17,8 @@ use crate::operations::{still_to_come, Cut, ItemSent, NewPart};
 use crate::overrides::OverridesRepo;
 use crate::series_read::{of_series_named, rows_under, KeptSeries};
 
-/// A series to split, as both shells hand it in.
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
+/// A series to split.
+#[derive(Debug)]
 pub struct SeriesSplit {
     /// The series as it was opened, with the link of a meeting made there since: what it
     /// stays up to the cut is made of that.
@@ -30,25 +28,19 @@ pub struct SeriesSplit {
     /// The occurrence the new series begins with, as the old one has it.
     pub cut_at: DateTime<Utc>,
     /// Whether its guests are to be told that it ends early.
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
     pub tells: bool,
     /// The new series, in the same calendar or in another one.
     pub tail: EventCreate,
     /// The reminders only Aperio has for the new series; `None`: those the old one has.
-    #[serde(default)]
     pub private_reminders: Option<Vec<Reminder>>,
     /// The series, where the surface has it as Aperio last read it: it is read again before
     /// the new one is created, so that waits.
-    #[serde(default)]
     pub kept: Option<KeptSeries>,
 }
 
 /// What became of a split. An error instead of it is one before anything was written: the
 /// calendar is as it was.
-#[derive(Debug, Clone, Serialize)]
-#[serde(tag = "cut", rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone)]
 pub enum SeriesSplitOutcome {
     /// Both are as they are to be. The old series says itself what of it the provider
     /// brought back ([`Event::deletions_not_restored`]).
@@ -90,6 +82,13 @@ pub enum SeriesSplitOutcome {
 /// where that is known ([`split_later`]), or as they are kept already ([`both_wait`]). Where
 /// that is only so for the cut, that waits.
 pub async fn split_series(
+    host: &EventWriteHost<'_>,
+    split: SeriesSplit,
+) -> cal_core::Result<SeriesSplitOutcome> {
+    Box::pin(split_in_two(host, split)).await
+}
+
+async fn split_in_two(
     host: &EventWriteHost<'_>,
     split: SeriesSplit,
 ) -> cal_core::Result<SeriesSplitOutcome> {

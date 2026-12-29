@@ -4,7 +4,7 @@ import {
   defaultUntilDay,
   deriveMonthlyOptions,
   type FieldEndFacts,
-  occurrenceCount,
+  expandAll,
   parseRRule,
   pickerMisreadsRule,
   rebuiltByPicker,
@@ -360,12 +360,15 @@ describe("the end field on a stored series' clock", () => {
     const rule = withEndMode(parseRRule('FREQ=DAILY', NY), 'UNTIL', '2026-11-02');
     const rrule = buildRRule(rule, NY);
     expect(rrule).toBe('FREQ=DAILY;UNTIL=20261112T045959Z');
-    expect(
-      occurrenceCount(
-        { start: '2026-11-03T00:00:00Z', all_day: false, recurrence: { rrule: rrule! }, tzid: 'America/New_York' },
-        50,
-      ),
-    ).toBe(10);
+    const series = {
+      id: 'evening',
+      start: '2026-11-03T00:00:00Z',
+      end: '2026-11-03T01:00:00Z',
+      recurrence: { rrule: rrule!, exceptions: [] },
+      tzid: 'America/New_York',
+    };
+    const window = { start: new Date('2026-11-01T00:00:00Z'), end: new Date('2027-01-01T00:00:00Z') };
+    expect(expandAll([series], window)).toHaveLength(10);
   });
 
   it('shows and writes the digits of a series of days', () => {

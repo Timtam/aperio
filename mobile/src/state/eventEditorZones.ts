@@ -14,16 +14,12 @@ import {
   fieldsAt,
   DEVICE_CLOCK_ZONE_VIEW,
   isProviderOverride,
-  isSeriesOccurrence,
   occurrenceAsAnswered,
   occurrenceRepeatLine,
-  occurrenceUpdateOffer,
   openedZoneRow,
   repeatLeftBehind,
   ruleStartDayOf,
   seriesDayKey,
-  seriesTimesFromOccurrenceEdit,
-  seriesZoneOf,
   switchScopeZones,
   timeInput,
   zoneChoiceEntry,
@@ -38,7 +34,6 @@ import {
   type FieldClock,
   type FromOccurrence,
   type ImportedEvent,
-  type InvitationSendOffer,
   type RuleFrames,
   type SeriesFromOccurrence,
   type Reader,
@@ -350,47 +345,11 @@ export function occurrenceBefore(master: CalendarEvent, occurrenceIso: string): 
 }
 
 /**
- * After "Nur dieser Termin" was written in place: the occurrence as it was
- * before, and the update a series invited by file offers its guests (stage
- * 7, E14).
- *
- * `before` is the override itself, or the series at the slot
- * (`occurrenceBefore`). The update carries the row the editor loaded
- * (`original`), the override itself or the series row: the slot's row keeps
- * the master's id with the slot's times, which would be sent as a series
- * starting there (review round 8). The zones the save wrote count against
- * the row's, so a change of the zone alone is offered too (E14). Nothing
- * where the change left the series (an occurrence Exchange detached is a
- * meeting of its own). Mirrors the desktop.
- */
-export function occurrenceInPlaceFollowUp(args: {
-  original: CalendarEvent;
-  slot: string;
-  landed: CalendarEvent;
-  written: { tzid: string | null; end_tzid: string | null };
-}): { before: CalendarEvent; followUp: InvitationSendOffer<CalendarEvent> | null } {
-  const { original, slot, landed } = args;
-  const before = isProviderOverride(original) ? original : occurrenceBefore(original, slot);
-  return {
-    before,
-    // A guest taken off this occurrence alone gets its cancellation first.
-    followUp: occurrenceUpdateOffer(
-      landed,
-      before,
-      isSeriesOccurrence(landed),
-      original,
-      slot,
-      args.written,
-    ),
-  };
-}
-
-/**
  * The whole series opened at its occurrence `slot`, as an edit of that
  * occurrence carries onto it (`SeriesFromOccurrence`): `series` as the
  * answers leave it (`seriesAsAnswered`), or the series from a cut where
- * "this and all following" from the first occurrence rewrites it
- * (`seriesFromCut`); and the occurrence where the answers put it
+ * "this and all following" from the first occurrence rewrites it;
+ * and the occurrence where the answers put it
  * (`occurrenceAsAnswered`), from the slot at the series' length
  * (`occurrenceBefore`). The phone opens the series itself, never the
  * occurrence's row, so the occurrence is always the series' own at the slot.
@@ -442,31 +401,6 @@ export function editorRuleStartDay(args: {
     seriesAllDay: original.all_day ?? false,
     zone: args.zone,
   });
-}
-
-/**
- * The series' times a save of the whole series opened from an occurrence
- * writes: the edit of the fields read against the occurrence and carried
- * onto `series` (`seriesFromSlot`). Mirrors the desktop (2g-2c).
- */
-export function occurrenceEditTimes(args: {
-  series: CalendarEvent;
-  original: CalendarEvent;
-  slot: string;
-  baseline: string | null;
-  edited: { start: string; end: string };
-  allDay: boolean;
-  startClock: FieldClock;
-}): { start: string; end: string } {
-  const from = seriesFromSlot(args);
-  return seriesTimesFromOccurrenceEdit(
-    from.series,
-    seriesZoneOf(from.series),
-    from.occurrence,
-    args.edited,
-    from.allDay,
-    from.startClock,
-  );
 }
 
 /** What the core shows of `asked`, the form as the core reads it

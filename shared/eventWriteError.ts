@@ -13,7 +13,6 @@
 // ran in.
 
 import { coreRule } from './core';
-import type { ExceptionsLoss } from './exceptionsLoss';
 import type { AfterLandedQuestion } from './generated/AfterLandedQuestion';
 import type { Failure } from './generated/Failure';
 import type { HandedError } from './generated/HandedError';
@@ -265,15 +264,6 @@ export function saysBusy(err: unknown): boolean {
     facts?.refusal === 'provider-busy' ||
     (facts?.refusal === 'deletions-not-kept' && facts.why === 'busy')
   );
-}
-
-/**
- * The loss a refused save asks about (decisions 243-253): what it would
- * rewrite and how many occurrences it would lose; `null` for any other error.
- */
-export function exceptionsLossOf(err: unknown): ExceptionsLoss | null {
-  const facts = writeErrorOf(err);
-  return facts?.refusal === 'exceptions-would-be-lost' ? (facts.loss ?? null) : null;
 }
 
 /**

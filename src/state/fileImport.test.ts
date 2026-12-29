@@ -7,7 +7,6 @@ import {
   heldStatusSentence,
   importedCreate,
   importedNotice,
-  importEditorPeople,
   importFailureSentence,
   importInto,
   importIntoSentence,
@@ -190,40 +189,6 @@ describe('alreadyHeld', () => {
     ];
     const rows = [{ ical_uid: ' kept@example.org ' }, { ical_uid: null }, {}, { ical_uid: '  ' }];
     expect([...alreadyHeld(events, rows)]).toEqual([0]);
-  });
-});
-
-describe('importEditorPeople', () => {
-  const form = ['Max <max@example.org>', 'neu@example.org'];
-  it('writes a kept invitation as the file has it, whatever the form holds', () => {
-    expect(
-      importEditorPeople(invitation, { kind: 'invitation', tentative: true }, form),
-    ).toEqual({
-      attendees: ['Max <max@example.org>'],
-      organizer: 'erika@example.org',
-      organized_elsewhere: true,
-      keeps_invitation: true,
-    });
-  });
-  it('carries the form, and names the organizer of the account’s own meeting', () => {
-    expect(importEditorPeople(invitation, { kind: 'new' }, form)).toEqual({
-      attendees: form,
-      organizer: 'erika@example.org',
-      organized_elsewhere: false,
-      keeps_invitation: false,
-    });
-    expect(importEditorPeople(invitation, { kind: 'set-aside' }, [])).toEqual({
-      attendees: [],
-      organizer: null,
-      organized_elsewhere: false,
-      keeps_invitation: false,
-    });
-    expect(importEditorPeople(null, null, form)).toEqual({
-      attendees: form,
-      organizer: null,
-      organized_elsewhere: false,
-      keeps_invitation: false,
-    });
   });
 });
 
@@ -712,13 +677,12 @@ describe('importConfirmation', () => {
       { events, rows: [0], into: () => ({ kind: 'new' }), held: { status: 'known', held: new Set([0]) }, calendar: 'Privat', surface: 'editor' },
       t,
     );
-    const save = { title: 'S', message: 'r. a', confirm: 'c', reasons: ['Ein Grund.'], ask: 'a', zone: true };
+    const save = { title: 'S', message: 'r. a', confirm: 'c', reasons: ['Ein Grund.'], ask: 'a' };
     const both = oneQuestion(imported, save);
     expect(both?.title).toBe('Termin anlegen?');
     expect(both?.message).toBe(
       'Dieser Termin steht schon in „Privat“. Anlegen legt eine Kopie an. Ein Grund. Trotzdem anlegen?',
     );
-    expect(both?.zone).toBe(true);
     expect(oneQuestion(null, null)).toBeNull();
   });
 });

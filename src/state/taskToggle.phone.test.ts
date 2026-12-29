@@ -11,7 +11,7 @@ import { aTask } from '../testing/items';
 vi.mock('../../mobile/src/api/logs', () => ({ logLine: async () => undefined }));
 
 /** Through a path the type checker does not follow (see
- *  `moveActions.parity.test.ts`). */
+ *  `useDuplicateEvent.phone.test.tsx`). */
 const PHONE_TASK_TOGGLE = '../../mobile/src/state/taskToggle';
 type CheckOff = (
   task: ReturnType<typeof aTask>,

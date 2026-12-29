@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   asksInvitationWay,
   attendeeNotice,
-  cancellationNotice,
   effectiveInvitationWay,
   initialInvitationWay,
   invitationWayNow,
@@ -10,7 +9,6 @@ import {
   occurrenceWays,
   providerWayLabel,
   savesInvitesByFile,
-  sendsInvitations,
   switchConfirmation,
 } from '@aperio/shared';
 
@@ -209,7 +207,6 @@ describe('the notice for a meeting invited by file', () => {
         'byFile',
       );
     }
-    expect(sendsInvitations('byFile', true)).toBe(false);
     // Nobody invited, or someone else's meeting: nothing to say at all.
     expect(attendeeNotice({ calendar: always, attendees: [], original: null, byFile: true })).toBe(
       'none',
@@ -222,10 +219,5 @@ describe('the notice for a meeting invited by file', () => {
         byFile: true,
       }),
     ).toBe('none');
-  });
-
-  it('cancels nothing through the provider', () => {
-    expect(cancellationNotice(always, { attendees: guests, invites_by_file: true })).toBe('byFile');
-    expect(cancellationNotice(always, { attendees: guests })).toBe('always');
   });
 });

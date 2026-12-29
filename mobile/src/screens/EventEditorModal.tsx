@@ -33,7 +33,6 @@ import type {
   RuleFacts,
   RuleScopeFrame,
   RuleSetAt,
-  SavedZones,
   ZoneAnswer,
   ZoneApplied,
   ZoneEdge,
@@ -47,27 +46,21 @@ import {
   allDayWireEnd,
   answeredReference,
   answeredRuleSetAt,
-  answeredTail,
   appliedAnswer,
   applyDateTimeChange,
   applySignature,
-  asNewSeries,
   asTypedEnd,
   attendeeNotice,
   type AttendeeNotice,
   calendarZoneFacts,
   calendarZonesOf,
   changeClockField,
-  changedOccurrencesOf,
   changeNoticeWords,
   clockFieldGaps,
   clockFieldLabel,
-  cutRuleSetAt,
   defaultNewEventTimes,
   type DefaultReminder,
-  deletionsBackSentence,
   DEVICE_CLOCK,
-  deviceDefaultZone,
   deviceZoneName,
   edgeButtonLabel,
   edgeClocksOf,
@@ -78,95 +71,57 @@ import {
   edgeWaitAnnouncement,
   endsByDateOf,
   eventPrefillFrom,
-  eventWriteErrorMessage,
-  exceptionsAtSeriesTime,
-  exceptionsLossOf,
-  exceptionsLossQuestion,
   fieldAt,
   type FieldEndFacts,
   fieldInstant,
   fieldsAt,
-  importConfirmation,
-  importEditorPeople,
   importedRule,
   importInto,
   importIntoSentence,
   importOwner,
   invitationLocked,
-  invitationOffer,
   isBirthdayEventId,
   isToBeCreated,
   keepRuleZoneQuestion,
   keepRuleZoneRefusedText,
   keepRuleZoneStep,
-  lastLookMissedSentence,
   lastOccurrenceDayKey,
   listedZoneLabels,
-  madeNoReminderChoice,
   movedTailRule,
-  newSeriesRecurrence,
   nextZoneAnswer,
   notedRuleStart,
   offerOptions,
   onEdgeClocks,
-  oneQuestion,
   openedZoneReference,
   openedZoneRow,
   openEventZones,
-  organizerOf,
-  originalKeptSentence,
   ownRuleScope,
   pickEdgeZone,
   pickerMisreadsRule,
-  planSeriesSplit,
   prefillTarget,
-  prepareSavedMove,
   providerWayLabel,
   readErrorMessage,
-  readSeriesRows,
-  remindersLostIn,
   repeatClockSentence,
   repeatText,
-  rowsWithMovedSlots,
   ruleFramesOf,
   ruleSetAtIn,
   sameFieldClock,
-  saveAnywayQuestion,
-  type SavedMove,
-  type SavedMoveForm,
-  savedMoveKey,
-  savedMoveQuestion,
-  savedSeries,
-  type SaveQuestion,
   savesInvitesByFile,
   say,
   scopeSwitchAnnouncement,
-  noteUsed,
-  sendsAfterSave,
   sendsByFile,
-  sendsInvitations as sendsInvitationsFor,
   seriesAsAnswered,
   seriesDayKey,
   seriesEndClockName,
-  seriesFromCut,
-  SeriesNotLoadedError,
   seriesRuleScope,
   seriesZoneOf,
-  settledEnd,
   type ShiftRefusal,
   signatureIn,
-  splitSaid,
   switchConfirmation,
   switchEdgeZones,
-  tailSeriesFor,
-  TailShiftRefusedError,
   takesNoSeries,
-  timesStand,
   toIso,
   weekdayQuestion,
-  type WholeSeriesPlan,
-  withReadExceptions,
-  withWaiting,
   zoneChangesOf,
   zoneOffsets,
   zonePickAnnouncement,
@@ -174,7 +129,6 @@ import {
   zoneSaveStep,
   zoneScopeAnnouncement,
   zoneSituationOf,
-  zoneSlotMoves,
 } from '@aperio/shared';
 
 import { AttendeesEditor } from '../components/AttendeesEditor';
@@ -210,10 +164,7 @@ import {
   listAccounts,
   type Account,
 } from '../api/accounts';
-import {
-  listEventLocalReminders,
-  setEventLocalReminders,
-} from '../api/eventLocalReminders';
+import { listEventLocalReminders } from '../api/eventLocalReminders';
 import {
   RemindersEditor,
   type EditableReminder,
@@ -222,19 +173,7 @@ import { SoundSelect } from '../components/SoundSelect';
 import { ZonePickerDialog } from '../components/ZonePickerDialog';
 import { useCancelHeader } from '../components/useCancelHeader';
 import { useActionHeader } from '../components/useActionHeader';
-import {
-  Calendar,
-  CalendarEvent,
-  createEvent,
-  detachOccurrence,
-  getEventById,
-  getSeriesRows,
-  getWholeSeries,
-  listCalendars,
-  splitSeries,
-  updateEvent,
-  setEventColor,
-} from '../api/calendar';
+import { Calendar, CalendarEvent, getEventById, listCalendars } from '../api/calendar';
 import { listColorLabels } from '../api/colorLabels';
 import {
   isProviderOverride,
@@ -242,57 +181,28 @@ import {
   type LinkedSince,
   meetingPlace,
   NOT_LINKED,
-  occurrenceWrite,
   openedWithLink,
   placeWithLink,
-  planCarry,
-  groupHolding,
   pendingEditorNote,
-  onSavedEventIdChange,
-  savedSeriesKeys,
-  type SavedEventIdChange,
-  privateReminderWrites,
   seriesIdOf,
-  worthCarrying,
-  carryTargetKey,
-  seriesZoneChanged,
-  tailZoneMove,
   textWithLink,
   typedForSeries,
-  zoneMoveOf,
-  carryZonesNamed,
-  zoneOffer,
-  zoneVerdictFor,
-  asksCopyZones,
-  carriedZoneOf,
-  copyZonesBeforeOffer,
-  copyZonesOffer,
-  occurrenceCopiesBeforeOffer,
-  occurrenceOffer,
-  seriesAllDayOf,
-  futureCopiesBeforeOffer,
-  zonesAroundSave,
-  deviceZoneFacts,
-  type CopyZonesAsked,
-  type FutureCopiesAsked,
-  type OccurrenceCopiesAsked,
-  type CarryableFields,
-  type CarryScope,
-  type ZoneCarry,
-  type ZoneMove,
-  createRunsInSteps,
-  createsInSteps,
-  colourSent,
-  movesInSteps,
-  eventWriteLeftover,
-  writeNeverLanded,
-  detachedOccurrenceKeptSentence,
-  leavesItsSeries,
+  SAVE_QUESTION,
+  carryChange,
+  editedRepeat,
+  fromFile,
+  saveEvent,
+  sendsAfter,
+  zoneOfField,
+  type Asker,
+  type ChangeToCarry,
+  type EditedTimes,
+  type EventInEditor,
+  occurrenceIsoOf,
 } from '@aperio/shared';
-import { eventGroupsForEvents } from '../api/eventGroups';
 import type { InvitationFollowUp, RootStackScreenProps } from '../navigation/types';
 import { useShown } from '../state/visibility';
-import { carryOfferOf, carryQuestion } from '../state/carryOffer';
+import { beginQuestions } from '../state/askQuestion';
 import { askAndDeleteEvent } from '../state/eventRemoval';
 import { stepWriteWait, waitForRead } from '../state/stepWriteWait';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
@@ -310,8 +220,6 @@ import {
   lockedTimeLines,
   NO_FIELD,
   occurrenceBefore,
-  occurrenceEditTimes,
-  occurrenceInPlaceFollowUp,
   openedFields,
   pickSubject,
   seededFields,
@@ -413,22 +321,6 @@ const SCOPE_TITLE_KEY = {
  *  zone button the focus moved back to. */
 const ZONE_SAY_DELAY_MS = 400;
 
-/** The answers a save carries into the save it starts: the loss question's
- *  yes, and the yes to "Trotzdem speichern?", with the series it was asked
- *  about — that is what is written. Mirrors the desktop. */
-interface SaveConsent {
-  acceptsLoss?: boolean;
-  savesAnyway?: boolean;
-  moved?: SavedMove<CalendarEvent>;
-}
-
-/**
- * A failure that is said on screen, focused, with only Close (decision 210):
- * a new series may stand, and saving again would create another. Mirrors the
- * desktop.
- */
-class CloseOnlyNotice extends Error {}
-
 /** The same while nothing is read: what follows it must not run anew. */
 const NO_DEFAULTS: readonly DefaultReminder[] = [];
 
@@ -492,12 +384,10 @@ export default function EventEditorModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /**
-   * A split that is written while cutting the old series short may not have
-   * reached the provider (decisions 145 and 146): what the editor says in
-   * place of the form, and what closing it goes on to — the other copies, or
-   * away. Everything is saved; the sentence is the one thing left to take in,
-   * so it stays up (`CloseOnlyNotice`, a native alert) until the user closes
-   * it. Mirrors the desktop.
+   * What became of a save where that is to be read and not only heard
+   * (`EventSaved.notice`): it stays up (`CloseOnlyNotice`, a native alert) until it
+   * is closed, and closing it goes on to the other copies, or away. Mirrors
+   * the desktop.
    */
   const [splitNotice, setSplitNotice] = useState<{
     sentence: string;
@@ -515,20 +405,14 @@ export default function EventEditorModal({
   // Closing the notice goes on — once. It stays on screen until the editor is
   // replaced or goes away, so nothing of the form comes back in between.
   const leavingNotice = useRef(false);
-  // A save of a series that would make the provider drop occurrences the user
-  // changed or deleted on their own (decisions 243-253) asks first; yes saves
-  // the same form again with the consent, handed to that one save only, so a
-  // save its own checks stop keeps none for a later one. Mirrors the desktop.
-  const saveRef = useRef<(consent?: SaveConsent) => Promise<void>>(async () => undefined);
-  // The consents of the last save, carried on by the loss question's yes.
-  const lastConsentRef = useRef<SaveConsent>({});
-  // The save the question was asked about, as it went out: the yes answers
-  // that save and no other (the fields stay editable while it is on its way).
-  const askedSaveRef = useRef<string | null>(null);
+  // The save of the latest render, for one that waited for something.
+  const saveRef = useRef<() => Promise<void>>(async () => undefined);
   const closeNotice = useCallback(() => {
     if (splitNotice == null || leavingNotice.current) return;
     leavingNotice.current = true;
-    void splitNotice.proceed();
+    // The copies of its appointment may be written now.
+    setSaving(true);
+    void splitNotice.proceed().finally(() => setSaving(false));
   }, [splitNotice]);
   // Every way out of the notice goes on as its Close does, as the desktop's
   // Escape does: the header button, the swipe and the Android back button.
@@ -634,7 +518,6 @@ export default function EventEditorModal({
     importedAlone,
     calendars.length === 0 ? undefined : importCalendar?.keeps_uid,
   );
-  const importIsHeld = importHeld.status === 'known' && importHeld.held.has(0);
   const importCalendarName = importCalendar?.name ?? '';
   // That the calendar holds it already, or cannot tell, is asked on save
   // (`importConfirmation`; Toni, 2026-11-30), not said here. Mirrors the
@@ -880,7 +763,7 @@ export default function EventEditorModal({
       setLocation(fill.location ?? '');
       // A new event's end is the day it reaches on the earlier one's clock,
       // settled on its calendar, and spelled when it is saved (`asTypedEnd`,
-      // `settledEnd`; DESIGN-series-time-zone.md, 141a). Mirrors the desktop.
+      // `settled_end`; DESIGN-series-time-zone.md, 141a). Mirrors the desktop.
       setRecurrence(
         asTypedEnd(
           fill.rrule,
@@ -1052,19 +935,9 @@ export default function EventEditorModal({
   // others are reminders Aperio keeps for this appointment alone (migration
   // 0043). See `EditableReminder`.
   const [reminders, setReminders] = useState<EditableReminder[]>([]);
-  // What was STORED for this event, and whether it actually reached the rows
-  // on screen. An emptied list is a decision worth writing only if the stored
-  // rows were there to be emptied; and the SIGNATURE is kept so a save that
-  // does not describe the keyed event leaves it as it was.
-  const privateSeedRef = useRef<{
-    reminders: Reminder[];
-    /** Whether a row was stored at all — an emptied list is one too, and a
-     *  key the save leaves behind still has to be retired. */
-    hadRow: boolean;
-    title: string;
-    startsAt: string;
-    landed: boolean;
-  }>({ reminders: [], hadRow: false, title: '', startsAt: '', landed: false });
+  // Whether the stored reminders of this event reached the rows on screen: an
+  // emptied list is a decision only if they were there to be emptied.
+  const privateLandedRef = useRef(false);
   // True while the rows on screen came from the CALENDAR's default reminders
   // rather than from the event itself (see the overlay effect below). While it
   // holds, the save sends `[]` — the default stays a default instead of being
@@ -1309,13 +1182,7 @@ export default function EventEditorModal({
                 // stored ones either: their absence would be ignorance, not a
                 // decision, and writing an empty list would destroy them.
                 if (remindersTouchedRef.current) return;
-                privateSeedRef.current = {
-                  reminders: row?.reminders ?? [],
-                  hadRow: row !== undefined,
-                  title: row?.title ?? '',
-                  startsAt: row?.starts_at ?? '',
-                  landed: true,
-                };
+                privateLandedRef.current = true;
                 if (!row || row.reminders.length === 0) return;
                 const late = row.reminders.map((r) => ({ ...r, attach: false }));
                 // Into an untouched form the late rows join what it opened
@@ -1412,326 +1279,6 @@ export default function EventEditorModal({
     isOccurrence,
     opensFollowing,
   ]);
-
-  /**
-   * Offer to carry a saved edit to the group's other copies.
-   *
-   * Returns whether it navigated: silent (and `false`) when the event is in no
-   * group, when nothing that travels changed, or when every other copy is
-   * read-only — a screen that can only say "there is nothing to do" is worse
-   * than no screen. When it does navigate it REPLACES the editor's own
-   * goBack, so the user lands on one question instead of watching the editor
-   * close and something else appear.
-   */
-  // The series this editor's saves renamed or moved, so the offer to carry
-  // looks the group up where the save left it. Mirrors the desktop.
-  const savedIdChanges = useRef<SavedEventIdChange[]>([]);
-  useEffect(
-    () =>
-      onSavedEventIdChange((change) => {
-        savedIdChanges.current.push(change);
-      }),
-    [],
-  );
-
-  const offerToCarry = useCallback(
-    async (
-      saved: CalendarEvent,
-      next: CalendarEvent,
-      scope: CarryScope = 'series',
-      occurrenceIso?: string | null,
-      // What the user SAVED, when the row that came back differs from it: an
-      // Exchange exception detached as a single takes what the user did not
-      // touch from its own copy (decision 106), and that is not a change of
-      // theirs to offer the other copies.
-      edited: CalendarEvent = next,
-      // A save that moved the series onto another zone (stage 13), or its
-      // tail (3.9d-2): the zone is named first among the changes (143a), and
-      // each copy is asked of the core how it takes it before the offer
-      // opens, a tail's copy from its own cut. Mirrors the desktop.
-      zoneMove: ZoneMove | null = null,
-      // The invitation offer that comes after the carry, as on the desktop:
-      // the carry screen opens it when it closes (E11).
-      followUp: InvitationFollowUp | null = null,
-    ): Promise<boolean> => {
-      try {
-        // Where the save left the series: a provider may hand it back under a
-        // new id (Exchange's ChangeKey), and the hosts move its membership
-        // there at once. Asked under the old id, a grouped Exchange event was
-        // never offered the carry (Toni's manual round, 2026-11-28).
-        const keys = savedSeriesKeys(saved, savedIdChanges.current);
-        const held = groupHolding(await eventGroupsForEvents(keys), keys);
-        if (!held) return false;
-        const { group, anchor } = held;
-        const cals = await listCalendars();
-        const fieldsOf = (ev: CalendarEvent): CarryableFields => {
-          // The event's own zones travel in every scope: "Ganze Serie" (a
-          // single's save is one, 3.9a: E12, E7, T10), "Nur diesen Termin"
-          // (3.9c: K5, E11, K12) and "Diesen und alle folgenden" (3.9d: E7,
-          // T10, K12 in the tail). Mirrors the desktop.
-          const zone = carriedZoneOf(ev, cals.find((c) => c.id === ev.calendar_id));
-          return {
-            title: ev.title,
-            start: ev.start,
-            end: ev.end,
-            all_day: ev.all_day,
-            location: ev.location,
-            description: ev.description,
-            ...(zone ? { zone } : {}),
-          };
-        };
-        // After a zone move the edit is measured against the series as its
-        // zone answers left it, as the save measured it: a start the answer
-        // moved is no change of the user's, and the copies take it with the
-        // zone. Only a move made after the choice is named as Start.
-        const stood: CarryableFields = zoneMove
-          ? {
-              ...fieldsOf(saved),
-              start: zoneMove.appliedStart,
-              end: new Date(
-                Date.parse(zoneMove.appliedStart) +
-                  (Date.parse(saved.end) - Date.parse(saved.start)),
-              ).toISOString(),
-              zone: { tzid: zoneMove.anchorBefore.tzid, end_tzid: zoneMove.anchorBefore.endTzid },
-            }
-          : fieldsOf(saved);
-        const repeats = Boolean(edited.recurrence?.rrule);
-        const becameSeries = repeats && !saved.recurrence?.rrule;
-        const own = fieldsOf(edited);
-        // A single that became a series is measured on the clocks it stood
-        // and stands on (E10): the zone the save gave it is the device's
-        // clock it stood on already (H2), no change to carry; another, UTC's
-        // among them, is one. Where its calendar cannot store the device's
-        // zone (22a) or its zones are only read (H4), the save gave none.
-        // Mirrors the desktop.
-        const savedZone = deviceZone;
-        const zonesRead = saved.zones_read_only === true && saved.calendar_id === edited.calendar_id;
-        const zones = zonesAroundSave({
-          before: stood.zone ?? undefined,
-          after: own.zone ?? undefined,
-          becameSeries: becameSeries && !zoneMove,
-          deviceZone: savedZone,
-          defaultZone: zonesRead
-            ? null
-            : (deviceDefaultZone(
-                calendarZoneFacts(cals.find((c) => c.id === edited.calendar_id)),
-                deviceZoneFacts(savedZone, []),
-              ).zone ?? null),
-        });
-        const before: CarryableFields = zones.before ? { ...stood, zone: zones.before } : stood;
-        const after: CarryableFields = zoneMove
-          ? {
-              ...own,
-              zone: { tzid: zoneMove.anchorAfter.tzid, end_tzid: zoneMove.anchorAfter.endTzid },
-            }
-          : zones.after
-            ? { ...own, zone: zones.after }
-            : own;
-        const plan = planCarry(
-          group,
-          anchor,
-          before,
-          after,
-          (id) => {
-            const cal = cals.find((c) => c.id === id);
-            return cal != null && !cal.read_only;
-          },
-          (_cal, ev) => ev,
-        );
-        if (!worthCarrying(plan)) return false;
-        // The carry screen lives on the CALENDAR stack only. The editor is
-        // also reachable from Tasks and Settings (search results, a task's
-        // linked event), and replacing with a route this navigator does not
-        // have would strand the user in an editor that will not close. Ask
-        // first, before any copy is read; when it is not there, the save
-        // simply stands on its own.
-        const reachable = navigation
-          .getState()
-          ?.routeNames?.includes('EventGroupCarry');
-        if (!reachable) return false;
-        // Each copy as it is now, asked how it takes the zone, before the
-        // offer opens: the offer leaves out the copies already right and names
-        // the ones that cannot take it (146a). A copy whose read fails has no
-        // verdict and counts as one to write; the carry reads it again.
-        let zoneVerdicts: Record<string, ZoneCarry> | null = null;
-        if (scope === 'series' && zoneMove && plan.changed.includes('start_zone')) {
-          const today = new Date().toISOString();
-          const verdicts = new Map<string, ZoneCarry>();
-          for (const target of plan.targets) {
-            try {
-              const copy = await getEventById(target.event_id, target.calendar_id);
-              if (copy == null) continue;
-              verdicts.set(
-                carryTargetKey(target),
-                zoneVerdictFor(
-                  zoneMove,
-                  copy,
-                  cals.find((c) => c.id === target.calendar_id),
-                  today,
-                ),
-              );
-            } catch {
-              // No verdict: the carry reads this copy again.
-            }
-          }
-          // Every copy already stands as the series does and nothing else
-          // changed: there is nothing to ask.
-          if (zoneOffer(plan, verdicts).silent) return false;
-          zoneVerdicts = Object.fromEntries(verdicts);
-        }
-        // The event's own zones changed, or it got times of day (3.9a): each
-        // copy as it is now, asked how it takes them, before the question.
-        // Mirrors the desktop.
-        let copyZones: CopyZonesAsked | null = null;
-        if (asksCopyZones(scope, plan, after, zoneMove)) {
-          const question = { repeats, becameSeries };
-          const verdicts = await copyZonesBeforeOffer({
-            plan,
-            after,
-            question,
-            calendarOf: (id) => cals.find((c) => c.id === id),
-            read: getEventById,
-            device: deviceZoneFacts(deviceZoneName(), []),
-          });
-          if (copyZonesOffer(plan, new Map(Object.entries(verdicts)), after).silent) return false;
-          copyZones = { question, verdicts };
-        }
-        // "Nur diesen Termin" (3.9b): what it does to each copy, asked
-        // before the offer opens, so that it names a copy with no occurrence
-        // there once (K11). The slot is where the series' rule put it, so the
-        // series says whether it names a day (`seriesAllDayOf`).
-        // Mirrors the desktop.
-        let occurrences: OccurrenceCopiesAsked | null = null;
-        if (scope === 'occurrence' && occurrenceIso) {
-          const slot = occurrenceIso;
-          occurrences = await occurrenceCopiesBeforeOffer({
-            plan,
-            slot,
-            slotAllDay: await seriesAllDayOf(saved, getEventById),
-            before,
-            after,
-            calendarOf: (id) => cals.find((c) => c.id === id),
-            read: getEventById,
-            rowsOf: async (copy) => (await readSeriesRows(copy, getSeriesRows)).rows,
-            device: deviceZoneFacts(deviceZone, []),
-          });
-          // Every copy's occurrence stands on the zones already and nothing
-          // else changed: there is nothing to ask (3.9c).
-          if (occurrenceOffer(plan, occurrences, after).silent) return false;
-        }
-        // "Diesen und alle folgenden" (3.9d): what it does to each copy from
-        // the cut, asked before the question, so that it names a copy with
-        // no occurrence from there, or whose rule cannot move, once, and the
-        // ones that do not get the zones with their reason. A zone picked for
-        // the tail is asked of each copy from its own cut (K5, K8, K13).
-        // Every other copy is cut all the same, so there is always something
-        // to ask. Mirrors the desktop.
-        let future: FutureCopiesAsked | null = null;
-        if (scope === 'future' && occurrenceIso) {
-          const cutoffIso = occurrenceIso;
-          future = await futureCopiesBeforeOffer({
-            plan,
-            cutoffIso,
-            before,
-            after,
-            repeats,
-            zoneMove,
-            calendarOf: (id) => cals.find((c) => c.id === id),
-            read: getEventById,
-            rowsOf: async (copy) => (await getWholeSeries(copy, false, copy.calendar_id)).rows,
-            today: new Date().toISOString(),
-            device: deviceZoneFacts(deviceZone, []),
-          });
-        }
-        // The question itself, in a native alert, before the carry screen
-        // opens (Toni, 2026-11-30: the question native, the screen only for
-        // the report). No: the save stands on its own, and the editor closes
-        // as it would without a group. Nothing any copy can take: said, and
-        // the same.
-        const question = carryQuestion({
-          plan,
-          offer: carryOfferOf(
-            plan,
-            scope,
-            zoneMove != null,
-            zoneVerdicts,
-            copyZones,
-            after,
-            occurrences,
-            future,
-          ),
-          scope,
-          // A single's or an occurrence's edge without a zone is on the
-          // device's clock (E10), and so is a tail's whose rule was cleared.
-          ...carryZonesNamed({ zoneMove, copyZones, occurrences, future, after }),
-          calendarName: (id) => cals.find((c) => c.id === id)?.name ?? id,
-          t,
-        });
-        if (question.nothingToCarry) {
-          await new Promise<void>((resolve) =>
-            Alert.alert(
-              t('dialogs.eventGroupCarry.title'),
-              question.message,
-              [{ text: t('dialogs.eventGroupCarry.dismiss'), onPress: () => resolve() }],
-              { cancelable: true, onDismiss: () => resolve() },
-            ),
-          );
-          return false;
-        }
-        const carryIt = await askNative(
-          {
-            title: t('dialogs.eventGroupCarry.title'),
-            message: question.message,
-            confirm: t('dialogs.eventGroupCarry.carry'),
-          },
-          t('dialogs.eventGroupCarry.keep'),
-        );
-        if (!carryIt) return false;
-        navigation.replace('EventGroupCarry', {
-          group,
-          anchor,
-          before,
-          after,
-          scope,
-          occurrence: occurrenceIso,
-          // An occurrence edit and a "this and all following" edit both leave
-          // a NEW row behind, outside the group. The copies the carry makes
-          // are outside it too, so they are tied to this one afterwards —
-          // otherwise the appointment the user just made one row would be four
-          // again from that point on.
-          // Not for a row whose id carries `::rid::`: that is a provider-side
-          // override, every group lookup resolves such a row through
-          // `seriesIdOf` to its MASTER, and a member registered under the
-          // composite id could never be matched by anything. The copies' new
-          // rows are still tied to each other.
-          successor:
-            scope === 'series' || seriesIdOf(next) !== next.id
-              ? null
-              : {
-                  calendar_id: next.calendar_id,
-                  event_id: next.id,
-                  title: next.title,
-                  starts_at: next.start,
-                },
-          // A series' zone move goes with the verdicts it was asked of; a
-          // tail's with what its cut does to each copy (3.9d-2).
-          zoneMove: zoneVerdicts || future ? zoneMove : null,
-          zoneVerdicts,
-          copyZones,
-          occurrences,
-          future,
-          followUp,
-        });
-        return true;
-      } catch {
-        // Bookkeeping beside a save that already succeeded; failing it must
-        // not report the save as failed.
-        return false;
-      }
-    },
-    [navigation, t, deviceZone],
-  );
-
 
   const importAsNote =
     imported && importAs ? importIntoSentence(imported, importAs, importCalendarName, t) : null;
@@ -1868,10 +1415,10 @@ export default function EventEditorModal({
   // description it came with, someone else's invitation and the account's own
   // alike. The Signature button still adds one by hand. The block waits for
   // the load, which seeds a description and would wipe it.
-  const fromFile = imported !== null;
+  const isFromFile = imported !== null;
   useEffect(() => {
     if (editing || loading || signatureTakenOut.current || boundSignature === undefined) return;
-    const target = fromFile ? null : boundSignature?.body?.trim() || null;
+    const target = isFromFile ? null : boundSignature?.body?.trim() || null;
     // Read before the update, which React may run twice.
     const mine = autoSignature.current;
     setDescription((prev) => {
@@ -1890,7 +1437,7 @@ export default function EventEditorModal({
       autoSignature.current = target;
       return applySignature(prev, target);
     });
-  }, [editing, calId, boundSignature, loading, fromFile]);
+  }, [editing, calId, boundSignature, loading, isFromFile]);
   // Where the rule is moved from and to, read as the save will write it:
   // "this and all following" from the occurrence's place to the form's start;
   // the whole series — which moves the same way from its own start (decision
@@ -1976,8 +1523,8 @@ export default function EventEditorModal({
         ? { rrule: answer.rrule, refused: null }
         : { rrule: recurrence, refused: answer.reason };
     } catch {
-      // A door into the core that is missing fails the save loudly, in
-      // `tailSeriesFor`; the field keeps showing the rule meanwhile.
+      // A door into the core that is missing fails the save loudly;
+      // the field keeps showing the rule meanwhile.
       return unmoved;
     }
   }, [recurrence, allDay, original, ruleFrame, seriesZone, targetCalendar, seriesEndsByDate]);
@@ -1988,7 +1535,7 @@ export default function EventEditorModal({
   // stand on another clock (a switch leaves the start on one until the save
   // settles it, H8) or on UTC. The field's label names that zone
   // (`seriesEndClockName`). Any other rule — a file's included
-  // (`importedRule`) — keeps the typed day until it is saved (`settledEnd`,
+  // (`importedRule`) — keeps the typed day until it is saved (`settled_end`,
   // 141a), on the zone the save writes. Never the digits of a UTC day for a
   // timed series on a zone (D6): without a frame, the start the rule was
   // noted at, read in the scope's frame (`ruleFrames.noted`), or the stored
@@ -2155,13 +1702,9 @@ export default function EventEditorModal({
       );
     }
   }, []);
-  /** The save again, from the form an answer left, once it has rendered,
-   *  with the consents of the save that asked. */
+  /** The save again, from the form an answer left, once that has rendered. */
   const saveAgain = useCallback(() => {
-    const consent = lastConsentRef.current;
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => void saveRef.current(consent)),
-    );
+    requestAnimationFrame(() => requestAnimationFrame(() => void saveRef.current()));
   }, []);
   /** "Zeitzone nicht ändern" at a save, and "Ja" to "Ohne neue Zeitzone
    *  speichern?" (H9, H10): the start back on the series' zone, the fields
@@ -2174,74 +1717,192 @@ export default function EventEditorModal({
     saveAgain();
   }, [applyZoneApplied, saveAgain]);
 
-  const save = useCallback(async (consent: SaveConsent = {}) => {
-    const acceptsLoss = consent.acceptsLoss === true;
-    lastConsentRef.current = consent;
-    // Whether the user already said yes to "Trotzdem speichern?" for this save.
-    let answered = consent.savesAnyway === true;
-    // The zone the stored series was moved onto here by an answer of the
-    // core, if any, and where the last answer put the start the fields hold
-    // (read before the whole-series branch names its own times).
-    const ruleClock = times.zoneState.ruleClock;
-    const zoneBaseline = times.zoneBaseline;
-    // What the calendar cannot store, asked once in a native alert before
-    // anything is written (Toni, 2026-11-30: "Erinnerung kommt nicht an",
-    // "Serie auf UTC"): `true` where the save stops for the question. A yes
-    // saves again with the consent; a no where the zone was the reason lands
-    // on the zone button. Mirrors the desktop.
-    const askSaveAnyway = async (
-      utcClock: string | null,
-      zoneWaits = false,
-      moveQuestion: SaveQuestion | null = null,
-      changed: readonly CalendarEvent[] = [],
-    ): Promise<boolean> => {
-      if (answered) return false;
-      // An appointment from a file: someone else's invitation set aside, one
-      // the calendar holds already, or a calendar that cannot tell — asked in
-      // the same question (Toni, 2026-11-30). Mirrors the desktop.
-      const importQuestion = imported
-        ? importConfirmation(
-            {
-              events: [imported],
-              rows: [0],
-              into: () => importAs ?? { kind: 'new' },
-              held: importHeld,
-              calendar: importCalendarName,
-              surface: 'editor',
-            },
-            t,
-          )
-        : null;
-      const target = calendars.find((c) => c.id === calId);
-      const rows = keepRemindersAsDefault ? [] : attachedRows(reminders);
-      // The changed occurrences a move brings lose theirs as well.
-      const lost = viewOnly
-        ? remindersLostIn(target, [])
-        : remindersLostIn(target, [{ reminders: rows }], changed);
-      const question = oneQuestion(
-        // Only a new appointment comes from a file, only a stored one moves.
-        importQuestion ?? moveQuestion,
-        saveAnywayQuestion(
-          {
-            calendar: target?.name ?? '',
-            utcClock,
-            lost,
-            placement: placementOffered && !viewOnly,
-            zoneWaits,
-          },
-          t,
-        ),
-      );
-      if (question === null) return false;
-      // What an earlier press said no longer stands once the form got this
-      // far: not left under the form after a No (review round 4). The
-      // desktop clears it at the start of every submit.
+  /** Ask whether the other copies of the appointment follow, and let them; the form stays
+   *  until that is through. Mirrors the desktop. */
+  const carry = useCallback(
+    async (change: ChangeToCarry) => {
+      const asker = shown.current ? beginQuestions(t, i18n.language) : null;
+      if (asker === null) return;
+      const announce = (said: string) => AccessibilityInfo.announceForAccessibility(said);
+      const said = await carryChange(change, t, i18n.language, {
+        asker,
+        begins: () => announce(t('dialogs.eventGroupCarry.carrying')),
+        wait: stepWriteWait,
+      });
+      if (said) announce(said);
+    },
+    [t, i18n.language],
+  );
+  /**
+   * Save the form at the times and in the zones its checks named. The core asks what there
+   * is to ask, writes, and says what became of it (`host_core::event_edit`); then the other
+   * copies of the appointment may follow, and its guests get their file. Mirrors the desktop.
+   */
+  const saveForm = useCallback(
+    async (when: EditedTimes) => {
+      const asker = beginQuestions(t, i18n.language);
+      if (asker === null) return;
+      const announce = (said: string) => AccessibilityInfo.announceForAccessibility(said);
       setError(null);
-      const yes = await askNative(question, t('dialogs.confirm.cancel'));
-      if (yes) void saveRef.current({ ...lastConsentRef.current, savesAnyway: true });
-      else if (question.zone) afterZoneDialog(startZoneButtonRef, null);
-      return true;
-    };
+      setSaving(true);
+      try {
+        const isOverride = original !== null && isProviderOverride(original);
+        const slot = isOverride ? occurrenceIsoOf(original) : (occurrence ?? null);
+        const isOfSeries = slot !== null && editScope !== 'occurrence';
+        const isOneOccurrence = slot !== null && !isOfSeries;
+        const linked = linkedRef.current;
+        const typed = { location, description };
+        const texts = original && isOfSeries ? typedForSeries(typed, original, linked) : typed;
+        // This editor loads the series of an occurrence: what it shows is the row at its slot.
+        const row =
+          original && slot !== null && !isOverride ? occurrenceBefore(original, slot) : original;
+        const inAperio = privateRows(reminders);
+        const { calendarRefuses, start } = view;
+        const event: EventInEditor = {
+          opened: row && {
+            shown: openedWithLink(row, isOneOccurrence ? linked.shown : linked.series),
+            occurrence: slot,
+            series:
+              original && isOfSeries && !isOverride
+                ? openedWithLink(original, linked.series)
+                : null,
+            scope: slot === null ? 'series' : editScope,
+          },
+          edited: {
+            ...when,
+            calendar_id: calId,
+            title,
+            location: texts.location,
+            description: texts.description,
+            all_day: allDay,
+            typed_in: zoneOfField(fields.startClock),
+            repeat: editedRepeat({
+              rrule: recurrence,
+              exceptions: times.exceptions,
+              ruleClock: times.zoneState.ruleClock,
+              zoneAnswer,
+              zoneBaseline: times.zoneBaseline,
+              setAt: ruleSetAtHere,
+              ruleSetAt,
+            }),
+            color_label: colorLabel || null,
+            // Untouched they are its calendar's defaults, and stay those.
+            reminders: keepRemindersAsDefault ? [] : attachedRows(reminders),
+            attendees,
+            notify: notifyAttendees,
+            by_file: invitesByFile,
+          },
+          use_calendar_defaults: !editing && !remindersTouchedRef.current,
+          // Nobody chose anything where the stored ones never came into the form.
+          private_reminders: privateLandedRef.current || inAperio.length > 0 ? inAperio : null,
+          on_utc: calendarRefuses ? { zone: calendarRefuses, waits: start.wait !== null } : null,
+          from_file: imported && fromFile(imported, importAs, importHeld),
+        };
+        let choosesZone = false;
+        const asks: Asker = {
+          async ask(question) {
+            // Left while it was read: nobody is there to answer.
+            if (!shown.current) return null;
+            const choice = await asker.ask(question);
+            const isForZone = question.id === SAVE_QUESTION && event.on_utc?.waits === false;
+            choosesZone = choice === null && isForZone;
+            return choice;
+          },
+          done: asker.done,
+        };
+        const reading = {
+          title: t('dialogs.stepWrite.title'),
+          body: t('dialogs.stepWrite.reading'),
+        };
+        const told = await saveEvent(event, t, i18n.language, asks, {
+          read: (call) => waitForRead(reading, call),
+          write: stepWriteWait,
+        });
+        if (told === null) {
+          // No: where the zone was a reason, its button is the way to choose another one.
+          if (choosesZone) afterZoneDialog(startZoneButtonRef, null);
+          return;
+        }
+        const { said, stands, answer } = told;
+        const written = answer?.written ?? null;
+        const mayStand = answer?.may_stand === true;
+        // One from a file that may stand is not offered again by its list.
+        if (importToken != null && importIndex != null && (stands !== 'nothing' || mayStand)) {
+          markImportedFromEditor(importToken, importIndex, mayStand);
+        }
+        if (stands === 'nothing') {
+          if (shown.current) setError(said);
+          announce(t('mobile.error', { message: said }));
+          return;
+        }
+        void rememberInvitationWay();
+        const goOn = async () => {
+          if (answer?.carry) await carry(answer.carry);
+          let offered = original;
+          if (original?.invites_by_file && written?.part === 'of_its_own') {
+            // A local calendar's file is made from this row: the series with its gap.
+            const { calendar_id } = original;
+            const now = getEventById(seriesIdOf(original), calendar_id).catch(() => null);
+            offered = (await now) ?? original;
+          }
+          if (!offerInvitation(written && sendsAfter(written, offered))) navigation.goBack();
+        };
+        if (!answer?.notice) {
+          announce(said);
+          await goOn();
+        } else if (!shown.current) {
+          // No screen is there to read it on, and nothing opens after somebody has gone.
+          announce(said);
+        } else {
+          leavingNotice.current = false;
+          setSplitNotice({ sentence: said, proceed: goOn });
+        }
+      } finally {
+        // Also where it threw before anything was asked.
+        asker.done();
+        setSaving(false);
+      }
+    },
+    [
+      t,
+      i18n.language,
+      original,
+      occurrence,
+      editScope,
+      location,
+      description,
+      reminders,
+      view,
+      calId,
+      title,
+      allDay,
+      fields,
+      recurrence,
+      times.exceptions,
+      times.zoneState,
+      times.zoneBaseline,
+      zoneAnswer,
+      ruleSetAtHere,
+      ruleSetAt,
+      colorLabel,
+      keepRemindersAsDefault,
+      attendees,
+      notifyAttendees,
+      invitesByFile,
+      editing,
+      imported,
+      importAs,
+      importHeld,
+      importToken,
+      importIndex,
+      rememberInvitationWay,
+      carry,
+      offerInvitation,
+      navigation,
+    ],
+  );
+
+  const save = useCallback(async () => {
     // 135a: without its series, "this and all following" has no clock to
     // stand its fields on, so nothing is written. First, before the title:
     // nothing was loaded, so the title is empty too, and asking for it would
@@ -2252,118 +1913,18 @@ export default function EventEditorModal({
       AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
       return;
     }
-    // The rows marked "only in Aperio" never go to the provider; they are
-    // written to Aperio's own store after the save, against whatever id the
-    // appointment ends up with. The signature travels with them so the row can
-    // find its event again after the provider remints the id.
-    // `keepRemindersAsDefault` is about the CALENDAR's defaults, which are
-    // attached rows by construction. A private row was never a default — it
-    // came out of the store — so the gate must not empty it, or an unrelated
-    // save would delete the user's private reminder here and on every device.
-    const privateReminders = privateRows(reminders);
-    // An emptied list is still written when there WAS a row — that is the
-    // record of the decision. A failure never fails the save: the appointment
-    // is already stored, and a lost private reminder is worth less than an
-    // error the user cannot act on.
-    //
-    // `oldKeyLivesOn` is for a save that leaves the event the editor opened
-    // where it was: an occurrence written into its series. Its row is that event's
-    // and stays; only a save of the SAME event under another key clears the old one
-    // (`privateReminderWrites`). Mirrors the desktop EventDialog.
-    const savePrivate = async (
-      saved: CalendarEvent,
-      { oldKeyLivesOn = false }: { oldKeyLivesOn?: boolean } = {},
-    ) => {
-      const seed = privateSeedRef.current;
-      const hadSomethingToLose = seed.reminders.length > 0 && seed.landed;
-      if (privateReminders.length === 0 && !hadSomethingToLose) return;
-      const seriesId = seriesIdOf(saved);
-      // The SIGNATURE has to describe the event the row is keyed by. A save
-      // of one occurrence describes that, not the series the row names — so
-      // only a save of the series itself refreshes it; otherwise whatever was
-      // stored stands.
-      const describesTheKeyedEvent = saved.id === seriesId;
-      const oldEvent = original ? seriesIdOf(original) : null;
-      const writes = privateReminderWrites({
-        to: {
-          calendar_id: saved.calendar_id,
-          event_id: seriesId,
-          reminders: privateReminders,
-          title: describesTheKeyedEvent ? saved.title : seed.title || saved.title,
-          starts_at: describesTheKeyedEvent ? saved.start : seed.startsAt || saved.start,
-        },
-        from:
-          !oldKeyLivesOn &&
-          seed.landed &&
-          seed.hadRow &&
-          original != null &&
-          oldEvent != null
-            ? { calendar_id: original.calendar_id, event_id: oldEvent }
-            : null,
-      });
-      for (const write of writes) {
-        await setEventLocalReminders(write).catch(() => undefined);
-      }
-    };
-    // A form shown as received writes only what Aperio keeps itself (and, for
-    // a locked invitation, its own reminders), none of the fields: so none of
-    // them is checked. A title the provider left empty, as on a free/busy
-    // share, must not stop a reminder being set. Mirrors the desktop.
+    // Shown as received, only what Aperio keeps itself is written, and the reminders of
+    // someone else's invitation: no field is checked. A title its provider left empty, as on
+    // a free/busy share, must not stop a reminder being set. Mirrors the desktop.
     if (asReceived && original != null) {
-      // A locked invitation writes its own reminders to the calendar.
-      if (locked && (await askSaveAnyway(null))) return;
-      setError(null);
-      setSaving(true);
-      try {
-        // 77a: a locked invitation writes its own reminders and nothing else.
-        // The row goes back as the provider has it, so no form value — and no
-        // re-stamped rule or re-trimmed text — can reach the wire, and the
-        // adapter decides against the server's copy whether anything is sent.
-        let saved: CalendarEvent | null = null;
-        if (locked) {
-          // It waits as your answer does, which may be waiting still.
-          saved = await updateEvent(
-            {
-              ...original,
-              reminders: keepRemindersAsDefault ? [] : attachedRows(reminders),
-              send_invitations: false,
-            },
-            original.calendar_id,
-            { before: original },
-          );
-        }
-        await savePrivate(original);
-        // The colour only when it was changed, and under the row's own id: a
-        // single change of a series wears its own (colours are looked up by
-        // exact id), and a save that only added a reminder must not clear
-        // the series' colour. No colour is null, never an empty id.
-        const colorNow = colorLabel || null;
-        if (colorNow !== (original.color_label ?? null)) {
-          await setEventColor(original.id, original.calendar_id, colorNow);
-        }
-        const said = t('dialogs.event.updated', { title: original.title });
-        AccessibilityInfo.announceForAccessibility(await withWaiting(said, [saved], t));
-        navigation.goBack();
-      } catch (err) {
-        const message = eventWriteErrorMessage(err, t);
-        setError(message);
-        AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
-      } finally {
-        setSaving(false);
-      }
+      const { start, end, tzid, end_tzid } = original;
+      await saveForm({ start, end, tzid, end_tzid });
       return;
     }
-    const trimmedTitle = title.trim();
-    if (trimmedTitle.length === 0) {
+    if (title.trim().length === 0) {
       showSaid(setError, t('dialogs.event.titleRequired'));
       return;
     }
-    const texts =
-      original && isOccurrence && editScope !== 'occurrence'
-        ? typedForSeries({ location, description }, original, linkedRef.current)
-        : { location, description };
-    const typedLocation = texts.location.trim() || null;
-    const typedDescription = texts.description.trim() || null;
     if (calId.trim().length === 0) {
       showSaid(setError, t('dialogs.event.calendarRequired'));
       return;
@@ -2435,7 +1996,6 @@ export default function EventEditorModal({
     // zones to write. An answer, or the start put back on the series' zone,
     // applies, and the save starts again from the form it leaves. Nothing is
     // written before. Mirrors the desktop.
-    let savedZones: SavedZones;
     const step = zoneSaveStep(
       zoneFormWith(),
       zoneChangesOf({
@@ -2527,1248 +2087,37 @@ export default function EventEditorModal({
         saveAgain();
         return;
       case 'write':
-        savedZones = step.saved;
-        break;
-    }
-    const cal = calendars.find((c) => c.id === calId);
-    // Invitations only go out when the target calendar advertises RFC-6638
-    // scheduling (a local calendar, an iCal feed, or a CalDAV/iCloud account
-    // whose scheduling probe failed all report supports_scheduling=false) AND
-    // there is someone to tell AND the toggle is on. Mirrors the desktop.
-    // Only the organizer notifies anyone (decision 70a), removed invitees may
-    // still be told (74a), and a provider that always notifies does so
-    // (76a): `attendeeNotice`, the rule the desktop shares. The host applies
-    // it again before it writes.
-    const sendInvitations = sendsInvitationsFor(
-      attendeeNotice({ calendar: cal, attendees, original: noticeOriginal, byFile: invitesByFile }),
-      notifyAttendees,
-    );
-    // Into another calendar the appointment is written anew, and does not
-    // carry everything the old one has: read first, and asked with the rest
-    // (Toni, 2026-12-22). The series is read from its provider, whose original
-    // is deleted afterwards. So is the new part of a series that is cut, with
-    // the occurrences after the cut changed on their own (S9). Mirrors the
-    // desktop.
-    const readCalendar = calendars.find((c) => c.id === original?.calendar_id);
-    const elsewhere = calId !== original?.calendar_id;
-    const cuts = isOccurrence && editScope === 'this_and_future';
-    const move: SavedMoveForm | null =
-      editing && original != null && (elsewhere || cuts)
-        ? {
-            scope: isOccurrence ? editScope : null,
-            occurrenceIso: isOccurrence ? occurrence : null,
-            rrule: recurrence,
-            ruleSetAt: ruleSetAtHere,
-            zoneAnswered: zoneAnswer !== null,
-            // Read against the series: the fields can hold one occurrence.
-            timesStand: timesStand(original, {
-              ...(isOccurrence && occurrence != null
-                ? occurrenceEditTimes({
-                    series: original,
-                    original,
-                    slot: occurrence,
-                    baseline: zoneBaseline,
-                    edited: { start, end },
-                    allDay,
-                    startClock: fields.startClock,
-                  })
-                : { start, end }),
-              all_day: allDay,
-              tzid: savedZones.tzid,
-              end_tzid: savedZones.end_tzid,
-            }),
-            elsewhere,
-            byFile: invitesByFile,
-            sendInvitations,
-            source: readCalendar,
-            target: cal,
-          }
-        : null;
-    // The yes answers the save it was asked about: the fields stay editable for
-    // a moment while the series is read.
-    let moved = consent.moved ?? null;
-    if (moved && (!move || moved.key !== savedMoveKey(move))) {
-      moved = null;
-      answered = false;
-    }
-    if (moved === null && original != null && move) {
-      setError(null);
-      setSaving(true);
-      try {
-        moved = await waitForRead(
-          { title: t('dialogs.stepWrite.title'), body: t('dialogs.stepWrite.reading') },
-          () => prepareSavedMove(original, move, { getEventById, getWholeSeries }),
-        );
-      } catch (err) {
-        // Nothing was written: the form stays.
-        const message =
-          err instanceof SeriesNotLoadedError
-            ? t('dialogs.event.seriesLoadFailed', { title: original.title })
-            : eventWriteErrorMessage(err, t);
-        if (shown.current) setError(message);
-        AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
-        return;
-      } finally {
-        setSaving(false);
-      }
-      // The editor is gone: nothing asks there any more.
-      if (!shown.current) return;
-      lastConsentRef.current = { ...consent, moved };
-    }
-    const moveQuestion =
-      moved &&
-      savedMoveQuestion(moved, { calendar: cal?.name ?? '', source: readCalendar }, t);
-    // Before anything is written: the remembered invitation way below is
-    // a write too.
-    // The start's picker may wait for the save (138a): then "Abbrechen"
-    // does not land on it, and the question says what helps (R3).
-    const waits = view.start.wait !== null;
-    if (await askSaveAnyway(view.calendarRefuses, waits, moveQuestion, moved?.changed)) return;
-    // The event carries the chosen label itself: the core gives it to a calendar
-    // that stores colours, and keeps it on this device for any other.
-    const colorToSend = colorLabel || null;
-    // The way taken here is the one the calendar's next meeting opens with
-    // (E6).
-    void rememberInvitationWay();
-    // Reminders for the wire: while `keepRemindersAsDefault` holds, the rows on
-    // screen came from the CALENDAR default and were never touched — sending
-    // them would promote the default into a per-event VALARM that then lives on
-    // independently of it. Send `[]` instead (same rule as the desktop).
-    const remindersForWire = keepRemindersAsDefault ? [] : attachedRows(reminders);
-    // Keep the series' EXDATE exceptions when editing, and write the zones
-    // the core names (`SavedZones`): the stored ones as they are written
-    // while untouched (3a), the device's for something new (E1), a single's
-    // after its repeat is switched on or off (E6, H2). An imported
-    // appointment keeps the file's gaps and zones, as an event edited here
-    // keeps its own (136a, F4). `original` is the row this save writes over:
-    // the event, or the series an occurrence belongs to. A rule that is no
-    // stored series' own — a file's included, whose end was read once as a
-    // day (`importedRule`) — holds its end as the typed day until here:
-    // spelled through that day on the facts saved (141a, D3), the start
-    // saved and the zone saved. Mirrors the desktop.
-    const seriesToSend = savedSeries(
-      storedRule
-        ? recurrence
-        : settledEnd(recurrence, { start, allDay, tzid: savedZones.tzid }),
-      times.exceptions ??
-        ((original && withReadExceptions(original, moved))?.recurrence ?? imported?.recurrence)
-          ?.exceptions,
-      { tzid: savedZones.tzid, end_tzid: savedZones.end_tzid },
-    );
-    setError(null);
-    setSaving(true);
-    // Only the series' own write asks (decisions 246, 247): a split's cut
-    // refused the same way shows the sentence, because saying yes there would
-    // write the new series a second time. Mirrors the desktop.
-    let lossAskable = false;
-    let sentSave: string | null = null;
-    let consentSent = false;
-    try {
-      // What "only this occurrence" does to the series it belongs to: write
-      // the occurrence itself where the provider can hold an exception, carve
-      // it out where it cannot (decision 79b, the rule the desktop shares).
-      // The slot travels beside the row here: this editor opens the SERIES
-      // MASTER, so the row alone says nothing about which occurrence is meant.
-      const occurrenceWriteKind =
-        editing && original != null
-          ? occurrenceWrite({
-              row: original,
-              occurrence,
-              calendar: calendars.find((c) => c.id === original.calendar_id),
-              scope: editScope,
-              // An occurrence that also changes calendar leaves its series: the
-              // series stays where it is. Mirrors the desktop EventDialog.
-              destination: calId !== original.calendar_id ? 'another-calendar' : 'in-series',
-            })
-          : ({ kind: 'series' } as const);
-      if (editing && original != null && occurrenceWriteKind.kind === 'in-place') {
-        // The occurrence stays IN its series: the exception the provider
-        // already holds, or the one this save creates. Its zones, as carved
-        // out below: the core's (T9). Mirrors the desktop.
-        const occurrenceZones = { tzid: savedZones.tzid, end_tzid: savedZones.end_tzid };
-        const overrideRow: CalendarEvent = {
-          ...original,
-          id: occurrenceWriteKind.id,
-          title: trimmedTitle,
-          calendar_id: calId,
-          start,
-          end,
-          all_day: allDay,
-          location: typedLocation,
-          description: typedDescription,
-          // An override is one instance and owns no rule. Its zones are the
-          // core's (`SavedZones`): the row's as read while untouched, the
-          // series' on an expanded slot (`original` is the series then) and
-          // its own on an exception (T9), else the ones picked.
-          recurrence: null,
-          ...occurrenceZones,
-          ...colourSent(original, colorToSend),
-          reminders: remindersForWire,
-          attendees,
-          send_invitations: sendInvitations,
-          invites_by_file: invitesByFile,
-        };
-        // What comes back is normally the override itself. Exchange may instead
-        // detach it as a single of its own, when it will not move an exception
-        // past a neighbouring occurrence, so the carry follows the row that
-        // came back. The private reminders stay on the series, where an
-        // override's belong: keyed by the single, the save would empty the
-        // series' own row. It can wait for its provider as a whole event does.
-        // Mirrors the desktop EventDialog.
-        const updated = await updateEvent(overrideRow, original.calendar_id, {
-          before: openedWithLink(original, linkedRef.current.shown),
-        });
-        // The occurrence stays in its series: the series keeps its key.
-        await savePrivate(overrideRow, { oldKeyLivesOn: true });
-        const kept = detachedOccurrenceKeptSentence(
-          updated,
-          (id) => calendars.find((c) => c.id === id)?.name,
-          t,
-        );
-        // The other copies have a series each, so carrying this means carving
-        // the same occurrence out of them — not updating a row. The "before"
-        // is the OCCURRENCE, and the slot the one `occurrenceWrite` resolved:
-        // this editor opens the series master for an occurrence the provider
-        // does not hold yet, and with the master's start as "before" every
-        // occurrence edit looked like a move of the whole series — accepting
-        // the carry moved every copy's series (review of #90). As the
-        // carve-out branch below.
-        // One occurrence of a series invited by file, changed: the guests
-        // hear of it by an update of the series, whose file carries the
-        // changed occurrence (stage 7), after the carry question or alone. A
-        // guest taken off it gets its cancellation first, and a series
-        // without it in the update. Nothing where the change left the series
-        // (an occurrence Exchange detached is a meeting of its own). The
-        // zones the save wrote count against the row's (E14). Mirrors the
-        // desktop.
-        const { before: occurrenceRow, followUp } = occurrenceInPlaceFollowUp({
-          original,
-          slot: occurrenceWriteKind.occurrence,
-          landed: updated,
-          written: occurrenceZones,
-        });
-        const goOn = async () => {
-          const carries = await offerToCarry(
-            occurrenceRow,
-            updated,
-            'occurrence',
-            occurrenceWriteKind.occurrence,
-            overrideRow,
-            null,
-            followUp,
-          );
-          if (!carries && !offerInvitation(followUp)) navigation.goBack();
-        };
-        if (kept == null) {
-          const said = t('dialogs.event.occurrenceUpdated', { title: trimmedTitle });
-          AccessibilityInfo.announceForAccessibility(await withWaiting(said, [updated], t));
-          await goOn();
-        } else if (!shown.current) {
-          AccessibilityInfo.announceForAccessibility(kept);
-        } else {
-          // As below: the save stands, and what stayed behind is said first.
-          setSplitNotice({ sentence: kept, proceed: goOn });
-        }
-        return;
-      }
-      if (editing && original != null && occurrenceWriteKind.kind === 'carve-out') {
-        // The provider cannot keep a changed occurrence inside its series, so
-        // the occurrence leaves it for an event of its own. Mirrors the desktop.
-        const created = await detachOccurrence({
-          calendar_id: original.calendar_id,
-          series: occurrenceWriteKind.seriesId,
-          occurrence: occurrenceWriteKind.occurrence,
-          event: {
-            calendar_id: calId,
-            title: trimmedTitle,
-            description: typedDescription,
-            location: typedLocation,
-            start,
-            end,
-            all_day: allDay,
-            recurrence: null,
-            // The event keeps the zones the occurrence stood on, or the ones
-            // picked: the core's (E6, T9).
-            tzid: savedZones.tzid,
-            end_tzid: savedZones.end_tzid,
-            ...colourSent(original, colorToSend),
-            reminders: remindersForWire,
-            sound: null,
-            attendees,
-            send_invitations: sendInvitations,
-            invites_by_file: invitesByFile,
-            // The occurrence's organizer, so it never becomes an invitee of
-            // the event (decision 72a).
-            ...organizerOf(original),
-            may_wait: true,
-          },
-          // A list nobody could read is no choice.
-          private_reminders:
-            privateSeedRef.current.landed || privateReminders.length > 0
-              ? privateReminders
-              : null,
-        });
-        const kept = detachedOccurrenceKeptSentence(
-          created,
-          (id) => calendars.find((c) => c.id === id)?.name,
-          t,
-        );
-        // The other copies have a series each, so carrying this means carving
-        // the same occurrence out of them — not updating a row. An override
-        // the provider already keeps (moved here to another calendar) is its
-        // own "before"; the slot's time would offer a move the user never made.
-        // A series invited by file: its guests hear of the gap by an update
-        // of the series, then of the occurrence by an invitation to the
-        // appointment that now stands for it (review round 6). Mirrors the
-        // desktop.
-        // A series its provider invites to still leaves the new appointment
-        // to invite, where it went to a calendar that sends by file (review
-        // round 7).
-        // The series as it stands now, with its gap: `original` was read
-        // before it, and a local calendar's file is made from the row offered
-        // (review round 7).
-        // Where its slot is still in the series, there is no gap to tell of.
-        const seriesNow =
-          original.invites_by_file === true &&
-          original.attendees.length > 0 &&
-          leavesItsSeries(created)
-            ? ((await getEventById(seriesIdOf(original), original.calendar_id).catch(
-                () => null,
-              )) ?? original)
-            : null;
-        const carvedFollowUp: InvitationFollowUp | null = seriesNow
-          ? { event: seriesNow, offer: 'update', then: sendsAfterSave(created, null) }
-          : sendsAfterSave(created, null);
-        const goOn = async () => {
-          const carries = await offerToCarry(
-            isProviderOverride(original)
-              ? original
-              : occurrenceBefore(original, occurrenceWriteKind.occurrence),
-            created,
-            'occurrence',
-            occurrenceWriteKind.occurrence,
-            // The zones it was written with, as the in-place branch hands
-            // them over (3.9c). Mirrors the desktop.
-            { ...created, tzid: savedZones.tzid, end_tzid: savedZones.end_tzid },
-            null,
-            carvedFollowUp,
-          );
-          if (!carries && !offerInvitation(carvedFollowUp)) navigation.goBack();
-        };
-        if (kept == null) {
-          const said = t('dialogs.event.occurrenceUpdated', { title: trimmedTitle });
-          AccessibilityInfo.announceForAccessibility(await withWaiting(said, [created], t));
-          await goOn();
-        } else if (!shown.current) {
-          AccessibilityInfo.announceForAccessibility(kept);
-        } else {
-          // The save stands: what stayed behind is said first, as after a move
-          // whose original is still there (277). Mirrors the desktop.
-          setSplitNotice({ sentence: kept, proceed: goOn });
-        }
-        return;
-      }
-      // "This and all following" where nothing comes before: the whole series
-      // from here, written in place by the series branch below (decision 118).
-      let wholeFromCut: CalendarEvent | null = null;
-      // Its plan and its cut, for what it repeats by from there, and the
-      // series from the cut moved onto the clock picked for it with its plan
-      // (K8; `undefined` where the rule's clock did not change).
-      let wholeCut: {
-        plan: WholeSeriesPlan;
-        occIso: string;
-        answered: { series: CalendarEvent; plan: WholeSeriesPlan } | undefined;
-      } | null = null;
-      // A split's new series, and the whole series rewritten from its first
-      // occurrence, write the zones the core names (`SavedZones`): a zone
-      // picked here (K8), else the series' while it keeps its kind, where its
-      // calendar keeps zones (none where it keeps none), none all-day, and
-      // where it gets a time of day the default the core gives there (E1),
-      // also without a repeat. Its rule, its bound and its exceptions are
-      // computed on the series' zone, on the clock an answer moved the tail
-      // onto (`answeredTail`), and on that default where it gets a time of
-      // day. Mirrors the desktop (2g-2c).
-      const tailZones = { tzid: savedZones.tzid, end_tzid: savedZones.end_tzid };
-      // The recurrence "this and all following" writes, with the rule the
-      // repeat field shows (decision 197), moved to the start actually written:
-      // the series' own read against `opened` (in `tailSeriesFor`), the
-      // user's from the start they set it at. A rule that cannot move with the
-      // date or time is said in words, before anything is written (decision
-      // 193). Mirrors the desktop, also where a series rewritten whole from
-      // its first occurrence keeps its own clock's time.
-      const tailSeriesForEdit = (
-        args: Omit<
-          Parameters<typeof tailSeriesFor>[0],
-          'opened' | 'rule' | 'whole' | 'endsByDate' | 'intoAnotherCalendar'
-        >,
-        opened: string,
-        own: {
-          from: string;
-          /** The start the user set the rule at, in the frame this save
-           *  writes; `ruleSetAtHere` where not given. */
-          setAt?: string | null;
-          refused: 'thisAndFuture' | 'series';
-          whole?: boolean;
-          /** The zone the core names for a series that gets a time of day
-           *  here (`SavedZones`), where it names one. */
-          zone?: string | null;
-        },
-      ) => {
-        try {
-          const openedRule = original?.recurrence?.rrule ?? null;
-          let rule = recurrence;
-          const setAt = own.setAt === undefined ? ruleSetAtHere : own.setAt;
-          const set = setAt !== null || rule !== openedRule;
-          if (set && rule) {
-            // The user's rule names the days the field showed: it moves from
-            // the start it was set at — as it would have been written — to the
-            // start written now, as the field showed it. Mirrors the desktop.
-            const moved = movedTailRule({
-              rrule: rule,
-              series: {
-                tzid: seriesZone,
-                all_day: args.master.all_day,
-                endsByDate: seriesEndsByDate,
-              },
-              from: setAt ?? own.from,
-              opened: setAt ?? opened,
-              tail: args.tail,
-              calendar: targetCalendar,
-              zone: own.zone,
-            });
-            if (moved.outcome === 'refused') {
-              throw new TailShiftRefusedError(moved.reason);
-            }
-            rule = moved.rrule;
-          }
-          return tailSeriesFor({
-            ...args,
-            opened,
-            rule: { form: rule, opened: openedRule, touched: set },
-            whole: own.whole,
-            // A series that gets a time of day here starts on the zone the
-            // core names, or the one the target calendar can store (22a).
-            calendar: targetCalendar,
-            zone: own.zone,
-            endsByDate: seriesEndsByDate,
-            intoAnotherCalendar: original != null && calId !== original.calendar_id,
-          });
-        } catch (err) {
-          if (err instanceof TailShiftRefusedError) {
-            throw new Error(
-              t(
-                own.refused === 'series'
-                  ? 'dialogs.event.seriesShiftRefused'
-                  : 'dialogs.event.thisAndFutureShiftRefused',
-                {
-                  title: original?.title ?? title,
-                  reason: t(`dialogs.moveScope.refusal.${err.reason}`),
-                },
-              ),
-            );
-          }
-          throw err;
-        }
-      };
-      if (
-        editing &&
-        original != null &&
-        isOccurrence &&
-        occurrence != null &&
-        editScope === 'this_and_future' &&
-        original.recurrence?.rrule
-      ) {
-        // "This and all following": split the series at this occurrence. The
-        // arithmetic — the COUNT the tail keeps, the EXDATEs that travel with
-        // it, the series' zone it splits on — lives in `planSeriesSplit`; the
-        // order and the undo in the core (`splitSeries`). See
-        // shared/seriesSplit.ts for why each of those details decides whether
-        // the two halves line up. An occurrence of a series without a rule never gets here: it
-        // is refused before (H15).
-        // The loaded `original` IS the master (getEventById resolves the
-        // series), so its start anchors the occurrence count.
-        // With the rows the provider keeps for single occurrences: one changed
-        // elsewhere is listed among the master's exceptions, and only its own
-        // row says it is still there (decision 125). Mirrors the desktop.
-        // Going to another calendar whole, the series was read before the
-        // question.
-        const master = withReadExceptions(original, moved);
-        const cutRows =
-          moved?.whole?.rows ?? (await readSeriesRows(original, getSeriesRows)).rows;
-        const plan = planSeriesSplit(master, occurrence, cutRows);
-        if (plan == null) {
-          throw new Error(t('dialogs.event.thisAndFutureLoadFailed', { title }));
-        }
-        // A zone picked here (K8): the tail is written as a series of its
-        // own that begins at the cut, moved onto the clock the answers chose
-        // as a whole series is (95a), with only its own deletions and rows;
-        // the head is still cut by the split's own plan. Nothing where the
-        // rule's clock did not change. A tail that cannot be planned on its
-        // new clock is refused before anything is written, as a split that
-        // cannot be planned is. Mirrors the desktop.
-        let answered: { series: CalendarEvent; plan: WholeSeriesPlan } | undefined;
-        try {
-          answered = answeredTail({
-            master,
-            plan,
-            cutoffIso: occurrence,
-            rows: cutRows,
-            answer: zoneAnswer,
-            ruleClock,
-            endsByDate: seriesEndsByDate,
-          });
-        } catch {
-          throw new Error(t('dialogs.event.thisAndFutureLoadFailed', { title }));
-        }
-        if (plan.kind === 'whole') {
-          wholeFromCut = seriesFromCut(master, plan, occurrence);
-          wholeCut = { plan, occIso: occurrence, answered };
-        } else {
-          // What the repeat field shows — the series' own pattern from here
-          // on, moved with a new date, or what the user set there — the zone;
-          // and the deleted occurrences, carried along with the edit by their
-          // place or their day (decisions 152, 188, 189, 197; the core's
-          // rule, see `tailSeriesFor`). Decided before anything is
-          // written, so a failure — a native library older than the door
-          // included — changes nothing. On a picked clock the tail is that
-          // series of its own, rewritten from its start as a whole series is
-          // (198, K8). Mirrors the desktop.
-          const tailSeries = {
-            ...(answered
-              ? tailSeriesForEdit(
-                  {
-                    master: answered.series,
-                    cutoffIso: answered.series.start,
-                    plan: answered.plan,
-                    tail: { start, all_day: allDay },
-                  },
-                  answered.series.start,
-                  {
-                    from: answered.series.start,
-                    refused: 'thisAndFuture',
-                    whole: true,
-                    zone: tailZones.tzid,
-                  },
-                )
-              : tailSeriesForEdit(
-                  {
-                    master,
-                    cutoffIso: occurrence,
-                    plan,
-                    tail: { start, all_day: allDay },
-                  },
-                  occurrence,
-                  {
-                    from: occurrence,
-                    refused: 'thisAndFuture',
-                    zone: tailZones.tzid,
-                  },
-                )),
-            ...tailZones,
-          };
-          const { headRule } = plan;
-          const outcome = await stepWriteWait(
-            createsInSteps(
-              calendars.find((c) => c.id === calId),
-              tailSeries.recurrence,
-              moved?.changed,
-            ),
-            () =>
-              splitSeries({
-                // What the old part stays, and what it is made from: with the
-                // link of a meeting made here.
-                opened: openedWithLink(original, linkedRef.current.series),
-                head_rule: headRule,
-                kept: moved?.whole?.kept,
-                cut_at: occurrence,
-                // The guests of the old part hear that it ends early as its way
-                // tells them, or they keep the old occurrences AND get the new
-                // invitation (review round 2, finding 12). Mirrors the desktop.
-                tells: sendsInvitationsFor(
-                  attendeeNotice({
-                    calendar: cal,
-                    attendees: original.attendees ?? [],
-                    original,
-                    byFile: original.invites_by_file === true,
-                  }),
-                  invitesByFile && original.invites_by_file !== true ? true : notifyAttendees,
-                ),
-                tail: {
-                  may_wait: true,
-                  calendar_id: calId,
-                  title: trimmedTitle,
-                  description: typedDescription,
-                  location: typedLocation,
-                  start,
-                  end,
-                  all_day: allDay,
-                  ...tailSeries,
-                  ...colourSent(original, colorToSend),
-                  reminders: remindersForWire,
-                  sound: null,
-                  attendees,
-                  send_invitations: sendInvitations,
-                  invites_by_file: invitesByFile,
-                  ...organizerOf(original),
-                  ...changedOccurrencesOf(moved?.changed ?? []),
-                },
-                // The new part is a continuation of the same appointment.
-                private_reminders:
-                  privateSeedRef.current.landed || privateReminders.length > 0
-                    ? privateReminders
-                    : null,
-              }),
-          );
-          const said = splitSaid(
-            outcome,
-            {
-              title: trimmedTitle,
-              cutoffIso: occurrence,
-              invited: sendInvitations,
-              language: i18n.language,
-            },
-            t,
-          );
-          if (said.kind === 'close') throw new CloseOnlyNotice(said.notice);
-          if (said.kind === 'failed') {
-            throw said.sentence ? new Error(said.sentence) : said.failure;
-          }
-          const created = said.tail;
-          // The other copies have a series each, so carrying this means splitting
-          // theirs at the same point — not updating a row. A tail moved onto a
-          // clock picked for it carries the clock (K5, K8): each copy is asked
-          // of the core how it takes it from its own cut, as a series' copy is
-          // (143a), and a single gets your own move (K13). A zone changed
-          // without an answer was never asked of the core and still offers no
-          // carry (137a): the carry would write start and end without zone and
-          // rule. One without a zone only because its calendar keeps none was
-          // never picked, and carries as before. Mirrors the desktop.
-          const tailAsSaved = { ...tailSeries, start, end, all_day: allDay };
-          const zoneMove =
-            answered === undefined
-              ? null
-              : tailZoneMove({
-                  master: original,
-                  plan,
-                  cutoffIso: occurrence,
-                  saved: tailAsSaved,
-                  answer: zoneAnswer,
-                });
-          const zoneUnasked =
-            answered !== undefined && seriesZoneChanged(original, tailAsSaved) && zoneMove === null;
-          const goOn = async () => {
-            if (
-              !zoneUnasked &&
-              await offerToCarry(
-                occurrenceBefore(original, occurrence),
-                created,
-                'future',
-                occurrence,
-                created,
-                zoneMove,
-              )
-            ) {
-              return;
-            }
-            navigation.goBack();
-          };
-          // What is not certain, or came back with the cut, is said on screen,
-          // focused, and the editor goes on only once it is closed (146).
-          // Mirrors the desktop.
-          if (said.notice) {
-            const sentence = said.notice;
-            // Left while it saved: no screen to put the notice on, so it is
-            // said — once, and nothing navigates from a screen that is gone.
-            if (!shown.current) {
-              AccessibilityInfo.announceForAccessibility(sentence);
-              return;
-            }
-            setSplitNotice({ sentence, proceed: goOn });
-            return;
-          }
-          const updated = t('dialogs.event.thisAndFutureUpdated', { title: trimmedTitle });
-          AccessibilityInfo.announceForAccessibility(await withWaiting(updated, [said.saved], t));
-          await goOn();
-          return;
-        }
-      }
-      if (editing && original != null) {
-        // Send the loaded event back whole with the edits applied — preserves
-        // recurrence / reminders / attendees / sound / etag. Pass the ORIGINAL
-        // calendar so a calendar-picker change is detected as a cross-calendar
-        // move (create-on-target + delete-from-source) rather than an in-place
-        // PUT to a non-existent target resource (which an external provider
-        // rejects 412). A cross-adapter move returns the new event at the target.
-        //
-        // `original` is the series itself. The scope prompt opens it without an
-        // occurrence; the scope control in the form opens it at one. Its
-        // fields then hold that occurrence, so the
-        // edit is read as a change to the series: an untouched date leaves
-        // the series start where it is.
-        // A series rewritten from a cut (decision 118) is read from there: its
-        // start is the cut, its rule the one it has from the cut on.
-        // The stored series moved onto another zone here, by an answer of
-        // the core (`ruleClock`; question 12 of stage 12), is read as the
-        // answer left it: its start, rule and exceptions on the new zone, on
-        // both edges whatever this save writes (all-day switched on
-        // afterwards writes none). A start the answer moved is the start the
-        // edit begins from, and a date moved after it counts on the new clock
-        // from there, so the answer is not applied a second time below.
-        // Where the fields hold one of its occurrences, against that
-        // occurrence where the answer put it (`zoneBaseline`), as the repeat
-        // field reads it. Mirrors the desktop.
-        // "This and all following" from the first occurrence on stands on
-        // the clock picked for it as `answeredTail` moved it (K8).
-        const base =
-          wholeCut?.answered?.series ??
-          wholeFromCut ??
-          seriesAsAnswered(withReadExceptions(original, moved), zoneAnswer, ruleClock);
-        const times =
-          isOccurrence && occurrence != null && base.recurrence != null
-            ? occurrenceEditTimes({
-                series: base,
-                original,
-                slot: occurrence,
-                baseline: zoneBaseline,
-                edited: { start, end },
-                allDay,
-                startClock: fields.startClock,
-              })
-            : { start, end };
-        // The whole series moves as "this and all following" from its own
-        // start would (decision 198): when its start moved or it switched
-        // between all-day and a time of day, its rule moves with the date, its
-        // deleted occurrences keep their place, its bound the length and its
-        // zone follows the kind (191, 195). Its start stays where the edit put
-        // it, off its own rule too. Untouched, the recurrence stays as it is.
-        // Another calendar writes the series there as a NEW one (224, 259),
-        // with its real deletions only, so an occurrence changed elsewhere
-        // comes back at its usual time instead of travelling as a deletion:
-        // moved by the plan, the plan says so (`asNewSeries`); otherwise its
-        // real deletions (`newSeriesRecurrence`) go the way the exceptions go,
-        // where they are or at a new time of day. Mirrors the desktop.
-        const movesCalendar = calId !== original.calendar_id;
-        const rewritesFromStart =
-          Date.parse(times.start) !== Date.parse(base.start) ||
-          allDay !== base.all_day ||
-          // A rule the user set at another start moves to this one.
-          (ruleSetAtHere !== null && Date.parse(ruleSetAtHere) !== Date.parse(times.start));
-        // How far the zone answers moved every occurrence (95a), for a whole
-        // series moved onto another zone here with an answer, also one opened
-        // from an occurrence, and one rewritten from its first occurrence on
-        // (K8). Mirrors the desktop.
-        const zoneShift =
-          ruleClock !== null &&
-          zoneAnswer !== null &&
-          original.recurrence?.rrule
-            ? zoneAnswer.movedMinutes
-            : null;
-        const storedRows =
-          !wholeCut && base.recurrence?.rrule && (rewritesFromStart || movesCalendar)
-            ? (moved?.whole?.rows ?? (await readSeriesRows(base, getSeriesRows)).rows)
-            : null;
-        // The rows name their slots on the stored clock, the series stands on
-        // the answered one ("Zone, dann Datum"): each changed occurrence is
-        // read at its occurrence's new slot, so the plan does not take it for
-        // a deletion.
-        const seriesRows =
-          storedRows && zoneShift !== null
-            ? rowsWithMovedSlots(
-                storedRows,
-                zoneSlotMoves(
-                  original,
-                  storedRows,
-                  ruleClock?.tzid ?? null,
-                  zoneShift,
-                  seriesEndsByDate,
-                ),
-              )
-            : storedRows;
-        const wholePlan =
-          seriesRows && rewritesFromStart ? planSeriesSplit(base, base.start, seriesRows) : null;
-        const keptRecurrence =
-          movesCalendar && seriesRows
-            ? newSeriesRecurrence(
-                { ...base, ...seriesToSend },
-                seriesRows,
-                endsByDateOf(calendars.find((c) => c.id === base.calendar_id)),
-              )
-            : seriesToSend.recurrence;
-        // The start the user set the rule at, where "this and all following"
-        // from the first occurrence rewrites the series (`wholeCut`): read as
-        // a change to the series from its cut, as its start is, and as a form
-        // of the kind it was noted in (`cutRuleSetAt`). The phone's cut is
-        // the series' own first slot, its fields on the series' clock
-        // under "this and all following" (2g-3e also where the scope is
-        // chosen in the form), so the start comes back as noted. Mirrors the
-        // desktop, whose first occurrence a provider may have moved.
-        const cutSetAt =
-          wholeCut && occurrence != null
-            ? cutRuleSetAt(
-                seriesFromSlot({
-                  series: base,
-                  original,
-                  slot: occurrence,
-                  baseline: zoneBaseline,
-                  allDay,
-                  startClock: fields.startClock,
-                }),
-                ruleSetAtHere,
-                ruleSetAt,
-                Date.parse(end) - Date.parse(start),
-              )
-            : ruleSetAtHere;
-        // "This and all following" from the series' first occurrence on keeps
-        // the rule the repeat field shows — its own from the cut on, moved
-        // with a new date, unless the field changed — and takes the deleted
-        // occurrences along as a split does (decisions 152, 188, 189, 197), and
-        // so does a moved whole series (198). An untouched one moves them to a
-        // new time of day, or the occurrences they cancel would come back at
-        // that time. The zones go with the repeat (T1); from the cut, the
-        // zones the core names, as a split's new series.
-        const seriesWrite = wholeCut?.answered
-          ? {
-              // On the clock picked for it, the series from its cut is
-              // rewritten from its own start as a whole series is (198,
-              // K8): its changed occurrences stay, at their times (95a).
-              ...tailSeriesForEdit(
-                {
-                  master: wholeCut.answered.series,
-                  cutoffIso: wholeCut.answered.series.start,
-                  plan: movesCalendar
-                    ? asNewSeries(wholeCut.answered.plan)
-                    : wholeCut.answered.plan,
-                  tail: { start: times.start, all_day: allDay },
-                },
-                wholeCut.answered.series.start,
-                {
-                  from: wholeCut.answered.series.start,
-                  setAt: cutSetAt,
-                  refused: 'thisAndFuture',
-                  whole: true,
-                  zone: tailZones.tzid,
-                },
-              ),
-              ...tailZones,
-            }
-          : wholeCut
-          ? {
-              ...tailSeriesForEdit(
-                {
-                  master: original,
-                  cutoffIso: wholeCut.occIso,
-                  plan: movesCalendar ? asNewSeries(wholeCut.plan) : wholeCut.plan,
-                  tail: { start: times.start, all_day: allDay },
-                },
-                // Read as a change to the series from its cut, as its start is.
-                wholeCut.occIso,
-                {
-                  from: wholeCut.occIso,
-                  // The rule set at the form's start, read as that change
-                  // too. Mirrors the desktop.
-                  setAt: cutSetAt,
-                  refused: 'thisAndFuture',
-                  zone: tailZones.tzid,
-                },
-              ),
-              // The zones the core names, as a split's new series.
-              ...tailZones,
-            }
-          : wholePlan?.kind === 'whole'
-            ? {
-                ...tailSeriesForEdit(
-                  {
-                    master: base,
-                    cutoffIso: base.start,
-                    plan: movesCalendar ? asNewSeries(wholePlan) : wholePlan,
-                    tail: { start: times.start, all_day: allDay },
-                  },
-                  base.start,
-                  {
-                    from: base.start,
-                    refused: 'series',
-                    whole: true,
-                    // A series that gets a time of day here stands on the
-                    // zone the core names, which after "Ja" on "Ohne neue
-                    // Zeitzone speichern?" is the one it took when all-day
-                    // was switched off (H10): its rule, its bound and its
-                    // exceptions are computed there.
-                    zone: seriesToSend.tzid,
-                  },
-                ),
-                // The whole series writes the zones the core names, an end
-                // chosen by itself included (E9), also opened from an
-                // occurrence (2g-3c). Mirrors the desktop.
-                tzid: seriesToSend.tzid,
-                end_tzid: seriesToSend.end_tzid,
-              }
-            : {
-                recurrence: exceptionsAtSeriesTime(
-                  keptRecurrence,
-                  seriesToSend.tzid,
-                  base.start,
-                  times.start,
-                  allDay || base.all_day,
-                ),
-                tzid: seriesToSend.tzid,
-                end_tzid: seriesToSend.end_tzid,
-              };
-        // What the user saved. The row that comes back is the provider's,
-        // and a provider that keeps what the edit left alone (Google leaves
-        // a kept start out of the write, decision 205) answers with its own,
-        // perhaps another device's newer one: no change of theirs to offer
-        // the other copies. The desktop offers the request as well.
-        const sent: CalendarEvent = {
-          ...base,
-          title: trimmedTitle,
-          calendar_id: calId,
-          all_day: allDay,
-          start: times.start,
-          end: times.end,
-          location: typedLocation,
-          description: typedDescription,
-          ...colourSent(base, colorToSend),
-          reminders: remindersForWire,
-          ...seriesWrite,
-          attendees,
-          send_invitations: sendInvitations,
-          invites_by_file: invitesByFile,
-        };
-        // The consent the question gave (decisions 243-253) rides this one
-        // write and nothing else; what comes back never carries it.
-        // Only when this is the save the question was about, unchanged; a save
-        // changed in the meantime is counted and asked about again.
-        lossAskable = true;
-        sentSave = JSON.stringify(sent);
-        consentSent = acceptsLoss && sentSave === askedSaveRef.current;
-        // Another calendar creates the series anew there: in steps where the
-        // target writes its deleted and changed occurrences so (decisions
-        // 227, 265).
-        // The zone answers' shift rides this one write too, for a series
-        // timed before and after, written in place (95a): CalDAV moves its
-        // changed occurrences by it. A date moved after the answer is not in
-        // it; those occurrences stay where a date move leaves them (TODO.md).
-        const shiftSent =
-          zoneShift !== null &&
-          !movesCalendar &&
-          !allDay &&
-          !original.all_day &&
-          !!sent.recurrence?.rrule
-            ? { occurrence_shift_minutes: zoneShift }
-            : {};
-        const updated = await stepWriteWait(
-          calId !== original.calendar_id &&
-            movesInSteps(
-              // One stored as invited by file moves with its account, even
-              // where this save switches it back.
-              {
-                recurrence: sent.recurrence,
-                invites_by_file: sent.invites_by_file || original.invites_by_file,
-              },
-              calendars.find((c) => c.id === original.calendar_id),
-              calendars.find((c) => c.id === calId),
-              moved?.changed,
-            ),
-          () =>
-            updateEvent(
-              {
-                ...(consentSent ? { ...sent, accepts_exception_loss: true } : sent),
-                ...shiftSent,
-              },
-              original.calendar_id,
-              {
-                changed: moved?.changed,
-                before: openedWithLink(original, linkedRef.current.series),
-                kept: moved?.whole?.kept,
-              },
-            ),
-        );
-        lossAskable = false;
-        await savePrivate(updated);
-        // The appointment may exist several times over. Ask — after the save,
-        // so the user's own change is never at stake — whether the other
-        // copies should follow (DESIGN-event-groups.md, Stufe 2). A "this and
-        // all following" that rewrote the whole series asks as what the user
-        // chose: each copy is cut at the same point, and one with earlier
-        // occurrences keeps them.
-        // A save that moved the series onto another zone carries the zone to
-        // the copies in the one question (stage 13, 143a; it replaces 137a):
-        // each copy is asked of the core how it takes it. So does a "this and
-        // all following" save, from each copy's own cut (K5, K8, 3.9d-2), as
-        // at a split. A zone change the core was never asked about (no
-        // answer) still offers no carry: the carry would write start and end
-        // without zone and rule, and the copies could slip by an hour or a
-        // day. Measured against the series from the cut where the save
-        // rewrote it from there. Mirrors the desktop.
-        const zoneMove =
-          wholeFromCut === null
-            ? zoneMoveOf(original, sent, zoneAnswer)
-            : wholeCut === null || wholeCut.answered === undefined
-              ? null
-              : tailZoneMove({
-                  master: original,
-                  plan: wholeCut.plan,
-                  cutoffIso: wholeCut.occIso,
-                  saved: sent,
-                  answer: zoneAnswer,
-                });
-        const zoneChanged = seriesZoneChanged(wholeFromCut ?? original, sent);
-        // A cancellation to the guests the save removed comes first, then the
-        // update (stage 7). Mirrors the desktop.
-        const followUp = sendsAfterSave(updated, wholeFromCut ?? original);
-        const carry = () =>
-          zoneChanged && zoneMove === null
-            ? Promise.resolve(false)
-            : wholeFromCut && occurrence != null
-              ? offerToCarry(
-                  occurrenceBefore(original, occurrence),
-                  updated,
-                  'future',
-                  occurrence,
-                  sent,
-                  zoneMove,
-                  followUp,
-                )
-              : offerToCarry(original, updated, 'series', null, sent, zoneMove, followUp);
-        // Deleted occurrences the provider brought back and Aperio could not
-        // delete again (253) or deletes later: the save stands, and the days are said on screen,
-        // focused, before the editor goes on. Mirrors the desktop.
-        const back = deletionsBackSentence(
-          updated,
-          trimmedTitle,
-          i18n.language,
-          t,
-        );
-        // A move to another calendar whose original is still there (277): the
-        // move stands, and what becomes of the original is said the same way.
-        // Mirrors the desktop.
-        const kept = originalKeptSentence(
-          updated,
-          (id) => calendars.find((c) => c.id === id)?.name,
-          t,
-        );
-        const left = [back, kept].filter((part) => part != null).join(' ');
-        if (left !== '') {
-          if (!shown.current) {
-            AccessibilityInfo.announceForAccessibility(left);
-            return;
-          }
-          setSplitNotice({
-            sentence: left,
-            proceed: async () => {
-              if (!(await carry()) && !offerInvitation(followUp)) navigation.goBack();
-            },
-          });
-          return;
-        }
-        const said = t(
-          wholeFromCut
-            ? 'dialogs.event.thisAndFutureUpdatedWhole'
-            : 'dialogs.event.updated',
-          { title: updated.title },
-        );
-        AccessibilityInfo.announceForAccessibility(await withWaiting(said, [updated], t));
-        if ((await carry()) || offerInvitation(followUp)) {
-          return;
-        }
-      } else {
-        // Someone else's meeting the calendar keeps goes in as theirs, as the
-        // file has it; anything else carries what the form holds.
-        const people = importEditorPeople(imported, importAs, attendees);
-        const request = {
-          calendar_id: calId,
-          title: trimmedTitle,
-          description: typedDescription,
-          location: typedLocation,
-          start,
-          end,
-          all_day: allDay,
-          ...seriesToSend,
-          color_label: colorToSend,
-          reminders: remindersForWire,
-          sound: null,
-          ...people,
-          send_invitations: sendInvitations,
-          invites_by_file: invitesByFile,
-          // An untouched editor made no reminder choice: the calendar's
-          // "attach" mode may then write its defaults into the new event.
-          use_calendar_defaults: madeNoReminderChoice(
-            remindersTouchedRef.current,
-            remindersForWire,
-          ),
-          // An imported appointment keeps its file's UID, so importing it
-          // again finds it (I4); one the calendar holds already is a copy,
-          // with a UID of its own.
-          uid_to_keep: importIsHeld ? null : (imported?.uid ?? null),
-          // One from a file is not kept: only its provider knows whether it has that UID.
-          may_wait: !imported,
-        };
-        // An imported series keeps the file's zone, or none, as a copy does
-        // (decision 262), and a new one gets the form's. One whose calendar
-        // writes its deletions one by one is created in steps (decisions 227,
-        // 265), unless it goes in as someone else's meeting (I6).
-        const created = await stepWriteWait(
-          createRunsInSteps(
-            calendars.find((c) => c.id === calId),
-            request,
-            importOwn,
-          ),
-          () => createEvent(request),
-        );
-        await savePrivate(created);
-        // Remember the calendar for the next new-event open. CREATES only:
-        // an edit shouldn't bias future picks, since the user might have just
-        // touched a series in a calendar they never write to.
-        noteUsed('calendars', calId);
-        // The import list this came from marks its row.
-        if (importToken != null && importIndex != null) {
-          markImportedFromEditor(importToken, importIndex);
-        }
-        // A series that stands though the last look at it was missed: said on
-        // screen, focused, as after a split. Mirrors the desktop.
-        const missed = lastLookMissedSentence(created, trimmedTitle, t);
-        if (missed) {
-          if (!shown.current) {
-            AccessibilityInfo.announceForAccessibility(missed);
-            return;
-          }
-          leavingNotice.current = false;
-          setSplitNotice({
-            sentence: missed,
-            proceed: async () => {
-              navigation.goBack();
-            },
-          });
-          return;
-        }
-        const said = t('dialogs.event.created', { title: created.title });
-        AccessibilityInfo.announceForAccessibility(await withWaiting(said, [created], t));
-        const offer = invitationOffer(created, null);
-        if (offerInvitation(offer ? { event: created, offer } : null)) return;
-      }
-      navigation.goBack();
-    } catch (err) {
-      // An appointment from a file that may stand is not offered again by
-      // its list (review round 16 of #128). Mirrors the desktop.
-      if (
-        !editing &&
-        imported &&
-        importToken != null &&
-        importIndex != null &&
-        !writeNeverLanded(err)
-      ) {
-        markImportedFromEditor(importToken, importIndex, true);
-      }
-      // A new series that may stand, beside the old one or in the other
-      // calendar (decisions 203, 210): said on screen and only closed —
-      // saving again would create another. Mirrors the desktop.
-      const mayStand =
-        err instanceof CloseOnlyNotice
-          ? err.message
-          : eventWriteLeftover(err)
-            ? eventWriteErrorMessage(err, t)
-            : null;
-      if (mayStand != null) {
-        if (!shown.current) {
-          AccessibilityInfo.announceForAccessibility(mayStand);
-          return;
-        }
-        leavingNotice.current = false;
-        setSplitNotice({
-          sentence: mayStand,
-          proceed: async () => {
-            navigation.goBack();
-          },
-        });
-        return;
-      }
-      // A save that would drop occurrences of the series asks first
-      // (decisions 243-253), in this screen; nothing was sent. A zone change
-      // on Exchange comes here too (247).
-      const loss = exceptionsLossOf(err);
-      if (loss != null && lossAskable && !consentSent && shown.current) {
-        askedSaveRef.current = sentSave;
-        // A native alert (Toni, 2026-11-30): it lies above the editor sheet,
-        // which the root dialog host could not (question 15 of stage 12).
-        // Yes saves the same form again with the consent.
-        void askNative(
-          exceptionsLossQuestion(loss, trimmedTitle, t),
-          t('dialogs.cancel'),
-          true,
-        ).then((saveAnyway) => {
-          if (saveAnyway) void saveRef.current({ ...lastConsentRef.current, acceptsLoss: true });
-        });
-        return;
-      }
-      const message = eventWriteErrorMessage(err, t);
-      setError(message);
-      AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
-    } finally {
-      setSaving(false);
+        await saveForm({ start, end, tzid: step.saved.tzid, end_tzid: step.saved.end_tzid });
     }
   }, [
-    allDay,
-    attendees,
-    calId,
-    locked,
-    placementOffered,
-    viewOnly,
-    asReceived,
-    calendars,
-    colorLabel,
-    description,
-    editScope,
-    editing,
-    isOccurrence,
-    keepRemindersAsDefault,
-    location,
-    navigation,
-    notifyAttendees,
-    invitesByFile,
-    rememberInvitationWay,
-    offerInvitation,
-    occurrence,
-    offerToCarry,
-    onlyTheOccurrence,
-    original,
-    recurrence,
-    reminders,
-    ruleSetAt,
-    ruleSetAtHere,
-    t,
-    i18n.language,
-    title,
-    imported,
-    importAs,
-    importOwn,
-    importHeld,
-    importIsHeld,
-    importCalendarName,
-    importToken,
-    importIndex,
-    noticeOriginal,
     seriesLoadFailed,
+    asReceived,
+    original,
+    saveForm,
+    title,
+    calId,
+    imported,
+    importHeld,
+    importCalendarName,
+    importAs,
     seriesGone,
+    onlyTheOccurrence,
+    recurrence,
+    calendars,
     fields,
-    view,
+    formInstants,
     zoneFormWith,
+    times.zoneReference,
+    allDay,
     zoneOpened,
     ruleFacts,
     applyZoneApplied,
     saveAgain,
     keepRuleZoneAndSave,
-    formInstants,
-    times.exceptions,
-    times.zoneState,
-    times.zoneReference,
-    times.zoneBaseline,
-    seriesZone,
-    targetCalendar,
-    zoneAnswer,
-    storedRule,
-    seriesEndsByDate,
+    t,
+    i18n.language,
   ]);
-  // The question's yes saves again through the save of the latest render.
+  // It goes on through the save of the latest render, once something was waited for.
   saveRef.current = save;
 
   // Delete as the list rows do: what is asked before, and what is said after,

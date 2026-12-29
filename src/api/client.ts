@@ -15,22 +15,15 @@ import {
   type CalendarEvent,
   type Contact,
   type ContactPhoto,
-  type Detach,
   type EventCreate,
-  type EventSaveOptions,
   type FeedbackDraft,
-  type GroupedEvent,
   type HostCalls,
   type InvitationReply,
   type InvitationToSend,
   type MailPlan,
   type Meeting,
   type MemberRight,
-  type Reminder,
   type SearchFilters,
-  type SeriesRowsRequest,
-  type SeriesSplit,
-  type SeriesSplitOutcome,
   type SoundConfig,
   type Tap,
   type Task,
@@ -102,24 +95,6 @@ export const calendarWindow = (request: HostCalls['calendar_window']['arguments'
 export type EventRange = HostCalls['get_events']['arguments'];
 export const getEvents = (request: EventRange) => hostCall('get_events', request);
 
-/** The cached rows of one series besides its master, whatever their dates, and
- *  how far the cache reaches (decisions 135 and 139). */
-export const getSeriesRows = ({ calendar_id, series_id }: SeriesRowsRequest) =>
-  hostCall('get_series_rows', { calendar_id, series_id });
-
-/** A series to be written anew — moved to another calendar, copied or
- *  duplicated — with every changed occurrence, under the id `event` has.
- *  `live` asks the provider even where the cache is complete: for a move,
- *  whose original goes. `movesTo` names the calendar such a move goes to:
- *  where the provider cannot be asked and the move can wait, the series comes
- *  as Aperio last read it (`kept`). Rejects where it cannot be read whole. */
-export const getWholeSeries = (event: CalendarEvent, live: boolean, movesTo?: string) =>
-  hostCall('get_whole_series', {
-    event,
-    live,
-    ...(movesTo === undefined ? {} : { moves_to: movesTo }),
-  });
-
 /** Create an event with the zones `request` names, as they are: every caller
  *  names its own (the editors, quick add and a series' tail the core's: E1
  *  for a new event; for a tail its series' while it keeps its kind, a new
@@ -129,46 +104,6 @@ export const getWholeSeries = (event: CalendarEvent, live: boolean, movesTo?: st
  *  decisions 262 and 136a), so nothing stamps one here. */
 export const createEvent = (request: EventCreate) =>
   hostCall('create_event', { request });
-
-/** Update an event in place, OR move it to a different calendar.
- *
- *  When the calendar field on the dialog stays unchanged this is a
- *  plain in-place update: the backend issues one PUT (CalDAV) /
- *  PATCH (Graph) / UPDATE (local SQLite) against the existing
- *  resource. When the user picks a different calendar, the backend
- *  routes via a create-on-target + delete-from-source path instead
- *  — a single PUT to the new resource URL with the old ETag's
- *  If-Match would always 412 because the target resource doesn't
- *  yet exist (we hit exactly that on iCloud → iCloud moves before
- *  this hint was wired through).
- *
- *  Callers pass `previousCalendarId` whenever they captured the
- *  event's original location (EventDialog reads it from the loaded
- *  event; MoveCopyDialog has it explicitly). Omit it for an update in
- *  place, where there is no other calendar the event could come from.
- *
- *  `changed` are the changed occurrences a series brings into a calendar that
- *  takes them with it (`PreparedAnew.changed`, `SavedMove.changed`). `before` is
- *  the event as an editor opened it: where somebody else has changed it since,
- *  the core keeps both changes unless they are of the same thing. */
-export const updateEvent = async (
-  event: CalendarEvent,
-  previousCalendarId?: string,
-  { changed = [], before, kept }: EventSaveOptions<CalendarEvent> = {},
-): Promise<CalendarEvent> => {
-  const saved = await hostCall('update_event', {
-    event,
-    previous_calendar_id: previousCalendarId,
-    ...(before ? { before } : {}),
-    ...(changed.length > 0 ? { changed_occurrences: changed } : {}),
-    ...(kept ? { kept } : {}),
-  });
-  // A provider may hand the event back under a new id (Exchange folds its
-  // ChangeKey into it), a move under a new calendar: whoever holds it by id
-  // follows.
-  noteSavedEvent(event, saved, previousCalendarId);
-  return saved;
-};
 
 /** Fetch a single event by id. Pass the owning `calendarId` so an EXTERNAL
  *  event resolves via the SWR snapshot cache (the local store has no row for it);
@@ -248,23 +183,6 @@ export const respondToEvent = (
 
 export const getTaskById = (id: string) =>
   hostCall('get_task_by_id', { id });
-
-/** One occurrence of a series becomes an event of its own: created first, then its slot
- *  leaves the series. Resolves once the event stands; `original_left_in` says that the
- *  slot is still there (`detachedOccurrenceKeptSentence`), `pending` that the event waits
- *  and its slot with it. */
-export const detachOccurrence = (detach: Detach) =>
-  hostCall('detach_occurrence', { detach });
-
-/** "This and all following": the new series is created, then the old one ends ahead of it.
- *  Resolves also where that failed halfway (`splitSaid`); it rejects where nothing was
- *  written. */
-export const splitSeries = async (split: SeriesSplit): Promise<SeriesSplitOutcome> => {
-  const outcome = await hostCall('split_series', { split });
-  // The cut may give the old series a new id, as any save of it.
-  if (outcome.cut === 'done') noteSavedEvent(split.opened, outcome.head);
-  return outcome;
-};
 
 // ── Task lists & tasks ─────────────────────────────────────────────────────
 
@@ -550,7 +468,7 @@ export const attachMeeting = async (request: {
   });
   // Writing the link is a save, and it may hand the event back under a new id
   // (Exchange's ChangeKey): whoever holds it by id follows, as after
-  // `updateEvent`.
+  // any other.
   noteSavedEvent({ id: request.event_id, calendar_id: request.calendar_id }, attached?.event);
   return attached;
 };
@@ -573,38 +491,6 @@ export const detachMeeting = async (request: {
 // Nothing here reaches a provider: grouping two events changes neither of
 // them, and ungrouping leaves both exactly as they were.
 
-/** Declare that these events mean the same appointment.
- *
- *  Joins an existing group when exactly one of them is already in one — the
- *  natural "and this one too". Rejects with `event_group_conflict` when two of
- *  them are in DIFFERENT groups, because merging two claims about what an
- *  appointment is cannot be inferred from a request that did not ask for it. */
-export const groupEvents = (members: GroupedEvent[]) =>
-  hostCall('group_events', { members });
-
-/** Take one event out of its group.
- *
- *  `null` when that dissolved the group (fewer than two members left) or the
- *  event was not grouped at all. */
-export const ungroupEvent = (
-  calendar_id: string,
-  event_id: string,
-  /**
-   * This is Aperio tidying up its own records, not the user taking something
-   * out — so it leaves no "these are not the same appointment" behind.
-   *
-   * The series carry sets it: a copy it cannot split is taken out of the head
-   * group and put straight back into the new one, and recording that as a
-   * refusal would bind a pair nobody ruled on, on every device, for good.
-   */
-  bookkeeping = false,
-) =>
-  hostCall('ungroup_event', {
-    calendar_id,
-    event_id,
-    bookkeeping,
-  });
-
 /** Dissolve a whole group. The events themselves are untouched. */
 export const dissolveEventGroup = (group_id: string) =>
   hostCall('dissolve_event_group', { group_id });
@@ -612,29 +498,6 @@ export const dissolveEventGroup = (group_id: string) =>
 /** Every private-reminder row. Small by nature — one per event that has one. */
 export const listEventLocalReminders = () =>
   hostCall('list_event_local_reminders');
-
-/** Write one event's private reminders. `title`/`starts_at` are the event's
- *  CURRENT signature. An empty list is stored, not deleted. */
-export const setEventLocalReminders = (payload: {
-  calendar_id: string;
-  event_id: string;
-  reminders: Reminder[];
-  title: string;
-  starts_at: string;
-}) =>
-  hostCall('set_event_local_reminders', {
-    calendar_id: payload.calendar_id,
-    event_id: payload.event_id,
-    reminders: payload.reminders,
-    title: payload.title,
-    starts_at: payload.starts_at,
-  });
-
-/** Every group any of these events belongs to — whole, including members
- *  outside the range asked about. */
-export const eventGroupsForEvents = (
-  events: { calendar_id: string; event_id: string }[],
-) => hostCall('event_groups_for_events', { events });
 
 /** Ask about the meeting on an event: is it ours, what does the provider say
  *  about it, and who is really invited. Looks it up by the join link, so it
@@ -653,21 +516,6 @@ export const adoptMeeting = (request: {
   meeting_id: string;
   join_url: string;
 }) => hostCall('adopt_meeting', { request });
-
-/** Set / clear the host-local color override for an EXTERNAL event whose
- *  calendar can't store a per-event color (iCloud etc.). No-op for local
- *  events (those keep their color on the row via `update_event`). The
- *  `event_id` is the event's own, a changed occurrence's too. */
-export const setEventColor = (
-  event_id: string,
-  calendar_id: string,
-  color_label_id: string | null,
-) =>
-  hostCall('set_event_color', {
-    event_id,
-    calendar_id,
-    color_label_id,
-  });
 
 // ── User preferences (key/value) ─────────────────────────────────────────
 

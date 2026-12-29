@@ -1,25 +1,20 @@
 // The series clock form model — stage 10 of DESIGN-series-time-zone.md.
 //
 // What stays whoever answers the zones: the zones a calendar stores
-// (`calendarZonesOf`), read by every form; what a save writes
-// (`savedSeries`), read by every save, and what it moved
-// (`seriesZoneChanged`, `zoneMoveOf`), read after it; what an answer of the
-// core does to the fields (`applyClockChange`, `nextZoneAnswer`,
-// `zoneAppliedSeries`) and what a save reads of the series and of an
-// occurrence as the answers leave them (`seriesAsAnswered`,
-// `occurrenceAsAnswered`), read by the forms the core answers; and the zones
-// of an occurrence as its row has them (`occurrenceZonesToSave`), read by the
-// drag moves and the group carry. Which zones a form shows and a save writes
-// the core answers (`eventZoneForm.ts`, DESIGN-event-time-zone.md). The
+// (`calendarZonesOf`), read by every form; what an answer of the core does to
+// the fields (`applyClockChange`, `nextZoneAnswer`, `zoneAppliedSeries`) and
+// what a save reads of the series and of an occurrence as the answers leave
+// them (`seriesAsAnswered`, `occurrenceAsAnswered`), read by the forms the
+// core answers; and the zones of an occurrence as its row has them
+// (`occurrenceZonesToSave`). Which zones a form shows and a save writes the
+// core answers (`eventZoneForm.ts`, DESIGN-event-time-zone.md). The
 // fields themselves are `clockFields.ts` (stage 8).
 //
 // Pure: nothing here reads the device or an editor.
 
 import { fieldAt, fieldInstant, type ClockFields } from './clockFields';
 import type { PickedZone } from './generated/PickedZone';
-import type { SeriesFacts } from './generated/SeriesFacts';
-import { seriesZoneOf } from './recurrence';
-import { canonicalZone, seriesClockZone, type ClockChangeAnswer } from './seriesClock';
+import { type ClockChangeAnswer } from './seriesClock';
 
 /** The zones the target calendar can store for an event with a time of day,
  *  as the calendar itself says (`Calendar.time_zones`, decision 97a;
@@ -55,10 +50,8 @@ const NO_ZONES: EventZones = Object.freeze({ tzid: null, end_tzid: null });
  * never respelled. None where the occurrence is all-day now or was opened
  * all-day: an all-day event has no zone (T2).
  *
- * Read where nothing changes an occurrence's zone: the drag moves, and the
- * group carry where the core's verdict names no zones for the copy
- * (`occurrenceCarryFor`, which the carry dialogs ask since 3.9b), which keep
- * a changed occurrence's own zone rather than write its series' over it. "Nur dieser Termin" writes the core's zones, on
+ * Read where nothing changes an occurrence's zone: a changed occurrence keeps
+ * its own rather than get its series' written over it. "Nur dieser Termin" writes the core's zones, on
  * the desktop since 2g-2b and on the phone since 2g-3b, with pickers only
  * where the calendar declares `occurrence_zone` (T8, H6).
  */
@@ -71,29 +64,8 @@ export function occurrenceZonesToSave(args: {
   return { tzid: args.row.tzid ?? null, end_tzid: args.row.end_tzid ?? null };
 }
 
-/** The repeat and the zones a save writes on the event. */
-export interface SavedSeries extends EventZones {
-  recurrence: { rrule: string; exceptions: string[] } | null;
-}
-
-/**
- * The repeat and the zones a save writes: the form's rule, the exceptions it
- * holds, and the zones the core names for the save (`eventZonesToSave`).
- * `exceptions` are the series' stored ones, or the ones a zone change moved
- * (`ClockChangeApplied`).
- */
-export function savedSeries(
-  rrule: string | null | undefined,
-  exceptions: string[] | null | undefined,
-  zones: EventZones,
-): SavedSeries {
-  const { tzid, end_tzid } = zones;
-  if (!rrule) return { recurrence: null, tzid, end_tzid };
-  return { recurrence: { rrule, exceptions: exceptions ?? [] }, tzid, end_tzid };
-}
-
 /** The series after an answer of the core: the fields, and the rule and the
- *  exceptions the editor keeps in its state and saves (`savedSeries`). */
+ *  exceptions the editor keeps in its state and saves. */
 export interface ClockChangeApplied {
   fields: ClockFields;
   rrule: string;
@@ -155,90 +127,6 @@ export function nextZoneAnswer(
     rrule: answer.rrule,
     exceptions: answer.exceptions,
     movedMinutes: (prev?.movedMinutes ?? 0) + answer.movedMinutes,
-  };
-}
-
-/** A series as the carry reads it: its times, whether it is all-day, and
- *  its rule with its zone. */
-export interface SeriesLike {
-  start: string;
-  end: string;
-  all_day: boolean;
-  recurrence?: { rrule: string } | null;
-  tzid?: string | null;
-  end_tzid?: string | null;
-}
-
-/** Whether a row is a series with times of day: the only kind a zone is
- *  carried between (stage 13). */
-function timedSeries(row: SeriesLike): boolean {
-  return !row.all_day && !!row.recurrence?.rrule;
-}
-
-/** The clock a stored zone names, canonically: every UTC name, none, and a
- *  name tzdata does not know are one clock (UTC), and an alias is its zone. */
-function clockOf(tzid: string | null | undefined): string | null {
-  const zone = seriesClockZone(tzid ?? null);
-  return zone === null ? null : (canonicalZone(zone) ?? zone);
-}
-
-/**
- * Whether a whole-series save moved a series onto another zone: stored and
- * saved are both series with times of day, and their zones are different
- * clocks. A save that turned the repeat off or made the series all-day is
- * no zone change; the carry offers what it offers without one.
- */
-export function seriesZoneChanged(stored: SeriesLike, saved: SeriesLike): boolean {
-  return (
-    timedSeries(stored) &&
-    timedSeries(saved) &&
-    clockOf(seriesZoneOf(stored)) !== clockOf(seriesZoneOf(saved))
-  );
-}
-
-/**
- * How a whole-series save moved a series onto another zone, for the carry to
- * its copies (stage 13, 143a; `cal_core::zone_carry`): the series as stored
- * and as saved (its start's zone and its end's, E7), where the session's
- * zone answers left its start, how far they moved its occurrences, and the
- * saved length where the save changed it.
- */
-export interface ZoneMove {
-  anchorBefore: SeriesFacts;
-  anchorAfter: SeriesFacts;
-  appliedStart: string;
-  movedMinutes: number;
-  newLengthMs: number | null;
-}
-
-/**
- * The zone move a whole-series save made, or `null` where it made none the
- * carry can follow: unless the zone changed (`seriesZoneChanged`) and an
- * answer was given. A zone change without an answer is the edge where the
- * core was never asked; the editors offer no carry for it, as before
- * stage 13.
- */
-export function zoneMoveOf(
-  stored: SeriesLike,
-  saved: SeriesLike,
-  answer: ZoneAnswer | null,
-): ZoneMove | null {
-  if (answer === null || !seriesZoneChanged(stored, saved)) return null;
-  const facts = (row: SeriesLike): SeriesFacts => ({
-    rrule: row.recurrence?.rrule ?? '',
-    start: row.start,
-    tzid: seriesZoneOf(row),
-    // The end's zone, its own value (E7).
-    endTzid: row.recurrence ? (row.end_tzid ?? null) : null,
-  });
-  const storedLength = Date.parse(stored.end) - Date.parse(stored.start);
-  const savedLength = Date.parse(saved.end) - Date.parse(saved.start);
-  return {
-    anchorBefore: facts(stored),
-    anchorAfter: facts(saved),
-    appliedStart: answer.start,
-    movedMinutes: answer.movedMinutes,
-    newLengthMs: savedLength === storedLength ? null : savedLength,
   };
 }
 
@@ -314,4 +202,3 @@ export function occurrenceAsAnswered<E extends { start: string; end: string }>(
     end: new Date(Date.parse(occurrence.end) + moved).toISOString(),
   };
 }
-

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   answeredRuleSetAt,
   changeClockField,
-  cutRuleSetAt,
   fieldsAt,
   notedRuleStart,
   ownRuleScope,
@@ -185,24 +184,6 @@ describe('ruleFramesOf: the frame each scope reads the rule in', () => {
         3_600_000,
       ),
     ).toBe(new Date(Date.parse(SERIES.start) + 7 * DAY).toISOString());
-  });
-
-  it('reads the start a rule was set at over a cut as a form of the kind it was noted in (`cutRuleSetAt`)', () => {
-    // Mondays and Thursdays at 09:00 in New York from 15 June, cut at that
-    // first occurrence; the rule set while timed, the form all-day since.
-    const first = { start: '2026-06-15T13:00:00.000Z', end: '2026-06-15T14:00:00.000Z' };
-    const input = {
-      series: { ...first, tzid: 'America/New_York' },
-      occurrence: first,
-      allDay: true,
-      startClock: zone('America/New_York'),
-    };
-    const noted: RuleSetAt = { at: first.start, formStart: first.start, seriesFrame: false, allDay: false };
-    // As noted, not as an all-day form's start: this device's midnight of
-    // that day.
-    expect(cutRuleSetAt(input, first.start, noted, DAY)).toBe(first.start);
-    expect(cutRuleSetAt(input, null, noted, DAY)).toBeNull();
-    expect(cutRuleSetAt(input, first.start, null, DAY)).toBe(first.start);
   });
 });
 

@@ -200,12 +200,12 @@ function testModules(text) {
 {
   const tok = /[A-Za-z_][A-Za-z0-9_]*/g;
   const rs = files.filter((f) => f.endsWith('.rs'));
-  // A test module kept in its own file (`#[cfg(test)] mod tests;`) is test
+  // A test module kept in its own file (`#[cfg(test)] mod tests;`, or `all(test, …)`) is test
   // code wherever it lives, whatever it is called.
   const testFiles = new Set();
   for (const f of rs) {
     const own = /\/(mod|lib|main)\.rs$/.test(f) ? dirname(f) : f.slice(0, -3);
-    for (const m of read(f).matchAll(/#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;/g)) {
+    for (const m of read(f).matchAll(/#\[cfg\((?:all\()?test\b[^\]]*\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;/g)) {
       testFiles.add(`${own}/${m[1]}.rs`);
       testFiles.add(`${own}/${m[1]}/mod.rs`);
     }

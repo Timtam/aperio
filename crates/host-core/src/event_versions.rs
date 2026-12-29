@@ -136,7 +136,10 @@ pub(crate) async fn save(
         // Without a version it may be shown with a change of yours that waited: from that
         // one the edit was made then.
         let as_shown = copies.into_iter().next().filter(|_| unversioned);
-        return first_change(adapter, cache, account, event, others, as_shown).await;
+        return Box::pin(first_change(
+            adapter, cache, account, event, others, as_shown,
+        ))
+        .await;
     }
     let shown = opened.clone();
     // Made from a copy this app has replaced since: over what it left then.
@@ -151,7 +154,7 @@ pub(crate) async fn save(
         }
     }
     let seen = Seen { opened, shown };
-    send(adapter, cache, account, event, seen).await
+    Box::pin(send(adapter, cache, account, event, seen)).await
 }
 
 /// Save an occurrence its provider holds no row of, as far as this app knows. The

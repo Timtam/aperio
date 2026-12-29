@@ -64,7 +64,7 @@ impl EventDays {
 
 /// When `day` begins on the clock of `device`: at the first moment the clock
 /// shows, where it skips midnight.
-fn midnight(day: NaiveDate, device: Zone) -> Option<DateTime<Utc>> {
+pub(crate) fn midnight(day: NaiveDate, device: Zone) -> Option<DateTime<Utc>> {
     device.to_utc(day.and_time(NaiveTime::MIN), WallPolicy::Rfc5545)
 }
 

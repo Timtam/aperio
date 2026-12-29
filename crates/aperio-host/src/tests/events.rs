@@ -6,6 +6,7 @@ use cal_core::{
 use chrono::{DateTime, Utc};
 use host_core::cache::{unbounded_window, SyncScope};
 use host_core::event_groups::{EventGroupsRepo, NewMember};
+use host_core::event_save::{update_event, EventSave};
 use host_core::overrides::OverridesRepo;
 
 use super::pending::spoken;
@@ -34,6 +35,22 @@ impl CalendarFeature for FailingWrites {
     async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
         Ok(Vec::new())
     }
+}
+
+/// `event` as the host writes it once nothing is to be asked, with the changed occurrences
+/// `changed`. `from` is the calendar it was opened in.
+fn write(host: &Opened, event: Value, from: Option<&str>, changed: Value) -> crate::HostResult<()> {
+    let save = EventSave {
+        event: serde_json::from_value(event).unwrap(),
+        previous_calendar_id: from.map(str::to_owned),
+        before: None,
+        changed_occurrences: serde_json::from_value(changed).unwrap(),
+        may_wait: true,
+        kept: None,
+    };
+    let writes = host.event_writes();
+    let written = host.runtime.block_on(update_event(&writes, save));
+    Ok(written.map(|_| ())?)
 }
 
 /// A calendar account that takes what it is given, and keeps it here: a copy
@@ -160,35 +177,22 @@ fn an_event_is_made_changed_moved_and_deleted() {
 
     // Saved from the calendar it was opened in: no move.
     event["title"] = json!("New");
-    let save = |event: &Value| {
-        host.ask(
-            "update_event",
-            json!({ "event": event, "previous_calendar_id": a }),
-        )
-    };
-    assert_eq!(save(&event).unwrap()["title"], "New");
+    let opened = by_id(&host, &id);
+    assert_eq!(host.edit(&opened, &event, json!([]))["stands"], "whole");
     assert_eq!(by_id(&host, &id)["title"], "New");
 
+    let opened = by_id(&host, &id);
     event["calendar_id"] = json!(b);
-    save(&event).unwrap();
+    assert_eq!(host.edit(&opened, &event, json!([]))["stands"], "whole");
     assert!(row(&in_june(&host, &a), &id).is_null());
     assert_eq!(row(&in_june(&host, &b), &id)["title"], "New");
 
     assert_eq!(host.delete_event(&id, &b, None)["step"], "done");
     assert!(by_id(&host, &id).is_null());
     // An editor still open on it.
-    let words = format!("event '{id}' not found");
-    assert_eq!(
-        core_object(
-            &host
-                .ask("update_event", json!({ "event": event }))
-                .unwrap_err()
-        ),
-        (
-            "not_found",
-            json!({ "class": "not_found", "detail": words })
-        )
-    );
+    let late = host.edit(&event, &event, json!([]));
+    assert_ne!(late["stands"], "whole", "{late}");
+    assert!(by_id(&host, &id).is_null());
 }
 
 /// Where nobody chose a reminder the calendar's own go onto the event, but for
@@ -246,18 +250,21 @@ fn an_occurrence_is_taken_out_of_a_series() {
 fn writes_keep_the_organizer_out_of_the_invitees() {
     let (_dir, host) = open_host();
     let mut new = new_event(&make_calendar(&host), "Sync");
+    // Somebody else's: this device names nobody for one of your own.
+    new["keeps_invitation"] = json!(true);
     new["organizer"] = json!("boss@example.com");
     new["attendees"] = json!(["The Boss <Boss@Example.com>", "bob@example.com"]);
     let mut event = create(&host, new);
     assert_eq!(event["attendees"], json!(["bob@example.com"]));
 
-    event["organizer"] = json!("boss@example.com");
+    let opened = event.clone();
+    assert_eq!(opened["organizer"], "boss@example.com");
     event["attendees"] = json!([
         "mailto:BOSS@example.com",
         "bob@example.com",
         "carol@example.com"
     ]);
-    host.ask("update_event", json!({ "event": event })).unwrap();
+    host.edit(&opened, &event, json!([]));
     assert_eq!(
         by_id(&host, &id_of(&event))["attendees"],
         json!(["bob@example.com", "carol@example.com"])
@@ -270,16 +277,16 @@ fn writes_keep_the_organizer_out_of_the_invitees() {
 /// read.
 #[test]
 fn a_write_that_may_have_landed_has_its_calendar_read_again() {
-    let writes: [(&str, fn() -> Error); 3] = [
-        ("create_event", || {
+    let writes: [(bool, fn() -> Error); 3] = [
+        (true, || {
             Error::created_may_stand("no-occurrence", false, None)
         }),
-        ("create_event", || {
+        (true, || {
             Error::deletions_not_kept("after-control", false, None)
         }),
-        ("update_event", || partly_saved("delete")),
+        (false, || partly_saved("delete")),
     ];
-    for (call, fail) in writes {
+    for (is_new, fail) in writes {
         let (_dir, host) = open_host();
         host.registry
             .register_host_adapter("acc-x", Some(Arc::new(FailingWrites(fail))), None);
@@ -288,19 +295,16 @@ fn a_write_that_may_have_landed_has_its_calendar_read_again() {
             host.cache
                 .refresh_generation("acc-x", SyncScope::Events, "cal-x")
         };
-        let at = "2026-06-15T08:00:00Z";
-        let arguments = match call {
-            "create_event" => json!({ "request": new_event("cal-x", "Weekly") }),
-            _ => json!({ "event": an_event("ev-1", "cal-x", at) }),
-        };
         let before = generation();
-        let refused = host.ask(call, arguments).unwrap_err();
-        assert!(generation() > before, "{call}: {refused:?}");
-        assert_eq!(
-            refused.message.contains("partly-saved"),
-            call == "update_event",
-            "{refused:?}"
-        );
+        if is_new {
+            let request = json!({ "request": new_event("cal-x", "Weekly") });
+            host.ask("create_event", request).unwrap_err();
+        } else {
+            let event = an_event("ev-1", "cal-x", "2026-06-15T08:00:00Z");
+            let refused = write(&host, event, None, json!([])).unwrap_err();
+            assert!(refused.message.contains("partly-saved"), "{refused:?}");
+        }
+        assert!(generation() > before, "new: {is_new}");
     }
 }
 
@@ -341,11 +345,7 @@ fn a_move_from_an_editor_holding_an_older_id_takes_the_group_along() {
 
     held["id"] = json!("M:A|ck1");
     held["calendar_id"] = json!("cal-y");
-    host.ask(
-        "update_event",
-        json!({ "event": held, "previous_calendar_id": "cal-x" }),
-    )
-    .expect("the move stands");
+    write(&host, held, Some("cal-x"), json!([])).expect("the move stands");
 
     let of = |calendar: &str, event: &str| {
         let event = [(calendar.to_string(), event.to_string())];
@@ -378,30 +378,28 @@ fn changed_occurrences_go_with_a_series_only_where_they_are_kept() {
         Arc::clone(&caldav) as _,
     );
     let changed = "ev-1::rid::2026-08-10T08:00:00Z";
-    let write = |from: &str, to: &str| {
+    let both = |from: &str, to: &str| {
         let mut series = an_event("ev-1", to, "2026-08-03T08:00:00Z");
         series["recurrence"] = json!({ "rrule": "FREQ=WEEKLY", "exceptions": [] });
         let rows = json!([an_event(changed, from, "2026-08-12T08:00:00Z")]);
         let mut copy = series.clone();
         copy["changed_occurrences"] = rows.clone();
-        let moved = json!({
-            "event": series, "previous_calendar_id": from, "changed_occurrences": rows
-        });
+        let copied = host.ask("create_event", json!({ "request": copy }));
         [
-            host.ask("update_event", moved),
-            host.ask("create_event", json!({ "request": copy })),
+            write(&host, series, Some(from), rows).map_err(|err| err.code.to_string()),
+            copied.map(|_| ()).map_err(|err| err.code),
         ]
     };
 
     let local = make_calendar(&host);
     for to in ["cal-m365", local.as_str()] {
-        for refused in write("cal-dav", to) {
-            assert_eq!(refused.unwrap_err().code, "invalid_input", "{to}");
+        for refused in both("cal-dav", to) {
+            assert_eq!(refused.unwrap_err(), "invalid_input", "{to}");
         }
     }
     assert!(m365.created.lock().unwrap().is_empty());
 
-    for stands in write("cal-m365", "cal-dav") {
+    for stands in both("cal-m365", "cal-dav") {
         stands.unwrap();
     }
     let created = caldav.created.lock().unwrap();
@@ -453,7 +451,7 @@ fn a_colour_reaches_a_calendar_that_stores_it() {
     given.set_event_color_label("ev-1", &red).unwrap();
     event["color_label"] = json!(blue);
     event["color_hex"] = json!("#ff0000");
-    host.ask("update_event", json!({ "event": event })).unwrap();
+    write(&host, event, None, json!([])).unwrap();
     let updated = adapter.updated.lock().unwrap()[0].color_hex.clone();
     assert_eq!(updated.as_deref(), Some("#0000ff"));
     assert!(given.list_event_color_overrides().unwrap().is_empty());
@@ -780,73 +778,6 @@ fn an_unknown_calendar_has_no_events() {
     assert_eq!(in_june(&host, "does-not-exist"), json!([]));
     let without_range = host.ask("get_events", json!({ "calendar_id": "x" }));
     assert_eq!(without_range.unwrap_err().code, "invalid_input");
-}
-
-/// The changed occurrences of a series, and how far what is known of them
-/// reaches (decisions 135, 139).
-#[test]
-fn a_series_is_read_with_the_reach_of_its_rows() {
-    let (_dir, host) = open_host();
-    let calendar = make_calendar(&host);
-    host.registry.note_calendar_route("cal-ext", "acc-gone");
-    let read = |calendar: &str, series: &str| {
-        host.ask(
-            "get_series_rows",
-            json!({ "calendar_id": calendar, "series_id": series }),
-        )
-    };
-    // One of this device keeps no such rows, and misses none.
-    let nothing = json!({ "rows": [], "reach": { "kind": "complete" } });
-    assert_eq!(read(&calendar, "ev-1"), Ok(nothing));
-    let occurrence = "ev-1::rid::2026-06-01T09:00:00Z";
-    let words = format!("'{occurrence}' names an occurrence, not a series");
-    assert_eq!(
-        core_object(&read(&calendar, occurrence).unwrap_err()),
-        (
-            "invalid_input",
-            json!({ "class": "invalid_input", "detail": words })
-        )
-    );
-    let words = "calendar 'cal-ext' is not routable";
-    assert_eq!(
-        core_object(&read("cal-ext", "ev-1").unwrap_err()),
-        (
-            "not_found",
-            json!({ "class": "not_found", "detail": words })
-        )
-    );
-}
-
-/// A series to be written anew comes with its changed occurrences. A copy takes
-/// them from a cache that has them all; a move (`live`) asks the account all
-/// the same, here one that reads no series.
-#[test]
-fn a_whole_series_comes_from_the_cache_only_where_nothing_is_moved() {
-    let (_dir, host) = open_host();
-    serve(
-        &host,
-        "acc-x",
-        "caldav",
-        &["cal-x"],
-        Arc::new(MovesThrough::default()),
-    );
-    let mut series = an_event("ev-1", "cal-x", "2026-06-01T09:00:00Z");
-    series["recurrence"] = json!({ "rrule": "FREQ=WEEKLY", "exceptions": [] });
-    let changed = "ev-1::rid::2026-06-08T09:00:00Z";
-    let rows = [
-        series.clone(),
-        an_event(changed, "cal-x", "2026-06-08T09:00:00Z"),
-    ]
-    .map(|row| serde_json::from_value::<Event>(row).unwrap());
-    host.cache
-        .replace_calendar_events("acc-x", "cal-x", unbounded_window(), &rows)
-        .unwrap();
-    let read = |live: bool| host.ask("get_whole_series", json!({ "event": series, "live": live }));
-    let whole = read(false).unwrap();
-    assert_eq!(whole["series"]["id"], "ev-1");
-    let rows = whole["rows"].as_array().unwrap();
-    assert_eq!(rows.iter().map(id_of).collect::<Vec<_>>(), [changed]);
-    assert_eq!(read(true).unwrap_err().code, "unsupported");
 }
 
 /// The calendar a guest's answer was written to is read again, and its

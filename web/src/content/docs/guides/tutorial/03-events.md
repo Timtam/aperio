@@ -696,30 +696,29 @@ named by their **calendar**: the title is the same on all of them — that is
 what makes them a group. A copy that is somebody else's invitation, which its
 provider only lets you reply to, stays as it is too, and Aperio names it.
 
-On the phone the question is a system pop-up saying the same; only after
-**Carry over** does a screen open, which starts at once and reports what was
-written.
+On the phone the question is a system pop-up saying the same.
 
 If a provider cannot be reached right now, the copies wait like any other
 change, and Aperio says so. Each has its own entry under **Pending changes**.
 What never waits does not wait here either, another time for a series with
 changed or deleted occurrences, for example.
 
-If something goes wrong along the way, the dialog stays open and says which
-calendars could not be written; **Try the rest again** retries exactly those.
+If everything goes as announced, Aperio only says briefly how many copies it
+changed. If something goes wrong, you get a report: which copy was not changed,
+and why; **Try the rest again** retries exactly those.
 Half-carried is the one state you have to see. A copy whose series may now show
 twice from the cut, or whose single copy may show twice on its day, is
 different: its new part or its copy was created, or may have been when its
 answer was lost, so it is not offered again, and a note names its calendar and
-the day instead; check it there. When only such notes
-are left, the dialog stays open with them and without **Try the rest again**.
+the day instead; check it there. When there are only such notes,
+they are in the report, without **Try the rest again**.
 
 On Exchange, carrying a change to a copy's whole series can make Exchange drop
 that series' occurrences changed or deleted on their own, as in the editor.
 Aperio then carries the change to every other copy first and asks once
 afterwards, naming each such copy by its calendar and what it would lose:
 **Carry over anyway** carries the change to them too, **Cancel** leaves them
-among the copies not changed.
+as they are, and Aperio says so of each.
 
 Only what the appointment IS travels: title, when, where, and the description.
 Reminders stay with each copy — the private copy usually exists precisely

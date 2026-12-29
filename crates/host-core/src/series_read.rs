@@ -30,10 +30,7 @@ pub(crate) enum Trust {
 }
 
 /// A series to be written anew somewhere else.
-///
-/// Only serialized, as [`crate::cache::SeriesRows`].
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq)]
 pub struct WholeSeries {
     /// The series' own row.
     pub series: Event,
@@ -41,14 +38,12 @@ pub struct WholeSeries {
     pub rows: Vec<Event>,
     /// This is what Aperio last read of it, as its provider could not be asked now. Only a
     /// move that waits may be made of it, and that brings this along.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub kept: Option<KeptSeries>,
 }
 
 /// A series and its changed and cancelled occurrences as their provider had them when Aperio
 /// last read them, without what you changed since. What others change is measured by that.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct KeptSeries {
     pub series: Event,
     /// Marked as [`rows_under`] says.

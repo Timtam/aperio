@@ -31,6 +31,8 @@ pub mod contact_diff;
 pub mod contact_label;
 pub mod contact_limits;
 pub mod container;
+#[cfg(feature = "zones")]
+mod day_drag;
 pub mod day_grid;
 pub mod day_marker;
 pub mod day_parts;
@@ -44,6 +46,10 @@ pub mod event_change;
 #[cfg(feature = "zones")]
 pub mod event_days;
 pub mod event_diff;
+#[cfg(feature = "zones")]
+pub mod event_drop;
+#[cfg(feature = "zones")]
+pub mod event_edit;
 pub mod event_group;
 pub mod event_group_fold;
 pub mod event_local_reminders;
@@ -58,16 +64,20 @@ pub mod extras;
 /// What to say of a failure.
 pub mod failure_words;
 pub mod file_import;
+#[cfg(feature = "zones")]
+pub mod given_series;
+#[cfg(feature = "zones")]
 pub mod group_carry;
-// The zones a copy takes when a change is carried to it (event zone stage 3,
-// 3.6): asked through the event zone form's door.
-pub mod group_copy_zones;
+#[cfg(feature = "zones")]
+pub mod group_carry_words;
+#[cfg(feature = "zones")]
+mod group_copy_zones;
 #[cfg(feature = "zones")]
 pub mod group_suggestion;
 // Carrying a series' zone change to its copies (stage 13): moves series on
 // tzdata's clocks, so behind `zones` with cal-zone.
 #[cfg(feature = "zones")]
-pub mod group_zone_carry;
+mod group_zone_carry;
 #[cfg(feature = "zones")]
 pub mod grouping;
 pub mod home;
@@ -79,6 +89,8 @@ pub mod meeting_link_grouping;
 pub mod new_event;
 // What becomes of a change that waits for its provider (stage 4 of the pending
 // changes).
+#[cfg(feature = "zones")]
+pub mod occurrence_pairs;
 pub mod operation;
 pub mod os_access;
 // How far apart the calls of an account begin (stage 4-4 of the pending changes).
@@ -97,6 +109,8 @@ pub mod rrule_parts;
 pub mod rule_before;
 /// The rules a frontend asks by name, through one function.
 pub mod rule_call;
+#[cfg(feature = "zones")]
+pub mod save_question;
 pub mod signatures;
 #[cfg(feature = "collation")]
 pub mod sources;
@@ -143,7 +157,15 @@ pub mod series_clock_change;
 #[cfg(feature = "zones")]
 pub mod series_cut;
 pub mod series_end;
+#[cfg(all(test, feature = "zones"))]
+mod series_fixture;
 pub mod series_shift;
+#[cfg(feature = "zones")]
+pub mod series_split;
+#[cfg(feature = "zones")]
+pub mod series_tail;
+#[cfg(feature = "zones")]
+pub mod series_times;
 /// What you set, as one record.
 pub mod settings;
 pub mod shell_error;
@@ -177,6 +199,8 @@ pub mod write_leftover;
 pub mod write_refusal;
 // Which tzdata zone runs a clock a provider defines by its rules; it reads
 // offsets, so it is behind the `zones` feature with cal-zone.
+#[cfg(feature = "zones")]
+pub mod written_anew;
 #[cfg(feature = "zones")]
 pub mod zone_clock;
 // The names and the search are in every build; the offsets are behind the
@@ -247,13 +271,6 @@ pub use extras::{
     recurrence_needs_extras, AperioExtras,
 };
 pub use file_import::{FileImport, ImportedEvent, InvitationReply, SkippedKind, SkippedPart};
-pub use group_carry::{
-    carry_onto, future_carry_fields, occurrence_carry_fields, plan_carry, CarriedZone, CarryField,
-    CarryPlan, CarryTarget, CarryableFields, ZoneCarryRefusal,
-};
-pub use group_copy_zones::{zones_onto_copy, CopyOccurrence, CopyZones};
-#[cfg(feature = "zones")]
-pub use group_zone_carry::{zone_carry, CopyFacts, SeriesFacts, ZoneCarry, ZoneCarryQuestion};
 pub use invitation::{reply_only_change, reply_only_verdict, ReplyOnlyVerdict};
 pub use meeting_events::{is_meeting_calendar, join_url_of, MEETINGS_CALENDAR_SUFFIX};
 pub use meeting_link_grouping::{
@@ -285,9 +302,7 @@ pub use series_end::{
     cut_before, last_day_through, read_series_end, utc_until, written_end_day, EndReading,
     SeriesEnd,
 };
-pub use series_shift::{
-    series_shift, shift_series, SeriesShift, SeriesShiftQuestion, ShiftRefusal,
-};
+pub use series_shift::{shift_series, SeriesShift, ShiftRefusal};
 pub use shell_error::{read_shell_error, AfterLandedQuestion, HandedError, ShellError};
 pub use signatures::{
     apply_signature, signature_in, strip_signature, ApplySignatureInput, SignatureTextInput,
@@ -302,9 +317,6 @@ pub use step_write::{
     INVITED, NO_CONNECTION, OCCURRENCES_STEP, OUT_OF_TIME, PROVIDER_BUSY, SERIES_WITH_DELETIONS,
 };
 pub use suggestion_decline::SuggestionDecline;
-pub use tail_exceptions::{
-    tail_exceptions, TailCarry, TailExceptions, TailExceptionsQuestion, TailSlot,
-};
 pub use task_assignment::{
     clamp_assignees, is_mine_or_unassigned, self_assign_on_status_change, task_assignment_mode,
     AssignmentCapabilities, AssignmentModeInput, ClampAssigneesInput, SelfAssignOutcome,

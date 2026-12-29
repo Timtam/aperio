@@ -412,7 +412,8 @@ impl Operations {
             let (operations, run) = (Arc::clone(self), run.clone());
             let (sent, sending) = (account.clone(), Arc::clone(&sending));
             lanes.add(account, async move {
-                for_the_queue(run.is_asked_for(), operations.run_account(&sent, &run)).await;
+                let runs = Box::pin(operations.run_account(&sent, &run));
+                for_the_queue(run.is_asked_for(), runs).await;
                 drop(sending);
             });
         }

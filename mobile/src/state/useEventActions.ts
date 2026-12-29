@@ -62,7 +62,7 @@ export function useEventActions({
   ofRow: (event: CalendarEvent, offers: EventOffers) => RowActions;
 } {
   const { t, i18n } = useTranslation();
-  const duplicate = useDuplicateEvent(calendars, after);
+  const duplicate = useDuplicateEvent(after);
 
   const open = useCallback(
     (event: CalendarEvent) =>

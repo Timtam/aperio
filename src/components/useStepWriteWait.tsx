@@ -4,23 +4,14 @@ import { useTranslation } from 'react-i18next';
 
 import { type ReadWait, type StepWriteWait, waitingWhenSlow } from '@aperio/shared';
 
+import { focusReturned } from '../a11y/focusReturned';
 import { StepWriteWaitDialog, type WaitTexts } from './StepWriteWait';
-
-/** One frame of the browser, or a tick where there is none. */
-function frame(): Promise<void> {
-  return new Promise((resolve) => {
-    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve());
-    else setTimeout(resolve, 0);
-  });
-}
 
 /**
  * The wait for a surface that is a dialog itself: `waitDialog` goes into its
  * JSX beside its own Modal, `wait` around the write. The dialog is closed, and
  * focus is back where it was before it opened, before `wait` settles, so what
- * the caller says or opens next comes after it: closing a Modal and opening or
- * announcing in the same commit lost focus to the page, or the sentence to the
- * focus moving back.
+ * the caller says or opens next comes after it.
  *
  * `hold` keeps it open across several writes — the copies a carry writes one
  * after the other —, so it opens at the first that needs it and says so once;
@@ -43,9 +34,7 @@ export function useStepWriteWait(texts?: WaitTexts): {
   const close = useCallback(async () => {
     opened.current = false;
     setOpen(false);
-    // The close commits, then the Modal gives focus back in a microtask.
-    await frame();
-    await frame();
+    await focusReturned();
   }, []);
   const wait = useCallback<StepWriteWait>(
     async (inSteps, write) => {

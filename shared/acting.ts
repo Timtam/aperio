@@ -28,9 +28,9 @@ export interface Acting {
   /** One that asks nothing. */
   done<T extends Outcome>(call: Promise<T>): Promise<Became<T>>;
   /** One that may ask first; `null` where a question was left without an answer, so nothing
-   *  happened. */
+   *  happened. `inSteps`: it takes long now that it goes ahead. */
   asked<T extends Outcome>(
-    call: (said: Said) => Promise<Step<T>>,
+    call: (said: Said, inSteps: boolean) => Promise<Step<T>>,
     asker: Asker,
   ): Promise<Became<T> | null>;
 }
@@ -56,7 +56,10 @@ export function acting(t: Translate, language: string): Acting {
     },
     async asked(call, asker) {
       try {
-        const step = await through((answers, go) => call({ answers, go }), asker);
+        const step = await through(
+          (answers, go, inSteps) => call({ answers, go }, inSteps),
+          asker,
+        );
         if (step === null) return null;
         return step.step === 'done' ? became(step) : failed(say(step.why, t, language));
       } catch (err) {

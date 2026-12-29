@@ -30,6 +30,13 @@ pub enum AttendeeNotice {
     ByFile,
 }
 
+impl AttendeeNotice {
+    /// Whether the provider tells them, where `chosen` answers it if that is a choice.
+    pub fn tells(self, chosen: bool) -> bool {
+        self == Self::Always || self == Self::Offer && chosen
+    }
+}
+
 /// What a calendar states about its invitations.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields))]

@@ -81,9 +81,6 @@ vi.mock('../../state/useDayLogSummaries', () => ({
 vi.mock('../../a11y/announcerContext', () => ({ useAnnouncer: () => h.announce }));
 vi.mock('../DayCheckInButton', () => ({ DayCheckInButton: () => null }));
 vi.mock('../BacklogRail', () => ({ BacklogRail: () => null }));
-vi.mock('../ExceptionsLossQuestion', () => ({
-  useExceptionsLossQuestion: () => ({ ask: async () => true, dialog: null }),
-}));
 
 beforeEach(() => storedSettings());
 

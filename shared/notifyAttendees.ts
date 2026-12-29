@@ -52,25 +52,6 @@ export function attendeeNotice(input: {
   );
 }
 
-/** Whether a save asks the provider to notify: always where the provider
- *  does so anyway, and where it offers the choice, as the user chose. */
-export function sendsInvitations(notice: AttendeeNotice, chosen: boolean): boolean {
-  return notice === 'always' || (notice === 'offer' && chosen);
-}
-
-/** Who tells the guests that `event` is deleted. */
-export function cancellationNotice(
-  calendar: Of<NoticeCalendar>,
-  event: NoticeEvent,
-): AttendeeNotice {
-  return attendeeNotice({
-    calendar,
-    attendees: event.attendees ?? [],
-    original: event,
-    byFile: event.invites_by_file,
-  });
-}
-
 /** What an editor says of who tells the guests, or that nobody does; `null` where there
  *  is a choice, or nobody to tell. */
 export const changeNoticeWords = (
@@ -82,14 +63,3 @@ export const changeNoticeWords = (
  *  read-only apart from the answer and the reminders. */
 export const invitationLocked = (calendar: Of<NoticeCalendar>, event: Of<NoticeEvent>): boolean =>
   event != null && coreRule('invitation_locked', calendarFacts(calendar), eventFacts(event));
-
-/** The question before somebody else's meeting leaves `calendar`; `null` where nothing
- *  needs asking, as before a copy. */
-export const invitationMoveQuestion = (
-  calendar: Of<NoticeCalendar>,
-  event: NoticeEvent,
-  mode: 'move' | 'copy' = 'move',
-): Message | null =>
-  mode === 'move'
-    ? coreRule('invitation_move_question', calendarFacts(calendar), eventFacts(event))
-    : null;

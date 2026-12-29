@@ -1,9 +1,9 @@
-// A row going into another calendar outside an editor (DESIGN-event-time-zone.md,
-// Stufe 3, 3.4: K2, K7).
+// A row going into another calendar (DESIGN-event-time-zone.md, Stufe 3, 3.4:
+// K2, K7).
 //
-// A copy, a move or a duplicate writes a row into a calendar: a series' head
-// (the loaded master), a single, or one occurrence as the single it becomes
-// there. Before anything is written the core judges that row against the
+// An import, a move in an editor and a change carried to a copy write a row
+// into a calendar: a series' head, a single, or one occurrence as the single it
+// becomes there. Before anything is written the core judges that row against the
 // calendar (`zonesIntoCalendar`, the editor's rule for a move to another
 // calendar): the zones it writes, or why the calendar cannot take them. A
 // refused row writes nothing, an occurrence's deletion included (E4 instead
@@ -12,12 +12,11 @@
 import { zonesIntoCalendar, calendarZoneFacts } from './eventZoneForm';
 import type { ZoneSaveRefusal } from './generated/ZoneSaveRefusal';
 import { occurrenceZonesToSave } from './seriesZoneForm';
-import { intoCalendarRefusalText, type IntoCalendarWay } from './zoneEdgeText';
+import { intoCalendarRefusalText } from './zoneEdgeText';
 
 type Translate = (key: string, vars?: Record<string, unknown>) => string;
 
-/** The row a copy, a move or a duplicate writes, as far as the judgment
- *  reads it. */
+/** The row that is written, as far as the judgment reads it. */
 export interface RowIntoCalendar {
   tzid?: string | null;
   end_tzid?: string | null;
@@ -45,12 +44,11 @@ export class IntoCalendarRefusedError extends Error {
 }
 
 /**
- * What a surface says for a failed copy, move or duplicate that the calendar
- * refused for its zones (`IntoCalendarRefusedError`), worded for `way`;
- * `null` for any other failure.
+ * What is said of a row of the import list that the calendar refused for its
+ * zones (`IntoCalendarRefusedError`); `null` for any other failure.
  */
-export function intoCalendarFailureText(err: unknown, way: IntoCalendarWay, t: Translate): string | null {
-  return err instanceof IntoCalendarRefusedError ? intoCalendarRefusalText(err.refusal, way, t) : null;
+export function intoCalendarFailureText(err: unknown, t: Translate): string | null {
+  return err instanceof IntoCalendarRefusedError ? intoCalendarRefusalText(err.refusal, t) : null;
 }
 
 /**

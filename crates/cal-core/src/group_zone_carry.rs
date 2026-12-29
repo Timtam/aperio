@@ -11,8 +11,8 @@
 //!
 //! "This and all following" asks the same of the series' tail and each
 //! copy's own tail, each from its own cut (DESIGN-event-time-zone.md, step
-//! 3.8c, K5, K8; `tailZoneMove` and `futureCarryFor` in `shared`): a tail
-//! is a series of its own, so the rule needs no cut of its own.
+//! 3.8c, K5, K8; [`crate::group_carry`]): a tail is a series of its own, so
+//! the rule needs no cut of its own.
 //!
 //! # How far a copy moves
 //!
@@ -95,23 +95,23 @@
 //! and description. Row facts come before calendar facts, so the offer and
 //! the report name the same reason.
 //!
-//! Pinned by `tests/fixtures/groupZoneCarry.json`; the surfaces replay it.
+//! Pinned by `tests/fixtures/groupZoneCarry.json`.
 
 use cal_zone::WallPolicy;
 use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::event_edit::rule_of;
 use crate::group_carry::ZoneCarryRefusal;
 use crate::series_clock_change::{ClockMove, StartMove};
 use crate::wall_clock::clock_of;
 use crate::{
     named_clock, one_clock, read_zone, series_clock_change, series_clock_zone, CalendarZones,
-    ClockChangeAnswer, ClockChangeQuestion, ClockChangeRefusal,
+    ClockChangeAnswer, ClockChangeQuestion, ClockChangeRefusal, Event,
 };
 
 /// A series as stored: its rule, start and zones.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct SeriesFacts {
     /// The rule, with or without `RRULE:`.
@@ -125,9 +125,19 @@ pub struct SeriesFacts {
     pub end_tzid: Option<String>,
 }
 
+impl SeriesFacts {
+    pub(crate) fn of(series: &Event) -> Self {
+        Self {
+            rrule: rule_of(series).unwrap_or_default().to_owned(),
+            start: instant_text(series.start),
+            tzid: series.tzid.clone(),
+            end_tzid: series.end_tzid.clone(),
+        }
+    }
+}
+
 /// A copy as its calendar stores it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct CopyFacts {
     /// Its rule; `None` or empty where it is no series there (a single
@@ -146,10 +156,25 @@ pub struct CopyFacts {
     pub all_day: bool,
 }
 
+impl CopyFacts {
+    pub(crate) fn of(copy: &Event) -> Self {
+        let repeats = copy.recurrence.iter();
+        let exceptions = repeats.flat_map(|repeats| &repeats.exceptions);
+        Self {
+            rrule: rule_of(copy).map(str::to_owned),
+            start: instant_text(copy.start),
+            end: instant_text(copy.end),
+            exceptions: exceptions.map(|at| instant_text(*at)).collect(),
+            tzid: copy.tzid.clone(),
+            end_tzid: copy.end_tzid.clone(),
+            all_day: copy.all_day,
+        }
+    }
+}
+
 /// One question: the series before and after its save, how its occurrences
 /// moved, and one copy.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ZoneCarryQuestion {
     /// The series as it was stored before the save.
@@ -168,7 +193,6 @@ pub struct ZoneCarryQuestion {
     pub copy: CopyFacts,
     /// The zones the copy's calendar stores, as the calendar says
     /// (`Calendar::time_zones`; 97a, T8).
-    #[cfg_attr(feature = "ts-export", ts(type = "\"all\" | \"none\" | Array<string>"))]
     pub time_zones: CalendarZones,
     /// The copy's calendar stores a series' end as a date (manifest
     /// `recurrence.ends_by_date`, 140a). JSON without the field reads
@@ -178,12 +202,10 @@ pub struct ZoneCarryQuestion {
     /// The copy's calendar keeps an end zone of its own
     /// (`Calendar::end_zone`, T4). JSON without the field reads `true`.
     #[serde(default = "crate::types::end_zone_kept")]
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
     pub end_zone: bool,
     /// The copy's calendar can take a zone away (`Calendar::clears_zone`,
     /// H3). JSON without the field reads `true`.
     #[serde(default = "crate::types::zone_clearable")]
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
     pub clears_zone: bool,
     /// Today, from the surface's clock: the rule groups are compared from it
     /// on (120a, 123a).
@@ -192,7 +214,6 @@ pub struct ZoneCarryQuestion {
 
 /// What a copy gets.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "outcome", rename_all = "camelCase")]
 pub enum ZoneCarry {
     /// It already stands as the series does, on its own clock: nothing is
@@ -234,16 +255,13 @@ pub enum ZoneCarry {
         reason: ZoneCarryRefusal,
         /// The rule's own reason, for [`ZoneCarryRefusal::RuleCannotMove`].
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "ts-export", ts(optional))]
         rule: Option<ClockChangeRefusal>,
     },
 }
 
-/// How close a copy's occurrence must stand to the series' to pair with it,
-/// in hours: less than this. `PAIRING_MS` in `shared/seriesSplit.ts` mirrors
-/// it, pairing a copy's occurrence with a changed one ("Nur diesen Termin",
-/// step 3.8b of DESIGN-event-time-zone.md).
-const PAIRING: i64 = 12;
+/// How close a copy's occurrence must stand to the series' to pair with it: less than
+/// this. Copies of one appointment start a little apart; half a day apart they are two.
+pub(crate) const PAIRING: Duration = Duration::hours(12);
 
 /// How far a shift may reach: further than any date a stored series names,
 /// short of any a clock cannot hold, so no wall time overflows.
@@ -255,7 +273,7 @@ fn instant(text: &str) -> Option<DateTime<Utc>> {
         .map(|at| at.with_timezone(&Utc))
 }
 
-fn instant_text(at: DateTime<Utc>) -> String {
+pub(crate) fn instant_text(at: DateTime<Utc>) -> String {
     at.to_rfc3339_opts(SecondsFormat::AutoSi, true)
 }
 
@@ -283,8 +301,7 @@ fn first_occurrence(series: &ClockMove) -> Option<DateTime<Utc>> {
     })
 }
 
-/// The copy's occurrence nearest `y` and less than [`PAIRING`] hours from
-/// it, on the day `y` reads as on the copy's clock or the one before or
+/// The copy's occurrence nearest `y` and less than [`PAIRING`] from it, on the day `y` reads as on the copy's clock or the one before or
 /// after; on a tie the earlier.
 fn nearest(copy: &ClockMove, y: DateTime<Utc>) -> Option<DateTime<Utc>> {
     let day: NaiveDate = copy.old_clock().wall(y).date();
@@ -292,7 +309,7 @@ fn nearest(copy: &ClockMove, y: DateTime<Utc>) -> Option<DateTime<Utc>> {
         .filter_map(|k| day.checked_add_signed(Duration::days(k)))
         .filter_map(|day| copy.occurrence_on(day))
         .map(|x| ((x - y).abs(), x))
-        .filter(|(gap, _)| *gap < Duration::hours(PAIRING))
+        .filter(|(gap, _)| *gap < PAIRING)
         .min()
         .map(|(_, x)| x)
 }
@@ -820,9 +837,11 @@ fn calendar_refusal(
 
 #[cfg(test)]
 mod contract {
-    //! The shared fixture.
+    //! The rows of the fixture.
 
     use serde_json::Value;
+
+    use super::*;
 
     fn fixture() -> Value {
         let text = include_str!(concat!(
@@ -847,11 +866,9 @@ mod contract {
         let differing: Vec<String> = rows
             .iter()
             .filter_map(|row| {
-                let answer: Value = serde_json::from_str(
-                    &crate::rule_call::ask("zone_carry", &row["question"].to_string())
-                        .expect("a question"),
-                )
-                .expect("json");
+                let question = ZoneCarryQuestion::deserialize(&row["question"]);
+                let answer = zone_carry(&question.expect("a question"));
+                let answer = serde_json::to_value(answer).expect("json");
                 (answer != row["expect"]).then(|| {
                     format!(
                         "{}: got {answer}, want {}",
@@ -969,12 +986,6 @@ mod contract {
         "from-a-cut-a-fortnightly-copy-cut-a-week-later-is-off-pattern",
         "from-the-first-occurrence-the-tail-is-the-whole-series",
     ];
-
-    #[test]
-    fn text_that_is_no_question_is_an_error() {
-        assert!(crate::rule_call::ask("zone_carry", "{\"anchorBefore\":1}").is_err());
-        assert!(crate::rule_call::ask("zone_carry", "not json").is_err());
-    }
 }
 
 #[cfg(test)]

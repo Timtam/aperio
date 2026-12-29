@@ -1,11 +1,13 @@
 //! What you do with an event outside its editor, and what is said of it
-//! (DESIGN-core-frontends.md §3.20). Deleting one is in [`crate::event_removal`].
+//! (DESIGN-core-frontends.md §3.20). Deleting one is in [`crate::event_removal`], moving and
+//! copying it in [`crate::event_anew`].
 
 use cal_core::failure_words::{event_write_failed, Failure};
 use cal_core::message::{key, Message};
 use cal_core::new_event::{an_hour, Typed};
 use cal_core::operation::Asked;
 use cal_core::outcome::Outcome;
+use cal_core::question::Halt;
 use cal_core::{series_master_id, ColorLabelId, Error, Event, OVERRIDE_ID_MARKER};
 use serde::Deserialize;
 
@@ -69,7 +71,12 @@ pub async fn add_event(writes: &EventWriteHost<'_>, asked: EventToAdd) -> Outcom
     }
 }
 
-fn event_failed(err: &Error) -> Outcome {
+/// It stops as `err` says.
+pub(crate) fn refused(err: Error) -> Halt {
+    Halt::Refused(event_write_failed(&Failure::from(&err)))
+}
+
+pub(crate) fn event_failed(err: &Error) -> Outcome {
     Outcome {
         said: event_write_failed(&Failure::from(err)),
         ..Outcome::failed(err)

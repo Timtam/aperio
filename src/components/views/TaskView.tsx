@@ -61,7 +61,7 @@ import {
   readTaskDrag,
   setTaskDrag,
   TASK_DND_TYPE,
-} from '../../state/moveActions';
+} from '../../state/dragged';
 
 /**
  * Dedicated task view — flat listbox of tasks with visual group

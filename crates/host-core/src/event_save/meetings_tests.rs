@@ -16,8 +16,16 @@ use crate::operations::PendingChange;
 use crate::reads::ReadHost;
 use crate::write_fixture::NoViews;
 
+#[path = "anew_tests.rs"]
+mod anew;
+#[path = "carry_tests.rs"]
+mod carry;
 #[path = "meeting_deletion_tests.rs"]
 mod deletion;
+#[path = "drop_tests.rs"]
+mod drop;
+#[path = "editor_tests.rs"]
+mod editor;
 #[path = "meeting_follows_tests.rs"]
 mod follows;
 #[path = "removal_tests.rs"]

@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import contract from '../../crates/cal-core/tests/fixtures/wallClock.json';
 import {
   askWallClock,
-  cutBefore,
   instantOf,
   seriesEnd,
   untilThrough,
@@ -39,8 +38,6 @@ describe('wallClock contract', () => {
       'until-through-berlin-0100-winter-east-blind-spot',
       'until-through-apia-skipped-day-falls-back',
       'until-through-nuuk-2300-spring-change-pushes-the-last-occurrence',
-      'cut-before-blind-spot',
-      'cut-before-secondly',
     ]) {
       expect(names, `fixture lost ${needed}`).toContain(needed);
     }
@@ -73,7 +70,6 @@ describe('wallClock contract', () => {
     expect(untilThrough('2026-11-10', 'FREQ=DAILY', '2026-11-03T00:00:00Z', false, 'America/New_York')?.at).toBe(
       '2026-11-11T04:59:59Z',
     );
-    expect(cutBefore('2026-11-11T00:00:00Z', 'FREQ=DAILY')?.at).toBe('2026-11-10T23:59:58Z');
   });
 });
 

@@ -73,7 +73,7 @@ import {
   setEventDrag,
   setTaskDrag,
   TASK_DND_TYPE,
-} from '../../state/moveActions';
+} from '../../state/dragged';
 
 /**
  * Month view — six-week calendar grid (DESIGN.md section 3.3,
@@ -293,7 +293,7 @@ export function MonthView() {
   // backlog rail which unschedules it). Drives the dimming class on the chip.
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null);
 
-  const { dropEvent, eventDropDialogs } = useEventDrop(calendarById);
+  const { dropEvent, questionDialog: eventQuestion } = useEventDrop();
 
   // Drag-and-drop: a task dropped on a day cell is scheduled on that day
   // (e.g. dragged out of the backlog rail); an event dropped on a day
@@ -985,8 +985,8 @@ export function MonthView() {
                           ? t('views.allDay')
                           : (row && timesOn(row, dayKey, fmt).start);
                         // The continuation (tail) chip of a TIMED cross-midnight
-                        // event must NOT be draggable: `moveEventToSlot` derives
-                        // the move delta from the absolute START day, so dragging
+                        // event must NOT be draggable: the core reads how far
+                        // it moves from the absolute START day, so dragging
                         // the day-N+1 chip would reschedule relative to day N —
                         // wrong. The start-day chip (day 1) keeps a
                         // well-defined anchor and stays draggable. (Blind users
@@ -1129,7 +1129,7 @@ export function MonthView() {
       {eventDeleteDialogs}
       {duplicateDialog}
       {taskDeleteDialog}
-      {eventDropDialogs}
+      {eventQuestion}
     </section>
   );
 }

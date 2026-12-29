@@ -271,6 +271,12 @@ Siehe DESIGN §4.2.
       Check-in-Punkte, Signaturen und Kontonamen.
     - [x] 3-2: wohin etwas Neues kommt, und das schnelle Hinzufügen eines
       Termins.
+    - [x] 3-3: eine Serie teilen, und wo ein gezogener Termin landet.
+    - [x] 3-4: einen Termin verschieben, kopieren und duplizieren.
+    - [x] 3-5: einen Termin auf einen anderen Tag oder eine andere Uhrzeit
+      ziehen.
+    - [x] 3-6: einen Termin im Editor speichern.
+    - [x] 3-7: eine Änderung bei den anderen Kopien einer Verabredung mitziehen.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
@@ -599,7 +605,7 @@ Siehe DESIGN §4.2.
     Ausnahme-Zeile.
   - Der Kalenderwechsel eines einzelnen Vorkommens bleibt ein Herauslösen, auch
     wo der Anbieter eine Ausnahme hielte — die Serie zieht ja nicht mit.
-  - Die Mitnahme in eine Gruppe (`groupCarry`) legt weiterhin für jede Kopie
+  - Die Mitnahme in eine Gruppe (`group_carry`) legt weiterhin für jede Kopie
     einen eigenständigen Termin an; eine Ausnahme im Takt einer ANDEREN Serie
     wäre geraten, nicht gelesen.
   🚩 **Offen nach #84:**
@@ -939,17 +945,10 @@ Vorschläge sind nicht aufgenommen.
       Abhaken bräuchte dasselbe: die Kennung des Tipps im Journal merken und
       einen zweiten mit ihr übergehen.
 
-- [ ] **Serie, die woanders geändert wurde, seit die Ansicht sie las, über den
-      Editor in einen anderen Kalender** (Prüfrunde 3 von #356, geprüft
-      2026-12-23): Die Rückfrage liest die Serie frisch vom Anbieter, das
-      Speichern rechnet zum Teil mit dem Stand, den der Editor geöffnet hat.
-      Zwei seltene Folgen (`prepareSavedMove` in shared/writtenAnew.ts):
-      Wurde die Serie woanders auf eine frühere Zeit verschoben und du wählst
-      auf ihrem ersten Termin „Diesen und alle folgenden“, geht die ganze
-      Serie ohne Rückfrage hinüber, und ihre einzeln geänderten Termine
-      fehlen. Bekam sie woanders eine andere Regel, zählt die Rückfrage am
-      Desktop nach der alten. Beide Male das Speichern und die Rückfrage aus
-      derselben gelesenen Serie rechnen lassen.
+- [x] **Serie, die woanders geändert wurde, seit die Ansicht sie las, über den
+      Editor in einen anderen Kalender** (Prüfrunde 3 von #356): Rückfrage und
+      Speichern rechnen seit 3-6 aus derselben gelesenen Serie
+      (`host_core::event_edit`).
 
 - [ ] **Ganztägige Serie, die an einem Tag ohne Mitternacht beginnt**
       (Prüfrunde 2 von #356, geprüft 2026-12-23): In Kairo oder Santiago
@@ -1252,13 +1251,6 @@ Vorschläge sind nicht aufgenommen.
       erteilt“ reist als Ablehnung im Fehlerobjekt, und `failure_kind` liest
       sie. Offen bleibt der Abgleich: `SyncError` kennt keine Auslastung, und
       `sync_error` liest `forbidden` weiter als Anmeldefehler.
-- [ ] **Das Ablegen in der Seitenleiste hat keinen eigenen Test.** Es teilt
-      den Warte-Dialog des Dialog-Stapels mit Strg+D und den Weg des
-      Verschiebens einer ganzen Serie mit dem Verschieben-Dialog (beides
-      getestet), aber das Ablegen selbst, seine Sperre gegen ein zweites
-      Ablegen und sein Satz `moveMayStand` sind ungetestet. Aus PR 8
-      (2026-10-18).
-
 - [ ] **Neuer Beginn verliert die Löschung eines ersten Termins neben der
       Regel.** Eine Serie, deren Beginn nicht auf ihrer eigenen Regel liegt
       (an einem Montag angelegt, wiederholt mittwochs; Anbieter zeigen den
@@ -1303,7 +1295,8 @@ Vorschläge sind nicht aufgenommen.
 - [ ] **Ziehen fragt nie „Teilnehmer benachrichtigen“.** Ein gezogener
       Termin mit Gästen geht ohne die Fragen des Editors hinaus: Gäste bei
       Google und Exchange hören nichts, bei iCloud und Microsoft 365 bekommen
-      sie Post (`src/state/moveActions.ts`). Fund der Kartierung zu Stufe 3.
+      sie Post (`crates/host-core/src/event_drop.rs`). Fund der Kartierung zu
+      Stufe 3.
 - [ ] **`DESIGN.md` beschreibt „Unterkante ziehen“** (das Ende eines Termins
       in der Ansicht ziehen), das nicht gebaut ist: bauen oder aus DESIGN
       streichen. Fund der Kartierung zu Stufe 3.
@@ -1459,7 +1452,7 @@ Vorschläge sind nicht aufgenommen.
       (~323-404, ~944-967). Geänderte Vorkommen erscheinen dann doppelt,
       abgesagte verbergen ihren Platz nicht mehr. Die RECURRENCE-ID jedes
       Overrides um dieselbe Verschiebung neu setzen, die der Host auf EXDATEs
-      anwendet (moveSeriesInstant / cal_core::tail_exceptions). Fremde
+      anwendet (cal_core::series_times / cal_core::tail_exceptions). Fremde
       iCal-Teile bleiben ganz. Ob auch DTSTART/DTEND mitwandern, mit Toni
       klären.
 - [ ] **Eine nie gesetzte Aufgabenpriorität bleibt ungesetzt.** Zwei Adapter
@@ -1524,7 +1517,7 @@ Vorschläge sind nicht aufgenommen.
       das Feld und das Speichern schieben die Regel auf den 3., obwohl das
       Datum blieb. Die Art merkt `RuleSetAt` seit 2g-3d (`allDay`): Die
       Umrechnung in einen anderen Rahmen und das Umschreiben ab dem ersten
-      Vorkommen nehmen den gemerkten Beginn in ihr (`cutRuleSetAt`). Gelesen
+      Vorkommen nehmen den gemerkten Beginn in ihr (`event_edit`). Gelesen
       wird er danach aber in der Art des Formulars jetzt, im selben Rahmen
       wie in einem anderen: „Diesen und alle folgenden“ mit „Ganztägig“ an,
       Regel setzen, „Ganztägig“ aus, auf „Alle Termine“ wechseln (Serie Los
@@ -1533,7 +1526,8 @@ Vorschläge sind nicht aufgenommen.
       gemerkten Beginn gegen ein Formular mit Uhrzeit: in `ruleFramesOf`
       (`shared/ruleSetAt.ts`) den Tag des Formulars vergleichen, also den
       Beginn des Rahmens (`written`) um die Tage zurückschieben, um die sich
-      das Datum seither bewegt hat (`moveSeriesInstant`); `cutRuleSetAt`
+      das Datum seither bewegt hat (`SeriesClock::moved` in
+      `cal_core::series_times`); `cal_core::event_edit`
       liest diesen Beginn dann in der Art des Formulars, nicht in der
       gemerkten, sonst rechnet es ihn ein zweites Mal um. Nicht für einen mit
       Uhrzeit gemerkten Beginn bei ganztägigem Formular: Ihn als
@@ -1595,7 +1589,7 @@ Graph und Apples Gerätekalender haben keine Schnittstelle dafür.
 
 - [ ] **Liste der gelöschten Termine im Serien-Editor, je mit
       „Wiederherstellen“**, auf beiden Geräten. Die Liste kommt aus
-      `deletedSlots` (`shared/seriesSplit.ts`), das Ausnahmen und abgesagte
+      `cal_core::series_split::deleted_slots`, das Ausnahmen und abgesagte
       Zeilen schon zusammenführt. Je Anbieter:
   - Lokal: die Ausnahme aus `exceptions` nehmen (`update_event`).
   - CalDAV und iCloud: die EXDATE-Zeile entfernen, als Gegenstück zu
@@ -1758,7 +1752,7 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
   ändern“ teilt die Serie, der neue Teil ist ein neuer Termin mit neuer UID
   (braucht eine Einladung, der alte Teil eine Aktualisierung); ein Vorkommen,
   das Exchange als eigenen Termin herauslöst; Verschieben eines Vorkommens
-  per Ziehen (`moveActions`). Heute bietet Aperio dort nichts an.
+  per Ziehen (`host_core::event_drop`). Heute bietet Aperio dort nichts an.
 - [ ] Antwort auf eine Einladung per Datei findet ihren Termin nur im Cache
   und in lokalen Kalendern (Stufe 6): Ein Termin außerhalb jedes geladenen
   Zeitraums (Google hält nur ein Fenster) bleibt „kein Termin“. Lösung wäre
@@ -4207,7 +4201,7 @@ Vorteil.
     folgenden“** für die Wochen vor dem Teilungspunkt.
   - **„Nur dieses Vorkommen“ mit Kalenderwechsel**: ging als Ausnahme, die
     es im anderen Kalender nicht geben kann.
-  Jetzt, in `shared/privateReminderWrites.ts` für beide Editoren: Lebt der
+  Jetzt, in `host_core::event_save` für beide Editoren: Lebt der
   Termin des alten Schlüssels weiter (Heraustrennen, Teilen, Ausnahme), bleibt
   der Schlüssel unangetastet. Hat der Termin ihn verlassen (neue Id oder
   anderer Kalender), wird er OHNE Kennung geleert
@@ -4533,7 +4527,7 @@ Vorteil.
       weiter** (PR 8b, Entscheidungen 224, 259-262): Eine ganze Serie, in einen
       anderen Kalender verschoben, kopiert, mit Strg+D dupliziert oder im
       Editor in einen anderen Kalender gespeichert, bekommt genau ihre echten
-      Löschungen mit (`newSeriesRecurrence`, dieselbe Regel wie beim Teilen).
+      Löschungen mit (`new_series_recurrence`, dieselbe Regel wie beim Teilen).
       Ein einzeln geänderter Termin, etwa in Outlook, kommt zu seiner üblichen
       Zeit zurück, statt in der neuen Serie gelöscht zu sein. Jede Löschung
       bleibt an ihrem Platz, wie sie geschrieben war, weil sich Beginn und

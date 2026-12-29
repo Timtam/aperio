@@ -5,16 +5,13 @@ import {
   coreRule,
   hostCall,
   localizeBirthdayCalendarName,
-  noteSavedEvent,
   type Answered,
   type AttendeeResponse,
   type AttendeeStatus,
   type Calendar,
   type CalendarEvent,
-  type Detach,
   type EventCreate,
   type EventRecurrence,
-  type EventSaveOptions,
   type GuestAnswer,
   type HostCalls,
   type InvitationFile,
@@ -23,11 +20,6 @@ import {
   type MailPlan,
   type NewEvent,
   type ReplyOutcome,
-  type SeriesRows,
-  type SeriesRowsRequest,
-  type SeriesSplit,
-  type SeriesSplitOutcome,
-  type WholeSeries,
 } from '@aperio/shared';
 
 import CalFfi from '../../modules/cal-ffi';
@@ -54,20 +46,6 @@ export const listCalendars = async (): Promise<Calendar[]> =>
 
 // ── Events ───────────────────────────────────────────────────────────────────
 
-/** Give an event the colour of a label, or none, where its calendar does not take a colour:
- *  it stands on this device. A no-op elsewhere, where the colour rides the event. `eventId`
- *  is the event's own, a changed occurrence's too. */
-export const setEventColor = (
-  eventId: string,
-  calendarId: string,
-  colorLabelId: string | null,
-): Promise<void> =>
-  hostCall('set_event_color', {
-    event_id: eventId,
-    calendar_id: calendarId,
-    color_label_id: colorLabelId,
-  });
-
 /** What calendars show between two moments, laid out day by day. */
 export const calendarWindow = (request: HostCalls['calendar_window']['arguments']) =>
   hostCall('calendar_window', request);
@@ -76,27 +54,6 @@ export const getEvents = async (
   request: HostCalls['get_events']['arguments'],
 ): Promise<CalendarEvent[]> =>
   hostCall('get_events', request);
-
-/** The cached rows of one series besides its master, whatever their dates, and
- *  how far the cache reaches (decisions 135 and 139). */
-export const getSeriesRows = async ({
-  calendar_id,
-  series_id,
-}: SeriesRowsRequest): Promise<SeriesRows<CalendarEvent>> =>
-  hostCall('get_series_rows', { calendar_id, series_id });
-
-/** A series to be written anew — moved to another calendar or copied — with
- *  every changed occurrence, under the id `event` has. `live` asks the provider
- *  even where the cache is complete: for a move, whose original goes. `movesTo`
- *  names the calendar such a move goes to: where the provider cannot be asked
- *  and the move can wait, the series comes as Aperio last read it (`kept`).
- *  Rejects where it cannot be read whole. The desktop's `get_whole_series`. */
-export const getWholeSeries = async (
-  event: CalendarEvent,
-  live: boolean,
-  movesTo?: string,
-): Promise<WholeSeries<CalendarEvent>> =>
-  hostCall('get_whole_series', { event, live, moves_to: movesTo });
 
 /** One event by id; `null` when absent. Pass the
  *  owning `calendarId` so an EXTERNAL event resolves via the SWR cache — the
@@ -124,57 +81,6 @@ export const createEvent = (request: EventCreate): Promise<CalendarEvent> =>
   // T9; a copy and an import the source's, decisions 262 and 136a), so
   // nothing stamps one here. Mirrors the desktop.
   hostCall('create_event', { request });
-
-/**
- * Full-overwrite update; the event's `calendar_id` selects the route.
- * `previousCalendarId` is the calendar the editor loaded the event FROM — pass
- * it when the calendar picker may have changed so the bridge can detect a
- * cross-calendar MOVE (create-on-target + best-effort-delete-from-source);
- * without it a move to an external target would PUT to a non-existent resource
- * and fail with 412. Returns the resulting event (a cross-adapter move returns
- * the freshly-created event at the target, with a new id).
- *
- * `changed` are the changed occurrences a series brings into a calendar that
- * takes them with it (`PreparedAnew.changed`, `SavedMove.changed`). `before` is
- * the event as an editor opened it: where somebody else has changed it since,
- * the core keeps both changes unless they are of the same thing. Mirrors the
- * desktop.
- */
-export const updateEvent = async (
-  event: CalendarEvent,
-  previousCalendarId: string | null = null,
-  { changed = [], before, kept }: EventSaveOptions<CalendarEvent> = {},
-): Promise<CalendarEvent> => {
-  const updated = await hostCall('update_event', {
-    event,
-    previous_calendar_id: previousCalendarId,
-    before,
-    changed_occurrences: changed,
-    kept,
-  });
-  // A provider may hand the event back under a new id (Exchange folds its
-  // ChangeKey into it), a move under a new calendar: whoever holds it by id
-  // follows. Mirrors the desktop.
-  noteSavedEvent(event, updated, previousCalendarId);
-  return updated;
-};
-
-/** One occurrence of a series becomes an event of its own: created first, then its slot
- *  leaves the series. Resolves once the event stands; `original_left_in` says that the
- *  slot is still there (`detachedOccurrenceKeptSentence`), `pending` that the event waits
- *  and its slot with it. Mirrors the desktop. */
-export const detachOccurrence = (detach: Detach): Promise<CalendarEvent> =>
-  hostCall('detach_occurrence', { detach });
-
-/** "This and all following": the new series is created, then the old one ends ahead of it.
- *  Resolves also where that failed halfway (`splitSaid`); it rejects where nothing was
- *  written. Mirrors the desktop. */
-export const splitSeries = async (split: SeriesSplit): Promise<SeriesSplitOutcome> => {
-  const outcome = await hostCall('split_series', { split });
-  // The cut may give the old series a new id, as any save of it.
-  if (outcome.cut === 'done') noteSavedEvent(split.opened, outcome.head);
-  return outcome;
-};
 
 /** Parse a free-form attendee entry ("Name <email>" or a bare email) into its
  *  name + email via the shared cal-core parser (synchronous). The parser only

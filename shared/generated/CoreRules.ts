@@ -8,9 +8,6 @@ import type { BacklogSection } from "./BacklogSection";
 import type { BacklogTask } from "./BacklogTask";
 import type { CalendarWeeksInput } from "./CalendarWeeksInput";
 import type { Carried } from "./Carried";
-import type { CarryPlan } from "./CarryPlan";
-import type { CarryRowInput } from "./CarryRowInput";
-import type { CarryableFields } from "./CarryableFields";
 import type { ClampAssigneesInput } from "./ClampAssigneesInput";
 import type { ClockChangeQuestion } from "./ClockChangeQuestion";
 import type { ColorLabel } from "./ColorLabel";
@@ -33,12 +30,14 @@ import type { DayStartReminderGroups } from "./DayStartReminderGroups";
 import type { DayStartReminderSettings } from "./DayStartReminderSettings";
 import type { DayStartTask } from "./DayStartTask";
 import type { DayWindow } from "./DayWindow";
+import type { EventTimes } from "./EventTimes";
 import type { EventZoneAnswer } from "./EventZoneAnswer";
 import type { EventZoneQuestion } from "./EventZoneQuestion";
-import type { ExpansionClock } from "./ExpansionClock";
 import type { Failure } from "./Failure";
 import type { Frame } from "./Frame";
+import type { GivenClock } from "./GivenClock";
 import type { GivenRow } from "./GivenRow";
+import type { GivenRuleMove } from "./GivenRuleMove";
 import type { GivenSeries } from "./GivenSeries";
 import type { GridItem } from "./GridItem";
 import type { GridSlot } from "./GridSlot";
@@ -51,7 +50,6 @@ import type { ListPlace } from "./ListPlace";
 import type { ListPlaces } from "./ListPlaces";
 import type { ListedSource } from "./ListedSource";
 import type { ListedZone } from "./ListedZone";
-import type { LossWords } from "./LossWords";
 import type { Message } from "./Message";
 import type { MoveTarget } from "./MoveTarget";
 import type { MoveTargetInput } from "./MoveTargetInput";
@@ -60,16 +58,12 @@ import type { NextOccurrenceInput } from "./NextOccurrenceInput";
 import type { NoticeCalendar } from "./NoticeCalendar";
 import type { NoticeEvent } from "./NoticeEvent";
 import type { ParsedAttendee } from "./ParsedAttendee";
-import type { PlanCarryInput } from "./PlanCarryInput";
 import type { PriorityScale } from "./PriorityScale";
 import type { RecurrenceSummaryQuestion } from "./RecurrenceSummaryQuestion";
 import type { ReminderKind } from "./ReminderKind";
-import type { RuleFacts } from "./RuleFacts";
 import type { RuleShape } from "./RuleShape";
 import type { SeriesClockChange } from "./SeriesClockChange";
-import type { SeriesLoss } from "./SeriesLoss";
 import type { SeriesShift } from "./SeriesShift";
-import type { SeriesShiftQuestion } from "./SeriesShiftQuestion";
 import type { SettingChange } from "./SettingChange";
 import type { SettingChoices } from "./SettingChoices";
 import type { Settings } from "./Settings";
@@ -83,8 +77,6 @@ import type { SourceKind } from "./SourceKind";
 import type { SourceRows } from "./SourceRows";
 import type { SubtaskProgress } from "./SubtaskProgress";
 import type { SubtaskProgressInput } from "./SubtaskProgressInput";
-import type { TailExceptions } from "./TailExceptions";
-import type { TailExceptionsQuestion } from "./TailExceptionsQuestion";
 import type { Tap } from "./Tap";
 import type { TaskAssignment } from "./TaskAssignment";
 import type { TaskI18nKeys } from "./TaskI18nKeys";
@@ -96,8 +88,6 @@ import type { ViewDays } from "./ViewDays";
 import type { Visibility } from "./Visibility";
 import type { WallClockAnswer } from "./WallClockAnswer";
 import type { WallClockQuestion } from "./WallClockQuestion";
-import type { ZoneCarry } from "./ZoneCarry";
-import type { ZoneCarryQuestion } from "./ZoneCarryQuestion";
 import type { ZoneChoiceAnswer } from "./ZoneChoiceAnswer";
 import type { ZoneChoiceQuestion } from "./ZoneChoiceQuestion";
 import type { ZoneGroups } from "./ZoneGroups";
@@ -111,10 +101,6 @@ import type { ZoneSearchQuestion } from "./ZoneSearchQuestion";
  * Every rule a frontend asks by name, with what it takes and answers.
  */
 export type CoreRules = { 
-/**
- * The rule a series keeps when it ends before its occurrence at `next`.
- */
-rule_before: RuleShape<[string, string, RuleFacts], string>, 
 /**
  * Whether a priority is the top one, "important" in the two-level system.
  */
@@ -172,33 +158,9 @@ change_notice_words: RuleShape<[NoticeCalendar | null, AttendeeNotice], Message 
  */
 invitation_locked: RuleShape<[NoticeCalendar | null, NoticeEvent], boolean>, 
 /**
- * The question before somebody else's meeting is moved out of the calendar.
- */
-invitation_move_question: RuleShape<[NoticeCalendar | null, NoticeEvent], Message | null>, 
-/**
  * The online meeting in an event, `null` when there is none.
  */
 detect_conference: RuleShape<[ConferenceSourcesInput], ConferenceLink | null>, 
-/**
- * Which copies of a group an edit goes to, and what each would lose.
- */
-plan_carry: RuleShape<[PlanCarryInput], CarryPlan>, 
-/**
- * What a copy's occurrence takes from an edit of one occurrence.
- */
-occurrence_carry_fields: RuleShape<[CarryRowInput], CarryableFields | null>, 
-/**
- * What a copy takes from an edit of this and all following.
- */
-future_carry_fields: RuleShape<[CarryRowInput], CarryableFields | null>, 
-/**
- * What a copy takes from an edit of the whole event.
- */
-carry_onto: RuleShape<[CarryRowInput], CarryableFields>, 
-/**
- * What one copy gets when a series' change of zone is carried to it.
- */
-zone_carry: RuleShape<[ZoneCarryQuestion], ZoneCarry>, 
 /**
  * The accounts with their calendars, task lists and address books, in order.
  */
@@ -231,10 +193,6 @@ shown_color: RuleShape<[ColorSources, Array<ColorLabel>], ShownColor>,
  * What a move says beyond that it was done, `names` by the ids of the places.
  */
 moved_words: RuleShape<[Array<MovedRow>, { [key in string]: string }], Message>, 
-/**
- * What is said where an occurrence made an event of its own is in its series still.
- */
-detached_words: RuleShape<[MovedRow, { [key in string]: string }], Message>, 
 /**
  * The one day of a task that matters today.
  */
@@ -343,13 +301,22 @@ signature_in: RuleShape<[SignatureTextInput], string | null>,
  */
 apply_signature: RuleShape<[ApplySignatureInput], string>, 
 /**
- * A series' rule moved by whole days.
+ * The rule of a series from its new start on.
  */
-series_shift: RuleShape<[SeriesShiftQuestion], SeriesShift>, 
+moved_rule: RuleShape<[GivenRuleMove], SeriesShift>, 
 /**
- * The exceptions a new series takes along from the old one.
+ * The day an instant falls on, on the clock of a series.
  */
-tail_exceptions: RuleShape<[TailExceptionsQuestion], TailExceptions>, 
+series_day: RuleShape<[string, GivenClock], string>, 
+/**
+ * A stored rule with its end settled on the calendar it is read from.
+ */
+carried_end: RuleShape<[string, string, GivenClock, boolean], string>, 
+/**
+ * The times a whole series, which was `all_day` or not, gets from an edit of one
+ * occurrence. `fields` is the zone the fields stand in, `null` for this device's.
+ */
+times_from_occurrence: RuleShape<[EventTimes, boolean, EventTimes, EventTimes, GivenClock, string | null], EventTimes>, 
 /**
  * How a series repeats, in words; empty where it does not.
  */
@@ -406,18 +373,9 @@ series_clock_zone: RuleShape<[string | null], string | null>,
  */
 canonical_zone: RuleShape<[string], string | null>, 
 /**
- * Which clock a series is read on.
- */
-expansion_clock: RuleShape<[boolean, string | null], ExpansionClock>, 
-/**
  * What rows show between two instants, in the order it starts.
  */
 expand: RuleShape<[Array<GivenRow>, string | null, string, string], Array<Shown>>, 
-/**
- * How many occurrences a series' rule has, one more than `limit` at most;
- * `null` for a rule that cannot be read.
- */
-occurrence_count: RuleShape<[GivenSeries, string | null, number], number | null>, 
 /**
  * When the nth occurrence of a series' rule starts, counted from 1.
  */
@@ -512,8 +470,4 @@ sync_failure: RuleShape<[string | null, string], Message>,
 /**
  * Any failure, as it came.
  */
-failure_words: RuleShape<[Failure], Message>, 
-/**
- * What a save would write anew, and what that loses.
- */
-loss_words: RuleShape<[SeriesLoss], LossWords>, };
+failure_words: RuleShape<[Failure], Message>, };

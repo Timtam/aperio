@@ -4,7 +4,6 @@ import {
   DEFAULT_RECURRENCE_CAPABILITIES,
   deviceZoneName,
   edgeClocksOf,
-  occurrenceWrite,
   onEdgeClocks,
   openEventZones,
   openedZoneReference,
@@ -23,7 +22,6 @@ import {
   type EventZoneState,
   type EventZoneView,
   type ImportedEvent,
-  type InvitationSendOffer,
   type RuleFacts,
   type ZoneAnswer,
   type ZoneEdge,
@@ -38,8 +36,8 @@ import i18n from '../i18n';
  * E11, H6, H13, T9, E14; 2g-3b), as the desktop since 2g-2b: the core reads
  * the occurrence's own row, its fields stand on its clocks, with pickers
  * where the calendar keeps an occurrence's zone and lines to read with the
- * reason where it does not; the save writes the core's zones in place and
- * carved out, and an occurrence of a meeting invited by file offers the
+ * reason where it does not, and the save sends the core's zones. An occurrence of a meeting
+ * invited by file offers the
  * update where only its zone changed. The same cases as the desktop's
  * `EventDialog.eventZones.test.tsx` ("Nur dieser Termin" on the occurrence's
  * own row) and `EventDialog.inviteByFile.test.tsx` (E14), except the scope
@@ -52,7 +50,7 @@ import i18n from '../i18n';
  */
 
 /** The phone's module, through a path the type checker does not follow (see
- *  `moveActions.parity.test.ts`). */
+ *  `useDuplicateEvent.phone.test.tsx`). */
 const ZONES = '../../mobile/src/state/eventEditorZones';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
@@ -98,12 +96,6 @@ type ZonesModule = {
     offsets: ReturnType<typeof zoneOffsets> | null,
     t: Translate,
   ) => string | null;
-  occurrenceInPlaceFollowUp: (args: {
-    original: CalendarEvent;
-    slot: string;
-    landed: CalendarEvent;
-    written: Zones;
-  }) => { before: CalendarEvent; followUp: InvitationSendOffer<CalendarEvent> | null };
 };
 const zones = async () => (await import(/* @vite-ignore */ ZONES)) as ZonesModule;
 
@@ -277,21 +269,11 @@ async function openedAt(
         fields,
       };
     },
-    /** Where the save writes the occurrence. */
-    write() {
-      return occurrenceWrite({
-        row,
-        occurrence: slot,
-        calendar: calendars.find((c) => c.id === row.calendar_id),
-        scope: 'occurrence',
-        destination: values.calendarId !== row.calendar_id ? 'another-calendar' : 'in-series',
-      });
-    },
   };
 }
 
 describe('the phone editor → "Nur dieser Termin" on the occurrence\'s own row (E11, H6, H13, T9)', () => {
-  it("has both pickers where the calendar keeps an occurrence's zone, and writes the one picked in place (E11)", async () => {
+  it("has both pickers where the calendar keeps an occurrence's zone, and sends the one picked (E11)", async () => {
     deviceInBerlin();
     const keeps = calendar({ occurrence_zone: true, stores_occurrence_exceptions: true });
     const form = await openedAt({ ...SERIES, calendar_id: keeps.id }, SLOT, [keeps]);
@@ -307,33 +289,30 @@ describe('the phone editor → "Nur dieser Termin" on the occurrence\'s own row 
     const saved = form.save();
     expect(saved.step.kind).toBe('write');
     expect(saved.zones).toEqual({ tzid: 'Europe/London', end_tzid: 'Europe/London' });
-    expect(form.write()).toMatchObject({ kind: 'in-place', id: 'ev-ny::rid::2026-11-25T14:00:00Z' });
   });
 
-  it('carves it out with the zone picked where the calendar holds no changed occurrence (E6)', async () => {
+  it('sends the zone picked where the calendar holds no changed occurrence too (E6)', async () => {
     deviceInBerlin();
     const carves = calendar({ occurrence_zone: true, stores_occurrence_exceptions: false });
     const form = await openedAt(SERIES, SLOT, [carves]);
     form.pick('start', 'Europe/London');
-    expect(form.write().kind).toBe('carve-out');
     expect(form.save().zones).toEqual({ tzid: 'Europe/London', end_tzid: 'Europe/London' });
   });
 
-  it("opens a changed occurrence on its own zone, not the series', and writes a pick through its own id", async () => {
+  it("opens a changed occurrence on its own zone, not the series', and sends the one picked", async () => {
     deviceInBerlin();
     const keeps = calendar({ occurrence_zone: true, stores_occurrence_exceptions: true });
     const form = await openedAt(TOKYO, SLOT, [keeps]);
     expect(form.now().view.start).toMatchObject({ placement: 'picker', zone: 'Asia/Tokyo' });
     expect(form.field('startTime').value).toBe('20:00');
     form.pick('start', 'Europe/London');
-    expect(form.write()).toMatchObject({ kind: 'in-place', id: 'ev-ny::rid::2026-11-25T14:00:00Z' });
     const saved = form.save();
     expect(saved.zones).toEqual({ tzid: 'Europe/London', end_tzid: 'Europe/London' });
     // The instant stays.
     expect(saved.fields.start.at).toBe('2026-11-25T11:00:00.000Z');
   });
 
-  it('carves it out into another calendar with pickers, and refuses a zone that calendar cannot store', async () => {
+  it('has pickers for another calendar, and refuses a zone that calendar cannot store', async () => {
     deviceInBerlin();
     const series = { ...SERIES, tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' } as CalendarEvent;
     const form = await openedAt(series, SLOT, [calendar(), NEW_YORK_ONLY]);
@@ -342,7 +321,6 @@ describe('the phone editor → "Nur dieser Termin" on the occurrence\'s own row 
     // A single there: its zones can be chosen (H6 asks only the calendar it
     // stays in).
     expect(form.now().view.start).toMatchObject({ placement: 'picker', zone: 'Europe/Berlin' });
-    expect(form.write().kind).toBe('carve-out');
     const refused = form.save();
     expect(refused.step.kind).toBe('refused');
     if (refused.step.kind !== 'refused') return;
@@ -374,9 +352,7 @@ describe('the phone editor → "Nur dieser Termin" on the occurrence\'s own row 
       value: `${entry}. ${NO_OCCURRENCE_ZONE}`,
     });
     expect(form.line('end')).toEqual({ label: 'Zeitzone Ende', value: `${entry}. ${NO_OCCURRENCE_ZONE}` });
-    // Carved out where the calendar holds no changed occurrence: the single
-    // that takes its place keeps the zones it stood on (E6, T9).
-    expect(form.write().kind).toBe('carve-out');
+    // Carved out of the series, it keeps the zones it stood on (E6, T9).
     expect(form.save().zones).toEqual({ tzid: 'America/New_York', end_tzid: 'America/New_York' });
   });
 
@@ -393,8 +369,7 @@ describe('the phone editor → "Nur dieser Termin" on the occurrence\'s own row 
       label: 'Zeitzone Beginn',
       value: `Tokyo, Asien, UTC+09:00. ${NO_OCCURRENCE_ZONE}`,
     });
-    // Written in place through its own id, on the zones it has.
-    expect(form.write()).toMatchObject({ kind: 'in-place', id: TOKYO.id });
+    // On the zones it has.
     expect(form.save().zones).toEqual({ tzid: 'Asia/Tokyo', end_tzid: 'Asia/Tokyo' });
   });
 
@@ -408,13 +383,12 @@ describe('the phone editor → "Nur dieser Termin" on the occurrence\'s own row 
     expect(form.save().zones).toEqual({ tzid: 'Europe/London', end_tzid: 'Europe/London' });
   });
 
-  it('carves one search opens out into another calendar with pickers, and refuses a zone that calendar cannot store', async () => {
+  it('has pickers for another calendar for one search opens, and refuses a zone that calendar cannot store', async () => {
     deviceInBerlin();
     const form = await openedAt(TOKYO, null, [calendar(), NEW_YORK_ONLY]);
     form.switch({ calendarId: 'cal-ny' });
     expect(form.setup.onlyTheOccurrence).toBe(true);
     expect(form.now().view.start).toMatchObject({ placement: 'picker', zone: 'Asia/Tokyo' });
-    expect(form.write().kind).toBe('carve-out');
     expect(form.save().step.kind).toBe('refused');
     form.pick('start', 'America/New_York');
     const saved = form.save();
@@ -448,125 +422,5 @@ describe('the phone editor → "Nur dieser Termin" on the occurrence\'s own row 
     form.switch({ allDay: false });
     expect(form.now().view.start).toMatchObject({ placement: 'picker', zone: 'Europe/Berlin' });
     expect(form.save().zones).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
-  });
-});
-
-describe('the phone editor → one occurrence of a meeting invited by file (E14)', () => {
-  /** A weekly meeting the account invites to by file, Mondays 10:00 in
-   *  Berlin: the series the phone opens for one of its occurrences. */
-  const MEETING = {
-    ...SERIES,
-    id: 'S:SERIES',
-    calendar_id: 'cal-dav',
-    start: '2026-12-07T09:00:00.000Z',
-    end: '2026-12-07T10:00:00.000Z',
-    recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
-    tzid: 'Europe/Berlin',
-    end_tzid: 'Europe/Berlin',
-    attendees: ['ana@example.org'],
-    invites_by_file: true,
-  } as unknown as CalendarEvent;
-  /** Monday 14 December 2026, 10:00 in Berlin. */
-  const MONDAY = '2026-12-14T09:00:00.000Z';
-  /** The occurrence as the provider answers the write in place. */
-  const landed = (written: Zones) =>
-    ({
-      ...MEETING,
-      id: 'S:SERIES::rid::2026-12-14T09:00:00Z',
-      start: MONDAY,
-      end: '2026-12-14T10:00:00.000Z',
-      recurrence: null,
-      ...written,
-    }) as unknown as CalendarEvent;
-
-  it('offers the update where only its zone changed', async () => {
-    deviceInBerlin();
-    const { occurrenceInPlaceFollowUp } = await zones();
-    const keeps = calendar({ occurrence_zone: true, stores_occurrence_exceptions: true }, 'cal-dav');
-    const form = await openedAt(MEETING, MONDAY, [keeps]);
-    form.pick('start', 'Asia/Tokyo');
-    const written = form.save().zones;
-    if (written === null) throw new Error('nothing written');
-    expect(written).toEqual({ tzid: 'Asia/Tokyo', end_tzid: 'Asia/Tokyo' });
-    const { before, followUp } = occurrenceInPlaceFollowUp({
-      original: MEETING,
-      slot: MONDAY,
-      landed: landed(written),
-      written,
-    });
-    // The occurrence as it was: the series at the slot, on its zone.
-    expect(before).toMatchObject({ start: MONDAY, tzid: 'Europe/Berlin' });
-    // The update carries the series row the phone loaded (review round 8).
-    expect(followUp).toEqual({ event: MEETING, offer: 'update' });
-  });
-
-  it('offers nothing where nothing changed', async () => {
-    deviceInBerlin();
-    const { occurrenceInPlaceFollowUp } = await zones();
-    const keeps = calendar({ occurrence_zone: true, stores_occurrence_exceptions: true }, 'cal-dav');
-    const form = await openedAt(MEETING, MONDAY, [keeps]);
-    const written = form.save().zones;
-    if (written === null) throw new Error('nothing written');
-    expect(written).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
-    expect(
-      occurrenceInPlaceFollowUp({ original: MEETING, slot: MONDAY, landed: landed(written), written })
-        .followUp,
-    ).toBeNull();
-  });
-
-  /** That Monday moved to Tokyo's evening once: the provider's own row. */
-  const MOVED = {
-    ...MEETING,
-    id: 'S:SERIES::rid::2026-12-14T09:00:00Z',
-    start: '2026-12-14T11:00:00.000Z',
-    end: '2026-12-14T12:00:00.000Z',
-    recurrence: null,
-    tzid: 'Asia/Tokyo',
-    end_tzid: 'Asia/Tokyo',
-  } as unknown as CalendarEvent;
-
-  it('offers a changed occurrence itself where only its zone changed', async () => {
-    deviceInBerlin();
-    const { occurrenceInPlaceFollowUp } = await zones();
-    const keeps = calendar({ occurrence_zone: true, stores_occurrence_exceptions: true }, 'cal-dav');
-    const form = await openedAt(MOVED, MONDAY, [keeps]);
-    form.pick('start', 'Europe/London');
-    const written = form.save().zones;
-    if (written === null) throw new Error('nothing written');
-    const landedHere = { ...MOVED, ...written } as CalendarEvent;
-    const { before, followUp } = occurrenceInPlaceFollowUp({
-      original: MOVED,
-      slot: MONDAY,
-      landed: landedHere,
-      written,
-    });
-    // The occurrence as it was is the row itself, not the series at the slot.
-    expect(before).toBe(MOVED);
-    expect(followUp).toEqual({ event: MOVED, offer: 'update' });
-    // Untouched, nothing.
-    const untouched = (await openedAt(MOVED, MONDAY, [keeps])).save().zones;
-    if (untouched === null) throw new Error('nothing written');
-    expect(
-      occurrenceInPlaceFollowUp({ original: MOVED, slot: MONDAY, landed: MOVED, written: untouched })
-        .followUp,
-    ).toBeNull();
-  });
-
-  it('offers nothing for one search opens, where its calendar keeps no zone of an occurrence (H13)', async () => {
-    deviceInBerlin();
-    const { occurrenceInPlaceFollowUp } = await zones();
-    // As Exchange: no zone of a changed occurrence written, so none to pick.
-    const form = await openedAt(MOVED, null, [calendar({}, 'cal-dav')]);
-    expect(form.now().view.start.placement).toBe('read_only');
-    expect(() => form.pick('start', 'Europe/London')).toThrow();
-    const written = form.save().zones;
-    if (written === null) throw new Error('nothing written');
-    expect(written).toEqual({ tzid: 'Asia/Tokyo', end_tzid: 'Asia/Tokyo' });
-    const write = form.write();
-    if (write.kind !== 'in-place') throw new Error(write.kind);
-    expect(
-      occurrenceInPlaceFollowUp({ original: MOVED, slot: write.occurrence, landed: MOVED, written })
-        .followUp,
-    ).toBeNull();
   });
 });

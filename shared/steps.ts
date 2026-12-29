@@ -1,5 +1,6 @@
 // Doing something the core asks about (`cal_core::question`).
 
+import type { Ahead } from './generated/Ahead';
 import type { Choice } from './generated/Choice';
 import type { Message } from './generated/Message';
 import type { Question } from './generated/Question';
@@ -13,7 +14,7 @@ export type Answers = Record<string, string>;
  *  it. */
 export type Step<T> =
   | ({ step: 'ask' } & Question)
-  | { step: 'ready' }
+  | ({ step: 'ready' } & Ahead)
   | { step: 'refused'; why: Message }
   | ({ step: 'done' } & T);
 
@@ -56,28 +57,30 @@ type Outcome<T> = Exclude<Step<T>, { step: 'ask' } | { step: 'ready' }>;
 
 /**
  * Start `start` until it is through: with every question answered by `asker`, it is
- * started again with one answer more, and with `go` once nothing is left to ask. `null`
- * where a question was left without an answer: nothing happened then.
+ * started again with one answer more, and with `go` once nothing is left to ask, `inSteps`
+ * where it then takes long. `null` where a question was left without an answer: nothing
+ * happened then.
  */
 export async function through<T>(
-  start: (answers: Answers, go: boolean) => Promise<Step<T>>,
+  start: (answers: Answers, go: boolean, inSteps: boolean) => Promise<Step<T>>,
   asker: Asker,
 ): Promise<Outcome<T> | null> {
   const answers: Answers = {};
-  let go = false;
+  let ahead: Ahead | null = null;
   try {
     for (;;) {
-      const step = await start({ ...answers }, go);
-      go = step.step === 'ready';
+      const step: Step<T> = await start({ ...answers }, ahead !== null, ahead?.in_steps === true);
       if (step.step === 'ready') {
-        asker.done();
+        ahead = step;
       } else if (step.step === 'ask') {
         const taken = await asker.ask(step);
         if (taken == null) return null;
         answers[step.id] = taken;
+        ahead = step.then ?? null;
       } else {
         return step as Outcome<T>;
       }
+      if (ahead) asker.done();
     }
   } finally {
     asker.done();

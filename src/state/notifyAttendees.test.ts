@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  attendeeNotice,
-  cancellationNotice,
-  changeNoticeWords,
-  invitationLocked,
-  invitationMoveQuestion,
-  sendsInvitations,
-} from '@aperio/shared';
+import { attendeeNotice, changeNoticeWords, invitationLocked } from '@aperio/shared';
 
 // The rules both editors and every delete dialog share for telling a
 // meeting's attendees (decisions 70a, 74a, 76a, 80a).
@@ -49,30 +42,6 @@ describe('attendeeNotice', () => {
     expect(attendeeNotice({ calendar: always, attendees: ['bob@example.com'], original: elsewhere })).toBe(
       'none',
     );
-  });
-});
-
-describe('sendsInvitations', () => {
-  it('follows the checkbox only where there is one', () => {
-    expect(sendsInvitations('offer', true)).toBe(true);
-    expect(sendsInvitations('offer', false)).toBe(false);
-    expect(sendsInvitations('always', false)).toBe(true);
-    expect(sendsInvitations('none', true)).toBe(false);
-  });
-});
-
-describe('cancellationNotice', () => {
-  const meeting = { attendees: ['bob@example.com'], organized_elsewhere: false };
-  it('asks only about a meeting the account organizes, with invitees (70a, 80a)', () => {
-    expect(cancellationNotice({ supports_scheduling: true }, meeting)).toBe('offer');
-    expect(
-      cancellationNotice({ supports_scheduling: true, always_notifies_attendees: true }, meeting),
-    ).toBe('always');
-    expect(
-      cancellationNotice({ supports_scheduling: true }, { ...meeting, organized_elsewhere: true }),
-    ).toBe('none');
-    expect(cancellationNotice({ supports_scheduling: true }, { attendees: [] })).toBe('none');
-    expect(cancellationNotice({ supports_scheduling: false }, meeting)).toBe('none');
   });
 });
 
@@ -121,32 +90,6 @@ describe('invitationLocked', () => {
   });
 });
 
-describe('invitationMoveQuestion', () => {
-  const calendar = { invitations_reply_only: true };
-  const invitation = { organized_elsewhere: true, title: 'Quartalsrunde' };
-
-  // A move of someone else's meeting declines it: asked, not said (Toni,
-  // 2026-11-30: "Einladung verschieben").
-  it('asks before moving someone else’s meeting, naming it', () => {
-    expect(invitationMoveQuestion(calendar, invitation)).toEqual([
-      { key: 'dialogs.moveCopy.invitationMoveQuestion', slots: { title: 'Quartalsrunde' } },
-    ]);
-  });
-
-  it('says the organizer hears nothing where the server stays out (98)', () => {
-    expect(invitationMoveQuestion(calendar, { ...invitation, scheduling_silenced: true })).toEqual([
-      expect.objectContaining({ key: 'dialogs.moveCopy.invitationMoveQuestionSilent' }),
-    ]);
-  });
-
-  it('asks nothing for a copy, an own meeting, or a provider that keeps edits', () => {
-    expect(invitationMoveQuestion(calendar, invitation, 'copy')).toBeNull();
-    expect(invitationMoveQuestion(calendar, { ...invitation, organized_elsewhere: false })).toBeNull();
-    expect(invitationMoveQuestion({}, invitation)).toBeNull();
-    expect(invitationMoveQuestion(null, invitation)).toBeNull();
-  });
-});
-
 /**
  * Decision 98, measured in live round 6: an invitation imported from a `.ics`
  * file carries RFC 6638 `SCHEDULE-AGENT=CLIENT`, and iCloud then sends
@@ -184,10 +127,5 @@ describe('an event the server may not send for', () => {
     expect(
       attendeeNotice({ calendar: always, attendees: [], original: { ...silenced, attendees: [] } }),
     ).toBe('none');
-  });
-
-  it('never asks the provider to send', () => {
-    expect(sendsInvitations('silent', true)).toBe(false);
-    expect(sendsInvitations('silent', false)).toBe(false);
   });
 });

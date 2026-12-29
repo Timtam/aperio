@@ -5,10 +5,9 @@ import { Modal } from './Modal';
 
 /**
  * Outlook-style "edit this occurrence vs the whole series" prompt, shown when
- * the user opens a RECURRING event's editor. Mirrors `MoveEventScopeDialog`'s
- * shape. "This occurrence" and "this and all following" hand off to the event
- * editor locked to that scope; "whole series" opens the editor on the series
- * itself. The choice is made up front instead of via a radio group buried in
+ * the user opens a RECURRING event's editor. "This occurrence" and "this and
+ * all following" hand off to the event editor locked to that scope; "whole
+ * series" opens the editor on the series itself. The choice is made up front instead of via a radio group buried in
  * the form — which a screen-reader user could miss and edit the whole series by
  * accident.
  *

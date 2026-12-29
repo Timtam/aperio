@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
  */
 
 /** Through a path the type checker does not follow (see
- *  `moveActions.parity.test.ts`). */
+ *  `useDuplicateEvent.phone.test.tsx`). */
 const PHONE_FOLLOW_UP = '../../mobile/src/state/followUpRun';
 type WithFollowUp = (run: () => Promise<void>) => () => Promise<void>;
 async function withFollowUp(run: () => Promise<void>): Promise<() => Promise<void>> {

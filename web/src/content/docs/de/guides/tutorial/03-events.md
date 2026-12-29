@@ -750,9 +750,7 @@ ihrem **Kalender** benannt: Der Titel ist auf allen derselbe — das macht sie j
 zur Gruppe. Auch eine Kopie, die eine fremde Einladung ist und auf die der
 Anbieter nur antworten lässt, bleibt, wie sie ist, und Aperio nennt sie.
 
-Am Handy ist die Frage ein Pop-up des Systems und sagt dasselbe; erst nach
-**Mitziehen** öffnet ein Bildschirm, der gleich beginnt und berichtet, was
-geschrieben ist.
+Am Handy ist die Frage ein Pop-up des Systems und sagt dasselbe.
 
 Ist ein Anbieter gerade nicht erreichbar, warten die Kopien wie jede andere
 Änderung, und Aperio sagt das dazu. Jede steht für sich unter
@@ -760,23 +758,23 @@ Ist ein Anbieter gerade nicht erreichbar, warten die Kopien wie jede andere
 etwa eine andere Uhrzeit für eine Serie mit geänderten oder gelöschten
 Terminen.
 
-Geht dabei etwas schief, bleibt der Dialog offen und sagt, welche Kalender
-nicht geschrieben werden konnten; **Rest erneut versuchen** nimmt genau die noch
+Läuft alles wie angekündigt, sagt Aperio nur kurz, wie viele Kopien es geändert
+hat. Geht etwas schief, bekommen Sie einen Bericht: welche Kopie nicht geändert
+wurde und warum; **Rest erneut versuchen** nimmt genau die noch
 einmal vor. Halb mitgezogen ist der eine Zustand, den Sie sehen müssen. Anders
 eine Kopie, deren Serie ab dem Schnitt oder deren Einzelkopie an ihrem Tag
 möglicherweise doppelt steht: Ihr neuer Teil oder ihre Kopie ist angelegt, oder
 vielleicht, wenn die Antwort verloren ging; deshalb wird sie nicht noch einmal
 angeboten, und ein Hinweis nennt stattdessen ihren Kalender und den Tag. Prüfen
-Sie sie dort. Bleiben nur solche Hinweise, bleibt
-der Dialog mit ihnen offen, ohne **Rest erneut versuchen**.
+Sie sie dort. Gibt es nur solche Hinweise, stehen
+sie im Bericht, ohne **Rest erneut versuchen**.
 
 Bei Exchange kann das Mitziehen an die ganze Serie einer Kopie dazu führen, dass
 Exchange deren einzeln geänderte oder gelöschte Vorkommen verwirft, wie im
 Editor. Aperio zieht die Änderung dann zuerst bei allen übrigen Kopien mit und
 fragt danach einmal, mit dem Kalender jeder solchen Kopie und dem, was sie
 verlöre: **Trotzdem übertragen** zieht die Änderung auch dort mit;
-**Abbrechen** lässt diese Kopien unverändert, und Aperio nennt sie unter „Nicht
-geändert“.
+**Abbrechen** lässt diese Kopien unverändert, und Aperio sagt das von jeder.
 
 Mitgezogen wird nur, was der Termin IST: Titel, wann, wo, Beschreibung.
 **Erinnerungen bleiben bei jeder Kopie** — die Privatkopie gibt es meist genau

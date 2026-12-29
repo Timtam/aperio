@@ -123,9 +123,6 @@ vi.mock('../../state/useDayLogSummaries', () => ({
 vi.mock('../../a11y/announcerContext', () => ({ useAnnouncer: () => h.announce }));
 vi.mock('../GroupSuggestionNotice', () => ({ GroupSuggestionNotice: () => null }));
 vi.mock('../DayLogDialog', () => ({ DayLogDialog: () => null }));
-vi.mock('../ExceptionsLossQuestion', () => ({
-  useExceptionsLossQuestion: () => ({ ask: async () => true, dialog: null }),
-}));
 
 /** A weekly task whose current row is on Wednesday, 4 November. */
 const TASK = {

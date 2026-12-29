@@ -1070,42 +1070,6 @@
           "guarded": false
         }
       }
-    },
-    {
-      "name": "cut-before-blind-spot",
-      "question": {
-        "op": "cutBefore",
-        "at": "2026-11-08T00:00:00Z",
-        "rrule": "FREQ=DAILY"
-      },
-      "expect": {
-        "clock": null,
-        "at": "2026-11-07T23:59:58Z"
-      }
-    },
-    {
-      "name": "cut-before-ordinary",
-      "question": {
-        "op": "cutBefore",
-        "at": "2026-11-05T07:00:00Z",
-        "rrule": "FREQ=DAILY"
-      },
-      "expect": {
-        "clock": null,
-        "at": "2026-11-05T06:59:59Z"
-      }
-    },
-    {
-      "name": "cut-before-secondly",
-      "question": {
-        "op": "cutBefore",
-        "at": "2026-11-08T00:00:00Z",
-        "rrule": "FREQ=SECONDLY"
-      },
-      "expect": {
-        "clock": null,
-        "at": "2026-11-07T23:59:59Z"
-      }
     }
   ]
 }

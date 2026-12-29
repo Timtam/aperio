@@ -10,7 +10,6 @@ import {
   eventWriteFailureReason,
   eventWriteLeftover,
   eventWriteRefusal,
-  exceptionsLossOf,
   failureOfWrites,
   landedOf,
   readFailureSentence,
@@ -510,7 +509,6 @@ describe('a save that would drop occurrences of a series', () => {
     const phone = phoneError(refused);
     for (const err of [desktop, phone]) {
       expect(eventWriteRefusal(err)?.refusal).toBe('exceptions-would-be-lost');
-      expect(exceptionsLossOf(err)).toEqual({ rewrite: 'zone', changed: 1, deleted: 0 });
       expect(eventWriteErrorMessage(err, t)).toBe(
         'Diese Änderung gibt der Serie eine andere Zeitzone und schreibt dafür Beginn und Ende neu. ' +
           'Exchange verwirft dabei ein Vorkommen, das einzeln geändert wurde: Es nimmt wieder ' +
@@ -525,7 +523,6 @@ describe('a save that would drop occurrences of a series', () => {
     // A refusal without its loss keeps the plain sentence: the detail, where
     // a plugin built before stage 2-3f wrote the loss, is never read.
     const older = coreError(Facts.refused('exceptions-would-be-lost', 'zone:1:0'));
-    expect(exceptionsLossOf(older)).toBeNull();
     expect(eventWriteErrorMessage(older, t)).toBe(
       'Diese Änderung würde die Serie neu schreiben, und dabei verwirft Exchange ihre einzeln ' +
         'geänderten und gelöschten Vorkommen. Es wurde nichts geändert.',

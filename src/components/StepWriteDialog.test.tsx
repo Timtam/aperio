@@ -2,8 +2,6 @@ import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import { shownInNotice } from '@aperio/shared';
-
 import type { DialogStateValue } from '../state/DialogState';
 
 const { store } = vi.hoisted(() => ({ store: { calendars: [] } }));
@@ -84,7 +82,7 @@ describe('the dialog stack\'s wait for a write in steps', () => {
     await waitFor(() => expect(waiting()).toBeNull());
   });
 
-  it('turns into the failure, focused and only closed, and marks it said', async () => {
+  it('turns into the failure, focused and only closed, and hands it on', async () => {
     mount();
     let fail = () => {};
     const write = new Promise<string>((_resolve, reject) => {
@@ -102,7 +100,7 @@ describe('the dialog stack\'s wait for a write in steps', () => {
         caught = err;
       });
     });
-    expect(shownInNotice(caught)).toBe(true);
+    expect(caught).not.toBeNull();
     const notice = await screen.findByRole('dialog', { name: /Nicht abgeschlossen|Not completed/ });
     const sentence = screen.getByText('Steht möglicherweise doppelt.');
     await waitFor(() => expect(document.activeElement).toBe(sentence));
@@ -195,7 +193,7 @@ describe("the dialog stack's wait for a read before a question", () => {
   });
 
   /** Seen as heard: a dialog that promised to go on does not just vanish. */
-  it('says a read that failed behind it, with Close, and marks it as said', async () => {
+  it('says a read that failed behind it, with Close, and hands it on', async () => {
     mount();
     let fail = () => {};
     const read = new Promise<string>((_resolve, reject) => (fail = () => reject(new Error('x'))));
@@ -210,7 +208,7 @@ describe("the dialog stack's wait for a read before a question", () => {
       fail();
       await failed;
     });
-    expect(shownInNotice(said)).toBe(true);
+    expect(said).toEqual(new Error('x'));
     const notice = screen.getByRole('dialog', { name: 'Nicht abgeschlossen' });
     expect(notice.textContent).toContain('Nicht gelesen: x');
     expect(document.activeElement?.textContent).toBe('Nicht gelesen: x');
@@ -224,7 +222,7 @@ describe("the dialog stack's wait for a read before a question", () => {
     await act(async () => {
       await readWait(() => Promise.reject(new Error('x'))).catch((err: unknown) => (said = err));
     });
-    expect(shownInNotice(said)).toBe(false);
+    expect(said).toEqual(new Error('x'));
     expect(api!.mode.kind).toBe('none');
   });
 

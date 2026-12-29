@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
-import { splitAsked, splitDone } from '../testing/seriesSplit';
+import { saved, savedBy } from '../testing/saving';
 import { EventDialog } from './EventDialog';
 
 /**
@@ -74,8 +74,7 @@ const { invokeMock, stored } = vi.hoisted(() => {
       const made = { event, meeting: { id: 'm-1', join_url: 'https://x' } };
       return (stored.held ?? Promise.resolve()).then(() => made);
     }
-    if (command === 'update_event') return Promise.resolve((payload as { event: unknown }).event);
-    if (command === 'split_series') return Promise.resolve(splitDone(payload, 'ev-2'));
+    if (command === 'save_event') return Promise.resolve(saved(payload));
     if (command === 'get_event_by_id') return Promise.resolve(stored.event);
     if (command === 'get_series_rows') {
       return Promise.resolve({ rows: [], reach: { kind: 'complete' } });
@@ -111,7 +110,7 @@ const STORE = {
   colorLabels: [],
   selectedCalendarIds: new Set(['local', 'cloud']),
 };
-const DIALOG_STATE = { openEventGroupCarry: () => {} };
+const DIALOG_STATE = {};
 const announce = () => {};
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => DIALOG_STATE }));
@@ -145,19 +144,20 @@ async function withMeeting(
   return place;
 }
 
-/** Save. What the only update says. */
-async function saved() {
+/** Save. What is handed over. */
+async function save() {
   fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
-  await waitFor(() => expect(calls('update_event')).toHaveLength(1));
-  return calls('update_event')[0][1] as Record<'event' | 'before', CalendarEvent>;
+  await waitFor(() => expect(savedBy(invokeMock.mock.calls)).toHaveLength(1));
+  const { edited, opened } = savedBy(invokeMock.mock.calls)[0];
+  return { edited, opened: opened! };
 }
 
 it('says that a save after "Meeting erzeugen" was made from the texts with the link', async () => {
   const place = await withMeeting(EVENT, EVENT);
   fireEvent.change(place, { target: { value: '' } });
-  const { event, before } = await saved();
-  expect(event.location).toBeNull();
-  expect(before).toEqual({ ...EVENT, ...TEXTS });
+  const { edited, opened } = await save();
+  expect(edited.location).toBe('');
+  expect(opened.shown).toEqual({ ...EVENT, ...TEXTS });
 });
 
 it('keeps what was typed while the meeting was being made', async () => {
@@ -177,9 +177,9 @@ it('keeps what was typed while the meeting was being made', async () => {
   // The next letter goes where the person was typing, not behind the link.
   expect([text.selectionStart, text.selectionEnd]).toEqual([10, 14]);
   expect(place.value).toBe('Raum 4');
-  const { event, before } = await saved();
-  expect(event).toMatchObject({ location: 'Raum 4', description: text.value });
-  expect(before).toEqual({ ...EVENT, ...TEXTS });
+  const { edited, opened } = await save();
+  expect(edited).toMatchObject({ location: 'Raum 4', description: text.value });
+  expect(opened.shown).toEqual({ ...EVENT, ...TEXTS });
 });
 
 it('puts the link of an occurrence into its series, and takes it out of there', async () => {
@@ -187,9 +187,9 @@ it('puts the link of an occurrence into its series, and takes it out of there', 
   const request = { event_id: SERIES.id, calendar_id: 'local' };
   expect(calls('attach_meeting')[0][1]).toMatchObject({ request });
   fireEvent.change(place, { target: { value: '' } });
-  const { event, before } = await saved();
-  expect(event).toMatchObject({ id: SERIES.id, location: null, description: TEXTS.description });
-  expect(before).toMatchObject({ id: SERIES.id, ...TEXTS });
+  const { edited, opened } = await save();
+  expect(edited).toMatchObject({ location: '', description: TEXTS.description });
+  expect(opened).toMatchObject({ scope: 'series', series: { id: SERIES.id, ...TEXTS } });
 });
 
 it('puts the link of one date into that date alone', async () => {
@@ -197,16 +197,14 @@ it('puts the link of one date into that date alone', async () => {
   await withMeeting({ ...LATER, ...cloud }, { ...SERIES, ...cloud }, 'occurrence');
   const request = { event_id: ONE_DATE.id, calendar_id: 'cloud' };
   expect(calls('attach_meeting')[0][1]).toMatchObject({ request });
-  const { event, before } = await saved();
-  expect(event).toMatchObject({ id: ONE_DATE.id, ...TEXTS });
-  expect(before).toMatchObject(TEXTS);
+  const { edited, opened } = await save();
+  expect(edited).toMatchObject(TEXTS);
+  expect(opened).toMatchObject({ scope: 'occurrence', shown: TEXTS });
 });
 
 it('leaves the link in the old part of a series that is split', async () => {
   await withMeeting(LATER, SERIES, 'this_and_future');
-  fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
-  await waitFor(() => expect(calls('split_series')).toHaveLength(1));
-  const { opened, tail } = splitAsked(calls('split_series')[0][1]);
-  expect(tail).toMatchObject(TEXTS);
-  expect(opened).toEqual({ ...SERIES, ...TEXTS });
+  const { edited, opened } = await save();
+  expect(edited).toMatchObject(TEXTS);
+  expect(opened).toMatchObject({ scope: 'this_and_future', series: { ...SERIES, ...TEXTS } });
 });

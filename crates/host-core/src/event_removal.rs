@@ -7,22 +7,22 @@ use cal_core::event_removal::{
     agreed, ask_meeting, came_back_words, removed_words, Agreed, Leaving, MeetingAlong,
     MeetingGoes, RemovalReach, Settled,
 };
-use cal_core::failure_words::{event_write_failed, Failure};
 use cal_core::message::{key, Message};
 use cal_core::operation::PendingMark;
-use cal_core::question::{Answers, Choices, Halt, Question, Step};
-use cal_core::rule_before::{rule_before, RuleFacts};
-use cal_core::{same_slot, split_override_id, Error, Event, Series, Zone};
-use chrono::{DateTime, Duration, Utc};
+use cal_core::question::{Ahead, Answers, Choices, Halt, Question, Step};
+use cal_core::series_split::{plan_series_split, SplitKind};
+use cal_core::{split_override_id, Error, Event, Row};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::accounts::AccountsRepo;
 use crate::builtin_adapters::kind_name_for;
 use crate::cache::series_rows;
+use crate::event_actions::refused;
 use crate::event_meetings::{EventMeetings, MeetingEvent, MeetingToo};
 use crate::event_save::{update_event, EventSave};
 use crate::invitation_mail::series_for_invitation;
-use crate::reminders::{device_clock, occurrences};
+use crate::reminders::device_clock;
 use crate::waiting_words::{SavedItem, WaitingFacts};
 
 /// An event to delete, and what you said about it so far.
@@ -110,10 +110,6 @@ pub struct OccurrenceCalledOff {
     pub row: Box<Event>,
 }
 
-fn refused(err: Error) -> Halt {
-    Halt::Refused(event_write_failed(&Failure::from(&err)))
-}
-
 /// The event to delete, as it is read before anything is asked.
 struct Doomed {
     /// The occurrence you picked, or the event itself.
@@ -185,7 +181,7 @@ impl EventMeetings<'_> {
             None => MeetingGoes::Stays,
         };
         if !removal.go {
-            return Err(Halt::Ready);
+            return Err(Halt::Ready(Ahead::default()));
         }
         let removed = self.remove_agreed(&doomed, agreed, cut, goes).await;
         removed.map_err(refused)
@@ -221,9 +217,6 @@ impl EventMeetings<'_> {
 
     /// What ending `series` before its occurrence at `slot` does to it.
     fn cut(&self, series: &Event, slot: DateTime<Utc>) -> cal_core::Result<Cut> {
-        let Some(repeat) = &series.recurrence else {
-            return Ok(Cut::Whole);
-        };
         // It goes as a whole already. One whose deletion you are asked about is not decided
         // here: the write refuses the cut.
         if series.pending == Some(PendingMark::Deleting) {
@@ -235,16 +228,12 @@ impl EventMeetings<'_> {
             &series.calendar_id,
             &series.id,
         )?;
-        if !shows_before(series, &rows.rows, slot, device_clock()) {
-            return Ok(Cut::Whole);
-        }
-        let facts = RuleFacts {
-            start: series.start,
-            all_day: series.all_day,
-            tzid: series.tzid.clone(),
-            device_zone: Some(device_clock().name().to_owned()),
-        };
-        Ok(Cut::Ends(rule_before(&repeat.rrule, slot, &facts)))
+        let rows: Vec<_> = rows.rows.iter().map(Row::from).collect();
+        let plan = plan_series_split(&series.into(), slot, &rows, device_clock());
+        Ok(match plan.map(|plan| plan.kind) {
+            Some(SplitKind::Cut { head_rule }) => Cut::Ends(head_rule),
+            Some(SplitKind::Whole) | None => Cut::Whole,
+        })
     }
 
     /// The online meeting that can go with `event`. Where that cannot be read nothing is
@@ -458,34 +447,4 @@ fn tells_by_file(event: &Event) -> bool {
 
 fn has_address(event: &Event) -> bool {
     event.attendees.iter().any(|entry| entry.contains('@'))
-}
-
-/// Whether the calendar shows anything of `series` before its occurrence at `slot`: one
-/// its rule gives, or one of `rows`, which its provider keeps apart (125).
-///
-/// Such a row counts by the place it has in the series, not by where it was moved: the
-/// cut keeps those of the places before it. A series of days names a place by its day,
-/// which another program may have spelled hours off (95).
-fn shows_before(series: &Event, rows: &[Event], slot: DateTime<Utc>, device: Zone) -> bool {
-    let Some(rule) = Series::of(series) else {
-        return false;
-    };
-    let is_before = |at: DateTime<Utc>| at < slot && !same_slot(at, slot, series.all_day);
-    let place = |row: &Event| Some(split_override_id(&row.id).ok()??.1);
-    let mut apart = Vec::new();
-    for row in rows {
-        let Some(at) = place(row) else { continue };
-        if is_before(at) && !row.cancelled {
-            return true;
-        }
-        apart.push(at);
-    }
-    let shown = occurrences(
-        &rule,
-        device,
-        series.start,
-        slot - Duration::milliseconds(1),
-    );
-    let stands_in = |at| apart.iter().any(|one| same_slot(*one, at, series.all_day));
-    shown.into_iter().any(|at| is_before(at) && !stands_in(at))
 }

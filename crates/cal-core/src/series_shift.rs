@@ -28,8 +28,10 @@
 //! repeats on, so only its `UNTIL` moves, and nothing about its days is refused.
 
 use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
+#[cfg(feature = "zones")]
+use crate::message::Sentence;
 // The rule is read once, for every module that asks (`rrule_parts`).
 use crate::rrule_parts::{
     is_utc_date_time, parse_freq, parse_interval, parse_parts, part, Part, WEEKDAY_TOKENS,
@@ -67,6 +69,15 @@ pub enum ShiftRefusal {
     UnknownPart,
 }
 
+#[cfg(feature = "zones")]
+impl ShiftRefusal {
+    /// It as the reason in a sentence.
+    pub fn reason(self) -> Sentence {
+        let word = crate::ClockChangeRefusal::from(self).word();
+        crate::message::key(format!("dialogs.moveScope.refusal.{word}"))
+    }
+}
+
 /// What shifting a series by whole days writes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
@@ -76,36 +87,6 @@ pub enum SeriesShift {
     Shifted { rrule: String },
     /// The rule cannot move by whole days.
     Refused { reason: ShiftRefusal },
-}
-
-/// The question [`series_shift`] answers.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct SeriesShiftQuestion {
-    /// The series' rule, with or without the `RRULE:` prefix.
-    pub rrule: String,
-    /// The day the series starts, `YYYY-MM-DD`, on the series' own clock: its
-    /// zone, or UTC for a series without one.
-    pub start: String,
-    /// Whole days to move it by, on that clock; negative moves it earlier.
-    pub days: i32,
-    /// Whether the time of day changes as well.
-    #[serde(default)]
-    pub time_changes: bool,
-    /// The moved bound for a rule whose `UNTIL` is a UTC date-time, written
-    /// `YYYYMMDDTHHMMSSZ`. A timed series' bound is an instant: it moves on the
-    /// series' clock by the days and by the change in time of day, which needs
-    /// the zone the shell has. A series of days reads its bound by its digits
-    /// on the device's day clock (decision 201), so the shell moves the digits
-    /// by its days. Without it a UTC `UNTIL` moves by whole UTC days. A date
-    /// or a floating `UNTIL` moves by days here, and this is ignored for it.
-    #[serde(default)]
-    pub until: Option<String>,
-    /// Whether the series begins anew at the moved start, as "this and all
-    /// following" writes it, rather than every occurrence of it moving, as a
-    /// drag does. See [`begin_series_anew`].
-    #[serde(default)]
-    pub begins_anew: bool,
 }
 
 /// The parts that name the days or the times a rule repeats on, instead of
@@ -131,9 +112,14 @@ pub(crate) fn days_follow_start(rrule: &str) -> bool {
         .is_ok_and(|(_, parts)| !parts.iter().any(|p| NAMING_PARTS.contains(&p.key.as_str())))
 }
 
-/// The rule for a series that starts on `start` and moves by `days`, with the
-/// time of day changing too when `time_changes`. `until` is the moved UTC bound,
-/// see [`SeriesShiftQuestion::until`].
+/// The rule for a series that starts on `start`, on its own clock, and moves by
+/// `days` whole days on that clock, with the time of day changing too when
+/// `time_changes`. `until` is the moved bound of a rule whose `UNTIL` is a UTC
+/// date-time, written `YYYYMMDDTHHMMSSZ`: an instant that moves on the clock of
+/// the series ([`moved_until`](crate::series_times::SeriesClock::moved_until)),
+/// or the moved digits of a series of days, which reads its bound by them
+/// (decision 201). Without it a UTC `UNTIL` moves by whole UTC days. A date or
+/// a floating `UNTIL` moves by days here, and this is ignored for it.
 pub fn shift_series(
     rrule: &str,
     start: NaiveDate,
@@ -561,28 +547,6 @@ fn touches_end_of_february(a: NaiveDate, b: NaiveDate) -> bool {
     false
 }
 
-/// The rule after the move a [`SeriesShiftQuestion`] describes: a drag of
-/// every occurrence, or a series that begins anew.
-pub fn series_shift(question: &SeriesShiftQuestion) -> SeriesShift {
-    let Ok(start) = NaiveDate::parse_from_str(&question.start, "%Y-%m-%d") else {
-        return SeriesShift::Refused {
-            reason: ShiftRefusal::Unreadable,
-        };
-    };
-    let shift = if question.begins_anew {
-        begin_series_anew
-    } else {
-        shift_series
-    };
-    shift(
-        &question.rrule,
-        start,
-        question.days,
-        question.time_changes,
-        question.until.as_deref(),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -920,54 +884,6 @@ mod tests {
         assert_eq!(
             shifted("freq=weekly;byday=mo;", "2026-05-04", 1),
             "freq=weekly;BYDAY=TU"
-        );
-    }
-
-    #[test]
-    fn the_door_answers_in_json() {
-        assert_eq!(
-            crate::rule_call::ask(
-                "series_shift",
-                r#"{"rrule":"FREQ=WEEKLY;BYDAY=MO","start":"2026-05-04","days":1}"#
-            )
-            .unwrap(),
-            r#"{"outcome":"shifted","rrule":"FREQ=WEEKLY;BYDAY=TU"}"#
-        );
-        assert_eq!(
-            crate::rule_call::ask("series_shift", r#"{"rrule":"FREQ=MONTHLY;BYDAY=2SU","start":"2026-05-10","days":1,"time_changes":false}"#)
-                .unwrap(),
-            r#"{"outcome":"refused","reason":"ordinal_weekday"}"#
-        );
-        assert_eq!(
-            crate::rule_call::ask("series_shift", r#"{"rrule":"FREQ=DAILY;UNTIL=20260328T075959Z","start":"2026-03-20","days":1,"time_changes":false,"until":"20260329T065959Z"}"#)
-                .unwrap(),
-            r#"{"outcome":"shifted","rrule":"FREQ=DAILY;UNTIL=20260329T065959Z"}"#
-        );
-        assert_eq!(
-            crate::rule_call::ask(
-                "series_shift",
-                r#"{"rrule":"FREQ=DAILY","start":"May 4","days":1}"#
-            )
-            .unwrap(),
-            r#"{"outcome":"refused","reason":"unreadable"}"#
-        );
-        // A series that begins anew takes the monthly day from its new start;
-        // a drag of the same rule refuses.
-        assert_eq!(
-            crate::rule_call::ask(
-                "series_shift",
-                r#"{"rrule":"FREQ=MONTHLY","start":"2026-08-25","days":8,"begins_anew":true}"#
-            )
-            .unwrap(),
-            r#"{"outcome":"shifted","rrule":"FREQ=MONTHLY"}"#
-        );
-        assert_eq!(
-            crate::rule_call::ask(
-                "series_shift",
-                r#"{"rrule":"FREQ=MONTHLY","start":"2026-08-25","days":8}"#
-            )
-            .unwrap(),
-            r#"{"outcome":"refused","reason":"month_end"}"#
         );
     }
 

@@ -4,21 +4,21 @@
 use cal_core::event_removal::RemovalReach;
 use cal_core::message::spoken::say;
 use cal_core::operation::OperationKind;
-use cal_core::question::{Answers, Step};
+use cal_core::question::{Ahead, Answers, Question, Step};
 use cal_core::EventRecurrence;
 
 use super::*;
 use crate::event_removal::{EventRemoval, EventRemoved, OfferedMail};
 
 /// "ev-1" of "cal-a", at that hour of that day of August.
-fn august(day: u32, hour: u32) -> DateTime<Utc> {
+pub(super) fn august(day: u32, hour: u32) -> DateTime<Utc> {
     format!("2026-08-{day:02}T{hour:02}:00:00Z")
         .parse()
         .unwrap()
 }
 
 /// "ev-1", every Monday of August from the 3rd on.
-fn mondays() -> Event {
+pub(super) fn mondays() -> Event {
     Event {
         recurrence: Some(EventRecurrence {
             rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
@@ -29,7 +29,7 @@ fn mondays() -> Event {
 }
 
 /// The date of [`mondays`] on that day as a row of its own.
-fn row_of(day: u32) -> Event {
+pub(super) fn row_of(day: u32) -> Event {
     Event {
         id: override_id("ev-1", august(day, 8)),
         start: august(day, 10),
@@ -68,17 +68,25 @@ fn removal(day: Option<u32>) -> EventRemoval {
     }
 }
 
-/// What a deletion that went through left behind.
-fn done(step: Step<EventRemoved>) -> EventRemoved {
+/// What it answers once it went through.
+pub(super) fn done<T: std::fmt::Debug>(step: Step<T>) -> T {
     match step {
-        Step::Done(removed) => removed,
+        Step::Done(answer) => answer,
         step => panic!("it is not through: {step:?}"),
     }
 }
 
+/// `question` is agreed to.
+pub(super) fn yes(question: &Question) -> Answers {
+    let [choice] = question.choices.as_slice() else {
+        panic!("not one choice: {question:?}")
+    };
+    Answers::from([(question.id.clone(), choice.id.clone())])
+}
+
 impl Office {
     /// An office whose "cal-a" has `rows`.
-    fn holding(rows: &[Event], provider: Provider) -> Self {
+    pub(super) fn holding(rows: &[Event], provider: Provider) -> Self {
         let office = Self::new(provider, Rooms::default());
         let kept = office.store.cache.replace_calendar_events(
             ACC,
@@ -87,6 +95,7 @@ impl Office {
             rows,
         );
         kept.unwrap();
+        office.list(["cal-a", "cal-b"].map(calendar));
         office
     }
 
@@ -115,7 +124,7 @@ impl Office {
             // Nothing happens before the last answer.
             assert!(self.provider.asked().is_empty());
             let Step::Ask(question) = &step else {
-                if step != Step::Ready {
+                if step != Step::Ready(Ahead::default()) {
                     return (asked, step);
                 }
                 removal.go = true;
@@ -142,7 +151,8 @@ async fn it_says_that_nothing_is_left_to_ask() {
         answers: Answers::from([("sure".into(), "yes".into())]),
         ..removal(None)
     };
-    assert_eq!(office.meetings().remove(&sure).await, Step::Ready);
+    let ready = office.meetings().remove(&sure).await;
+    assert_eq!(ready, Step::Ready(Ahead::default()));
     assert!(office.provider.asked().is_empty());
     // Who goes ahead without an answer is asked all the same.
     let unasked = EventRemoval {

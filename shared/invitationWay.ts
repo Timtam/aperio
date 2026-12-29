@@ -184,20 +184,6 @@ export function switchConfirmation(
     : { key: 'dialogs.event.invitationWay.confirmCancel', values: {} };
 }
 
-/**
- * What a create derived from `source` — a copy, a duplicate, an occurrence
- * carved out or moved, a carried copy, a split's tail — keeps of its way of
- * inviting: the file's stays the file's. The host drops it where the target
- * calendar does not offer that way (`calendar_facts`). Spread next to
- * `organizerOf(source)`, so no derived create forgets it (review round 1,
- * finding 15).
- */
-export function inviteWayOf(
-  source: { invites_by_file?: boolean } | null | undefined,
-): { invites_by_file: boolean } {
-  return { invites_by_file: source?.invites_by_file === true };
-}
-
 /** The i18n key and values of the provider option's label: "Invitation by
  *  iCloud", naming the service where the adapter knows it. */
 export function providerWayLabel(calendar: WayCalendar | null | undefined): {

@@ -7,26 +7,18 @@ import {
   carriedEnd,
   endIsADay,
   endsByDateOf,
-  exceptionsAtSeriesTime,
   expandAll,
   importedRule,
   isExpandedOccurrence,
   isProviderOverride,
   isSeriesOccurrence,
   localTimeZone,
-  movedSeriesUntil,
   movedTailRule,
-  moveSeriesInstant,
   nthOccurrence,
-  occurrenceCount,
   occurrenceIsoOf,
+  occurrenceOfSeries,
   seriesDayKey,
-  seriesEndOf,
   seriesIdOf,
-  settledEnd,
-  shiftSeriesRule,
-  splitRRuleForEdit,
-  truncateRRuleBefore,
 } from '@aperio/shared';
 
 function mkEvent(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
@@ -576,38 +568,16 @@ describe('which stored zones a series repeats on (cal_core::series_clock)', () =
     expect(starts('+05:30')[0]).toBe('2026-10-19T23:30:00.000Z');
   });
 
-  it('reads days, moves and UNTIL on UTC for a UTC name and for an unknown name', () => {
+  it('reads days on UTC for a UTC name and for an unknown name', () => {
     const at = '2026-10-18T23:30:00.000Z';
-    const rule = 'FREQ=WEEKLY;UNTIL=20261231T233000Z';
     // GMT gives UTC's answers on the zoned path too (offset 0), so the path is
     // what separates the old rule from this one: no zone read at all.
     const zoneReads = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
     for (const tzid of ['GMT', '+05:30']) {
       expect(seriesDayKey(at, tzid, false)).toBe(seriesDayKey(at, null, false));
-      expect(moveSeriesInstant(at, tzid, false, 1)).toBe(
-        moveSeriesInstant(at, null, false, 1),
-      );
-      expect(movedSeriesUntil(rule, tzid, false, at, '2026-10-19T01:30:00.000Z')).toBe(
-        movedSeriesUntil(rule, null, false, at, '2026-10-19T01:30:00.000Z'),
-      );
     }
     expect(zoneReads).not.toHaveBeenCalled();
     expect(seriesDayKey(at, '+05:30', false)).toBe('2026-10-18');
-  });
-
-  it('moves exceptions on UTC for a series stored under a UTC name or an unknown one', () => {
-    const recurrence = {
-      rrule: 'FREQ=WEEKLY',
-      exceptions: ['2026-10-25T23:30:00.000Z'],
-    };
-    const from = '2026-10-18T23:30:00.000Z';
-    const to = '2026-10-19T00:30:00.000Z';
-    const onUtc = exceptionsAtSeriesTime(recurrence, null, from, to, false)?.exceptions;
-    const zoneReads = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
-    for (const tzid of ['Etc/UTC', '+05:30']) {
-      expect(exceptionsAtSeriesTime(recurrence, tzid, from, to, false)?.exceptions).toEqual(onUtc);
-    }
-    expect(zoneReads).not.toHaveBeenCalled();
   });
 
   it.each(['UTC', 'Etc/UTC', 'GMT', 'Zulu', 'Etc/Unknown', '+00:00'])(
@@ -725,115 +695,6 @@ describe('which stored zones a series repeats on (cal_core::series_clock)', () =
     // `Date` catches up: the series follows at once.
     device.clock = null;
     expect(localTimeZone()).toBe('Europe/Berlin');
-  });
-});
-
-describe('truncateRRuleBefore', () => {
-  it('truncates a series so the cutoff occurrence and all after it fall away', () => {
-    const master = mkEvent({
-      start: '2026-07-06T09:00:00.000Z',
-      end: '2026-07-06T09:30:00.000Z',
-      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
-      tzid: null,
-    });
-    const cutoff = new Date('2026-07-20T09:00:00.000Z'); // the 3rd Monday
-    const truncated = {
-      ...master,
-      recurrence: {
-        ...master.recurrence!,
-        rrule: truncateRRuleBefore(master.recurrence!.rrule, cutoff, master),
-      },
-    };
-    const starts = expandAll([truncated], {
-      start: new Date('2026-07-01T00:00:00.000Z'),
-      end: new Date('2026-09-01T00:00:00.000Z'),
-    }).map((o) => o.start);
-    expect(starts).toEqual([
-      '2026-07-06T09:00:00.000Z',
-      '2026-07-13T09:00:00.000Z',
-    ]);
-  });
-});
-
-describe('splitRRuleForEdit', () => {
-  const cutoff = new Date('2026-08-06T12:00:00.000Z');
-  const series = { start: '2026-07-02T12:00:00.000Z' };
-
-  it('open-ended series: old truncated, new keeps the same open rule', () => {
-    const { oldRule, newRule } = splitRRuleForEdit(
-      'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH',
-      cutoff,
-      3,
-      series,
-    );
-    expect(oldRule).toBe('FREQ=WEEKLY;INTERVAL=2;BYDAY=TH;UNTIL=20260806T115959Z');
-    expect(newRule).toBe('FREQ=WEEKLY;INTERVAL=2;BYDAY=TH');
-  });
-
-  it('UNTIL series: the new series carries the same absolute UNTIL', () => {
-    const { newRule } = splitRRuleForEdit(
-      'FREQ=DAILY;UNTIL=20261231T235959Z',
-      cutoff,
-      5,
-      series,
-    );
-    expect(newRule).toBe('FREQ=DAILY;UNTIL=20261231T235959Z');
-  });
-
-  it('COUNT series: the new series gets the REMAINING count', () => {
-    const { oldRule, newRule } = splitRRuleForEdit(
-      'FREQ=WEEKLY;BYDAY=TH;COUNT=10',
-      cutoff,
-      3, // three occurrences kept on the old series
-      series,
-    );
-    // old series drops COUNT for a hard UNTIL cutoff…
-    expect(oldRule).toBe('FREQ=WEEKLY;BYDAY=TH;UNTIL=20260806T115959Z');
-    // …the new series continues for the remaining 7.
-    expect(newRule).toBe('FREQ=WEEKLY;BYDAY=TH;COUNT=7');
-  });
-
-  it('COUNT never drops below 1', () => {
-    const { newRule } = splitRRuleForEdit('FREQ=DAILY;COUNT=3', cutoff, 5, series);
-    expect(newRule).toBe('FREQ=DAILY;COUNT=1');
-  });
-
-  it('all-day option: oldRule carries a date-only UNTIL, new keeps remaining COUNT', () => {
-    const { oldRule, newRule } = splitRRuleForEdit(
-      'FREQ=WEEKLY;BYDAY=MO;COUNT=8',
-      // An all-day start is stored as midnight on this device's calendar.
-      new Date(2026, 5, 15),
-      2, // two occurrences kept on the old series
-      { allDay: true, start: new Date(2026, 5, 1).toISOString() },
-    );
-    expect(oldRule).toBe('FREQ=WEEKLY;BYDAY=MO;UNTIL=20260614');
-    expect(newRule).toBe('FREQ=WEEKLY;BYDAY=MO;COUNT=6');
-  });
-
-  it('split count must ignore EXDATEs before the cutoff (RFC-5545 COUNT includes them)', () => {
-    // Master: 10 Mondays; the 3rd (2026-07-20) is already deleted (EXDATE).
-    const master = mkEvent({
-      start: '2026-07-06T09:00:00.000Z',
-      end: '2026-07-06T09:30:00.000Z',
-      recurrence: {
-        rrule: 'FREQ=WEEKLY;BYDAY=MO;COUNT=10',
-        exceptions: ['2026-07-20T09:00:00.000Z'],
-      },
-      tzid: null,
-    });
-    const cut = new Date('2026-08-10T09:00:00.000Z'); // the 6th Monday
-    // The caller counts RRULE slots with exceptions CLEARED, else the exdated
-    // #3 undercounts and the tail gains a phantom 11th occurrence.
-    const before = expandAll(
-      [{ ...master, recurrence: { ...master.recurrence!, exceptions: [] } }],
-      { start: new Date(master.start), end: new Date(cut.getTime() - 1) },
-    ).length;
-    expect(before).toBe(5); // Mondays #1..#5, INCLUDING the exdated #3
-    const { newRule } = splitRRuleForEdit(master.recurrence!.rrule, cut, before, {
-      allDay: false,
-      start: master.start,
-    });
-    expect(newRule).toBe('FREQ=WEEKLY;BYDAY=MO;COUNT=5'); // #6..#10, no phantom
   });
 });
 
@@ -962,7 +823,7 @@ describe('the day an all-day series is read on', () => {
   });
 });
 
-describe('occurrenceCount and nthOccurrence read a rule as expandAll does', () => {
+describe('nthOccurrence reads a rule as expandAll does', () => {
   // Weekly Monday 09:00 Berlin across the October clock change.
   const series = {
     id: 'count',
@@ -979,18 +840,6 @@ describe('occurrenceCount and nthOccurrence read a rule as expandAll does', () =
     start: new Date('2026-10-01T00:00:00Z'),
     end: new Date('2026-12-01T00:00:00Z'),
   }).map((occ) => occ.start);
-
-  it('counts the same occurrences, its bound included', () => {
-    expect(occurrenceCount(series, 100)).toBe(expanded.length);
-    expect(expanded).toHaveLength(5);
-  });
-
-  it('stops counting past the limit', () => {
-    expect(occurrenceCount(series, 3)).toBe(4);
-    expect(
-      occurrenceCount({ ...series, recurrence: { ...series.recurrence, rrule: 'FREQ=DAILY' } }, 10),
-    ).toBe(11);
-  });
 
   it('gives the nth occurrence as the instant the views show', () => {
     expect(nthOccurrence(series, 1)).toBe(expanded[0]);
@@ -1035,8 +884,6 @@ describe('an all-day series ends on the day its UNTIL names (201)', () => {
             end: new Date('2027-01-31T00:00:00Z'),
           }).map((o) => o.start);
           expect(shown).toEqual(days);
-          // The counter the bound of a moved series is checked with agrees.
-          expect(occurrenceCount(series, 10)).toBe(3);
         } finally {
           spy.mockRestore();
         }
@@ -1069,81 +916,6 @@ describe('an all-day series ends on the day its UNTIL names (201)', () => {
       spy.mockRestore();
     }
   });
-
-  // Five days, Monday to Friday, moved a week on across the autumn clock
-  // change: the bound's digits move by the same seven days. Moved as an
-  // instant, they landed an hour into the next Saturday, and the series
-  // gained a day.
-  const autumn: Record<string, { from: string; to: string; until: string; moved: string }> = {
-    'Europe/Berlin': {
-      from: '2026-10-18T22:00:00.000Z',
-      to: '2026-10-25T23:00:00.000Z',
-      until: '20261023T235959Z',
-      moved: '20261030T235959Z',
-    },
-    'America/New_York': {
-      from: '2026-10-26T04:00:00.000Z',
-      to: '2026-11-02T05:00:00.000Z',
-      until: '20261030T235959Z',
-      moved: '20261106T235959Z',
-    },
-  };
-  for (const [zone, { from, to, until, moved }] of Object.entries(autumn)) {
-    it(`a series moved across a clock change keeps its days, on a device in ${zone}`, () => {
-      const spy = deviceIn(zone);
-      try {
-        const rrule = `FREQ=DAILY;UNTIL=${until}`;
-        expect(movedSeriesUntil(rrule, null, true, from, to)).toBe(moved);
-        const series = {
-          id: 'week',
-          start: to,
-          end: new Date(Date.parse(to) + 86_400_000).toISOString(),
-          all_day: true,
-          recurrence: { rrule: `FREQ=DAILY;UNTIL=${moved}`, exceptions: [] as string[] },
-          tzid: null,
-        };
-        const shown = expandAll([series], {
-          start: new Date('2026-10-01T00:00:00Z'),
-          end: new Date('2026-12-01T00:00:00Z'),
-        });
-        expect(shown).toHaveLength(5);
-      } finally {
-        spy.mockRestore();
-      }
-    });
-  }
-});
-
-// DESIGN-series-time-zone.md, decision 101b: `…T235959Z` on a zone's clock is
-// "through that date" there, unless a cut wrote it (105a). A move reads an
-// existing end the way the views and the reminders do.
-describe("a series' end on its own clock (101b)", () => {
-  it('leaves an end through a day to the core when the series moves by days', () => {
-    // The core moves the digits and keeps the spelling.
-    expect(
-      movedSeriesUntil(
-        'FREQ=DAILY;UNTIL=20261105T235959Z',
-        'America/New_York',
-        false,
-        '2026-11-02T01:00:00.000Z',
-        '2026-11-09T01:00:00.000Z',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('writes the end of the day as an instant where the moved time would read it as a cut', () => {
-    // Moved from 20:00 to 19:00 New York, "through November 5" spelled
-    // `…T235959Z` would read as a cut: the second after it is 19:00 there.
-    expect(
-      movedSeriesUntil(
-        'FREQ=DAILY;UNTIL=20261105T235959Z',
-        'America/New_York',
-        false,
-        '2026-11-02T01:00:00.000Z',
-        '2026-11-02T00:00:00.000Z',
-      ),
-    ).toBe('20261106T045959Z');
-  });
 });
 
 // A cut at an occurrence the spring change pushes past its gap: daily 02:30
@@ -1162,29 +934,9 @@ describe('a series cut in the spring gap (101b)', () => {
 
   it('counts and names occurrences as the views show them', () => {
     expect(expandAll([master], window)).toHaveLength(9);
-    expect(occurrenceCount({ start: master.start, recurrence: { rrule }, tzid }, 100)).toBe(9);
-    expect(occurrenceCount({ start: '2026-03-25T01:30:00.000Z', recurrence: { rrule }, tzid }, 100)).toBe(4);
     expect(nthOccurrence({ start: master.start, recurrence: { rrule }, tzid }, 9)).toBe('2026-03-28T01:30:00.000Z');
     expect(nthOccurrence({ start: master.start, recurrence: { rrule }, tzid }, 10)).toBeNull();
   });
-
-  for (const days of [1, -1, 7]) {
-    it(`keeps its nine occurrences when moved by ${days} days`, () => {
-      const start = moveSeriesInstant(master.start, tzid, false, days);
-      const until = movedSeriesUntil(rrule, tzid, false, master.start, start);
-      const shifted = shiftSeriesRule(rrule, seriesDayKey(master.start, tzid, false), days, false, until);
-      expect(shifted.outcome).toBe('shifted');
-      if (shifted.outcome !== 'shifted') return;
-      const moved = {
-        ...master,
-        start,
-        end: new Date(Date.parse(start) + 3_600_000).toISOString(),
-        recurrence: { rrule: shifted.rrule, exceptions: [] },
-        tzid,
-      };
-      expect(expandAll([moved], window)).toHaveLength(9);
-    });
-  }
 
   it('keeps the tail of "this and all following" moved by a day to its four', () => {
     const from = '2026-03-25T01:30:00.000Z';
@@ -1218,67 +970,6 @@ describe("an end on the series' clock (140a-142a)", () => {
   const at1900 = { start: '2026-11-03T00:00:00Z', allDay: false, tzid: NY };
   const at1800 = { start: '2026-11-02T23:00:00Z', allDay: false, tzid: NY };
 
-  describe('movedSeriesUntil', () => {
-    it('never moves a cut onto the end of a UTC day (D5)', () => {
-      // 18:00 cut before 7 November, moved to 19:00: one second before 00:00
-      // UTC would spell `…T235959Z`.
-      const moved = movedSeriesUntil(
-        'FREQ=DAILY;UNTIL=20261107T225959Z',
-        NY,
-        false,
-        '2026-11-02T23:00:00.000Z',
-        '2026-11-03T00:00:00.000Z',
-      );
-      expect(moved).toBe('20261107T235958Z');
-      expect(seriesEndOf(`FREQ=DAILY;UNTIL=${moved}`, at1900, null)?.endDay).toBe('2026-11-06');
-    });
-
-    it('spells the end of a day the core reads through as its instant at 19:00', () => {
-      expect(
-        movedSeriesUntil(
-          'FREQ=DAILY;UNTIL=20261110T235959Z',
-          NY,
-          false,
-          '2026-11-02T23:00:00.000Z',
-          '2026-11-03T00:00:00.000Z',
-        ),
-      ).toBe('20261111T045959Z');
-    });
-
-    it('moves a canonical end with the time of day and keeps its day', () => {
-      const back = movedSeriesUntil(
-        'FREQ=DAILY;UNTIL=20261111T045959Z',
-        NY,
-        false,
-        '2026-11-03T00:00:00.000Z',
-        '2026-11-02T23:00:00.000Z',
-      );
-      expect(back).toBe('20261111T035959Z');
-      expect(seriesEndOf(`FREQ=DAILY;UNTIL=${back}`, at1800, null)?.endDay).toBe('2026-11-10');
-      expect(
-        movedSeriesUntil(
-          'FREQ=DAILY;UNTIL=20261111T045959Z',
-          NY,
-          false,
-          '2026-11-03T00:00:00.000Z',
-          '2026-11-04T00:00:00.000Z',
-        ),
-      ).toBe('20261112T045959Z');
-    });
-
-    it('still moves an hourly end as an instant', () => {
-      expect(
-        movedSeriesUntil(
-          'FREQ=HOURLY;UNTIL=20261110T235959Z',
-          NY,
-          false,
-          '2026-11-03T00:00:00.000Z',
-          '2026-11-03T02:00:00.000Z',
-        ),
-      ).toBe('20261111T015959Z');
-    });
-  });
-
   describe('carriedEnd (D1, D4)', () => {
     const legacy = 'FREQ=DAILY;UNTIL=20261110T235959Z';
 
@@ -1300,37 +991,6 @@ describe("an end on the series' clock (140a-142a)", () => {
           'FREQ=DAILY;UNTIL=20261111T045959Z',
         );
       }
-    });
-  });
-
-  describe('settledEnd (D3)', () => {
-    it('spells a typed day on the facts being saved', () => {
-      expect(settledEnd('FREQ=DAILY;UNTIL=20261110T235959Z', at1900)).toBe('FREQ=DAILY;UNTIL=20261111T045959Z');
-    });
-
-    it('leaves what already reads through the day as it is', () => {
-      expect(settledEnd('FREQ=DAILY;UNTIL=20261110T235959Z', at1800)).toBe('FREQ=DAILY;UNTIL=20261110T235959Z');
-      expect(settledEnd('FREQ=DAILY;UNTIL=20261111T045959Z', at1900)).toBe('FREQ=DAILY;UNTIL=20261111T045959Z');
-      expect(settledEnd('FREQ=DAILY;UNTIL=20261110T235959Z', { ...at1900, allDay: true })).toBe(
-        'FREQ=DAILY;UNTIL=20261110T235959Z',
-      );
-      expect(
-        settledEnd('FREQ=DAILY;UNTIL=20261110T235959Z', {
-          start: '2026-11-03T05:00:00Z',
-          allDay: false,
-          tzid: 'Pacific/Honolulu',
-        }),
-      ).toBe('FREQ=DAILY;UNTIL=20261110T235959Z');
-      // East of UTC, 05:00 Berlin: the end of the UTC day is 00:59:59 there,
-      // the next second no occurrence.
-      expect(
-        settledEnd('FREQ=DAILY;UNTIL=20261110T235959Z', {
-          start: '2026-11-03T04:00:00Z',
-          allDay: false,
-          tzid: 'Europe/Berlin',
-        }),
-      ).toBe('FREQ=DAILY;UNTIL=20261110T235959Z');
-      expect(settledEnd(null, at1900)).toBeNull();
     });
   });
 
@@ -1414,8 +1074,6 @@ describe("an end on the series' clock (140a-142a)", () => {
         'FREQ=HOURLY;UNTIL=20261110T235959Z',
       ]) {
         expect(importedRule(tzFile(rrule)), rrule).toBe(rrule);
-        // And a save leaves it so.
-        expect(settledEnd(rrule, { start: '2026-11-03T15:00:00Z', allDay: false, tzid: NY }), rrule).toBe(rrule);
       }
       expect(endIsADay('FREQ=DAILY;UNTIL=20261110T235959Z')).toBe(true);
       expect(endIsADay('FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9;UNTIL=20261110T235959Z')).toBe(true);
@@ -1525,5 +1183,48 @@ describe('answerTargetId', () => {
     expect(answerTargetId(expanded, 'series')).toBe('M:series');
     expect(answerTargetId(series, null)).toBe('M:series');
     expect(answerTargetId(expanded, 'this_and_future')).toBeNull();
+  });
+});
+
+describe('occurrenceOfSeries', () => {
+  /** Mondays, ten times, from 3 August. */
+  const mondays = {
+    id: 'ev-1',
+    start: '2026-08-03T08:00:00.000Z',
+    end: '2026-08-03T09:00:00.000Z',
+    all_day: false,
+    recurrence: { rrule: 'FREQ=WEEKLY;COUNT=10', exceptions: [] as string[] },
+    tzid: null as string | null,
+  };
+
+  it('is the occurrence at the slot, shaped as the views expand it', () => {
+    const occ = occurrenceOfSeries(mondays, '2026-08-24T08:00:00.000Z');
+    expect(occ).toMatchObject({
+      id: 'ev-1@2026-08-24T08:00:00.000Z',
+      series_id: 'ev-1',
+      occurrence_start: '2026-08-24T08:00:00.000Z',
+      start: '2026-08-24T08:00:00.000Z',
+      end: '2026-08-24T09:00:00.000Z',
+      recurrence: mondays.recurrence,
+    });
+  });
+
+  it('opens a series of days on the day the slot names, however it was spelled', () => {
+    // Decision 95: another writer may spell the day hours off this device's
+    // local midnight. The occurrence opens on the series' own day, as the
+    // views show it — not a day early west of Greenwich.
+    const localMidnight = (y: number, m: number, d: number) =>
+      new Date(y, m - 1, d).toISOString();
+    const days = {
+      ...mondays,
+      all_day: true,
+      start: localMidnight(2026, 8, 3),
+      end: localMidnight(2026, 8, 4),
+    };
+    const day = new Date(2026, 7, 24).getTime();
+    for (const offsetHours of [-5, 0, 5]) {
+      const spelled = new Date(day + offsetHours * 3_600_000).toISOString();
+      expect(occurrenceOfSeries(days, spelled).start).toBe(localMidnight(2026, 8, 24));
+    }
   });
 });

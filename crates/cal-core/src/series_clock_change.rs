@@ -118,6 +118,26 @@ pub enum ClockChangeRefusal {
     SkippedTime,
 }
 
+impl ClockChangeRefusal {
+    /// It as `dialogs.moveScope.refusal` names it.
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Self::Unreadable => "unreadable",
+            Self::OrdinalWeekday => "ordinal_weekday",
+            Self::SetPosition => "set_position",
+            Self::YearDay => "year_day",
+            Self::WeekNumber => "week_number",
+            Self::TimeOfDay => "time_of_day",
+            Self::NegativeMonthDay => "negative_month_day",
+            Self::MonthEnd => "month_end",
+            Self::LimitedMonths => "limited_months",
+            Self::LeapDay => "leap_day",
+            Self::UnknownPart => "unknown_part",
+            Self::SkippedTime => "skipped_time",
+        }
+    }
+}
+
 impl From<ShiftRefusal> for ClockChangeRefusal {
     fn from(reason: ShiftRefusal) -> Self {
         match reason {

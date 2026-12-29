@@ -24,8 +24,8 @@ use serde::{de::DeserializeOwned, Serialize};
 
 use crate::attendee::{self, ParsedAttendee};
 use crate::attendee_notice::{
-    attendee_notice, change_notice_words, invitation_locked, invitation_move_question,
-    AttendeeNotice, NoticeCalendar, NoticeEvent,
+    attendee_notice, change_notice_words, invitation_locked, AttendeeNotice, NoticeCalendar,
+    NoticeEvent,
 };
 use crate::backlog::{backlog, BacklogSection, BacklogTask};
 use crate::color::hex_typed;
@@ -39,20 +39,20 @@ use crate::day_start::{self, DayStartListSettings};
 #[cfg(feature = "zones")]
 use crate::expansion::{GivenRow, GivenSeries};
 use crate::failure_words::{
-    event_write_failed, failure_words, loss_words, read_failed, read_failed_in, read_refused,
-    write_failed, write_failed_in, write_failed_said, write_failure_reason, Failure, Frame,
-    LossWords,
+    event_write_failed, failure_words, read_failed, read_failed_in, read_refused, write_failed,
+    write_failed_in, write_failed_said, write_failure_reason, Failure, Frame,
 };
-use crate::group_carry::{CarryRowInput, PlanCarryInput};
+#[cfg(feature = "zones")]
+use crate::given_series::{GivenClock, GivenRuleMove};
 use crate::home::{home_for_new, homes_offered, Home};
 use crate::message::Message;
-use crate::moved_words::{detached_words, moved_words, ContainerNames, MovedRow};
+use crate::moved_words::{moved_words, ContainerNames, MovedRow};
 #[cfg(feature = "zones")]
 use crate::reminder_tap::{Carried, Tap};
 use crate::reminder_words::reminder_phrase;
 use crate::row_offers::{sends_by_file, task_offers, TaskOffer, TaskRowFacts};
 #[cfg(feature = "zones")]
-use crate::rule_before::{rule_before, RuleFacts};
+use crate::series_times::{carried_end, times_from_occurrence, EventTimes};
 use crate::settings::{
     setting_choices, SettingChange, SettingChoices, Settings, TaskListEffective,
 };
@@ -150,11 +150,6 @@ fn write<T: Serialize>(answer: &T) -> String {
 }
 
 rules! {
-    /// The rule a series keeps when it ends before its occurrence at `next`.
-    #[cfg(feature = "zones")]
-    rule_before(rrule: String, next: DateTime<Utc>, series: RuleFacts) -> String =
-        Ok(rule_before(&rrule, next, &series));
-
     /// Whether a priority is the top one, "important" in the two-level system.
     is_important(priority: TaskPriority) -> bool = Ok(priority.is_important());
     /// What "important" clears to: what the task had, unless that was the top.
@@ -200,41 +195,9 @@ rules! {
     /// Whether the provider keeps the event as somebody else's.
     invitation_locked(calendar: Option<NoticeCalendar>, event: NoticeEvent) -> bool =
         Ok(invitation_locked(calendar.as_ref(), &event));
-    /// The question before somebody else's meeting is moved out of the calendar.
-    invitation_move_question(
-        calendar: Option<NoticeCalendar>,
-        event: NoticeEvent,
-    ) -> Option<Message> =
-        Ok(invitation_move_question(calendar.as_ref(), &event));
     /// The online meeting in an event, `null` when there is none.
     detect_conference(sources: ConferenceSourcesInput) -> Option<ConferenceLink> =
         Ok(sources.detect());
-
-    /// Which copies of a group an edit goes to, and what each would lose.
-    plan_carry(input: PlanCarryInput) -> CarryPlan = Ok(plan_carry(
-        &input.members,
-        (&input.anchor_calendar_id, &input.anchor_event_id),
-        &input.before,
-        &input.after,
-    ));
-    /// What a copy's occurrence takes from an edit of one occurrence.
-    occurrence_carry_fields(input: CarryRowInput) -> Option<CarryableFields> =
-        Ok(occurrence_carry_fields(&input.master, &input.at, &input.after, &input.changed));
-    /// What a copy takes from an edit of this and all following.
-    future_carry_fields(input: CarryRowInput) -> Option<CarryableFields> =
-        Ok(future_carry_fields(
-            &input.master,
-            &input.at,
-            &input.before,
-            &input.after,
-            &input.changed,
-        ));
-    /// What a copy takes from an edit of the whole event.
-    carry_onto(input: CarryRowInput) -> CarryableFields =
-        Ok(carry_onto(&input.master, &input.after, &input.changed));
-    /// What one copy gets when a series' change of zone is carried to it.
-    #[cfg(feature = "zones")]
-    zone_carry(question: ZoneCarryQuestion) -> ZoneCarry = Ok(zone_carry(&question));
 
     /// The accounts with their calendars, task lists and address books, in order.
     #[cfg(feature = "collation")]
@@ -270,9 +233,6 @@ rules! {
     /// What a move says beyond that it was done, `names` by the ids of the places.
     moved_words(rows: Vec<MovedRow>, names: ContainerNames) -> Message =
         Ok(moved_words(&rows, &names));
-    /// What is said where an occurrence made an event of its own is in its series still.
-    detached_words(detached: MovedRow, names: ContainerNames) -> Message =
-        Ok(detached_words(&detached, &names));
     /// The one day of a task that matters today.
     task_day_words(task: DatedTask, today: NaiveDate) -> Message = Ok(task_day_words(&task, today));
     /// The translation keys of every task word.
@@ -390,11 +350,39 @@ rules! {
     apply_signature(input: ApplySignatureInput) -> String =
         Ok(apply_signature(&input.description, &input.body));
 
-    /// A series' rule moved by whole days.
-    series_shift(question: SeriesShiftQuestion) -> SeriesShift = Ok(series_shift(&question));
-    /// The exceptions a new series takes along from the old one.
-    tail_exceptions(question: TailExceptionsQuestion) -> TailExceptions =
-        Ok(tail_exceptions(&question));
+    /// The rule of a series from its new start on.
+    #[cfg(feature = "zones")]
+    moved_rule(asked: GivenRuleMove) -> SeriesShift =
+        Ok(match series_tail::moved_rule(&asked.read()) {
+            Ok(rrule) => SeriesShift::Shifted { rrule },
+            Err(reason) => SeriesShift::Refused { reason },
+        });
+    /// The day an instant falls on, on the clock of a series.
+    #[cfg(feature = "zones")]
+    series_day(at: DateTime<Utc>, clock: GivenClock) -> NaiveDate = Ok(clock.read().day(at));
+    /// A stored rule with its end settled on the calendar it is read from.
+    #[cfg(feature = "zones")]
+    carried_end(
+        rrule: String,
+        start: DateTime<Utc>,
+        clock: GivenClock,
+        ends_by_date: bool,
+    ) -> String = Ok(carried_end(&rrule, start, &clock.read(), ends_by_date));
+    /// The times a whole series, which was `all_day` or not, gets from an edit of one
+    /// occurrence. `fields` is the zone the fields stand in, `null` for this device's.
+    #[cfg(feature = "zones")]
+    times_from_occurrence(
+        series: EventTimes,
+        all_day: bool,
+        occurrence: EventTimes,
+        edited: EventTimes,
+        clock: GivenClock,
+        fields: Option<String>,
+    ) -> EventTimes = {
+        let clock = clock.read();
+        let fields = fields.map_or(clock.device, |zone| device_zone(Some(&zone)));
+        Ok(times_from_occurrence(series, all_day, occurrence, edited, &clock, fields))
+    };
     /// How a series repeats, in words; empty where it does not.
     repeat_words(question: RecurrenceSummaryQuestion) -> Message = Ok(repeat_words(&question));
     /// Which days a rule repeats on, starting on the day `start` of its own clock; `null`
@@ -436,9 +424,6 @@ rules! {
     /// name.
     canonical_zone(name: String) -> Option<String> =
         Ok(canonical_zone(&name).map(str::to_owned));
-    /// Which clock a series is read on.
-    expansion_clock(all_day: bool, tzid: Option<String>) -> ExpansionClock =
-        Ok(expansion_clock(all_day, tzid.as_deref()));
     /// What rows show between two instants, in the order it starts.
     #[cfg(feature = "zones")]
     expand(
@@ -450,11 +435,6 @@ rules! {
         let rows: Vec<_> = rows.iter().map(GivenRow::read).collect();
         Ok(expand(&rows, device_zone(device.as_deref()), from, to))
     };
-    /// How many occurrences a series' rule has, one more than `limit` at most;
-    /// `null` for a rule that cannot be read.
-    #[cfg(feature = "zones")]
-    occurrence_count(series: GivenSeries, device: Option<String>, limit: usize) -> Option<usize> =
-        Ok(occurrence_count(&series.read(), device_zone(device.as_deref()), limit));
     /// When the nth occurrence of a series' rule starts, counted from 1.
     #[cfg(feature = "zones")]
     nth_occurrence(
@@ -540,8 +520,6 @@ rules! {
         Ok(sync_failure(code.as_deref(), &message));
     /// Any failure, as it came.
     failure_words(failure: Failure) -> Message = Ok(failure_words(&failure));
-    /// What a save would write anew, and what that loses.
-    loss_words(loss: SeriesLoss) -> LossWords = Ok(loss_words(loss));
 }
 
 /// One rule with one argument, for the contract tests.

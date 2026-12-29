@@ -15,7 +15,7 @@ import type { Task, TaskSave } from '@aperio/shared';
  */
 
 /** Through a path the type checker does not follow (see
- *  `moveActions.parity.test.ts`). */
+ *  `useDuplicateEvent.phone.test.tsx`). */
 const PHONE_HOOK = '../../mobile/src/state/useDayStartChecks';
 const PHONE_SPEECH = '../../mobile/src/a11y/speechHold';
 

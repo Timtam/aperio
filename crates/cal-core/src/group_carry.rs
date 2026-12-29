@@ -1,83 +1,68 @@
-//! Carrying a change to the other copies (`DESIGN-event-groups.md`, Stufe 2).
+//! A change of one copy of an appointment, carried to the others (`DESIGN-event-groups.md`,
+//! stage 2).
 //!
-//! A group says several events mean the same appointment. When the appointment
-//! moves, all of them have to move — that is the second thing groups are for,
-//! after not being read out four times. Doing it by hand is what the feature
-//! exists to end: whoever forgets a copy has calendars that contradict each
-//! other and finds out when somebody turns up at the wrong time.
+//! A group says that several events are one appointment. Whoever changes one of them and
+//! forgets another has calendars that contradict each other.
 //!
-//! Two things are deliberately narrow.
+//! What travels is what the appointment is: its title, when and where it is, and what it
+//! says. What belongs to a copy stays its own: its reminders above all, for whose sake many
+//! a private copy exists, its colour, its calendar and its guests.
 //!
-//! WHICH FIELDS travel: what the appointment IS (title, when, where, what it
-//! says), and nothing that is a property of the copy. Reminders above all — the
-//! private copy usually exists precisely because it has a reminder the work one
-//! does not, and carrying those across would delete the reason for the copy.
-//! Colour, calendar and attendees are per-copy for the same kind of reason.
+//! A zone is never copied. Each copy is asked how it takes it: a series whose start came
+//! onto another clock with its rule and its times ([`crate::group_zone_carry`]), everything else
+//! as its own editor would take it ([`crate::zones_onto_copy`]). One that does not take it
+//! gets the rest, and is named with the reason (146a).
 //!
-//! WHICH MEMBERS travel: only those Aperio may write. A colleague's calendar is
-//! read-only, and the design is explicit that "carry to all" must SAY which
-//! members it could not do rather than skip them quietly — otherwise it
-//! produces exactly the contradiction it set out to prevent.
-//!
-//! # What this answers with
-//!
-//! FIELD VALUES, not rows. A caller's own row carries far more than the
-//! fields here — its reminders, its colour, its calendar — and the core has no
-//! business knowing about them. So the row-shaped rules answer with the
-//! fields to write, and the caller lays them over what it already holds. That
-//! is also what keeps a copy's reminder, the reason it exists, untouched.
-//!
-//! An event's ZONES are named here and never written. A copy takes them
-//! through its own verdict, or not at all: a series copy, where the series'
-//! start changed, at both edges with its rule and times
-//! (`crate::group_zone_carry`, stage 13 of DESIGN-series-time-zone.md),
-//! every other edge as the copy's own editor would take a pick
-//! (`crate::zones_onto_copy`, DESIGN-event-time-zone.md, E12, E7, K4).
+//! What is asked and said about it is [`crate::group_carry_words`].
 
+use cal_zone::WallPolicy;
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::named_clock;
+use crate::day_drag::dropped_on_day;
+use crate::event_edit::{repeating, rule_of, stands_where_it_was, Cut};
+use crate::event_zone_form::{device_default_zone, EventZoneCalendar, EventZoneDevice};
+use crate::expansion::{Row, Series};
+use crate::group_copy_zones::{zones_onto_copy, CopyOccurrence, CopyZones};
+use crate::group_zone_carry::{
+    instant_text, zone_carry, CopyFacts, SeriesFacts, ZoneCarry, ZoneCarryQuestion,
+};
+use crate::occurrence_pairs::{
+    first_occurrence_from, kind_changed_onto, nearest_days, paired_occurrence, Placed, TimesOnClock,
+};
+use crate::series_split::{
+    answered_tail, plan_series_split, SplitKind, TailOnNewClock, TailZoneAnswer,
+};
+use crate::series_tail::{tail_series, NewStart, TailSeries, TailToWrite};
+use crate::series_times::{moved_on, EventTimes};
+use crate::written_anew::{on_its_own, Brought, Here, Target};
+use crate::{
+    named_clock, occurrence_of, one_clock, CalendarZones, ClockChangeRefusal, Event,
+    EventRecurrence, ShiftRefusal, Zone,
+};
 
-/// The fields a change is carried in.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct CarryableFields {
-    pub title: String,
-    pub start: String,
-    pub end: String,
-    pub all_day: bool,
-    pub location: Option<String>,
-    pub description: Option<String>,
-    /// The zones of a timed event, a single or a series (E12, E7; for a
-    /// series since stage 13, 143a); absent for an all-day one. A change of
-    /// them is named, never copied: each copy is asked how it takes them
-    /// (`cal_core::zone_carry`, `cal_core::zones_onto_copy`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
-    pub zone: Option<CarriedZone>,
-}
-
-/// The zones of a timed event, as [`CarryableFields::zone`] carries them:
-/// the names it stores at each edge, read as the readers give them (an end
-/// without its own zone on the start's, [`crate::read_edge_zones`]).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+/// The zones of an event with a time of day, as its calendar stores them.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct CarriedZone {
-    /// The start's zone; `None` for none (a series: UTC).
     pub tzid: Option<String>,
-    /// The end's zone; `None` for none (a series: UTC).
     pub end_tzid: Option<String>,
 }
 
-/// One of the fields that travel.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+impl CarriedZone {
+    fn of(event: &Event) -> Self {
+        Self {
+            tzid: event.tzid.clone(),
+            end_tzid: event.end_tzid.clone(),
+        }
+    }
+}
+
+/// What travels, in the order it is named.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CarryField {
-    /// The start's zone (143a, E12): first, so the offer names the zones
-    /// first ("Zeitzone: New York, Titel").
     StartZone,
-    /// The end's zone, its own value (E7).
+    /// A value of its own (E7).
     EndZone,
     Title,
     Start,
@@ -87,23 +72,8 @@ pub enum CarryField {
     Description,
 }
 
-/// The order they are reported in, which is the order they are declared in.
-const CARRIED: [CarryField; 8] = [
-    CarryField::StartZone,
-    CarryField::EndZone,
-    CarryField::Title,
-    CarryField::Start,
-    CarryField::End,
-    CarryField::AllDay,
-    CarryField::Location,
-    CarryField::Description,
-];
-
-/// Why a copy does not get a zone: a series' start
-/// (`cal_core::zone_carry`) or any other edge's
-/// ([`crate::zones_onto_copy`]).
+/// Why a copy does not get a zone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum ZoneCarryRefusal {
     /// It has no rule there, and the changed event is a series: the zone
@@ -140,940 +110,958 @@ pub enum ZoneCarryRefusal {
     RuleCannotMove,
 }
 
-/// One member of the group, as the caller knows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct CarryTarget {
-    pub calendar_id: String,
-    pub event_id: String,
-    /// The name to show when reporting what happened to it.
-    pub title: String,
-    /// Whether Aperio may write to the calendar it lives in.
-    pub writable: bool,
+/// Which occurrences a change is of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "ts-export",
+    derive(ts_rs::TS),
+    ts(export, rename = "CarryReach")
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Reach {
+    /// All of them, or a single event.
+    Whole,
+    /// The one its series has at `slot`, which names a day where `by_day` says so.
+    Occurrence { slot: DateTime<Utc>, by_day: bool },
+    /// That one and all that follow.
+    From { slot: DateTime<Utc> },
 }
 
-/// What carrying would do, decided before anything is written.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// A series that came onto another clock.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct CarryPlan {
-    /// The fields that actually differ from the saved event.
-    pub changed: Vec<CarryField>,
-    /// Members Aperio can and will write.
-    pub targets: Vec<CarryTarget>,
-    /// Members it must leave alone, and the user has to be told about.
-    pub skipped: Vec<CarryTarget>,
-    /// Whether the plan is worth asking the user about at all: something
-    /// changed and some copy can be written, or a zone changed and some copy
-    /// exists — a zone change names its read-only copies even where none can
-    /// be written (stage 13).
+pub struct NewClock {
+    /// As it stood, from the first occurrence on that is meant.
+    pub stood: Event,
+    /// Where that put its start. How far you moved it then is a change like any other.
+    pub start: DateTime<Utc>,
+    /// How far that moved each of its occurrences, in minutes of their clock.
+    pub moved_minutes: i64,
+}
+
+/// What a save made of one copy.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct CopyChange {
+    pub reach: Reach,
+    /// As it stood; of the rest of a series, the occurrence it was opened at.
+    pub before: Event,
+    /// As it was saved.
+    pub after: Event,
+    pub clock: Option<NewClock>,
+}
+
+impl CopyChange {
+    /// `answer` says where the occurrences of a series go in its new zone, which `stood` like
+    /// that from the first one on that is meant.
     ///
-    /// Part of the plan rather than a separate call: it is two comparisons, and
-    /// crossing a door for them would be silly — but writing them out on the
-    /// other side would be a twin, which is the thing this whole move is
-    /// against.
-    pub worth_carrying: bool,
-}
-
-/// Treat empty and absent as the same thing.
-///
-/// Providers disagree about which they return for a field the user never filled
-/// in, and a change from absent to empty is not a change anybody made.
-fn norm(value: Option<&str>) -> Option<&str> {
-    match value {
-        None | Some("") => None,
-        some => some,
-    }
-}
-
-fn millis(iso: &str) -> Option<i64> {
-    iso.parse::<chrono::DateTime<chrono::Utc>>()
-        .ok()
-        .map(|at| at.timestamp_millis())
-}
-
-/// The same comparison, for the two fields that are INSTANTS.
-///
-/// The editor rebuilds start and end through its own ISO formatter, which is
-/// not the spelling the backend sent. Compared as strings, every save looked
-/// like it had moved the appointment — so a reminder-only edit asked to carry,
-/// and carrying rewrote start and end onto every copy.
-fn same_instant(a: &str, b: &str) -> bool {
-    match (millis(a), millis(b)) {
-        (Some(a), Some(b)) => a == b,
-        _ => norm(Some(a)) == norm(Some(b)),
-    }
-}
-
-fn field_of(fields: &CarryableFields, field: CarryField) -> Option<&str> {
-    match field {
-        CarryField::Title => Some(fields.title.as_str()),
-        CarryField::Start => Some(fields.start.as_str()),
-        CarryField::End => Some(fields.end.as_str()),
-        CarryField::StartZone | CarryField::EndZone | CarryField::AllDay => None,
-        CarryField::Location => fields.location.as_deref(),
-        CarryField::Description => fields.description.as_deref(),
-    }
-}
-
-/// Whether an edge's zone names another clock after than before, compared
-/// canonically ([`named_clock`]): none, every UTC name and a name tzdata
-/// does not know are one, an alias is its zone. Only between two timed
-/// sides: turning all-day on or off leaves one side without zones, and that
-/// is no zone change (the other fields still are).
-fn zone_differs(
-    before: &CarryableFields,
-    after: &CarryableFields,
-    edge: fn(&CarriedZone) -> Option<&str>,
-) -> bool {
-    match (&before.zone, &after.zone) {
-        (Some(before), Some(after)) => named_clock(edge(before)) != named_clock(edge(after)),
-        _ => false,
-    }
-}
-
-fn differs(before: &CarryableFields, after: &CarryableFields, field: CarryField) -> bool {
-    match field {
-        CarryField::StartZone => zone_differs(before, after, |zone| zone.tzid.as_deref()),
-        CarryField::EndZone => zone_differs(before, after, |zone| zone.end_tzid.as_deref()),
-        CarryField::Start => !same_instant(&before.start, &after.start),
-        CarryField::End => !same_instant(&before.end, &after.end),
-        CarryField::AllDay => before.all_day != after.all_day,
-        other => norm(field_of(before, other)) != norm(field_of(after, other)),
-    }
-}
-
-/// What carrying this edit to the group's other copies would do.
-///
-/// Decided from the data, before the question is even asked: with nothing
-/// changed there is nothing to carry and no reason to ask, and with every other
-/// member read-only the honest answer is "this cannot be carried" rather than a
-/// dialog that does nothing. A change of a zone is the exception (stage 13,
-/// E12): it is worth offering while any other copy exists, so the copies
-/// that cannot take it — read-only ones included — are named.
-///
-/// `members` is the group's membership, already annotated by the caller with the
-/// name to show and whether Aperio may write there — two things only a surface
-/// knows. The `anchor` is the copy that was edited, and is excluded, having been
-/// saved already.
-pub fn plan_carry(
-    members: &[CarryTarget],
-    anchor: (&str, &str),
-    before: &CarryableFields,
-    after: &CarryableFields,
-) -> CarryPlan {
-    let changed = CARRIED
-        .into_iter()
-        .filter(|&field| differs(before, after, field))
-        .collect();
-    let mut targets = Vec::new();
-    let mut skipped = Vec::new();
-    for member in members {
-        if (member.calendar_id.as_str(), member.event_id.as_str()) == anchor {
-            continue;
+    /// `None` where it came onto another clock without one, though it `needs_one`: how its
+    /// copies would take that was never asked, and without it they got the times of another
+    /// clock (137a).
+    pub fn new(
+        reach: Reach,
+        (before, after): (Event, Event),
+        stood: &Event,
+        answer: Option<&TailZoneAnswer>,
+        needs_one: bool,
+    ) -> Option<Self> {
+        let is_timed_series = |it: &Event| !it.all_day && rule_of(it).is_some();
+        let is_on_another = is_timed_series(stood)
+            && is_timed_series(&after)
+            && !one_clock(stood.tzid.as_deref(), after.tzid.as_deref());
+        let clock = answer.filter(|_| is_on_another).map(|answer| NewClock {
+            stood: stood.clone(),
+            start: answer.start,
+            moved_minutes: answer.moved_minutes,
+        });
+        if is_on_another && needs_one && clock.is_none() {
+            return None;
         }
-        if member.writable {
-            targets.push(member.clone());
-        } else {
-            skipped.push(member.clone());
-        }
-    }
-    let changed: Vec<CarryField> = changed;
-    let zone_changed =
-        changed.contains(&CarryField::StartZone) || changed.contains(&CarryField::EndZone);
-    let worth_carrying =
-        !changed.is_empty() && (!targets.is_empty() || (zone_changed && !skipped.is_empty()));
-    CarryPlan {
-        changed,
-        targets,
-        skipped,
-        worth_carrying,
-    }
-}
-
-/// Apply the carried fields onto one member's own current values.
-///
-/// A member keeps everything else it has — its calendar, its colour, and above
-/// all its reminders. Only what the appointment IS travels. Its zones are
-/// never copied: a copy takes them through its own verdict, or not at all
-/// (`cal_core::zone_carry`, `cal_core::zones_onto_copy`).
-pub fn carry_onto(
-    member: &CarryableFields,
-    after: &CarryableFields,
-    changed: &[CarryField],
-) -> CarryableFields {
-    let mut next = member.clone();
-    for &field in changed {
-        match field {
-            CarryField::StartZone | CarryField::EndZone => {}
-            CarryField::Title => next.title = after.title.clone(),
-            CarryField::Start => next.start = after.start.clone(),
-            CarryField::End => next.end = after.end.clone(),
-            CarryField::AllDay => next.all_day = after.all_day,
-            CarryField::Location => next.location = after.location.clone(),
-            CarryField::Description => next.description = after.description.clone(),
-        }
-    }
-    next
-}
-
-/// Format an instant the way every caller's rows are spelled.
-fn iso(ms: i64) -> Option<String> {
-    chrono::DateTime::<chrono::Utc>::from_timestamp_millis(ms)
-        .map(|at| at.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
-}
-
-/// The fields a carried OCCURRENCE edit writes on a member's occurrence.
-///
-/// An occurrence edit changes one occurrence: it is written inside the
-/// series where its calendar keeps a changed occurrence, or carved out, an
-/// EXDATE on the series and a single event in its place (79b, K9); a member
-/// that is a single event near it is written as that event (K10).
-/// `occurrenceCarryFor` in `shared` decides which for the carry dialogs.
-/// Either way the row written is NOT the anchor's — it is the member's own
-/// occurrence with the carried fields laid over it. So a private copy keeps
-/// its own reminder, its own colour and its own calendar; what travels is
-/// what the appointment IS.
-///
-/// `master` is the row the occurrence is read from: the member's series, the
-/// row its provider keeps for an occurrence changed before, or the single
-/// event itself; `occurrence_iso` where that occurrence starts (the paired
-/// slot, or that row's own start).
-///
-/// Start and end come from the member's own occurrence unless the edit MOVED it:
-/// a title-only edit must not drag the copy to the master's start, and a moved
-/// occurrence must land where the user put it. The copies are aligned by the
-/// premise of the group, so the anchor's new instants are the right ones
-/// (`occurrenceCarryFor` hands both edges where either changed: one edge laid
-/// on a copy at its own hour could end before it starts). A copy's occurrence
-/// of the other kind, all-day against a time of day, goes to the day the
-/// changed one now stands on instead (`onDayNamedBy` in `shared`: the
-/// device's calendar days, which pair the two kinds).
-///
-/// `None` when the occurrence instant cannot be read. See
-/// [`future_carry_fields`] for why that is an answer rather than a panic.
-pub fn occurrence_carry_fields(
-    master: &CarryableFields,
-    occurrence_iso: &str,
-    after: &CarryableFields,
-    changed: &[CarryField],
-) -> Option<CarryableFields> {
-    let occurrence_ms = millis(occurrence_iso)?;
-    let duration = match (millis(&master.start), millis(&master.end)) {
-        (Some(start), Some(end)) => (end - start).max(0),
-        _ => 0,
-    };
-    let row = CarryableFields {
-        start: occurrence_iso.to_string(),
-        end: iso(occurrence_ms + duration)?,
-        ..master.clone()
-    };
-    Some(carry_onto(&row, after, changed))
-}
-
-const DAY_MS: i64 = 24 * 60 * 60 * 1000;
-
-/// How many whole days a shift of `ms` is, rounding a tie towards the FUTURE.
-///
-/// This is JavaScript's `Math.round`, which is NOT Rust's. Both round to the
-/// nearest whole number; they break a tie differently. `Math.round` goes
-/// towards +∞ — `-0.5` is `-0` — while `f64::round` goes away from zero, so
-/// `-0.5` is `-1`. For an all-day copy that is a whole day: an anchor moved
-/// back by exactly twelve hours must not move the copy at all, and `f64::round`
-/// would move it a day.
-///
-/// Done in INTEGERS, and that is not only tidiness. Adding half a day and
-/// dividing with a floor is exactly `Math.round`'s tie rule, it is exact where
-/// a float divide is approximate — and the float version compiled to
-/// `i64.trunc_sat_f64_s`, a WebAssembly instruction from a feature `wasm-opt`
-/// is not run with here, so the desktop's module would not build at all.
-///
-/// `div_euclid` is floor division for a positive divisor, which `/` is not:
-/// `/` truncates towards zero, and that would break the tie the other way for
-/// every backward move.
-///
-/// Pinned by `src/state/groupCarry.test.ts`, whose expectations were measured
-/// from the TypeScript this replaces.
-fn whole_days(ms: i64) -> i64 {
-    (ms + DAY_MS / 2).div_euclid(DAY_MS)
-}
-
-/// The fields of the row a carried "this and all following" edit creates.
-///
-/// Unlike [`occurrence_carry_fields`] this one carries the MOVE, not the
-/// instant. The two scopes differ exactly there: an occurrence edit lands on one
-/// instant that every copy shares, while "and all following" cuts each copy at
-/// ITS own next occurrence — which need not be the anchor's, because a copy may
-/// run to a different pattern, or have that one occurrence deleted.
-///
-/// Writing the anchor's new instant onto such a copy was wrong twice over: the
-/// head was truncated before the copy's own occurrence while the tail began at
-/// the anchor's, so the two halves did not meet — the copy lost a real
-/// appointment, gained one on a day it never had, and every occurrence after it
-/// fell out of phase. So what travels is the SHIFT the user made (start moved by
-/// so much, duration is now so long), applied to the copy's own cut point.
-///
-/// Two deliberate narrowings:
-///   - an ALL-DAY copy moves in whole days, whatever the anchor's shift was to
-///     the minute; a start that is not local midnight is not an all-day event;
-///   - the anchor's new DURATION is adopted only when both agree about being
-///     all-day, so an hour-long edit cannot shrink an all-day copy to an hour.
-///
-/// The duration is always derived, never an instant taken from the anchor: an
-/// end lifted verbatim onto a copy cut at a different point could precede its
-/// own start, which no provider will accept and some will accept and mangle.
-///
-/// Not asked for the times where the edit turned the anchor all-day or gave
-/// it times of day (`AllDay`): from midnight to an hour, or back, is no move
-/// a copy could repeat. `futureCarryRow` in `shared` asks without `Start` and
-/// `End` then, for `AllDay` and the texts, and puts the copy on the anchor's
-/// new hour and length itself, counted in the device's calendar days, which
-/// this function does not know (step 3.8c of DESIGN-event-time-zone.md).
-///
-/// # `None` means "this copy could not be carried"
-///
-/// A cut point that cannot be read has no answer, and inventing one would put a
-/// row at an instant nobody chose. The TypeScript this replaces THREW here —
-/// `new Date(NaN).toISOString()` raises — which abandoned the rest of the carry
-/// mid-loop rather than reporting the one copy. The caller already has the right
-/// shape for this: it keeps a list of members it could not write and reports
-/// them, because a copy that silently kept its old shape is the contradiction
-/// the group exists to prevent.
-pub fn future_carry_fields(
-    master: &CarryableFields,
-    anchor_iso: &str,
-    before: &CarryableFields,
-    after: &CarryableFields,
-    changed: &[CarryField],
-) -> Option<CarryableFields> {
-    let anchor_ms = millis(anchor_iso)?;
-    let own_duration = match (millis(&master.start), millis(&master.end)) {
-        (Some(start), Some(end)) => (end - start).max(0),
-        _ => 0,
-    };
-    let moved_by = if changed.contains(&CarryField::Start) {
-        match (millis(&after.start), millis(&before.start)) {
-            (Some(a), Some(b)) => a - b,
-            _ => 0,
-        }
-    } else {
-        0
-    };
-    let shift = if master.all_day {
-        whole_days(moved_by) * DAY_MS
-    } else {
-        moved_by
-    };
-    let same_kind = master.all_day == after.all_day;
-    let duration = if changed.contains(&CarryField::End) && same_kind {
-        match (millis(&after.end), millis(&after.start)) {
-            (Some(end), Some(start)) => (end - start).max(0),
-            _ => own_duration,
-        }
-    } else {
-        own_duration
-    };
-    let start = anchor_ms + shift;
-    let row = CarryableFields {
-        start: iso(start)?,
-        end: iso(start + duration)?,
-        ..master.clone()
-    };
-    // Everything else travels as it does everywhere else; start and end were
-    // just decided above and must not be overwritten with the anchor's
-    // instants, and a zone is never copied.
-    let rest: Vec<CarryField> = changed
-        .iter()
-        .copied()
-        .filter(|&f| {
-            !matches!(
-                f,
-                CarryField::StartZone | CarryField::EndZone | CarryField::Start | CarryField::End
-            )
+        Some(Self {
+            reach,
+            before,
+            after,
+            clock,
         })
-        .collect();
-    Some(carry_onto(&row, after, &rest))
+    }
+
+    pub(crate) fn repeats(&self) -> bool {
+        rule_of(&self.after).is_some()
+    }
+
+    fn became_series(&self) -> bool {
+        self.repeats() && rule_of(&self.before).is_none()
+    }
 }
 
-/// Everything [`plan_carry`] needs, in one JSON value.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct PlanCarryInput {
-    /// The group's membership, annotated with what only a surface knows.
-    pub members: Vec<CarryTarget>,
-    pub anchor_calendar_id: String,
-    pub anchor_event_id: String,
-    pub before: CarryableFields,
-    pub after: CarryableFields,
+/// A change as it goes to the copies.
+#[derive(Clone, Debug)]
+pub struct Carrying<'a> {
+    pub(crate) change: &'a CopyChange,
+    /// What of it differs.
+    pub(crate) fields: Vec<CarryField>,
+    /// When it took place before you moved it.
+    was: EventTimes,
+    /// The zones it has now; none where it is all-day, or its calendar keeps none.
+    pub(crate) zones: Option<CarriedZone>,
+    device: &'a EventZoneDevice,
+    here: Here,
 }
 
-/// Everything the two row-shaped rules need, in one JSON value.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct CarryRowInput {
-    /// The member's own current values.
-    pub master: CarryableFields,
-    /// The instant this copy is cut at, or the occurrence being replaced.
-    pub at: String,
-    pub before: CarryableFields,
-    pub after: CarryableFields,
-    pub changed: Vec<CarryField>,
+/// Another copy, as it is now.
+#[derive(Clone, Copy, Debug)]
+pub struct OtherCopy<'a> {
+    pub event: &'a Event,
+    /// The occurrences its provider keeps apart, changed and deleted ones.
+    pub rows: &'a [Event],
+    pub target: &'a Target,
+    /// Its calendar stores the end of a series as a date.
+    pub ends_by_date: bool,
+    /// Its calendar keeps a changed occurrence in its series.
+    pub keeps_changed: bool,
+}
+
+/// What a copy gets.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CopyGets {
+    pub write: Write,
+    pub zones: ZonesTaken,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Write {
+    /// It is all that already, or gets none of it.
+    Nothing,
+    Stays(Stays),
+    /// The copy, or its occurrence, becomes `event`.
+    Over {
+        before: Box<Event>,
+        event: Box<Event>,
+    },
+    /// Its occurrence at `slot` becomes `event`, which is none of its series any more.
+    OfItsOwn {
+        slot: DateTime<Utc>,
+        event: Box<Event>,
+    },
+    /// It ends ahead of `cut`, and `event` goes on from there.
+    Rest {
+        cut: DateTime<Utc>,
+        head_rule: String,
+        event: Box<Event>,
+        /// Its occurrences that were changed on their own and go along, and how many do not.
+        changed: Vec<Event>,
+        lost: u32,
+    },
+}
+
+/// Why a copy stays as it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stays {
+    /// None of its occurrences stands for the changed one (K11).
+    NoOccurrence,
+    /// Its rule does not move with the new date or time (193).
+    RuleCannotMove(ShiftRefusal),
+    /// Nobody can read its rule.
+    Unreadable,
+}
+
+/// How a copy takes the zones.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ZonesTaken {
+    /// None travel to it, or it has them already.
+    AsItIs,
+    /// Its occurrences stand that many days later for it.
+    Taken { days: i64 },
+    /// It does not get them; `times_stay` where it keeps its times for that.
+    Refused { why: ZoneRefused, times_stay: bool },
+    /// It got a time of day, and stands on the zones a new event gets there (K12).
+    OnDefault {
+        zones: CarriedZone,
+        why: ZoneRefused,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ZoneRefused {
+    pub reason: ZoneCarryRefusal,
+    /// Of [`ZoneCarryRefusal::RuleCannotMove`].
+    pub rule: Option<ClockChangeRefusal>,
+}
+
+/// A series on the clock the changed one came onto.
+struct Moved {
+    series: Event,
+    rule: String,
+    minutes: i64,
+    days: i64,
+}
+
+fn times_of(event: &Event) -> EventTimes {
+    EventTimes {
+        start: event.start,
+        end: event.end,
+    }
+}
+
+fn placed(event: &Event) -> Placed {
+    Placed {
+        at: event.start,
+        all_day: event.all_day,
+    }
+}
+
+fn with_zones(event: Event, zones: Option<CarriedZone>) -> Event {
+    match zones {
+        Some(CarriedZone { tzid, end_tzid }) => Event {
+            tzid,
+            end_tzid,
+            ..event
+        },
+        None => event,
+    }
+}
+
+/// What `verdict` comes to, and the zones that are written for it.
+fn taken(verdict: CopyZones) -> (ZonesTaken, Option<CarriedZone>) {
+    let why = |reason| ZoneRefused { reason, rule: None };
+    match verdict {
+        CopyZones::Unchanged => (ZonesTaken::AsItIs, None),
+        CopyZones::Changed { tzid, end_tzid } => (
+            ZonesTaken::Taken { days: 0 },
+            Some(CarriedZone { tzid, end_tzid }),
+        ),
+        CopyZones::Refused { reason } => {
+            let refused = ZonesTaken::Refused {
+                why: why(reason),
+                times_stay: false,
+            };
+            (refused, None)
+        }
+        CopyZones::OnDefault {
+            tzid,
+            end_tzid,
+            reason,
+        } => {
+            let zones = CarriedZone { tzid, end_tzid };
+            let on_default = ZonesTaken::OnDefault {
+                zones: zones.clone(),
+                why: why(reason),
+            };
+            (on_default, Some(zones))
+        }
+    }
+}
+
+/// `before` as it is written over with `event`.
+fn over(before: &Event, event: Event, zones: ZonesTaken) -> CopyGets {
+    let write = match event == *before {
+        true => Write::Nothing,
+        false => Write::Over {
+            before: Box::new(before.clone()),
+            event: Box::new(event),
+        },
+    };
+    CopyGets { write, zones }
+}
+
+/// The zones of a change before and after it, as they are compared.
+///
+/// A single event without one stands on this device's clock (E10). The zone it gets as it
+/// becomes a series is the one it stood on already, or none where its calendar cannot store
+/// that one or its zones are only read (22a, H4): no change of yours. Another one picked
+/// there is.
+fn zones_around(
+    change: &CopyChange,
+    (from, into): (&EventZoneCalendar, &EventZoneCalendar),
+    device: &EventZoneDevice,
+) -> (Option<CarriedZone>, Option<CarriedZone>) {
+    let CopyChange { before, after, .. } = change;
+    if let Some(clock) = &change.clock {
+        let was = CarriedZone::of(&clock.stood);
+        return (Some(was), Some(CarriedZone::of(after)));
+    }
+    let of = |event: &Event, calendar: &EventZoneCalendar| {
+        let has_them = !event.all_day && calendar.time_zones != CalendarZones::NoZone;
+        has_them.then(|| CarriedZone::of(event))
+    };
+    let (Some(was), Some(now)) = (of(before, from), of(after, into)) else {
+        return (of(before, from), of(after, into));
+    };
+    if !change.became_series() || named_clock(device.zone.as_deref()).is_none() {
+        return (Some(was), Some(now));
+    }
+    let is_read = before.zones_read_only && before.calendar_id == after.calendar_id;
+    let given = match is_read {
+        true => None,
+        false => device_default_zone(Some(into), device).zone,
+    };
+    let edge = |was: Option<String>, now: Option<String>| {
+        if named_clock(was.as_deref()).is_some() {
+            (was, now)
+        } else if one_clock(now.as_deref(), given.as_deref()) {
+            (was.clone(), was)
+        } else {
+            (device.zone.clone(), now)
+        }
+    };
+    let (tzid_was, tzid) = edge(was.tzid, now.tzid);
+    let (end_was, end_tzid) = edge(was.end_tzid, now.end_tzid);
+    let was = CarriedZone {
+        tzid: tzid_was,
+        end_tzid: end_was,
+    };
+    (Some(was), Some(CarriedZone { tzid, end_tzid }))
+}
+
+impl<'a> Carrying<'a> {
+    /// `calendars`: the one the changed copy was in and the one it is in.
+    pub fn new(
+        change: &'a CopyChange,
+        calendars: (&EventZoneCalendar, &EventZoneCalendar),
+        device: &'a EventZoneDevice,
+        here: Here,
+    ) -> Self {
+        let CopyChange {
+            before,
+            after,
+            clock,
+            ..
+        } = change;
+        let was = times_of(before);
+        let was = clock.as_ref().map_or(was, |clock| was.from(clock.start));
+        let (stood, zones) = zones_around(change, calendars, device);
+        let edges = |of: &Option<CarriedZone>| {
+            let of = of.clone();
+            of.map(|it| [it.tzid, it.end_tzid])
+        };
+        // One side without zones is all-day, or in a calendar that keeps none.
+        let another_zone = |edge: usize| match (edges(&stood), edges(&zones)) {
+            (Some(was), Some(now)) => !one_clock(was[edge].as_deref(), now[edge].as_deref()),
+            _ => false,
+        };
+        // A text nobody wrote is none: some providers store it empty.
+        let differs = |one: &Option<String>, other: &Option<String>| {
+            one.as_deref().unwrap_or_default() != other.as_deref().unwrap_or_default()
+        };
+        let changed = [
+            (CarryField::StartZone, another_zone(0)),
+            (CarryField::EndZone, another_zone(1)),
+            (CarryField::Title, before.title != after.title),
+            (CarryField::Start, was.start != after.start),
+            (CarryField::End, was.end != after.end),
+            (CarryField::AllDay, before.all_day != after.all_day),
+            (
+                CarryField::Location,
+                differs(&before.location, &after.location),
+            ),
+            (
+                CarryField::Description,
+                differs(&before.description, &after.description),
+            ),
+        ];
+        let fields = changed.into_iter().filter(|(_, is_changed)| *is_changed);
+        Self {
+            change,
+            fields: fields.map(|(field, _)| field).collect(),
+            was,
+            zones,
+            device,
+            here,
+        }
+    }
+
+    /// Nothing of it travels.
+    pub fn is_nothing(&self) -> bool {
+        self.fields.is_empty()
+    }
+
+    pub(crate) fn has(&self, field: CarryField) -> bool {
+        self.fields.contains(&field)
+    }
+
+    pub(crate) fn has_other_times(&self) -> bool {
+        use CarryField::{AllDay, End, Start};
+        [Start, End, AllDay].into_iter().any(|it| self.has(it))
+    }
+
+    /// It was all-day, and is not any more.
+    pub(crate) fn turns_timed(&self) -> bool {
+        self.has(CarryField::AllDay) && !self.change.after.all_day
+    }
+
+    /// What `copy` gets of it.
+    pub fn onto(&self, copy: &OtherCopy<'_>) -> CopyGets {
+        let gets = match self.change.reach {
+            Reach::Whole => self.whole(copy),
+            Reach::Occurrence { slot, by_day } => {
+                let slot = Placed {
+                    at: slot,
+                    all_day: by_day,
+                };
+                self.occurrence(copy, slot)
+            }
+            Reach::From { slot } => self.rest(copy, slot),
+        };
+        gets.unwrap_or_else(|why| CopyGets {
+            write: Write::Stays(why),
+            zones: ZonesTaken::AsItIs,
+        })
+    }
+
+    /// The whole copy.
+    fn whole(&self, copy: &OtherCopy<'_>) -> Result<CopyGets, Stays> {
+        let own = copy.event;
+        let texts = self.with_texts(own.clone());
+        if self.change.clock.is_some() {
+            return Ok(match self.on_its_clock(own, copy) {
+                Ok(moved) => {
+                    let event = self.with_texts(moved.series);
+                    over(own, event, ZonesTaken::Taken { days: moved.days })
+                }
+                Err(zones) => over(own, texts, zones),
+            });
+        }
+        let mut verdict = self.verdict(own, None, copy);
+        // No clock moved that a series could go with: a single's zone was changed.
+        let is_series = rule_of(own).is_some();
+        let came_with_it = self.has(CarryField::StartZone) && self.change.became_series();
+        if verdict == CopyZones::Unchanged && came_with_it && is_series && !self.turns_timed() {
+            let reason = ZoneCarryRefusal::ASeries;
+            verdict = CopyZones::Refused { reason };
+        }
+        let (zones, to) = taken(verdict);
+        if let Some(zones) = self.stays_all_day(&zones) {
+            return Ok(over(own, texts, zones));
+        }
+        let mut event = self.at_its_times(texts);
+        if is_series && (event.start != own.start || event.all_day != own.all_day) {
+            // Its rule moves along, as that of the changed one did (198).
+            let rows: Vec<Row<'_>> = copy.rows.iter().map(Row::from).collect();
+            let plan = plan_series_split(&own.into(), own.start, &rows, self.here.zone);
+            if let Some(plan) = plan.filter(|plan| plan.kind == SplitKind::Whole) {
+                let cut = Cut {
+                    series: own,
+                    rows: copy.rows,
+                    at: own.start,
+                    plan: &plan,
+                };
+                event = self.going_on(&cut, event, to.as_ref(), copy)?;
+            }
+        }
+        Ok(over(own, with_zones(event, to), zones))
+    }
+
+    /// The occurrence of the copy that stands for the one at `slot`: in its series where
+    /// its calendar keeps it there, else as an event of its own (K9).
+    fn occurrence(&self, copy: &OtherCopy<'_>, slot: Placed) -> Result<CopyGets, Stays> {
+        let (own, device) = (copy.event, self.here.zone);
+        if rule_of(own).is_none() {
+            // It is its own only occurrence (K10). An earlier change may have brought it to
+            // where the changed one stood before this one.
+            let was = Placed {
+                at: self.was.start,
+                all_day: self.change.before.all_day,
+            };
+            let is_it = [slot, was]
+                .iter()
+                .any(|it| placed(own).pairs_with(it, device));
+            if !is_it {
+                return Err(Stays::NoOccurrence);
+            }
+            let (event, zones) = self.one(own, None, copy);
+            return Ok(over(own, event, zones));
+        }
+        let rows: Vec<Row<'_>> = copy.rows.iter().map(Row::from).collect();
+        let paired = paired_occurrence(&own.into(), slot, &rows, device);
+        let paired = paired.ok_or(Stays::NoOccurrence)?;
+        let apart = paired.row.and_then(|at| copy.rows.get(at));
+        // One without a version is only here: a change of it waits, or was turned away.
+        let is_there = |row: &Event| row.etag.is_some() || row.pending.is_none();
+        let in_place = copy.keeps_changed || apart.is_some_and(is_there);
+        let stands = match apart {
+            Some(row) => Event {
+                recurrence: None,
+                ..row.clone()
+            },
+            None => occurrence_of(own, paired.slot),
+        };
+        let (event, zones) = self.one(&stands, Some(CopyOccurrence { in_place }), copy);
+        let gets = over(&stands, event, zones);
+        Ok(match gets.write {
+            Write::Over { event, .. } if !in_place => CopyGets {
+                write: Write::OfItsOwn {
+                    slot: paired.slot,
+                    event: Box::new(on_its_own(&event)),
+                },
+                ..gets
+            },
+            _ => gets,
+        })
+    }
+
+    /// `row`, one event or one occurrence, with all it gets.
+    fn one(
+        &self,
+        row: &Event,
+        occurrence: Option<CopyOccurrence>,
+        copy: &OtherCopy<'_>,
+    ) -> (Event, ZonesTaken) {
+        let event = self.at_its_times(self.with_texts(row.clone()));
+        let (zones, to) = taken(self.verdict(row, occurrence, copy));
+        // The zones of a day do not count, nor do those of a time that is a day now.
+        let to = to.or_else(|| {
+            (event.all_day != row.all_day).then_some(CarriedZone {
+                tzid: None,
+                end_tzid: None,
+            })
+        });
+        (with_zones(event, to), zones)
+    }
+
+    /// The copy from its first occurrence on that is not over at `slot`. It is cut there also
+    /// where nothing reaches it: it goes on with the others then, not with what was before.
+    fn rest(&self, copy: &OtherCopy<'_>, slot: DateTime<Utc>) -> Result<CopyGets, Stays> {
+        let (own, device) = (copy.event, self.here.zone);
+        let rows: Vec<Row<'_>> = copy.rows.iter().map(Row::from).collect();
+        let at = first_occurrence_from(&own.into(), slot, &rows, device);
+        let at = at.ok_or(Stays::NoOccurrence)?;
+        let in_place = |event: Event, zones| CopyGets {
+            write: Write::Over {
+                before: Box::new(own.clone()),
+                event: Box::new(event),
+            },
+            zones,
+        };
+        if rule_of(own).is_none() {
+            let event = self.moved(self.with_texts(own.clone()), at);
+            let (zones, to) = match &self.change.clock {
+                // It is no series, so its zone is not for it (K13).
+                Some(_) => (self.on_its_clock(own, copy).err(), None),
+                None => {
+                    let (zones, to) = taken(self.verdict(own, None, copy));
+                    (Some(zones), to)
+                }
+            };
+            let zones = match zones.unwrap_or(ZonesTaken::AsItIs) {
+                ZonesTaken::Refused { why, .. } => ZonesTaken::Refused {
+                    why,
+                    times_stay: false,
+                },
+                zones => zones,
+            };
+            return Ok(in_place(with_zones(event, to), zones));
+        }
+        let plan = plan_series_split(&own.into(), at, &rows, device).ok_or(Stays::Unreadable)?;
+        let cut = Cut {
+            series: own,
+            rows: copy.rows,
+            at,
+            plan: &plan,
+        };
+        let stored = cut.stored();
+        let (event, zones) = self.rest_of(&cut, &stored, &rows, copy)?;
+        let SplitKind::Cut { head_rule } = &plan.kind else {
+            return Ok(in_place(event, zones));
+        };
+        let stands = stands_where_it_was(&stored, &event);
+        let Brought { changed, loss } = Brought::rest(&cut, None, stands, copy.target, self.here);
+        let write = Write::Rest {
+            cut: at,
+            head_rule: head_rule.clone(),
+            event: Box::new(Event {
+                occurrence_shift_minutes: None,
+                ..event
+            }),
+            changed,
+            lost: loss.changed + loss.outside,
+        };
+        Ok(CopyGets { write, zones })
+    }
+
+    /// What goes on from `cut`: the series is `stored` as it is from there.
+    fn rest_of(
+        &self,
+        cut: &Cut<'_>,
+        stored: &Event,
+        rows: &[Row<'_>],
+        copy: &OtherCopy<'_>,
+    ) -> Result<(Event, ZonesTaken), Stays> {
+        let own = Event {
+            start: stored.start,
+            end: stored.end,
+            ..cut.series.clone()
+        };
+        let texts = |zones| {
+            let event = self.going_on(cut, self.with_texts(own.clone()), None, copy)?;
+            Ok((event, zones))
+        };
+        if self.change.clock.is_none() {
+            let (zones, to) = taken(self.verdict(stored, None, copy));
+            if let Some(zones) = self.stays_all_day(&zones) {
+                return texts(zones);
+            }
+            let event = self.moved(self.with_texts(own.clone()), cut.at);
+            let event = self.going_on(cut, event, to.as_ref(), copy)?;
+            return Ok((event, zones));
+        }
+        let moved = match self.on_its_clock(stored, copy) {
+            Ok(moved) => moved,
+            Err(zones) => return texts(zones),
+        };
+        // On the clock it got, from its own cut on: its rule counts from there already.
+        let answer = TailZoneAnswer {
+            start: moved.series.start,
+            rrule: moved.rule,
+            moved_minutes: moved.minutes,
+        };
+        let asked = TailOnNewClock {
+            master: cut.series.into(),
+            rows,
+            plan: cut.plan,
+            cut: cut.at,
+            tzid: moved.series.tzid.as_deref(),
+            answer: Some(&answer),
+            counts_from_cut: true,
+            ends_by_date: copy.ends_by_date,
+        };
+        let rest = answered_tail(&asked, self.here.zone).ok_or(Stays::Unreadable)?;
+        let series = repeating(cut.series, rest.series);
+        let asked = TailToWrite {
+            master: (&series).into(),
+            end_tzid: series.end_tzid.as_deref(),
+            plan: &rest.plan,
+            cut: series.start,
+            to: NewStart {
+                start: series.start,
+                all_day: series.all_day,
+            },
+            opened: Some(series.start),
+            rule: None,
+            whole: true,
+            timed_zone: None,
+            ends_by_date: copy.ends_by_date,
+            elsewhere: false,
+        };
+        let tail = tail_series(&asked, self.here.zone).map_err(Stays::RuleCannotMove)?;
+        let event = Event {
+            recurrence: tail.recurrence,
+            ..self.with_texts(moved.series)
+        };
+        Ok((event, ZonesTaken::Taken { days: moved.days }))
+    }
+
+    /// `event` as the series that goes on from `cut`, on the zones `to` where it gets some.
+    fn going_on(
+        &self,
+        cut: &Cut<'_>,
+        event: Event,
+        to: Option<&CarriedZone>,
+        copy: &OtherCopy<'_>,
+    ) -> Result<Event, Stays> {
+        let own = cut.series;
+        let timed_zone = match to {
+            _ if !own.all_day || event.all_day => None,
+            Some(zones) => zones.tzid.clone(),
+            None => device_default_zone(Some(&copy.target.zones), self.device).zone,
+        };
+        let asked = TailToWrite {
+            master: own.into(),
+            end_tzid: own.end_tzid.as_deref(),
+            plan: cut.plan,
+            cut: cut.at,
+            to: NewStart {
+                start: event.start,
+                all_day: event.all_day,
+            },
+            opened: Some(cut.at),
+            rule: None,
+            whole: self.change.reach == Reach::Whole,
+            timed_zone: timed_zone.as_deref(),
+            ends_by_date: copy.ends_by_date,
+            elsewhere: false,
+        };
+        let TailSeries {
+            recurrence,
+            tzid,
+            end_tzid,
+        } = tail_series(&asked, self.here.zone).map_err(Stays::RuleCannotMove)?;
+        let event = Event {
+            recurrence,
+            tzid,
+            end_tzid,
+            ..event
+        };
+        Ok(with_zones(event, to.cloned()))
+    }
+
+    /// A copy that would get a time of day on zones it does not take stays all-day, and gets
+    /// the texts alone: its occurrences would move (K12).
+    fn stays_all_day(&self, zones: &ZonesTaken) -> Option<ZonesTaken> {
+        match zones {
+            ZonesTaken::Refused { why, .. } if self.turns_timed() => Some(ZonesTaken::Refused {
+                why: *why,
+                times_stay: true,
+            }),
+            _ => None,
+        }
+    }
+
+    /// How `row` of the calendar of `copy` takes the zones.
+    fn verdict(
+        &self,
+        row: &Event,
+        occurrence: Option<CopyOccurrence>,
+        copy: &OtherCopy<'_>,
+    ) -> CopyZones {
+        zones_onto_copy(
+            self.zones.as_ref(),
+            &self.fields,
+            occurrence.is_none()
+                && self.change.repeats()
+                && !matches!(self.change.reach, Reach::Occurrence { .. }),
+            &row.into(),
+            Some(&copy.target.zones),
+            occurrence.as_ref(),
+            self.device,
+        )
+    }
+
+    /// `series` on the clock the changed one came onto, or why it keeps its own.
+    fn on_its_clock(&self, series: &Event, copy: &OtherCopy<'_>) -> Result<Moved, ZonesTaken> {
+        let refused = |reason, rule| ZonesTaken::Refused {
+            why: ZoneRefused { reason, rule },
+            times_stay: true,
+        };
+        let CopyChange { after, clock, .. } = self.change;
+        let Some(NewClock {
+            stood,
+            start,
+            moved_minutes,
+        }) = clock
+        else {
+            return Err(ZonesTaken::AsItIs);
+        };
+        let length = |event: &Event| (event.end - event.start).num_milliseconds();
+        let zones = &copy.target.zones;
+        let verdict = zone_carry(&ZoneCarryQuestion {
+            anchor_before: SeriesFacts::of(stood),
+            anchor_after: SeriesFacts::of(after),
+            applied_start: instant_text(*start),
+            moved_minutes: *moved_minutes,
+            new_length_ms: (length(stood) != length(after)).then(|| length(after)),
+            copy: CopyFacts::of(series),
+            time_zones: zones.time_zones.clone(),
+            ends_by_date: copy.ends_by_date,
+            end_zone: zones.end_zone,
+            clears_zone: zones.clears_zone,
+            today: self.here.now,
+        });
+        let (rrule, start, end, exceptions, zones, minutes, days) = match verdict {
+            ZoneCarry::Unchanged => return Err(ZonesTaken::AsItIs),
+            ZoneCarry::Refused { reason, rule } => return Err(refused(reason, rule)),
+            ZoneCarry::Changed {
+                rrule,
+                start,
+                end,
+                exceptions,
+                tzid,
+                end_tzid,
+                shift_minutes,
+                zone_days,
+            } => {
+                let zones = CarriedZone { tzid, end_tzid };
+                (
+                    rrule,
+                    start,
+                    end,
+                    exceptions,
+                    zones,
+                    shift_minutes,
+                    zone_days,
+                )
+            }
+        };
+        let exceptions: Result<Vec<DateTime<Utc>>, _> =
+            exceptions.iter().map(|at| at.parse()).collect();
+        let (Ok(start), Ok(end), Ok(exceptions)) = (start.parse(), end.parse(), exceptions) else {
+            let rule = Some(ClockChangeRefusal::Unreadable);
+            return Err(refused(ZoneCarryRefusal::RuleCannotMove, rule));
+        };
+        let series = Event {
+            start,
+            end,
+            recurrence: Some(EventRecurrence {
+                rrule: rrule.clone(),
+                exceptions,
+            }),
+            // Its changed occurrences move along with it (95a).
+            occurrence_shift_minutes: (minutes != 0).then_some(minutes),
+            ..with_zones(series.clone(), Some(zones))
+        };
+        Ok(Moved {
+            series,
+            rule: rrule,
+            minutes,
+            days,
+        })
+    }
+
+    fn with_texts(&self, mut event: Event) -> Event {
+        let after = &self.change.after;
+        for field in &self.fields {
+            match field {
+                CarryField::Title => event.title.clone_from(&after.title),
+                CarryField::Location => event.location.clone_from(&after.location),
+                CarryField::Description => event.description.clone_from(&after.description),
+                _ => {}
+            }
+        }
+        event
+    }
+
+    /// `event`, which stands for the changed one, when that is now: the copies of an
+    /// appointment take place at one time. One of the other kind, all-day against a time of
+    /// day, goes to its day.
+    ///
+    /// Of a series that began on another day only the move counts, unless it stands where
+    /// the changed one is now.
+    fn at_its_times(&self, event: Event) -> Event {
+        if !self.has_other_times() {
+            return event;
+        }
+        let CopyChange { before, after, .. } = self.change;
+        let device = self.here.zone;
+        let is_alone = matches!(self.change.reach, Reach::Occurrence { .. });
+        let kind_changed = self.has(CarryField::AllDay);
+        if is_alone && !kind_changed && event.all_day != after.all_day {
+            let own = TimesOnClock {
+                times: times_of(&event),
+                all_day: event.all_day,
+                tzid: event.tzid.clone(),
+            };
+            let EventTimes { start, end } = own.on_day(placed(after).day(device), device);
+            return Event {
+                start,
+                end,
+                ..event
+            };
+        }
+        let was = Placed {
+            at: self.was.start,
+            all_day: before.all_day,
+        };
+        let is_far = rule_of(&event).is_some() && !placed(&event).pairs_with(&was, device);
+        if !is_alone && (is_far || event.all_day != before.all_day) {
+            let at = event.start;
+            return self.moved(event, at);
+        }
+        // One edge alone could end an occurrence before it starts.
+        let both = is_alone || kind_changed;
+        let edge = |field, of: DateTime<Utc>, own: DateTime<Utc>| match both || self.has(field) {
+            true => of,
+            false => own,
+        };
+        let start = edge(CarryField::Start, after.start, event.start);
+        let end = edge(CarryField::End, after.end, event.end);
+        let (start, end) = match end < start {
+            true => (after.start, after.end),
+            false => (start, end),
+        };
+        Event {
+            start,
+            end,
+            all_day: after.all_day,
+            ..event
+        }
+    }
+
+    /// `event` from `at` on, moved as far as the changed one was, and as long as that is now
+    /// where it is of the same kind and you changed that.
+    ///
+    /// Of two copies that repeat otherwise each has a date of its own there: the move travels,
+    /// not the time. An all-day one moves by days. How far is read on the clock each is on:
+    /// a time of day stays one where only one of them moves past a clock change. One that
+    /// went there ahead of the changed one moves no further.
+    fn moved(&self, event: Event, at: DateTime<Utc>) -> Event {
+        let CopyChange { before, after, .. } = self.change;
+        let device = self.here.zone;
+        let own = times_of(&event).from(at);
+        let was = Placed {
+            at: self.was.start,
+            all_day: before.all_day,
+        };
+        let now = placed(after);
+        let cut = Placed {
+            at,
+            all_day: event.all_day,
+        };
+        let is_there = !cut.pairs_with(&was, device) && cut.pairs_with(&now, device);
+        let was = if is_there { now } else { was };
+        let is_longer = self.has(CarryField::End) && event.all_day == after.all_day;
+        let length = match is_longer {
+            true => times_of(after).length(),
+            false => own.length(),
+        };
+        let times = if self.has(CarryField::AllDay) {
+            let now = TimesOnClock {
+                times: times_of(after),
+                all_day: after.all_day,
+                tzid: self.zones.as_ref().and_then(|zones| zones.tzid.clone()),
+            };
+            kind_changed_onto(cut, was, &now, device)
+        } else if event.all_day {
+            let days = placed(after).day(device) - was.day(device);
+            let day = device.wall(own.start).date() + days;
+            let there = dropped_on_day(own, true, None, day, device);
+            EventTimes {
+                start: there.start,
+                end: match is_longer {
+                    true => {
+                        let time = device.wall(there.start).time();
+                        moved_on(device, there.start, nearest_days(length), time)
+                    }
+                    false => there.end,
+                },
+            }
+        } else {
+            let start = match is_there && !after.all_day {
+                true => after.start,
+                false => {
+                    let (from, own) = (clock_of(after, device), clock_of(&event, device));
+                    let by = from.wall(after.start) - from.wall(was.at);
+                    let there = own.to_utc(own.wall(at) + by, WallPolicy::Rfc5545);
+                    there.unwrap_or(at + (after.start - was.at))
+                }
+            };
+            EventTimes {
+                start,
+                end: start + length,
+            }
+        };
+        Event {
+            start: times.start,
+            end: times.end,
+            all_day: match self.has(CarryField::AllDay) {
+                true => after.all_day,
+                false => event.all_day,
+            },
+            ..event
+        }
+    }
+}
+
+/// The clock the time of day of `event` stands on: the one it repeats on, the zone of a
+/// single one, else that of this device.
+fn clock_of(event: &Event, device: Zone) -> Zone {
+    match Series::of(event) {
+        Some(series) => series.clock(device).zone(),
+        None => {
+            let zone = event.tzid.as_deref().filter(|_| !event.all_day);
+            zone.and_then(Zone::named).unwrap_or(device)
+        }
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn fields(start: &str, end: &str) -> CarryableFields {
-        CarryableFields {
-            title: "Wochenplanung".into(),
-            start: start.into(),
-            end: end.into(),
-            all_day: false,
-            location: None,
-            description: None,
-            zone: None,
-        }
-    }
-
-    fn base() -> CarryableFields {
-        fields("2026-08-10T08:00:00Z", "2026-08-10T09:00:00Z")
-    }
-
-    /// A timed event with `tzid` at its start and `end_tzid` at its end, as
-    /// a surface hands it.
-    fn on_zones(tzid: Option<&str>, end_tzid: Option<&str>) -> CarryableFields {
-        CarryableFields {
-            zone: Some(CarriedZone {
-                tzid: tzid.map(str::to_string),
-                end_tzid: end_tzid.map(str::to_string),
-            }),
-            ..base()
-        }
-    }
-
-    /// A timed event on one zone at both edges.
-    fn on_zone(tzid: Option<&str>) -> CarryableFields {
-        on_zones(tzid, tzid)
-    }
-
-    const BOTH_ZONES: [CarryField; 2] = [CarryField::StartZone, CarryField::EndZone];
-
-    // ── the zones of an event (stage 13, 143a; E12, E7) ──────────────────
-
-    /// A save that changed only the zone is still a change worth offering:
-    /// the copies are told, and asked. Both edges on the new zone name both.
-    #[test]
-    fn a_zone_only_change_is_worth_offering() {
-        let plan = plan_carry(
-            &members(),
-            ("work", "ev-a"),
-            &on_zone(None),
-            &on_zone(Some("Europe/Berlin")),
-        );
-        assert_eq!(plan.changed, BOTH_ZONES.to_vec());
-        assert!(plan.worth_carrying);
-    }
-
-    /// Each edge is its own value (E7): only the end changed names only the
-    /// end, only the start only the start; an end losing its zone is a
-    /// change, as a single gaining one is.
-    #[test]
-    fn each_edge_is_its_own_change() {
-        for (before, after, changed) in [
-            (
-                on_zone(Some("Europe/Berlin")),
-                on_zones(Some("Europe/Berlin"), Some("Europe/London")),
-                vec![CarryField::EndZone],
-            ),
-            (
-                on_zones(Some("Europe/Berlin"), Some("Europe/London")),
-                on_zones(Some("America/New_York"), Some("Europe/London")),
-                vec![CarryField::StartZone],
-            ),
-            (
-                on_zones(Some("Europe/Berlin"), Some("Europe/London")),
-                on_zones(Some("Europe/Berlin"), None),
-                vec![CarryField::EndZone],
-            ),
-            (
-                on_zone(None),
-                on_zone(Some("Asia/Tokyo")),
-                BOTH_ZONES.to_vec(),
-            ),
-        ] {
-            let plan = plan_carry(&members(), ("work", "ev-a"), &before, &after);
-            assert_eq!(plan.changed, changed, "{before:?} -> {after:?}");
-            assert!(plan.worth_carrying);
-        }
-    }
-
-    /// One zone under two names is no change: an alias and its zone, and
-    /// every UTC name and none, at either edge.
-    #[test]
-    fn one_zone_by_two_names_is_no_change() {
-        for (before, after) in [
-            (Some("Asia/Calcutta"), Some("Asia/Kolkata")),
-            (Some("UTC"), Some("Etc/UTC")),
-            (Some("Etc/UTC"), None),
-            (None, Some("UTC")),
-            (Some("europe/berlin"), Some("Europe/Berlin")),
-        ] {
-            let plan = plan_carry(
-                &members(),
-                ("work", "ev-a"),
-                &on_zone(before),
-                &on_zone(after),
-            );
-            assert!(plan.changed.is_empty(), "{before:?} -> {after:?}");
-            assert!(!plan.worth_carrying, "{before:?} -> {after:?}");
-        }
-        let plan = plan_carry(
-            &members(),
-            ("work", "ev-a"),
-            &on_zones(Some("Europe/Berlin"), Some("Europe/Kiev")),
-            &on_zones(Some("Europe/Berlin"), Some("Europe/Kyiv")),
-        );
-        assert!(plan.changed.is_empty());
-    }
-
-    /// A zone change names the copies that cannot take it, read-only ones
-    /// too, even where no copy can be written; with no other copy at all
-    /// there is nobody to name.
-    #[test]
-    fn a_zone_change_with_every_copy_read_only_is_worth_offering() {
-        let read_only = vec![
-            member("work", "ev-a", true),
-            member("private", "ev-b", false),
-            member("colleague", "ev-c", false),
-        ];
-        let plan = plan_carry(
-            &read_only,
-            ("work", "ev-a"),
-            &on_zone(None),
-            &on_zone(Some("America/New_York")),
-        );
-        assert!(plan.targets.is_empty());
-        assert_eq!(plan.skipped.len(), 2);
-        assert!(plan.worth_carrying);
-
-        let alone = vec![member("work", "ev-a", true)];
-        let plan = plan_carry(
-            &alone,
-            ("work", "ev-a"),
-            &on_zone(None),
-            &on_zone(Some("America/New_York")),
-        );
-        assert!(!plan.worth_carrying);
-    }
-
-    /// A zone counts only between two timed sides: turning all-day on or
-    /// off leaves one side without zones, as the surfaces send an all-day
-    /// event, and that is no zone change (the other fields still are).
-    #[test]
-    fn a_side_without_a_zone_is_no_zone_change() {
-        let mut all_day = base();
-        all_day.all_day = true;
-        for after in [base(), all_day] {
-            let plan = plan_carry(
-                &members(),
-                ("work", "ev-a"),
-                &on_zone(Some("Europe/Berlin")),
-                &after,
-            );
-            assert!(
-                !BOTH_ZONES.iter().any(|field| plan.changed.contains(field)),
-                "{after:?}"
-            );
-        }
-        let plan = plan_carry(
-            &members(),
-            ("work", "ev-a"),
-            &base(),
-            &on_zone(Some("Europe/Berlin")),
-        );
-        assert!(plan.changed.is_empty());
-    }
-
-    /// The offer names the zones first: "Zeitzone: New York, Titel".
-    #[test]
-    fn the_zone_is_named_first() {
-        let mut after = on_zone(Some("America/New_York"));
-        after.title = "Neu".into();
-        after.description = Some("Agenda".into());
-        let plan = plan_carry(&members(), ("work", "ev-a"), &on_zone(None), &after);
-        assert_eq!(
-            plan.changed,
-            vec![
-                CarryField::StartZone,
-                CarryField::EndZone,
-                CarryField::Title,
-                CarryField::Description
-            ]
-        );
-    }
-
-    /// A zone is never copied onto a copy: it takes the zones through its own
-    /// verdict (`zone_carry`, `zones_onto_copy`), or keeps its own.
-    #[test]
-    fn carrying_never_touches_the_zone() {
-        let mine = on_zone(Some("Europe/Vienna"));
-        let mut after = on_zones(Some("America/New_York"), Some("Europe/London"));
-        after.title = "Neu".into();
-        let changed = [
-            CarryField::StartZone,
-            CarryField::EndZone,
-            CarryField::Title,
-        ];
-        let carried = carry_onto(&mine, &after, &changed);
-        assert_eq!(carried.zone, mine.zone);
-        assert_eq!(carried.title, "Neu");
-
-        let row = future_carry_fields(
-            &mine,
-            "2026-08-10T08:00:00Z",
-            &on_zone(None),
-            &after,
-            &changed,
-        )
-        .expect("a readable cut point");
-        assert_eq!(row.zone, mine.zone);
-        let row = occurrence_carry_fields(&mine, "2026-08-10T08:00:00Z", &after, &changed)
-            .expect("a readable occurrence");
-        assert_eq!(row.zone, mine.zone);
-    }
-
-    /// The wire leaves an absent zone out, and reads JSON without one.
-    #[test]
-    fn an_absent_zone_stays_off_the_wire() {
-        let json = serde_json::to_value(base()).expect("json");
-        assert!(json.get("zone").is_none(), "{json}");
-        let read: CarryableFields = serde_json::from_value(serde_json::json!({
-            "title": "Wochenplanung",
-            "start": "2026-08-10T08:00:00Z",
-            "end": "2026-08-10T09:00:00Z",
-            "all_day": false,
-            "location": null,
-            "description": null,
-        }))
-        .expect("fields without a zone");
-        assert_eq!(read, base());
-        let json = serde_json::to_value(on_zones(None, Some("Europe/London"))).expect("json");
-        assert_eq!(
-            json["zone"],
-            serde_json::json!({ "tzid": null, "end_tzid": "Europe/London" })
-        );
-    }
-
-    fn member(calendar_id: &str, event_id: &str, writable: bool) -> CarryTarget {
-        CarryTarget {
-            calendar_id: calendar_id.into(),
-            event_id: event_id.into(),
-            title: format!("Kopie {event_id}"),
-            writable,
-        }
-    }
-
-    fn members() -> Vec<CarryTarget> {
-        vec![
-            member("work", "ev-a", true),
-            member("private", "ev-b", true),
-            // The colleague's calendar is the read-only one, as it usually is.
-            member("colleague", "ev-c", false),
-        ]
-    }
-
-    #[test]
-    fn it_names_what_changed_who_gets_it_and_who_cannot() {
-        let plan = plan_carry(
-            &members(),
-            ("work", "ev-a"),
-            &base(),
-            &fields("2026-08-10T10:00:00Z", "2026-08-10T11:00:00Z"),
-        );
-        assert_eq!(plan.changed, vec![CarryField::Start, CarryField::End]);
-        assert_eq!(
-            plan.targets.iter().map(|t| &t.event_id).collect::<Vec<_>>(),
-            vec!["ev-b"],
-        );
-        // The one it must not write is reported, never quietly dropped — that
-        // silence is what produces the contradiction groups exist to prevent.
-        assert_eq!(
-            plan.skipped.iter().map(|t| &t.event_id).collect::<Vec<_>>(),
-            vec!["ev-c"],
-        );
-        assert!(plan.worth_carrying);
-    }
-
-    #[test]
-    fn the_edited_copy_is_left_out_of_its_own_carry() {
-        let mut after = base();
-        after.title = "Neu".into();
-        let plan = plan_carry(&members(), ("work", "ev-a"), &base(), &after);
-        assert!(plan.targets.iter().all(|t| t.event_id != "ev-a"));
-        assert!(plan.skipped.iter().all(|t| t.event_id != "ev-a"));
-    }
-
-    /// The user only changed the reminder — a property of THIS copy, and very
-    /// often the whole reason the copy exists.
-    #[test]
-    fn nothing_carried_is_not_worth_asking_about() {
-        let plan = plan_carry(&members(), ("work", "ev-a"), &base(), &base());
-        assert!(plan.changed.is_empty());
-        assert!(!plan.worth_carrying);
-    }
-
-    #[test]
-    fn every_other_copy_read_only_is_not_worth_asking_about() {
-        let read_only = vec![
-            member("work", "ev-a", true),
-            member("private", "ev-b", false),
-            member("colleague", "ev-c", false),
-        ];
-        let mut after = base();
-        after.title = "Neu".into();
-        let plan = plan_carry(&read_only, ("work", "ev-a"), &base(), &after);
-        assert!(plan.targets.is_empty());
-        assert_eq!(plan.skipped.len(), 2);
-        assert!(!plan.worth_carrying);
-    }
-
-    /// Compared as strings, EVERY save looked like a move: a reminder-only
-    /// edit asked to carry, and carrying rewrote start and end onto every copy.
-    #[test]
-    fn a_reserialised_start_is_not_a_change() {
-        let plan = plan_carry(
-            &members(),
-            ("work", "ev-a"),
-            &base(),
-            &fields("2026-08-10T08:00:00.000Z", "2026-08-10T09:00:00.000Z"),
-        );
-        assert!(plan.changed.is_empty());
-    }
-
-    /// Providers disagree about which they return for a field nobody filled
-    /// in; an absent-to-empty flip is not a change anyone made.
-    #[test]
-    fn empty_and_absent_are_the_same_value() {
-        let mut after = base();
-        after.location = Some(String::new());
-        let plan = plan_carry(&members(), ("work", "ev-a"), &base(), &after);
-        assert!(plan.changed.is_empty());
-    }
-
-    #[test]
-    fn only_what_changed_travels() {
-        let mut mine = base();
-        mine.location = Some("Raum 3".into());
-        let mut after = base();
-        after.title = "Wochenplanung neu".into();
-        after.location = Some("Raum 4".into());
-        let carried = carry_onto(&mine, &after, &[CarryField::Title]);
-        assert_eq!(carried.title, "Wochenplanung neu");
-        // Not among the changed fields, so it stays.
-        assert_eq!(carried.location.as_deref(), Some("Raum 3"));
-    }
-
-    #[test]
-    fn an_occurrence_lands_on_the_copys_own_day() {
-        let master = fields("2026-08-03T08:00:00.000Z", "2026-08-03T09:00:00.000Z");
-        let mut after = base();
-        after.title = "Wochenplanung kurz".into();
-        let row = occurrence_carry_fields(
-            &master,
-            "2026-08-24T08:00:00.000Z",
-            &after,
-            &[CarryField::Title],
-        )
-        .expect("a readable occurrence");
-        assert_eq!(row.start, "2026-08-24T08:00:00.000Z");
-        assert_eq!(row.end, "2026-08-24T09:00:00.000Z");
-        assert_eq!(row.title, "Wochenplanung kurz");
-    }
-
-    #[test]
-    fn a_moved_occurrence_lands_where_the_user_put_it() {
-        let master = fields("2026-08-03T08:00:00.000Z", "2026-08-03T09:00:00.000Z");
-        let after = fields("2026-08-24T10:00:00.000Z", "2026-08-24T11:00:00.000Z");
-        let row = occurrence_carry_fields(
-            &master,
-            "2026-08-24T08:00:00.000Z",
-            &after,
-            &[CarryField::Start, CarryField::End],
-        )
-        .expect("a readable occurrence");
-        assert_eq!(row.start, "2026-08-24T10:00:00.000Z");
-        assert_eq!(row.end, "2026-08-24T11:00:00.000Z");
-    }
-
-    // ── "this and all following" ────────────────────────────────────────
-    //
-    // Every expectation below was MEASURED from the TypeScript this replaces,
-    // and is pinned there too (`src/state/groupCarry.test.ts`).
-
-    /// The copy's own master: a week later than the anchor's, an hour long.
-    fn copy_master() -> CarryableFields {
-        fields("2026-08-12T14:00:00Z", "2026-08-12T15:00:00Z")
-    }
-    const COPY_CUT: &str = "2026-08-12T14:00:00Z";
-
-    #[test]
-    fn a_title_only_edit_leaves_the_copys_instants_alone() {
-        let mut after = base();
-        after.title = "Neuer Name".into();
-        let row = future_carry_fields(
-            &copy_master(),
-            COPY_CUT,
-            &base(),
-            &after,
-            &[CarryField::Title],
-        )
-        .expect("a readable cut point");
-        assert_eq!(row.start, "2026-08-12T14:00:00.000Z");
-        assert_eq!(row.end, "2026-08-12T15:00:00.000Z");
-        assert_eq!(row.title, "Neuer Name");
-    }
-
-    /// The SHIFT travels, applied to the copy's own cut point. Writing the
-    /// anchor's new instant here would put the tail three days before the head.
-    #[test]
-    fn the_shift_travels_not_the_instant() {
-        let row = future_carry_fields(
-            &copy_master(),
-            COPY_CUT,
-            &base(),
-            &fields("2026-08-10T09:00:00Z", "2026-08-10T10:00:00Z"),
-            &[CarryField::Start, CarryField::End],
-        )
-        .expect("a readable cut point");
-        assert_eq!(row.start, "2026-08-12T15:00:00.000Z");
-        assert_eq!(row.end, "2026-08-12T16:00:00.000Z");
-    }
-
-    #[test]
-    fn a_backward_move_travels_the_same_way() {
-        let row = future_carry_fields(
-            &copy_master(),
-            COPY_CUT,
-            &base(),
-            &fields("2026-08-09T08:00:00Z", "2026-08-09T09:00:00Z"),
-            &[CarryField::Start, CarryField::End],
-        )
-        .expect("a readable cut point");
-        assert_eq!(row.start, "2026-08-11T14:00:00.000Z");
-    }
-
-    #[test]
-    fn a_new_duration_without_a_move() {
-        let mut after = base();
-        after.end = "2026-08-10T11:00:00Z".into();
-        let row = future_carry_fields(
-            &copy_master(),
-            COPY_CUT,
-            &base(),
-            &after,
-            &[CarryField::End],
-        )
-        .expect("a readable cut point");
-        assert_eq!(row.start, "2026-08-12T14:00:00.000Z");
-        assert_eq!(row.end, "2026-08-12T17:00:00.000Z");
-    }
-
-    fn all_day_copy() -> CarryableFields {
-        CarryableFields {
-            all_day: true,
-            ..fields("2026-08-12T00:00:00Z", "2026-08-13T00:00:00Z")
-        }
-    }
-
-    #[test]
-    fn an_all_day_copy_moves_in_whole_days() {
-        let row = future_carry_fields(
-            &all_day_copy(),
-            "2026-08-12T00:00:00Z",
-            &base(),
-            &fields("2026-08-10T20:00:00Z", "2026-08-10T21:00:00Z"),
-            &[CarryField::Start, CarryField::End],
-        )
-        .expect("a readable cut point");
-        // Twelve hours, rounded to a day.
-        assert_eq!(row.start, "2026-08-13T00:00:00.000Z");
-        // And an hour-long edit must not shrink it: the two disagree about
-        // being all-day, so the copy keeps its own duration.
-        assert_eq!(row.end, "2026-08-14T00:00:00.000Z");
-    }
-
-    /// THE TIE, and the reason [`round_half_up`] exists.
-    ///
-    /// `Math.round` breaks it towards +∞, so exactly twelve hours forward is a
-    /// day and exactly twelve hours back is nothing. `f64::round` breaks it
-    /// away from zero, which would move an all-day copy a whole day further
-    /// back on every exact half-day rewind — silently.
-    #[test]
-    fn an_exact_half_day_tie_breaks_towards_the_future() {
-        let back = future_carry_fields(
-            &all_day_copy(),
-            "2026-08-12T00:00:00Z",
-            &base(),
-            &fields("2026-08-09T20:00:00Z", "2026-08-09T21:00:00Z"),
-            &[CarryField::Start, CarryField::End],
-        )
-        .expect("a readable cut point");
-        assert_eq!(
-            back.start, "2026-08-12T00:00:00.000Z",
-            "exactly twelve hours back must not move the copy",
-        );
-
-        let further = future_carry_fields(
-            &all_day_copy(),
-            "2026-08-12T00:00:00Z",
-            &base(),
-            &fields("2026-08-08T20:00:00Z", "2026-08-08T21:00:00Z"),
-            &[CarryField::Start, CarryField::End],
-        )
-        .expect("a readable cut point");
-        assert_eq!(further.start, "2026-08-11T00:00:00.000Z");
-    }
-
-    #[test]
-    fn both_all_day_adopts_the_new_duration() {
-        let mut before = base();
-        before.all_day = true;
-        let after = CarryableFields {
-            all_day: true,
-            ..fields("2026-08-10T00:00:00Z", "2026-08-13T00:00:00Z")
-        };
-        let row = future_carry_fields(
-            &all_day_copy(),
-            "2026-08-12T00:00:00Z",
-            &before,
-            &after,
-            &[CarryField::Start, CarryField::End],
-        )
-        .expect("a readable cut point");
-        assert_eq!(row.start, "2026-08-12T00:00:00.000Z");
-        assert_eq!(row.end, "2026-08-15T00:00:00.000Z");
-    }
-
-    /// An unreadable cut point has no answer, and inventing one would put a row
-    /// at an instant nobody chose. The TypeScript this replaces THREW here,
-    /// abandoning the rest of the carry mid-loop rather than reporting the one
-    /// copy.
-    #[test]
-    fn an_unreadable_cut_point_carries_nothing() {
-        assert!(future_carry_fields(
-            &copy_master(),
-            "irgendwann",
-            &base(),
-            &fields("2026-08-10T09:00:00Z", "2026-08-10T10:00:00Z"),
-            &[CarryField::Start, CarryField::End],
-        )
-        .is_none());
-        assert!(occurrence_carry_fields(
-            &copy_master(),
-            "irgendwann",
-            &base(),
-            &[CarryField::Title],
-        )
-        .is_none());
-    }
-}
+#[path = "group_carry_tests.rs"]
+mod tests;

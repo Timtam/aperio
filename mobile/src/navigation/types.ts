@@ -1,18 +1,9 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import type {
-  CarryableFields,
-  CarryScope,
-  EventGroup,
   InvitationOffer,
   InvitationSendOffer,
-  GroupedEvent,
   OccurrenceCancel,
-  CopyZonesAsked,
-  FutureCopiesAsked,
-  OccurrenceCopiesAsked,
-  ZoneCarry,
-  ZoneMove,
 } from '@aperio/shared';
 import type { FileImport, ImportedEvent, Task } from '@aperio/shared';
 import type { CalendarEvent } from '../api/calendar';
@@ -110,50 +101,6 @@ export type RootStackParamList = {
     /** Those could not be read: their own guests get no cancellation. */
     goneUnread?: boolean;
     then?: InvitationFollowUp | null;
-  };
-  // Carrying an edit of a grouped event to the other copies
-  // (DESIGN-event-groups.md, Stufe 2): opened once the editor's question,
-  // asked AFTER the save, was answered yes; it carries at once and reports.
-  // Everything it needs rides in: re-reading would risk a different carry
-  // than the one the question was asked about.
-  EventGroupCarry: {
-    group: EventGroup;
-    anchor: { calendar_id: string; event_id: string };
-    before: CarryableFields;
-    after: CarryableFields;
-    /** Which occurrences the carry is about — `occurrence` writes the edit
-     *  into each copy's own matching occurrence (3.9b) and `future` cuts its
-     *  series in two, rather than moving its whole series. */
-    scope?: CarryScope;
-    occurrence?: string | null;
-    /** The row the anchor's edit left behind, when it made one. The copies the
-     *  carry creates are tied to it afterwards, so an occurrence or
-     *  "and all following" edit does not quietly undo the grouping from that
-     *  point on. */
-    successor?: GroupedEvent | null;
-    /** A whole-series save that moved the series onto another zone (stage
-     *  13), and each copy's verdict as read before the offer opened, keyed by
-     *  `carryTargetKey`. Both or neither, except for "Diesen und alle
-     *  folgenden": a zone picked for the tail (3.9d-2) comes without
-     *  verdicts, and `future` holds what it does to each copy. Both are plain
-     *  data. Mirrors the desktop. */
-    zoneMove?: ZoneMove | null;
-    zoneVerdicts?: Record<string, ZoneCarry> | null;
-    /** A save that changed the event's own zones or gave it times of day
-     *  (3.9a), and each copy's verdict on them as read before the question
-     *  (`copyZonesBeforeOffer`); plain data. */
-    copyZones?: CopyZonesAsked | null;
-    /** "Nur diesen Termin": what it does to each copy as read before the
-     *  question, and whether the changed occurrence's series is all-day
-     *  (3.9b, `occurrenceCopiesBeforeOffer`); plain data. */
-    occurrences?: OccurrenceCopiesAsked | null;
-    /** "Diesen und alle folgenden": what it does to each copy from its cut
-     *  as read before the question, and whether the tail still repeats
-     *  (3.9d, `futureCopiesBeforeOffer`); plain data. */
-    future?: FutureCopiesAsked | null;
-    /** The invitation offer that comes after the carry (E11): the screen
-     *  opens it whichever way it is left. */
-    followUp?: InvitationFollowUp | null;
   };
   Lists: undefined;
   ListEditor: { listId: string };

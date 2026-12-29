@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { say, type Question } from '@aperio/shared';
 
+import { FocusableNote } from '../a11y/FocusableNote';
 import { Modal } from './Modal';
 
 /**
@@ -11,7 +12,8 @@ import { Modal } from './Modal';
  *
  * The first focus is on a choice that takes nothing away, or on Cancel where there is
  * none, so that nobody deletes by pressing Enter too often. The question itself is read
- * as the dialog opens.
+ * as the dialog opens. One of many sentences, or one that is only there to be read, stands
+ * sentence by sentence, each a stop of its own to read it again.
  */
 export function QuestionDialog({
   question,
@@ -29,6 +31,7 @@ export function QuestionDialog({
   const startRef = useRef<HTMLButtonElement>(null);
   const start = question.choices.find((choice) => !choice.destructive)?.id ?? null;
   const isLong = question.choices.length > 2;
+  const isRead = question.choices.length === 0 || question.text.length > 3;
   const words = (message: Question['text']) => say(message, t, i18n.language);
 
   return (
@@ -42,9 +45,19 @@ export function QuestionDialog({
       returnFocusRef={returnFocusRef}
       describedById={textId}
     >
-      <p id={textId} className="form__message">
-        {words(question.text)}
-      </p>
+      {isRead ? (
+        <div id={textId}>
+          {question.text.map((sentence, at) => (
+            <FocusableNote key={at} className="form__message">
+              {words([sentence])}
+            </FocusableNote>
+          ))}
+        </div>
+      ) : (
+        <p id={textId} className="form__message">
+          {words(question.text)}
+        </p>
+      )}
       <div className={isLong ? 'form__actions form__actions--stacked' : 'form__actions'}>
         <button
           ref={start === null ? startRef : undefined}
@@ -52,7 +65,7 @@ export function QuestionDialog({
           onClick={() => onAnswer(null)}
           className="form__action"
         >
-          {t('dialogs.confirm.cancel')}
+          {question.leave ? words(question.leave) : t('dialogs.confirm.cancel')}
         </button>
         {question.choices.map(({ id, label, destructive }) => (
           <button

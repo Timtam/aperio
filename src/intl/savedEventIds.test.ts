@@ -2,12 +2,8 @@ import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
 import {
   followSavedEventId,
-  groupHolding,
   noteSavedEvent,
   onSavedEventIdChange,
-  savedSeriesKeys,
-  seriesIdAfterSave,
-  type EventGroup,
   type SavedEventIdChange,
 } from '@aperio/shared';
 
@@ -106,53 +102,5 @@ describe('followSavedEventId', () => {
     const elsewhere = { id: 'M:A|ck1', calendar_id: 'private' };
     expect(followSavedEventId(other, change)).toBe(other);
     expect(followSavedEventId(elsewhere, change)).toBe(elsewhere);
-  });
-});
-
-describe('seriesIdAfterSave', () => {
-  const target = { calendar_id: 'work', event_id: 'S:X|ck1' };
-
-  it('names the copy by the id its save came back under', () => {
-    expect(seriesIdAfterSave(target, { id: 'S:X|ck2', calendar_id: 'work' })).toBe('S:X|ck2');
-    expect(seriesIdAfterSave(target, { id: 'M:X|ck2', calendar_id: 'work' })).toBe('M:X|ck2');
-  });
-
-  it('keeps the old id without an answer row, or for a row in another calendar', () => {
-    expect(seriesIdAfterSave(target, undefined)).toBe('S:X|ck1');
-    expect(seriesIdAfterSave(target, { id: 'ev-9', calendar_id: 'private' })).toBe('S:X|ck1');
-  });
-});
-
-describe('savedSeriesKeys and groupHolding', () => {
-  const group = (id: string, members: Array<[string, string]>): EventGroup =>
-    ({
-      id,
-      members: members.map(([calendar_id, event_id]) => ({ calendar_id, event_id })),
-    }) as unknown as EventGroup;
-
-  it('asks where the saves left the series first, then where it was sent', () => {
-    const saved = { id: 'M:A|ck1', calendar_id: 'work' };
-    const changes = [
-      { fromCalendar: 'work', from: 'M:A|ck1', toCalendar: 'work', to: 'M:A|ck2' },
-      { fromCalendar: 'work', from: 'M:A|ck2', toCalendar: 'work', to: 'M:A|ck3' },
-    ];
-    expect(savedSeriesKeys(saved, changes)).toEqual([
-      { calendar_id: 'work', event_id: 'M:A|ck3' },
-      { calendar_id: 'work', event_id: 'M:A|ck1' },
-    ]);
-    expect(savedSeriesKeys(saved, [])).toEqual([{ calendar_id: 'work', event_id: 'M:A|ck1' }]);
-  });
-
-  it('finds the group under the first key it holds, as the anchor', () => {
-    const keys = [
-      { calendar_id: 'work', event_id: 'M:A|ck2' },
-      { calendar_id: 'work', event_id: 'M:A|ck1' },
-    ];
-    const followed = group('g1', [['work', 'M:A|ck2'], ['private', 'ev-b']]);
-    expect(groupHolding([followed], keys)).toEqual({ group: followed, anchor: keys[0] });
-    // A member the host kept on the old id (the new one was taken).
-    const stayed = group('g2', [['work', 'M:A|ck1'], ['private', 'ev-b']]);
-    expect(groupHolding([stayed], keys)).toEqual({ group: stayed, anchor: keys[1] });
-    expect(groupHolding([], keys)).toBeNull();
   });
 });

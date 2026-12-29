@@ -12,21 +12,18 @@ import { useTranslation } from 'react-i18next';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { ColorPickerModal } from './ColorPickerModal';
-import { ConfirmDialog } from './ConfirmDialog';
 import { PromptDialog } from './PromptDialog';
 import { showContextMenu, type ContextMenuItemRequest } from '../api/client';
-import type { CalendarEvent, ColorLabel, Task, TaskList } from '../api/types';
+import type { ColorLabel, TaskList } from '../api/types';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { colourMenu, colourTaken, OTHER_COLOUR } from '../state/colourMenu';
 import { useDialogState } from '../state/dialogStateContext';
 import {
   EVENT_DND_TYPE,
-  moveOrCopyEvent,
-  prepareWrite,
   readEventDrag,
   readTaskDrag,
   TASK_DND_TYPE,
-} from '../state/moveActions';
+} from '../state/dragged';
 import {
   buildSidebarTree,
   flattenLeaves,
@@ -35,6 +32,7 @@ import {
   type LeafNode,
   type SectionNode,
 } from '../state/sidebarTree';
+import { useCalendarDrop } from '../state/useCalendarDrop';
 import { useContainerActions, useTellContainer } from '../state/useContainerActions';
 import { useQuestions } from '../state/useQuestions';
 import { useSetSetting, useSettings } from '../state/useSettings';
@@ -49,23 +47,11 @@ import {
   type ContainerAt,
   type ContainerOffer,
   containerOffers,
-  eventMoveQuestion,
-  eventWriteErrorMessage,
-  eventWriteLeftover,
-  intoCalendarFailureText,
-  intoCalendarRefusalText,
-  invitationMoveQuestion,
-  isSeriesOccurrence,
+  type HowMuchShown,
   type NewContainer,
-  originalKeptSentence,
   placesFor,
   say,
-  type PreparedAnew,
-  SeriesNotLoadedError,
-  type HowMuchShown,
-  shownInNotice,
   type SourceKind,
-  withWaiting,
 } from '@aperio/shared';
 
 /** Dragging a list below another: the menu's "Move under …" for the mouse. */
@@ -1312,155 +1298,12 @@ function LeafRow({
   focusedContainerId,
   reparentDrag,
 }: LeafRowProps) {
-  const { t } = useTranslation();
-  const announce = useAnnouncer();
-  const { invalidateData, readWait, stepWriteWait } = useDialogState();
-  const { calendars } = useCalendarStore();
   const [dropActive, setDropActive] = useState(false);
-  // A drop on its way: a second one while it reads or writes would move it
-  // twice.
-  const dropping = useRef(false);
   // Move a dropped task into this list / a dropped event onto this
   // calendar (mouse affordance; the keyboard/SR path is the Move/Copy
   // dialog). The backend decides whether a cross-provider move is allowed.
-  const { drop, questionDialog } = useTaskDrop();
-  const handleTaskDrop = useCallback(
-    (task: Task, listId: string) => {
-      // No section: a drop onto a LIST names no place inside it, and
-      // the section the task came from belongs to the list it left.
-      drop(task, { list_id: listId, section_id: null });
-    },
-    [drop],
-  );
-  // Someone else's meeting dropped here declines it for the organizer, a new
-  // appointment does not carry everything the old one has, and reminders this
-  // calendar does not keep would not arrive: asked first, as in the move dialog
-  // (Toni, 2026-11-30 and 2026-12-22; review round 5).
-  const [dropAsk, setDropAsk] = useState<{
-    event: CalendarEvent;
-    calendarId: string;
-    /** What was asked about is what is written. */
-    prepared: PreparedAnew<CalendarEvent>;
-    title: string;
-    message: string;
-    confirm: string;
-  } | null>(null);
-  const shown = useRef(false);
-  useEffect(() => {
-    shown.current = true;
-    return () => {
-      shown.current = false;
-    };
-  }, []);
-  const handleEventDrop = useCallback(
-    async (
-      event: CalendarEvent,
-      calendarId: string,
-      asked: PreparedAnew<CalendarEvent> | null = null,
-    ) => {
-      if (event.calendar_id === calendarId) return; // already on this calendar
-      // A calendar Aperio cannot write to keeps its appointments: a move
-      // would leave a copy behind and say the original could not go.
-      if (calendars.find((c) => c.id === event.calendar_id)?.read_only === true) {
-        announce(t('views.readOnlyCalendar.moveRefused', { title: event.title }));
-        return;
-      }
-      // Nor does one take an appointment dropped on it.
-      const destination = calendars.find((c) => c.id === calendarId);
-      if (destination?.read_only === true) {
-        announce(
-          t('views.readOnlyCalendar.dropRefused', {
-            title: event.title,
-            calendar: destination.name,
-          }),
-        );
-        return;
-      }
-      if (dropping.current) return;
-      const origin = calendars.find((c) => c.id === event.calendar_id);
-      // In words, a provider's refusal included; a new series that may stand
-      // says so, and not to do it again (210). A move saved in part — its
-      // edit after the move did not follow — says that in its own words: it
-      // stands in one calendar (#309).
-      const failure = (err: unknown) =>
-        err instanceof SeriesNotLoadedError
-          ? t('dialogs.moveScope.seriesLoadFailed', { title: event.title })
-          : (intoCalendarFailureText(err, 'copy', t) ??
-            (eventWriteLeftover(err)?.leftover === 'created-may-stand'
-              ? t('actions.moveMayStand', { title: event.title })
-              : eventWriteErrorMessage(err, t)));
-      let prepared = asked;
-      if (prepared === null) {
-        // The row the move writes, with what it loses: the whole series' (a
-        // drop moves the series), not a changed occurrence's own (review round
-        // 6).
-        dropping.current = true;
-        try {
-          prepared = await readWait(failure)(() =>
-            prepareWrite(event, { mode: 'move', source: origin, target: destination }),
-          );
-        } catch (err) {
-          // Said in the dialog already where it waited.
-          if (!shownInNotice(err)) announce(failure(err));
-          return;
-        } finally {
-          dropping.current = false;
-        }
-        // A zone the calendar dropped on cannot store is said before
-        // anything is asked, and nothing moves (K2).
-        const refused = intoCalendarRefusalText(prepared.refusal, 'copy', t);
-        if (refused) {
-          announce(refused);
-          return;
-        }
-        const ask = eventMoveQuestion(
-          {
-            target: destination,
-            source: origin,
-            prepared,
-            mode: 'move',
-            invitation: invitationMoveQuestion(origin, event),
-          },
-          t,
-        );
-        if (ask) {
-          // The row may be gone by now, its section closed: nothing can ask
-          // there any more, so it is said.
-          if (shown.current) setDropAsk({ event, calendarId, prepared, ...ask });
-          else announce(t('actions.moveDropped', { title: event.title }));
-          return;
-        }
-      }
-      dropping.current = true;
-      try {
-        const moved = await moveOrCopyEvent(event, calendarId, 'move', 'series', {
-          wait: stepWriteWait(failure),
-          target: destination,
-          source: origin,
-          prepared,
-        });
-        invalidateData();
-        const nameOf = (id: string) => calendars.find((c) => c.id === id)?.name;
-        // One date of a series was dragged, and all of them moved.
-        const ofSeries = event.recurrence != null || isSeriesOccurrence(event);
-        // An original that is still there is said (277).
-        const said =
-          originalKeptSentence(moved, nameOf, t) ??
-          t(ofSeries ? 'sidebar.dnd.seriesMoved' : 'sidebar.dnd.eventMoved', {
-            title: (ofSeries ? prepared.row : event).title,
-          });
-        announce(await withWaiting(said, [moved], t));
-      } catch (err) {
-        // A failure may have written at the target: it shows on the next read.
-        invalidateData();
-        // Said in the dialog already where it waited.
-        if (!shownInNotice(err)) announce(failure(err));
-      } finally {
-        dropping.current = false;
-      }
-    },
-    [invalidateData, announce, t, readWait, stepWriteWait, calendars],
-  );
+  const { drop: dropTask, questionDialog: taskQuestion } = useTaskDrop();
+  const { drop: dropEvent, questionDialog: eventQuestion } = useCalendarDrop();
   const dndEnabled = leaf.kind === 'tasks' && reparentDrag.movable.has(leaf.containerId);
   const isEditing = editing?.kind === leaf.kind && editing.id === leaf.containerId;
   const isFocusTarget =
@@ -1530,10 +1373,11 @@ function LeafRow({
             }
             if (leaf.kind === 'tasks') {
               const task = readTaskDrag(e.dataTransfer);
-              if (task) void handleTaskDrop(task, leaf.containerId);
+              // A list names no place inside it.
+              if (task) dropTask(task, { list_id: leaf.containerId, section_id: null });
             } else if (leaf.kind === 'calendars') {
               const event = readEventDrag(e.dataTransfer);
-              if (event) void handleEventDrop(event, leaf.containerId);
+              if (event) dropEvent(event, leaf.containerId);
             }
           },
         }
@@ -1611,25 +1455,8 @@ function LeafRow({
             reparentDrag={reparentDrag}
           />
         ))}
-      {questionDialog}
-      {dropAsk && (
-        <ConfirmDialog
-          isOpen
-          onClose={() => setDropAsk(null)}
-          onConfirm={() => {
-            // Once the question has handed the focus back: a move may open
-            // "please wait".
-            const { event, calendarId, prepared } = dropAsk;
-            setDropAsk(null);
-            requestAnimationFrame(() =>
-              requestAnimationFrame(() => void handleEventDrop(event, calendarId, prepared)),
-            );
-          }}
-          title={dropAsk.title}
-          message={dropAsk.message}
-          confirmLabel={dropAsk.confirm}
-        />
-      )}
+      {taskQuestion}
+      {eventQuestion}
     </>
   );
 }

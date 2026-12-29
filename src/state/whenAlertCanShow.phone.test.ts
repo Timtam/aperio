@@ -53,7 +53,7 @@ vi.mock('../../mobile/src/state/appLock', () => ({
 }));
 
 /** The phone's module, through a path the type checker does not follow (see
- *  `moveActions.parity.test.ts`). */
+ *  `useDuplicateEvent.phone.test.tsx`). */
 const MODULE = '../../mobile/src/state/whenAlertCanShow';
 type AlertModule = { whenAlertCanShow: () => Promise<boolean>; AFTER_COVER_MS: number };
 
