@@ -223,7 +223,7 @@ fn an_account_that_changed_is_read_at_once() {
     };
     let id = with_tasks(&host, "Tasks");
     assert!(read(), "added, and not read");
-    assert_eq!(failing(&host), [id.clone()]);
+    assert_eq!(failing(&host), std::slice::from_ref(&id));
     let secret = json!({ "account_id": id, "secret": "tok_456" });
     for (call, arguments) in [
         ("set_account_secret", secret),
