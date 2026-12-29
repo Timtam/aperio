@@ -4,9 +4,7 @@ import {
   eventPrefillFrom,
   pickedOverOffer,
   type PrefillableEvent,
-  type PrefillableTask,
   prefillTarget,
-  taskPrefillFrom,
 } from '@aperio/shared';
 
 const pastEvent: PrefillableEvent = {
@@ -83,42 +81,6 @@ describe('what an earlier event lends a new one', () => {
     expect(eventPrefillFrom(counted, new Date('2030-01-01T00:00:00Z')).rrule).toBe(
       'FREQ=WEEKLY;COUNT=4',
     );
-  });
-});
-
-describe('what an earlier task lends a new one', () => {
-  const pastTask: PrefillableTask = {
-    id: 't-1',
-    list_id: 'privat',
-    title: 'Steuer sortieren',
-    description: 'Belege aus dem Ordner',
-    priority: 'high',
-    effort: 'large',
-    color_label: 'red',
-    reminders: ['-P1D'],
-    recurrence: 'FREQ=MONTHLY',
-    deadline_reminder_days: 3,
-  };
-
-  it('lends everything but when it is due', () => {
-    const fill = taskPrefillFrom(pastTask);
-    expect(fill).toEqual({
-      title: 'Steuer sortieren',
-      list_id: 'privat',
-      description: 'Belege aus dem Ordner',
-      priority: 'high',
-      effort: 'large',
-      color_label: 'red',
-      reminders: ['-P1D'],
-      recurrence: 'FREQ=MONTHLY',
-      deadline_reminder_days: 3,
-    });
-    // Explicitly NOT: dates, status, or who it was assigned to — a task copied
-    // from one assigned to a colleague would quietly put work on their plate.
-    expect(fill).not.toHaveProperty('scheduled_date');
-    expect(fill).not.toHaveProperty('deadline_date');
-    expect(fill).not.toHaveProperty('status');
-    expect(fill).not.toHaveProperty('assignees');
   });
 });
 

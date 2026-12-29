@@ -808,7 +808,7 @@ fn weekday_to_iso(w: Weekday) -> u32 {
 
 /// Whether a fixed date names a calendar day at all: month 1..=12, day
 /// 1..=31. Anything else is dropped by every reader of the rule (module doc,
-/// "One reading of a rule"); the form's `toBackend` never writes such a value.
+/// "One reading of a rule"); an editor never writes such a value.
 pub(crate) fn is_valid_month_day(md: &MonthDay) -> bool {
     (1..=12).contains(&md.month) && (1..=31).contains(&md.day)
 }

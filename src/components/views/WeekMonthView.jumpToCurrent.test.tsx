@@ -1,10 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { TASK_RECURRENCE_DEFAULT, toBackend } from '@aperio/shared';
-
 import type { Calendar, CalendarEvent, Task, TaskList } from '../../api/types';
 import { turnsAfter } from '../../testing/calendarWindow';
+import { repeating } from '../../testing/items';
 import { SURE, asksFirst, isDone, wentOut } from '../../testing/taskActions';
 import { storedSettings } from '../../testing/settings';
 
@@ -145,7 +144,7 @@ const TASK = {
   deadline_date: null,
   deadline_time: null,
   deadline_reminder_days: null,
-  recurrence: toBackend({ ...TASK_RECURRENCE_DEFAULT, freq: 'WEEKLY' }),
+  recurrence: repeating('weekly'),
   resurface_date: null,
   series_id: null,
   section_id: null,
@@ -235,14 +234,14 @@ async function jumpFromPreview(view: keyof typeof VIEWS, anchor: Date) {
 // so its preview stands in the same week and the jump changes the day column;
 // review round 1), `otherPeriod` in the next but one.
 describe.each([
-  ['week', new Date(2026, 10, 6), new Date(2026, 10, 18), 'DAILY'],
-  ['month', new Date(2026, 10, 25), new Date(2026, 11, 2), 'WEEKLY'],
+  ['week', new Date(2026, 10, 6), new Date(2026, 10, 18), 'daily'],
+  ['month', new Date(2026, 10, 25), new Date(2026, 11, 2), 'weekly'],
 ] as const)('"Zur aktuellen Aufgabe" in the %s view', (view, fromDay, otherPeriod, freq) => {
   beforeEach(() => {
     h.tasks.tasks = [
-      { ...TASK, recurrence: toBackend({ ...TASK_RECURRENCE_DEFAULT, freq }) } as Task,
+      { ...TASK, recurrence: repeating(freq) } as Task,
     ];
-    h.tasks.turns = { [TASK.id]: turnsAfter('2026-11-04', freq === 'DAILY' ? 1 : 7) };
+    h.tasks.turns = { [TASK.id]: turnsAfter('2026-11-04', freq === 'daily' ? 1 : 7) };
   });
 
   it('selects the real task, which Delete then asks about and deletes', async () => {

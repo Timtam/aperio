@@ -1,10 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { TASK_RECURRENCE_DEFAULT, toBackend } from '@aperio/shared';
-
 import type { Calendar, CalendarEvent, Task, TaskList } from '../../api/types';
 import { turnsAfter } from '../../testing/calendarWindow';
+import { repeating } from '../../testing/items';
 import { storedSettings } from '../../testing/settings';
 
 /**
@@ -140,7 +139,7 @@ const TASK = {
   deadline_date: null,
   deadline_time: null,
   deadline_reminder_days: null,
-  recurrence: toBackend({ ...TASK_RECURRENCE_DEFAULT, freq: 'WEEKLY' }),
+  recurrence: repeating('weekly'),
   resurface_date: null,
   series_id: null,
   section_id: null,

@@ -6,6 +6,7 @@ import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 import type { Task, TaskList } from '../api/types';
 import { QuickAddTaskDialog } from './QuickAddTaskDialog';
 import { TaskDialog } from './TaskDialog';
+import { aTask } from '../testing/items';
 import { askedFor, done, isDone } from '../testing/taskActions';
 import { storedSettings } from '../testing/settings';
 
@@ -60,26 +61,14 @@ vi.mock('../state/useTitleSuggestions', async () => {
 });
 
 const task = (id: string, title: string, more: Partial<Task> = {}): Task =>
-  ({
-    id,
-    list_id: 'L1',
-    title,
-    status: 'open',
-    priority: 'medium',
-    effort: 'medium',
-    assignees: [],
-    reminders: [],
-    parent_id: null,
-    section_id: null,
-    ...more,
-  }) as unknown as Task;
+  aTask({ id, list_id: 'L1', title, ...more });
 
 /** Google does not answer: what may wait is kept. */
 function offline() {
   invokeMock.mockImplementation(async (command: string, args?: unknown) => {
     switch (command) {
-      case 'create_task_with_subtasks':
-        return isDone(`„${askedFor(args).new.task.title}“ hinzugefügt. Wartet.`);
+      case 'add_task':
+        return isDone(`„${askedFor(args).new.title}“ hinzugefügt. Wartet.`);
       case 'create_subtask':
         return done(`„${askedFor(args).subtask.title}“ hinzugefügt.`);
       case 'task_current_user':

@@ -6,6 +6,7 @@ import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 import type { Task, TaskList } from '../api/types';
 import { storedSettings } from '../testing/settings';
 import { offered } from '../testing/earlier';
+import { aTask } from '../testing/items';
 
 /**
  * The task editor filled from an offer whose list it cannot use (decision
@@ -28,20 +29,7 @@ const SHARED = list('list-shared', 'Geteilt', true);
 
 /** A bare task: filled from it, the form equals its baseline, so a catalog
  *  refresh resets it as pristine and re-applies the prefill. */
-const task = (list_id: string): Task =>
-  ({
-    id: 'task-1',
-    list_id,
-    title: 'Einkaufen',
-    description: null,
-    priority: 'medium',
-    effort: 'medium',
-    color_label: null,
-    reminders: [],
-    recurrence: null,
-    deadline_reminder_days: null,
-    status: 'open',
-  }) as unknown as Task;
+const task = (list_id: string): Task => aTask({ list_id, title: 'Einkaufen' });
 
 const STATE: { taskLists: TaskList[] } = { taskLists: [INBOX, WORK, SHARED] };
 const STORE = {

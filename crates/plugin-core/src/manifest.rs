@@ -302,7 +302,7 @@ pub struct TaskCapabilities {
     /// with no checkbox.
     ///
     /// Where this is false, a caller that wants to move a single occurrence
-    /// advances the series by one step instead (`nextTaskOccurrence`) — which
+    /// advances the series by one step instead — which
     /// is what the source can actually do, and what "skip this one" already
     /// does for the same adapters.
     ///

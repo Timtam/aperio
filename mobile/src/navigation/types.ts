@@ -54,8 +54,7 @@ export type RootStackParamList = {
     initialTitle?: string;
     initialScheduledDate?: string;
     // An earlier task to fill this one from — the quick-add's hand-off when
-    // the user picks one of its offers. Everything but the dates travels; see
-    // `taskPrefillFrom`. Create only.
+    // the user picks one of its offers. Create only.
     prefillFrom?: Task;
     // The caller chose `listId` deliberately, so `prefillFrom` must leave it
     // alone. The quick-add sets it only when its picker was left on something
