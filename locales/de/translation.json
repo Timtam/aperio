@@ -260,6 +260,13 @@
     "removeSeriesMeetingQuestionNamed": "Das Meeting gehört zur ganzen Serie. Aperio nimmt es aus allen Terminen der Serie und löscht es bei {{service}}; ein persönlicher Raum bleibt bestehen. Meeting für die ganze Serie entfernen?"
   },
   "actions": {
+    "added": "{{title}} hinzugefügt.",
+    "saved": "{{title}} gespeichert.",
+    "deleted": "{{title}} gelöscht.",
+    "completed": "{{title}} erledigt.",
+    "reopened": "{{title}} wieder geöffnet.",
+    "begun": "{{title}} in Arbeit.",
+    "cancelled": "{{title}} abgebrochen.",
     "duplicated": "„{{title}}\" wurde dupliziert.",
     "duplicatedSeries": "Die ganze Serie „{{title}}“ wurde dupliziert.",
     "copyMayStand": "„{{title}}“ steht möglicherweise doppelt im Kalender, ganz oder mit einzelnen Terminen: Die neue Kopie ließ sich weder fertigstellen noch ganz wieder entfernen. Bitte prüfe den Kalender und wiederhole es nicht.",
@@ -313,7 +320,11 @@
     "quotedTitle": "„{{title}}“",
     "moveDropped": "„{{title}}“ wurde nicht verschoben: Aperio wollte vorher etwas fragen, die Kalenderliste war aber schon verändert.",
     "duplicateDropped": "„{{title}}“ wurde nicht dupliziert: Aperio wollte vorher etwas fragen, die Ansicht war aber schon gewechselt.",
-    "duplicateFailed": "„{{title}}“ konnte nicht dupliziert werden: {{reason}}."
+    "duplicateFailed": "„{{title}}“ konnte nicht dupliziert werden: {{reason}}.",
+    "taskPlanned": "„{{title}}“ für {{date}} eingeplant.",
+    "taskPlannedAt": "„{{title}}“ für {{date}} um {{time}} eingeplant.",
+    "taskPlannedDayOnly": "„{{title}}“ für {{date}} eingeplant. Diese Liste speichert nur ganze Tage, die Uhrzeit wurde daher nicht übernommen.",
+    "taskToBacklog": "„{{title}}“ in den Backlog verschoben."
   },
   "toast": {
     "regionLabel": "Benachrichtigungen",

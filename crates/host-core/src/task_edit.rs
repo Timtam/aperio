@@ -36,8 +36,7 @@ pub struct TaskEdit {
     pub status_chosen: bool,
     /// Its subtasks go without their times, as the person agreed to for a list that keeps
     /// whole days.
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
+    #[serde(skip)]
     pub without_times: bool,
     /// The titles of the subtasks to create under it.
     #[serde(default)]
@@ -45,6 +44,20 @@ pub struct TaskEdit {
     pub subtasks: Vec<String>,
     /// The day it is where it was saved.
     pub today: NaiveDate,
+}
+
+impl TaskEdit {
+    /// `task` as `edited`, saved for you outside an editor.
+    pub(crate) fn of(task: Task, edited: Task, today: NaiveDate) -> Self {
+        Self {
+            task,
+            edited,
+            status_chosen: true,
+            without_times: false,
+            subtasks: Vec::new(),
+            today,
+        }
+    }
 }
 
 /// A new task of an editor, as both shells hand it in.

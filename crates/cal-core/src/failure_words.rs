@@ -11,11 +11,11 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::message::{key, words, Message, Sentence, Slot};
-use crate::shell_error::{read_shell_error, HandedError};
+use crate::shell_error::{after_landed, read_shell_error, HandedError};
 use crate::step_write::{INVITATION, OUT_OF_TIME, PROVIDER_BUSY};
 use crate::zone_list::zone_city;
 use crate::{
-    Error, ErrorClass, ReadRefusal, SeriesLoss, SeriesRewrite, WriteError, WriteLeftover,
+    Error, ErrorClass, Landed, ReadRefusal, SeriesLoss, SeriesRewrite, WriteError, WriteLeftover,
     WriteRefusal,
 };
 
@@ -47,6 +47,32 @@ impl From<&Error> for Failure {
     }
 }
 
+impl From<&WriteError> for Failure {
+    /// As it is handed on beside what came through.
+    fn from(facts: &WriteError) -> Self {
+        Self::from(&Error::from(facts.clone()))
+    }
+}
+
+impl Failure {
+    fn handed(&self) -> HandedError {
+        HandedError {
+            code: self.code.clone(),
+            message: self.message.clone(),
+        }
+    }
+
+    /// What it becomes where another write of the action landed.
+    fn after_others(&self, step: WritesStep) -> Self {
+        let HandedError { code, message } = after_landed(&self.handed(), step.word(), true);
+        Self {
+            code,
+            message,
+            ..Self::default()
+        }
+    }
+}
+
 /// A write that was refused beside one that may have landed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
@@ -67,6 +93,16 @@ pub enum WritesStep {
     Batch,
     /// And takes them back.
     Undo,
+}
+
+impl WritesStep {
+    fn word(self) -> &'static str {
+        match self {
+            Self::Cascade => "cascade",
+            Self::Batch => "batch",
+            Self::Undo => "undo",
+        }
+    }
 }
 
 /// The caller's own sentence about a failure, and the slot its reason goes in.
@@ -500,6 +536,76 @@ pub fn read_refused(failure: &Failure) -> Option<Message> {
             .into(),
         ReadRefusal::ImportTooLarge => key("fileImport.reason.tooLarge").into(),
     })
+}
+
+/// What one action of several writes says where some of them failed; `landed`: another one
+/// did not. It never says that nothing was changed while something stands, or may.
+///
+/// Where another landed, the change stands in part, for the first failure's reason. Where
+/// none did for sure, but one may have, it is that one. A refusal beside it is said with
+/// it: the first in a check-off, where it is that of the task you pressed, any in what
+/// writes several tasks side by side. And where nothing landed, it is the first alone.
+pub fn failure_of_writes(step: WritesStep, failures: &[Failure], landed: bool) -> Failure {
+    let Some(first) = failures.first() else {
+        return Failure::default();
+    };
+    if landed {
+        return first.after_others(step);
+    }
+    let read = |failure: &Failure| read_shell_error(&failure.handed());
+    let lost = |failure: &&Failure| read(failure).landed != Landed::Never;
+    let Some(may_stand) = failures.iter().find(lost) else {
+        return first.clone();
+    };
+    let is_busy = |failure: &Failure| Met::of(failure).refusal() == Some(WriteRefusal::ProviderBusy);
+    if is_busy(first) {
+        return first.after_others(step);
+    }
+    if Met::of(may_stand).leftover().is_some() {
+        // Of another item, whose own step says nothing of this action.
+        return may_stand.after_others(step);
+    }
+    let refused = |failure: &&Failure| !lost(failure) && !is_busy(failure);
+    let refused = match step {
+        WritesStep::Cascade => Some(first).filter(refused),
+        WritesStep::Batch | WritesStep::Undo => failures.iter().find(refused),
+    };
+    let Some(refused) = refused else {
+        return may_stand.clone();
+    };
+    // Read by whoever knows only the one, it is the one that may have landed.
+    Failure {
+        beside: Some(Box::new(RefusedBeside {
+            step,
+            refused: refused.clone(),
+            may_stand: may_stand.clone(),
+        })),
+        ..may_stand.clone()
+    }
+}
+
+/// Whether a write met a busy provider: turned away by it, or saved in part because it
+/// turned a later request away.
+pub(crate) fn met_busy(facts: &WriteError) -> bool {
+    let failure = Failure::from(facts);
+    let met = Met::of(&failure);
+    let left_by_busy = || {
+        met.leftover().is_some_and(|(facts, leftover)| {
+            leftover == WriteLeftover::PartlySaved && worded_cause(facts).is_none()
+        })
+    };
+    met.busy() || left_by_busy()
+}
+
+/// That the provider is busy, as a reason.
+pub(crate) fn provider_is_busy() -> Message {
+    reason(refusal_word(WriteRefusal::ProviderBusy)).into()
+}
+
+/// `said`, which names only the reason, and to try again later where `failure` says the
+/// provider is busy.
+pub fn or_later(said: Message, failure: &Failure) -> Message {
+    later(said, Met::of(failure).busy())
 }
 
 /// `said`, and to try again later where the provider is busy: never how long.

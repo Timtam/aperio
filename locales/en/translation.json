@@ -260,6 +260,13 @@
     "removeSeriesMeetingQuestionNamed": "The meeting belongs to the whole series. Aperio takes it out of all events of the series and deletes it at {{service}}; a personal room stays. Remove the meeting for the whole series?"
   },
   "actions": {
+    "added": "{{title}} added.",
+    "saved": "{{title}} saved.",
+    "deleted": "{{title}} deleted.",
+    "completed": "{{title}} completed.",
+    "reopened": "{{title}} reopened.",
+    "begun": "{{title}} in progress.",
+    "cancelled": "{{title}} cancelled.",
     "duplicated": "\"{{title}}\" duplicated.",
     "duplicatedSeries": "The whole series \"{{title}}\" was duplicated.",
     "copyMayStand": "\"{{title}}\" may now be in the calendar twice, as a whole or with single events: its new copy could neither be completed nor fully removed again. Please check the calendar and do not repeat this.",
@@ -313,7 +320,11 @@
     "quotedTitle": "\"{{title}}\"",
     "moveDropped": "“{{title}}” was not moved: Aperio had a question first, but the calendar list had already changed.",
     "duplicateDropped": "“{{title}}” was not duplicated: Aperio had a question first, but the view had already changed.",
-    "duplicateFailed": "\"{{title}}\" could not be duplicated: {{reason}}."
+    "duplicateFailed": "\"{{title}}\" could not be duplicated: {{reason}}.",
+    "taskPlanned": "\"{{title}}\" scheduled for {{date}}.",
+    "taskPlannedAt": "\"{{title}}\" scheduled for {{date}} at {{time}}.",
+    "taskPlannedDayOnly": "\"{{title}}\" scheduled for {{date}}. This list stores whole days only, so the time was not kept.",
+    "taskToBacklog": "\"{{title}}\" moved to the backlog."
   },
   "toast": {
     "regionLabel": "Notifications",

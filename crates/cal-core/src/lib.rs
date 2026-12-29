@@ -121,6 +121,10 @@ mod task_grouping_gate {
 }
 /// What a frontend says, as keys of the locale files.
 pub mod message;
+/// What to say of something moved.
+pub mod moved_words;
+/// What became of something you did.
+pub mod outcome;
 pub mod provider_wait;
 pub mod question;
 pub mod read_refusal;
@@ -138,8 +142,12 @@ pub mod settings;
 pub mod shell_error;
 pub mod step_write;
 pub mod tail_exceptions;
+/// Changing one task without its editor.
+pub mod task_change;
 pub mod task_occurrences;
 pub mod task_priority;
+/// What is asked before a task is deleted, or loses its times.
+pub mod task_questions;
 pub mod task_status;
 pub mod task_words;
 pub mod types;

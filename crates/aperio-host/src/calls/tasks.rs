@@ -2,15 +2,15 @@
 
 use adapter_local::{SearchFilters, SearchResults};
 use cal_core::operation::{Asked, SavedBy};
+use cal_core::question::Step;
 use cal_core::{CollationLanguage, ColorLabelId, NewTask, Section, Task};
 use host_core::builtin_adapters::task_capabilities_for_account;
 use host_core::containers::NewTaskList;
 use host_core::overrides::{ContainerKind, OverridesRepo};
-use host_core::task_edit::{self, TaskEdit, TaskSaved, TaskToCreate};
-use host_core::task_family::{self, FamilyMove, FamilyThere, TaskToCopy};
-use host_core::task_status::{
-    self, StatusChange, StatusChanged, SubtaskCreated, SubtaskToCreate, TaskDeleted, TaskToDelete,
-};
+use host_core::task_actions::{Said, TaskDone, TaskToChange};
+use host_core::task_edit::{TaskEdit, TaskToCreate};
+use host_core::task_family::{self, FamilyMove, TaskToCopy};
+use host_core::task_status::{StatusChange, SubtaskToCreate, TaskToDelete};
 use host_core::task_write::{self, TaskSave};
 use host_core::wire::TaskListRow;
 use serde::Serialize;
@@ -65,26 +65,29 @@ host_calls! { TaskCalls, host;
         task_write::update_task(&host.task_writes(), TaskSave { task, before, may_wait: true, by })
             .await;
     /// Save a task as its editor has it, with everything that goes along.
-    Send save_task(edit: TaskEdit) -> TaskSaved =
-        task_edit::save_task(&host.task_writes(), edit).await;
+    Send save_task(edit: TaskEdit, said: Said) -> Step<TaskDone> =
+        Ok::<_, HostError>(host.task_actions().save(edit, &said).await);
     /// Create a task as its editor has it, with the subtasks entered there.
-    Send create_task_with_subtasks(new: TaskToCreate) -> TaskSaved =
-        task_edit::create_with_subtasks(&host.task_writes(), new).await;
+    Send create_task_with_subtasks(new: TaskToCreate, said: Said) -> Step<TaskDone> =
+        Ok::<_, HostError>(host.task_actions().create(new, &said).await);
     /// Create a subtask, and have the tasks above it follow.
-    Send create_subtask(subtask: SubtaskToCreate) -> SubtaskCreated =
-        task_status::create_subtask(&host.task_writes(), subtask).await;
+    Send create_subtask(subtask: SubtaskToCreate) -> TaskDone =
+        Ok::<_, HostError>(host.task_actions().add_subtask(subtask).await);
     /// Change the status of a task, and its family's with it.
-    Send change_task_status(change: StatusChange) -> StatusChanged =
-        task_status::change_status(&host.task_writes(), change).await;
+    Send change_task_status(change: StatusChange) -> TaskDone =
+        Ok::<_, HostError>(host.task_actions().press(change).await);
+    /// Plan a task, send it back to the backlog, or give it another priority.
+    Send change_task(change: TaskToChange) -> TaskDone =
+        Ok::<_, HostError>(host.task_actions().change(change).await);
     /// Delete a task, and have those above it follow.
-    Send delete_task(deletion: TaskToDelete) -> TaskDeleted =
-        task_status::delete_task(&host.task_writes(), deletion).await;
+    Send delete_task(deletion: TaskToDelete, said: Said) -> Step<TaskDone> =
+        Ok::<_, HostError>(host.task_actions().remove(deletion, &said).await);
     /// Move a task to another list, with its subtasks.
-    Send move_family(family: FamilyMove) -> FamilyThere =
-        task_family::move_family(&host.task_writes(), family).await;
+    Send move_family(family: FamilyMove, said: Said) -> Step<TaskDone> =
+        Ok::<_, HostError>(host.task_actions().move_to(family, &said).await);
     /// Copy a task: into another list with its subtasks, or beside itself.
-    Send copy_task(copy: TaskToCopy) -> FamilyThere =
-        task_family::copy_task(&host.task_writes(), copy).await;
+    Send copy_task(copy: TaskToCopy, said: Said) -> Step<TaskDone> =
+        Ok::<_, HostError>(host.task_actions().copy(copy, &said).await);
 
     /// The sections of one list, by name, as they are stored on this device. The
     /// provider is asked only for a list that was never read.
