@@ -459,10 +459,11 @@ fn a_repeat_that_was_just_switched_on_ends_through_the_day_typed() {
     );
     assert_eq!(rrule, end);
 
-    let start = at("2026-08-03 22:30");
+    // 20:30 in New York, where the occurrence of 10 August is on the 11th in UTC.
+    let start = at("2026-08-04 00:30");
     let settled = |rule: &str| settled_end(rule, start, false, Some(NEW_YORK));
     let days = "FREQ=DAILY;UNTIL=20260810T235959Z";
-    assert!(settled(days).starts_with("FREQ=DAILY;UNTIL=202608"));
+    assert_eq!(settled(days), "FREQ=DAILY;UNTIL=20260811T035959Z");
     // The end of one that repeats by the hour is a moment, and so is one with another time.
     for kept in [
         "FREQ=HOURLY;UNTIL=20260810T235959Z",
@@ -472,6 +473,32 @@ fn a_repeat_that_was_just_switched_on_ends_through_the_day_typed() {
         assert_eq!(settled(kept), kept);
     }
     assert_eq!(settled_end(days, start, true, None), days);
+}
+
+/// At the last Monday on its own clock, which eight o'clock in Berlin would leave out.
+#[test]
+fn a_series_of_days_that_gets_a_time_ends_at_the_last_of_them() {
+    let days = Event {
+        start: at("2026-08-02 22:00"),
+        end: at("2026-08-03 22:00"),
+        all_day: true,
+        tzid: None,
+        end_tzid: None,
+        recurrence: Some(EventRecurrence {
+            rrule: "FREQ=WEEKLY;BYDAY=MO;UNTIL=20270614".into(),
+            exceptions: Vec::new(),
+        }),
+        ..mondays()
+    };
+    let edited = EditedEvent {
+        all_day: false,
+        start: at("2026-08-03 08:00"),
+        end: at("2026-08-03 09:00"),
+        ..untouched(&days)
+    };
+    let saved = on(&edited, &days, None).whole(&days, &[]).unwrap();
+    let (_, rrule, _) = repeats(&saved.event);
+    assert_eq!(rrule, "FREQ=WEEKLY;BYDAY=MO;UNTIL=20270614T080000Z");
 }
 
 #[test]

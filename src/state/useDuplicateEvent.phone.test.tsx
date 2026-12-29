@@ -64,7 +64,7 @@ const EVENT = anEvent({ id: 'e1', calendar_id: 'c1', title: 'Standup' });
 function list() {
   const own = { reload: vi.fn(), written: vi.fn(), failed: vi.fn() };
   const { result, unmount } = renderHook(() => useDuplicateEvent(useAfterWrite(own)));
-  return { ...own, duplicate: () => act(async () => result.current(EVENT)), leaves: unmount };
+  return { ...own, duplicate: () => act(async () => void result.current(EVENT)), leaves: unmount };
 }
 /** The host answers when it is told to. */
 function onItsWay() {

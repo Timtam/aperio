@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Calendar, CalendarEvent } from '../../api/types';
+import { LOSES, asksFirst, brought } from '../../testing/bringing';
 import { storedSettings } from '../../testing/settings';
 
 /**
@@ -68,10 +69,11 @@ const h = vi.hoisted(() => {
   const events = { current: noEvents };
   const tasks = { tasks: [], taskListById: new Map() };
   const announce = vi.fn();
-  return { viewState, store, dialogState, events, noEvents, tasks, announce };
+  const invoke = vi.fn(async (_command: string, _payload?: unknown): Promise<unknown> => []);
+  return { viewState, store, dialogState, events, noEvents, tasks, announce, invoke };
 });
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: () => Promise.resolve([]) }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: h.invoke }));
 vi.mock('@tauri-apps/api/event', () => ({
   listen: () => Promise.resolve(() => {}),
   emit: () => Promise.resolve(),
@@ -297,15 +299,16 @@ describe('a day change in the day view', () => {
   });
 });
 
-describe('Ctrl+D in the day view on an appointment that loses something as a copy', () => {
-  it('asks in the view before it writes the copy', async () => {
-    const off = { ...MEETINGS[0], cancelled: true } as CalendarEvent;
-    h.events.current = { ...h.events.current, events: [off] };
+describe('Ctrl+D in the day view', () => {
+  it('asks here what the core asks before it writes the copy', async () => {
+    const asks = asksFirst(LOSES, brought('Dupliziert.'));
+    h.invoke.mockImplementation(async (command, payload) =>
+      command === 'bring_event' ? asks(payload) : [],
+    );
     await renderDay();
     act(() => list().focus());
     fireEvent.keyDown(list(), { key: 'd', ctrlKey: true });
-    const question = await screen.findByRole('dialog', { name: 'Trotzdem duplizieren?' });
-    expect(question.textContent).toMatch(/Dieser Termin ist abgesagt/);
+    await screen.findByRole('dialog', { name: 'Trotzdem?' });
     expect(h.announce).not.toHaveBeenCalled();
   });
 });

@@ -2880,31 +2880,35 @@ export function EventDialog({
       void splitNotice.proceed();
     };
     return (
-      <Modal
-        isOpen={isOpen}
-        onClose={close}
-        title={title}
-        className="modal--form"
-        dismissOnBackdrop={false}
-      >
-        <div className="form">
-          <FocusableNote
-            ref={splitNoticeRef}
-            className="form__hint form__hint--warning"
-          >
-            {splitNotice.sentence}
-          </FocusableNote>
-          <div className="form__actions">
-            <button
-              type="button"
-              className="form__action form__action--primary"
-              onClick={close}
+      <>
+        <Modal
+          isOpen={isOpen}
+          onClose={close}
+          title={title}
+          className="modal--form"
+          dismissOnBackdrop={false}
+        >
+          <div className="form">
+            <FocusableNote
+              ref={splitNoticeRef}
+              className="form__hint form__hint--warning"
             >
-              {t('dialogs.close')}
-            </button>
+              {splitNotice.sentence}
+            </FocusableNote>
+            <div className="form__actions">
+              <button
+                type="button"
+                className="form__action form__action--primary"
+                onClick={close}
+              >
+                {t('dialogs.close')}
+              </button>
+            </div>
           </div>
-        </div>
-      </Modal>
+        </Modal>
+        {waitDialog}
+        {questionDialog}
+      </>
     );
   }
 

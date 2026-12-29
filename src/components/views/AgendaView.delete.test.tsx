@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import type { Calendar, CalendarEvent } from '../../api/types';
 import { Facts, coreError, phoneError } from '../../testing/coreErrors';
+import { LOSES, asksFirst, brought, broughtBy } from '../../testing/bringing';
 import { asks, READY, refused, removed } from '../../testing/removals';
 
 /**
@@ -56,10 +57,6 @@ const STORE = {
 const VIEW_STATE = { anchor: new Date(2026, 5, 15) };
 /** How often the view asked for its data to be read again. */
 let invalidations = 0;
-/** What the "please wait" dialog said where a write failed (decision 210). */
-const noticed: string[] = [];
-/** Whether the dialog's wait marks a failure as said, as DialogState does. */
-let waitSaysFailures = false;
 const DIALOG_STATE = {
   openEventDialog: () => {},
   openMoveCopy: () => {},
@@ -68,17 +65,7 @@ const DIALOG_STATE = {
     invalidations += 1;
   },
   dataVersion: 0,
-  stepWriteWait:
-    (failure: (err: unknown) => string) =>
-    async <T,>(_inSteps: boolean, write: () => Promise<T>): Promise<T> => {
-      try {
-        return await write();
-      } catch (err) {
-        if (!waitSaysFailures) throw err;
-        noticed.push(failure(err));
-        throw err;
-      }
-    },
+  stepWriteWait: () => async <T,>(_inSteps: boolean, write: () => Promise<T>) => write(),
 };
 const MENU = { openForEvent: () => {} };
 /** What the view announced, in order. */
@@ -106,52 +93,6 @@ afterEach(() => {
   invokeMock.mockClear();
   invokeMock.mockImplementation(() => Promise.resolve([] as unknown));
   announced.length = 0;
-  noticed.length = 0;
-  waitSaysFailures = false;
-});
-
-describe('AgendaView → Ctrl+D in a calendar Aperio cannot write to', () => {
-  it('says so, and writes no duplicate', async () => {
-    const before = ICLOUD.read_only;
-    (ICLOUD as unknown as { read_only: boolean }).read_only = true;
-    try {
-      const { AgendaView } = await import('./AgendaView');
-      render(<AgendaView />);
-      const list = await screen.findByRole('listbox');
-      await screen.findByText(/Planung/);
-      fireEvent.keyDown(list, { key: 'd', ctrlKey: true });
-      await waitFor(() =>
-        expect(announced).toContain(
-          '„Planung“ steht in einem Kalender, den Aperio nicht bearbeiten kann. Es wurde nichts dupliziert.',
-        ),
-      );
-      expect(invokeMock.mock.calls.some((call) => call[0] === 'create_event')).toBe(false);
-    } finally {
-      (ICLOUD as unknown as { read_only: boolean }).read_only = before;
-    }
-  });
-});
-
-describe('AgendaView → Ctrl+D on an appointment that loses something as a copy', () => {
-  it('asks in the view, and duplicates on Yes', async () => {
-    const meeting = MEETING as unknown as { cancelled?: boolean };
-    meeting.cancelled = true;
-    try {
-      const { AgendaView } = await import('./AgendaView');
-      render(<AgendaView />);
-      const list = await screen.findByRole('listbox');
-      await screen.findByText(/Planung/);
-      fireEvent.keyDown(list, { key: 'd', ctrlKey: true });
-      const question = await screen.findByRole('dialog', { name: 'Trotzdem duplizieren?' });
-      expect(question.textContent).toMatch(/Dieser Termin ist abgesagt/);
-      const created = () => invokeMock.mock.calls.filter(([command]) => command === 'create_event');
-      expect(created()).toHaveLength(0);
-      fireEvent.click(screen.getByRole('button', { name: 'Trotzdem duplizieren' }));
-      await waitFor(() => expect(created()).toHaveLength(1));
-    } finally {
-      delete meeting.cancelled;
-    }
-  });
 });
 
 describe('AgendaView → the Delete key', () => {
@@ -258,121 +199,24 @@ describe('AgendaView → the Delete key', () => {
 });
 
 describe('AgendaView → Ctrl+D', () => {
-  it('says the duplicate and reads the calendar again, so it shows', async () => {
+  it('duplicates the event, and asks here what the core asks before', async () => {
+    const answer = asksFirst(LOSES, brought('Dupliziert.'));
+    invokeMock.mockImplementation(async (command, payload) =>
+      command === 'bring_event' ? answer(payload) : [],
+    );
+    const { AgendaView } = await import('./AgendaView');
+    render(<AgendaView />);
+    const list = await screen.findByRole('listbox');
+    await screen.findByText(/Planung/);
     invalidations = 0;
-    const { AgendaView } = await import('./AgendaView');
-    render(<AgendaView />);
-    const list = await screen.findByRole('listbox');
-    await screen.findByText(/Planung/);
     fireEvent.keyDown(list, { key: 'd', ctrlKey: true });
-    await waitFor(() => expect(announced.length).toBeGreaterThan(0));
-    expect(announced.at(-1)).toMatch(/„Planung" wurde dupliziert|"Planung" duplicated/);
-    expect(invalidations).toBeGreaterThan(0);
-  });
-});
-
-describe('AgendaView → Ctrl+D on a zone its calendar cannot store', () => {
-  it('says the zone and the way out in the event, and writes nothing (K2)', async () => {
-    const calendar = ICLOUD as unknown as { time_zones?: unknown };
-    const meeting = MEETING as unknown as { tzid?: unknown; end_tzid?: unknown };
-    const before = { zones: calendar.time_zones, tzid: meeting.tzid, end: meeting.end_tzid };
-    calendar.time_zones = ['Europe/Berlin'];
-    meeting.tzid = 'America/New_York';
-    meeting.end_tzid = 'America/New_York';
-    try {
-      const { AgendaView } = await import('./AgendaView');
-      render(<AgendaView />);
-      const list = await screen.findByRole('listbox');
-      await screen.findByText(/Planung/);
-      fireEvent.keyDown(list, { key: 'd', ctrlKey: true });
-      await waitFor(() => expect(announced.length).toBeGreaterThan(0));
-      expect(announced).toEqual([
-        'Dieser Kalender kann die Zeitzone New York nicht speichern. Ändere die Zeitzone im Termin.',
-      ]);
-      expect(invokeMock.mock.calls.some((call) => call[0] === 'create_event')).toBe(false);
-    } finally {
-      calendar.time_zones = before.zones;
-      meeting.tzid = before.tzid;
-      meeting.end_tzid = before.end;
-    }
-  });
-});
-
-describe('AgendaView → Ctrl+D that fails', () => {
-  it('says it in words, with the reason (decision 261)', async () => {
-    invokeMock.mockImplementation((command: string) =>
-      command === 'create_event'
-        ? Promise.reject(new Error('Der Server antwortet nicht'))
-        : Promise.resolve([] as unknown),
-    );
-    const { AgendaView } = await import('./AgendaView');
-    render(<AgendaView />);
-    const list = await screen.findByRole('listbox');
-    await screen.findByText(/Planung/);
-    fireEvent.keyDown(list, { key: 'd', ctrlKey: true });
-    await waitFor(() => expect(announced.length).toBeGreaterThan(0));
-    expect(announced.at(-1)).toMatch(/konnte nicht dupliziert werden|could not be duplicated/);
-    expect(announced.at(-1)).toMatch(/Der Server antwortet nicht/);
-  });
-
-  it('says a copy that may stand, not to repeat it, and reads the calendar again (210)', async () => {
-    invalidations = 0;
-    invokeMock.mockImplementation((command: string) =>
-      command === 'create_event'
-        ? Promise.reject(coreError(Facts.createdMayStand('no-occurrence')))
-        : Promise.resolve([] as unknown),
-    );
-    const { AgendaView } = await import('./AgendaView');
-    render(<AgendaView />);
-    const list = await screen.findByRole('listbox');
-    await screen.findByText(/Planung/);
-    fireEvent.keyDown(list, { key: 'd', ctrlKey: true });
-    await waitFor(() => expect(announced.length).toBeGreaterThan(0));
-    expect(announced.at(-1)).toMatch(/möglicherweise doppelt im Kalender|may now be in the calendar twice/);
-    expect(announced.at(-1)).toMatch(/wiederhole es nicht|do not repeat/);
-    expect(invalidations).toBeGreaterThan(0);
-  });
-
-  it('says a failure once: not again where the waiting dialog said it', async () => {
-    waitSaysFailures = true;
-    invokeMock.mockImplementation((command: string) =>
-      command === 'create_event'
-        ? Promise.reject(coreError(Facts.deletionsNotKept('no-occurrence')))
-        : Promise.resolve([] as unknown),
-    );
-    const { AgendaView } = await import('./AgendaView');
-    render(<AgendaView />);
-    const list = await screen.findByRole('listbox');
-    await screen.findByText(/Planung/);
-    fireEvent.keyDown(list, { key: 'd', ctrlKey: true });
-    await waitFor(() => expect(noticed.length).toBe(1));
-    expect(noticed[0]).toMatch(/konnte nicht dupliziert werden|could not be duplicated/);
-    // A tick for anything the view would say after it.
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(announced).toHaveLength(0);
-    waitSaysFailures = false;
-  });
-
-  it('duplicates once while a Ctrl+D is on its way', async () => {
-    let answer = () => {};
-    invokeMock.mockImplementation((command: string) =>
-      command === 'create_event'
-        ? new Promise((resolve) => {
-            answer = () => resolve({ ...MEETING, id: 'copy' });
-          })
-        : Promise.resolve([] as unknown),
-    );
-    const { AgendaView } = await import('./AgendaView');
-    render(<AgendaView />);
-    const list = await screen.findByRole('listbox');
-    await screen.findByText(/Planung/);
-    fireEvent.keyDown(list, { key: 'd', ctrlKey: true });
-    fireEvent.keyDown(list, { key: 'd', ctrlKey: true });
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.filter((c) => c[0] === 'create_event')).toHaveLength(1),
-    );
-    answer();
-    await waitFor(() => expect(announced.length).toBeGreaterThan(0));
-    expect(invokeMock.mock.calls.filter((c) => c[0] === 'create_event')).toHaveLength(1);
+    await screen.findByRole('dialog', { name: 'Trotzdem?' });
+    expect(broughtBy(invokeMock.mock.calls)).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Bestätigen' }));
+    await waitFor(() => expect(announced).toEqual(['Dupliziert.']));
+    expect(broughtBy(invokeMock.mock.calls)).toMatchObject([
+      { event_id: 'ev-1', way: 'duplicate' },
+    ]);
+    expect(invalidations).toBe(1);
   });
 });

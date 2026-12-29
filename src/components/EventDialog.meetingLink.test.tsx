@@ -156,7 +156,7 @@ it('says that a save after "Meeting erzeugen" was made from the texts with the l
   const place = await withMeeting(EVENT, EVENT);
   fireEvent.change(place, { target: { value: '' } });
   const { edited, opened } = await save();
-  expect(edited.location).toBeNull();
+  expect(edited.location).toBe('');
   expect(opened.shown).toEqual({ ...EVENT, ...TEXTS });
 });
 
@@ -188,7 +188,7 @@ it('puts the link of an occurrence into its series, and takes it out of there', 
   expect(calls('attach_meeting')[0][1]).toMatchObject({ request });
   fireEvent.change(place, { target: { value: '' } });
   const { edited, opened } = await save();
-  expect(edited).toMatchObject({ location: null, description: TEXTS.description });
+  expect(edited).toMatchObject({ location: '', description: TEXTS.description });
   expect(opened).toMatchObject({ scope: 'series', series: { id: SERIES.id, ...TEXTS } });
 });
 

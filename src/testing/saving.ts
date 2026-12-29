@@ -6,6 +6,7 @@
 import type {
   CalendarEvent,
   ChangeToCarry,
+  EditedEvent,
   EventSaved,
   EventToSave,
   EventWritten,
@@ -76,7 +77,19 @@ export const SAVE_LOSES: Question = {
 
 /** What was saved, in order, without the calls answered with a question. */
 export const savedBy = (calls: readonly unknown[][]): EventToSave[] =>
-  wentOut(calls, 'save_event').map(toSave);
+  wentOut(calls, 'save_event').map((payload) => {
+    const event = toSave(payload);
+    return { ...event, edited: spelledAlike(event.edited) };
+  });
+
+/** `event` with its instants spelled as a test spells them: the core gives some without
+ *  milliseconds, and reads both. */
+export function spelledAlike<T extends Pick<EditedEvent, 'start' | 'end' | 'repeat'>>(event: T): T {
+  const { start, end, repeat } = event;
+  const at = (instant: string) => new Date(instant).toISOString();
+  const occurrence_start = repeat.occurrence_start && at(repeat.occurrence_start);
+  return { ...event, start: at(start), end: at(end), repeat: { ...repeat, occurrence_start } };
+}
 
 /** What a save gives a frontend to hand on to the other copies. It never looks into it. */
 export const CARRY = { language: 'de', made: [] } as unknown as ChangeToCarry;
