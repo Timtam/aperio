@@ -40,7 +40,6 @@ use crate::failure_words::{
     Frame, LossWords,
 };
 use crate::group_carry::{CarryRowInput, PlanCarryInput};
-use crate::group_suggestion::SuggestionInput;
 use crate::message::Message;
 use crate::operation::{mail_before, OperationKind};
 #[cfg(feature = "zones")]
@@ -182,9 +181,6 @@ rules! {
     detect_conference(sources: ConferenceSourcesInput) -> Option<ConferenceLink> =
         Ok(sources.detect());
 
-    /// Copies worth offering as a group among one day's rows, as positions.
-    find_group_suggestions(input: SuggestionInput) -> Vec<GroupSuggestion> =
-        Ok(find_group_suggestions(&input.events, &input.groups, &input.declines));
     /// One row per group and per event outside any.
     collapse_event_groups(input: FoldInput) -> Vec<CollapsedRow> =
         Ok(collapse_event_groups(&input.events, &input.groups));

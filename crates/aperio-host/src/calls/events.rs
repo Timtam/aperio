@@ -214,7 +214,12 @@ impl Host {
         device: Option<&str>,
     ) -> HostResult<CalendarWindow> {
         let view = self.events_in_view(calendar_ids, range, device).await?;
-        Ok(self.with_groups(view))
+        let groups = groups_in_view(&self.db, &self.writer, &view);
+        let declines = EventGroupsRepo::new(&self.db.shared()).declined_suggestions();
+        if let Err(err) = &declines {
+            tracing::warn!(%err, "nothing is offered to be grouped");
+        }
+        Ok(view.with_groups(groups, declines.ok().as_deref()))
     }
 
     /// One calendar that cannot be read does not keep the others from being
@@ -245,11 +250,6 @@ impl Host {
         }
         let device = device_zone(device);
         Ok(EventsInView::of(events, device, range.start, range.end))
-    }
-
-    pub(super) fn with_groups(&self, view: EventsInView) -> CalendarWindow {
-        let groups = groups_in_view(&self.db, &self.writer, &view);
-        view.with_groups(groups)
     }
 
     async fn events(

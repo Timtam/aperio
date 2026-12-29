@@ -10,10 +10,11 @@ use std::collections::{HashMap, HashSet};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::calendar_window::EventsInView;
+use crate::calendar_window::{comparable, EventsInView};
 use crate::expansion::ShownOccurrence;
+use crate::group_suggestion::{suggest_group_mate, SuggestibleEvent};
 use crate::message::{key, Message, Sentence, Slot};
-use crate::{series_master_id, suggest_group_mate, Event, EventGroup, SuggestibleEvent};
+use crate::{series_master_id, Event, EventGroup};
 
 /// The event somebody asks about, as its row shows it.
 #[derive(Debug, Clone, Deserialize)]
@@ -102,8 +103,8 @@ pub fn grouping(
             .map(|(event, one)| comparable(event, *one))
             .collect();
         let itself = SuggestibleEvent {
-            title: of.title.clone(),
-            start: of.start.to_rfc3339(),
+            title,
+            start: of.start,
             ..comparable(event, None)
         };
         suggest_group_mate(&itself, &candidates)
@@ -161,16 +162,6 @@ pub fn grouping(
 /// The calendar and the id a group knows `event` by.
 fn place_of(event: &Event) -> (&str, &str) {
     (event.calendar_id.as_str(), series_master_id(&event.id))
-}
-
-fn comparable(event: &Event, occurrence: Option<&ShownOccurrence>) -> SuggestibleEvent {
-    SuggestibleEvent {
-        calendar_id: event.calendar_id.clone(),
-        series_id: series_master_id(&event.id).to_owned(),
-        title: event.title.clone(),
-        start: occurrence.map_or(event.start, |one| one.start).to_rfc3339(),
-        all_day: event.all_day,
-    }
 }
 
 fn said_of_candidate(

@@ -111,7 +111,6 @@ export * from './collapseEventGroups';
 export * from './calendarWindow';
 export * from './groupCarry';
 export * from './groupCarryRun';
-export * from './groupSuggestions';
 export * from './deviceRegistry';
 export * from './syncDisconnect';
 export * from './syncErrors';

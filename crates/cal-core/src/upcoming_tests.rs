@@ -112,7 +112,7 @@ impl Given {
             limit: self.limit.unwrap_or(20),
             labels: &self.labels,
         };
-        let shown = view.still_to_come(now).with_groups(self.groups);
+        let shown = view.still_to_come(now).with_groups(self.groups, None);
         let lists = vec![ListedTasks {
             tasks: self.tasks,
             me: self.me,
@@ -443,7 +443,7 @@ fn what_is_left_of_a_day_is_counted() {
             ),
         ];
         let view = EventsInView::of(events, berlin(), now, now + Duration::hours(25));
-        let shown = view.still_to_come(now).with_groups(Vec::new());
+        let shown = view.still_to_come(now).with_groups(Vec::new(), None);
         // One whose time has passed is not done yet.
         let nine = json!({ "scheduled_date": "2026-08-03", "scheduled_time": "09:00:00" });
         let theirs = json!({ "scheduled_date": "2026-08-03", "assignees": [person("ana")] });

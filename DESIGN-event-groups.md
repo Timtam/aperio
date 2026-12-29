@@ -490,7 +490,7 @@ ID-Wechsel ist das billigere Übel.
 schlossen Meeting-Zeilen nicht aus — ein Fehler, der älter ist als Stufe 4 und
 den erst der einseitige Versuch sichtbar gemacht hat. Ein Meeting trägt eine
 Identität; danach zu raten war nie die Absicht, und die Antwort auf die falsche
-Frage wurde als Marke aufbewahrt. `findGroupSuggestions` überspringt sie jetzt.
+Frage wurde als Marke aufbewahrt. `find_copy` (cal-core) überspringt sie.
 
 Ein Altbestand, der `cleared_at` nicht kennt, liest eine zurückgenommene Marke
 als gültige Ablehnung — belanglos, solange nichts ausgeliefert ist, notiert für

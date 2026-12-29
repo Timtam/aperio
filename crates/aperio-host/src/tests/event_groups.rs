@@ -52,7 +52,7 @@ fn two_events_are_grouped_and_taken_apart() {
 
     let done = group_with(&host, &first, &copy);
     assert_eq!(done["step"], "done");
-    assert_eq!(done["said"][0]["key"], "dialogs.eventGroup.grouped");
+    assert_eq!(done["said"][0]["key"], "dialogs.eventGroup.groupedAlike");
     let read = grouping(&host, &first);
     assert_eq!(ids(&read["members"]).len(), 2);
     assert_eq!(ids(&read["candidates"]), [""; 0]);
@@ -108,4 +108,26 @@ fn an_event_is_found_in_its_group_under_its_new_id() {
         .unwrap();
     let read = grouping(&host, &opened);
     assert_eq!(read["group_id"], Value::Null);
+}
+
+/// The day offers two that look alike, until somebody says they are two appointments.
+#[test]
+fn a_declined_pair_is_not_offered_again() {
+    let (_dir, host) = open_host();
+    let (first, copy) = (standup(&host), standup(&host));
+    let offered = || {
+        let asked = json!({
+            "calendar_ids": [first["calendar_id"], copy["calendar_id"]],
+            "start": "2026-06-20T00:00:00Z",
+            "end": "2026-06-21T00:00:00Z",
+            "device": "Europe/Berlin",
+        });
+        let window = host.ask("calendar_window", asked).unwrap();
+        window["days"][0]["look_alike"].clone()
+    };
+    assert_eq!(offered(), json!([0, 1]));
+    let pair = json!({ "first": of(&first), "second": of(&copy) });
+    let said = host.ask("decline_group_suggestion", pair).unwrap();
+    assert_eq!(said["said"][0]["key"], "dialogs.eventGroup.declined");
+    assert_eq!(offered(), Value::Null);
 }

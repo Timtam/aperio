@@ -1,21 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import {
-  findGroupSuggestions,
-  memberFromEvent,
-  seriesIdOf,
-  type EventGroup,
-  type SuggestionDecline,
-} from '@aperio/shared';
+import { answerLookAlike, say, type LookAlike } from '@aperio/shared';
 
-import type { Calendar, CalendarEvent } from '../api/calendar';
-import {
-  declineGroupSuggestion,
-  groupEvents,
-  groupSuggestionDeclines,
-} from '../api/eventGroups';
+import type { Calendar } from '../api/calendar';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
 // "These two look like the same appointment — are they?"
@@ -30,99 +19,36 @@ import { useThemedStyles, type ThemeColors } from '../theme';
 // (migration 0037) and the pair is never offered again on any device.
 
 export function GroupSuggestionNotice({
-  events,
-  groups,
+  pair,
   calendars,
   onChanged,
 }: {
-  /** The day's events as the list renders them. Folded or not makes no
-   *  difference: folding only removes copies already in a group, and those are
-   *  exactly the ones no suggestion is made about. */
-  events: readonly CalendarEvent[];
-  groups: readonly EventGroup[];
+  pair: LookAlike | undefined;
   calendars: readonly Calendar[];
   onChanged: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  // `null` until the declines are known — NOT an empty list. Offering a pair
-  // the user already refused is the one failure this must not have, so it
-  // stays quiet until it knows, and stays quiet if the read fails.
-  const [declines, setDeclines] = useState<SuggestionDecline[] | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    void groupSuggestionDeclines()
-      .then((rows) => {
-        if (!cancelled) setDeclines(rows);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [events]);
+  if (pair === undefined) return null;
+  const [first, second] = pair;
+  const calendarName = (id: string) => calendars.find((c) => c.id === id)?.name ?? id;
 
-  const suggestion = useMemo(
-    () =>
-      declines == null
-        ? null
-        : (findGroupSuggestions(events, groups, declines, seriesIdOf)[0] ?? null),
-    [events, groups, declines],
-  );
-
-  const calendarName = useCallback(
-    (id: string) => calendars.find((c) => c.id === id)?.name ?? id,
-    [calendars],
-  );
-
-  const say = useCallback((message: string) => {
+  const answer = async (same: boolean) => {
+    if (busy) return;
+    setBusy(true);
     // No live region here, so this is the only channel on BOTH platforms.
-    AccessibilityInfo.announceForAccessibility(message);
-  }, []);
-
-  const accept = useCallback(async () => {
-    if (busy || !suggestion) return;
-    setBusy(true);
     try {
-      await groupEvents([
-        memberFromEvent({ ...suggestion.first, id: seriesIdOf(suggestion.first) }),
-        memberFromEvent({ ...suggestion.second, id: seriesIdOf(suggestion.second) }),
-      ]);
-      say(t('views.groupSuggestion.grouped', { title: suggestion.first.title }));
+      const said = say(await answerLookAlike(pair, same), t, i18n.language);
+      AccessibilityInfo.announceForAccessibility(said);
       onChanged();
     } catch {
-      say(t('views.groupSuggestion.failed'));
+      AccessibilityInfo.announceForAccessibility(t('views.groupSuggestion.failed'));
     } finally {
       setBusy(false);
     }
-  }, [busy, suggestion, say, t, onChanged]);
-
-  const refuse = useCallback(async () => {
-    if (busy || !suggestion) return;
-    setBusy(true);
-    try {
-      await declineGroupSuggestion(
-        {
-          calendar_id: suggestion.first.calendar_id,
-          event_id: seriesIdOf(suggestion.first),
-        },
-        {
-          calendar_id: suggestion.second.calendar_id,
-          event_id: seriesIdOf(suggestion.second),
-        },
-      );
-      say(t('views.groupSuggestion.declined'));
-      onChanged();
-    } catch {
-      say(t('views.groupSuggestion.failed'));
-    } finally {
-      setBusy(false);
-    }
-  }, [busy, suggestion, say, t, onChanged]);
-
-  if (!suggestion) return null;
-  const { first, second } = suggestion;
+  };
 
   return (
     <View style={styles.notice} accessibilityRole="summary">
@@ -137,7 +63,7 @@ export function GroupSuggestionNotice({
         accessibilityRole="button"
         accessibilityLabel={t('views.groupSuggestion.accept')}
         accessibilityState={{ disabled: busy }}
-        onPress={() => void accept()}
+        onPress={() => void answer(true)}
         style={styles.action}
       >
         <Text style={[styles.actionText, busy && styles.disabled]}>
@@ -148,7 +74,7 @@ export function GroupSuggestionNotice({
         accessibilityRole="button"
         accessibilityLabel={t('views.groupSuggestion.refuse')}
         accessibilityState={{ disabled: busy }}
-        onPress={() => void refuse()}
+        onPress={() => void answer(false)}
         style={styles.action}
       >
         <Text style={[styles.actionText, busy && styles.disabled]}>

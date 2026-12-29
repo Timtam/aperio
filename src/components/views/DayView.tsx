@@ -933,7 +933,7 @@ export function DayView() {
     <section className="view view--day" aria-label={fmt.format(anchor, 'PPPP')}>
       {/* Above the day, and only when there is something to ask: the whole
           proactive surface of event groups is one dismissible row. */}
-      <GroupSuggestionNotice events={dayEvents} groups={view.groups} />
+      <GroupSuggestionNotice pair={view.lookAlikes.get(dayKey)} />
       <header className="view__header">
         {/* The summary rides the heading's own accessible name rather than
             standing as its own element. The ask was an overview from every

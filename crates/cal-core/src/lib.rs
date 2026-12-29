@@ -220,10 +220,7 @@ pub use group_carry::{
     CarryPlan, CarryTarget, CarryableFields, ZoneCarryRefusal,
 };
 pub use group_copy_zones::{zones_onto_copy, CopyOccurrence, CopyZones};
-pub use group_suggestion::{
-    find_group_suggestions, is_meeting_calendar, suggest_group_mate, GroupSuggestion,
-    SuggestibleEvent, MEETINGS_CALENDAR_SUFFIX,
-};
+pub use group_suggestion::{is_meeting_calendar, MEETINGS_CALENDAR_SUFFIX};
 #[cfg(feature = "zones")]
 pub use group_zone_carry::{zone_carry, CopyFacts, SeriesFacts, ZoneCarry, ZoneCarryQuestion};
 pub use invitation::{reply_only_change, reply_only_verdict, ReplyOnlyVerdict};

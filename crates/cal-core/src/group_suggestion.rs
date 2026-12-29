@@ -11,20 +11,17 @@
 //!
 //! - [`suggest_group_mate`] answers "which of these is a copy of THAT one" for
 //!   someone who has already opened the grouping dialog.
-//! - [`find_group_suggestions`] answers the question nobody asked — are there
+//! - [`find_copy`] answers the question nobody asked — are there
 //!   copies in this day at all? — and therefore has to be far more careful:
 //!   it speaks unprompted, so a near miss offered every morning is worse than
 //!   no offer.
 //!
-//! # Why the caller resolves the series id
-//!
-//! Both take rows that already carry a `series_id`. The core cannot work it
-//! out: a frontend renders a recurring appointment as one synthetic row per
-//! occurrence, and only that row knows which series it belongs to
-//! ([`crate::series_master_id`] answers for a provider-sent override and
-//! nothing else). Rather than guess, the rule asks for the answer.
+//! Both take rows that already carry a `series_id`: only the row of an
+//! occurrence knows which series it belongs to.
 
-use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+
+use chrono::{DateTime, Utc};
 
 use crate::{normalized_title, EventGroup, SuggestionDecline};
 
@@ -43,115 +40,59 @@ pub fn is_meeting_calendar(calendar_id: &str) -> bool {
 }
 
 /// One row, reduced to what recognising a copy needs.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct SuggestibleEvent {
-    pub calendar_id: String,
-    /// The id this row would be GROUPED under — the series master. Resolved by
-    /// the caller; see the module doc.
-    pub series_id: String,
-    pub title: String,
-    /// RFC 3339, or a bare `YYYY-MM-DD` for an all-day row.
-    pub start: String,
-    #[serde(default)]
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SuggestibleEvent<'a> {
+    pub calendar_id: &'a str,
+    /// The id this row would be GROUPED under — the series master.
+    pub series_id: &'a str,
+    pub title: &'a str,
+    pub start: DateTime<Utc>,
     pub all_day: bool,
 }
 
-/// Two rows that look like one appointment, as positions in the input.
-///
-/// Positions rather than the rows themselves: the caller holds the full events
-/// and needs them back to render a title and a calendar name, and echoing them
-/// across the boundary would double the payload to say nothing new.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct GroupSuggestion {
-    pub first: usize,
-    pub second: usize,
-}
-
-/// What "the same time" means for one row.
-///
-/// An all-day row agrees on the DAY, a timed one on the instant. The two are
-/// different kinds of answer on purpose, and mixing them is what the separate
-/// variants prevent: a timed row must never read as equal to an all-day row
-/// that merely falls on its day.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum WhenKey {
-    Day(String),
-    At(i64),
-    /// A start nothing can be made of. It matches NOTHING, including another
-    /// unreadable one — two rows Aperio cannot place are not evidence that
-    /// they are the same appointment.
-    Unreadable,
-}
-
-fn when_key(event: &SuggestibleEvent) -> WhenKey {
-    if event.all_day {
-        // The first ten characters, which is the date however the rest is
-        // written. The frontend rule this replaces sliced the same way.
-        let day: String = event.start.chars().take(10).collect();
-        if day.len() < 10 {
-            return WhenKey::Unreadable;
+impl<'a> SuggestibleEvent<'a> {
+    /// Three conditions, all required:
+    ///
+    /// - the SAME title, ignoring case, padding and the width of the gaps between
+    ///   words — a copy is made by copying, so a near-match is far more often two
+    ///   different things than one;
+    /// - the SAME start (the same day for all-day rows) — "overlapping" would
+    ///   catch the meeting before this one, which is exactly the wrong answer. A
+    ///   timed row is never the copy of an all-day one that falls on its day;
+    /// - a DIFFERENT calendar — two rows in one calendar are a duplicate to clean
+    ///   up, not an appointment that lives in several places.
+    fn looks_like(&self, other: &Self) -> bool {
+        let same_time = match (self.all_day, other.all_day) {
+            (true, true) => self.start.date_naive() == other.start.date_naive(),
+            (false, false) => self.start == other.start,
+            _ => false,
+        };
+        if self.calendar_id == other.calendar_id || !same_time {
+            return false;
         }
-        return WhenKey::Day(day);
+        let title = normalized_title(self.title);
+        !title.is_empty() && title == normalized_title(other.title)
     }
-    match event.start.parse::<chrono::DateTime<chrono::Utc>>() {
-        Ok(at) => WhenKey::At(at.timestamp_millis()),
-        Err(_) => WhenKey::Unreadable,
-    }
-}
 
-fn same_time(a: &WhenKey, b: &WhenKey) -> bool {
-    match (a, b) {
-        (WhenKey::Unreadable, _) | (_, WhenKey::Unreadable) => false,
-        _ => a == b,
-    }
-}
-
-/// The pair, in the canonical order a decline record uses.
-fn pair_key<'a>(
-    a: (&'a str, &'a str),
-    b: (&'a str, &'a str),
-) -> ((&'a str, &'a str), (&'a str, &'a str)) {
-    if a <= b {
-        (a, b)
-    } else {
-        (b, a)
+    /// The calendar and the id a group knows it by.
+    fn place(&self) -> (&'a str, &'a str) {
+        (self.calendar_id, self.series_id)
     }
 }
 
 /// The row that most looks like a copy of `anchor`, or `None`.
 ///
-/// Three conditions, all required:
-///
-/// - the SAME title, ignoring case, padding and the width of the gaps between
-///   words — a copy is made by copying, so a near-match is far more often two
-///   different things than one;
-/// - the SAME start (the same day for all-day rows) — "overlapping" would
-///   catch the meeting before this one, which is exactly the wrong answer;
-/// - a DIFFERENT calendar — two rows in one calendar are a duplicate to clean
-///   up, not an appointment that lives in several places.
-///
 /// Ties go to the first candidate in the order the caller supplied, which is
 /// the order the user sees. Nothing here writes anything: a suggestion is an
 /// offer, and the user's confirmation is what makes a group.
-pub fn suggest_group_mate(
-    anchor: &SuggestibleEvent,
-    candidates: &[SuggestibleEvent],
+pub(crate) fn suggest_group_mate(
+    anchor: &SuggestibleEvent<'_>,
+    candidates: &[SuggestibleEvent<'_>],
 ) -> Option<usize> {
-    let title = normalized_title(&anchor.title);
-    if title.is_empty() {
-        return None;
-    }
-    let when = when_key(anchor);
-    candidates.iter().position(|candidate| {
-        candidate.calendar_id != anchor.calendar_id
-            && normalized_title(&candidate.title) == title
-            && same_time(&when_key(candidate), &when)
-    })
+    candidates.iter().position(|one| anchor.looks_like(one))
 }
 
-/// Copies worth offering, among the rows of ONE day.
+/// Two copies worth offering, among the rows of ONE day, by their positions.
 ///
 /// One day's rows, like the folding rule and for the same reason: a recurring
 /// appointment renders a row per day, and across a range its own days would
@@ -166,9 +107,8 @@ pub fn suggest_group_mate(
 ///   suggestion into a question asked once instead of a daily interruption,
 ///   and it is why migration 0037 exists.
 ///
-/// At most one pair per row, and the caller decides how many to show — a day
-/// that somehow produces six suggestions is a day where something is wrong
-/// with the matching, and six offers is not the way to find that out.
+/// One pair at a time: a day that somehow holds six is a day where something is
+/// wrong with the matching, and six offers is not the way to find that out.
 ///
 /// # A meeting row is never offered on a resemblance
 ///
@@ -182,99 +122,36 @@ pub fn suggest_group_mate(
 ///
 /// Answering that offer wrote a refusal NAMING the meeting, and a refusal is
 /// forever. The user was asked the wrong question and their answer was kept.
-pub fn find_group_suggestions(
-    events: &[SuggestibleEvent],
+pub(crate) fn find_copy(
+    events: &[SuggestibleEvent<'_>],
     groups: &[EventGroup],
     declines: &[SuggestionDecline],
-) -> Vec<GroupSuggestion> {
-    let mut grouped: std::collections::HashSet<(&str, &str)> = std::collections::HashSet::new();
-    for group in groups {
-        for member in &group.members {
-            grouped.insert((member.calendar_id.as_str(), member.event_id.as_str()));
-        }
-    }
-    let declined: std::collections::HashSet<((&str, &str), (&str, &str))> = declines
+) -> Option<(usize, usize)> {
+    let grouped: HashSet<_> = groups
         .iter()
-        .filter(|d| d.is_declined())
-        .map(|d| {
-            pair_key(
-                (d.calendar_a.as_str(), d.event_a.as_str()),
-                (d.calendar_b.as_str(), d.event_b.as_str()),
-            )
+        .flat_map(|group| &group.members)
+        .map(|member| (member.calendar_id.as_str(), member.event_id.as_str()))
+        .collect();
+    let declined: HashSet<_> = declines
+        .iter()
+        .filter(|decline| decline.is_declined())
+        .flat_map(|decline| {
+            let a = (decline.calendar_a.as_str(), decline.event_a.as_str());
+            let b = (decline.calendar_b.as_str(), decline.event_b.as_str());
+            [(a, b), (b, a)]
         })
         .collect();
-
-    let offerable = |ev: &SuggestibleEvent| !is_meeting_calendar(&ev.calendar_id);
-    let key_of = |ev: &SuggestibleEvent| (ev.calendar_id.clone(), ev.series_id.clone());
-
-    let mut out = Vec::new();
-    let mut spoken_for: std::collections::HashSet<(String, String)> =
-        std::collections::HashSet::new();
-
-    for (i, first) in events.iter().enumerate() {
-        let first_key = key_of(first);
-        if spoken_for.contains(&first_key)
-            || grouped.contains(&(first.calendar_id.as_str(), first.series_id.as_str()))
-        {
-            continue;
-        }
-        if !offerable(first) {
-            continue;
-        }
-        let title = normalized_title(&first.title);
-        if title.is_empty() {
-            continue;
-        }
-        let when = when_key(first);
-
-        for (j, second) in events.iter().enumerate().skip(i + 1) {
-            let second_key = key_of(second);
-            if spoken_for.contains(&second_key)
-                || grouped.contains(&(second.calendar_id.as_str(), second.series_id.as_str()))
-            {
-                continue;
-            }
-            if !offerable(second) {
-                continue;
-            }
-            if second.calendar_id == first.calendar_id {
-                continue;
-            }
-            if normalized_title(&second.title) != title {
-                continue;
-            }
-            if !same_time(&when_key(second), &when) {
-                continue;
-            }
-            let pair = pair_key(
-                (first.calendar_id.as_str(), first.series_id.as_str()),
-                (second.calendar_id.as_str(), second.series_id.as_str()),
-            );
-            if declined.contains(&pair) {
-                continue;
-            }
-            out.push(GroupSuggestion {
-                first: i,
-                second: j,
-            });
-            spoken_for.insert(first_key);
-            spoken_for.insert(second_key);
-            break;
-        }
-    }
-    out
-}
-
-/// Everything [`find_group_suggestions`] needs, in one JSON value.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct SuggestionInput {
-    pub events: Vec<SuggestibleEvent>,
-    #[serde(default)]
-    pub groups: Vec<EventGroup>,
-    #[serde(default)]
-    pub declines: Vec<SuggestionDecline>,
+    let offerable: Vec<_> = events
+        .iter()
+        .enumerate()
+        .filter(|(_, one)| !is_meeting_calendar(one.calendar_id) && !grouped.contains(&one.place()))
+        .collect();
+    offerable.iter().enumerate().find_map(|(at, (first, one))| {
+        let (second, _) = offerable[at + 1..].iter().find(|(_, other)| {
+            one.looks_like(other) && !declined.contains(&(one.place(), other.place()))
+        })?;
+        Some((*first, *second))
+    })
 }
 
 #[cfg(test)]
@@ -282,17 +159,27 @@ mod tests {
     use super::*;
     use crate::EventGroupMember;
 
-    fn ev(calendar_id: &str, series_id: &str, title: &str, start: &str) -> SuggestibleEvent {
+    fn ev<'a>(
+        calendar_id: &'a str,
+        series_id: &'a str,
+        title: &'a str,
+        start: &str,
+    ) -> SuggestibleEvent<'a> {
         SuggestibleEvent {
-            calendar_id: calendar_id.into(),
-            series_id: series_id.into(),
-            title: title.into(),
-            start: start.into(),
+            calendar_id,
+            series_id,
+            title,
+            start: start.parse().unwrap(),
             all_day: false,
         }
     }
 
-    fn all_day(calendar_id: &str, series_id: &str, title: &str, start: &str) -> SuggestibleEvent {
+    fn all_day<'a>(
+        calendar_id: &'a str,
+        series_id: &'a str,
+        title: &'a str,
+        start: &str,
+    ) -> SuggestibleEvent<'a> {
         SuggestibleEvent {
             all_day: true,
             ..ev(calendar_id, series_id, title, start)
@@ -303,7 +190,7 @@ mod tests {
         SuggestionDecline::new(a, b, "2026-08-09T12:00:00Z")
     }
 
-    fn day() -> Vec<SuggestibleEvent> {
+    fn day() -> Vec<SuggestibleEvent<'static>> {
         vec![
             ev("work", "ev-a", "Wochenplanung", "2026-08-10T08:00:00Z"),
             ev("private", "ev-b", "Wochenplanung", "2026-08-10T08:00:00Z"),
@@ -311,7 +198,7 @@ mod tests {
         ]
     }
 
-    fn anchor() -> SuggestibleEvent {
+    fn anchor() -> SuggestibleEvent<'static> {
         ev("work", "ev-a", "Wochenplanung", "2026-08-10T08:00:00Z")
     }
 
@@ -394,35 +281,9 @@ mod tests {
         assert_eq!(suggest_group_mate(&anchor(), &candidates), Some(0));
     }
 
-    /// A start nothing can be made of matches NOTHING — including another one
-    /// just like it. Two rows Aperio cannot place are not evidence that they
-    /// are the same appointment.
-    ///
-    /// The frontend rule this replaces had no answer here at all: its key was
-    /// `new Date(value).toISOString()`, which THROWS on an unreadable start.
-    #[test]
-    fn an_unreadable_start_matches_nothing() {
-        let broken = ev("work", "ev-a", "Wochenplanung", "irgendwann");
-        let same_but_broken = [ev("private", "ev-b", "Wochenplanung", "irgendwann")];
-        assert_eq!(suggest_group_mate(&broken, &same_but_broken), None);
-        let sound = [ev(
-            "private",
-            "ev-b",
-            "Wochenplanung",
-            "2026-08-10T08:00:00Z",
-        )];
-        assert_eq!(suggest_group_mate(&broken, &sound), None);
-    }
-
     #[test]
     fn it_spots_the_copy_in_another_calendar() {
-        assert_eq!(
-            find_group_suggestions(&day(), &[], &[]),
-            vec![GroupSuggestion {
-                first: 0,
-                second: 1
-            }],
-        );
+        assert_eq!(find_copy(&day(), &[], &[]), Some((0, 1)));
     }
 
     /// A meeting carries the join URL its provider issued — an identity — and
@@ -444,7 +305,7 @@ mod tests {
                 "2026-08-10T10:00:00Z",
             ),
         ];
-        assert!(find_group_suggestions(&with_meeting, &[], &[]).is_empty());
+        assert_eq!(find_copy(&with_meeting, &[], &[]), None);
     }
 
     #[test]
@@ -462,14 +323,14 @@ mod tests {
             updated_at: "2026-08-09T12:00:00Z".into(),
             members: vec![member("work", "ev-a"), member("private", "ev-b")],
         };
-        assert!(find_group_suggestions(&day(), &[group], &[]).is_empty());
+        assert_eq!(find_copy(&day(), &[group], &[]), None);
     }
 
     /// The whole reason the decline is stored: told once, Aperio has to stop.
     #[test]
     fn a_declined_pair_is_never_asked_about_again() {
         let declines = [decline(("work", "ev-a"), ("private", "ev-b"))];
-        assert!(find_group_suggestions(&day(), &[], &declines).is_empty());
+        assert_eq!(find_copy(&day(), &[], &declines), None);
     }
 
     /// Declined from B's side; offering it again from A's would be the same
@@ -477,7 +338,7 @@ mod tests {
     #[test]
     fn a_decline_counts_whichever_way_round_it_was_made() {
         let declines = [decline(("private", "ev-b"), ("work", "ev-a"))];
-        assert!(find_group_suggestions(&day(), &[], &declines).is_empty());
+        assert_eq!(find_copy(&day(), &[], &declines), None);
     }
 
     /// A refusal the user has since taken back by grouping the pair BY HAND
@@ -487,19 +348,7 @@ mod tests {
         let mut taken_back = decline(("work", "ev-a"), ("private", "ev-b"));
         taken_back.cleared_at = Some("2026-08-09T13:00:00Z".into());
         assert!(!taken_back.is_declined());
-        assert_eq!(find_group_suggestions(&day(), &[], &[taken_back]).len(), 1);
-    }
-
-    /// One offer, not three pairings of the same appointment — answering it
-    /// groups a+b, and the next round offers c against that group's member.
-    #[test]
-    fn each_event_is_offered_at_most_once() {
-        let three = [
-            ev("work", "ev-a", "Wochenplanung", "2026-08-10T08:00:00Z"),
-            ev("private", "ev-b", "Wochenplanung", "2026-08-10T08:00:00Z"),
-            ev("colleague", "ev-c", "Wochenplanung", "2026-08-10T08:00:00Z"),
-        ];
-        assert_eq!(find_group_suggestions(&three, &[], &[]).len(), 1);
+        assert!(find_copy(&day(), &[], &[taken_back]).is_some());
     }
 
     #[test]
@@ -514,7 +363,7 @@ mod tests {
                 "2026-08-10T09:00:00Z",
             ),
         ];
-        assert!(find_group_suggestions(&rows, &[], &[]).is_empty());
+        assert_eq!(find_copy(&rows, &[], &[]), None);
     }
 
     #[test]

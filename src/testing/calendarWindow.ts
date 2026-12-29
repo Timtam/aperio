@@ -28,6 +28,7 @@ export function windowOf(events: readonly CalendarEvent[]): CalendarWindow {
     groups: [],
     days: keys.map((day) => ({
       day,
+      look_alike: null,
       rows: shown
         .filter(({ days }) => days.first <= day && day <= days.last)
         .map(({ event: at, days }) => {

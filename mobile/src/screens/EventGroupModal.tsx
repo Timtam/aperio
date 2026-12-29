@@ -156,8 +156,9 @@ export default function EventGroupModal({
   const addPicked = () =>
     change(async () => {
       const row = candidates.find((one) => groupingKey(one) === picked);
-      if (!row) return null;
-      const step = await groupWith(event, row);
+      const other = row && shownOf(row);
+      if (!other) return null;
+      const step = await groupWith(event, other);
       // Said on iOS too: the cursor sits on a button that sounds exactly as it
       // had before the tap.
       if (step.step === 'refused') showSaid(setError, say(step.why, t));

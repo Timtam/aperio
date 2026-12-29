@@ -36,7 +36,11 @@ export interface CalendarView {
   allDay: readonly { event: CalendarEvent; days: EventDays }[];
   /** The groups the events belong to, each whole. */
   groups: readonly EventGroup[];
+  /** Two of a day that look like one appointment, by its key: an offer to group them. */
+  lookAlikes: ReadonlyMap<string, LookAlike>;
 }
+
+export type LookAlike = readonly [CalendarEvent, CalendarEvent];
 
 /** A view of nothing. */
 export const EMPTY_VIEW: CalendarView = {
@@ -44,6 +48,7 @@ export const EMPTY_VIEW: CalendarView = {
   rows: new Map(),
   allDay: [],
   groups: [],
+  lookAlikes: new Map(),
 };
 
 /** An event as it is shown, or one occurrence of it as a row of its own. */
@@ -87,6 +92,11 @@ export function calendarView({ events, shown, groups, days }: CalendarWindow): C
       drawn.has(at) && drawnAs[at].all_day ? [{ event: drawnAs[at], days: one.days }] : [],
     ),
     groups,
+    lookAlikes: new Map(
+      days.flatMap(({ day, look_alike: pair }): [string, LookAlike][] =>
+        pair === null ? [] : [[day, [drawnAs[pair[0]], drawnAs[pair[1]]]]],
+      ),
+    ),
   };
 }
 

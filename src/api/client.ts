@@ -792,19 +792,6 @@ export const ungroupEvent = (
 export const dissolveEventGroup = (group_id: string) =>
   hostCall('dissolve_event_group', { group_id });
 
-/** Record that two events are NOT the same appointment.
- *
- *  Silences the OFFER only — grouping them by hand still works and never
- *  consults this. */
-export const declineGroupSuggestion = (
-  first: { calendar_id: string; event_id: string },
-  second: { calendar_id: string; event_id: string },
-) => hostCall('decline_group_suggestion', { first, second });
-
-/** Every pair the user has said is not one appointment. */
-export const groupSuggestionDeclines = () =>
-  hostCall('group_suggestion_declines');
-
 /** Every private-reminder row. Small by nature — one per event that has one. */
 export const listEventLocalReminders = () =>
   hostCall('list_event_local_reminders');

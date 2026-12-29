@@ -149,8 +149,9 @@ export function EventGroupDialog({
   const addPicked = () =>
     change(async () => {
       const row = candidates.find((one) => groupingKey(one) === picked);
-      if (!row) return null;
-      const step = await groupWith(event, row);
+      const other = row && shownOf(row);
+      if (!other) return null;
+      const step = await groupWith(event, other);
       if (step.step === 'refused') setError(say(step.why, t));
       if (step.step !== 'done') return null;
       setPicked('');

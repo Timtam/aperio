@@ -2224,7 +2224,9 @@
       "dissolve": "Gruppe auflösen",
       "close": "Schließen",
       "grouped": "„{{title}}“ und „{{other}}“ meinen jetzt dieselbe Verabredung.",
+      "groupedAlike": "„{{title}}“ ist jetzt eine Verabredung.",
       "ungrouped": "„{{title}}“ ist nicht mehr gruppiert.",
+      "declined": "Notiert. Dieses Paar wird nicht wieder vorgeschlagen.",
       "dissolved": "Gruppe aufgelöst. Die Termine bleiben unverändert.",
       "conflict": "Beide Termine gehören schon zu verschiedenen Gruppen. Löse erst einen davon heraus: Zwei Gruppen führt Aperio nicht zusammen.",
       "membersLabel": "Die Termine dieser Gruppe",
@@ -3507,8 +3509,6 @@
       "message": "„{{title}}“ liegt zur selben Zeit in {{first}} und in {{second}}. Dieselbe Verabredung?",
       "accept": "Ja, eine Verabredung",
       "refuse": "Nein, nicht dasselbe",
-      "grouped": "„{{title}}“ ist jetzt eine Verabredung.",
-      "declined": "Notiert. Dieses Paar wird nicht wieder vorgeschlagen.",
       "failed": "Das hat nicht geklappt. Es wurde nichts geändert."
     },
     "eventGroupSuffix_one": ", ein Termin mit {{count}} weiteren, in {{calendars}}",

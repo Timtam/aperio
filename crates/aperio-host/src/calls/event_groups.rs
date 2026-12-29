@@ -3,7 +3,7 @@
 use cal_core::grouping::{grouping, CalendarNames, Grouping, GroupingOf};
 use cal_core::message::{key, words, Message};
 use cal_core::question::Step;
-use cal_core::{series_master_id, DateRange, EventGroup, SuggestionDecline};
+use cal_core::{normalized_title, series_master_id, DateRange, EventGroup};
 use chrono::Duration;
 use host_core::event_groups::{EventGroupsError, EventGroupsRepo, NewMember, Removal};
 use serde::{Deserialize, Serialize};
@@ -44,10 +44,8 @@ host_calls! {
     /// Dissolve a group. Its events stay as they are.
     Write dissolve_event_group(group_id: String) -> () = host.event_links().dissolve(&group_id);
     /// Say that two events are NOT the same appointment: it is not offered again.
-    Write decline_group_suggestion(first: EventRef, second: EventRef) -> () =
-        host.event_links().decline_suggestion(first.pair(), second.pair());
-    Read group_suggestion_declines() -> Vec<SuggestionDecline> =
-        EventGroupsRepo::new(&host.db.shared()).declined_suggestions();
+    Write decline_group_suggestion(first: GroupingOf, second: GroupingOf) -> Regrouped =
+        host.decline(&first, &second);
     /// The groups any of these events is in, each with all its members.
     Read event_groups_for_events(events: Vec<EventRef>) -> Vec<EventGroup> =
         EventGroupsRepo::new(&host.db.shared()).groups_for_events(
@@ -61,12 +59,6 @@ host_calls! {
 pub struct EventRef {
     pub calendar_id: String,
     pub event_id: String,
-}
-
-impl EventRef {
-    fn pair(&self) -> (&str, &str) {
-        (&self.calendar_id, &self.event_id)
-    }
 }
 
 /// An event that joins a group, and what it looks like as it does: to find it
@@ -141,8 +133,13 @@ impl Host {
 
     fn group_with(&self, of: &GroupingOf, other: &GroupingOf) -> HostResult<Step<Regrouped>> {
         let members = [self.member(of)?, self.member(other)?];
-        let said = key("dialogs.eventGroup.grouped").with("title", of.title.as_str());
-        let said = said.with("other", other.title.as_str()).into();
+        let said = if normalized_title(&of.title) == normalized_title(&other.title) {
+            key("dialogs.eventGroup.groupedAlike").with("title", of.title.as_str())
+        } else {
+            let said = key("dialogs.eventGroup.grouped").with("title", of.title.as_str());
+            said.with("other", other.title.as_str())
+        };
+        let said = said.into();
         match self.event_links().group(&members) {
             Ok(_) => Ok(Step::Done(Regrouped { said })),
             // Only the user can say what the two groups should become.
@@ -151,6 +148,15 @@ impl Host {
             }),
             Err(err) => Err(err.into()),
         }
+    }
+
+    fn decline(&self, first: &GroupingOf, second: &GroupingOf) -> HostResult<Regrouped> {
+        let place = |of: &GroupingOf| (of.calendar_id.clone(), of.event_id.clone());
+        let (first, second) = (place(first), place(second));
+        self.event_links()
+            .decline_suggestion((&first.0, &first.1), (&second.0, &second.1))?;
+        let said = key("dialogs.eventGroup.declined").into();
+        Ok(Regrouped { said })
     }
 
     fn leave_group(&self, of: &GroupingOf) -> HostResult<Regrouped> {

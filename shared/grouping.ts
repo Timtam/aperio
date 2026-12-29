@@ -1,11 +1,12 @@
 // Which events mean the same appointment, as a dialog about one of them asks it: the
 // core answers and writes (`cal_core::grouping`), a frontend shows it.
 
-import { shownRow } from './calendarWindow';
+import { shownRow, type LookAlike } from './calendarWindow';
 import type { Grouping } from './generated/Grouping';
 import type { GroupingOf } from './generated/GroupingOf';
 import type { GroupingRow } from './generated/GroupingRow';
 import type { Regrouped } from './generated/Regrouped';
+import type { Message } from './generated/Message';
 import { hostCall } from './hostCall';
 import { localTimeZone, seriesIdOf } from './recurrence';
 import { noteSavedEvent } from './savedEventIds';
@@ -51,11 +52,24 @@ export async function readGrouping(
   return grouping;
 }
 
-/** Say that `event` and the one of `row` mean the same appointment. */
-export async function groupWith(event: CalendarEvent, row: GroupingRow): Promise<Step<Regrouped>> {
-  const other = shownOf(row);
-  if (other === null) throw new Error('only what the day shows can join a group');
-  return hostCall('group_with', { event: asked(event), other: asked(other) });
+/** Say that these two mean the same appointment. */
+export const groupWith = (event: CalendarEvent, other: CalendarEvent): Promise<Step<Regrouped>> =>
+  hostCall('group_with', { event: asked(event), other: asked(other) });
+
+/** Answer the offer to group two that look alike, and what to say about it. A pair that is
+ *  not the same appointment is not offered again, on any device. */
+export async function answerLookAlike(
+  [first, second]: LookAlike,
+  same: boolean,
+): Promise<Message> {
+  if (!same) {
+    const pair = { first: asked(first), second: asked(second) };
+    return (await hostCall('decline_group_suggestion', pair)).said;
+  }
+  const step = await groupWith(first, second);
+  if (step.step === 'done') return step.said;
+  if (step.step === 'refused') return step.why;
+  throw new Error('grouping two events asks nothing');
 }
 
 /** Take `event` out of its group. */

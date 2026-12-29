@@ -5,6 +5,7 @@ use cal_core::upcoming::{left_today, ListedTasks, Outlook, Upcoming};
 use cal_core::{device_zone, CollationLanguage, DateRange};
 use chrono::{DateTime, Duration, SubsecRound, Utc};
 use host_core::cache::Lookup;
+use host_core::meeting_groups::groups_in_view;
 use plugin_core::FALLBACK_LANG;
 
 use crate::call::host_calls;
@@ -101,7 +102,9 @@ impl Host {
             Ok(view) => view,
             Err(_) => cal_core::EventsInView::of(Vec::new(), device_zone(device), now, until),
         };
-        self.with_groups(view.still_to_come(now))
+        let view = view.still_to_come(now);
+        let groups = groups_in_view(&self.db, &self.writer, &view);
+        view.with_groups(groups, None)
     }
 
     /// The tasks of every list, and who you are there. A list that cannot be read is left

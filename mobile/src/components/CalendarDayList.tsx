@@ -2141,8 +2141,7 @@ export function CalendarDayList({
               multi-day views would ask about a day the user is not reading. */}
           {dayLayout != null && buckets.length === 1 && (
             <GroupSuggestionNotice
-              events={rowsOn(view, buckets[0].key).map((row) => row.event)}
-              groups={view.groups}
+              pair={view.lookAlikes.get(buckets[0].key)}
               calendars={calendars}
               onChanged={() => void load()}
             />
