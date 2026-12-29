@@ -146,7 +146,9 @@ describe('SignaturesPanel', () => {
     const del = screen.getByRole('button', { name: 'Signatur löschen: Raum 12' });
     del.focus();
     await deletes(del);
-    expect(screen.getByRole('alert').textContent).toBe('locked');
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Das hat nicht geklappt: in Aperio ist ein Fehler aufgetreten (locked).',
+    );
     await waitFor(() => expect(document.activeElement).toBe(del));
 
     // The next one that goes through takes the sentence away.
@@ -189,6 +191,8 @@ describe('SignaturesPanel', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Signatur hinzufügen' }));
     });
-    expect((await screen.findByRole('alert')).textContent).toBe('database is locked');
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Das hat nicht geklappt: in Aperio ist ein Fehler aufgetreten (database is locked).',
+    );
   });
 });

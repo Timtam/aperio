@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import { writeErrorMessage } from '@aperio/shared';
+import { writeFailedSaid } from '@aperio/shared';
 
 import type { Task, TaskList } from '../../api/types';
 import i18n from '../../i18n';
@@ -137,7 +137,7 @@ describe('TaskView → the Delete key after a delete that failed (277)', () => {
     const t = (key: string, values?: Record<string, unknown>): string =>
       i18n.t(key, values as never) as unknown as string;
     expect(announced).toEqual([
-      writeErrorMessage(Object.assign(new Error('connection reset'), { code: 'network' }), t),
+      writeFailedSaid(Object.assign(new Error('connection reset'), { code: 'network' }), t),
     ]);
   });
 });
