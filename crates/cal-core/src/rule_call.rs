@@ -29,6 +29,7 @@ use crate::attendee_notice::{
 };
 use crate::backlog::{backlog, BacklogSection, BacklogTask};
 use crate::conferencing::{ConferenceLink, ConferenceSourcesInput};
+use crate::contact_label::ContactLabel;
 use crate::day_grid::{day_grid, drop_minute, DayWindow, GridItem, GridSlot};
 use crate::day_start::{self, DayStartListSettings};
 #[cfg(feature = "zones")]
@@ -387,9 +388,13 @@ rules! {
     /// The exceptions a new series takes along from the old one.
     tail_exceptions(question: TailExceptionsQuestion) -> TailExceptions =
         Ok(tail_exceptions(&question));
-    /// What a rule says, as keys and values.
-    describe_recurrence(question: RecurrenceSummaryQuestion) -> RecurrenceSummary =
-        Ok(describe_recurrence(&question));
+    /// How a series repeats, in words; empty where it does not.
+    repeat_words(question: RecurrenceSummaryQuestion) -> Message = Ok(repeat_words(&question));
+    /// Which days a rule repeats on, starting on the day `start` of its own clock; `null`
+    /// where it has no words for them.
+    repeat_days(rrule: String, start: String) -> Option<Message> = Ok(repeat_days(&rrule, &start));
+    /// The kind a contact's label names, in whatever way its provider writes that.
+    known_contact_label(label: String) -> Option<ContactLabel> = Ok(ContactLabel::known(&label));
 
     /// The parts of a day key, `null` for a key that names no day.
     day_parts(day_key: String) -> Option<DayParts> = Ok(parse_day_key(&day_key).ok().map(day_parts));

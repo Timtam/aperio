@@ -31,6 +31,8 @@ use serde::{Deserialize, Serialize};
 
 use cal_zone::{WallPolicy, Zone};
 
+use crate::message::Message;
+use crate::recurrence_summary::{repeat_words, RecurrenceSummaryQuestion};
 use crate::rrule_parts::{parse_freq, parse_interval, parse_parts, parse_weekday_token, Freq};
 use crate::series_clock::SAME_DAY_MS;
 use crate::series_end::EndReading;
@@ -72,6 +74,25 @@ impl<'a> Series<'a> {
         })
     }
 
+    /// The clock it repeats on.
+    fn clock(&self, device: Zone) -> Zone {
+        match expansion_clock(self.all_day, self.tzid) {
+            ExpansionClock::DeviceDays => device,
+            ExpansionClock::Zone => clock_of(self.tzid).0,
+            ExpansionClock::Utc => Zone::UTC,
+        }
+    }
+
+    /// How it repeats, in words; empty where it does not.
+    pub fn in_words(&self, device: Zone) -> Message {
+        let last_day = last_occurrence_day(self, device);
+        repeat_words(&RecurrenceSummaryQuestion {
+            rrule: self.rrule.to_owned(),
+            start: self.clock(device).wall(self.start).date().to_string(),
+            last_day: last_day.map(|day| day.to_string()),
+        })
+    }
+
     /// Whether it repeats on days: then an exception names a day, too.
     fn by_day(&self) -> bool {
         expansion_clock(self.all_day, self.tzid) == ExpansionClock::DeviceDays
@@ -99,11 +120,7 @@ struct Walk {
 impl Walk {
     /// `None` where the rule cannot be read.
     fn of(series: &Series<'_>, device: Zone) -> Option<Self> {
-        let zone = match expansion_clock(series.all_day, series.tzid) {
-            ExpansionClock::DeviceDays => device,
-            ExpansionClock::Zone => clock_of(series.tzid).0,
-            ExpansionClock::Utc => Zone::UTC,
-        };
+        let zone = series.clock(device);
         let start = zone.wall(series.start);
         let below_a_second = Duration::nanoseconds(i64::from(start.nanosecond()));
         let start = start - below_a_second;

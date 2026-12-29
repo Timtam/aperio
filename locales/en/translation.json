@@ -189,6 +189,15 @@
       "10": "October",
       "11": "November",
       "12": "December"
+    },
+    "weekdays": {
+      "monday": "Monday",
+      "tuesday": "Tuesday",
+      "wednesday": "Wednesday",
+      "thursday": "Thursday",
+      "friday": "Friday",
+      "saturday": "Saturday",
+      "sunday": "Sunday"
     }
   },
   "descriptionLinks": {
@@ -866,7 +875,8 @@
       "yes": "yes",
       "no": "no",
       "leftOut": "{{day}} is left out",
-      "instead": "{{day}} becomes {{value}}"
+      "instead": "{{day}} becomes {{value}}",
+      "then": "{{first}}; {{next}}"
     },
     "changed": {
       "here": "{{label}}: changed.",
@@ -966,10 +976,10 @@
     "failed": "That did not work: {{reason}}",
     "button_one": "Pending changes, 1 change",
     "button_other": "Pending changes, {{count}} changes",
-    "buttonQuestions_one": ", 1 waiting for your decision",
-    "buttonQuestions_other": ", {{count}} waiting for your decision",
-    "buttonFailed_one": ", 1 failed",
-    "buttonFailed_other": ", {{count}} failed",
+    "buttonQuestions_one": "1 waiting for your decision",
+    "buttonQuestions_other": "{{count}} waiting for your decision",
+    "buttonFailed_one": "1 failed",
+    "buttonFailed_other": "{{count}} failed",
     "status": {
       "waiting_one": "1 change is pending.",
       "waiting_other": "{{count}} changes are pending.",
@@ -983,7 +993,8 @@
     "left_one": "1 change is still pending. Open Aperio so that it arrives.",
     "left_other": "{{count}} changes are still pending. Open Aperio so that they arrive.",
     "tapWaits": "The pending changes open once the open dialog is closed.",
-    "tapWaitsField": "The pending changes open once you leave the text field."
+    "tapWaitsField": "The pending changes open once you leave the text field.",
+    "beside": "{{first}}, {{next}}"
   },
   "syncStatus": {
     "label": "Sync status",

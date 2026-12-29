@@ -23,6 +23,7 @@ pub mod collation;
 pub mod color;
 pub mod conferencing;
 pub mod contact_diff;
+pub mod contact_label;
 pub mod contact_limits;
 pub mod day_grid;
 pub mod day_marker;
@@ -235,8 +236,7 @@ pub use recurrence::{
     rrule_to_task_recurrence, rrule_until_instant, rule_beyond, task_recurrence_to_rrule,
 };
 pub use recurrence_summary::{
-    describe_recurrence, DaySet, Phrase, RecurrenceSummary, RecurrenceSummaryQuestion, RepeatUnit,
-    UndescribedReason, SUMMARY_KEYS,
+    repeat_days, repeat_words, task_repeat_words, RecurrenceSummaryQuestion,
 };
 pub use reminder::{Reminder, ReminderKind, SoundConfig, SoundSource};
 pub use reminder_words::ItemKind;

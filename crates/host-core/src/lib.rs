@@ -57,6 +57,7 @@ pub mod moves;
 pub mod operations;
 pub mod overrides;
 pub mod paths;
+pub mod pending_words;
 pub mod plugin_channel;
 pub mod reads;
 pub mod registry;

@@ -52,6 +52,10 @@ pub enum Slot {
     Moment { moment: DateTime<Utc> },
     /// The time of an instant here, without its day.
     Time { time: DateTime<Utc> },
+    /// A time of day.
+    Clock { clock: NaiveTime },
+    /// Several of the same, joined as a list.
+    List { list: Vec<Slot> },
 }
 
 /// The sentence `key`, its slots still empty.
@@ -128,6 +132,18 @@ impl From<NaiveDate> for Slot {
 impl From<DateTime<Utc>> for Slot {
     fn from(moment: DateTime<Utc>) -> Self {
         Self::Moment { moment }
+    }
+}
+
+impl From<NaiveTime> for Slot {
+    fn from(clock: NaiveTime) -> Self {
+        Self::Clock { clock }
+    }
+}
+
+impl From<Vec<Slot>> for Slot {
+    fn from(list: Vec<Slot>) -> Self {
+        Self::List { list }
     }
 }
 
@@ -222,6 +238,8 @@ impl Texts {
                 fill(self.text("dates.moment"), [("day", day), ("time", time)])
             }
             Slot::Time { time } => clock(here(time).time()),
+            Slot::Clock { clock: time } => clock(*time),
+            Slot::List { list } => self.listed(list.iter().map(|one| self.in_words(one, device))),
         }
     }
 
@@ -308,9 +326,7 @@ pub mod spoken {
                     text.contains(&format!("{{{{{slot}}}}}")) || slot == "count",
                     "{key} has no {slot}: {text}"
                 );
-                if let Slot::Message(message) = value {
-                    check(texts, message);
-                }
+                check_slot(texts, value);
             }
             let places = text
                 .split("{{")
@@ -319,6 +335,14 @@ pub mod spoken {
             for (place, _) in places {
                 assert!(slots.contains_key(place), "{key} is not filled: {text}");
             }
+        }
+    }
+
+    fn check_slot(texts: &Texts, slot: &Slot) {
+        match slot {
+            Slot::Message(message) => check(texts, message),
+            Slot::List { list } => list.iter().for_each(|one| check_slot(texts, one)),
+            _ => {}
         }
     }
 }

@@ -7,10 +7,9 @@
 //! "every Monday, 5 times", „jeden Montag, 5 Mal".
 //!
 //! What the sentence says is a rule, so it lives here; the words live in the
-//! surfaces' locale files. This module answers with keys and values —
-//! `every`, an optional `on`, an optional `end` — and
-//! `shared/recurrenceSummary.ts` puts them together in the reader's language,
-//! with the weekday and month names the platform already knows.
+//! locale files. [`describe_recurrence`] finds its parts — `every`, an
+//! optional `on`, an optional `end` — and [`repeat_words`] makes a
+//! [`Message`] of them.
 //!
 //! The rule is read by [`crate::rrule_parts`], the same reading that moves a
 //! series, so a rule this module describes is a rule the app can also move,
@@ -29,11 +28,12 @@
 use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 
+use crate::message::{key, Message, Sentence, Slot};
 use crate::rrule_parts::{
     parse_freq, parse_interval, parse_parts, parse_weekday_token, part, Freq, Part,
     WEEKDAYS_FROM_MONDAY,
 };
-use crate::types::Weekday;
+use crate::types::{RecurrenceFrequency, TaskRecurrence, Weekday};
 
 /// Everything the sentence needs.
 #[derive(Debug, Clone, Deserialize)]
@@ -55,43 +55,35 @@ pub struct RecurrenceSummaryQuestion {
 }
 
 /// One part of the sentence: a key the surfaces look up, and the values it
-/// takes. The renderer puts no rule of its own on top — it looks up names and
-/// joins lists.
+/// takes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct Phrase {
+struct Phrase {
     /// The full i18n key, for example `recurrenceSummary.every.week`.
-    pub key: String,
+    key: String,
     /// i18next's `count`, which also picks the plural form.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
-    pub count: Option<u32>,
+    count: Option<u32>,
     /// Days of the week, Monday first whatever order the rule listed them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub weekdays: Vec<Weekday>,
+    weekdays: Vec<Weekday>,
     /// One day of the week.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
-    pub weekday: Option<Weekday>,
+    weekday: Option<Weekday>,
     /// A position in the month or year: 1 to 5, or -1 for the last.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
-    pub ordinal: Option<i8>,
+    ordinal: Option<i8>,
     /// Days of the month, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub month_days: Vec<u8>,
+    month_days: Vec<u8>,
     /// A month, 1 to 12.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
-    pub month: Option<u8>,
+    month: Option<u8>,
     /// A day, `YYYY-MM-DD`, for the end of a bounded rule.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
-    pub date: Option<String>,
+    date: Option<String>,
     /// A set of days a position counts within.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
-    pub set: Option<DaySet>,
+    set: Option<DaySet>,
 }
 
 impl Phrase {
@@ -113,8 +105,7 @@ impl Phrase {
 /// The set a position counts within, for rules written with `BYSETPOS`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub enum DaySet {
+enum DaySet {
     /// Monday to Friday.
     Weekday,
     /// Saturday and Sunday.
@@ -125,8 +116,7 @@ pub enum DaySet {
 /// whose `FREQ` was read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub enum RepeatUnit {
+enum RepeatUnit {
     Second,
     Minute,
     Hour,
@@ -154,8 +144,7 @@ impl RepeatUnit {
 /// can say what kind of rule it is and a later version can word more of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub enum UndescribedReason {
+enum UndescribedReason {
     /// The rule, its `FREQ`, a value in it or the start day cannot be read, or
     /// a part is given twice.
     Unreadable,
@@ -192,8 +181,7 @@ pub enum UndescribedReason {
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub enum RecurrenceSummary {
+enum RecurrenceSummary {
     /// The event does not repeat.
     None,
     /// The sentence: `key` takes `every`, `on` and `end` as values.
@@ -201,10 +189,8 @@ pub enum RecurrenceSummary {
         key: String,
         every: Phrase,
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "ts-export", ts(optional))]
         on: Option<Phrase>,
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "ts-export", ts(optional))]
         end: Option<Phrase>,
     },
     /// The rule says something this module does not word.
@@ -213,19 +199,14 @@ pub enum RecurrenceSummary {
         /// Filled whenever `FREQ` was read, so the surfaces can still say
         /// "repeats monthly".
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "ts-export", ts(optional))]
         unit: Option<RepeatUnit>,
     },
 }
 
-/// Every key this module can emit.
-///
-/// The core's own contract test proves every key here appears in a row of the
-/// fixture; the surfaces then prove every row's keys have a sentence in both
-/// languages (`src/intl/recurrenceSummary.contract.test.ts`), against the
-/// real locale files. So a key emitted but never worded fails on one side or
-/// the other, and the core reads none of the app's translations.
-pub const SUMMARY_KEYS: &[&str] = &[
+/// Every key this module can emit. Each has a row in the fixture, whose sentences come
+/// from the locale files, so none goes without a text.
+#[cfg(test)]
+const SUMMARY_KEYS: &[&str] = &[
     "recurrenceSummary.sentence.every",
     "recurrenceSummary.sentence.everyOn",
     "recurrenceSummary.sentence.everyEnd",
@@ -261,13 +242,155 @@ pub const SUMMARY_KEYS: &[&str] = &[
 const KEY_PREFIX: &str = "recurrenceSummary.";
 
 /// The rule in words, or why it cannot be.
-pub fn describe_recurrence(question: &RecurrenceSummaryQuestion) -> RecurrenceSummary {
+fn describe_recurrence(question: &RecurrenceSummaryQuestion) -> RecurrenceSummary {
     if question.rrule.trim().is_empty() {
         return RecurrenceSummary::None;
     }
     match describe(question) {
         Ok(summary) => summary,
         Err(Undescribed { reason, unit }) => RecurrenceSummary::Undescribed { reason, unit },
+    }
+}
+
+/// The rule in words; empty where the event does not repeat. One that has no
+/// words of its own is said to have none.
+pub fn repeat_words(question: &RecurrenceSummaryQuestion) -> Message {
+    match describe_recurrence(question) {
+        RecurrenceSummary::None => Message::default(),
+        RecurrenceSummary::Described {
+            key: sentence,
+            every,
+            on,
+            end,
+        } => {
+            let mut said = key(sentence).with("every", every.said());
+            if let Some(on) = on {
+                said = said.with("on", on.said());
+            }
+            if let Some(end) = end {
+                said = said.with("end", end.said());
+            }
+            said.into()
+        }
+        RecurrenceSummary::Undescribed { unit, .. } => match unit {
+            Some(unit) => named("undescribed.known").with("unit", unit_adverb(unit)),
+            None => named("undescribed.unknown"),
+        }
+        .into(),
+    }
+}
+
+/// Which days the rule repeats on, without its end: "every Monday", "every month
+/// on the 15th", for a sentence that names the days alone (the weekday question of
+/// DESIGN-series-time-zone.md). `None` where it has no such words. `start` as in
+/// [`RecurrenceSummaryQuestion`].
+pub fn repeat_days(rrule: &str, start: &str) -> Option<Message> {
+    let question = RecurrenceSummaryQuestion {
+        rrule: rrule.to_owned(),
+        start: start.to_owned(),
+        last_day: None,
+    };
+    let RecurrenceSummary::Described { every, on, .. } = describe_recurrence(&question) else {
+        return None;
+    };
+    let said = match on {
+        Some(on) => named("sentence.everyOn").with("on", on.said()),
+        None => named("sentence.every"),
+    };
+    Some(said.with("every", every.said()).into())
+}
+
+fn named(word: &str) -> Sentence {
+    key(format!("{KEY_PREFIX}{word}"))
+}
+
+/// How often a task repeats, and on which weekdays: "every 2 weeks on Monday". `None` for
+/// a repeat with no such words.
+pub fn task_repeat_words(repeat: &TaskRecurrence) -> Option<Message> {
+    let has_dates = repeat.fixed_dates.as_ref().is_some_and(|it| !it.is_empty());
+    if has_dates || repeat.interval == 0 {
+        return None;
+    }
+    let unit = match repeat.frequency {
+        RecurrenceFrequency::Daily => RepeatUnit::Day,
+        RecurrenceFrequency::Weekly => RepeatUnit::Week,
+        RecurrenceFrequency::Monthly => RepeatUnit::Month,
+        RecurrenceFrequency::Yearly => RepeatUnit::Year,
+    };
+    let every = match repeat.interval {
+        1 => unit_adverb(unit),
+        count => named(&format!("interval.{}", unit.key())).with("count", count),
+    };
+    let said = match repeat.day_of_week.as_deref() {
+        None | Some([]) => every,
+        Some(days) => named("sentence.everyOn").with("every", every).with(
+            "on",
+            named("on.weekdays").with("weekdays", weekday_names(days)),
+        ),
+    };
+    Some(said.into())
+}
+
+/// "weekly".
+fn unit_adverb(unit: RepeatUnit) -> Sentence {
+    named(&format!("unitAdverb.{}", unit.key()))
+}
+
+/// The days of the week as a list.
+fn weekday_names(days: &[Weekday]) -> Slot {
+    let name = |day: &Weekday| Slot::from(key(format!("dates.weekdays.{}", day.word())));
+    days.iter().map(name).collect::<Vec<_>>().into()
+}
+
+impl Phrase {
+    fn said(self) -> Sentence {
+        let mut said = key(self.key);
+        if let Some(count) = self.count {
+            said = said.with("count", count);
+        }
+        if !self.weekdays.is_empty() {
+            said = said.with("weekdays", weekday_names(&self.weekdays));
+        }
+        if let Some(day) = self.weekday {
+            said = said.with("weekday", weekday_names(&[day]));
+        }
+        if let Some(ordinal) = self.ordinal {
+            said = said.with(
+                "ordinal",
+                match ordinal {
+                    -1 => named("ordinal.last"),
+                    nth => named(&format!("ordinal.{nth}")),
+                },
+            );
+        }
+        if !self.month_days.is_empty() {
+            let numbered = |day: &u8| Slot::from(named("day.number").with("day", u32::from(*day)));
+            let mut days: Vec<_> = self.month_days.iter().map(numbered).collect();
+            said = match self.month {
+                // A date in the year names one day, not a list.
+                Some(_) => said.with("day", days.remove(0)),
+                None => said.with("days", days),
+            };
+        }
+        if let Some(month) = self.month {
+            said = said.with("month", key(format!("dates.months.{month}")));
+        }
+        if let Some(date) = self.date {
+            said = match date.parse::<NaiveDate>() {
+                Ok(date) => said.with("date", Slot::Date { date }),
+                Err(_) => said.with("date", date),
+            };
+        }
+        if let Some(set) = self.set {
+            said = said.with(
+                "set",
+                named(match set {
+                    DaySet::Weekday => "set.weekday",
+                    DaySet::WeekendDay => "set.weekendDay",
+                }),
+            );
+        }
+        said
     }
 }
 
@@ -1137,34 +1260,26 @@ mod tests {
     #[test]
     fn the_door_answers_in_json() {
         let json = crate::rule_call::ask(
-            "describe_recurrence",
+            "repeat_words",
             r#"{"rrule":"FREQ=WEEKLY;BYDAY=MO","start":"2026-06-15"}"#,
         )
         .unwrap();
-        assert!(json.contains("\"outcome\":\"described\""), "{json}");
         assert!(json.contains("recurrenceSummary.weekly.onDays"), "{json}");
-        assert!(json.contains("\"monday\""), "{json}");
-        let json = crate::rule_call::ask(
-            "describe_recurrence",
-            r#"{"rrule":"","start":"2026-06-15"}"#,
-        )
-        .unwrap();
-        assert_eq!(json, r#"{"outcome":"none"}"#);
-        assert!(crate::rule_call::ask("describe_recurrence", "not json").is_err());
+        assert!(json.contains("dates.weekdays.monday"), "{json}");
+        let none = r#"{"rrule":"","start":"2026-06-15"}"#;
+        assert_eq!(crate::rule_call::ask("repeat_words", none).unwrap(), "[]");
+        assert!(crate::rule_call::ask("repeat_words", "not json").is_err());
     }
 }
 
 /// The rules of `tests/fixtures/recurrenceSummary.json`, row by row: the same
-/// file the desktop reads through the WASM door and renders in both
-/// languages, so core and surfaces cannot drift apart.
-///
-/// Which key has a sentence is checked on the surfaces' side, against the
-/// real locale files (`src/intl/recurrenceSummary.contract.test.ts`): the
-/// core does not read the app's translations, and every key it can emit is
-/// in a row here, so a key without a sentence fails there.
+/// file the desktop reads through the WASM door
+/// (`src/intl/recurrenceSummary.contract.test.ts`), so a frontend in Rust and
+/// one in TypeScript say the same. Every key this module can emit is in a row.
 #[cfg(test)]
 mod contract {
     use super::*;
+    use crate::message::spoken::say;
     use serde_json::Value;
 
     const CONTRACT: &str = include_str!(concat!(
@@ -1189,17 +1304,48 @@ mod contract {
             };
             let got = serde_json::to_value(describe_recurrence(&question)).expect("serialises");
             assert_eq!(got, row["expected"], "{name}");
-            // The sentence is the surfaces' half of the contract; a row
-            // without one would let a shape through unread.
+            let words = repeat_words(&question);
+            assert_eq!(words.0.is_empty(), question.rrule.is_empty(), "{name}");
             for language in ["en", "de"] {
-                let sentence = row[language].as_str().unwrap_or_default();
-                assert_eq!(
-                    sentence.is_empty(),
-                    matches!(describe_recurrence(&question), RecurrenceSummary::None),
-                    "{name} ({language}): only \"no repeat\" has no sentence"
-                );
+                assert_eq!(say(language, &words), row[language], "{name} ({language})");
             }
         }
+    }
+
+    #[test]
+    fn the_days_alone_leave_out_the_end() {
+        let days = |rrule: &str| repeat_days(rrule, "2026-06-15").map(|days| say("de", &days));
+        assert_eq!(
+            days("FREQ=WEEKLY;BYDAY=MO;COUNT=5").as_deref(),
+            Some("jeden Montag")
+        );
+        assert_eq!(
+            days("FREQ=MONTHLY;BYMONTHDAY=15").as_deref(),
+            Some("jeden Monat am 15.")
+        );
+        assert_eq!(days("FREQ=MONTHLY;BYWEEKNO=3"), None);
+    }
+
+    #[test]
+    fn a_rule_without_words_says_how_often_it_repeats() {
+        let words = |rrule: &str| {
+            say(
+                "de",
+                &repeat_words(&RecurrenceSummaryQuestion {
+                    rrule: rrule.to_owned(),
+                    start: "2026-06-15".to_owned(),
+                    last_day: None,
+                }),
+            )
+        };
+        assert_eq!(
+            words("FREQ=YEARLY;BYWEEKNO=3"),
+            "Wiederholt sich jährlich nach einer Regel, die Aperio nicht in Worte fassen kann."
+        );
+        assert_eq!(
+            words("BYDAY=MO"),
+            "Wiederholt sich nach einer Regel, die Aperio nicht in Worte fassen kann."
+        );
     }
 
     #[test]
