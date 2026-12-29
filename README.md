@@ -136,6 +136,7 @@ aperio/
 ├── TODO.md                 # Open implementation gaps (code-verified)
 ├── crates/
 │   ├── cal-core/           # Shared calendar/task/contact types and traits
+│   ├── aperio-host/        # The host desktop and phone ask, over host-core
 │   ├── sync-core/          # Cross-device sync: event log, snapshots, E2E crypto
 │   ├── vc-core/            # Video-conferencing trait surface
 │   ├── plugin-core/        # Plugin C ABI + manager
@@ -144,7 +145,7 @@ aperio/
 │                           #   calendars, tasks, contacts, storage, meetings
 │                           #   (+ the -plugin and -cdylib crates around it)
 ├── web/                    # Astro Starlight site: landing + docs (user de/en, dev, plugin)
-├── src-tauri/              # Tauri backend (commands, sync engine, reminders)
+├── src-tauri/              # The desktop app around the host (window, tray, reminders)
 └── src/                    # React/TypeScript frontend
 ```
 

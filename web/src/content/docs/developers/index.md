@@ -13,10 +13,11 @@ backend, or a video-conferencing integration), read the
 
 ## The stack at a glance
 
-- **Backend / host:** Rust, packaged as a [Tauri 2](https://tauri.app)
-  application (`src-tauri`, crate name `aperio`). It owns the SQLite
-  database, the sync engine, the plugin host, and exposes everything to the
-  UI through Tauri commands.
+- **Backend / host:** Rust (`crates/aperio-host` over `crates/host-core`). It
+  owns the SQLite database, the sync engine and the plugin host, and answers
+  the UI's calls. On the desktop it is packaged in a
+  [Tauri 2](https://tauri.app) application (`src-tauri`, crate name `aperio`),
+  on the phone in a native module.
 - **Frontend:** React + TypeScript built with Vite (`src/`). It is a
   thin, accessible view layer — all persistence and provider logic live in
   the backend.

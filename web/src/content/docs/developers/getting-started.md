@@ -133,12 +133,13 @@ Pick the layer that matches your interest:
 | You want to work on… | Start in… |
 |---|---|
 | Domain types & traits shared by everything | `crates/cal-core` |
-| The host: Tauri commands, DB, sync, plugin host | `src-tauri/src` |
+| What the UI asks for, desktop and phone alike | `crates/aperio-host`, over `crates/host-core` |
+| The desktop app around it: window, tray, notifications, plugins | `src-tauri/src` |
 | The UI | `src/` (React/TS) |
 | A specific provider (Google, iCloud, …) | `crates/adapter-*` — see [Adapters](/developers/adapters/overview/) |
 | iCalendar text ↔ events (CalDAV, feeds, file import, Exchange's imported invitations) | `crates/ical-mapping` |
 | Windows zone ids ↔ tzdata (Exchange, Microsoft 365) | `crates/microsoft-zones` |
-| The sync engine (event log, CRDT-ish merge) | `crates/sync-core`, `crates/sync-engine`, `crates/host-core/src/event_log`, `src-tauri/src/event_log` (scheduler) |
+| The sync engine (event log, CRDT-ish merge) | `crates/sync-core`, `crates/sync-engine`, `crates/host-core/src/event_log` |
 | Writing a *new* provider as a plugin | the [Plugin Developer docs](/plugins/) |
 
 The [Architecture](/developers/architecture/) chapter explains how these pieces talk
