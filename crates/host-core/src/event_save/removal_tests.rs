@@ -3,6 +3,7 @@
 
 use cal_core::event_removal::RemovalReach;
 use cal_core::message::spoken::say;
+use cal_core::operation::OperationKind;
 use cal_core::question::{Answers, Step};
 use cal_core::EventRecurrence;
 
@@ -436,6 +437,23 @@ async fn a_shortened_series_that_waits_says_so() {
     let waits = shortened("tell", true).await;
     assert_ne!(told, quiet);
     assert!(waits.starts_with(&quiet) && waits != quiet, "{waits}");
+}
+
+/// It waits to be deleted as a whole already: that is not taken back by ending it.
+#[tokio::test]
+async fn a_series_that_is_going_is_not_shortened_instead() {
+    let office = Office::holding(&[mondays()], Provider::default());
+    office.store.operations.pause(ACC, true).unwrap();
+    for (day, take) in [
+        (None, ("sure", "yes")),
+        (Some(17), ("reach", "this_and_future")),
+    ] {
+        let (_, step) = office.remove(removal(day), &[take]).await;
+        done(step);
+    }
+    let listed = office.store.operations.list().unwrap().changes;
+    let kinds: Vec<_> = listed.iter().map(|change| change.kind).collect();
+    assert_eq!(kinds, [OperationKind::DeleteEvent]);
 }
 
 /// A deleted date that stands again once the series is written is named.
