@@ -7,7 +7,7 @@ import type { Task, TaskList } from '../api/types';
 import { CalendarStoreProvider } from '../state/CalendarStore';
 import { Facts, coreError } from '../testing/coreErrors';
 import { stored } from '../testing/settingsHost';
-import { isDone } from '../testing/taskActions';
+import { isDone, sectionSaved } from '../testing/taskActions';
 
 /**
  * Move/Copy's "new section" against the real store (decision 277): a section
@@ -41,6 +41,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 
 const LIST: TaskList = {
   id: 'L1',
+  account_id: 'acc-todoist',
   name: 'Haushalt',
   read_only: false,
   task_capabilities: { ...DEFAULT_TASK_CAPABILITIES, sections: true, manageable_sections: true },
@@ -56,11 +57,11 @@ vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => announce }));
 const BUSY = coreError(Facts.busy());
 const SAID_BUSY =
   'Der Anbieter ist gerade ausgelastet. Es wurde nichts geändert. Versuche es später noch einmal.';
-const EINKAUF = { id: 's1', list_id: 'L1', name: 'Einkauf', position: 0, color_label: null };
+const EINKAUF = { id: 's1', list_id: 'L1', name: 'Einkauf', order: 0, color_label: null };
 /** The section is made, and its list has it. */
 const made = () => {
   stored.sections = { L1: [EINKAUF] };
-  return Promise.resolve(EINKAUF);
+  return Promise.resolve(sectionSaved(EINKAUF, 'Abschnitt „Einkauf“ wurde angelegt.'));
 };
 const TASK = {
   id: 't1',
@@ -104,7 +105,7 @@ function create(name: string) {
 describe('MoveCopyDialog → a new section where none could be read', () => {
   it('offers and selects it, and says why the rest is missing', async () => {
     stored.unread = { L1: BUSY };
-    answers.create_section = [made];
+    answers.save_section = [made];
     const picker = await open();
     await waitFor(() =>
       expect(picker).toHaveAccessibleDescription(
@@ -118,7 +119,7 @@ describe('MoveCopyDialog → a new section where none could be read', () => {
   });
 
   it('takes a failed try away once the next one lands', async () => {
-    answers.create_section = [() => Promise.reject(BUSY), made];
+    answers.save_section = [() => Promise.reject(BUSY), made];
     const picker = await open();
     create('Einkauf');
     expect((await screen.findByRole('alert')).textContent).toBe(SAID_BUSY);
@@ -129,7 +130,7 @@ describe('MoveCopyDialog → a new section where none could be read', () => {
 });
 
 describe('MoveCopyDialog → another section of the same list', () => {
-  const GARTEN = { ...EINKAUF, id: 's2', name: 'Garten', position: 1 };
+  const GARTEN = { ...EINKAUF, id: 's2', name: 'Garten', order: 1 };
   const there = { ...TASK, section_id: 's1' } as Task;
   const press = () => fireEvent.click(screen.getByRole('button', { name: 'Verschieben' }));
   const moved = () => invokeMock.mock.calls.filter(([command]) => command === 'move_family');

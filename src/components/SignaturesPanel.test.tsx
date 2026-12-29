@@ -25,9 +25,23 @@ const THREE: Signature[] = [
   { id: 's3', name: 'Hinweis', body: 'Nur Klartext' },
 ];
 
+/** Presses the button that deletes one, and says yes. */
+async function deletes(button: HTMLElement) {
+  await act(async () => {
+    fireEvent.click(button);
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Bestätigen' }));
+  });
+}
+
 async function open(signatures: Signature[]) {
   stored.signatures = signatures;
-  const panel = render(<SignaturesPanel />);
+  const panel = render(
+    <div id="app-root">
+      <SignaturesPanel />
+    </div>,
+  );
   await waitFor(() => expect(screen.queryByText(/geladen|Lade/)).toBeNull());
   return panel;
 }
@@ -115,9 +129,7 @@ describe('SignaturesPanel', () => {
     fireEvent.keyDown(listbox, { key: 'ArrowDown' });
     const del = screen.getByRole('button', { name: 'Signatur löschen: Abteilung' });
     del.focus();
-    await act(async () => {
-      fireEvent.click(del);
-    });
+    await deletes(del);
     // The delete button unmounted with its pane; focus must not fall to
     // <body> (that drops a screen reader out of application mode).
     await waitFor(() => expect(document.activeElement).toBe(listbox));
@@ -131,16 +143,12 @@ describe('SignaturesPanel', () => {
     stored.refusal = { code: 'internal', message: 'locked' };
     const del = screen.getByRole('button', { name: 'Signatur löschen: Raum 12' });
     del.focus();
-    await act(async () => {
-      fireEvent.click(del);
-    });
+    await deletes(del);
     expect(screen.getByRole('alert').textContent).toBe('locked');
-    expect(document.activeElement).toBe(del);
+    await waitFor(() => expect(document.activeElement).toBe(del));
 
     // The next one that goes through takes the sentence away.
-    await act(async () => {
-      fireEvent.click(del);
-    });
+    await deletes(del);
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -161,9 +169,7 @@ describe('SignaturesPanel', () => {
     const { container } = await open([{ id: 's1', name: 'Einzige', body: 'x' }]);
     const del = screen.getByRole('button', { name: 'Signatur löschen: Einzige' });
     del.focus();
-    await act(async () => {
-      fireEvent.click(del);
-    });
+    await deletes(del);
     // The list is gone too (empty state) — the panel container is the home.
     expect(screen.queryByRole('listbox')).toBeNull();
     await waitFor(() =>

@@ -7,7 +7,7 @@ import type { Task, TaskList } from '../api/types';
 import { CalendarStoreProvider } from '../state/CalendarStore';
 import { Facts, coreError } from '../testing/coreErrors';
 import { stored } from '../testing/settingsHost';
-import { isDone, wentOut } from '../testing/taskActions';
+import { asksFirst, isDone, sectionSaved, SURE, wentOut } from '../testing/taskActions';
 import { storedSettings } from '../testing/settings';
 
 /**
@@ -45,6 +45,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 
 const LIST: TaskList = {
   id: 'L1',
+  account_id: 'acc-todoist',
   name: 'Haushalt',
   read_only: false,
   task_capabilities: { ...DEFAULT_TASK_CAPABILITIES, sections: true, manageable_sections: true },
@@ -78,15 +79,12 @@ vi.mock('../state/useTitleSuggestions', async () => {
 const BUSY = coreError(Facts.busy());
 const SAID_BUSY =
   'Der Anbieter ist gerade ausgelastet. Es wurde nichts geändert. Versuche es später noch einmal.';
-const EINKAUF = { id: 's1', list_id: 'L1', name: 'Einkauf', position: 0, color_label: null };
+const EINKAUF = { id: 's1', list_id: 'L1', name: 'Einkauf', order: 0, color_label: null };
 /** The section is made, and its list has it. */
 const made = () => {
   stored.sections = { L1: [EINKAUF] };
-  return Promise.resolve(EINKAUF);
+  return Promise.resolve(sectionSaved(EINKAUF, 'Abschnitt „Einkauf“ wurde angelegt.'));
 };
-/** A local write's failure: a section's colour never reaches a provider. */
-const LOCKED = { code: 'internal', message: 'database is locked' };
-
 const aTask = {
   id: 't1',
   list_id: 'L1',
@@ -132,12 +130,12 @@ describe('TaskDialog → a section written where none could be read', () => {
     // Todoist turns the first read away and the one after the create too:
     // the create landed, so the picker shows "Einkauf", as the save sends it.
     stored.unread = { L1: BUSY };
-    answers.create_section = [made];
+    answers.save_section = [made];
     const picker = await openNew();
     await addSection('Einkauf');
     await waitFor(() => expect(picker.value).toBe('s1'));
     expect(picker.selectedOptions[0]?.textContent).toBe('Einkauf');
-    expect(announce).toHaveBeenCalledWith('Abschnitt „Einkauf" wurde angelegt.');
+    expect(announce).toHaveBeenCalledWith('Abschnitt „Einkauf“ wurde angelegt.');
   });
 
   it("says the sections could not be read, and keeps the task's own section", async () => {
@@ -250,7 +248,7 @@ describe('TaskDialog → a section written where none could be read', () => {
   });
 
   it('takes a section failure away once the next try lands', async () => {
-    answers.create_section = [() => Promise.reject(BUSY), made];
+    answers.save_section = [() => Promise.reject(BUSY), made];
     const picker = await openNew();
     await addSection('Einkauf');
     expect((await screen.findByRole('alert')).textContent).toBe(SAID_BUSY);
@@ -260,30 +258,38 @@ describe('TaskDialog → a section written where none could be read', () => {
     expect(screen.queryByText(SAID_BUSY)).toBeNull();
   });
 
-  it('never says "nothing was changed" when the colour fails after the section landed', async () => {
-    // The section stands; only its colour — a local write, no provider's —
-    // did not follow. "Nothing was changed" would be false, and creating it
-    // again would make two.
-    answers.list_color_labels = [
-      () => Promise.resolve([{ id: 'red', name: 'Rot', color: '#ff0000', position: 0 }]),
-    ];
-    answers.create_section = [made];
-    answers.set_section_color = [() => Promise.reject(LOCKED)];
+  it('shows what came of only the half of it, and does not make it twice', async () => {
+    const half = 'Die Farbe wurde nicht gespeichert.';
+    stored.sections = { L1: [EINKAUF] };
+    answers.save_section = [() => Promise.resolve(sectionSaved(EINKAUF, half, 'partly'))];
     const picker = await openNew();
-    fireEvent.click(screen.getByRole('button', { name: '+ Abschnitt' }));
-    fireEvent.change(screen.getByLabelText('Name des neuen Abschnitts'), {
-      target: { value: 'Einkauf' },
-    });
-    const color = (await screen.findByLabelText('Abschnittsfarbe')) as HTMLSelectElement;
-    await waitFor(() => expect(color.querySelector('option[value="red"]')).not.toBeNull());
-    fireEvent.change(color, { target: { value: 'red' } });
-    const editor = screen.getByLabelText('Name des neuen Abschnitts').parentElement as HTMLElement;
-    fireEvent.click(within(editor).getByRole('button', { name: 'Anlegen' }));
+    await addSection('Einkauf');
     await waitFor(() => expect(picker.value).toBe('s1'));
-    expect((await screen.findByRole('alert')).textContent).toBe(
-      'Die Änderung ist nur zum Teil gespeichert: Sie brach beim Speichern der Farbe ab. Grund: in ' +
-        'Aperio ist ein Fehler aufgetreten (database is locked). Prüfe, was angekommen ist.',
-    );
+    expect((await screen.findByRole('alert')).textContent).toBe(half);
     expect(screen.queryByLabelText('Name des neuen Abschnitts')).toBeNull();
+  });
+
+  it('asks before a section goes, and keeps it where the answer is no', async () => {
+    stored.sections = { L1: [EINKAUF] };
+    const deleted = asksFirst(SURE, isDone('Abschnitt „Einkauf“ wurde gelöscht.'));
+    answers.delete_section = [(asked) => Promise.resolve(deleted(asked))];
+    const picker = await openNew();
+    await waitFor(() => expect(picker.querySelector('option[value="s1"]')).not.toBeNull());
+    fireEvent.change(picker, { target: { value: 's1' } });
+    const field = within(picker.closest('.form__field') as HTMLElement);
+    const press = async (name: string) => {
+      fireEvent.click(field.getByRole('button', { name: 'Löschen' }));
+      fireEvent.click(await screen.findByRole('button', { name }));
+    };
+    await press('Abbrechen');
+    await waitFor(() => expect(screen.queryByText('Wirklich löschen?')).toBeNull());
+    expect(picker.value).toBe('s1');
+    expect(wentOut(invokeMock.mock.calls, 'delete_section')).toEqual([]);
+
+    await press('Bestätigen');
+    await waitFor(() => expect(picker.value).toBe(''));
+    expect(wentOut(invokeMock.mock.calls, 'delete_section')).toHaveLength(1);
+    expect(announce).toHaveBeenCalledWith('Abschnitt „Einkauf“ wurde gelöscht.');
+    await waitFor(() => expect(document.activeElement).toBe(picker));
   });
 });

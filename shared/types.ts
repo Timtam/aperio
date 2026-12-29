@@ -279,7 +279,6 @@ export type { NewContact } from './generated/NewContact';
 export type { OnboardingReport } from './generated/OnboardingReport';
 export type { PlannedReminder } from './generated/PlannedReminder';
 export type { Redirect } from './generated/Redirect';
-export type { RenameOutcome } from './generated/RenameOutcome';
 export type { ResolutionChoice } from './generated/ResolutionChoice';
 export type { Rewritten } from './generated/Rewritten';
 export type { SearchFilters } from './generated/SearchFilters';
