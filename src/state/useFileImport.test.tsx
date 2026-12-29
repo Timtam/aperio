@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 
-import type { FileImport, ImportedEvent } from '../api/types';
+import { inFile, opened } from '../testing/fileImport';
 
 /**
  * Bringing a file in (DESIGN-file-import.md): the open dialog filters by the
@@ -10,196 +12,122 @@ import type { FileImport, ImportedEvent } from '../api/types';
  * bytes.
  */
 
-const answers = vi.hoisted(() => ({
-  read: null as unknown,
-  readFails: null as unknown,
-  replied: null as unknown,
-  replyFails: null as unknown,
+const h = vi.hoisted(() => ({
+  answer: null as unknown,
+  fails: null as unknown,
+  openDialog: vi.fn(),
+  openEventDialog: vi.fn(),
+  openFileImport: vi.fn(),
 }));
+const FORMATS = vi.hoisted(() => [
+  { name: 'iCalendar-Datei (.ics)', extensions: ['ics', 'ical'], mime_types: ['text/calendar'] },
+]);
 const invokeMock = vi.hoisted(() =>
-  vi.fn((command: string) => {
-    if (command === 'file_import_formats') {
-      return Promise.resolve([
-        {
-          plugin_id: 'com.aperio.cal-adapter-ical',
-          format_id: 'ics',
-          name: 'iCalendar-Datei (.ics)',
-          extensions: ['ics', 'ical'],
-          mime_types: ['text/calendar'],
-        },
-      ]);
-    }
-    if (command === 'read_import_file' || command === 'read_import_content') {
-      return answers.readFails ? Promise.reject(answers.readFails) : Promise.resolve(answers.read);
-    }
-    if (command === 'apply_invitation_replies') {
-      return answers.replyFails
-        ? Promise.reject(answers.replyFails)
-        : Promise.resolve(answers.replied);
-    }
-    return Promise.resolve([]);
+  vi.fn(async (command: string, _taken?: unknown): Promise<unknown> => {
+    if (command === 'file_import_formats') return FORMATS;
+    if (h.fails) throw h.fails;
+    return h.answer;
   }),
 );
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
-const openDialog = vi.hoisted(() => vi.fn());
-vi.mock('@tauri-apps/plugin-dialog', () => ({ open: openDialog }));
+vi.mock('@tauri-apps/plugin-dialog', () => ({ open: h.openDialog }));
 // Its own test covers the focus trace; here it would only write to the output.
-const traceFocus = vi.hoisted(() => vi.fn());
-vi.mock('../a11y/focusTrace', () => ({ traceFocus }));
-const openEventDialog = vi.fn();
-const openFileImport = vi.fn();
+vi.mock('../a11y/focusTrace', () => ({ traceFocus: () => {} }));
 vi.mock('./dialogStateContext', () => ({
-  useDialogState: () => ({ openEventDialog, openFileImport }),
+  useDialogState: () => ({ openEventDialog: h.openEventDialog, openFileImport: h.openFileImport }),
 }));
 
-afterEach(() => {
-  traceFocus.mockClear();
-  invokeMock.mockClear();
-  openDialog.mockReset();
-  openEventDialog.mockClear();
-  openFileImport.mockClear();
-  answers.read = null;
-  answers.readFails = null;
-  answers.replied = null;
-  answers.replyFails = null;
+import { IMPORT_MAX_BYTES } from '@aperio/shared';
+
+import { toBase64, useFileImport } from './useFileImport';
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.openDialog.mockResolvedValue('C:/Downloads/export.ics');
+  Object.assign(h, { answer: null, fails: null });
 });
 
-const event = (title: string, extra: Partial<ImportedEvent> = {}): ImportedEvent => ({
-  title,
-  start: '2026-11-18T13:00:00Z',
-  end: '2026-11-18T14:00:00Z',
-  all_day: false,
-  reminders: [],
-  attendees: [],
-  ...extra,
-});
-
-async function hook() {
-  const { useFileImport } = await import('./useFileImport');
-  return renderHook(() => useFileImport()).result.current;
-}
+const hook = () => renderHook(() => useFileImport()).result.current;
+const files = () =>
+  invokeMock.mock.calls.flatMap(([name, taken]) =>
+    name === 'open_calendar_file' ? [(taken as { file: unknown }).file] : [],
+  );
 
 describe('useFileImport', () => {
-  it('filters the open dialog by the plugins’ formats and opens the editor on one appointment', async () => {
-    openDialog.mockResolvedValue('C:\\Daten\\Einladung.ics');
-    answers.read = {
-      events: [event('Projektbesprechung', { organizer: 'erika@example.org', attendees: ['a@b.de'] })],
-      skipped: [{ kind: 'task', title: 'Geschenke besorgen' }],
-      replies: [],
-    } satisfies FileImport;
-    const { importFromDisk } = await hook();
-    await importFromDisk();
-    const options = openDialog.mock.calls[0][0];
-    expect(options.filters[0]).toEqual({ name: 'Kalenderdateien', extensions: ['ics', 'ical'] });
-    expect(invokeMock).toHaveBeenCalledWith('read_import_file', {
-      path: 'C:\\Daten\\Einladung.ics',
-    });
-    expect(openEventDialog).toHaveBeenCalledTimes(1);
-    const [, opened] = openEventDialog.mock.calls[0];
-    // The appointment as the file has it: the editor decides, per calendar,
-    // whether an invitation keeps its people (I6).
-    expect(opened.importFrom.title).toBe('Projektbesprechung');
-    expect(opened.importFrom.organizer).toBe('erika@example.org');
-    expect(opened.importFrom.attendees).toEqual(['a@b.de']);
-    expect(opened.importNote).toBe('Nicht übernommen: die Aufgabe „Geschenke besorgen“.');
-    expect(openFileImport).not.toHaveBeenCalled();
-    // Where focus goes from here is traced into the log (TODO: remove).
-    expect(traceFocus).toHaveBeenCalledWith('import', 3 * 60 * 1000);
+  it('offers the files the plugins read, and opens the editor on one appointment', async () => {
+    const chor = inFile('Chorprobe');
+    h.answer = opened([chor], 'Eine Aufgabe bleibt draußen.');
+    await hook().importFromDisk();
+    expect(h.openDialog.mock.calls[0][0].filters).toEqual([
+      { name: expect.any(String), extensions: ['ics', 'ical'] },
+      { name: 'iCalendar-Datei (.ics)', extensions: ['ics', 'ical'] },
+    ]);
+    expect(files()).toEqual([{ from: { path: 'C:/Downloads/export.ics' } }]);
+    const options = { importFrom: chor.event, importNote: 'Eine Aufgabe bleibt draußen.' };
+    expect(h.openEventDialog).toHaveBeenCalledWith(null, options);
+    expect(h.openFileImport).not.toHaveBeenCalled();
+    // Nothing to say is no note.
+    h.answer = { ...opened([chor], ''), said: [] };
+    await hook().importFromDisk();
+    expect(h.openEventDialog.mock.lastCall?.[1].importNote).toBeNull();
   });
 
-  it('lists several appointments, and a failure, in the import dialog', async () => {
-    openDialog.mockResolvedValue('/home/toni/export.ics');
-    answers.read = { events: [event('A'), event('B')], skipped: [], replies: [] };
-    const { importFromDisk } = await hook();
-    await importFromDisk();
-    expect(openFileImport).toHaveBeenCalledWith('export.ics', { read: answers.read });
-
-    answers.readFails = { code: 'invalid_input', message: 'the file holds no calendar' };
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await importFromDisk();
-    expect(openFileImport).toHaveBeenLastCalledWith('export.ics', {
-      failed: expect.objectContaining(answers.readFails),
-    });
-    warn.mockRestore();
+  it('lists several, and says what a file without one held', async () => {
+    const two = [inFile('Chorprobe'), inFile('Yoga')];
+    h.answer = opened(two, 'Zwei Termine.');
+    await hook().importFromDisk();
+    const several = { events: two, said: 'Zwei Termine.', inVain: false };
+    expect(h.openFileImport).toHaveBeenLastCalledWith(several);
+    h.answer = opened([], 'Kein Termin.', true);
+    await hook().importFromDisk();
+    const none = { events: [], said: 'Kein Termin.', inVain: true };
+    expect(h.openFileImport).toHaveBeenLastCalledWith(none);
+    expect(h.openEventDialog).not.toHaveBeenCalled();
   });
 
-  it('enters a reply file’s answers before the dialog says what became of them', async () => {
-    openDialog.mockResolvedValue('C:\\Mail\\Antwort.ics');
-    const reply = {
-      uid: 'jf-1@aperio',
-      address: 'lea@example.org',
-      status: 'accepted',
-    };
-    answers.read = { events: [], skipped: [], replies: [reply] };
-    answers.replied = [
-      { guest: 'lea@example.org', status: 'accepted', title: 'Jour fixe', result: { kind: 'at_provider' } },
-    ];
-    const { importFromDisk } = await hook();
-    await importFromDisk();
-    expect(invokeMock).toHaveBeenCalledWith('apply_invitation_replies', { replies: [reply] });
-    expect(openFileImport).toHaveBeenCalledWith('Antwort.ics', {
-      read: answers.read,
-      answered: answers.replied,
-    });
-
-    // Entering them failed: said, with the file still read.
-    answers.replyFails = { code: 'internal', message: 'database is locked' };
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await importFromDisk();
-    expect(openFileImport).toHaveBeenLastCalledWith('Antwort.ics', {
-      read: answers.read,
-      answerFailed: expect.objectContaining(answers.replyFails),
-    });
-    warn.mockRestore();
+  it('says why nothing came of it', async () => {
+    h.fails = { code: 'internal', message: 'locked' };
+    await hook().importFromDisk();
+    h.openDialog.mockRejectedValue(new Error('no picker'));
+    await hook().importFromDisk();
+    const said = h.openFileImport.mock.calls.map(([file]) => file);
+    expect(said).toEqual([
+      { events: [], said: expect.stringMatching(/locked/), inVain: true },
+      { events: [], said: expect.stringMatching(/no picker/), inVain: true },
+    ]);
   });
 
   it('does nothing when the open dialog is cancelled', async () => {
-    openDialog.mockResolvedValue(null);
-    const { importFromDisk } = await hook();
-    await importFromDisk();
-    expect(invokeMock).not.toHaveBeenCalledWith('read_import_file', expect.anything());
-    expect(openEventDialog).not.toHaveBeenCalled();
-    expect(openFileImport).not.toHaveBeenCalled();
+    h.openDialog.mockResolvedValue(null);
+    await hook().importFromDisk();
+    expect(files()).toEqual([]);
+    expect(h.openFileImport).not.toHaveBeenCalled();
   });
 
   it('reads a dropped file from its bytes', async () => {
-    answers.read = { events: [event('A'), event('B')], skipped: [], replies: [] };
-    const { importDropped } = await hook();
-    const file = new File(['BEGIN:VCALENDAR'], 'drop.ics', { type: 'text/calendar' });
-    await importDropped(file);
-    expect(invokeMock).toHaveBeenCalledWith('read_import_content', {
-      file_name: 'drop.ics',
-      content: btoa('BEGIN:VCALENDAR'),
-    });
-    expect(openFileImport).toHaveBeenCalledWith('drop.ics', { read: answers.read });
-    expect(traceFocus).toHaveBeenCalledWith('import', 3 * 60 * 1000);
+    h.answer = opened([inFile('Chorprobe')], '');
+    await hook().importDropped(new File(['BEGIN:VCALENDAR'], 'export.ics'));
+    expect(files()).toEqual([{ name: 'export.ics', from: { content: btoa('BEGIN:VCALENDAR') } }]);
+    expect(h.openEventDialog).toHaveBeenCalledTimes(1);
   });
 
   it('hands the host at most one byte past what an import reads', async () => {
-    const { IMPORT_MAX_BYTES } = await import('@aperio/shared');
-    answers.read = { events: [], skipped: [], replies: [] };
-    const { importDropped } = await hook();
-    const file = new File([new Uint8Array(IMPORT_MAX_BYTES + 4096)], 'film.ics');
-    await importDropped(file);
-    const call = invokeMock.mock.calls.find(([command]) => command === 'read_import_content');
-    const content = (call as unknown as [string, { content: string }])[1].content;
-    expect(atob(content).length).toBe(IMPORT_MAX_BYTES + 1);
+    h.answer = opened([], 'Zu groß.', true);
+    await hook().importDropped(new File([new Uint8Array(IMPORT_MAX_BYTES + 4096)], 'film.ics'));
+    const [{ from }] = files() as { from: { content: string } }[];
+    expect(atob(from.content).length).toBe(IMPORT_MAX_BYTES + 1);
   });
 
-  it('knows the host’s limit', async () => {
-    const { IMPORT_MAX_BYTES } = await import('@aperio/shared');
-    const { readFileSync } = await import('node:fs');
+  it('knows the host’s limit', () => {
     const host = readFileSync('crates/host-core/src/file_import.rs', 'utf8');
     const limit = /pub const MAX_IMPORT_BYTES: u64 = (\d+) \* (\d+) \* (\d+);/.exec(host);
-    expect(limit).not.toBeNull();
-    const [, a, b, c] = limit ?? [];
-    expect(Number(a) * Number(b) * Number(c)).toBe(IMPORT_MAX_BYTES);
+    const [a, b, c] = (limit ?? []).slice(1).map(Number);
+    expect(a * b * c).toBe(IMPORT_MAX_BYTES);
   });
 });
 
 describe('toBase64', () => {
-  it('encodes more bytes than one call may take', async () => {
-    const { toBase64 } = await import('./useFileImport');
+  it('encodes more bytes than one call may take', () => {
     const bytes = new Uint8Array(100_000).map((_, i) => i % 256);
     const decoded = Uint8Array.from(atob(toBase64(bytes)), (c) => c.charCodeAt(0));
     expect(decoded).toEqual(bytes);

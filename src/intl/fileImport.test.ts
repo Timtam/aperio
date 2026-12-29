@@ -136,7 +136,7 @@ describe('a list of events from a file', () => {
     expect(list.takeNews()).toBeNull();
     expect(chosen(list)).toEqual(['Kino']);
     expect(importRowText(inFile('Chorprobe'), 0, list.read(), t, 'de')).toMatch(
-      /^Chorprobe, .*teilweise/i,
+      /^Chorprobe, vielleicht nicht ganz/,
     );
   });
 
