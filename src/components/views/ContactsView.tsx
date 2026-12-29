@@ -28,7 +28,7 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import { PendingGlyph } from '../PendingGlyph';
 import { useAutoFocus } from '../../hooks/useAutoFocus';
 import { useDeferredLoading } from '../../hooks/useDeferredLoading';
-import type { Contact, ContactList } from '../../api/types';
+import type { Contact, ContactListRow } from '../../api/types';
 import { getContactListDisplayName } from '../../intl/contactList';
 import { useCalendarStore } from '../../state/calendarStoreContext';
 import { useContacts } from '../../state/useContacts';
@@ -70,8 +70,8 @@ export function ContactsView() {
   const { contacts, loading, contactListById } = useContacts();
   const { openContactDialog, dataVersion, invalidateData } = useDialogState();
   const announce = useAnnouncer();
-  // Contact sync scheduler bridge. Sets up the
-  // `contacts-synced` event listener that re-drives `useContacts`
+  // Contact sync bridge. Listens for the host's
+  // `contacts_synced`, which re-drives `useContacts`
   // after every periodic / manual / app-start pass, and exposes
   // the trigger function for the Refresh button below.
   const { status: syncStatus, triggering, triggerSync } = useContactSync();
@@ -649,7 +649,7 @@ type Entry =
 
 function buildEntries(
   contacts: Contact[],
-  contactLists: ContactList[],
+  contactLists: ContactListRow[],
   t: (key: string, values?: Record<string, unknown>) => string,
 ): { entries: Entry[]; flatContacts: Contact[] } {
   // Group contacts by list_id. The hook already sorts the global
@@ -716,7 +716,7 @@ function buildEntries(
 
 function buildAriaLabel(
   c: Contact,
-  list: ContactList | undefined,
+  list: ContactListRow | undefined,
   t: (key: string, values?: Record<string, unknown>) => string,
 ): string {
   // Stack: name → org → primary email → list → a change that waits. Each is

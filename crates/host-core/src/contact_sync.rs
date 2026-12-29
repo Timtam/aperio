@@ -63,12 +63,13 @@ pub fn include_read_only_on_sync(db: &SharedConn) -> bool {
 }
 
 /// Host-supplied sink for the "a contact-sync pass finished" broadcast. The
-/// core calls this at the end of every pass instead of touching any UI layer.
+/// core calls this at the end of every pass instead of touching any UI layer;
+/// `aperio-host` tells its frontend (`HostEvent::ContactsSynced`).
 pub trait ContactSyncObserver: Send + Sync {
     fn contacts_synced(&self, payload: &ContactsSyncedPayload);
 }
 
-/// Frontend payload for the `contacts-synced` broadcast the core emits after a
+/// Frontend payload for the `contacts_synced` broadcast the core emits after a
 /// pass. The frontend uses `last_synced_at` to update the "Last synced at …"
 /// footer and to invalidate its SWR cache so a subsequent refetch picks up what
 /// the pass read. Which address book could not be read, the refresh errors say.

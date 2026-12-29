@@ -30,10 +30,12 @@ vi.mock('./dialogStateContext', () => ({
   useDialogState: () => ({ dataVersion: 0 }),
 }));
 vi.mock('./viewStateContext', () => ({
-  useViewState: () => ({ focusedCalendarId: null, showCancelledEvents: true }),
+  useViewState: () => ({ focusedCalendarId: null, storedShowCancelledEvents: stored.shown }),
 }));
 
 import { __resetEventsCacheForTests, useEvents } from './useEvents';
+
+const stored = vi.hoisted(() => ({ shown: true }));
 
 function event(id: string, start: string): CalendarEvent {
   return {
@@ -91,6 +93,27 @@ function renderLogged() {
   );
   return { ...hook, log };
 }
+
+it('reads again once the host shows the cancelled ones, or no longer does', async () => {
+  const { result, rerender, log } = renderLogged();
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  rerender({ range: WEEK_2 });
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(getEventsMock).toHaveBeenCalledTimes(4);
+  try {
+    stored.shown = false;
+    rerender({ range: WEEK_2 });
+    await waitFor(() => expect(getEventsMock).toHaveBeenCalledTimes(6));
+    // A week read before may show what is hidden now: it is read anew, not shown first.
+    const before = log.length;
+    rerender({ range: WEEK_1 });
+    expect(log[before]).toEqual({ loading: true, ids: [] });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(getEventsMock).toHaveBeenCalledTimes(8);
+  } finally {
+    stored.shown = true;
+  }
+});
 
 describe('useEvents key changes', () => {
   it('renders a warm range from the cache on the first render after paging', async () => {

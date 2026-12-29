@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render } from '@testing-library/react';
-import type { PendingLeft, PendingNews } from '@aperio/shared';
+import { hostTold, type PendingLeft, type PendingNews } from '@aperio/shared';
 
 import i18n from '../i18n';
 
@@ -8,7 +8,6 @@ import i18n from '../i18n';
  *  only while the window is in front. */
 
 const host = vi.hoisted(() => ({
-  changed: null as null | (() => void),
   news: [] as unknown[],
   asked: 0,
   left: { waiting: [], questions: [], failed: [], signIn: [], goesNow: false } as PendingLeft,
@@ -22,14 +21,6 @@ vi.mock('@tauri-apps/api/core', () => ({
     if (cmd !== 'pending_news') return null;
     host.asked += 1;
     return host.news.splice(0);
-  },
-}));
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: async (name: string, tell: () => void) => {
-    if (name === 'pending-changes') host.changed = tell;
-    return () => {
-      host.changed = null;
-    };
   },
 }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => host.announce }));
@@ -80,10 +71,10 @@ describe('the news of the changes that waited', () => {
     await pass(2_000);
     expect(host.announce).not.toHaveBeenCalled();
     host.news.push(news('landed', 'Milch'));
-    act(() => host.changed?.());
+    act(() => hostTold({ kind: 'pending_changes' }));
     await pass(1_000);
     host.news.push(news('landed', 'Brot'));
-    act(() => host.changed?.());
+    act(() => hostTold({ kind: 'pending_changes' }));
     await pass(1_000);
     expect(host.announce).not.toHaveBeenCalled();
     await pass(1_000);
@@ -119,7 +110,7 @@ describe('the news of the changes that waited', () => {
     host.news.push(news('refused', 'Milch'));
     const view = render(<PendingNewsListener />);
     await pass(2_000);
-    act(() => host.changed?.());
+    act(() => hostTold({ kind: 'pending_changes' }));
     await pass(2_000);
     // Not even asked: what was asked for counts as told.
     expect(host.asked).toBe(0);
@@ -128,10 +119,12 @@ describe('the news of the changes that waited', () => {
     await pass(2_000);
     expect(host.announce).toHaveBeenCalledTimes(1);
     view.unmount();
-    act(() => void window.dispatchEvent(new Event('focus')));
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+      hostTold({ kind: 'pending_changes' });
+    });
     await pass(2_000);
     expect(host.asked).toBe(1);
-    expect(host.changed).toBeNull();
   });
 });
 
@@ -140,7 +133,7 @@ describe('while Aperio is not in front', () => {
   const TITLE = 'Ausstehende Änderungen';
   const changes = async (left: Partial<PendingLeft>) => {
     host.left = { ...NOTHING, ...left };
-    act(() => host.changed?.());
+    act(() => hostTold({ kind: 'pending_changes' }));
     await pass(2_000);
   };
 

@@ -1,11 +1,10 @@
 //! Event log for the cross-device sync layer (DESIGN.md §19).
 //!
-//! The writer itself ([`EventLogWriter`]) now lives in the reusable
-//! `sync-engine` crate so the same engine serves desktop and mobile; it's
-//! re-exported here for the existing call sites. This module keeps the
-//! desktop-only `load_or_mint_device_id` helper (it reads `user_prefs` via the
-//! SQLite connection) plus the rest of the event-log machinery (applier,
-//! orchestrator, compactor, snapshot, scheduler, onboarding).
+//! The machinery itself — writer, applier, orchestrator, compactor, snapshot —
+//! lives in the `sync-engine` crate and is re-exported here. This module keeps
+//! what reads this database: the store the engine runs against, the hooks of a
+//! round, the onboarding and [`load_or_mint_device_id`]. When a round runs is
+//! the host's (`aperio-host`).
 
 pub mod desktop_hooks;
 pub mod desktop_store;
@@ -38,8 +37,6 @@ pub use onboarding::{
     DeviceSummary, OnboardingReport, OnboardingService, SyncPreview, PREF_DEVICE_NAME,
     PREF_ONBOARDED,
 };
-// `scheduler` is Tauri-bound (AppHandle + emit) and stays in src-tauri; its
-// re-exports live in the src-tauri `event_log` shim, not here.
 pub use sync_engine::{AperioSnapshotBody, SnapshotApplyOutcome, SnapshotBuilder};
 /// The compactor now lives in the reusable `sync-engine` crate; re-exported
 /// so existing `crate::event_log::{Compactor, …}` paths keep resolving.
@@ -66,9 +63,9 @@ use crate::user_prefs::UserPrefsRepo;
 ///
 /// Free-standing (not tied to the writer's construction) because the id is
 /// needed elsewhere too — the meta.json registrar, the snapshot generator, the
-/// sync scheduler — so every consumer reads the same single source of truth.
-/// It reads `user_prefs` via the SQLite connection, so it stays desktop-side;
-/// the platform-agnostic [`EventLogWriter`] takes the id as a parameter.
+/// rounds — so every consumer reads the same single source of truth. It reads
+/// `user_prefs` via the SQLite connection; the [`EventLogWriter`] takes the id
+/// as a parameter.
 ///
 /// On a write failure (only a SQLite I/O hiccup) we warn and continue with the
 /// in-memory id; the next app start re-mints, which is the right "device looked

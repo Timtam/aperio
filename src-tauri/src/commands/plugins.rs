@@ -22,37 +22,26 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use aperio_host::Host;
+use host_core::accounts::{AccountsRepo, AdapterKind};
+use host_core::db::{DbHandle, SharedConn};
+use host_core::registry::AdapterRegistry;
+use host_core::remote_plugins::{RemotePluginAnnouncement, RemotePluginsRepo};
+use host_core::user_prefs::{plugin_switched_off_key, UserPrefsRepo};
 use plugin_core::PluginManager;
 use serde::Serialize;
 use sync_core::{IdPayload, PluginPayload, SyncEvent};
+use sync_engine::EventLogWriter;
 use tauri::State;
 use tracing::warn;
 
 use super::{CommandError, CommandResult};
-use crate::accounts::{AccountsRepo, AdapterKind};
-use crate::db::DbHandle;
-use crate::event_log::EventLogWriter;
-use crate::registry::AdapterRegistry;
-use crate::reminders::SchedulerHandle;
-use crate::remote_plugins::RemotePluginsRepo;
-use crate::user_prefs::UserPrefsRepo;
 
 /// Newtype Tauri state carrying the resolved
 /// `<data_dir>/plugins/user/` path. Wrapped so the State
 /// lookup doesn't collide with other PathBuf state.
 #[derive(Clone)]
 pub struct UserPluginsDir(pub PathBuf);
-
-/// `user_prefs` key prefix carrying the disabled flag for each
-/// plugin. The full key is `plugin.disabled.<plugin_id>`; the
-/// value is the literal string `"true"` (any other value is
-/// treated as enabled).
-pub const PREF_PREFIX_PLUGIN_DISABLED: &str = "plugin.disabled.";
-
-/// Build the user_prefs key for a plugin's disabled flag.
-pub fn pref_key_for_disabled(plugin_id: &str) -> String {
-    format!("{PREF_PREFIX_PLUGIN_DISABLED}{plugin_id}")
-}
 
 /// Every [`AdapterKind`] whose accounts belong to a plugin — its own, plus any
 /// it ADOPTS from an adapter it superseded.
@@ -277,7 +266,7 @@ pub async fn set_plugin_enabled(
     db: State<'_, DbHandle>,
     registry: State<'_, Arc<AdapterRegistry>>,
     plugin_manager: State<'_, Arc<PluginManager>>,
-    scheduler: State<'_, SchedulerHandle>,
+    host: State<'_, Arc<Host>>,
     request: SetPluginEnabledRequest,
 ) -> CommandResult<()> {
     // Refuse to act on plugins the host doesn't actually have
@@ -318,7 +307,7 @@ pub async fn set_plugin_enabled(
     // 1) Persist first. If a later step fails, the user's
     //    intent is at least recorded and the next app start
     //    will honour it.
-    let key = pref_key_for_disabled(&request.plugin_id);
+    let key = plugin_switched_off_key(&request.plugin_id);
     let persist_result = if request.enabled {
         prefs.delete(&key)
     } else {
@@ -366,7 +355,7 @@ pub async fn set_plugin_enabled(
                 }
             }
             // Switched off, its accounts' reminders stop; on, they come back.
-            scheduler.accounts_changed();
+            host.accounts_changed();
         }
     }
 
@@ -466,7 +455,7 @@ pub async fn install_plugin_archive(
     plugin_manager: State<'_, Arc<PluginManager>>,
     user_plugins_dir: State<'_, UserPluginsDir>,
     event_log: State<'_, Arc<EventLogWriter>>,
-    scheduler: State<'_, SchedulerHandle>,
+    host: State<'_, Arc<Host>>,
     request: InstallPluginArchiveRequest,
 ) -> CommandResult<PluginInfo> {
     // Pre-flight: read the manifest WITHOUT extracting. Lets
@@ -499,7 +488,7 @@ pub async fn install_plugin_archive(
         try_unload_for_upgrade(&plugin_manager, &registry, &shared, &plugin_id).await?;
         // Its accounts are unregistered now: should the new version then
         // fail to land, their reminders must not keep ringing.
-        scheduler.accounts_changed();
+        host.accounts_changed();
     }
 
     // Safe to extract. install_archive wipes any stale
@@ -552,7 +541,7 @@ pub async fn install_plugin_archive(
         }
         // Back online (or a new version of the adapter): their reminders
         // are read again.
-        scheduler.accounts_changed();
+        host.accounts_changed();
     }
 
     // Build the PluginInfo from the just-loaded LoadedPlugin
@@ -654,7 +643,7 @@ pub async fn install_plugin_archive(
 async fn try_unload_for_upgrade(
     plugin_manager: &PluginManager,
     registry: &AdapterRegistry,
-    db: &crate::db::SharedConn,
+    db: &SharedConn,
     plugin_id: &str,
 ) -> CommandResult<()> {
     /// Maximum time we wait for in-flight calls to drain
@@ -874,9 +863,9 @@ pub async fn list_failed_plugins(
 pub async fn list_remote_plugins(
     db: State<'_, DbHandle>,
     plugin_manager: State<'_, Arc<PluginManager>>,
-) -> CommandResult<Vec<crate::remote_plugins::RemotePluginAnnouncement>> {
+) -> CommandResult<Vec<RemotePluginAnnouncement>> {
     let shared = db.shared();
-    let repo = crate::remote_plugins::RemotePluginsRepo::new(&shared);
+    let repo = RemotePluginsRepo::new(&shared);
     let all = repo.list().map_err(|err| CommandError {
         code: "internal",
         message: format!("list remote_plugins: {err}"),
@@ -917,7 +906,7 @@ pub async fn uninstall_plugin(
     plugin_manager: State<'_, Arc<PluginManager>>,
     user_plugins_dir: State<'_, UserPluginsDir>,
     event_log: State<'_, Arc<EventLogWriter>>,
-    scheduler: State<'_, SchedulerHandle>,
+    host: State<'_, Arc<Host>>,
     request: UninstallPluginRequest,
 ) -> CommandResult<()> {
     let plugin_id = request.plugin_id;
@@ -956,7 +945,7 @@ pub async fn uninstall_plugin(
     if plugin_manager.get_including_disabled(&plugin_id).is_some() {
         try_unload_for_upgrade(&plugin_manager, &registry, &shared, &plugin_id).await?;
         // Its accounts are unregistered: their reminders stop now.
-        scheduler.accounts_changed();
+        host.accounts_changed();
     }
 
     // 4) Scrub the plugin directory. Best-effort: if the dir
@@ -975,7 +964,7 @@ pub async fn uninstall_plugin(
     //    Deletion errors are non-fatal — the install path
     //    will overwrite the row if it ever exists again.
     let prefs = UserPrefsRepo::new(&shared);
-    let key = pref_key_for_disabled(&plugin_id);
+    let key = plugin_switched_off_key(&plugin_id);
     if let Err(err) = prefs.delete(&key) {
         warn!(
             plugin_id = %plugin_id,

@@ -7,7 +7,7 @@ pub(crate) mod accounts;
 mod contacts;
 mod device;
 mod events;
-mod invitations;
+pub(crate) mod invitations;
 mod labels;
 mod people;
 mod refresh;

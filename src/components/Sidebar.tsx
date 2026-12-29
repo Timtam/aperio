@@ -30,7 +30,6 @@ import {
   setContainerColorLabel,
   showContextMenu,
   taskFamily,
-  type ContainerKind,
   type ContextMenuItemRequest,
 } from '../api/client';
 import type { CalendarEvent, ColorLabel, Task } from '../api/types';
@@ -87,6 +86,7 @@ import {
   shownInNotice,
   tasksThere,
   writeErrorMessage,
+  type ContainerKind,
 } from '@aperio/shared';
 import type { AccountRefreshErrors } from '../api/types';
 

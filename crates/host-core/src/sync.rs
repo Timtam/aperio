@@ -1,13 +1,8 @@
-//! The sync assembly graph — shared by the desktop backend and the mobile
-//! UniFFI host.
-//!
-//! Both platforms stand up the SAME `sync-engine` components in the SAME order
-//! (device id → writer → store → applier → snapshot builder → compactor →
-//! onboarding → round hooks → orchestrator). [`build_orchestrator`] is that one
-//! construction path; the desktop and the mobile host each call it with their
-//! own injected [`SecretStore`] (OS keyring vs. the Keychain/Keystore bridge)
-//! and drive the returned orchestrator differently (the desktop `SyncScheduler`
-//! vs. the mobile JS-driven triggers).
+//! The sync assembly graph: device id → writer → store → applier → snapshot
+//! builder → compactor → onboarding → round hooks → orchestrator.
+//! [`build_orchestrator`] is the one construction path, called with the app's own
+//! [`SecretStore`] (OS keyring, or the Keychain/Keystore bridge). When a round
+//! runs is the host's (`aperio-host`) or, on a phone, JavaScript's.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -27,9 +22,7 @@ use crate::event_log::{
 };
 use crate::sound_assets::sounds_dir_under;
 
-/// The assembled sync stack. The caller wires the parts into its own surface:
-/// the desktop into Tauri State + the `SyncScheduler`; the mobile host into the
-/// `Host` object + the JS-driven trigger model.
+/// The assembled sync stack.
 pub struct SyncGraph {
     /// Runs a sync round (push + fetch + apply + compaction audit).
     pub orchestrator: Arc<SyncOrchestrator>,
@@ -66,8 +59,7 @@ pub fn build_orchestrator(
 ) -> SyncGraph {
     let device_id = load_or_mint_device_id(&db);
 
-    // The writer + a (future) scheduler share this Notify so a local mutation
-    // can kick a debounced round.
+    // The writer pings it, so a local mutation can bring a debounced round.
     let kick = Arc::new(Notify::new());
 
     let writer = EventLogWriter::spawn_with_kick(

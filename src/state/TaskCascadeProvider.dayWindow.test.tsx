@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render } from '@testing-library/react';
 import { createElement } from 'react';
-import { dayWindowWrites } from '@aperio/shared';
+import { dayWindowWrites, hostTold } from '@aperio/shared';
 
 import { getUserPref, setUserPref } from '../api/client';
 import { TaskCascadeProvider, type TaskCascadeContextValue } from './TaskCascadeProvider';
@@ -17,19 +17,9 @@ import { useTaskCascadeEnabled } from './taskCascadeContext';
  * same answer (`dayWindowEdit.phone.test.ts`).
  */
 
-const h = vi.hoisted(() => ({
-  prefsChanged: null as ((event: { payload: string[] }) => void) | null,
-}));
-
 vi.mock('../api/client', () => ({
   getUserPref: vi.fn(() => Promise.resolve(null)),
   setUserPref: vi.fn(() => Promise.resolve()),
-}));
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: (name: string, handler: (event: { payload: string[] }) => void) => {
-    if (name === 'user-prefs-changed') h.prefsChanged = handler;
-    return Promise.resolve(() => {});
-  },
 }));
 // The real door, watched: the provider must ask it and write its answer.
 vi.mock('@aperio/shared', async (importOriginal) => {
@@ -157,7 +147,7 @@ describe("the desktop's day-window write-back", () => {
     unmount = p.unmount;
     act(() => p.current().setDayWindow(600, 1440));
     await act(async () => {
-      h.prefsChanged?.({ payload: ['tasks.cascadeStatusCoupling'] });
+      hostTold({ kind: 'settings', of: ['tasks.cascadeStatusCoupling'] });
       await Promise.resolve();
     });
     // Neither the pick nor half of it: the store keeps what it held.

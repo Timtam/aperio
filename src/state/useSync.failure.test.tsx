@@ -1,21 +1,15 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { hostTold } from '@aperio/shared';
+
 import type * as Client from '../api/client';
 
-// The host rejects a command with `{ code, message }`, no `Error`. "Sync now"
-// showed that as "[object Object]" where every other sync sentence reads its
-// code.
+// A refusal of the host says what it was in its code, and "Sync now" reads that
+// like every other sync sentence.
 
 const syncNow = vi.fn<[], Promise<never>>();
-const heard = vi.hoisted(() => ({ status: (_: { payload: unknown }) => {} }));
 
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: (name: string, handler: (event: { payload: unknown }) => void) => {
-    if (name === 'sync-status') heard.status = handler;
-    return Promise.resolve(() => {});
-  },
-}));
 vi.mock('./dialogStateContext', () => ({
   useDialogState: () => ({
     mode: { kind: 'none' },
@@ -33,12 +27,14 @@ vi.mock('../api/client', async (original) => ({
 import i18n from '../i18n';
 import { useSync } from './useSync';
 
+const refusal = (code: string, message: string) => Object.assign(new Error(message), { code });
+
 describe('a manual sync that failed', () => {
   it.each([
     ['network', 'dialogs.settings.sync.errorNetwork'],
     ['already_running', 'dialogs.settings.sync.errorAlreadyRunning'],
   ])('says %s in words', async (code, key) => {
-    syncNow.mockRejectedValueOnce({ code, message: 'the host said so' });
+    syncNow.mockRejectedValueOnce(refusal(code, 'the host said so'));
     const { result } = renderHook(() => useSync());
     await act(() => result.current.triggerSync());
     expect(i18n.exists(key)).toBe(true);
@@ -49,13 +45,31 @@ describe('a manual sync that failed', () => {
   it('says what ended a round of its own in words too', () => {
     const { result } = renderHook(() => useSync());
     const error = 'authentication failed: host key mismatch for nas:22';
-    act(() => heard.status({ payload: { last_error_code: 'host_key_changed', error } }));
+    act(() =>
+      hostTold({
+        kind: 'sync_status',
+        of: {
+          configured: true,
+          in_flight: false,
+          last_synced_at: null,
+          interval_minutes: 5,
+          e2e_enabled: false,
+          schema_too_old: false,
+          min_app_version_required: null,
+          sustained_failure: false,
+          stale_device_since: null,
+          last_error_code: 'host_key_changed',
+          report: null,
+          error,
+        },
+      }),
+    );
     const key = 'dialogs.settings.sync.adapterSftpHostKeyMismatch';
     expect(result.current.lastError).toBe(i18n.t(key as never));
   });
 
   it("keeps the host's own words for what has no sentence", async () => {
-    syncNow.mockRejectedValueOnce({ code: 'protocol', message: 'json: line 3' });
+    syncNow.mockRejectedValueOnce(refusal('protocol', 'json: line 3'));
     const { result } = renderHook(() => useSync());
     await act(() => result.current.triggerSync());
     expect(result.current.lastError).toBe('json: line 3');

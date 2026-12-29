@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { listen } from '@tauri-apps/api/event';
+import { onHostEvent } from '@aperio/shared';
 
 /**
  * One signal for "the day markers moved", from either direction.
@@ -64,22 +64,9 @@ export function subscribeDayMarkersChanged(listener: Listener): () => void {
   };
 }
 
-// The backend half, subscribed once for the whole app rather than per hook:
-// several views can be mounted at once and they would otherwise each hold
-// their own Tauri listener for the same event.
-let backendWired = false;
-
-function wireBackendOnce(): void {
-  if (backendWired) return;
-  backendWired = true;
-  void listen('day-markers-changed', () => {
-    notifyDayMarkersChanged();
-  }).catch(() => {
-    // No Tauri host (tests, a browser preview). Local writes still notify;
-    // only the cross-device half is missing, and there are no other devices.
-    backendWired = false;
-  });
-}
+// What came from another device, heard once for the whole app: a burst here
+// holds it back like a local write.
+onHostEvent('day_markers', notifyDayMarkersChanged);
 
 /**
  * Re-read whenever the day markers move, locally or from another device.
@@ -91,8 +78,5 @@ export function useDayMarkersChanged(onChanged: () => void): void {
   const handlerRef = useRef(onChanged);
   handlerRef.current = onChanged;
 
-  useEffect(() => {
-    wireBackendOnce();
-    return subscribeDayMarkersChanged(() => handlerRef.current());
-  }, []);
+  useEffect(() => subscribeDayMarkersChanged(() => handlerRef.current()), []);
 }

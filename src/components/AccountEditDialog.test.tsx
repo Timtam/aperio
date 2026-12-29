@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import type { Account } from '../api/types';
+import type { AccountRow } from '../api/types';
 
 const invokeMock = vi.hoisted(() =>
   vi.fn((cmd: string) => {
@@ -63,12 +63,12 @@ vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
 import { AccountEditDialog } from './AccountEditDialog';
 import { Facts, coreError } from '../testing/coreErrors';
 
-const ACCOUNT: Account = {
+const ACCOUNT: AccountRow = {
   id: 'acc-1',
   display_name: 'Mein CalDAV',
   adapter_kind: 'caldav',
   config_json: '{"server_url":"https://dav.example.org","username":"toni"}',
-} as unknown as Account;
+} as unknown as AccountRow;
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -100,7 +100,7 @@ describe('AccountEditDialog', () => {
     // localized.
     expect(invokeMock).toHaveBeenCalledWith(
       'account_form_spec',
-      expect.objectContaining({ adapterKind: 'caldav', lang: 'de' }),
+      expect.objectContaining({ adapter_kind: 'caldav', lang: 'de' }),
     );
   });
 

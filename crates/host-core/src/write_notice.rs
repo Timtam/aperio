@@ -27,8 +27,9 @@ pub trait WriteNotice: Send + Sync {
     /// Accounts came, went or were changed: what is known of their containers is
     /// read again, and a reminder of an account that is gone does not ring.
     fn accounts_changed(&self);
-    /// Settings came from another device. Any may say when something rings.
-    fn settings_changed(&self);
+    /// What decides when something rings is another: settings came from another
+    /// device, or an event got private reminders. What was planned is planned anew.
+    fn reminders_changed(&self);
 }
 
 /// The notice of a host whose own scheduling follows every write by itself.
@@ -42,5 +43,5 @@ impl WriteNotice for NoNotice {
     fn contacts_changed(&self) {}
     fn changed(&self) {}
     fn accounts_changed(&self) {}
-    fn settings_changed(&self) {}
+    fn reminders_changed(&self) {}
 }

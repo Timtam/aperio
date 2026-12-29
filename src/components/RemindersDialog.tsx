@@ -7,7 +7,12 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { readErrorMessage, reminderTapData, reminderTapOf } from '@aperio/shared';
+import {
+  readErrorMessage,
+  reminderTapData,
+  reminderTapOf,
+  type UpcomingReminder,
+} from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import {
@@ -16,7 +21,6 @@ import {
   getTaskById,
   getTasks,
   listUpcomingReminders,
-  type UpcomingReminder,
 } from '../api/client';
 import { useDateFormat } from '../intl/dateFormat';
 import { useCalendarStore } from '../state/calendarStoreContext';

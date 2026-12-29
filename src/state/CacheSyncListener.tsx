@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { listen } from '@tauri-apps/api/event';
-import { isProviderBusy } from '@aperio/shared';
+import { isProviderBusy, onHostEvent } from '@aperio/shared';
 
 import { getCacheRefreshStatus } from '../api/client';
 import { useCalendarStore } from './calendarStoreContext';
@@ -8,12 +7,12 @@ import { registerDataReloadSink } from './dataReloadBus';
 import { useDialogState } from './dialogStateContext';
 
 /**
- * Bridges the backend `cache-updated` push (CACHE-1/2 stale-while-
- * revalidate) to the frontend's data layer.
+ * Bridges the host's `cache_updated` (CACHE-1/2 stale-while-revalidate) to the
+ * frontend's data layer.
  *
  * When the host serves an external read from its snapshot cache it kicks
  * a background refresh; once that lands it writes the fresh data and
- * emits `cache-updated` with the affected `scope`. We coalesce a burst
+ * tells `cache_updated` with the affected `scope`. We coalesce a burst
  * (app start warms many containers at once) and then, per scope:
  *
  *   - item scopes (`events` / `tasks` / `contacts`) → bump `dataVersion`
@@ -33,7 +32,7 @@ import { useDialogState } from './dialogStateContext';
  * over seconds, which used to defeat a fixed trailing debounce and turn
  * one pass into MANY full refetch waves (each re-exposing whatever
  * intermediate cache state existed — the app-start day-count
- * oscillation). The listener therefore tracks `cache-refresh-status`:
+ * oscillation). The listener therefore tracks `cache_refresh`:
  * while a pass is in flight, flushes are throttled to one per
  * [`PASS_THROTTLE_MS`]; the pass-end status flushes immediately, so the
  * settled state paints exactly once. A hung pass can't starve the UI —
@@ -46,17 +45,7 @@ import { useDialogState } from './dialogStateContext';
  *
  * Renders nothing.
  */
-interface CacheUpdatedPayload {
-  scope: string;
-  account_id: string;
-  container_id: string;
-}
-
-interface CacheRefreshStatusPayload {
-  refreshing: boolean;
-}
-
-/** Coalesce window for a burst of cache-updated events (no pass running). */
+/** Coalesce window for a burst of `cache_updated` events (no pass running). */
 const COALESCE_MS = 250;
 
 /** Max flush cadence while a backend warm pass is in flight. */
@@ -73,7 +62,7 @@ export function CacheSyncListener(): null {
     loadSections,
   } = useCalendarStore();
 
-  // Keep the latest callbacks in a ref so the listen() effect can stay
+  // Keep the latest callbacks in a ref so the listening effect can stay
   // mounted once for the app's lifetime without re-subscribing.
   const handlers = useRef({
     invalidateData,
@@ -95,7 +84,6 @@ export function CacheSyncListener(): null {
   };
 
   useEffect(() => {
-    const unlistens: Array<() => void> = [];
     let timer: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
     let refreshing = false;
@@ -173,22 +161,15 @@ export function CacheSyncListener(): null {
       flush();
     });
 
-    listen<CacheUpdatedPayload>('cache-updated', (event) => {
-      pending.add(event.payload.scope);
-      if (event.payload.scope === 'sections') sectionLists.add(event.payload.container_id);
+    const dataUnheard = onHostEvent('cache_updated', (updated) => {
+      pending.add(updated.scope);
+      if (updated.scope === 'sections') sectionLists.add(updated.container_id);
       schedule();
-    })
-      .then((fn) => {
-        if (disposed) fn();
-        else unlistens.push(fn);
-      })
-      .catch((err) => {
-        console.warn('cache-updated listen failed', err);
-      });
+    });
 
-    listen<CacheRefreshStatusPayload>('cache-refresh-status', (event) => {
+    const passUnheard = onHostEvent('cache_refresh', (status) => {
       const was = refreshing;
-      refreshing = event.payload.refreshing;
+      refreshing = status.refreshing;
       if (was && !refreshing) {
         // Pass end: paint the settled state NOW instead of waiting out a
         // long throttle window armed mid-pass. Every list whose read met a
@@ -207,20 +188,14 @@ export function CacheSyncListener(): null {
         timer = undefined;
         flush();
       }
-    })
-      .then((fn) => {
-        if (disposed) fn();
-        else unlistens.push(fn);
-      })
-      .catch((err) => {
-        console.warn('cache-refresh-status listen failed', err);
-      });
+    });
 
     return () => {
       disposed = true;
       registerDataReloadSink(null);
       if (timer) clearTimeout(timer);
-      unlistens.forEach((fn) => fn());
+      dataUnheard();
+      passUnheard();
     };
   }, []);
 

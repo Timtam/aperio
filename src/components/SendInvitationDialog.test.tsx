@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+import type { InvitationToSend } from '@aperio/shared';
+
 import type { Calendar, CalendarEvent } from '../api/types';
 import { Facts, coreError } from '../testing/coreErrors';
 
@@ -121,7 +123,7 @@ async function open(offer: 'invite' | 'update' | 'menu' = 'invite') {
 const sendButton = () => screen.getByRole('button', { name: /^verschicken$|^send$/i });
 const sentWith = () =>
   invokeMock.mock.calls.filter((call) => call[0] === 'send_invitation_mail').pop()?.[1] as
-    | { replyTo: string; subject: string; event: CalendarEvent }
+    | { replyTo: string; subject: string; mail: InvitationToSend }
     | undefined;
 
 describe('SendInvitationDialog → mails of their own (Toni, 2026-11-29)', () => {
@@ -216,11 +218,7 @@ describe('SendInvitationDialog → mails of their own (Toni, 2026-11-29)', () =>
     await waitFor(() => expect(field.value).toBe('me@example.com'));
     fireEvent.click(screen.getByRole('button', { name: 'Absage verschicken' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    const sent = sentWith() as unknown as {
-      event: CalendarEvent;
-      cancel: boolean;
-      occurrence: { slot: string; row: CalendarEvent };
-    };
+    const sent = sentWith()!.mail;
     expect(sent.cancel).toBe(true);
     expect(sent.event.id).toBe(MEETING.id);
     expect(sent.occurrence).toEqual({ slot: '2026-12-21T09:00:00Z', row });
@@ -269,11 +267,10 @@ describe('SendInvitationDialog → the rest of a series invited by file (2026-11
       ),
     );
     const planned = invokeMock.mock.calls.find((call) => call[0] === 'invitation_mail_plan')?.[1] as {
-      cancel: boolean;
-      gone: CalendarEvent[];
+      mail: InvitationToSend;
     };
-    expect(planned.cancel).toBe(true);
-    expect(planned.gone).toEqual(gone);
+    expect(planned.mail.cancel).toBe(true);
+    expect(planned.mail.gone).toEqual(gone);
     const field = (await screen.findByRole('combobox', { name: /antworten an/i })) as HTMLInputElement;
     await waitFor(() => expect(field.value).toBe('me@example.com'));
     // The first press names them, and the button as it is called; the
@@ -284,7 +281,7 @@ describe('SendInvitationDialog → the rest of a series invited by file (2026-11
     expect(sentWith()).toBeUndefined();
     fireEvent.click(screen.getByRole('button', { name: 'Absage verschicken' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect((sentWith() as unknown as { gone: CalendarEvent[] }).gone).toEqual(gone);
+    expect(sentWith()?.mail.gone).toEqual(gone);
     expect(said.at(-1)).toMatch(
       /^Die Absage ist an dein Mailprogramm übergeben\. An carl@example\.org, für den Termin am 21\. Dezember 2026 um \d{2}:00: Die Absage ist an dein Mailprogramm übergeben\.$/,
     );
@@ -404,9 +401,9 @@ describe('SendInvitationDialog → the rest of a series invited by file (2026-11
     await waitFor(() => expect(field.value).toBe('me@example.com'));
     fireEvent.click(screen.getByRole('button', { name: 'Absage verschicken' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    const sent = sentWith() as unknown as { event: CalendarEvent; occurrence: { row: CalendarEvent } };
+    const sent = sentWith()!.mail;
     expect(sent.event.id).toBe(MEETING.id);
-    expect(sent.occurrence.row.attendees).toEqual(['bo@example.org']);
+    expect(sent.occurrence?.row.attendees).toEqual(['bo@example.org']);
   });
 });
 
@@ -436,11 +433,7 @@ describe('SendInvitationDialog', () => {
     await waitFor(() => expect(field.value).toBe('me@example.com'));
     fireEvent.click(screen.getByRole('button', { name: 'Absage verschicken' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    const sent = sentWith() as unknown as {
-      event: CalendarEvent;
-      to: string[];
-      cancel: boolean;
-    };
+    const sent = sentWith()!.mail;
     expect(sent.cancel).toBe(true);
     expect(sent.to).toEqual(['bo@example.org']);
     // Not looked up as its series: a deleted meeting cannot be read again.
@@ -482,7 +475,7 @@ describe('SendInvitationDialog', () => {
     await waitFor(() => expect(field.value).toBe('me@example.com'));
     fireEvent.click(sendButton());
     await waitFor(() => expect(sentWith()).toBeTruthy());
-    expect(sentWith()?.event.attendees).toEqual(['Ana <ana@example.org>', 'carl@example.org']);
+    expect(sentWith()?.mail.event.attendees).toEqual(['Ana <ana@example.org>', 'carl@example.org']);
     expect(invokeMock.mock.calls.some((call) => call[0] === 'get_event_by_id')).toBe(false);
   });
 
@@ -494,7 +487,7 @@ describe('SendInvitationDialog', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(sentWith()?.replyTo).toBe('me@example.com');
     expect(sentWith()?.subject).toBe('Planning');
-    expect(sentWith()?.event.ical_uid).toBe('plan-1@aperio');
+    expect(sentWith()?.mail.event.ical_uid).toBe('plan-1@aperio');
     expect(said).toContain('Die Einladung ist an dein Mailprogramm übergeben.');
     // Offered again next time, on every device.
     expect(JSON.parse(prefs['invitations.replyAddresses'])).toEqual(['me@example.com']);

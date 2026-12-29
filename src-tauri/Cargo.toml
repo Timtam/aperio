@@ -60,11 +60,11 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 tracing-appender.workspace = true
 
-# `zones` on: the world zone list's offsets are a command here
-# (src/commands/time_zones.rs), and so is the tzdata release the desktop
-# compares with its WebAssembly door's at startup (decision 104a); this
-# binary links the zones already through host-core.
-cal-core = { workspace = true, features = ["zones"] }
+# The host: the database, the accounts, the pending changes and the sync, asked
+# by name. The crates below it are for what the desktop still does itself:
+# reminders, plugins, the sign-ins that open a browser.
+aperio-host.workspace = true
+cal-core.workspace = true
 adapter-local.workspace = true
 host-core.workspace = true
 sync-core.workspace = true
@@ -95,7 +95,6 @@ plugin-core.workspace = true
 # them into `target/<profile>/plugins/bundled/<id>/` so
 # `cargo run -p aperio` can find them at startup.
 
-base64 = "0.22"
 # Custom notification-sound playback (§14.4). The notification plugin
 # can only play NAMED system sounds, so we decode + play user-imported
 # files ourselves on a dedicated audio thread. `symphonia-all` gives
@@ -135,13 +134,8 @@ tauri-winrt-notification = "0.7"
 
 [dev-dependencies]
 tempfile = "3"
-tokio = { workspace = true }
-# Lets the event-log applier's tests reuse the LocalAdapter's
-# in-memory migrated SQLite without duplicating the schema replay.
-adapter-local = { workspace = true, features = ["test-support"] }
-# The in-memory test doubles (FakeSecrets) for the applier tests —
-# they run against the real DesktopSyncStore but must not touch the OS
-# keychain. test-support only activates for the test build.
+# FakeSecrets for the scheduler tests (`reminders.rs`), which must not touch the
+# keychain of the system. test-support only activates for the test build.
 sync-engine = { workspace = true, features = ["test-support"] }
 # The scheduler tests' adapter double (`reminders.rs`, written_containers).
 async-trait.workspace = true

@@ -30,7 +30,7 @@ import { useViewState } from './viewStateContext';
  *
  *   `dataVersion` is the global "data may have changed" counter (bumped
  *   after every dialog close, explicit `invalidateData()`, and each
- *   background `cache-updated`). It's an effect *dependency*, so a bump
+ *   background `cache_updated`). It's an effect *dependency*, so a bump
  *   triggers a revalidation — but the cached entry is KEPT and served as
  *   stale meanwhile, so the view never blanks or shrinks to a partial
  *   set while the refetch runs. The authoritative swap below overwrites
@@ -69,12 +69,10 @@ const eventsCache = new Map<CacheKey, CalendarEvent[]>();
  */
 const perCalendarCache = new Map<string, CalendarEvent[]>();
 
-function perCalendarKey(id: string, startIso: string, endIso: string): string {
-  return `${id}|${startIso}|${endIso}`;
-}
-
-function cacheKey(idsKey: string, startIso: string, endIso: string): CacheKey {
-  return `${idsKey}|${startIso}|${endIso}`;
+/** What was read of these calendars. `readKey` names the range, and whether the
+ *  cancelled events of it came along. */
+function cacheKey(idsKey: string, readKey: string): CacheKey {
+  return `${idsKey}|${readKey}`;
 }
 
 function cacheGet(key: CacheKey): CalendarEvent[] | undefined {
@@ -106,7 +104,7 @@ export function useEvents(range: { start: Date; end: Date }) {
   const { selectedCalendarIds, calendars, calendarsLoading } =
     useCalendarStore();
   const { dataVersion } = useDialogState();
-  const { focusedCalendarId, showCancelledEvents } = useViewState();
+  const { focusedCalendarId, storedShowCancelledEvents } = useViewState();
 
   // Stabilise the range to ISO strings so we only re-fetch when the
   // boundary actually moves, not on every render that re-creates a Date.
@@ -126,7 +124,10 @@ export function useEvents(range: { start: Date; end: Date }) {
     () => [...effectiveIds].sort().join(' '),
     [effectiveIds],
   );
-  const key = cacheKey(idsKey, startIso, endIso);
+  // The host leaves the cancelled ones out where they are not to be shown: what was read
+  // before the setting changed is not what it says now.
+  const readKey = `${startIso}|${endIso}|${storedShowCancelledEvents}`;
+  const key = cacheKey(idsKey, readKey);
 
   // The state is TAGGED with the key it describes, and a render whose key
   // differs derives its value from the cache right here instead of showing
@@ -206,7 +207,7 @@ export function useEvents(range: { start: Date; end: Date }) {
     const rangeEnd = new Date(endIso);
     const perCalendar = new Map<string, CalendarEvent[]>();
     ids.forEach((id) => {
-      const prev = perCalendarCache.get(perCalendarKey(id, startIso, endIso));
+      const prev = perCalendarCache.get(cacheKey(id, readKey));
       if (prev) perCalendar.set(id, prev);
     });
     let remaining = ids.length;
@@ -230,7 +231,7 @@ export function useEvents(range: { start: Date; end: Date }) {
       });
 
     ids.forEach((id) => {
-      const ckey = perCalendarKey(id, startIso, endIso);
+      const ckey = cacheKey(id, readKey);
       getEvents({ calendar_id: id, start: startIso, end: endIso })
         .then(
           (batch) => {
@@ -304,15 +305,5 @@ export function useEvents(range: { start: Date; end: Date }) {
     return map;
   }, [calendars]);
 
-  // Cancelled events are cached raw; the show-cancelled toggle filters them at
-  // read time so flipping it re-filters instantly without a refetch. (Reminders
-  // for cancelled events are suppressed separately, core-side, regardless.)
-  const events = current.events;
-  const visibleEvents = useMemo(
-    () =>
-      showCancelledEvents ? events : events.filter((e) => !e.cancelled),
-    [events, showCancelledEvents],
-  );
-
-  return { events: visibleEvents, loading: current.loading, calendarById };
+  return { events: current.events, loading: current.loading, calendarById };
 }

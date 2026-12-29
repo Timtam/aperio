@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, waitFor } from '@testing-library/react';
 
+import { hostTold } from '@aperio/shared';
+
 /**
- * The warm pass names each list whose sections it changed (`cache-updated`,
+ * The warm pass names each list whose sections it changed (`cache_updated`,
  * scope `sections`). A list a view already read, or tried to and was told
  * of a wait, is read again, so what a wait served from the cache, or the
  * wait itself, does not stay for the session; a list no view asked for
@@ -14,16 +16,9 @@ import { render, waitFor } from '@testing-library/react';
 const BUSY = vi.hoisted(() => new Error('busy'));
 
 const state = vi.hoisted(() => ({
-  listeners: {} as Record<string, (event: { payload: unknown }) => void>,
   loadSections: vi.fn(async () => []),
 }));
 
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: async (name: string, handler: (event: { payload: unknown }) => void) => {
-    state.listeners[name] = handler;
-    return () => {};
-  },
-}));
 vi.mock('@aperio/shared', async (original) => ({
   ...(await original<object>()),
   isProviderBusy: (err: unknown) => err === BUSY,
@@ -50,10 +45,11 @@ import { CacheSyncListener } from './CacheSyncListener';
 describe('CacheSyncListener and sections', () => {
   it('reads again the sections a view read, when the warm pass changed them', async () => {
     render(<CacheSyncListener />);
-    await waitFor(() => expect(state.listeners['cache-updated']).toBeDefined());
-    const updated = state.listeners['cache-updated']!;
     for (const list of ['L1', 'L2', 'L9']) {
-      updated({ payload: { scope: 'sections', account_id: 'acc', container_id: list } });
+      hostTold({
+        kind: 'cache_updated',
+        of: { scope: 'sections', account_id: 'acc', container_id: list },
+      });
     }
     await waitFor(() => expect(state.loadSections).toHaveBeenCalledTimes(2));
     expect(state.loadSections.mock.calls).toEqual([['L1'], ['L2']]);
@@ -62,11 +58,20 @@ describe('CacheSyncListener and sections', () => {
   it('reads again a list whose read met a busy provider at the end of every pass', async () => {
     state.loadSections.mockClear();
     render(<CacheSyncListener />);
-    await waitFor(() => expect(state.listeners['cache-refresh-status']).toBeDefined());
-    const status = state.listeners['cache-refresh-status']!;
-    status({ payload: { refreshing: true } });
+    const pass = (refreshing: boolean) =>
+      hostTold({
+        kind: 'cache_refresh',
+        of: {
+          refreshing,
+          last_refreshed_at: null,
+          total_targets: null,
+          fetched_targets: null,
+          outcome: null,
+        },
+      });
+    pass(true);
     expect(state.loadSections).not.toHaveBeenCalled();
-    status({ payload: { refreshing: false } });
+    pass(false);
     expect(state.loadSections.mock.calls).toEqual([['L2']]);
   });
 });

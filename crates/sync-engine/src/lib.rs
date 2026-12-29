@@ -127,8 +127,6 @@ mod interval_tests {
 }
 
 // ─────────────────────────── round report / status ─────────────────────────
-// Moved verbatim from src-tauri/src/event_log/orchestrator.rs so both the
-// desktop app and the engine share one definition.
 
 /// Result of one `sync_now()` invocation. Surfaced to the UI so the user can
 /// see "12 events applied" or "no new changes".
@@ -156,8 +154,8 @@ pub struct SyncRoundReport {
     pub fetch_failures: usize,
     /// Field-level conflicts recorded this round (DESIGN.md §19.3).
     pub conflicts: usize,
-    /// `user_prefs` keys this round wrote, de-duplicated. The desktop turns a
-    /// non-empty list into a `user-prefs-changed` event so the running app
+    /// `user_prefs` keys this round wrote, de-duplicated. The host tells of a
+    /// non-empty list (`HostEvent::Settings`), so the running app
     /// re-reads exactly those settings instead of showing a value another
     /// device already changed until the next launch.
     pub settings_keys: Vec<String>,
@@ -180,11 +178,11 @@ pub struct SyncStatus {
     pub e2e_enabled: bool,
     pub schema_too_old: bool,
     pub min_app_version_required: Option<String>,
-    /// Decorated by the scheduler (the engine defaults it to `false`).
+    /// Decorated by the host (the engine defaults it to `false`).
     #[serde(default)]
     pub sustained_failure: bool,
     pub stale_device_since: Option<String>,
-    /// Decorated by the scheduler; matches `sync_core::SyncError::code`.
+    /// Decorated by the host; matches `sync_core::SyncError::code`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error_code: Option<String>,
 }

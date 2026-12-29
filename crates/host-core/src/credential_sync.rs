@@ -38,7 +38,7 @@ use crate::user_prefs::UserPrefsRepo;
 /// User-prefs key mirroring `meta.json.e2e_enabled` — the local flag that
 /// decides whether the sync adapter wraps in `EncryptingAdapter` and whether
 /// credentials may enter the sync log. Owned here (the single auditable home
-/// for the credential-sync gate); `commands::sync` re-exports it.
+/// for the credential-sync gate).
 pub use sync_engine::whitelist::PREF_E2E_ENABLED;
 
 /// Whether end-to-end encryption is currently on for the sync dataset —

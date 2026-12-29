@@ -49,8 +49,8 @@ use crate::builtin_adapters::{
 };
 use crate::cache::{
     event_self_warm, is_stale, refresh_contacts, refresh_events, refresh_sections, refresh_tasks,
-    same_contact, spawn_item_refresh, spawn_read_refresh, tell_refreshed, CacheObserver,
-    CacheStore, RefreshCoordinator, SyncScope, SWR_TTL_SECS,
+    same_contact, sections_unless_held, spawn_item_refresh, spawn_read_refresh, tell_refreshed,
+    CacheObserver, CacheStore, RefreshCoordinator, SyncScope, SWR_TTL_SECS,
 };
 use crate::contact_sync::PREF_LAST_SYNCED_AT;
 use crate::db::{DbHandle, DbResult};
@@ -404,8 +404,7 @@ impl ReadHost<'_> {
     }
 
     /// The sections of one task list, with the colours given to them on this
-    /// device: a provider has none for them. The phone's read; the desktop's is
-    /// [`crate::cache::sections_unless_held`].
+    /// device: a provider has none for them.
     pub fn sections(&self, list: &str) -> cal_core::Result<Vec<Section>> {
         let account = owner(self.registry.account_for_task_list(list));
         if account == LOCAL_ID {
@@ -420,6 +419,22 @@ impl ReadHost<'_> {
             refresh_sections(&cache, adapter.as_ref(), &acc, &id).await
         });
         let mut sections = rows_or_logged_empty(rows, "sections", list);
+        apply_color_to_sections(&OverridesRepo::new(&self.db.shared()), &mut sections);
+        Ok(sections)
+    }
+
+    /// The same read at the provider, unless a wait it named holds the account
+    /// ([`sections_unless_held`]).
+    pub async fn sections_now(&self, list: &str, fresh: bool) -> cal_core::Result<Vec<Section>> {
+        let account = owner(self.registry.account_for_task_list(list));
+        if account == LOCAL_ID {
+            return self.local.list_sections_sync(list);
+        }
+        let Some(adapter) = self.registry.task_adapter(&account) else {
+            return Err(crate::registry::task_list_not_routable(list));
+        };
+        let mut sections =
+            sections_unless_held(self.cache, adapter.as_ref(), &account, list, fresh).await?;
         apply_color_to_sections(&OverridesRepo::new(&self.db.shared()), &mut sections);
         Ok(sections)
     }

@@ -3,7 +3,7 @@
 //! The main window's size + position are remembered across restarts in
 //! `app_config.json` inside the resolved data directory (the portable
 //! `data/` next to the binary, or the per-user fallback — always via
-//! [`crate::paths::resolve_data_dir`], never an ad-hoc path).
+//! [`host_core::paths::resolve_data_dir`], never an ad-hoc path).
 //!
 //! This is deliberately NOT a synced `user_prefs` value: a window rectangle
 //! captured on one monitor layout is meaningless on another device.
@@ -20,7 +20,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, PhysicalPosition, PhysicalSize, WebviewWindow, Window};
 
-use crate::paths::resolve_data_dir;
+use host_core::paths::resolve_data_dir;
 
 const CONFIG_FILE: &str = "app_config.json";
 /// Never restore a window smaller than this — guards against a corrupt file

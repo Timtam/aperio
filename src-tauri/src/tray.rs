@@ -22,8 +22,8 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, Tray
 use tauri::{AppHandle, Manager, Runtime, State, Wry};
 use tracing::warn;
 
-use crate::user_prefs::UserPrefsRepo;
-use crate::DbHandle;
+use host_core::user_prefs::UserPrefsRepo;
+use host_core::DbHandle;
 
 /// `"true"` ⇒ the close button hides to tray instead of quitting.
 pub const CLOSE_TO_TRAY_PREF: &str = "window.closeToTray";

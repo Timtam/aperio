@@ -32,11 +32,11 @@ use tokio::sync::Notify;
 use tracing::{info, warn};
 
 use crate::audio::AudioPlayer;
-use crate::cache::CacheStore;
 use crate::notification_shortcut::{NotificationShortcutState, HINT_EVENT};
 use crate::os_notification::reminder_sound_name;
-use crate::registry::AdapterRegistry;
 use crate::toast::{show_toast, ToastRequest};
+use host_core::cache::CacheStore;
+use host_core::registry::AdapterRegistry;
 // Trigger enumeration + the shared types it produces. Re-exported so existing
 // `crate::reminders::{Trigger, ItemKind, UpcomingReminder}` references (and the
 // `get_upcoming_reminders` command) keep resolving.
@@ -134,7 +134,7 @@ impl WrittenContainers {
     }
 }
 
-/// What a report of the external refresh (`cache-updated`, one per container
+/// What a report of the external refresh (`cache_updated`, one per container
 /// whose content changed at the provider) means for the reminders.
 #[derive(Debug, PartialEq, Eq)]
 enum ExternalChange {
@@ -749,7 +749,7 @@ impl ReminderScheduler {
         // Silent.
         let custom_file_found = match &t.sound.source {
             SoundSource::Custom { sha256 } => {
-                match crate::sound_assets::local_sound_path(&self.sounds_dir, sha256) {
+                match host_core::sound_assets::local_sound_path(&self.sounds_dir, sha256) {
                     Some(path) => {
                         self.audio.play_file(path);
                         true
@@ -827,45 +827,6 @@ const OVERVIEW_FUTURE_DAYS: i64 = 90;
 /// Thin alias for the shared scheduler handle that command modules pull out of
 /// `tauri::State`.
 pub type SchedulerHandle = Arc<ReminderScheduler>;
-
-/// After a write of the shared paths (`host_core::write_notice`), the scheduler
-/// reads a written external container's reminders again and scans at once.
-impl host_core::write_notice::WriteNotice for ReminderScheduler {
-    fn external_list_written(&self, list_id: &str) {
-        self.external_task_list_written(list_id);
-    }
-
-    fn external_calendar_written(&self, calendar_id: &str) {
-        self.external_calendar_written(calendar_id);
-    }
-
-    fn external_list_removed(&self, list_id: &str) {
-        self.external_task_list_removed(list_id);
-    }
-
-    fn external_calendar_removed(&self, calendar_id: &str) {
-        self.external_calendar_removed(calendar_id);
-    }
-
-    fn contacts_changed(&self) {
-        self.contacts_changed();
-    }
-
-    fn changed(&self) {
-        self.invalidate();
-    }
-
-    fn accounts_changed(&self) {
-        self.accounts_changed();
-    }
-
-    /// What is planned of the external calendars was planned under the settings
-    /// before, a default reminder among them.
-    fn settings_changed(&self) {
-        self.invalidate_external_cache();
-        self.invalidate();
-    }
-}
 
 #[cfg(test)]
 mod tests {

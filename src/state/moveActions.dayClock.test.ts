@@ -181,7 +181,7 @@ describe('a single or one occurrence dropped on a day', () => {
     const landed = vi.fn();
     await expect(
       moveEventToDay(occ, dayAfter(occ.start, 1), 'occurrence', null, { onLanded: landed }),
-    ).rejects.toBe(busy);
+    ).rejects.toMatchObject({ code: busy.code, message: busy.message });
     expect(landed).not.toHaveBeenCalled();
   });
 

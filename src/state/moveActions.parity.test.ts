@@ -212,14 +212,14 @@ describe('the changed occurrences of a series, on the desktop and the phone alik
     const updates = () => invokeMock.mock.calls.filter(([cmd]) => cmd === 'update_event');
     await desktopMoveOrCopy(master, 'c2', 'move', 'series', { target });
     await phoneMoveOrCopy(master, 'c2', 'move', 'series', { target });
-    const sent = updates()[0][1].changedOccurrences as CalendarEvent[];
+    const sent = updates()[0][1].changed_occurrences as CalendarEvent[];
     expect(sent).toMatchObject([
       { id: 'e1::rid::2026-06-05T09:00:00Z', start: '2026-06-05T11:00:00.000Z' },
     ]);
     expect(phone.updateEvent.mock.calls[0][2]).toEqual({ changed: sent });
     await desktopMoveOrCopy(master, 'c2', 'move', 'series');
     await phoneMoveOrCopy(master, 'c2', 'move', 'series');
-    expect(updates()[1][1]).not.toHaveProperty('changedOccurrences');
+    expect(updates()[1][1]).not.toHaveProperty('changed_occurrences');
     expect(phone.updateEvent.mock.calls[1][2]).toEqual({ changed: [] });
   });
 
@@ -235,7 +235,7 @@ describe('the changed occurrences of a series, on the desktop and the phone alik
     await desktopMoveOrCopy(master, 'c2', 'move', 'series', { target: there });
     await phoneMoveOrCopy(master, 'c2', 'move', 'series', { target: there });
     const [read] = invokeMock.mock.calls.filter(([cmd]) => cmd === 'get_whole_series');
-    expect(read[1]).toMatchObject({ live: true, movesTo: 'c2' });
+    expect(read[1]).toMatchObject({ live: true, moves_to: 'c2' });
     expect(phone.getWholeSeries.mock.calls).toEqual([[master, true, 'c2']]);
     const [update] = invokeMock.mock.calls.filter(([cmd]) => cmd === 'update_event');
     expect(update[1]).toMatchObject({ kept });

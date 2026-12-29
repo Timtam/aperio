@@ -22,7 +22,7 @@ use crate::settings_backfill::backfill_newly_synced_settings;
 use crate::sftp_host_keys::UserPrefsHostKeyVerifier;
 use crate::sync::{build_orchestrator, SyncGraph};
 use crate::sync_target::{restore_sync_target, LoadedPlugins};
-use crate::user_prefs::UserPrefsRepo;
+use crate::user_prefs::{plugin_switched_off_key, UserPrefsRepo};
 
 /// What [`open`] opened.
 pub struct Opened {
@@ -55,6 +55,8 @@ pub fn open(
     let shared = db.shared();
     let accounts = AccountsRepo::new(&shared);
     let prefs = UserPrefsRepo::new(&shared);
+
+    switch_off(plugins, &prefs);
 
     // Before any plugin instance is opened. One that reported before a handler existed would
     // be told FAILED and keep a rotated credential in memory, which the channel exists to
@@ -105,6 +107,23 @@ pub fn open(
         coord: Arc::new(RefreshCoordinator::new()),
         sync,
         cache_reset,
+    }
+}
+
+/// Switches off the plugins that are switched off on this device, before an account is
+/// opened with one: to everything that asks for it, it is not there.
+fn switch_off(plugins: &PluginManager, prefs: &UserPrefsRepo<'_>) {
+    for plugin in plugins.all() {
+        let id = &plugin.manifest.id;
+        match prefs.get(&plugin_switched_off_key(id)) {
+            Ok(off) if off.as_deref() == Some("true") => {
+                plugins.set_enabled(id, false);
+            }
+            Ok(_) => {}
+            Err(err) => {
+                tracing::warn!(plugin_id = %id, ?err, "is the plugin switched off? It stays on");
+            }
+        }
     }
 }
 

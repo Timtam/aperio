@@ -110,7 +110,9 @@ describe('a person a write found out', () => {
     const client = await desktop();
     const answer = request.answer(written({ person_found: true }));
     invokeMock.mockResolvedValue(answer);
-    expect(await asksAgain(async () => expect(await request.ask(client)).toBe(answer))).toBe(true);
+    expect(await asksAgain(async () => expect(await request.ask(client)).toEqual(answer))).toBe(
+      true,
+    );
     expect(invokeMock.mock.calls).toEqual([[request.command, request.args]]);
 
     invokeMock.mockResolvedValue(request.answer(written()));

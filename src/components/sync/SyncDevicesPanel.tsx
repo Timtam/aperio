@@ -5,6 +5,7 @@ import {
   deviceActivity,
   shortDeviceId,
   type DeviceRegistryRow,
+  type DeviceSummary,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../../a11y/announcerContext';
@@ -15,7 +16,6 @@ import {
   listSyncDevices,
   setSyncDeviceName,
   syncDeviceName,
-  type SyncDeviceSummary,
 } from '../../api/client';
 import { useDateFormat } from '../../intl/dateFormat';
 import {
@@ -77,7 +77,7 @@ import { useSyncErrorMessage } from './syncErrorMessage';
  */
 
 /** Module scope so the memos inside the shared selector stay stable. */
-const deviceId = (device: SyncDeviceSummary): string => device.id;
+const deviceId = (device: DeviceSummary): string => device.id;
 
 export interface SyncDevicesPanelProps {
   /** Whether this device currently has a working target. The registry lives on
@@ -106,7 +106,7 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
   const [nameLoaded, setNameLoaded] = useState(false);
   const [savingName, setSavingName] = useState(false);
 
-  const [devices, setDevices] = useState<SyncDeviceSummary[]>([]);
+  const [devices, setDevices] = useState<DeviceSummary[]>([]);
   /** False until the first load has answered. Without it the empty list on the
    *  first render is stated as a fact, which the user cannot tell from the
    *  truth. */
@@ -114,7 +114,7 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [confirmForget, setConfirmForget] = useState<SyncDeviceSummary | null>(
+  const [confirmForget, setConfirmForget] = useState<DeviceSummary | null>(
     null,
   );
 
@@ -202,7 +202,7 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
    *  NOT filled in from the content horizon, which is the very confusion the
    *  stamp was added to end. */
   const activityPhrase = useCallback(
-    (device: SyncDeviceSummary) => {
+    (device: DeviceSummary) => {
       const activity = deviceActivity(device as DeviceRegistryRow);
       switch (activity.kind) {
         case 'self':
@@ -253,7 +253,7 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
    *  thing nobody scanning the list is looking for. It lives in the detail
    *  pane, behind the action rather than in front of it. */
   const optionSummary = useCallback(
-    (device: SyncDeviceSummary) =>
+    (device: DeviceSummary) =>
       [
         activityPhrase(device),
         t('dialogs.settings.sync.deviceAppVersion', {
@@ -267,7 +267,7 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
   );
 
   const displayName = useCallback(
-    (device: SyncDeviceSummary) => {
+    (device: DeviceSummary) => {
       const local =
         device.is_this_device && nameLoaded ? (savedName ?? '') : device.name;
       return (
@@ -283,7 +283,7 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
   /** One group. The selector takes groups because the account pickers need
    *  them; a registry has no second axis to split on, and inventing one would
    *  add a level of headings for nothing. */
-  const groups: SettingsSelectorGroup<SyncDeviceSummary>[] = useMemo(
+  const groups: SettingsSelectorGroup<DeviceSummary>[] = useMemo(
     () =>
       devices.length === 0
         ? []
@@ -408,7 +408,7 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
       )}
 
       {configured && loaded && groups.length > 0 && (
-        <SettingsSelectorDetail<SyncDeviceSummary>
+        <SettingsSelectorDetail<DeviceSummary>
           groups={groups}
           getItemId={deviceId}
           getItemName={displayName}

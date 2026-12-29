@@ -21,9 +21,8 @@
 //! ```
 //!
 //! The [`OnboardingService`] keeps the adapter-agnostic logic in one
-//! place; the Tauri command layer is a thin wiring around it. Tests
-//! can drive the service against a fake `SyncAdapter` without
-//! involving the Tauri runtime.
+//! place; the host's calls are a thin wiring around it. Tests can drive the
+//! service against a fake `SyncAdapter`.
 //!
 //! The passphrase of an encrypted dataset, the accounts that need a sign-in here and
 //! missing plugins are the caller's to ask about ([`crate::sync_target`]).
@@ -172,8 +171,8 @@ struct Pass {
     complete: bool,
 }
 
-/// Onboarding helper. The Tauri commands hold one of these in State
-/// and dispatch the user-facing verbs through it.
+/// Onboarding helper. The host holds one of these and dispatches the
+/// user-facing verbs through it.
 ///
 /// Independent of [`SyncOrchestrator`](sync_engine::SyncOrchestrator): the orchestrator is the
 /// "steady state" sync engine, the onboarding service is the
@@ -394,11 +393,10 @@ impl OnboardingService {
     /// bare id until the user names it later (or it falls back to a
     /// short id prefix in the UI).
     ///
-    /// The orchestrator is NOT configured here — the caller (the
-    /// Tauri command) installs the adapter into the orchestrator
-    /// after a successful onboard. That keeps a half-finished
-    /// onboarding from leaving the scheduler running against an
-    /// inconsistent remote.
+    /// The orchestrator is NOT configured here — the caller installs
+    /// the adapter into the orchestrator after a successful onboard.
+    /// That keeps a half-finished onboarding from leaving the rounds
+    /// running against an inconsistent remote.
     pub async fn accept_remote(
         &self,
         adapter: &dyn SyncAdapter,

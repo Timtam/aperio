@@ -117,7 +117,9 @@ describe('useFileImport', () => {
     answers.readFails = { code: 'invalid_input', message: 'the file holds no calendar' };
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await importFromDisk();
-    expect(openFileImport).toHaveBeenLastCalledWith('export.ics', { failed: answers.readFails });
+    expect(openFileImport).toHaveBeenLastCalledWith('export.ics', {
+      failed: expect.objectContaining(answers.readFails),
+    });
     warn.mockRestore();
   });
 
@@ -146,7 +148,7 @@ describe('useFileImport', () => {
     await importFromDisk();
     expect(openFileImport).toHaveBeenLastCalledWith('Antwort.ics', {
       read: answers.read,
-      answerFailed: answers.replyFails,
+      answerFailed: expect.objectContaining(answers.replyFails),
     });
     warn.mockRestore();
   });
@@ -166,7 +168,7 @@ describe('useFileImport', () => {
     const file = new File(['BEGIN:VCALENDAR'], 'drop.ics', { type: 'text/calendar' });
     await importDropped(file);
     expect(invokeMock).toHaveBeenCalledWith('read_import_content', {
-      fileName: 'drop.ics',
+      file_name: 'drop.ics',
       content: btoa('BEGIN:VCALENDAR'),
     });
     expect(openFileImport).toHaveBeenCalledWith('drop.ics', { read: answers.read });

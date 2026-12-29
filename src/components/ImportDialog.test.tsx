@@ -33,8 +33,8 @@ const ownAddress = vi.hoisted(() => ({
 const invokeMock = vi.hoisted(() =>
   vi.fn((command: string, payload?: unknown) => {
     if (command === 'get_events') {
-      const request = (payload as { request: { calendar_id: string } }).request;
-      const rows = calendarRows.current[request.calendar_id] ?? [];
+      const { calendar_id } = payload as { calendar_id: string };
+      const rows = calendarRows.current[calendar_id] ?? [];
       if (rows === 'fail') return Promise.reject({ code: 'network', message: 'offline' });
       if (rows === 'pending') return new Promise(() => {});
       return Promise.resolve(rows);

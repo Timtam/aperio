@@ -18,7 +18,7 @@ export function registerDataReloadSink(sink: PushScopes | null): void {
 
 /**
  * Ask the data layer to refetch as if the given item scopes had emitted
- * `cache-updated` — routed through the SAME coalescer/throttle as real
+ * `cache_updated` — routed through the SAME coalescer/throttle as real
  * backend emissions, so programmatic invalidations can't bypass the
  * reload-wave gating. Defaults to all item scopes. Dropped when no
  * listener is mounted yet (nothing rendered that could go stale).

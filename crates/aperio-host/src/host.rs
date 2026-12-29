@@ -197,6 +197,33 @@ impl Host {
         self.operations.left().map_err(HostError::internal)
     }
 
+    /// Whether this device syncs with others.
+    pub fn syncs(&self) -> bool {
+        self.rounds.orchestrator.status().configured
+    }
+
+    // ── What a frontend in Rust works on itself ─────────────────────────────
+
+    pub fn db(&self) -> &DbHandle {
+        &self.db
+    }
+
+    pub fn registry(&self) -> &Arc<AdapterRegistry> {
+        &self.registry
+    }
+
+    pub fn cache(&self) -> &Arc<CacheStore> {
+        &self.cache
+    }
+
+    pub fn writer(&self) -> &Arc<EventLogWriter> {
+        &self.writer
+    }
+
+    pub fn refresher(&self) -> &Arc<CacheRefresher> {
+        &self.cache_refresher
+    }
+
     // ── What the calls work on ──────────────────────────────────────────────
 
     /// The external account that has the calendar `calendar_id`, or `None` for
@@ -312,7 +339,7 @@ impl Host {
         EventLinks::new(&self.db, &self.writer)
     }
 
-    pub(crate) fn accounts<'a>(&'a self, shared: &'a SharedConn) -> AccountHost<'a> {
+    pub fn accounts<'a>(&'a self, shared: &'a SharedConn) -> AccountHost<'a> {
         AccountHost {
             db: shared,
             secrets: self.secret_store.as_ref(),
@@ -415,7 +442,7 @@ impl Host {
 
     /// Accounts came or went with their calendars, lists and address books: the
     /// views read those anew, and nothing rings that belongs to one that went.
-    pub(crate) fn accounts_changed(&self) {
+    pub fn accounts_changed(&self) {
         self.notice.accounts_changed();
         self.teller.listings_changed();
     }

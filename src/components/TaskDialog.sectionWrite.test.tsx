@@ -119,12 +119,12 @@ describe('TaskDialog → a section written where none could be read', () => {
   it('offers and selects the new section when every read of the list failed', async () => {
     // Todoist turns the first read away and the one after the create too:
     // the create landed, so the picker shows "Einkauf", as the save sends it.
-    answers.get_sections = [() => Promise.reject(BUSY)];
+    answers.read_sections = [() => Promise.reject(BUSY)];
     answers.create_section = [() => Promise.resolve(EINKAUF)];
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const picker = await openNew();
     await waitFor(() =>
-      expect(invokeMock.mock.calls.some(([cmd]) => cmd === 'get_sections')).toBe(true),
+      expect(invokeMock.mock.calls.some(([cmd]) => cmd === 'read_sections')).toBe(true),
     );
     await addSection('Einkauf');
     await waitFor(() => expect(picker.value).toBe('s1'));
@@ -137,7 +137,7 @@ describe('TaskDialog → a section written where none could be read', () => {
     // A task filed in "Einkauf", its list's sections turned away: the picker
     // must not read "No section" while the save keeps the section.
     answers.list_task_lists = [() => Promise.resolve([LIST, OTHER])];
-    answers.get_sections = [() => Promise.reject(BUSY)];
+    answers.read_sections = [() => Promise.reject(BUSY)];
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const task = {
       id: 't1',
@@ -184,9 +184,9 @@ describe('TaskDialog → a section written where none could be read', () => {
     // "Einkauf" was picked in "Haushalt"; the list then changes to one whose
     // sections are turned away. The old section is no place in it.
     answers.list_task_lists = [() => Promise.resolve([LIST, OTHER])];
-    answers.get_sections = [
+    answers.read_sections = [
       (args) =>
-        (args as { listId: string }).listId === 'L1'
+        (args as { list_id: string }).list_id === 'L1'
           ? Promise.resolve([EINKAUF])
           : Promise.reject(BUSY),
     ];
@@ -224,7 +224,7 @@ describe('TaskDialog → a section written where none could be read', () => {
   });
 
   it('takes a section failure away once the next try lands', async () => {
-    answers.get_sections = [() => Promise.resolve([]), () => Promise.resolve([EINKAUF])];
+    answers.read_sections = [() => Promise.resolve([]), () => Promise.resolve([EINKAUF])];
     answers.create_section = [() => Promise.reject(BUSY), () => Promise.resolve(EINKAUF)];
     const picker = await openNew();
     await addSection('Einkauf');
@@ -242,7 +242,7 @@ describe('TaskDialog → a section written where none could be read', () => {
     answers.list_color_labels = [
       () => Promise.resolve([{ id: 'red', name: 'Rot', color: '#ff0000', position: 0 }]),
     ];
-    answers.get_sections = [() => Promise.resolve([]), () => Promise.resolve([EINKAUF])];
+    answers.read_sections = [() => Promise.resolve([]), () => Promise.resolve([EINKAUF])];
     answers.create_section = [() => Promise.resolve(EINKAUF)];
     answers.set_section_color = [() => Promise.reject(LOCKED)];
     const picker = await openNew();

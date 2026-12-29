@@ -7,7 +7,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use host_core::operations::Operations;
+use aperio_host::Host;
 use tauri::menu::{Menu, MenuItem, MenuItemKind};
 use tauri::{AppHandle, Emitter, Manager, State, Wry};
 use tracing::warn;
@@ -27,7 +27,7 @@ pub fn may_quit(app: &AppHandle) -> bool {
     if !app.state::<QuitQuestion>().0.load(Ordering::Relaxed) {
         return true;
     }
-    let waiting = match app.state::<Arc<Operations>>().left() {
+    let waiting = match app.state::<Arc<Host>>().pending_left() {
         Ok(left) if left.waiting.is_empty() => return true,
         Ok(left) => left.waiting.len(),
         Err(err) => {

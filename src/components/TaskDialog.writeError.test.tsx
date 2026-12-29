@@ -191,7 +191,7 @@ describe('TaskDialog → a save that failed', () => {
     ];
     await openNew();
     create();
-    expect((await screen.findByRole('alert')).textContent).toBe('network: timed out');
+    expect((await screen.findByRole('alert')).textContent).toBe('timed out');
   });
 
   it('only closes once the task stands without one of its steps', async () => {

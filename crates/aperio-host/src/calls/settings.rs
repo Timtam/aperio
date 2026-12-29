@@ -2,11 +2,14 @@
 
 use std::path::PathBuf;
 
+use cal_core::CalendarFeature;
+use host_core::accounts::AccountsRepo;
 use host_core::feedback::{
     self, FeedbackDraft, FeedbackFailure, FeedbackInfo, FeedbackOutcome, HostDetails,
 };
 use host_core::logging::{self, DEFAULT_LEVEL, PREF_LOG_LEVEL};
 use host_core::sound_assets::{import_sound, list_local_sounds, local_sound_path};
+use host_core::sync_target::selected_account_id;
 use host_core::user_prefs::UserPrefsRepo;
 use serde::Serialize;
 use sync_core::{SettingsPayload, SyncEvent};
@@ -57,17 +60,24 @@ host_calls! { SettingCalls, host;
     Short clear_logs() -> () = host.log_dir().map(|dir| logging::clear(&dir));
 
     /// Whether this build can send feedback, and the line about the system the
-    /// form shows. `details` is what only the frontend knows of its device.
-    Short feedback_info(details: HostDetails) -> FeedbackInfo =
-        Ok::<_, HostError>(feedback::info(&details));
+    /// form shows. `details` is what only the frontend knows of its device, where
+    /// it knows anything.
+    Short feedback_info(details: Option<HostDetails>) -> FeedbackInfo =
+        Ok::<_, HostError>(feedback::info(&details.unwrap_or_default()));
     /// The log a message would take along, without what is private.
     Lookup feedback_logs() -> String = host.log_dir().map(|dir| feedback::logs(&dir));
     /// What a send would refuse at once; `null` where the draft can go.
     Short feedback_check(draft: FeedbackDraft) -> Option<FeedbackFailure> =
         Ok::<_, HostError>(feedback::check(&draft));
     /// Send a message. However that ends, the outcome says so.
-    Lookup send_feedback(draft: FeedbackDraft, details: HostDetails) -> FeedbackOutcome =
-        Ok::<_, HostError>(feedback::send(&draft, &details).await);
+    Lookup send_feedback(draft: FeedbackDraft, details: Option<HostDetails>) -> FeedbackOutcome =
+        Ok::<_, HostError>(feedback::send(&draft, &details.unwrap_or_default()).await);
+
+    /// Whether nothing was set up on this device yet: no account but its own, no
+    /// sync, no list and no calendar. Then the first-launch wizard is offered.
+    Read is_fresh_instance() -> bool = host.is_fresh().await;
+    /// The version of the time zone data the host reckons with.
+    Short tzdata_version() -> String = Ok::<_, HostError>(cal_core::tzdata_version().to_string());
 }
 
 /// A sound you imported.
@@ -82,6 +92,22 @@ pub struct CustomSound {
 }
 
 impl Host {
+    /// Read from what is there and not from a mark: a device that has data, an
+    /// account or a sync is never offered the wizard again.
+    async fn is_fresh(&self) -> HostResult<bool> {
+        let shared = self.db.shared();
+        let accounts = AccountsRepo::new(&shared).list()?;
+        if accounts.iter().any(|a| !a.adapter_kind.is_local()) {
+            return Ok(false);
+        }
+        // A folder to sync through is the local account itself.
+        if selected_account_id(&UserPrefsRepo::new(&shared)).is_some() {
+            return Ok(false);
+        }
+        Ok(self.adapter.list_task_lists_sync()?.is_empty()
+            && self.adapter.list_calendars().await?.is_empty())
+    }
+
     /// The one place a setting is written, for the sync to hear of it. A
     /// deleted one travels as `null`.
     fn set_pref(&self, key: String, value: Option<String>) -> HostResult<()> {

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import type { Contact, ContactList } from '../api/types';
+import type { Contact, ContactListRow } from '../api/types';
 import { aChange, aContact } from '../testing/pendingChanges';
 
 /** A contact whose change has not reached its provider: what its row and its
@@ -23,7 +23,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 vi.mock('../a11y/announcerContext', () => ({
   useAnnouncer: () => (message: string) => void h.announced.push(message),
 }));
-const BOOK = { id: 'book-1', name: 'Freunde', read_only: false } as ContactList;
+const BOOK = { id: 'book-1', name: 'Freunde', read_only: false } as ContactListRow;
 const BOOKS = new Map([[BOOK.id, BOOK]]);
 const STORE = { contactLists: [BOOK], selectedContactListIds: new Set([BOOK.id]) };
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));

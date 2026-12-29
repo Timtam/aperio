@@ -99,7 +99,7 @@ function create(name: string) {
 
 describe('MoveCopyDialog → a new section where none could be read', () => {
   it('offers and selects it, and says why the rest is missing', async () => {
-    answers.get_sections = [() => Promise.reject(BUSY)];
+    answers.read_sections = [() => Promise.reject(BUSY)];
     answers.create_section = [() => Promise.resolve(EINKAUF)];
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const picker = await open();
@@ -116,7 +116,7 @@ describe('MoveCopyDialog → a new section where none could be read', () => {
   });
 
   it('takes a failed try away once the next one lands', async () => {
-    answers.get_sections = [() => Promise.resolve([]), () => Promise.resolve([EINKAUF])];
+    answers.read_sections = [() => Promise.resolve([]), () => Promise.resolve([EINKAUF])];
     answers.create_section = [() => Promise.reject(BUSY), () => Promise.resolve(EINKAUF)];
     const picker = await open();
     create('Einkauf');
@@ -134,7 +134,7 @@ describe('MoveCopyDialog → another section of the same list', () => {
   const moved = () => invokeMock.mock.calls.filter(([command]) => command === 'move_family');
 
   it('starts at the section the task is in, and leaves it there', async () => {
-    answers.get_sections = [() => Promise.resolve([EINKAUF, GARTEN])];
+    answers.read_sections = [() => Promise.resolve([EINKAUF, GARTEN])];
     const onClose = vi.fn();
     const picker = await open(there, onClose);
     await waitFor(() => expect(picker).toHaveValue('s1'));
@@ -147,7 +147,7 @@ describe('MoveCopyDialog → another section of the same list', () => {
     ['s2', 's2'],
     ['', null],
   ])('files the task and what is below it into %j', async (picked, section) => {
-    answers.get_sections = [() => Promise.resolve([EINKAUF, GARTEN])];
+    answers.read_sections = [() => Promise.resolve([EINKAUF, GARTEN])];
     answers.move_family = [
       () =>
         Promise.resolve({

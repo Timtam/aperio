@@ -1,4 +1,4 @@
-//! Adapter registry — routing layer between Tauri commands and the
+//! Adapter registry — routing layer between the host's calls and the
 //! concrete adapter crates.
 //!
 //! It:

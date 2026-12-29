@@ -249,7 +249,7 @@ describe('an event with a pending change in its editor', () => {
     fireEvent.click(asks.getByRole('button', { name: /^löschen$/i }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(deleted()).toEqual([
-      ['delete_event', expect.objectContaining({ id: 'event-1', withMeeting: true })],
+      ['delete_event', expect.objectContaining({ id: 'event-1', with_meeting: true })],
     ]);
 
     cleanup();
@@ -268,7 +268,7 @@ describe('an event with a pending change in its editor', () => {
     const both = within(own.closest('[role="dialog"], [role="alertdialog"]') as HTMLElement);
     fireEvent.click(both.getByRole('button', { name: /löschen$/i }));
     await waitFor(() => expect(last).toHaveBeenCalledTimes(1));
-    expect(skipped()[1][1]).toMatchObject({ withMeeting: true });
+    expect(skipped()[1][1]).toMatchObject({ with_meeting: true });
   });
 
   it('says of a deletion that waits when it goes', async () => {

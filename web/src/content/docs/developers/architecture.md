@@ -8,14 +8,14 @@ title: "Architecture"
 ┌──────────────────────────────────────────────────────────────┐
 │  Frontend  (React + TypeScript, src/)                        │
 │  Accessible views, dialogs, the keyboard model. No provider  │
-│  logic, no persistence — it only calls Tauri commands and    │
-│  listens for events.                                         │
+│  logic, no persistence — it only asks the host and hears     │
+│  what the host tells by itself.                              │
 └───────────────▲───────────────────────────┬──────────────────┘
-                │  invoke<T>(cmd, args)      │  emit(event)
+                │  hostCall(name, args)      │  hostTold(event)
                 │  (request/response)        │  (host → UI push)
 ┌───────────────┴───────────────────────────▼──────────────────┐
-│  Host  (Rust, src-tauri/, crate `aperio`)                    │
-│  • Tauri command handlers (src-tauri/src/commands)           │
+│  Host  (Rust, crates/aperio-host; opened by src-tauri)       │
+│  • Every call by its name, for desktop and phone alike       │
 │  • SQLite database + migrations (crates/aperio-db)           │
 │  • Snapshot cache for external data (crates/host-core)       │
 │  • Sync engine (crates/sync-engine, host-core/src/event_log) │
@@ -81,7 +81,7 @@ The repository is one Cargo workspace. Key members:
   reminders, the sync target. Neither Tauri nor UniFFI appears in it.
 - **`crates/aperio-host`** — the host as a user interface asks it: every call by
   its name, with JSON in and out, over `host-core` and the plugins it is handed.
-  The phone uses it; the desktop still has commands of its own.
+  Desktop and phone both ask it.
 - **`crates/aperio-db`** — the SQLite schema and its migrations.
 - **`crates/host-plugins`** — links the bundled plugins into a host.
 - **`crates/builtin-oauth`** — Aperio's own OAuth clients, put in at build time.
@@ -90,7 +90,8 @@ The repository is one Cargo workspace. Key members:
 - **`crates/cal-core-wasm`** and **`crates/cal-ffi`** — the doors to the two user
   interfaces: the core's rules as WebAssembly for the desktop's webview, and
   those rules and `aperio-host` as a UniFFI library for the phone.
-- **`src-tauri`** (crate `aperio`) — the Tauri application/host.
+- **`src-tauri`** (crate `aperio`) — the desktop app around the host: the window,
+  the tray, notifications, sounds, files, plugins and the browser sign-in.
 
 Beside the crates: `src/` is the desktop's React interface, `mobile/` the React
 Native app, `shared/` the TypeScript both use, `locales/` the texts, and `web/`
@@ -98,21 +99,9 @@ this documentation and the landing page.
 
 ## Frontend ↔ host communication
 
-Two directions, on the desktop both standard Tauri:
-
-1. **Commands (request/response).** The UI calls
-   `invoke<T>('command_name', { args })`; the host runs a
-   `#[tauri::command]` handler and returns a serde-serialisable value.
-   Wrappers live in `src/api/client.ts`; handlers in
-   `src-tauri/src/commands/`.
-2. **Events (host → UI push).** The host `emit`s named events (e.g.
-   `cache-updated`, `sync-conflicts-changed`); the UI subscribes and
-   reacts (refetch, show a dialog). This drives the
-   stale-while-revalidate cache refresh and sync status updates.
-
-The phone asks `crates/aperio-host`, by the same names. There is **one call for
-all of them**: a name and a JSON object of named arguments in, the answer or an
-error with a code and a message out. The tables in `aperio_host::calls` name
+Desktop and phone ask the same host, `crates/aperio-host`. There is **one call
+for everything**: a name and a JSON object of named arguments in, the answer or
+an error with a code and a message out. The tables in `aperio_host::calls` name
 every call with its arguments, its answer and the lane it runs on;
 `cargo xtask ts-types` turns them into `shared/generated/HostCalls.ts`, so
 TypeScript asks with
@@ -122,7 +111,7 @@ await hostCall('get_tasks', { list_id: listId })
 ```
 
 and a wrong name or a wrong argument is a type error. A new call is a method of
-the host and one entry in a table; neither native module changes.
+the host and one entry in a table; the ways to it stay as they are.
 
 The other way there is **one stream**: `aperio_host::HostEvent` names what can
 change by itself and what each kind carries. The app hands every event over once
@@ -131,6 +120,18 @@ change by itself and what each kind carries. The app hands every event over once
 ```ts
 useEffect(() => onHostEvent('sync_log', reload), [reload])
 ```
+
+How a call reaches Rust is the frontend's own:
+
+- **The desktop** has one Tauri command, `host_call`, and one Tauri event,
+  `host-event` (`src/api/host.ts` and `src-tauri/src/host.rs`). The wrappers the
+  UI calls live in `src/api/client.ts`.
+- **The phone** has one function in each native module and one event
+  (`mobile/modules/cal-ffi`). Its wrappers live in `mobile/src/api/client.ts`.
+
+What only one system can do stays with its app. On the desktop that is a
+`#[tauri::command]` in `src-tauri/src/commands/`: windows, the tray, sounds,
+files, plugins, the browser sign-in.
 
 ### The domain types are generated, not mirrored
 
@@ -272,7 +273,7 @@ the [Plugin Developer docs](/plugins/abi-reference/).
     (possibly empty) cached rows plus one deduplicated background refresh —
     never an inline `await` on the network. A slow provider therefore can't
     gate first paint. When the refresh lands it registers the
-    container→account routes and emits `cache-updated`; `CacheSyncListener`
+    container→account routes and tells `cache_updated`; `CacheSyncListener`
     then re-runs the affected catalog *and* invalidates the item hooks so
     rows that couldn't be routed on the cold paint fill in.
   - One read only looks: `get_series_rows` returns the cached rows of one

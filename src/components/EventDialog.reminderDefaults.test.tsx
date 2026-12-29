@@ -414,23 +414,7 @@ describe('EventDialog → reminders Aperio keeps for this event', () => {
   const privateWrites = () =>
     invokeMock.mock.calls
       .filter((call) => call[0] === 'set_event_local_reminders')
-      .map((call) => {
-        // The client sends the host's camelCase argument names.
-        const args = call[1] as {
-          calendarId: string;
-          eventId: string;
-          reminders: unknown[];
-          title: string;
-          startsAt: string;
-        };
-        return {
-          calendar_id: args.calendarId,
-          event_id: args.eventId,
-          reminders: args.reminders,
-          title: args.title,
-          starts_at: args.startsAt,
-        };
-      });
+      .map((call) => call[1]);
 
   const STORED = [{ kind: { type: 'relative', minutes_before: 1440 }, sound: null }];
   const storedRow = (eventId: string) => ({

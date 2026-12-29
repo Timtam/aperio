@@ -147,7 +147,7 @@ describe('EventGroupDialog → the event under the id it has now', () => {
         invokeMock.mock.calls.some(
           ([command, payload]) =>
             command === 'ungroup_event' &&
-            (payload as { eventId: string }).eventId === 'M:A|ck1',
+            (payload as { event_id: string }).event_id === 'M:A|ck1',
         ),
       ).toBe(true),
     );
@@ -191,7 +191,7 @@ describe('EventGroupDialog → the event under the id it has now', () => {
         invokeMock.mock.calls.some(
           ([command, payload]) =>
             command === 'ungroup_event' &&
-            (payload as { eventId: string }).eventId === 'M:A|ck2',
+            (payload as { event_id: string }).event_id === 'M:A|ck2',
         ),
       ).toBe(true),
     );

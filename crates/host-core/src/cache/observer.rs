@@ -1,10 +1,8 @@
 //! The seam that decouples the cache-refresh machinery from how a host
 //! surfaces refresh progress to its UI.
 //!
-//! The desktop forwards these notifications to Tauri events
-//! (`cache-updated` / `cache-refresh-status`); the mobile UniFFI host
-//! forwards them across the FFI bridge. The SWR helpers
-//! ([`super::swr`]) and the periodic [`super::refresh::CacheRefresher`]
+//! `aperio-host` tells its frontend of them (`HostEvent::CacheUpdated`,
+//! `HostEvent::CacheRefresh`). The SWR helpers ([`super::swr`]) and the periodic [`super::refresh::CacheRefresher`]
 //! both call into a `dyn CacheObserver` instead of talking to any
 //! particular UI layer.
 
@@ -16,7 +14,7 @@ use super::{CacheStore, CacheUpdatedPayload, RefreshCause, SyncScope};
 ///
 /// One container's snapshot just changed → `cache_updated`; a warm pass
 /// started or finished → `refresh_status`. Implementations must be
-/// cheap and non-blocking (the desktop one just emits a Tauri event).
+/// cheap and non-blocking.
 pub trait CacheObserver: Send + Sync {
     /// A background refresh (or warm pass) wrote fresh data for one
     /// container, so the UI should invalidate the matching view.

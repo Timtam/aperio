@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { HostKeyPreview } from '../api/client';
+import type { HostKeyPreview } from '@aperio/shared';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { Modal } from './Modal';
 

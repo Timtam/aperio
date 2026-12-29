@@ -149,8 +149,8 @@ afterEach(() => {
 
 interface UpdateSent {
   event: CalendarEvent;
-  previousCalendarId: string | null;
-  changedOccurrences?: CalendarEvent[];
+  previous_calendar_id: string | null;
+  changed_occurrences?: CalendarEvent[];
   kept?: unknown;
 }
 function updatesSent(): UpdateSent[] {
@@ -192,9 +192,9 @@ describe('EventDialog → a whole series saved into another calendar (224, 259)'
     fireEvent.change(picker, { target: { value: 'cal-home' } });
     await saveAnyway();
     await waitFor(() => expect(updatesSent()).toHaveLength(1));
-    const [{ event, previousCalendarId }] = updatesSent();
+    const [{ event, previous_calendar_id }] = updatesSent();
     expect(event.calendar_id).toBe('cal-home');
-    expect(previousCalendarId).toBe('cal-work');
+    expect(previous_calendar_id).toBe('cal-work');
     expect(event.recurrence?.exceptions).toEqual(['2026-11-09T09:00:00.000Z']);
     expect(event.tzid).toBe('Europe/Berlin');
   });
@@ -248,7 +248,7 @@ describe('EventDialog → a whole series saved into another calendar (224, 259)'
       fireEvent.change(picker, { target: { value: 'cal-home' } });
       await saveAnyway();
       await waitFor(() => expect(updatesSent()).toHaveLength(1));
-      expect(wholeReads()[0][1]).toMatchObject({ live: true, movesTo: 'cal-home' });
+      expect(wholeReads()[0][1]).toMatchObject({ live: true, moves_to: 'cal-home' });
       const [update] = updatesSent();
       expect(update.kept).toEqual(kept ? KEPT : undefined);
       cleanup();
@@ -467,11 +467,11 @@ describe('EventDialog → a whole series saved into another calendar (224, 259)'
     save();
     await waitFor(() => expect(updatesSent()).toHaveLength(1));
     expect(screen.queryByRole('dialog', { name: 'Trotzdem speichern?' })).toBeNull();
-    const [{ event, changedOccurrences }] = updatesSent();
+    const [{ event, changed_occurrences: changed }] = updatesSent();
     // Sent as a changed one, so it is no deletion of the new series.
     expect(event.recurrence?.exceptions).toEqual(['2026-11-09T09:00:00.000Z']);
-    expect(changedOccurrences).toHaveLength(1);
-    expect(changedOccurrences?.[0]).toMatchObject({
+    expect(changed).toHaveLength(1);
+    expect(changed?.[0]).toMatchObject({
       id: 'M:series|CK::rid::2026-11-16T09:00:00Z',
       title: 'Teamrunde',
       start: CHANGED.start,
@@ -494,7 +494,7 @@ describe('EventDialog → a whole series saved into another calendar (224, 259)'
     expect(updatesSent()).toHaveLength(0);
     fireEvent.click(within(question).getByRole('button', { name: 'Trotzdem speichern' }));
     await waitFor(() => expect(updatesSent()).toHaveLength(1));
-    expect(updatesSent()[0].changedOccurrences).toHaveLength(1);
+    expect(updatesSent()[0].changed_occurrences).toHaveLength(1);
   });
 
   it('asks there too where the save moves the series, and brings none', async () => {
@@ -504,7 +504,7 @@ describe('EventDialog → a whole series saved into another calendar (224, 259)'
     anHourOff();
     await saveAnyway();
     await waitFor(() => expect(updatesSent()).toHaveLength(1));
-    expect(updatesSent()[0].changedOccurrences).toBeUndefined();
+    expect(updatesSent()[0].changed_occurrences).toBeUndefined();
   });
 
   it('writes nothing and says so when the series cannot be read whole', async () => {

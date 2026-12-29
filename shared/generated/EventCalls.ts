@@ -45,9 +45,9 @@ delete_calendar: CallShape<{ id: string, }, null>,
 /**
  * The events of one calendar in a range. A series comes once, with its
  * rule; the view works out its days. Without the cancelled ones where they
- * are not to be shown.
+ * are not to be shown, unless they are asked for.
  */
-get_events: CallShape<{ calendar_id: string, start: string, end: string, }, Array<CalendarEvent>>, 
+get_events: CallShape<{ calendar_id: string, start: string, end: string, with_cancelled?: boolean | null, }, Array<CalendarEvent>>, 
 /**
  * What is known of the changed occurrences of a series, whatever their
  * dates and cancelled ones too, and how far that reaches (decisions 135
@@ -169,4 +169,9 @@ file_import_formats: CallShape<{ lang: string, }, Array<ImportFormat>>,
 /**
  * What is in the file at `path`. Nothing is written.
  */
-read_import_file: CallShape<{ path: string, }, FileImport>, };
+read_import_file: CallShape<{ path: string, }, FileImport>, 
+/**
+ * Read a file whose bytes came without a path, as one dropped on a window
+ * does. `content` is Base64.
+ */
+read_import_content: CallShape<{ file_name: string, content: string, }, FileImport>, };

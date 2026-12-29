@@ -16,7 +16,7 @@ use host_core::event_reminders::EventRemindersRepo;
 use host_core::event_save::{
     self, Answered, Detach, EventCreate, EventSave, SeriesSplit, SeriesSplitOutcome,
 };
-use host_core::file_import::{import_file, import_formats, ImportFormat};
+use host_core::file_import::{import_base64, import_file, import_formats, ImportFormat};
 use host_core::meetings::EventMeeting;
 use host_core::series_read::{KeptSeries, WholeSeries};
 use host_core::user_prefs::UserPrefsRepo;
@@ -41,9 +41,14 @@ host_calls! { EventCalls, host;
 
     /// The events of one calendar in a range. A series comes once, with its
     /// rule; the view works out its days. Without the cancelled ones where they
-    /// are not to be shown.
-    Read get_events(calendar_id: String, start: DateTime<Utc>, end: DateTime<Utc>) -> Vec<Event> =
-        host.events(&calendar_id, DateRange::new(start, end)).await;
+    /// are not to be shown, unless they are asked for.
+    Read get_events(
+        calendar_id: String,
+        start: DateTime<Utc>,
+        end: DateTime<Utc>,
+        with_cancelled: Option<bool>,
+    ) -> Vec<Event> =
+        host.events(&calendar_id, DateRange::new(start, end), with_cancelled).await;
     /// What is known of the changed occurrences of a series, whatever their
     /// dates and cancelled ones too, and how far that reaches (decisions 135
     /// and 139).
@@ -225,6 +230,7 @@ host_calls! { EventCalls, host;
     ) -> EventLocalReminders =
         host.event_links()
             .set_reminders(&calendar_id, &event_id, &reminders, &title, &starts_at)
+            .inspect(|_| host.notice.reminders_changed())
             .map_err(HostError::internal);
 
     /// The files this build can import, named in `lang`.
@@ -233,6 +239,10 @@ host_calls! { EventCalls, host;
     /// What is in the file at `path`. Nothing is written.
     Short read_import_file(path: String) -> FileImport =
         import_file(&host.plugin_manager, std::path::Path::new(&path)).await;
+    /// Read a file whose bytes came without a path, as one dropped on a window
+    /// does. `content` is Base64.
+    Short read_import_content(file_name: String, content: String) -> FileImport =
+        import_base64(&host.plugin_manager, &file_name, &content).await;
 }
 
 /// One event by its calendar and its id.
@@ -284,8 +294,16 @@ fn removal(bookkeeping: Option<bool>) -> Removal {
 const PREF_SHOW_CANCELLED: &str = "view.showCancelledEvents";
 
 impl Host {
-    async fn events(&self, calendar_id: &str, range: DateRange) -> HostResult<Vec<Event>> {
+    async fn events(
+        &self,
+        calendar_id: &str,
+        range: DateRange,
+        with_cancelled: Option<bool>,
+    ) -> HostResult<Vec<Event>> {
         let mut events = self.reads().events(calendar_id, range).await?;
+        if with_cancelled.unwrap_or(false) {
+            return Ok(events);
+        }
         let shared = self.db.shared();
         let shown = UserPrefsRepo::new(&shared).get(PREF_SHOW_CANCELLED);
         if matches!(shown, Ok(Some(value)) if value == "false") {

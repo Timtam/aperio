@@ -28,7 +28,8 @@ export function useHeldOnImport(
   useEffect(() => {
     if (!ask || !spanStart || !spanEnd) return;
     let live = true;
-    getEvents({ calendar_id: calendarId, start: spanStart, end: spanEnd })
+    // A cancelled one is there too, whether or not the views show it.
+    getEvents({ calendar_id: calendarId, start: spanStart, end: spanEnd, with_cancelled: true })
       .then((rows) => {
         if (live) {
           setAnswer({ calendarId, check: { status: 'known', held: alreadyHeld(events, rows) } });

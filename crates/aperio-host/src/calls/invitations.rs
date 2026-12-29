@@ -147,7 +147,9 @@ impl Host {
         ))
     }
 
-    async fn write_invitations(
+    /// The call `write_invitation_files`, for a frontend that hands the files
+    /// over in Rust.
+    pub async fn write_invitations(
         &self,
         mail: InvitationToSend,
         reply_to: &str,
@@ -190,10 +192,17 @@ impl Host {
             db: &shared,
             event_log: &self.writer,
         };
+        let applied =
+            apply_invitation_replies(&self.registry, &self.cache, &self.adapter, &store, replies)
+                .await;
         // A calendar an answer was written to is asked again at the next read.
-        apply_invitation_replies(&self.registry, &self.cache, &self.adapter, &store, replies)
-            .await
-            .outcomes
+        for calendar in &applied.written_calendars {
+            self.notice.external_calendar_written(calendar);
+        }
+        if !applied.written_calendars.is_empty() {
+            self.notice.changed();
+        }
+        applied.outcomes
     }
 
     fn guest_answers(

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { listen } from '@tauri-apps/api/event';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
@@ -13,15 +12,16 @@ import {
   listSyncConflicts,
   listTaskLists,
   resolveSyncConflict,
-  type SyncConflict,
-  type SyncResolutionChoice,
 } from '../api/client';
 import { useDateFormat } from '../intl/dateFormat';
 import {
   decodeConflictValue,
   groupSyncConflicts,
+  onHostEvent,
   zoneConflict,
   type ConflictGroup,
+  type ConflictRecord,
+  type ResolutionChoice,
 } from '@aperio/shared';
 import { Modal } from './Modal';
 
@@ -38,7 +38,7 @@ import { Modal } from './Modal';
  * The per-field values + per-field buttons stay under each card as the escape
  * hatch for the rare mixed resolution.
  *
- * Loads on open + on every `sync-conflicts-changed` Tauri event. Resolutions
+ * Loads on open + on every `sync_conflicts` the host tells. Resolutions
  * fire optimistically (the row/group vanishes on click; the next event re-syncs
  * the canonical state).
  */
@@ -53,7 +53,7 @@ export interface SyncConflictsDialogProps {
  *  label in the UI. The per-id fetches are cached backend-side, so re-running on
  *  every list change is cheap. */
 async function resolveConflictLabels(
-  groups: ConflictGroup<SyncConflict>[],
+  groups: ConflictGroup<ConflictRecord>[],
 ): Promise<Map<string, string>> {
   const map = new Map<string, string>();
   const [lists, cals, labels] = await Promise.all([
@@ -98,7 +98,7 @@ export function SyncConflictsDialog({
   const { t } = useTranslation();
   const announce = useAnnouncer();
   const fmt = useDateFormat();
-  const [conflicts, setConflicts] = useState<SyncConflict[]>([]);
+  const [conflicts, setConflicts] = useState<ConflictRecord[]>([]);
   // False until the first listSyncConflicts() settles. Without it the dialog
   // rendered the "Keine Konflikte" copy against the initial empty array before
   // the load returned — the user heard "no conflicts", pressed Escape, and left
@@ -138,22 +138,7 @@ export function SyncConflictsDialog({
   useEffect(() => {
     if (!isOpen) return undefined;
     refresh();
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-    listen('sync-conflicts-changed', () => {
-      refresh();
-    })
-      .then((fn) => {
-        if (cancelled) fn();
-        else unlisten = fn;
-      })
-      .catch((err) => {
-        console.warn('listen sync-conflicts-changed failed', err);
-      });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
+    return onHostEvent('sync_conflicts', refresh);
   }, [isOpen, refresh]);
 
   // Resolve the owning-row names whenever the conflict set changes.
@@ -206,7 +191,7 @@ export function SyncConflictsDialog({
     });
   }, [introId]);
 
-  // A REMOTE `sync-conflicts-changed` refresh (another device resolved a
+  // A REMOTE `sync_conflicts` refresh (another device resolved a
   // conflict) can unmount the card the user is focused in, dropping focus to
   // <body>. The local resolve paths already reparkFocus, but nothing handled the
   // remote case. Repark only when focus was actually stranded — a refresh that
@@ -231,7 +216,7 @@ export function SyncConflictsDialog({
 
   // Resolve a single field (the escape hatch for mixed resolutions).
   const resolveOne = useCallback(
-    async (conflict: SyncConflict, choice: SyncResolutionChoice) => {
+    async (conflict: ConflictRecord, choice: ResolutionChoice) => {
       setConflicts((prev) => prev.filter((c) => c.id !== conflict.id));
       reparkFocus();
       try {
@@ -246,7 +231,7 @@ export function SyncConflictsDialog({
 
   // Resolve EVERY field of one item at once — the common path.
   const resolveGroup = useCallback(
-    async (group: ConflictGroup<SyncConflict>, choice: SyncResolutionChoice) => {
+    async (group: ConflictGroup<ConflictRecord>, choice: ResolutionChoice) => {
       const ids = new Set(group.conflicts.map((c) => c.id));
       setBusyKeys((prev) => new Set(prev).add(group.key));
       setConflicts((prev) => prev.filter((c) => !ids.has(c.id)));
@@ -343,7 +328,7 @@ export function SyncConflictsDialog({
 /** Kind label + short id when the name isn't resolved (deleted row, or an
  *  unnamed kind) — some identity without dumping a full UUID on a casual user. */
 function fallbackLabel(
-  group: ConflictGroup<SyncConflict>,
+  group: ConflictGroup<ConflictRecord>,
   t: ReturnType<typeof useTranslation>['t'],
 ): string {
   const kind = t(`dialogs.syncConflicts.rowKind.${group.rowKind}`);
@@ -354,16 +339,16 @@ function fallbackLabel(
 }
 
 interface ConflictGroupCardProps {
-  group: ConflictGroup<SyncConflict>;
+  group: ConflictGroup<ConflictRecord>;
   label: string | undefined;
   fmt: ReturnType<typeof useDateFormat>;
   t: ReturnType<typeof useTranslation>['t'];
   busy: boolean;
   onResolveGroup: (
-    g: ConflictGroup<SyncConflict>,
-    choice: SyncResolutionChoice,
+    g: ConflictGroup<ConflictRecord>,
+    choice: ResolutionChoice,
   ) => void;
-  onResolveOne: (c: SyncConflict, choice: SyncResolutionChoice) => void;
+  onResolveOne: (c: ConflictRecord, choice: ResolutionChoice) => void;
 }
 
 function ConflictGroupCard({
@@ -459,11 +444,11 @@ function ConflictGroupCard({
 }
 
 interface ConflictFieldRowProps {
-  conflict: SyncConflict;
+  conflict: ConflictRecord;
   name: string;
   t: ReturnType<typeof useTranslation>['t'];
   busy: boolean;
-  onResolve: (c: SyncConflict, choice: SyncResolutionChoice) => void;
+  onResolve: (c: ConflictRecord, choice: ResolutionChoice) => void;
 }
 
 function ConflictFieldRow({
@@ -543,7 +528,7 @@ function ConflictFieldRow({
  *  sync problem from the dialog. Grouped by item with the resolved name, and the
  *  same value decode as the rows so a serialization difference stays visible. */
 function conflictsToText(
-  groups: ConflictGroup<SyncConflict>[],
+  groups: ConflictGroup<ConflictRecord>[],
   labelByKey: Map<string, string>,
   t: ReturnType<typeof useTranslation>['t'],
   fmt: ReturnType<typeof useDateFormat>,

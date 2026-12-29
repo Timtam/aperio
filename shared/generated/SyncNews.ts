@@ -14,10 +14,10 @@ report: SyncRoundReport | null,
  */
 error: string | null, configured: boolean, in_flight: boolean, last_synced_at: string | null, interval_minutes: number, e2e_enabled: boolean, schema_too_old: boolean, min_app_version_required: string | null, 
 /**
- * Decorated by the scheduler (the engine defaults it to `false`).
+ * Decorated by the host (the engine defaults it to `false`).
  */
 sustained_failure: boolean, stale_device_since: string | null, 
 /**
- * Decorated by the scheduler; matches `sync_core::SyncError::code`.
+ * Decorated by the host; matches `sync_core::SyncError::code`.
  */
 last_error_code?: string | null, };

@@ -95,7 +95,7 @@ describe('deleteThisAndFuture', () => {
     expect(outcome).toEqual({ outcome: 'deleted', shown: null });
     expect(calls('update_event')).toHaveLength(0);
     expect(calls('delete_event').map((call) => call[1])).toEqual([
-      { id: 'series-1', calendarId: 'cal-work', sendCancellations: true },
+      { id: 'series-1', calendar_id: 'cal-work', send_cancellations: true },
     ]);
   });
 
@@ -163,7 +163,8 @@ describe('deleteThisAndFuture', () => {
     expect(calls('delete_event')).toHaveLength(0);
     // The rows were asked for by the series, in its own calendar.
     expect(calls('get_series_rows')[0][1]).toEqual({
-      request: { calendar_id: 'cal-work', series_id: 'series-1' },
+      calendar_id: 'cal-work',
+      series_id: 'series-1',
     });
   });
 
@@ -225,7 +226,7 @@ describe('the meeting of a series that is ended (S5)', () => {
     const first = occurrenceAt(MASTER.start);
     expect(await meetingOfFollowing(first, MASTER.start)).toMatchObject({ service: 'Webex' });
     await deleteThisAndFuture(first, MASTER.start, false, true);
-    expect(calls('delete_event')[0][1]).toMatchObject({ withMeeting: true });
+    expect(calls('delete_event')[0][1]).toMatchObject({ with_meeting: true });
   });
 
   it('stays with a series that keeps its start, and where that cannot be read', async () => {

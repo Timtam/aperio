@@ -1,17 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { syncErrorText } from '@aperio/shared';
-import { listen } from '@tauri-apps/api/event';
-
 import {
-  getSyncConflictsCount,
-  getSyncStatus,
-  syncNow,
-  type SyncStatus,
-  type SyncStatusPayload,
+  onHostEvent,
+  syncErrorText,
   type SyncRoundReport,
-} from '../api/client';
+  type SyncStatus,
+} from '@aperio/shared';
+
+import { getSyncConflictsCount, getSyncStatus, syncNow } from '../api/client';
 import { useSyncErrorMessage } from '../components/sync/syncErrorMessage';
 import { nudgeDataReload } from './dataReloadBus';
 import { useDialogState } from './dialogStateContext';
@@ -19,33 +16,32 @@ import { notify } from './notify';
 
 /**
  * Frontend bridge to the cross-device sync backend (DESIGN.md §19,
- * `src-tauri/src/event_log/`).
+ * `crates/aperio-host/src/rounds.rs`).
  *
  * Tracks two strands of state:
  *
  *   - [`SyncStatus`] — configured / in_flight / last_synced_at /
  *     interval_minutes. Polled once on mount, then refreshed
- *     reactively from `sync-status` Tauri events the scheduler
- *     emits before + after every round.
+ *     reactively from the `sync_status` the host tells before + after
+ *     every round.
  *   - Unresolved-conflict count — drives the status-bar badge and
  *     the "Konflikte" entry in Settings. Refreshed on
- *     `sync-conflicts-changed` events the applier emits when a new
- *     conflict lands or a user-resolution sweep completes.
+ *     `sync_conflicts`, which the host tells when a new conflict lands
+ *     or one was resolved.
  *
  * Exposes a `triggerSync` for the manual button (Settings →
  * Synchronisation, or the global shortcut).
  *
  * Mounting: render once at the app shell level — the status bar
  * + Settings panel + conflicts dialog all read from the same hook
- * via React context (or by mounting an instance each, since the
- * Tauri listener model is process-wide and cheap to attach).
+ * via React context (or by mounting an instance each: a listener is
+ * cheap).
  *
  * ## Why not a context?
  *
  * The hook is intentionally context-free for now — each consumer
- * mounts its own instance. The listeners are per-process channels
- * so two listeners on the same Tauri event both fire and stay
- * cheap. If profiling shows the duplicate fetches matter we can
+ * mounts its own instance. Two listeners to the same event both
+ * hear it and stay cheap. If profiling shows the duplicate fetches matter we can
  * wrap this in a context provider later without changing the
  * consumer surface.
  */
@@ -107,16 +103,12 @@ export function useSync() {
     };
   }, []);
 
-  // `sync-status` listener — emitted before + after every round.
-  // The post-round emit carries `report`; the pre-round emit
+  // The status, told before + after every round.
+  // The one after carries `report`; the one before
   // doesn't. We pin the latest report so the Settings panel can
   // show "12 events applied".
   useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-    listen<SyncStatusPayload>('sync-status', (event) => {
-      const payload = event.payload;
-      const { report, error, ...rest } = payload;
+    return onHostEvent('sync_status', ({ report, error, ...rest }) => {
       setStatus(rest);
       if (report) {
         setLastReport(report);
@@ -131,8 +123,8 @@ export function useSync() {
         }
         // §19.9: fire an OS-level notification when the round
         // produced field-level conflicts. The status badge
-        // already shifts tone via the `sync-conflicts-changed`
-        // event the scheduler emits in parallel; the
+        // already shifts tone via the `sync_conflicts` the host
+        // tells in parallel; the
         // notification adds the "you're not currently looking
         // at Aperio" reach. Suppressed silently when the user
         // hasn't granted notification permission.
@@ -152,26 +144,12 @@ export function useSync() {
         }
       }
       if (error) {
-        setLastError(syncErrorText(rest.last_error_code, error, t));
+        setLastError(syncErrorText(rest.last_error_code ?? null, error, t));
       } else {
         // Clear the last-error on a successful round-end emit.
         if (report) setLastError(null);
       }
-    })
-      .then((fn) => {
-        if (cancelled) {
-          fn();
-        } else {
-          unlisten = fn;
-        }
-      })
-      .catch((err) => {
-        console.warn('sync-status listen failed', err);
-      });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
+    });
     // `t` is part of the closure for the notification message;
     // include it so a locale switch re-attaches with the new
     // translator.
@@ -237,34 +215,18 @@ export function useSync() {
     }
   }, [status?.stale_device_since, mode.kind, openSyncStaleResume]);
 
-  // `sync-conflicts-changed` listener — fires when the applier
-  // records a new conflict + after every resolve_sync_conflict
-  // call.
-  useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-    listen('sync-conflicts-changed', () => {
-      getSyncConflictsCount()
-        .then((n) => setConflictCount(n))
-        .catch((err) => {
-          console.warn('sync conflict count refresh failed', err);
-        });
-    })
-      .then((fn) => {
-        if (cancelled) {
-          fn();
-        } else {
-          unlisten = fn;
-        }
-      })
-      .catch((err) => {
-        console.warn('sync-conflicts-changed listen failed', err);
-      });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, []);
+  // A round found a new conflict, or one was resolved.
+  useEffect(
+    () =>
+      onHostEvent('sync_conflicts', () => {
+        getSyncConflictsCount()
+          .then((n) => setConflictCount(n))
+          .catch((err) => {
+            console.warn('sync conflict count refresh failed', err);
+          });
+      }),
+    [],
+  );
 
   /** Fire a manual sync round. The backend's in-flight guard
    *  rejects parallel calls — this returns the orchestrator's
@@ -284,7 +246,7 @@ export function useSync() {
       setLastError(messageForError(err));
     } finally {
       // Always clear `in_flight` — the sync_now command's
-      // matching `sync-status` event is the source of truth,
+      // matching `sync_status` is the source of truth,
       // but it can arrive after the awaited promise resolves
       // (the emit happens during the same backend call but
       // travels through Tauri's IPC channel separately). If

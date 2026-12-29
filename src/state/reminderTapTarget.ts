@@ -8,7 +8,7 @@ import {
   seriesHasOccurrence,
 } from '@aperio/shared';
 
-import type { EventRangeRequest } from '../api/client';
+import type { EventRange } from '../api/client';
 import type { CalendarEvent, Task } from '../api/types';
 import type { EventEditScope } from './DialogState';
 
@@ -34,7 +34,7 @@ export interface TapReads {
    *  its calendar, and listing them is what routes an external event. */
   calendars: readonly (NoticeCalendar & { id: string })[];
   getEventById: (id: string, calendarId?: string) => Promise<CalendarEvent | null>;
-  getEvents: (request: EventRangeRequest) => Promise<CalendarEvent[]>;
+  getEvents: (request: EventRange) => Promise<CalendarEvent[]>;
   getTaskById: (id: string) => Promise<Task | null>;
   getTasks: (listId: string) => Promise<Task[]>;
 }

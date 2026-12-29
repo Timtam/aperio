@@ -14,6 +14,9 @@ host_calls! { LabelCalls, host;
     Read list_color_labels() -> Vec<ColorLabel> = host.adapter.list_color_labels();
     Write create_color_label(name: String, hex: String) -> ColorLabel =
         host.create_label(&name, &hex);
+    /// The label of a colour picked freely: the one there is, or a new one
+    /// without a name.
+    Write get_or_create_ad_hoc_color_label(hex: String) -> ColorLabel = host.ad_hoc_label(&hex);
     Write update_color_label(label: ColorLabel) -> ColorLabel = host.update_label(label);
     /// Delete a colour label. What had it has no colour then.
     Write delete_color_label(id: String) -> () = host.delete_label(id);
@@ -55,6 +58,15 @@ impl Host {
         let label = self.adapter.create_color_label(name, hex)?;
         let id = label.id.as_str().to_string();
         self.tell(SyncEvent::ColorLabelCreated, id, &label);
+        Ok(label)
+    }
+
+    fn ad_hoc_label(&self, hex: &str) -> HostResult<ColorLabel> {
+        let (label, created) = self.adapter.get_or_create_ad_hoc_color_label(hex)?;
+        if created {
+            let id = label.id.as_str().to_string();
+            self.tell(SyncEvent::ColorLabelCreated, id, &label);
+        }
         Ok(label)
     }
 

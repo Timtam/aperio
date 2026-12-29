@@ -1337,7 +1337,7 @@ fn folder_complete_window_round_trips_and_covers_any_range() {
     // `parse_from_rfc3339` rejects, so they'd be dropped on read —
     // `event_window` would return None, `covers` would never hold, and an
     // external read would spin forever in the cold path (refresh →
-    // cache-updated → re-read → refresh). Representable sentinels (year
+    // cache_updated → re-read → refresh). Representable sentinels (year
     // 1 … 9999) round-trip and cover every realistic range.
     let store = setup();
     let window = super::unbounded_window();
@@ -2314,7 +2314,7 @@ fn read_event_finds_a_row_whose_change_key_moved_on() {
 // ── Change detection (no-op refreshes stay UI-silent) ────────────────
 //
 // The replace_*/apply_*_delta writes report whether cached CONTENT
-// changed so the refresh paths can skip `cache-updated` notifications.
+// changed so the refresh paths can skip `cache_updated` notifications.
 // A warm pass that re-fetches identical data must not trigger frontend
 // reload waves (the app-start entry-count oscillation).
 

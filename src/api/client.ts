@@ -1,83 +1,66 @@
-// Typed wrappers around the Tauri `invoke` boundary.
-//
-// Every function maps 1:1 to a `#[tauri::command]` defined in
-// `src-tauri/src/commands/`. The argument shapes mirror the Rust
-// `Request` structs.
+// What the desktop asks for. `hostCall` goes to the host both apps share
+// (`crates/aperio-host`), whose tables name every call with its arguments and
+// its answer. `invoke` goes to a command of the desktop's own
+// (`src-tauri/src/commands/`): windows, tray, notifications, files, plugins and
+// the sign-in in a browser.
 
 import { invoke } from '@tauri-apps/api/core';
 import {
-  type Detach,
+  hostCall,
   localizeBirthdayCalendarName,
   notePersonFound,
   noteSavedEvent,
+  type Account,
+  type AdapterKind,
+  type AttendeeStatus,
+  type CalendarEvent,
+  type ColorLabel,
+  type Contact,
+  type ContactPhoto,
+  type ContainerKind,
+  type DayLog,
+  type DayMarker,
+  type Detach,
+  type EventCreate,
   type EventSaveOptions,
-  type Answered,
-  type ContactLoss,
-  type GuestAnswer,
+  type FamilyMove,
+  type FeedbackDraft,
+  type GroupedEvent,
+  type HostCalls,
   type InvitationReply,
+  type InvitationToSend,
   type MailPlan,
-  type MeetingToo,
-  type OccurrenceCancel,
-  type ReplyOutcome,
-  type SeriesRows,
+  type Meeting,
+  type MemberRight,
+  type NewTask,
+  type Reminder,
+  type ResolutionChoice,
+  type SearchFilters,
+  type Section,
   type SeriesRowsRequest,
   type SeriesSplit,
   type SeriesSplitOutcome,
-  type WholeSeries,
-  type TapData,
-  type FamilyMove,
-  type FamilyThere,
-  type GroupedEvent,
-  type NewTask,
+  type SoundConfig,
   type StatusChange,
-  type StatusChanged,
-  type SubtaskCreated,
   type SubtaskToCreate,
-  type TaskDeleted,
+  type TapData,
+  type Task,
   type TaskEdit,
   type TaskSave,
-  type TaskSaved,
   type TaskToCopy,
   type TaskToCreate,
   type TaskToDelete,
+  type UpcomingReminder,
 } from '@aperio/shared';
 import i18n from '../i18n';
 import { notifyDayMarkersChanged } from '../state/dayMarkersChanged';
+import './host';
 import type {
-  Account,
-  AdapterKind,
-  AttendeeStatus,
-  Calendar,
-  CalendarEvent,
-  ColorLabel,
   CommandError,
-  Contact,
-  ContactList,
-  ContactPhoto,
-  DayLog,
-  DayMarker,
   FailedPluginInfo,
-  FileImport,
-  FreeBusy,
-  ImportFormat,
-  MemberRight,
-  NewContact,
-  NewEvent,
-  PendingChange,
-  PendingChanges,
-  PendingLeft,
-  PendingNews,
   PluginArchivePreview,
   PluginInfo,
   RemotePluginAnnouncement,
-  SearchResults,
-  Section,
-  SoundConfig,
-  Task,
-  TaskList,
-  TaskListShare,
-  TaskUser,
-  AccountRefreshErrors,
 } from './types';
 
 /** Type guard — a backend error always carries `code` and `message`. */
@@ -103,17 +86,17 @@ export async function openExternalUrl(url: string): Promise<void> {
 /** The formats the enabled plugins read, named in the UI language: the open
  *  dialog's filter. */
 export const fileImportFormats = () =>
-  invoke<ImportFormat[]>('file_import_formats', { lang: i18n.language });
+  hostCall('file_import_formats', { lang: i18n.language });
 
 /** Read the file at `path` through the plugin that reads its format. Nothing
  *  is written. */
 export const readImportFile = (path: string) =>
-  invoke<FileImport>('read_import_file', { path });
+  hostCall('read_import_file', { path });
 
 /** Read a file dropped on the window, which brings its name and bytes but no
  *  path. */
 export const readImportContent = (fileName: string, contentBase64: string) =>
-  invoke<FileImport>('read_import_content', { fileName, content: contentBase64 });
+  hostCall('read_import_content', { file_name: fileName, content: contentBase64 });
 
 // ── Calendars ──────────────────────────────────────────────────────────────
 
@@ -122,39 +105,25 @@ export const readImportContent = (fileName: string, contentBase64: string) =>
  *  chip labels) inherits it without knowing the rule. The same function the
  *  mobile wrapper calls. */
 export const listCalendars = async () =>
-  (await invoke<Calendar[]>('list_calendars')).map((cal) =>
+  (await hostCall('list_calendars')).map((cal) =>
     localizeBirthdayCalendarName(cal, (key, vars) => i18n.t(key, vars)),
   );
 
-export interface CreateCalendarRequest {
-  name: string;
-  /** Bind the new calendar's color to this color-label id (or null). */
-  color_label?: string | null;
-}
-
-export const createCalendar = (request: CreateCalendarRequest) =>
-  invoke<Calendar>('create_calendar', { request });
+export const createCalendar = (request: HostCalls['create_calendar']['arguments']) =>
+  hostCall('create_calendar', request);
 
 export const deleteCalendar = (id: string) =>
-  invoke<void>('delete_calendar', { id });
+  hostCall('delete_calendar', { id });
 
 // ── Events ─────────────────────────────────────────────────────────────────
 
-export interface EventRangeRequest {
-  calendar_id: string;
-  start: string;
-  end: string;
-}
-
-export const getEvents = (request: EventRangeRequest) =>
-  invoke<CalendarEvent[]>('get_events', { request });
+export type EventRange = HostCalls['get_events']['arguments'];
+export const getEvents = (request: EventRange) => hostCall('get_events', request);
 
 /** The cached rows of one series besides its master, whatever their dates, and
  *  how far the cache reaches (decisions 135 and 139). */
 export const getSeriesRows = ({ calendar_id, series_id }: SeriesRowsRequest) =>
-  invoke<SeriesRows<CalendarEvent>>('get_series_rows', {
-    request: { calendar_id, series_id },
-  });
+  hostCall('get_series_rows', { calendar_id, series_id });
 
 /** A series to be written anew — moved to another calendar, copied or
  *  duplicated — with every changed occurrence, under the id `event` has.
@@ -163,23 +132,11 @@ export const getSeriesRows = ({ calendar_id, series_id }: SeriesRowsRequest) =>
  *  where the provider cannot be asked and the move can wait, the series comes
  *  as Aperio last read it (`kept`). Rejects where it cannot be read whole. */
 export const getWholeSeries = (event: CalendarEvent, live: boolean, movesTo?: string) =>
-  invoke<WholeSeries<CalendarEvent>>('get_whole_series', {
+  hostCall('get_whole_series', {
     event,
     live,
-    ...(movesTo === undefined ? {} : { movesTo }),
+    ...(movesTo === undefined ? {} : { moves_to: movesTo }),
   });
-
-export interface CreateEventRequest extends NewEvent {
-  calendar_id: string;
-  /** True when the user made no reminder choice at all (an untouched editor,
-   *  a quick-add). A calendar whose default reminders are set to "attach"
-   *  then writes them into the new appointment as its own reminders. Leave
-   *  it off when `reminders` IS the choice — including an emptied list. */
-  use_calendar_defaults?: boolean;
-  /** Whether the event may wait where its provider cannot take it now: then it
-   *  comes back as it is shown until it stands there (`pending`). */
-  may_wait?: boolean;
-}
 
 /** Create an event with the zones `request` names, as they are: every caller
  *  names its own (the editors, quick add and a series' tail the core's: E1
@@ -188,8 +145,8 @@ export interface CreateEventRequest extends NewEvent {
  *  all-day or its calendar stores none; a carved-out occurrence the ones it
  *  stood on, E6, T9; a copy, a duplicate and an import the source's,
  *  decisions 262 and 136a), so nothing stamps one here. */
-export const createEvent = (request: CreateEventRequest) =>
-  invoke<CalendarEvent>('create_event', { request });
+export const createEvent = (request: EventCreate) =>
+  hostCall('create_event', { request });
 
 /** Update an event in place, OR move it to a different calendar.
  *
@@ -217,11 +174,11 @@ export const updateEvent = async (
   previousCalendarId?: string,
   { changed = [], before, kept }: EventSaveOptions<CalendarEvent> = {},
 ): Promise<CalendarEvent> => {
-  const saved = await invoke<CalendarEvent>('update_event', {
+  const saved = await hostCall('update_event', {
     event,
-    previousCalendarId: previousCalendarId ?? null,
+    previous_calendar_id: previousCalendarId,
     ...(before ? { before } : {}),
-    ...(changed.length > 0 ? { changedOccurrences: changed } : {}),
+    ...(changed.length > 0 ? { changed_occurrences: changed } : {}),
     ...(kept ? { kept } : {}),
   });
   // A provider may hand the event back under a new id (Exchange folds its
@@ -245,11 +202,11 @@ export const deleteEventById = async (
   sendCancellations?: boolean,
   { withMeeting }: { withMeeting?: boolean } = {},
 ): Promise<CalendarEvent | null> => {
-  const shown = await invoke<CalendarEvent | null>('delete_event', {
+  const shown = await hostCall('delete_event', {
     id,
-    calendarId: calendarId ?? null,
-    sendCancellations: sendCancellations ?? null,
-    ...(withMeeting ? { withMeeting } : {}),
+    calendar_id: calendarId,
+    send_cancellations: sendCancellations,
+    ...(withMeeting ? { with_meeting: withMeeting } : {}),
   });
   return shown ?? null;
 };
@@ -259,9 +216,9 @@ export const deleteEventById = async (
  *  omitting it, or a local calendar, reads the stored row. `id` is the series
  *  master id for a recurring event. */
 export const getEventById = (id: string, calendarId?: string) =>
-  invoke<CalendarEvent | null>('get_event_by_id', {
+  hostCall('get_event_by_id', {
     id,
-    calendarId: calendarId ?? null,
+    calendar_id: calendarId,
   });
 
 /** Look up attendee availability through the account that owns `calendarId`.
@@ -274,13 +231,11 @@ export const queryFreeBusy = (
   rangeStart: string,
   rangeEnd: string,
 ) =>
-  invoke<FreeBusy[]>('query_free_busy', {
-    request: {
+  hostCall('query_free_busy', {
       calendar_id: calendarId,
       emails,
       range_start: rangeStart,
       range_end: rangeEnd,
-    },
   });
 
 /** What became of an invitation sent as a file (`send_invitation_mail`). */
@@ -294,79 +249,51 @@ export interface SentMail extends MailPlan {
   sent: InvitationSent;
 }
 
-/** Hand the mails for `event` to the default mail program, one after the
+/** Hand the mails for an event to the default mail program, one after the
  *  other (DESIGN-invitation-file.md, E2): to its guests, or to `to`, with the
  *  answers going to `replyTo`, and for each changed occurrence a mail of its
- *  own to its guests who are no guest of the series. `occurrence` makes a cancellation one of
- *  that occurrence alone. Where no mail program takes one, the host saves the
- *  file and says where. */
-export const sendInvitationMail = (args: {
-  event: CalendarEvent;
-  replyTo: string;
-  subject: string;
-  to?: string[];
-  cancel?: boolean;
-  occurrence?: OccurrenceCancel<CalendarEvent>;
-  /** Changed occurrences a delete or a cut took, read before it. */
-  gone?: CalendarEvent[];
-}) =>
-  invoke<SentMail[]>('send_invitation_mail', {
-    event: args.event,
-    replyTo: args.replyTo,
-    subject: args.subject,
-    to: args.to ?? null,
-    cancel: args.cancel ?? null,
-    occurrence: args.occurrence ?? null,
-    gone: args.gone ?? null,
-  });
+ *  own to its guests who are no guest of the series. `occurrence` makes a
+ *  cancellation one of that occurrence alone; `gone` are changed occurrences a
+ *  delete or a cut took, read before it. Where no mail program takes one, the
+ *  file is saved, and the answer says where. */
+export const sendInvitationMail = (mail: InvitationToSend, replyTo: string, subject: string) =>
+  invoke<SentMail[]>('send_invitation_mail', { mail, replyTo, subject });
 
 /** Who each mail of a send goes to, before anything is written: for the
  *  send dialog to name a guest of single occurrences. */
-export const invitationMailPlan = (args: {
-  event: CalendarEvent;
-  to?: string[];
-  cancel?: boolean;
-  occurrence?: OccurrenceCancel<CalendarEvent>;
-  gone?: CalendarEvent[];
-}) =>
-  invoke<MailPlan[]>('invitation_mail_plan', {
-    event: args.event,
-    to: args.to ?? null,
-    cancel: args.cancel ?? null,
-    occurrence: args.occurrence ?? null,
-    gone: args.gone ?? null,
-  });
+export const invitationMailPlan = (mail: InvitationToSend) =>
+  hostCall('invitation_mail_plan', { mail });
 
 /** The changed occurrences of the series `event`, read as a send reads
  *  them: from the provider wherever the cache is not known to be whole. A
  *  delete or a cut reads them before it (`gone`). */
 export const invitationSeriesRows = (event: CalendarEvent) =>
-  invoke<CalendarEvent[]>('invitation_series_rows', { event });
+  hostCall('invitation_series_rows', { event });
 
 /** Enter the guests' answers a reply file brought, each at its meeting
  *  (DESIGN-invitation-file.md, stage 6): what became of each, in order. */
 export const applyInvitationReplies = (replies: InvitationReply[]) =>
-  invoke<ReplyOutcome[]>('apply_invitation_replies', { replies });
+  hostCall('apply_invitation_replies', { replies });
 
 /** The answers of a meeting's guests, for a meeting invited by file; none
  *  for any other. `occurrence` is the slot of an occurrence expanded from
  *  its series, whose own kept answers then count. */
 export const invitationGuestAnswers = (event: CalendarEvent, occurrence: string | null) =>
-  invoke<GuestAnswer[]>('invitation_guest_answers', { event, occurrence });
+  hostCall('invitation_guest_answers', { event, occurrence });
 
 /** The connected account's email for `calendarId`, or null when the
  *  provider can't report one (local/iCal, or an identity lookup that
  *  failed). Drives the RSVP gate: the user can respond only to a meeting
  *  they're an attendee (not the organizer) of. */
 export const calendarCurrentUserEmail = (calendarId: string) =>
-  invoke<string | null>('calendar_current_user_email', { calendarId });
+  hostCall('calendar_current_user_email', { calendar_id: calendarId });
 
 /** The address of `calendarId`'s account offered among the reply addresses of
  *  an invitation sent as a file: an account waiting out a wait its provider
  *  named answers the address noted last, and is asked only where none is
  *  known (stage 1b-1b-5a). */
 export const ownAddressSuggestion = (calendarId: string) =>
-  invoke<string | null>('own_address_suggestion', { calendarId });
+  hostCall('own_address_suggestion', { calendar_id: calendarId });
 
 /** Answer an invitation, or one occurrence of a series of them, with `status`;
  *  its organizer is told. Only valid on external calendars where somebody else
@@ -378,10 +305,10 @@ export const respondToEvent = (
   eventId: string,
   status: AttendeeStatus,
   seen: CalendarEvent,
-) => invoke<Answered>('respond_to_event', { calendarId, eventId, status, seen });
+) => hostCall('respond_to_event', { calendar_id: calendarId, event_id: eventId, status, seen });
 
 export const getTaskById = (id: string) =>
-  invoke<Task | null>('get_task_by_id', { id });
+  hostCall('get_task_by_id', { id });
 
 /** Append `occurrence` to a recurring event's EXDATE list. Used when
  *  the user deletes or overrides a single occurrence — the master row
@@ -397,14 +324,14 @@ export const addEventExdate = async (
   sendCancellations?: boolean,
   { withMeeting }: { withMeeting?: boolean } = {},
 ): Promise<CalendarEvent | null> => {
-  const shown = await invoke<CalendarEvent | null>('add_event_exdate', {
+  const shown = await hostCall('add_event_exdate', {
     id,
     occurrence,
-    calendarId,
+    calendar_id: calendarId,
     // Only the organizer's "cancel this occurrence + notify attendees" choice
     // passes true; the plain "delete only this occurrence" omits it.
-    sendCancellations: sendCancellations ?? null,
-    ...(withMeeting ? { withMeeting } : {}),
+    send_cancellations: sendCancellations,
+    ...(withMeeting ? { with_meeting: withMeeting } : {}),
   });
   return shown ?? null;
 };
@@ -414,13 +341,13 @@ export const addEventExdate = async (
  *  slot is still there (`detachedOccurrenceKeptSentence`), `pending` that the event waits
  *  and its slot with it. */
 export const detachOccurrence = (detach: Detach) =>
-  invoke<CalendarEvent>('detach_occurrence', { detach });
+  hostCall('detach_occurrence', { detach });
 
 /** "This and all following": the new series is created, then the old one ends ahead of it.
  *  Resolves also where that failed halfway (`splitSaid`); it rejects where nothing was
  *  written. */
 export const splitSeries = async (split: SeriesSplit): Promise<SeriesSplitOutcome> => {
-  const outcome = await invoke<SeriesSplitOutcome>('split_series', { split });
+  const outcome = await hostCall('split_series', { split });
   // The cut may give the old series a new id, as any save of it.
   if (outcome.cut === 'done') noteSavedEvent(split.opened, outcome.head);
   return outcome;
@@ -428,25 +355,13 @@ export const splitSeries = async (split: SeriesSplit): Promise<SeriesSplitOutcom
 
 // ── Task lists & tasks ─────────────────────────────────────────────────────
 
-export const listTaskLists = () => invoke<TaskList[]>('list_task_lists');
+export const listTaskLists = () => hostCall('list_task_lists');
 
-export interface CreateTaskListRequest {
-  name: string;
-  /** Account to create the list in. `null`/`"local"` ⇒ local store;
-   *  otherwise routed to that account's adapter (needs create_lists). */
-  account_id?: string | null;
-  /** Parent list id for nesting (Vikunja/Todoist); `null` ⇒ top level. */
-  parent_id?: string | null;
-  embedded_in_calendar: string | null;
-  /** Local-only: bind the new list's color to this color-label id. */
-  color_label?: string | null;
-}
-
-export const createTaskList = (request: CreateTaskListRequest) =>
-  invoke<TaskList>('create_task_list', { request });
+export const createTaskList = (request: HostCalls['create_task_list']['arguments']) =>
+  hostCall('create_task_list', request);
 
 export const deleteTaskList = (id: string) =>
-  invoke<void>('delete_task_list', { id });
+  hostCall('delete_task_list', { id });
 
 /** Reparent a local task list under `parentId` (or to the top level
  *  when `null`). Local-store only — see the backend command.
@@ -456,22 +371,22 @@ export const deleteTaskList = (id: string) =>
  *  list carries, and no caller read it. Ask `listTaskLists` for a list that
  *  says the whole truth. */
 export const reparentTaskList = (id: string, parentId: string | null) =>
-  invoke<void>('reparent_task_list', { request: { id, parent_id: parentId } });
+  hostCall('reparent_task_list', { id, parent_id: parentId });
 
 export const getTasks = (list_id: string) =>
-  invoke<Task[]>('get_tasks', { listId: list_id });
+  hostCall('get_tasks', { list_id });
 
 /** List the sections (Vikunja buckets / Todoist sections) of a list.
  *  Section-less backends return an empty array. While a wait the provider
  *  named holds the list's account, the host serves what it keeps and asks
  *  nothing; `fresh`, the read after a section write, asks anyway. */
 export const getSections = (list_id: string, fresh = false) =>
-  invoke<Section[]>('get_sections', { listId: list_id, fresh });
+  hostCall('read_sections', { list_id, fresh });
 
 /** Users assignable to a task in this list — its collaborator pool
  *  (DESIGN §9.7). Empty for local lists / providers without sharing. */
 export const taskListMembers = (list_id: string) =>
-  invoke<TaskUser[]>('task_list_members', { listId: list_id });
+  hostCall('task_list_members', { list_id });
 
 /** The connected account's own identity ("me") for the account that
  *  owns this list. `null` for local lists / providers without users.
@@ -481,18 +396,18 @@ export const taskListMembers = (list_id: string) =>
  *  noted (G14); every other read answers its wait (G1, stage 1b-1b-5a).
  *  Called through `state/currentUser`, which remembers the answers. */
 export const taskCurrentUser = (list_id: string, opened = false) =>
-  invoke<TaskUser | null>('task_current_user', { listId: list_id, opened });
+  hostCall('task_current_user', { list_id, opened });
 
 // ── Task-list membership (DESIGN §9.7) ───────────────────────────────────────
 
 /** Editable membership/shares of a list (with rights). Empty for local
  *  lists / non-manageable backends. */
 export const taskListShares = (list_id: string) =>
-  invoke<TaskListShare[]>('task_list_shares', { listId: list_id });
+  hostCall('task_list_shares', { list_id });
 
 /** Directory search for users to add to a list (Vikunja). */
 export const taskSearchUsers = (list_id: string, query: string) =>
-  invoke<TaskUser[]>('task_search_users', { listId: list_id, query });
+  hostCall('task_search_users', { list_id, query });
 
 /** Add/invite a member. `memberRef` is the provider's add key
  *  (Vikunja username, Todoist email). */
@@ -501,16 +416,16 @@ export const taskAddMember = (
   member_ref: string,
   right: MemberRight | null,
 ) =>
-  invoke<void>('task_add_member', {
-    listId: list_id,
-    memberRef: member_ref,
+  hostCall('task_add_member', {
+    list_id,
+    member_ref,
     right,
   });
 
 export const taskRemoveMember = (list_id: string, member_ref: string) =>
-  invoke<void>('task_remove_member', {
-    listId: list_id,
-    memberRef: member_ref,
+  hostCall('task_remove_member', {
+    list_id,
+    member_ref,
   });
 
 export const taskSetMemberRight = (
@@ -518,32 +433,24 @@ export const taskSetMemberRight = (
   member_ref: string,
   right: MemberRight,
 ) =>
-  invoke<void>('task_set_member_right', {
-    listId: list_id,
-    memberRef: member_ref,
+  hostCall('task_set_member_right', {
+    list_id,
+    member_ref,
     right,
   });
-
-export interface CreateSectionRequest {
-  list_id: string;
-  name: string;
-  position: number;
-  /** Optional color-label id for the new section. */
-  color_label?: string | null;
-}
 
 /** Create a section. On local lists it's stored locally; on external lists
  *  whose provider declares `manageable_sections` (Todoist, Vikunja) the
  *  backend creates it at the provider. The section colour is always a local
  *  concern — set it separately via `setSectionColor`. */
-export const createSection = (request: CreateSectionRequest) =>
-  invoke<Section>('create_section', { request });
+export const createSection = (request: HostCalls['create_section']['arguments']) =>
+  hostCall('create_section', request);
 
 export const updateSection = (section: Section) =>
-  invoke<Section>('update_section', { section });
+  hostCall('update_section', { section });
 
 export const deleteSection = (id: string, list_id: string) =>
-  invoke<void>('delete_section', { id, listId: list_id });
+  hostCall('delete_section', { id, list_id });
 
 export interface CreateTaskRequest extends NewTask {
   list_id: string;
@@ -552,21 +459,21 @@ export interface CreateTaskRequest extends NewTask {
 /** Create a task. One its provider cannot take now is kept on this device, and
  *  comes back with `pending`. */
 export const createTask = (
-  request: CreateTaskRequest,
+  { list_id, ...task }: CreateTaskRequest,
   { by = 'you' }: Pick<TaskSave, 'by'> = {},
-) => invoke<Task>('create_task', { request, by });
+) => hostCall('create_task', { list_id, task, asked: { by } });
 
 /** Save an edited task. The one way in: it says what the edit was made from,
  *  and who makes it. A task goes to another list with {@link moveFamily}. */
 export const updateTask = (
   task: Task,
   { before, by = 'you' }: TaskSave,
-) => invoke<Task>('update_task', { task, before, by });
+) => hostCall('update_task', { task, before, by });
 
 /** Change the status of a task, and of its family with it. Fails only where the
  *  task is not there; what its writes came to is in the answer. */
 export const changeTaskStatus = async (change: StatusChange) => {
-  const changed = await invoke<StatusChanged>('change_task_status', { change });
+  const changed = await hostCall('change_task_status', { change });
   notePersonFound(changed.written);
   return changed;
 };
@@ -575,21 +482,21 @@ export const changeTaskStatus = async (change: StatusChange) => {
  *  another list, their statuses, its new subtasks. Fails only where the task
  *  itself was not saved, or may not have been. */
 export const saveTask = async (edit: TaskEdit) => {
-  const saved = await invoke<TaskSaved>('save_task', { edit });
+  const saved = await hostCall('save_task', { edit });
   notePersonFound(saved.followed);
   return saved;
 };
 
 /** Create a task and the subtasks staged with it. Fails as {@link saveTask}. */
 export const createTaskWithSubtasks = async (task: TaskToCreate) => {
-  const saved = await invoke<TaskSaved>('create_task_with_subtasks', { new: task });
+  const saved = await hostCall('create_task_with_subtasks', { new: task });
   notePersonFound(saved.followed);
   return saved;
 };
 
 /** Create a subtask, and have the tasks above it follow. */
 export const createSubtask = async (subtask: SubtaskToCreate) => {
-  const created = await invoke<SubtaskCreated>('create_subtask', { subtask });
+  const created = await hostCall('create_subtask', { subtask });
   notePersonFound(created.above);
   return created;
 };
@@ -597,7 +504,7 @@ export const createSubtask = async (subtask: SubtaskToCreate) => {
 /** Delete a task, and have those above it follow. The answer has the task as it
  *  is shown until then where the deletion waits. */
 export const deleteTask = async (deletion: TaskToDelete) => {
-  const deleted = await invoke<TaskDeleted>('delete_task', { deletion });
+  const deleted = await hostCall('delete_task', { deletion });
   notePersonFound(deleted.above);
   return deleted;
 };
@@ -605,17 +512,17 @@ export const deleteTask = async (deletion: TaskToDelete) => {
 /** Every subtask that goes along when this task goes to another list, whichever
  *  list of its account it is in: each after its parent. */
 export const taskFamily = ({ id, list_id: listId }: Pick<Task, 'id' | 'list_id'>) =>
-  invoke<Task[]>('task_family', { id, listId });
+  hostCall('task_family', { id, list_id: listId });
 
 /** Move a task to another list, with every subtask below it. Fails only where
  *  the task itself did not go; a stop at a subtask comes with the answer. */
 export const moveFamily = (family: FamilyMove) =>
-  invoke<FamilyThere>('move_family', { family });
+  hostCall('move_family', { family });
 
 /** Copy a task, into a list with every subtask below it or beside itself on
  *  its own. Fails only where the task itself was not copied. */
 export const copyTask = (copy: TaskToCopy) =>
-  invoke<FamilyThere>('copy_task', { copy });
+  hostCall('copy_task', { copy });
 
 // ── Day markers ────────────────────────────────────────────────────────────
 //
@@ -623,34 +530,28 @@ export const copyTask = (copy: TaskToCopy) =>
 // saying which of them applied. Local-only and always synced — no external
 // provider models "how was Tuesday".
 
-export const listDayMarkers = () => invoke<DayMarker[]>('list_day_markers');
+export const listDayMarkers = () => hostCall('list_day_markers');
 
-export interface CreateDayMarkerRequest {
-  name: string;
-  symbol: string | null;
-  color_label: string | null;
-}
-
-export const createDayMarker = async (request: CreateDayMarkerRequest) =>
-  announceDayMarkerWrite(invoke<DayMarker>('create_day_marker', { request }));
+export const createDayMarker = async (request: HostCalls['create_day_marker']['arguments']) =>
+  announceDayMarkerWrite(hostCall('create_day_marker', request));
 
 /** Write a marker back whole — rename, re-symbol, recolour and reorder are
  *  all this one call. */
 export const updateDayMarker = async (marker: DayMarker) =>
-  announceDayMarkerWrite(invoke<DayMarker>('update_day_marker', { marker }));
+  announceDayMarkerWrite(hostCall('update_day_marker', { marker }));
 
 export const deleteDayMarker = async (id: string) =>
-  announceDayMarkerWrite(invoke<void>('delete_day_marker', { id }));
+  announceDayMarkerWrite(hostCall('delete_day_marker', { id }));
 
 /** One day. An untouched day comes back as an empty log, never null. */
-export const getDayLog = (day: string) => invoke<DayLog>('day_log', { day });
+export const getDayLog = (day: string) => hostCall('day_log', { day });
 
 /** Every logged day in an inclusive range — one call per view, not per day. */
 export const getDayLogsInRange = (from: string, to: string) =>
-  invoke<DayLog[]>('day_logs_in_range', { from, to });
+  hostCall('day_logs_in_range', { from, to });
 
 export const setDayLog = async (log: DayLog) =>
-  announceDayMarkerWrite(invoke<DayLog>('set_day_log', { log }));
+  announceDayMarkerWrite(hostCall('set_day_log', { log }));
 
 /** Every day-marker write goes through here so no caller can forget it.
  *
@@ -669,65 +570,30 @@ async function announceDayMarkerWrite<T>(call: Promise<T>): Promise<T> {
 // ── Color labels ───────────────────────────────────────────────────────────
 
 export const listColorLabels = () =>
-  invoke<ColorLabel[]>('list_color_labels');
+  hostCall('list_color_labels');
 
-export interface CreateColorLabelRequest {
-  name: string;
-  hex: string;
-}
-
-export const createColorLabel = (request: CreateColorLabelRequest) =>
-  invoke<ColorLabel>('create_color_label', { request });
+export const createColorLabel = (request: HostCalls['create_color_label']['arguments']) =>
+  hostCall('create_color_label', request);
 
 /** Resolve a custom one-off color (hex) to a hidden, hex-deduplicated
  *  "ad-hoc" color label and return it. Re-picking the same hex reuses the
  *  same label. Used by the custom-color picker for quick (un-named) colors;
  *  named colors go through `createColorLabel`. */
 export const getOrCreateAdHocColorLabel = (hex: string) =>
-  invoke<ColorLabel>('get_or_create_ad_hoc_color_label', { hex });
+  hostCall('get_or_create_ad_hoc_color_label', { hex });
 
 export const updateColorLabel = (label: ColorLabel) =>
-  invoke<ColorLabel>('update_color_label', { label });
+  hostCall('update_color_label', { label });
 
 export const deleteColorLabel = (id: string) =>
-  invoke<void>('delete_color_label', { id });
+  hostCall('delete_color_label', { id });
 
 // ── Search ─────────────────────────────────────────────────────────────────
 
-export type SearchKind = 'both' | 'events' | 'tasks';
-
-export type EventTypeFilter = 'any' | 'single' | 'recurring' | 'all_day';
-
-export interface SearchFilters {
-  kind?: SearchKind;
-  calendar_ids?: string[];
-  list_ids?: string[];
-  /** The first day, `YYYY-MM-DD`; the core reads it on the device's clock. */
-  since?: string | null;
-  /** The last day, included. */
-  until?: string | null;
-  /** Event-type filter — ignored when `kind = 'tasks'`. */
-  event_type?: EventTypeFilter;
-  /** Task-status whitelist — empty means no restriction. */
-  task_statuses?: Task['status'][];
-}
-
 export const search = (query: string, filters?: SearchFilters) =>
-  invoke<SearchResults>('search', { query, filters: filters ?? null });
+  hostCall('search', { query, filters });
 
 // ── Reminders ──────────────────────────────────────────────────────────────
-
-export interface UpcomingReminder {
-  item_id: string;
-  item_kind: 'event' | 'task';
-  /** The calendar of an event, the list of a task. */
-  container_id: string;
-  title: string;
-  /** ISO 8601 UTC. */
-  trigger_at: string;
-  /** The occurrence's own start, RFC 3339. */
-  start: string;
-}
 
 export const listUpcomingReminders = () =>
   invoke<UpcomingReminder[]>('list_upcoming_reminders');
@@ -736,35 +602,35 @@ export const listUpcomingReminders = () =>
 
 /** What has not reached its provider yet, what needs you, and the last changes
  *  that are over. That it changed arrives as the `pending-changes` event. */
-export const pendingChanges = () => invoke<PendingChanges>('pending_changes');
+export const pendingChanges = () => hostCall('pending_changes');
 
 /** What is over, or needs you, since this was last asked: each change once. */
-export const pendingNews = () => invoke<PendingNews[]>('pending_news');
+export const pendingNews = () => hostCall('pending_news');
 
 /** What is left of the changes, and what of it needs you and was not said yet. */
-export const pendingLeft = () => invoke<PendingLeft>('pending_left');
+export const pendingLeft = () => hostCall('pending_left');
 
 /** Send a change now, whatever holds it. The change as it stands then; `null`
  *  where it is not there any more. */
 export const retryPendingChange = (id: string) =>
-  invoke<PendingChange | null>('retry_pending_change', { id });
+  hostCall('retry_pending_change', { id });
 
 /** Drop a change. `false` where it is on its way or not there any more. */
 export const discardPendingChange = (id: string) =>
-  invoke<boolean>('discard_pending_change', { id });
+  hostCall('discard_pending_change', { id });
 
 /** Decide about a change that needs you: yours, or what the provider has. */
 export const decidePendingChange = (id: string, keepMine: boolean) =>
-  invoke<boolean>('decide_pending_change', { id, keepMine });
+  hostCall('decide_pending_change', { id, keep_mine: keepMine });
 
 /** Stop sending the changes of an account, or go on. */
 export const pausePendingChanges = (accountId: string, paused: boolean) =>
-  invoke<void>('pause_pending_changes', { accountId, paused });
+  hostCall('pause_pending_changes', { account_id: accountId, paused });
 
 // ── Accounts ───────────────────────────────────────────────────────────────
 
 export const listAccounts = (lang?: string) =>
-  invoke<Account[]>('list_accounts', { lang });
+  hostCall('list_accounts', { lang });
 
 /** §19.11 step 8 — accounts whose keychain credentials are
  *  absent on this device. After `acceptRemoteDatasetValues` on a
@@ -773,7 +639,7 @@ export const listAccounts = (lang?: string) =>
  *  are device-local). The wizard reads this to drive the
  *  "Konten verbinden" prompt. Local account always excluded. */
 export const listAccountsMissingCredentials = (lang?: string) =>
-  invoke<Account[]>('list_accounts_missing_credentials', { lang });
+  hostCall('list_accounts_missing_credentials', { lang });
 
 /** Attach a password / API token to an existing account row
  *  pulled in via the snapshot. Used by the onboarding wizard
@@ -781,7 +647,7 @@ export const listAccountsMissingCredentials = (lang?: string) =>
  *  Vikunja, Todoist). OAuth backends use their dedicated
  *  reconnect command instead. */
 export const setAccountSecret = (accountId: string, secret: string) =>
-  invoke<void>('set_account_secret', { accountId, secret });
+  hostCall('set_account_secret', { account_id: accountId, secret });
 
 /** Re-run the provider sign-in for an existing account. Opens the system
  *  browser. Works for every adapter that declares an OAuth block — the client,
@@ -796,13 +662,13 @@ export const reconnectAccount = (accountId: string, clientSecret?: string) =>
 
 
 export const deleteAccount = (id: string) =>
-  invoke<void>('delete_account', { id });
+  hostCall('delete_account', { id });
 
 /** Rename an account (change its user-visible `display_name`). The new
  *  name syncs to other devices via the event log. Returns the updated
  *  row. The local account can be renamed too. */
 export const renameAccount = (id: string, newName: string) =>
-  invoke<Account>('rename_account', { id, newName });
+  hostCall('rename_account', { id, new_name: newName });
 
 /**
  * Run one action the adapter declared on its connect form. Returns the values
@@ -814,7 +680,7 @@ export const runAccountAction = (
   action_key: string,
   values: Record<string, string | boolean>,
 ) =>
-  invoke<Record<string, string>>('run_account_action', {
+  hostCall('run_account_action', {
     request: { adapter_kind, action_key, values },
   });
 
@@ -831,7 +697,7 @@ export const testAccount = (
    *  blank, so testing a changed URL needs no retyped password. */
   account_id?: string,
 ) =>
-  invoke<void>('test_account', {
+  hostCall('test_account', {
     request: { adapter_kind, values, account_id: account_id ?? null },
   });
 
@@ -881,65 +747,6 @@ export type {
   AccountFormOauth,
   AccountFormSpec,
 } from '@aperio/shared';
-import type {
-  AccountFormSpec,
-  EventGroup,
-  FeedbackDraft,
-  FeedbackFailure,
-  FeedbackInfo,
-  FeedbackOutcome,
-  Reminder,
-  SuggestionDecline,
-} from '@aperio/shared';
-
-/** One adapter this build can connect an account for. */
-export interface AdapterKindInfo {
-  kind: AdapterKind;
-  /** Whether a NEW account of this kind may be offered. False for a kind its
-   *  plugin only ADOPTED from an adapter it replaced: the accounts that carry
-   *  it stay listed, groupable and repairable, but there is nothing left to
-   *  create another one with.
-   *
-   *  Filter on it wherever a surface CREATES something; ignore it wherever a
-   *  surface DESCRIBES what already exists. */
-  offered: boolean;
-  /** Whether an account of this kind ALREADY exists and cannot be created or
-   *  deleted — the built-in store, and nothing else today.
-   *
-   *  The companion to {@link offered}, because the two answer different
-   *  questions. A surface that CREATES filters on `offered`; a surface that
-   *  offers a CHOICE among things that can already exist accepts
-   *  `offered || implicit`. Without the distinction the built-in store — the
-   *  one storage backend needing no account created first — would drop out of
-   *  the sync form, and "a folder on this device" would stop being an answer. */
-  implicit: boolean;
-  /** At most one account of this kind may exist (decision 183): a second
-   *  one is refused by the host. Today only the phone's "This device" entry
-   *  acts on it in a picker and leads to the existing account. */
-  single_instance: boolean;
-  /** What to call this kind, resolved in the language asked for.
-   *
-   *  From the owning adapter's manifest — it names every kind it claims — and
-   *  from the plugin's own name when it does not. Either way it is text a
-   *  person can read: no surface holds a table of kind strings, and no adapter
-   *  needs an entry in Aperio's translation files to be nameable. */
-  name: string;
-  /** Whether accounts of this adapter own calendars and task lists. */
-  owns_containers: boolean;
-  /** Whether an account of this adapter is worth having on its own — it holds
-   *  calendars, task lists, contacts or meetings. False for an adapter whose
-   *  only capability is `sync`. The Add-account picker's question. */
-  holds_data: boolean;
-  /** Whether this adapter can be chosen as the sync target. The sync settings'
-   *  question. Not exclusive with the one above. */
-  can_sync: boolean;
-  /** Whether it can be connected: it says what an account of it needs. */
-  declares_account_schema: boolean;
-  /** Whether connecting it means a provider sign-in rather than a typed
-   *  credential. Lets a list of accounts decide how to offer a repair
-   *  without fetching each adapter's form spec. */
-  declares_oauth: boolean;
-}
 
 /** Every adapter this build can connect an account for.
  *
@@ -952,13 +759,13 @@ export interface AdapterKindInfo {
  *  `lang` names the kinds. Each adapter names its own, so the answer is only as
  *  good as the language it was asked in — pass `i18n.language`. */
 export const listAdapterKinds = (lang?: string) =>
-  invoke<AdapterKindInfo[]>('list_adapter_kinds', { lang });
+  hostCall('list_adapter_kinds', { lang });
 
 /** The connect form an adapter declares, or `null` when it declares none —
  *  as a plugin without accounts does. */
 export const accountFormSpec = (adapter_kind: AdapterKind, lang?: string) =>
-  invoke<AccountFormSpec | null>('account_form_spec', {
-    adapterKind: adapter_kind,
+  hostCall('account_form_spec', {
+    adapter_kind,
     lang,
   });
 
@@ -978,29 +785,9 @@ export const connectAccount = (request: {
  *  travels (`account.updated` + E2E `credential.set`). */
 export const updateAccount = (request: {
   account_id: string;
-  display_name?: string;
+  display_name: string;
   values: Record<string, string | boolean>;
-}) => invoke<void>('update_account', { request });
-
-/** A meeting on the provider side. */
-export interface Meeting {
-  id: string;
-  join_url: string;
-  title: string;
-  start_time: string | null;
-  end_time: string | null;
-  password: string | null;
-}
-
-/** The record that a meeting was created BY Aperio for a given event.
- *
- *  Host-local: it says which provider-side meeting this device can still take
- *  down. An event carrying someone else's meeting link has no binding, which is
- *  why the editor offers Join but not Remove for it. */
-export interface EventMeetingBinding {
-  event_id: string;
-  account_id: string;
-}
+}) => hostCall('update_account', request);
 
 /** Create a meeting for an event, write its link into the event, and record the
  *  binding — one call, because doing the three separately is how an event ends
@@ -1017,7 +804,7 @@ export const attachMeeting = async (request: {
    */
   invitation_lang?: string;
 }): Promise<{ event: CalendarEvent; meeting: Meeting }> => {
-  const attached = await invoke<{ event: CalendarEvent; meeting: Meeting }>('attach_meeting', {
+  const attached = await hostCall('attach_meeting', {
     request,
   });
   // Writing the link is a save, and it may hand the event back under a new id
@@ -1034,7 +821,7 @@ export const detachMeeting = async (request: {
   event_id: string;
   calendar_id: string;
 }): Promise<CalendarEvent[]> => {
-  const saved = await invoke<CalendarEvent[]>('detach_meeting', { request });
+  const saved = await hostCall('detach_meeting', { request });
   // Taking the link out is a save too; see `attachMeeting`.
   noteSavedEvent({ id: request.event_id, calendar_id: request.calendar_id }, saved[0]);
   return saved;
@@ -1052,7 +839,7 @@ export const detachMeeting = async (request: {
  *  them are in DIFFERENT groups, because merging two claims about what an
  *  appointment is cannot be inferred from a request that did not ask for it. */
 export const groupEvents = (members: GroupedEvent[]) =>
-  invoke<EventGroup>('group_events', { members });
+  hostCall('group_events', { members });
 
 /** Take one event out of its group.
  *
@@ -1071,15 +858,15 @@ export const ungroupEvent = (
    */
   bookkeeping = false,
 ) =>
-  invoke<EventGroup | null>('ungroup_event', {
-    calendarId: calendar_id,
-    eventId: event_id,
+  hostCall('ungroup_event', {
+    calendar_id,
+    event_id,
     bookkeeping,
   });
 
 /** Dissolve a whole group. The events themselves are untouched. */
 export const dissolveEventGroup = (group_id: string) =>
-  invoke<void>('dissolve_event_group', { groupId: group_id });
+  hostCall('dissolve_event_group', { group_id });
 
 /** Record that two events are NOT the same appointment.
  *
@@ -1088,38 +875,15 @@ export const dissolveEventGroup = (group_id: string) =>
 export const declineGroupSuggestion = (
   first: { calendar_id: string; event_id: string },
   second: { calendar_id: string; event_id: string },
-) => invoke<void>('decline_group_suggestion', { first, second });
+) => hostCall('decline_group_suggestion', { first, second });
 
 /** Every pair the user has said is not one appointment. */
 export const groupSuggestionDeclines = () =>
-  invoke<SuggestionDecline[]>('group_suggestion_declines');
-
-/**
- * Reminders Aperio keeps for ONE event and tells no provider about
- * (migration 0043).
- *
- * A reminder normally rides on the event, where the provider stores it and
- * every other client of the calendar rings too. These do not: they fire in
- * Aperio, travel to the user's other devices through Aperio's own sync, and
- * reach nobody else on a shared calendar. Keyed by the SERIES master id, like
- * colour overrides and group membership.
- */
-export interface EventLocalReminders {
-  calendar_id: string;
-  event_id: string;
-  /** An empty list is a decision ("none of my own here"), not an absence. */
-  reminders: Reminder[];
-  /** The title the event had when this was set. Half of the SIGNATURE, so the
-   *  row can find its event again after the provider remints the id. */
-  title: string;
-  /** The start it had then. The other half. */
-  starts_at: string;
-  updated_at: string;
-}
+  hostCall('group_suggestion_declines');
 
 /** Every private-reminder row. Small by nature — one per event that has one. */
 export const listEventLocalReminders = () =>
-  invoke<EventLocalReminders[]>('list_event_local_reminders');
+  hostCall('list_event_local_reminders');
 
 /** Write one event's private reminders. `title`/`starts_at` are the event's
  *  CURRENT signature. An empty list is stored, not deleted. */
@@ -1130,39 +894,19 @@ export const setEventLocalReminders = (payload: {
   title: string;
   starts_at: string;
 }) =>
-  invoke<EventLocalReminders>('set_event_local_reminders', {
-    calendarId: payload.calendar_id,
-    eventId: payload.event_id,
+  hostCall('set_event_local_reminders', {
+    calendar_id: payload.calendar_id,
+    event_id: payload.event_id,
     reminders: payload.reminders,
     title: payload.title,
-    startsAt: payload.starts_at,
+    starts_at: payload.starts_at,
   });
 
 /** Every group any of these events belongs to — whole, including members
  *  outside the range asked about. */
 export const eventGroupsForEvents = (
   events: { calendar_id: string; event_id: string }[],
-) => invoke<EventGroup[]>('event_groups_for_events', { events });
-
-/** One person the provider lists on a meeting. */
-export interface MeetingInvitee {
-  email: string;
-  display_name: string | null;
-  co_host: boolean;
-}
-
-/** Everything known about an event's meeting, in one answer. */
-export interface EventMeetingInspection {
-  /** Set when Aperio created it and can therefore remove it. */
-  binding: EventMeetingBinding | null;
-  /** It is the meeting of the series this date belongs to. */
-  of_series: boolean;
-  /** The meeting as the provider currently describes it, including who IT says
-   *  is invited — which is often not what the calendar event says. */
-  meeting: (Meeting & { invitees?: MeetingInvitee[] }) | null;
-  /** The account that recognised the meeting; needed to adopt it. */
-  account_id: string | null;
-}
+) => hostCall('event_groups_for_events', { events });
 
 /** Ask about the meeting on an event: is it ours, what does the provider say
  *  about it, and who is really invited. Looks it up by the join link, so it
@@ -1170,7 +914,7 @@ export interface EventMeetingInspection {
 export const inspectEventMeeting = (request: {
   event_id: string;
   calendar_id: string;
-}) => invoke<EventMeetingInspection>('inspect_event_meeting', { request });
+}) => hostCall('inspect_event_meeting', { request });
 
 /** Take responsibility for a meeting Aperio did not create, so it can also be
  *  removed. Writes nothing to the event — the link is already there. */
@@ -1180,27 +924,19 @@ export const adoptMeeting = (request: {
   account_id: string;
   meeting_id: string;
   join_url: string;
-}) => invoke<EventMeetingBinding>('adopt_meeting', { request });
+}) => hostCall('adopt_meeting', { request });
 
 /** The meeting that could be deleted together with its event, `null` where there is
  *  none. `event_id` is the series' own, or one date's. Asks no provider. */
 export const meetingBeforeDeletion = (request: { event_id: string; calendar_id: string }) =>
-  invoke<MeetingToo | null>('meeting_before_deletion', { request });
-
-/** Which container namespace an override applies to. Calendars and
- *  task lists have disjoint ids today but the backend keeps them
- *  separately namespaced so a future code-path can enforce kind. */
-export type ContainerKind = 'calendar' | 'task_list' | 'contact_list';
+  hostCall('meeting_before_deletion', { request });
 
 /** Drop the override and revert to the source name on the next read. */
 export const clearContainerNameOverride = (
   container_id: string,
   kind: ContainerKind,
 ) =>
-  invoke<void>('clear_container_name_override', {
-    containerId: container_id,
-    kind,
-  });
+  hostCall('clear_container_name_override', { container_id, kind });
 
 /** Bind (or, with `color_label_id = null`, unbind) a container's color to
  *  a color-label (DESIGN §6.5/§8.2). Local calendars/lists store it on
@@ -1210,10 +946,10 @@ export const setContainerColorLabel = (
   kind: ContainerKind,
   color_label_id: string | null,
 ) =>
-  invoke<void>('set_container_color_label', {
-    containerId: container_id,
+  hostCall('set_container_color_label', {
+    container_id,
     kind,
-    colorLabelId: color_label_id,
+    color_label_id,
   });
 
 /** Set / clear a section's color label. Routes host-side: local sections
@@ -1224,10 +960,10 @@ export const setSectionColor = (
   list_id: string,
   color_label_id: string | null,
 ) =>
-  invoke<void>('set_section_color', {
-    sectionId: section_id,
-    listId: list_id,
-    colorLabelId: color_label_id,
+  hostCall('set_section_color', {
+    section_id,
+    list_id,
+    color_label_id,
   });
 
 /** Set / clear the host-local color override for an EXTERNAL event whose
@@ -1239,19 +975,11 @@ export const setEventColor = (
   calendar_id: string,
   color_label_id: string | null,
 ) =>
-  invoke<void>('set_event_color', {
-    eventId: event_id,
-    calendarId: calendar_id,
-    colorLabelId: color_label_id,
+  hostCall('set_event_color', {
+    event_id,
+    calendar_id,
+    color_label_id,
   });
-
-/** Outcome of [`renameContainer`]. `synced_to_source = false` means
- *  the adapter declared the operation unsupported (read-only source
- *  like an iCal feed) and the rename was saved as a local override
- *  instead. The frontend can use this to nudge the user. */
-export interface RenameOutcome {
-  synced_to_source: boolean;
-}
 
 /** Canonical rename entry point. The backend tries to push the new
  *  name to the source server (CalDAV PROPPATCH, local SQLite UPDATE,
@@ -1262,8 +990,8 @@ export const renameContainer = (
   kind: ContainerKind,
   name: string,
 ) =>
-  invoke<RenameOutcome>('rename_container', {
-    containerId: container_id,
+  hostCall('rename_container', {
+    container_id,
     kind,
     name,
   });
@@ -1274,15 +1002,15 @@ export const renameContainer = (
  *  never been set — the caller picks a default. Values are opaque
  *  strings; serialise JSON when you need structure. */
 export const getUserPref = (key: string) =>
-  invoke<string | null>('get_user_pref', { key });
+  hostCall('get_user_pref', { key });
 
 /** Upsert a user-pref value. */
 export const setUserPref = (key: string, value: string) =>
-  invoke<void>('set_user_pref', { key, value });
+  hostCall('set_user_pref', { key, value });
 
 /** Drop the stored value (no-op when nothing was set). */
 export const deleteUserPref = (key: string) =>
-  invoke<void>('delete_user_pref', { key });
+  hostCall('delete_user_pref', { key });
 
 // ── Autostart (launch at OS login, §17.4) ─────────────────────────────
 
@@ -1378,23 +1106,15 @@ export const setTrayLabels = (show: string, quit: string) =>
 
 // ── Custom notification sounds (§14.4) ────────────────────────────────────
 
-/** A custom sound stored on disk, content-addressed by SHA-256. Only
- *  the hash is persisted in a `SoundConfig`; `ext` is informational for
- *  the picker's list. */
-export interface ImportedSound {
-  sha256: string;
-  ext: string;
-}
-
 /** Import a user-chosen audio file into the content-addressed store and
  *  return its hash + extension. Enforces the ≤5 MB / allowed-format
  *  limits backend-side. */
 export const importSound = (path: string) =>
-  invoke<ImportedSound>('import_sound', { path });
+  hostCall('import_sound', { path });
 
 /** List every custom sound currently in the store. */
 export const listCustomSounds = () =>
-  invoke<ImportedSound[]>('list_custom_sounds');
+  hostCall('list_custom_sounds');
 
 /** Play a sound once (the SoundPicker's "Test" button). Only `custom`
  *  sources produce audio; system/silent are no-ops. */
@@ -1403,7 +1123,7 @@ export const previewSound = (config: SoundConfig) =>
 
 /** Delete a custom sound from the store by hash (idempotent). */
 export const deleteCustomSound = (sha256: string) =>
-  invoke<void>('delete_custom_sound', { sha256 });
+  hostCall('delete_custom_sound', { sha256 });
 
 /**
  * Wake the reminder scheduler so it re-scans on the next tick AND
@@ -1483,43 +1203,33 @@ export const showContextMenu = (
 // ── Contacts (DESIGN.md §10) ────────────────────────────────────────────
 
 export const listContactLists = () =>
-  invoke<ContactList[]>('list_contact_lists');
+  hostCall('list_contact_lists');
 
-export interface CreateContactListRequest {
-  name: string;
-  /** Bind the new address book's color to this color-label id (or null). */
-  color_label?: string | null;
-}
-
-export const createContactList = (request: CreateContactListRequest) =>
-  invoke<ContactList>('create_contact_list', { request });
+export const createContactList = (request: HostCalls['create_contact_list']['arguments']) =>
+  hostCall('create_contact_list', request);
 
 export const deleteContactList = (id: string) =>
-  invoke<void>('delete_contact_list', { id });
+  hostCall('delete_contact_list', { id });
 
 export const renameContactList = (id: string, newName: string) =>
-  invoke<RenameOutcome>('rename_container', {
-    containerId: id,
+  hostCall('rename_container', {
+    container_id: id,
     kind: 'contact_list',
     name: newName,
   });
 
 export const getContacts = (listId: string) =>
-  invoke<Contact[]>('get_contacts', { listId });
+  hostCall('get_contacts', { list_id: listId });
 
 /** Cross-account contacts search. Hits up to 50 rows per source;
  *  the local adapter caps internally, external adapters do
  *  whatever they do. Empty / whitespace queries return an empty
  *  array without a round-trip cost on the local side. */
 export const searchContacts = (query: string) =>
-  invoke<Contact[]>('search_contacts', { query });
+  hostCall('search_contacts', { query });
 
-export interface CreateContactRequest extends NewContact {
-  list_id: string;
-}
-
-export const createContact = (request: CreateContactRequest) =>
-  invoke<Contact>('create_contact', { request });
+export const createContact = (request: HostCalls['create_contact']['arguments']) =>
+  hostCall('create_contact', request);
 
 /** Save an edited contact. `before` is the contact as the editor opened it:
  *  where somebody else changed it since, the edit goes over what stands there
@@ -1538,11 +1248,11 @@ export const updateContact = (
   contact: Contact,
   before: Contact,
   photo: { to: ContactPhoto | null } | null = null,
-) => invoke<Contact>('update_contact', { contact, before, photo });
+) => hostCall('update_contact', { contact, before, photo });
 
 /** What the address book `listId` has no place for of `contact`. */
 export const contactLosses = (contact: Contact, before: Contact) =>
-  invoke<ContactLoss[]>('contact_losses', { contact, before });
+  hostCall('contact_losses', { contact, before });
 
 /** Delete a contact. `listId` is an optional routing hint — the
  *  backend uses it to find the owning account without walking
@@ -1550,18 +1260,18 @@ export const contactLosses = (contact: Contact, before: Contact) =>
  *  (they just rendered the row), so always pass it. The contact as it is shown
  *  until then where the deletion waits; `null` where it is gone. */
 export const deleteContact = (id: string, listId?: string) =>
-  invoke<Contact | null>('delete_contact', {
+  hostCall('delete_contact', {
     id,
-    listId: listId ?? null,
+    list_id: listId,
   });
 
 /** Pull the avatar bytes for a contact. Returns `null` when the
  *  contact has no photo — the dialog renders the initials
  *  placeholder in that case. */
 export const getContactPhoto = (id: string, listId?: string) =>
-  invoke<ContactPhoto | null>('get_contact_photo', {
+  hostCall('get_contact_photo', {
     id,
-    listId: listId ?? null,
+    list_id: listId,
   });
 
 /** Upload (or replace) the contact's avatar. The bytes travel
@@ -1572,46 +1282,21 @@ export const setContactPhoto = (
   photo: ContactPhoto,
   listId?: string,
 ) =>
-  invoke<void>('set_contact_photo', {
+  hostCall('set_contact_photo', {
     id,
-    listId: listId ?? null,
+    list_id: listId,
     photo,
   });
 
 /** Clear the avatar without touching any other field. Idempotent
  *  — calling it on a contact without a photo succeeds silently. */
 export const deleteContactPhoto = (id: string, listId?: string) =>
-  invoke<void>('delete_contact_photo', {
+  hostCall('delete_contact_photo', {
     id,
-    listId: listId ?? null,
+    list_id: listId,
   });
 
 // ── Contact sync (DESIGN.md §10.5) ──────────────────────────
-
-/** Snapshot of the backend's contact sync (the external-data refresh's
- *  passes, which read the address books). `lastSyncedAt`
- *  is RFC 3339 or `null` if no pass has completed yet; the frontend
- *  formats it via the user's locale for the panel footer. */
-export interface ContactsSyncStatus {
-  last_synced_at: string | null;
-  in_flight: boolean;
-  /** Current value of the `contacts.includeReadOnlyOnSync` pref.
-   *  The Settings → Kontakte checkbox seeds itself from this so
-   *  the toggle survives restarts and applies to both manual and
-   *  periodic sync passes. */
-  include_read_only_on_sync: boolean;
-}
-
-/** Payload of the `contacts-synced` Tauri event the backend emits
- *  after every refresh pass — "Sync now", periodic, app start, a
- *  manual refresh or an account change. The frontend updates the
- *  footer with it and reads the contacts again. */
-export interface ContactsSyncedPayload {
-  last_synced_at: string;
-  /** Another pass, which reads the contacts too, starts at once (a
-   *  "Sync now" that waited behind this one): still syncing. */
-  in_flight: boolean;
-}
 
 /** "Sync now": a contacts-only pass of the external-data refresh.
  *  `includeReadOnly` is an explicit per-call override: `true`
@@ -1620,11 +1305,11 @@ export interface ContactsSyncedPayload {
  *  skips them, `undefined` (the default) reads the user's persisted
  *  `contacts.includeReadOnlyOnSync` pref so manual and periodic
  *  passes share the same behaviour. Resolves `false` when the pass
- *  waits behind a running one; `contacts-synced` follows either
+ *  waits behind a running one; `contacts_synced` follows either
  *  way. */
 export const syncContactsNow = (includeReadOnly?: boolean) =>
-  invoke<boolean>('sync_contacts_now', {
-    includeReadOnly: includeReadOnly ?? null,
+  hostCall('sync_contacts_now', {
+    include_read_only: includeReadOnly,
   });
 
 /** Persist the "also pull read-only directories" toggle from
@@ -1633,10 +1318,10 @@ export const syncContactsNow = (includeReadOnly?: boolean) =>
  *  re-reads on every tick so the new value applies on the next
  *  pass. */
 export const setContactsIncludeReadOnlyOnSync = (enabled: boolean) =>
-  invoke<void>('set_contacts_include_read_only_on_sync', { enabled });
+  hostCall('set_contacts_include_read_only_on_sync', { enabled });
 
 export const getContactsSyncStatus = () =>
-  invoke<ContactsSyncStatus>('get_contacts_sync_status');
+  hostCall('get_contacts_sync_status');
 
 /** Delete what this device stores of the external address books, but
  *  for a contact with a change that has not arrived, and reset "last
@@ -1644,39 +1329,23 @@ export const getContactsSyncStatus = () =>
  *  Kontakte (DESIGN.md §10.6). Answers of how many accounts contacts
  *  were deleted. The books on this device stay. */
 export const clearContactsCache = () =>
-  invoke<number>('clear_contacts_cache');
+  hostCall('clear_contacts_cache');
 
 // ── External snapshot cache (CACHE-3) ─────────────────────────────────
-
-/** Status of the background external-cache refresher, generated from
- *  host-core (`cache::CacheRefreshStatus`). `outcome` rides only the status
- *  that ends a run of passes: the accounts left not current, for the
- *  sentence that ends it. */
-export type { CacheRefreshStatus } from '@aperio/shared';
-import type { CacheRefreshStatus } from '@aperio/shared';
-
-/** Payload of the `cache-refresh-status` Tauri event, emitted at the
- *  start and end of every warm pass. Same shape as the status query. */
-export type CacheRefreshStatusPayload = CacheRefreshStatus;
 
 /** Kick an immediate background warm pass (manual "refresh now").
  *  Returns as soon as the pass is queued. */
 export const refreshExternalCache = () =>
-  invoke<void>('refresh_external_cache');
-
-/** {@link refreshExternalCache} after a change of one account: forced for that
- *  account only, an automatic round for the others (decision 271). */
-export const refreshAccountCache = (accountId: string) =>
-  invoke<void>('refresh_account_cache', { accountId });
+  hostCall('refresh_external_cache');
 
 /** Current refresher status — seeds the toolbar indicator on mount. */
 export const getCacheRefreshStatus = () =>
-  invoke<CacheRefreshStatus>('get_cache_refresh_status');
+  hostCall('get_cache_refresh_status');
 
 /** Every account's currently-failing containers (the silent-staleness
  *  warning surface). Empty when all refreshes are healthy. */
 export const getRefreshErrors = () =>
-  invoke<AccountRefreshErrors[]>('get_refresh_errors');
+  hostCall('get_refresh_errors');
 
 /** Force a FULL cold re-sync of one external account: clear its delta tokens +
  *  cached window across every container, then kick a warm pass so each
@@ -1684,171 +1353,32 @@ export const getRefreshErrors = () =>
  *  until replaced; credentials are untouched. The recovery action for a "stuck"
  *  external cache (a bootstrap that cached an incomplete set as complete). */
 export const resetAccountSync = (accountId: string) =>
-  invoke<void>('reset_account_sync', { accountId });
+  hostCall('reset_account_sync', { account_id: accountId });
 
 // ── Cross-device sync (DESIGN.md §19) ───────────────────
 
-/** Read-only status snapshot. The state indicator polls this on a
- *  short cadence + refreshes on `sync-status` events. */
-export interface SyncStatus {
-  configured: boolean;
-  in_flight: boolean;
-  /** RFC 3339 timestamp of the last successful round, or `null`
-   *  when no round has completed yet. The status bar formats it
-   *  via the user's locale. */
-  last_synced_at: string | null;
-  /** Currently-configured periodic interval, minutes. Default 5
-   *  (per §19.8); the Settings → Synchronisation slider edits it
-   *  via `setSyncInterval`. */
-  interval_minutes: number;
-  /** Whether the current dataset is end-to-end
-   *  encrypted. Surfaced so the Settings panel can render a
-   *  "🔒 verschlüsselt" badge without a separate fetch. */
-  e2e_enabled: boolean;
-  /** Latched `true` when the last sync round failed
-   *  with `SchemaTooOld`. Triggers the non-dismissible §19.13
-   *  update modal. Cleared on the next successful round. */
-  schema_too_old: boolean;
-  /** When `schema_too_old`, the minimum Aperio version the
-   *  dataset requires. Shown verbatim in the update prompt so
-   *  the user knows which version to install. */
-  min_app_version_required: string | null;
-  /** `true` when the scheduler has seen three or more
-   *  consecutive failed rounds. Drives a warning tone on the
-   *  status indicator + a banner in the Settings panel so the
-   *  user doesn't have to read the log to notice a remote
-   *  that's been unreachable for a while. Cleared on the next
-   *  successful round. */
-  sustained_failure: boolean;
-  /** §19.10: when set, this device is "stale" — the compactor
-   *  has GCed log files we'd need for incremental catch-up. The
-   *  resume dialog opens off this latch; the value is the RFC3339
-   *  timestamp of the snapshot the user is being asked to re-pull
-   *  (shown in the dialog body so they know which point in time
-   *  the local data will jump to). Cleared after a successful
-   *  `resumeStaleDevice` call. */
-  stale_device_since: string | null;
-  /** Stable identifier of the most recent sync-round failure
-   *  ([`SyncError::code`] strings: "auth", "network", "io",
-   *  "protocol", "not_found", "encryption_required",
-   *  "schema_too_old", "stale_device", "internal"). Latched on
-   *  failure, cleared on the next success. Lets the SyncStatusBar
-   *  branch on the error kind — most notably to render an
-   *  "auth failed, reconnect here" banner specifically for
-   *  `"auth"` rather than the generic "Verbindungsfehler". */
-  last_error_code: string | null;
-}
-
-/** Counters from one `syncNow` invocation. Surfaced so the
- *  Settings → Synchronisation panel can show "12 events applied"
- *  without a follow-up status fetch. */
-export interface SyncRoundReport {
-  pushed_logs: number;
-  fetched_logs: number;
-  applied: number;
-  skipped_own: number;
-  skipped_already_applied: number;
-  skipped_unsupported: number;
-  /** Older than their row's clock: a newer change already won. */
-  skipped_older: number;
-  apply_failures: number;
-  push_failures: number;
-  fetch_failures: number;
-  /** Field-level conflicts the applier recorded during this
-   *  round (DESIGN.md §19.3). When > 0, the frontend fires a
-   *  system notification and refreshes the unresolved-conflict
-   *  count so the status badge updates. */
-  conflicts: number;
-}
-
-/** Payload of the `sync-status` Tauri event the backend emits
- *  before + after every sync round. `report` is set on the
- *  post-round emit; `error` carries the orchestrator-level message
- *  when a round failed at the adapter layer. */
-export interface SyncStatusPayload extends SyncStatus {
-  report?: SyncRoundReport;
-  error?: string;
-}
-
-/** Outcome of a compaction round (manual or auto). Surfaced in
- *  Settings → Synchronisation. */
-export interface CompactionReport {
-  snapshot_timestamp: string | null;
-  deleted_logs: number;
-  failed_deletes: number;
-  stale_devices: number;
-  snapshot_rows: number;
-  snapshot_settings: number;
-  /** Whether the snapshot names the events it holds. */
-  snapshot_coverage: boolean;
-  /** Devices (names, else ids) that have not caught up yet: no log file was
-   *  deleted while they still need them. */
-  gc_waiting_for: string[];
-}
-
-/** Onboarding preview result — what the §19.11 dialog needs to
- *  render before the user picks "übernehmen" vs "neu beginnen". */
-export type SyncPreview =
-  | { kind: 'empty' }
-  | {
-      kind: 'existing';
-      schema_version: number;
-      min_app_version: string;
-      snapshot_timestamp: string | null;
-      e2e_enabled: boolean;
-      devices: SyncDeviceSummary[];
-      /** Version compatibility verdict. The accept
-       *  buttons gate on this; `app_too_old` pops the update
-       *  modal instead of letting the user proceed. */
-      compatibility: SyncCompatibility;
-    };
-
-/** Tagged result of `sync_core::check_compatibility`. Mirrors the
- *  Rust enum on the wire. */
-export type SyncCompatibility =
-  | { kind: 'ok' }
-  | { kind: 'app_too_old'; required: string; running: string }
-  | { kind: 'schema_ahead'; remote: number; local: number };
-
-export interface SyncDeviceSummary {
-  id: string;
-  name: string | null;
-  /** The device's CONTENT horizon — the newest log it holds. NOT when it was
-   *  last here: on a quiet dataset this does not move however often the device
-   *  syncs. Use {@link last_seen} for that. */
-  last_seen_log: string;
-  /** When the device last completed a round, or `null` on a dataset whose
-   *  registry predates the field. `null` reads as "unknown", never as a very
-   *  old date — the difference decides whether a row looks abandoned. */
-  last_seen: string | null;
-  app_version: string;
-  stale: boolean;
-  /** `true` when this entry refers to the current device — the
-   *  dialog highlights it ("Dieses Gerät"). */
-  is_this_device: boolean;
-}
-
-/** What this device calls itself, plus what it would suggest calling itself.
- *
- *  `suggested` is the machine's host name, offered on a device that has never
- *  been named; `null` when the host name cannot be read, which is not an error
- *  — the name is optional and the field simply starts empty. */
-export interface DeviceNameInfo {
+/** What this device calls itself (`null` until it has a name), and the
+ *  computer's own name to suggest. */
+export const syncDeviceName = async (): Promise<{
   configured: string | null;
   suggested: string | null;
-}
-
-export const syncDeviceName = () => invoke<DeviceNameInfo>('sync_device_name');
+}> => {
+  const [configured, suggested] = await Promise.all([
+    hostCall('sync_device_name'),
+    invoke<string | null>('suggested_device_name'),
+  ]);
+  return { configured, suggested };
+};
 
 /** Rename this device; a blank name clears it. Reaches the other devices on
  *  the next sync round — the heartbeat notices the difference and pushes. */
 export const setSyncDeviceName = (name: string) =>
-  invoke<void>('set_sync_device_name', { name });
+  hostCall('set_sync_device_name', { name });
 
 /** Every device registered on the dataset this one syncs through. Rejects with
  *  `not_configured` when this device syncs nowhere. */
 export const listSyncDevices = () =>
-  invoke<SyncDeviceSummary[]>('list_sync_devices');
+  hostCall('list_sync_devices');
 
 /** Drop a device's registry entry.
  *
@@ -1857,71 +1387,25 @@ export const listSyncDevices = () =>
  *  leaves the device's log files alone — the compactor collects those once the
  *  snapshot covers them. Refuses this device's own id. */
 export const forgetSyncDevice = (deviceId: string) =>
-  invoke<void>('forget_sync_device', { deviceId });
-
-/** Counters returned by accept/adopt onboarding. */
-export interface OnboardingReport {
-  fetched_logs: number;
-  applied: number;
-  skipped_already_applied: number;
-  skipped_unsupported: number;
-  apply_failures: number;
-  remote_was_empty: boolean;
-  device_count: number;
-}
-
-/** One conflict row from `sync_conflicts`. The dialog renders
- *  `local_value` + `remote_value` as JSON-encoded scalars (string,
- *  number, ...); the frontend decodes them via `JSON.parse` for
- *  display. */
-export interface SyncConflict {
-  id: number;
-  detected_at: string;
-  row_kind: 'event' | 'task' | 'task_list' | 'calendar' | 'color_label';
-  row_id: string;
-  field: string;
-  local_value: string | null;
-  remote_value: string | null;
-  remote_device_id: string;
-  remote_timestamp: string;
-  resolved: boolean;
-  resolution: SyncResolutionChoice | null;
-  resolved_at: string | null;
-}
-
-export type SyncResolutionChoice = 'keep_local' | 'take_remote';
+  hostCall('forget_sync_device', { device_id: deviceId });
 
 // ── Steady-state sync commands ──
 
 export const getSyncStatus = () =>
-  invoke<SyncStatus>('get_sync_status');
+  hostCall('get_sync_status');
 
-/** The account this device syncs through, for the Settings → Sync panel's
- *  "Verbunden mit X" card. `null` when it points at no account, or at one
- *  that is gone. */
-export interface SyncAdapterSummary {
-  /** The account's display name. */
-  detail: string;
-  /** The account row this device syncs through. The sync settings mark the
-   *  chosen row in their account list by ID rather than by name — two
-   *  accounts may carry the same display name. */
-  account_id: string;
-  /** Whether disconnecting deletes the account: false for the built-in store
-   *  and for an account that also holds calendars. */
-  removes_account: boolean;
-}
 export const getSyncAdapterSummary = () =>
-  invoke<SyncAdapterSummary | null>('get_sync_adapter_summary');
+  hostCall('get_sync_adapter_summary');
 
 export const syncNow = () =>
-  invoke<SyncRoundReport>('sync_now');
+  hostCall('sync_now', { trigger: 'manual' });
 
 /** Stop syncing on this device. A sync-only account goes with its
  *  credentials and its device-local half; the built-in store keeps its row
  *  and its folder, and an account that also holds calendars stays as it is.
  *  Data already on the target stays there, and so does the dataset's
  *  encryption key. */
-export const disconnectSync = () => invoke<void>('disconnect_sync');
+export const disconnectSync = () => hostCall('disconnect_sync');
 
 /** Point this device at an account it ALREADY has, and sync through it.
  *
@@ -1945,25 +1429,27 @@ export const disconnectSync = () => invoke<void>('disconnect_sync');
  *   - `decryption_failed` — a `passphrase` was sent and does not open the
  *     dataset either. */
 export const selectSyncAccount = (accountId: string, passphrase?: string) =>
-  invoke<void>('select_sync_account', { accountId, passphrase: passphrase ?? null });
+  hostCall('select_sync_account', { account_id: accountId, passphrase });
 
 /** What is on the target an account reaches, before it is chosen as the sync
  *  target (`preview_sync_account`): empty, or a dataset with its snapshot
  *  time and devices. Writes nothing; refuses as `selectSyncAccount` would. */
 export const previewSyncAccount = (accountId: string) =>
-  invoke<SyncPreview>('preview_sync_account', { accountId });
+  hostCall('preview_sync_account', { account_id: accountId });
 
 /** Set the one refresh interval (in minutes; "Aktualisierungs-Intervall",
  *  Einstellungen → Allgemein): sync, external data, contacts and reminders,
- *  with or without a sync target. The backend clamps to 1..=1440 and returns
- *  the value actually persisted. */
-export const setSyncInterval = (minutes: number) =>
-  invoke<number>('set_sync_interval', { minutes });
+ *  with or without a sync target. Answers what counts from now on: the host
+ *  takes at least a minute and at most a day. */
+export const setSyncInterval = async (minutes: number): Promise<number> => {
+  await setUserPref('sync.intervalMinutes', String(minutes));
+  return (await getSyncStatus()).interval_minutes;
+};
 
 /** Manual override for the auto-trigger compaction. The auto path
  *  fires inside `syncNow` whenever the §19.10 thresholds breach. */
 export const compactNow = () =>
-  invoke<CompactionReport>('compact_now');
+  hostCall('compact_now');
 
 // ── Onboarding flow (§19.11) ──
 
@@ -1971,7 +1457,7 @@ export const compactNow = () =>
  *  wizard: no external account, no sync target configured, and an empty local
  *  store. DATA-based (not a stored flag), so an established install is never
  *  prompted; the frontend pairs it with a device-local "already shown" marker. */
-export const isFreshInstance = () => invoke<boolean>('is_fresh_instance');
+export const isFreshInstance = () => hostCall('is_fresh_instance');
 
 // The three onboarding calls, asked with an adapter kind and the values the
 // shared schema form produced. What joining and starting fresh leave behind on
@@ -1987,7 +1473,7 @@ export const isFreshInstance = () => invoke<boolean>('is_fresh_instance');
 export const previewSyncTargetValues = (
   kind: string,
   values: Record<string, string | boolean>,
-) => invoke<SyncPreview>('preview_sync_target_values', { kind, values });
+) => hostCall('preview_sync_target_values', { kind, values });
 
 /** "Datensatz übernehmen" — pull every remote log (and snapshot if
  *  present), apply locally, register this device in meta.json,
@@ -2000,10 +1486,10 @@ export const acceptRemoteDatasetValues = (
   deviceName: string | null,
   passphrase: string | null = null,
 ) =>
-  invoke<OnboardingReport>('accept_remote_dataset_values', {
+  hostCall('accept_remote_dataset_values', {
     kind,
     values,
-    deviceName,
+    device_name: deviceName,
     passphrase,
   });
 
@@ -2019,10 +1505,10 @@ export const adoptLocalDatasetValues = (
   deviceName: string | null,
   passphrase: string | null = null,
 ) =>
-  invoke<OnboardingReport>('adopt_local_dataset_values', {
+  hostCall('adopt_local_dataset_values', {
     kind,
     values,
-    deviceName,
+    device_name: deviceName,
     passphrase,
   });
 
@@ -2039,16 +1525,10 @@ export const changeSyncPassphrase = (
   oldPassphrase: string,
   newPassphrase: string,
 ) =>
-  invoke<void>('change_sync_passphrase', {
-    oldPassphrase,
-    newPassphrase,
+  hostCall('change_sync_passphrase', {
+    old_passphrase: oldPassphrase,
+    new_passphrase: newPassphrase,
   });
-
-/** Counters returned by `disableSyncEncryption`. */
-export interface DisableE2eReport {
-  logs_rewritten: number;
-  snapshot_rewritten: boolean;
-}
 
 /** §19.7 — turn off end-to-end encryption on the dataset. In
  *  place: re-uploads every log and the snapshot as plaintext via
@@ -2059,15 +1539,9 @@ export interface DisableE2eReport {
  *  DEK and they'll fail to decode the new plaintext. The UI
  *  gates this behind an explicit confirmation. */
 export const disableSyncEncryption = (currentPassphrase: string) =>
-  invoke<DisableE2eReport>('disable_sync_encryption', {
-    currentPassphrase,
+  hostCall('disable_sync_encryption', {
+    current_passphrase: currentPassphrase,
   });
-
-/** Counters returned by `enableSyncEncryption`. */
-export interface EnableE2eReport {
-  logs_rewritten: number;
-  snapshot_rewritten: boolean;
-}
 
 /** §19.7 — turn on end-to-end encryption for an existing,
  *  previously-unencrypted dataset. Mirror image of
@@ -2079,8 +1553,8 @@ export interface EnableE2eReport {
  *  completes. Maps to `conflict` if the dataset is already
  *  encrypted (race against another device). */
 export const enableSyncEncryption = (newPassphrase: string) =>
-  invoke<EnableE2eReport>('enable_sync_encryption', {
-    newPassphrase,
+  hostCall('enable_sync_encryption', {
+    new_passphrase: newPassphrase,
   });
 
 /** §19.7 — adopt encryption that was activated on another
@@ -2091,7 +1565,7 @@ export const enableSyncEncryption = (newPassphrase: string) =>
  *  `encryption_required` on a previously-unencrypted dataset.
  *  Returns `auth` on a wrong passphrase. */
 export const adoptRemoteEncryption = (passphrase: string) =>
-  invoke<void>('adopt_remote_encryption', {
+  hostCall('adopt_remote_encryption', {
     passphrase,
   });
 
@@ -2101,54 +1575,33 @@ export const adoptRemoteEncryption = (passphrase: string) =>
  *  clears the device's `stale` flag. Returns an OnboardingReport
  *  shape so the dialog can show "12 events applied". */
 export const resumeStaleDevice = () =>
-  invoke<OnboardingReport>('resume_stale_device');
+  hostCall('resume_stale_device');
 
 // ── Conflict resolution (§19.3) ──
 
 export const listSyncConflicts = () =>
-  invoke<SyncConflict[]>('list_sync_conflicts');
+  hostCall('list_sync_conflicts');
 
 export const getSyncConflictsCount = () =>
-  invoke<number>('get_sync_conflicts_count');
+  hostCall('get_sync_conflicts_count');
 
 export const resolveSyncConflict = (
   id: number,
-  choice: SyncResolutionChoice,
-) => invoke<void>('resolve_sync_conflict', { id, choice });
+  choice: ResolutionChoice,
+) => hostCall('resolve_sync_conflict', { id, choice });
 
 // ── Sync protocol (§19.9 detailed history) ──
-
-/** One row of the §19.9 Sync-Protokoll. Successful rounds
- *  carry the counter fields populated; failures carry
- *  `error` instead. */
-export interface SyncLogEntry {
-  id: number;
-  /** RFC 3339 timestamp the scheduler recorded. */
-  recorded_at: string;
-  /** Why this round ran. One of:
-   *  `app_start` | `periodic` | `kick` | `manual` | `app_exit`. */
-  trigger: string;
-  success: boolean;
-  pushed_logs: number | null;
-  fetched_logs: number | null;
-  applied: number | null;
-  conflicts: number | null;
-  /** Wall-clock duration in milliseconds. */
-  duration_ms: number | null;
-  /** Set on `success = false`. Free-form error string. */
-  error: string | null;
-}
 
 /** Read recent sync rounds from the protocol table, newest first.
  *  `limit` caps the returned set; values above the backend's
  *  retention ceiling (200 rows) are silently clamped. */
 export const listSyncLogEntries = (limit?: number) =>
-  invoke<SyncLogEntry[]>('list_sync_log_entries', {
-    limit: limit ?? null,
+  hostCall('list_sync_log_entries', {
+    limit,
   });
 
 /** Drop every row from the protocol table. */
-export const clearSyncLog = () => invoke<void>('clear_sync_log');
+export const clearSyncLog = () => hostCall('clear_sync_log');
 
 // ── Diagnostics log (Settings → Protokolle) ──
 
@@ -2156,26 +1609,26 @@ export const clearSyncLog = () => invoke<void>('clear_sync_log');
 export type LogLevel = 'error' | 'warn' | 'info' | 'debug' | 'trace';
 
 /** The persisted diagnostics log level (device-local). */
-export const getLogLevel = () => invoke<string>('get_log_level');
+export const getLogLevel = () => hostCall('get_log_level');
 
 /** Change the live verbosity and persist it. */
 export const setLogLevel = (level: LogLevel) =>
-  invoke<void>('set_log_level', { level });
+  hostCall('set_log_level', { level });
 
 /** Tail of the newest log file for the in-app viewer. */
 export const getRecentLogs = (lines?: number) =>
-  invoke<string>('get_recent_logs', { lines: lines ?? null });
+  hostCall('get_recent_logs', { lines });
 
 /** The full (optionally redacted) log bundle as a string — for clipboard. */
 export const collectLogs = (redact = true) =>
-  invoke<string>('collect_logs', { redact });
+  hostCall('collect_logs', { redact });
 
 /** Write the (optionally redacted) bundle to a user-chosen path. */
 export const exportLogs = (destPath: string, redact = true) =>
   invoke<void>('export_logs', { destPath, redact });
 
 /** Remove rotated log files (the active one is kept). */
-export const clearLogs = () => invoke<void>('clear_logs');
+export const clearLogs = () => hostCall('clear_logs');
 
 /** The on-disk logs directory path, for display + copy. */
 export const logsDirPath = () => invoke<string>('logs_dir_path');
@@ -2183,43 +1636,28 @@ export const logsDirPath = () => invoke<string>('logs_dir_path');
 // ── Feedback (host_core::feedback) ──
 
 /** Whether this build can send feedback, and the system line that goes along. */
-export const feedbackInfo = () => invoke<FeedbackInfo>('feedback_info');
+export const feedbackInfo = () => hostCall('feedback_info');
 
 /** The redacted log text a message would carry, for the form to show. */
-export const feedbackLogs = () => invoke<string>('feedback_logs');
+export const feedbackLogs = () => hostCall('feedback_logs');
 
 /** What the send would refuse at once, without the network, or `null` when
  *  the draft can go. Asked before the "sending" dialog shows. */
 export const feedbackCheck = (draft: FeedbackDraft) =>
-  invoke<FeedbackFailure | null>('feedback_check', { draft });
+  hostCall('feedback_check', { draft });
 
 /** Send one message. Every ending is an outcome, never a thrown error. */
 export const sendFeedback = (draft: FeedbackDraft) =>
-  invoke<FeedbackOutcome>('send_feedback', { draft });
+  hostCall('send_feedback', { draft });
 
 // ── SFTP host-key trust dialog (§19.5) ──
-
-/** Snapshot returned by `previewSftpHostKey`. The frontend uses
- *  `status.kind` to decide between the "first use" and "key
- *  changed" confirmation dialogs (or to skip the dialog entirely
- *  on `unchanged`). */
-export interface HostKeyPreview {
-  host_port: string;
-  fingerprint: string;
-  status: HostKeyPreviewStatus;
-}
-
-export type HostKeyPreviewStatus =
-  | { kind: 'new' }
-  | { kind: 'unchanged' }
-  | { kind: 'changed'; stored: string };
 
 /** Read the server's SHA256 host-key fingerprint without
  *  authenticating or pinning. Used by the SyncPanel before it
  *  configures an SFTP adapter so the user can verify the
  *  fingerprint on first use (or refuse a changed one). */
 export const previewSftpHostKey = (host: string, port: number) =>
-  invoke<HostKeyPreview>('preview_sftp_host_key', { host, port });
+  hostCall('preview_sftp_host_key', { host_name: host, port });
 
 /** The same probe for an account the user is about to sync through, when
  *  [`selectSyncAccount`] refused with `host_key_not_trusted`.
@@ -2233,19 +1671,7 @@ export const previewSftpHostKey = (host: string, port: number) =>
  *  form — one pin store, keyed by `host:port`, so a fingerprint confirmed on
  *  either path is confirmed for both. */
 export const previewSyncAccountHostKey = (accountId: string) =>
-  invoke<HostKeyPreview>('preview_sync_account_host_key', { accountId });
-
-/** One account's host-key pin, as this device holds it. */
-export interface HostKeyPinInfo {
-  /** The host the row names, empty when it names none. */
-  host: string;
-  /** The port as text — a number in newer rows, a string in older ones. */
-  port: string;
-  /** The `host:port` the pin is keyed by, `null` when the row does not say. */
-  host_port: string | null;
-  /** The confirmed fingerprint, `null` when this device has confirmed none. */
-  fingerprint: string | null;
-}
+  hostCall('preview_sync_account_host_key', { account_id: accountId });
 
 /** What this device has confirmed about an account's server, WITHOUT touching
  *  the network.
@@ -2260,14 +1686,14 @@ export interface HostKeyPinInfo {
  *  inside a value means the row does not say which server — a different thing,
  *  with a different repair. */
 export const syncAccountHostKeyPin = (accountId: string) =>
-  invoke<HostKeyPinInfo | null>('sync_account_host_key_pin', { accountId });
+  hostCall('sync_account_host_key_pin', { account_id: accountId });
 
 /** Pin a host-key fingerprint after the user has confirmed it
  *  in the trust dialog. Overwrites any prior pin for the same
  *  `host:port`, which is how the "key changed; accept new"
  *  flow commits its decision. */
 export const trustSftpHostKey = (hostPort: string, fingerprint: string) =>
-  invoke<void>('trust_sftp_host_key', { hostPort, fingerprint });
+  hostCall('trust_sftp_host_key', { host_port: hostPort, fingerprint });
 
 /** Drop the pinned fingerprint for a host_port. Used by the
  *  SyncPanel's "Pin vergessen" button — when the user knows the
@@ -2275,7 +1701,7 @@ export const trustSftpHostKey = (hostPort: string, fingerprint: string) =>
  *  connect goes through the first-use trust dialog instead of
  *  firing the mismatch warning. */
 export const forgetSftpHostKey = (hostPort: string) =>
-  invoke<void>('forget_sftp_host_key', { hostPort });
+  hostCall('forget_sftp_host_key', { host_port: hostPort });
 
 // ── Plugins (§20.10) ──────────────────────────────────────────────
 
@@ -2345,4 +1771,4 @@ export const listFailedPlugins = () =>
   invoke<FailedPluginInfo[]>('list_failed_plugins');
 
 /** The tzdata release the host's zones were built from (decision 104a). */
-export const hostTzdataVersion = () => invoke<string>('tzdata_version');
+export const hostTzdataVersion = () => hostCall('tzdata_version');

@@ -7,19 +7,7 @@ vi.mock('../api/client', () => ({
   invalidateReminders: vi.fn(() => Promise.resolve()),
 }));
 
-/** Captures the `user-prefs-changed` listener so a test can play the event a
- *  sync round emits when the OTHER device changed a calendar's defaults. */
-let prefsChanged: ((event: { payload: string[] }) => void) | null = null;
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: (name: string, handler: (event: { payload: string[] }) => void) => {
-    if (name === 'user-prefs-changed') prefsChanged = handler;
-    return Promise.resolve(() => {
-      prefsChanged = null;
-    });
-  },
-}));
-
-import type { DefaultReminder } from '@aperio/shared';
+import { hostTold, type DefaultReminder } from '@aperio/shared';
 
 import { getUserPref, setUserPref } from '../api/client';
 import {
@@ -95,9 +83,8 @@ describe('useCalendarDefaultReminders — where each default lives', () => {
         key === 'calendar.work.defaultReminders' ? JSON.stringify([HOUR]) : null,
       ),
     );
-    expect(prefsChanged).not.toBeNull();
     await act(async () => {
-      prefsChanged?.({ payload: ['calendar.work.defaultReminders'] });
+      hostTold({ kind: 'settings', of: ['calendar.work.defaultReminders'] });
     });
     expect(api().getDefaultsFor('work')).toEqual([HOUR]);
   });
@@ -106,7 +93,7 @@ describe('useCalendarDefaultReminders — where each default lives', () => {
     const api = await mount();
     const readsAfterMount = vi.mocked(getUserPref).mock.calls.length;
     await act(async () => {
-      prefsChanged?.({ payload: ['locale', 'calendar.other.defaultReminders'] });
+      hostTold({ kind: 'settings', of: ['locale', 'calendar.other.defaultReminders'] });
     });
     expect(vi.mocked(getUserPref).mock.calls.length).toBe(readsAfterMount);
     expect(api().getDefaultsFor('work')).toEqual([]);

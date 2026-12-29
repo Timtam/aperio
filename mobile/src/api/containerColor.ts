@@ -6,7 +6,7 @@
 // read. Both routes go through the same call; the UI offers the picker for
 // every container.
 
-import { hostCall, type ContainerKind } from '@aperio/shared';
+import { hostCall, type ContainerKind, type RenameOutcome } from '@aperio/shared';
 import { scheduleBackgroundPush } from './syncTriggers';
 
 /** Bind (or clear, with `null`) a container's colour label — on its own row for
@@ -26,15 +26,16 @@ export const setContainerColorLabel = async (
 
 /** Rename a container. A local calendar / task list's new name rides its own row
  *  + Updated sync event; an external one's rename is pushed to its provider
- *  (else a host-local name override). A contact list (local or external) renames
+ *  (else a host-local name override, which the answer says). A contact list (local or external) renames
  *  its own row at the source — contacts aren't event-logged, so no sync event. */
 export const renameContainer = async (
   containerId: string,
   kind: ContainerKind,
   name: string,
-): Promise<void> => {
-  await hostCall('rename_container', { container_id: containerId, kind, name });
+): Promise<RenameOutcome> => {
+  const outcome = await hostCall('rename_container', { container_id: containerId, kind, name });
   scheduleBackgroundPush();
+  return outcome;
 };
 
 /** Set (or clear, with `null`) a SECTION's colour label. A local section binds

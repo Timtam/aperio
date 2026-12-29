@@ -275,3 +275,21 @@ fn an_action_of_the_form_reaches_its_plugin() {
         assert!(refused.message.contains(why), "{refused:?}");
     }
 }
+
+/// A plugin switched off on this device is not there for anything, whichever
+/// frontend opened the host.
+#[test]
+fn a_plugin_switched_off_is_not_there_the_next_time() {
+    let (dir, host) = open_host();
+    let offered = |host: &Opened| {
+        let kinds = host.ask("list_adapter_kinds", json!({})).unwrap();
+        let mut kinds = kinds.as_array().unwrap().iter();
+        kinds.any(|kind| kind["kind"] == "google")
+    };
+    assert!(offered(&host));
+    let key = host_core::user_prefs::plugin_switched_off_key("com.aperio.cal-adapter-google");
+    host.ask("set_user_pref", json!({ "key": key, "value": "true" }))
+        .unwrap();
+    drop(host);
+    assert!(!offered(&open_named(&dir, "aperio")));
+}

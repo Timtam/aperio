@@ -1,6 +1,9 @@
 use std::sync::{Arc, Mutex};
 
-use cal_core::{Calendar, CalendarFeature, DateRange, Error, Event, FreeBusy, ItemRef, NewEvent};
+use cal_core::{
+    AttendeeStatus, Calendar, CalendarFeature, DateRange, Error, Event, FreeBusy, ItemRef, NewEvent,
+};
+use chrono::{DateTime, Utc};
 use host_core::cache::{unbounded_window, SyncScope};
 use host_core::event_groups::{EventGroupsRepo, NewMember};
 use host_core::overrides::OverridesRepo;
@@ -68,6 +71,15 @@ impl CalendarFeature for MovesThrough {
     }
     async fn delete_event(&self, _: &ItemRef, _: bool) -> cal_core::Result<()> {
         Ok(())
+    }
+    async fn record_guest_answer(
+        &self,
+        _: &Event,
+        _: &str,
+        _: AttendeeStatus,
+        _: Option<DateTime<Utc>>,
+    ) -> cal_core::Result<bool> {
+        Ok(true)
     }
     async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
         Ok(Vec::new())
@@ -487,6 +499,11 @@ fn hiding_cancelled_events_keeps_the_rows_of_deleted_occurrences() {
     let hide = json!({ "key": "view.showCancelledEvents", "value": "false" });
     host.ask("set_user_pref", hide).unwrap();
     assert_eq!(shown(), ["plain", deleted]);
+    // Whoever asks what the calendar holds is told of them all the same.
+    let mut all = covering_range("cal-x");
+    all["with_cancelled"] = json!(true);
+    let held = host.ask("get_events", all).unwrap();
+    assert_eq!(held.as_array().unwrap().len(), 3);
 }
 
 /// A calendar nobody knows is taken for one of this device, which is empty.
@@ -563,4 +580,34 @@ fn a_whole_series_comes_from_the_cache_only_where_nothing_is_moved() {
     let rows = whole["rows"].as_array().unwrap();
     assert_eq!(rows.iter().map(id_of).collect::<Vec<_>>(), [changed]);
     assert_eq!(read(true).unwrap_err().code, "unsupported");
+}
+
+/// The calendar a guest's answer was written to is read again, and its
+/// reminders with it.
+#[test]
+fn a_guests_answer_has_the_calendar_it_was_written_to_read_again() {
+    let (_dir, host) = open_host();
+    serve(
+        &host,
+        "acc-x",
+        "google",
+        &["cal-x"],
+        Arc::new(MovesThrough::default()),
+    );
+    let mut meeting = an_event("ev-1", "cal-x", "2026-06-15T08:00:00Z");
+    meeting["ical_uid"] = json!("meeting@example.org");
+    meeting["invites_by_file"] = json!(true);
+    meeting["attendees"] = json!(["Ana <ana@example.org>"]);
+    let meeting: Event = serde_json::from_value(meeting).unwrap();
+    host.cache
+        .replace_calendar_events("acc-x", "cal-x", unbounded_window(), &[meeting])
+        .unwrap();
+    let answer = json!({
+        "uid": "meeting@example.org", "address": "ana@example.org", "status": "accepted",
+        "sequence": 0
+    });
+    let outcomes = host
+        .ask("apply_invitation_replies", json!({ "replies": [answer] }))
+        .unwrap();
+    assert_eq!(host.noticed(), ["calendar", "changed"], "{outcomes}");
 }

@@ -195,7 +195,7 @@ impl Host {
     /// asks no provider, so what could not be read before would stay said until
     /// the next pass, and a password that is still wrong would look right. One
     /// that has no calendars, lists or address books has nothing to read.
-    fn read_anew(&self, account: &Account) {
+    pub fn read_anew(&self, account: &Account) {
         let plugin = self
             .plugin_manager
             .plugin_for_adapter_kind(account.adapter_kind.as_str());

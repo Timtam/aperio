@@ -24,10 +24,10 @@ import {
   listTaskLists,
 } from '../api/client';
 import type {
-  Account,
+  AccountRow,
   Calendar,
   ColorLabel,
-  ContactList,
+  ContactListRow,
   ContainerColor,
   Section,
   TaskList,
@@ -156,7 +156,7 @@ export interface CalendarStoreState {
    *  selection toggle so users can exclude e.g. the big read-only
    *  Global Address List from the contacts panel listing without
    *  hiding their personal books. */
-  contactLists: ContactList[];
+  contactLists: ContactListRow[];
   selectedContactListIds: Set<string>;
   toggleContactList: (id: string) => void;
   refreshContactLists: () => Promise<void>;
@@ -167,7 +167,7 @@ export interface CalendarStoreState {
   /** Accounts, used by the sidebar's tree view to group containers
    *  by their owning source. Refreshed alongside containers; the
    *  AccountsDialog also calls `refreshAccounts` after add/delete. */
-  accounts: Account[];
+  accounts: AccountRow[];
   refreshAccounts: () => Promise<void>;
 
   /** "Any catalog still doing its initial load" — the aggregate of the
@@ -218,9 +218,9 @@ export function CalendarStoreProvider({ children }: { children: ReactNode }) {
   const { i18n } = useTranslation();
   const [calendars, setCalendars] = useState<Calendar[]>([]);
   const [taskLists, setTaskLists] = useState<TaskList[]>([]);
-  const [contactLists, setContactLists] = useState<ContactList[]>([]);
+  const [contactLists, setContactLists] = useState<ContactListRow[]>([]);
   const [colorLabels, setColorLabels] = useState<ColorLabel[]>([]);
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accounts, setAccounts] = useState<AccountRow[]>([]);
   const [sectionsByList, setSectionsByList] = useState<
     Record<string, Section[]>
   >({});
