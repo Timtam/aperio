@@ -54,6 +54,10 @@ Eine Erinnerung, die du in einer anderen App genau zum Termin gesetzt hast,
 etwa am iPhone „Zum Ereigniszeitpunkt“, steht in Aperio als **Zu Beginn** und
 bleibt beim Speichern so.
 
+Eine Erinnerung, die dein Anbieter per E-Mail verschickt, etwa von Google, zeigt
+Aperio als **Per E-Mail** mit ihrer Zeit. Du kannst sie lassen, entfernen oder
+zu einer anderen Art machen, aber keine neue anlegen.
+
 ## Benachrichtigungen unter Windows
 
 Windows zeigt Benachrichtigungen nur von Programmen, die einen Eintrag im
@@ -317,8 +321,8 @@ Seine Hinweise gehören der Kalender-App des Telefons. Aperio schreibt dort
 Termine, zeigt und schreibt aber ihre Hinweise nicht und klingelt für diese
 Termine auch nicht, nicht einmal mit einer Standard-Erinnerung des Kalenders.
 Ein Hinweis, den du in der Kalender-App des Telefons setzt, bleibt und klingelt
-dort. Der Editor von Aperio zeigt für so einen Termin trotzdem
-Erinnerungszeilen, aber was du dort einträgst, wird nicht behalten.
+dort. Deshalb zeigt der Editor von Aperio für so einen Termin statt der
+Erinnerungen nur einen Hinweis darauf, ebenso die Einstellungen des Kalenders.
 
 Termin-Kennungen gehören dem Kalender und ändern sich hinter Aperios Rücken: Ein
 erneuter Abgleich kann neue vergeben, manche Anbieter tun es nach jeder

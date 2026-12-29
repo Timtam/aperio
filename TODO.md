@@ -274,6 +274,7 @@ Siehe DESIGN §4.2.
   - [ ] Stufe 4: Formulare.
     - [x] 4-1: das Formular einer Aufgabe.
     - [x] 4-2: das Formular eines Kontakts.
+    - [x] 4-3: die Erinnerungen in den Formularen.
   - [ ] Stufe 5: Grenzen im Repository.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
 - [~] **Termin-Wiederholung zieht in den Kern** — neuer Bogen (Toni,
