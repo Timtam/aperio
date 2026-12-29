@@ -4,4 +4,9 @@ import type { CalendarWeek } from "./CalendarWeek";
 /**
  * One day's answer.
  */
-export type DayCalendarWeek = { day: string, week: CalendarWeek, };
+export type DayCalendarWeek = { day: string, week: CalendarWeek, 
+/**
+ * Whether it is the first of the days asked about that lies in its week: a list that
+ * skips days still names every week it reaches.
+ */
+opens: boolean, };

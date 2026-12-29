@@ -1,8 +1,11 @@
 // How the sync stands, as the host tells it, for the tests of what shows and says it.
 
-import type { SyncNews, SyncStanding } from '@aperio/shared';
+import type { Message, SyncNews, SyncStanding } from '@aperio/shared';
 
 const SENTENCE = 'dialogs.settings.sync';
+
+/** The core says `key`. */
+export const keyed = (key: string): Message => [{ key, slots: {} }];
 
 /** One that is synced; `over` says what is another. */
 export const aStanding = (over: Partial<SyncStanding> = {}): SyncStanding => ({
@@ -18,7 +21,7 @@ export const aStanding = (over: Partial<SyncStanding> = {}): SyncStanding => ({
   conflicts: 0,
   tone: 'synced',
   needs_you: false,
-  label: [{ key: 'syncStatus.synced' }],
+  label: keyed('syncStatus.synced'),
   failure: [],
   ...over,
 });
@@ -29,8 +32,8 @@ export const failedWith = (code: string, label: string, failure: string): SyncSt
     last_error_code: code,
     tone: 'error',
     needs_you: true,
-    label: [{ key: `syncStatus.${label}` }],
-    failure: [{ key: `${SENTENCE}.${failure}` }],
+    label: keyed(`syncStatus.${label}`),
+    failure: keyed(`${SENTENCE}.${failure}`),
   });
 
 /** What the host tells of it. */

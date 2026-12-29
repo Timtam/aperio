@@ -485,6 +485,10 @@ read_failed_in: RuleShape<[Frame, Failure], Message>,
  */
 read_refused: RuleShape<[Failure], Message | null>, 
 /**
+ * Why the sync failed, or a place for it was refused: by its code, else as it came.
+ */
+sync_failure: RuleShape<[string | null, string], Message>, 
+/**
  * Any failure, as it came.
  */
 failure_words: RuleShape<[Failure], Message>, 

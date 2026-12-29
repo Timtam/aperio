@@ -5,7 +5,7 @@ import { hostTold, installHost } from '@aperio/shared';
 
 import { hostThat } from '../testing/host';
 import { storedSettings } from '../testing/settings';
-import { aReport, aStanding, failedWith, newsOf } from '../testing/syncStanding';
+import { aReport, aStanding, failedWith, keyed, newsOf } from '../testing/syncStanding';
 
 // When the phone tells the host that somebody has it in front, and what it does with what
 // the host tells of the sync.
@@ -100,14 +100,14 @@ describe('what the host tells of the sync', () => {
   it('is said where somebody has to know it', async () => {
     const { useSyncNews } = await load<Hooks>(STANDING);
     renderHook(() => useSyncNews());
-    const said = [{ key: 'syncStatus.announceSynced' }];
+    const said = keyed('syncStatus.announceSynced');
     await tell(aStanding(), { said, report: aReport() });
     expect(h.said).toEqual([]);
     expect(h.reloads).toBe(0);
     await tell(aStanding(), { said, report: aReport({ applied: 1 }) });
     expect(h.reloads).toBe(1);
 
-    const why = [{ key: 'syncStatus.announceFailure' }];
+    const why = keyed('syncStatus.announceFailure');
     await tell(failedWith('network', 'noConnection', 'errorNetwork'), {
       said: why,
       urgent: true,
