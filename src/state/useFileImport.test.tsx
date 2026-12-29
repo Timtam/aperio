@@ -111,6 +111,18 @@ describe('useFileImport', () => {
     expect(h.openEventDialog).toHaveBeenCalledTimes(1);
   });
 
+  it('names a dropped file it cannot read', async () => {
+    const reads = vi.spyOn(FileReader.prototype, 'readAsArrayBuffer');
+    reads.mockImplementation(function (this: FileReader) {
+      Object.defineProperty(this, 'error', { value: new Error('gone') });
+      this.onerror?.({} as ProgressEvent<FileReader>);
+    });
+    await hook().importDropped(new File(['BEGIN:VCALENDAR'], 'export.ics'));
+    reads.mockRestore();
+    const said = '„export.ics“ ließ sich nicht importieren: gone';
+    expect(h.openFileImport).toHaveBeenCalledWith({ events: [], said, inVain: true });
+  });
+
   it('hands the host at most one byte past what an import reads', async () => {
     h.answer = opened([], 'Zu groß.', true);
     await hook().importDropped(new File([new Uint8Array(IMPORT_MAX_BYTES + 4096)], 'film.ics'));

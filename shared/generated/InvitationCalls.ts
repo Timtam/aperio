@@ -3,10 +3,8 @@ import type { CalendarEvent } from "./CalendarEvent";
 import type { CallShape } from "./CallShape";
 import type { GuestAnswer } from "./GuestAnswer";
 import type { InvitationFile } from "./InvitationFile";
-import type { InvitationReply } from "./InvitationReply";
 import type { InvitationToSend } from "./InvitationToSend";
 import type { MailPlan } from "./MailPlan";
-import type { ReplyOutcome } from "./ReplyOutcome";
 
 export type InvitationCalls = { 
 /**
@@ -20,11 +18,6 @@ invitation_mail_plan: CallShape<{ mail: InvitationToSend, }, Array<MailPlan>>,
  * mail per changed occurrence to those who are guests of it alone.
  */
 write_invitation_files: CallShape<{ mail: InvitationToSend, reply_to: string, dir: string, }, Array<InvitationFile>>, 
-/**
- * Enter the answers a file brought, each at its meeting, and say what
- * became of each, in order.
- */
-apply_invitation_replies: CallShape<{ replies: Array<InvitationReply>, }, Array<ReplyOutcome>>, 
 /**
  * How the guests of a meeting answered that was sent out as a file; nothing
  * for any other. `occurrence` is the slot of an occurrence of its series.

@@ -427,6 +427,7 @@ impl EventMoves<'_> {
         if let Some(file) = file {
             file.settle(&mut event);
         }
+        let is_yours = file.is_none_or(|file| self.may_be_yours(file, &edited.calendar_id));
         let has_apart = has_apart(event.recurrence.as_ref(), 0);
         let now = Utc::now();
         Ready {
@@ -442,7 +443,7 @@ impl EventMoves<'_> {
             stood: None,
             brought: Brought::default(),
             is_rest: false,
-            in_steps: between.target.in_steps && has_apart && !is_theirs,
+            in_steps: between.target.in_steps && has_apart && is_yours,
         }
     }
 

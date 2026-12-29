@@ -1,7 +1,7 @@
 //! The question before an editor saves something its calendar does not keep (Toni,
 //! 2026-11-30, 2026-12-22): one question with all its reasons, never one after the other.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::message::{key, Message, Sentence};
 use crate::question::{Agree, Ahead, Question};
@@ -20,7 +20,7 @@ pub struct OnUtc {
 }
 
 /// What an event from a file goes into a calendar as.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "kebab-case")]
 pub enum ImportedAs {
@@ -33,7 +33,7 @@ pub enum ImportedAs {
 }
 
 /// Whether a calendar has an event from a file already.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "kebab-case")]
 pub enum Held {

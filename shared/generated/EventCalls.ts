@@ -24,8 +24,6 @@ import type { EventToBring } from "./EventToBring";
 import type { EventToColour } from "./EventToColour";
 import type { EventToDrop } from "./EventToDrop";
 import type { EventToSave } from "./EventToSave";
-import type { FileImport } from "./FileImport";
-import type { ImportFormat } from "./ImportFormat";
 import type { MeetingEvent } from "./MeetingEvent";
 import type { Outcome } from "./Outcome";
 import type { Said } from "./Said";
@@ -121,17 +119,4 @@ adopt_meeting: CallShape<{ request: AdoptMeetingRequest, }, EventMeeting>,
 /**
  * The reminders Aperio keeps to itself, one entry per event that has some.
  */
-list_event_local_reminders: CallShape<Record<symbol, never>, Array<EventLocalReminders>>, 
-/**
- * The files this build can import, named in `lang`.
- */
-file_import_formats: CallShape<{ lang: string, }, Array<ImportFormat>>, 
-/**
- * What is in the file at `path`. Nothing is written.
- */
-read_import_file: CallShape<{ path: string, }, FileImport>, 
-/**
- * Read a file whose bytes came without a path, as one dropped on a window
- * does. `content` is Base64.
- */
-read_import_content: CallShape<{ file_name: string, content: string, }, FileImport>, };
+list_event_local_reminders: CallShape<Record<symbol, never>, Array<EventLocalReminders>>, };

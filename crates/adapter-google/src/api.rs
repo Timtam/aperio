@@ -906,7 +906,7 @@ pub async fn create_event(
     // are cancelled or written one by one (decisions 202-213, 263-269):
     // whether Google heeds a deletion line with a new series was never
     // measured, and a changed occurrence it takes only once the series
-    // stands. The surfaces wait for it (`createRunsInSteps`), never for an
+    // stands. The surfaces wait for it (`Ahead::in_steps`), never for an
     // import above.
     let budget = new.settle_budget();
     let id = crate::mapping::id_of_new_event(new.key.as_deref());

@@ -140,8 +140,8 @@ const SettingsStack = createNativeStackNavigator<RootStackParamList>();
 // events, an invitation's or a move's event). A build whose rows changed shape
 // must not restore the older ones: the core reads them without what moved
 // (0.3.0: the zone left the repeat, DESIGN-event-time-zone.md, T1). Such a
-// change takes a new key.
-const NAV_STATE_KEY = 'aperio.nav.state.v2';
+// change, or one of a route's params, takes a new key.
+const NAV_STATE_KEY = 'aperio.nav.state.v3';
 
 // Screens that keep the native bottom tab bar: the four tab roots PLUS the
 // alternate calendar views (Week/Month/Agenda/Year are siblings of the Day view

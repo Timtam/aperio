@@ -5,9 +5,8 @@ import { coreDoor } from '@aperio/shared';
 
 /**
  * The zone part of an event's form (steps 2d and 2e-1 of
- * DESIGN-event-time-zone.md; a row going into a calendar, 3.3; the zones a
- * copy takes when a change is carried to it, 3.6, and one occurrence of a
- * series copy, 3.8a), pinned by
+ * DESIGN-event-time-zone.md; the zones a copy takes when a change is carried
+ * to it, 3.6, and one occurrence of a series copy, 3.8a), pinned by
  * `crates/cal-core/tests/fixtures/eventZoneForm.json`: every row through the
  * real WebAssembly module. The core reads the same file.
  */
@@ -25,7 +24,6 @@ describe('eventZoneForm contract', () => {
       'save-after-a-switch-asks-the-series-clock-change',
       'keep-rule-zone-puts-the-start-back-untouched',
       'an-instant-that-is-not-rfc-3339-answers-null',
-      'into-calendar-a-zone-the-list-lacks-is-refused',
     ]) {
       expect(names, `fixture lost ${needed}`).toContain(needed);
     }

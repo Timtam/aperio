@@ -31,16 +31,17 @@ public class CalFfiModule: Module {
   // same lanes.
   //
   // Reads of what the host already holds run side by side; its read pool bounds
-  // how many reach the database at once. So do the changes that may go to a
-  // provider and wait for its answer, up to a minute for a long series:
-  // JavaScript awaits one before it sends another that builds on it, and
+  // how many reach the database at once. So do the questions to a provider, as
+  // none is to wait for one that nobody looks at any more, and the changes that
+  // may go to a provider and wait for its answer, up to a minute for a long
+  // series: JavaScript awaits one before it sends another that builds on it, and
   // changes of one item keep their order in the core. The rest goes one after
   // another in the order JavaScript sent it.
   private let queues: [HostLane: DispatchQueue] = [
     .read: CalFfiModule.lane("read", side: .concurrent),
     .write: CalFfiModule.lane("write"),
     .send: CalFfiModule.lane("send", side: .concurrent),
-    .lookup: CalFfiModule.lane("lookup"),
+    .lookup: CalFfiModule.lane("lookup", side: .concurrent),
     .slow: CalFfiModule.lane("slow"),
     .reminders: CalFfiModule.lane("reminders", qos: .utility),
     .prompt: CalFfiModule.lane("prompt"),

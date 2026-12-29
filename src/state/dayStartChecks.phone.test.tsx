@@ -39,7 +39,7 @@ const native = vi.hoisted(() => () => ({
   AppState: {
     addEventListener: (_event: string, tell: (state: string) => void) => {
       h.comesBack = () => tell('active');
-      return { remove: () => {} };
+      return { remove: () => void (h.comesBack = () => {}) };
     },
   },
 }));

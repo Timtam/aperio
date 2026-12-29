@@ -464,8 +464,6 @@ mod tests {
 
     #[test]
     fn a_rule_answers_by_its_name() {
-        const TOMORROW: &str = r#"["2026-05-21","2026-05-20"]"#;
-        assert_eq!(call_rule("days_until_deadline", TOMORROW).unwrap(), "1");
         assert_eq!(
             call_rule("normal_priority", "[null]").unwrap(),
             r#""medium""#

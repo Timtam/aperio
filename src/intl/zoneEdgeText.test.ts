@@ -727,18 +727,12 @@ describe('the repeat sentence (H2)', () => {
 
 describe('the question when the new zone waits at the save (H10)', () => {
   it('asks without the new zone and names the zone the series stays on', () => {
-    // Both statements are reasons, so a merged question keeps them.
     expect(keepRuleZoneQuestion('Europe/Berlin', de)).toEqual({
       title: 'Ohne neue Zeitzone speichern?',
       message:
         'Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist. Ohne sie bleibt die Serie auf Berlin. Ohne neue Zeitzone speichern?',
       confirm: 'Ja',
       cancel: 'Nein',
-      reasons: [
-        'Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist.',
-        'Ohne sie bleibt die Serie auf Berlin.',
-      ],
-      ask: 'Ohne neue Zeitzone speichern?',
     });
     // Asked over a calendar that cannot store the new start zone, keeping
     // cures, it says that instead: the new zone will not apply here once the

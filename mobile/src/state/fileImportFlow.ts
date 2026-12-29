@@ -12,9 +12,10 @@ import { newImportToken } from './importProgress';
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
 /** How a screen is opened from where the file came in. */
-export type OpenScreen = <Screen extends 'EventEditor' | 'FileImport'>(
-  screen: Screen,
-  params: RootStackParamList[Screen],
+export type OpenScreen = (
+  ...to:
+    | [screen: 'EventEditor', params: RootStackParamList['EventEditor']]
+    | [screen: 'FileImport', params: RootStackParamList['FileImport']]
 ) => void;
 
 /** Show what is in a calendar file. */

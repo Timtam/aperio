@@ -3914,6 +3914,7 @@
       "some": "Already in “{{calendar}}”: {{titles}}. Unchecked; check one to import it as a copy.",
       "someRefused": "Already in “{{calendar}}”: {{titles}}. Unchecked.",
       "alsoRefused": "Also already there and unchecked: {{titles}}.",
+      "restUnchecked": "Aperio could not check whether more of this is there.",
       "row": "already in “{{calendar}}”",
       "rowCopy": "already in “{{calendar}}”, imported as a copy",
       "editor": "This appointment is already in “{{calendar}}”. Creating it makes a copy.",
