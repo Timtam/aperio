@@ -44,6 +44,7 @@ mod zone_names;
 
 use std::cmp::Ordering;
 
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 /// What kind of tzdata name an entry of the table is: a zone, or a link and

@@ -92,7 +92,8 @@ fn a_device_delete_without_access_is_refused_not_reported_done() {
         .unwrap();
     let left = host.delete_event("ev-1", "device-cal", None);
     assert_eq!(left["step"], "refused", "{left}");
-    assert!(left.to_string().contains("calendars: Denied"), "{left}");
+    let why = &left["why"][0]["key"];
+    assert_eq!(why, "dialogs.event.writeError.accessNotGranted");
 }
 
 #[test]
