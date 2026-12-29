@@ -31,7 +31,7 @@ second?: number,
  */
 wall?: WallReading, 
 /**
- * For `untilThrough` and `cutBefore`: the `UNTIL` as an instant.
+ * For `untilThrough`: the `UNTIL` as an instant.
  */
 at?: string, 
 /**
