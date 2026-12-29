@@ -71,7 +71,7 @@ describe('deleted occurrences that came back', () => {
     );
     const both = { ...back('2026-11-09T09:00:00Z'), ...later('2026-11-16T09:00:00Z') };
     expect(deletionsBackSentence(both, 'Team', 'en', en)).toBe(
-      '"Team" was saved. Exchange brought back one deleted occurrence, and Aperio could not delete it ' +
+      '"Team" is saved. Exchange brought back one deleted occurrence, and Aperio could not delete it ' +
         'again: November 9, 2026. Please delete it on its own. Exchange brought back one ' +
         'deleted occurrence: November 16, 2026. Aperio deletes it again as soon as it can; ' +
         'until then the deletion is listed under "Pending changes".',
@@ -88,7 +88,7 @@ describe('deleted occurrences that came back', () => {
         en,
       );
     expect(told(true, guest)).toBe(
-      '"Team" was saved. Exchange brought back one deleted occurrence: November 16, 2026. Aperio ' +
+      '"Team" is saved. Exchange brought back one deleted occurrence: November 16, 2026. Aperio ' +
         'deletes it again, but asks you first under "Pending changes", because the guests ' +
         'hear of that.',
     );
