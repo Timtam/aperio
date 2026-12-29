@@ -146,7 +146,7 @@ describe('SignaturesPanel', () => {
     await act(async () => {
       fireEvent.click(del);
     });
-    expect(screen.getByRole('alert').textContent).toBe('internal: locked');
+    expect(screen.getByRole('alert').textContent).toBe('locked');
     expect(document.activeElement).toBe(del);
 
     // The next one that goes through takes the sentence away.
@@ -196,6 +196,6 @@ describe('SignaturesPanel', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Signatur hinzufügen' }));
     });
-    expect((await screen.findByRole('alert')).textContent).toBe('internal: database is locked');
+    expect((await screen.findByRole('alert')).textContent).toBe('database is locked');
   });
 });

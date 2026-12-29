@@ -24,9 +24,15 @@ use crate::attendee::{self, ParsedAttendee};
 use crate::conferencing::{ConferenceLink, ConferenceSourcesInput};
 use crate::day_start::{self, DayStartListSettings};
 use crate::event_group_fold::FoldInput;
+use crate::failure_words::{
+    event_write_failed, failure_words, loss_words, partly_saved_reason, read_failed,
+    read_failed_in, read_refused, write_failed, write_failed_in, write_failure_reason, Failure,
+    Frame, LossWords,
+};
 use crate::group_carry::{CarryRowInput, PlanCarryInput};
 use crate::group_suggestion::{MateInput, SuggestionInput};
 use crate::meeting_link_grouping::MeetingLinkInput;
+use crate::message::Message;
 use crate::*;
 
 /// A call that names no rule, or whose arguments the rule cannot read. Always
@@ -397,6 +403,31 @@ rules! {
             &question.step,
             question.others,
         ));
+
+    /// What to say of a write of an event that failed.
+    event_write_failed(failure: Failure) -> Message = Ok(event_write_failed(&failure));
+    /// What to say of any other write that failed.
+    write_failed(failure: Failure) -> Message = Ok(write_failed(&failure));
+    /// The same in the caller's own sentence, or what stands where part landed.
+    write_failed_in(frame: Frame, failure: Failure) -> Message =
+        Ok(write_failed_in(frame, &failure));
+    /// Why a write failed, for a sentence of the caller's.
+    write_failure_reason(failure: Failure) -> Message = Ok(write_failure_reason(&failure));
+    /// Why a save stands only in part; `null` where the provider was busy or
+    /// it does not.
+    partly_saved_reason(failure: Failure) -> Option<Message> =
+        Ok(partly_saved_reason(&failure));
+    /// What to say of a read that failed.
+    read_failed(failure: Failure) -> Message = Ok(read_failed(&failure));
+    /// The same in the caller's own sentence.
+    read_failed_in(frame: Frame, failure: Failure) -> Message =
+        Ok(read_failed_in(frame, &failure));
+    /// Why a read was refused; `null` where the error does not say.
+    read_refused(failure: Failure) -> Option<Message> = Ok(read_refused(&failure));
+    /// Any failure, as it came.
+    failure_words(failure: Failure) -> Message = Ok(failure_words(&failure));
+    /// What a save would write anew, and what that loses.
+    loss_words(loss: SeriesLoss) -> LossWords = Ok(loss_words(loss));
 }
 
 /// One rule with one argument, for the contract tests.

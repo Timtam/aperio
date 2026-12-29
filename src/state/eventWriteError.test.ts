@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   afterLanded,
   codeOf,
+  errorMessage,
   errorMessageText,
   errorWireText,
   eventWriteErrorMessage,
@@ -14,6 +15,7 @@ import {
   familyNotAllSentence,
   landedOf,
   metBusyProvider,
+  readFailureSentence,
   LEFT_ALONE,
   writeAll,
   writeErrorMessage,
@@ -49,7 +51,6 @@ describe('a refusal on the phone', () => {
   it('is found in the error a call rejects with', () => {
     expect(eventWriteRefusal(phoneError(Facts.refused('reply-only-invitation', 'title')))).toEqual({
       refusal: 'reply-only-invitation',
-      key: 'dialogs.event.writeError.replyOnly',
       detail: 'title',
     });
   });
@@ -72,6 +73,14 @@ describe('a refusal on the phone', () => {
     expect(writeErrorOf(afterLanded(desktop, 'status'))).toEqual(
       Facts.partlySaved('status', Facts.plain('network', 'B\u00fcro \ufffd')),
     );
+    // A bare string is its own name too, and a caller's frame may hold a title.
+    const bare = 'B\u00fcro \ud83d';
+    expect(errorMessage(bare)).toBe('B\u00fcro \ufffd');
+    expect(writeErrorMessage(bare, t)).toBe('B\u00fcro \ufffd');
+    expect(eventWriteErrorMessage(bare, t)).toBe('B\u00fcro \ufffd');
+    const slots = (_key: string, values?: Record<string, unknown>) => JSON.stringify(values);
+    const said = readFailureSentence('any.key', 'gone', slots, 'reason', { title: bare });
+    expect(JSON.parse(said)).toEqual({ title: 'B\u00fcro \ufffd', reason: 'gone' });
   });
 });
 
@@ -152,7 +161,7 @@ describe('eventWriteErrorMessage', () => {
   });
 
   it('keeps anything else it is given, without the Error prefix', () => {
-    expect(eventWriteErrorMessage(command('io', 'disk full'), t)).toBe('io: disk full');
+    expect(eventWriteErrorMessage(command('io', 'disk full'), t)).toBe('disk full');
     expect(eventWriteErrorMessage(new Error('boom'), t)).toBe('boom');
     expect(eventWriteErrorMessage('plain', t)).toBe('plain');
     // Words that only look like a refusal are no refusal: a host's own text,
@@ -237,12 +246,13 @@ describe('eventWriteFailureReason', () => {
       'der Anbieter hat den Zugang abgelehnt (Vikunja HTTP 403)',
     );
     // A provider's 404 with an empty body: a core error without a detail,
-    // so the reason is the words alone, and the bare message its code.
+    // so the reason is the words alone.
     const notFound = Facts.plain('not_found');
     expect(eventWriteFailureReason(coreError(notFound), t)).toBe('der Anbieter fand es nicht');
     const refused = Facts.plain('protocol');
-    expect(eventWriteErrorMessage(coreError(refused), t)).toBe('protocol');
-    expect(eventWriteErrorMessage(phoneError(refused), t)).toBe('protocol');
+    const unexpected = 'Das hat nicht geklappt: die Antwort des Anbieters war unerwartet.';
+    expect(eventWriteErrorMessage(coreError(refused), t)).toBe(unexpected);
+    expect(eventWriteErrorMessage(phoneError(refused), t)).toBe(unexpected);
     // An error with neither words nor a code: its name.
     expect(eventWriteErrorMessage(new Error(''), t)).toBe('Error');
     // An error without a code keeps its text.
@@ -287,8 +297,6 @@ describe('eventWriteFailureReason', () => {
     ).toBe('Die Einladung konnte nicht verschickt werden: could not save C:/x/Planning.ics');
     // With no text, its code: never nothing.
     expect(eventWriteFailureReason(command('invitation_file', ''), t)).toBe('invitation_file');
-    // The bare message, which stands alone, keeps it.
-    expect(eventWriteErrorMessage(command('io', 'disk full'), t)).toBe('io: disk full');
   });
 });
 
@@ -889,7 +897,6 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     const desktop = coreError(Facts.createdMayStand('create-answer-lost'));
     expect(eventWriteLeftover(phone)).toEqual({
       leftover: 'created-may-stand',
-      key: 'dialogs.event.writeError.createdMayStand',
       invited: true,
       why: 'time',
       step: '',

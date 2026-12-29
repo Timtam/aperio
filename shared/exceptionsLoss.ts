@@ -13,10 +13,12 @@
 // `accepts_exception_loss`. A split's cut does not ask — a yes would write the
 // new series twice — and says the same sentence as a refusal.
 
-import type { SeriesLoss } from './generated/SeriesLoss';
+import { coreRule } from './core';
 import { localDateKey } from './dateKey';
+import type { SeriesLoss } from './generated/SeriesLoss';
 import { formatLongDay } from './intlNames';
 import { joinNames } from './listWords';
+import { say } from './say';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
@@ -30,17 +32,8 @@ export function exceptionsLossSentences(
   loss: ExceptionsLoss,
   t: Translate,
 ): { what: string; lost: string } {
-  const what = t(`dialogs.event.exceptionsLoss.rewrite.${loss.rewrite}`);
-  const lost =
-    loss.changed > 0 && loss.deleted > 0
-      ? t('dialogs.event.exceptionsLoss.lost.both', {
-          changed: t('dialogs.event.exceptionsLoss.count.changed', { count: loss.changed }),
-          deleted: t('dialogs.event.exceptionsLoss.count.deleted', { count: loss.deleted }),
-        })
-      : loss.deleted > 0
-        ? t('dialogs.event.exceptionsLoss.lost.deleted', { count: loss.deleted })
-        : t('dialogs.event.exceptionsLoss.lost.changed', { count: loss.changed });
-  return { what, lost };
+  const { what, lost } = coreRule('loss_words', loss);
+  return { what: say(what, t), lost: say(lost, t) };
 }
 
 /** The question both editors ask before saving anyway, and a drag of a

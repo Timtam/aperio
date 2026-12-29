@@ -2,7 +2,8 @@
 // plugin has read a file — which appointment the editor gets, and how what
 // was left out is said.
 
-import { codeOf, eventWriteFailureReason, readRefusal, saysBusy } from './eventWriteError';
+import { coreRule } from './core';
+import { codeOf, eventWriteFailureReason, failureOf, saysBusy } from './eventWriteError';
 import { errorMessage, withLaterForBusy } from './errors';
 import {
   intoCalendarFailureText,
@@ -15,6 +16,7 @@ import type { ImportedEvent } from './generated/ImportedEvent';
 import type { InvitationImport } from './generated/InvitationImport';
 import type { SkippedPart } from './generated/SkippedPart';
 import type { ZoneSaveRefusal } from './generated/ZoneSaveRefusal';
+import { say } from './say';
 import { intoCalendarRefusalText } from './zoneEdgeText';
 import { zoneCityName } from './zoneFormText';
 
@@ -34,9 +36,9 @@ export const IMPORT_MAX_BYTES = 25 * 1024 * 1024;
  */
 export function importFailureSentence(fileName: string, err: unknown, t: Translate): string {
   const code = codeOf(err);
-  const read = readRefusal(err);
-  const reason = read
-    ? t(read.key, { permission: read.detail })
+  const refused = coreRule('read_refused', failureOf(err));
+  const reason = refused
+    ? say(refused, t)
     : code === 'unsupported'
       ? t('fileImport.reason.unsupported')
       : code === 'invalid_input'

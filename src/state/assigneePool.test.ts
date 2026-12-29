@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   assigneeField,
   assigneePoolErrorMessage,
-  readRefusal,
   type AssigneePool,
 } from '@aperio/shared';
 import { Facts, coreError, phoneError } from '../testing/coreErrors';
@@ -34,7 +33,6 @@ describe('assigneeField', () => {
 describe('assigneePoolErrorMessage', () => {
   it('names the permission a refused token lacks', () => {
     const err = coreError(Facts.readRefused('token-refused', 'users search (projects)'));
-    expect(readRefusal(err)?.refusal).toBe('token-refused');
     expect(assigneePoolErrorMessage(err, t)).toBe(
       'dialogs.task.assignees.tokenRefused {"permission":"users search (projects)"}',
     );
@@ -51,7 +49,7 @@ describe('assigneePoolErrorMessage', () => {
         { code: 'network', message: "Call to function 'x' has been rejected.\n\u2192 Caused by: offline" },
         t,
       ),
-    ).toBe('dialogs.task.assignees.loadFailed {"detail":"network: offline"}');
+    ).toBe('dialogs.task.assignees.loadFailed {"detail":"offline"}');
   });
 
   it("never reads a host's own words as the refusal (stage 2-3d)", () => {
@@ -62,24 +60,25 @@ describe('assigneePoolErrorMessage', () => {
 
   it('says any other failure with what the host said, never swallowing it', () => {
     expect(assigneePoolErrorMessage({ code: 'network', message: 'offline' }, t)).toBe(
-      'dialogs.task.assignees.loadFailed {"detail":"network: offline"}',
+      'dialogs.task.assignees.loadFailed {"detail":"offline"}',
     );
     expect(assigneePoolErrorMessage(new Error('boom'), t)).toBe(
       'dialogs.task.assignees.loadFailed {"detail":"boom"}',
     );
     // A core error's detail that starts like a token is words, not the fact.
-    expect(readRefusal(coreError(Facts.plain('forbidden', 'token-refused: x')))).toBeNull();
+    expect(assigneePoolErrorMessage(coreError(Facts.plain('forbidden', 'token-refused: x')), t)).toBe(
+      'dialogs.task.assignees.loadFailed {"detail":"token-refused: x"}',
+    );
   });
 
-  it('says a failed read as every read does, never a code and a colon with nothing behind it', () => {
-    // A provider's 404 with an empty body: its code alone, on every carrier.
+  it('says a failed read as every read does, its code only where it has no words', () => {
+    // A provider's 404 with an empty body, on every carrier.
     const empty = Facts.plain('not_found');
     for (const err of [coreError(empty), phoneError(empty)]) {
       expect(assigneePoolErrorMessage(err, t)).toBe(
         'dialogs.task.assignees.loadFailed {"detail":"not_found"}',
       );
     }
-    // On the phone the reason is its words, as every read says it there.
     expect(assigneePoolErrorMessage(phoneError(Facts.plain('network', 'offline')), t)).toBe(
       'dialogs.task.assignees.loadFailed {"detail":"offline"}',
     );
@@ -94,7 +93,7 @@ describe('a busy provider while the people load', () => {
     );
     expect(said).toMatch(/^dialogs\.task\.assignees\.loadFailed/);
     expect(said).toMatch(/dialogs\.event\.writeError\.reason\.providerBusy/);
-    expect(said).toMatch(/common\.tryAgainLater$/);
+    expect(said).toMatch(/\. common\.tryAgainLater \{\}$/);
     expect(said).not.toMatch(/forbidden|provider-busy/);
   });
 });

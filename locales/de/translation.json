@@ -2749,9 +2749,11 @@
             "invalidInput": "der Anbieter hat einen Wert nicht angenommen",
             "internal": "in Aperio ist ein Fehler aufgetreten"
           },
-          "unsupported": "der Anbieter unterstützt es nicht ({{detail}})"
+          "unsupported": "der Anbieter unterstützt es nicht ({{detail}})",
+          "withDetail": "{{reason}} ({{detail}})"
         },
-        "unsupported": "Der Anbieter unterstützt diese Änderung nicht ({{detail}}). Es wurde nichts geändert."
+        "unsupported": "Der Anbieter unterstützt diese Änderung nicht ({{detail}}). Es wurde nichts geändert.",
+        "failed": "Das hat nicht geklappt: {{reason}}."
       },
       "deleteAndDecline": "Löschen und absagen",
       "saveAnyway": {
