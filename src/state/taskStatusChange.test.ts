@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
-import { isProviderBusy, statusWords, waitingWords } from '@aperio/shared';
+import {
+  installHost,
+  isProviderBusy,
+  statusPressed,
+  subtaskAdded,
+  taskDeleted,
+} from '@aperio/shared';
 import type { StatusChanged, StatusPress, Task } from '@aperio/shared';
 
 import i18n from '../i18n';
 import { Facts } from '../testing/coreErrors';
+import { hostThat } from '../testing/host';
 import { aTask } from '../testing/pendingChanges';
 import { statusNotTaken, statusTaken, TASK_GONE, written } from '../testing/taskStatus';
+import { waitingHost } from '../testing/waiting';
 
 /**
  * What is said of a status change and of the family that went along, on both
@@ -16,9 +24,7 @@ import { statusNotTaken, statusTaken, TASK_GONE, written } from '../testing/task
  */
 
 const t = i18n.getFixedT('de');
-const { statusPressed, subtaskAdded, taskDeleted } = statusWords(
-  waitingWords(async () => ({ list: { accounts: [], changes: [] }, accounts: [] })),
-);
+installHost(hostThat(waitingHost));
 
 const ROOT = aTask({ id: 'root', title: 'Umzug' });
 const KID = aTask({ id: 'kid', title: 'Kartons', parent_id: 'root', status: 'completed' });

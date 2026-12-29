@@ -2,10 +2,12 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Calendar, CalendarEvent } from '../../api/types';
-import { aChange, anEvent } from '../../testing/pendingChanges';
+import { anEvent } from '../../testing/pendingChanges';
+import { asks, removed } from '../../testing/removals';
+import { waitingHost } from '../../testing/waiting';
 
-/** An event deleted or dragged in a view while its provider cannot be reached: it
- *  waits, and the view says so. */
+/** An event deleted in a view, or dragged while its provider cannot be reached: the view
+ *  says what became of it. */
 
 const h = vi.hoisted(() => ({
   viewState: {
@@ -38,7 +40,8 @@ const h = vi.hoisted(() => ({
     dataVersion: 0,
   },
   dayViewMode: 'list',
-  changes: [] as unknown[],
+  /** What the core answers to a deletion, one after the other. */
+  steps: [] as unknown[],
   announce: vi.fn(),
   invoke: vi.fn(),
 }));
@@ -94,7 +97,7 @@ const VIEWS = {
   month: async () => (await import('./MonthView')).MonthView,
   agenda: async () => (await import('./AgendaView')).AgendaView,
 };
-const SAVED = 'Auf diesem Gerät gespeichert. Aperio schickt es an Google, sobald Google antwortet.';
+const SAVED = 'Wartet.';
 
 beforeEach(() => {
   document.body.innerHTML = '';
@@ -106,12 +109,10 @@ beforeEach(() => {
   h.announce.mockReset();
   h.dialogs.invalidateData.mockReset();
   h.invoke.mockReset().mockImplementation((command: string, args?: Record<string, unknown>) => {
-    if (command === 'pending_changes') return Promise.resolve({ accounts: [], changes: h.changes });
-    if (command === 'list_accounts') {
-      return Promise.resolve([{ id: 'google', display_name: 'Google' }]);
-    }
-    if (command === 'delete_event') {
-      return Promise.resolve({ ...EVENT, pending: 'deleting' });
+    if (command === 'remove_event') return Promise.resolve(h.steps.shift());
+    if (command === 'waiting_words') {
+      const taken = args as Parameters<typeof waitingHost.waiting_words>[0];
+      return Promise.resolve(waitingHost.waiting_words(taken));
     }
     if (command === 'update_event') {
       return Promise.resolve({ ...(args?.event as CalendarEvent), pending: 'not_sent' });
@@ -127,22 +128,23 @@ async function show(view: keyof typeof VIEWS) {
   return container;
 }
 
-describe('an event whose deletion waits', () => {
-  it.each(['day', 'week', 'month', 'agenda'] as const)('is said in the %s view', async (view) => {
-    h.changes = [aChange({ kind: 'delete_event' })];
-    await show(view);
-    const grid = screen.queryByRole('grid');
-    const list = grid ?? screen.getAllByRole('listbox')[0];
-    act(() => list.focus());
-    // In a grid Tab steps onto the day's first entry.
-    if (grid) fireEvent.keyDown(grid, { key: 'Tab' });
-    fireEvent.keyDown(list, { key: 'Delete' });
-    fireEvent.click(await screen.findByRole('button', { name: /^löschen$/i }));
-    await waitFor(() => expect(h.dialogs.invalidateData).toHaveBeenCalledTimes(1));
-    expect(h.announce.mock.calls).toEqual([
-      ['„Zahnarzt“ wird gelöscht, sobald Google antwortet.'],
-    ]);
-  });
+describe('deleting an event', () => {
+  it.each(['day', 'week', 'month', 'agenda'] as const)(
+    'asks and says what became of it in the %s view',
+    async (view) => {
+      h.steps = [asks('sure', 'Löschen?', { yes: '!Ja' }), removed('Geht später.')];
+      await show(view);
+      const grid = screen.queryByRole('grid');
+      const list = grid ?? screen.getAllByRole('listbox')[0];
+      act(() => list.focus());
+      // In a grid Tab steps onto the day's first entry.
+      if (grid) fireEvent.keyDown(grid, { key: 'Tab' });
+      fireEvent.keyDown(list, { key: 'Delete' });
+      fireEvent.click(await screen.findByRole('button', { name: 'Ja' }));
+      await waitFor(() => expect(h.dialogs.invalidateData).toHaveBeenCalledTimes(1));
+      expect(h.announce.mock.calls).toEqual([['Geht später.']]);
+    },
+  );
 });
 
 describe('an event dragged while its provider cannot be reached', () => {

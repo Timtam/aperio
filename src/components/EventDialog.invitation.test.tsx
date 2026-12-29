@@ -237,18 +237,6 @@ describe('EventDialog → an invitation somebody else organizes', () => {
       screen.queryByText(/organisiert jemand anderes|organizes this meeting/i),
     ).toBeNull();
   });
-
-  it('asks before deleting, and says the organizer gets a decline', async () => {
-    await open();
-    fireEvent.click(screen.getByRole('button', { name: /^(löschen|delete)$/i }));
-    await screen.findByText(/Organisator bekommt eine Absage|organizer gets a decline/i);
-    fireEvent.click(
-      screen.getByRole('button', { name: /löschen und absagen|delete and decline/i }),
-    );
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some((call) => call[0] === 'delete_event')).toBe(true),
-    );
-  });
 });
 
 describe('EventDialog → an invitation opened from the reminder of one occurrence (TODO A5)', () => {

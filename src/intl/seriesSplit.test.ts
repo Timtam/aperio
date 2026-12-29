@@ -28,7 +28,6 @@ import {
   cutoffDay,
   deletedSlots,
   expandAll,
-  thisAndFutureDeletedKey,
   type SeriesCutPlan,
   type SeriesSplitPlan,
   type TailRecurrence,
@@ -157,7 +156,7 @@ describe('planSeriesSplit', () => {
     // The instants are built as LOCAL midnight, which is what an all-day event
     // actually holds (adapter-caldav's `naive_date_to_utc`). Read as UTC days
     // the bound lands on the cutoff day itself west of Greenwich, which is the
-    // whole point of the local reading in `formatRRuleUntilDate`.
+    // whole point of the local reading in `cal_core::rule_before`.
     const localMidnight = (y: number, m: number, d: number) =>
       new Date(y, m - 1, d).toISOString();
     const allDay = {
@@ -964,23 +963,6 @@ describe('readSeriesRows', () => {
     const answer = await readSeriesRows({ ...weekly, recurrence: null, calendar_id: 'cal' }, read);
     expect(read).not.toHaveBeenCalled();
     expect(answer).toEqual({ rows: [], reach: { kind: 'complete' } });
-  });
-});
-
-describe('thisAndFutureDeletedKey', () => {
-  it('says the whole series went when nothing came before', () => {
-    expect(thisAndFutureDeletedKey('deleted', false)).toBe(
-      'dialogs.event.thisAndFutureDeletedWhole',
-    );
-    expect(thisAndFutureDeletedKey('deleted', true)).toBe(
-      'dialogs.event.thisAndFutureCancelledWhole',
-    );
-    expect(thisAndFutureDeletedKey('truncated', false)).toBe(
-      'dialogs.event.thisAndFutureDeleted',
-    );
-    expect(thisAndFutureDeletedKey('truncated', true)).toBe(
-      'dialogs.event.thisAndFutureCancelled',
-    );
   });
 });
 
