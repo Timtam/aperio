@@ -1124,6 +1124,14 @@ export const renameContactList = (id: string, newName: string) =>
     name: newName,
   });
 
+/** The contacts by address book, without the books in `hidden`. */
+export const contactBooks = (hidden: string[]) =>
+  hostCall('contact_books', { hidden, language: i18n.language });
+
+/** Those of them that match, asked of every account that has some. */
+export const foundContacts = (query: string, hidden: string[]) =>
+  hostCall('found_contacts', { query, hidden, language: i18n.language });
+
 export const getContacts = (listId: string) =>
   hostCall('get_contacts', { list_id: listId });
 

@@ -111,7 +111,7 @@ fn a_notification_carries_the_tap_and_gives_it_back() {
         let carried = serde_json::to_value(&tap).unwrap();
         let texts = carried.as_object().unwrap();
         assert!(texts.values().all(Value::is_string), "{carried}");
-        assert_eq!(Tap::read(carried), Some(tap));
+        assert_eq!(Tap::read(Carried(carried)), Some(tap));
     }
     let others = [
         Value::Null,
@@ -120,7 +120,7 @@ fn a_notification_carries_the_tap_and_gives_it_back() {
         json!({ "kind": "event", "event_id": "ev-1", "calendar_id": "work", "start": "soon" }),
     ];
     for other in others {
-        assert_eq!(Tap::read(other.clone()), None, "{other}");
+        assert_eq!(Tap::read(Carried(other.clone())), None, "{other}");
     }
 }
 

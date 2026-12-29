@@ -15,13 +15,12 @@ import {
 
 import {
   Contact,
-  ContactList,
+  contactBooks,
   ContactsSyncStatus,
   deleteContact as apiDeleteContact,
-  getContacts,
+  foundContacts,
   getContactsSyncStatus,
-  listContactLists,
-  searchContacts,
+  ShownBook,
 } from '../api/contacts';
 import {
   deletedOrWaiting,
@@ -30,6 +29,7 @@ import {
   pendingSuffix,
   primaryChannelValue,
   readErrorMessage,
+  say,
   writeErrorMessage,
 } from '@aperio/shared';
 
@@ -54,19 +54,13 @@ import { SaidText } from '../components/SaidText';
 
 const SEARCH_DEBOUNCE_MS = 250;
 
-/** A contact paired with its owning list, for grouped rendering. */
-interface Group {
-  list: ContactList;
-  contacts: Contact[];
-}
-
 export default function ContactsScreen({
   navigation,
 }: RootStackScreenProps<'Contacts'>) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
 
-  const [groups, setGroups] = useState<Group[]>([]);
+  const [books, setBooks] = useState<ShownBook[]>([]);
   const [loading, setLoading] = useState(true);
   const hasLoadedRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -82,12 +76,14 @@ export default function ContactsScreen({
   // Contact-sync status (for the browse-surface "Sync now" + last-synced line —
   // the desktop surfaces a manual refresh here, not only in Settings).
   const [syncStatus, setSyncStatus] = useState<ContactsSyncStatus | null>(null);
-  // Host search results (flat Contact[]) while a query is active; null = not
-  // searching (browse the loaded groups).
-  const [searchResults, setSearchResults] = useState<Contact[] | null>(null);
-  /** The query `searchResults` answer. A query typed since reads as pending:
-   *  its old answer named the old query (VoiceOver said a stale "none"). */
-  const [searchedQuery, setSearchedQuery] = useState('');
+  /** What was found for `query`; `null` before any search. A query typed since
+   *  reads as pending: its old answer named the old query (VoiceOver said a
+   *  stale "none"). `error` says why nothing was, where it could not look. */
+  const [found, setFound] = useState<{
+    query: string;
+    books: ShownBook[];
+    error: string | null;
+  } | null>(null);
   // Bumped to re-run an active search after a mutation (delete) or on focus
   // (the editor returned) — the search effect keys on it, so the overlay never
   // shows a stale/deleted row.
@@ -101,87 +97,36 @@ export default function ContactsScreen({
     [],
   );
 
+  // Per-device address-book visibility — the user can hide books from browse +
+  // search (toggled on the Manage-address-books screen).
+  const { hidden: hiddenBooks } = useContactVisibility();
+  const hidden = useMemo(() => [...hiddenBooks], [hiddenBooks]);
+
   // Debounced cross-account Host search. Empty query → clear results + browse
-  // the loaded groups.
+  // the loaded books.
   const [question] = useState(() => new OpenQuestion());
   useEffect(() => {
     question.about(trimmedQuery || null);
     if (trimmedQuery === '') {
-      setSearchResults(null);
+      setFound(null);
       return;
     }
     const handle = setTimeout(() => {
       const counts = question.ask();
       void (async () => {
         try {
-          const hits = await searchContacts(trimmedQuery);
-          if (counts()) {
-            setSearchResults(hits);
-            setSearchedQuery(trimmedQuery);
-          }
-        } catch {
-          if (counts()) {
-            setSearchResults([]);
-            setSearchedQuery(trimmedQuery);
-          }
+          const hits = await foundContacts(trimmedQuery, hidden);
+          if (counts()) setFound({ query: trimmedQuery, books: hits, error: null });
+        } catch (err) {
+          if (!counts()) return;
+          const message = readErrorMessage(err, t);
+          setFound({ query: trimmedQuery, books: [], error: message });
+          announce(t('mobile.error', { message }));
         }
       })();
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(handle);
-  }, [trimmedQuery, refreshNonce, question]);
-
-  // The book name for a contact's owning list (from the loaded lists), or its
-  // raw list id as a last resort (a directory contact's book may not be loaded).
-  const bookName = useCallback(
-    (listId: string) => groups.find((g) => g.list.id === listId)?.list.name ?? listId,
-    [groups],
-  );
-
-  // Per-device address-book visibility — the user can hide books from browse +
-  // search (toggled on the Manage-address-books screen).
-  const { hidden: hiddenBooks } = useContactVisibility();
-
-  // What the list renders: the loaded groups when browsing, else the Host search
-  // results grouped by their owning book (search supersets the loaded set, incl.
-  // directories), so the grouped renderer is shared. Hidden books drop from both.
-  const displayGroups = useMemo<Group[]>(() => {
-    let base: Group[];
-    if (!searching || searchResults == null) {
-      base = groups;
-    } else {
-      const byList = new Map<string, Contact[]>();
-      for (const c of searchResults) {
-        const arr = byList.get(c.list_id);
-        if (arr) arr.push(c);
-        else byList.set(c.list_id, [c]);
-      }
-      base = Array.from(byList.entries()).map(([listId, contacts]) => ({
-        list:
-          groups.find((g) => g.list.id === listId)?.list ??
-          ({
-            id: listId,
-            name: bookName(listId),
-            color: null,
-            color_label: null,
-            read_only: true,
-            account_id: '',
-          } as ContactList),
-        contacts,
-      }));
-    }
-    // Order: local/personal books first, then editable external books, then
-    // read-only directories (an EWS global address list can be thousands of
-    // contacts). A virtualized SectionList can't rotor-jump to a header that
-    // isn't rendered, so burying the small personal books under a giant
-    // directory made them unreachable by heading — keep the important books at
-    // the top and sink the huge directory to the end. Stable sort preserves the
-    // host's order within each rank.
-    const rank = (g: Group) =>
-      g.list.account_id === 'local' ? 0 : g.list.read_only ? 2 : 1;
-    return base
-      .filter((g) => !hiddenBooks.has(g.list.id))
-      .sort((a, b) => rank(a) - rank(b));
-  }, [bookName, groups, searchResults, searching, hiddenBooks]);
+  }, [announce, hidden, trimmedQuery, refreshNonce, question, t]);
 
   const load = useCallback(async () => {
     // Only the first load blanks the list, as in the agenda: a later one — a
@@ -190,16 +135,7 @@ export default function ContactsScreen({
     if (!hasLoadedRef.current) setLoading(true);
     setError(null);
     try {
-      // listContactLists also primes the Host's route map, so it must run
-      // before getContacts (which routes by list id).
-      const lists = await listContactLists();
-      const withContacts = await Promise.all(
-        lists.map(async (list) => ({
-          list,
-          contacts: await getContacts(list.id).catch(() => []),
-        })),
-      );
-      setGroups(withContacts);
+      setBooks(await contactBooks(hidden));
       hasLoadedRef.current = true;
     } catch (err) {
       const message = readErrorMessage(err, t);
@@ -208,7 +144,7 @@ export default function ContactsScreen({
     } finally {
       setLoading(false);
     }
-  }, [announce, t]);
+  }, [announce, hidden, t]);
 
   // Reload on mount + whenever the screen regains focus (after the editor). On
   // focus also re-run any active search so an edit made in the editor is
@@ -259,9 +195,8 @@ export default function ContactsScreen({
   );
   useCacheReload('contacts', reloadFromCache);
 
-  // First writable (local-or-not, not read-only) book is the create target.
-  const writableListId =
-    groups.find((g) => !g.list.read_only)?.list.id ?? groups[0]?.list.id ?? null;
+  // The first shown book that can be written to is the create target.
+  const writableListId = books.find((book) => !book.read_only)?.id ?? null;
 
   const addContact = useCallback(() => {
     if (writableListId == null) return;
@@ -335,15 +270,15 @@ export default function ContactsScreen({
     );
   };
 
-  const total = displayGroups.reduce((n, g) => n + g.contacts.length, 0);
+  const shownBooks = searching && found ? found.books : books;
+  const total = shownBooks.reduce((n, book) => n + book.contacts.length, 0);
   // Whether any address book is actually syncable (an external provider). Local
   // device books never sync, so for an all-local setup the manual sync + the
   // last-synced line are meaningless and hidden.
-  const hasSyncable = groups.some((g) => g.list.account_id !== 'local');
-  // Search is in flight until the debounced call resolves (results still null).
-  const searchPending =
-    searching && (searchResults == null || searchedQuery !== trimmedQuery);
-  const searchTotal = searchResults?.length ?? 0;
+  const hasSyncable = books.some((book) => book.account_id !== 'local');
+  // Search is in flight until the debounced call resolves.
+  const searchPending = searching && found?.query !== trimmedQuery;
+  const searchError = searching && !searchPending ? (found?.error ?? null) : null;
 
   // Address books are collapsible and COLLAPSED BY DEFAULT (browse): you get a
   // compact list of book headers and expand only the one you want, so a giant
@@ -365,22 +300,17 @@ export default function ContactsScreen({
   // address list) scrolls smoothly; a collapsed section carries empty data so
   // only its header renders.
   const sections = useMemo<
-    SectionListData<Contact, { list: ContactList; collapsed: boolean; count: number }>[]
+    SectionListData<Contact, { book: ShownBook; collapsed: boolean }>[]
   >(
     () =>
-      displayGroups.map((g) => {
-        const collapsed = !searching && !expandedBooks.has(g.list.id);
-        return {
-          list: g.list,
-          collapsed,
-          count: g.contacts.length,
-          data: collapsed ? [] : g.contacts,
-        };
+      shownBooks.map((book) => {
+        const collapsed = !searching && !expandedBooks.has(book.id);
+        return { book, collapsed, data: collapsed ? [] : book.contacts };
       }),
-    [displayGroups, searching, expandedBooks],
+    [shownBooks, searching, expandedBooks],
   );
 
-  const renderContact = (c: Contact, list: ContactList) => (
+  const renderContact = (c: Contact, readOnly: boolean) => (
     <View
       accessible
       accessibilityRole="button"
@@ -389,7 +319,7 @@ export default function ContactsScreen({
       }
       accessibilityHint={t('mobile.contactHint')}
       accessibilityActions={
-        list.read_only
+        readOnly
           ? [{ name: 'activate', label: t('dialogs.contact.editTitle') }]
           : [
               { name: 'activate', label: t('dialogs.contact.editTitle') },
@@ -397,7 +327,7 @@ export default function ContactsScreen({
             ]
       }
       onAccessibilityAction={(e) => {
-        if (e.nativeEvent.actionName === 'delete' && !list.read_only) removeContact(c);
+        if (e.nativeEvent.actionName === 'delete' && !readOnly) removeContact(c);
         else editContact(c);
       }}
       style={styles.row}
@@ -410,7 +340,7 @@ export default function ContactsScreen({
         {subtitle(c) !== '' && <Text style={styles.contactSub}>{subtitle(c)}</Text>}
       </Pressable>
       {/* Read-only book (a directory / GAL): view-only — no delete. */}
-      {!list.read_only && (
+      {!readOnly && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${t('dialogs.contact.delete')}: ${c.display_name}`}
@@ -466,7 +396,7 @@ export default function ContactsScreen({
       {/* Search is a SUPERSET of browse (local FTS + every provider, incl.
           directories), so the bar shows whenever any book exists — even if
           browse loaded zero contacts (a throttled directory, a transient error).*/}
-      {!loading && groups.length > 0 && (
+      {!loading && books.length > 0 && (
         <View style={styles.searchBar}>
           <TextInput
             style={styles.searchInput}
@@ -480,11 +410,11 @@ export default function ContactsScreen({
           />
           {/* Announce "searching"/"N results" — but NOT "0 results" (the empty
               placeholder below is the single polite announcer for no hits). */}
-          {searching && (searchPending || searchTotal > 0) && (
+          {searching && (searchPending || total > 0) && (
             <SaidText style={styles.searchCount} sayFirst quiet={searchPending}>
               {searchPending
                 ? t('views.contacts.searching')
-                : t('views.contacts.searchResults', { count: searchTotal })}
+                : t('views.contacts.searchResults', { count: total })}
             </SaidText>
           )}
         </View>
@@ -493,6 +423,11 @@ export default function ContactsScreen({
       {writeError != null && (
         <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="assertive">
           {writeError}
+        </Text>
+      )}
+      {searchError != null && (
+        <Text style={styles.error} accessibilityRole="text">
+          {searchError}
         </Text>
       )}
       {error != null && error !== writeError && (
@@ -505,9 +440,9 @@ export default function ContactsScreen({
         <Text style={styles.muted} accessibilityLabel={t('mobile.loading')}>
           {t('mobile.loading')}
         </Text>
-      ) : !searching && total === 0 ? (
+      ) : !searching && total === 0 && error == null ? (
         <Text style={styles.muted}>{t('mobile.noContacts')}</Text>
-      ) : searching && !searchPending && searchTotal === 0 ? (
+      ) : searchError != null ? null : searching && !searchPending && total === 0 ? (
         <SaidText style={styles.muted} sayFirst>
           {t('views.contacts.searchEmpty', { query: query.trim() })}
         </SaidText>
@@ -530,10 +465,7 @@ export default function ContactsScreen({
           // tree bounded. See TasksScreen for the full rationale.
           removeClippedSubviews={false}
           renderSectionHeader={({ section }) => {
-            const label = t('views.contacts.groupLabel', {
-              name: section.list.name,
-              count: section.count,
-            });
+            const label = say(section.book.heading, t);
             // Search shows its results — a plain header. Browsing, the header is
             // a heading (rotor-reachable) that toggles its book open/closed,
             // collapsed by default, announcing its expanded state.
@@ -554,7 +486,7 @@ export default function ContactsScreen({
                   !section.collapsed,
                   t(section.collapsed ? 'mobile.collapsedState' : 'mobile.expandedState'),
                 )}
-                onPress={() => toggleBook(section.list.id)}
+                onPress={() => toggleBook(section.book.id)}
                 style={({ pressed }) => [styles.groupHeadingRow, pressed && styles.pressed]}
               >
                 <Text style={styles.twisty} importantForAccessibility="no">
@@ -567,11 +499,11 @@ export default function ContactsScreen({
             );
           }}
           renderSectionFooter={({ section }) =>
-            !section.collapsed && section.count === 0 ? (
+            !section.collapsed && section.data.length === 0 ? (
               <Text style={styles.muted}>{t('mobile.noContacts')}</Text>
             ) : null
           }
-          renderItem={({ item, section }) => renderContact(item, section.list)}
+          renderItem={({ item, section }) => renderContact(item, section.book.read_only)}
         />
       )}
     </MagicTapView>

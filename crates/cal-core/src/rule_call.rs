@@ -44,7 +44,7 @@ use crate::group_suggestion::{MateInput, SuggestionInput};
 use crate::message::Message;
 use crate::operation::{mail_before, OperationKind};
 #[cfg(feature = "zones")]
-use crate::reminder_tap::Tap;
+use crate::reminder_tap::{Carried, Tap};
 use crate::reminder_words::reminder_phrase;
 use crate::rule_before::{rule_before, RuleFacts};
 use crate::task_words::{task_day_words, DatedTask};
@@ -304,7 +304,7 @@ rules! {
         Ok(reminder_phrase(&kind, of, all_day));
     /// What the notification a tap was on carried; `null` for one that is not Aperio's.
     #[cfg(feature = "zones")]
-    tap_of(carried: serde_json::Value) -> Option<Tap> = Ok(Tap::read(carried));
+    tap_of(carried: Carried) -> Option<Tap> = Ok(Tap::read(carried));
     /// What the address asks for that opened the app; `null` where it is no tap.
     #[cfg(feature = "zones")]
     tap_of_address(address: String) -> Option<Tap> = Ok(Tap::of_address(&address));

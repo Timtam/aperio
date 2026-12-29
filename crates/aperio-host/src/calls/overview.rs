@@ -82,8 +82,8 @@ impl Host {
 
     /// To look into, not to name.
     pub(super) async fn calendars(&self) -> HostResult<Vec<cal_core::Calendar>> {
-        let rows = self.reads().calendars(&self.plugin_manager, FALLBACK_LANG);
-        let rows = rows.await?;
+        let reads = self.reads();
+        let rows = reads.calendars(&self.plugin_manager, FALLBACK_LANG).await?;
         Ok(rows.into_iter().map(|row| row.inner).collect())
     }
 

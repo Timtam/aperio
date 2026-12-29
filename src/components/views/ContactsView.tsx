@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 
 import {
   deleteContact as apiDeleteContact,
-  searchContacts as apiSearchContacts,
+  foundContacts,
   showContextMenu,
   type ContextMenuItemRequest,
 } from '../../api/client';
@@ -21,16 +21,18 @@ import {
   OpenQuestion,
   pendingSuffix,
   primaryChannelValue,
+  readErrorMessage,
   sameContact,
+  say,
   writeErrorMessage,
+  type ShownBook,
 } from '@aperio/shared';
 import { useAnnouncer } from '../../a11y/announcerContext';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { PendingGlyph } from '../PendingGlyph';
 import { useAutoFocus } from '../../hooks/useAutoFocus';
 import { useDeferredLoading } from '../../hooks/useDeferredLoading';
-import type { Contact, ContactListRow } from '../../api/types';
-import { useCalendarStore } from '../../state/calendarStoreContext';
+import type { Contact } from '../../api/types';
 import { useContacts } from '../../state/useContacts';
 import { useContactSync } from '../../state/useContactSync';
 import { useDialogState } from '../../state/dialogStateContext';
@@ -65,8 +67,7 @@ import { useDialogState } from '../../state/dialogStateContext';
 
 export function ContactsView() {
   const { t, i18n } = useTranslation();
-  const { contactLists, selectedContactListIds } = useCalendarStore();
-  const { contacts, loading, contactListById } = useContacts();
+  const { books, loading, error, hidden } = useContacts();
   const { openContactDialog, dataVersion, invalidateData } = useDialogState();
   const announce = useAnnouncer();
   // Contact sync bridge. Listens for the host's
@@ -91,13 +92,15 @@ export function ContactsView() {
   // listens to. We keep two values: `searchInput` is the raw
   // box content (updates on every keystroke for instant UI
   // feedback) and `searchQuery` is the debounced version that
-  // actually fires the `search_contacts` Tauri command. 250 ms
+  // actually asks the host. 250 ms
   // is the conventional debounce window for typeahead — slow
   // enough to skip the burst of intermediate strings, fast
   // enough to feel responsive.
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<Contact[]>([]);
+  const [searchResults, setSearchResults] = useState<ShownBook[]>([]);
+  /** Why the search found nothing, where it did not get to look. */
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   /** The query `searchResults` answer: asking it again in the background says
    *  no "searching". */
@@ -114,44 +117,37 @@ export function ContactsView() {
   }, [searchInput]);
 
   // An ACTIVE search runs again with every `dataVersion`: after a delete, and
-  // when a book the search itself had read in the background comes in. Its
-  // results come from the backend's search, not from `useContacts`.
+  // when a book the search itself had read in the background comes in.
   useEffect(() => {
     question.about(searchQuery || null);
     if (!searchQuery) {
       answeredQuery.current = '';
       setSearchResults([]);
+      setSearchError(null);
       setSearching(false);
       return;
     }
     const counts = question.ask();
     if (answeredQuery.current !== searchQuery) setSearching(true);
-    apiSearchContacts(searchQuery)
-      .then((rows) => {
+    foundContacts(searchQuery, hidden)
+      .then((found) => {
         if (!counts()) return;
         answeredQuery.current = searchQuery;
-        setSearchResults(rows);
+        setSearchResults(found);
+        setSearchError(null);
         setSearching(false);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (!counts()) return;
-        // Per-fetch errors (server hiccup, network) collapse to
-        // an empty result rather than bubbling up — the search
-        // box stays usable, the next keystroke retries.
         setSearchResults([]);
+        setSearchError(readErrorMessage(err, t));
         setSearching(false);
       });
-  }, [searchQuery, dataVersion, question]);
+  }, [searchQuery, hidden, dataVersion, question, t]);
 
-  // While searching: display the server fan-out results,
-  // filtered by which lists the user has selected (so the GAL
-  // toggle still controls whether directory hits show up).
-  // Otherwise: display the auto-fetched writable lists.
   const isSearching = searchQuery.length > 0;
-  const displayedContacts: Contact[] = useMemo(() => {
-    if (!isSearching) return contacts;
-    return searchResults.filter((c) => selectedContactListIds.has(c.list_id));
-  }, [isSearching, contacts, searchResults, selectedContactListIds]);
+  const shownBooks = isSearching ? searchResults : books;
+  const failure = isSearching ? searchError : error;
 
   const showLoading = useDeferredLoading(loading);
   const showSearchSpinner = useDeferredLoading(searching);
@@ -160,9 +156,10 @@ export function ContactsView() {
   // a contact-list header, contacts hold the row data. focusIndex
   // points at the *contact* index in `flatContacts`; separators
   // never receive focus.
-  const { entries, flatContacts } = useMemo(() => {
-    return buildEntries(displayedContacts, contactLists, t);
-  }, [displayedContacts, contactLists, t]);
+  const { entries, flatContacts } = useMemo(
+    () => buildEntries(shownBooks, t),
+    [shownBooks, t],
+  );
 
   // The cursor stays on the contact, not on the row: a book that comes in may
   // put others above it. Only where the contact is gone, the row counts.
@@ -199,8 +196,8 @@ export function ContactsView() {
    * not show it, the key says why, and both agree.
    */
   const deletable = useCallback(
-    (c: Contact) => !(contactListById.get(c.list_id)?.read_only ?? false),
-    [contactListById],
+    (c: Contact) => !shownBooks.some((book) => book.id === c.list_id && book.read_only),
+    [shownBooks],
   );
 
   const requestDelete = useCallback(
@@ -433,6 +430,12 @@ export function ContactsView() {
         </span>
       </div>
 
+      {failure !== null && (
+        <p role="alert" className="form__hint">
+          {failure}
+        </p>
+      )}
+
       {showSearchSpinner && (
         <p role="status" aria-live="polite" className="form__hint">
           {t('views.contacts.searching')}
@@ -477,7 +480,7 @@ export function ContactsView() {
             {t('views.contacts.loading')}
           </li>
         )}
-        {!showLoading && flatContacts.length === 0 && (
+        {!showLoading && failure === null && flatContacts.length === 0 && (
           <li role="presentation" className="contacts-list__placeholder">
             {isSearching
               ? t('views.contacts.searchEmpty', { query: searchQuery })
@@ -498,8 +501,7 @@ export function ContactsView() {
               );
             }
             const focused = entry.index === focusIndex;
-            const list = contactListById.get(entry.contact.list_id);
-            const accessibleName = buildAriaLabel(entry.contact, list, t);
+            const accessibleName = buildAriaLabel(entry.contact, entry.book, t);
             return (
               <li
                 key={lastingKey(entry.contact)}
@@ -644,70 +646,22 @@ function formatLastSynced(iso: string, language: string): string {
 
 type Entry =
   | { kind: 'separator'; key: string; label: string }
-  | { kind: 'contact'; key: string; index: number; contact: Contact };
+  | { kind: 'contact'; index: number; contact: Contact; book: string | null };
 
+/** The rows of the list: each book's heading, then its contacts. A book
+ *  without any has no heading. */
 function buildEntries(
-  contacts: Contact[],
-  contactLists: ContactListRow[],
+  books: ShownBook[],
   t: (key: string, values?: Record<string, unknown>) => string,
 ): { entries: Entry[]; flatContacts: Contact[] } {
-  // Group contacts by list_id. The hook already sorts the global
-  // list by display_name, so within each bucket we keep that
-  // order. Lists themselves are emitted in the order they appear
-  // in `contactLists` (which the calendar store sorts via the
-  // backend — local first, then alphabetical).
-  const byList = new Map<string, Contact[]>();
-  for (const c of contacts) {
-    const arr = byList.get(c.list_id) ?? [];
-    arr.push(c);
-    byList.set(c.list_id, arr);
-  }
-
   const entries: Entry[] = [];
   const flatContacts: Contact[] = [];
-
-  for (const list of contactLists) {
-    const bucket = byList.get(list.id) ?? [];
-    if (bucket.length === 0) continue;
-    entries.push({
-      kind: 'separator',
-      key: `sep:${list.id}`,
-      label: t('views.contacts.groupLabel', {
-        name: list.name,
-        count: bucket.length,
-      }),
-    });
-    for (const c of bucket) {
-      entries.push({
-        kind: 'contact',
-        key: `row:${c.id}`,
-        index: flatContacts.length,
-        contact: c,
-      });
-      flatContacts.push(c);
-    }
-  }
-
-  // Catch contacts whose owning list isn't (yet) in the catalog —
-  // a transient state during a refresh, or a row that got orphaned
-  // by a failed cascade. Better to show them under a generic
-  // bucket than to silently drop them.
-  const seen = new Set(contactLists.map((l) => l.id));
-  const orphans = contacts.filter((c) => !seen.has(c.list_id));
-  if (orphans.length > 0) {
-    entries.push({
-      kind: 'separator',
-      key: 'sep:_orphans',
-      label: t('views.contacts.groupOrphans', { count: orphans.length }),
-    });
-    for (const c of orphans) {
-      entries.push({
-        kind: 'contact',
-        key: `row:${c.id}`,
-        index: flatContacts.length,
-        contact: c,
-      });
-      flatContacts.push(c);
+  for (const book of books) {
+    if (book.contacts.length === 0) continue;
+    entries.push({ kind: 'separator', key: `sep:${book.id}`, label: say(book.heading, t) });
+    for (const contact of book.contacts) {
+      entries.push({ kind: 'contact', index: flatContacts.length, contact, book: book.name });
+      flatContacts.push(contact);
     }
   }
   return { entries, flatContacts };
@@ -715,7 +669,7 @@ function buildEntries(
 
 function buildAriaLabel(
   c: Contact,
-  list: ContactListRow | undefined,
+  book: string | null,
   t: (key: string, values?: Record<string, unknown>) => string,
 ): string {
   // Stack: name → org → primary email → list → a change that waits. Each is
@@ -725,9 +679,6 @@ function buildAriaLabel(
   if (c.organization) parts.push(c.organization);
   const email = primaryChannelValue(c.emails);
   if (email) parts.push(email);
-  if (list)
-    parts.push(
-      t('views.contacts.fromList', { list: list.name }),
-    );
+  if (book) parts.push(t('views.contacts.fromList', { list: book }));
   return parts.join(', ') + pendingSuffix(t, c);
 }

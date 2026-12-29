@@ -37,10 +37,16 @@ pub enum Tap {
     PendingChanges,
 }
 
+/// What a notification carries: anything, as other builds and other apps write some too.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(transparent)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, type = "unknown"))]
+pub struct Carried(Value);
+
 impl Tap {
     /// What a notification carried; `None` for one that is not Aperio's, or of a build
     /// that wrote something else: the next planning replaces it.
-    pub fn read(carried: Value) -> Option<Self> {
+    pub fn read(Carried(carried): Carried) -> Option<Self> {
         serde_json::from_value(carried).ok()
     }
 
@@ -53,12 +59,12 @@ impl Tap {
             return None;
         }
         let given: HashMap<_, _> = address.query_pairs().collect();
-        Self::read(json!({
+        Self::read(Carried(json!({
             "kind": "event",
             "event_id": given.get("event_id")?,
             "calendar_id": given.get("calendar_id")?,
             "start": given.get("start")?,
-        }))
+        })))
     }
 }
 
