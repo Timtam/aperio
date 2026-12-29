@@ -11,7 +11,6 @@ import Constants from 'expo-constants';
 
 import {
   hostCall,
-  type AccountRefreshErrors,
   type CacheRefreshStatus,
   type CompactionReport,
   type DeviceSummary,
@@ -29,10 +28,8 @@ import {
 
 
 export type {
-  AccountRefreshErrors,
   CacheRefreshStatus,
   CompactionReport,
-  ContainerRefreshError,
   DeviceSummary,
   HostKeyPinInfo,
   HostKeyPreview,
@@ -186,10 +183,6 @@ export const refreshExternalCacheInBackground = (): Promise<void> =>
  *  updated" line. */
 export const cacheRefreshStatus = async (): Promise<CacheRefreshStatus> =>
   hostCall('get_cache_refresh_status');
-
-/** Every account's currently-failing containers. Empty = all healthy. */
-export const refreshErrors = async (): Promise<AccountRefreshErrors[]> =>
-  hostCall('get_refresh_errors');
 
 /** Warm the external cache on the refresh interval's schedule (the foreground
  *  timer, a return to the foreground): the read-only contact directories only

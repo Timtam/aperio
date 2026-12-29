@@ -11,6 +11,7 @@ use host_core::sync_standing::SyncStanding;
 use serde::Serialize;
 use sync_engine::SyncRoundReport;
 
+use crate::failures::Failures;
 use crate::reminder_clock::ReminderClock;
 
 /// Something is another now. `of` says what, where the kind alone does not.
@@ -22,6 +23,9 @@ pub enum HostEvent {
     CacheUpdated(CacheUpdatedPayload),
     /// A pass over the accounts began, went on or ended.
     CacheRefresh(CacheRefreshStatus),
+    /// Something else cannot be read of the accounts than was told, or this is to be said
+    /// of it: the warning, mostly nothing.
+    RefreshFailures(Message),
     /// A pass over the contacts ended.
     ContactsSynced(ContactsSyncedPayload),
     /// The list of the changes that wait for their provider is another.
@@ -71,6 +75,7 @@ pub trait HostObserver: Send + Sync {
 pub(crate) struct Teller {
     pub observer: Arc<dyn HostObserver>,
     pub clock: Arc<ReminderClock>,
+    pub failures: Arc<Failures>,
 }
 
 impl Teller {
@@ -109,6 +114,7 @@ impl CacheObserver for Teller {
     }
 
     fn refresh_status(&self, status: &CacheRefreshStatus) {
+        self.failures.pass(status);
         self.tell(HostEvent::CacheRefresh(status.clone()));
     }
 

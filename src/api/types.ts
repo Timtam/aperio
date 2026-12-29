@@ -166,9 +166,3 @@ export interface PluginArchivePreview {
   installed_version: string | null;
 }
 
-
-// The per-account refresh-error surface: generated from host-core
-// (`cache::AccountRefreshErrors`), so Rust and TypeScript cannot drift. A
-// surface picks its wording by `cause` and compares by `rank` — the order is
-// the core's.
-export type { AccountRefreshErrors, ContainerRefreshError } from '@aperio/shared';

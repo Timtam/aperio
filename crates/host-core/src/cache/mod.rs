@@ -468,8 +468,7 @@ pub struct SyncState {
 /// is invisible to the user without this). `last_error` is written by
 /// `mark_failure` on every failed refresh and cleared by every successful
 /// write, so presence == "the latest attempt failed".
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone)]
 pub struct ContainerRefreshError {
     /// The [`SyncScope`] wire string ("events", "tasks", "calendars", …).
     pub scope: String,
@@ -493,17 +492,11 @@ pub struct ContainerRefreshError {
 /// Every failing container of one account, and why it fails. Surfaces word
 /// it by `cause` (the "re-enter password" hint only for `Auth`). A withheld
 /// grant shows each blocked family once, as its listing.
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone)]
 pub struct AccountRefreshErrors {
     pub account_id: String,
     /// What the surface leads with: the most severe of its rows' causes.
     pub cause: RefreshCause,
-    /// `cause`'s severity ([`RefreshCause::rank`]). A surface that has to
-    /// pick among accounts (one banner for all of them), or notice that an
-    /// account's failure grew worse, compares these: the order is the
-    /// core's, said once (decision 181).
-    pub rank: u8,
     pub errors: Vec<ContainerRefreshError>,
 }
 
@@ -521,13 +514,6 @@ pub enum RefreshCause {
     Busy,
     Auth,
     Access,
-}
-
-impl RefreshCause {
-    /// The severity as a number for the wire: 0 (other) to 3 (access).
-    pub fn rank(self) -> u8 {
-        self as u8
-    }
 }
 
 /// What a failed refresh was, as recorded in `cache_sync_state.failure_kind`.
@@ -1129,13 +1115,11 @@ impl CacheStore {
             match out.last_mut() {
                 Some(acc) if acc.account_id == row.account => {
                     acc.cause = acc.cause.max(cause);
-                    acc.rank = acc.cause.rank();
                     acc.errors.push(entry);
                 }
                 _ => out.push(AccountRefreshErrors {
                     account_id: row.account,
                     cause,
-                    rank: cause.rank(),
                     errors: vec![entry],
                 }),
             }

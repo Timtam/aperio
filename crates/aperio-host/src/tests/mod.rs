@@ -270,6 +270,12 @@ fn read_through(host: &Opened, accounts: &[&String]) -> bool {
     })
 }
 
+/// The accounts of which something cannot be read at the moment.
+fn failing(host: &Opened) -> Vec<String> {
+    let errors = host.cache.refresh_errors().unwrap();
+    errors.into_iter().map(|error| error.account_id).collect()
+}
+
 /// Forgets every read there was: the next failure is the first one again.
 fn never_read(host: &Opened) {
     let forget = "DELETE FROM cache_sync_state";

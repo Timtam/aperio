@@ -2,9 +2,11 @@
 
 use std::collections::BTreeSet;
 
-use host_core::cache::{AccountRefreshErrors, CacheRefreshStatus};
+use host_core::cache::CacheRefreshStatus;
+use host_core::refresh_failures::RefreshFailures;
 
 use crate::call::host_calls;
+use crate::failures::PassEnd;
 use crate::{Host, HostError, HostResult};
 
 host_calls! { RefreshCalls, host;
@@ -34,9 +36,10 @@ host_calls! { RefreshCalls, host;
     /// Whether the accounts are being read now, and when they last were.
     Read get_cache_refresh_status() -> CacheRefreshStatus =
         Ok::<_, HostError>(host.cache_refresher.status());
-    /// What cannot be read at the moment, by account.
-    Read get_refresh_errors() -> Vec<AccountRefreshErrors> =
-        host.cache.refresh_errors().map_err(HostError::internal);
+    /// What cannot be read of the accounts, as it was told last.
+    Read refresh_failures() -> RefreshFailures = Ok::<_, HostError>(host.teller.failures.now());
+    /// What to say as a pass ends, for whoever says it then.
+    Read refresh_end(language: String) -> PassEnd = Ok::<_, HostError>(host.pass_end(&language));
 }
 
 impl Host {

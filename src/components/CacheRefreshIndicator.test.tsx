@@ -14,6 +14,7 @@ const host = vi.hoisted(() => ({
   pending: null as unknown,
   asked: 0,
   fails: false,
+  end: null as unknown,
   announce: vi.fn(),
 }));
 const IDLE = vi.hoisted(() => ({
@@ -21,11 +22,11 @@ const IDLE = vi.hoisted(() => ({
   last_refreshed_at: null,
   total_targets: null as number | null,
   fetched_targets: null as number | null,
-  outcome: null as CacheRefreshStatus['outcome'],
 }));
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: async (cmd: string) => {
     if (cmd === 'pending_changes') return host.pending;
+    if (cmd === 'refresh_end') return host.end;
     if (cmd === 'refresh_external_cache') {
       host.asked += 1;
       if (host.fails) throw new Error('no');
@@ -43,10 +44,12 @@ const NEVER = 'Externe Daten noch nicht aktualisiert';
 const NOTHING = { ...listOf(), status: [] };
 const refresh = (status: Partial<CacheRefreshStatus>) =>
   hostTold({ kind: 'cache_refresh', of: { ...IDLE, ...status } });
+const DONE = { ended: [{ key: 'cacheRefresh.done' }], warning: [] };
+const WARNING = [{ key: 'refreshErrors.announceAuth', slots: {} }];
 const said = () => host.announce.mock.calls.map(([text]) => text as string);
 
 beforeEach(async () => {
-  Object.assign(host, { pending: NOTHING, asked: 0, fails: false });
+  Object.assign(host, { pending: NOTHING, asked: 0, fails: false, end: DONE });
   host.announce.mockClear();
   await i18n.changeLanguage('de');
 });
@@ -100,17 +103,14 @@ describe('the button for the external data', () => {
     await settle();
     expect(host.asked).toBe(1);
     expect(said().at(-1)).toBe('Externe Daten: 3 von 7 aktualisiert …');
-    act(() => refresh({ outcome: { failing: [], all_failed: false } }));
+    act(() => refresh({}));
     await settle();
     expect(said().at(-1)).toBe('Externe Daten aktualisiert.');
     expect(said()).toHaveLength(3);
   });
 
   it('says the end of a pass that ran by itself only where you pressed F5 meanwhile', async () => {
-    const runs = (refreshing: boolean) =>
-      act(() =>
-        refresh({ refreshing, outcome: refreshing ? null : { failing: [], all_failed: false } }),
-      );
+    const runs = (refreshing: boolean) => act(() => refresh({ refreshing }));
     render(<CacheRefreshIndicator />);
     await settle();
     runs(true);
@@ -123,6 +123,27 @@ describe('the button for the external data', () => {
     await settle();
     expect(host.asked).toBe(0);
     expect(said()).toEqual(['Externe Daten werden aktualisiert …', 'Externe Daten aktualisiert.']);
+  });
+
+  /** The live region keeps only the last of two sentences written in one moment. */
+  it('says a warning about an account in one breath with the end of your pass', async () => {
+    const warning =
+      'Achtung: Die Aktualisierung mindestens eines Kontos schlägt fehl, vermutlich ein ' +
+      'Anmeldeproblem. Details unter Einstellungen, Konten.';
+    render(<CacheRefreshIndicator />);
+    await settle();
+    act(() => hostTold({ kind: 'refresh_failures', of: WARNING }));
+    await settle();
+    expect(said()).toEqual([warning]);
+    act(() => hostTold({ kind: 'refresh_failures', of: [] }));
+    fireEvent.keyDown(document.body, { key: 'F5' });
+    await settle();
+    host.end = { ended: [{ key: 'cacheRefresh.failed' }], warning: WARNING };
+    act(() => refresh({}));
+    await settle();
+    expect(said().slice(2)).toEqual([
+      `Externe Daten konnten nicht aktualisiert werden. ${warning}`,
+    ]);
   });
 
   it('leaves F5 with another key alone, and says where it cannot begin', async () => {

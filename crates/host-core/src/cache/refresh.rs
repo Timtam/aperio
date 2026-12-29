@@ -1494,7 +1494,6 @@ impl CacheRefresher {
                     account_id: acc.account_id.clone(),
                     name: name.clone(),
                     cause: acc.cause,
-                    rank: acc.rank,
                 })
             })
             .collect();
@@ -2698,7 +2697,6 @@ mod tests {
                     account_id: "acc-1".into(),
                     name: "Work".into(),
                     cause: super::super::RefreshCause::Access,
-                    rank: super::super::RefreshCause::Access.rank(),
                 }],
                 // Work was the only account the pass tried.
                 all_failed: true,

@@ -12,11 +12,13 @@
 import { NavigationContext } from '@react-navigation/native';
 import { useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState } from 'react-native';
+import { AccessibilityInfo, AppState } from 'react-native';
 
-import { onHostEvent, passEndSentence } from '@aperio/shared';
+import i18n from '../../i18n';
+import { onHostEvent, refreshEnd, say, type Message } from '@aperio/shared';
 
 import { announceAround } from '../a11y/speechHold';
+import { speakChosenLanguage } from '../settings/language';
 import {
   cancelWhenPassSettled,
   endCacheUpdates,
@@ -28,10 +30,21 @@ import {
 } from './cacheReloadBus';
 import type { CacheCategory, ScreenFocus } from './cacheReloadBus';
 import { setCacheRefreshProgress } from './cacheRefreshProgress';
-import { notePassEndSpoken } from './useRefreshErrors';
 import { hapticLoadBegin, hapticLoadEnd, loadHapticsPref } from './haptics';
 
 export { notifyDataReload, subscribeCacheReload, whenPassSettled } from './cacheReloadBus';
+
+/** A warning about the accounts, and where to read more. */
+const warned = (warning: Message): string =>
+  `${say(warning, i18n.t, i18n.language)} ${i18n.t('mobile.refreshErrors.details')}`;
+
+/** Say that the pass ended, and in the same breath what is to be warned of. */
+async function sayEnd(): Promise<void> {
+  const [end] = await Promise.all([refreshEnd().catch(() => null), speakChosenLanguage()]);
+  if (end === null) return announceAround(i18n.t('cacheRefresh.ended'));
+  const ended = say(end.ended, i18n.t, i18n.language);
+  announceAround(end.warning.length === 0 ? ended : `${ended} ${warned(end.warning)}`);
+}
 
 /**
  * Mount ONCE near the app root. Listens for the host's fresh data,
@@ -79,19 +92,21 @@ export function useCacheUpdates(): void {
       // Pass end: the settled state paints now, then what waited for it.
       notePassRefreshing(next);
       // Behind a held sentence (the start check's), not through it. The end
-      // names the accounts left not current (decision 180). Without an
-      // outcome (it could not be read) it only says the refresh ended, and
-      // the warnings follow after the settle window as before.
-      const outcome = status.outcome ?? null;
-      announceAround(
-        next ? tRef.current('cacheRefresh.refreshing') : passEndSentence(outcome, tRef.current),
-      );
-      if (!next && outcome != null) notePassEndSpoken(outcome);
+      // names the accounts left not current (decision 180).
+      if (next) announceAround(tRef.current('cacheRefresh.refreshing'));
+      else void sayEnd();
       // Route through the shared loading coordinator so a refresh pass that
       // overlaps a view load (the common case: an external delete reloads the
       // view AND kicks this pass) is felt as one cue, not two.
       if (next) hapticLoadBegin();
       else hapticLoadEnd();
+    });
+    // An account that cannot be read any more. Queued, behind whatever is said now.
+    const failuresUnheard = onHostEvent('refresh_failures', (warning) => {
+      if (warning.length === 0) return;
+      void speakChosenLanguage().then(() =>
+        AccessibilityInfo.announceForAccessibilityWithOptions(warned(warning), { queue: true }),
+      );
     });
     // Leaving the foreground: what waits for the pass end runs now. iOS
     // suspends the JS in the background, and the home screen, where the
@@ -102,6 +117,7 @@ export function useCacheUpdates(): void {
     return () => {
       dataUnheard();
       passUnheard();
+      failuresUnheard();
       subApp.remove();
       endCacheUpdates();
     };

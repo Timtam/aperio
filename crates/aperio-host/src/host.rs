@@ -35,6 +35,7 @@ use plugin_core::PluginManager;
 use sync_engine::{EventLogWriter, SecretStore};
 
 use crate::event::Teller;
+use crate::failures::Failures;
 use crate::reminder_clock::{Bell, ReminderClock};
 use crate::rounds::Rounds;
 use crate::{HostError, HostObserver, HostResult};
@@ -143,6 +144,7 @@ impl Host {
         let teller = Teller {
             observer,
             clock: Arc::clone(&clock),
+            failures: Failures::new(),
         };
         let cache_refresher = CacheRefresher::new(
             Arc::clone(&registry),
@@ -205,6 +207,9 @@ impl Host {
             .start_periodic(&self.runtime, self.front.watch());
         let host = Arc::clone(self);
         self.runtime.spawn(async move { host.keep_syncing().await });
+        let host = Arc::clone(self);
+        self.runtime
+            .spawn(async move { host.keep_telling_failures().await });
     }
 
     /// Ring from now on what is due, and what waited for this start. Once. A frontend whose

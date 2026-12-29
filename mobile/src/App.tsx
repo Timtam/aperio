@@ -49,7 +49,6 @@ import { usePendingValue, watchPendingChanges } from './state/pendingChanges';
 import { usePendingInBackground } from './state/pendingNotice';
 import { showRequestNotices } from './state/requestNotice';
 import { usePendingNews } from './state/usePendingNews';
-import { startRefreshErrorsWatcher } from './state/useRefreshErrors';
 import { useChosenLanguage } from './settings/language';
 import { useInFront } from './state/useInFront';
 import { useSyncFlag, useSyncNews } from './state/useSyncStanding';
@@ -652,13 +651,6 @@ function AppContent() {
   // (the user-chosen behaviour). The bus the screens subscribe to via
   // useCacheReload is driven here.
   useCacheUpdates();
-  // App-root refresh-error watcher: fetches the per-account refresh-error
-  // aggregate no matter which screen the user lands on, and makes the ONE
-  // polite announcement when a new account starts failing. Screens (Sync /
-  // Calendars / Lists banners, the header sync button) only subscribe.
-  useEffect(() => {
-    startRefreshErrorsWatcher();
-  }, []);
   // The pending changes, read once here and again whenever the core says so:
   // the settings, their badge and the header button only subscribe.
   useEffect(() => watchPendingChanges(), []);

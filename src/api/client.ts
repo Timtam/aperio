@@ -1074,10 +1074,6 @@ export const refreshExternalCache = () =>
 export const getCacheRefreshStatus = () =>
   hostCall('get_cache_refresh_status');
 
-/** Every account's currently-failing containers (the silent-staleness
- *  warning surface). Empty when all refreshes are healthy. */
-export const getRefreshErrors = () =>
-  hostCall('get_refresh_errors');
 
 /** Force a FULL cold re-sync of one external account: clear its delta tokens +
  *  cached window across every container, then kick a warm pass so each

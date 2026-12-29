@@ -41,13 +41,10 @@ import {
   disconnectConfirmKey,
   onHostEvent,
   readSyncStanding,
-  refreshErrorRowText,
   say,
   syncStanding,
-  withheldPhrase,
-  withheldSince,
 } from '@aperio/shared';
-import { clampErrorText, useRefreshErrors } from '../state/useRefreshErrors';
+import { useRefreshFailures } from '../state/useRefreshFailures';
 import { useSyncStanding } from '../state/useSyncStanding';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
@@ -86,14 +83,6 @@ export default function SyncScreen() {
   const errorMessage = useSyncErrorMessage();
   const navigation = useNavigation();
   const styles = useThemedStyles(makeStyles);
-  // "Last successful update: …", or that there never was one.
-  const lastSuccessWords = (at: string | null): string =>
-    at
-      ? t('refreshErrors.lastSuccess', {
-          time: formatLongDateTime(new Date(at), i18n.language),
-        })
-      : t('refreshErrors.neverSucceeded');
-
   const status = useSyncStanding();
   const [syncLog, setSyncLog] = useState<SyncLogEntry[]>([]);
   const [busy, setBusy] = useState(false);
@@ -102,12 +91,8 @@ export default function SyncScreen() {
   const [adapterSummary, setAdapterSummary] = useState<SyncTargetSummary | null>(null);
   const [cacheStatus, setCacheStatus] = useState<CacheRefreshStatus | null>(null);
   const [hasExternalAccounts, setHasExternalAccounts] = useState(false);
-  // Account display names for the refresh-error rows (id → name).
-  const [accountNameById, setAccountNameById] = useState<Map<string, string>>(
-    new Map(),
-  );
-  // Per-account refresh-error surface (silent-staleness warning).
-  const { errorsByAccount } = useRefreshErrors();
+  // Which accounts cannot be read, and what of them.
+  const failures = useRefreshFailures();
   // §19.7 E2E management drafts (only meaningful once a target is configured).
   const [e2ePassphrase, setE2ePassphrase] = useState(''); // enable-E2E passphrase
   const [changeOldPp, setChangeOldPp] = useState(''); // rotate: current passphrase
@@ -153,7 +138,6 @@ export default function SyncScreen() {
       setCacheStatus(await cacheRefreshStatus().catch(() => null));
       const accounts = await listAccounts().catch(() => []);
       setHasExternalAccounts(accounts.some((a) => a.adapter_kind !== 'local'));
-      setAccountNameById(new Map(accounts.map((a) => [a.id, a.display_name])));
     } catch (err) {
       showSaid(setError, errorMessage(err));
     }
@@ -906,65 +890,45 @@ export default function SyncScreen() {
               per-container details + how stale the visible data is, and a
               re-enter-password hint for auth-shaped errors. Linear rows —
               a screen reader walks them naturally. Silent when healthy. */}
-          {[...errorsByAccount.values()].map((acc) => (
-            <View key={acc.account_id} style={styles.refreshErrorBox}>
+          {failures.map((account) => (
+            <View key={account.account_id} style={styles.refreshErrorBox}>
               <Text style={styles.refreshErrorTitle} accessibilityRole="header">
-                {t('refreshErrors.heading', {
-                  name: accountNameById.get(acc.account_id) ?? acc.account_id,
-                })}
+                {say(account.heading, t, i18n.language)}
               </Text>
-              {acc.cause === 'auth' && (
+              {account.cause === 'auth' && (
                 <Text style={styles.refreshErrorAuth} accessibilityRole="text">
-                  {t('refreshErrors.authHint')}
+                  {t('mobile.refreshErrors.authHint')}
                 </Text>
               )}
-              {/* A busy provider: nothing to do, and when Aperio tries again
-                  (decision 272) — the phone has no periodic refresh. */}
-              {acc.cause === 'busy' && (
+              {account.note.length > 0 && (
                 <Text style={styles.refreshErrorEntry} accessibilityRole="text">
-                  {t('refreshErrors.busyHint')}
+                  {say(account.note, t, i18n.language)}
                 </Text>
               )}
-              {/* A withheld grant is one fact for the account, said once
-                  with the way to it (decision 184); its other failures, if
-                  any, follow as rows. Worded without promising "Allow
-                  access…": while the system already grants it again, the
-                  account shows no such action until the next pass. */}
-              {acc.cause === 'access' && (
+              {/* The way to a grant the system withholds (decision 184). Worded
+                  without promising "Allow access…": while the system already
+                  grants it again, the account shows no such action until the
+                  next pass. */}
+              {account.cause === 'access' && (
                 <>
                   <Text style={styles.refreshErrorEntry} accessibilityRole="text">
-                    {t('refreshErrors.accessLine', { what: withheldPhrase(acc.errors, t) })}{' '}
-                    {lastSuccessWords(withheldSince(acc.errors))}
+                    {t('mobile.refreshErrors.accessHint')}
                   </Text>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={t('refreshErrors.openAccounts')}
+                    accessibilityLabel={t('mobile.refreshErrors.openAccounts')}
                     onPress={() => navigation.navigate('Accounts')}
                     style={({ pressed }) => [styles.ghostButton, pressed && styles.pressed]}
                   >
-                    <Text style={styles.ghostButtonText}>{t('refreshErrors.openAccounts')}</Text>
+                    <Text style={styles.ghostButtonText}>
+                      {t('mobile.refreshErrors.openAccounts')}
+                    </Text>
                   </Pressable>
                 </>
               )}
-              {acc.errors.filter((err) => err.cause !== 'access').map((err) => (
-                <Text
-                  key={`${err.scope}:${err.container_id}`}
-                  style={styles.refreshErrorEntry}
-                  accessibilityRole="text"
-                >
-                  {t('refreshErrors.entry', {
-                    container:
-                      err.container_name ??
-                      t(`refreshErrors.scope.${err.scope}`, {
-                        defaultValue: err.scope,
-                      }),
-                    error: refreshErrorRowText(
-                      err,
-                      t('refreshErrors.busyEntry'),
-                      clampErrorText,
-                    ),
-                  })}{' '}
-                  {lastSuccessWords(err.last_success_at)}
+              {account.entries.map((entry, index) => (
+                <Text key={index} style={styles.refreshErrorEntry} accessibilityRole="text">
+                  {say(entry, t, i18n.language)}
                 </Text>
               ))}
             </View>

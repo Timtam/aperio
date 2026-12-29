@@ -20,7 +20,7 @@ import { listAccounts, type AccountRow } from '../api/accounts';
 import { createTaskList } from '../api/client';
 import { useCacheReload } from '../state/cacheObserver';
 import { useTaskStore } from '../state/taskStoreContext';
-import { refreshBannerKey, useRefreshErrors } from '../state/useRefreshErrors';
+import { useRefreshBanner } from '../state/useRefreshFailures';
 import { useShow } from '../state/visibility';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 
@@ -37,8 +37,7 @@ import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 export default function ListsScreen() {
   const { t } = useTranslation();
   // Per-account refresh-error surface (silent-staleness warning banner).
-  const { errorsByAccount } = useRefreshErrors();
-  const bannerKey = refreshBannerKey([...errorsByAccount.values()]);
+  const banner = useRefreshBanner();
   const navigation = useNavigation();
   // The stack draws a back chevron, but it isn't reachable by swiping with
   // VoiceOver — so the way out of the catalogue is a real element too.
@@ -154,9 +153,9 @@ export default function ListsScreen() {
         </Pressable>
       </View>
 
-      {bannerKey != null && (
+      {banner !== null && (
         <Text style={styles.refreshWarning} accessibilityRole="text">
-          {t(bannerKey)}
+          {banner}
         </Text>
       )}
       {error != null && (

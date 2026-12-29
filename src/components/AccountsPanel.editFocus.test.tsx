@@ -102,8 +102,8 @@ vi.mock('../state/dialogStateContext', () => ({
     dataVersion: 0,
   }),
 }));
-vi.mock('../state/useRefreshErrors', () => ({
-  useRefreshErrors: () => ({ errorsByAccount: new Map() }),
+vi.mock('../state/useRefreshFailures', () => ({
+  useRefreshFailures: () => new Map(),
 }));
 
 import { AccountsPanel } from './AccountsPanel';

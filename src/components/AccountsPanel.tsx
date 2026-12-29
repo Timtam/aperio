@@ -15,9 +15,7 @@ import {
   collectValues,
   firstMissingField,
   readErrorMessage,
-  withheldPhrase,
-  withheldSince,
-  refreshErrorRowText,
+  say,
   type AdapterKindInfo,
 } from '@aperio/shared';
 import type { AccountFormAction } from '@aperio/shared';
@@ -41,13 +39,9 @@ import {
 } from '../api/client';
 import type { AccountFormSpec } from '../api/client';
 import type { AccountRow, AdapterKind } from '../api/types';
-import { refreshErrorRowKey } from '../intl/refreshErrorKeys';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
-import {
-  clampErrorText,
-  useRefreshErrors,
-} from '../state/useRefreshErrors';
+import { useRefreshFailures } from '../state/useRefreshFailures';
 import { AccountEditDialog } from './AccountEditDialog';
 import { AccountSchemaForm } from './AccountSchemaForm';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -101,20 +95,9 @@ const HOST_INTERNAL_KINDS: ReadonlySet<AdapterKind> = new Set(['device_calendar'
 
 export function AccountsPanel() {
   const { t, i18n } = useTranslation();
-  // "Last successful update: …", or that there never was one.
-  const lastSuccessWords = (at: string | null): string =>
-    at
-      ? t('dialogs.accounts.refreshErrors.lastSuccess', {
-          time: new Date(at).toLocaleString(i18n.language, {
-            dateStyle: 'long',
-            timeStyle: 'short',
-          }),
-        })
-      : t('dialogs.accounts.refreshErrors.neverSucceeded');
   const announce = useAnnouncer();
-  // Per-account refresh-error surface: failing containers per account
-  // (silent-staleness warning + the re-enter-password hint).
-  const { errorsByAccount } = useRefreshErrors();
+  // Which accounts cannot be read, and what of them.
+  const failures = useRefreshFailures();
   // The store owns the calendar / task-list catalog the sidebar
   // renders from. We have to nudge it manually after creating or
   // deleting an account — otherwise the new account's calendars
@@ -638,7 +621,7 @@ export function AccountsPanel() {
     ) {
       listRef.current?.focus({ preventScroll: true });
     }
-  }, [errorsByAccount]);
+  }, [failures]);
   // Track whether the listbox currently owns DOM focus. Used to gate
   // `aria-activedescendant` so it only points at an option while the
   // listbox is actually focused. With the attribute set unconditionally
@@ -792,6 +775,7 @@ export function AccountsPanel() {
 
   const sectionTabIndex = accounts.length === 0 && !loading ? 0 : -1;
 
+  const focusedFailure = failures.get(accounts[focusIndex]?.id ?? '');
   return (
     <>
       <div className="form">
@@ -888,6 +872,7 @@ export function AccountsPanel() {
                 const isLocal = isLocalAt(i);
                 const focused = i === focusIndex;
                 const needsConnect = missingIds.has(acc.id);
+                const failure = failures.get(acc.id);
                 // §20.8 — the backend enriches each row with
                 // a `plugin_loaded` flag. `false` here means
                 // the adapter_kind maps to a plugin id that
@@ -930,14 +915,9 @@ export function AccountsPanel() {
                         name: acc.display_name,
                         kind: acc.kind_name || acc.adapter_kind,
                       }) +
-                      (errorsByAccount.has(acc.id)
-                        ? ' ' +
-                          t(
-                            refreshErrorRowKey(
-                              errorsByAccount.get(acc.id)?.cause ?? 'other',
-                            ),
-                          )
-                        : '')
+                      (failure === undefined
+                        ? ''
+                        : ` ${say(failure.row, t, i18n.language)}`)
                     }
                     className={
                       'accounts-list__item' +
@@ -1003,7 +983,7 @@ export function AccountsPanel() {
                         {t('dialogs.accounts.missingBadge')}
                       </span>
                     )}
-                    {errorsByAccount.has(acc.id) && (
+                    {failure !== undefined && (
                       <span
                         className="accounts-list__badge accounts-list__badge--refresh-error"
                         aria-hidden="true"
@@ -1026,111 +1006,53 @@ export function AccountsPanel() {
               re-enter-password button: the reconnect wizard accepts any
               account, but its banner entry point only appears for MISSING
               credentials, so a present-but-wrong password needs this path. */}
-          {accounts[focusIndex] &&
-            errorsByAccount.has(accounts[focusIndex].id) && (
-              <section
-                className="accounts-refresh-errors"
-                aria-label={t('dialogs.accounts.refreshErrors.heading', {
-                  name: accounts[focusIndex].display_name,
+          {focusedFailure !== undefined && (
+            <section
+              className="accounts-refresh-errors"
+              aria-label={say(focusedFailure.heading, t, i18n.language)}
+            >
+              <h4 tabIndex={0} aria-label={say(focusedFailure.heading, t, i18n.language)}>
+                {say(focusedFailure.heading, t, i18n.language)}
+              </h4>
+              {focusedFailure.cause === 'auth' && (
+                <FocusableNote className="accounts-refresh-errors__auth-hint">
+                  {t(
+                    signsInWithProvider(accounts[focusIndex].adapter_kind)
+                      ? 'dialogs.accounts.refreshErrors.authHintOauth'
+                      : 'dialogs.accounts.refreshErrors.authHint',
+                  )}
+                </FocusableNote>
+              )}
+              {focusedFailure.note.length > 0 && (
+                <FocusableNote>
+                  {say(focusedFailure.note, t, i18n.language)}
+                </FocusableNote>
+              )}
+              <ul>
+                {focusedFailure.entries.map((entry, index) => {
+                  const line = say(entry, t, i18n.language);
+                  return (
+                    <li key={index} tabIndex={0} aria-label={line}>
+                      {line}
+                    </li>
+                  );
                 })}
-              >
-                <h4
-                  tabIndex={0}
-                  aria-label={t('dialogs.accounts.refreshErrors.heading', {
-                    name: accounts[focusIndex].display_name,
-                  })}
+              </ul>
+              {focusedFailure.cause === 'auth' && (
+                <button
+                  type="button"
+                  className="form__action accounts-refresh-errors__reconnect"
+                  onClick={() => openSyncAccountsConnect([accounts[focusIndex]], 'repair')}
                 >
-                  {t('dialogs.accounts.refreshErrors.heading', {
-                    name: accounts[focusIndex].display_name,
-                  })}
-                </h4>
-                {errorsByAccount.get(accounts[focusIndex].id)?.cause ===
-                  'auth' && (
-                  <FocusableNote className="accounts-refresh-errors__auth-hint">
-                    {t(
-                      signsInWithProvider(accounts[focusIndex].adapter_kind)
-                        ? 'dialogs.accounts.refreshErrors.authHintOauth'
-                        : 'dialogs.accounts.refreshErrors.authHint',
-                    )}
-                  </FocusableNote>
-                )}
-                {/* A busy provider: nothing to do, and Aperio tries again by
-                    itself (decision 272). No reconnect button. */}
-                {errorsByAccount.get(accounts[focusIndex].id)?.cause ===
-                  'busy' && (
-                  <FocusableNote className="accounts-refresh-errors__busy-hint">
-                    {t('dialogs.accounts.refreshErrors.busyHint')}
-                  </FocusableNote>
-                )}
-                {/* A withheld grant is one fact for the whole account, said
-                    once; the account's other failures (if any) follow as
-                    rows. No "allow access" to point at: the desktop has
-                    none. */}
-                {errorsByAccount.get(accounts[focusIndex].id)?.cause ===
-                  'access' && (
-                  <FocusableNote className="accounts-refresh-errors__access">
-                    {`${t('dialogs.accounts.refreshErrors.accessLine', {
-                      what: withheldPhrase(
-                        errorsByAccount.get(accounts[focusIndex].id)?.errors ?? [],
-                        t,
-                      ),
-                    })} ${lastSuccessWords(
-                      withheldSince(
-                        errorsByAccount.get(accounts[focusIndex].id)?.errors ?? [],
-                      ),
-                    )}`}
-                  </FocusableNote>
-                )}
-                <ul>
-                  {errorsByAccount
-                    .get(accounts[focusIndex].id)
-                    ?.errors.filter((err) => err.cause !== 'access')
-                    .map((err) => {
-                      const line = `${t(
-                        'dialogs.accounts.refreshErrors.entry',
-                        {
-                          container:
-                            err.container_name ??
-                            t(
-                              `dialogs.accounts.refreshErrors.scope.${err.scope}`,
-                              { defaultValue: err.scope },
-                            ),
-                          error: refreshErrorRowText(
-                            err,
-                            t('dialogs.accounts.refreshErrors.busyEntry'),
-                            clampErrorText,
-                          ),
-                        },
-                      )} ${lastSuccessWords(err.last_success_at)}`;
-                      return (
-                        <li
-                          key={`${err.scope}:${err.container_id}`}
-                          tabIndex={0}
-                          aria-label={line}
-                        >
-                          {line}
-                        </li>
-                      );
-                    })}
-                </ul>
-                {errorsByAccount.get(accounts[focusIndex].id)?.cause ===
-                  'auth' && (
-                  <button
-                    type="button"
-                    className="form__action accounts-refresh-errors__reconnect"
-                    onClick={() =>
-                      openSyncAccountsConnect([accounts[focusIndex]], 'repair')
-                    }
-                  >
-                    {t(
-                      signsInWithProvider(accounts[focusIndex].adapter_kind)
-                        ? 'dialogs.accounts.refreshErrors.signInAgain'
-                        : 'dialogs.accounts.refreshErrors.reenterPassword',
-                    )}
-                  </button>
-                )}
-              </section>
-            )}
+                  {t(
+                    signsInWithProvider(accounts[focusIndex].adapter_kind)
+                      ? 'dialogs.accounts.refreshErrors.signInAgain'
+                      : 'dialogs.accounts.refreshErrors.reenterPassword',
+                  )}
+                </button>
+              )}
+            </section>
+          )}
           {/* Schema-driven EDIT — only for data accounts whose plugin is
               loaded: sync-only backends are edited on the Sync screen, and a
               missing plugin has no schema to render. */}

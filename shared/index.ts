@@ -98,7 +98,7 @@ export * from './occurrenceRepeat';
 export * from './delayedSay';
 export * from './accountSchema';
 export * from './deviceAccess';
-export * from './refreshErrors';
+export * from './refreshFailures';
 export * from './ownNames';
 export * from './pendingChanges';
 export * from './listWords';

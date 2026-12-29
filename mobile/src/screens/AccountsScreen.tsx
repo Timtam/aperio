@@ -49,7 +49,7 @@ import {
   storesPhrase,
   useDeviceAccessReport,
 } from '../state/deviceAccessGate';
-import { useRefreshErrors } from '../state/useRefreshErrors';
+import { useRefreshFailures } from '../state/useRefreshFailures';
 import {
   type AccountFormSpec,
   accountRemovalQuestion,
@@ -167,7 +167,7 @@ export default function AccountsScreen() {
   // Per-account refresh errors: an auth-suspected account gets the same
   // Reconnect affordance as a missing-credential one (a present-but-wrong
   // password is invisible to the keychain probe).
-  const { errorsByAccount } = useRefreshErrors();
+  const failures = useRefreshFailures();
   // What the OS allows the device account, for its "No access" badge and
   // the "Allow access…" repair.
   const deviceAccess = useDeviceAccessReport();
@@ -1051,7 +1051,8 @@ export default function AccountsScreen() {
             const credentialed =
               kindInfo == null || kindInfo.declares_account_schema || kindInfo.declares_oauth;
             const authSuspected =
-              errorsByAccount.get(account.id)?.cause === 'auth' && credentialed;
+              failures.some((f) => f.account_id === account.id && f.cause === 'auth') &&
+              credentialed;
             const needsReconnect = missing || authSuspected;
             // The OS withholds the device's own calendars: the repair is the
             // OS's grant, not a credential.

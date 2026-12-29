@@ -223,8 +223,7 @@ fn an_account_that_changed_is_read_at_once() {
     };
     let id = with_tasks(&host, "Tasks");
     assert!(read(), "added, and not read");
-    let errors = host.ask("get_refresh_errors", json!({})).unwrap();
-    assert!(errors.to_string().contains(&id), "{errors}");
+    assert_eq!(failing(&host), [id.clone()]);
     let secret = json!({ "account_id": id, "secret": "tok_456" });
     for (call, arguments) in [
         ("set_account_secret", secret),

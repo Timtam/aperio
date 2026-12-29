@@ -10,11 +10,7 @@ import {
   subscribeCacheRefreshProgress,
 } from '../state/cacheRefreshProgress';
 import { usePendingValue } from '../state/pendingChanges';
-import {
-  getRefreshErrorsSnapshot,
-  refreshBannerKey,
-  subscribeRefreshErrors,
-} from '../state/useRefreshErrors';
+import { useRefreshBanner } from '../state/useRefreshFailures';
 import { useSyncFlag, useSyncStanding } from '../state/useSyncStanding';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
@@ -37,15 +33,14 @@ export function SyncStatusButton() {
   // Per-account refresh errors: this header button sits on every landing
   // screen, so it is the persistent visible+focusable cue that some account
   // is silently serving stale data (the detail rows live on the Sync screen).
-  const [refreshErrs, setRefreshErrs] = useState(getRefreshErrorsSnapshot());
-  useEffect(() => subscribeRefreshErrors(setRefreshErrs), []);
+  const banner = useRefreshBanner();
   // What has not reached its provider yet, and when it goes next (E4). The list
   // itself is in the settings.
   const pending = usePendingValue((list) => say(list?.status ?? [], t, i18n.language));
   if (standing == null) return null;
 
   const attention = standing.needs_you;
-  const refreshErrorAttention = refreshErrs.length > 0 && !attention;
+  const refreshErrorAttention = banner !== null && !attention;
   const externalRefreshing = progress.refreshing && !attention;
   const showSyncing = standing.tone === 'uploading';
   // While a warm pass runs, the external-refresh progress (fetched X of N) takes
@@ -62,9 +57,7 @@ export function SyncStatusButton() {
   const baseLabel = externalLabel ?? say(standing.label, t, i18n.language);
   // Refresh errors ride along as a label suffix (they describe a persistent
   // state, so they must not displace the live progress/engine label).
-  const bannerKey = refreshBannerKey(refreshErrs);
-  const state =
-    refreshErrorAttention && bannerKey != null ? `${baseLabel}. ${t(bannerKey)}` : baseLabel;
+  const state = refreshErrorAttention ? `${baseLabel}. ${banner}` : baseLabel;
   const label = withPending(state, pending);
 
   const onPress = () => {

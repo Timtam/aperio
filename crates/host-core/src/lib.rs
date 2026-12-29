@@ -64,6 +64,7 @@ pub mod paths;
 pub mod pending_words;
 pub mod plugin_channel;
 pub mod reads;
+pub mod refresh_failures;
 pub mod registry;
 pub mod reminders;
 pub mod remote_plugins;

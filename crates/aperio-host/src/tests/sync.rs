@@ -179,8 +179,7 @@ fn an_account_arrived_through_sync_is_warmed_in_an_automatic_round() {
         read_through(&host, &[&account_id]),
         "the account that arrived was not read"
     );
-    let errors = host.ask("get_refresh_errors", json!({})).unwrap();
-    assert!(!errors.to_string().contains(&account_id), "{errors}");
+    assert!(!failing(&host).contains(&account_id));
 }
 
 /// The built-in store as the place: the folder is what is chosen, and no second
