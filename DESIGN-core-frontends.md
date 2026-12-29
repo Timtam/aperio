@@ -141,6 +141,24 @@ Was auf allen Geräten gleich eingestellt ist, ist ein Datensatz: `cal_core::set
 - Ein Ton hängt an allem, an einem Kalender, einer Liste oder einem Eintrag (`SoundOf`, `sound_of`, `set_sound`). Signaturen werden einzeln angelegt, geändert und gelöscht. Die Adressen für Antworten sammelt der Host selbst: die eigenen aller Konten, dann die früher benutzten.
 - Was mehrere Stellen einer Oberfläche zugleich zeigen, hält `shared/kept.ts` unter einem Schlüssel: einmal gelesen, sofort geändert, zurückgenommen, was nicht gespeichert werden konnte, und neu gelesen, wenn ein anderes Gerät etwas geändert hat.
 
+### 3.16 Was ein Gerät zeigt
+
+Welche Kalender, Listen und Adressbücher du siehst, merkt sich jedes Gerät für sich, und zwar im Host (`cal_core::visibility::Visibility` unter `device.visibility`). Der Abgleich trägt es nicht.
+
+- Gespeichert ist nur, was jemand gewählt hat. Alles andere zeigt sich, bis auf ein Adressbuch, das nur gelesen werden kann: Ein Verzeichnis hat Tausende Einträge und bleibt weg, bis du es anwählst. Durchsucht wird es immer.
+- `visibility` liest, `show` wählt eines oder mehrere, und die Regel `shown_ids` sagt, was von einer Liste zu sehen ist. Eine Oberfläche übergibt nirgends mehr, was sie ausblendet: Widget, Kontaktliste, Gruppendialog und Erinnerungen fragen den Host.
+- Ein Termin eines ausgeblendeten Kalenders erinnert nicht und hat keine Live-Aktivität. Eine Aufgabe einer ausgeblendeten Liste erinnert: Ausblenden räumt die Ansicht auf, und die Aufgabe ist noch zu tun.
+- Was die Oberflächen vorher selbst gespeichert hatten, geben sie einmal ab (`handOverVisibility.ts`).
+
+### 3.17 Die Uhr der Erinnerungen
+
+Was wann erinnert, sagt `host_core::reminders`. Klingeln lässt es, wer dann läuft:
+
+- Am Desktop die Uhr im Host (`aperio_host`, `reminder_clock.rs`). `Host::start_reminders` bekommt eine Klingel (`Bell`), und die ist alles, was dem Desktop bleibt: die Benachrichtigung, der Ton und was ein Klick öffnet.
+- Am Handy das System. Es bekommt die nächsten Tage im Voraus (`upcoming_reminders`, `live_activity_plan`), und die Uhr läuft nicht.
+- Von allem, was geschrieben wird oder vom Anbieter kommt, erfährt die Uhr im Host selbst. Eine Oberfläche muss ihr nichts sagen.
+- Die Erinnerungs-Übersicht ist auf beiden derselbe Aufruf (`reminder_overview`).
+
 ## 4. Stufen
 
 | Stufe | Inhalt |

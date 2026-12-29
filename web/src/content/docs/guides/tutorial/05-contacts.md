@@ -34,6 +34,10 @@ list of book headings and expand only the one you want, so a company directory
 with thousands of entries does not bury your personal book. Each contact row
 carries **Edit** and **Delete** as accessibility actions on the row itself.
 
+A directory is in the list only once you tick it: in the sidebar on the
+desktop, under the address books on the phone. Each device remembers that for
+itself. The search finds people in it either way.
+
 > **Read-only books.** Directories — the Global Address List, Google Directory
 > and Other Contacts, Microsoft's Suggested People — are read-only by nature.
 > Their entries open in a view-only editor: you can read every field, but

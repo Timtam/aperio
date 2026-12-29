@@ -219,6 +219,9 @@ eine Benachrichtigung angezeigt wurde. Sie listet die anstehenden
 Erinnerungen, berechnet aus deinen Terminen und Aufgaben. Sie ist kein
 Protokoll der Benachrichtigungen, die Windows zugestellt hat.
 
+Fehlen nur die Erinnerungen eines Kalenders, sieh nach, ob du ihn auf diesem
+Gerät ausgeblendet hast: Dann erinnert er hier nicht.
+
 ## Erinnerungen erscheinen am Handy nicht
 
 Das Telefon zeigt die Erinnerungen von Aperio nur, wenn du es erlaubst. Die

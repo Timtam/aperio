@@ -617,6 +617,7 @@ async fn contacts_are_listed_by_book_and_name() {
                 person("a", "Person of nobody's", "gone"),
                 person("b", "Person hidden", "hidden"),
                 person("c", "Person in the directory", "directory"),
+                person("d", "Person in another", "unlisted"),
             ],
             ..Provider::default()
         },
@@ -625,7 +626,16 @@ async fn contacts_are_listed_by_book_and_name() {
         read_only: true,
         ..contact_list("directory")
     };
-    let books = [directory, contact_list("hidden"), contact_list(LIST)];
+    let unlisted = ContactList {
+        id: "unlisted".into(),
+        ..directory.clone()
+    };
+    let books = [
+        directory,
+        unlisted,
+        contact_list("hidden"),
+        contact_list(LIST),
+    ];
     f.cache.replace_contact_lists(ACC, &books).unwrap();
     let stored = ["zoe", "Ärger", "Bob"].map(|name| person(name, name, LIST));
     f.cache.replace_list_contacts(ACC, LIST, &stored).unwrap();
@@ -659,14 +669,15 @@ async fn contacts_are_listed_by_book_and_name() {
     assert!(said(0).ends_with("(0 Kontakte)"), "{}", said(0));
     assert!(said(1).ends_with("(3 Kontakte)"), "{}", said(1));
 
-    // A book without a hit is left out, and nobody found is.
+    // A book without a hit is left out, a directory with one never, and nobody found is.
     let found = view.found(&f.reads(), "Person").await.unwrap();
     let expected = [
         line("directory", "Person in the directory"),
+        line("unlisted", "Person in another"),
         line("", "Person of nobody's"),
     ];
     assert_eq!(names(&found), expected);
-    assert!(found[1].read_only && found[1].name.is_none());
+    assert!(found[2].read_only && found[2].name.is_none());
 }
 
 /// What is stored of the address books is searched here. One that was never read is asked

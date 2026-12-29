@@ -196,6 +196,9 @@ The **Reminders overview** (`Ctrl+Shift+R`) cannot tell you whether a
 notification was shown. It lists the reminders coming up, computed from your
 events and tasks. It is not a record of the notifications Windows delivered.
 
+If only the reminders of one calendar are missing, check whether you have
+hidden it on this device: then it does not remind you here.
+
 ## Reminders don't appear on the phone
 
 The phone shows Aperio's reminders only if you allow it. The app asks on

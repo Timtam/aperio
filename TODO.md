@@ -249,7 +249,15 @@ Siehe DESIGN §4.2.
     - [x] 2-11: Einstellungen, ein Datensatz für beide Oberflächen.
     - [x] 2-12: was je Kalender eingestellt ist, Töne, Signaturen, Adressen
       für Antworten.
-    - [ ] Uhr der Erinnerungen, Kontaktabgleich, Abschnitte einer Liste.
+    - [x] 2-13: was dieses Gerät zeigt, im Host gemerkt.
+      - [ ] Beim Auszug entfällt die einmalige Übergabe der alten Auswahl
+        (`handOverVisibility.ts` in beiden Oberflächen).
+      - [ ] Kalender, Listen und Adressbücher eines Kontos, das sich nicht
+        öffnen ließ (etwa ohne Anmeldung), stehen in keiner Liste und ihre
+        Termine in keiner Ansicht. Der Zwischenspeicher hat sie: Sie könnten
+        nur zum Lesen dastehen, mit dem Grund dabei.
+    - [x] 2-14: die Uhr der Erinnerungen im Host.
+    - [ ] Kontaktabgleich, Abschnitte einer Liste.
   - [ ] Stufe 3: Schreiben.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.

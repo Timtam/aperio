@@ -50,27 +50,24 @@ impl BookView<'_> {
         Ok(books)
     }
 
-    /// The contacts that match `query`, asked of every account that has some.
+    /// The contacts that match `query`, asked of every account that has some. A directory is
+    /// there to be searched, also where the view does not list it.
     pub async fn found(
         &self,
         reads: &ReadHost<'_>,
         query: &str,
     ) -> cal_core::Result<Vec<ShownBook>> {
-        let mut listed = self.in_order(reads).await?;
+        let listed = self.in_order(reads).await?;
         let mut found = reads.search_contacts(query).await?;
-        let is_hidden = |book: &str| {
-            let known = listed.iter().find(|row| row.inner.id == book);
-            !self.shows(book, known.is_some_and(|row| row.inner.read_only))
-        };
-        found.retain(|contact| !is_hidden(&contact.list_id));
-        listed.retain(|row| self.shows(&row.inner.id, row.inner.read_only));
         let mut books = Vec::new();
         for book in listed {
             let (its_own, others) = found
                 .into_iter()
                 .partition(|contact| contact.list_id == book.inner.id);
             found = others;
-            books.push(self.shown(Some(book), its_own));
+            if book.inner.read_only || self.shows(&book.inner.id, false) {
+                books.push(self.shown(Some(book), its_own));
+            }
         }
         books.push(self.shown(None, found));
         books.retain(|book| !book.contacts.is_empty());

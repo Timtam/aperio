@@ -24,7 +24,8 @@ host_calls! { ContactCalls, host;
     /// The contacts of this device and of the accounts by address book, of the
     /// books this device shows.
     Read contact_books(language: String) -> Vec<ShownBook> = host.contact_books(&language).await;
-    /// Those of them that match, asked of every account that has some.
+    /// Those that match, asked of every account that has some: of the books this
+    /// device shows, and of every directory.
     Lookup found_contacts(query: String, language: String) -> Vec<ShownBook> =
         host.found_contacts(&query, &language).await;
     /// The contacts of one address book.
