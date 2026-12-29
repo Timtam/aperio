@@ -71,9 +71,7 @@ fn refreshing_several_accounts_says_at_once_what_failed_there() {
     // Each was read when it was added, as one asked for. From here on, a
     // failure is the first one again.
     assert!(read_through(&host, &all), "every account was read");
-    host.db
-        .with_conn(|c| c.execute("DELETE FROM cache_sync_state", []))
-        .unwrap();
+    never_read(&host);
     host.ask("refresh_accounts_cache", json!({ "account_ids": named }))
         .unwrap();
     assert!(read_through(&host, &all), "the pass read every account");

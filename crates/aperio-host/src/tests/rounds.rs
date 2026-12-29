@@ -18,11 +18,8 @@ fn a_round_tells_how_it_went() {
     assert_eq!(ended["report"]["conflicts"], 0, "{ended}");
     assert!(ended["error"].is_null());
 
-    // Where the folder was, there is a file now.
-    let path = folder.path().join("gone");
-    sync_into_folder(&device, &path);
-    std::fs::remove_dir_all(&path).unwrap();
-    std::fs::write(&path, "").unwrap();
+    // What says who syncs here cannot be read any more.
+    std::fs::write(folder.path().join("meta.json"), "no JSON").unwrap();
     device.told("");
     let refused = device.round().unwrap_err();
     let events = device.told("sync_status");

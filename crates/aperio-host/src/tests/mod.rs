@@ -244,6 +244,12 @@ fn read_through(host: &Opened, accounts: &[&String]) -> bool {
     })
 }
 
+/// Forgets every read there was: the next failure is the first one again.
+fn never_read(host: &Opened) {
+    let forget = "DELETE FROM cache_sync_state";
+    host.db.with_conn(|c| c.execute(forget, [])).unwrap();
+}
+
 fn id_of(row: &Value) -> String {
     row["id"].as_str().unwrap().to_string()
 }
