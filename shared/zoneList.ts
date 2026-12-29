@@ -75,10 +75,6 @@ export function listedZoneLabels(): readonly ListedZone[] {
   return labels;
 }
 
-/** A zone as a sentence names it: its city ("Vancouver", "Indianapolis
- *  (Indiana)"), or its name where the world list does not hold it. */
-export const zoneCityText = (zone: string): string => coreRule('zone_city', zone);
-
 /** A region's name in this surface's language. */
 export function zoneRegionName(region: ZoneRegion, t: Translate): string {
   return t(`dialogs.seriesTimeZone.region.${region}`);
