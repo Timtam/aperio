@@ -89,8 +89,7 @@ vi.mock('../../mobile/src/settings/language', () => ({
   },
 }));
 vi.mock('../../mobile/src/api/sync', () => ({
-  // A failed status read ends the provider wait at once.
-  cacheRefreshStatus: () => Promise.reject(new Error('no status')),
+  accountsRead: async () => false,
   refreshExternalCacheInBackground: async () => {
     state.calls.push('refresh providers');
   },

@@ -593,6 +593,50 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn an_edit_changes_what_it_says_and_leaves_what_came_meanwhile() {
+        let before = Task {
+            scheduled_date: day(3),
+            scheduled_time: at(9),
+            ..task("t")
+        };
+        let edit = Task {
+            title: "Bins in".into(),
+            ..before.clone()
+        };
+        let row = Task {
+            scheduled_date: day(5),
+            priority: TaskPriority::High,
+            ..before.clone()
+        };
+        let saved = laid_over(&row, &edit, &before);
+        assert_eq!(
+            saved,
+            Task {
+                title: "Bins in".into(),
+                ..row
+            }
+        );
+    }
+
+    /// It went to the backlog while its editor stood open.
+    #[test]
+    fn a_time_brings_its_day_where_that_has_gone_meanwhile() {
+        let before = Task {
+            scheduled_date: day(3),
+            ..task("t")
+        };
+        let edit = Task {
+            scheduled_time: at(9),
+            ..before.clone()
+        };
+        let saved = laid_over(&task("t"), &edit, &before);
+        assert_eq!(
+            (saved.scheduled_date, saved.scheduled_time),
+            (day(3), at(9))
+        );
+    }
+
+    #[test]
     fn a_done_date_and_a_series_id_are_no_change_of_their_own() {
         let mut edit = task("t");
         edit.completed_at = Some(Utc.with_ymd_and_hms(2026, 12, 2, 9, 0, 0).unwrap());

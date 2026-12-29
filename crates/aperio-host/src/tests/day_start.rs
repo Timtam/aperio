@@ -92,8 +92,9 @@ fn a_phone_rings_for_the_days_to_come() {
     let (_dir, host) = open_host();
     with_one_left_over(&host);
     assert_eq!(rings(&host), []);
-    let change = json!({ "change": { "dayStartTrigger": "08:00" } });
-    host.ask("change_setting", change).unwrap();
+    let change = json!({ "set": "dayStartTrigger", "to": "08:00" });
+    host.ask("set_setting", json!({ "change": change }))
+        .unwrap();
     let rings = rings(&host);
     let eight = chrono::NaiveTime::from_hms_opt(8, 0, 0).unwrap();
     assert!(rings.iter().all(|(at, _)| at.time() == eight));

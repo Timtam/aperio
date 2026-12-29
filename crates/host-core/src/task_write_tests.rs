@@ -247,6 +247,33 @@ fn completed(mut task: Task) -> Task {
     task
 }
 
+/// Its editor stood open while the day began, or while another device changed it.
+#[tokio::test]
+async fn a_save_leaves_what_a_local_task_became_meanwhile() {
+    let f = Fixture::new();
+    let home = f.local_list("Home");
+    let on = |day| chrono::NaiveDate::from_ymd_opt(2026, 12, day);
+    let opened = f.local.create_task_sync(&home, new_task(None)).unwrap();
+    put_on(&f.host(), opened.clone(), on(29)).await;
+
+    let save = TaskSave {
+        task: Task {
+            title: "Bins in".into(),
+            ..opened.clone()
+        },
+        before: opened,
+        may_wait: false,
+        by: SavedBy::You,
+    };
+    let saved = super::update_task(&f.host(), save).await.unwrap();
+    assert_eq!(
+        (saved.title.as_str(), saved.scheduled_date),
+        ("Bins in", on(29))
+    );
+    let kept = f.local.get_task_by_id(&saved.id).unwrap().unwrap();
+    assert_eq!((kept.title, kept.scheduled_date), (saved.title, on(29)));
+}
+
 /// A task that was carried over comes back as if it had been done on its own day. Its
 /// editor chooses the day it counts from.
 #[tokio::test]
