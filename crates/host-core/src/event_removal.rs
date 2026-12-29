@@ -10,9 +10,9 @@ use cal_core::event_removal::{
 use cal_core::failure_words::{event_write_failed, Failure};
 use cal_core::message::{key, Message};
 use cal_core::operation::PendingMark;
-use cal_core::question::{Answers, Choices, Question, Step};
+use cal_core::question::{Answers, Choices, Halt, Question, Step};
 use cal_core::series_split::{plan_series_split, SplitKind};
-use cal_core::{occurrence_of, override_id, split_override_id, Error, Event, Row};
+use cal_core::{split_override_id, Error, Event, Row};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -22,7 +22,6 @@ use crate::cache::series_rows;
 use crate::event_meetings::{EventMeetings, MeetingEvent, MeetingToo};
 use crate::event_save::{update_event, EventSave};
 use crate::invitation_mail::series_for_invitation;
-use crate::registry::LOCAL_ID;
 use crate::reminders::device_clock;
 use crate::waiting_words::{SavedItem, WaitingFacts};
 
@@ -111,17 +110,8 @@ pub struct OccurrenceCalledOff {
     pub row: Box<Event>,
 }
 
-/// Why a deletion stops for now.
-enum Halt {
-    Ask(Question),
-    Ready,
-    Refused(Message),
-}
-
-impl From<Error> for Halt {
-    fn from(err: Error) -> Self {
-        Self::Refused(event_write_failed(&Failure::from(&err)))
-    }
+fn refused(err: Error) -> Halt {
+    Halt::Refused(event_write_failed(&Failure::from(&err)))
 }
 
 /// The event to delete, as it is read before anything is asked.
@@ -158,12 +148,7 @@ impl EventMeetings<'_> {
     /// Nothing is written before the last answer, so whoever asks to delete starts it
     /// anew with one answer more each time, and once more to go ahead.
     pub async fn remove(&self, removal: &EventRemoval) -> Step<EventRemoved> {
-        match self.asked_and_removed(removal).await {
-            Ok(done) => Step::Done(done),
-            Err(Halt::Ask(question)) => Step::Ask(question),
-            Err(Halt::Ready) => Step::Ready,
-            Err(Halt::Refused(why)) => Step::Refused { why },
-        }
+        self.asked_and_removed(removal).await.into()
     }
 
     async fn asked_and_removed(&self, removal: &EventRemoval) -> Result<EventRemoved, Halt> {
@@ -178,7 +163,9 @@ impl EventMeetings<'_> {
         };
         let agreed = agreed(&doomed.leaving, settled, &removal.answers).map_err(Halt::Ask)?;
         let cut = match (agreed.reach, &doomed.series, doomed.slot) {
-            (RemovalReach::ThisAndFuture, Some(series), Some(slot)) => self.cut(series, slot)?,
+            (RemovalReach::ThisAndFuture, Some(series), Some(slot)) => {
+                self.cut(series, slot).map_err(refused)?
+            }
             _ => Cut::Whole,
         };
         let going = match (agreed.reach, &cut) {
@@ -191,7 +178,8 @@ impl EventMeetings<'_> {
                 Some(goes) => goes,
                 None => {
                     let title = &doomed.of(agreed.reach).title;
-                    return Err(Halt::Ask(self.ask_meeting(&meeting, title, removal)?));
+                    let question = self.ask_meeting(&meeting, title, removal);
+                    return Err(Halt::Ask(question.map_err(refused)?));
                 }
             },
             None => MeetingGoes::Stays,
@@ -199,13 +187,15 @@ impl EventMeetings<'_> {
         if !removal.go {
             return Err(Halt::Ready);
         }
-        Ok(self.remove_agreed(&doomed, agreed, cut, goes).await?)
+        let removed = self.remove_agreed(&doomed, agreed, cut, goes).await;
+        removed.map_err(refused)
     }
 
     async fn read_doomed(&self, removal: &EventRemoval) -> Result<Doomed, Halt> {
         let (id, calendar_id) = (&removal.event_id, &removal.calendar_id);
         let (plugins, language) = (self.writes.plugins, &removal.language);
-        let calendars = self.reads.calendars(plugins, language).await?;
+        let calendars = self.reads.calendars(plugins, language).await;
+        let calendars = calendars.map_err(refused)?;
         let calendar = calendars.into_iter().map(|row| row.inner);
         let calendar = { calendar }.find(|calendar| calendar.id == *calendar_id);
         if calendar.as_ref().is_some_and(|calendar| calendar.read_only) {
@@ -214,29 +204,8 @@ impl EventMeetings<'_> {
             return Err(Halt::Refused(refused.into()));
         }
         let slot = removal.occurrence;
-        let (event, series) = match slot {
-            Some(slot) => {
-                let series = self.reads.event(id, Some(calendar_id))?;
-                let account = self.reads.registry.account_for_calendar(calendar_id);
-                let event = match &series {
-                    // This device's own store keeps no row for one date of a series.
-                    Some(series) if account.is_none_or(|account| account == LOCAL_ID) => {
-                        date_of(series, slot)
-                    }
-                    _ => {
-                        let date = override_id(id, slot);
-                        self.reads.event_or_date(&date, calendar_id)?
-                    }
-                };
-                (event, series)
-            }
-            None => (self.reads.event(id, Some(calendar_id))?, None),
-        };
-        let gone = || Error::NotFound(format!("event {id}"));
-        let event = event.ok_or_else(gone)?;
-        let repeats = event.recurrence.is_some() && slot.is_none();
-        let series = series.or_else(|| repeats.then(|| event.clone()));
-
+        let picked = self.reads.picked(id, calendar_id, slot);
+        let (event, series) = picked.map_err(refused)?;
         let leaving = Leaving {
             calendar: calendar.as_ref().map(NoticeCalendar::from),
             event: NoticeEvent::from(&event),
@@ -478,13 +447,6 @@ impl InvitationToOffer {
 /// Whether the guests of `event` hear of it by the mails Aperio offers to send.
 fn tells_by_file(event: &Event) -> bool {
     event.invites_by_file && !event.attendees.is_empty() && !event.organized_elsewhere
-}
-
-/// The occurrence of `series` at `slot`, as the series gives it; `None` where the
-/// series skips it.
-fn date_of(series: &Event, slot: DateTime<Utc>) -> Option<Event> {
-    let skipped = &series.recurrence.as_ref()?.exceptions;
-    (!skipped.contains(&slot)).then(|| occurrence_of(series, slot))
 }
 
 fn has_address(event: &Event) -> bool {

@@ -233,8 +233,8 @@ impl ContainerActions<'_> {
             };
             ask_container_deletion(at.kind, &at.name, going)
         });
-        if let Some(step) = before {
-            return step;
+        if let Err(halt) = before {
+            return halt.into();
         }
         let (gone, words) = match at.kind {
             SourceKind::Calendars => (host.delete_calendar(&at.id), "sidebar.calendarDeleted"),
@@ -339,8 +339,8 @@ impl ContainerActions<'_> {
             id, list_id, name, ..
         } = section;
         let takes_its_tasks = self.0.section_takes_its_tasks(list_id);
-        if let Some(step) = said.before_deletion(|| ask_section_deletion(name, takes_its_tasks)) {
-            return step;
+        if let Err(halt) = said.before_deletion(|| ask_section_deletion(name, takes_its_tasks)) {
+            return halt.into();
         }
         let words = key(match takes_its_tasks {
             true => "dialogs.task.section.deletedWithTasks",

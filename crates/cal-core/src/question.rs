@@ -28,6 +28,30 @@ pub enum Step<T> {
     Done(T),
 }
 
+/// Why it stops for now.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Halt {
+    Ask(Question),
+    Ready,
+    Refused(Message),
+}
+
+impl<T> From<Halt> for Step<T> {
+    fn from(halt: Halt) -> Self {
+        match halt {
+            Halt::Ask(question) => Self::Ask(question),
+            Halt::Ready => Self::Ready,
+            Halt::Refused(why) => Self::Refused { why },
+        }
+    }
+}
+
+impl<T> From<Result<T, Halt>> for Step<T> {
+    fn from(come: Result<T, Halt>) -> Self {
+        come.map_or_else(Self::from, Self::Done)
+    }
+}
+
 /// The answers given so far: the choice taken, by the question's id.
 pub type Answers = BTreeMap<String, String>;
 
@@ -41,19 +65,20 @@ pub struct Said {
 }
 
 impl Said {
-    /// Whether it goes ahead, where nothing is left to ask. A last question is put away
-    /// first.
-    pub fn goes(&self) -> bool {
-        self.go || self.answers.is_empty()
+    /// Goes ahead where nothing is left to ask. A last question is put away first.
+    pub fn goes(&self) -> Result<(), Halt> {
+        match self.go || self.answers.is_empty() {
+            true => Ok(()),
+            false => Err(Halt::Ready),
+        }
     }
 
-    /// What comes before something is deleted, until you are [`Sure`]: `question`, and that
-    /// it is put away.
-    pub fn before_deletion<T>(&self, question: impl FnOnce() -> Question) -> Option<Step<T>> {
-        if Sure::answered(&self.answers).is_none() {
-            return Some(Step::Ask(question()));
+    /// Before something is deleted: goes ahead once you are [`Sure`], as `question` asks.
+    pub fn before_deletion(&self, question: impl FnOnce() -> Question) -> Result<(), Halt> {
+        match Sure::answered(&self.answers) {
+            Some(Sure) => self.goes(),
+            None => Err(Halt::Ask(question())),
         }
-        (!self.goes()).then_some(Step::Ready)
     }
 }
 
