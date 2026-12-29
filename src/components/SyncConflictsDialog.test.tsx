@@ -70,9 +70,10 @@ afterEach(() => {
   installHost(before);
 });
 
+/** Open, with its conflicts read and told. */
 async function shown() {
   render(<SyncConflictsDialog isOpen onClose={() => {}} />);
-  await screen.findAllByRole('group');
+  await waitFor(() => expect(announce).toHaveBeenCalled());
   announce.mockReset();
 }
 const press = (name: string | RegExp) =>
