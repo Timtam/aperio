@@ -182,7 +182,7 @@ describe('AccountsPanel rename', () => {
     renamed.answer = { said: words('Bitte gib einen Namen ein.'), stands: 'nothing' };
     await act(async () => void fireEvent.keyDown(field, { key: 'Enter' }));
     expect(screen.getByRole('alert').textContent).toBe('Bitte gib einen Namen ein.');
-    expect(field.isConnected).toBe(true);
+    expect(document.activeElement).toBe(field);
     renamed.answer = { said: words('Umbenannt.'), stands: 'whole' };
     await act(async () => void fireEvent.keyDown(field, { key: 'Enter' }));
     expect(field.isConnected).toBe(false);

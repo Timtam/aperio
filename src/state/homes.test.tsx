@@ -8,8 +8,8 @@ import {
   noteUsed,
   readHomeForNew,
   taskActions,
+  type TaskActions,
   UNASKED,
-  type Creation,
 } from '@aperio/shared';
 
 import { storedSettings } from '../testing/settings';
@@ -73,7 +73,7 @@ describe('what was used last', () => {
     const made = { step: 'done', said: [], stands: 'whole', task: null, to_create: [] };
     vi.mocked(invoke).mockResolvedValue(made);
     const { create } = taskActions((key) => key, 'de');
-    const plain: Creation['task'] = {
+    const plain: Parameters<TaskActions['create']>[0]['task'] = {
       title: 'Milch',
       status: 'open',
       priority: 'medium',

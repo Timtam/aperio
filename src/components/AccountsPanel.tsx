@@ -671,9 +671,10 @@ export function AccountsPanel() {
   // Pull focus to the error region whenever it transitions from
   // empty → set. See the `errorRef` comment for the rationale.
   // `preventScroll: true` keeps the dialog viewport stable when the
-  // alert is already on screen.
+  // alert is already on screen. An open name field keeps it: leaving it
+  // would close it, and the alert is read anyway.
   useEffect(() => {
-    if (error && errorRef.current) {
+    if (error && errorRef.current && !editingRef.current) {
       errorRef.current.focus({ preventScroll: true });
     }
   }, [error]);
@@ -715,19 +716,19 @@ export function AccountsPanel() {
     setEditingId(null);
     listRef.current?.focus({ preventScroll: true });
   };
-  // Save what was typed: with Enter, or by leaving the field.
+  // Save what was typed, once: with Enter, or by leaving the field.
+  const savingRename = useRef(false);
   const saveRename = async (byHand: boolean) => {
     const id = editingId;
-    if (!editingRef.current || !id) return;
-    // Nothing is saved twice while it is on its way.
-    editingRef.current = false;
+    if (!editingRef.current || savingRename.current || !id) return;
+    savingRename.current = true;
     setError(null);
     const { said, stands } = await renameAccount(id, editDraft);
+    savingRename.current = false;
     if (stands === 'nothing') {
       setError(said);
       // The field stays open to try again.
-      if (byHand) editingRef.current = true;
-      else closeRename();
+      if (!byHand) closeRename();
       return;
     }
     closeRename();

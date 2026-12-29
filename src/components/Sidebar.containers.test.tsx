@@ -99,10 +99,16 @@ async function on(name: string, answers: Record<string, (taken: never) => unknow
   return tree;
 }
 
+const openMenu = (tree: HTMLElement) =>
+  act(async () => void fireEvent.keyDown(tree, { key: 'ContextMenu' }));
+
 async function rename(name: string, stands: 'whole' | 'nothing') {
   const said = stands === 'whole' ? words('Umbenannt.') : words('Bitte gib einen Namen ein.');
-  const tree = await on(name, { rename_container: () => ({ said, stands }) });
-  await act(async () => void fireEvent.keyDown(tree, { key: 'F2' }));
+  const tree = await on(name, {
+    show_context_menu: () => 'rename',
+    rename_container: () => ({ said, stands }),
+  });
+  await openMenu(tree);
   return { tree, field: screen.getByRole('textbox') };
 }
 
@@ -131,7 +137,7 @@ describe('renaming', () => {
     expect(own.field.getAttribute('aria-label')).not.toMatch(/leer/);
     await act(async () => void fireEvent.keyDown(own.field, { key: 'Escape' }));
     fireEvent.click(screen.getByText('Arbeit'));
-    await act(async () => void fireEvent.keyDown(own.tree, { key: 'F2' }));
+    await openMenu(own.tree);
     expect(screen.getByRole('textbox').getAttribute('aria-label')).toMatch(/leer/);
   });
 });
@@ -149,7 +155,7 @@ describe('deleting', () => {
         return new Promise((resolve) => void (deleted = () => resolve(done)));
       },
     });
-    await act(async () => void fireEvent.keyDown(tree, { key: 'ContextMenu' }));
+    await openMenu(tree);
     const yes = await screen.findByRole('button', { name: 'Bestätigen' });
     await act(async () => void fireEvent.click(yes));
     await waitFor(() => expect(document.activeElement).toBe(tree));
