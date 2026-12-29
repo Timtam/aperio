@@ -24,8 +24,9 @@ host_calls! { TaskCalls, host;
 
     /// The tasks of one list.
     Read get_tasks(list_id: String) -> Vec<Task> = host.reads().tasks(&list_id).await;
-    /// One task of this device by its id.
-    Read get_task_by_id(id: String) -> Option<Task> = host.adapter.get_task_by_id(&id);
+    /// One task by its id. Without its list only one of this device is found.
+    Read get_task_by_id(id: String, list_id: Option<String>) -> Option<Task> =
+        host.reads().task(&id, list_id.as_deref()).await;
     /// The subtasks a task takes along when it moves.
     Read task_family(id: String, list_id: String) -> Vec<Task> =
         task_family::task_family(&host.task_writes(), &list_id, &id).await;

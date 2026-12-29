@@ -16,24 +16,10 @@ import { taskCurrentUser } from '../api/client';
 
 const memo = currentUserMemo(taskCurrentUser);
 
-/** Aperio's own read of the connected user for `listId`'s account (the views,
- *  the day start): memoized for the session; a waiting account with nothing
+/** Aperio's own read of the connected user for `listId`'s account (the
+ *  views): memoized for the session; a waiting account with nothing
  *  noted answers `null` without being asked (stage 1b-1b-5a). */
 export const currentUserForList = memo.forList;
-
-/** Your own person for each of `listIds`, read so. */
-export const currentUsersForLists = (listIds: readonly string[]) =>
-  currentUsersByList(memo, listIds);
-
-/** Your own person for the list of each of `tasks`, as a lookup, for the ownership
- *  filter: only your own tasks and nobody's are counted or acted on; a colleague's
- *  task is theirs to handle (DESIGN §9.7). */
-export async function meForTasks(
-  tasks: readonly { list_id: string }[],
-): Promise<(listId: string) => TaskUser | null> {
-  const me = await currentUsersForLists([...new Set(tasks.map((task) => task.list_id))]);
-  return (listId) => me[listId] ?? null;
-}
 
 /** The connected user for the task editor, which the user opened: asks every
  *  time (G14) and tells the views a person it finds; a failure keeps what the

@@ -21,7 +21,6 @@ import type { ShellError } from './generated/ShellError';
 import type { WriteError } from './generated/WriteError';
 import type { WriteLeftover } from './generated/WriteLeftover';
 import type { WriteRefusal } from './generated/WriteRefusal';
-import type { WritesStep } from './generated/WritesStep';
 import { say } from './say';
 
 /**
@@ -170,15 +169,9 @@ export function landedOf(err: unknown): Landed {
  * words and without a code goes by its name.
  */
 export function failureOf(err: unknown): Failure {
-  const both = refusedBesideMayStand(err);
   return {
     ...handed(err),
     name: wellFormed(err instanceof Error ? err.name : String(err)),
-    beside: both && {
-      step: both.step,
-      refused: failureOf(both.refused),
-      may_stand: failureOf(both.mayStand),
-    },
   };
 }
 
@@ -275,81 +268,14 @@ export function writeNeverLanded(err: unknown): boolean {
  * provider, which the sentences say as "try the rest later", or any other,
  * which they say in words (Toni 2026-12-16). The surfaces name the part of the
  * steps `cal_core::failure_words` has a word for. What already says something stands (a
- * leftover) stays as it is, under `network` — except a save made in part
- * under a step that carries OTHER items' writes ({@link OTHER_ITEMS_STEPS}),
- * which is said under that step, with its cause. For the saves a surface
- * sends as several calls (a move's subtasks after their parent, a cascade);
+ * leftover) stays as it is, under `network`. For a save a surface sends as several calls;
  * pinned to the `after_landed` and `host_errors` rows of `writeOutcome.json`.
  */
 export function afterLanded(err: unknown, step: string): CodedError {
-  const question: AfterLandedQuestion = {
-    ...handed(err),
-    step,
-    others: OTHER_ITEMS_STEPS.has(step),
-  };
+  const question: AfterLandedQuestion = { ...handed(err), step };
   const after = coreRule('after_landed', question);
   // The core hands every error it writes on under a code: `network` here.
   return { code: after.code ?? 'network', message: after.message };
-}
-
-/**
- * The steps a surface sends OTHER items' writes under: the family's statuses
- * (`cascade`), the subtasks after their parent (`subtasks`), and the
- * day-start review's writes over several tasks (`batch`, and `undo` taking
- * them back). A leftover one of those items' own save gave names ITS step —
- * a subtask's people, say — which would read as where the whole action
- * stopped (review rounds 2 and 3 of #309); {@link afterLanded} and
- * {@link failureOfWrites} say it under this step instead, keeping its cause.
- * The core says it so where it is told the step carries other items' writes
- * (`others`, `Error::after_others_landed`).
- */
-const OTHER_ITEMS_STEPS = new Set(['cascade', 'subtasks', 'batch', 'undo']);
-
-/**
- * The steps whose writes stand side by side, with no item of the action's own
- * in front: the day-start review's (`batch`, and `undo` taking them back). A
- * check-off (`cascade`) writes the checked task first, so only ITS refusal is
- * the action's.
- */
-const ROOTLESS_STEPS = new Set(['batch', 'undo']);
-
-/** A write turned down as a whole, for a reason other than a busy provider. */
-function isRefusal(err: unknown): boolean {
-  return writeNeverLanded(err) && !isProviderBusy(err);
-}
-
-/** What {@link failureOfWrites} gives for a refusal beside a write that may
- *  have landed: both, under the action's step. */
-export interface RefusedBesideMayStand {
-  readonly step: WritesStep;
-  readonly refused: unknown;
-  readonly mayStand: unknown;
-}
-
-/**
- * The refusal and the write that may have landed, where `err` is
- * {@link failureOfWrites}' result for both; else `null`. A plain object
- * rather than a class, so it reads the same through any copy of this module.
- */
-export function refusedBesideMayStand(err: unknown): RefusedBesideMayStand | null {
-  if (err == null || typeof err !== 'object') return null;
-  const both = (err as { refusedBesideMayStand?: unknown }).refusedBesideMayStand;
-  return both != null && typeof both === 'object' ? (both as RefusedBesideMayStand) : null;
-}
-
-/**
- * Both, as one error: its code and message are those of the write that may
- * have landed, as the host sent it, so every reader that knows only those
- * (`writeNeverLanded`, `isProviderBusy`) reads
- * "something may stand", never "nothing was changed"; the sentences read both
- * (TODO B14, from review round 2 of #309).
- */
-function besideMayStand(step: WritesStep, refused: unknown, mayStand: unknown): CodedError {
-  const both: RefusedBesideMayStand = { step, refused, mayStand };
-  return Object.assign(
-    { code: codeOf(mayStand) ?? 'network', message: errorWireText(mayStand) },
-    { refusedBesideMayStand: both },
-  );
 }
 
 /**
@@ -362,87 +288,6 @@ export async function writeAfterLanded<T>(step: string, write: () => Promise<T>)
   } catch (err) {
     throw afterLanded(err, step);
   }
-}
-
-/**
- * What one action of several writes says when some of them failed
- * (decision 277): the first failure, read as {@link afterLanded} says where
- * another write landed — the change stands in part. Where none landed but
- * one may have (a lost answer), never "nothing was changed": a busy first
- * failure still reads as partly saved, as 277 decided — its sentence says to
- * try the rest later —; any other reads as the failure that may have landed,
- * itself, never as "partly saved" while nothing surely stands (review round 1
- * of #309: one check-off whose answer was lost) — unless it is another item's
- * save made in part, said under this step as {@link afterLanded} says it
- * (review round 3). A refusal beside it — the checked task's own, first in a
- * check-off, or any in the day-start review's writes ({@link ROOTLESS_STEPS})
- * — is said with it ({@link refusedBesideMayStand}): why it was turned down,
- * and that the other may have landed; never "nothing was changed". Where the
- * checked task's own answer was lost, it is that alone, as round 1 decided.
- * Where every write certainly changed nothing, the first failure as itself.
- * The Rust walks keep an answer that may have landed over a later busy one
- * for the same reason.
- */
-export function failureOfWrites(
-  step: WritesStep,
-  failures: readonly unknown[],
-  landed: boolean,
-): unknown {
-  const [first] = failures;
-  if (landed) return afterLanded(first, step);
-  const mayStand = failures.find((err) => !writeNeverLanded(err));
-  if (mayStand == null) return first;
-  if (isProviderBusy(first)) return afterLanded(first, step);
-  if (eventWriteLeftover(mayStand)) {
-    return OTHER_ITEMS_STEPS.has(step) ? afterLanded(mayStand, step) : mayStand;
-  }
-  const refused = ROOTLESS_STEPS.has(step)
-    ? failures.find(isRefusal)
-    : isRefusal(first)
-      ? first
-      : undefined;
-  return refused == null ? mayStand : besideMayStand(step, refused, mayStand);
-}
-
-/**
- * What a {@link writeAll} write gives back when it left its item alone: it
- * wrote nothing, so the item counts neither as landed nor as failed, and a
- * failure beside it never reads as "partly saved" on its account.
- */
-export const LEFT_ALONE: unique symbol = Symbol('left alone');
-
-/**
- * The writes one action makes together (the day-start review's "all to
- * today"): one after the other, never side by side, so that a long batch does
- * not set off the provider's throttling by itself. Every write is attempted: a
- * provider that is busy keeps the rest waiting on this device, it turns nothing
- * more away. A write that left its item alone says so ({@link LEFT_ALONE}). What
- * landed comes back, with what its write answered (`saved`, in the same order),
- * and the failure reads as {@link failureOfWrites} says — never "nothing was
- * changed" while another write landed or may have. `null` when every write
- * landed.
- */
-export async function writeAll<T, R = unknown>(
-  step: WritesStep,
-  items: readonly T[],
-  write: (item: T) => Promise<R | typeof LEFT_ALONE>,
-): Promise<{ landed: T[]; saved: R[]; failure: unknown }> {
-  const landed: T[] = [];
-  const saved: R[] = [];
-  const failures: unknown[] = [];
-  for (const item of items) {
-    try {
-      const answer = await write(item);
-      if (answer === LEFT_ALONE) continue;
-      landed.push(item);
-      saved.push(answer);
-    } catch (err) {
-      failures.push(err);
-    }
-  }
-  const failure =
-    failures.length === 0 ? null : failureOfWrites(step, failures, landed.length > 0);
-  return { landed, saved, failure };
 }
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;

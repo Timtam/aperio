@@ -1,973 +1,261 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
   ActivityIndicator,
   findNodeHandle,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
+  type StyleProp,
   StyleSheet,
   Text,
-  View,
   type TextInstance,
+  type TextStyle,
+  View,
+  type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
-  actionableDescendants,
-  actionableDescendantsOf,
-  buildReminderGroups,
-  daysUntilDeadline,
-  filterCarriedOver,
-  filterOverdue,
+  dayStartActions,
+  FAILED_WRITE_WATCH_MS,
   lastingKey,
-  movedToToday,
-  occurrenceMoveTarget,
-  pendingSuffix,
+  NOT_READ,
+  openReview,
   priorityMarker,
   prioritySuffix,
-  reminderCount,
-  settingsOfList,
-  todayIsoKey,
-  withWaiting,
-  writeAfterLanded,
-  writeAll,
-  writeErrorMessage,
+  type ReviewButton,
+  type ReviewReminders,
+  type ReviewRow,
+  type ReviewSection,
+  reviewSections,
+  type ReviewSurface,
+  rowSaid,
+  say,
+  type Task,
 } from '@aperio/shared';
-import type { Task } from '@aperio/shared';
 
-import { updateTask } from '../api/client';
-import { FOCUS_SAY_DELAY_MS, sayAfterFocusMoveEverywhere } from '../a11y/said';
-import { CloseOnlyNotice } from './CloseOnlyNotice';
-import { PendingGlyph } from './PendingGlyph';
+import { FOCUS_SAY_DELAY_MS } from '../a11y/said';
 import { newTapToken } from '../navigation/importRouteId';
 import { navigateNested } from '../navigation/navigationRef';
-import { refreshRemindersSoon } from '../reminders/scheduler';
-import { snoozeDayStartReview } from '../state/dayStartSnooze';
-import {
-  FAILED_FOCUS_WATCH_MS,
-  focusAfterFailedAction,
-  type FailedAction,
-} from '../state/reviewFocus';
-import { useCurrentUserByList } from '../state/currentUser';
 import { useTaskStore } from '../state/taskStoreContext';
-import { useTasks } from '../state/useTasks';
-import { useThemedStyles, type ThemeColors } from '../theme';
-import { useSettings, useSettingsKnown } from '../state/useSettings';
+import { useSettings } from '../state/useSettings';
 import { useTaskActions } from '../state/useTaskActions';
+import { useThemedStyles, type ThemeColors } from '../theme';
+import { CloseOnlyNotice } from './CloseOnlyNotice';
+import { PendingGlyph } from './PendingGlyph';
 
-// The day-start review — the screen-reader-first twin of the desktop
-// DayStartReviewDialog (DESIGN.md § 9.5). Two sections: missed deadlines
-// (Done / Back to backlog) and carried-over tasks (Today / Tomorrow / Backlog /
-// Done), plus per-section bulk actions and a snooze. Cascade-coupling resolves
-// PER-LIST: a date action on a parent drags its actionable descendants along
-// iff that row's list cascades; the slipped filter hides a subtask whose
-// same-list ancestor also slipped (the user decides at the subtree root).
-//
-// Unlike the desktop (a Modal in the dialog stack) this is an RN <Modal> driven
-// by a flag from useDayStartChecks: the review must overlay ANY tab and it's
-// triggered from above the navigator, so a per-stack navigation screen would be
-// the wrong tool. Every action announces its result; managed focus lands on the
-// next row so a screen-reader user keeps their place as rows resolve.
-
-/** How long the opening's sentence waits for the modal to show before it is
- *  said anyway: a modal at the root that cannot present (iOS, over a page
- *  sheet) never calls onShow. */
+/** How long the first words wait for the review to be on screen: on iOS one that cannot
+ *  present, over a page sheet, never says so. */
 const SHOW_LATE_MS = 1500;
-/** How long after an action "All handled" says its sentence again, in one with
- *  its own: VoiceOver drops what it is saying for the next announcement, and
- *  TalkBack says both. */
-const JOIN_MS = Platform.OS === 'ios' ? 3_000 : FOCUS_SAY_DELAY_MS;
 
 export interface DayStartReviewModalProps {
   visible: boolean;
   onClose: () => void;
-  /** Opened by a tap on the day-start notification. Closing at once because
-   *  nothing is left then says so: otherwise the tap seems to open nothing. */
-  requested?: boolean;
-  /** What the morning's pass did before it opened the review (pinned,
-   *  reminded, carried): said with the review's own first announcement, as
-   *  one, once the review has loaded. Said before it, the hint the review
-   *  says on opening would cut it off. */
-  lead?: string | null;
+  /** What the start of the day did, said with the first words of the review: before it, the
+   *  title it reads on opening would cut it off. */
+  lead: string;
 }
 
-export default function DayStartReviewModal({
-  visible,
-  onClose,
-  requested = false,
-  lead = null,
-}: DayStartReviewModalProps) {
+/**
+ * The review of the day (DESIGN.md § 9.5), as the desktop's `DayStartReviewDialog`: tasks whose
+ * deadline or day has passed, each to be decided on, and what you are reminded of today. What
+ * it holds and does is the core's (`host_core::day_start`), what it says as you go through it
+ * `openReview`'s.
+ *
+ * It overlays any tab and is opened from above the navigator (`useDayStartChecks`), so it is
+ * no screen. Each opening mounts it anew.
+ */
+export default function DayStartReviewModal({ visible, onClose, lead }: DayStartReviewModalProps) {
   const { t, i18n } = useTranslation();
-  const { begin, press, remove } = useTaskActions();
+  const { language } = i18n;
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
-  const { tasks, loading, taskListById, fetchedVersion } = useTasks();
   const { invalidateData, dataVersion } = useTaskStore();
-
-  const tr = useCallback(
-    (key: string, vars?: Record<string, unknown>): string => t(key, vars) as string,
-    [t],
-  );
-
-  // Localized, time-free date formatter (Intl, no date-fns on mobile).
-  const formatDate = useMemo(() => {
-    const f = new Intl.DateTimeFormat(i18n.language, {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
-    return (iso: string) => f.format(new Date(`${iso}T00:00:00`));
-  }, [i18n.language]);
-
-  const announce = useCallback((message: string) => {
-    AccessibilityInfo.announceForAccessibility(message);
-  }, []);
-  // The pass's sentence, said once per opening (`takeLead`).
-  const leadSaid = useRef(false);
-  useEffect(() => {
-    if (!visible) leadSaid.current = false;
-  }, [visible]);
-  const takeLead = useCallback((): string | null => {
-    if (leadSaid.current || lead == null || lead === '') return null;
-    leadSaid.current = true;
-    return lead;
-  }, [lead]);
-  // The lead in the opening while its queue has not said it yet
-  // (`pendingLead`): a review that closes meanwhile says it with its own last
-  // sentence (`leadOnClose`), the only report of the pass's silent writes on
-  // the phone.
-  const pendingLead = useRef<string | null>(null);
-  const dropOpening = useRef<() => void>(() => {});
-  useEffect(() => () => dropOpening.current(), []);
-  const leadOnClose = useCallback((): string | null => {
-    const queued = pendingLead.current;
-    pendingLead.current = null;
-    dropOpening.current();
-    return takeLead() ?? queued;
-  }, [takeLead]);
-
-  // The same settings the pass was made by. Until they are read the review shows that it
-  // loads: grouping needs the real values.
   const settings = useSettings();
-  const settingsRead = useSettingsKnown();
   const { priorityScale } = settings;
-  const [busy, setBusy] = useState(false);
-  // Rows the user just handled vanish instantly even before the update_task
-  // round-trip + refetch land — otherwise every tap feels laggy.
-  const [resolvedIds, setResolvedIds] = useState<Set<string>>(new Set());
-
-  useEffect(() => {
-    if (visible) setResolvedIds(new Set());
-  }, [visible]);
-
-  const cascadeFor = useCallback(
-    (listId: string) => settingsOfList(settings, listId).cascade,
-    [settings],
-  );
-  // Only my own / unassigned tasks are offered; a task owned by a concrete other
-  // user is theirs to handle (DESIGN §9.7). `meFor` resolves the connected user
-  // per list from the session cache (null = no identity ⇒ keep the task).
-  const currentUserByList = useCurrentUserByList(tasks);
-  const meFor = useCallback(
-    (listId: string) => currentUserByList[listId] ?? null,
-    [currentUserByList],
+  const taskActions = useTaskActions();
+  const actions = useMemo(
+    () => dayStartActions(t, language, taskActions),
+    [t, language, taskActions],
   );
 
-  const overdue = useMemo(() => filterOverdue(tasks, meFor), [tasks, meFor]);
-  const slipped = useMemo(
-    () => filterCarriedOver(tasks, { cascadeEnabledFor: cascadeFor, meFor }),
-    [tasks, cascadeFor, meFor],
-  );
-
-  // ── Read-only reminder groups ───────────────────────────────────────────────
-  // Gated by the same Settings toggles the checker uses. Built via the SHARED
-  // `buildReminderGroups` so the rendered rows
-  // are de-duplicated EXACTLY like the checker's count (a task lands in one
-  // group only: due-today > planned-today > countdown). Informational: the rows
-  // open the task editor but never mutate state from the modal, so they sit
-  // outside the resolved/snooze bookkeeping.
-  const reminders = useMemo(
-    () =>
-      buildReminderGroups(
-        tasks,
-        {
-          remindUntimedToday: settings.remindUntimedToday,
-          remindDeadlineArrived: settings.remindDeadlineArrived,
-          remindDeadlineCountdown: settings.remindDeadlineCountdown,
-          deadlineCountdownDays: settings.deadlineCountdownDays,
-        },
-        meFor,
-      ),
-    [
-      tasks,
-      settings.remindUntimedToday,
-      settings.remindDeadlineArrived,
-      settings.remindDeadlineCountdown,
-      settings.deadlineCountdownDays,
-      meFor,
-    ],
-  );
-  const hasReminders = reminderCount(reminders) > 0;
-
-  // Render-ready reminder groups: each task set paired with its count-aware
-  // summary line and the per-row "why" suffix for the row's accessible label.
-  // The countdown "why" is PER TASK — the set spans the whole 1..window range,
-  // so each task announces its OWN remaining days — hence `why` is a function.
-  // Empty groups are filtered out at render time.
-  const reminderGroups = useMemo(
-    () => [
-      {
-        key: 'untimed',
-        tasks: reminders.untimed,
-        summary: t('dialogs.dayStartReview.reminders.untimedToday', {
-          count: reminders.untimed.length,
-        }),
-        why: () => t('dialogs.dayStartReview.reminders.whyUntimed'),
-      },
-      {
-        key: 'dueToday',
-        tasks: reminders.dueToday,
-        summary: t('dialogs.dayStartReview.reminders.deadlineArrived', {
-          count: reminders.dueToday.length,
-        }),
-        why: () => t('dialogs.dayStartReview.reminders.whyDeadlineToday'),
-      },
-      {
-        key: 'countdown',
-        tasks: reminders.countdown,
-        summary: t('dialogs.dayStartReview.reminders.countdown', {
-          count: reminders.countdown.length,
-        }),
-        why: (task: Task) =>
-          t('dialogs.dayStartReview.reminders.whyCountdown', {
-            lead: t('dialogs.dayStartReview.reminders.inDays', {
-              count: daysUntilDeadline(task) ?? settings.deadlineCountdownDays,
-            }),
-          }),
-      },
-    ],
-    [reminders, settings.deadlineCountdownDays, t],
-  );
-
-  // Open a reminder task in the editor: close the review first (it overlays the
-  // navigator as an RN Modal, so the editor would otherwise mount behind it),
-  // then navigate via the app-level container ref — this modal renders OUTSIDE
-  // any navigator, so it has no `useNavigation` context of its own. Target the
-  // Tasks tab's stack EXPLICITLY (it registers TaskEditor): a bare-name navigate
-  // from the root is unhandled when the focused tab's stack has no TaskEditor
-  // (e.g. the Contacts tab), so the row would be a dead button there.
-  const openTaskEditor = useCallback(
-    (task: Task) => {
-      // The pass's sentence, where the opening has not said it: the editor
-      // says it once its title has the focus. A route of its own, as for a
-      // tapped reminder: an editor already up in the Tasks tab would be
-      // reused, its unsaved edits replaced and the sentence never read.
-      const opening = leadOnClose();
-      onClose();
-      navigateNested('TasksTab', 'TaskEditor', {
-        taskId: task.id,
-        listId: task.list_id,
-        tapToken: newTapToken(),
-        ...(opening != null ? { say: opening } : {}),
-      });
-    },
-    [leadOnClose, onClose],
-  );
-
-  const remainingOverdue = useMemo(
-    () => overdue.filter((task) => !resolvedIds.has(task.id)),
-    [overdue, resolvedIds],
-  );
-  const remainingSlipped = useMemo(
-    () => slipped.filter((task) => !resolvedIds.has(task.id)),
-    [slipped, resolvedIds],
-  );
-  const totalRemaining = remainingOverdue.length + remainingSlipped.length;
-
-  // Reminders-only review: nothing left to decide, just today's read-only
-  // nudges. "Remind me later" is meaningless here (no work to defer, and the
-  // day is already marked reviewed before the modal opens), so the footer
-  // offers a plain acknowledge, hardware-back closes without burning a snooze,
-  // and the intro copy swaps. Mirrors the desktop dialog.
-  const remindersOnly = totalRemaining === 0 && hasReminders;
-
-  // ── Managed screen-reader focus ─────────────────────────────────────────────
-  // Each row registers its title node; after an action we land focus on the
-  // next remaining row so the user keeps their place. The title gets focus on
-  // open.
+  // What it says comes behind the read-out of what takes the focus, which would cut it off,
+  // and with the last words where it closes before.
   const titleRef = useRef<TextInstance>(null);
-  const rowTags = useRef<Record<string, number | null>>({});
-  const pendingFocusId = useRef<string | null>(null);
-  // After a failed write: what its focus waits on until the re-read comes
-  // (`focusAfterFailedAction`).
-  const focusIfGone = useRef<FailedAction | null>(null);
-  // The rows whose showing means the last action's button still shows.
-  const actedIds = useRef<string[]>([]);
-  // What the last action said: where the rows run out after it, "All handled"
-  // would speak over it, also over that its change only waits. It comes first
-  // then, in the same announcement. A failure would be gone with the review
-  // too: that stays on screen with Close instead (Toni, 2026-10-24), as any
-  // save that landed in part does. Mirrors the desktop.
-  // One that succeeded waits for the focus to move on (`sayDone`), and `drop`
-  // takes it back while it does.
-  const lastSaid = useRef<{
-    sentence: string;
-    until: number;
-    failed: boolean;
-    drop?: () => void;
-  } | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  // The review stays mounted all session: a new opening starts with nothing
-  // said, watched or acted on, as the desktop's dialog does by mounting anew.
-  useEffect(() => {
-    if (!visible) return;
-    lastSaid.current = null;
-    focusIfGone.current = null;
-    actedIds.current = [];
-    setNotice(null);
-  }, [visible]);
-  // The data version last rendered: a failure's re-read reads at the next.
-  const versionShown = useRef(dataVersion);
-  useEffect(() => {
-    versionShown.current = dataVersion;
-  }, [dataVersion]);
+  const isOnScreen = useRef(false);
+  const unsaid = useRef('');
+  const speaks = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const takeUnsaid = () => {
+    clearTimeout(speaks.current);
+    const words = unsaid.current;
+    unsaid.current = '';
+    return words;
+  };
+  const speakSoon = () => {
+    clearTimeout(speaks.current);
+    if (unsaid.current === '') return;
+    speaks.current = setTimeout(
+      () => AccessibilityInfo.announceForAccessibilityWithOptions(takeUnsaid(), { queue: true }),
+      isOnScreen.current ? FOCUS_SAY_DELAY_MS : SHOW_LATE_MS,
+    );
+  };
+  const onShow = () => {
+    isOnScreen.current = true;
+    focusOn(titleRef.current);
+    speakSoon();
+  };
+  useEffect(() => () => clearTimeout(speaks.current), []);
 
-  const focusTitle = useCallback(() => {
-    const tag = findNodeHandle(titleRef.current);
-    if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
-  }, []);
-  // On screen, its title focused: the opening's sentence waits for it, or the
-  // title's read-out cuts it off. Or waited for long enough (`showLate`): on
-  // iOS a modal at the root cannot present over an open page sheet, and its
-  // onShow never comes.
-  const [shown, setShown] = useState(false);
-  const [showLate, setShowLate] = useState(false);
-  const onShown = useCallback(() => {
-    focusTitle();
-    setShown(true);
-  }, [focusTitle]);
-
-  // The data version the review opened at (`openReview` bumps it first). The
-  // modal stays mounted all session, its rows served from the cache while it
-  // re-reads: the opening is judged and said on a read taken since, never on
-  // rows from before the pass's writes. As the desktop's review does.
-  // Each opening starts unshown: an onShow that came after the last closing
-  // (its slide-in cut short) is not this one's.
-  const [opened, setOpened] = useState({ visible, at: dataVersion });
-  if (opened.visible !== visible) {
-    setOpened({ visible, at: dataVersion });
-    setShown(false);
-    setShowLate(false);
-  }
-  const readSinceOpening = visible && !loading && fetchedVersion >= opened.at;
-
-  // The ordered visible rows, for picking the next focus target, each by what
-  // tells it from the others before and after its provider named it.
-  const orderedIds = useMemo(
-    () => [...remainingOverdue, ...remainingSlipped].map(lastingKey),
-    [remainingOverdue, remainingSlipped],
-  );
-
-  // After a resolution remounts the rows, move focus to the queued next row.
-  useEffect(() => {
-    const gone = focusIfGone.current;
-    if (gone != null) {
-      // As on the desktop, a still-shown button keeps focus.
-      const step = focusAfterFailedAction(gone, orderedIds, fetchedVersion, Date.now());
-      if (step.kind === 'wait') return;
-      focusIfGone.current = null;
-      if (step.kind === 'move') {
-        const tag = rowTags.current[step.id];
-        if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
-      }
-      return;
-    }
-    if (pendingFocusId.current == null) return;
-    const id = pendingFocusId.current;
-    pendingFocusId.current = null;
-    const tag = rowTags.current[id];
-    if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
-  }, [orderedIds, fetchedVersion]);
-
-  /** Queue focus on the row that should take over once `gone` leave.
-   *  `pressed` are the rows whose showing means the pressed button still
-   *  shows: the pressed row for a row button (its subtasks are written too,
-   *  but its buttons go with it), the whole batch for a bulk one. */
-  const queueFocusAfter = useCallback(
-    (gone: Task[], pressed: Task[] = gone) => {
-      const removed = new Set(gone.map(lastingKey));
-      const survivor = orderedIds.find((id) => !removed.has(id));
-      actedIds.current = pressed.map(lastingKey);
-      focusIfGone.current = null;
-      lastSaid.current = null;
-      pendingFocusId.current = survivor ?? null;
-    },
-    [orderedIds],
-  );
-
-  /** A button's write that failed: said, never an unhandled rejection
-   *  (decision 273), and what may have landed reads again. Focus stays on the
-   *  pressed button while it shows, and goes to the row queued for after it
-   *  where a read in the next moments takes it away (`focusAfterFailedAction`). */
-  const sayFailed = useCallback(
-    (message: string) => {
-      const acted = actedIds.current;
-      focusIfGone.current =
-        acted.length > 0
-          ? {
-              acted,
-              fallback: pendingFocusId.current,
-              version: versionShown.current + 1,
-              until: Date.now() + FAILED_FOCUS_WATCH_MS,
-            }
-          : null;
-      pendingFocusId.current = null;
-      invalidateData();
-      // Kept only while its re-read and the refresh after it may still clear
-      // the rows: a later emptying, by another device say, is not its doing.
-      const until = Date.now() + FAILED_FOCUS_WATCH_MS;
-      lastSaid.current = { sentence: message, until, failed: true };
-      announce(message);
-    },
-    [announce, invalidateData],
-  );
-  /** Say what an action did, before the rows it clears are gone: behind the
-   *  read-out of the row the focus goes to, or with "All handled" where none is
-   *  left. */
-  const sayDone = useCallback((sentence: string) => {
-    const drop = sayAfterFocusMoveEverywhere(sentence);
-    lastSaid.current = { sentence, until: Date.now() + JOIN_MS, failed: false, drop };
-  }, []);
-  /** "All handled", behind what the last action said, and whether that failed. */
-  const allHandled = useCallback(() => {
-    const kept = lastSaid.current;
-    lastSaid.current = null;
-    const done = t('dialogs.dayStartReview.allHandled');
-    if (kept == null || Date.now() >= kept.until) return { said: done, failed: false };
-    kept.drop?.();
-    return { said: `${kept.sentence} ${done}`, failed: kept.failed };
-  }, [t]);
-  /** [`sayFailed`] of `err`. */
-  const failed = useCallback(
-    (err: unknown): void => sayFailed(writeErrorMessage(err, t)),
-    [sayFailed, t],
-  );
-
-  // Close + snooze when the user has cleared everything mid-session. The
-  // defensive empty-on-open (checker + modal raced) closes WITHOUT snoozing —
-  // there's no reason to suppress a real future trigger. Both wait for the
-  // initial fetch + the settings so a transient empty state can't close us.
-  // Reminders keep the modal up — whether the review opened that way or the
-  // user just cleared the last actionable row. The day's fire marker is written
-  // BEFORE the modal opens, so closing here is FINAL for today: auto-dismissing
-  // on the last "done" tap would silently eat reminders the user never read.
-  // It falls through to the reminders-only state instead (announced below).
-  const settled = settingsRead && readSinceOpening;
-  useEffect(() => {
-    if (!visible || !settled || shown) return;
-    const timer = setTimeout(() => setShowLate(true), SHOW_LATE_MS);
-    return () => clearTimeout(timer);
-  }, [visible, settled, shown]);
-  // The opening's sentence, once said or queued (`openingSaid`).
-  const openingSaid = useRef(false);
-  useEffect(() => {
-    if (!visible || !settled) return;
-    if (totalRemaining > 0) return;
-    if (hasReminders) return;
-    // The pass's sentence first, in the same announcement, where the review
-    // closes before it said it.
-    const opening = leadOnClose();
-    const withLead = (said: string) => (opening != null ? `${opening} ${said}` : said);
-    // The action before failed — in part, as its re-read shows: its sentence
-    // stays on screen with Close.
-    const { said: done, failed: failedLast } = allHandled();
-    if (failedLast) {
-      setNotice(withLead(done));
-      return;
-    }
-    if (resolvedIds.size > 0) {
-      announce(withLead(done));
-      void snoozeDayStartReview(4);
-      // Re-plan the pre-scheduled day-start notifications so none fires into
-      // the fresh snooze window (the scheduler reads the snooze end).
-      refreshRemindersSoon();
-    } else if (requested) {
-      // Asked for by a tap, and everything was handled earlier today.
-      announce(withLead(done));
-    } else if (opening != null) {
-      announce(opening);
-    }
-    onClose();
-  }, [
-    visible,
-    settled,
-    totalRemaining,
-    resolvedIds.size,
-    hasReminders,
-    requested,
-    announce,
-    leadOnClose,
-    allHandled,
-    onClose,
-  ]);
-
-  // Speak the switch INTO the reminders-only state: the intro copy and the
-  // footer button's identity both change, and VoiceOver doesn't re-read an
-  // element whose label changed under it. After the opening, the user cleared
-  // the last actionable row ("all handled"), or a later read took the rows
-  // away (the new hint). The opening's sentence waits for the review to have
-  // read since it opened and to be on screen: the pass's (`lead`) first, with
-  // the hint of a review of reminders only in the same announcement, queued
-  // behind the title's read-out. Said earlier, on the cached rows, the hint
-  // the fresh read brings would follow as a second announcement and cut the
-  // first off.
-  const wasRemindersOnly = useRef(false);
-  useEffect(() => {
-    if (!visible) {
-      wasRemindersOnly.current = false;
-      openingSaid.current = false;
-      pendingLead.current = null;
-      dropOpening.current();
-      return;
-    }
-    // What the switch into reminders only says: the user handled the last
-    // rows, "all handled" behind what the last action said; a read took them
-    // away, the new hint.
-    const remindersOnlySaid = () => {
-      const { said, failed: failedLast } = allHandled();
-      return failedLast || resolvedIds.size > 0
-        ? said
-        : t('dialogs.dayStartReview.hintRemindersOnly');
-    };
-    if (!openingSaid.current) {
-      if (!settled || !(shown || showLate)) return;
-      openingSaid.current = true;
-      wasRemindersOnly.current = remindersOnly;
-      const lead = takeLead();
-      const said = [lead, remindersOnly ? remindersOnlySaid() : null]
-        .filter((part): part is string => part != null)
-        .join(' ');
-      pendingLead.current = lead;
-      const drop = sayAfterFocusMoveEverywhere(said);
-      const spoken = setTimeout(() => {
-        pendingLead.current = null;
-      }, FOCUS_SAY_DELAY_MS);
-      dropOpening.current = () => {
-        drop();
-        clearTimeout(spoken);
-      };
-      return;
-    }
-    // The reminders keep the review up.
-    if (remindersOnly && !wasRemindersOnly.current) announce(remindersOnlySaid());
-    wasRemindersOnly.current = remindersOnly;
-  }, [
-    visible,
-    remindersOnly,
-    settled,
-    shown,
-    showLate,
-    resolvedIds.size,
-    announce,
-    takeLead,
-    allHandled,
+  const [shown, setShown] = useState(NOT_READ);
+  const surface: ReviewSurface = {
     t,
-  ]);
-
-  // ── Deadline-section actions ────────────────────────────────────────────────
-
-  const markCompleted = useCallback(
-    async (task: Task): Promise<void> => {
-      setBusy(true);
-      queueFocusAfter([task]);
-      try {
-        const { said, stands } = await press(task, 'completed');
-        // Done although a task above or below did not follow: it is answered.
-        if (stands !== 'nothing') setResolvedIds((s) => new Set(s).add(task.id));
-        (stands === 'whole' ? sayDone : sayFailed)(said);
-        invalidateData();
-      } finally {
-        setBusy(false);
-      }
-    },
-    [press, sayDone, sayFailed, invalidateData, queueFocusAfter],
-  );
-
-  /**
-   * Move a lapsed deadline to today, keeping the time of day.
-   *
-   * The section's only other way out of an overdue deadline was Backlog, which
-   * clears the deadline AND the scheduling — everything, when the answer is
-   * usually "it is still due, just not yesterday".
-   *
-   * The TIME is kept on purpose: a deadline of 14:00 that slipped is still a
-   * 14:00 deadline, and dropping it to "sometime today" would quietly discard
-   * what the user wrote.
-   *
-   * The PLAN moves only when it is also in the past — see `movedToToday` for
-   * why leaving it behind stranded the task in the list's overdue group with
-   * no way left to answer for it. The announcement says so when it happens:
-   * one press changing two dates has to be audible.
-   *
-   * One task, no cascade over subtasks, matching `backToBacklog` right beside
-   * it. Twin of the desktop dialog's action of the same name.
-   */
-  const deadlineToToday = useCallback(
-    async (task: Task): Promise<void> => {
-      setBusy(true);
-      queueFocusAfter([task]);
-      try {
-        const moved = movedToToday(task);
-        const planMoved = moved.scheduled_date !== task.scheduled_date;
-        const saved = await updateTask(moved, { before: task });
-        const said = t(
-          planMoved
-            ? 'dialogs.dayStartReview.deadlines.announceDeadlineAndPlanToday'
-            : 'dialogs.dayStartReview.deadlines.announceDeadlineToday',
-          { title: task.title },
-        );
-        const sentence = await withWaiting(said, [saved], t);
-        setResolvedIds((s) => new Set(s).add(task.id));
-        sayDone(sentence);
-        invalidateData();
-      } catch (err) {
-        failed(err);
-      } finally {
-        setBusy(false);
-      }
-    },
-    [sayDone, failed, invalidateData, queueFocusAfter, t],
-  );
-
-  const backToBacklog = useCallback(
-    async (task: Task): Promise<void> => {
-      setBusy(true);
-      queueFocusAfter([task]);
-      try {
-        const saved = await updateTask(
-          {
-            ...task,
-            scheduled_date: null,
-            scheduled_time: null,
-            deadline_date: null,
-            deadline_time: null,
-            status: 'open',
-            completed_at: null,
-          },
-          { before: task },
-        );
-        const said = t('dialogs.dayStartReview.deadlines.announceBackToBacklog', {
-          title: task.title,
-        });
-        const sentence = await withWaiting(said, [saved], t);
-        setResolvedIds((s) => new Set(s).add(task.id));
-        sayDone(sentence);
-        invalidateData();
-      } catch (err) {
-        failed(err);
-      } finally {
-        setBusy(false);
-      }
-    },
-    [sayDone, failed, invalidateData, queueFocusAfter, t],
-  );
-
-  /** What a batch says and which rows it takes away: `sentence` once every
-   *  write went through, else what failed, with how many wait either way. */
-  const sayBatch = useCallback(
-    async (landed: Task[], saved: Task[], failure: unknown, sentence: string): Promise<void> => {
-      const said = failure === null ? sentence : writeErrorMessage(failure, t);
-      const full = await withWaiting(said, saved, t, { many: true });
-      setResolvedIds((s) => {
-        const next = new Set(s);
-        landed.forEach((task) => next.add(task.id));
-        return next;
-      });
-      if (failure !== null) {
-        sayFailed(full);
+    actions,
+    show: setShown,
+    say(words) {
+      if (!visible) {
+        AccessibilityInfo.announceForAccessibility(words);
         return;
       }
-      sayDone(full);
-      invalidateData();
+      unsaid.current = [unsaid.current, words].filter((part) => part !== '').join(' ');
+      speakSoon();
     },
-    [sayDone, invalidateData, sayFailed, t],
+    close() {
+      const words = takeUnsaid();
+      if (words !== '') AccessibilityInfo.announceForAccessibility(words);
+      onClose();
+    },
+    changed: invalidateData,
+  };
+  const surfaceNow = useRef(surface);
+  useLayoutEffect(() => {
+    surfaceNow.current = surface;
+  });
+  const [review] = useState(() =>
+    openReview({ lead, opensOnHint: false }, () => surfaceNow.current),
   );
+  useEffect(() => {
+    if (visible) void review.read();
+  }, [visible, review, dataVersion, settings]);
+  useEffect(() => {
+    if (visible) return () => review.leave();
+  }, [visible, review]);
+  const { left, notice, isBusy } = shown;
 
-  const completeAllOverdue = useCallback(async () => {
-    if (remainingOverdue.length === 0) return;
-    setBusy(true);
-    queueFocusAfter(remainingOverdue);
-    try {
-      const now = new Date().toISOString();
-      // Bulk = a plain status flip (no cascade) — mirrors the desktop's
-      // completeAllOverdue, which intentionally skips the per-row cascade here.
-      // One write after the other. What landed leaves the review.
-      const { landed, saved, failure } = await writeAll(
-        'batch',
-        remainingOverdue,
-        (task) =>
-          updateTask(
-            {
-              ...task,
-              status: 'completed',
-              completed_at: task.completed_at ?? now,
-            },
-            { before: task },
-          ),
-      );
-      await sayBatch(
-        landed,
-        saved,
-        failure,
-        t('dialogs.dayStartReview.deadlines.announceAllCompleted', {
-          count: remainingOverdue.length,
-        }),
-      );
-    } finally {
-      setBusy(false);
+  // A row that goes takes the focus along: it moves on to the next one, or to the title. After
+  // a failure the row stays, but what the provider holds may take it away a moment later.
+  const rowTitles = useRef(new Map<string, TextInstance | null>());
+  const acted = useRef<{ keys: string[]; until: number | null } | null>(null);
+  useEffect(() => {
+    const on = acted.current;
+    if (on === null || left === null || isBusy) return;
+    const keys = [...left.overdue, ...left.slipped].map(({ task }) => lastingKey(task));
+    if (on.keys.some((key) => keys.includes(key))) {
+      on.until ??= Date.now() + FAILED_WRITE_WATCH_MS;
+      return;
     }
-  }, [queueFocusAfter, remainingOverdue, sayBatch, t]);
+    acted.current = null;
+    if (on.until !== null && Date.now() >= on.until) return;
+    focusOn(keys.length > 0 ? rowTitles.current.get(keys[0]) : titleRef.current);
+  }, [left, isBusy]);
 
-  // ── Carry-over section actions ──────────────────────────────────────────────
-
-  /** Apply a date patch to a root and, when its list cascades, its actionable
-   *  descendants too. The three date buttons funnel through here; Done goes via
-   *  the shared status path so the status cascade stays centralised. */
-  const applyDateAction = useCallback(
-    async (root: Task, newDate: string | null, announcementKey: string): Promise<void> => {
-      setBusy(true);
-      const followers = cascadeFor(root.list_id) ? actionableDescendants(root.id, tasks) : [];
-      const targets: Task[] = [root, ...followers];
-      const ids = targets.map((task) => task.id);
-      const saved: Task[] = [];
-      queueFocusAfter(targets, [root]);
-      try {
-        // Sequential so a first-row failure surfaces without a half-applied family.
-        let advanced = false;
-        for (const target of targets) {
-          // What the SOURCE can actually do with "move this one to that day".
-          // iOS Reminders keeps the due date as the series anchor, so writing an
-          // arbitrary day to a repeating reminder simply does not stick — and it
-          // used to not stick SILENTLY: this dialog said "moved to today", the
-          // reminder kept its old date, and today went on showing a read-only
-          // preview with no checkbox.
-          const move = occurrenceMoveTarget(
-            target,
-            newDate,
-            taskListById.get(target.list_id)?.task_capabilities
-              ?.reschedule_single_occurrence ?? true,
-          );
-          if (move.advanced) advanced = true;
-          const write = () =>
-            updateTask(
-              { ...target, scheduled_date: move.date },
-              { before: target },
-            );
-          // Once the row itself moved, a subtask's failure never reads as
-          // "nothing was changed" (decision 277). Mirrors the desktop.
-          saved.push(
-            await (target === root ? write() : writeAfterLanded('subtasks', write)),
-          );
-        }
-        // Says what HAPPENED, not what was asked for. Advancing a series is not
-        // the day that was tapped, and announcing the tap would be the same lie
-        // in a politer form.
-        const base = advanced
-          ? t('dialogs.dayStartReview.carryOver.announceAdvancedSeries')
-          : t(announcementKey, { title: root.title });
-        const sentence = await withWaiting(
-          followers.length > 0
-            ? `${base} ${t('views.tasks.cascadeSuffix', { count: followers.length })}`
-            : base,
-          saved,
-          t,
-        );
-        setResolvedIds((s) => {
-          const next = new Set(s);
-          ids.forEach((id) => next.add(id));
-          return next;
-        });
-        sayDone(sentence);
-        invalidateData();
-      } catch (err) {
-        // The row itself may wait, though a subtask's save was turned away.
-        sayFailed(await withWaiting(writeErrorMessage(err, t), saved, t, { many: true }));
-      } finally {
-        setBusy(false);
-      }
-    },
-    [
-      cascadeFor,
-      invalidateData,
-      queueFocusAfter,
-      sayDone,
-      sayFailed,
-      t,
-      taskListById,
-      tasks,
-    ],
-  );
-
-  const carryToToday = useCallback(
-    (task: Task) =>
-      applyDateAction(task, todayIsoKey(), 'dialogs.dayStartReview.carryOver.announceToday'),
-    [applyDateAction],
-  );
-  const carryToTomorrow = useCallback(
-    (task: Task) =>
-      applyDateAction(task, tomorrowIsoKey(), 'dialogs.dayStartReview.carryOver.announceTomorrow'),
-    [applyDateAction],
-  );
-  const sendToBacklog = useCallback(
-    (task: Task) =>
-      applyDateAction(task, null, 'dialogs.dayStartReview.carryOver.announceBacklog'),
-    [applyDateAction],
-  );
-
-  /** Every visible carry-over row plus, when its list cascades, its actionable
-   *  descendants — the bulk target set. The Map dedups overlapping branches. */
-  const collectBulkCarryTargets = useCallback((): Task[] => {
-    // One question for every coupled row, not one per row across the bridge.
-    const coupled = remainingSlipped.filter((row) => cascadeFor(row.list_id));
-    // Only subtasks that are mine or nobody's come along.
-    const below = actionableDescendantsOf(
-      coupled.map((row) => row.id),
-      tasks,
-      meFor,
-    );
-    const belowRow = new Map<Task, Task[]>(coupled.map((row, i) => [row, below[i]]));
-    const collected = new Map<string, Task>();
-    for (const row of remainingSlipped) {
-      collected.set(row.id, row);
-      for (const desc of belowRow.get(row) ?? []) {
-        collected.set(desc.id, desc);
-      }
-    }
-    return [...collected.values()];
-  }, [cascadeFor, meFor, remainingSlipped, tasks]);
-
-  const bulkCarry = useCallback(
-    async (newDate: string | null, announcementKey: string) => {
-      if (remainingSlipped.length === 0) return;
-      setBusy(true);
-      const targets = collectBulkCarryTargets();
-      queueFocusAfter(targets);
-      try {
-        const { landed, saved, failure } = await writeAll(
-          'batch',
-          targets,
-          (task) =>
-            updateTask({ ...task, scheduled_date: newDate }, { before: task }),
-        );
-        await sayBatch(
-          landed,
-          saved,
-          failure,
-          t(announcementKey, { count: remainingSlipped.length }),
-        );
-      } finally {
-        setBusy(false);
-      }
-    },
-    [collectBulkCarryTargets, queueFocusAfter, remainingSlipped, sayBatch, t],
-  );
-
-  const allCarryToToday = useCallback(
-    () => bulkCarry(todayIsoKey(), 'dialogs.dayStartReview.carryOver.announceAllToday'),
-    [bulkCarry],
-  );
-  const allCarryToBacklog = useCallback(
-    () => bulkCarry(null, 'dialogs.dayStartReview.carryOver.announceAllBacklog'),
-    [bulkCarry],
-  );
-
-  // ── Delete ───────────────────────────────────────────────────────────────────
-  const deleteTaskAction = useCallback(
-    async (task: Task) => {
-      const asker = begin();
-      if (asker === null) return;
-      setBusy(true);
-      const told = await remove(task, asker);
-      if (told !== null) {
-        queueFocusAfter([task]);
-        // Gone, or on to its next turn: either way it leaves today's review.
-        const gone = told.stands !== 'nothing';
-        if (gone) setResolvedIds((s) => new Set(s).add(task.id));
-        (gone ? sayDone : sayFailed)(told.said);
-        invalidateData();
-      }
-      setBusy(false);
-    },
-    [begin, remove, sayDone, sayFailed, invalidateData, queueFocusAfter],
-  );
-
-  // ── Snooze ───────────────────────────────────────────────────────────────────
-
-  const snoozeLater = useCallback(() => {
-    // The pass's sentence first, in the same announcement, where the opening
-    // has not said it.
-    const opening = leadOnClose();
-    // Reachable as the hardware-back handler even while the settings are
-    // still being read (the visible "Remind me later" button only renders once
-    // loaded). Don't burn a 4-hour snooze before the user saw a single row —
-    // the day is already marked reviewed, so a plain close suffices.
-    if (settingsRead) {
-      void snoozeDayStartReview(4);
-      const snoozed = t('dialogs.dayStartReview.snoozed');
-      announce(opening != null ? `${opening} ${snoozed}` : snoozed);
-      // Re-plan the pre-scheduled day-start notifications so none fires into
-      // the fresh snooze window (the scheduler reads the snooze end).
-      refreshRemindersSoon();
-    } else if (opening != null) {
-      announce(opening);
-    }
+  // The review overlays the navigator: it closes first, or the editor would come up behind it.
+  // In the stack of the tasks, whatever tab is open, and as a screen of its own: one that is
+  // open already would lose what was typed. It says what the review had still to say.
+  const openTask = (task: Task) => {
+    const words = takeUnsaid();
     onClose();
-  }, [announce, leadOnClose, onClose, settingsRead, t]);
-  // Reminders only, read and put away: the pass's sentence, where the
-  // opening has not said it.
-  const acknowledge = useCallback(() => {
-    const opening = leadOnClose();
-    if (opening != null) announce(opening);
-    onClose();
-  }, [announce, leadOnClose, onClose]);
-
-  // ── Render helpers ────────────────────────────────────────────────────────────
-
-  const dateMeta = (task: Task, kind: 'deadline' | 'carryOver'): string | null => {
-    const iso = kind === 'deadline' ? task.deadline_date : task.scheduled_date;
-    if (!iso) return null;
-    return t(
-      kind === 'deadline'
-        ? 'dialogs.dayStartReview.deadlines.dateLabel'
-        : 'dialogs.dayStartReview.carryOver.dateLabel',
-      { date: formatDate(iso) },
-    );
+    navigateNested('TasksTab', 'TaskEditor', {
+      taskId: task.id,
+      listId: task.list_id,
+      tapToken: newTapToken(),
+      ...(words === '' ? {} : { say: words }),
+    });
   };
 
-  const rowLabel = (task: Task, meta: string | null): string => {
-    const base = `${task.title}${prioritySuffix(tr, task.priority, priorityScale)}`;
-    return (meta ? `${base}, ${meta}` : base) + pendingSuffix(tr, task);
-  };
+  const isDecided = left !== null && left.holds !== 'decisions';
+  const leaves = isDecided || left === null ? review.acknowledge : () => void review.putOff();
+  const title = t('dialogs.dayStartReview.title');
 
-  const renderRow = (
-    task: Task,
-    kind: 'deadline' | 'carryOver',
-    actions: { label: string; primary?: boolean; destructive?: boolean; onPress: () => void }[],
-  ) => {
-    const meta = dateMeta(task, kind);
-    const marker = priorityMarker(task.priority, priorityScale);
+  if (notice !== null) {
     return (
-      <View key={lastingKey(task)} style={styles.row}>
+      <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+        <View style={[styles.screen, { paddingTop: insets.top + 12 }]}>
+          <Text accessibilityRole="header" style={styles.title}>
+            {title}
+          </Text>
+          <CloseOnlyNotice title={title} sentence={notice} onClose={onClose} />
+        </View>
+      </Modal>
+    );
+  }
+
+  function button<T>(
+    { label, act }: ReviewButton<T>,
+    on: T,
+    rows: ReviewRow[],
+    look: { button: StyleProp<ViewStyle>; text: StyleProp<TextStyle> },
+  ) {
+    return (
+      <Pressable
+        key={label}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ disabled: isBusy }}
+        disabled={isBusy}
+        onPress={() => {
+          acted.current = { keys: rows.map(({ task }) => lastingKey(task)), until: null };
+          void review.act(() => act(on));
+        }}
+        style={({ pressed }) => [
+          look.button,
+          pressed && !isBusy && styles.actionPressed,
+          isBusy && styles.actionDisabled,
+        ]}
+      >
+        <Text style={look.text} importantForAccessibility="no">
+          {label}
+        </Text>
+      </Pressable>
+    );
+  }
+
+  const looks = {
+    primary: {
+      button: [styles.actionButton, styles.actionPrimary],
+      text: [styles.actionText, styles.actionTextPrimary],
+    },
+    danger: {
+      button: [styles.actionButton, styles.actionDestructive],
+      text: [styles.actionText, styles.actionTextDestructive],
+    },
+    plain: {
+      button: [styles.actionButton, styles.actionGhost],
+      text: [styles.actionText, styles.actionTextGhost],
+    },
+    all: { button: [styles.bulkButton, styles.bulkButtonFlex], text: styles.bulkText },
+  };
+
+  const rowView = (row: ReviewRow, each: ReviewSection['each']) => {
+    const { task, why } = row;
+    const { priority } = task;
+    const marker = priorityMarker(priority, priorityScale);
+    const key = lastingKey(task);
+    return (
+      <View key={key} style={styles.row}>
         <Text
           ref={(node) => {
-            rowTags.current[lastingKey(task)] = node ? (findNodeHandle(node) ?? null) : null;
+            rowTitles.current.set(key, node);
           }}
           accessible
           accessibilityRole="text"
-          accessibilityLabel={rowLabel(task, meta)}
+          accessibilityLabel={rowSaid(
+            row,
+            t,
+            language,
+            prioritySuffix(t, priority, priorityScale),
+          )}
           style={styles.rowTitle}
         >
           <PendingGlyph item={task} />
@@ -979,300 +267,136 @@ export default function DayStartReviewModal({
             </Text>
           ) : null}
         </Text>
-        {meta != null && (
-          <Text style={styles.rowMeta} aria-hidden>
-            {meta}
-          </Text>
-        )}
+        <Text style={styles.rowMeta} aria-hidden>
+          {say(why, t, language)}
+        </Text>
         <View style={styles.rowActions}>
-          {actions.map((action) => (
-            <Pressable
-              key={action.label}
-              accessibilityRole="button"
-              accessibilityLabel={action.label}
-              accessibilityState={{ disabled: busy }}
-              disabled={busy}
-              onPress={action.onPress}
-              style={({ pressed }) => [
-                styles.actionButton,
-                action.primary
-                  ? styles.actionPrimary
-                  : action.destructive
-                    ? styles.actionDestructive
-                    : styles.actionGhost,
-                pressed && !busy && styles.actionPressed,
-                busy && styles.actionDisabled,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.actionText,
-                  action.primary
-                    ? styles.actionTextPrimary
-                    : action.destructive
-                      ? styles.actionTextDestructive
-                      : styles.actionTextGhost,
-                ]}
-                importantForAccessibility="no"
-              >
-                {action.label}
-              </Text>
-            </Pressable>
-          ))}
+          {each.map((does) => button(does, task, [row], looks[does.look ?? 'plain']))}
         </View>
       </View>
     );
   };
 
-  if (notice != null) {
-    const closeNotice = () => {
-      setNotice(null);
-      void snoozeDayStartReview(4);
-      refreshRemindersSoon();
-      onClose();
-    };
-    return (
-      <Modal visible={visible} animationType="slide" onRequestClose={closeNotice}>
-        <View style={[styles.screen, { paddingTop: insets.top + 12 }]}>
-          <Text accessibilityRole="header" style={styles.title}>
-            {t('dialogs.dayStartReview.title')}
-          </Text>
-          <CloseOnlyNotice
-            title={t('dialogs.dayStartReview.title')}
-            sentence={notice}
-            onClose={closeNotice}
-          />
+  const sectionView = (shows: ReviewSection | null) =>
+    shows && (
+      <View style={styles.section}>
+        <Text accessibilityRole="header" style={styles.sectionHeading}>
+          {shows.heading}
+        </Text>
+        {shows.rows.map((row) => rowView(row, shows.each))}
+        <View style={styles.bulkRow}>
+          {shows.all.map((does) =>
+            button(
+              does,
+              shows.rows.map(({ task }) => task),
+              shows.rows,
+              looks.all,
+            ),
+          )}
         </View>
-      </Modal>
+      </View>
     );
-  }
+
+  const remindersView = (reminders: ReviewReminders[]) =>
+    reminders.length > 0 && (
+      <View style={styles.section}>
+        <Text accessibilityRole="header" style={styles.sectionHeading}>
+          {t('dialogs.dayStartReview.reminders.heading')}
+        </Text>
+        {reminders.map(({ summary, rows }) => {
+          const words = say(summary, t, language);
+          return (
+            <View key={words} style={styles.reminderGroup}>
+              <Text style={styles.reminderSummary}>{words}</Text>
+              {rows.map((row) => (
+                <Pressable
+                  key={lastingKey(row.task)}
+                  accessibilityRole="button"
+                  accessibilityLabel={rowSaid(row, t, language)}
+                  onPress={() => openTask(row.task)}
+                  style={({ pressed }) => [styles.reminderRow, pressed && styles.actionPressed]}
+                >
+                  <Text style={styles.reminderTaskTitle} importantForAccessibility="no">
+                    <PendingGlyph item={row.task} />
+                    {row.task.title}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          );
+        })}
+      </View>
+    );
+
+  const listView = () => {
+    if (left === null) {
+      return (
+        <View
+          style={styles.center}
+          accessible
+          accessibilityRole="text"
+          accessibilityLabel={t('mobile.loadingLabel')}
+        >
+          <ActivityIndicator />
+          <Text style={styles.muted}>{t('mobile.loading')}</Text>
+        </View>
+      );
+    }
+    const { deadlines, carryOver } = reviewSections(left, t, actions, taskActions.begin);
+    const leave = t(
+      isDecided ? 'dialogs.dayStartReview.acknowledge' : 'dialogs.dayStartReview.snooze',
+    );
+    return (
+      <ScrollView
+        contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 24 }]}
+        keyboardShouldPersistTaps="handled"
+      >
+        {remindersView(left.reminders)}
+        {sectionView(deadlines)}
+        {sectionView(carryOver)}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={leave}
+          onPress={leaves}
+          style={({ pressed }) => [
+            styles.snoozeButton,
+            isDecided && styles.acknowledgeButton,
+            pressed && styles.actionPressed,
+          ]}
+        >
+          <Text
+            style={[styles.snoozeText, isDecided && styles.acknowledgeText]}
+            importantForAccessibility="no"
+          >
+            {leave}
+          </Text>
+        </Pressable>
+      </ScrollView>
+    );
+  };
 
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      onRequestClose={remindersOnly ? acknowledge : snoozeLater}
-      onShow={onShown}
-    >
+    <Modal visible={visible} animationType="slide" onRequestClose={leaves} onShow={onShow}>
       <View style={[styles.screen, { paddingTop: insets.top + 12 }]}>
         <Text ref={titleRef} accessibilityRole="header" style={styles.title}>
-          {t('dialogs.dayStartReview.title')}
+          {title}
         </Text>
         <Text style={styles.hint}>
           {t(
-            remindersOnly
+            isDecided
               ? 'dialogs.dayStartReview.hintRemindersOnly'
               : 'dialogs.dayStartReview.hint',
           )}
         </Text>
-
-        {!settingsRead || (loading && totalRemaining === 0) ? (
-          <View
-            style={styles.center}
-            accessible
-            accessibilityRole="text"
-            accessibilityLabel={t('mobile.loadingLabel')}
-          >
-            <ActivityIndicator />
-            <Text style={styles.muted}>{t('mobile.loading')}</Text>
-          </View>
-        ) : (
-          <ScrollView
-            contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 24 }]}
-            keyboardShouldPersistTaps="handled"
-          >
-            {hasReminders && (
-              <View style={styles.section}>
-                <Text accessibilityRole="header" style={styles.sectionHeading}>
-                  {t('dialogs.dayStartReview.reminders.heading')}
-                </Text>
-                {reminderGroups.map((group) =>
-                  group.tasks.length === 0 ? null : (
-                    <View key={group.key} style={styles.reminderGroup}>
-                      <Text style={styles.reminderSummary}>{group.summary}</Text>
-                      {group.tasks.map((task) => (
-                        <Pressable
-                          key={lastingKey(task)}
-                          accessibilityRole="button"
-                          accessibilityLabel={`${task.title}, ${group.why(task)}${pendingSuffix(tr, task)}`}
-                          onPress={() => openTaskEditor(task)}
-                          style={({ pressed }) => [
-                            styles.reminderRow,
-                            pressed && styles.actionPressed,
-                          ]}
-                        >
-                          <Text style={styles.reminderTaskTitle} importantForAccessibility="no">
-                            <PendingGlyph item={task} />
-                            {task.title}
-                          </Text>
-                        </Pressable>
-                      ))}
-                    </View>
-                  ),
-                )}
-              </View>
-            )}
-
-            {remainingOverdue.length > 0 && (
-              <View style={styles.section}>
-                <Text accessibilityRole="header" style={styles.sectionHeading}>
-                  {t('dialogs.dayStartReview.deadlines.heading', {
-                    count: remainingOverdue.length,
-                  })}
-                </Text>
-                {remainingOverdue.map((task) =>
-                  renderRow(task, 'deadline', [
-                    {
-                      label: t('dialogs.dayStartReview.deadlines.actions.done'),
-                      primary: true,
-                      onPress: () => void markCompleted(task),
-                    },
-                    {
-                      label: t('dialogs.dayStartReview.deadlines.actions.today'),
-                      onPress: () => void deadlineToToday(task),
-                    },
-                    {
-                      label: t('dialogs.dayStartReview.deadlines.actions.backlog'),
-                      onPress: () => void backToBacklog(task),
-                    },
-                    {
-                      label: t('dialogs.dayStartReview.delete'),
-                      destructive: true,
-                      onPress: () => void deleteTaskAction(task),
-                    },
-                  ]),
-                )}
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t('dialogs.dayStartReview.deadlines.bulk.allDone')}
-                  accessibilityState={{ disabled: busy }}
-                  disabled={busy}
-                  onPress={() => void completeAllOverdue()}
-                  style={({ pressed }) => [
-                    styles.bulkButton,
-                    pressed && !busy && styles.actionPressed,
-                    busy && styles.actionDisabled,
-                  ]}
-                >
-                  <Text style={styles.bulkText} importantForAccessibility="no">
-                    {t('dialogs.dayStartReview.deadlines.bulk.allDone')}
-                  </Text>
-                </Pressable>
-              </View>
-            )}
-
-            {remainingSlipped.length > 0 && (
-              <View style={styles.section}>
-                <Text accessibilityRole="header" style={styles.sectionHeading}>
-                  {t('dialogs.dayStartReview.carryOver.heading', {
-                    count: remainingSlipped.length,
-                  })}
-                </Text>
-                {remainingSlipped.map((task) =>
-                  renderRow(task, 'carryOver', [
-                    {
-                      label: t('dialogs.dayStartReview.carryOver.actions.today'),
-                      primary: true,
-                      onPress: () => void carryToToday(task),
-                    },
-                    {
-                      label: t('dialogs.dayStartReview.carryOver.actions.tomorrow'),
-                      onPress: () => void carryToTomorrow(task),
-                    },
-                    {
-                      label: t('dialogs.dayStartReview.carryOver.actions.backlog'),
-                      onPress: () => void sendToBacklog(task),
-                    },
-                    {
-                      label: t('dialogs.dayStartReview.carryOver.actions.done'),
-                      onPress: () => void markCompleted(task),
-                    },
-                    {
-                      label: t('dialogs.dayStartReview.delete'),
-                      destructive: true,
-                      onPress: () => void deleteTaskAction(task),
-                    },
-                  ]),
-                )}
-                <View style={styles.bulkRow}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t('dialogs.dayStartReview.carryOver.bulk.allToday')}
-                    accessibilityState={{ disabled: busy }}
-                    disabled={busy}
-                    onPress={() => void allCarryToToday()}
-                    style={({ pressed }) => [
-                      styles.bulkButton,
-                      styles.bulkButtonFlex,
-                      pressed && !busy && styles.actionPressed,
-                      busy && styles.actionDisabled,
-                    ]}
-                  >
-                    <Text style={styles.bulkText} importantForAccessibility="no">
-                      {t('dialogs.dayStartReview.carryOver.bulk.allToday')}
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t('dialogs.dayStartReview.carryOver.bulk.allBacklog')}
-                    accessibilityState={{ disabled: busy }}
-                    disabled={busy}
-                    onPress={() => void allCarryToBacklog()}
-                    style={({ pressed }) => [
-                      styles.bulkButton,
-                      styles.bulkButtonFlex,
-                      pressed && !busy && styles.actionPressed,
-                      busy && styles.actionDisabled,
-                    ]}
-                  >
-                    <Text style={styles.bulkText} importantForAccessibility="no">
-                      {t('dialogs.dayStartReview.carryOver.bulk.allBacklog')}
-                    </Text>
-                  </Pressable>
-                </View>
-              </View>
-            )}
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t(
-                remindersOnly
-                  ? 'dialogs.dayStartReview.acknowledge'
-                  : 'dialogs.dayStartReview.snooze',
-              )}
-              onPress={remindersOnly ? acknowledge : snoozeLater}
-              style={({ pressed }) => [
-                styles.snoozeButton,
-                remindersOnly && styles.acknowledgeButton,
-                pressed && styles.actionPressed,
-              ]}
-            >
-              <Text
-                style={[styles.snoozeText, remindersOnly && styles.acknowledgeText]}
-                importantForAccessibility="no"
-              >
-                {t(
-                  remindersOnly
-                    ? 'dialogs.dayStartReview.acknowledge'
-                    : 'dialogs.dayStartReview.snooze',
-                )}
-              </Text>
-            </Pressable>
-          </ScrollView>
-        )}
+        {listView()}
       </View>
     </Modal>
   );
 }
 
-/** Local `YYYY-MM-DD` for tomorrow — the "Tomorrow" carry-over target. */
-function tomorrowIsoKey(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+function focusOn(text: TextInstance | null | undefined) {
+  const tag = text == null ? null : findNodeHandle(text);
+  if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
 }
 
 const makeStyles = (c: ThemeColors) =>

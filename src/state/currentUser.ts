@@ -13,8 +13,8 @@ import { taskCurrentUser } from '../api/client';
 
 const memo = currentUserMemo(taskCurrentUser);
 
-/** Aperio's own read of the connected user for `listId`'s account (the views,
- *  the day start): memoized for the session; a waiting account with nothing
+/** Aperio's own read of the connected user for `listId`'s account (the
+ *  views): memoized for the session; a waiting account with nothing
  *  noted answers `null` without being asked (stage 1b-1b-5a). */
 export const currentUserForList = memo.forList;
 

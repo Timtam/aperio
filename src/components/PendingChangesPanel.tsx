@@ -19,11 +19,10 @@ import {
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
-import { getContacts, getEventById } from '../api/client';
+import { getContacts, getEventById, getTaskById } from '../api/client';
 import { useDialogState } from '../state/dialogStateContext';
 import { ConfirmDialog } from './ConfirmDialog';
 import { SettingsSelectorDetail } from './SettingsSelectorDetail';
-import { readTaskNow } from './silentTaskBatch';
 
 /** Module scope so the memos inside the shared selector stay stable. */
 const entryId = (entry: PendingEntry): string => entry.id;
@@ -188,7 +187,7 @@ export function PendingChangesPanel() {
       if (event) openEventDialog(event);
       return event != null;
     }
-    const task = await readTaskNow(item);
+    const task = await getTaskById(item.id, item.list_id);
     if (task) openTaskDialog(task);
     return task != null;
   };

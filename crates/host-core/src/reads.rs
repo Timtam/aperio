@@ -468,6 +468,20 @@ impl ReadHost<'_> {
         Ok(rows_or_logged_empty(rows, "tasks", list))
     }
 
+    /// One task: of Aperio's own by its id, of an account in its `list`, also by the name it
+    /// had before its provider gave it one.
+    pub async fn task(&self, id: &str, list: Option<&str>) -> cal_core::Result<Option<Task>> {
+        if let Some(task) = self.local.get_task_by_id(id)? {
+            return Ok(Some(task));
+        }
+        let Some(list) = list else {
+            return Ok(None);
+        };
+        let tasks = self.tasks(list).await?;
+        let goes_by = |task: &Task| task.id == id || task.was.as_deref() == Some(id);
+        Ok(tasks.into_iter().find(goes_by))
+    }
+
     /// Who you are in one task list, as far as it is known: a view does not wait for a
     /// provider. An account that was never asked is asked behind the answer, and the
     /// observer hears of the list again once it has said who you are.

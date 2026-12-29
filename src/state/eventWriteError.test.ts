@@ -10,13 +10,9 @@ import {
   eventWriteFailureReason,
   eventWriteLeftover,
   eventWriteRefusal,
-  failureOfWrites,
   landedOf,
   readFailureSentence,
-  LEFT_ALONE,
-  writeAll,
   writeErrorMessage,
-  refusedBesideMayStand,
   writeNeverLanded,
   writeFailureSentence,
   writeErrorOf,
@@ -603,8 +599,10 @@ describe('the shared rows, through both hosts and the core (stage 2-3d)', () => 
   });
 
   it('reads what a later request of a landed save leaves as the core does (277)', () => {
-    expect(outcome.after_landed.length).toBeGreaterThanOrEqual(27);
-    for (const row of outcome.after_landed) {
+    // Those of other items' writes only the core itself makes.
+    const rows = outcome.after_landed.filter((row) => !row.others);
+    expect(rows.length).toBeGreaterThanOrEqual(20);
+    for (const row of rows) {
       for (const err of carriers(row.code, row.wire)) {
         const after = afterLanded(err, row.step);
         expect(after.code, row.log).toBe('network');
@@ -664,10 +662,6 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
       expect(eventWriteLeftover(after), String(err)).not.toBeNull();
       expect(writeErrorMessage(after, t)).toBe(writeErrorMessage(err, t));
     }
-    // Another item's, under a surface's step for other items, is said under
-    // that step (round 2 of #309).
-    const others = phoneError(Facts.partlySaved('assignees', Facts.busy()));
-    expect(eventWriteLeftover(afterLanded(others, 'cascade'))?.step).toBe('cascade');
   });
 
   it('says a busy provider after a landed request as the partly-saved sentence', () => {
@@ -744,87 +738,11 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     );
   });
 
-  it("says another item's save left in part under this save's step, with its cause (round 2 of #309)", () => {
-    // A subtask's Todoist close lost its answer in the family's cascade: its
-    // `status` step would read as the edited task's own.
-    const child = coreError(Facts.partlySaved('status', Facts.plain('network', 'reset')));
-    expect(writeErrorOf(afterLanded(child, 'cascade'))).toEqual(
-      Facts.partlySaved('cascade', Facts.plain('network', 'reset')),
-    );
-    expect(writeErrorMessage(afterLanded(child, 'cascade'), t)).toBe(
-      'Die Änderung ist nur zum Teil gespeichert. Grund: die Verbindung zum Anbieter ist gescheitert ' +
-        '(reset). Prüfe, was angekommen ist.',
-    );
-    // A moved subtask whose own parent link met a busy provider: the subtasks,
-    // never "the parent task".
-    expect(
-      writeErrorOf(afterLanded(coreError(Facts.partlySaved('parent', Facts.busy())), 'subtasks')),
-    ).toEqual(Facts.partlySaved('subtasks', Facts.busy()));
-    // A later step of the same item keeps the leftover's own step, as the
-    // core does; a series that may stand is never re-stepped.
+  it('keeps what an earlier step left', () => {
     const members = Facts.partlySaved('members', Facts.busy());
     expect(writeErrorOf(afterLanded(coreError(members), 'photo'))).toEqual(members);
     const mayStand = Facts.createdMayStand('time');
     expect(writeErrorOf(afterLanded(coreError(mayStand), 'subtasks'))).toEqual(mayStand);
-  });
-
-  it("says another task's save left in part under the day-start review's step (round 3 of #309)", () => {
-    // "All to today" over several Vikunja tasks: one task's date landed, its
-    // people met a busy provider. The bulk move touched no people.
-    const other = coreError(Facts.partlySaved('assignees', Facts.busy()));
-    for (const step of ['batch', 'undo']) {
-      expect(writeErrorOf(afterLanded(other, step)), step).toEqual(
-        Facts.partlySaved(step, Facts.busy()),
-      );
-      expect(writeErrorMessage(afterLanded(other, step), t), step).not.toMatch(/Personen/);
-    }
-  });
-
-  it('reads several writes of which none landed and one may have as that one, never "partly saved" (#309)', () => {
-    // A single check-off whose answer was lost: nothing surely stands.
-    const lost = coreError(Facts.plain('network', 'connection reset'));
-    const refused = coreError(Facts.plain('forbidden', 'no access'));
-    const busy = coreError(Facts.busy());
-    expect(failureOfWrites('cascade', [lost], false)).toBe(lost);
-    // The checked task's own answer was lost: that alone, whatever a
-    // relative said (round 1).
-    expect(failureOfWrites('cascade', [lost, refused], false)).toBe(lost);
-    expect(failureOfWrites('cascade', [lost, busy], false)).toBe(lost);
-    // The checked task was turned down beside a relative that may have
-    // taken the status: both (TODO B14, from round 2).
-    const both = failureOfWrites('cascade', [refused, lost], false);
-    expect(refusedBesideMayStand(both)).toEqual({ step: 'cascade', refused, mayStand: lost });
-    expect(writeNeverLanded(both)).toBe(false);
-    expect(eventWriteLeftover(both)).toBeNull();
-    // A busy first failure beside one that may have landed stays partly
-    // saved, as 277 decided: never "nothing was changed".
-    expect(writeErrorOf(failureOfWrites('cascade', [busy, lost], false))).toEqual(
-      Facts.partlySaved('cascade', Facts.busy()),
-    );
-    // Every write certainly changed nothing: the first as itself.
-    expect(failureOfWrites('cascade', [refused], false)).toBe(refused);
-    expect(failureOfWrites('cascade', [busy, refused], false)).toBe(busy);
-    // A relative's save made in part beside a refused root: something of
-    // the family stands, said under this step, never as the root's people
-    // (round 3 of #309).
-    const relative = coreError(Facts.partlySaved('assignees', Facts.busy()));
-    expect(writeErrorOf(failureOfWrites('cascade', [refused, relative], false))).toEqual(
-      Facts.partlySaved('cascade', Facts.busy()),
-    );
-    expect(writeErrorMessage(failureOfWrites('batch', [refused, relative], false), t)).not.toMatch(
-      /Personen/,
-    );
-    // A series that may stand is never re-stepped.
-    const mayStand = coreError(Facts.createdMayStand('time'));
-    expect(writeErrorOf(failureOfWrites('cascade', [refused, mayStand], false))).toEqual(
-      Facts.createdMayStand('time'),
-    );
-    // Another write landed: the change stands in part.
-    expect(eventWriteLeftover(failureOfWrites('cascade', [lost], true))).toMatchObject({
-      leftover: 'partly-saved',
-      step: 'cascade',
-      cause: { class: 'network', detail: 'connection reset' },
-    });
   });
 
   it('says a series taken back in words, with the cancellation where invitees were invited', () => {
@@ -1038,155 +956,6 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
       expect(i18n.exists(key, { lng: 'de' }), key).toBe(true);
       expect(i18n.exists(key, { lng: 'en' }), key).toBe(true);
       expect(de(key), key).not.toBe(en(key));
-    }
-  });
-});
-
-describe('the writes of one action (decision 277)', () => {
-  const busy = coreError(Facts.busy());
-  const lost = coreError(Facts.plain('network', 'connection reset'));
-  const run = (answers: unknown[]) => {
-    const sent: number[] = [];
-    let running = 0;
-    let overlapped = false;
-    const done = writeAll(
-      'cascade',
-      answers.map((_, i) => i),
-      async (i) => {
-        sent.push(i);
-        running += 1;
-        overlapped ||= running > 1;
-        // A macrotask, as a real request is: a next write started a few
-        // microtasks later would still overlap this one.
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        running -= 1;
-        if (answers[i] !== 'ok') throw answers[i];
-      },
-    );
-    return done.then((result) => ({ ...result, sent, overlapped }));
-  };
-
-  it('counts an item left alone as neither landed nor failed', async () => {
-    const { landed, failure } = await writeAll('undo', [0, 1], async (i) => {
-      if (i === 0) return LEFT_ALONE;
-      throw lost;
-    });
-    expect(landed).toEqual([]);
-    // Nothing landed beside the failure: never "partly saved".
-    expect(failure).toBe(lost);
-  });
-
-  it('writes one after the other, never side by side', async () => {
-    const { landed, failure, overlapped } = await run(['ok', 'ok', 'ok']);
-    expect(landed).toEqual([0, 1, 2]);
-    expect(failure).toBeNull();
-    expect(overlapped).toBe(false);
-  });
-
-  it('gives back what the writes that landed answered, in their order', async () => {
-    const { landed, saved } = await writeAll('batch', [0, 1, 2, 3], async (i) => {
-      if (i === 0) return LEFT_ALONE;
-      if (i === 1) throw lost;
-      return `saved ${i}`;
-    });
-    expect(landed).toEqual([2, 3]);
-    expect(saved).toEqual(['saved 2', 'saved 3']);
-  });
-
-  it('goes on after a busy provider, whose answer is the failure to say', async () => {
-    const { landed, failure, sent } = await run([busy, 'ok', 'ok']);
-    expect(sent).toEqual([0, 1, 2]);
-    expect(landed).toEqual([1, 2]);
-    // The busy provider is said, and that the rest is saved.
-    expect(writeNeverLanded(failure)).toBe(false);
-    expect(eventWriteLeftover(failure)).toMatchObject({
-      leftover: 'partly-saved',
-      cause: Facts.busy(),
-    });
-    expect((await run([busy])).failure).toBe(busy);
-  });
-
-  it('goes on after any other failure', async () => {
-    const { landed, sent } = await run([lost, 'ok']);
-    expect(sent).toEqual([0, 1]);
-    expect(landed).toEqual([1]);
-  });
-
-  it('never says nothing was changed while another write may have landed', async () => {
-    // The lost answer comes first and may stand.
-    const { landed, failure } = await run([lost, busy]);
-    expect(landed).toEqual([]);
-    expect(writeNeverLanded(failure)).toBe(false);
-    expect(eventWriteErrorMessage(failure, t)).not.toMatch(/Es wurde nichts geändert/);
-  });
-
-  it('keeps the first failure first', async () => {
-    const refused = coreError(Facts.plain('forbidden', 'no access'));
-    const { failure } = await run([refused, busy]);
-    expect(failure).toBe(refused);
-  });
-});
-
-describe('a refusal beside a write whose answer was lost (TODO B14, from round 2 of #309)', () => {
-  const refused = coreError(Facts.plain('forbidden', 'no access'));
-  const lost = coreError(Facts.plain('network', 'connection reset'));
-  const en = (key: string, values?: Record<string, unknown>): string =>
-    i18n.getFixedT('en')(key, values as never) as unknown as string;
-
-  it('names both, never "nothing was changed"', () => {
-    const family = failureOfWrites('cascade', [refused, lost], false);
-    expect(writeErrorMessage(family, t)).toBe(
-      'Diese Änderung ist nicht angekommen, denn der Anbieter erlaubt es nicht (no access). ' +
-        'Ob eine andere Aufgabe darüber oder darunter den neuen Status übernommen hat, ist unklar, ' +
-        'denn die Verbindung zum Anbieter ist gescheitert (connection reset). Prüfe, was angekommen ist.',
-    );
-    expect(writeErrorMessage(family, t)).toBe(eventWriteErrorMessage(family, t));
-    expect(writeErrorMessage(family, en)).toBe(
-      'This change did not get through, because the provider does not allow it (no access). ' +
-        'Whether another task above or below it took the new status is unclear, ' +
-        'because the connection to the provider failed (connection reset). Check what got through.',
-    );
-    // The day-start review's writes have no first task of their own: any
-    // refusal counts, in either order.
-    for (const failures of [[refused, lost], [lost, refused]]) {
-      const tasks = failureOfWrites('batch', failures, false);
-      expect(refusedBesideMayStand(tasks)?.step).toBe('batch');
-      expect(writeErrorMessage(tasks, t)).toBe(
-        'Bei einer der Aufgaben ist die Änderung nicht angekommen, denn der Anbieter erlaubt es nicht (no access). ' +
-          'Ob die Änderung bei einer anderen angekommen ist, ist unklar, ' +
-          'denn die Verbindung zum Anbieter ist gescheitert (connection reset). Prüfe, was angekommen ist.',
-      );
-    }
-    for (const said of [
-      writeErrorMessage(family, t),
-      writeErrorMessage(failureOfWrites('undo', [lost, refused], false), t),
-      writeErrorMessage(family, en),
-    ]) {
-      expect(said).not.toMatch(/nichts geändert|Nothing was changed/);
-    }
-  });
-
-  it('gives both as a reason for a frame of the caller\'s', () => {
-    expect(eventWriteFailureReason(failureOfWrites('undo', [refused, lost], false), t)).toBe(
-      'der Anbieter erlaubt es nicht (no access); ob ein anderer Teil angekommen ist, ist unklar, ' +
-        'denn die Verbindung zum Anbieter ist gescheitert (connection reset)',
-    );
-  });
-
-  it("reads a refusal by its object, not a host's text without a code", () => {
-    const phone = phoneError(Facts.refused('server-refused', '403'));
-    expect(refusedBesideMayStand(failureOfWrites('cascade', [phone, lost], false))).not.toBeNull();
-    // A host's own error without a code is no refusal, so the lost answer is
-    // said by itself.
-    const bare = new Error('no access');
-    expect(refusedBesideMayStand(failureOfWrites('cascade', [bare, lost], false))).toBeNull();
-  });
-
-  it('comes out of writeAll for the day-start review', async () => {
-    for (const answers of [[refused, lost], [lost, refused]]) {
-      const { landed, failure } = await writeAll('batch', [0, 1], (i) => Promise.reject(answers[i]));
-      expect(landed).toEqual([]);
-      expect(refusedBesideMayStand(failure)?.step).toBe('batch');
     }
   });
 });

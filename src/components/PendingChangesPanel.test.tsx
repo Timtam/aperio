@@ -18,13 +18,13 @@ import { words } from '../testing/removals';
  *  host's. */
 
 const host = vi.hoisted(() => ({
-  tasks: [] as unknown[],
+  task: null as unknown,
   contacts: [] as unknown[],
   event: null as unknown,
 }));
 vi.mock('../api/client', () => ({
-  getTaskById: () => Promise.resolve(null),
-  getTasks: () => Promise.resolve(host.tasks),
+  getTaskById: (id: string, list: string) =>
+    Promise.resolve(`${list}/${id}` === 'list-1/task-1' ? host.task : null),
   getContacts: () => Promise.resolve(host.contacts),
   getEventById: (id: string, calendar: string) =>
     Promise.resolve(`${calendar}/${id}` === 'cal-1/event-1' ? host.event : null),
@@ -57,7 +57,7 @@ beforeEach(() => {
   slow = Promise.resolve();
   reads = [];
   calls = [];
-  Object.assign(host, { tasks: [], contacts: [], event: null });
+  Object.assign(host, { task: null, contacts: [], event: null });
   for (const said of [announce, openContactDialog, openEventDialog, openTaskDialog]) {
     said.mockClear();
   }
@@ -282,7 +282,7 @@ describe('PendingChangesPanel', () => {
       expect.stringMatching(/^Aperio findet „Milch“ nicht\./),
     );
     const now = aTask({ title: 'Milch und Brot kaufen' });
-    host.tasks = [now];
+    host.task = now;
     await press('Aufgabe öffnen');
     expect(openTaskDialog).toHaveBeenCalledWith(now);
   });

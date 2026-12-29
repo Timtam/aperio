@@ -114,8 +114,6 @@ export type { SubtaskProgress } from './generated/SubtaskProgress';
 // The turns of a repeating task, `cal_core::task_occurrences`. The shell in
 // `shared/taskTurns.ts` speaks these.
 export type { NextOccurrenceInput } from './generated/NextOccurrenceInput';
-export type { MoveTargetInput } from './generated/MoveTargetInput';
-export type { MoveTarget } from './generated/MoveTarget';
 // The assignment rules, `cal_core::task_assignment`. The shell in
 // `shared/taskAssignment.ts` speaks these.
 export type { AssignmentCapabilities } from './generated/AssignmentCapabilities';
@@ -125,16 +123,8 @@ export type { ClampAssigneesInput } from './generated/ClampAssigneesInput';
 // `shared/signatures.ts` speaks these.
 export type { SignatureTextInput } from './generated/SignatureTextInput';
 export type { ApplySignatureInput } from './generated/ApplySignatureInput';
-// The day-start rules, `cal_core::day_start`. The shell in `shared/dayStart.ts`
-// speaks these.
-export type { DayStartTask } from './generated/DayStartTask';
-export type { DayStartIdentity } from './generated/DayStartIdentity';
-export type { DayStartReminderSettings } from './generated/DayStartReminderSettings';
-export type { DayStartMoved } from './generated/DayStartMoved';
-export type { DayStartReminderGroups } from './generated/DayStartReminderGroups';
-export type { CarryOverDefault } from './generated/CarryOverDefault';
-export type { DayStartListSettings } from './generated/DayStartListSettings';
 // What you set, `cal_core::settings`: read and changed through `shared/settings.ts`.
+export type { CarryOverDefault } from './generated/CarryOverDefault';
 export type { CheckoffMode } from './generated/CheckoffMode';
 export type { DayViewMode } from './generated/DayViewMode';
 export type { LanguageChoice } from './generated/LanguageChoice';

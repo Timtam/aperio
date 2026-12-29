@@ -1,461 +1,368 @@
-// The day-start rules — the shell around `cal_core::day_start`.
-//
-// Which tasks are overdue, which slipped, which get pinned to today, which are
-// reminded and in which group, how many days remain to a deadline, what "move
-// to today" does to a task's dates, and whether a day-start checker fires now:
-// that decision lives in the core now, and both surfaces ask it every morning —
-// the desktop checkers and review dialog, the mobile checks and modal, and the
-// mobile scheduler that asks about future days ahead of time. What stays here
-// is the shell: the clock (today's key and the local time — the core reads
-// none), building the question from what a caller holds (a user is its id; a
-// list's identity and coupling are asked once per list), and laying the
-// answer — positions — back over the caller's own task objects. No platform
-// deps: storage and timers live in the platform layer.
-//
-// Pinned by `crates/cal-core/tests/fixtures/dayStart.json`, measured from the
-// TypeScript this replaced; `dayStart.contract.test.ts` replays it through
-// this module (all but four sections, which have no shell here and only the
-// core reads), and the core's own contract test reads the same file.
+// The start of a day: what Aperio does with your tasks by itself, and the review of what is
+// left to decide (DESIGN.md §9.5). The core does it, says it, and knows on which days it did
+// (`host_core::day_start`); a frontend says when it may, and shows the review.
 
-import { coreRule } from './core';
-import { todayIsoKey } from './taskDay';
-import { isLeaving } from './taskSave';
-import type {
-  CarryOverDefault,
-  DayStartIdentity,
-  DayStartReminderSettings,
-  DayStartTask,
-  Task,
-  TaskUser,
-} from './types';
+import { acting, type Became } from './acting';
+import { notePersonFound } from './currentUserMemo';
+import { writeFailedSaid } from './errors';
+import { FAILED_WRITE_WATCH_MS } from './eventWriteError';
+import type { CarryBack } from './generated/CarryBack';
+import type { DayBegun } from './generated/DayBegun';
+import type { DayStartReview } from './generated/DayStartReview';
+import type { ReviewDecision } from './generated/ReviewDecision';
+import type { ReviewReminders } from './generated/ReviewReminders';
+import type { ReviewRow } from './generated/ReviewRow';
+import type { Stands } from './generated/Stands';
+import { hostCall } from './hostCall';
+import { localTimeZone } from './recurrence';
+import { pendingSuffix } from './pendingChanges';
+import { say } from './say';
+import type { Asker } from './steps';
+import type { TaskActions, TaskTold } from './taskActions';
+import type { Task } from './types';
 
-/** What the rules read of each task. A user is its id. */
-function wire(tasks: Task[]): DayStartTask[] {
-  return tasks.map((t) => ({
-    id: t.id,
-    list_id: t.list_id,
-    status: t.status,
-    parent_id: t.parent_id ?? null,
-    scheduled_date: t.scheduled_date ?? null,
-    scheduled_time: t.scheduled_time ?? null,
-    deadline_date: t.deadline_date ?? null,
-    deadline_reminder_days: t.deadline_reminder_days ?? null,
-    assignees: t.assignees.map((a) => a.id),
-    pending: t.pending ?? null,
-  }));
+export type { CarryBack, DayBegun, DayStartReview, ReviewReminders, ReviewRow };
+
+type Translate = (key: string, values?: Record<string, unknown>) => string;
+
+const here = () => ({ device: localTimeZone() });
+
+/** Whether the day is still to begin on this device. */
+export const isDayDue = (): Promise<boolean> => hostCall('day_start_due', here());
+
+/** Begin it, once the accounts were read: that may take a minute. `ringsAhead`: this device
+ *  rings for the days to come by itself. */
+export const beginDay = (ringsAhead: boolean): Promise<DayBegun> =>
+  hostCall('begin_day', { ...here(), rings_ahead: ringsAhead });
+
+export const readDayStartReview = (): Promise<DayStartReview> =>
+  hostCall('day_start_review', here());
+
+/** What is left of a review once some of its tasks were decided on. */
+export interface ReviewLeft {
+  overdue: ReviewRow[];
+  slipped: ReviewRow[];
+  reminders: ReviewReminders[];
+  /** Rows to decide on, only reminders, or nothing at all. */
+  holds: 'decisions' | 'reminders' | 'nothing';
 }
 
-/** The lists the tasks live in, each once, in first-seen order. */
-function listsOf(tasks: Task[]): string[] {
-  return [...new Set(tasks.map((t) => t.list_id))];
+/** `gone` are the ids of the tasks that were decided on. */
+function reviewLeft(review: DayStartReview, gone: ReadonlySet<string>): ReviewLeft {
+  const left = (rows: ReviewRow[]) => rows.filter(({ task }) => !gone.has(task.id));
+  const overdue = left(review.overdue);
+  const slipped = left(review.slipped);
+  const { reminders } = review;
+  const rest = reminders.length > 0 ? 'reminders' : 'nothing';
+  const holds = overdue.length + slipped.length > 0 ? 'decisions' : rest;
+  return { overdue, slipped, reminders, holds };
 }
 
-/** The account's own id per list; no `meFor`, no identities — nothing filtered. */
-function identities(
-  tasks: Task[],
-  meFor: ((listId: string) => TaskUser | null) | undefined,
-): DayStartIdentity[] {
-  if (!meFor) return [];
-  return listsOf(tasks).map((list_id) => ({ list_id, me: meFor(list_id)?.id ?? null }));
+/** What became of something you decided in the review. */
+export interface ReviewTold {
+  said: string;
+  stands: Stands;
+  /** The ids of the tasks that are decided on. */
+  gone: string[];
 }
 
-/** A window as the wire can carry it: `NaN` and the infinities are no window. */
-function windowOf(days: number): number | null {
-  return Number.isFinite(days) ? days : null;
+/** What you do about the start of a day. Each says what became of it and never rejects. */
+export interface DayStartActions {
+  decide(decision: ReviewDecision): Promise<ReviewTold>;
+  /** `null` where the question was left without an answer. */
+  remove(task: Task, asker: Asker): Promise<ReviewTold | null>;
+  done(task: Task): Promise<ReviewTold>;
+  /** Later: the answer says when. */
+  putOff(): Promise<string>;
+  /** Take back what the start of the day carried by itself. */
+  takeBack(back: CarryBack): Promise<Became>;
 }
 
-function pick(tasks: Task[], positions: number[]): Task[] {
-  return positions.map((i) => tasks[i]);
-}
-
-// ─────────────────────────────── The rules ──────────────────────────────────
-
-/**
- * "Overdue" = a `deadline_date` strictly before the day AND not already
- * completed/cancelled. `scheduled_date` alone doesn't count — that's a planning
- * hint, not a missed commitment. A "project" parent (still has open subtasks)
- * is managed via its subtasks and returns here once they're all settled; a task
- * owned by a concrete OTHER user is someone else's to handle.
- */
-export function filterOverdue(
-  tasks: Task[],
-  meFor?: (listId: string) => TaskUser | null,
-  // The anchor day, like the reminder selectors carry it: the mobile
-  // scheduler pre-computes FUTURE days' counts for ahead-of-time OS
-  // notifications. Defaults to today — the live checkers pass nothing.
-  dayKey: string = todayIsoKey(),
-): Task[] {
-  return pick(
-    tasks,
-    coreRule('overdue', wire(tasks), dayKey, identities(tasks, meFor)),
-  );
-}
-
-/**
- * Tasks with a `scheduled_date` strictly before the day, still actionable
- * (`open` / `in_progress`), and NOT already in the overdue list (the deadline
- * is the bigger lever, shown in that section — and because that section's own
- * "today" answer, {@link movedToToday}, carries a lapsed plan along, the task
- * is fully settled there rather than half-answered in two places). When
- * `cascadeEnabledFor` is given, a slipped task in a cascading list is hidden if
- * an ancestor is also slipped (the user decides at the subtree root); only the
- * task's own list is asked. Omitted ⇒ cascade off for all.
- */
-export function filterCarriedOver(
-  tasks: Task[],
-  options?: {
-    cascadeEnabledFor?: (listId: string) => boolean;
-    meFor?: (listId: string) => TaskUser | null;
-  },
-  /** Anchor day — see {@link filterOverdue}. */
-  dayKey: string = todayIsoKey(),
-): Task[] {
-  const cascadeFor = options?.cascadeEnabledFor;
-  return pick(
-    tasks,
-    coreRule(
-      'carried_over',
-      wire(tasks),
-      dayKey,
-      identities(tasks, options?.meFor),
-      cascadeFor ? listsOf(tasks).filter((listId) => cascadeFor(listId)) : [],
-    ),
-  );
-}
-
-/**
- * Walk all descendants of `rootId` and collect the ones still actionable
- * (`open` / `in_progress`) — for a parent-row verdict that should drag its open
- * children along while leaving settled (completed/cancelled) ones untouched.
- */
-export function actionableDescendants(rootId: string, tasks: Task[]): Task[] {
-  return pick(tasks, coreRule('actionable_descendants', wire(tasks), rootId));
-}
-
-/**
- * {@link actionableDescendants} for several roots, in the order given — for the
- * carry-over batches, which need it for every slipped root. One question for
- * all of them: a question per root would send every task to the core each time.
- * No roots, no crossing. With `meFor`, only the tasks that are mine or
- * nobody's come along, as in every other day-start rule; the bulk carry-over
- * buttons pass it.
- */
-export function actionableDescendantsOf(
-  rootIds: string[],
-  tasks: Task[],
-  meFor?: (listId: string) => TaskUser | null,
-): Task[][] {
-  if (rootIds.length === 0) return [];
-  const below = coreRule(
-    'actionable_descendants_of',
-    wire(tasks),
-    rootIds,
-    identities(tasks, meFor),
-  );
-  return below.map((positions) => pick(tasks, positions));
-}
-
-/**
- * The task as it stands after "move the lapsed deadline to today".
- *
- * Shared because the rule is the interesting part and both platforms have to
- * obey the same one — the desktop dialog and the mobile modal each own their
- * own write, and a rule that lives in two places is a rule that ends up
- * applied in one.
- *
- * The TIME stays. A deadline of 14:00 that slipped is still a 14:00 deadline;
- * clearing it would silently turn a commitment into "sometime today", which is
- * not what the user wrote and not what they asked for.
- *
- * A PLAN that also lapsed comes along: `filterCarriedOver` deliberately skips
- * anything the deadline section already shows, so a task whose deadline AND
- * plan lapsed never reaches the carry-over section, and answering "today" must
- * not leave the plan stranded in the past. A plan that is already today, or
- * still ahead, is the user's own arrangement and stays untouched.
- */
-export function movedToToday<
-  T extends {
-    deadline_date?: string | null;
-    scheduled_date?: string | null;
-  },
->(task: T): T {
-  const moved = coreRule('moved_to_today', todayIsoKey(), task.scheduled_date ?? null);
-  return {
-    ...task,
-    deadline_date: moved.deadline_date,
-    ...(moved.scheduled_date === undefined ? {} : { scheduled_date: moved.scheduled_date }),
-  };
-}
-
-/**
- * Open / in_progress tasks whose `deadline_date` is today and that aren't
- * already pinned to today (`scheduled_date !== today`) — the silent
- * "by"-deadline auto-pin. The scheduled-date check keeps the batch idempotent
- * across re-launches inside the same calendar day. Never a project parent (its
- * subtasks carry the day plan), never a task owned by a concrete OTHER user.
- * `dayKey` is the day a morning's pass runs as (one day for all of it).
- */
-export function filterDeadlinePinTargets(
-  tasks: Task[],
-  meFor?: (listId: string) => TaskUser | null,
-  dayKey: string = todayIsoKey(),
-): Task[] {
-  return pick(
-    tasks,
-    coreRule('deadline_pin_targets', wire(tasks), dayKey, identities(tasks, meFor)),
-  );
-}
-
-/** One day, however an empty one is spelled (`null`, absent, `''`). */
-export function sameTaskDay(a: string | null | undefined, b: string | null | undefined): boolean {
-  return (a || null) === (b || null);
-}
-
-/**
- * Whether a task still stands as a silent day-start batch (the carry-over,
- * the deadline pin) planned it: the same day, deadline and status. The batch
- * writes one task after the other, so a write can go out long after the plan;
- * a day the user set, a task completed, deleted or a deadline moved meanwhile
- * is the user's, and the batch leaves that task alone: a deletion that waits
- * would be taken back. Desktop and phone ask this before each write.
- */
-export function standsAsPlanned(now: Task, planned: Task): boolean {
-  return (
-    sameTaskDay(now.scheduled_date, planned.scheduled_date) &&
-    sameTaskDay(now.deadline_date, planned.deadline_date) &&
-    now.status === planned.status &&
-    !isLeaving(now)
-  );
-}
-
-/**
- * What a silent carry-over announces: how many of its slipped rows (`roots`)
- * it wrote — what each brought along is not counted, and a row it left alone
- * was not carried. Where it left every row alone but wrote what one brought
- * along, those tasks are what moved, and they are counted.
- */
-export function carriedCount(roots: readonly Task[], written: readonly Task[]): number {
-  const rootsWritten = roots.filter((root) => written.includes(root)).length;
-  return rootsWritten > 0 ? rootsWritten : written.length;
-}
-
-// ── Day-start TASK REMINDERS ────────────────────────────────────────────────
-// Three reminders surfaced at the day-start trigger (alongside carry-over /
-// deadline-pin), each gated by its own Settings toggle. Same structural rules as
-// the other selectors: skip settled tasks, suppress "project" parents (their
-// open subtasks are the real units), and never remind about a task owned by a
-// concrete OTHER user.
-
-/** Whole calendar days from `fromDayKey` (default: today) until
- *  `task.deadline_date`: 0 = that day, negative = past, null = no deadline, or
- *  a key that is not a `YYYY-MM-DD` day — refused rather than answered with a
- *  confident wrong number. Drives the countdown WINDOW check + the per-task
- *  "in N days" label. The anchor parameter lets the mobile scheduler pre-compute
- *  FUTURE days' reminder groups for ahead-of-time OS notifications. */
-export function daysUntilDeadline(
-  task: Task,
-  fromDayKey: string = todayIsoKey(),
-): number | null {
-  return coreRule('days_until_deadline', task.deadline_date ?? null, fromDayKey);
-}
-
-/** The four Settings → Tasks reminder knobs (synced). */
-export interface ReminderSettings {
-  remindUntimedToday: boolean;
-  remindDeadlineArrived: boolean;
-  remindDeadlineCountdown: boolean;
-  deadlineCountdownDays: number;
-}
-
-/** The three reminder groups, DE-DUPLICATED by task id. */
-export interface ReminderGroups {
-  /**
-   * Planned for the day with no time of day (a timed task already shows on the
-   * timeline), and not already due today.
-   */
-  untimed: Task[];
-  /** The deadline is the day — whether or not the task is also planned for it. */
-  dueToday: Task[];
-  /**
-   * The deadline is between one and the window's days away, inclusive — so a
-   * window of 3 reminds three, two and one day before. A task's own
-   * `deadline_reminder_days` wins when finite and at least 1; otherwise the
-   * global `deadlineCountdownDays`. Not already in another group.
-   */
-  countdown: Task[];
-}
-
-/**
- * Build the three reminder groups for the day-start fire, each gated by its
- * toggle and DE-DUPLICATED so a task surfaces in exactly ONE group (and is
- * counted once). Priority: due-today > planned-today > countdown — a task the
- * deadline-pin just pinned to today (so it is both due and planned today) reads
- * as "due today", and a task already planned for today isn't also nagged about
- * its future deadline. Both the checker (count + notification + announcement)
- * and the dialog (rendered rows) call this, so the spoken count, the OS
- * notification, and the visible rows always agree.
- */
-export function buildReminderGroups(
-  tasks: Task[],
-  settings: ReminderSettings,
-  meFor?: (listId: string) => TaskUser | null,
-  dayKey: string = todayIsoKey(),
-): ReminderGroups {
-  const groups = coreRule(
-    'reminder_groups',
-    wire(tasks),
-    dayKey,
-    identities(tasks, meFor),
-    reminderSettingsWire(settings),
-  );
-  return {
-    untimed: pick(tasks, groups.untimed),
-    dueToday: pick(tasks, groups.due_today),
-    countdown: pick(tasks, groups.countdown),
-  };
-}
-
-/** Total de-duplicated reminder count across the three groups. */
-export function reminderCount(groups: ReminderGroups): number {
-  return groups.untimed.length + groups.dueToday.length + groups.countdown.length;
-}
-
-/** The reminder knobs as the wire carries them. */
-function reminderSettingsWire(settings: ReminderSettings): DayStartReminderSettings {
-  return {
-    remind_untimed_today: settings.remindUntimedToday,
-    remind_deadline_arrived: settings.remindDeadlineArrived,
-    remind_deadline_countdown: settings.remindDeadlineCountdown,
-    deadline_countdown_days: windowOf(settings.deadlineCountdownDays),
-  };
-}
-
-// ── The day-start PLAN ──────────────────────────────────────────────────────
-
-/** A list's day-start settings, resolved: its coupling and what it does with
- *  a task whose plan lapsed. */
-export interface DayStartListChoice {
-  cascade: boolean;
-  carryOverDefault: CarryOverDefault;
-}
-
-/** The morning, over the caller's own task objects. */
-export interface DayStartPlan {
-  overdue: Task[];
-  /** Slipped rows the review asks about. */
-  askRows: Task[];
-  /** Slipped rows carried to today, silently. */
-  todayRows: Task[];
-  /** Slipped rows carried to the backlog, silently. */
-  backlogRows: Task[];
-  /** What the today batch writes: each row, then what it brings along, and a
-   *  task due today below a row sent to the backlog, which goes to today with
-   *  no row of its own. */
-  todayTargets: Task[];
-  /** What the backlog batch writes. */
-  backlogTargets: Task[];
-  reminders: ReminderGroups;
-  /** What opens the review: overdue, asked, and every reminder. */
-  surfaced: number;
-}
-
-/**
- * The whole morning in one question: the overdue tasks, the slipped rows split
- * by each list's carry-over default, what the silent batches write, the
- * reminder groups, and the count that opens the review. The desktop checker,
- * the mobile checks and the mobile scheduler (for a future `dayKey`) ask this;
- * they used to compose it inline, three times.
- *
- * A batch writes each of its rows and, where the row's list couples, the
- * actionable tasks below it that are mine or nobody's. A slipped row one of
- * them brings along is that root's: the parent decides, and the row leaves its
- * own part. `listSettings` is asked once for every list the tasks live in.
- */
-export function planDayStart(
-  tasks: Task[],
-  options: {
-    reminders: ReminderSettings;
-    listSettings: (listId: string) => DayStartListChoice;
-    meFor?: (listId: string) => TaskUser | null;
-  },
-  dayKey: string = todayIsoKey(),
-): DayStartPlan {
-  const lists = listsOf(tasks).map((listId) => {
-    const chosen = options.listSettings(listId);
-    return {
-      list_id: listId,
-      cascade: chosen.cascade,
-      carry_over_default: chosen.carryOverDefault,
-    };
+export function dayStartActions(
+  t: Translate,
+  language: string,
+  { press, remove }: Pick<TaskActions, 'press' | 'remove'>,
+): DayStartActions {
+  const { done } = acting(t, language);
+  const told = ({ id }: Task, { said, stands }: TaskTold): ReviewTold => ({
+    said,
+    stands,
+    gone: stands === 'nothing' ? [] : [id],
   });
-  const plan = coreRule(
-    'day_start_plan',
-    wire(tasks),
-    dayKey,
-    identities(tasks, options.meFor),
-    lists,
-    reminderSettingsWire(options.reminders),
-  );
   return {
-    overdue: pick(tasks, plan.overdue),
-    askRows: pick(tasks, plan.ask),
-    todayRows: pick(tasks, plan.today),
-    backlogRows: pick(tasks, plan.backlog),
-    todayTargets: pick(tasks, plan.today_targets),
-    backlogTargets: pick(tasks, plan.backlog_targets),
-    reminders: {
-      untimed: pick(tasks, plan.reminders.untimed),
-      dueToday: pick(tasks, plan.reminders.due_today),
-      countdown: pick(tasks, plan.reminders.countdown),
+    async decide(decision) {
+      const { said, stands, answer } = await done(
+        hostCall('decide_in_review', { ...here(), decision }),
+      );
+      if (answer) notePersonFound(answer);
+      return { said, stands, gone: answer?.gone ?? [] };
     },
-    surfaced: plan.surfaced,
+    async remove(task, asker) {
+      const removed = await remove(task, asker);
+      return removed && told(task, removed);
+    },
+    done: async (task) => told(task, await press(task, 'completed')),
+    async putOff() {
+      try {
+        return say(await hostCall('put_off_review'), t, language);
+      } catch (err) {
+        return writeFailedSaid(err, t);
+      }
+    },
+    takeBack: (back) => done(hostCall('take_back_carry', { ...here(), back })),
   };
 }
 
-/** One silent carry-over batch: where it carries, the rows it carries (what
- *  its announcement counts, `carriedCount`), and what it writes. */
-export interface SilentCarryBatch {
-  action: 'today' | 'backlog';
-  roots: Task[];
-  targets: Task[];
+/** One button of a review: `T` is what it is pressed for. */
+export interface ReviewButton<T> {
+  label: string;
+  look?: 'primary' | 'danger';
+  act(on: T): Promise<ReviewTold | null>;
+}
+
+/** Tasks to decide on, for one and the same reason. */
+export interface ReviewSection {
+  heading: string;
+  /** Names the list of them. */
+  listLabel: string;
+  rows: ReviewRow[];
+  each: ReviewButton<Task>[];
+  all: ReviewButton<Task[]>[];
+}
+
+/** The sections with something to decide, and what their buttons do. `begin` gives the way to
+ *  ask, `null` while something else is asked. */
+export function reviewSections(
+  left: ReviewLeft,
+  t: Translate,
+  { decide, done, remove }: DayStartActions,
+  begin: () => Asker | null,
+): Record<'deadlines' | 'carryOver', ReviewSection | null> {
+  const section = (
+    part: 'deadlines' | 'carryOver',
+    rows: ReviewRow[],
+    buttons: (words: (key: string) => string) => Pick<ReviewSection, 'each' | 'all'>,
+  ): ReviewSection | null => {
+    if (rows.length === 0) return null;
+    const words = (key: string, values?: Record<string, unknown>) =>
+      t(`dialogs.dayStartReview.${part}.${key}`, values);
+    return {
+      heading: words('heading', { count: rows.length }),
+      listLabel: words('listLabel'),
+      rows,
+      ...buttons(words),
+    };
+  };
+  const removes: ReviewButton<Task> = {
+    label: t('dialogs.dayStartReview.delete'),
+    look: 'danger',
+    async act(task) {
+      const asker = begin();
+      return asker && remove(task, asker);
+    },
+  };
+  const carry = (to: 'today' | 'tomorrow' | 'backlog') => (task: Task) =>
+    decide({ decision: 'carry', task, to });
+  const all = (act: 'done' | 'today' | 'backlog') => (tasks: Task[]) =>
+    decide({ decision: 'all', tasks, act });
+  return {
+    deadlines: section('deadlines', left.overdue, (words) => ({
+      each: [
+        { label: words('actions.done'), look: 'primary', act: done },
+        {
+          label: words('actions.today'),
+          act: (task) => decide({ decision: 'due_today', task }),
+        },
+        {
+          label: words('actions.backlog'),
+          act: (task) => decide({ decision: 'undate', task }),
+        },
+        removes,
+      ],
+      all: [{ label: words('bulk.allDone'), act: all('done') }],
+    })),
+    carryOver: section('carryOver', left.slipped, (words) => ({
+      each: [
+        { label: words('actions.today'), look: 'primary', act: carry('today') },
+        { label: words('actions.tomorrow'), act: carry('tomorrow') },
+        { label: words('actions.backlog'), act: carry('backlog') },
+        { label: words('actions.done'), act: done },
+        removes,
+      ],
+      all: [
+        { label: words('bulk.allToday'), act: all('today') },
+        { label: words('bulk.allBacklog'), act: all('backlog') },
+      ],
+    })),
+  };
+}
+
+/** A row as a screen reader says it. `priority` is the suffix with its priority. */
+export const rowSaid = (
+  { task, why }: ReviewRow,
+  t: Translate,
+  language: string,
+  priority = '',
+): string => `${task.title}${priority}, ${say(why, t, language)}${pendingSuffix(t, task)}`;
+
+/** What an open review shows. */
+export interface ReviewShown {
+  /** `null` until it was read: it has no words for its own state before. */
+  left: ReviewLeft | null;
+  /** In place of the review, with a way to close it alone. */
+  notice: string | null;
+  isBusy: boolean;
+}
+
+export const NOT_READ: ReviewShown = { left: null, notice: null, isBusy: false };
+
+/** What a review does on its surface. */
+export interface ReviewSurface {
+  t: Translate;
+  actions: DayStartActions;
+  show(shown: ReviewShown): void;
+  say(said: string): void;
+  /** What the start of the day did was said. */
+  leadSaid?(): void;
+  close(): void;
+  /** Tasks have changed: whoever shows some reads again, the review too. */
+  changed(): void;
+}
+
+export interface OpenReview {
+  /** Now, and again whenever tasks may have changed. */
+  read(): Promise<void>;
+  /** One at a time. */
+  act(acts: () => Promise<ReviewTold | null>): Promise<void>;
+  putOff(): Promise<void>;
+  acknowledge(): void;
+  /** The surface is gone, whatever closed it. */
+  leave(): void;
 }
 
 /**
- * The silent carry-over batches a day-start plan runs, today's first, on both
- * hosts. A batch runs when it has something to write, also with no row of its
- * own: a task due today below a row sent to the backlog goes to today alone.
+ * An open review: what it says and shows as you decide, on every surface alike.
+ *
+ * What an action did is said together with what the review shows after it: of two sentences in
+ * a row a screen reader keeps the last. Once nothing is left the review says so and closes. A
+ * failure would go with it and stays on screen instead (Toni, 2026-10-24). Reminders keep the
+ * review open: it does not come again today, and they may be unread.
+ *
+ * `lead` is what the start of the day did. `opensOnHint`: the focus goes to the hint on
+ * opening, which reads it.
  */
-export function silentCarryBatches(plan: DayStartPlan): SilentCarryBatch[] {
-  const batches: SilentCarryBatch[] = [
-    { action: 'today', roots: plan.todayRows, targets: plan.todayTargets },
-    { action: 'backlog', roots: plan.backlogRows, targets: plan.backlogTargets },
-  ];
-  return batches.filter((batch) => batch.targets.length > 0);
-}
+export function openReview(
+  { lead, opensOnHint }: { lead: string; opensOnHint: boolean },
+  surface: () => ReviewSurface,
+): OpenReview {
+  let shown = NOT_READ;
+  let leadLeft = lead;
+  /** Of the last action, until the review was read after it. */
+  let told: ReviewTold | null = null;
+  /** One that failed, while what it did may still turn up. */
+  let failed: { said: string; until: number } | null = null;
+  let reads = 0;
+  let isClosing = false;
+  let hasLeft = false;
+  const gone = new Set<string>();
 
-/** The Settings → Tasks day-start-trigger pref: `'app-start'` or an `HH:MM`. */
-export type DayStartTrigger = string;
+  const show = (change: Partial<ReviewShown>) => {
+    shown = { ...shown, ...change };
+    surface().show(shown);
+  };
+  const withLead = (...said: string[]): string => {
+    const all = [leadLeft, ...said].filter((part) => part !== '').join(' ');
+    if (leadLeft !== '') surface().leadSaid?.();
+    leadLeft = '';
+    return all;
+  };
+  const tell = (...said: string[]) => {
+    const all = withLead(...said);
+    if (all !== '') surface().say(all);
+  };
+  const takeTold = () => {
+    const last = told;
+    told = null;
+    return last;
+  };
+  const finish = (...said: string[]) => {
+    isClosing = true;
+    tell(...said);
+    surface().close();
+  };
 
-/**
- * Whether a day-start checker should fire now:
- *   - `'app-start'`: fire iff never fired (lastFiredDayKey null).
- *   - `HH:MM`: fire iff not yet fired for `todayKey` AND the local clock has
- *     crossed the threshold. Unparseable / out-of-range ⇒ fire immediately.
- * The clock and the marker are passed in; the shell reads only the local hour
- * and minute off `now`.
- */
-export function shouldFireToday(
-  trigger: DayStartTrigger,
-  lastFiredDayKey: string | null,
-  todayKey: string,
-  now: Date = new Date(),
-): boolean {
-  return coreRule(
-    'should_fire_today',
-    trigger,
-    lastFiredDayKey,
-    todayKey,
-    now.getHours(),
-    now.getMinutes(),
-  );
+  const arrive = (next: DayStartReview) => {
+    const last = takeTold();
+    for (const id of last?.gone ?? []) gone.add(id);
+    const left = reviewLeft(next, gone);
+    if (last !== null && last.stands !== 'whole') {
+      failed = { said: last.said, until: Date.now() + FAILED_WRITE_WATCH_MS };
+    }
+    const { t } = surface();
+    const said = [last?.said ?? ''];
+    if (left.holds === 'nothing') {
+      const isFailed = failed !== null && Date.now() < failed.until;
+      if (isFailed && last === null) said.push(failed?.said ?? '');
+      said.push(t('dialogs.dayStartReview.allHandled'));
+      if (isFailed) show({ notice: withLead(...said), isBusy: false });
+      else finish(...said);
+      return;
+    }
+    if (left.holds === 'reminders' && shown.left?.holds !== 'reminders') {
+      const isYours = last !== null || gone.size > 0;
+      if (isYours) said.push(t('dialogs.dayStartReview.allHandled'));
+      else if (shown.left !== null || !opensOnHint) {
+        said.push(t('dialogs.dayStartReview.hintRemindersOnly'));
+      }
+    }
+    show({ left, isBusy: shown.isBusy && last === null });
+    tell(...said);
+  };
+
+  return {
+    async read() {
+      hasLeft = false;
+      reads += 1;
+      const read = reads;
+      let next = shown.left as DayStartReview | null;
+      let why = '';
+      try {
+        next = await readDayStartReview();
+      } catch (err) {
+        why = writeFailedSaid(err, surface().t);
+      }
+      if (hasLeft || isClosing || read !== reads || shown.notice !== null) return;
+      if (next === null) show({ notice: withLead(why) });
+      // What was read before stands in for a read that failed.
+      else if (why === '' || told !== null) arrive(next);
+    },
+    async act(acts) {
+      if (shown.isBusy) return;
+      failed = null;
+      show({ isBusy: true });
+      const became = await acts();
+      if (became === null) {
+        show({ isBusy: false });
+        return;
+      }
+      if (hasLeft) surface().say(became.said);
+      else told = became;
+      // Also after a failure: part of it may have landed.
+      surface().changed();
+    },
+    async putOff() {
+      if (isClosing) return;
+      isClosing = true;
+      const later = await surface().actions.putOff();
+      finish(takeTold()?.said ?? '', later);
+    },
+    acknowledge() {
+      if (!isClosing) finish(takeTold()?.said ?? '');
+    },
+    leave() {
+      hasLeft = true;
+      const last = takeTold();
+      if (last !== null) surface().say(last.said);
+    },
+  };
 }

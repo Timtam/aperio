@@ -600,15 +600,9 @@ export default function App() {
  *  TaskStoreProvider) and renders the review modal when the gate opens it. The
  *  modal overlays whatever tab is focused — it's app-global, not per-stack. */
 function DayStartChecks() {
-  const { reviewOpen, closeReview, reviewRequested, reviewLead } = useDayStartChecks();
-  return (
-    <DayStartReviewModal
-      visible={reviewOpen}
-      onClose={closeReview}
-      requested={reviewRequested}
-      lead={reviewLead}
-    />
-  );
+  const { review, closeReview } = useDayStartChecks();
+  const { id, isOpen, lead } = review;
+  return <DayStartReviewModal key={id} visible={isOpen} lead={lead} onClose={closeReview} />;
 }
 
 /** Keeps the app-icon badge (today's open tasks + upcoming events) in sync. It

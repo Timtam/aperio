@@ -418,7 +418,7 @@ rules! {
                 message: question.message,
             },
             &question.step,
-            question.others,
+            false,
         ));
 
     /// What to say of a write of an event that failed.

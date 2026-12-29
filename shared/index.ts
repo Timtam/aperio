@@ -70,7 +70,6 @@ export * from './dayMarkers';
 export * from './viewDays';
 export * from './visibility';
 export * from './signatures';
-export * from './silentTaskBatch';
 export * from './homes';
 export * from './eventKey';
 export * from './eventDateTime';

@@ -184,11 +184,14 @@ export const refreshExternalCacheInBackground = (): Promise<void> =>
 export const cacheRefreshStatus = async (): Promise<CacheRefreshStatus> =>
   hostCall('get_cache_refresh_status');
 
-/** Read the accounts as the refresh interval does: the read-only contact
- *  directories only when the user asked for them
- *  (`contacts.includeReadOnlyOnSync`). */
-export const warmCacheOnInterval = (): Promise<void> =>
-  hostCall('warm_cache_on_interval');
+/** Longest to wait for the accounts before going on with what is known. */
+export const ACCOUNTS_WAIT_MS = 60_000;
+
+/** Wait until every account was read, `within_ms` at most: with a pass of the refresh
+ *  interval, or without (`reads`) only until those that were asked for are through. Whether
+ *  they are. */
+export const accountsRead = (reads: boolean, within_ms = ACCOUNTS_WAIT_MS): Promise<boolean> =>
+  hostCall('settle_cache', { reads, within_ms }).catch(() => false);
 
 /** Resume a device flagged stale (`status.stale_device_since` set): re-onboard
  *  from the configured target + clear the stale flag. Returns the

@@ -218,16 +218,14 @@ impl Host {
         Ok(events.into_iter().find(goes_by))
     }
 
-    /// Of Aperio's own tasks by its id, and of an account's in its list.
     async fn tapped_task(&self, id: &str, list_id: &str) -> HostResult<Option<Task>> {
-        if let Some(task) = self.adapter.get_task_by_id(id)? {
-            return Ok(Some(task));
+        let reads = self.reads();
+        if let Some(own) = reads.task(id, None).await? {
+            return Ok(Some(own));
         }
         // First, as with an event.
-        self.reads().task_lists(&self.plugin_manager).await?;
-        let tasks = self.reads().tasks(list_id).await?;
-        let goes_by = |task: &Task| task.id == id || task.was.as_deref() == Some(id);
-        Ok(tasks.into_iter().find(goes_by))
+        reads.task_lists(&self.plugin_manager).await?;
+        Ok(reads.task(id, Some(list_id)).await?)
     }
 
     async fn reminder_overview(&self, with_past: bool) -> ReminderOverview {

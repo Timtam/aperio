@@ -3,7 +3,6 @@
 // ported logic reads the same.
 
 import {
-  goesBy,
   hostCall,
   type MemberRight,
   type NewTask,
@@ -28,22 +27,9 @@ export const listTaskLists = async (): Promise<TaskList[]> =>
 export const getTasks = async (list_id: string): Promise<Task[]> =>
   hostCall('get_tasks', { list_id });
 
-/** The task `id`, or `null` where there is none.
- *
- *  By its id alone the host finds the tasks of this device; one of an account (a
- *  device reminder, Vikunja, Todoist, CalDAV, Exchange) it finds in its list.
- *  Pass the owning `listId`, or a task that is there reads as "this task no
- *  longer exists" when it is planned, moved or edited. Omit it only where the
- *  list is not known (a conflict row's name), where `null` is right. */
-export const getTaskById = async (
-  id: string,
-  listId: string | null = null,
-): Promise<Task | null> => {
-  const own = await hostCall('get_task_by_id', { id }).catch(() => null);
-  if (own !== null || listId === null) return own;
-  const tasks = await getTasks(listId).catch(() => []);
-  return tasks.find((task) => goesBy(task, id)) ?? null;
-};
+/** The task `id` of a list, or `null` where there is none. */
+export const getTaskById = (id: string, list_id: string): Promise<Task | null> =>
+  hostCall('get_task_by_id', { id, list_id }).catch(() => null);
 
 /** Create a task. `assignees` rides through to an external adapter that supports
  *  sharing (§9.7); the local store simply ignores them. A

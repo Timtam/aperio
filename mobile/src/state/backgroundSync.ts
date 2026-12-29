@@ -9,7 +9,7 @@ import { freshSettings, hostCall, readSettings } from '@aperio/shared';
 import CalFfi from '../../modules/cal-ffi';
 
 import { speakChosenLanguage } from '../settings/language';
-import { refreshExternalCacheInBackground, syncNow } from '../api/sync';
+import { accountsRead, refreshExternalCacheInBackground, syncNow } from '../api/sync';
 import { logLine } from '../api/logs';
 import { endFromLastPlan } from '../liveActivities';
 import {
@@ -17,7 +17,6 @@ import {
   markExternalCachesSettled,
   rescheduleReminders,
 } from '../reminders/scheduler';
-import { settleExternalCaches } from './cacheSettle';
 import { noticePendingAfterRound } from './pendingNotice';
 import { drainQueuedActions } from './queuedActions';
 import { refreshWidgetSnapshot } from './widgetSnapshot';
@@ -134,10 +133,7 @@ async function backgroundRound(): Promise<BackgroundTask.BackgroundTaskResult> {
     // Whether the pass FINISHED within the budget. Running out is not a failure,
     // but it is the difference between "the providers had nothing new" and "we
     // stopped asking" — and without it in the log those two look identical.
-    const settled = await settleExternalCaches(async () => {}, {
-      capMs: EXTERNAL_REFRESH_BUDGET_MS,
-      pollMs: EXTERNAL_REFRESH_POLL_MS,
-    });
+    const areRead = await accountsRead(false, EXTERNAL_REFRESH_BUDGET_MS);
     await sent;
     // A pull may have added/changed events → reschedule the local reminders so
     // their notifications still fire on time. Best-effort: a reminder hiccup
@@ -167,7 +163,7 @@ async function backgroundRound(): Promise<BackgroundTask.BackgroundTaskResult> {
     await logLine(
       'info',
       `background round: applied=${applied}${syncFailed ? ' (sync failed)' : ''}, providers=${
-        settled === 'confirmed' ? 'complete' : 'budget'
+        areRead ? 'complete' : 'budget'
       }, widget=${snapshotWritten ? 'written' : 'failed'}, ${
         Date.now() - started
       }ms`,
@@ -207,9 +203,6 @@ const SEND_BUDGET_MS = Platform.OS === 'android' ? 60_000 : 12_000;
  *  by then goes on for as long as the round does, and is asked for again otherwise,
  *  under the same id, so that nothing is created twice. */
 const DRAIN_BUDGET_MS = Platform.OS === 'android' ? 60_000 : 5_000;
-/** Coarser where the wait is long: the status read crosses the bridge, and two
- *  minutes at twice a second is a few hundred calls to learn one boolean. */
-const EXTERNAL_REFRESH_POLL_MS = Platform.OS === 'android' ? 1_000 : 500;
 /** What `work` comes to; `undefined` where it takes longer than `budget`. It goes on
  *  then. */
 async function within<T>(budget: number, work: Promise<T>): Promise<T | undefined> {
