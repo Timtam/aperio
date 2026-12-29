@@ -1,6 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
-import { askForEarlier, NO_OFFERS, type EarlierItems, type Offers } from '@aperio/shared';
+import {
+  askForEarlier,
+  NO_OFFERS,
+  offersFor,
+  type EarlierItems,
+  type Offers,
+} from '@aperio/shared';
 
 /** Turns the letters of a burst into one question. */
 const PAUSE_MS = 200;
@@ -12,10 +18,10 @@ export function useTitleSuggestions<K extends keyof EarlierItems>(
   kind: K,
   enabled: boolean,
 ): Offers<K> {
-  const [offers, setOffers] = useState<Offers<K>>(NO_OFFERS);
+  const [found, setFound] = useState<Offers<K>>(NO_OFFERS);
   useEffect(
-    () => askForEarlier(kind, enabled ? title : '', PAUSE_MS, setOffers),
+    () => askForEarlier(kind, enabled ? title : '', PAUSE_MS, setFound),
     [title, kind, enabled],
   );
-  return offers;
+  return useMemo(() => offersFor(found, title), [found, title]);
 }

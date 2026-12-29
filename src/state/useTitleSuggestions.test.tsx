@@ -55,20 +55,20 @@ describe('the offers under a title', () => {
     await pause();
     type('einl');
     await pause();
-    await answer(1, [aTask({ id: 'new' })]);
-    await answer(0, [aTask({ id: 'old' })]);
+    await answer(1, [aTask({ id: 'new', title: 'Einladung' })]);
+    await answer(0, [aTask({ id: 'old', title: 'Einladung' })]);
     expect(view.result.current).toEqual(['new']);
   });
 
-  it('lets go at once of what no longer fits', async () => {
+  it('lets go at once of what no longer fits, and others take its place', async () => {
     const { view, type } = typing('ein');
     await pause();
-    const [kaufen, laden] = ['Einkaufen', 'Freunde einladen'].map((title) =>
-      aTask({ id: title, title }),
-    );
-    await answer(0, [kaufen, laden]);
-    type('eink');
-    expect(view.result.current).toEqual(['Einkaufen']);
+    const titles = [1, 2, 3, 4, 5, 6].map((n) => `Einkauf ${n}`);
+    const found = [...titles, 'Freunde einladen', 'Einladung'];
+    await answer(0, found.map((title) => aTask({ id: title, title })));
+    expect(view.result.current).toEqual(titles);
+    type('einl');
+    expect(view.result.current).toEqual(['Freunde einladen', 'Einladung']);
     type('eins');
     expect(view.result.current).toEqual([]);
   });
@@ -76,12 +76,12 @@ describe('the offers under a title', () => {
   it('shows none for an empty title, after a search that failed, and for an item that exists', async () => {
     const { view, type } = typing('ein');
     await pause();
-    await answer(0, [aTask({ id: 't1' })]);
+    await answer(0, [aTask({ id: 't1', title: 'Einkaufen' })]);
     type(' ');
     expect(view.result.current).toEqual([]);
     type('ein');
     await pause();
-    await answer(1, [aTask({ id: 't1' })]);
+    await answer(1, [aTask({ id: 't1', title: 'Einkaufen' })]);
     type('eink');
     await pause();
     await act(async () => HOST.answers[2].reject());

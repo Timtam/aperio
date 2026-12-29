@@ -185,7 +185,7 @@ export function SyncConflictsDialog({
               : t('dialogs.syncConflicts.intro', { count })}
       </FocusableNote>
       {undecided != null && (
-        <FocusableNote className="sync-panel__error">{undecided}</FocusableNote>
+        <FocusableNote className="sync-panel__error form__error">{undecided}</FocusableNote>
       )}
       {count > 0 && (
         <button

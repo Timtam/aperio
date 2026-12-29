@@ -192,7 +192,7 @@ Abhaken, ändern, verschieben, kopieren, speichern, anlegen, löschen: Der Host 
 
 ### 3.21 Vorschläge unter einem Titel
 
-Zu dem, was als Titel getippt wird, sucht der Host frühere Termine oder Aufgaben (`earlier_events`, `earlier_tasks`), ordnet sie und sagt zu jedem, woran man ihn erkennt (`cal_core::earlier`). Ab zwei Zeichen, höchstens sechs; ein Treffer darf mit jedem Wort des Titels beginnen. Was ein angenommener Vorschlag ins Formular trägt, bleibt bis Stufe 4 in `shared/titleSuggestions.ts`.
+Zu dem, was als Titel getippt wird, sucht der Host frühere Termine oder Aufgaben (`earlier_events`, `earlier_tasks`), ordnet sie und sagt zu jedem, woran man ihn erkennt (`cal_core::earlier`). Ab zwei Zeichen, höchstens sechs auf einmal; gefunden werden mehr, damit mit dem nächsten Buchstaben andere nachrücken, bevor neu gesucht ist (`titles_shown`); ein Treffer darf mit jedem Wort des Titels beginnen. Was ein angenommener Vorschlag ins Formular trägt, bleibt bis Stufe 4 in `shared/titleSuggestions.ts`.
 
 ### 3.22 Wann abgeglichen wird
 
