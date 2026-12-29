@@ -361,8 +361,10 @@ fn one_known_to_be_there_is_no_question_where_the_rest_is() {
         chosen(event("A", json!({})), ImportedAs::New, Held::Yes),
         chosen(event("B", json!({})), ImportedAs::New, Held::Failed),
     ];
+    let events: Vec<_> = events.iter().collect();
+    let question = ask_import(&events, &arbeit(), Ahead::default()).unwrap();
     assert_eq!(
-        say("de", &ask(&events, &arbeit()).unwrap().text),
+        say("de", &question.text),
         "„A“ steht schon in „Arbeit“ und wird als Kopie importiert. Ob noch mehr davon dort \
          steht, konnte Aperio nicht prüfen. Was schon dort steht, käme womöglich doppelt. \
          Trotzdem importieren?"
@@ -372,9 +374,9 @@ fn one_known_to_be_there_is_no_question_where_the_rest_is() {
 #[test]
 fn one_without_a_title_is_named_by_its_time() {
     let look = plain(
-        &[event(" ", json!({}))],
+        &[event(" ", json!({"uid": "x"}))],
         &arbeit(),
-        Holds::These(&[there(" ")]),
+        Holds::These(&[there("x")]),
     );
     let said = say("de", &look.said);
     assert!(said.starts_with("Schon in „Arbeit“: „"), "{said}");
