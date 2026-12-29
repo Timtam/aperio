@@ -21,7 +21,6 @@ import {
   deleteCalendar,
   deleteContactList,
   deleteTaskList,
-  listAdapterKinds,
   moveFamily,
   renameAccount,
   renameContactList,
@@ -44,15 +43,12 @@ import {
   TASK_DND_TYPE,
 } from '../state/moveActions';
 import {
-  accountTriState,
   buildSidebarTree,
   flattenLeaves,
   LOCAL_ACCOUNT_ID,
-  parentTriState,
   type AccountNode,
   type LeafNode,
   type SectionNode,
-  type TriState,
 } from '../state/sidebarTree';
 import {
   canReparentList,
@@ -81,7 +77,9 @@ import {
   originalKeptSentence,
   type PreparedAnew,
   SeriesNotLoadedError,
+  type Shown,
   shownInNotice,
+  type SourceKind,
   tasksThere,
   writeErrorMessage,
   type ContainerKind,
@@ -199,36 +197,6 @@ export function Sidebar({
   const { focusedCalendarId, enterFocus, exitFocus } = useViewState();
   const isFocused = focusedCalendarId !== null;
 
-  // Which adapter kinds own containers, straight from the host — the same
-  // answer the Add-account picker uses. Undefined until it arrives, and
-  // `buildSidebarTree` reads that as "keep everything", so the tree is complete
-  // from the first paint and merely loses the storage rows a moment later
-  // rather than flashing an empty sidebar.
-  const [dataHoldingKinds, setDataHoldingKinds] = useState<
-    ReadonlySet<string> | undefined
-  >(undefined);
-  useEffect(() => {
-    let cancelled = false;
-    listAdapterKinds(i18n.language)
-      .then((kinds) => {
-        if (cancelled) return;
-        setDataHoldingKinds(
-          new Set(kinds.filter((k) => k.holds_data).map((k) => k.kind)),
-        );
-      })
-      .catch((err) => {
-        // Leaving it undefined keeps every account visible, which is the
-        // honest failure: a sidebar that hides an account because a probe
-        // failed would look like the account was gone.
-        console.warn('listAdapterKinds failed; showing every account', err);
-      });
-    return () => {
-      cancelled = true;
-    };
-    // Re-run when the language changes: each adapter names its own kinds,
-    // so the answer is only in the language it was asked for.
-  }, [i18n.language]);
-
   const tree = useMemo(
     () =>
       buildSidebarTree({
@@ -239,11 +207,9 @@ export function Sidebar({
         selectedCalendarIds,
         selectedTaskListIds,
         selectedContactListIds,
-        dataHoldingKinds,
       }),
     [
       accounts,
-      dataHoldingKinds,
       calendars,
       taskLists,
       contactLists,
@@ -1054,36 +1020,28 @@ export function Sidebar({
     [t, startEdit],
   );
 
-  // ── Multi-toggle: flip every descendant of a parent on/off ───────
-  const setManyCalendars = useCallback(
-    (ids: string[], next: boolean) => {
-      // Toggle reaches into the store one id at a time — the store
-      // batches the state-update internally because each toggle is
-      // a setState callback.
-      for (const id of ids) {
-        const isOn = selectedCalendarIds.has(id);
-        if (isOn !== next) toggleCalendar(id);
-      }
+  const toggleLeaf = useCallback(
+    (kind: SourceKind, id: string) => {
+      const toggle = {
+        calendars: toggleCalendar,
+        tasks: toggleTaskList,
+        contacts: toggleContactList,
+      }[kind];
+      toggle(id);
     },
-    [selectedCalendarIds, toggleCalendar],
+    [toggleCalendar, toggleTaskList, toggleContactList],
   );
-  const setManyTaskLists = useCallback(
-    (ids: string[], next: boolean) => {
-      for (const id of ids) {
-        const isOn = selectedTaskListIds.has(id);
-        if (isOn !== next) toggleTaskList(id);
+  // A parent shows everything below it where nothing is shown yet, and hides
+  // it all otherwise.
+  const toggleBranch = useCallback(
+    ({ shown, sections }: { shown: Shown; sections: SectionNode[] }) => {
+      const next = shown === 'none';
+      const leaves = sections.flatMap((section) => flattenLeaves(section.children));
+      for (const leaf of leaves) {
+        if (leaf.selected !== next) toggleLeaf(leaf.kind, leaf.containerId);
       }
     },
-    [selectedTaskListIds, toggleTaskList],
-  );
-  const setManyContactLists = useCallback(
-    (ids: string[], next: boolean) => {
-      for (const id of ids) {
-        const isOn = selectedContactListIds.has(id);
-        if (isOn !== next) toggleContactList(id);
-      }
-    },
-    [selectedContactListIds, toggleContactList],
+    [toggleLeaf],
   );
 
   // ── Keyboard handler on the tree container ───────────────────────
@@ -1265,51 +1223,21 @@ export function Sidebar({
     ],
   );
 
-  // Toggle for both leaves (simple selection) and parents (apply to
-  // all descendants).
   const toggleItem = useCallback(
     (item: VisibleItem) => {
       if (item.kind === 'leaf') {
-        if (item.sectionKind === 'calendars') {
-          toggleCalendar(item.containerId);
-        } else if (item.sectionKind === 'tasks') {
-          toggleTaskList(item.containerId);
-        } else {
-          toggleContactList(item.containerId);
-        }
+        toggleLeaf(item.sectionKind, item.containerId);
         return;
       }
-      // Parent: collect the leaves and flip them as a batch.
-      const leaves = collectLeaves(item, tree);
-      const state = leaves.every((l) => l.selected)
-        ? 'checked'
-        : leaves.some((l) => l.selected)
-          ? 'mixed'
-          : 'unchecked';
-      // mixed / checked → turn everything off; unchecked → on.
-      const next = state === 'unchecked';
-      const calIds = leaves
-        .filter((l) => l.kind === 'calendars')
-        .map((l) => l.containerId);
-      const tlIds = leaves
-        .filter((l) => l.kind === 'tasks')
-        .map((l) => l.containerId);
-      const clIds = leaves
-        .filter((l) => l.kind === 'contacts')
-        .map((l) => l.containerId);
-      if (calIds.length) setManyCalendars(calIds, next);
-      if (tlIds.length) setManyTaskLists(tlIds, next);
-      if (clIds.length) setManyContactLists(clIds, next);
+      for (const account of tree) {
+        if (account.key === item.key) {
+          toggleBranch({ shown: account.shown, sections: account.children });
+        }
+        const section = account.children.find((part) => part.key === item.key);
+        if (section) toggleBranch({ shown: section.shown, sections: [section] });
+      }
     },
-    [
-      tree,
-      toggleCalendar,
-      toggleTaskList,
-      toggleContactList,
-      setManyCalendars,
-      setManyTaskLists,
-      setManyContactLists,
-    ],
+    [tree, toggleLeaf, toggleBranch],
   );
 
   // ── Render ───────────────────────────────────────────────────────
@@ -1397,47 +1325,13 @@ export function Sidebar({
             onCancelEdit={cancelEdit}
             onCommitEdit={commitEdit}
             onEditKey={onEditKey}
-            onToggleLeaf={(leaf) => {
-              if (leaf.kind === 'calendars') {
-                toggleCalendar(leaf.containerId);
-              } else if (leaf.kind === 'tasks') {
-                toggleTaskList(leaf.containerId);
-              } else {
-                toggleContactList(leaf.containerId);
-              }
-            }}
-            onToggleSection={(section) => {
-              const leaves = flattenLeaves(section.children);
-              const state = parentTriState(leaves);
-              const next = state === 'unchecked';
-              const ids = leaves.map((l) => l.containerId);
-              if (section.kind === 'calendars') {
-                setManyCalendars(ids, next);
-              } else if (section.kind === 'tasks') {
-                setManyTaskLists(ids, next);
-              } else {
-                setManyContactLists(ids, next);
-              }
-            }}
-            onToggleAccount={(node) => {
-              const leaves = flattenLeaves(
-                node.children.flatMap((s) => s.children),
-              );
-              const state = accountTriState(node);
-              const next = state === 'unchecked';
-              const calIds = leaves
-                .filter((l) => l.kind === 'calendars')
-                .map((l) => l.containerId);
-              const tlIds = leaves
-                .filter((l) => l.kind === 'tasks')
-                .map((l) => l.containerId);
-              const clIds = leaves
-                .filter((l) => l.kind === 'contacts')
-                .map((l) => l.containerId);
-              if (calIds.length) setManyCalendars(calIds, next);
-              if (tlIds.length) setManyTaskLists(tlIds, next);
-              if (clIds.length) setManyContactLists(clIds, next);
-            }}
+            onToggleLeaf={(leaf) => toggleLeaf(leaf.kind, leaf.containerId)}
+            onToggleSection={(section) =>
+              toggleBranch({ shown: section.shown, sections: [section] })
+            }
+            onToggleAccount={(node) =>
+              toggleBranch({ shown: node.shown, sections: node.children })
+            }
             focusedContainerId={focusedCalendarId}
             reparentDrag={reparentDrag}
           />
@@ -1572,7 +1466,7 @@ type VisibleItem =
       parentKey: string;
       /** 3 for a section's direct child; +1 per nesting level. */
       level: number;
-      sectionKind: 'calendars' | 'tasks' | 'contacts';
+      sectionKind: SourceKind;
       containerId: string;
       /** True when this leaf nests child projects (Vikunja / Todoist) —
        *  drives the twisty + ArrowLeft/Right expand semantics. */
@@ -1612,9 +1506,7 @@ function flattenTree(
       out.push({
         kind: 'section',
         key: section.key,
-        // Label uses the section's own label key; the real
-        // localised string is resolved at render time.
-        label: section.labelKey,
+        label: section.kind,
         parentKey: account.key,
         level: 2,
       });
@@ -1623,27 +1515,6 @@ function flattenTree(
     }
   }
   return out;
-}
-
-function collectLeaves(
-  parent: VisibleItem,
-  tree: AccountNode[],
-): LeafNode[] {
-  if (parent.kind === 'leaf') return [];
-  // Locate the originating account / section node in the tree by key.
-  // `flattenLeaves` pulls in nested task-list descendants so a section
-  // or account toggle cascades through the whole project subtree.
-  for (const account of tree) {
-    if (account.key === parent.key) {
-      return flattenLeaves(account.children.flatMap((s) => s.children));
-    }
-    for (const section of account.children) {
-      if (section.key === parent.key) {
-        return flattenLeaves(section.children);
-      }
-    }
-  }
-  return [];
 }
 
 // ────────────────────────────────────────────────────────────────────────
@@ -1702,7 +1573,6 @@ function AccountSubtree({
 }: AccountSubtreeProps) {
   const { t } = useTranslation();
   const isOpen = expansion.isExpanded(account.key);
-  const state = accountTriState(account);
   // Reparent is a local-store gesture — only local accounts' task
   // lists are draggable / droppable.
   const accountIsLocal = account.accountId === LOCAL_ACCOUNT_ID;
@@ -1715,7 +1585,7 @@ function AccountSubtree({
         id={itemId(account.key)}
         level={1}
         expanded={account.children.length > 0 ? isOpen : undefined}
-        ariaChecked={triStateToAria(state)}
+        ariaChecked={ariaChecked(account.shown)}
         focused={focusedKey === account.key}
         onPointerSelect={() => onFocusKey(account.key)}
         onToggleSelect={() => onToggleAccount(account)}
@@ -1772,7 +1642,7 @@ function AccountSubtree({
           </>
         )}
       </TreeRow>
-      {account.isEmpty && isOpen && (
+      {account.children.length === 0 && isOpen && (
         <div role="presentation" className="sidebar__empty-hint">
           {t('sidebar.tree.empty')}
         </div>
@@ -1842,11 +1712,10 @@ function SectionSubtree({
 }: SectionSubtreeProps) {
   const { t } = useTranslation();
   const isOpen = expansion.isExpanded(section.key);
-  const state = parentTriState(section.children);
   const sectionLabel =
-    section.labelKey === 'calendars'
+    section.kind === 'calendars'
       ? t('sidebar.calendars')
-      : section.labelKey === 'tasks'
+      : section.kind === 'tasks'
         ? t('sidebar.taskLists')
         : t('sidebar.contactLists');
 
@@ -1856,7 +1725,7 @@ function SectionSubtree({
         id={itemId(section.key)}
         level={2}
         expanded={section.children.length > 0 ? isOpen : undefined}
-        ariaChecked={triStateToAria(state)}
+        ariaChecked={ariaChecked(section.shown)}
         focused={focusedKey === section.key}
         onPointerSelect={() => onFocusKey(section.key)}
         onToggleSelect={() => onToggleSection(section)}
@@ -2422,15 +2291,8 @@ function TreeRow({
   );
 }
 
-function triStateToAria(state: TriState): 'true' | 'false' | 'mixed' {
-  switch (state) {
-    case 'checked':
-      return 'true';
-    case 'mixed':
-      return 'mixed';
-    case 'unchecked':
-      return 'false';
-  }
+function ariaChecked(shown: Shown): 'true' | 'false' | 'mixed' {
+  return ({ all: 'true', some: 'mixed', none: 'false' } as const)[shown];
 }
 
 // ────────────────────────────────────────────────────────────────────────

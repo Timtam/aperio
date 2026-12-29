@@ -1,7 +1,7 @@
 import { useNavigation } from '@react-navigation/native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { containerColor, labelsLookup, writeErrorMessage } from '@aperio/shared';
+import { containerColor, inSourceOrder, labelsLookup, writeErrorMessage } from '@aperio/shared';
 import {
   AccessibilityInfo,
   findNodeHandle,
@@ -16,7 +16,7 @@ import {
 
 import type { TaskList } from '@aperio/shared';
 
-import { listAccounts } from '../api/accounts';
+import { listAccounts, type AccountRow } from '../api/accounts';
 import { createTaskList } from '../api/client';
 import { useCacheReload } from '../state/cacheObserver';
 import { useTaskStore } from '../state/taskStoreContext';
@@ -61,22 +61,26 @@ export default function ListsScreen() {
   const rowTags = useRef<Record<string, number | null>>({});
   const pendingFocusId = useRef<string | null>(null);
 
-  // Resolve each list's owning account so a row can show which account it
-  // belongs to (local lists read as "On this device").
-  const [accountNames, setAccountNames] = useState<Map<string, string>>(new Map());
+  // Each list's account: a row names it (a local list reads as "On this
+  // device"), and the lists stand by account.
+  const [accounts, setAccounts] = useState<AccountRow[]>([]);
   useEffect(() => {
     let cancelled = false;
     void listAccounts()
       .then((list) => {
-        if (!cancelled) {
-          setAccountNames(new Map(list.map((a) => [a.id, a.display_name])));
-        }
+        if (!cancelled) setAccounts(list);
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, []);
+
+  const accountNames = useMemo(
+    () => new Map(accounts.map((account) => [account.id, account.display_name])),
+    [accounts],
+  );
+  const ordered = useMemo(() => inSourceOrder(accounts, taskLists), [accounts, taskLists]);
 
   const announce = useCallback(
     (message: string) => AccessibilityInfo.announceForAccessibility(message),
@@ -168,7 +172,7 @@ export default function ListsScreen() {
           contentContainerStyle={styles.list}
           keyboardShouldPersistTaps="handled"
         >
-          {taskLists.map((list) => {
+          {ordered.map((list) => {
             const selected = selectedTaskListIds.has(list.id);
             // Every list is manageable now (the editor gates each control): a
             // local list reparents / deletes / binds colour+name on its own row;

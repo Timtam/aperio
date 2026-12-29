@@ -13,6 +13,7 @@ export * from './taskStatus';
 export * from './taskCapabilities';
 export * from './taskGrouping';
 export * from './itemColor';
+export * from './sourceTree';
 export * from './taskDay';
 export * from './dayGridLayout';
 export * from './syncConflictGroups';

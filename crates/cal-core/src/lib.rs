@@ -91,6 +91,8 @@ pub mod rule_before;
 /// The rules a frontend asks by name, through one function.
 pub mod rule_call;
 pub mod signatures;
+#[cfg(feature = "collation")]
+pub mod sources;
 pub mod spawn;
 pub mod suggestion_decline;
 pub mod task_assignment;

@@ -14,6 +14,7 @@ import {
 
 import {
   containerColor,
+  inSourceOrder,
   isBirthdayCalendarId,
   labelsLookup,
   readErrorMessage,
@@ -21,7 +22,7 @@ import {
 } from '@aperio/shared';
 import type { ColorLabel } from '@aperio/shared';
 
-import { listAccounts, type Account } from '../api/accounts';
+import { listAccounts } from '../api/accounts';
 import { Calendar, createCalendar, listCalendars } from '../api/calendar';
 import { listColorLabels } from '../api/colorLabels';
 import type { RootStackScreenProps } from '../navigation/types';
@@ -102,9 +103,9 @@ export default function CalendarsScreen({
       const [cals, labels, accounts] = await Promise.all([
         listCalendars(),
         listColorLabels().catch(() => [] as ColorLabel[]),
-        listAccounts().catch(() => [] as Account[]),
+        listAccounts(),
       ]);
-      setCalendars(cals);
+      setCalendars(inSourceOrder(accounts, cals));
       setColorLabels(labels);
       setAccountNames(new Map(accounts.map((a) => [a.id, a.display_name])));
     } catch (err) {

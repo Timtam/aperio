@@ -50,6 +50,8 @@ use crate::reminder_tap::{Carried, Tap};
 use crate::reminder_words::reminder_phrase;
 #[cfg(feature = "zones")]
 use crate::rule_before::{rule_before, RuleFacts};
+#[cfg(feature = "collation")]
+use crate::sources::{source_tree, AccountSources, SourceRows};
 use crate::task_words::{task_day_words, DatedTask};
 use crate::view_days::{day_offers, other_period, view_days, DatedView, DayOffer, ViewDays};
 use crate::*;
@@ -216,6 +218,9 @@ rules! {
     #[cfg(feature = "zones")]
     zone_carry(question: ZoneCarryQuestion) -> ZoneCarry = Ok(zone_carry(&question));
 
+    /// The accounts with their calendars, task lists and address books, in order.
+    #[cfg(feature = "collation")]
+    source_tree(rows: SourceRows) -> Vec<AccountSources> = Ok(source_tree(&rows));
     /// The task list as it is shown: headers and rows in order.
     #[cfg(feature = "collation")]
     group_tasks(input: GroupingInput) -> Vec<GroupingRow> = Ok(group_tasks(&input));

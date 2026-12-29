@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import {
   containerColor,
   containerDeleteKeys,
+  inSourceOrder,
   labelsLookup,
   readErrorMessage,
   writeErrorMessage,
@@ -22,6 +23,7 @@ import {
 
 import type { ColorLabel } from '@aperio/shared';
 
+import { listAccounts } from '../api/accounts';
 import { listColorLabels } from '../api/colorLabels';
 import { renameContainer, setContainerColorLabel } from '../api/containerColor';
 import {
@@ -100,11 +102,12 @@ export default function ContactListsScreen({
     setLoading(true);
     setError(null);
     try {
-      const [books, labels] = await Promise.all([
+      const [books, labels, accounts] = await Promise.all([
         listContactLists(),
         listColorLabels().catch(() => [] as ColorLabel[]),
+        listAccounts(),
       ]);
-      setLists(books);
+      setLists(inSourceOrder(accounts, books));
       setColorLabels(labels);
     } catch (err) {
       const message = readErrorMessage(err, t);

@@ -245,7 +245,8 @@ Siehe DESIGN §4.2.
       Farbe von Terminen, Aufgaben, Kalendern und Listen, Namen der
       Adressbücher vom Adapter, Kontaktliste nach Adressbuch.
     - [x] 2-9: Gruppendialog, Ausstehende Änderungen, Wiederholung in Worten.
-    - [ ] Uhr der Erinnerungen, Einstellungen, Seitenleiste.
+    - [x] 2-10: Seitenleiste.
+    - [ ] Uhr der Erinnerungen, Einstellungen.
   - [ ] Stufe 3: Schreiben.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.

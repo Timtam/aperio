@@ -125,6 +125,10 @@ Für Flächen außerhalb der Ansichten antwortet der Kern fertig: `upcoming_item
 - `pending_news` fasst zusammen, was seit dem letzten Mal neu ist, jede Änderung einmal. Was über Siri verlangt und abgelehnt wurde, kommt gesondert: Das Handy zeigt es in einem Fenster.
 - Die Marken an Aufgaben, Kontakten und Terminen (Zeichen und Zusatz zum Namen) bleiben bei der Oberfläche.
 
+### 3.14 Konten und ihre Listen
+
+`source_tree` (`cal_core::sources`) ordnet Kalender, Aufgabenlisten und Adressbücher: das lokale Konto zuerst, die anderen nach Namen, Unterlisten unter ihrer Liste, und je Ebene, wie viel davon gezeigt wird. Der Desktop zeichnet daraus den Baum der Seitenleiste, das Handy seine drei Listen in derselben Reihenfolge. Ob ein Konto überhaupt Daten hält oder nur Ablage für den Abgleich ist, steht an der Kontozeile (`holds_data`).
+
 ## 4. Stufen
 
 | Stufe | Inhalt |
