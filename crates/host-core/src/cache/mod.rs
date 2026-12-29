@@ -38,6 +38,7 @@ use tracing::{debug, info};
 use crate::account_gate::AccountGates;
 use crate::db::{DbError, DbHandle, DbResult};
 use crate::operations::{Operations, WaitingChanges};
+use crate::overrides::ContainerKind;
 use cal_core::account_gate::{Family, GateEntry, GateScope};
 use cal_core::operation::OperationState;
 
@@ -1742,14 +1743,8 @@ impl CacheStore {
     }
 
     pub fn replace_calendars(&self, account: &str, calendars: &[Calendar]) -> DbResult<bool> {
-        self.replace_listing(
-            "cache_calendars",
-            SyncScope::Calendars,
-            account,
-            calendars,
-            |c| c.id.as_str(),
-            &[("cache_events", "calendar_id", SyncScope::Events)],
-        )
+        let listing = Listing::of(ContainerKind::Calendar);
+        self.replace_listing(&listing, account, calendars, |c| c.id.as_str())
     }
 
     pub(crate) fn read_task_lists(&self, account: &str) -> DbResult<Vec<TaskList>> {
@@ -1757,17 +1752,8 @@ impl CacheStore {
     }
 
     pub fn replace_task_lists(&self, account: &str, lists: &[TaskList]) -> DbResult<bool> {
-        self.replace_listing(
-            "cache_task_lists",
-            SyncScope::TaskLists,
-            account,
-            lists,
-            |l| l.id.as_str(),
-            &[
-                ("cache_tasks", "list_id", SyncScope::Tasks),
-                ("cache_sections", "list_id", SyncScope::Sections),
-            ],
-        )
+        let listing = Listing::of(ContainerKind::TaskList);
+        self.replace_listing(&listing, account, lists, |l| l.id.as_str())
     }
 
     pub(crate) fn read_contact_lists(&self, account: &str) -> DbResult<Vec<ContactList>> {
@@ -1775,14 +1761,108 @@ impl CacheStore {
     }
 
     pub fn replace_contact_lists(&self, account: &str, lists: &[ContactList]) -> DbResult<bool> {
-        self.replace_listing(
-            "cache_contact_lists",
-            SyncScope::ContactLists,
-            account,
-            lists,
-            |l| l.id.as_str(),
-            &[("cache_contacts", "list_id", SyncScope::Contacts)],
-        )
+        let listing = Listing::of(ContainerKind::ContactList);
+        self.replace_listing(&listing, account, lists, |l| l.id.as_str())
+    }
+
+    // What this app wrote about a container itself at its provider shows at once, also
+    // while a read of the listing is held (decision 277). The listing is marked stale
+    // first, so that a read already under way cannot land over it.
+
+    /// A task list was created.
+    pub fn write_through_task_list(&self, account: &str, list: &TaskList) -> DbResult<()> {
+        let Listing { table, scope, .. } = Listing::of(ContainerKind::TaskList);
+        let json = to_json(list, table)?;
+        self.invalidate(account, scope, "")?;
+        let put = format!(
+            "INSERT INTO {table} (account_id, id, payload, cached_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(account_id, id) DO UPDATE SET
+               payload = excluded.payload, cached_at = excluded.cached_at"
+        );
+        self.db.with_conn(|c| {
+            c.execute(&put, params![account, list.id, json, now_ts()])?;
+            Ok(())
+        })
+    }
+
+    /// The container `id` is called `name`.
+    pub fn write_through_name(
+        &self,
+        account: &str,
+        kind: ContainerKind,
+        id: &str,
+        name: &str,
+    ) -> DbResult<()> {
+        let listing = Listing::of(kind);
+        let name = name.to_owned();
+        match kind {
+            ContainerKind::Calendar => {
+                self.change_listed(&listing, account, id, |it: &mut Calendar| it.name = name)
+            }
+            ContainerKind::TaskList => {
+                self.change_listed(&listing, account, id, |it: &mut TaskList| it.name = name)
+            }
+            ContainerKind::ContactList => {
+                self.change_listed(&listing, account, id, |it: &mut ContactList| {
+                    it.name = name;
+                    it.name_key = None;
+                })
+            }
+        }
+    }
+
+    /// Containers are gone, with all they held.
+    pub fn write_through_removal(
+        &self,
+        account: &str,
+        kind: ContainerKind,
+        ids: &[&str],
+    ) -> DbResult<()> {
+        let listing = Listing::of(kind);
+        self.invalidate(account, listing.scope, "")?;
+        for id in ids {
+            for (_, _, scope) in listing.children {
+                self.invalidate(account, *scope, id)?;
+            }
+        }
+        let own = [(listing.table, "id")].into_iter();
+        let held = listing.children.iter().map(|(table, fk, _)| (*table, *fk));
+        let tables: Vec<_> = own.chain(held).collect();
+        self.db.with_tx(|tx| {
+            for (table, column) in tables {
+                let gone = format!("DELETE FROM {table} WHERE account_id = ?1 AND {column} = ?2");
+                for id in ids {
+                    tx.execute(&gone, params![account, id])?;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// Change one row of a listing, where the listing has it.
+    fn change_listed<T: Serialize + DeserializeOwned>(
+        &self,
+        listing: &Listing,
+        account: &str,
+        id: &str,
+        change: impl FnOnce(&mut T),
+    ) -> DbResult<()> {
+        let table = listing.table;
+        self.invalidate(account, listing.scope, "")?;
+        let find = format!("SELECT payload FROM {table} WHERE account_id = ?1 AND id = ?2");
+        let put = format!("UPDATE {table} SET payload = ?3 WHERE account_id = ?1 AND id = ?2");
+        self.db.with_tx(|tx| {
+            let listed: Option<T> = {
+                let mut stmt = tx.prepare(&find)?;
+                let rows = stmt.query_map(params![account, id], |r| r.get::<_, String>(0))?;
+                rows_to_structs(rows, table)?.pop()
+            };
+            if let Some(mut listed) = listed {
+                change(&mut listed);
+                tx.execute(&put, params![account, id, to_json(&listed, table)?])?;
+            }
+            Ok(())
+        })
     }
 
     // ── Single rows ──────────────────────────────────────────────────
@@ -2606,8 +2686,7 @@ impl CacheStore {
         })
     }
 
-    /// `children` = the per-container item tables hanging off this listing
-    /// (`(table, container-fk-column, scope)`). A container that a
+    /// A container that a
     /// successfully fetched listing does not name is gone, so its item rows
     /// (and sync-state rows) are pruned in the same transaction — otherwise a
     /// deleted calendar's cached events would keep being served to any code
@@ -2616,12 +2695,14 @@ impl CacheStore {
     /// listing changed: a read that was under way may have written its rows since.
     fn replace_listing<T: Serialize>(
         &self,
-        table: &str,
-        scope: SyncScope,
+        &Listing {
+            table,
+            scope,
+            children,
+        }: &Listing,
         account: &str,
         items: &[T],
         id_of: impl Fn(&T) -> &str,
-        children: &[(&str, &str, SyncScope)],
     ) -> DbResult<bool> {
         let now = now_ts();
         let sel = format!("SELECT id, payload FROM {table} WHERE account_id = ?1");
@@ -3363,6 +3444,45 @@ fn mark_refreshed(
         params![account, scope.as_str(), container, now],
     )?;
     Ok(())
+}
+
+/// Where the containers of an account are kept as it last listed them.
+struct Listing {
+    table: &'static str,
+    scope: SyncScope,
+    /// The tables of what they hold: the table, its column that names the container, and
+    /// the scope it is read in.
+    children: &'static [(&'static str, &'static str, SyncScope)],
+}
+
+impl Listing {
+    fn of(kind: ContainerKind) -> Self {
+        let (table, scope, children): (_, _, &'static [_]) = match kind {
+            ContainerKind::Calendar => (
+                "cache_calendars",
+                SyncScope::Calendars,
+                &[("cache_events", "calendar_id", SyncScope::Events)],
+            ),
+            ContainerKind::TaskList => (
+                "cache_task_lists",
+                SyncScope::TaskLists,
+                &[
+                    ("cache_tasks", "list_id", SyncScope::Tasks),
+                    ("cache_sections", "list_id", SyncScope::Sections),
+                ],
+            ),
+            ContainerKind::ContactList => (
+                "cache_contact_lists",
+                SyncScope::ContactLists,
+                &[("cache_contacts", "list_id", SyncScope::Contacts)],
+            ),
+        };
+        Self {
+            table,
+            scope,
+            children,
+        }
+    }
 }
 
 /// The calendar `id` as its account last listed it.

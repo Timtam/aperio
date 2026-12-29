@@ -4,8 +4,8 @@
 //!
 //! One of the local store is written there and told to the other devices, except an
 //! address book, which stays on this one. One of an account is written at its
-//! provider, which tells everybody itself; what the cache keeps of it is dropped, so
-//! that the next read shows it as it is now.
+//! provider, which tells everybody itself; what the cache keeps of it is changed too, and
+//! read anew.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -18,12 +18,12 @@ use cal_core::{
 use serde::Serialize;
 use sync_core::{EventPayload, IdPayload, SyncEvent};
 
-use crate::cache::{CacheStore, SyncScope};
+use crate::cache::CacheStore;
 use crate::db::DbHandle;
 use crate::event_links::EventLinks;
 use crate::event_log::EventLogWriter;
 use crate::operations::Operations;
-use crate::overrides::{ContainerKind, OverridesRepo};
+use crate::overrides::{apply_to_task_lists, ContainerKind, OverridesRepo};
 use crate::registry::{
     account_not_routable, calendar_not_routable, contact_list_not_routable, task_list_not_routable,
     AdapterRegistry, LOCAL_ID,
@@ -95,7 +95,7 @@ impl ContainerHost<'_> {
         let made = ext.create_task_list(name, None).await?;
         // What is written there next finds its account without a read of the listing.
         self.registry.note_task_list_route(&made.id, account);
-        self.stale(account, SyncScope::TaskLists, "");
+        let _ = self.cache.write_through_task_list(account, &made);
         Ok(made)
     }
 
@@ -138,25 +138,64 @@ impl ContainerHost<'_> {
             self.notice.changed();
             return Ok(());
         }
-        let calendar_too = self.is_calendar_too(&account, id);
+        let below = self.lists_below(&account, id);
+        let twin = self.twin(&account, ContainerKind::TaskList, id);
         self.tasks_of(&account, id)?.delete_task_list(id).await?;
-        self.stale(&account, SyncScope::TaskLists, "");
-        self.stale(&account, SyncScope::Tasks, id);
-        self.stale(&account, SyncScope::Sections, id);
-        self.notice.external_list_removed(id);
-        if calendar_too {
-            self.stale(&account, SyncScope::Calendars, "");
-            self.stale(&account, SyncScope::Events, id);
+        let gone: Vec<&str> = std::iter::once(id)
+            .chain(below.iter().map(|list| &*list.id))
+            .collect();
+        let _ = self
+            .cache
+            .write_through_removal(&account, ContainerKind::TaskList, &gone);
+        for id in gone {
+            self.notice.external_list_removed(id);
+        }
+        if let Some(calendar) = twin {
+            let _ = self.cache.write_through_removal(&account, calendar, &[id]);
             self.notice.external_calendar_removed(id);
         }
         self.notice.changed();
         Ok(())
     }
 
-    /// Whether the list `id` of `account` is a calendar there as well, as a CalDAV collection
-    /// can be. Its events go with it.
-    pub fn is_calendar_too(&self, account: &str, id: &str) -> bool {
-        self.registry.account_for_calendar(id).as_deref() == Some(account)
+    /// The lists of `account` below its list `id`, as they are called here. Its provider
+    /// deletes them with it; one of Aperio's own leaves its own on the top level.
+    pub fn lists_below(&self, account: &str, id: &str) -> Vec<TaskList> {
+        let mut rest = match account {
+            LOCAL_ID => Vec::new(),
+            _ => self.cache.read_task_lists(account).unwrap_or_default(),
+        };
+        apply_to_task_lists(&OverridesRepo::new(&self.db.shared()), &mut rest);
+        let mut below: Vec<TaskList> = Vec::new();
+        loop {
+            let is_below = |list: &TaskList| {
+                let above = list.parent_id.as_deref();
+                above.is_some_and(|above| above == id || below.iter().any(|one| one.id == above))
+            };
+            let (more, others): (Vec<_>, Vec<_>) = rest.into_iter().partition(is_below);
+            if more.is_empty() {
+                return below;
+            }
+            below.extend(more);
+            rest = others;
+        }
+    }
+
+    /// What the container `id` is at `account` as well: a CalDAV collection can be a calendar
+    /// and a task list. What is done with one is done with both.
+    pub fn twin(&self, account: &str, kind: ContainerKind, id: &str) -> Option<ContainerKind> {
+        let (other, at) = match kind {
+            ContainerKind::Calendar => (
+                ContainerKind::TaskList,
+                self.registry.account_for_task_list(id),
+            ),
+            ContainerKind::TaskList => (
+                ContainerKind::Calendar,
+                self.registry.account_for_calendar(id),
+            ),
+            ContainerKind::ContactList => return None,
+        };
+        (at.as_deref() == Some(account)).then_some(other)
     }
 
     /// Create an address book of the local store.
@@ -208,12 +247,9 @@ impl ContainerHost<'_> {
             if let Err(err) = overrides.clear(id, kind) {
                 tracing::warn!(?err, container = %id, "could not drop the name given on this device");
             }
-            let listing = match kind {
-                ContainerKind::Calendar => SyncScope::Calendars,
-                ContainerKind::TaskList => SyncScope::TaskLists,
-                ContainerKind::ContactList => SyncScope::ContactLists,
-            };
-            self.stale(&account, listing, "");
+            for kind in std::iter::once(kind).chain(self.twin(&account, kind, id)) {
+                let _ = self.cache.write_through_name(&account, kind, id, name);
+            }
             Ok(Renamed::AtTheProvider)
         }
     }
@@ -255,11 +291,16 @@ impl ContainerHost<'_> {
         kind: ContainerKind,
         colour: Option<ColorLabelId>,
     ) -> Result<()> {
-        if kind != ContainerKind::ContactList && self.account_of(kind, id) == LOCAL_ID {
+        let is_own = self.account_of(kind, id) == LOCAL_ID;
+        if is_own && kind != ContainerKind::ContactList {
             return self.change_local(id, kind, |container| match container {
                 Container::Calendar(calendar) => calendar.color_label = colour,
                 Container::TaskList(list) => list.color_label = colour,
             });
+        }
+        if is_own {
+            // The one it was created with would show through again.
+            self.local.forget_contact_list_colour(id)?;
         }
         let shared = self.db.shared();
         let overrides = OverridesRepo::new(&shared);
@@ -404,12 +445,6 @@ impl ContainerHost<'_> {
         };
         self.event_log.append(event);
         Ok(())
-    }
-
-    /// What the cache keeps of it is read anew. Where that fails the views show the old
-    /// state for a while; the change itself stands.
-    fn stale(&self, account: &str, scope: SyncScope, container: &str) {
-        let _ = self.cache.invalidate(account, scope, container);
     }
 
     /// Kept as written, so that a read the account gate holds shows the section too, also

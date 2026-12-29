@@ -92,6 +92,7 @@ describe('buildSidebarTree', () => {
         kind: 'calendars',
         containerId: 'c',
         name: 'Team',
+        isOwn: false,
         colorHex: '#1e88e5',
         selected: true,
         children: [],

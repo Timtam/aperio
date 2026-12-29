@@ -461,7 +461,8 @@ pub trait TasksFeature: Send + Sync {
         ))
     }
 
-    /// Delete a task list (project) at the source. Default
+    /// Delete a task list (project) at the source, with the lists below it:
+    /// the user is told so before. Default
     /// `Unsupported`; gated on the `delete_lists` capability host-side.
     async fn delete_task_list(&self, _list_id: &str) -> Result<()> {
         Err(Error::Unsupported(
@@ -496,8 +497,10 @@ pub trait TasksFeature: Send + Sync {
         ))
     }
 
-    /// Delete a section at the source (its tasks become ungrouped, or
-    /// land in the provider's default bucket). Default `Unsupported`.
+    /// Delete a section at the source. Its tasks become ungrouped or land in
+    /// the provider's default bucket; where the provider deletes them, the
+    /// manifest says so (`deletes_tasks_with_section`), and the user is told
+    /// before. Default `Unsupported`.
     async fn delete_section(&self, _list_id: &str, _section_id: &str) -> Result<()> {
         Err(Error::Unsupported(
             "delete_section is not supported on this adapter".into(),

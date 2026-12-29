@@ -35,7 +35,7 @@ export default function DayMarkersScreen() {
   const [unread, setUnread] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
   const [newSymbol, setNewSymbol] = useState('');
-  const { actions, error, act, ask } = useActing();
+  const { actions, error, setError, act, ask } = useActing();
   const { registerRow, registerAdd, focusRowSoon } = useListFocusManager(markers.length);
 
   const refresh = useCallback(async () => {
@@ -78,7 +78,7 @@ export default function DayMarkersScreen() {
       if (name.trim() === marker.name && symbol.trim() === (marker.symbol ?? '')) return;
       const told = await act(() => actions.updateMarker({ ...marker, name, symbol }));
       await refresh();
-      if (told !== null) AccessibilityInfo.announceForAccessibility(told.said);
+      if (told?.said) AccessibilityInfo.announceForAccessibility(told.said);
     },
     [act, actions, refresh],
   );
@@ -101,6 +101,7 @@ export default function DayMarkersScreen() {
       const from = markers.findIndex((m) => m.id === marker.id);
       const to = from + delta;
       if (from < 0 || to < 0 || to >= markers.length) return;
+      setError(null);
       try {
         const after = await moveDayMarker(marker.id, to);
         const landed = after.findIndex((m) => m.id === marker.id);
@@ -115,10 +116,10 @@ export default function DayMarkersScreen() {
         );
       } catch (err) {
         await refresh();
-        showSaid(setUnread, errorMessage(err));
+        showSaid(setError, errorMessage(err));
       }
     },
-    [focusRowSoon, markers, refresh, t],
+    [focusRowSoon, markers, refresh, setError, t],
   );
 
   return (

@@ -423,9 +423,6 @@ rules! {
     /// name.
     canonical_zone(name: String) -> Option<String> =
         Ok(canonical_zone(&name).map(str::to_owned));
-    /// Which clock a series is read on.
-    expansion_clock(all_day: bool, tzid: Option<String>) -> ExpansionClock =
-        Ok(expansion_clock(all_day, tzid.as_deref()));
     /// What rows show between two instants, in the order it starts.
     #[cfg(feature = "zones")]
     expand(

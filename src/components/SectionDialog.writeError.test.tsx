@@ -61,7 +61,9 @@ describe('SectionDialog → what became of the section', () => {
     const onClose = await create(async () => {
       throw { code: 'internal', message: 'database is locked' };
     });
-    expect((await screen.findByRole('alert')).textContent).toBe('database is locked');
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Das hat nicht geklappt: in Aperio ist ein Fehler aufgetreten (database is locked).',
+    );
     expect(screen.getByLabelText('Name')).toHaveValue('Einkauf');
     expect(onClose).not.toHaveBeenCalled();
   });

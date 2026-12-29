@@ -111,9 +111,11 @@ export function DayMarkersPanel() {
   const finish = useCallback(
     async (acting: Promise<Became | null>) => {
       setBusy(true);
+      // So that the same sentence is read again.
+      setError(null);
       const told = await acting;
       const stands = told !== null && told.stands !== 'nothing';
-      if (told !== null) setError(stands ? null : told.said);
+      if (told !== null && !stands) setError(told.said);
       if (stands) {
         await refresh();
         announce(told.said);

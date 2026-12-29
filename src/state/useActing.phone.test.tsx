@@ -3,6 +3,8 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Asker, Became, ContainerActions, Question } from '@aperio/shared';
 
+import { Platform } from '../test-stubs/reactNative';
+
 // What a screen of the phone holds while it does something with a list or a label: one
 // thing at a time, and a line for what did not stand.
 
@@ -12,7 +14,7 @@ const h = vi.hoisted(() => ({
   isAsking: false,
 }));
 vi.mock('../../mobile/src/a11y/said', () => ({
-  showSaid: (show: (text: string) => void, text: string, said: string) => {
+  showSaid: (show: (text: string) => void, text: string, said = text) => {
     show(text);
     h.said.push(said);
   },
@@ -47,6 +49,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   Object.assign(h, { said: [], isAsking: false });
+  Platform.OS = 'ios';
 });
 
 const became = (said: string, stands: Became['stands'] = 'whole'): Became => ({
@@ -108,7 +111,7 @@ describe('what did not stand', () => {
     const fails = async () => became('Bitte gib einen Namen ein.', 'nothing');
     await act(async () => expect(await result.current.act(fails)).toBeNull());
     expect(result.current.error).toBe('Bitte gib einen Namen ein.');
-    expect(h.said).toEqual(['mobile.error Bitte gib einen Namen ein.']);
+    expect(h.said).toEqual(['Bitte gib einen Namen ein.']);
     await act(async () => void (await result.current.act(async () => became('ja'))));
     expect(result.current.error).toBeNull();
     // The half of it is left to the screen to say, as it is what became of it.
@@ -116,5 +119,9 @@ describe('what did not stand', () => {
     await act(async () => expect((await result.current.act(half))?.said).toBe('Nur zum Teil.'));
     expect(result.current.error).toBe('Nur zum Teil.');
     expect(h.said).toHaveLength(1);
+    // TalkBack reads the line by itself.
+    Platform.OS = 'android';
+    await act(async () => expect((await result.current.act(half))?.said).toBe(''));
+    expect(result.current.error).toBe('Nur zum Teil.');
   });
 });

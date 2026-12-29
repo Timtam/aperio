@@ -825,14 +825,30 @@ export function TaskDialog({
     if (told === null) return;
     if (told.stands === 'nothing') setSectionError(told.said);
     else {
-      setForm((prev) => ({ ...prev, sectionId: '' }));
       announce(told.said);
+      const wentAlong = listForSections?.task_capabilities?.deletes_tasks_with_section ?? false;
+      if (wentAlong && task?.section_id === section.id) {
+        // The task that is edited was in it.
+        onClose();
+        return;
+      }
+      setForm((prev) => ({ ...prev, sectionId: '' }));
     }
     // The delete button unmounts once form.sectionId clears (the manage
     // buttons hide), so land focus on the stable section <select> — which now
     // reads "Kein Abschnitt" — instead of letting it fall to <body>.
     sectionSelectRef.current?.focus({ preventScroll: true });
-  }, [form.sectionId, sectionBusy, sectionsForList, begin, removeSection, announce]);
+  }, [
+    form.sectionId,
+    sectionBusy,
+    sectionsForList,
+    begin,
+    removeSection,
+    announce,
+    listForSections,
+    task,
+    onClose,
+  ]);
 
   const update = useCallback(
     <K extends keyof FormState>(key: K, value: FormState[K]) => {

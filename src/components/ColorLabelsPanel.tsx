@@ -66,14 +66,18 @@ export function ColorLabelsPanel() {
   /** Says what became of it. Answers whether it stands. */
   const finish = useCallback(
     async (acting: Promise<Became | null>) => {
+      // So that the same sentence is read again.
+      setError(null);
       const told = await acting;
       if (told === null) return false;
       if (told.stands === 'nothing') {
         setError(told.said);
         return false;
       }
-      setError(null);
-      await refreshColorLabels();
+      // It stands, whatever becomes of the look at it.
+      await refreshColorLabels().catch((err: unknown) =>
+        console.error('the colour labels are not read', err),
+      );
       announce(told.said);
       return true;
     },

@@ -223,13 +223,16 @@ impl ContainerActions<'_> {
         let host = &self.0;
         let account = host.account_of(at.kind.into(), &at.id);
         let before = said.before_deletion(|| {
-            let going = match account == LOCAL_ID {
-                true => None,
-                false => Some(self.account_name(&account)),
+            let is_list = at.kind == SourceKind::Tasks;
+            let twin = host.twin(&account, at.kind.into(), &at.id);
+            let below = match is_list {
+                true => host.lists_below(&account, &at.id),
+                false => Vec::new(),
             };
             let going = Going {
-                account: going.as_deref(),
-                has_events: at.kind == SourceKind::Tasks && host.is_calendar_too(&account, &at.id),
+                account: (account != LOCAL_ID).then(|| self.account_name(&account)),
+                has_events: is_list && account != LOCAL_ID && twin.is_some(),
+                below: below.into_iter().map(|list| list.name).collect(),
             };
             ask_container_deletion(at.kind, &at.name, going)
         });

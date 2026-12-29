@@ -40,7 +40,9 @@ describe('a priority change that failed (277)', () => {
     await act(async () => {
       await result.current(TASK, 'high');
     });
-    expect(announced).toEqual(['reset']);
+    expect(announced).toEqual([
+      'Das hat nicht geklappt: die Verbindung zum Anbieter ist gescheitert (reset).',
+    ]);
     expect(invalidateData).toHaveBeenCalledTimes(1);
   });
 });

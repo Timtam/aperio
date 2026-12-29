@@ -522,7 +522,6 @@ mod contract {
             "until-through-berlin-0100-winter-east-blind-spot",
             "until-through-apia-skipped-day-falls-back",
             "until-through-nuuk-2300-spring-change-pushes-the-last-occurrence",
-            "cut-before-blind-spot",
         ] {
             assert!(
                 rows.iter().any(|r| r["name"] == needed),

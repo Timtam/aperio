@@ -97,7 +97,9 @@ export function taskActions(t: Translate, language: string): TaskActions {
         hostCall('create_task_with_subtasks', { new: { ...task, today: todayIsoKey() }, said }),
       asker,
     );
-    if (made !== null && made.stands !== 'nothing') noteUsed('tasks', task.list_id);
+    // A subtask goes where its task is: nobody chose that list.
+    const isChosen = task.task.parent_id == null;
+    if (made !== null && made.stands !== 'nothing' && isChosen) noteUsed('tasks', task.list_id);
     return made;
   };
   return {

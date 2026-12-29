@@ -35,7 +35,6 @@ import type { DayStartTask } from "./DayStartTask";
 import type { DayWindow } from "./DayWindow";
 import type { EventZoneAnswer } from "./EventZoneAnswer";
 import type { EventZoneQuestion } from "./EventZoneQuestion";
-import type { ExpansionClock } from "./ExpansionClock";
 import type { Failure } from "./Failure";
 import type { Frame } from "./Frame";
 import type { GivenRow } from "./GivenRow";
@@ -406,10 +405,6 @@ series_clock_zone: RuleShape<[string | null], string | null>,
  */
 canonical_zone: RuleShape<[string], string | null>, 
 /**
- * Which clock a series is read on.
- */
-expansion_clock: RuleShape<[boolean, string | null], ExpansionClock>, 
-/**
  * What rows show between two instants, in the order it starts.
  */
 expand: RuleShape<[Array<GivenRow>, string | null, string, string], Array<Shown>>, 
@@ -481,6 +476,10 @@ event_write_failed: RuleShape<[Failure], Message>,
  * What to say of any other write that failed.
  */
 write_failed: RuleShape<[Failure], Message>, 
+/**
+ * The same where it is said on its own.
+ */
+write_failed_said: RuleShape<[Failure], Message>, 
 /**
  * The same in the caller's own sentence, or what stands where part landed.
  */

@@ -2045,7 +2045,8 @@
       "deleteContactListMessage": "„{{name}}“ und alle enthaltenen Kontakte löschen? Dies kann nicht rückgängig gemacht werden.",
       "deleteCalendarTitle": "Kalender löschen",
       "deleteCalendarMessage": "„{{name}}“ und alle enthaltenen Termine wirklich löschen? Das kann nicht rückgängig gemacht werden.",
-      "deleteTaskListMessageWithEvents": "„{{name}}“ ist bei {{account}} zugleich ein Kalender. Die Liste mit allen Aufgaben und den Kalender mit allen Terminen löschen? Beides wird an der Quelle für alle Geräte entfernt und kann nicht wiederhergestellt werden."
+      "deleteTaskListMessageWithEvents": "„{{name}}“ ist bei {{account}} zugleich ein Kalender. Die Liste mit allen Aufgaben und den Kalender mit allen Terminen löschen? Beides wird an der Quelle für alle Geräte entfernt und kann nicht wiederhergestellt werden.",
+      "deleteListsBelow": "Auch die Listen darunter werden mit ihren Aufgaben gelöscht: {{names}}."
     },
     "plan": {
       "title": "„{{title}}\" einplanen",
@@ -2865,11 +2866,11 @@
         "renameLabel": "Abschnitt umbenennen",
         "created": "Abschnitt „{{name}}\" wurde angelegt.",
         "renamed": "Abschnitt in „{{name}}\" umbenannt.",
-        "deleted": "Abschnitt „{{name}}\" gelöscht; seine Aufgaben sind jetzt ohne Abschnitt.",
+        "deleted": "Abschnitt „{{name}}“ gelöscht, seine Aufgaben sind noch in der Liste.",
         "unread": "Die Abschnitte dieser Liste konnten nicht geladen werden: {{reason}}",
         "unreadCurrent": "Bisheriger Abschnitt (nicht geladen)",
         "deleteTitle": "Abschnitt löschen",
-        "deleteAlone": "Abschnitt „{{name}}“ löschen? Seine Aufgaben bleiben und sind dann ohne Abschnitt.",
+        "deleteAlone": "Abschnitt „{{name}}“ löschen? Seine Aufgaben bleiben in der Liste.",
         "deleteWithTasks": "„{{name}}“ und alle Aufgaben darin löschen? Der Anbieter dieser Liste löscht sie zusammen mit dem Abschnitt, und sie können nicht wiederhergestellt werden.",
         "deletedWithTasks": "Abschnitt „{{name}}“ und seine Aufgaben wurden gelöscht."
       },
@@ -3444,8 +3445,10 @@
     "contactListCreated": "Kontaktbuch „{{name}}\" wurde angelegt.",
     "contactListDeleted": "Kontaktbuch „{{name}}\" wurde gelöscht.",
     "deleteCalendar": "Kalender „{{name}}\" löschen",
-    "renameInputLabel": "Neuer Name für „{{name}}\". Enter zum Speichern, Escape verwirft, leer macht das Umbenennen rückgängig.",
-    "renameHint": "Enter speichert · Esc verwirft · leer = Standardname",
+    "renameInputLabel": "Neuer Name für „{{name}}“. Enter speichert, Escape verwirft, leer gibt den Namen beim Anbieter zurück.",
+    "renameOwnInputLabel": "Neuer Name für „{{name}}“. Enter speichert, Escape verwirft.",
+    "renameHint": "Enter speichert · Esc verwirft · leer = Name beim Anbieter",
+    "renameOwnHint": "Enter speichert · Esc verwirft",
     "renamedSynced": "Umbenannt zu „{{name}}\" — auch beim Anbieter.",
     "renamedLocalOnly": "Umbenannt zu „{{name}}\" — nur in Aperio (Quelle ist schreibgeschützt).",
     "renameCleared": "Standardname wiederhergestellt.",

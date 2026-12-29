@@ -1,10 +1,22 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { invoke } from '@tauri-apps/api/core';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { homesOf, noteUsed, readHomeForNew } from '@aperio/shared';
+import {
+  homesOf,
+  keepLastUsed,
+  lastUsedNow,
+  noteUsed,
+  readHomeForNew,
+  taskActions,
+  type TaskActions,
+  UNASKED,
+} from '@aperio/shared';
 
 import { storedSettings } from '../testing/settings';
 import { stored } from '../testing/settingsHost';
 import { useHomes } from './useHomes';
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
 /** Where something new goes, and what a form offers (`cal_core::home` has the rule). */
 
@@ -44,6 +56,33 @@ describe('useHomes', () => {
     await waitFor(() => expect(stored.lastUsed).toEqual({ calendars: 'old' }));
     await act(() => storedSettings({ showHiddenCalendarTargets: true }));
     expect(result.current.forNew()).toBe('old');
+  });
+});
+
+describe('what was used last', () => {
+  it('is known to whatever opens, once the app has asked for it', async () => {
+    stored.lastUsed = { calendars: 'work' };
+    const stop = keepLastUsed();
+    await waitFor(() => expect(lastUsedNow()).toEqual({ calendars: 'work' }));
+    const { result } = renderHook(() => useHomes('calendars', LISTED, SHOWN).forNew());
+    expect(result.current).toBe('work');
+    stop();
+  });
+
+  it('is no list a subtask went to: nobody chose that', async () => {
+    const made = { step: 'done', said: [], stands: 'whole', task: null, to_create: [] };
+    vi.mocked(invoke).mockResolvedValue(made);
+    const { create } = taskActions((key) => key, 'de');
+    const plain: Parameters<TaskActions['create']>[0]['task'] = {
+      title: 'Milch',
+      status: 'open',
+      priority: 'medium',
+      reminders: [],
+    };
+    await create({ list_id: 'shop', task: { ...plain, parent_id: 'above' } }, UNASKED);
+    expect(stored.lastUsed).toEqual({});
+    await create({ list_id: 'shop', task: plain }, UNASKED);
+    await waitFor(() => expect(stored.lastUsed).toEqual({ tasks: 'shop' }));
   });
 });
 

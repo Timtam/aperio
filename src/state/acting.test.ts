@@ -40,7 +40,9 @@ describe('what is done with the core', () => {
 
   it('is said also where it never arrived', async () => {
     const told = await done(Promise.reject(LOCKED));
-    expect(told).toEqual({ said: 'database is locked', stands: 'nothing', answer: null });
+    const said =
+      'Das hat nicht geklappt: in Aperio ist ein Fehler aufgetreten (database is locked).';
+    expect(told).toEqual({ said, stands: 'nothing', answer: null });
     const never = await asked(() => Promise.reject(LOCKED), answering('yes'));
     expect(never).toEqual(told);
   });
