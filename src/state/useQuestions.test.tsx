@@ -65,25 +65,21 @@ describe('the questions of a view', () => {
     let end = () => {};
     const run = (item: string, until: () => Promise<void>) =>
       inTurn(
-        item,
         (asker) => {
           started.push(item);
           return until().finally(() => asker.done());
         },
         () => {},
       );
-    run('first', () => new Promise((resolve) => (end = resolve)));
-    run('second', () => Promise.reject(new Error('lost')));
-    run('third', () => Promise.resolve());
-    // Dropped once more while it is still on its way: it would start from what it was.
-    run('first', () => Promise.resolve());
-    run('third', () => Promise.resolve());
+    void run('first', () => new Promise((resolve) => (end = resolve)));
+    const second = run('second', () => Promise.reject(new Error('lost')));
+    const third = run('third', () => Promise.resolve());
     await act(async () => {});
     expect(started).toEqual(['first']);
     await act(async () => end());
-    await waitFor(() => expect(started).toEqual(['first', 'second', 'third']));
-    await act(async () => run('first', () => Promise.resolve()));
-    expect(started).toEqual(['first', 'second', 'third', 'first']);
+    await expect(second).rejects.toThrow('lost');
+    await third;
+    expect(started).toEqual(['first', 'second', 'third']);
   });
 
   it('say so where one waited for its turn until the view was gone', async () => {
@@ -91,9 +87,9 @@ describe('the questions of a view', () => {
     let end = () => {};
     const unasked: string[] = [];
     const run = (item: string, until: (asker: Asker) => Promise<unknown>) =>
-      inTurn(item, (asker) => until(asker).finally(() => asker.done()), () => unasked.push(item));
-    run('first', () => new Promise<void>((resolve) => (end = resolve)));
-    run('second', (asker) => asker.ask(SURE));
+      inTurn((asker) => until(asker).finally(() => asker.done()), () => unasked.push(item));
+    void run('first', () => new Promise<void>((resolve) => (end = resolve)));
+    void run('second', (asker) => asker.ask(SURE));
     await act(async () => {});
     unmount();
     await act(async () => end());

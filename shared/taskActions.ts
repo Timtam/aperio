@@ -4,6 +4,7 @@
 import { writeErrorMessage } from './errors';
 import { notePersonFound } from './currentUserMemo';
 import type { FamilyMove } from './generated/FamilyMove';
+import type { FamilyTarget } from './generated/FamilyTarget';
 import type { NewTask } from './generated/NewTask';
 import type { SavedBy } from './generated/SavedBy';
 import type { Stands } from './generated/Stands';
@@ -23,6 +24,7 @@ export type { SubtaskToCreate } from './generated/SubtaskToCreate';
 export type { TaskToDelete } from './generated/TaskToDelete';
 export type {
   FamilyMove,
+  FamilyTarget,
   NewTask,
   Stands,
   TaskChange,

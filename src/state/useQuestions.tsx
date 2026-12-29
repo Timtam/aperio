@@ -13,18 +13,13 @@ import { QuestionDialog } from '../components/QuestionDialog';
  * between two of them the focus would be in the view behind, which would be read out and
  * take the next key.
  *
- * `inTurn` starts a run once those before it are through: a drop during a slow write would
- * otherwise be lost without a word. One about an `item` that has a run already is left out,
- * as it would start from what the item was before. `onUnasked` is called where the view has
- * gone by the time there is something to ask.
+ * `inTurn` starts a run once those before it are through, and resolves with it: a drop during
+ * a slow write would otherwise be lost without a word. `onUnasked` is called where the view
+ * has gone by the time there is something to ask.
  */
 export function useQuestions(): {
   begin: () => Asker | null;
-  inTurn: (
-    item: string,
-    run: (asker: Asker) => Promise<unknown>,
-    onUnasked: () => void,
-  ) => void;
+  inTurn: (run: (asker: Asker) => Promise<unknown>, onUnasked: () => void) => Promise<void>;
   questionDialog: ReactNode;
 } {
   const [question, setQuestion] = useState<Question | null>(null);
@@ -63,12 +58,9 @@ export function useQuestions(): {
     });
   }, [takeTurn]);
 
-  const last = useRef<Promise<unknown>>(Promise.resolve());
-  const inHand = useRef(new Set<string>());
+  const last = useRef(Promise.resolve());
   const inTurn = useCallback(
-    (item: string, run: (asker: Asker) => Promise<unknown>, onUnasked: () => void) => {
-      if (inHand.current.has(item)) return;
-      inHand.current.add(item);
+    (run: (asker: Asker) => Promise<unknown>, onUnasked: () => void) => {
       const next = async () => {
         const asker = begin();
         if (asker === null) return;
@@ -79,9 +71,8 @@ export function useQuestions(): {
         };
         await run({ ...asker, ask });
       };
-      last.current = last.current
-        .then(next, next)
-        .finally(() => inHand.current.delete(item));
+      last.current = last.current.then(next, next);
+      return last.current;
     },
     [begin],
   );
