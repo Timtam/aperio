@@ -17,7 +17,9 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::NaiveDate;
+#[cfg(feature = "zones")]
+use chrono::{DateTime, Utc};
 use serde::{de::DeserializeOwned, Serialize};
 
 use crate::attendee::{self, MailTo, ParsedAttendee};
