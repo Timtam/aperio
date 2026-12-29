@@ -470,7 +470,7 @@ async fn a_copy_that_moved_unheard_may_start_where_it_did() {
         end_tzid: Some("Europe/London".into()),
         ..event
     };
-    let gone = deleted(berlin(mondays()), &[3]);
+    let gone = deleted(mondays(), &[3]);
     let ended = deleted(berlin(mondays()), &[17]);
     let a_week_later = Event {
         start: august(10, 8),
