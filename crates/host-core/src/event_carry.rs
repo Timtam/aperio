@@ -109,7 +109,7 @@ pub struct CopyLeft {
     pub at: CopyAt,
     /// Its write went out, and no answer came: it may stand.
     pub may_stand: bool,
-    /// Where it began before that write, if that moved it: it stands once it begins
+    /// Where it began before that write, if that moved all of it: it stands once it begins
     /// elsewhere, and must not be moved once more.
     #[serde(default)]
     pub began: Option<DateTime<Utc>>,
@@ -555,16 +555,10 @@ impl EventMoves<'_> {
         let Planned { copy, gets } = it;
         let name = copy.calendar.inner.name.clone();
         let mut left = copy.left.clone();
-        // What is written, the series or the one occurrence, as it stands now.
-        let begins = match &gets.write {
-            Write::Over { before, .. } => Some(before.start),
-            _ => None,
-        };
         // It moved ahead with the write whose answer was lost.
-        let began = left.began.zip(begins);
         let went_ahead = left.may_stand
             && (matches!(gets.write, Write::Stays(Stays::NoOccurrence))
-                || began.is_some_and(|(was, now)| was != now));
+                || left.began.is_some_and(|it| it != copy.event.start));
         if went_ahead {
             pass.written += 1;
             if carry.is_from_there() {
@@ -589,8 +583,15 @@ impl EventMoves<'_> {
             }
             write => write,
         };
-        let is_moved =
-            matches!(&write, Write::Over { before, event } if before.start != event.start);
+        // One occurrence gets its time, not a move: once more changes nothing there.
+        let began = match &write {
+            Write::Over { before, event }
+                if before.id == copy.event.id && before.start != event.start =>
+            {
+                Some(before.start)
+            }
+            _ => None,
+        };
         match Box::pin(self.write_copy(carry, copy, write, accepts)).await {
             Became::Written(written) => {
                 let Written { saved, made, said } = *written;
@@ -605,9 +606,7 @@ impl EventMoves<'_> {
             Became::Failed { reason, may_stand } => {
                 left.may_stand |= may_stand;
                 // One that surely did not arrive says nothing of the one before it.
-                if may_stand && is_moved {
-                    left.began = begins;
-                }
+                left.began = began.filter(|_| may_stand).or(left.began);
                 pass.failed(left, &name, reason);
             }
             Became::Doubt(doubt) => pass.tell(doubt.words(&name)),
