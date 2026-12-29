@@ -447,6 +447,71 @@ async fn a_copy_that_moved_back_unheard_is_not_cut() {
     assert!(office.provider.asked().is_empty());
 }
 
+/// All of it moved unheard, and its start is what it was: a week back over a deleted date, or
+/// onto another clock.
+#[tokio::test]
+async fn a_copy_that_moved_unheard_may_start_where_it_did() {
+    let deleted = |event: Event, days: &[u32]| {
+        let mut event = event;
+        let days = days.iter().map(|day| august(*day, 8)).collect();
+        event.recurrence.as_mut().unwrap().exceptions = days;
+        event
+    };
+    let week_back = |edited: &mut EditedEvent| {
+        (edited.start, edited.end) = (august(3, 8), august(3, 9));
+    };
+    let berlin = |event: Event| Event {
+        tzid: Some("Europe/Berlin".into()),
+        end_tzid: Some("Europe/Berlin".into()),
+        ..event
+    };
+    let london = |event: Event| Event {
+        tzid: Some("Europe/London".into()),
+        end_tzid: Some("Europe/London".into()),
+        ..event
+    };
+    let gone = deleted(berlin(mondays()), &[3]);
+    let ended = deleted(berlin(mondays()), &[17]);
+    let a_week_later = Event {
+        start: august(10, 8),
+        end: august(10, 9),
+        ..ended.clone()
+    };
+    for (series, save, before, after) in [
+        (
+            gone.clone(),
+            of_date(10, EditScope::ThisAndFuture, week_back),
+            gone.clone(),
+            deleted(gone, &[]),
+        ),
+        (
+            berlin(mondays()),
+            of(&berlin(mondays()), later),
+            a_week_later.clone(),
+            london(a_week_later),
+        ),
+    ] {
+        let mut save = save;
+        let opened = save.opened.as_mut().unwrap();
+        opened.series = opened.series.is_some().then(|| series.clone());
+        let mut office = Office::grouped(&series, &[copy_of(before, "copy")]);
+        let lost = Provider {
+            lost: &["update"],
+            ..Provider::default()
+        };
+        let change = office.saves_what_changes(save, lost).await.unwrap();
+        let (_, carried) = office.carried(&change).await;
+        assert!(carried.next.is_some(), "{}", say("de", &carried.said));
+
+        let after = copy_of(after, "copy");
+        fill(&office.store.cache, "cal-b", std::slice::from_ref(&after));
+        office.answers(has(after));
+        let through = office.goes_on(&carried, true).await;
+        assert_eq!(say("de", &through.said), "Eine Kopie aktualisiert.");
+        assert!(office.provider.asked().is_empty());
+    }
+}
+
 /// The answer was lost, and the change with it: the occurrence stands where it did.
 #[tokio::test]
 async fn an_occurrence_that_did_not_move_unheard_is_written_again() {
