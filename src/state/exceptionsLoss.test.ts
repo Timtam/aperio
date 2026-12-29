@@ -1,44 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import { deletionsBackSentence, exceptionsLossQuestion } from '@aperio/shared';
+import { deletionsBackSentence } from '@aperio/shared';
 import i18n from '../i18n';
 
 /**
- * The question both editors ask before a save makes Exchange drop occurrences
- * of a series the user changed or deleted on their own, and the sentence that
- * names deleted ones that came back (decisions 243-253).
+ * The sentence that names deleted occurrences of a series a save brought back
+ * (decisions 243-253).
  */
 
 const de = (key: string, values?: Record<string, unknown>): string =>
   i18n.getFixedT('de')(key, values as never) as unknown as string;
 const en = (key: string, values?: Record<string, unknown>): string =>
   i18n.getFixedT('en')(key, values as never) as unknown as string;
-
-describe('the question', () => {
-  it('says what the save rewrites and what that loses, in German and in English', () => {
-    expect(exceptionsLossQuestion({ rewrite: 'slot', changed: 2, deleted: 0 }, 'Teamrunde', de)).toEqual({
-      title: 'Vorkommen gehen verloren',
-      message:
-        '„Teamrunde“: Diese Änderung schreibt Beginn und Ende der Serie neu. Exchange verwirft ' +
-        'dabei 2 Vorkommen, die einzeln geändert wurden: Sie nehmen wieder die Angaben der Serie ' +
-        'an. Trotzdem speichern?',
-      confirm: 'Trotzdem speichern',
-    });
-    expect(
-      exceptionsLossQuestion({ rewrite: 'pattern', changed: 1, deleted: 2 }, 'Teamrunde', de).message,
-    ).toBe(
-      '„Teamrunde“: Diese Änderung schreibt das Muster der Wiederholung neu. Exchange verwirft ' +
-        'dabei ein einzeln geändertes Vorkommen und 2 gelöschte Vorkommen: Geänderte nehmen ' +
-        'wieder die Angaben der Serie an, gelöschte erscheinen wieder. Trotzdem speichern?',
-    );
-    expect(
-      exceptionsLossQuestion({ rewrite: 'slot', changed: 0, deleted: 1 }, 'Team', en).message,
-    ).toBe(
-      '"Team": This change writes the series\' start and end again. Exchange then drops one ' +
-        'deleted occurrence: it comes back. Save anyway?',
-    );
-  });
-});
 
 describe('deleted occurrences that came back', () => {
   const back = (...deletions_not_restored: string[]) => ({ deletions_not_restored });

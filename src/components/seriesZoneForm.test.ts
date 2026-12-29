@@ -5,7 +5,6 @@ import {
   applyClockChange,
   calendarZonesOf,
   fieldsAt,
-  savedSeries,
   seriesZoneOf,
   occurrenceZonesToSave,
   nextZoneAnswer,
@@ -16,8 +15,8 @@ import {
 /**
  * The series clock form model (stage 10 of DESIGN-series-time-zone.md): the
  * part that stays whoever answers the zones — the zones a calendar stores,
- * what a save writes, what an answer of the core does to the fields, and
- * what a whole-series save moved. Which zones a form shows and a save writes
+ * what an answer of the core does to the fields, and what a whole-series save
+ * moved. Which zones a form shows and a save writes
  * the core answers (DESIGN-event-time-zone.md; src/intl/eventZoneFormHull.test.ts).
  */
 
@@ -45,30 +44,6 @@ describe('the zone a series repeats on (seriesZoneOf)', () => {
     expect(seriesZoneOf({ recurrence: repeat, tzid: null })).toBeNull();
     expect(seriesZoneOf({ recurrence: repeat })).toBeNull();
     expect(seriesZoneOf({ recurrence: null, tzid: 'Europe/Kiev' })).toBeNull();
-  });
-});
-
-describe('what a save writes (savedSeries)', () => {
-  it('builds the repeat with the exceptions the form holds, and the zones on the event', () => {
-    // The zone of the start and of the end (DESIGN-event-time-zone.md, T1).
-    const berlin = { tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' };
-    expect(savedSeries('FREQ=DAILY', ['2026-11-03T08:00:00Z'], berlin)).toEqual({
-      recurrence: { rrule: 'FREQ=DAILY', exceptions: ['2026-11-03T08:00:00Z'] },
-      tzid: 'Europe/Berlin',
-      end_tzid: 'Europe/Berlin',
-    });
-    expect(savedSeries('FREQ=DAILY', null, { tzid: null, end_tzid: null })).toEqual({
-      recurrence: { rrule: 'FREQ=DAILY', exceptions: [] },
-      tzid: null,
-      end_tzid: null,
-    });
-    // An event that does not repeat carries the zones it is given (the core
-    // names them, `eventZonesToSave`).
-    expect(savedSeries(null, null, { tzid: 'Europe/Berlin', end_tzid: 'America/New_York' })).toEqual({
-      recurrence: null,
-      tzid: 'Europe/Berlin',
-      end_tzid: 'America/New_York',
-    });
   });
 });
 

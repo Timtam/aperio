@@ -52,19 +52,6 @@ export function attendeeNotice(input: {
   );
 }
 
-/** Who tells the guests that `event` is deleted. */
-export function cancellationNotice(
-  calendar: Of<NoticeCalendar>,
-  event: NoticeEvent,
-): AttendeeNotice {
-  return attendeeNotice({
-    calendar,
-    attendees: event.attendees ?? [],
-    original: event,
-    byFile: event.invites_by_file,
-  });
-}
-
 /** What an editor says of who tells the guests, or that nobody does; `null` where there
  *  is a choice, or nobody to tell. */
 export const changeNoticeWords = (

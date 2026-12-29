@@ -2,16 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   answeredReference,
   answeredRuleSetAt,
-  answeredTail,
   appliedAnswer,
   buildRRule,
   calendarZoneFacts,
   changeClockField,
-  cutRuleSetAt,
   DEFAULT_RECURRENCE_CAPABILITIES,
   deviceZoneName,
+  editedRepeat,
   edgeClocksOf,
-  exceptionsAtSeriesTime,
   fieldInstant,
   formInstants,
   movedTailRule,
@@ -24,18 +22,14 @@ import {
   ownRuleScope,
   parseRRule,
   pickEdgeZone,
-  planSeriesSplit,
   resolveAgainstDay,
   ruleFramesOf,
   ruleSetAtIn,
-  savedSeries,
   seriesAsAnswered,
   seriesClockChange,
-  seriesFromCut,
   seriesRuleScope,
   seriesZoneOf,
   switchEdgeZones,
-  tailSeriesFor,
   weekdayQuestion,
   zoneChangesOf,
   zoneSaveStep,
@@ -46,6 +40,8 @@ import {
   type CalendarEvent,
   type ClockFieldKey,
   type ClockFields,
+  type EditedRepeat,
+  type EditedTimes,
   type EventZoneForm,
   type EventZoneState,
   type EventZoneView,
@@ -58,7 +54,6 @@ import {
   type RuleFrames,
   type RuleSetAt,
   type SeriesFromOccurrence,
-  type TailSeries,
   type ZoneAnswer,
   type ZoneApplied,
   type ZoneEdge,
@@ -263,27 +258,9 @@ const changed = (answer: ReturnType<typeof toTokyo>['asNow']) => {
   return answer;
 };
 
-/** What the save of the whole series writes, as the screen sends it. */
-interface Written extends TailSeries {
-  start: string;
-  end: string;
-  all_day: boolean;
-  occurrence_shift_minutes: number | null;
-}
-/** What the save of "Diesen und alle folgenden" writes: the series the
- *  split starts, or the whole series from its first occurrence (`whole`),
- *  with the start the rule was set at as the split reads it (`setAt`) and as
- *  that save reads it (`cutSetAt`). */
-interface Split {
-  whole: boolean;
-  setAt: string | null;
-  cutSetAt: string | null;
-  /** The start written. */
-  start: string;
-  /** How far the answers moved the occurrences of a series rewritten from
-   *  its first occurrence (95a), `null` where none moved it. */
-  shift: number | null;
-  written: TailSeries;
+/** What the save hands to the core, as the screen's `saveForm` does. */
+interface Sent extends EditedTimes {
+  repeat: EditedRepeat;
 }
 
 /**
@@ -298,7 +275,7 @@ interface Split {
  * module says (`setsTimes`), and what the switch says is kept (`said`). The rule's frame follows the scope as
  * the screen's `ruleFrames`, and so do the repeat field's rule (`shownRule`),
  * the day it derives what a rule leaves to its start from (`ruleStartDay`)
- * and the saves of the whole series and of "Diesen und alle folgenden".
+ * and what the save hands to the core.
  */
 async function inForm(series: CalendarEvent, slot: string) {
   const m = await zones();
@@ -639,231 +616,23 @@ async function inForm(series: CalendarEvent, slot: string) {
         atSave: true,
       });
     },
-    /** What the save of the whole series writes over it: its times read
-     *  against the occurrence, its rule and exceptions, the core's zones,
-     *  and how far the answers moved every occurrence (95a). */
-    saveWhole(): Written {
-      if (setting.editScope !== 'series') throw new Error('not the whole series');
-      const { step, view, fields } = zoneStep();
+    /** What the save hands to the core once its zone step is through. */
+    save(): Sent {
+      const { step, fields } = zoneStep();
       if (step.kind !== 'write') throw new Error(`no write: ${step.kind}`);
-      const base = seriesAsAnswered(series, setting.zoneAnswer, values.state.ruleClock);
-      const { start, end } = instants(fields);
-      const times = m.occurrenceEditTimes({
-        series: base,
-        original: series,
-        slot,
-        baseline: setting.zoneBaseline,
-        edited: { start, end },
-        allDay: values.allDay,
-        startClock: fields.startClock,
-      });
-      const allDay = values.allDay;
-      const ruleSetAtHere = ruleSetAtIn(frames(fields)?.frame ?? null, ruleSetAt);
-      const toSend = savedSeries(values.rrule, exceptions ?? series.recurrence?.exceptions, {
-        tzid: step.saved.tzid,
-        end_tzid: step.saved.end_tzid,
-      });
-      const rewritesFromStart =
-        Date.parse(times.start) !== Date.parse(base.start) ||
-        allDay !== base.all_day ||
-        (ruleSetAtHere !== null && Date.parse(ruleSetAtHere) !== Date.parse(times.start));
-      const shift =
-        values.state.ruleClock !== null && setting.zoneAnswer !== null && openedRule
-          ? setting.zoneAnswer.movedMinutes
-          : null;
-      let write: TailSeries;
-      if (rewritesFromStart && base.recurrence?.rrule) {
-        const plan = planSeriesSplit(base, base.start, []);
-        if (plan?.kind !== 'whole') throw new Error('no whole plan');
-        let rule = values.rrule;
-        const set = ruleSetAtHere !== null || rule !== openedRule;
-        if (set && rule) {
-          const moved = movedTailRule({
-            rrule: rule,
-            series: { tzid: ruleZone(view), all_day: base.all_day, endsByDate: false },
-            from: ruleSetAtHere ?? base.start,
-            opened: ruleSetAtHere ?? base.start,
-            tail: { start: times.start, all_day: allDay },
-            calendar,
-            zone: toSend.tzid,
-          });
-          if (moved.outcome !== 'shifted') throw new Error('the rule cannot move');
-          rule = moved.rrule;
-        }
-        write = {
-          ...tailSeriesFor({
-            master: base,
-            cutoffIso: base.start,
-            plan,
-            tail: { start: times.start, all_day: allDay },
-            opened: base.start,
-            rule: { form: rule, opened: openedRule, touched: set },
-            whole: true,
-            calendar,
-            zone: toSend.tzid,
-            endsByDate: false,
-            intoAnotherCalendar: false,
-          }),
-          tzid: toSend.tzid,
-          end_tzid: toSend.end_tzid,
-        };
-      } else {
-        write = {
-          recurrence: exceptionsAtSeriesTime(
-            toSend.recurrence,
-            toSend.tzid,
-            base.start,
-            times.start,
-            allDay || base.all_day,
-          ),
-          tzid: toSend.tzid,
-          end_tzid: toSend.end_tzid,
-        };
-      }
-      return {
-        start: times.start,
-        end: times.end,
-        all_day: allDay,
-        ...write,
-        occurrence_shift_minutes:
-          shift !== null && !allDay && !series.all_day && write.recurrence?.rrule ? shift : null,
-      };
-    },
-    /** What the save of "Diesen und alle folgenden" writes: the series a
-     *  split starts, or the whole series from its first occurrence, with the
-     *  rule moved as `tailSeriesForEdit` moves it, from the start it was set
-     *  at as that save reads it (`cutSetAt`), and the core's zones over it. */
-    saveTail(): Split {
-      if (setting.editScope !== 'this_and_future') throw new Error('not "Diesen und alle folgenden"');
-      const { step, view, fields } = zoneStep();
-      if (step.kind !== 'write') throw new Error(`no write: ${step.kind}`);
-      const zone = { tzid: step.saved.tzid, end_tzid: step.saved.end_tzid };
       const { start, end } = formInstants(fields, values.allDay);
       if (start === null || end === null) throw new Error('no instants');
-      const plan = planSeriesSplit(series, slot, []);
-      if (plan == null) throw new Error('no plan');
-      const setAt = ruleSetAtIn(frames(fields)?.frame ?? null, ruleSetAt);
-      // A zone picked here (K8): the tail as a series of its own on the
-      // clock picked, rewritten from its start as a whole series is, as the
-      // screen writes it (`answeredTail`).
-      const answered = answeredTail({
-        master: series,
-        plan,
-        cutoffIso: slot,
-        rows: [],
-        answer: setting.zoneAnswer,
+      const { tzid, end_tzid } = step.saved;
+      const repeat = editedRepeat({
+        rrule: values.rrule,
+        exceptions,
         ruleClock: values.state.ruleClock,
-        endsByDate: false,
+        zoneAnswer: setting.zoneAnswer,
+        zoneBaseline: setting.zoneBaseline,
+        setAt: ruleSetAtIn(frames(fields)?.frame ?? null, ruleSetAt),
+        ruleSetAt,
       });
-      if (answered !== undefined) {
-        const base = answered.series;
-        const whole = plan.kind === 'whole';
-        const written = whole
-          ? m.occurrenceEditTimes({
-              series: base,
-              original: series,
-              slot,
-              baseline: setting.zoneBaseline,
-              edited: { start, end },
-              allDay: values.allDay,
-              startClock: fields.startClock,
-            }).start
-          : start;
-        const cutSetAt = whole
-          ? cutRuleSetAt(fromSlot(base, fields), setAt, ruleSetAt, Date.parse(end) - Date.parse(start))
-          : setAt;
-        let rule = values.rrule;
-        const set = cutSetAt !== null || rule !== openedRule;
-        if (set && rule) {
-          const moved = movedTailRule({
-            rrule: rule,
-            series: { tzid: ruleZone(view), all_day: base.all_day, endsByDate: false },
-            from: cutSetAt ?? base.start,
-            opened: cutSetAt ?? base.start,
-            tail: { start: written, all_day: values.allDay },
-            calendar,
-            zone: zone.tzid,
-          });
-          if (moved.outcome !== 'shifted') throw new Error('the rule cannot move');
-          rule = moved.rrule;
-        }
-        return {
-          whole,
-          setAt,
-          cutSetAt,
-          start: written,
-          shift: whole && setting.zoneAnswer !== null ? setting.zoneAnswer.movedMinutes : null,
-          written: {
-            ...tailSeriesFor({
-              master: base,
-              cutoffIso: base.start,
-              plan: answered.plan,
-              tail: { start: written, all_day: values.allDay },
-              opened: base.start,
-              rule: { form: rule, opened: openedRule, touched: set },
-              whole: true,
-              calendar,
-              zone: zone.tzid,
-              endsByDate: false,
-              intoAnotherCalendar: false,
-            }),
-            ...zone,
-          },
-        };
-      }
-      const fromCut = plan.kind === 'whole' ? seriesFromCut(series, plan, slot) : null;
-      const cut = fromCut !== null ? fromSlot(fromCut, fields) : null;
-      const tailStart =
-        fromCut !== null
-          ? m.occurrenceEditTimes({
-              series: fromCut,
-              original: series,
-              slot,
-              baseline: setting.zoneBaseline,
-              edited: { start, end },
-              allDay: values.allDay,
-              startClock: fields.startClock,
-            }).start
-          : start;
-      const cutSetAt =
-        cut !== null ? cutRuleSetAt(cut, setAt, ruleSetAt, Date.parse(end) - Date.parse(start)) : setAt;
-      let rule = values.rrule;
-      const set = cutSetAt !== null || rule !== openedRule;
-      if (set && rule) {
-        const moved = movedTailRule({
-          rrule: rule,
-          series: { tzid: ruleZone(view), all_day: series.all_day, endsByDate: false },
-          from: cutSetAt ?? slot,
-          opened: cutSetAt ?? slot,
-          tail: { start: tailStart, all_day: values.allDay },
-          calendar,
-          zone: zone.tzid,
-        });
-        if (moved.outcome !== 'shifted') throw new Error('the rule cannot move');
-        rule = moved.rrule;
-      }
-      return {
-        whole: plan.kind === 'whole',
-        setAt,
-        cutSetAt,
-        start: tailStart,
-        shift: null,
-        written: {
-          ...tailSeriesFor({
-            master: series,
-            cutoffIso: slot,
-            plan,
-            tail: { start: tailStart, all_day: values.allDay },
-            opened: slot,
-            rule: { form: rule, opened: openedRule, touched: set },
-            calendar,
-            zone: zone.tzid,
-            endsByDate: false,
-            intoAnotherCalendar: false,
-          }),
-          ...zone,
-        },
-      };
+      return { start, end, tzid, end_tzid, repeat };
     },
   };
   return form;
@@ -939,11 +708,12 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     expect(startShown(form)).toEqual(['2026-12-08', '00:30']);
     expect(form.said).toEqual([]);
     // No "Ohne neue Zeitzone speichern?": the save answers the pick again.
-    const sent = form.saveWhole();
-    expect(sent.start).toBe('2026-07-06T14:30:00.000Z');
-    expect(sent.tzid).toBe('Asia/Tokyo');
+    const { start, tzid, repeat } = form.save();
+    expect(start).toBe('2026-12-07T14:30:00.000Z');
+    expect(tzid).toBe('Asia/Tokyo');
+    expect(repeat.clock).toEqual({ tzid: 'Asia/Tokyo' });
     // The answer counts once, not twice.
-    expect(sent.occurrence_shift_minutes).toBe(changed(toTokyo(MONDAYS).asNow).movedMinutes);
+    expect(repeat.answer?.movedMinutes).toBe(changed(toTokyo(MONDAYS).asNow).movedMinutes);
   });
 
   it('takes the answers back for "Nur diesen Termin", and says why the pick does not apply (H11, H13)', async () => {
@@ -1051,7 +821,7 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     expect(instants(form.fields())).toEqual(before);
     expect(form.touched()).toBe(true);
   });
-  it('puts the deletions back, and the save moves them once (H11)', async () => {
+  it('puts the deletions back, and the save has them moved once (H11)', async () => {
     deviceInBerlin();
     // 14 December deleted: on Tokyo's clock the answer moves it with its
     // Monday.
@@ -1072,11 +842,12 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     };
     const answer = changed(toTokyo(deleted).asNow);
     expect(answer.exceptions.map((at) => new Date(at).toISOString())).toEqual(['2026-12-14T14:30:00.000Z']);
-    expect((await onTokyo()).saveWhole().recurrence?.exceptions).toEqual(answer.exceptions);
+    expect((await onTokyo()).save().repeat.exceptions).toEqual(answer.exceptions);
     // Berlin picked again instead: the deletion stays where it is stored.
     const back = await onTokyo();
     expect(back.pick('start', 'Europe/Berlin')).toBeNull();
-    expect(back.saveWhole().recurrence?.exceptions).toEqual(['2026-12-14T15:30:00.000Z']);
+    const { exceptions } = back.save().repeat;
+    expect(exceptions ?? deleted.recurrence?.exceptions).toEqual(['2026-12-14T15:30:00.000Z']);
   });
 
   it('puts the start the rule was set at back: the tail keeps its days (H11)', async () => {
@@ -1091,7 +862,7 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     expect(days(form.shownRule())).toBe('MO,TH');
   });
 
-  it('keeps the days of a rule set for the whole series at "Diesen und alle folgenden", and writes them', async () => {
+  it('keeps the days of a rule set for the whole series at "Diesen und alle folgenden", and sends them', async () => {
     deviceInBerlin();
     const form = await inForm(MO_TH, MO_TH_THURSDAY);
     form.scope('series');
@@ -1101,12 +872,12 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     // start and it.
     form.scope('this_and_future');
     expect(days(form.shownRule())).toBe('MO,TH,FR');
-    const split = form.saveTail();
-    expect(split.whole).toBe(false);
-    expect(days(split.written.recurrence?.rrule)).toBe('MO,TH,FR');
+    const { start, repeat } = form.save();
+    expect(days(repeat.rrule)).toBe('MO,TH,FR');
+    expect([start, repeat.set?.at]).toEqual([MO_TH_THURSDAY, MO_TH_THURSDAY]);
   });
 
-  it('keeps the days of a rule set at "Diesen und alle folgenden" for the whole series, and writes them', async () => {
+  it('keeps the days of a rule set at "Diesen und alle folgenden" for the whole series, and sends them', async () => {
     deviceInBerlin();
     const form = await inForm(MO_TH, MO_TH_THURSDAY);
     form.scope('this_and_future');
@@ -1114,10 +885,12 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     expect(days(form.shownRule())).toBe('MO,TH,FR');
     form.scope('series');
     expect(days(form.shownRule())).toBe('MO,TH,FR');
-    expect(days(form.saveWhole().recurrence?.rrule)).toBe('MO,TH,FR');
+    // Set where the series itself starts.
+    const { repeat } = form.save();
+    expect([days(repeat.rrule), repeat.set?.at]).toEqual(['MO,TH,FR', MO_TH.start]);
   });
 
-  it('keeps the start a rule was set at across "Nur diesen Termin", and writes it', async () => {
+  it('keeps the start a rule was set at across "Nur diesen Termin", and sends it', async () => {
     deviceInBerlin();
     const form = await inForm(MO_TH, MO_TH_THURSDAY);
     form.scope('this_and_future');
@@ -1136,7 +909,10 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     // moved since: Wednesdays, Thursdays and Saturdays.
     form.scope('this_and_future');
     expect(days(form.shownRule())).toBe('WE,TH,SA');
-    expect(days(form.saveTail().written.recurrence?.rrule)).toBe('WE,TH,SA');
+    // The core moves it by that day: it gets the rule as it was set, and where.
+    const { start, repeat } = form.save();
+    expect(days(repeat.rrule)).toBe('TU,WE,FR');
+    expect([start, repeat.set?.at]).toEqual(['2026-12-12T20:00:00.000Z', '2026-12-11T20:00:00.000Z']);
   });
 
   it("reads a month day the rule leaves to its start at the series' start for the whole series", async () => {
@@ -1149,9 +925,9 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     expect(form.ruleStartDay()).toBe('2026-11-02');
     form.every(2);
     expect(form.ruleStartDay()).toBe('2026-11-02');
-    const sent = form.saveWhole();
-    expect(sent.start).toBe(MO_TH.start);
-    expect(sent.recurrence?.rrule).toMatch(/(^|;)BYMONTHDAY=2(;|$)/);
+    const { start, repeat } = form.save();
+    expect([start, repeat.set?.at]).toEqual([MO_TH_THURSDAY, MO_TH.start]);
+    expect(repeat.rrule).toMatch(/(^|;)BYMONTHDAY=2(;|$)/);
   });
 
   it('reads a month day set for the whole series at the occurrence under "Diesen und alle folgenden"', async () => {
@@ -1164,7 +940,7 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     form.scope('this_and_future');
     expect(form.ruleStartDay()).toBe('2026-12-10');
     form.every(2);
-    expect(form.saveTail().written.recurrence?.rrule).toMatch(/(^|;)BYMONTHDAY=10(;|$)/);
+    expect(form.save().repeat.rrule).toMatch(/(^|;)BYMONTHDAY=10(;|$)/);
   });
 
   it('moves a rule by the days the date moved since it was set, also after a switch', async () => {
@@ -1266,7 +1042,7 @@ describe('the phone editor → "Diesen und alle folgenden" chosen in the form at
     end_tzid: 'America/New_York',
   } as unknown as CalendarEvent;
 
-  it("stands on the series' clock, so the start a rule was set at comes back as noted, and the save writes the rule the field shows", async () => {
+  it("stands on the series' clock, so the start a rule was set at comes back as noted", async () => {
     deviceInBerlin();
     const form = await inForm(NY_MONDAYS, NY_MONDAYS.start);
     form.scope('this_and_future');
@@ -1279,13 +1055,7 @@ describe('the phone editor → "Diesen und alle folgenden" chosen in the form at
     form.tick('FR');
     expect(form.ruleSetAt()).toMatchObject({ at: '2026-03-09T14:00:00.000Z', allDay: false });
     form.switch({ allDay: true });
-    const split = form.saveTail();
-    // The cut is the series' own first slot: the start noted comes back
-    // unchanged, and the save moves the rule as the field does.
-    expect(split.whole).toBe(true);
-    expect(split.setAt).toBe('2026-03-09T14:00:00.000Z');
-    expect(split.cutSetAt).toBe(split.setAt);
-    expect(split.written.recurrence?.rrule).toBe(form.shownRule());
+    expect(form.save().repeat.set).toEqual({ at: '2026-03-09T14:00:00.000Z', all_day: false });
   });
 });
 
@@ -1298,9 +1068,9 @@ describe('the phone editor → "Diesen und alle folgenden" picks its zones as a 
     ...MO_TH,
     recurrence: { ...MO_TH.recurrence!, exceptions: ['2026-12-14T20:00:00.000Z'] },
   } as unknown as CalendarEvent;
-  const instantsOf = (at: string[] | undefined) => (at ?? []).map((one) => Date.parse(one));
+  const instantsOf = (at: string[] | null | undefined) => (at ?? []).map((one) => Date.parse(one));
 
-  it("asks about the tail's first occurrence, and writes the tail as a new series on the clock picked", async () => {
+  it("asks about the tail's first occurrence, and sends the tail on the clock picked", async () => {
     deviceInBerlin();
     const form = await inForm(DELETED, MO_TH_DECEMBER);
     form.scope('this_and_future');
@@ -1310,17 +1080,19 @@ describe('the phone editor → "Diesen und alle folgenden" picks its zones as a 
     expect(question.message).toMatch(/fällt der Beginn auf Dienstag, 8\. Dezember, 05:00/);
     question.answer('now');
     expect(days(form.shownRule())).toBe('TU,FR');
-    const split = form.saveTail();
-    expect(split.whole).toBe(false);
-    expect(split.start).toBe(MO_TH_DECEMBER);
-    expect(split.shift).toBeNull();
-    expect(split.written.tzid).toBe('Asia/Tokyo');
-    expect(split.written.end_tzid).toBe('Asia/Tokyo');
-    expect(days(split.written.recurrence?.rrule)).toBe('TU,FR');
-    expect(instantsOf(split.written.recurrence?.exceptions)).toEqual([Date.parse('2026-12-14T20:00:00.000Z')]);
+    const { repeat, ...times } = form.save();
+    expect(times).toEqual({
+      start: MO_TH_DECEMBER,
+      end: '2026-12-07T21:00:00.000Z',
+      tzid: 'Asia/Tokyo',
+      end_tzid: 'Asia/Tokyo',
+    });
+    expect(repeat.clock).toEqual({ tzid: 'Asia/Tokyo' });
+    expect([days(repeat.rrule), days(repeat.answer?.rrule)]).toEqual(['TU,FR', 'TU,FR']);
+    expect(instantsOf(repeat.exceptions)).toEqual([Date.parse('2026-12-14T20:00:00.000Z')]);
   });
 
-  it("rewrites a tail cut at the series' first occurrence as the answer moves it (K8, 95a)", async () => {
+  it("sends a tail cut at the series' first occurrence as the answer moves it (K8, 95a)", async () => {
     deviceInBerlin();
     const form = await inForm(DELETED, DELETED.start);
     form.scope('this_and_future');
@@ -1328,14 +1100,12 @@ describe('the phone editor → "Diesen und alle folgenden" picks its zones as a 
     if (question === null) throw new Error('nothing asked');
     question.answer('rule');
     const answer = changed(toTokyo(DELETED).asRule);
-    const split = form.saveTail();
-    expect(split.whole).toBe(true);
-    expect(split.start).toBe(answer.start);
-    expect(split.written.recurrence?.rrule).toBe(answer.rrule);
-    expect(instantsOf(split.written.recurrence?.exceptions)).toEqual(instantsOf(answer.exceptions));
-    expect(split.written.tzid).toBe('Asia/Tokyo');
+    const { start, tzid, repeat } = form.save();
+    expect([Date.parse(start), tzid]).toEqual([Date.parse(answer.start), 'Asia/Tokyo']);
+    expect(repeat.rrule).toBe(answer.rrule);
+    expect(instantsOf(repeat.exceptions)).toEqual(instantsOf(answer.exceptions));
     // The answer moved every occurrence: the save says by how much once.
-    expect(split.shift).toBe(answer.movedMinutes);
+    expect(repeat.answer?.movedMinutes).toBe(answer.movedMinutes);
   });
 
   it("keeps a deletion at its instant where a tail cut at the series' first occurrence takes the days the occurrences stand on now", async () => {
@@ -1345,10 +1115,9 @@ describe('the phone editor → "Diesen und alle folgenden" picks its zones as a 
     const question = form.pick('start', 'Asia/Tokyo');
     if (question === null) throw new Error('nothing asked');
     question.answer('now');
-    const split = form.saveTail();
-    expect(split.whole).toBe(true);
-    expect(days(split.written.recurrence?.rrule)).toBe('TU,FR');
-    expect(instantsOf(split.written.recurrence?.exceptions)).toEqual([Date.parse('2026-12-14T20:00:00.000Z')]);
+    const { repeat } = form.save();
+    expect(days(repeat.rrule)).toBe('TU,FR');
+    expect(instantsOf(repeat.exceptions)).toEqual([Date.parse('2026-12-14T20:00:00.000Z')]);
   });
 
   it("asks again at the tail's save after the whole series' answer was taken back (H8, H11, K8)", async () => {
