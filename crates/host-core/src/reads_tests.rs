@@ -171,18 +171,19 @@ struct Fixture {
     _logged: tempfile::TempDir,
 }
 
+fn account_row(db: &DbHandle, account: &str, kind: &str) {
+    let insert = "INSERT INTO accounts
+        (id, adapter_kind, display_name, config_json, created_at, updated_at)
+        VALUES (?1, ?2, 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')";
+    db.with_conn(|c| c.execute(insert, params![account, kind]))
+        .unwrap();
+}
+
 impl Fixture {
     fn new(kind: &str, provider: Provider) -> Self {
         let logged = tempfile::tempdir().unwrap();
         let db = DbHandle::open_in_memory().unwrap();
-        db.with_conn(|c| {
-            c.execute(
-                "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
-                 VALUES (?1, ?2, 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
-                params![ACC, kind],
-            )
-        })
-        .unwrap();
+        account_row(&db, ACC, kind);
         let plugins = Arc::new(PluginManager::new("0.1.0"));
         let secrets = Arc::new(sync_engine::test_support::FakeSecrets::default());
         let registry = Arc::new(AdapterRegistry::new(Arc::clone(&plugins), secrets));
@@ -1098,6 +1099,7 @@ async fn what_hangs_on_an_event_follows_it_to_its_new_id() {
 #[tokio::test]
 async fn a_calendar_whose_adapter_does_not_run_shows_what_it_had_last() {
     let f = Fixture::new("caldav", Provider::default());
+    account_row(&f.db, "acc-2", "caldav");
     f.registry.note_calendar_route(CAL, "acc-2");
     let kept = f
         .cache
