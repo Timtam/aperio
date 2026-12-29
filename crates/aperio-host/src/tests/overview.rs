@@ -150,10 +150,10 @@ fn a_list_two_accounts_have_shows_its_tasks_once() {
     for account in ["acc-a", "acc-b"] {
         tasks::serve(&host, account, "vikunja", &["V1"], Arc::clone(&team) as _);
         host.cache.replace_task_lists(account, &lists).unwrap();
+        // Either of them may answer for the list.
+        let tasks = host.cache.replace_list_tasks(account, "V1", &team.tasks);
+        tasks.unwrap();
     }
-    host.cache
-        .replace_list_tasks("acc-b", "V1", &team.tasks)
-        .unwrap();
     let listed = host.ask("list_task_lists", json!({})).unwrap();
     let shared = |row: &&Value| row["id"] == "V1";
     assert_eq!(listed.as_array().unwrap().iter().filter(shared).count(), 2);
