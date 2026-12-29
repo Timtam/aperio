@@ -57,6 +57,8 @@ struct Provider {
     leaves_original: bool,
     /// A save of a series would lose two of its occurrences, unless that is agreed to.
     loses: bool,
+    /// What happens on this device while it is read, once.
+    meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Provider {
@@ -91,6 +93,9 @@ impl CalendarFeature for Provider {
     async fn get_events(&self, calendar: &str, _: DateRange) -> cal_core::Result<Vec<Event>> {
         if self.unreached.contains(&"read") {
             return Err(Error::unreached("offline"));
+        }
+        if let Some(happens) = self.meanwhile.lock().unwrap().take() {
+            happens();
         }
         let there = self.stands.iter().filter(|row| row.calendar_id == calendar);
         Ok(there.cloned().collect())

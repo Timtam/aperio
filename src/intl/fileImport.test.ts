@@ -159,10 +159,10 @@ describe('a list of events from a file', () => {
     expect(importedAs(importList([imported('Kino')]))).toBe('new');
     const list = importList([theirs]);
     expect([importedAs(list), fromFile(list)]).toEqual([null, null]);
-    answers.look_into_calendar = () => looked([goes({ into: 'theirs' })]);
+    answers.look_into_calendar = () => looked([goes({ into: 'invitation' })]);
     list.into('home');
     await settled();
-    expect(fromFile(list)).toEqual({ event: theirs, into: 'theirs', held: 'no' });
+    expect(fromFile(list)).toEqual({ event: theirs, into: 'invitation', held: 'no' });
   });
 });
 

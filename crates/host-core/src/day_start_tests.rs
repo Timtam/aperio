@@ -131,7 +131,7 @@ fn went(title: &str, day: Option<NaiveDate>) -> (String, Option<NaiveDate>) {
 #[tokio::test]
 async fn what_is_due_today_is_planned_for_today() {
     let f = Morning::new();
-    f.read(&[due("pay", 25), due("later", 28)]);
+    f.read(&[due("pay", 25), due("later", 31)]);
     let (begun, over) = f.begins(BOTH).await;
     assert_eq!(f.went(), [went("pay", Some(today()))]);
     let said = say("de", &begun.said);
@@ -323,7 +323,12 @@ async fn what_did_not_go_along_stays_in_the_review() {
     let trip = planned("trip", 24);
     f.provider
         .stops_at("pack", || Error::Forbidden("not yours".into()));
-    f.read(&[trip.clone(), undated("pack", Some("trip"))]);
+    let pack = Task {
+        parent_id: Some("trip".into()),
+        ..planned("pack", 26)
+    };
+    // It is in the backlog already.
+    f.read(&[trip.clone(), pack, undated("shop", Some("trip"))]);
     let decision = ReviewDecision::Carry {
         task: trip.clone(),
         to: CarryTo::Backlog,

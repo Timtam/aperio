@@ -119,12 +119,16 @@ fn ids<'a>(tasks: impl IntoIterator<Item = &'a Task>) -> Vec<&'a str> {
     tasks.into_iter().map(|task| &*task.id).collect()
 }
 
-fn overdue(tasks: &[Task]) -> Vec<&str> {
-    ids(DayStart::of(tasks, &lists(), today()).overdue())
+fn owned(tasks: Vec<&Task>) -> Vec<String> {
+    tasks.into_iter().map(|task| task.id.clone()).collect()
 }
 
-fn slipped(tasks: &[Task]) -> Vec<&str> {
-    ids(DayStart::of(tasks, &lists(), today()).slipped())
+fn overdue(tasks: &[Task]) -> Vec<String> {
+    owned(DayStart::of(tasks, &lists(), today()).overdue())
+}
+
+fn slipped(tasks: &[Task]) -> Vec<String> {
+    owned(DayStart::of(tasks, &lists(), today()).slipped())
 }
 
 /// Asked about, to today, to the backlog; a task that only goes along stands in brackets.
@@ -166,13 +170,13 @@ fn only_a_deadline_that_has_passed_is_overdue() {
 #[test]
 fn of_a_project_its_tasks_come_up() {
     let open = [due("p", 10), task("c", json!({})).below("p")];
-    assert_eq!(overdue(&open), Vec::<&str>::new());
+    assert_eq!(overdue(&open), [""; 0]);
     let below_done = [
         due("p", 10),
         task("c", json!({})).below("p").now(Completed),
         task("g", json!({})).below("c"),
     ];
-    assert_eq!(overdue(&below_done), Vec::<&str>::new());
+    assert_eq!(overdue(&below_done), [""; 0]);
     let over = [
         due("p", 10),
         task("c", json!({})).below("p").now(Completed),
@@ -469,12 +473,13 @@ fn what_comes_up_is_counted() {
         planned("u", 20),
         due("d", 20),
         due("c", 21),
+        due("later", 25),
     ];
     let lists = lists();
     let on = |date| DayStart::of(&tasks, &lists, date).comes_up(&within(3));
     assert_eq!(on(today()), 5);
     // On a day still ahead, by what it is until then.
-    assert_eq!(on(day(22)), 4);
+    assert_eq!(on(day(22)), 6);
     let quiet = Settings {
         remind_untimed_today: false,
         remind_deadline_arrived: false,

@@ -137,7 +137,8 @@ impl Host {
 
     /// Whether anything can be written into any calendar.
     async fn takes_events(&self) -> bool {
-        let calendars = self.reads().calendars(&self.plugin_manager, FALLBACK_LANG);
+        let reads = self.reads();
+        let calendars = reads.calendars(&self.plugin_manager, FALLBACK_LANG);
         match calendars.await {
             Ok(calendars) => calendars.iter().any(|row| !row.inner.read_only),
             Err(err) => {

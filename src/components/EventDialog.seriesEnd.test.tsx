@@ -10,6 +10,7 @@ import {
 } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent, ImportedEvent } from '../api/types';
+import { goes, looked } from '../testing/fileImport';
 import { saved as itStands, savedBy } from '../testing/saving';
 
 /**
@@ -41,6 +42,7 @@ const { invokeMock, announce, announced, seriesById } = vi.hoisted(() => {
       return Promise.resolve(seriesById.get((payload as { id: string }).id) ?? null);
     }
     if (command === 'save_event') return Promise.resolve(itStands(payload));
+    if (command === 'look_into_calendar') return Promise.resolve(looked([goes()]));
     if (command === 'calendar_current_user_email' || command === 'get_user_pref') {
       return Promise.resolve(null);
     }
@@ -178,6 +180,8 @@ async function newDailyInNewYork(time: string) {
 
 /** Saves the new series and answers the rule handed over. */
 async function edited(): Promise<string> {
+  // Nothing is saved before it is known what the calendar makes of a file's event.
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
   fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
   await waitFor(() => expect(sent()).toHaveLength(1));
   return sent()[0].edited.repeat.rrule!;
