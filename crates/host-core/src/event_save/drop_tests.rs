@@ -48,7 +48,7 @@ impl Office {
     }
 
     /// The question before it. Nothing is written yet.
-    async fn asks(&self, drop: &EventToDrop, answers: &[(&str, &str)]) -> Question {
+    async fn asks_before(&self, drop: &EventToDrop, answers: &[(&str, &str)]) -> Question {
         match self.drop(drop, answers).await {
             Step::Ask(question) => question,
             step => panic!("it asks nothing: {step:?}"),
@@ -93,7 +93,7 @@ async fn where_it_is_already_nothing_is_written_or_said() {
 async fn a_series_asks_how_much_of_it_goes_along() {
     let office = || Office::holding(&[mondays()], Provider::default());
     let asked = office();
-    let question = asked.asks(&onto(18, Some(17)), &[]).await;
+    let question = asked.asks_before(&onto(18, Some(17)), &[]).await;
     assert_eq!(question.choices.len(), 2);
     assert!(question.then.is_some());
     assert!(asked.provider.asked().is_empty());
@@ -146,7 +146,7 @@ async fn a_rule_that_cannot_move_leaves_the_occurrence_alone() {
     let office = Office::holding(&[second], Provider::default());
     // Also where somebody still says "all of it".
     for answers in [&[], ALL] {
-        let question = office.asks(&onto(4, Some(3)), answers).await;
+        let question = office.asks_before(&onto(4, Some(3)), answers).await;
         assert_eq!(question.choices.len(), 1);
         assert!(say("de", &question.text).contains("gezählten Wochentag"));
     }
@@ -195,7 +195,7 @@ async fn a_series_that_would_lose_occurrences_asks_once_more() {
         ..Provider::default()
     };
     let office = Office::holding(&[mondays()], loses);
-    let question = office.asks(&onto(18, Some(17)), ALL).await;
+    let question = office.asks_before(&onto(18, Some(17)), ALL).await;
     assert_eq!(question.id, "loss");
     assert!(say("de", &question.text).ends_with("Trotzdem speichern?"));
     let yes = [ALL[0], ("loss", "yes")];

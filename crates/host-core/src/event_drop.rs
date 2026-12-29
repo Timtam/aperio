@@ -47,7 +47,7 @@ pub struct EventToDrop {
 /// What is written.
 enum Write {
     /// The event, or the series as a whole, from `before` on.
-    InPlace { event: Event, before: Event },
+    InPlace { event: Event, before: Box<Event> },
     /// The occurrence at `leaves` as an event of its own.
     OfItsOwn { event: Event, leaves: DateTime<Utc> },
 }
@@ -104,7 +104,7 @@ impl EventMoves<'_> {
         let (write, landed) = match series {
             None => {
                 let event = dropped(shown.clone());
-                let before = shown.clone();
+                let before = Box::new(shown.clone());
                 (Write::InPlace { event, before }, there.start)
             }
             Some(series) => {
@@ -123,7 +123,7 @@ impl EventMoves<'_> {
                             accepts_exception_loss: accepts_loss(said),
                             ..event
                         };
-                        let before = series;
+                        let before = Box::new(series);
                         (Write::InPlace { event, before }, landed)
                     }
                     (None, _, Err(why)) => {
@@ -154,7 +154,7 @@ impl EventMoves<'_> {
         };
         let moved = drop.to.moved_words(&shown, landed, device);
         Ok(EventBrought {
-            outcome: self.landed(moved.into(), &saved, &names),
+            outcome: self.dropped(moved.into(), &saved, &names),
             event: Some(saved),
         })
     }
@@ -172,7 +172,7 @@ impl EventMoves<'_> {
         Ok(match self.keeps_apart(calendar, &series.id, slot)? {
             true => Write::InPlace {
                 event,
-                before: shown.clone(),
+                before: Box::new(shown.clone()),
             },
             false => Write::OfItsOwn {
                 event,
@@ -207,7 +207,7 @@ impl EventMoves<'_> {
                 let save = EventSave {
                     event,
                     previous_calendar_id: None,
-                    before: Some(before),
+                    before: Some(*before),
                     changed_occurrences: Vec::new(),
                     may_wait: true,
                     kept: None,
@@ -236,7 +236,7 @@ impl EventMoves<'_> {
 
     /// `moved`, and what else came of it: deleted occurrences that are back (253), an
     /// occurrence that stands in its series still (277), and that it waits.
-    fn landed(&self, moved: Message, saved: &Event, names: &ContainerNames) -> Outcome {
+    fn dropped(&self, moved: Message, saved: &Event, names: &ContainerNames) -> Outcome {
         let back = came_back_words(saved).into_iter();
         let said = back.fold(moved, |said, back| said.then(back));
         let stays = detached_words(&MovedRow::from(saved), names);

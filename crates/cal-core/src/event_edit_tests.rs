@@ -242,7 +242,7 @@ fn a_rule_that_cannot_move_is_refused_in_words() {
     let refused = on(&edited, &shown, Some(slot)).rest(&cut).unwrap_err();
     let said = say("de", &refused.into());
     assert!(
-        said.starts_with("„Standup“ lässt sich ab hier nicht"),
+        said.starts_with("„Standup\" lässt sich ab hier nicht"),
         "{said}"
     );
 }

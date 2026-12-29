@@ -271,7 +271,7 @@ impl EventMoves<'_> {
         let way = bring.way;
         let title = ready.anew.event.title.clone();
         let repeats = ready.anew.event.recurrence.is_some();
-        match self.written(bring, between, ready).await {
+        match self.writes_anew(bring, between, ready).await {
             Ok(event) => {
                 let waits = WaitingFacts::read(self.writes.operations, &self.writes.db.shared());
                 let waits = waits.of_saved(&[SavedItem::from(&event)], false);
@@ -296,7 +296,7 @@ impl EventMoves<'_> {
         }
     }
 
-    async fn written(
+    async fn writes_anew(
         &self,
         bring: &EventToBring,
         between: &Between,
