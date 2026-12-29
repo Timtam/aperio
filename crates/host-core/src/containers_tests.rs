@@ -56,7 +56,7 @@ impl Provider {
 
 /// A section without a colour.
 pub(crate) fn section(id: &str, list_id: &str, name: &str) -> Section {
-    let section = json!({ "id": id, "list_id": list_id, "name": name, "position": 0 });
+    let section = json!({ "id": id, "list_id": list_id, "name": name, "order": 0 });
     serde_json::from_value(section).unwrap()
 }
 
