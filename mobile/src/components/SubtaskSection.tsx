@@ -181,13 +181,12 @@ export function SubtaskSection({
     const { said, stands } = await addSubtask(parentTask, title);
     // One that stands in part leaves the field too, so adding again does not
     // make it twice (decision 277).
-    if (stands !== 'nothing') {
-      setNewTitle('');
-      onAdd();
-    }
+    if (stands !== 'nothing') setNewTitle('');
+    // Focus on its row would be read over what is missing.
+    if (stands === 'whole') onAdd();
     await reload();
     onChanged();
-    if (stands === 'nothing') setError(said);
+    if (stands !== 'whole') setError(said);
     announce(said);
     setBusy(false);
   }, [newTitle, busy, parentTask, addSubtask, onAdd, reload, onChanged]);

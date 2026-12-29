@@ -207,7 +207,10 @@ fn each_event_in_view_says_what_its_row_offers() {
     ])
     .with_groups(vec![group("g", &[("work", "a"), ("off", "c")])], None);
     assert!(window.offers.is_empty());
-    let window = window.with_offers([&feed]);
+    let window = window.with_offers([ListedCalendar {
+        calendar: &feed,
+        is_birthdays: false,
+    }]);
     let firsts: Vec<_> = window.offers.iter().map(|offers| offers.can[0]).collect();
     assert_eq!(firsts, [EventOffer::Edit, EventOffer::View]);
     let of = |offer| {

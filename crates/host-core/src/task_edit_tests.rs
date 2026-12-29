@@ -15,6 +15,7 @@ fn edit(task: &Task, edited: Task) -> TaskEdit {
         edited,
         status_chosen: false,
         without_times: false,
+        days_only_moved: false,
         subtasks: Vec::new(),
         today: today(),
     }

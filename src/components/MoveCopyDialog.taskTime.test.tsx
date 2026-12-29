@@ -134,4 +134,17 @@ describe('MoveCopyDialog → a task', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Schließen' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('of a list only to read is only copied, into a list that takes it', async () => {
+    answering(asksFirst(WITHOUT_TIME, isDone('Kopiert.')));
+    STORE.taskLists = [{ ...TIMED, read_only: true }, DAYS];
+    const target = { kind: 'task', task: TASK } as const;
+    render(<MoveCopyDialog isOpen onClose={onClose} target={target} />);
+    expect(screen.getByText(/Aus dieser Liste lässt sich nur kopieren/)).toBeTruthy();
+    expect(screen.queryByRole('radio')).toBeNull();
+    const picker = screen.getByRole<HTMLSelectElement>('combobox', { name: /liste/i });
+    expect([picker.value, picker.options.length]).toEqual(['L2', 1]);
+    expect(screen.getByRole('button', { name: 'Kopieren' })).toBeEnabled();
+    STORE.taskLists = [TIMED, DAYS];
+  });
 });

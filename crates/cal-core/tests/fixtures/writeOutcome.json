@@ -1466,7 +1466,7 @@
       }
     }
   ],
-  "_doc_status_landed": "Whether a task save that failed still completed its status change (cal_core::Error::status_landed; the shells read it through `read_shell_error`): it stands in part at a step other than cal_core::STATUS_STEP. Other columns as in `rows`.",
+  "_doc_status_landed": "Whether a task save that failed still completed its status change (cal_core::Error::status_landed): it stands in part at a step other than cal_core::STATUS_STEP. Other columns as in `rows`.",
   "status_landed": [
     {
       "log": "partly-saved: assignees",
