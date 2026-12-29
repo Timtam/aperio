@@ -106,10 +106,13 @@ impl TasksFeature for Provider {
             self.lets(&format!("file {}", task.title))?;
         }
         self.updated.lock().unwrap().push(task.clone());
+        let mut has = self.has.lock().unwrap();
         let Some(row) = self.comes_back.lock().unwrap().take() else {
+            if let Some(there) = has.iter_mut().find(|there| there.id == task.id) {
+                there.clone_from(&task);
+            }
             return Ok(task);
         };
-        let mut has = self.has.lock().unwrap();
         has.retain(|other| other.id != row.id);
         has.push(row.clone());
         Ok(row)

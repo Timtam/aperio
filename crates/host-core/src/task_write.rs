@@ -525,11 +525,7 @@ pub async fn delete_task(
 /// recurring task spawns its next turn, which the sync log carries after the
 /// completion, so the other devices see "done, then the next one" in that order —
 /// on a move as on an edit.
-fn update_local(
-    host: &TaskWriteHost<'_>,
-    task: Task,
-    before: &Task,
-) -> cal_core::Result<Task> {
+fn update_local(host: &TaskWriteHost<'_>, task: Task, before: &Task) -> cal_core::Result<Task> {
     let task = match host.local.get_task_by_id(&task.id)? {
         Some(now) => in_place_of(&now, task, before),
         // The write says that it is gone.

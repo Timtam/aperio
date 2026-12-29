@@ -135,7 +135,10 @@ impl OfAccount {
 
 impl Morning {
     fn on(&self, day: NaiveDate) -> Vec<DayStart<'_>> {
-        self.accounts.iter().map(|account| account.on(day)).collect()
+        self.accounts
+            .iter()
+            .map(|account| account.on(day))
+            .collect()
     }
 
     fn come_up(&self, day: NaiveDate) -> usize {
@@ -227,7 +230,9 @@ impl DayStarts<'_> {
             carries.iter().map(named).collect()
         };
         let to_today = carried.iter().flat_map(|carried| named(&carried.to_today));
-        let to_backlog = carried.iter().flat_map(|carried| named(&carried.to_backlog));
+        let to_backlog = carried
+            .iter()
+            .flat_map(|carried| named(&carried.to_backlog));
         let carried = [
             (CarryTo::Today, to_today.collect()),
             (CarryTo::Backlog, to_backlog.collect()),
@@ -390,7 +395,10 @@ impl DayStarts<'_> {
         let mut gone = wrote.gone;
         gone.push(task.id);
         wrote.saved.push(own);
-        let waits = self.tasks.waiting().of_saved(&items(&wrote.saved), others > 0);
+        let waits = self
+            .tasks
+            .waiting()
+            .of_saved(&items(&wrote.saved), others > 0);
         let outcome = match wrote.failures.is_empty() {
             true => Outcome::whole(said.then(followed(others)).then(waits)),
             false => {
@@ -402,11 +410,7 @@ impl DayStarts<'_> {
     }
 
     /// Put one task there because you said so, and on which day that is.
-    async fn moved(
-        &self,
-        task: &Task,
-        to: CarryTo,
-    ) -> (cal_core::Result<Task>, Option<NaiveDate>) {
+    async fn moved(&self, task: &Task, to: CarryTo) -> (cal_core::Result<Task>, Option<NaiveDate>) {
         let writes = &self.tasks.writes;
         let can = writes
             .operations

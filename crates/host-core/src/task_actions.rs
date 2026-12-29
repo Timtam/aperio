@@ -565,9 +565,10 @@ fn pressed(shown: Task, changed: StatusChanged, waiting: &WaitingFacts) -> TaskD
             let Outcome { said, stands } = not_changed(title, &failure);
             (said, stands)
         }
-        None if !failures.is_empty() => {
-            (done.then(not_all_followed(others, &failures)), Stands::Partly)
-        }
+        None if !failures.is_empty() => (
+            done.then(not_all_followed(others, &failures)),
+            Stands::Partly,
+        ),
         None => (done.then(followed(others)), Stands::Whole),
     };
     let waits = waiting.of_saved(&items(&saved), others > 0);
