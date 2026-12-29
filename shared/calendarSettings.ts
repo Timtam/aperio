@@ -67,10 +67,11 @@ export const changeSignature = (signature: Signature): Promise<Signature[]> =>
     () => hostCall('change_signature', { signature }),
   );
 
-/** Delete one. The calendars that had it start with none. */
+/** Delete one, which shows until it is gone: focus is on it. The calendars that had it
+ *  start with none. */
 export const removeSignature = (id: string): Promise<Signature[]> =>
   signatures.change(
     ALL_SIGNATURES,
-    (now) => now.filter((one) => one.id !== id),
+    (now) => now,
     () => hostCall('remove_signature', { id }),
   );

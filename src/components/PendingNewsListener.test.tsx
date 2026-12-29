@@ -42,6 +42,7 @@ vi.mock('../state/notify', () => ({ notify: host.notify }));
 vi.mock('../state/toastContext', () => ({ useToast: () => ({ showToast: host.showToast }) }));
 vi.mock('../intl/useChosenLanguage', () => ({ speakChosenLanguage: async () => {} }));
 
+import '../api/host';
 import { PendingNewsListener } from './PendingNewsListener';
 
 const NOTHING = { ...host.left };

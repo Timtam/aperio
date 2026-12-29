@@ -33,8 +33,8 @@ vi.mock('@tauri-apps/api/event', () => ({
 }));
 
 const ACCOUNTS = [
-  { id: 'acc-ews', adapter_kind: 'ews', display_name: 'Exchange', config_json: '{}' },
-  { id: 'acc-icloud', adapter_kind: 'icloud', display_name: 'iCloud', config_json: '{}' },
+  { id: 'acc-ews', adapter_kind: 'ews', display_name: 'Exchange', holds_data: true },
+  { id: 'acc-icloud', adapter_kind: 'icloud', display_name: 'iCloud', holds_data: true },
 ] as unknown as AccountRow[];
 const CALENDARS = [
   {

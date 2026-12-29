@@ -38,9 +38,6 @@ pub struct ShellError {
     /// Whether the write it answers changed anything ([`Error::landed`]): a
     /// host's own error by the kind its code names, else it may have.
     pub landed: Landed,
-    /// Whether a task's save stands in part with its status
-    /// ([`Error::status_landed`]).
-    pub status_landed: bool,
 }
 
 /// The question the rule `after_landed` answers: the error a later call met,
@@ -90,7 +87,6 @@ pub fn read_shell_error(handed: &HandedError) -> ShellError {
             code: Some(err.code().to_owned()),
             error: Some(err.to_write_error()),
             landed: err.landed(),
-            status_landed: err.status_landed(),
         },
         None => ShellError {
             code: handed.code.clone(),
@@ -100,7 +96,6 @@ pub fn read_shell_error(handed: &HandedError) -> ShellError {
                 .as_deref()
                 .and_then(class_named)
                 .map_or(Landed::Maybe, ErrorClass::landed),
-            status_landed: false,
         },
     }
 }
@@ -172,7 +167,6 @@ mod tests {
                 assert_eq!(read.code.as_deref(), Some(err.code()), "{err:?}");
                 assert_eq!(read.error.as_ref(), Some(&err.to_write_error()), "{err:?}");
                 assert_eq!(read.landed, err.landed(), "{err:?}");
-                assert_eq!(read.status_landed, err.status_landed(), "{err:?}");
             }
         }
     }
@@ -211,7 +205,6 @@ mod tests {
             assert_eq!(read.code.as_deref(), code, "{message}");
             assert_eq!(read.error, None, "{message}");
             assert_eq!(read.landed, landed, "{message}");
-            assert!(!read.status_landed, "{message}");
         }
     }
 
@@ -328,7 +321,6 @@ mod tests {
         )
         .unwrap();
         assert!(read_shell_error(&out).landed == Landed::Partly);
-        assert!(!read_shell_error(&out).status_landed);
         assert!(crate::rule_call::ask("after_landed", r#"{"message":"x"}"#).is_err());
     }
 }

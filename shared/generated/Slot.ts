@@ -4,4 +4,4 @@ import type { Message } from "./Message";
 /**
  * What fills a slot of a sentence.
  */
-export type Slot = string | number | Message | { days: Array<string>, } | { day: string, } | { date: string, } | { moment: string, };
+export type Slot = string | number | Message | { days: Array<string>, } | { day: string, } | { date: string, } | { moment: string, } | { time: string, } | { clock: string, } | { list: Array<Slot>, };

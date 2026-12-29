@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import {
   type Grouping,
-  type GroupingRow,
+  type GroupingEvent,
   installHost,
   onSavedEventIdChange,
   type SavedEventIdChange,
@@ -35,7 +35,7 @@ const anEvent = (id: string, calendar_id: string, title = 'Teamrunde'): Calendar
 
 const opened = anEvent('ev-1', 'work');
 
-const row = (event_id: string, words: string, event: CalendarEvent | null): GroupingRow => ({
+const row = (event_id: string, words: string, event: CalendarEvent | null): GroupingEvent => ({
   calendar_id: event?.calendar_id ?? 'home',
   event_id,
   said: [{ words }],

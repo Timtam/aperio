@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CalendarEvent } from '../../api/types';
-import type { WeekStart } from '../../state/viewMath';
 import { storedSettings } from '../../testing/settings';
 
 /**
@@ -105,7 +104,7 @@ afterEach(() => {
 
 const day = (y: number, m: number, d: number) => new Date(y, m - 1, d);
 
-async function rangeFor(weekStartsOn: WeekStart) {
+async function rangeFor(weekStartsOn: number) {
   await storedSettings({ weekStartsOn });
   const { MonthView } = await import('./MonthView');
   render(<MonthView />);

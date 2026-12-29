@@ -235,64 +235,6 @@ impl SecretSlot {
     }
 }
 
-#[cfg(test)]
-mod secret_slot_tests {
-    use super::SecretSlot;
-
-    /// The match is the point. Adding a variant fails to compile here, which is
-    /// the only reliable way to make someone remember `ALL` — and `ALL` is what
-    /// deletes an account's credentials from the keychain.
-    #[test]
-    fn all_holds_every_slot() {
-        for slot in SecretSlot::ALL.iter().copied() {
-            match slot {
-                SecretSlot::AccessToken
-                | SecretSlot::RefreshToken
-                | SecretSlot::Password
-                | SecretSlot::ApiToken
-                | SecretSlot::SyncEncryptionKey
-                | SecretSlot::OauthClientSecret
-                | SecretSlot::KeyPassphrase => {}
-            }
-        }
-        assert_eq!(
-            SecretSlot::ALL.len(),
-            7,
-            "a variant was added but not listed"
-        );
-        let mut names: Vec<&str> = SecretSlot::ALL.iter().map(|s| s.wire_name()).collect();
-        names.sort_unstable();
-        let count = names.len();
-        names.dedup();
-        assert_eq!(names.len(), count, "two slots share a keychain name");
-    }
-
-    /// A key passphrase unlocks a file that exists on one machine at one path.
-    /// Sending it to a device with no such file is exposure for nothing.
-    #[test]
-    fn a_key_passphrase_never_arrives_from_another_device() {
-        assert!(SecretSlot::syncable_from_wire("key_passphrase").is_none());
-    }
-
-    /// The bring-your-own OAuth client secret DOES travel. It exists on exactly
-    /// one device, and the refresh token it unlocks already syncs — refusing it
-    /// left a synced Google account permanently dead on every second device.
-    #[test]
-    fn the_oauth_client_secret_travels() {
-        assert_eq!(
-            SecretSlot::syncable_from_wire("oauth_client_secret"),
-            Some(SecretSlot::OauthClientSecret)
-        );
-    }
-
-    /// The access token and the E2E key stay device-local, whatever else moves.
-    #[test]
-    fn the_short_lived_and_the_key_never_travel() {
-        assert!(SecretSlot::syncable_from_wire("access_token").is_none());
-        assert!(SecretSlot::syncable_from_wire("sync_encryption_key").is_none());
-    }
-}
-
 #[derive(Debug, Error)]
 pub enum SecretError {
     #[error("no secret stored for this account/slot")]
@@ -536,4 +478,62 @@ pub struct NewConflict {
     /// Of a task's day: where the other device had moved it from
     /// ([`cal_core::MovedDay`]), as JSON. `None` where it chose that day.
     pub remote_moved: Option<String>,
+}
+
+#[cfg(test)]
+mod secret_slot_tests {
+    use super::SecretSlot;
+
+    /// The match is the point. Adding a variant fails to compile here, which is
+    /// the only reliable way to make someone remember `ALL` — and `ALL` is what
+    /// deletes an account's credentials from the keychain.
+    #[test]
+    fn all_holds_every_slot() {
+        for slot in SecretSlot::ALL.iter().copied() {
+            match slot {
+                SecretSlot::AccessToken
+                | SecretSlot::RefreshToken
+                | SecretSlot::Password
+                | SecretSlot::ApiToken
+                | SecretSlot::SyncEncryptionKey
+                | SecretSlot::OauthClientSecret
+                | SecretSlot::KeyPassphrase => {}
+            }
+        }
+        assert_eq!(
+            SecretSlot::ALL.len(),
+            7,
+            "a variant was added but not listed"
+        );
+        let mut names: Vec<&str> = SecretSlot::ALL.iter().map(|s| s.wire_name()).collect();
+        names.sort_unstable();
+        let count = names.len();
+        names.dedup();
+        assert_eq!(names.len(), count, "two slots share a keychain name");
+    }
+
+    /// A key passphrase unlocks a file that exists on one machine at one path.
+    /// Sending it to a device with no such file is exposure for nothing.
+    #[test]
+    fn a_key_passphrase_never_arrives_from_another_device() {
+        assert!(SecretSlot::syncable_from_wire("key_passphrase").is_none());
+    }
+
+    /// The bring-your-own OAuth client secret DOES travel. It exists on exactly
+    /// one device, and the refresh token it unlocks already syncs — refusing it
+    /// left a synced Google account permanently dead on every second device.
+    #[test]
+    fn the_oauth_client_secret_travels() {
+        assert_eq!(
+            SecretSlot::syncable_from_wire("oauth_client_secret"),
+            Some(SecretSlot::OauthClientSecret)
+        );
+    }
+
+    /// The access token and the E2E key stay device-local, whatever else moves.
+    #[test]
+    fn the_short_lived_and_the_key_never_travel() {
+        assert!(SecretSlot::syncable_from_wire("access_token").is_none());
+        assert!(SecretSlot::syncable_from_wire("sync_encryption_key").is_none());
+    }
 }

@@ -1,6 +1,6 @@
 import {
   sourceTree,
-  type Shown,
+  type HowMuchShown,
   type Source,
   type SourceKind,
 } from '@aperio/shared';
@@ -30,7 +30,7 @@ export interface LeafNode {
 export interface SectionNode {
   key: string;
   kind: SourceKind;
-  shown: Shown;
+  shown: HowMuchShown;
   children: LeafNode[];
 }
 
@@ -40,7 +40,7 @@ export interface AccountNode {
   displayName: string;
   /** What its adapter calls itself. */
   kindName: string;
-  shown: Shown;
+  shown: HowMuchShown;
   /** None yet for an account whose lists are still being read. */
   children: SectionNode[];
 }

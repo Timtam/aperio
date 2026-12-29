@@ -17,6 +17,8 @@ import type { Availability } from "./Availability";
 import type { CacheRefreshStatus } from "./CacheRefreshStatus";
 import type { CalendarEvent } from "./CalendarEvent";
 import type { CalendarRow } from "./CalendarRow";
+import type { CalendarSetting } from "./CalendarSetting";
+import type { CalendarSettings } from "./CalendarSettings";
 import type { CalendarWindow } from "./CalendarWindow";
 import type { CallShape } from "./CallShape";
 import type { ColorLabel } from "./ColorLabel";
@@ -51,6 +53,8 @@ import type { FeedbackOutcome } from "./FeedbackOutcome";
 import type { FileImport } from "./FileImport";
 import type { FormValues } from "./FormValues";
 import type { GroupedEvent } from "./GroupedEvent";
+import type { Grouping } from "./Grouping";
+import type { GroupingOf } from "./GroupingOf";
 import type { GuestAnswer } from "./GuestAnswer";
 import type { HostDetails } from "./HostDetails";
 import type { HostKeyPinInfo } from "./HostKeyPinInfo";
@@ -60,6 +64,7 @@ import type { InvitationFile } from "./InvitationFile";
 import type { InvitationReply } from "./InvitationReply";
 import type { InvitationToSend } from "./InvitationToSend";
 import type { KeptSeries } from "./KeptSeries";
+import type { ListedSections } from "./ListedSections";
 import type { LiveActivityAnswer } from "./LiveActivityAnswer";
 import type { MailPlan } from "./MailPlan";
 import type { MeetingEvent } from "./MeetingEvent";
@@ -70,16 +75,18 @@ import type { NewContact } from "./NewContact";
 import type { NewTask } from "./NewTask";
 import type { OnboardingReport } from "./OnboardingReport";
 import type { OsAccessReport } from "./OsAccessReport";
-import type { PendingChange } from "./PendingChange";
-import type { PendingChanges } from "./PendingChanges";
 import type { PendingLeft } from "./PendingLeft";
-import type { PendingNews } from "./PendingNews";
+import type { PendingList } from "./PendingList";
 import type { PhotoChange } from "./PhotoChange";
 import type { Redirect } from "./Redirect";
+import type { Regrouped } from "./Regrouped";
 import type { Reminder } from "./Reminder";
 import type { RenameOutcome } from "./RenameOutcome";
+import type { ReplyAddress } from "./ReplyAddress";
 import type { ReplyOutcome } from "./ReplyOutcome";
+import type { RequestedItem } from "./RequestedItem";
 import type { ResolutionChoice } from "./ResolutionChoice";
+import type { RetriedChange } from "./RetriedChange";
 import type { Rewritten } from "./Rewritten";
 import type { SavedBy } from "./SavedBy";
 import type { SavedItem } from "./SavedItem";
@@ -89,14 +96,20 @@ import type { Section } from "./Section";
 import type { SeriesRows } from "./SeriesRows";
 import type { SeriesSplit } from "./SeriesSplit";
 import type { SeriesSplitOutcome } from "./SeriesSplitOutcome";
+import type { SettingChange } from "./SettingChange";
+import type { SettingSet } from "./SettingSet";
+import type { Settings } from "./Settings";
 import type { ShownBook } from "./ShownBook";
 import type { SignInPage } from "./SignInPage";
+import type { Signature } from "./Signature";
+import type { SoundConfig } from "./SoundConfig";
+import type { SoundOf } from "./SoundOf";
+import type { SourceKind } from "./SourceKind";
 import type { StatusChange } from "./StatusChange";
 import type { StatusChanged } from "./StatusChanged";
 import type { Step } from "./Step";
 import type { SubtaskCreated } from "./SubtaskCreated";
 import type { SubtaskToCreate } from "./SubtaskToCreate";
-import type { SuggestionDecline } from "./SuggestionDecline";
 import type { SyncLogEntry } from "./SyncLogEntry";
 import type { SyncPreview } from "./SyncPreview";
 import type { SyncRoundReport } from "./SyncRoundReport";
@@ -115,8 +128,10 @@ import type { TaskToCopy } from "./TaskToCopy";
 import type { TaskToCreate } from "./TaskToCreate";
 import type { TaskToDelete } from "./TaskToDelete";
 import type { TaskUser } from "./TaskUser";
+import type { ToldNews } from "./ToldNews";
 import type { Upcoming } from "./Upcoming";
 import type { UpcomingReminder } from "./UpcomingReminder";
+import type { Visibility } from "./Visibility";
 import type { WholeSeries } from "./WholeSeries";
 
 /**
@@ -192,14 +207,15 @@ complete_account_reconnect: CallShape<{ account_id: string, redirect: Redirect, 
  */
 list_contact_lists: CallShape<{ lang?: string | null, }, Array<ContactListRow>>, 
 /**
- * The contacts of this device and of the accounts by address book, without
- * the books in `hidden`.
+ * The contacts of this device and of the accounts by address book, of the
+ * books this device shows.
  */
-contact_books: CallShape<{ hidden: Array<string>, language: string, }, Array<ShownBook>>, 
+contact_books: CallShape<{ language: string, }, Array<ShownBook>>, 
 /**
- * Those of them that match, asked of every account that has some.
+ * Those that match, asked of every account that has some: of the books this
+ * device shows, and of every directory.
  */
-found_contacts: CallShape<{ query: string, hidden: Array<string>, language: string, }, Array<ShownBook>>, 
+found_contacts: CallShape<{ query: string, language: string, }, Array<ShownBook>>, 
 /**
  * The contacts of one address book.
  */
@@ -267,6 +283,41 @@ device_calendar_access: CallShape<Record<symbol, never>, OsAccessReport>,
  * where everything asked for is allowed. The caller reads the accounts again.
  */
 request_device_calendar_access: CallShape<{ events: boolean, reminders: boolean, }, boolean>, 
+/**
+ * The group of an event, and what else its day shows, of every calendar.
+ */
+grouping: CallShape<{ event: GroupingOf, language: string, device?: string | null, }, Grouping>, 
+/**
+ * Say that two events mean the same appointment.
+ */
+group_with: CallShape<{ event: GroupingOf, other: GroupingOf, }, Step<Regrouped>>, 
+/**
+ * Take an event out of its group.
+ */
+leave_group: CallShape<{ event: GroupingOf, }, Regrouped>, 
+/**
+ * Say that these events mean the same appointment. `event_group_conflict`
+ * where two of them are grouped with others already.
+ */
+group_events: CallShape<{ members: Array<GroupedEvent>, }, EventGroup>, 
+/**
+ * Take an event out of its group, and answer the group as it then stands;
+ * `null` where there is none left. `bookkeeping` where nobody asked for it,
+ * as for an event that is gone.
+ */
+ungroup_event: CallShape<{ calendar_id: string, event_id: string, bookkeeping?: boolean | null, }, EventGroup | null>, 
+/**
+ * Dissolve a group. Its events stay as they are.
+ */
+dissolve_event_group: CallShape<{ group_id: string, }, null>, 
+/**
+ * Say that two events are NOT the same appointment: it is not offered again.
+ */
+decline_group_suggestion: CallShape<{ first: GroupingOf, second: GroupingOf, }, Regrouped>, 
+/**
+ * The groups any of these events is in, each with all its members.
+ */
+event_groups_for_events: CallShape<{ events: Array<EventRef>, }, Array<EventGroup>>, 
 /**
  * Every calendar with its account and what can be done in it, those with
  * the birthdays of your contacts included. Asked before any event is. An
@@ -367,29 +418,6 @@ inspect_event_meeting: CallShape<{ request: MeetingEvent, }, EventMeetingInspect
  */
 adopt_meeting: CallShape<{ request: AdoptMeetingRequest, }, EventMeeting>, 
 /**
- * Say that these events mean the same appointment. `event_group_conflict`
- * where two of them are grouped with others already.
- */
-group_events: CallShape<{ members: Array<GroupedEvent>, }, EventGroup>, 
-/**
- * Take an event out of its group, and answer the group as it then stands;
- * `null` where there is none left. `bookkeeping` where nobody asked for it,
- * as for an event that is gone.
- */
-ungroup_event: CallShape<{ calendar_id: string, event_id: string, bookkeeping?: boolean | null, }, EventGroup | null>, 
-/**
- * Dissolve a group. Its events stay as they are.
- */
-dissolve_event_group: CallShape<{ group_id: string, }, null>, 
-/**
- * Say that two events are NOT the same appointment: it is not offered again.
- */
-decline_group_suggestion: CallShape<{ first: EventRef, second: EventRef, }, null>, group_suggestion_declines: CallShape<Record<symbol, never>, Array<SuggestionDecline>>, 
-/**
- * The groups any of these events is in, each with all its members.
- */
-event_groups_for_events: CallShape<{ events: Array<EventRef>, }, Array<EventGroup>>, 
-/**
  * The reminders Aperio keeps to itself, one entry per event that has some.
  */
 list_event_local_reminders: CallShape<Record<symbol, never>, Array<EventLocalReminders>>, 
@@ -475,22 +503,83 @@ mark_day: CallShape<{ day: string, marker: string, marked: boolean, }, DayLog>,
  * The appointments and tasks of the next `days` days, soonest first and at most
  * `limit`. Without the calendars hidden on this device; a task list is never hidden.
  */
-upcoming_items: CallShape<{ hidden_calendars: Array<string>, days: number, limit: number, device?: string | null, language: string, }, Upcoming>, 
+upcoming_items: CallShape<{ days: number, limit: number, device?: string | null, language: string, }, Upcoming>, 
 /**
  * How many appointments and tasks are still ahead today, of every calendar and every
  * list.
  */
 left_today: CallShape<{ device?: string | null, }, number>, 
 /**
+ * The changes that wait for their provider: what goes by itself, what needs you, and
+ * what is over of late. `device` is the zone of the device, by whose clock they are
+ * told; `lang` names the calendars and contact books that have no name of their own.
+ */
+pending_changes: CallShape<{ device?: string | null, lang?: string | null, }, PendingList>, 
+/**
+ * What is said beside a save where some of `saved` wait: that they are kept,
+ * and until when. Nothing where every one arrived. `many`: the action was on
+ * several.
+ */
+waiting_words: CallShape<{ saved: Array<SavedItem>, many: boolean, }, Message>, 
+/**
+ * What a deletion says where its item stands still, as `shown`.
+ */
+waiting_deletion_words: CallShape<{ shown: SavedItem, }, Message>, 
+/**
+ * What is left of them now.
+ */
+pending_left: CallShape<Record<symbol, never>, PendingLeft>, 
+/**
+ * Send what waits, for at most `within_ms`, and say what is left: for an app
+ * that was just left, or woken for a moment.
+ */
+send_pending_within: CallShape<{ within_ms: number, }, PendingLeft>, 
+/**
+ * What is over, or needs you, since this was last asked: each change once. Of what was
+ * `requested` where nobody was told what becomes of it, it is told apart.
+ */
+pending_news: CallShape<{ device?: string | null, requested: Array<RequestedItem>, }, ToldNews>, 
+/**
+ * Send a change now, whatever holds it, and say where it stands then.
+ */
+retry_pending_change: CallShape<{ id: string, device?: string | null, }, RetriedChange>, 
+/**
+ * Drop a change, or take one that is over out of the list, and say what became of it.
+ * One that is on its way stays.
+ */
+discard_pending_change: CallShape<{ id: string, device?: string | null, }, Message>, 
+/**
+ * Decide about a change that needs you, for yours or for what the provider has, and say
+ * what becomes of it. One that is no question any more stands as it is.
+ */
+decide_pending_change: CallShape<{ id: string, keep_mine: boolean, device?: string | null, }, Message>, 
+/**
+ * Stop sending the changes of an account, or go on.
+ */
+pause_pending_changes: CallShape<{ account_id: string, paused: boolean, }, null>, 
+/**
+ * The question before an account is removed: also what has not arrived there yet and is
+ * given up with it.
+ */
+account_removal_question: CallShape<{ account_id: string, }, Message>, 
+/**
  * Your address at the account of the calendar you opened, to tell whether
  * you were invited or invite yourself; `null` where it has none.
  */
 calendar_current_user_email: CallShape<{ calendar_id: string, }, string | null>, 
 /**
- * The same as a suggestion where answers should go: an account that is held
- * is asked only where nothing is known yet.
+ * Where answers to a meeting of this calendar go.
  */
-own_address_suggestion: CallShape<{ calendar_id: string, }, string | null>, 
+reply_address: CallShape<{ calendar_id: string, }, ReplyAddress>, 
+/**
+ * The addresses to choose from: those of your accounts first, then those you used
+ * before, each once.
+ */
+known_reply_addresses: CallShape<Record<symbol, never>, Array<string>>, 
+/**
+ * Answers go to this address now: it is offered first the next time.
+ */
+used_reply_address: CallShape<{ address: string, }, null>, 
 /**
  * The people a task of this list can be given to.
  */
@@ -553,67 +642,26 @@ get_cache_refresh_status: CallShape<Record<symbol, never>, CacheRefreshStatus>,
  */
 get_refresh_errors: CallShape<Record<symbol, never>, Array<AccountRefreshErrors>>, 
 /**
- * The changes that wait for their provider: what goes by itself, what needs
- * you, and what is over of late.
- */
-pending_changes: CallShape<Record<symbol, never>, PendingChanges>, 
-/**
- * What is said beside a save where some of `saved` wait: that they are kept,
- * and until when. Nothing where every one arrived. `many`: the action was on
- * several.
- */
-waiting_words: CallShape<{ saved: Array<SavedItem>, many: boolean, }, Message>, 
-/**
- * What a deletion says where its item stands still, as `shown`.
- */
-waiting_deletion_words: CallShape<{ shown: SavedItem, }, Message>, 
-/**
- * What is left of them now.
- */
-pending_left: CallShape<Record<symbol, never>, PendingLeft>, 
-/**
- * Send what waits, for at most `within_ms`, and say what is left: for an app
- * that was just left, or woken for a moment.
- */
-send_pending_within: CallShape<{ within_ms: number, }, PendingLeft>, 
-/**
- * What is over, or needs you, since this was last asked: each change once.
- */
-pending_news: CallShape<Record<symbol, never>, Array<PendingNews>>, 
-/**
- * Send a change now, whatever holds it. The change as it stands then;
- * `null` where it is not there any more.
- */
-retry_pending_change: CallShape<{ id: string, }, PendingChange | null>, 
-/**
- * Drop a change. `false` where it is on its way or not there any more.
- */
-discard_pending_change: CallShape<{ id: string, }, boolean>, 
-/**
- * Decide about a change that needs you: yours, or what the provider has.
- * `false` where it is no question any more, or yours cannot be kept.
- */
-decide_pending_change: CallShape<{ id: string, keep_mine: boolean, }, boolean>, 
-/**
- * Stop sending the changes of an account, or go on.
- */
-pause_pending_changes: CallShape<{ account_id: string, paused: boolean, }, null>, 
-/**
  * The reminders within the next `horizon_minutes`, in the order they ring,
- * each once.
+ * each once. A calendar this device hides does not ring.
  */
 upcoming_reminders: CallShape<{ horizon_minutes: number, }, Array<UpcomingReminder>>, 
 /**
  * The same list and the plan of the Live Activities, from one look at the
  * accounts: two could see different states, and a reminder would ring twice
- * or not at all. `hidden_calendars` are those hidden on this device.
+ * or not at all.
  */
-live_activity_plan: CallShape<{ horizon_minutes: number, hidden_calendars: Array<string>, }, LiveActivityAnswer>, 
+live_activity_plan: CallShape<{ horizon_minutes: number, }, LiveActivityAnswer>, 
 /**
  * The reminders "at the next start of the app" that are due now, each once
  * per device. One of a hidden calendar waits until that is shown again.
  */
-app_start_reminders: CallShape<{ hidden_calendars: Array<string>, }, Array<UpcomingReminder>>, 
+app_start_reminders: CallShape<Record<symbol, never>, Array<UpcomingReminder>>, 
+/**
+ * What rings in the next three months, in its order, at most 100; `with_past`
+ * also what rang in the last seven days, before it.
+ */
+reminder_overview: CallShape<{ with_past: boolean, }, Array<UpcomingReminder>>, 
 /**
  * What a tap on the notification of a reminder, or its row in the list, opens.
  * `device` is the zone of this device, for the days of a series.
@@ -624,14 +672,50 @@ tap_opens: CallShape<{ tap: Tap, device?: string | null, }, TapOpens>,
  */
 mark_app_start_rung: CallShape<{ rung: Array<AppStartRung>, }, null>, 
 /**
- * A setting as it was stored, or `null`.
+ * What you set.
+ */
+settings: CallShape<Record<symbol, never>, Settings>, 
+/**
+ * Set one of the settings anew.
+ */
+set_setting: CallShape<{ change: SettingChange, }, SettingSet>, 
+/**
+ * What is set for one calendar.
+ */
+calendar_settings: CallShape<{ calendar_id: string, }, CalendarSettings>, 
+/**
+ * Set one thing of a calendar anew.
+ */
+set_calendar_setting: CallShape<{ calendar_id: string, change: CalendarSetting, }, CalendarSettings>, 
+/**
+ * The sound set for something; `null` where it takes the one of what it belongs to.
+ */
+sound_of: CallShape<{ sound_of: SoundOf, }, SoundConfig | null>, set_sound: CallShape<{ sound_of: SoundOf, sound?: SoundConfig | null, }, SoundConfig | null>, 
+/**
+ * The blocks of text you made for descriptions.
+ */
+list_signatures: CallShape<Record<symbol, never>, Array<Signature>>, 
+/**
+ * Make one. Answers all of them.
+ */
+add_signature: CallShape<{ name: string, body: string, }, Array<Signature>>, 
+/**
+ * Keep one as it is now. Answers all of them.
+ */
+change_signature: CallShape<{ signature: Signature, }, Array<Signature>>, 
+/**
+ * Delete one. A calendar that had it starts with none.
+ */
+remove_signature: CallShape<{ id: string, }, Array<Signature>>, 
+/**
+ * What a frontend keeps under a key of its own, as it was stored, or `null`.
  */
 get_user_pref: CallShape<{ key: string, }, string | null>, 
 /**
- * Store a setting. One that is the same on all your devices goes along with
+ * Keep something under a key. One that is the same on all your devices goes along with
  * the next sync round.
  */
-set_user_pref: CallShape<{ key: string, value: string, }, null>, delete_user_pref: CallShape<{ key: string, }, null>, 
+set_user_pref: CallShape<{ key: string, value: string, }, null>, 
 /**
  * Copy an audio file in, for reminders to play.
  */
@@ -878,15 +962,10 @@ move_family: CallShape<{ family: FamilyMove, }, FamilyThere>,
  */
 copy_task: CallShape<{ copy: TaskToCopy, }, FamilyThere>, 
 /**
- * The sections of one list, as they are stored on this device.
+ * The sections of one list, by name, as they are stored on this device. The
+ * provider is asked only for a list that was never read.
  */
-get_sections: CallShape<{ list_id: string, }, Array<Section>>, 
-/**
- * The same, asked of the provider, whose refusal is the answer. While a wait
- * it named holds the account, what is stored is served and nothing is asked;
- * `fresh`, the read after a section was written, asks anyway.
- */
-read_sections: CallShape<{ list_id: string, fresh?: boolean | null, }, Array<Section>>, 
+list_sections: CallShape<{ list_id: string, language: string, }, ListedSections>, 
 /**
  * Create a section. `position` and `color_label` count in a list of this
  * device; a provider is told the name alone.
@@ -917,4 +996,12 @@ set_container_color_label: CallShape<{ container_id: string, kind: ContainerKind
 /**
  * The events and tasks of every account that match.
  */
-search: CallShape<{ query: string, filters?: SearchFilters | null, }, SearchResults>, };
+search: CallShape<{ query: string, filters?: SearchFilters | null, }, SearchResults>, 
+/**
+ * What you chose to show and to hide on this device.
+ */
+visibility: CallShape<Record<symbol, never>, Visibility>, 
+/**
+ * Show or hide these. A hidden calendar rings no more either.
+ */
+show: CallShape<{ kind: SourceKind, ids: Array<string>, shown: boolean, }, Visibility>, };

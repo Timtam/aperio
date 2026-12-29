@@ -4,6 +4,7 @@ import type { CallShape } from "./CallShape";
 import type { ContainerKind } from "./ContainerKind";
 import type { FamilyMove } from "./FamilyMove";
 import type { FamilyThere } from "./FamilyThere";
+import type { ListedSections } from "./ListedSections";
 import type { NewTask } from "./NewTask";
 import type { RenameOutcome } from "./RenameOutcome";
 import type { SavedBy } from "./SavedBy";
@@ -95,15 +96,10 @@ move_family: CallShape<{ family: FamilyMove, }, FamilyThere>,
  */
 copy_task: CallShape<{ copy: TaskToCopy, }, FamilyThere>, 
 /**
- * The sections of one list, as they are stored on this device.
+ * The sections of one list, by name, as they are stored on this device. The
+ * provider is asked only for a list that was never read.
  */
-get_sections: CallShape<{ list_id: string, }, Array<Section>>, 
-/**
- * The same, asked of the provider, whose refusal is the answer. While a wait
- * it named holds the account, what is stored is served and nothing is asked;
- * `fresh`, the read after a section was written, asks anyway.
- */
-read_sections: CallShape<{ list_id: string, fresh?: boolean | null, }, Array<Section>>, 
+list_sections: CallShape<{ list_id: string, language: string, }, ListedSections>, 
 /**
  * Create a section. `position` and `color_label` count in a list of this
  * device; a provider is told the name alone.

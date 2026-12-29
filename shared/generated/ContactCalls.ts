@@ -16,14 +16,15 @@ export type ContactCalls = {
  */
 list_contact_lists: CallShape<{ lang?: string | null, }, Array<ContactListRow>>, 
 /**
- * The contacts of this device and of the accounts by address book, without
- * the books in `hidden`.
+ * The contacts of this device and of the accounts by address book, of the
+ * books this device shows.
  */
-contact_books: CallShape<{ hidden: Array<string>, language: string, }, Array<ShownBook>>, 
+contact_books: CallShape<{ language: string, }, Array<ShownBook>>, 
 /**
- * Those of them that match, asked of every account that has some.
+ * Those that match, asked of every account that has some: of the books this
+ * device shows, and of every directory.
  */
-found_contacts: CallShape<{ query: string, hidden: Array<string>, language: string, }, Array<ShownBook>>, 
+found_contacts: CallShape<{ query: string, language: string, }, Array<ShownBook>>, 
 /**
  * The contacts of one address book.
  */

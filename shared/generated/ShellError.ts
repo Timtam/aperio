@@ -20,9 +20,4 @@ error: WriteError | null,
  * Whether the write it answers changed anything ([`Error::landed`]): a
  * host's own error by the kind its code names, else it may have.
  */
-landed: Landed, 
-/**
- * Whether a task's save stands in part with its status
- * ([`Error::status_landed`]).
- */
-status_landed: boolean, };
+landed: Landed, };

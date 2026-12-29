@@ -159,7 +159,7 @@ export function useChipContextMenu(
   const setTaskPriority = useTaskPriorityAction();
   const { change, duplicate } = useTaskActions();
   const tell = useTellTask();
-  const { priorityScale } = useSettings();
+  const { priorityScale, weekNumbers, weekStartsOn } = useSettings();
   const { colorLabels, calendars } = useCalendarStore();
   const calById = useMemo(
     () => new Map(calendars.map((c) => [c.id, c])),
@@ -560,13 +560,13 @@ export function useChipContextMenu(
         // The week, read before the jump moves the view: the selection now
         // sits on the task, whose name says no week, where the day cell the
         // jump used to land on said it.
-        const targetWeek = viewState?.weekNumbers
-          ? calendarWeekOf(localDateKey(currentDay), viewState.weekStartsOn)
+        const targetWeek = weekNumbers
+          ? calendarWeekOf(localDateKey(currentDay), weekStartsOn)
           : null;
         const otherWeek =
           viewState != null &&
           targetWeek != null &&
-          calendarWeekOf(localDateKey(viewState.anchor), viewState.weekStartsOn).firstDay !==
+          calendarWeekOf(localDateKey(viewState.anchor), weekStartsOn).firstDay !==
             targetWeek.firstDay;
         goToDay(currentDay);
         const date = dateFormat.format(currentDay, 'PPPP');
@@ -581,7 +581,7 @@ export function useChipContextMenu(
       }
       onAfter?.();
     },
-    [t, announce, openTaskDialog, dateFormat, viewState],
+    [t, announce, openTaskDialog, dateFormat, viewState, weekNumbers, weekStartsOn],
   );
 
   return { openForEvent, openForTask, openForTaskProjection };

@@ -52,7 +52,7 @@ vi.mock('../../state/useTasks', () => ({
 }));
 const STORE = {
   taskLists: [LIST],
-  colorLabels: [{ id: 'red', name: 'Rot', color: '#ff0000', ad_hoc: false }],
+  colorLabels: [{ id: 'red', name: 'Rot', hex: '#ff0000', ad_hoc: false }],
 };
 vi.mock('../../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 

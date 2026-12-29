@@ -11,15 +11,12 @@ import type { CalendarWindow } from "./CalendarWindow";
 import type { CallShape } from "./CallShape";
 import type { Detach } from "./Detach";
 import type { EventCreate } from "./EventCreate";
-import type { EventGroup } from "./EventGroup";
 import type { EventLocalReminders } from "./EventLocalReminders";
 import type { EventMeeting } from "./EventMeeting";
 import type { EventMeetingInspection } from "./EventMeetingInspection";
-import type { EventRef } from "./EventRef";
 import type { EventRemoval } from "./EventRemoval";
 import type { EventRemoved } from "./EventRemoved";
 import type { FileImport } from "./FileImport";
-import type { GroupedEvent } from "./GroupedEvent";
 import type { ImportFormat } from "./ImportFormat";
 import type { KeptSeries } from "./KeptSeries";
 import type { MeetingEvent } from "./MeetingEvent";
@@ -28,7 +25,6 @@ import type { SeriesRows } from "./SeriesRows";
 import type { SeriesSplit } from "./SeriesSplit";
 import type { SeriesSplitOutcome } from "./SeriesSplitOutcome";
 import type { Step } from "./Step";
-import type { SuggestionDecline } from "./SuggestionDecline";
 import type { WholeSeries } from "./WholeSeries";
 
 export type EventCalls = { 
@@ -131,29 +127,6 @@ inspect_event_meeting: CallShape<{ request: MeetingEvent, }, EventMeetingInspect
  * be deleted here.
  */
 adopt_meeting: CallShape<{ request: AdoptMeetingRequest, }, EventMeeting>, 
-/**
- * Say that these events mean the same appointment. `event_group_conflict`
- * where two of them are grouped with others already.
- */
-group_events: CallShape<{ members: Array<GroupedEvent>, }, EventGroup>, 
-/**
- * Take an event out of its group, and answer the group as it then stands;
- * `null` where there is none left. `bookkeeping` where nobody asked for it,
- * as for an event that is gone.
- */
-ungroup_event: CallShape<{ calendar_id: string, event_id: string, bookkeeping?: boolean | null, }, EventGroup | null>, 
-/**
- * Dissolve a group. Its events stay as they are.
- */
-dissolve_event_group: CallShape<{ group_id: string, }, null>, 
-/**
- * Say that two events are NOT the same appointment: it is not offered again.
- */
-decline_group_suggestion: CallShape<{ first: EventRef, second: EventRef, }, null>, group_suggestion_declines: CallShape<Record<symbol, never>, Array<SuggestionDecline>>, 
-/**
- * The groups any of these events is in, each with all its members.
- */
-event_groups_for_events: CallShape<{ events: Array<EventRef>, }, Array<EventGroup>>, 
 /**
  * The reminders Aperio keeps to itself, one entry per event that has some.
  */

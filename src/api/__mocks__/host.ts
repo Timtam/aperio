@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { installHost } from '@aperio/shared';
+import { installHost, type HostDoor } from '@aperio/shared';
 
 import { settingsHost } from '../../testing/settingsHost';
 import { waitingHost } from '../../testing/waiting';
@@ -8,8 +8,8 @@ import { waitingHost } from '../../testing/waiting';
 // `invoke` the test stands in with, under its own name and with its own
 // arguments, beside the desktop's own commands. What it says of saves that wait
 // is in short words of its own (`testing/waiting.ts`), and what is set for a
-// calendar and what sections a list has stand in `testing/settingsHost.ts`. What the host tells by itself a test
-// says with `hostTold`.
+// calendar and what sections a list has stand in `testing/settingsHost.ts`. What the
+// host tells by itself a test says with `hostTold`.
 
 /** What a test refuses with, as the host says it. */
 function refusal(error: unknown): { code: string; message: string } {
@@ -23,7 +23,7 @@ function refusal(error: unknown): { code: string; message: string } {
 /** What it answers by itself. */
 const own = { ...waitingHost, ...settingsHost } as Record<string, (taken: unknown) => unknown>;
 
-installHost(async (name, argumentsJson) => {
+export const door: HostDoor = async (name, argumentsJson) => {
   const taken = JSON.parse(argumentsJson) as Record<string, unknown>;
   const itself = own[name];
   try {
@@ -33,4 +33,5 @@ installHost(async (name, argumentsJson) => {
   } catch (error) {
     return JSON.stringify({ error: refusal(error) });
   }
-});
+};
+installHost(door);

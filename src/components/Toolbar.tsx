@@ -2,7 +2,6 @@ import { useTranslation } from 'react-i18next';
 
 import { calendarWeekLabel, calendarWeekName, calendarWeekOf, localDateKey } from '@aperio/shared';
 
-import { useAnnouncer } from '../a11y/announcerContext';
 import { useDateFormat } from '../intl/dateFormat';
 import { selectedCalendarDay } from '../state/calendarDay';
 import { useDialogState } from '../state/dialogStateContext';
@@ -39,7 +38,6 @@ const VIEW_SHORTCUT: Record<ViewId, string> = {
 export function Toolbar() {
   const { t } = useTranslation();
   const fmt = useDateFormat();
-  const announce = useAnnouncer();
   const { view, setView, anchor, jumpToToday, goPrev, goNext } = useViewState();
   const { weekStartsOn, weekNumbers, dayViewMode } = useSettings();
   const set = useSetSetting();

@@ -4,6 +4,7 @@ import type { PendingEntry, PendingList } from '@aperio/shared';
 import { isReordered, pendingFocusAfter } from '../../mobile/src/state/pendingFocus';
 import { hostThat } from '../testing/host';
 import { anEntry, landed, listOf as listWith } from '../testing/pendingChanges';
+import { wasmCoreDoor } from '../wasm/coreRules';
 
 /** The phone's side of the pending changes that is no screen: the one list the
  *  whole app reads, and where the focus goes after a button did something. */
@@ -37,7 +38,8 @@ describe('the list the app holds', () => {
   beforeEach(async () => {
     vi.resetModules();
     native.answers = [];
-    const { hostTold, installHost } = await import('@aperio/shared');
+    const { hostTold, installCore, installHost } = await import('@aperio/shared');
+    installCore(wasmCoreDoor(() => 'de'));
     changed = () => hostTold({ kind: 'pending_changes' });
     installHost(hostThat({ pending_changes: () => native.answers.shift()?.() }));
     store = (await import(/* @vite-ignore */ PHONE)) as PhoneStore;

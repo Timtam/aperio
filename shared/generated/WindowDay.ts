@@ -4,4 +4,10 @@ import type { DayRow } from "./DayRow";
 /**
  * One day and its rows, in the order they start.
  */
-export type WindowDay = { day: string, rows: Array<DayRow>, };
+export type WindowDay = { day: string, rows: Array<DayRow>, 
+/**
+ * Two of what stands on it that look like one appointment
+ * ([`crate::group_suggestion`]), by their places in [`CalendarWindow::shown`]: to be
+ * offered, never to be done.
+ */
+look_alike: [number, number] | null, };

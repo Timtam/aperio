@@ -75,16 +75,23 @@ fn an_account_has_a_section_for_each_kind_it_has_sources_of() {
     };
     let tree = source_tree(&rows);
     assert_eq!(ids(&tree), ["a", "b"]);
-    assert_eq!((tree[0].sections.len(), tree[0].shown), (0, Shown::None));
+    assert_eq!(
+        (tree[0].sections.len(), tree[0].shown),
+        (0, HowMuchShown::None)
+    );
     let of = |section: &SourceSection| (section.kind, drawn(&section.sources), section.shown);
     assert_eq!(
         tree[1].sections.iter().map(of).collect::<Vec<_>>(),
         [
-            (SourceKind::Calendars, "home Work".into(), Shown::Some),
-            (SourceKind::Contacts, "Book".into(), Shown::All),
+            (
+                SourceKind::Calendars,
+                "home Work".into(),
+                HowMuchShown::Some
+            ),
+            (SourceKind::Contacts, "Book".into(), HowMuchShown::All),
         ]
     );
-    assert_eq!(tree[1].shown, Shown::Some);
+    assert_eq!(tree[1].shown, HowMuchShown::Some);
 }
 
 /// A WebDAV account is a place for the dataset: a branch of it would never fill. A plugin
@@ -136,8 +143,8 @@ fn how_much_is_shown_counts_every_list() {
         };
         source_tree(&rows)[0].shown
     };
-    assert_eq!(shown(true, true), Shown::All);
-    assert_eq!(shown(false, true), Shown::Some);
-    assert_eq!(shown(true, false), Shown::Some);
-    assert_eq!(shown(false, false), Shown::None);
+    assert_eq!(shown(true, true), HowMuchShown::All);
+    assert_eq!(shown(false, true), HowMuchShown::Some);
+    assert_eq!(shown(true, false), HowMuchShown::Some);
+    assert_eq!(shown(false, false), HowMuchShown::None);
 }

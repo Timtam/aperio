@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Asker } from '@aperio/shared';
 import i18n from '../i18n';
@@ -101,15 +101,16 @@ describe('the scope question', () => {
 });
 
 describe('a question of the core', () => {
+  let begin: () => Asker | null;
+  beforeAll(async () => {
+    const { beginQuestions } = (await import(/* @vite-ignore */ ASK)) as AskModule;
+    begin = () => beginQuestions(de, 'de');
+  });
   const ask = async (choices: Record<string, string>) => {
-    const asker = await begin();
+    const asker = begin();
     const taken = await asker!.ask(asks('reach', 'Wie viel davon?', choices));
     asker!.done();
     return taken;
-  };
-  const begin = async () => {
-    const { beginQuestions } = (await import(/* @vite-ignore */ ASK)) as AskModule;
-    return beginQuestions(de, 'de');
   };
   const TWO = { keep: 'Behalten', delete: '!Löschen' };
   const THREE = { one: '!Nur diesen', rest: '!Alle folgenden', all: '!Ganze Serie' };
@@ -138,10 +139,10 @@ describe('a question of the core', () => {
   });
 
   it('is one run at a time', async () => {
-    const asker = await begin();
-    expect(await begin()).toBeNull();
+    const asker = begin();
+    expect(begin()).toBeNull();
     asker!.done();
-    const next = await begin();
+    const next = begin();
     expect(next).not.toBeNull();
     next!.done();
   });

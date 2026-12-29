@@ -2,6 +2,6 @@
 import type { CarryOverDefault } from "./CarryOverDefault";
 
 /**
- * One list's override: any subset of the three per-list settings.
+ * What one list has of its own; what is absent is as for every list.
  */
-export type TaskListOverride = { cascade?: boolean, auto_date?: boolean, carry_over_default?: CarryOverDefault, };
+export type TaskListOverride = { cascade?: boolean, autoDate?: boolean, carryOverDefault?: CarryOverDefault, };

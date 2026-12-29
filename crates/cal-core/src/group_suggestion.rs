@@ -23,21 +23,8 @@ use std::collections::HashSet;
 
 use chrono::{DateTime, Utc};
 
+use crate::meeting_events::is_meeting_calendar;
 use crate::{normalized_title, EventGroup, SuggestionDecline};
-
-/// The suffix that turns an account id into its meetings-calendar id.
-///
-/// Aperio's own convention, not a provider's. It lives here because two
-/// separate rules read it — the host mints and routes these calendars, and the
-/// suggestion rule below refuses to offer their rows — and a suffix understood
-/// differently in two places would mean a row one of them drops and the other
-/// never pairs.
-pub const MEETINGS_CALENDAR_SUFFIX: &str = "::meetings";
-
-/// Whether this calendar is the read-only calendar of an account's meetings.
-pub fn is_meeting_calendar(calendar_id: &str) -> bool {
-    calendar_id.ends_with(MEETINGS_CALENDAR_SUFFIX)
-}
 
 /// One row, reduced to what recognising a copy needs.
 #[derive(Debug, Clone, Copy)]
@@ -247,7 +234,7 @@ mod tests {
     #[test]
     fn a_nameless_event_is_never_a_copy() {
         let nameless = SuggestibleEvent {
-            title: "   ".into(),
+            title: "   ",
             ..anchor()
         };
         let candidates = [ev("private", "ev-b", "", "2026-08-10T08:00:00Z")];
@@ -364,14 +351,5 @@ mod tests {
             ),
         ];
         assert_eq!(find_copy(&rows, &[], &[]), None);
-    }
-
-    #[test]
-    fn the_meetings_suffix_is_the_one_the_host_mints() {
-        assert!(is_meeting_calendar(&format!(
-            "acc-1{MEETINGS_CALENDAR_SUFFIX}"
-        )));
-        assert!(!is_meeting_calendar("acc-1"));
-        assert!(!is_meeting_calendar("meetings::acc-1"));
     }
 }

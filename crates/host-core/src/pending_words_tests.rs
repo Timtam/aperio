@@ -2347,12 +2347,12 @@ fn the_news_name_the_one_item_and_count_several() {
     assert_eq!(told(&[]), "");
     let landed = news(S::Landed, K::EditTask);
     assert_eq!(
-        told(&[landed.clone()]),
+        told(std::slice::from_ref(&landed)),
         "Die Änderung an „Milch“ ist beim Anbieter angekommen."
     );
     let gone = news(S::Landed, K::DeleteTask);
     assert_eq!(
-        told(&[gone.clone()]),
+        told(std::slice::from_ref(&gone)),
         "„Milch“ ist jetzt auch beim Anbieter gelöscht."
     );
     assert_eq!(
@@ -2406,7 +2406,7 @@ fn the_news_name_the_deleted_occurrences_that_came_back_with_a_series() {
     let came = "„Yoga“ ist gespeichert. 2 gelöschte Vorkommen hat Exchange dabei zurückgebracht, \
                 und Aperio konnte sie nicht wieder löschen: 3. August 2026 und 10. August 2026. \
                 Lösche sie bitte einzeln.";
-    assert_eq!(told(&[series.clone()]), came);
+    assert_eq!(told(std::slice::from_ref(&series)), came);
     assert_eq!(
         told(&[series, news(S::Landed, K::EditTask)]),
         format!("Die Änderung an „Milch“ ist beim Anbieter angekommen. {came}")
@@ -2473,7 +2473,7 @@ fn the_news_say_why_something_is_not_saved_and_that_a_part_of_it_is() {
     };
     let whole = refused(K::EditTask, Value::Null);
     assert_eq!(
-        told(&[some.clone()]),
+        told(std::slice::from_ref(&some)),
         format!("Deine Änderung an „Milch“ ist nur zum Teil gespeichert. {WHERE}")
     );
     assert_eq!(
@@ -2738,7 +2738,7 @@ fn there_are_words_for_every_state_and_kind_in_both_languages() {
                     state,
                     ..refused(change.kind, why.clone())
                 };
-                say(&words().news(&[one.clone()], &[]).said);
+                say(&words().news(std::slice::from_ref(&one), &[]).said);
                 say(&words().news(&[one.clone(), one], &[]).said);
             }
         }

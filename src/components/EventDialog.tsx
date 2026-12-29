@@ -2036,6 +2036,10 @@ export function EventDialog({
   );
   // The initialState this dialog last reset to — the pristine baseline.
   const appliedInitialRef = useRef<FormState | null>(null);
+  /** The form that baseline replaced. It is still in `formRef` where a store pushed
+   *  synchronously, as that renders ahead of the reset's own update: nobody has touched
+   *  the form then, though it is not the baseline yet. */
+  const replacedFormRef = useRef<FormState | null>(null);
   // The stored private list that baseline carried. A save may only write the
   // private rows the form ends up with — an empty list included — when THIS
   // list reached the form: then a missing row is the user's decision, not a
@@ -2074,9 +2078,13 @@ export function EventDialog({
     }
     const baseline = appliedInitialRef.current;
     const firstHydrate = baseline === null;
-    const pristine = firstHydrate || untouched(formRef.current, baseline);
+    const pristine =
+      firstHydrate ||
+      formRef.current === replacedFormRef.current ||
+      untouched(formRef.current, baseline);
     if (!pristine) return; // user touched the form → their edits win
     appliedInitialRef.current = formBaseline;
+    replacedFormRef.current = formRef.current;
     landedPrivateSeedRef.current = privateSeed.reminders;
     setForm(formBaseline);
     autoSignature.current = null;

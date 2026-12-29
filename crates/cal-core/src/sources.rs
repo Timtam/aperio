@@ -52,7 +52,7 @@ pub struct SourceRows {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub enum Shown {
+pub enum HowMuchShown {
     All,
     Some,
     /// Also where nothing stands below.
@@ -63,7 +63,7 @@ pub enum Shown {
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct AccountSources {
     pub id: String,
-    pub shown: Shown,
+    pub shown: HowMuchShown,
     /// One for each kind it has sources of.
     pub sections: Vec<SourceSection>,
 }
@@ -72,7 +72,7 @@ pub struct AccountSources {
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct SourceSection {
     pub kind: SourceKind,
-    pub shown: Shown,
+    pub shown: HowMuchShown,
     pub sources: Vec<Source>,
 }
 
@@ -123,8 +123,8 @@ fn section_of(
     }
     rows.sort_by(|a, b| -> Ordering { compare_names(&a.name, &b.name, language) });
     let as_shown = |row: &&SourceRow| match row.shown {
-        true => Shown::All,
-        false => Shown::None,
+        true => HowMuchShown::All,
+        false => HowMuchShown::None,
     };
     Some(SourceSection {
         kind,
@@ -134,10 +134,10 @@ fn section_of(
 }
 
 /// What several parts are together.
-fn together(parts: impl Iterator<Item = Shown>) -> Shown {
+fn together(parts: impl Iterator<Item = HowMuchShown>) -> HowMuchShown {
     parts
-        .reduce(|a, b| if a == b { a } else { Shown::Some })
-        .unwrap_or(Shown::None)
+        .reduce(|a, b| if a == b { a } else { HowMuchShown::Some })
+        .unwrap_or(HowMuchShown::None)
 }
 
 /// Each row below the one it belongs to. One whose parent is not among them stands at the

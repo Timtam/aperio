@@ -4,7 +4,7 @@
 import { shownRow, type LookAlike } from './calendarWindow';
 import type { Grouping } from './generated/Grouping';
 import type { GroupingOf } from './generated/GroupingOf';
-import type { GroupingRow } from './generated/GroupingRow';
+import type { GroupingEvent } from './generated/GroupingEvent';
 import type { Regrouped } from './generated/Regrouped';
 import type { Message } from './generated/Message';
 import { hostCall } from './hostCall';
@@ -14,7 +14,7 @@ import type { Step } from './steps';
 import type { CalendarEvent } from './types';
 import { visibilityStored } from './visibility';
 
-export type { Grouping, GroupingRow };
+export type { Grouping, GroupingEvent };
 
 const asked = (event: CalendarEvent): GroupingOf => ({
   calendar_id: event.calendar_id,
@@ -25,11 +25,11 @@ const asked = (event: CalendarEvent): GroupingOf => ({
 
 /** What tells the rows of a {@link Grouping} apart. Not a joined string: an id may contain
  *  any character. */
-export const groupingKey = (row: GroupingRow): string =>
+export const groupingKey = (row: GroupingEvent): string =>
   JSON.stringify([row.calendar_id, row.event_id]);
 
 /** What the day shows of a row, to be opened; `null` where it shows nothing of it. */
-export const shownOf = ({ event, occurrence }: GroupingRow): CalendarEvent | null =>
+export const shownOf = ({ event, occurrence }: GroupingEvent): CalendarEvent | null =>
   event && shownRow(event, occurrence);
 
 /**

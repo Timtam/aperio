@@ -38,9 +38,9 @@ pub struct Grouping {
     /// `None` where it is in no group.
     pub group_id: Option<String>,
     /// All of the group, the event itself included.
-    pub members: Vec<GroupingRow>,
+    pub members: Vec<GroupingEvent>,
     /// What else the day shows, a series once.
-    pub candidates: Vec<GroupingRow>,
+    pub candidates: Vec<GroupingEvent>,
     /// Which of the candidates looks like a copy of it: to be offered, never to be done.
     pub suggested: Option<usize>,
     /// What to know about the candidates.
@@ -50,7 +50,7 @@ pub struct Grouping {
 /// One event of a [`Grouping`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct GroupingRow {
+pub struct GroupingEvent {
     pub calendar_id: String,
     /// The id of the series, for an occurrence.
     pub event_id: String,
@@ -119,7 +119,7 @@ pub fn grouping(
             // The title kept with a member finds it again. It is what the event was called once.
             let title = shown.map_or(&member.title, |(event, _)| &event.title);
             let said = key("dialogs.eventGroup.member").with("title", title.as_str());
-            GroupingRow {
+            GroupingEvent {
                 calendar_id: member.calendar_id.clone(),
                 event_id: member.event_id.clone(),
                 said: said
@@ -135,7 +135,7 @@ pub fn grouping(
         None if others.is_empty() => key("dialogs.eventGroup.noCandidates"),
         None => key("dialogs.eventGroup.pickHint"),
     };
-    let candidates = others.into_iter().map(|(event, one)| GroupingRow {
+    let candidates = others.into_iter().map(|(event, one)| GroupingEvent {
         calendar_id: event.calendar_id.clone(),
         event_id: series_master_id(&event.id).to_owned(),
         said: said_of_candidate(event, *one, calendars).into(),

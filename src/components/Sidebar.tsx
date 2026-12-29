@@ -75,7 +75,7 @@ import {
   originalKeptSentence,
   type PreparedAnew,
   SeriesNotLoadedError,
-  type Shown,
+  type HowMuchShown,
   shownInNotice,
   writeErrorMessage,
   type ContainerKind,
@@ -1021,7 +1021,7 @@ export function Sidebar({
   // A parent shows everything below it where nothing is shown yet, and hides
   // it all otherwise.
   const toggleBranch = useCallback(
-    ({ shown, sections }: { shown: Shown; sections: SectionNode[] }) => {
+    ({ shown, sections }: { shown: HowMuchShown; sections: SectionNode[] }) => {
       for (const { kind, children } of sections) {
         const ids = flattenLeaves(children).map((leaf) => leaf.containerId);
         show(kind, ids, shown === 'none');
@@ -2224,7 +2224,7 @@ function TreeRow({
   );
 }
 
-function ariaChecked(shown: Shown): 'true' | 'false' | 'mixed' {
+function ariaChecked(shown: HowMuchShown): 'true' | 'false' | 'mixed' {
   return ({ all: 'true', some: 'mixed', none: 'false' } as const)[shown];
 }
 
