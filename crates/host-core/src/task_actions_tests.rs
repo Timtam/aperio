@@ -32,7 +32,7 @@ fn waits(task: Task) -> Task {
 }
 
 fn busy() -> WriteError {
-    Error::provider_busy(BusyDetail::default(), BusyReach::default()).to_write_error()
+    Error::provider_busy(BusyDetail::ServerBusy, BusyReach::Account).to_write_error()
 }
 
 fn lost() -> WriteError {
