@@ -46,7 +46,6 @@ const phone = vi.hoisted(() => ({
 vi.mock('react-native', phone.reactNative);
 vi.mock('../../mobile/node_modules/react-native', phone.reactNative);
 vi.mock('@react-navigation/native', phone.navigation);
-vi.mock('../../mobile/node_modules/@react-navigation/native', phone.navigation);
 vi.mock('react-i18next', phone.i18next);
 vi.mock('../../mobile/node_modules/react-i18next', phone.i18next);
 vi.mock('../../mobile/i18n', () => ({
