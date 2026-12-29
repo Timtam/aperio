@@ -29,16 +29,28 @@ export function EventScopeDialogHost() {
   // or goes back, or asks a native question, which must not race the close.
   // A native Alert closes before firing its handler; this keeps that order.
   const pending = useRef<(() => void) | null>(null);
+  const open = useRef<EventScopeDialogConfig | null>(null);
 
-  useEffect(
-    () =>
-      registerEventScopeDialog((cfg) => {
-        pending.current = null;
-        setConfig(cfg);
-        setVisible(true);
-      }),
-    [],
-  );
+  useEffect(() => {
+    // Whoever asked waits for an end, also where another dialog comes or the app's
+    // screens go: an answer already taken counts, and one still open has none.
+    const settle = () => {
+      const run = pending.current ?? open.current?.onCancel;
+      pending.current = null;
+      open.current = null;
+      run?.();
+    };
+    const unregister = registerEventScopeDialog((cfg) => {
+      settle();
+      open.current = cfg;
+      setConfig(cfg);
+      setVisible(true);
+    });
+    return () => {
+      unregister();
+      settle();
+    };
+  }, []);
 
   // Runs right after the close is committed (Android has no Modal onDismiss
   // and no present-while-dismissing constraint). Nulling `pending` first
@@ -58,10 +70,12 @@ export function EventScopeDialogHost() {
   };
   const cancel = () => {
     pending.current = config.onCancel ?? null;
+    open.current = null;
     dismiss();
   };
   const select = (opt: EventScopeOption) => {
     pending.current = opt.run;
+    open.current = null;
     dismiss();
   };
 

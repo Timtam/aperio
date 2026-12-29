@@ -1,7 +1,8 @@
 //! How the core asks before it goes on (DESIGN-core-frontends.md §3.5).
 //!
 //! Something that has to ask keeps nothing in between: it is started again with the
-//! answers given so far, and says what it wants to know next, or that it is through.
+//! answers given so far, and says what it wants to know next, that nothing is left to
+//! ask, or that it is through.
 //! A frontend shows one question after the other and hands the answers back.
 
 use std::collections::BTreeMap;
@@ -17,6 +18,9 @@ use crate::message::{Message, Sentence};
 pub enum Step<T> {
     /// Nothing is done yet: start it again with an answer to this.
     Ask(Question),
+    /// All is answered, and nothing is done yet: put the last question away and start
+    /// it again to go ahead. What it does may take a while.
+    Ready,
     /// It does not go, or did not.
     Refused {
         why: Message,

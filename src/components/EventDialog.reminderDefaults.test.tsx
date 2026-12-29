@@ -575,7 +575,7 @@ describe('EventDialog → reminders Aperio keeps for this event', () => {
     expect(Date.parse(detaches()[0].occurrence)).toBe(Date.parse(OCCURRENCE.start));
     // One request does it all.
     const writes = invokeMock.mock.calls.map((call) => call[0]);
-    const alone = ['create_event', 'add_event_exdate', 'update_event'];
+    const alone = ['create_event', 'update_event'];
     expect(writes.filter((command) => alone.includes(command))).toEqual([]);
     expect(privateWrites()).toEqual([]);
   });

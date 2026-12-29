@@ -12,7 +12,7 @@ import i18n from '../i18n';
 import { Facts, phoneError } from '../testing/coreErrors';
 import { hostThat } from '../testing/host';
 import { anEvent } from '../testing/pendingChanges';
-import { asks, refused, removed } from '../testing/removals';
+import { asks, READY, refused, removed } from '../testing/removals';
 
 /** A deletion between the core and a frontend (`shared/eventRemoval.ts`). */
 
@@ -35,8 +35,10 @@ function coreThat(...steps: unknown[]) {
   installHost(hostThat({ remove_event: remove }));
   return () => remove.mock.calls.map(([{ removal }]) => removal as Record<string, unknown>);
 }
-const answering = (...choices: (string | null)[]) =>
-  vi.fn((_question: Question) => Promise.resolve(choices.shift() ?? null));
+const answering = (...choices: (string | null)[]) => ({
+  ask: vi.fn((_question: Question) => Promise.resolve(choices.shift() ?? null)),
+  done: vi.fn(),
+});
 
 const stops: (() => void)[] = [];
 afterEach(() => stops.splice(0).forEach((stop) => stop()));
@@ -46,45 +48,67 @@ describe('deleting an event', () => {
     const taken = coreThat(
       asks('reach', 'Wie viel?', { occurrence: '!Diesen', series: '!Alle' }),
       asks('meeting', 'Auch das Meeting?', { keep: 'Behalten', delete: '!Löschen' }),
+      READY,
       removed('Weg.'),
     );
-    const ask = answering('occurrence', 'keep');
-    expect(await askAndRemoveEvent(OCCURRENCE, { ask, t, language: 'de' })).toEqual({
+    const asker = answering('occurrence', 'keep');
+    expect(await askAndRemoveEvent(OCCURRENCE, { asker, t, language: 'de' })).toEqual({
       removed: true,
       said: 'Weg.',
     });
-    expect(ask.mock.calls.map(([question]) => question.id)).toEqual(['reach', 'meeting']);
+    expect(asker.ask.mock.calls.map(([question]) => question.id)).toEqual(['reach', 'meeting']);
     const removal = {
       event_id: 'event-1',
       calendar_id: OCCURRENCE.calendar_id,
+      title: OCCURRENCE.title,
       occurrence: expect.stringMatching(/^2026-12-14T09:00:00/) as string,
       language: 'de',
     };
+    const answers = { reach: 'occurrence', meeting: 'keep' };
     expect(taken()).toEqual([
-      { ...removal, answers: {} },
-      { ...removal, answers: { reach: 'occurrence' } },
-      { ...removal, answers: { reach: 'occurrence', meeting: 'keep' } },
+      { ...removal, answers: {}, go: false },
+      { ...removal, answers: { reach: 'occurrence' }, go: false },
+      { ...removal, answers, go: false },
+      { ...removal, answers, go: true },
     ]);
+  });
+
+  it('puts the last question away before it goes ahead', async () => {
+    const asker = answering('yes');
+    const order: string[] = [];
+    asker.done.mockImplementation(() => void order.push('away'));
+    const steps = [asks('sure', 'Löschen?', { yes: '!Löschen' }), READY, removed('Weg.')];
+    installHost(
+      hostThat({
+        remove_event: ({ removal }: { removal: { go?: boolean } }) => {
+          order.push(removal.go ? 'delete' : 'ask');
+          return steps.shift();
+        },
+      }),
+    );
+    await askAndRemoveEvent(anEvent(), { asker, t, language: 'de' });
+    expect(order.slice(0, 4)).toEqual(['ask', 'ask', 'away', 'delete']);
   });
 
   it('says what was settled before', async () => {
     const taken = coreThat(removed('Weg.'));
-    const ask = answering();
+    const asker = answering();
     const settled = { reach: 'series', tellsGuests: true } as const;
-    await askAndRemoveEvent(OCCURRENCE, { ask, t, language: 'de', ...settled });
+    await askAndRemoveEvent(OCCURRENCE, { asker, t, language: 'de', ...settled });
     expect(taken()).toEqual([expect.objectContaining({ reach: 'series', tells_guests: true })]);
   });
 
   it('is called off by a question without an answer', async () => {
     const taken = coreThat(asks('sure', 'Löschen?', { yes: '!Löschen' }));
-    const ask = answering(null);
-    expect(await askAndRemoveEvent(anEvent(), { ask, t, language: 'de' })).toBeNull();
+    const asker = answering(null);
+    expect(await askAndRemoveEvent(anEvent(), { asker, t, language: 'de' })).toBeNull();
     expect(taken()).toHaveLength(1);
+    expect(asker.done).toHaveBeenCalled();
   });
 
   it('says why it did not go', async () => {
     coreThat(refused('Nur lesbar.'), phoneError(Facts.unreached('offline')));
-    const remove = () => askAndRemoveEvent(anEvent(), { ask: answering(), t, language: 'de' });
+    const remove = () => askAndRemoveEvent(anEvent(), { asker: answering(), t, language: 'de' });
     expect(await remove()).toEqual({ removed: false, said: 'Nur lesbar.' });
     const broken = await remove();
     expect(broken?.removed).toBe(false);
@@ -96,7 +120,7 @@ describe('deleting an event', () => {
     coreThat(removed('Gekürzt.', { series_id: 'event-1+' }), removed('Weg.'));
     const heard = vi.fn();
     stops.push(onSavedEventIdChange(heard));
-    const remove = () => askAndRemoveEvent(OCCURRENCE, { ask: answering(), t, language: 'de' });
+    const remove = () => askAndRemoveEvent(OCCURRENCE, { asker: answering(), t, language: 'de' });
     await remove();
     expect(heard.mock.calls).toEqual([
       [expect.objectContaining({ from: 'event-1', to: 'event-1+' })],
@@ -110,7 +134,7 @@ describe('deleting an event', () => {
     coreThat(removed('Weg.', { to_send: offer }));
     const offered: unknown[] = [];
     stops.push(onInvitationSendOffer((one) => offered.push(one)));
-    await askAndRemoveEvent(anEvent(), { ask: answering(), t, language: 'de' });
+    await askAndRemoveEvent(anEvent(), { asker: answering(), t, language: 'de' });
     expect(offered).toEqual([]);
     await vi.waitFor(() => expect(offered).toEqual([offer]));
   });

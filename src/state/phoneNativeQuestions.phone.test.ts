@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Ask } from '@aperio/shared';
+import type { Asker } from '@aperio/shared';
 import i18n from '../i18n';
 import { asks } from '../testing/removals';
 
@@ -12,11 +12,15 @@ import { asks } from '../testing/removals';
  * under test, see vitest.config.ts).
  */
 
-const { alert, platform } = vi.hoisted(() => ({
+const { alert, canShow, platform } = vi.hoisted(() => ({
   alert: vi.fn(),
+  canShow: vi.fn(() => Promise.resolve(false)),
   platform: { OS: 'ios' as 'ios' | 'android' },
 }));
 vi.mock('react-native', () => ({ Alert: { alert }, Platform: platform }));
+vi.mock('../../mobile/src/state/whenAlertCanShow', () => ({
+  whenAlertCanShow: () => canShow(),
+}));
 
 /** The phone's modules, through paths the type checker does not follow (see
  *  `moveActions.parity.test.ts`). */
@@ -35,7 +39,7 @@ type ScopeModule = {
   showEventScopeDialog: (cfg: Config) => void;
   registerEventScopeDialog: (fn: (cfg: Config) => void) => () => void;
 };
-type AskModule = { askQuestions: (t: typeof de, language: string) => Ask };
+type AskModule = { beginQuestions: (t: typeof de, language: string) => Asker | null };
 
 const de = i18n.getFixedT('de') as unknown as (key: string, values?: Record<string, unknown>) => string;
 
@@ -49,6 +53,7 @@ const press = (n: number, text: string) => {
 
 beforeEach(() => {
   alert.mockReset();
+  canShow.mockClear();
   platform.OS = 'ios';
 });
 
@@ -97,8 +102,14 @@ describe('the scope question', () => {
 
 describe('a question of the core', () => {
   const ask = async (choices: Record<string, string>) => {
-    const { askQuestions } = (await import(/* @vite-ignore */ ASK)) as AskModule;
-    return askQuestions(de, 'de')(asks('reach', 'Wie viel davon?', choices));
+    const asker = await begin();
+    const taken = await asker!.ask(asks('reach', 'Wie viel davon?', choices));
+    asker!.done();
+    return taken;
+  };
+  const begin = async () => {
+    const { beginQuestions } = (await import(/* @vite-ignore */ ASK)) as AskModule;
+    return beginQuestions(de, 'de');
   };
   const TWO = { keep: 'Behalten', delete: '!Löschen' };
   const THREE = { one: '!Nur diesen', rest: '!Alle folgenden', all: '!Ganze Serie' };
@@ -112,6 +123,27 @@ describe('a question of the core', () => {
     expect(buttons()[2].style).toBe('destructive');
     press(0, 'Behalten');
     expect(await taken).toBe('keep');
+  });
+
+  it('waits until an alert can show', async () => {
+    let show = (_waited: boolean) => {};
+    canShow.mockReturnValueOnce(new Promise((resolve) => (show = resolve)));
+    const taken = ask(TWO);
+    await vi.waitFor(() => expect(canShow).toHaveBeenCalled());
+    expect(alert).not.toHaveBeenCalled();
+    show(true);
+    await vi.waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+    press(0, 'Behalten');
+    expect(await taken).toBe('keep');
+  });
+
+  it('is one run at a time', async () => {
+    const asker = await begin();
+    expect(await begin()).toBeNull();
+    asker!.done();
+    const next = await begin();
+    expect(next).not.toBeNull();
+    next!.done();
   });
 
   it('is left without an answer by Cancel, and by a tap outside', async () => {

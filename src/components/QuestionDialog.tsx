@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react';
+import { useId, useRef, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { say, type Question } from '@aperio/shared';
@@ -16,10 +16,13 @@ import { Modal } from './Modal';
 export function QuestionDialog({
   question,
   onAnswer,
+  returnFocusRef,
 }: {
   question: Question;
   /** The id of the choice taken, `null` where none was. */
   onAnswer: (choice: string | null) => void;
+  /** Where the focus was before the first question of a row of them. */
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }) {
   const { t, i18n } = useTranslation();
   const textId = useId();
@@ -36,6 +39,7 @@ export function QuestionDialog({
       className={isLong ? 'modal--confirm modal--confirm-wide' : 'modal--confirm'}
       dismissOnBackdrop={false}
       initialFocusRef={startRef}
+      returnFocusRef={returnFocusRef}
       describedById={textId}
     >
       <p id={textId} className="form__message">

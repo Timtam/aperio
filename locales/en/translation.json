@@ -2240,7 +2240,7 @@
       "more_one": "With the whole series, one more meeting is deleted that a single date has.",
       "more_other": "With the whole series, {{count}} more meetings are deleted that single dates have.",
       "made": "Aperio created a {{service}} meeting for \"{{title}}\". Should it be deleted too?",
-      "linked": "\"{{title}}\" has a {{service}} meeting. Should it be deleted too?",
+      "linked": "\"{{title}}\" has a {{service}} meeting that Aperio did not create. Should it be deleted too?",
       "keep": "Keep the meeting",
       "delete": "Delete the meeting too"
     },

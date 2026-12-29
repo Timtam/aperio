@@ -80,8 +80,8 @@ impl Opened {
     /// sure of it.
     fn delete_event(&self, id: &str, calendar: &str, occurrence: Option<&str>) -> Value {
         let removal = json!({
-            "event_id": id, "calendar_id": calendar, "occurrence": occurrence, "language": "en",
-            "answers": { "sure": "yes", "reach": "occurrence" },
+            "event_id": id, "calendar_id": calendar, "title": "", "occurrence": occurrence,
+            "language": "en", "answers": { "sure": "yes", "reach": "occurrence" }, "go": true,
         });
         self.ask("remove_event", json!({ "removal": removal }))
             .unwrap()
