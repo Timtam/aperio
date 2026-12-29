@@ -5,6 +5,7 @@ import { isRecurringProjection } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import type { Task } from '../api/types';
+import { useCalendarStore } from './calendarStoreContext';
 import { useQuestions } from './useQuestions';
 import { useTaskActions, useTellTask } from './useTaskActions';
 
@@ -29,10 +30,14 @@ export function useTaskDeleteRequest(): {
   const { remove } = useTaskActions();
   const tell = useTellTask();
   const { begin, questionDialog } = useQuestions();
+  const { taskLists } = useCalendarStore();
 
   const requestTaskDelete = useCallback(
     (task: Task) => {
-      if (isRecurringProjection(task)) {
+      const isReadOnly = taskLists.find((list) => list.id === task.list_id)?.read_only === true;
+      // In a list that is only to be read the task itself is not deleted either: the core
+      // says so.
+      if (isRecurringProjection(task) && !isReadOnly) {
         announce(t('views.taskProjection.deleteRefused', { title: task.title }));
         return;
       }
@@ -40,7 +45,7 @@ export function useTaskDeleteRequest(): {
       const asker = begin();
       if (asker !== null) void tell(remove(task, asker));
     },
-    [announce, begin, remove, tell, t],
+    [announce, begin, remove, taskLists, tell, t],
   );
 
   return {

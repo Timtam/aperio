@@ -1,7 +1,8 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Task } from '../api/types';
+import { refused } from '../testing/taskActions';
 
 /**
  * A future turn of a recurring task has nothing of its own to delete: the
@@ -10,7 +11,7 @@ import type { Task } from '../api/types';
 
 const h = vi.hoisted(() => ({
   announce: vi.fn(),
-  invoke: vi.fn(() => Promise.resolve()),
+  invoke: vi.fn<[string, unknown?], Promise<unknown>>(() => Promise.resolve()),
 }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: h.invoke }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => h.announce }));
@@ -50,9 +51,11 @@ describe('useTaskDeleteRequest', () => {
 
   it('says first that a read-only list cannot be changed, which no other way gets round (review round 1 of #310)', async () => {
     store.taskLists = [{ id: 'L1', read_only: true }];
+    h.invoke.mockResolvedValue(refused('Diese Liste ist nur zum Lesen.'));
     await requestFor(TURN);
-    expect(h.announce.mock.calls).toEqual([
-      ['„Gießen“ steht in einer Liste, die Aperio nicht bearbeiten kann. Es wurde nichts gelöscht.'],
-    ]);
+    await waitFor(() =>
+      expect(h.announce.mock.calls).toEqual([['Diese Liste ist nur zum Lesen.']]),
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

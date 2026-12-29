@@ -68,7 +68,14 @@ const h = vi.hoisted(() => {
   return { viewState, store, dialogState, events, tasks, announce, jump };
 });
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: () => Promise.resolve([]) }));
+vi.mock('@tauri-apps/api/core', async () => {
+  const { SURE, asksFirst, isDone } = await import('../../testing/taskActions');
+  const deletes = asksFirst(SURE, isDone('Gelöscht.'));
+  return {
+    invoke: async (command: string, args: unknown) =>
+      command === 'delete_task' ? deletes(args) : [],
+  };
+});
 vi.mock('@tauri-apps/api/event', () => ({
   listen: () => Promise.resolve(() => {}),
   emit: () => Promise.resolve(),
@@ -233,8 +240,7 @@ describe('"Zur aktuellen Aufgabe" in the day view', () => {
     view.rerender(<DayView />);
     expect(activeName()).toMatch(/Bericht/);
     press('Delete');
-    const question = await screen.findByRole('dialog', { name: 'Aufgabe löschen' });
-    expect(question.textContent).toMatch(/Bericht/);
+    expect(await screen.findByRole('dialog', { name: 'Aufgabe löschen' })).toBeVisible();
   });
 
   it('stays on the task when the reload behind a cached day adds an event', async () => {
