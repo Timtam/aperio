@@ -952,7 +952,8 @@ export function Sidebar({
       enterFocus,
       exitFocus,
       announce,
-      showCompleted,
+      finishedInCalendar,
+      setSetting,
     ],
   );
 

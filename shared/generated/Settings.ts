@@ -41,7 +41,11 @@ dayStartTrigger: string,
 /**
  * What single lists have of their own, by the list.
  */
-listOverrides: { [key in string]: TaskListOverride }, dayViewMode: DayViewMode, 
+listOverrides: { [key in string]: TaskListOverride }, 
+/**
+ * The lists whose finished tasks stay in the calendar.
+ */
+finishedInCalendar: Array<string>, dayViewMode: DayViewMode, 
 /**
  * The hours the calendar shows: minutes from midnight, on the half hour.
  */
