@@ -330,7 +330,7 @@ rules! {
     contact_form_with(form: ContactForm, change: ContactFormChange) -> ContactForm =
         Ok(form.with(change));
     /// Why a picture of `bytes` is not taken for a contact; `null` where it is.
-    contact_photo_refused(content_type: String, bytes: u32) -> Option<Message> =
+    contact_photo_refused(content_type: String, bytes: u64) -> Option<Message> =
         Ok(photo_refused(&content_type, bytes));
     /// The kind a contact's label names, in whatever way its provider writes that.
     known_contact_label(label: String) -> Option<ContactLabel> = Ok(ContactLabel::known(&label));

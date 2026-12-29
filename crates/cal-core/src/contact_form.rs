@@ -382,10 +382,10 @@ fn member_on(line: &str) -> Option<GroupMember> {
 
 /// The biggest picture taken. Every CardDAV and Exchange server Aperio speaks to takes that
 /// much; more tends to be refused without a word that helps.
-const MOST_PHOTO_BYTES: u32 = 5 * 1024 * 1024;
+const MOST_PHOTO_BYTES: u64 = 5 * 1024 * 1024;
 
 /// Why a picture of `bytes` is not taken. HEIC is not: many programs cannot show it.
-pub fn photo_refused(content_type: &str, bytes: u32) -> Option<Message> {
+pub fn photo_refused(content_type: &str, bytes: u64) -> Option<Message> {
     let why = if !matches!(content_type, "image/jpeg" | "image/png" | "image/gif") {
         key("dialogs.contact.photoUnsupportedType")
     } else if bytes > MOST_PHOTO_BYTES {

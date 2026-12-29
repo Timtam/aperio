@@ -62,7 +62,12 @@ export type { PendingMark } from './generated/PendingMark';
 // Contacts
 export type { Contact } from './generated/Contact';
 export type { ContactAddress } from './generated/ContactAddress';
-export type { ContactLoss } from './generated/ContactLoss';
+export type { ContactForm } from './generated/ContactForm';
+export type { ContactFormChange } from './generated/ContactFormChange';
+export type { ContactRows } from './generated/ContactRows';
+export type { NamePart } from './generated/NamePart';
+export type { TypedAddress } from './generated/TypedAddress';
+export type { TypedChannel } from './generated/TypedChannel';
 export type { ContactPart } from './generated/ContactPart';
 export type { GroupMember } from './generated/GroupMember';
 export type { WireContactValue } from './generated/WireContactValue';
