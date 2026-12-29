@@ -26,6 +26,7 @@ use crate::attendee_notice::{
     AttendeeNotice, NoticeCalendar, NoticeEvent,
 };
 use crate::conferencing::{ConferenceLink, ConferenceSourcesInput};
+use crate::day_grid::{day_grid, drop_minute, DayWindow, GridItem, GridSlot};
 use crate::day_start::{self, DayStartListSettings};
 #[cfg(feature = "zones")]
 use crate::event_days::EventDays;
@@ -42,6 +43,7 @@ use crate::group_suggestion::{MateInput, SuggestionInput};
 use crate::message::Message;
 use crate::operation::{mail_before, OperationKind};
 use crate::rule_before::{rule_before, RuleFacts};
+use crate::view_days::{day_offers, other_period, view_days, DatedView, DayOffer, ViewDays};
 use crate::*;
 
 /// A call that names no rule, or whose arguments the rule cannot read. Always
@@ -383,6 +385,22 @@ rules! {
     /// The calendar week of each day.
     calendar_weeks(input: CalendarWeeksInput) -> Vec<DayCalendarWeek> =
         Ok(calendar_weeks(&input.days, input.week_starts_on));
+
+    /// The days a calendar view shows around a day.
+    view_days(view: DatedView, day: NaiveDate, week_starts_on: u32) -> ViewDays =
+        Ok(view_days(view, day, week_starts_on));
+    /// The day a view stands on after a step to the next period, or the one before.
+    other_period(view: DatedView, day: NaiveDate, back: bool) -> NaiveDate =
+        Ok(other_period(view, day, back));
+    /// The days offered by name instead of by date: today, tomorrow and so on.
+    day_offers(today: NaiveDate, week_starts_on: u32) -> Vec<DayOffer> =
+        Ok(day_offers(today, week_starts_on));
+
+    /// Where the timed items of a day stand on an hour grid, in their order.
+    day_grid(items: Vec<GridItem>, window: DayWindow) -> Vec<GridSlot> =
+        Ok(day_grid(&items, window));
+    /// The minute of the day at which something dropped on the grid begins.
+    drop_minute(fraction: f64, window: DayWindow) -> i32 = Ok(drop_minute(fraction, window));
 
     /// One question about a wall clock; `null` for text that names no instant,
     /// date or time.

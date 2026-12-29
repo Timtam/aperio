@@ -23,6 +23,7 @@ pub mod color;
 pub mod conferencing;
 pub mod contact_diff;
 pub mod contact_limits;
+pub mod day_grid;
 pub mod day_marker;
 pub mod day_parts;
 pub mod day_start;
@@ -125,6 +126,7 @@ pub mod task_priority;
 pub mod task_settings;
 pub mod task_status;
 pub mod types;
+pub mod view_days;
 pub mod windows_zone;
 // Dates and times on a series' clock (stage 8): reads tzdata, so behind
 // `zones` with cal-zone.
