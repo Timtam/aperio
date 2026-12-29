@@ -155,4 +155,19 @@ describe('the colours of sections', () => {
     rerender({ by: labels('#aa0000') });
     expect([...result.current]).toEqual([['a', '#aa0000']]);
   });
+
+  it('stay known on a page that has no tasks yet', async () => {
+    holds('L1', section('a', { color_label: 'red' }));
+    const red = { id: 'red', name: 'Rot', hex: '#ff0000', ad_hoc: false };
+    const by = new Map<string, ColorLabel>([['red', red]]);
+    const { result, rerender } = renderHook(({ tasks }) => useSectionColors(tasks, by), {
+      initialProps: { tasks: [] as Task[] },
+    });
+    rerender({ tasks: [taskIn('L1')] });
+    await waitFor(() => expect([...result.current]).toEqual([['a', '#ff0000']]));
+    rerender({ tasks: [] });
+    await act(async () => {});
+    rerender({ tasks: [taskIn('L1')] });
+    expect([...result.current]).toEqual([['a', '#ff0000']]);
+  });
 });

@@ -1,7 +1,8 @@
-//! What is left of the day and what comes next, for the places outside of the views: the
-//! app's icon and the widgets on the home screen.
+//! The tasks of the days, for the views, and what is left of the day and comes next, for the
+//! places outside of them: the app's icon and the widgets on the home screen.
 
 use std::collections::hash_map::{Entry, HashMap};
+use std::collections::HashSet;
 
 use cal_core::tasks_in_view::{ListedTasks, TaskDays, TasksInView};
 use cal_core::upcoming::{left_today, Outlook, Upcoming};
@@ -143,16 +144,18 @@ impl Host {
         ))
     }
 
-    /// The tasks of the lists `in_view`, or of every list, and who you are there. A list
-    /// that cannot be read is left out. A view does not wait until an account says who you
+    /// The tasks of the lists `in_view`, or of every list, and who you are there. Two
+    /// accounts on one server may list the same one: it is read once. A list that cannot be
+    /// read is left out. A view does not wait until an account says who you
     /// are; what is drawn in the background is not drawn again so soon.
     async fn listed_tasks(&self, in_view: Option<&[String]>) -> HostResult<Vec<ListedTasks>> {
         let mut listed = Vec::new();
         // One account may have many lists, and does not answer at once.
         let mut known: HashMap<Option<String>, Option<TaskUser>> = HashMap::new();
+        let mut read = HashSet::new();
         for list in self.reads().task_lists(&self.plugin_manager).await? {
             let id = &list.inner.id;
-            if in_view.is_some_and(|shown| !shown.contains(id)) {
+            if in_view.is_some_and(|shown| !shown.contains(id)) || !read.insert(id.clone()) {
                 continue;
             }
             match self.reads().tasks(id).await {

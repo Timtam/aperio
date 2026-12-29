@@ -522,7 +522,7 @@ export default function ListEditorModal({
       )}
 
       {/* Show completed tasks from THIS list on the calendar surfaces
-          (Day/Week/Month) — host-local, default hide. Mobile twin of the
+          (Day/Week/Month), hidden by default. Mobile twin of the
           desktop's per-list "show completed in calendar" toggle. Native switch
           so VoiceOver announces the on/off change on toggle. */}
       <SwitchRow

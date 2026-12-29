@@ -188,6 +188,13 @@ describe('with tasks', () => {
     const [{ task: turn }] = tasksOn(view, '2026-06-05');
     expect(turn).toMatchObject({ title: 'Post', scheduled_date: '2026-06-05' });
     expect(turn.id).not.toBe('Post');
+    // How far its subtasks are is said of the turn that stands there now.
+    const progress = { done: 2, total: 3 };
+    const window = windowOf([], { tasks: [post], turns });
+    const half = window.tasks.map((it) => ({ ...it, below: progress }));
+    const now = calendarView({ ...window, tasks: half });
+    expect(tasksOn(now, '2026-06-02')[0].below).toEqual(progress);
+    expect(tasksOn(now, '2026-06-05')[0].below).toBeNull();
     expect(taskBehind(view, turn)).toBe(post);
     // One that is in no list on show is the only one there is.
     const elsewhere = task('Elsewhere');
@@ -203,6 +210,8 @@ describe('with tasks', () => {
     try {
       stored.finished = ['L1'];
       rerender();
+      // Until then what was there stays, and the entry you are on with it.
+      expect(result.current).toEqual({ titles: ['Post'], loading: false });
       await waitFor(() => expect(result.current.titles).toEqual(['Post', 'Müll']));
     } finally {
       stored.finished = [];
