@@ -45,9 +45,14 @@ export async function getHiddenCalendars(): Promise<Set<string>> {
   return new Set(cached);
 }
 
+/** Whether two sets name the same calendars. */
+export function sameCalendars(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  return a.size === b.size && [...a].every((id) => b.has(id));
+}
+
 /**
- * Reactive calendar visibility. Returns the current HIDDEN set — a FRESH
- * reference on every change, so a memo keyed on it re-runs — plus a `toggle`.
+ * Reactive calendar visibility. Returns the current HIDDEN set — a new one
+ * exactly when it changes, so what is keyed on it re-runs then — plus a `toggle`.
  * Loads the stored set on first mount; updates propagate to every mounted caller
  * (the views filter by it, the Calendars screen toggles it).
  */
@@ -58,7 +63,8 @@ export function useCalendarVisibility(): {
   const [hidden, setHidden] = useState<Set<string>>(() => new Set(cached));
   useEffect(() => {
     void load();
-    const sync = () => setHidden(new Set(cached));
+    const sync = () =>
+      setHidden((before) => (sameCalendars(before, cached) ? before : new Set(cached)));
     listeners.add(sync);
     return () => {
       listeners.delete(sync);

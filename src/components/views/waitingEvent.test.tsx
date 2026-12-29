@@ -51,10 +51,10 @@ vi.mock('@tauri-apps/api/event', () => ({
   emit: () => Promise.resolve(),
 }));
 vi.mock('../../state/viewStateContext', () => ({ useViewState: () => h.viewState }));
-vi.mock('../../state/useEvents', () => ({ useEvents: () => h.events }));
-vi.mock('../../state/useEventGroups', () => ({
-  useEventGroups: (events: unknown[]) => ({ groups: [], events }),
-}));
+vi.mock('../../state/useCalendarView', async () => {
+  const { showing } = await import('../../testing/calendarWindow');
+  return { useCalendarView: () => showing(h.events) };
+});
 vi.mock('../../state/useTasks', () => {
   const tasks = { tasks: [], taskListById: new Map() };
   return { useTasks: () => tasks };

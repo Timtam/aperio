@@ -38,7 +38,6 @@ import {
 import type {
   ColorLabel,
   DayGridItem,
-  MultiDayInfo,
   PositionedSpan,
   PriorityScale,
   Section,
@@ -47,17 +46,15 @@ import type {
   TimedSpan,
 } from '@aperio/shared';
 import {
+  calendarView,
+  type CalendarView,
+  EMPTY_VIEW,
   eventInstanceKey,
-  withoutDuplicateMeetings,
-  collapseEventGroups,
-  eventGroupMemberKey,
   groupBadge,
-  findMeetingLinkPairs,
-  indexEventGroups,
-  memberFromEvent,
-  seriesIdOf,
-  type CollapsedRow,
-  type EventGroup,
+  localTimeZone,
+  rowsOn,
+  rowTimes,
+  type WindowRow,
   compactDaySummary,
   dayLogsByDay,
   sortDayMarkers,
@@ -67,12 +64,9 @@ import {
 } from '@aperio/shared';
 import {
   assigneeSuffix,
-  daysCoveredKeys,
   effortSizeModifier,
   effortSuffix,
   eventBlockFactor,
-  eventSpanForDay,
-  expandAll,
   expandScheduledRecurringTasks,
   groupTasksByDay,
   type DayTaskEntry,
@@ -82,7 +76,6 @@ import {
   mergeDayItems,
   MINUTES_PER_DAY,
   minutesFromMidnight,
-  multiDayInfo,
   parseDayKey,
   parseDefaultDate,
   pendingSuffix,
@@ -99,7 +92,7 @@ import {
 import {
   Calendar,
   CalendarEvent,
-  getEvents,
+  calendarWindow,
   listCalendars,
 } from '../api/calendar';
 import {
@@ -114,11 +107,6 @@ import { joinAction, openConference } from '../intl/conferencing';
 import { resolveEventColor } from '../intl/eventColor';
 import { resolveTaskColor, sectionColorMap } from '../intl/taskColor';
 import type { RootStackParamList } from '../navigation/types';
-import {
-  eventGroupsForEvents,
-  groupEvents,
-  groupSuggestionDeclines,
-} from '../api/eventGroups';
 import { ActionsMenu, type MenuAction } from './ActionsMenu';
 import { JUMP_GIVE_UP_MS, jumpRowKey, jumpStep } from './jumpFocus';
 import { skipNextPeriodAnnounce } from './periodAnnounce';
@@ -129,7 +117,11 @@ import { PendingGlyph } from './PendingGlyph';
 import { useCacheReload } from '../state/cacheObserver';
 import { useDayMarkersChanged } from '../state/dayMarkersChanged';
 import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
-import { useCalendarVisibility } from '../state/calendarVisibility';
+import {
+  getHiddenCalendars,
+  sameCalendars,
+  useCalendarVisibility,
+} from '../state/calendarVisibility';
 import { useCurrentUserByList } from '../state/currentUser';
 import { confirmDeleteTask } from '../state/taskDeleteScope';
 import { usePullRefresh } from '../state/usePullRefresh';
@@ -148,13 +140,13 @@ import { chrome } from '../theme/uiScale';
 // The shared, screen-reader-first calendar day list — the rendering + data
 // engine behind both the Week and Month views (and any future day-range view).
 // Given the visible `days` and the `range` covering them, it loads everything
-// (calendars + palette + lists + tasks + sections), expands recurring events,
+// (calendars + palette + the core's calendar window + lists + tasks + sections)
 // and renders one accessible section per day: a header announcing the day's
 // item count, then that day's all-day events, its timed events + timed tasks
 // merged chronologically (mergeDayItems), then its untimed tasks. Behaviour
-// parity with the desktop comes from reusing the SAME shared domain logic
-// (expandAll, daysCoveredKeys/multiDayInfo, filterTasksOnDay/mergeDayItems/
-// taskTimeOnDay). Both audiences: coloured dots for sighted users, the bound
+// parity with the desktop comes from the same core (`calendar_window`) and the
+// SAME shared domain logic (filterTasksOnDay/mergeDayItems/taskTimeOnDay). Both
+// audiences: coloured dots for sighted users, the bound
 // label's NAME folded into every accessible label (WCAG 1.4.1). Event rows
 // offer edit + delete; task rows complete (shared status cascade) / edit /
 // delete. The owning screen supplies the day window + the chrome (nav/header).
@@ -205,35 +197,16 @@ const GRID_SCROLL_PAD_PX = 12;
  *  every step (which delayed the announcement and blocked the next swipe). */
 const RELOAD_DEBOUNCE_MS = 300;
 
-// ── Per-container retention (mirror of the desktop useEvents fix) ────────────
-// Last successful batch per container, module-level so it survives remounts.
-// A container whose read FAILS during a reload reuses its last batch instead
-// of degrading to [] — one hiccuping backend must not shrink the aggregated
-// day (and with it the entry count screen readers announce). Successful reads
-// always replace the slice, so genuine deletions still propagate. Events are
-// additionally keyed by the fetched range so no cross-range rows can leak —
-// which also means paging accumulates one entry per calendar per visited
-// range, so the events map is capped (oldest-inserted evicted; re-set keys
-// are refreshed to the tail so active ranges stay resident). The per-list
-// maps are naturally bounded by the list count.
-const EVENTS_RETENTION_MAX_ENTRIES = 200;
-const perCalendarEventsCache = new Map<string, CalendarEvent[]>();
+// ── Per-list retention ───────────────────────────────────────────────────────
+// Last successful batch per list, module-level so it survives remounts. A list
+// whose read FAILS during a reload reuses its last batch instead of degrading
+// to [] — one hiccuping backend must not shrink the day (and with it the entry
+// count screen readers announce). Successful reads always replace the slice, so
+// genuine deletions still propagate.
 const perListTasksCache = new Map<string, Task[]>();
 const perListSectionsCache = new Map<string, Section[]>();
 let lastKnownColorLabels: ColorLabel[] = [];
 let lastKnownTaskLists: TaskList[] = [];
-
-function retainEvents(key: string, batch: CalendarEvent[]): void {
-  // Delete-then-set keeps Map insertion order ≈ recency, so eviction below
-  // drops the least recently WRITTEN range first.
-  perCalendarEventsCache.delete(key);
-  perCalendarEventsCache.set(key, batch);
-  while (perCalendarEventsCache.size > EVENTS_RETENTION_MAX_ENTRIES) {
-    const oldest = perCalendarEventsCache.keys().next().value;
-    if (oldest == null) break;
-    perCalendarEventsCache.delete(oldest);
-  }
-}
 
 // The last successfully LOADED state per visited window — the render-level
 // stale-while-revalidate layer the retention maps above are not. The calendar
@@ -244,10 +217,14 @@ function retainEvents(key: string, batch: CalendarEvent[]): void {
 // paints the last known content immediately; the mount's load() then
 // revalidates in place, exactly the useTasks model.
 interface WindowSnapshot {
+  start: Date;
+  end: Date;
+  /** The calendars that were hidden when it was read. */
+  hidden: ReadonlySet<string>;
   calendars: Calendar[];
   colorLabels: ColorLabel[];
   taskLists: TaskList[];
-  events: CalendarEvent[];
+  view: CalendarView;
   tasks: Task[];
   sections: Section[];
 }
@@ -265,27 +242,30 @@ function retainWindowSnapshot(key: string, snap: WindowSnapshot): void {
 }
 
 /**
- * A snapshot for the window `key` names (`start|end`, as the snapshots are
- * keyed) taken from the newest snapshot of a wider window that holds it whole
- * — the week a day lies in, the month a week does — or `null` when none
- * does. Those rows were expanded across the wider window, so every
- * occurrence inside this one is among them; only the ones that touch this
- * window are kept. Tasks, sections and the catalogs do not depend on the
- * window and come along as they are.
+ * What was read last of `range`: of this very window, or of the newest wider
+ * one that holds it whole — the week a day lies in, the month a week does. A
+ * view of more days holds these as well. `null` where neither was read, or
+ * other calendars were hidden then.
  */
-function coveringSnapshot(key: string): WindowSnapshot | null {
-  const [from, to] = key.split('|').map((iso) => Date.parse(iso));
-  for (const [snapKey, snap] of Array.from(windowSnapshotCache).reverse()) {
-    const [snapStart, snapEnd] = snapKey.split('|').map((iso) => Date.parse(iso));
-    if (!(snapStart <= from && snapEnd >= to)) continue;
-    const events = snap.events.filter((ev) => {
-      const evStart = Date.parse(ev.start);
-      const evEnd = Date.parse(ev.end);
-      return evStart < to && (evEnd > from || evStart >= from);
-    });
-    return { ...snap, events };
-  }
-  return null;
+function lastRead(
+  range: { start: Date; end: Date },
+  hidden: ReadonlySet<string>,
+): WindowSnapshot | null {
+  const exact = windowSnapshotCache.get(rangeKey(range));
+  if (exact && sameCalendars(exact.hidden, hidden)) return exact;
+  const covering = [...windowSnapshotCache.values()]
+    .reverse()
+    .find(
+      (snap) =>
+        snap.start <= range.start &&
+        snap.end >= range.end &&
+        sameCalendars(snap.hidden, hidden),
+    );
+  return covering ?? null;
+}
+
+function rangeKey({ start, end }: { start: Date; end: Date }): string {
+  return `${start.toISOString()}|${end.toISOString()}`;
 }
 
 /** How long a page step onto a window nothing on hand covers waits before it
@@ -324,14 +304,6 @@ const GRID_TASK_EFFORT_PX = {
   large: Math.round(72 * FONT_SCALE),
 } as const;
 
-/** Timed event's clamped duration in minutes on `day` (for the list-view block
- *  height). Reuses the shared eventSpanForDay so it matches the grid's duration
- *  math. */
-function eventDurationMinForDay(start: Date, end: Date, day: Date): number {
-  const span = eventSpanForDay(start, end, day);
-  return span.endMin - span.startMin;
-}
-
 /** Absolute placement of a timed chip inside the (windowed) canvas (purely
  *  visual; source order is unchanged). top/height by start+duration, left/width
  *  by the overlap column. The fractions are WINDOW-RELATIVE (the shared
@@ -366,8 +338,8 @@ function slotStyle(p: PositionedSpan, canvasPx: number, floorPx = MIN_SLOT_PX) {
 interface DayBucket {
   key: string;
   date: Date;
-  allDay: CalendarEvent[];
-  timed: DayGridItem<CalendarEvent, Task>[];
+  allDay: WindowRow[];
+  timed: DayGridItem<WindowRow, Task>[];
   untimed: DayTaskEntry[];
   count: number;
 }
@@ -463,17 +435,16 @@ export function CalendarDayList({
   // on the SAME mount (a page step) re-seeds in the layout effect below.
   const seedRef = useRef<WindowSnapshot | null | undefined>(undefined);
   if (seedRef.current === undefined) {
-    const mountKey = `${range.start.toISOString()}|${range.end.toISOString()}`;
     // A day first opened from its week (or a week from its month) paints the
     // wider window's rows for it rather than "Loading …".
-    seedRef.current = windowSnapshotCache.get(mountKey) ?? coveringSnapshot(mountKey);
+    seedRef.current = lastRead(range, hiddenCalendars);
   }
   const seed = seedRef.current;
 
   const [calendars, setCalendars] = useState<Calendar[]>(() => seed?.calendars ?? []);
   const [colorLabels, setColorLabels] = useState<ColorLabel[]>(() => seed?.colorLabels ?? []);
   const [taskLists, setTaskLists] = useState<TaskList[]>(() => seed?.taskLists ?? []);
-  const [events, setEvents] = useState<CalendarEvent[]>(() => seed?.events ?? []);
+  const [view, setView] = useState<CalendarView>(() => seed?.view ?? EMPTY_VIEW);
   const [tasks, setTasks] = useState<Task[]>(() => seed?.tasks ?? []);
   const [sections, setSections] = useState<Section[]>(() => seed?.sections ?? []);
   const [loading, setLoading] = useState(seed == null);
@@ -628,10 +599,7 @@ export function CalendarDayList({
     [i18n.language],
   );
 
-  // Day's local midnight + `min` minutes, as a Date for `fmtTime`. EDGE: a
-  // clamped end of 1440 (a tail running to the next midnight) has no same-day
-  // Date — formatting midnight + 1440min would roll to "00:00" of day+1 and read
-  // as "00:00", so eventTimeLabel special-cases 1440 → "24:00".
+  // Day's local midnight + `min` minutes, as a Date for `fmtTime`.
   const dayMinuteDate = useCallback((day: Date, min: number): Date => {
     const d = new Date(day);
     d.setHours(0, 0, 0, 0);
@@ -639,28 +607,13 @@ export function CalendarDayList({
     return d;
   }, []);
 
-  // The per-day time string for a TIMED event on `day`. When the event spans
-  // midnight (multi-day), the time is the portion CLAMPED to `day` — so day N
-  // reads "23:00–24:00" and day N+1 reads "00:00–01:00", matching what's drawn,
-  // instead of the absolute instants (which would mislead a screen reader into
-  // "23:00–01:00" on the tail day). A single-day event (multiDayInfo null) keeps
-  // the absolute start/end. The 1440-minute end is shown as "24:00", not the
-  // "00:00" a midnight Date would format to.
   const eventTimeLabel = useCallback(
-    (ev: CalendarEvent, day?: Date): string => {
-      if (ev.all_day) return t('views.allDay');
-      const start = new Date(ev.start);
-      const end = new Date(ev.end);
-      if (day && multiDayInfo(ev, day)) {
-        const sp = eventSpanForDay(start, end, day);
-        const startStr = fmtTime(dayMinuteDate(day, sp.startMin));
-        const endStr =
-          sp.endMin === 1440 ? '24:00' : fmtTime(dayMinuteDate(day, sp.endMin));
-        return `${startStr}–${endStr}`;
-      }
-      return `${fmtTime(start)}–${fmtTime(end)}`;
+    (row: WindowRow, dayKey: string): string => {
+      if (row.event.all_day) return t('views.allDay');
+      const { start, end } = rowTimes(row, dayKey, fmtTime);
+      return `${start}–${end}`;
     },
-    [dayMinuteDate, fmtTime, t],
+    [fmtTime, t],
   );
 
   // ── Windowed hour-grid geometry (dayLayout='grid' only) ──────────────────────
@@ -735,7 +688,7 @@ export function CalendarDayList({
   // do the catalogs (calendars, labels, lists). A load still under way for
   // the old window is dropped (`reqToken`): its rows would land under the new
   // days.
-  const windowKey = `${range.start.toISOString()}|${range.end.toISOString()}`;
+  const windowKey = rangeKey(range);
   // The window the events in state were seeded for. The re-seed below is a
   // state update, so the commit that first shows the new days still holds
   // the old window's events, and its passive effects run before the re-seed
@@ -751,16 +704,16 @@ export function CalendarDayList({
     seededWindowKeyRef.current = windowKey;
     setSeededWindowKey(windowKey);
     reqToken.current += 1;
-    const snap = windowSnapshotCache.get(windowKey);
-    const covering = snap ? null : coveringSnapshot(windowKey);
+    const snap = lastRead(range, hiddenCalendars);
+    setView(snap?.view ?? EMPTY_VIEW);
     if (snap) {
-      setEvents(snap.events);
       setTasks(snap.tasks);
       setSections(snap.sections);
-    } else {
-      setEvents(covering?.events ?? []);
     }
-    setEventsPending(snap == null && covering == null);
+    setEventsPending(snap == null);
+    // `windowKey` says which window `range` is; hiding a calendar reads the
+    // days anew (the effect below).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [windowKey]);
 
   // The days say they are loading once that is worth saying (see above):
@@ -836,8 +789,8 @@ export function CalendarDayList({
     setError(null);
     hapticLoadBegin();
     try {
-      // listCalendars also primes the Host's route map (getEvents routes by
-      // calendar id), so it must resolve before the per-calendar fetch.
+      // listCalendars also primes the Host's route map (events are read by
+      // calendar id), so it must resolve before the days are read.
       // Palette + lists are best-effort — but a transient failure REUSES the
       // last successful result instead of degrading to empty: replacing the
       // task lists with [] wiped every task (and with it part of the day's
@@ -859,34 +812,25 @@ export function CalendarDayList({
         lastKnownColorLabels = labels;
         lastKnownTaskLists = lists;
       }
-      const startIso = range.start.toISOString();
-      const endIso = range.end.toISOString();
-      // Per-container retention (mirror of the desktop useEvents fix): a
-      // container whose read FAILS keeps its last successful batch, so one
-      // hiccuping backend can't shrink the aggregated day. A successful read
-      // replaces the container's slice verbatim — including with an empty
-      // batch when the provider really has nothing — so genuine deletions
-      // still propagate. Retention writes are fenced on the run being
-      // current: a superseded run's slow response landing after a newer
-      // run's write would put pre-mutation data back into the cache (a
-      // later failure fallback would then resurrect e.g. a deleted event).
+      const hidden = await getHiddenCalendars();
+      // Per-list retention: a list whose read FAILS keeps its last successful
+      // batch, so one hiccuping backend can't shrink the day. A successful
+      // read replaces the list's slice verbatim, so genuine deletions still
+      // propagate. Retention writes are fenced on the run being current: a
+      // superseded run's slow response landing after a newer run's write would
+      // put pre-mutation data back into the cache.
       const isCurrent = () => reqToken.current === token;
-      const [perCalendar, perList, perListSections] = await Promise.all([
-        Promise.all(
-          cals.map((c) => {
-            const ckey = `${c.id}|${startIso}|${endIso}`;
-            return getEvents({ calendar_id: c.id, start: startIso, end: endIso }).then(
-              (batch) => {
-                if (isCurrent()) retainEvents(ckey, batch);
-                return batch;
-              },
-              (err) => {
-                console.warn('getEvents failed for calendar', c.id, err);
-                return perCalendarEventsCache.get(ckey) ?? [];
-              },
-            );
-          }),
-        ),
+      const [shown, perList, perListSections] = await Promise.all([
+        calendarWindow({
+          calendar_ids: cals.filter((c) => !hidden.has(c.id)).map((c) => c.id),
+          start: range.start.toISOString(),
+          end: range.end.toISOString(),
+          device: localTimeZone(),
+        }).then(calendarView, (err) => {
+          // Without the days the tasks are still worth showing.
+          console.warn('reading the calendars failed', err);
+          return lastRead(range, hidden)?.view ?? EMPTY_VIEW;
+        }),
         Promise.all(
           lists.map((l) =>
             getTasks(l.id).then(
@@ -926,21 +870,9 @@ export function CalendarDayList({
       setCalendars(cals);
       setColorLabels(labels);
       setTaskLists(lists);
-      // Expand recurring series across the whole window so an event recurring
-      // mid-window isn't invisible after its first occurrence (rrule + EXDATE).
-      //
-      // EVERYTHING, including the meetings a videoconference account
-      // contributes for appointments that already have a calendar entry.
-      // Hiding those duplicates happens further down, once the groups are
-      // known — because the honest way to hide one is to group the two, and
-      // pairing them needs both rows (DESIGN-event-groups.md, Stufe 4).
-      const expandedEvents = expandAll(perCalendar.flat(), {
-        start: range.start,
-        end: range.end,
-      });
       const flatTasks = perList.flat();
       const flatSections = perListSections.flat();
-      setEvents(expandedEvents);
+      setView(shown);
       setTasks(flatTasks);
       setSections(flatSections);
       setEventsPending(false);
@@ -948,11 +880,14 @@ export function CalendarDayList({
       // Remember the loaded window so the NEXT mount of this window (a view
       // switch re-mounts the list) paints instantly instead of blanking to
       // "Loading …" — see windowSnapshotCache.
-      retainWindowSnapshot(`${startIso}|${endIso}`, {
+      retainWindowSnapshot(rangeKey(range), {
+        start: range.start,
+        end: range.end,
+        hidden,
         calendars: cals,
         colorLabels: labels,
         taskLists: lists,
-        events: expandedEvents,
+        view: shown,
         tasks: flatTasks,
         sections: flatSections,
       });
@@ -1000,7 +935,8 @@ export function CalendarDayList({
     [],
   );
 
-  // Reload when the window changes or the screen regains focus (after an editor).
+  // Reload when the window or the hidden calendars change, or the screen regains
+  // focus (after an editor).
   // First mount loads immediately (fast first paint); every LATER change — most
   // importantly a page step, which recomputes `range` — goes through the debounce
   // so rapid paging collapses into one reload on the period the user settles on.
@@ -1017,7 +953,7 @@ export function CalendarDayList({
       scheduleLoad();
     }
     return unsubscribe;
-  }, [navigation, load, scheduleLoad]);
+  }, [navigation, load, scheduleLoad, hiddenCalendars]);
 
   // Live-update while focused: this view loads BOTH events and tasks per day, so
   // re-read on either an external calendar- or task-cache refresh — coalesced via
@@ -1040,101 +976,6 @@ export function CalendarDayList({
   // per list, the "show completed in calendar" opt-in (toggled on the Lists
   // screen, shared with the desktop's `tasks.showCompletedInCalendar` pref)
   // keeps them visible.
-  // Calendars the user hid (the Calendars-screen toggles) drop out of the view.
-  const visibleEvents = useMemo(
-    () => events.filter((ev) => !hiddenCalendars.has(ev.calendar_id)),
-    [events, hiddenCalendars],
-  );
-  // Which of these Aperio has been told mean the same appointment. One query
-  // per window, not one per row; whole groups come back, so a copy in a
-  // switched-off calendar still counts toward what a folded row says.
-  const [eventGroups, setEventGroups] = useState<EventGroup[]>([]);
-  // Pairs this mount has already tried to group automatically — see below.
-  const linkAttempted = useRef(new Set<string>());
-  useEffect(() => {
-    let cancelled = false;
-    const refs = visibleEvents.map((ev) => ({
-      calendar_id: ev.calendar_id,
-      event_id: seriesIdOf(ev),
-    }));
-    if (refs.length === 0) {
-      setEventGroups([]);
-      return;
-    }
-    eventGroupsForEvents(refs)
-      .then(async (found) => {
-        if (cancelled) return;
-        // Members whose provider id changed were already repaired when these
-        // events were fetched — the host anchors group membership beside the
-        // colour and meeting bindings (host_core::event_groups::
-        // heal_event_group_anchors), so `found` already names the ids the
-        // events carry now.
-        let fresh = found;
-        // Group a videoconference meeting with the appointment it belongs to.
-        //
-        // Unlike the two repairs above this WRITES a group, and the group
-        // syncs — it is a statement about what an appointment is, not
-        // bookkeeping. It rests on the join URL, an identity the provider
-        // issued, which is why it may happen without being asked while
-        // name-and-time resemblance may not (DESIGN-event-groups.md, Stufe 4).
-        const declines = await groupSuggestionDeclines().catch(() => null);
-        if (cancelled) return;
-        if (declines != null) {
-          const pairs = findMeetingLinkPairs(
-            visibleEvents,
-            fresh,
-            declines,
-            seriesIdOf,
-          ).filter((pair) => {
-            // Once per pair per mount: a pair that cannot be grouped (the two
-            // turn out to be in different groups, say) must be tried once and
-            // then left alone, or every reload would ask again.
-            const key = `${eventGroupMemberKey(pair.meeting.calendar_id, seriesIdOf(pair.meeting))}\n${eventGroupMemberKey(pair.event.calendar_id, seriesIdOf(pair.event))}`;
-            if (linkAttempted.current.has(key)) return false;
-            linkAttempted.current.add(key);
-            return true;
-          });
-          let grouped = false;
-          for (const pair of pairs) {
-            try {
-              await groupEvents([
-                memberFromEvent({ ...pair.meeting, id: seriesIdOf(pair.meeting) }),
-                memberFromEvent({ ...pair.event, id: seriesIdOf(pair.event) }),
-              ]);
-              grouped = true;
-            } catch {
-              // Refused or not written. The day looks exactly as it did — the
-              // filter still hides the duplicate — and this pair is not asked
-              // about again.
-            }
-          }
-          if (cancelled) return;
-          if (grouped) fresh = await eventGroupsForEvents(refs).catch(() => fresh);
-        }
-        if (!cancelled) setEventGroups(fresh);
-      })
-      .catch(() => {
-        // No folding this round — which is what the app did before groups
-        // existed. Never an empty day.
-        if (!cancelled) setEventGroups([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [visibleEvents, range]);
-  // What the days actually draw: the same rows, minus a videoconference
-  // meeting whose appointment is in view and NOT grouped with it. A grouped
-  // one stays — folding hides it then, and folding hides it while counting it,
-  // and stops hiding it the moment the two disagree about when the appointment
-  // is. That last case is the one this filter can never see on its own: the
-  // join URL still matches after a move, so it would hide the meeting exactly
-  // when the mismatch matters (DESIGN-event-groups.md, Stufe 4).
-  const renderEvents = useMemo(() => {
-    const byMember = indexEventGroups(eventGroups);
-    return withoutDuplicateMeetings(visibleEvents, (ev) =>
-      byMember.has(eventGroupMemberKey(ev.calendar_id, seriesIdOf(ev))),
-    );
-  }, [visibleEvents, eventGroups]);
   // Expand recurring SCHEDULED tasks into one occurrence per planned day across
   // the visible window — so a task recurring every day/week shows on EVERY due
   // day here (like a recurring event), not only its single current
@@ -1153,11 +994,7 @@ export function CalendarDayList({
     }
     return expandScheduledRecurringTasks(tasks, fromKey, toKey);
   }, [tasks, dayKeys]);
-  // The day buckets AND what each folded row stands for, built together: the
-  // map describes exactly these rows, so computing it anywhere else would let
-  // a stale one outlive them.
-  const { buckets, groupRows } = useMemo(() => {
-    const rows = new Map<string, CollapsedRow<CalendarEvent>>();
+  const buckets = useMemo(() => {
     // The whole window in one crossing into the core, not one per day: the
     // day rule is `cal_core::task_day` now, and every ask goes over the
     // native bridge with every task serialised.
@@ -1168,63 +1005,30 @@ export function CalendarDayList({
       meFor,
       priorityScale,
     );
-    const built: DayBucket[] = days.map((date, i) => {
+    return days.map((date, i): DayBucket => {
       const key = dayKeys[i];
-      const allDay = renderEvents.filter(
-        (ev) => ev.all_day && daysCoveredKeys(ev).includes(key),
-      );
-      const timedEvents = renderEvents.filter(
-        // daysCoveredKeys spreads a timed event across midnight too, so a
-        // 23:00→01:00 meeting buckets onto both days (mergeDayItems +
-        // eventSpanForDay clamp each day's portion).
-        (ev) => !ev.all_day && daysCoveredKeys(ev).includes(key),
-      );
-      const dayTasks = tasksByDay.get(key) ?? [];
-      // One row per appointment instead of one per copy, decided PER DAY —
-      // the contract `collapseEventGroups` documents, because a recurring
-      // appointment renders a row per day and across a week its own days
-      // would look exactly like copies that disagree.
-      //
-      // ONE call over the whole day, then split back. Folding all-day and
-      // timed separately hid a real divergence: a group whose copies are
-      // all-day in one calendar and timed in another disagrees about when the
-      // appointment is, and split into two calls neither half could see it —
-      // both folded quietly, and the desktop reported what the phone did not.
-      const foldedDay = collapseEventGroups(
-        [...allDay, ...timedEvents],
-        eventGroups,
-        seriesIdOf,
-      );
-      for (const row of foldedDay) {
-        if (row.group) rows.set(`${eventInstanceKey(row.event)}@${key}`, row);
-      }
-      const foldedAllDay = foldedDay.filter((row) => row.event.all_day);
-      const foldedTimed = foldedDay.filter((row) => !row.event.all_day);
+      const rows = rowsOn(view, key);
+      const allDay = rows.filter((row) => row.event.all_day);
       const { timed, untimed } = mergeDayItems(
-        foldedTimed.map((row) => row.event),
-        dayTasks,
+        rows.filter((row) => !row.event.all_day),
+        tasksByDay.get(key) ?? [],
         key,
-        (ev) => new Date(ev.start).getTime(),
+        (row) => Date.parse(row.event.start),
       );
       return {
         key,
         date,
-        allDay: foldedAllDay.map((row) => row.event),
+        allDay,
         timed,
         untimed,
-        // The FOLDED all-day rows: the header is what a screen-reader user
-        // lands on when jumping by heading, and it counted copies the list
-        // below no longer shows.
-        count: foldedAllDay.length + timed.length + untimed.length,
+        count: allDay.length + timed.length + untimed.length,
       };
     });
-    return { buckets: built, groupRows: rows };
   }, [
     days,
     dayKeys,
-    renderEvents,
+    view,
     expandedTasks,
-    eventGroups,
     showCompletedForList,
     meFor,
     priorityScale,
@@ -1552,28 +1356,25 @@ export function CalendarDayList({
   // ── Accessible labels ──────────────────────────────────────────────────────
 
   const eventLabel = useCallback(
-    (ev: CalendarEvent, day: Date, span: MultiDayInfo | null): string => {
+    (row: WindowRow, dayKey: string): string => {
+      const { event: ev, dayOfEvent } = row;
       let label = t('views.week.eventLabel', {
         title: ev.title,
-        // Per-day clamped time on a multi-day (cross-midnight) timed event, so a
-        // screen reader hears the portion that actually falls on THIS day
-        // (eventTimeLabel handles the clamp + the "24:00" tail edge).
-        time: eventTimeLabel(ev, day),
+        time: eventTimeLabel(row, dayKey),
         calendar: calendarsById.get(ev.calendar_id)?.name ?? '—',
       });
-      if (span) {
-        label += t('views.multiDaySuffix', { day: span.dayIndex, total: span.totalDays });
+      if (dayOfEvent) {
+        label += t('views.multiDaySuffix', { day: dayOfEvent.day, total: dayOfEvent.of });
       }
       // What this row stands for, if it stands for more than itself. The count
       // comes from the group, so a copy in a switched-off calendar is counted
       // too — that is what makes it match what the user knows they keep.
-      const groupRow = groupRows.get(`${eventInstanceKey(ev)}@${localDateKey(day)}`);
-      if (groupRow?.group) {
-        label += groupRow.diverged
-          ? t('views.eventGroupDivergedSuffix', { count: groupRow.otherMembers })
+      if (row.group) {
+        label += row.diverged
+          ? t('views.eventGroupDivergedSuffix', { count: row.otherMembers })
           : t('views.eventGroupSuffix', {
-              count: groupRow.otherMembers,
-              calendars: groupRow.calendarIds
+              count: row.otherMembers,
+              calendars: row.calendarIds
                 .map((id) => calendarsById.get(id)?.name ?? id)
                 .join(', '),
             });
@@ -1587,7 +1388,7 @@ export function CalendarDayList({
       }
       return label + pendingSuffix(t, ev);
     },
-    [calendarsById, eventTimeLabel, groupRows, labelsById, t],
+    [calendarsById, eventTimeLabel, labelsById, t],
   );
 
   const taskLabel = useCallback(
@@ -1659,13 +1460,13 @@ export function CalendarDayList({
   // 'hidden') so the coloured event block fills that height and a long wrapping
   // title clips instead of inflating a short event past a long one.
   const renderEventRow = (
-    ev: CalendarEvent,
-    day: Date,
-    span: MultiDayInfo | null,
+    row: WindowRow,
+    dayKey: string,
     slot?: PositionedSpan,
     extraStyle?: StyleProp<ViewStyle>,
   ) => {
-    const rowKey = `e-${eventInstanceKey(ev)}@${localDateKey(day)}`;
+    const { event: ev, dayOfEvent } = row;
+    const rowKey = `e-${eventInstanceKey(ev)}@${dayKey}`;
     const hex = resolveEventColor(ev, calendarsById, labelsById).hex;
     const grid = slot != null;
     // Sighted colour: TINT the whole tile in the event's resolved colour (the
@@ -1680,15 +1481,14 @@ export function CalendarDayList({
     const titleStyle = ev.cancelled
       ? [styles.itemTitle, styles.cancelledTitle]
       : styles.itemTitle;
-    const badge = span
-      ? ` ${t('views.multiDayCompact', { day: span.dayIndex, total: span.totalDays })}`
+    const badge = dayOfEvent
+      ? ` ${t('views.multiDayCompact', { day: dayOfEvent.day, total: dayOfEvent.of })}`
       : '';
     // What this row stands for, for the EYE. The label already says it in
     // words, so the mark below is hidden from the reader — without it, folding
     // was audible and invisible, and a group that had drifted apart looked
     // like two unrelated rows.
-    const groupRow = groupRows.get(`${eventInstanceKey(ev)}@${localDateKey(day)}`);
-    const group = groupRow ? groupBadge(groupRow) : null;
+    const group = groupBadge(row);
     // A read-only calendar's row opens the appointment to be read (Toni,
     // 2026-11-23: a tap did nothing at all), and keeps the join affordance
     // when the event carries a meeting. Everything else about the row stays
@@ -1712,7 +1512,7 @@ export function CalendarDayList({
           // group is read, added to and taken apart — so the entry says which of
           // the two it does. The groups are already in hand for the folding, so
           // this costs no lookup.
-          label: t(groupRow?.group ? 'chipMenu.manageGroup' : 'chipMenu.groupWith'),
+          label: t(row.group ? 'chipMenu.manageGroup' : 'chipMenu.groupWith'),
         },
       ];
       const runReadOnlyAction = (name: string) => {
@@ -1726,7 +1526,7 @@ export function CalendarDayList({
           key={rowKey}
           accessible
           accessibilityRole="button"
-          accessibilityLabel={eventLabel(ev, day, span)}
+          accessibilityLabel={eventLabel(row, dayKey)}
           accessibilityHint={t('mobile.viewEventHint')}
           accessibilityActions={readOnlyActions}
           onAccessibilityAction={(e) => runReadOnlyAction(e.nativeEvent.actionName)}
@@ -1759,7 +1559,7 @@ export function CalendarDayList({
               {group != null && (
                 <Text
                   style={
-                    groupRow?.diverged ? styles.groupBadgeDiverged : styles.groupBadge
+                    row.diverged ? styles.groupBadgeDiverged : styles.groupBadge
                   }
                   importantForAccessibility="no"
                 >
@@ -1769,7 +1569,7 @@ export function CalendarDayList({
             </Text>
             {!grid && (
               <Text style={styles.itemMeta} importantForAccessibility="no">
-                {eventTimeLabel(ev, day)}
+                {eventTimeLabel(row, dayKey)}
               </Text>
             )}
           </Pressable>
@@ -1796,7 +1596,7 @@ export function CalendarDayList({
       // changed. Named by state — see the read-only list above.
       {
         name: 'group',
-        label: t(groupRow?.group ? 'chipMenu.manageGroup' : 'chipMenu.groupWith'),
+        label: t(row.group ? 'chipMenu.manageGroup' : 'chipMenu.groupWith'),
       },
       // A meeting invited by file is sent from here as from the desktop's
       // context menu (E11, stage 5).
@@ -1819,7 +1619,7 @@ export function CalendarDayList({
         key={rowKey}
         accessible
         accessibilityRole="button"
-        accessibilityLabel={eventLabel(ev, day, span)}
+        accessibilityLabel={eventLabel(row, dayKey)}
         accessibilityHint={t('mobile.eventHint')}
         accessibilityActions={actions}
         onAccessibilityAction={(e) => runAction(e.nativeEvent.actionName)}
@@ -1846,7 +1646,7 @@ export function CalendarDayList({
             {group != null && (
               <Text
                 style={
-                  groupRow?.diverged ? styles.groupBadgeDiverged : styles.groupBadge
+                  row.diverged ? styles.groupBadgeDiverged : styles.groupBadge
                 }
                 importantForAccessibility="no"
               >
@@ -1856,7 +1656,7 @@ export function CalendarDayList({
           </Text>
           {!grid && (
             <Text style={styles.itemMeta} importantForAccessibility="no">
-              {eventTimeLabel(ev, day)}
+              {eventTimeLabel(row, dayKey)}
             </Text>
           )}
         </Pressable>
@@ -2107,11 +1907,7 @@ export function CalendarDayList({
     b.timed.forEach((item, idx) => {
       let s: TimedSpan | null = null;
       if (item.kind === 'event') {
-        // All-day events never reach b.timed (they're in b.allDay), but guard
-        // anyway — an all-day chip has no meaningful hour placement.
-        if (!item.event.all_day) {
-          s = eventSpanForDay(new Date(item.event.start), new Date(item.event.end), b.date);
-        }
+        s = item.event;
       } else {
         // A timed task is a zero-duration point; an unparseable time falls back
         // to midnight so it ALWAYS gets a slot.
@@ -2170,12 +1966,11 @@ export function CalendarDayList({
   // listbox option and shows an aria-hidden bar), an RN band row is itself the
   // accessible element, so the screen reader reaches every outside item here.
   const renderOutsideRow = (
-    item: DayGridItem<CalendarEvent, Task>,
-    day: Date,
+    item: DayGridItem<WindowRow, Task>,
     key: string,
   ): ReactNode =>
     item.kind === 'event'
-      ? renderEventRow(item.event, day, multiDayInfo(item.event, day))
+      ? renderEventRow(item.event, key)
       : renderTaskRow(item.entry, key);
 
   // Single-day hour-grid: all-day events, then (when the window hides them) a
@@ -2226,7 +2021,7 @@ export function CalendarDayList({
           maybeScrollGrid(b, earliestSlotTopPx);
         }}
       >
-        {b.allDay.map((ev) => renderEventRow(ev, b.date, multiDayInfo(ev, b.date)))}
+        {b.allDay.map((row) => renderEventRow(row, b.key))}
         {/* Items earlier than the window start — a compact band above the grid.
             Real accessible rows (the time is in each label), so the screen reader
             still reaches an out-of-window event/task. */}
@@ -2235,7 +2030,7 @@ export function CalendarDayList({
             <Text accessibilityRole="header" style={styles.outsideBandHeading}>
               {t('views.day.outsideBefore', { time: fmtTime(dayMinuteDate(b.date, dayStartMin)) })}
             </Text>
-            {before.map(({ item }) => renderOutsideRow(item, b.date, b.key))}
+            {before.map(({ item }) => renderOutsideRow(item, b.key))}
           </View>
         )}
         <View
@@ -2280,7 +2075,7 @@ export function CalendarDayList({
             ))}
             {inWindow.map(({ item, idx }) =>
               item.kind === 'event'
-                ? renderEventRow(item.event, b.date, multiDayInfo(item.event, b.date), slots.get(idx))
+                ? renderEventRow(item.event, b.key, slots.get(idx))
                 : renderTaskRow(item.entry, b.key, slots.get(idx)),
             )}
           </View>
@@ -2293,7 +2088,7 @@ export function CalendarDayList({
                 time: dayEndMin >= MINUTES_PER_DAY ? '24:00' : fmtTime(dayMinuteDate(b.date, dayEndMin)),
               })}
             </Text>
-            {after.map(({ item }) => renderOutsideRow(item, b.date, b.key))}
+            {after.map(({ item }) => renderOutsideRow(item, b.key))}
           </View>
         )}
         {/* Compact band of untimed tasks, BELOW the canvas (per Toni: the task
@@ -2325,13 +2120,12 @@ export function CalendarDayList({
   // `!grid` path).
   const renderDayList = (b: DayBucket): ReactNode => (
     <View key={b.key} style={styles.daySection}>
-      {b.allDay.map((ev) => renderEventRow(ev, b.date, multiDayInfo(ev, b.date)))}
+      {b.allDay.map((row) => renderEventRow(row, b.key))}
       {b.timed.map((item) => {
         if (item.kind === 'task') return renderTaskRow(item.entry, b.key);
-        const ev = item.event;
+        const row = item.event;
         const height = Math.round(
-          eventBlockFactor(eventDurationMinForDay(new Date(ev.start), new Date(ev.end), b.date)) *
-            LIST_EVENT_BASE_PX,
+          eventBlockFactor(row.endMin - row.startMin) * LIST_EVENT_BASE_PX,
         );
         // A STRICT duration-driven height (not a min-height floor) on the event
         // ROW's own style, with overflow:'hidden', so the coloured block both
@@ -2342,7 +2136,7 @@ export function CalendarDayList({
         // keeps its own role/label/actions unchanged; the full title lives in the
         // accessibilityLabel and tapping the row opens the editor (no clipping
         // for SR users).
-        return renderEventRow(ev, b.date, multiDayInfo(ev, b.date), undefined, { height, overflow: 'hidden' });
+        return renderEventRow(row, b.key, undefined, { height, overflow: 'hidden' });
       })}
       {b.untimed.map((entry) => renderTaskRow(entry, b.key))}
       {renderDayCreateButtons(b)}
@@ -2414,8 +2208,8 @@ export function CalendarDayList({
               multi-day views would ask about a day the user is not reading. */}
           {dayLayout != null && buckets.length === 1 && (
             <GroupSuggestionNotice
-              events={renderEvents}
-              groups={eventGroups}
+              events={rowsOn(view, buckets[0].key).map((row) => row.event)}
+              groups={view.groups}
               calendars={calendars}
               onChanged={() => void load()}
             />
@@ -2506,13 +2300,13 @@ export function CalendarDayList({
                 </Pressable>,
               );
             }
-            for (const ev of b.allDay) {
-              rows.push(renderEventRow(ev, b.date, multiDayInfo(ev, b.date)));
+            for (const row of b.allDay) {
+              rows.push(renderEventRow(row, b.key));
             }
             for (const item of b.timed) {
               rows.push(
                 item.kind === 'event'
-                  ? renderEventRow(item.event, b.date, multiDayInfo(item.event, b.date))
+                  ? renderEventRow(item.event, b.key)
                   : renderTaskRow(item.entry, b.key),
               );
             }

@@ -49,7 +49,6 @@ const MEETING = {
 // Stable identities: a fresh array per render would re-derive the rows forever.
 const EVENTS = [MEETING];
 const CALENDAR_BY_ID = new Map([[ICLOUD.id, ICLOUD]]);
-const GROUPS: unknown[] = [];
 const STORE = {
   calendars: [ICLOUD],
   colorLabels: [],
@@ -92,12 +91,13 @@ const announce = (message: string) => {
 vi.mock('../../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 vi.mock('../../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));
 vi.mock('../../state/dialogStateContext', () => ({ useDialogState: () => DIALOG_STATE }));
-vi.mock('../../state/useEvents', () => ({
-  useEvents: () => ({ events: EVENTS, calendarById: CALENDAR_BY_ID, loading: false }),
-}));
-vi.mock('../../state/useEventGroups', () => ({
-  useEventGroups: (events: CalendarEvent[]) => ({ groups: GROUPS, events }),
-}));
+vi.mock('../../state/useCalendarView', async () => {
+  const { showing } = await import('../../testing/calendarWindow');
+  return {
+    useCalendarView: () =>
+      showing({ events: EVENTS, calendarById: CALENDAR_BY_ID, loading: false }),
+  };
+});
 vi.mock('../../state/useChipContextMenu', () => ({ useChipContextMenu: () => MENU }));
 vi.mock('../../a11y/announcerContext', () => ({ useAnnouncer: () => announce }));
 vi.mock('../DayCheckInButton', () => ({ DayCheckInButton: () => null }));

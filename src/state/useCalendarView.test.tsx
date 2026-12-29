@@ -1,24 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 
+import { type CalendarView, localTimeZone } from '@aperio/shared';
+
 import type { CalendarEvent } from '../api/types';
 
 /**
- * Regression for the "count flashes on every page step" report: the SWR
- * cache was fine, but on a key change the hook's state still held the
- * PREVIOUS range's events for one render — the render before the effect
- * re-seeded it — so a paged-to week first showed (and a screen reader first
- * announced) whatever old-range events spanned into it, then the real set.
- * A cache hit must render the cached batch on the very first render after
- * the key changes; a cold key must render empty + loading, never stale rows.
+ * Regression for the "count flashes on every page step" report: on a step to
+ * another range the hook's state still held the PREVIOUS range's days for one
+ * render — the render before the effect re-seeded it — so a paged-to week
+ * first showed (and a screen reader first announced) whatever of the old range
+ * reached into it, then the real set. A range read before must be there on the
+ * very first render after the step; one never read must be empty and loading.
  */
 
-const getEventsMock = vi.hoisted(() =>
-  vi.fn((req: { calendar_id: string; start: string; end: string }) =>
-    Promise.resolve(FIXTURES[`${req.calendar_id}|${req.start}`] ?? []),
-  ),
-);
-vi.mock('../api/client', () => ({ getEvents: getEventsMock }));
+const calendarWindow = vi.hoisted(() => vi.fn());
+vi.mock('../api/client', () => ({ calendarWindow }));
 vi.mock('./calendarStoreContext', () => ({
   useCalendarStore: () => ({
     selectedCalendarIds: new Set(['a', 'b']),
@@ -33,7 +30,8 @@ vi.mock('./viewStateContext', () => ({
   useViewState: () => ({ focusedCalendarId: null, storedShowCancelledEvents: stored.shown }),
 }));
 
-import { __resetEventsCacheForTests, useEvents } from './useEvents';
+import { windowOf } from '../testing/calendarWindow';
+import { __resetCalendarViewsForTests, useCalendarView } from './useCalendarView';
 
 const stored = vi.hoisted(() => ({ shown: true }));
 
@@ -63,19 +61,23 @@ const WEEK_3 = {
 };
 
 const FIXTURES: Record<string, CalendarEvent[]> = {
-  [`a|${WEEK_1.start.toISOString()}`]: [
+  [WEEK_1.start.toISOString()]: [
     event('w1-a1', '2026-06-02T09:00:00.000Z'),
     event('w1-a2', '2026-06-03T09:00:00.000Z'),
+    event('w1-b1', '2026-06-05T09:00:00.000Z'),
   ],
-  [`b|${WEEK_1.start.toISOString()}`]: [event('w1-b1', '2026-06-05T09:00:00.000Z')],
-  [`a|${WEEK_2.start.toISOString()}`]: [event('w2-a1', '2026-06-09T09:00:00.000Z')],
-  [`b|${WEEK_2.start.toISOString()}`]: [],
+  [WEEK_2.start.toISOString()]: [event('w2-a1', '2026-06-09T09:00:00.000Z')],
 };
 
 beforeEach(() => {
-  __resetEventsCacheForTests();
-  getEventsMock.mockClear();
+  __resetCalendarViewsForTests();
+  calendarWindow
+    .mockReset()
+    .mockImplementation(async ({ start }: { start: string }) => windowOf(FIXTURES[start] ?? []));
 });
+
+/** The events a view shows, sorted. */
+const idsOf = ({ rows }: CalendarView) => [...rows.values()].map(({ event }) => event.id).sort();
 
 /** Every render's output, in order — `result.current` only shows the LAST
  *  render, and under act the effect's re-seed has already flushed by then.
@@ -85,9 +87,9 @@ function renderLogged() {
   const log: { loading: boolean; ids: string[] }[] = [];
   const hook = renderHook(
     ({ range }: { range: { start: Date; end: Date } }) => {
-      const r = useEvents(range);
-      log.push({ loading: r.loading, ids: r.events.map((e) => e.id).sort() });
-      return r;
+      const shown = useCalendarView(range);
+      log.push({ loading: shown.loading, ids: idsOf(shown.view) });
+      return shown;
     },
     { initialProps: { range: WEEK_1 } },
   );
@@ -99,35 +101,60 @@ it('reads again once the host shows the cancelled ones, or no longer does', asyn
   await waitFor(() => expect(result.current.loading).toBe(false));
   rerender({ range: WEEK_2 });
   await waitFor(() => expect(result.current.loading).toBe(false));
-  expect(getEventsMock).toHaveBeenCalledTimes(4);
+  expect(calendarWindow).toHaveBeenCalledTimes(2);
   try {
     stored.shown = false;
     rerender({ range: WEEK_2 });
-    await waitFor(() => expect(getEventsMock).toHaveBeenCalledTimes(6));
+    await waitFor(() => expect(calendarWindow).toHaveBeenCalledTimes(3));
     // A week read before may show what is hidden now: it is read anew, not shown first.
     const before = log.length;
     rerender({ range: WEEK_1 });
     expect(log[before]).toEqual({ loading: true, ids: [] });
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(getEventsMock).toHaveBeenCalledTimes(8);
+    expect(calendarWindow).toHaveBeenCalledTimes(4);
   } finally {
     stored.shown = true;
   }
 });
 
-describe('useEvents key changes', () => {
+it('asks once for all calendars that are on', async () => {
+  const { result } = renderLogged();
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(calendarWindow.mock.calls).toEqual([
+    [
+      {
+        calendar_ids: ['a', 'b'],
+        start: WEEK_1.start.toISOString(),
+        end: WEEK_1.end.toISOString(),
+        device: localTimeZone(),
+      },
+    ],
+  ]);
+});
+
+it('keeps what it showed where the calendars cannot be read again', async () => {
+  const { result, rerender, log } = renderLogged();
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  rerender({ range: WEEK_2 });
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  calendarWindow.mockRejectedValue(new Error('locked'));
+  rerender({ range: WEEK_1 });
+  await waitFor(() => expect(warned).toHaveBeenCalledTimes(1));
+  await act(async () => {});
+  expect(log[log.length - 1]).toEqual({ loading: false, ids: ['w1-a1', 'w1-a2', 'w1-b1'] });
+  warned.mockRestore();
+});
+
+describe('stepping to another range', () => {
   it('renders a warm range from the cache on the first render after paging', async () => {
     const { result, rerender, log } = renderLogged();
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.events.map((e) => e.id).sort()).toEqual([
-      'w1-a1',
-      'w1-a2',
-      'w1-b1',
-    ]);
+    expect(idsOf(result.current.view)).toEqual(['w1-a1', 'w1-a2', 'w1-b1']);
 
     rerender({ range: WEEK_2 });
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.events.map((e) => e.id)).toEqual(['w2-a1']);
+    expect(idsOf(result.current.view)).toEqual(['w2-a1']);
 
     // Page BACK: the very first render after the key change must already be
     // week 1's cached batch — not week 2's single event under week 1's days.
@@ -143,17 +170,17 @@ describe('useEvents key changes', () => {
 
   it('renders a cold range as empty and loading, never the previous range', async () => {
     const { result, rerender } = renderHook(
-      ({ range }: { range: { start: Date; end: Date } }) => useEvents(range),
+      ({ range }: { range: { start: Date; end: Date } }) => useCalendarView(range),
       { initialProps: { range: WEEK_1 } },
     );
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.events).toHaveLength(3);
+    expect(idsOf(result.current.view)).toHaveLength(3);
 
     rerender({ range: WEEK_3 });
     // Synchronously after the key change: no stale week-1 rows.
-    expect(result.current.events).toHaveLength(0);
+    expect(idsOf(result.current.view)).toEqual([]);
     expect(result.current.loading).toBe(true);
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.events).toHaveLength(0);
+    expect(idsOf(result.current.view)).toEqual([]);
   });
 });

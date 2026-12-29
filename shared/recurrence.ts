@@ -99,7 +99,7 @@ function given(series: SeriesFacts): GivenSeries {
 /** The row of the occurrence of `series` at `start`, named after both. A series that
  *  got its provider's name lately still says the one it had (`was`), and so does the
  *  occurrence: a view knows its row again. */
-function occurrenceRow<E extends RecurringEventLike>(
+export function occurrenceRow<E extends RecurringEventLike>(
   series: E,
   start: Date,
   end: Date,

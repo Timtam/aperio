@@ -13,7 +13,6 @@ import { eventWriteFailureReason } from './eventWriteError';
 import { deletionsBackSentence } from './exceptionsLoss';
 import { weekdayName } from './intlNames';
 import { joinNames } from './listWords';
-import { daysCoveredKeys } from './multiDay';
 import {
   lastOccurrenceDayKey,
   seriesDayKey,
@@ -800,9 +799,10 @@ function eventText(part: EventPart, event: CalendarEvent, words: PendingWords): 
 function eventTime(event: CalendarEvent, words: PendingWords): string {
   if (event.all_day) {
     const { t, day } = words;
-    const days = daysCoveredKeys(event);
-    const [first, last] = [day(days[0]), day(days[days.length - 1])];
-    return days.length === 1 ? first : t('pendingChanges.value.days', { from: first, to: last });
+    const { first, last } = coreRule('event_days', event.start, event.end, true, localTimeZone());
+    return first === last
+      ? day(first)
+      : t('pendingChanges.value.days', { from: day(first), to: day(last) });
   }
   return spanText(event.start, event.end, words);
 }

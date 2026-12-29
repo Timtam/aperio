@@ -9,9 +9,9 @@ import {
   View,
 } from 'react-native';
 
-import { expandAll, readErrorMessage } from '@aperio/shared';
+import { calendarView, localTimeZone, readErrorMessage } from '@aperio/shared';
 
-import { getEvents, listCalendars } from '../api/calendar';
+import { calendarWindow, listCalendars } from '../api/calendar';
 import { CalendarActions } from '../components/CalendarActions';
 import { useNewEventOnDay } from '../components/useNewEventOnDay';
 import { CalendarPager } from '../components/CalendarPager';
@@ -29,8 +29,8 @@ import { chrome } from '../theme/uiScale';
 // The desktop's 12×31 mini-grid is a purely visual navigation aid; the faithful
 // SR equivalent is a LINEAR list of the 12 months, each a button announcing its
 // name + event count, that opens the Month view for that month. Reuses the
-// shared event pipeline (per-calendar getEvents over the year + expandAll, so
-// recurring series count per occurrence). Events only — the year overview's
+// core's calendar window over the year (a recurring series counts per
+// occurrence, an appointment kept in several calendars once). Events only — the year overview's
 // natural granularity (tasks have their own screen). Both audiences: a visible
 // count for sighted users, the full count folded into each button's a11y label.
 
@@ -60,28 +60,20 @@ export default function YearScreen({ navigation, route }: RootStackScreenProps<'
     setLoading(true);
     setError(null);
     try {
-      // listCalendars primes the Host route map (getEvents routes by calendar id).
+      // listCalendars primes the Host route map (events are read by calendar id).
       const cals = await listCalendars();
-      const start = new Date(year, 0, 1);
-      const end = new Date(year, 11, 31, 23, 59, 59, 999);
-      const startIso = start.toISOString();
-      const endIso = end.toISOString();
-      const perCalendar = await Promise.all(
-        cals.map((c) =>
-          getEvents({ calendar_id: c.id, start: startIso, end: endIso }).catch(() => []),
-        ),
-      );
+      const shown = await calendarWindow({
+        calendar_ids: cals.filter((c) => !hidden.has(c.id)).map((c) => c.id),
+        start: new Date(year, 0, 1).toISOString(),
+        end: new Date(year, 11, 31, 23, 59, 59, 999).toISOString(),
+        device: localTimeZone(),
+      });
       if (reqToken.current !== token) return;
-      // Expand recurring series so each occurrence counts in its own month.
-      const expanded = expandAll(perCalendar.flat(), { start, end });
       const next = Array<number>(12).fill(0);
-      for (const ev of expanded) {
-        if (hidden.has(ev.calendar_id)) continue;
-        const d = new Date(ev.start);
-        if (d.getFullYear() === year) {
-          const m = d.getMonth();
-          next[m] = (next[m] ?? 0) + 1;
-        }
+      // An appointment counts in the month it begins in.
+      for (const [dayKey, rows] of calendarView(shown).days) {
+        const month = Number(dayKey.slice(5, 7)) - 1;
+        next[month] += rows.filter((row) => (row.dayOfEvent?.day ?? 1) === 1).length;
       }
       setCounts(next);
     } catch (err) {

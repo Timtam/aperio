@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { endOfDay, isSameDay, startOfDay } from 'date-fns';
+import { isSameDay } from 'date-fns';
 
 import { useAnnouncer } from '../../a11y/announcerContext';
 import { useAutoFocus } from '../../hooks/useAutoFocus';
@@ -13,7 +13,6 @@ import {
   resolveEventColor,
   resolveTaskColor,
 } from '../../intl/eventColor';
-import { eventDayTimes } from '../../intl/multiDay';
 import { useCalendarStore } from '../../state/calendarStoreContext';
 import {
   EVENT_DND_TYPE,
@@ -26,9 +25,8 @@ import {
   TASK_DND_TYPE,
 } from '../../state/moveActions';
 import { useDialogState } from '../../state/dialogStateContext';
+import { useCalendarView } from '../../state/useCalendarView';
 import { useEventDeleteRequest } from '../../state/useEventDeleteRequest';
-import { useEvents } from '../../state/useEvents';
-import { useEventGroups } from '../../state/useEventGroups';
 import { useTaskListShowCompleted } from '../../state/useTaskListShowCompleted';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
@@ -64,16 +62,13 @@ import {
   calendarWeekName,
   calendarWeekOf,
   canSetTaskTime,
-  collapseEventGroups,
   compactDaySummary,
   type DayLog,
   dropMinuteInWindow,
   effortSizeModifier,
   effortSuffix,
   eventBlockFactor,
-  eventCoversDay,
   eventInstanceKey,
-  eventSpanForDay,
   goesBy,
   groupBadge,
   lastingKey,
@@ -81,13 +76,13 @@ import {
   localDateKey,
   MINUTES_PER_DAY,
   minutesFromMidnight,
-  multiDayInfo,
   pendingSuffix,
   type PositionedSpan,
   priorityMarker,
   type PriorityScale,
   prioritySuffix,
-  seriesIdOf,
+  rowOf,
+  rowsOn,
   spokenDaySummary,
   statusI18nKey,
   statusMarker,
@@ -97,7 +92,7 @@ import {
   withWaiting,
   writeErrorMessage,
 } from '@aperio/shared';
-import { clockAt } from './clockAt';
+import { clockAt, timesOn } from './clockAt';
 import { useEventDrop } from './useEventDrop';
 
 /** Base block height (rem) a LIST-mode event row gets at `eventBlockFactor === 1`
@@ -227,7 +222,7 @@ export function DayView() {
   const { duplicate, duplicateDialog } = useDuplicateEvent();
 
   const range = useMemo(() => visibleRange('day', anchor), [anchor]);
-  const { events, calendarById, loading } = useEvents(range);
+  const { view, calendarById, loading } = useCalendarView(range);
   const { tasks, taskListById } = useTasks();
   const {
     visualEffortSizing,
@@ -308,38 +303,11 @@ export function DayView() {
   );
   useEffect(() => needSections(listIdsWithTasks), [listIdsWithTasks, needSections]);
 
-  // Pick up multi-day all-day events on every day of their span — see
-  // intl/multiDay for the rationale.
-  const eventsOnDay = useMemo(
-    () => events.filter((ev) => eventCoversDay(ev, anchor)),
-    [events, anchor],
+  /** What stands on this day, one row for each appointment. */
+  const dayEvents = useMemo(
+    () => rowsOn(view, localDateKey(anchor)).map((row) => row.event),
+    [view, anchor],
   );
-  // Which of them Aperio has been told mean the same appointment.
-  // With the day's range the hook also repairs members whose provider id
-  // changed — the evidence is exactly here: a member whose stored start is
-  // today, whose id resolves to nothing, and whose signature matches one row.
-  const healRange = useMemo(
-    () => ({ start: startOfDay(anchor), end: endOfDay(anchor) }),
-    [anchor],
-  );
-  // …and hands back the rows to show: a videoconference meeting whose
-  // appointment is in view and not grouped with it is a duplicate, and stays
-  // hidden (DESIGN-event-groups.md, Stufe 4).
-  const { groups, events: eventsToday } = useEventGroups(eventsOnDay, healRange);
-  // One row per appointment instead of one per copy (DESIGN-event-groups.md,
-  // Stufe 1). The folded-away members keep their place in the group's own
-  // record; what disappears here is the repetition, not the data.
-  const collapsed = useMemo(
-    () => collapseEventGroups(eventsToday, groups, seriesIdOf),
-    [eventsToday, groups],
-  );
-  const dayEvents = useMemo(() => collapsed.map((row) => row.event), [collapsed]);
-  /** The group behind a rendered row, when it stands for one. */
-  const groupRowOf = useMemo(() => {
-    const byKey = new Map<string, (typeof collapsed)[number]>();
-    for (const row of collapsed) byKey.set(eventInstanceKey(row.event), row);
-    return byKey;
-  }, [collapsed]);
 
   // Expand recurring SCHEDULED tasks into per-day occurrences for this single
   // day — so a task recurring every day/week shows here on its due day even when
@@ -452,11 +420,7 @@ export function DayView() {
         // All-day events stay out of the timed grid (they have no meaningful
         // hour placement); they still render in DOM order without a slot.
         if (!item.event.all_day) {
-          s = eventSpanForDay(
-            new Date(item.event.start),
-            new Date(item.event.end),
-            anchor,
-          );
+          s = rowOf(view, item.event, dayKey) ?? null;
         }
       } else {
         // A timed task is a point unless the user planned a block for it, in
@@ -483,7 +447,7 @@ export function DayView() {
     });
     slotIdxs.forEach((idx, k) => map.set(idx, positions[k]));
     return map;
-  }, [timedItems, anchor, dayStartMin, dayEndMin]);
+  }, [timedItems, view, dayKey, dayStartMin, dayEndMin]);
 
   // Items ENTIRELY outside the visible window (placement 'before' / 'after')
   // aren't placed on the canvas: their listbox option is clipped (visually
@@ -500,16 +464,11 @@ export function DayView() {
       let entry: OutsideBandEntry;
       if (item.kind === 'event') {
         const ev = item.event;
-        // Cross-midnight event: its tail on day 2 runs 00:00–…, so show the
-        // clamped THIS-DAY start (like the grid chip + aria-label do), not the
-        // misleading absolute start.
-        const startStr = multiDayInfo(ev, anchor)
-          ? eventDayTimes(fmt, ev, anchor).startStr
-          : fmt.format(new Date(ev.start), 'p');
+        const row = rowOf(view, ev, dayKey);
         entry = {
           key: `ev-${eventInstanceKey(ev)}`,
           item: ev,
-          time: startStr,
+          time: row ? timesOn(row, dayKey, fmt).start : '',
           colorHex: resolveEventColor(ev, calendarById, labelById).hex ?? undefined,
           onOpen: () => openEventDialog(ev),
         };
@@ -1048,7 +1007,7 @@ export function DayView() {
     <section className="view view--day" aria-label={fmt.format(anchor, 'PPPP')}>
       {/* Above the day, and only when there is something to ask: the whole
           proactive surface of event groups is one dismissible row. */}
-      <GroupSuggestionNotice events={eventsToday} groups={groups} />
+      <GroupSuggestionNotice events={dayEvents} groups={view.groups} />
       <header className="view__header">
         {/* The summary rides the heading's own accessible name rather than
             standing as its own element. The ask was an overview from every
@@ -1374,50 +1333,37 @@ export function DayView() {
             const ev = item.event;
             const cal = calendarById.get(ev.calendar_id);
             const color = resolveEventColor(ev, calendarById, labelById);
-            const span = multiDayInfo(ev, anchor);
-            // A TIMED event that crosses midnight (`span` non-null) must show the
-            // THIS-day clamped portion, not the absolute instants: the next-day
-            // tail should read "00:00 – 01:00", not the confusing absolute
-            // "23:00 – 01:00", and the start day "23:00 – 24:00". A single-day
-            // timed event keeps the absolute start/end. (All-day events ignore
-            // these — their visible row reads "all day".)
-            const { startStr, endStr } =
-              span && !ev.all_day
-                ? eventDayTimes(fmt, ev, anchor)
-                : {
-                    startStr: fmt.format(new Date(ev.start), 'p'),
-                    endStr: fmt.format(new Date(ev.end), 'p'),
-                  };
-            const ariaBase = t('views.day.eventLabel', {
+            const row = rowOf(view, ev, dayKey);
+            const span = row?.dayOfEvent;
+            const times = row && timesOn(row, dayKey, fmt);
+            const ariaBase = t('views.week.eventLabel', {
               title: ev.title,
-              start: startStr,
-              end: endStr,
+              time: ev.all_day ? t('views.allDay') : t('views.timeRange', times),
               calendar: cal?.name ?? '—',
             });
             // What this row stands for, if it stands for more than itself.
             // The count comes from the group, so a copy in a switched-off
             // calendar is still counted — that is what makes it match the
             // user's own memory of how many copies they keep.
-            const groupRow = groupRowOf.get(eventInstanceKey(ev));
-            const groupSuffix = groupRow?.group
-              ? groupRow.diverged
+            const groupSuffix = row?.group
+              ? row.diverged
                 ? t('views.eventGroupDivergedSuffix', {
-                    count: groupRow.otherMembers,
+                    count: row.otherMembers,
                   })
                 : t('views.eventGroupSuffix', {
-                    count: groupRow.otherMembers,
-                    calendars: groupRow.calendarIds
+                    count: row.otherMembers,
+                    calendars: row.calendarIds
                       .map((id) => calendarById.get(id)?.name ?? id)
                       .join(', '),
                   })
               : '';
-            const badge = groupRow ? groupBadge(groupRow) : null;
+            const badge = row ? groupBadge(row) : null;
             const aria =
               (span
                 ? ariaBase +
                   t('views.multiDaySuffix', {
-                    day: span.dayIndex,
-                    total: span.totalDays,
+                    day: span.day,
+                    total: span.of,
                   })
                 : ariaBase) +
               groupSuffix +
@@ -1428,10 +1374,7 @@ export function DayView() {
             // rather than inflating a short event); an all-day event renders as a
             // plain row (no clip, no height). In grid mode this stays unused (the
             // slot drives geometry).
-            const evSpan =
-              listMode && !ev.all_day
-                ? eventSpanForDay(new Date(ev.start), new Date(ev.end), anchor)
-                : null;
+            const evSpan = listMode && !ev.all_day ? row : null;
             const listHeight = evSpan
               ? `${
                   eventBlockFactor(evSpan.endMin - evSpan.startMin) *
@@ -1506,7 +1449,7 @@ export function DayView() {
                     full range already lives in the aria-label above. */}
                 {listMode && (
                   <span className="day-list__time" aria-hidden="true">
-                    {ev.all_day ? t('views.allDay') : `${startStr} – ${endStr}`}
+                    {ev.all_day ? t('views.allDay') : `${times?.start} – ${times?.end}`}
                   </span>
                 )}
                 <span className="day-list__title">
@@ -1515,8 +1458,8 @@ export function DayView() {
                     <span className="day-list__span">
                       {' '}
                       {t('views.multiDayCompact', {
-                        day: span.dayIndex,
-                        total: span.totalDays,
+                        day: span.day,
+                        total: span.of,
                       })}
                     </span>
                   )}
@@ -1528,7 +1471,7 @@ export function DayView() {
                     <span
                       className={
                         'day-list__group' +
-                        (groupRow?.diverged ? ' day-list__group--diverged' : '')
+                        (row?.diverged ? ' day-list__group--diverged' : '')
                       }
                       aria-hidden="true"
                     >

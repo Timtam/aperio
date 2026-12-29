@@ -117,6 +117,10 @@ export const deleteCalendar = (id: string) =>
 
 // ── Events ─────────────────────────────────────────────────────────────────
 
+/** What calendars show between two moments, laid out day by day. */
+export const calendarWindow = (request: HostCalls['calendar_window']['arguments']) =>
+  hostCall('calendar_window', request);
+
 export type EventRange = HostCalls['get_events']['arguments'];
 export const getEvents = (request: EventRange) => hostCall('get_events', request);
 

@@ -10,27 +10,22 @@ import { useDeferredLoading } from '../../hooks/useDeferredLoading';
 import { useDateFormat } from '../../intl/dateFormat';
 import { labelsLookup, resolveEventColor } from '../../intl/eventColor';
 import {
+  type AgendaRow,
+  agendaRows,
   type CalendarWeek,
   calendarWeekLabel,
   calendarWeekName,
   calendarWeeks,
-  type CollapsedRow,
-  collapseEventGroups,
   eventInstanceKey,
-  expandToDayOccurrences,
   groupBadge,
-  localDateKey,
   pendingSuffix,
-  seriesIdOf,
   weekOpenings,
 } from '@aperio/shared';
-import { type DayOccurrence } from '../../intl/multiDay';
 import { useCalendarStore } from '../../state/calendarStoreContext';
+import { useCalendarView } from '../../state/useCalendarView';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useDialogState } from '../../state/dialogStateContext';
 import { useEventDeleteRequest } from '../../state/useEventDeleteRequest';
-import { useEvents } from '../../state/useEvents';
-import { useEventGroups } from '../../state/useEventGroups';
 import { useViewState } from '../../state/viewStateContext';
 import { visibleRange } from '../../state/viewMath';
 import { DayCheckInButton } from '../DayCheckInButton';
@@ -62,7 +57,7 @@ export function AgendaView() {
   const { duplicate, duplicateDialog } = useDuplicateEvent();
 
   const range = useMemo(() => visibleRange('agenda', anchor), [anchor]);
-  const { events: allEvents, calendarById, loading } = useEvents(range);
+  const { view, calendarById, loading } = useCalendarView(range);
   const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest();
   const { openForEvent: openEventMenu } = useChipContextMenu({
     requestDelete,
@@ -70,51 +65,7 @@ export function AgendaView() {
   const { colorLabels } = useCalendarStore();
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
 
-  // The range as well as the events: with both in hand the hook can also
-  // repair members whose provider id changed, and group a videoconference
-  // meeting with the appointment it belongs to (DESIGN-event-groups.md). It
-  // hands back the rows to show — without the meetings whose appointment is
-  // in view and not grouped with them.
-  const { groups, events } = useEventGroups(allEvents, range);
-
-  // Expand multi-day all-day events into one renderable row per
-  // covered day. A 14-day vacation becomes 14 rows, each carrying
-  // "Tag 3 von 14" position info; keyboard focus / Enter / Delete
-  // operate on the underlying event via `occurrences[activeIndex].ev`.
-  const allOccurrences = useMemo(
-    () => expandToDayOccurrences(events, range),
-    [events, range],
-  );
-  /**
-   * One row per appointment instead of one per copy — folded PER DAY, which
-   * is the contract `collapseEventGroups` documents: a recurring appointment
-   * renders a row per day, so judged across the whole agenda its own days
-   * would look exactly like copies that disagree.
-   */
-  const { occurrences, groupRows } = useMemo(() => {
-    const byDay = new Map<string, DayOccurrence[]>();
-    for (const occ of allOccurrences) {
-      const key = localDateKey(occ.day);
-      byDay.set(key, [...(byDay.get(key) ?? []), occ]);
-    }
-    const kept: DayOccurrence[] = [];
-    const rows = new Map<string, CollapsedRow<CalendarEvent>>();
-    for (const [dayKey, dayOccurrences] of byDay) {
-      const folded = collapseEventGroups(
-        dayOccurrences.map((o) => o.ev),
-        groups,
-        seriesIdOf,
-      );
-      const survivors = new Set(folded.map((row) => eventInstanceKey(row.event)));
-      for (const row of folded) {
-        rows.set(`${eventInstanceKey(row.event)}@${dayKey}`, row);
-      }
-      for (const occ of dayOccurrences) {
-        if (survivors.has(eventInstanceKey(occ.ev))) kept.push(occ);
-      }
-    }
-    return { occurrences: kept, groupRows: rows };
-  }, [allOccurrences, groups]);
+  const occurrences = useMemo(() => agendaRows(view), [view]);
 
   const [focusIndex, setFocusIndex] = useState(0);
 
@@ -147,14 +98,14 @@ export function AgendaView() {
   const occurrenceWeeks = useMemo(
     () =>
       calendarWeeks(
-        occurrences.map((occ) => localDateKey(occ.day)),
+        occurrences.map((occ) => occ.dayKey),
         weekStartsOn,
       ).map((answer) => answer.week),
     [occurrences, weekStartsOn],
   );
   const weekLabelOnDay = useMemo(() => {
     if (!weekNumbers) return new Map<string, string>();
-    const dayKeys = [...new Set(occurrences.map((occ) => localDateKey(occ.day)))];
+    const dayKeys = [...new Set(occurrences.map((occ) => occ.dayKey))];
     return new Map(
       weekOpenings(dayKeys, weekStartsOn).map((answer) => [
         answer.day,
@@ -170,7 +121,7 @@ export function AgendaView() {
   const focusedOccurrence = occurrences[activeIndex];
   const [entryStep, dropEntryStep] = useDayStepCue(
     focusedOccurrence
-      ? `${eventInstanceKey(focusedOccurrence.ev)}@${localDateKey(focusedOccurrence.day)}`
+      ? `${eventInstanceKey(focusedOccurrence.row.event)}@${focusedOccurrence.dayKey}`
       : '',
     occurrenceWeeks[activeIndex]?.firstDay ?? '',
     listRef.current?.contains(document.activeElement) ?? false,
@@ -187,7 +138,7 @@ export function AgendaView() {
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      const ev = occurrences[activeIndex]?.ev;
+      const ev = occurrences[activeIndex]?.row.event;
       if (e.ctrlKey || e.metaKey) {
         if (e.key.toLowerCase() === 'd' && !e.shiftKey && !e.altKey) {
           e.preventDefault();
@@ -300,7 +251,7 @@ export function AgendaView() {
         // the anchor, and the K key says the week of this day.
         data-active-day={
           occurrences[activeIndex]
-            ? localDateKey(occurrences[activeIndex].day)
+            ? occurrences[activeIndex].dayKey
             : undefined
         }
         onKeyDown={handleKeyDown}
@@ -318,7 +269,6 @@ export function AgendaView() {
           </li>
         ) : (
           renderOccurrences(occurrences, activeIndex, {
-            groupRows,
             calendarById,
             labelById,
             fmt,
@@ -345,9 +295,6 @@ export function AgendaView() {
 }
 
 interface RenderContext {
-  /** The folded rows, keyed `<eventInstanceKey>@<dayKey>` — what each row
-   *  stands for, when it stands for more than itself. */
-  groupRows: Map<string, CollapsedRow<CalendarEvent>>;
   calendarById: Parameters<typeof resolveEventColor>[1];
   labelById: Parameters<typeof resolveEventColor>[2];
   fmt: ReturnType<typeof useDateFormat>;
@@ -365,7 +312,7 @@ interface RenderContext {
 }
 
 function renderOccurrences(
-  occurrences: DayOccurrence[],
+  occurrences: AgendaRow[],
   focusIndex: number,
   ctx: RenderContext,
 ): JSX.Element[] {
@@ -373,8 +320,8 @@ function renderOccurrences(
   let lastDayKey: string | null = null;
 
   occurrences.forEach((occ, i) => {
-    const { ev, day, span } = occ;
-    const dayKey = localDateKey(day);
+    const { dayKey, day, row } = occ;
+    const { event: ev, dayOfEvent: span } = row;
 
     // Visual-only day separator. aria-hidden so the screen reader
     // never reads it; the date is encoded into each option's aria-label.
@@ -409,26 +356,25 @@ function renderOccurrences(
     // What this row stands for, if it stands for more than itself. The count
     // comes from the group, so a copy in a switched-off calendar is counted
     // too — that is what makes it match what the user knows they keep.
-    const groupRow = ctx.groupRows.get(`${eventInstanceKey(ev)}@${dayKey}`);
-    const groupSuffix = groupRow?.group
-      ? groupRow.diverged
+    const groupSuffix = row.group
+      ? row.diverged
         ? ctx.t('views.eventGroupDivergedSuffix', {
-            count: groupRow.otherMembers,
+            count: row.otherMembers,
           })
         : ctx.t('views.eventGroupSuffix', {
-            count: groupRow.otherMembers,
-            calendars: groupRow.calendarIds
+            count: row.otherMembers,
+            calendars: row.calendarIds
               .map((id) => ctx.calendarById.get(id)?.name ?? id)
               .join(', '),
           })
       : '';
-    const badge = groupRow ? groupBadge(groupRow) : null;
+    const badge = groupBadge(row);
     const aria =
       (span
         ? ariaBase +
           ctx.t('views.multiDaySuffix', {
-            day: span.dayIndex,
-            total: span.totalDays,
+            day: span.day,
+            total: span.of,
           })
         : ariaBase) +
       groupSuffix +
@@ -476,8 +422,8 @@ function renderOccurrences(
             <span className="agenda-list__span">
               {' '}
               {ctx.t('views.multiDayCompact', {
-                day: span.dayIndex,
-                total: span.totalDays,
+                day: span.day,
+                total: span.of,
               })}
             </span>
           )}
@@ -487,7 +433,7 @@ function renderOccurrences(
             <span
               className={
                 'agenda-list__group' +
-                (groupRow?.diverged ? ' agenda-list__group--diverged' : '')
+                (row.diverged ? ' agenda-list__group--diverged' : '')
               }
               aria-hidden="true"
             >

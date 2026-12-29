@@ -69,6 +69,10 @@ export const deleteCalendar = async (id: string): Promise<void> => {
 
 // ── Events ───────────────────────────────────────────────────────────────────
 
+/** What calendars show between two moments, laid out day by day. */
+export const calendarWindow = (request: HostCalls['calendar_window']['arguments']) =>
+  hostCall('calendar_window', request);
+
 export const getEvents = async (
   request: HostCalls['get_events']['arguments'],
 ): Promise<CalendarEvent[]> =>

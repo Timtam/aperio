@@ -48,7 +48,6 @@ const EVENTS = [
   meeting('d', 'Ausblick', 18, 15),
 ];
 const CALENDAR_BY_ID = new Map([[CALENDAR.id, CALENDAR]]);
-const GROUPS: unknown[] = [];
 const STORE = {
   calendars: [CALENDAR],
   colorLabels: [],
@@ -78,12 +77,13 @@ vi.mock('../../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE 
 vi.mock('../../state/dialogStateContext', () => ({ useDialogState: () => DIALOG_STATE }));
 /** What the calendar holds now; a test swaps in another stable array. */
 const SHOWN = { events: EVENTS };
-vi.mock('../../state/useEvents', () => ({
-  useEvents: () => ({ events: SHOWN.events, calendarById: CALENDAR_BY_ID, loading: false }),
-}));
-vi.mock('../../state/useEventGroups', () => ({
-  useEventGroups: (events: CalendarEvent[]) => ({ groups: GROUPS, events }),
-}));
+vi.mock('../../state/useCalendarView', async () => {
+  const { showing } = await import('../../testing/calendarWindow');
+  return {
+    useCalendarView: () =>
+      showing({ events: SHOWN.events, calendarById: CALENDAR_BY_ID, loading: false }),
+  };
+});
 vi.mock('../../state/useChipContextMenu', () => ({ useChipContextMenu: () => MENU }));
 vi.mock('../../a11y/announcerContext', () => ({ useAnnouncer: () => announce }));
 vi.mock('../DayCheckInButton', () => ({ DayCheckInButton: () => null }));

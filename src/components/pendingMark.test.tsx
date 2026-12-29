@@ -50,10 +50,10 @@ vi.mock('../api/client', async (importOriginal) => ({
   getDayLog: () => Promise.resolve(null),
 }));
 vi.mock('../state/viewStateContext', () => ({ useViewState: () => h.view }));
-vi.mock('../state/useEvents', () => ({ useEvents: () => h.events }));
-vi.mock('../state/useEventGroups', () => ({
-  useEventGroups: (events: unknown[]) => ({ groups: [], events }),
-}));
+vi.mock('../state/useCalendarView', async () => {
+  const { showing } = await import('../testing/calendarWindow');
+  return { useCalendarView: () => showing(h.events) };
+});
 vi.mock('../state/useTasks', () => ({ useTasks: () => h.tasks }));
 vi.mock('../state/taskCascadeContext', () => ({
   useTaskCascadeEnabled: () => ({

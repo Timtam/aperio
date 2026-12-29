@@ -10,27 +10,16 @@ import {
   View,
 } from 'react-native';
 
-import type {
-  CollapsedRow,
-  ColorLabel,
-  DayOccurrence,
-  EventGroup,
-  MultiDayInfo,
-} from '@aperio/shared';
+import type { AgendaRow, CalendarView, ColorLabel } from '@aperio/shared';
 import {
-  collapseEventGroups,
+  agendaRows,
+  calendarView,
+  EMPTY_VIEW,
   groupBadge,
-  eventGroupMemberKey,
   eventInstanceKey,
-  expandAll,
-  findMeetingLinkPairs,
-  expandToDayOccurrences,
-  indexEventGroups,
-  localDateKey,
-  memberFromEvent,
+  localTimeZone,
   pendingSuffix,
-  seriesIdOf,
-  withoutDuplicateMeetings,
+  rowTimes,
   calendarWeekLabel,
   calendarWeekName,
   weekOpenings,
@@ -39,15 +28,10 @@ import {
 import {
   Calendar,
   CalendarEvent,
-  getEvents,
+  calendarWindow,
   listCalendars,
 } from '../api/calendar';
 import { listColorLabels } from '../api/colorLabels';
-import {
-  eventGroupsForEvents,
-  groupEvents,
-  groupSuggestionDeclines,
-} from '../api/eventGroups';
 import { ActionsMenu, type MenuAction } from '../components/ActionsMenu';
 import { CalendarActions } from '../components/CalendarActions';
 import { useNewEventOnDay } from '../components/useNewEventOnDay';
@@ -76,11 +60,9 @@ import { useThemedStyles, type ThemeColors } from '../theme';
 import { chrome } from '../theme/uiScale';
 
 // Accessible Agenda view — a flat ~30-day-forward list of events grouped by
-// day, the screen-reader-natural sibling of the day view (EventsScreen). Same
-// engine pipeline (listCalendars + palette + getEvents per calendar + expandAll
-// recurrence), then expandToDayOccurrences spreads multi-day all-day events
-// into one row per covered day (shared with desktop). Each day gets an
-// accessible header row; the full day is also folded into every event row's
+// day, the screen-reader-natural sibling of the day view (EventsScreen). The
+// core lays out the days (`calendar_window`), `agendaRows` makes the list of them
+// (shared with desktop). Each day gets an accessible header row; the full day is also folded into every event row's
 // label so a row read in isolation still announces its date.
 
 const AGENDA_DAYS = 30;
@@ -117,12 +99,9 @@ export default function AgendaScreen({
     const seed = route.params?.anchor ? new Date(route.params.anchor) : new Date();
     return localMidnight(Number.isNaN(seed.getTime()) ? new Date() : seed);
   });
-  const [eventGroups, setEventGroups] = useState<EventGroup[]>([]);
-  // Pairs this mount has already tried to group automatically — see `load`.
-  const linkAttempted = useRef(new Set<string>());
   const [calendars, setCalendars] = useState<Calendar[]>([]);
   const [colorLabels, setColorLabels] = useState<ColorLabel[]>([]);
-  const [occurrences, setOccurrences] = useState<DayOccurrence<CalendarEvent>[]>([]);
+  const [view, setView] = useState<CalendarView>(EMPTY_VIEW);
   const [loading, setLoading] = useState(true);
   // "Loading …" only when the wait is long enough to notice (desktop parity).
   const showLoading = useDeferredLoading(loading);
@@ -191,11 +170,12 @@ export default function AgendaScreen({
     [i18n.language],
   );
   const timeLabel = useCallback(
-    (ev: CalendarEvent): string => {
-      if (ev.all_day) return t('views.allDay');
-      const fmt = (iso: string) =>
-        new Date(iso).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' });
-      return `${fmt(ev.start)}–${fmt(ev.end)}`;
+    ({ dayKey, row }: AgendaRow): string => {
+      if (row.event.all_day) return t('views.allDay');
+      const { start, end } = rowTimes(row, dayKey, (at) =>
+        at.toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' }),
+      );
+      return `${start}–${end}`;
     },
     [i18n.language, t],
   );
@@ -210,82 +190,18 @@ export default function AgendaScreen({
         listCalendars(),
         listColorLabels().catch(() => [] as ColorLabel[]),
       ]);
-      const startIso = range.start.toISOString();
-      const endIso = range.end.toISOString();
-      const perCalendar = await Promise.all(
-        cals.map((c) =>
-          getEvents({ calendar_id: c.id, start: startIso, end: endIso }).catch(() => []),
-        ),
-      );
+      const shown = await calendarWindow({
+        calendar_ids: cals.filter((c) => !hidden.has(c.id)).map((c) => c.id),
+        start: range.start.toISOString(),
+        end: range.end.toISOString(),
+        device: localTimeZone(),
+      });
       // A newer load superseded this one — drop these stale results so a slow
       // older window can't overwrite the fresh one.
       if (reqToken.current !== token) return;
       setCalendars(cals);
       setColorLabels(labels);
-      // Expand recurring series across the whole window first, then spread
-      // multi-day all-day events into one occurrence per covered day.
-      const expanded = expandAll(perCalendar.flat(), { start: range.start, end: range.end });
-      // Drop events from calendars the user hid (the Calendars-screen toggles).
-      const visible = expanded.filter((e) => !hidden.has(e.calendar_id));
-      setOccurrences(expandToDayOccurrences(visible, range));
-      // Which of these Aperio has been told mean the same appointment. One
-      // query per window; whole groups come back, so a copy in a switched-off
-      // calendar still counts toward what a folded row says. A failure means
-      // no folding this round — what the app did before groups existed.
-      const refs = visible.map((ev) => ({
-        calendar_id: ev.calendar_id,
-        event_id: seriesIdOf(ev),
-      }));
-      eventGroupsForEvents(refs)
-        .then(async (found) => {
-          if (reqToken.current !== token) return;
-          // Members whose provider id changed were already repaired when
-          // these events were fetched — the host anchors group membership
-          // beside the colour and meeting bindings, so `found` already names
-          // the ids the events carry now.
-          let fresh = found;
-          // Group a videoconference meeting with the appointment it belongs
-          // to. Unlike the repairs above this WRITES a group, and it syncs —
-          // it is a statement about what an appointment is. It rests on the
-          // join URL, an identity the provider issued, which is why it may
-          // happen unasked while a name-and-time resemblance may not.
-          const declines = await groupSuggestionDeclines().catch(() => null);
-          if (reqToken.current !== token) return;
-          if (declines != null) {
-            const pairs = findMeetingLinkPairs(
-              visible,
-              fresh,
-              declines,
-              seriesIdOf,
-            ).filter((pair) => {
-              // Once per pair per mount: a pair that cannot be grouped must be
-              // tried once and then left alone.
-              const key = `${eventGroupMemberKey(pair.meeting.calendar_id, seriesIdOf(pair.meeting))}\n${eventGroupMemberKey(pair.event.calendar_id, seriesIdOf(pair.event))}`;
-              if (linkAttempted.current.has(key)) return false;
-              linkAttempted.current.add(key);
-              return true;
-            });
-            let grouped = false;
-            for (const pair of pairs) {
-              try {
-                await groupEvents([
-                  memberFromEvent({ ...pair.meeting, id: seriesIdOf(pair.meeting) }),
-                  memberFromEvent({ ...pair.event, id: seriesIdOf(pair.event) }),
-                ]);
-                grouped = true;
-              } catch {
-                // Refused or not written; the day looks as it did and this
-                // pair is not asked about again.
-              }
-            }
-            if (reqToken.current !== token) return;
-            if (grouped) fresh = await eventGroupsForEvents(refs).catch(() => fresh);
-          }
-          if (reqToken.current === token) setEventGroups(fresh);
-        })
-        .catch(() => {
-          if (reqToken.current === token) setEventGroups([]);
-        });
+      setView(calendarView(shown));
       hasLoadedRef.current = true;
     } catch (err) {
       if (reqToken.current !== token) return;
@@ -314,53 +230,14 @@ export default function AgendaScreen({
   // root observer already announced it politely; this just re-reads the window).
   useCacheReload('calendar', load);
 
-  // Per-day event counts for the accessible day-header labels.
-  /**
-   * One row per appointment instead of one per copy, folded PER DAY — the
-   * contract `collapseEventGroups` documents, because a recurring appointment
-   * renders a row per day and across a whole agenda its own days would look
-   * exactly like copies that disagree.
-   */
-  const { visibleOccurrences, groupRows } = useMemo(() => {
-    const byDay = new Map<string, DayOccurrence<CalendarEvent>[]>();
-    for (const occ of occurrences) {
-      const key = localDateKey(occ.day);
-      byDay.set(key, [...(byDay.get(key) ?? []), occ]);
-    }
-    const kept: DayOccurrence<CalendarEvent>[] = [];
-    const rows = new Map<string, CollapsedRow<CalendarEvent>>();
-    const byMember = indexEventGroups(eventGroups);
-    for (const [dayKey, dayOccurrences] of byDay) {
-      // A videoconference meeting whose appointment is in view and NOT grouped
-      // with it is a duplicate and stays hidden. A grouped one is left here —
-      // folding hides it while counting it, and stops hiding it the moment the
-      // two disagree about when the appointment is (DESIGN-event-groups.md,
-      // Stufe 4).
-      const shown = withoutDuplicateMeetings(
-        dayOccurrences.map((o) => o.ev),
-        (ev) => byMember.has(eventGroupMemberKey(ev.calendar_id, seriesIdOf(ev))),
-      );
-      const folded = collapseEventGroups(shown, eventGroups, seriesIdOf);
-      const survivors = new Set(folded.map((row) => eventInstanceKey(row.event)));
-      for (const row of folded) {
-        if (row.group) rows.set(`${eventInstanceKey(row.event)}@${dayKey}`, row);
-      }
-      for (const occ of dayOccurrences) {
-        if (survivors.has(eventInstanceKey(occ.ev))) kept.push(occ);
-      }
-    }
-    return { visibleOccurrences: kept, groupRows: rows };
-  }, [occurrences, eventGroups]);
+  const entries = useMemo(() => agendaRows(view), [view]);
 
+  // Per-day event counts for the accessible day-header labels.
   const dayCounts = useMemo(() => {
     const counts = new Map<string, number>();
-
-    for (const occ of visibleOccurrences) {
-      const k = localDateKey(occ.day);
-      counts.set(k, (counts.get(k) ?? 0) + 1);
-    }
+    for (const { dayKey } of entries) counts.set(dayKey, (counts.get(dayKey) ?? 0) + 1);
     return counts;
-  }, [visibleOccurrences]);
+  }, [entries]);
 
   // The synced week prefs, from the values the app read at launch, re-read
   // whenever the screen regains focus (Settings, another device).
@@ -517,26 +394,27 @@ export default function AgendaScreen({
   const duplicateEvent = useDuplicateEvent(calendars, after);
 
   const rowLabel = useCallback(
-    (ev: CalendarEvent, day: Date, span: MultiDayInfo | null): string => {
+    (entry: AgendaRow): string => {
+      const { day, row } = entry;
+      const { event: ev, dayOfEvent } = row;
       let label = t('views.agenda.eventLabel', {
         day: fmtFullDate(day),
         title: ev.title,
-        time: timeLabel(ev),
+        time: timeLabel(entry),
         calendar: calendarsById.get(ev.calendar_id)?.name ?? '—',
       });
-      if (span) {
-        label += t('views.multiDaySuffix', { day: span.dayIndex, total: span.totalDays });
+      if (dayOfEvent) {
+        label += t('views.multiDaySuffix', { day: dayOfEvent.day, total: dayOfEvent.of });
       }
       // What this row stands for, if it stands for more than itself. The count
       // comes from the group, so a copy in a switched-off calendar is counted
       // too — that is what makes it match what the user knows they keep.
-      const groupRow = groupRows.get(`${eventInstanceKey(ev)}@${localDateKey(day)}`);
-      if (groupRow?.group) {
-        label += groupRow.diverged
-          ? t('views.eventGroupDivergedSuffix', { count: groupRow.otherMembers })
+      if (row.group) {
+        label += row.diverged
+          ? t('views.eventGroupDivergedSuffix', { count: row.otherMembers })
           : t('views.eventGroupSuffix', {
-              count: groupRow.otherMembers,
-              calendars: groupRow.calendarIds
+              count: row.otherMembers,
+              calendars: row.calendarIds
                 .map((id) => calendarsById.get(id)?.name ?? id)
                 .join(', '),
             });
@@ -550,7 +428,7 @@ export default function AgendaScreen({
       }
       return label + pendingSuffix(t, ev);
     },
-    [calendarsById, fmtFullDate, groupRows, labelsById, t, timeLabel],
+    [calendarsById, fmtFullDate, labelsById, t, timeLabel],
   );
 
   return (
@@ -641,7 +519,7 @@ export default function AgendaScreen({
             {t('views.loading')}
           </Text>
         ) : null
-      ) : visibleOccurrences.length === 0 ? (
+      ) : entries.length === 0 ? (
         <Text style={styles.muted}>{t('views.agenda.empty')}</Text>
       ) : (
         <ScrollView
@@ -656,8 +534,8 @@ export default function AgendaScreen({
           {(() => {
             let prevKey: string | null = null;
             const rows: ReactNode[] = [];
-            for (const occ of visibleOccurrences) {
-              const key = localDateKey(occ.day);
+            for (const entry of entries) {
+              const key = entry.dayKey;
               if (key !== prevKey) {
                 prevKey = key;
                 // Day-anchored create lives on the HEADER (SR custom action +
@@ -672,11 +550,10 @@ export default function AgendaScreen({
                     ? [{ name: 'newTask', label: t('toolbar.newTask') }]
                     : []),
                 ];
-                const dayKey = key;
-                const headerTitle = fmtFullDate(occ.day);
+                const headerTitle = fmtFullDate(entry.day);
                 const runHeaderAction = (name: string) => {
-                  if (name === 'newEvent') addEventOnDay(dayKey);
-                  if (name === 'newTask') addTaskOnDay(dayKey);
+                  if (name === 'newEvent') addEventOnDay(key);
+                  if (name === 'newTask') addTaskOnDay(key);
                 };
                 // Hosted in a Pressable (not a bare Text) — the device-proven
                 // accessibilityActions pattern; role="header" keeps the
@@ -689,7 +566,7 @@ export default function AgendaScreen({
                     accessibilityLabel={t(
                       headerWeeks.has(key) ? 'views.agenda.dayLabelWeek' : 'views.agenda.dayLabel',
                       {
-                        day: fmtFullDate(occ.day),
+                        day: headerTitle,
                         week: headerWeeks.get(key)?.name,
                         count: dayCounts.get(key) ?? 0,
                       },
@@ -708,13 +585,13 @@ export default function AgendaScreen({
                     }
                   >
                     <Text style={styles.dayHeader} importantForAccessibility="no">
-                      {fmtFullDate(occ.day)}
+                      {headerTitle}
                       {headerWeeks.has(key) ? ` · ${headerWeeks.get(key)?.label}` : ''}
                     </Text>
                   </Pressable>,
                 );
               }
-              rows.push(renderRow(occ, key));
+              rows.push(renderRow(entry));
             }
             return rows;
           })()}
@@ -733,8 +610,9 @@ export default function AgendaScreen({
     </MagicTapView>
   );
 
-  function renderRow(occ: DayOccurrence<CalendarEvent>, dayKey: string) {
-    const ev = occ.ev;
+  function renderRow(entry: AgendaRow) {
+    const { dayKey, row } = entry;
+    const { event: ev, dayOfEvent } = row;
     const rowKey = `${eventInstanceKey(ev)}@${dayKey}`;
     const hex = resolveEventColor(ev, calendarsById, labelsById).hex;
     // Sighted colour: tint the whole tile (replaces the colour dot) — matches
@@ -747,15 +625,14 @@ export default function AgendaScreen({
     const titleStyle = ev.cancelled
       ? [styles.eventTitle, styles.cancelledTitle]
       : styles.eventTitle;
-    const badge = occ.span
-      ? ` ${t('views.multiDayCompact', { day: occ.span.dayIndex, total: occ.span.totalDays })}`
+    const badge = dayOfEvent
+      ? ` ${t('views.multiDayCompact', { day: dayOfEvent.day, total: dayOfEvent.of })}`
       : '';
     // What this row stands for, for the EYE. The label already says it in
     // words, so the mark below is hidden from the reader — without it, folding
     // was audible and invisible, and a group that had drifted apart looked
     // like two unrelated rows.
-    const groupRow = groupRows.get(`${eventInstanceKey(ev)}@${localDateKey(occ.day)}`);
-    const group = groupRow ? groupBadge(groupRow) : null;
+    const group = groupBadge(row);
     // A read-only calendar's row opens the appointment to be read (Toni,
     // 2026-11-23: a tap did nothing at all), and keeps the join affordance
     // when the event carries a meeting. Everything else about the row stays
@@ -774,7 +651,7 @@ export default function AgendaScreen({
           // group is read, added to and taken apart — so the entry says which of
           // the two it does. The groups are already in hand for the folding, so
           // this costs no lookup.
-          label: t(groupRow?.group ? 'chipMenu.manageGroup' : 'chipMenu.groupWith'),
+          label: t(row.group ? 'chipMenu.manageGroup' : 'chipMenu.groupWith'),
         },
       ];
       const runReadOnlyAction = (name: string) => {
@@ -788,7 +665,7 @@ export default function AgendaScreen({
           key={rowKey}
           accessible
           accessibilityRole="button"
-          accessibilityLabel={rowLabel(ev, occ.day, occ.span)}
+          accessibilityLabel={rowLabel(entry)}
           accessibilityHint={t('mobile.viewEventHint')}
           accessibilityActions={readOnlyActions}
           onAccessibilityAction={(e) => runReadOnlyAction(e.nativeEvent.actionName)}
@@ -813,7 +690,7 @@ export default function AgendaScreen({
               {group != null && (
                 <Text
                   style={
-                    groupRow?.diverged ? styles.groupBadgeDiverged : styles.groupBadge
+                    row.diverged ? styles.groupBadgeDiverged : styles.groupBadge
                   }
                   importantForAccessibility="no"
                 >
@@ -822,7 +699,7 @@ export default function AgendaScreen({
               )}
             </Text>
             <Text style={styles.eventTime} importantForAccessibility="no">
-              {timeLabel(ev)}
+              {timeLabel(entry)}
             </Text>
           </Pressable>
         </View>
@@ -848,7 +725,7 @@ export default function AgendaScreen({
       // the read-only list above.
       {
         name: 'group',
-        label: t(groupRow?.group ? 'chipMenu.manageGroup' : 'chipMenu.groupWith'),
+        label: t(row.group ? 'chipMenu.manageGroup' : 'chipMenu.groupWith'),
       },
       // A meeting invited by file is sent from here as from the desktop's
       // context menu (E11, stage 5).
@@ -871,7 +748,7 @@ export default function AgendaScreen({
         key={rowKey}
         accessible
         accessibilityRole="button"
-        accessibilityLabel={rowLabel(ev, occ.day, occ.span)}
+        accessibilityLabel={rowLabel(entry)}
         accessibilityHint={t('mobile.eventHint')}
         accessibilityActions={actions}
         onAccessibilityAction={(e) => runAction(e.nativeEvent.actionName)}
@@ -890,7 +767,7 @@ export default function AgendaScreen({
             {group != null && (
               <Text
                 style={
-                  groupRow?.diverged ? styles.groupBadgeDiverged : styles.groupBadge
+                  row.diverged ? styles.groupBadgeDiverged : styles.groupBadge
                 }
                 importantForAccessibility="no"
               >
@@ -899,7 +776,7 @@ export default function AgendaScreen({
             )}
           </Text>
           <Text style={styles.eventTime} importantForAccessibility="no">
-            {timeLabel(ev)}
+            {timeLabel(entry)}
           </Text>
         </Pressable>
       </View>

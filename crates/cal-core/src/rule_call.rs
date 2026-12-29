@@ -27,6 +27,8 @@ use crate::attendee_notice::{
 };
 use crate::conferencing::{ConferenceLink, ConferenceSourcesInput};
 use crate::day_start::{self, DayStartListSettings};
+#[cfg(feature = "zones")]
+use crate::event_days::EventDays;
 use crate::event_group_fold::FoldInput;
 #[cfg(feature = "zones")]
 use crate::expansion::{GivenRow, GivenSeries};
@@ -37,7 +39,6 @@ use crate::failure_words::{
 };
 use crate::group_carry::{CarryRowInput, PlanCarryInput};
 use crate::group_suggestion::{MateInput, SuggestionInput};
-use crate::meeting_link_grouping::MeetingLinkInput;
 use crate::message::Message;
 use crate::operation::{mail_before, OperationKind};
 use crate::rule_before::{rule_before, RuleFacts};
@@ -184,9 +185,6 @@ rules! {
     /// The position of the row that most looks like a copy of the anchor.
     suggest_group_mate(input: MateInput) -> Option<usize> =
         Ok(suggest_group_mate(&input.anchor, &input.candidates));
-    /// The meetings and appointments that should become groups, as positions.
-    find_meeting_link_pairs(input: MeetingLinkInput) -> Vec<MeetingLinkPair> =
-        Ok(find_meeting_link_pairs(&input.events, &input.groups, &input.declines));
     /// The positions that survive the filter for meetings listed twice.
     without_duplicate_meetings(events: Vec<MeetingFilterEvent>) -> Vec<usize> =
         Ok(without_duplicate_meetings(&events));
@@ -411,6 +409,14 @@ rules! {
         let rows: Vec<_> = rows.iter().map(GivenRow::read).collect();
         Ok(expand(&rows, device_zone(device.as_deref()), from, to))
     };
+    /// The first and the last day an event covers.
+    #[cfg(feature = "zones")]
+    event_days(
+        start: DateTime<Utc>,
+        end: DateTime<Utc>,
+        all_day: bool,
+        device: Option<String>,
+    ) -> EventDays = Ok(EventDays::of(start, end, all_day, device_zone(device.as_deref())));
     /// How many occurrences a series' rule has, one more than `limit` at most;
     /// `null` for a rule that cannot be read.
     #[cfg(feature = "zones")]

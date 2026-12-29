@@ -55,12 +55,13 @@ vi.mock('@tauri-apps/api/event', () => ({
   emit: () => Promise.resolve(),
 }));
 vi.mock('../../state/viewStateContext', () => ({ useViewState: () => h.viewState }));
-vi.mock('../../state/useEvents', () => ({
-  useEvents: () => ({ events: [], calendarById: new Map(), loading: false }),
-}));
-vi.mock('../../state/useEventGroups', () => ({
-  useEventGroups: (events: unknown[]) => ({ groups: [], events }),
-}));
+vi.mock('../../state/useCalendarView', async () => {
+  const { showing } = await import('../../testing/calendarWindow');
+  return {
+    useCalendarView: () =>
+      showing({ events: [], calendarById: new Map(), loading: false }),
+  };
+});
 vi.mock('../../state/useTasks', () => ({ useTasks: () => h.tasks }));
 vi.mock('../../state/taskCascadeContext', () => ({
   useTaskCascadeEnabled: () => ({

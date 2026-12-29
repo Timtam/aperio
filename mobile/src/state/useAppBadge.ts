@@ -3,14 +3,15 @@ import { AppState } from 'react-native';
 import { setBadgeCountAsync } from 'expo-notifications';
 
 import {
-  eventCoversDay,
-  expandAll,
+  calendarView,
   filterTasksOnDay,
+  localTimeZone,
+  rowsOn,
   todayIsoKey,
 } from '@aperio/shared';
 import type { Task } from '@aperio/shared';
 
-import { getEvents, listCalendars, type CalendarEvent } from '../api/calendar';
+import { calendarWindow, listCalendars } from '../api/calendar';
 import { getTasks, listTaskLists } from '../api/client';
 import { currentUsersForLists } from './currentUser';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
@@ -27,8 +28,8 @@ import { useTaskStore } from './taskStoreContext';
 //   - tasks: filterTasksOnDay (scheduled_date OR deadline_date == today),
 //     excluding subtasks, cancelled, and completed — across ALL lists, not just
 //     the selected ones (the badge is a whole-app signal).
-//   - events: today's occurrences (recurrence expanded via expandAll) that are
-//     all-day OR haven't ended yet ("running or upcoming"), across ALL calendars.
+//   - events: today's rows of the core's calendar window that are all-day OR
+//     haven't ended yet ("running or upcoming"), across ALL calendars.
 // All date maths is LOCAL wall-clock (todayIsoKey / local-midnight Date), never a
 // toISOString().slice that would shift the day across the UTC boundary.
 //
@@ -54,40 +55,26 @@ async function countTodayTasks(today: string): Promise<number> {
 }
 
 /** Today's events that are all-day or still ahead (running or upcoming), across
- *  every calendar. Recurrence is expanded client-side (the backend returns the
- *  unexpanded master), so a daily series counts its today occurrence. */
+ *  every calendar. One that began yesterday counts until it ends, and an
+ *  appointment kept in several calendars counts once. */
 async function countTodayEvents(
+  today: string,
   dayStart: Date,
   dayEnd: Date,
   now: Date,
 ): Promise<number> {
   const cals = await listCalendars();
-  const start = dayStart.toISOString();
-  const end = dayEnd.toISOString();
-  const per = await Promise.all(
-    cals.map((c) =>
-      getEvents({ calendar_id: c.id, start, end }).catch(() => [] as CalendarEvent[]),
-    ),
-  );
-  const expanded = expandAll(per.flat(), { start: dayStart, end: dayEnd });
-  const nowMs = now.getTime();
-  // Distinct occurrence ids (expandAll yields unique `master@iso` ids); a single
-  // event belongs to one calendar so cross-calendar dups don't arise, but the
-  // Set guards against any accidental double-count.
-  const ids = new Set<string>();
-  for (const ev of expanded) {
-    // On today? eventCoversDay spreads BOTH all-day and timed events across
-    // every covered day — so a meeting that started at 23:00 yesterday and is
-    // still running at 00:30 today counts toward today (its tail covers today)
-    // until it ends, which is intended for a "what's on the plate today" badge.
-    // Same rule the Day view uses.
-    if (!eventCoversDay(ev, now)) continue;
-    // Timed events that already ended today drop out ("upcoming/running" only);
-    // all-day events have no intraday end, so they count all day.
-    if (!ev.all_day && new Date(ev.end).getTime() <= nowMs) continue;
-    ids.add(ev.id);
-  }
-  return ids.size;
+  const shown = await calendarWindow({
+    calendar_ids: cals.map((c) => c.id),
+    start: dayStart.toISOString(),
+    end: dayEnd.toISOString(),
+    device: localTimeZone(),
+  }).catch(() => null);
+  // The tasks count without the calendars.
+  if (shown === null) return 0;
+  return rowsOn(calendarView(shown), today).filter(
+    ({ event }) => event.all_day || Date.parse(event.end) > now.getTime(),
+  ).length;
 }
 
 async function computeBadgeCount(): Promise<number> {
@@ -97,7 +84,7 @@ async function computeBadgeCount(): Promise<number> {
   const dayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
   const [tasks, events] = await Promise.all([
     countTodayTasks(today),
-    countTodayEvents(dayStart, dayEnd, now),
+    countTodayEvents(today, dayStart, dayEnd, now),
   ]);
   return tasks + events;
 }

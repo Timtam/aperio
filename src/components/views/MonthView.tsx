@@ -20,9 +20,6 @@ import {
   assigneeSuffix,
   calendarWeekName,
   calendarWeeks,
-  type CollapsedRow,
-  collapseEventGroups,
-  daysCoveredKeys,
   effortSizeModifier,
   effortSuffix,
   eventInstanceKey,
@@ -30,11 +27,11 @@ import {
   groupBadge,
   lastingKey,
   localDateKey,
-  multiDayInfo,
   pendingSuffix,
   priorityMarker,
   prioritySuffix,
-  seriesIdOf,
+  rowOf,
+  rowsOn,
   statusI18nKey,
   statusMarker,
   subtaskParentSuffix,
@@ -48,7 +45,7 @@ import {
   resolveEventColor,
   resolveTaskColor,
 } from '../../intl/eventColor';
-import { buildAllDayBars, eventDayTimes } from '../../intl/multiDay';
+import { buildAllDayBars } from '../../intl/allDayBars';
 import {
   expandScheduledRecurringTasks,
   groupTasksByDay,
@@ -62,9 +59,8 @@ import { useDayLogSummaries } from '../../state/useDayLogSummaries';
 import { useCalendarStore } from '../../state/calendarStoreContext';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useDialogState } from '../../state/dialogStateContext';
+import { useCalendarView } from '../../state/useCalendarView';
 import { useEventDeleteRequest } from '../../state/useEventDeleteRequest';
-import { useEvents } from '../../state/useEvents';
-import { useEventGroups } from '../../state/useEventGroups';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTasks } from '../../state/useTasks';
 import { useTaskListShowCompleted } from '../../state/useTaskListShowCompleted';
@@ -73,6 +69,7 @@ import { useViewState } from '../../state/viewStateContext';
 import { visibleRange, type WeekStart } from '../../state/viewMath';
 import type { CalendarEvent, Task } from '../../api/types';
 import { BacklogRail } from '../BacklogRail';
+import { timesOn } from './clockAt';
 import { useEventDrop } from './useEventDrop';
 import { PendingGlyph } from '../PendingGlyph';
 import {
@@ -137,7 +134,7 @@ export function MonthView() {
     () => visibleRange('month', anchor, weekStartsOn),
     [anchor, weekStartsOn],
   );
-  const { events: allEvents, calendarById, loading } = useEvents(range);
+  const { view, calendarById, loading } = useCalendarView(range);
   const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest();
   const {
     openForEvent: openEventMenu,
@@ -176,60 +173,6 @@ export function MonthView() {
     [tasks],
   );
   useEffect(() => needSections(listIdsWithTasks), [listIdsWithTasks, needSections]);
-
-  // The range as well as the events: with both in hand the hook can also
-  // repair members whose provider id changed, and group a videoconference
-  // meeting with the appointment it belongs to (DESIGN-event-groups.md). It
-  // hands back the rows to show — without the meetings whose appointment is
-  // in view and not grouped with them.
-  const { groups, events } = useEventGroups(allEvents, range);
-  /**
-   * The month's events per day, with each group folded into ONE chip.
-   *
-   * Folded here rather than at render time, so a folded-away copy stops
-   * consuming a line in a cell that only shows the first few — the month is
-   * where four copies of one appointment most often push a real second
-   * appointment behind a "+3 more".
-   *
-   * Per day, as `collapseEventGroups` documents.
-   */
-  const { eventsByDay, groupRows } = useMemo(() => {
-    const raw = groupEventsByDay(events);
-    const folded = new Map<string, CalendarEvent[]>();
-    const rows = new Map<string, CollapsedRow<CalendarEvent>>();
-    for (const [dayKey, dayEvents] of raw) {
-      const collapsed = collapseEventGroups(dayEvents, groups, seriesIdOf);
-      folded.set(
-        dayKey,
-        collapsed.map((row) => row.event),
-      );
-      for (const row of collapsed) {
-        if (row.group) rows.set(`${eventInstanceKey(row.event)}@${dayKey}`, row);
-      }
-    }
-    return { eventsByDay: folded, groupRows: rows };
-  }, [events, groups]);
-
-  /**
-   * The events the all-day LANE may draw.
-   *
-   * The lane is where an all-day event actually appears — its chip inside the
-   * cell is clipped to a 1x1 rect — so drawing it from the unfolded list left
-   * one bar per copy above a listbox that had folded them into one row: the
-   * screen contradicted what it announced, and each bar was separately
-   * draggable, so moving the second one silently pulled the group apart.
-   *
-   * Filtered by what survived folding on ANY day rather than rebuilt per day,
-   * so a multi-day bar stays one bar instead of fragmenting where different
-   * days picked different representatives.
-   */
-  const laneEvents = useMemo(() => {
-    const kept = new Set<string>();
-    for (const dayEvents of eventsByDay.values()) {
-      for (const ev of dayEvents) kept.add(eventInstanceKey(ev));
-    }
-    return events.filter((ev) => kept.has(eventInstanceKey(ev)));
-  }, [events, eventsByDay]);
 
   // Expand recurring SCHEDULED tasks into one occurrence per planned day across
   // the visible month grid — so a task recurring every day/week shows on EVERY
@@ -284,7 +227,7 @@ export function MonthView() {
     );
     for (const cell of cells) {
       const key = keyOf(cell);
-      const dayEvents = eventsByDay.get(key) ?? [];
+      const dayEvents = rowsOn(view, key).map((row) => row.event);
       const toEventItem = (event: CalendarEvent): MonthDayItem => ({
         kind: 'event',
         id: event.id,
@@ -316,7 +259,7 @@ export function MonthView() {
     return map;
   }, [
     cells,
-    eventsByDay,
+    view,
     expandedTasks,
     shouldShowCompletedForList,
     meFor,
@@ -731,7 +674,7 @@ export function MonthView() {
           {Array.from({ length: rowCount }, (_, row) => {
             const rowStart = cells[row * 7];
             const rowCells = cells.slice(row * 7, row * 7 + 7);
-            const rowBars = buildAllDayBars(laneEvents, rowCells);
+            const rowBars = buildAllDayBars(view.allDay, rowCells);
             const laneRows = rowBars.reduce(
               (m, b) => Math.max(m, b.lane + 1),
               0,
@@ -1123,27 +1066,23 @@ export function MonthView() {
                           labelById,
                         );
                         const cal = calendarById.get(ev.calendar_id);
-                        const span = multiDayInfo(ev, day);
-                        // MonthView shows only the START time. For a TIMED event
-                        // that crosses midnight (`span` non-null) show this day's
-                        // CLAMPED start — so the next-day tail cell reads "00:00",
-                        // not the misleading absolute "23:00". Single-day timed
-                        // events keep the absolute start. All-day → "all day".
+                        const dayKey = keyOf(day);
+                        const row = rowOf(view, ev, dayKey);
+                        const span = row?.dayOfEvent;
+                        // The month shows only when it starts.
                         const time = ev.all_day
                           ? t('views.allDay')
-                          : span
-                            ? eventDayTimes(fmt, ev, day).startStr
-                            : fmt.format(new Date(ev.start), 'p');
+                          : (row && timesOn(row, dayKey, fmt).start);
                         // The continuation (tail) chip of a TIMED cross-midnight
                         // event must NOT be draggable: `moveEventToSlot` derives
                         // the move delta from the absolute START day, so dragging
                         // the day-N+1 chip would reschedule relative to day N —
-                        // wrong. The start-day chip (dayIndex 1) keeps a
+                        // wrong. The start-day chip (day 1) keeps a
                         // well-defined anchor and stays draggable. (Blind users
                         // use Move/Copy; this only fixes the mouse affordance.)
                         // All-day multi-day chips keep dragging unchanged.
                         const isTimedTail =
-                          !ev.all_day && span != null && span.dayIndex > 1;
+                          !ev.all_day && span != null && span.day > 1;
                         const ariaBase = t('views.week.eventLabel', {
                           title: ev.title,
                           time,
@@ -1152,28 +1091,25 @@ export function MonthView() {
                         // What this chip stands for, if it stands for more
                         // than itself. The count comes from the group, so a
                         // copy in a switched-off calendar is counted too.
-                        const groupRow = groupRows.get(
-                          `${eventInstanceKey(ev)}@${keyOf(day)}`,
-                        );
-                        const groupSuffix = groupRow?.group
-                          ? groupRow.diverged
+                        const groupSuffix = row?.group
+                          ? row.diverged
                             ? t('views.eventGroupDivergedSuffix', {
-                                count: groupRow.otherMembers,
+                                count: row.otherMembers,
                               })
                             : t('views.eventGroupSuffix', {
-                                count: groupRow.otherMembers,
-                                calendars: groupRow.calendarIds
+                                count: row.otherMembers,
+                                calendars: row.calendarIds
                                   .map((id) => calendarById.get(id)?.name ?? id)
                                   .join(', '),
                               })
                           : '';
-                        const badge = groupRow ? groupBadge(groupRow) : null;
+                        const badge = row ? groupBadge(row) : null;
                         const aria =
                           (span
                             ? ariaBase +
                               t('views.multiDaySuffix', {
-                                day: span.dayIndex,
-                                total: span.totalDays,
+                                day: span.day,
+                                total: span.of,
                               })
                             : ariaBase) +
                           groupSuffix +
@@ -1235,8 +1171,8 @@ export function MonthView() {
                               <span className="month-event__span">
                                 {' '}
                                 {t('views.multiDayCompact', {
-                                  day: span.dayIndex,
-                                  total: span.totalDays,
+                                  day: span.day,
+                                  total: span.of,
                                 })}
                               </span>
                             )}
@@ -1246,7 +1182,7 @@ export function MonthView() {
                               <span
                                 className={
                                   'month-event__group' +
-                                  (groupRow?.diverged
+                                  (row?.diverged
                                     ? ' month-event__group--diverged'
                                     : '')
                                 }
@@ -1303,20 +1239,4 @@ function buildMonthGrid(anchor: Date, weekStartsOn: WeekStart): Date[] {
 function keyOf(d: Date): string {
   // Local YYYY-MM-DD — see `localDateKey`.
   return localDateKey(d);
-}
-
-function groupEventsByDay(events: CalendarEvent[]): Map<string, CalendarEvent[]> {
-  const map = new Map<string, CalendarEvent[]>();
-  events.forEach((ev) => {
-    // Multi-day all-day events AND timed events that cross midnight appear in
-    // every cell they cover (via daysCoveredKeys) — a 23:00→01:00 meeting lands
-    // on both its start cell and the next. See WeekView.groupEventsByDay for the
-    // rationale.
-    daysCoveredKeys(ev).forEach((k) => {
-      const bucket = map.get(k);
-      if (bucket) bucket.push(ev);
-      else map.set(k, [ev]);
-    });
-  });
-  return map;
 }
