@@ -60,7 +60,7 @@ impl TaskChange {
             }
             Self::PutOnDay { day } => now.scheduled_date = Some(day),
             Self::PutOnTime { day, minute } => {
-                let minute = Some(minute).filter(|_| at.keeps_times);
+                let minute = at.keeps_times.then_some(minute);
                 now.scheduled_date = Some(day);
                 now.scheduled_time = minute.and_then(clock);
                 now.scheduled_end_time = minute.and_then(|minute| end_from(task, minute));
