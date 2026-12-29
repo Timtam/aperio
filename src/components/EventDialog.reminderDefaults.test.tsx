@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { DefaultReminder } from '@aperio/shared';
 import type { Calendar, CalendarEvent } from '../api/types';
@@ -133,7 +133,8 @@ vi.mock('../state/useTitleSuggestions', async () => {
 });
 
 afterEach(() => {
-  document.body.innerHTML = '';
+  // Unmounted, so that the settings it shows are forgotten with it.
+  cleanup();
   invokeMock.mockClear();
   privateRows.current = [];
   savedEvent.current = null;

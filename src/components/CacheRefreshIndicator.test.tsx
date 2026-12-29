@@ -4,12 +4,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { hostTold, type CacheRefreshStatus } from '@aperio/shared';
 
 import i18n from '../i18n';
+import { listOf } from '../testing/pendingChanges';
+import { words } from '../testing/removals';
 
 /** The button for the external data names what has not reached its provider yet and when it
  *  goes next, as the phone's does (E4). */
 
 const host = vi.hoisted(() => ({
-  changes: [] as unknown[],
+  pending: null as unknown,
   asked: 0,
   fails: false,
   announce: vi.fn(),
@@ -23,7 +25,7 @@ const IDLE = vi.hoisted(() => ({
 }));
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: async (cmd: string) => {
-    if (cmd === 'pending_changes') return { changes: [...host.changes], accounts: [] };
+    if (cmd === 'pending_changes') return host.pending;
     if (cmd === 'refresh_external_cache') {
       host.asked += 1;
       if (host.fails) throw new Error('no');
@@ -38,45 +40,35 @@ import { CacheRefreshIndicator } from './CacheRefreshIndicator';
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
 const NEVER = 'Externe Daten noch nicht aktualisiert';
+const NOTHING = { ...listOf(), status: [] };
 const refresh = (status: Partial<CacheRefreshStatus>) =>
   hostTold({ kind: 'cache_refresh', of: { ...IDLE, ...status } });
 const said = () => host.announce.mock.calls.map(([text]) => text as string);
 
 beforeEach(async () => {
-  Object.assign(host, { changes: [], asked: 0, fails: false });
+  Object.assign(host, { pending: NOTHING, asked: 0, fails: false });
   host.announce.mockClear();
   await i18n.changeLanguage('de');
 });
 
 describe('the button for the external data', () => {
-  it('says what waits, when it goes next, and what needs you', async () => {
+  it('says what waits, and shows how many of it need you', async () => {
     render(<CacheRefreshIndicator />);
     await settle();
     const button = screen.getByRole('button');
     expect(button).toHaveAccessibleName(NEVER);
     expect(button.textContent).toBe('⟳');
 
-    const at = new Date();
-    at.setHours(23, 58, 0, 0);
-    host.changes = [
-      { id: 'a', state: 'waiting', next_at_ms: at.getTime() + 60_000 * 60 * 48 },
-      { id: 'b', state: 'waiting', next_at_ms: at.getTime() },
-      { id: 'c', state: 'question', next_at_ms: null },
-      { id: 'd', state: 'refused', next_at_ms: null },
-      { id: 'e', state: 'landed', next_at_ms: null },
-    ];
+    const status = '2 Änderungen stehen aus, die nächste geht um 23:58 Uhr.';
+    host.pending = { ...listOf(), status: words(status), needs_you: 2 };
     act(() => hostTold({ kind: 'pending_changes' }));
     await settle();
-    const name = button.title;
-    expect(button).toHaveAccessibleName(name);
-    expect(name).toContain(`${NEVER}. 2 Änderungen stehen aus. `);
-    expect(name).toContain('23:58');
-    expect(name).toContain('1 Änderung wartet auf deine Entscheidung.');
-    expect(name).toContain('1 Änderung ist fehlgeschlagen.');
-    // Two need you, for whoever sees the button.
+    expect(button.title).toBe(`${NEVER}. ${status}`);
+    expect(button).toHaveAccessibleName(button.title);
+    // For whoever sees the button.
     expect(button.textContent?.trim()).toBe('⟳2');
 
-    host.changes = [];
+    host.pending = NOTHING;
     act(() => hostTold({ kind: 'pending_changes' }));
     await settle();
     expect(button).toHaveAccessibleName(NEVER);

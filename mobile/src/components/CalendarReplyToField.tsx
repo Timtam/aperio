@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, StyleSheet, Text, TextInput, View } from 'react-native';
 import { errorMessage, isMailAddress, replyAddressOffers, setForCalendar } from '@aperio/shared';
@@ -23,14 +23,16 @@ export function CalendarReplyToField({ calendarId }: { calendarId: string }) {
   const own = address?.own ?? null;
   const { value: settings } = useCalendarSettings(calendarId);
   const stored = settings?.reply_to ?? '';
-  const [value, setValue] = useState('');
+  // What was typed stays until it is stored.
+  const [typed, setTyped] = useState<string | null>(null);
+  const value = typed ?? stored;
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => setValue(stored), [stored]);
 
   const save = useCallback(
     async (raw: string) => {
       const next = raw.trim();
       if (next === stored) {
+        setTyped(null);
         setError(null);
         return;
       }
@@ -43,6 +45,7 @@ export function CalendarReplyToField({ calendarId }: { calendarId: string }) {
       setError(null);
       try {
         await sent(setForCalendar(calendarId, { set: 'reply_to', to: next || null }));
+        setTyped((now) => (now === raw ? null : now));
         AccessibilityInfo.announceForAccessibility(
           t('dialogs.settings.calendars.replyToSaved', {
             address: next || own || t('dialogs.settings.calendars.replyToAccount'),
@@ -73,7 +76,7 @@ export function CalendarReplyToField({ calendarId }: { calendarId: string }) {
   // leave after it.
   const accept = useCallback(
     (address: string) => {
-      setValue(address);
+      setTyped(address);
       void save(address);
     },
     [save],
@@ -87,7 +90,7 @@ export function CalendarReplyToField({ calendarId }: { calendarId: string }) {
       <TextInput
         style={styles.input}
         value={value}
-        onChangeText={setValue}
+        onChangeText={setTyped}
         // Return ends the editing too: one save, said once (review round 3,
         // finding 15).
         onEndEditing={() => void save(value)}

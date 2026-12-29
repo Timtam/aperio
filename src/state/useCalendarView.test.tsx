@@ -27,7 +27,10 @@ vi.mock('./dialogStateContext', () => ({
   useDialogState: () => ({ dataVersion: 0 }),
 }));
 vi.mock('./viewStateContext', () => ({
-  useViewState: () => ({ focusedCalendarId: null, storedShowCancelledEvents: stored.shown }),
+  useViewState: () => ({ focusedCalendarId: null }),
+}));
+vi.mock('./useSettings', () => ({
+  useStoredSettings: () => ({ showCancelledEvents: stored.shown }),
 }));
 
 import { windowOf } from '../testing/calendarWindow';

@@ -6,6 +6,7 @@ import {
   hostTold,
   installHost,
   setSectionColor,
+  type ColorLabel,
   type HostDoor,
   type ListedSections,
   type Section,
@@ -145,8 +146,8 @@ describe('the colours of sections', () => {
   it('are those of their labels, and follow them', async () => {
     holds('L1', section('a', { color_label: 'red' }), section('b'));
     const tasks = [taskIn('L1')];
-    const labels = (color: string) =>
-      new Map([['red', { id: 'red', name: 'Rot', color, position: 0, ad_hoc: false }]]) as never;
+    const labels = (hex: string) =>
+      new Map<string, ColorLabel>([['red', { id: 'red', name: 'Rot', hex, ad_hoc: false }]]);
     const { result, rerender } = renderHook(({ by }) => useSectionColors(tasks, by), {
       initialProps: { by: labels('#ff0000') },
     });

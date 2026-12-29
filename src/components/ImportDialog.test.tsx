@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { Calendar, FileImport, ImportedEvent } from '../api/types';
 import i18n from '../i18n';
 import { Facts, coreError } from '../testing/coreErrors';
+import { storedSettings } from '../testing/settings';
 
 const t = (key: string, values?: Record<string, unknown>) => i18n.t(key, values);
 
@@ -90,6 +91,7 @@ vi.mock('../state/currentUserEmail', () => ({
       : Promise.resolve(ownAddress.current[calendarId] ?? null),
 }));
 
+beforeEach(() => storedSettings());
 afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
@@ -464,6 +466,7 @@ describe('ImportDialog → several appointments', () => {
   });
 
   it('says there is no calendar to write to, and writes nothing', async () => {
+    await storedSettings({ showHiddenCalendarTargets: false });
     STORE.selectedCalendarIds = new Set();
     await open({ read: READ });
     expect(screen.queryByText(/„“/)).toBeNull();

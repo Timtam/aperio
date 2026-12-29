@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorMessage, isMailAddress, replyAddressOffers, setForCalendar } from '@aperio/shared';
 
@@ -21,13 +21,15 @@ export function CalendarReplyToField({ calendarId }: { calendarId: string }) {
   const own = address?.own ?? null;
   const { value: settings } = useCalendarSettings(calendarId);
   const stored = settings?.reply_to ?? '';
-  const [value, setValue] = useState('');
+  // What was typed stays until it is stored.
+  const [typed, setTyped] = useState<string | null>(null);
+  const value = typed ?? stored;
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => setValue(stored), [stored]);
 
   const save = async () => {
     const next = value.trim();
     if (next === stored) {
+      setTyped(null);
       setError(null);
       return;
     }
@@ -38,6 +40,7 @@ export function CalendarReplyToField({ calendarId }: { calendarId: string }) {
     setError(null);
     try {
       await setForCalendar(calendarId, { set: 'reply_to', to: next || null });
+      setTyped((now) => (now === value ? null : now));
       announce(
         t('dialogs.settings.calendars.replyToSaved', {
           address: next || own || t('dialogs.settings.calendars.replyToAccount'),
@@ -53,12 +56,12 @@ export function CalendarReplyToField({ calendarId }: { calendarId: string }) {
       <TitleSuggestBox
         label={t('dialogs.settings.calendars.replyTo')}
         value={value}
-        onChange={setValue}
+        onChange={setTyped}
         options={replyAddressOffers(known, value).map((address) => ({
           id: address,
           title: address,
         }))}
-        onAccept={(id) => setValue(id)}
+        onAccept={setTyped}
         speech={{
           popupLabel: t('dialogs.sendInvitation.knownAddresses'),
           count: (n) => t('dialogs.sendInvitation.knownCount', { count: n }),
