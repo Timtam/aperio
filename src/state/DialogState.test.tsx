@@ -29,7 +29,7 @@ import { useDialogState } from './dialogStateContext';
 // A synthetic expanded occurrence carries a `series_id` — that's what
 // isExpandedOccurrence keys on, and what triggers the up-front scope prompt.
 const occurrence = {
-  id: 'evt-1@2026-07-20T08:30:00Z',
+  id: 'evt-1@2026-07-20T08:30:00.000Z',
   series_id: 'evt-1',
   calendar_id: 'cal-1',
   title: 'Tabletten nehmen',

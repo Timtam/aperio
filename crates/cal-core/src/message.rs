@@ -167,7 +167,7 @@ impl Texts {
             let next = match sentence {
                 Sentence::Words { words } => words.clone(),
                 Sentence::Key { key, slots } => {
-                    let form = form_of(key, slots);
+                    let form = self.form_of(key, slots);
                     let filled = |(slot, value): (&'_ String, &Slot)| {
                         (slot.clone(), self.in_words(value, device))
                     };
@@ -189,6 +189,20 @@ impl Texts {
     fn find(&self, key: &str) -> Option<&str> {
         let pointer = format!("/{}", key.replace('.', "/"));
         self.0.pointer(&pointer).and_then(Value::as_str)
+    }
+
+    /// The key of the text for one or for many, where the sentence counts and has a text
+    /// of its own for that.
+    fn form_of(&self, key: &str, slots: &BTreeMap<String, Slot>) -> String {
+        let counted = match slots.get("count") {
+            Some(Slot::Count(1)) => format!("{key}_one"),
+            Some(_) => format!("{key}_other"),
+            None => return key.to_owned(),
+        };
+        match self.find(&counted) {
+            Some(_) => counted,
+            None => key.to_owned(),
+        }
     }
 
     fn in_words<Tz: TimeZone>(&self, slot: &Slot, device: &Tz) -> String {
@@ -244,15 +258,6 @@ fn clock(time: NaiveTime) -> String {
     time.format("%H:%M").to_string()
 }
 
-/// The key of the text for one or for many, where the sentence counts.
-fn form_of(key: &str, slots: &BTreeMap<String, Slot>) -> String {
-    match slots.get("count") {
-        Some(Slot::Count(1)) => format!("{key}_one"),
-        Some(_) => format!("{key}_other"),
-        None => key.to_owned(),
-    }
-}
-
 /// `text` with its slots filled. What fills one is not looked at again: a title may
 /// have braces of its own.
 fn fill<K: Into<String>>(text: &str, slots: impl IntoIterator<Item = (K, String)>) -> String {
@@ -296,7 +301,7 @@ pub mod spoken {
             let Sentence::Key { key, slots } = sentence else {
                 continue;
             };
-            let key = form_of(key, slots);
+            let key = texts.form_of(key, slots);
             let text = texts.find(&key).unwrap_or_else(|| panic!("no text {key}"));
             for (slot, value) in slots {
                 assert!(

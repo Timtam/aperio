@@ -47,6 +47,9 @@ const EVENTS = [
   meeting('b', 'Review', 18),
   meeting('d', 'Ausblick', 18, 15),
 ];
+/** What a month on holds, and the week of the 10th. */
+const NOTHING: CalendarEvent[] = [];
+const FROM_THE_10TH = EVENTS.slice(2);
 const CALENDAR_BY_ID = new Map([[CALENDAR.id, CALENDAR]]);
 const STORE = {
   calendars: [CALENDAR],
@@ -119,6 +122,7 @@ describe('a page turn in the agenda', () => {
     // A month on: past both meetings.
     VIEW_STATE.anchor = new Date(2026, 11, 4);
     VIEW_STATE.pageTurn += 1;
+    SHOWN.events = NOTHING;
     view.rerender(<AgendaView />);
     expect(announce).toHaveBeenCalledWith('Ab Freitag, 4. Dezember 2026');
   });
@@ -130,6 +134,7 @@ describe('a page turn in the agenda', () => {
     list.focus();
     VIEW_STATE.anchor = new Date(2026, 10, 10);
     VIEW_STATE.pageTurn += 1;
+    SHOWN.events = FROM_THE_10TH;
     view.rerender(<AgendaView />);
     expect(announce).not.toHaveBeenCalled();
   });

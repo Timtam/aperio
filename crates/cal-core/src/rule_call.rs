@@ -17,7 +17,9 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::NaiveDate;
+#[cfg(feature = "zones")]
+use chrono::{DateTime, Utc};
 use serde::{de::DeserializeOwned, Serialize};
 
 use crate::attendee::{self, MailTo, ParsedAttendee};
@@ -45,6 +47,7 @@ use crate::operation::{mail_before, OperationKind};
 #[cfg(feature = "zones")]
 use crate::reminder_tap::{Carried, Tap};
 use crate::reminder_words::reminder_phrase;
+#[cfg(feature = "zones")]
 use crate::rule_before::{rule_before, RuleFacts};
 use crate::task_words::{task_day_words, DatedTask};
 use crate::view_days::{day_offers, other_period, view_days, DatedView, DayOffer, ViewDays};
@@ -137,6 +140,7 @@ fn write<T: Serialize>(answer: &T) -> String {
 
 rules! {
     /// The rule a series keeps when it ends before its occurrence at `next`.
+    #[cfg(feature = "zones")]
     rule_before(rrule: String, next: DateTime<Utc>, series: RuleFacts) -> String =
         Ok(rule_before(&rrule, next, &series));
 

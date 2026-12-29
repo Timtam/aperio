@@ -80,6 +80,7 @@ pub mod reminder_words;
 // How an `RRULE` is read, once for the modules that ask. Only the words a
 // rule uses (`Weekday`, `Freq`) are public; the reading itself is in-crate.
 pub mod rrule_parts;
+#[cfg(feature = "zones")]
 pub mod rule_before;
 /// The rules a frontend asks by name, through one function.
 pub mod rule_call;

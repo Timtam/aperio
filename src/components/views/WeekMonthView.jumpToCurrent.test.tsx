@@ -118,6 +118,8 @@ vi.mock('../../state/taskCascadeContext', () => ({
     visualEffortSizing: false,
     priorityScale: 'three',
     dayViewMode: 'list',
+    dayStartMin: 0,
+    dayEndMin: 1440,
   }),
 }));
 vi.mock('../../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));

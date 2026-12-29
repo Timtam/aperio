@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { calendarView, installHost, type LookAlike } from '@aperio/shared';
 
 import type { CalendarEvent } from '../api/types';
-import { calendarWindowOf } from '../testing/calendarWindow';
+import { windowOf } from '../testing/calendarWindow';
 import { hostThat } from '../testing/host';
 
 const h = vi.hoisted(() => ({ announce: vi.fn(), invalidateData: vi.fn() }));
@@ -36,7 +36,7 @@ const standup = (id: string, calendar_id: string): CalendarEvent =>
 
 /** The pair as a view hands it on: of a series, the occurrence of the day. */
 function offered(): LookAlike {
-  const answer = calendarWindowOf([standup('ev-1', 'work'), standup('ev-2', 'home')]);
+  const answer = windowOf([standup('ev-1', 'work'), standup('ev-2', 'home')]);
   for (const one of answer.shown) {
     one.occurrence = { start: '2026-12-11T09:00:00Z', end: '2026-12-11T10:00:00Z' };
   }

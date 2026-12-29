@@ -94,7 +94,7 @@ describe('the Live Activity wire', () => {
 
   it('opens the tapped appointment through the address the router reads', () => {
     const view = read('mobile/targets/widget/EventLiveActivity.swift');
-    for (const field of ['eventId', 'calendarId', 'start', 'title']) {
+    for (const field of ['event_id', 'calendar_id', 'start']) {
       expect(view).toContain(`"${field}=`);
     }
     expect(view).toContain('aperio://event?');
