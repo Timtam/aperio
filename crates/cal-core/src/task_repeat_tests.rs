@@ -37,11 +37,6 @@ fn what_does_not_count_now_is_not_saved() {
     let mut weekly = repeat(json!({ "frequency": "monthly", "day_of_month": 3 }));
     weekly.frequency = Some(RecurrenceFrequency::Weekly);
     assert_eq!(weekly.rule().unwrap().day_of_month, None);
-    let half = TaskRepeat {
-        ends: RepeatEnds::OnDate,
-        ..repeat(json!({}))
-    };
-    assert_eq!(half.rule().unwrap().end, Some(RecurrenceEnd::Never));
     let odd = json!([{ "month": 13, "day": 1 }, { "month": 2, "day": 0 }]);
     assert_eq!(repeat(json!({ "fixed_dates": odd })).fixed_dates, []);
 }
@@ -122,6 +117,28 @@ fn another_frequency_takes_only_what_it_can_have() {
     let mut turned = repeat(json!({ "day_of_week": ["monday"] }));
     turned.turn(Some(RecurrenceFrequency::Daily), &vikunja());
     assert_eq!((turned.interval, turned.weekdays.len()), (2, 0));
+}
+
+#[test]
+fn an_end_on_a_date_starts_with_one() {
+    let day = |month, day| NaiveDate::from_ymd_opt(2026, month, day).unwrap();
+    let ends = |mut repeat: TaskRepeat| {
+        repeat.end(RepeatEnds::OnDate, day(8, 3));
+        (repeat.ends, repeat.until)
+    };
+    let on = |date| (RepeatEnds::OnDate, Some(date));
+    let daily = json!({ "frequency": "daily", "interval": 1 });
+    assert_eq!(ends(repeat(daily)), on(day(8, 12)));
+    // One that ended after three turns is not cut short by them.
+    let three = json!({ "interval": 1, "end": { "type": "after", "occurrences": 3 } });
+    assert_eq!(ends(repeat(three)), on(day(10, 5)));
+    let named = json!({ "end": { "type": "on_date", "date": "2026-09-01" } });
+    let mut named = repeat(named);
+    named.end(RepeatEnds::Never, day(8, 3));
+    assert_eq!(named.rule().unwrap().end, Some(RecurrenceEnd::Never));
+    assert_eq!(ends(named), on(day(9, 1)), "it is remembered");
+    let at_once = json!({ "placement": "backlog", "interval": 0 });
+    assert!(ends(repeat(at_once)).1.is_some());
 }
 
 #[test]

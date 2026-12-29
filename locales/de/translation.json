@@ -3007,6 +3007,7 @@
           "until": "Bis Datum"
         },
         "untilLabel": "Ende-Datum",
+        "untilRequired": "Bitte wähle, an welchem Tag die Wiederholung endet, oder stelle das Ende auf „Nie“.",
         "countLabel": "Anzahl Vorkommen",
         "dayOfMonthLabel": "Tag im Monat",
         "dayOfMonthPlaceholder": "Automatisch",

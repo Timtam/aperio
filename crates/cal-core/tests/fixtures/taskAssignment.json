@@ -1,11 +1,10 @@
 {
-  "what": "Three answers of shared/taskAssignment.ts that moved into the core: the new assignee list a status change implies (self-assign on start or finish, step back on reopen), how many people a list can hold on one task, and what a list of assignees is trimmed to. Measured from the TypeScript before the port. The fourth rule of the module, \"is this mine?\", is already the core’s and has its own contract (shared/contracts/taskOwnership.json).",
-  "why": "Both surfaces apply these when a task is checked off or moved, and a frontend that is not JavaScript has to apply them too. The core answers WHO by position (which of the given assignees stay) or by a state (take me), never by echoing a user row; the mode and the trim are what stop an editor from offering a choice the source cannot keep.",
+  "what": "The new assignee list a status change implies (self-assign on start or finish, step back on reopen). Measured from shared/taskAssignment.ts before the port. The rule beside it, \"is this mine?\", has its own contract (shared/contracts/taskOwnership.json).",
+  "why": "Both surfaces applied it when a task is checked off, and a frontend that is not JavaScript has to apply it too. The core answers WHO by position (which of the given assignees stay) or by a state (take me), never by echoing a user row.",
   "writtenBy": [
-    "src/state/taskAssignment.measure.test.ts — a one-off, run once and deleted; its cases mirror src/state/taskAssignment.test.ts plus the rows the port needs that those never had (order kept when I am in the middle, every copy of me removed, cancelling a task I hold, in_progress on a colleague’s task, an empty list under single, every declared mode)."
+    "src/state/taskAssignment.measure.test.ts — a one-off, run once and deleted; its cases mirror src/state/taskAssignment.test.ts plus the rows the port needs that those never had (order kept when I am in the middle, every copy of me removed, cancelling a task I hold, in_progress on a colleague’s task)."
   ],
   "readBy": [
-    "src/state/taskAssignment.contract.test.ts",
     "crates/cal-core/src/task_assignment.rs (the contract module)"
   ],
   "whereItLives": {
@@ -18,9 +17,7 @@
     "the Settings toggle": "whether the auto-assign is on travels in as `enabled`"
   },
   "shape": {
-    "selfAssign": "{nextStatus, assignees: [id…], me: id | null, enabled} → the new assignee ids or null (nothing changes). A user is its id: the rule compares ids alone.",
-    "mode": "{capabilities: wire object | null | \"absent\"} → \"none\" | \"single\" | \"multiple\".",
-    "clamp": "{mode, assignees: [id…]} → the ids that stay, in order."
+    "selfAssign": "{nextStatus, assignees: [id…], me: id | null, enabled} → the new assignee ids or null (nothing changes). A user is its id: the rule compares ids alone."
   },
   "selfAssign": [
     {
@@ -221,134 +218,6 @@
         "enabled": true
       },
       "expect": null
-    }
-  ],
-  "mode": [
-    {
-      "name": "an-unknown-list-cannot-assign",
-      "note": "No list, no capability: none.",
-      "input": {
-        "capabilities": "absent"
-      },
-      "expect": "none"
-    },
-    {
-      "name": "a-list-without-capabilities-cannot-assign",
-      "note": "The cautious default, mirroring TaskCapabilities::default().",
-      "input": {
-        "capabilities": null
-      },
-      "expect": "none"
-    },
-    {
-      "name": "a-capabilities-block-without-the-field-cannot-assign",
-      "note": "An adapter that has not said it can assign is taken at its word.",
-      "input": {
-        "capabilities": {
-          "subtasks": true
-        }
-      },
-      "expect": "none"
-    },
-    {
-      "name": "reads-none-as-declared",
-      "note": "What the adapter declared.",
-      "input": {
-        "capabilities": {
-          "task_assignment": "none"
-        }
-      },
-      "expect": "none"
-    },
-    {
-      "name": "reads-single-as-declared",
-      "note": "What the adapter declared.",
-      "input": {
-        "capabilities": {
-          "task_assignment": "single"
-        }
-      },
-      "expect": "single"
-    },
-    {
-      "name": "reads-multiple-as-declared",
-      "note": "What the adapter declared.",
-      "input": {
-        "capabilities": {
-          "task_assignment": "multiple"
-        }
-      },
-      "expect": "multiple"
-    }
-  ],
-  "clamp": [
-    {
-      "name": "single-keeps-the-first",
-      "note": "The same one Todoist’s adapter keeps (first_assignee_id), so the editor and the wire agree about who survives.",
-      "input": {
-        "mode": "single",
-        "assignees": [
-          "anna",
-          "bernd"
-        ]
-      },
-      "expect": [
-        "anna"
-      ]
-    },
-    {
-      "name": "single-keeps-one-of-one",
-      "note": "",
-      "input": {
-        "mode": "single",
-        "assignees": [
-          "anna"
-        ]
-      },
-      "expect": [
-        "anna"
-      ]
-    },
-    {
-      "name": "single-keeps-nothing-of-nothing",
-      "note": "",
-      "input": {
-        "mode": "single",
-        "assignees": []
-      },
-      "expect": []
-    },
-    {
-      "name": "multiple-keeps-all",
-      "note": "",
-      "input": {
-        "mode": "multiple",
-        "assignees": [
-          "anna",
-          "bernd",
-          "carla"
-        ]
-      },
-      "expect": [
-        "anna",
-        "bernd",
-        "carla"
-      ]
-    },
-    {
-      "name": "none-never-empties-what-it-cannot-show",
-      "note": "The editor hides the picker there; the task may still carry assignees another client wrote, and clearing them on open would destroy what the user was never shown.",
-      "input": {
-        "mode": "none",
-        "assignees": [
-          "anna",
-          "bernd"
-        ]
-      },
-      "expect": [
-        "anna",
-        "bernd"
-      ]
     }
   ],
   "statuses": [

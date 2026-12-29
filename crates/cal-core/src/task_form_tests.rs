@@ -204,6 +204,21 @@ fn what_hangs_on_a_field_goes_with_it() {
     assert_eq!((done.status, done.status_chosen), (to, true));
 }
 
+#[test]
+fn an_end_counts_from_the_day_it_is_planned_for() {
+    let day = |day| NaiveDate::from_ymd_opt(2026, 12, day);
+    let until = |form: TaskForm| {
+        let mut form = form;
+        form.repeat.frequency = Some(RecurrenceFrequency::Daily);
+        let (to, today) = (RepeatEnds::OnDate, day(1).unwrap());
+        form.with(TaskFormChange::Ends { to, today }).repeat.until
+    };
+    let planned = on(json!({ "scheduled_date": "2026-12-05", "deadline_date": "2026-12-20" }));
+    assert_eq!(until(planned), day(14));
+    assert_eq!(until(on(json!({ "deadline_date": "2026-12-20" }))), day(29));
+    assert_eq!(until(on(json!({}))), day(10));
+}
+
 fn lists() -> [NamedHome; 3] {
     [("L", false), ("M", false), ("R", true)].map(|(id, read_only)| NamedHome {
         id: id.into(),
@@ -372,6 +387,13 @@ fn what_is_missing_is_named_before_anything_is_saved() {
     };
     let why = refused(&nowhere, &takes, &[]).unwrap();
     assert_eq!(why, "Bitte wähle eine Liste.");
+    // Cleared by hand, it would go on for ever without a word.
+    let mut endless = new();
+    endless.repeat.frequency = Some(RecurrenceFrequency::Daily);
+    endless.repeat.ends = RepeatEnds::OnDate;
+    let why = refused(&endless, &takes, &[]).unwrap();
+    assert!(why.starts_with("Bitte wähle, an welchem Tag die Wiederholung endet"));
+    assert_eq!(refused(&endless, &keeps_little(), &[]), None);
 }
 
 #[test]

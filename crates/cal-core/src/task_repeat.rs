@@ -3,6 +3,7 @@
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
+use crate::task_occurrences::next_task_occurrence;
 use crate::{
     MonthDay, RecurrenceAnchor, RecurrenceEnd, RecurrenceFrequency, RecurrencePlacement,
     TaskRecurrence, Weekday,
@@ -106,6 +107,8 @@ const FREQUENCIES: [RecurrenceFrequency; 4] = [
 ];
 
 const MOST_BETWEEN: u32 = 365;
+/// So many turns an end is offered after.
+const TURNS: u32 = 10;
 
 impl Default for TaskRepeat {
     fn default() -> Self {
@@ -115,7 +118,7 @@ impl Default for TaskRepeat {
             weekdays: Vec::new(),
             day_of_month: None,
             ends: RepeatEnds::Never,
-            count: 10,
+            count: TURNS,
             until: None,
             anchor: RecurrenceAnchor::default(),
             placement: RecurrencePlacement::default(),
@@ -172,8 +175,7 @@ impl From<Option<&TaskRecurrence>> for TaskRepeat {
 }
 
 impl TaskRepeat {
-    /// It as a rule of the task; none where it does not repeat. An end that is not filled in
-    /// yet is none.
+    /// It as a rule of the task; none where it does not repeat.
     #[must_use]
     pub fn rule(&self) -> Option<TaskRecurrence> {
         let frequency = self.frequency?;
@@ -211,6 +213,24 @@ impl TaskRepeat {
         if !takes.keeps_interval(to) {
             self.interval = 1;
         }
+    }
+
+    /// To another end. One on a date begins with the day of the last turn it would have by
+    /// their number, counted from the turn on `first`: with no date it would have no end.
+    pub(crate) fn end(&mut self, ends: RepeatEnds, first: NaiveDate) {
+        self.ends = RepeatEnds::Never;
+        if ends == RepeatEnds::OnDate && self.until.is_none() {
+            let rule = self.rule();
+            let next = |day: &NaiveDate| next_task_occurrence(*day, rule.as_ref());
+            let turns = std::iter::successors(Some(first), next);
+            self.until = turns.take(TURNS as usize).last();
+        }
+        self.ends = ends;
+    }
+
+    /// Whether it ends on a date nobody named.
+    pub(crate) fn lacks_its_end(&self) -> bool {
+        self.frequency.is_some() && self.ends == RepeatEnds::OnDate && self.until.is_none()
     }
 
     /// On these days of the week, in their order whichever was chosen first.

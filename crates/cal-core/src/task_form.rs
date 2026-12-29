@@ -10,9 +10,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::home::{FilledGoes, NamedHome};
 use crate::message::{key, Message};
-use crate::task_assignment::clamp_assignees;
 use crate::task_priority::normal_priority;
-use crate::task_repeat::{RepeatShown, RepeatTakes, TaskRepeat};
+use crate::task_repeat::{RepeatEnds, RepeatShown, RepeatTakes, TaskRepeat};
 use crate::{
     ColorLabelId, NewTask, RecurrenceFrequency, Reminder, Task, TaskAssignment, TaskEffort,
     TaskPriority, TaskStatus, TaskUser, Weekday,
@@ -111,6 +110,12 @@ pub enum TaskFormChange {
     },
     Weekdays {
         to: Vec<Weekday>,
+    },
+    /// The end of the repeat. One on a date starts with a date.
+    Ends {
+        to: RepeatEnds,
+        /// The day it is here.
+        today: NaiveDate,
     },
 }
 
@@ -379,6 +384,10 @@ impl TaskForm {
                 self.repeat.turn(to, &takes.unwrap_or_default().recurrence);
             }
             TaskFormChange::Weekdays { to } => self.repeat.fall_on(to),
+            TaskFormChange::Ends { to, today } => {
+                let first = self.planned.day.or(self.deadline.day);
+                self.repeat.end(to, first.unwrap_or(today));
+            }
         }
         self
     }
@@ -476,6 +485,9 @@ impl TaskForm {
             () if self.title.trim().is_empty() => "titleRequired",
             () if self.list_id.is_empty() => "listRequired",
             () if !subtasks.is_empty() && !takes.subtasks => "subtasks.listNoSubtasks",
+            () if takes.task_recurrence && self.repeat.lacks_its_end() => {
+                "recurrence.untilRequired"
+            }
             () => return None,
         };
         Some(key(format!("dialogs.task.{why}")).into())
@@ -556,11 +568,15 @@ impl TaskForm {
     }
 }
 
-/// Those of `people` a list with `mode` keeps. Where it keeps nobody it shows nobody either,
-/// so whom another app wrote there stays.
+/// Those of `people` a list with `mode` keeps: of several the first where it keeps one, as
+/// Todoist's adapter does. Where it keeps nobody it shows nobody either, so whom another app
+/// wrote there stays.
 fn held(mode: TaskAssignment, people: &[TaskUser]) -> Vec<TaskUser> {
-    let kept = clamp_assignees(mode, people.len());
-    kept.into_iter().map(|at| people[at].clone()).collect()
+    let most = match mode {
+        TaskAssignment::Single => 1,
+        TaskAssignment::None | TaskAssignment::Multiple => people.len(),
+    };
+    people.iter().take(most).cloned().collect()
 }
 
 #[cfg(test)]

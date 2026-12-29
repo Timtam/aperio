@@ -259,15 +259,6 @@ rules! {
     /// How many subtasks of each task are done.
     subtask_progress(input: SubtaskProgressInput) -> BTreeMap<String, SubtaskProgress> =
         Ok(subtask_progress(&input.tasks));
-    /// The day a repeating task comes back after `scheduled`.
-    next_task_occurrence(input: NextOccurrenceInput) -> Option<NaiveDate> =
-        Ok(next_task_occurrence(input.scheduled, input.rule.as_ref()));
-    /// How many people a list's tasks can have.
-    task_assignment_mode(input: AssignmentModeInput) -> TaskAssignment =
-        Ok(task_assignment_mode(input.capabilities.as_ref()));
-    /// The positions of the assignees a list keeps.
-    clamp_assignees(input: ClampAssigneesInput) -> Vec<usize> =
-        Ok(clamp_assignees(input.mode, input.assignees.len()));
     /// A reminder in words, for a row that is read and not edited.
     reminder_phrase(kind: ReminderKind, of: ItemKind, all_day: bool) -> Message =
         Ok(reminder_phrase(&kind, of, all_day));

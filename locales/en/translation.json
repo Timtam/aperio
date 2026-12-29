@@ -3007,6 +3007,7 @@
           "until": "On date"
         },
         "untilLabel": "End date",
+        "untilRequired": "Please choose the day the repeat ends on, or set the end to “Never”.",
         "countLabel": "Number of occurrences",
         "dayOfMonthLabel": "Day of month",
         "dayOfMonthPlaceholder": "Auto",
