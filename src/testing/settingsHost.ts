@@ -76,8 +76,7 @@ export const settingsHost = {
   sound_of: ({ sound_of }: Taken<'sound_of'>) => stored.sounds[soundOf(sound_of)] ?? null,
   set_sound: ({ sound_of, sound }: Taken<'set_sound'>) => {
     storing();
-    stored.sounds[soundOf(sound_of)] = sound;
-    return sound;
+    return (stored.sounds[soundOf(sound_of)] = sound ?? null);
   },
   list_signatures: () => stored.signatures,
   add_signature: ({ name, body }: Taken<'add_signature'>) => {
