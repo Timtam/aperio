@@ -395,7 +395,13 @@ pub fn answered_tail(asked: &TailOnNewClock<'_>, device: Zone) -> Option<Answere
         None => Vec::new(),
         Some(answer) => {
             let slots = slots.chain(&stored.repeats.exceptions);
-            slots_on_new_clock(&stored, asked, answer.moved_minutes, slots.copied())
+            slots_on_new_clock(
+                (&stored.repeats, stored.start),
+                asked.tzid,
+                asked.ends_by_date,
+                answer.moved_minutes,
+                slots.copied(),
+            )
         }
     };
     let moved = |slot: DateTime<Utc>| {
@@ -442,20 +448,22 @@ pub fn answered_tail(asked: &TailOnNewClock<'_>, device: Zone) -> Option<Answere
     Some(AnsweredTail { series, plan })
 }
 
-/// Where `slots` of `stored` stand on the new clock: those that move.
-fn slots_on_new_clock(
-    stored: &SeriesFromCut,
-    asked: &TailOnNewClock<'_>,
+/// Where `slots` of a series, by what it repeats and when it starts, stand on the clock of
+/// `tzid`: those that move.
+pub(crate) fn slots_on_new_clock(
+    (repeats, start): (&TailRecurrence, DateTime<Utc>),
+    tzid: Option<&str>,
+    ends_by_date: bool,
     moved_minutes: i64,
     slots: impl Iterator<Item = DateTime<Utc>>,
 ) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
     let text = |at: DateTime<Utc>| at.to_rfc3339_opts(SecondsFormat::AutoSi, true);
     let moves = moved_slots(&SlotMoveQuestion {
-        rrule: stored.repeats.rrule.clone(),
-        start: text(stored.start),
-        from_tzid: stored.repeats.tzid.clone(),
-        to_tzid: asked.tzid.map(str::to_owned),
-        ends_by_date: asked.ends_by_date,
+        rrule: repeats.rrule.clone(),
+        start: text(start),
+        from_tzid: repeats.tzid.clone(),
+        to_tzid: tzid.map(str::to_owned),
+        ends_by_date,
         moved_minutes,
         slots: slots.map(text).collect(),
     });

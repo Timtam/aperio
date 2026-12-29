@@ -48,6 +48,8 @@ pub mod event_days;
 pub mod event_diff;
 #[cfg(feature = "zones")]
 pub mod event_drop;
+#[cfg(feature = "zones")]
+pub mod event_edit;
 pub mod event_group;
 pub mod event_group_fold;
 pub mod event_local_reminders;
@@ -105,6 +107,8 @@ pub mod rrule_parts;
 pub mod rule_before;
 /// The rules a frontend asks by name, through one function.
 pub mod rule_call;
+#[cfg(feature = "zones")]
+pub mod save_question;
 pub mod signatures;
 #[cfg(feature = "collation")]
 pub mod sources;

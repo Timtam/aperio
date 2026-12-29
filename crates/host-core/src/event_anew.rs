@@ -64,7 +64,7 @@ pub struct EventBrought {
 }
 
 /// Takes an event elsewhere: to another calendar, beside itself, or to another time
-/// ([`crate::event_drop`]).
+/// ([`crate::event_drop`]), or wherever its editor put it ([`crate::event_edit`]).
 pub struct EventMoves<'a> {
     pub reads: ReadHost<'a>,
     pub writes: EventWriteHost<'a>,
@@ -90,14 +90,14 @@ impl From<Anew> for Ready {
 }
 
 /// The calendars it goes from and to.
-struct Between {
-    from: CalendarRow,
-    into: CalendarRow,
-    target: Target,
+pub(crate) struct Between {
+    pub from: CalendarRow,
+    pub into: CalendarRow,
+    pub target: Target,
 }
 
 impl Between {
-    fn new(from: CalendarRow, into: CalendarRow) -> Self {
+    pub fn new(from: CalendarRow, into: CalendarRow) -> Self {
         let zones = EventZoneCalendar {
             time_zones: into.inner.time_zones.clone(),
             end_zone: into.inner.end_zone,
@@ -121,12 +121,12 @@ impl Between {
         Self { from, into, target }
     }
 
-    fn source(&self) -> NoticeCalendar {
+    pub fn source(&self) -> NoticeCalendar {
         NoticeCalendar::from(&self.from.inner)
     }
 }
 
-fn told(why: Sentence) -> Halt {
+pub(crate) fn told(why: Sentence) -> Halt {
     Halt::Refused(why.into())
 }
 
@@ -227,13 +227,21 @@ impl EventMoves<'_> {
     }
 
     /// The series, read whole: for a move from its provider, as the original is deleted
-    /// afterwards. One that is busy says so itself.
+    /// afterwards.
     async fn whole(&self, stored: Event, bring: &EventToBring) -> Result<WholeSeries, Halt> {
-        let title = stored.title.clone();
         let moves_to = bring.into.as_deref().filter(|_| bring.way == Way::Move);
-        let read = self
-            .reads
-            .whole_series(stored, moves_to.is_some(), moves_to);
+        self.read_whole(stored, moves_to.is_some(), moves_to).await
+    }
+
+    /// [`ReadHost::whole_series`]. A provider that is busy says so itself.
+    pub(crate) async fn read_whole(
+        &self,
+        stored: Event,
+        live: bool,
+        moves_to: Option<&str>,
+    ) -> Result<WholeSeries, Halt> {
+        let title = stored.title.clone();
+        let read = self.reads.whole_series(stored, live, moves_to);
         read.await.map_err(|err| {
             tracing::warn!(%err, "a series could not be read to be written anew");
             match err.is_provider_busy() {

@@ -4,6 +4,9 @@
 //! A new event does not carry everything the old one has. So what is written is made ready
 //! first, with what it loses, and you are asked before anything is written. Where the
 //! account moves an event itself ([`moves_itself`]) nothing is lost.
+//!
+//! An editor writes an event anew as well, with what you changed: into another calendar, or
+//! the rest of a series that is cut ([`Brought`]).
 
 use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
@@ -12,6 +15,7 @@ use crate::attendee_notice::{
     cancellation_notice, invitation_move_question, AttendeeNotice, NoticeCalendar, NoticeEvent,
 };
 use crate::event_days::midnight;
+use crate::event_edit::{slot_of, Cut};
 use crate::event_zone_form::{
     zones_into_calendar, EventZoneCalendar, EventZoneOpened, OpenedRule, SavedZones,
     ZoneSaveRefusal,
@@ -22,7 +26,7 @@ use crate::question::{Agree, Ahead, Question};
 use crate::series_split::{changed_occurrences, ChangedOccurrences};
 use crate::series_tail::new_series_recurrence;
 use crate::zone_list::zone_city;
-use crate::{override_id, split_override_id, Event, Reminder, ReminderKind, Zone};
+use crate::{override_id, split_override_id, Event, EventRecurrence, Reminder, ReminderKind, Zone};
 
 /// What an event is written anew for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -230,6 +234,133 @@ impl Anew {
     }
 }
 
+/// The occurrences that were changed on their own and go with a series an editor writes
+/// anew, and what the series loses.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Brought {
+    pub changed: Vec<Event>,
+    pub loss: Loss,
+}
+
+impl Brought {
+    /// Of a series that is saved into another calendar. `rows` are the occurrences its
+    /// provider keeps apart, none for a single event.
+    ///
+    /// `rule` is the one it is saved with, `None` where it does not repeat any more: no
+    /// series misses a changed occurrence then. One behind an end you set is cut off with
+    /// it, as in its own calendar. `stays`: the occurrences keep their places. A changed one
+    /// stands in for an occurrence, so where all of them move none goes along.
+    pub fn elsewhere(
+        (series, rows): (&Event, &[Event]),
+        rule: Option<&str>,
+        stays: bool,
+        source: Option<&NoticeCalendar>,
+        target: &Target,
+        here: Here,
+    ) -> Self {
+        let stored = series.recurrence.as_ref();
+        let written = with_rule(series, rule);
+        let is_outside = |row: &Event| {
+            let row = [Row::from(row)];
+            let found = changed_occurrences(&(&written).into(), &row, here.zone);
+            !found.outside.is_empty()
+        };
+        let is_another = rule != stored.map(|it| it.rrule.as_str());
+        let (ended, standing): (Vec<Event>, Vec<Event>) = rows
+            .iter()
+            .cloned()
+            .partition(|row| is_another && is_outside(row));
+        let along = match stays {
+            true => go_along(&written, &standing, target, here),
+            false => Along::none(&written, &standing, here.zone),
+        };
+        Self {
+            changed: along.rows,
+            loss: Loss {
+                cancelled: series.cancelled,
+                changed: along.within,
+                outside: along.outside + u32::try_from(ended.len()).unwrap_or(u32::MAX),
+                guests: tells_guests(Way::Move, source, series, rows),
+            },
+        }
+    }
+
+    /// Of the rest of a series that is cut, which is a series of its own then (Toni,
+    /// 2026-12-25).
+    ///
+    /// The occurrence it is cut at counts where it was changed on its own: the rest begins
+    /// with what the save makes of the series there. `rule` is what the rest is saved with
+    /// where you set another one, `Some(None)` where it repeats no more.
+    pub fn rest(
+        cut: &Cut<'_>,
+        rule: Option<Option<&str>>,
+        stays: bool,
+        target: &Target,
+        here: Here,
+    ) -> Self {
+        let own = cut.plan.tail.rrule.as_str();
+        let rule = match rule {
+            Some(Some(set)) if stays => Some(set),
+            Some(None) => None,
+            _ => Some(own),
+        };
+        // An all-day place may be written hours off its day (95).
+        let near = Duration::hours(if cut.series.all_day { 12 } else { 0 });
+        let from_cut = |row: &Event| slot_of(row).map(|slot| slot - cut.at);
+        let is_cut_at = |row: &&Event| from_cut(row).is_some_and(|it| it.abs() <= near);
+        let at_cut = cut.rows.iter().filter(is_cut_at);
+        let at_cut = count(at_cut.filter(|row| !row.cancelled));
+        let Some(rule) = rule else {
+            return Self {
+                changed: Vec::new(),
+                loss: Loss {
+                    changed: at_cut,
+                    ..Loss::default()
+                },
+            };
+        };
+        let rest = with_rule(&cut.stored(), Some(rule));
+        let after = cut
+            .rows
+            .iter()
+            .filter(|row| from_cut(row).is_none_or(|it| it > near));
+        let after: Vec<Event> = after.cloned().collect();
+        let along = match stays {
+            true => go_along(&rest, &after, target, here),
+            false => Along::none(&rest, &after, here.zone),
+        };
+        // One the rule makes no occurrence for would stand beside the rest.
+        let facts: Vec<_> = along.rows.iter().map(Row::from).collect();
+        let beside = changed_occurrences(&(&rest).into(), &facts, here.zone).outside;
+        let rows = along.rows.iter().enumerate();
+        let fitting = rows.filter(|(at, _)| !beside.contains(at));
+        Self {
+            changed: fitting.map(|(_, row)| row.clone()).collect(),
+            loss: Loss {
+                changed: along.within + at_cut,
+                outside: along.outside + count(beside.iter()),
+                ..Loss::default()
+            },
+        }
+    }
+}
+
+fn count<T>(of: impl Iterator<Item = T>) -> u32 {
+    u32::try_from(of.count()).unwrap_or(u32::MAX)
+}
+
+/// `series` as it repeats by `rule`, with nothing deleted.
+fn with_rule(series: &Event, rule: Option<&str>) -> Event {
+    let rule = rule.filter(|_| series.recurrence.is_some());
+    Event {
+        recurrence: rule.map(|rule| EventRecurrence {
+            rrule: rule.to_owned(),
+            exceptions: Vec::new(),
+        }),
+        ..series.clone()
+    }
+}
+
 /// Whether guests hear that `event` is off as it moves away. Those of a meeting that was
 /// called off already know, and somebody may be invited to a changed occurrence alone.
 fn tells_guests(way: Way, source: Option<&NoticeCalendar>, event: &Event, rows: &[Event]) -> bool {
@@ -249,6 +380,20 @@ struct Along {
     within: u32,
     /// Left behind, and it has none.
     outside: u32,
+}
+
+impl Along {
+    /// All of them stay behind.
+    fn none(series: &Event, rows: &[Event], device: Zone) -> Self {
+        let facts: Vec<_> = rows.iter().map(Row::from).collect();
+        let ChangedOccurrences { within, outside } =
+            changed_occurrences(&series.into(), &facts, device);
+        Self {
+            rows: Vec::new(),
+            within: count(within.iter()),
+            outside: count(outside.iter()),
+        }
+    }
 }
 
 /// The changed occurrences `rows` that `series` brings into `target`: each under the
@@ -317,6 +462,12 @@ pub struct RemindersLost {
     pub beyond_first: u32,
 }
 
+impl RemindersLost {
+    pub fn count(&self) -> u32 {
+        self.after_start + self.from_end + self.beyond_first
+    }
+}
+
 /// What of the reminders of several events does not arrive in a calendar that keeps `kept`.
 pub fn reminders_lost<'a>(
     events: impl IntoIterator<Item = &'a [Reminder]>,
@@ -353,7 +504,12 @@ pub fn ask_anew(
     source: Option<&NoticeCalendar>,
     target: &Target,
 ) -> Option<Question> {
-    let mut reasons = reasons(anew, way, source, &target.name);
+    let part = match way {
+        Way::Move => Part::Moved(&target.name),
+        Way::Copy | Way::Duplicate => Part::Copy,
+    };
+    let repeats = anew.event.recurrence.is_some();
+    let mut reasons = reasons(&anew.loss, repeats, part, source);
     if way != Way::Duplicate {
         let events = std::iter::once(&anew.event).chain(&anew.changed);
         let reminders = events.map(|event| event.reminders.as_slice());
@@ -396,33 +552,44 @@ pub fn ask_anew(
     Some(ask(anyway(title), text, yes))
 }
 
-fn anyway(word: &str) -> Sentence {
+pub(crate) fn anyway(word: &str) -> Sentence {
     key(&format!("dialogs.event.saveAnyway.{word}"))
 }
 
-/// Why something is lost, a sentence each. Those of a copy speak of the copy, which can lie
-/// in the same calendar; those of a move of the calendar it goes to.
-fn reasons(
-    anew: &Anew,
-    way: Way,
+/// What is written anew, as the reasons speak of it.
+#[derive(Clone, Copy, Debug)]
+pub enum Part<'a> {
+    /// It lies in the calendar of this name then.
+    Moved(&'a str),
+    /// A copy, which can lie in the same calendar.
+    Copy,
+    /// The rest of a series that is cut.
+    Rest,
+}
+
+/// Why something is lost, a sentence each. `repeats`: a series is written.
+pub fn reasons(
+    loss: &Loss,
+    repeats: bool,
+    part: Part<'_>,
     source: Option<&NoticeCalendar>,
-    calendar: &str,
 ) -> Vec<Sentence> {
     let Loss {
         cancelled,
         changed,
         outside,
         guests,
-    } = anew.loss;
-    let of = |word: &str| match way {
-        Way::Move => anyway(&format!("{word}Move")).with("calendar", calendar),
-        Way::Copy | Way::Duplicate => anyway(&format!("{word}Copy")),
+    } = *loss;
+    let of = |word: &str| match part {
+        Part::Moved(calendar) => anyway(&format!("{word}Move")).with("calendar", calendar),
+        Part::Copy => anyway(&format!("{word}Copy")),
+        Part::Rest => anyway(&format!("{word}Split")),
     };
     let mut reasons = Vec::new();
     if cancelled {
-        reasons.push(of(match anew.event.recurrence {
-            Some(_) => "cancelledSeries",
-            None => "cancelled",
+        reasons.push(of(match repeats {
+            true => "cancelledSeries",
+            false => "cancelled",
         }));
     }
     if changed > 0 {
@@ -431,7 +598,7 @@ fn reasons(
     if outside > 0 {
         reasons.push(of("outside").with("count", outside));
     }
-    if guests {
+    if let (true, Part::Moved(calendar)) = (guests, part) {
         let service = source.and_then(|source| source.notifier_name.as_deref());
         let service = service.map(str::trim).filter(|name| !name.is_empty());
         let told = match service {
@@ -443,7 +610,7 @@ fn reasons(
     reasons
 }
 
-fn reminder_reasons(lost: RemindersLost, calendar: &str) -> Vec<Sentence> {
+pub(crate) fn reminder_reasons(lost: RemindersLost, calendar: &str) -> Vec<Sentence> {
     let counted = [
         ("afterStart", lost.after_start),
         ("fromEnd", lost.from_end),

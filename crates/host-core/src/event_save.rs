@@ -20,8 +20,8 @@ use cal_core::event_change::{answer, can_wait, is_another_to_answer, past_the_ot
 use cal_core::event_diff::{is_as_seen, laid_over_in_store};
 use cal_core::operation::{is_leaving, is_own_name, Asked, Next, PendingMark, SavedBy, Subject};
 use cal_core::{
-    same_slot, AttendeeStatus, CalendarFeature, ColorLabelId, Error, Event, EventRecurrence,
-    ItemRef, Landed, NewEvent, OriginalDeletion, OriginalLeft, Reminder,
+    same_slot, AttendeeStatus, CalendarFeature, ColorLabelId, Error, Event, EventLocalReminders,
+    EventRecurrence, ItemRef, Landed, NewEvent, OriginalDeletion, OriginalLeft, Reminder,
 };
 use chrono::{DateTime, Utc};
 use plugin_core::PluginManager;
@@ -300,6 +300,57 @@ impl<'a> EventWriteHost<'a> {
             self.notice.external_calendar_written(place.0);
         }
         self.notice.changed();
+    }
+
+    /// The private reminders `chosen` in the editor of `saved`, or of its series where that is
+    /// an occurrence. `left`: the calendar and the id the same event had when it was opened.
+    ///
+    /// An emptied list is written where there was one: that is the decision, and a device
+    /// that has not heard of it needs something to lose against. Nothing of it fails the
+    /// save, which stands.
+    pub(crate) fn keep_private(
+        &self,
+        saved: &Event,
+        chosen: &[Reminder],
+        left: Option<(&str, &str)>,
+    ) {
+        let place = (
+            saved.calendar_id.as_str(),
+            cal_core::series_master_id(&saved.id),
+        );
+        let shared = self.db.shared();
+        let kept = |(calendar, id): (&str, &str)| {
+            let row = EventRemindersRepo::new(&shared).get(calendar, id);
+            row.unwrap_or_else(|err| {
+                tracing::warn!(%err, "the private reminders of an event could not be read");
+                None
+            })
+        };
+        let left = left.filter(|left| *left != place && !is_own_name(left.1));
+        let left = left.and_then(|left| Some((left, kept(left)?)));
+        let left = left.filter(|(_, row)| !row.reminders.is_empty() || !row.title.is_empty());
+        let stands = kept(place);
+        let had = [left.as_ref().map(|(_, row)| row), stands.as_ref()];
+        let had = had.into_iter().flatten().find(|row| !row.title.is_empty());
+        let has_none = |row: &EventLocalReminders| row.reminders.is_empty();
+        if chosen.is_empty() && had.is_none_or(has_none) {
+            return;
+        }
+        let (title, starts) = match had {
+            // The row is the series', whose title and start an occurrence does not say.
+            Some(row) if saved.id != place.1 => (row.title.clone(), row.starts_at.clone()),
+            _ => (saved.title.clone(), saved.start.to_rfc3339()),
+        };
+        let links = self.links();
+        let mut set = links.set_reminders(place.0, place.1, chosen, &title, &starts);
+        if let (Ok(_), Some(((calendar, id), _))) = (&set, left) {
+            // Without a title it is not taken for another event of that one.
+            set = links.set_reminders(calendar, id, &[], "", "");
+        }
+        if let Err(err) = set {
+            tracing::warn!(%err, "the private reminders of an event could not be kept");
+        }
+        self.notice.reminders_changed();
     }
 
     /// The private reminders of a series, for an event made of it that nobody chose others

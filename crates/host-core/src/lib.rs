@@ -39,6 +39,7 @@ pub mod earlier;
 pub mod event_actions;
 pub mod event_anew;
 pub mod event_drop;
+pub mod event_edit;
 pub mod event_groups;
 pub mod event_links;
 pub mod event_log;

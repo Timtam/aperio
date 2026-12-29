@@ -169,15 +169,7 @@ impl EventMoves<'_> {
         series: &Event,
         slot: DateTime<Utc>,
     ) -> Result<Write, Halt> {
-        let calendar = &calendar.inner;
-        let is_kept = calendar.stores_occurrence_exceptions || {
-            let id = override_id(&series.id, slot);
-            let row = self.reads.event(&id, Some(&calendar.id));
-            // One without a version is only here: a change of it waits, or was turned away.
-            let is_there = |row: Event| row.etag.is_some() || row.pending.is_none();
-            row.map_err(refused)?.is_some_and(is_there)
-        };
-        Ok(match is_kept {
+        Ok(match self.keeps_apart(calendar, &series.id, slot)? {
             true => Write::InPlace {
                 event,
                 before: shown.clone(),
@@ -187,6 +179,26 @@ impl EventMoves<'_> {
                 leaves: slot,
             },
         })
+    }
+
+    /// Whether a change of the occurrence at `slot` stays in its series: its calendar keeps
+    /// changed ones there, or holds this one changed already.
+    pub(crate) fn keeps_apart(
+        &self,
+        calendar: &CalendarRow,
+        series: &str,
+        slot: DateTime<Utc>,
+    ) -> Result<bool, Halt> {
+        let calendar = &calendar.inner;
+        if calendar.stores_occurrence_exceptions {
+            return Ok(true);
+        }
+        let row = self
+            .reads
+            .event(&override_id(series, slot), Some(&calendar.id));
+        // One without a version is only here: a change of it waits, or was turned away.
+        let is_there = |row: Event| row.etag.is_some() || row.pending.is_none();
+        Ok(row.map_err(refused)?.is_some_and(is_there))
     }
 
     async fn write_drop(&self, drop: &EventToDrop, write: Write) -> cal_core::Result<Event> {

@@ -417,3 +417,118 @@ fn a_duplicate_keeps_the_reminders_its_calendar_keeps() {
     assert!(of(Way::Copy).is_some());
     assert_eq!(of(Way::Duplicate), None);
 }
+
+fn here() -> Here {
+    Here {
+        zone: Zone::named("Europe/Berlin").unwrap(),
+        now: at(SPRING),
+    }
+}
+
+fn saved_elsewhere(rows: &[Event], rule: Option<&str>, stays: bool, into: &Target) -> Brought {
+    let source = icloud();
+    let series = series(json!({}));
+    Brought::elsewhere((&series, rows), rule, stays, Some(&source), into, here())
+}
+
+/// How many go along, stand at their usual time again, and have no place any more.
+fn told(brought: &Brought) -> (usize, u32, u32) {
+    let Loss {
+        changed, outside, ..
+    } = brought.loss;
+    (brought.changed.len(), changed, outside)
+}
+
+#[test]
+fn a_save_into_another_calendar_brings_what_kept_its_place() {
+    let own = "FREQ=WEEKLY;COUNT=10";
+    let rows = [eighth(), behind()];
+    assert_eq!(
+        told(&saved_elsewhere(&rows, Some(own), true, &takes())),
+        (2, 0, 0)
+    );
+    assert_eq!(
+        told(&saved_elsewhere(&rows, Some(own), true, &arbeit())),
+        (0, 1, 1)
+    );
+    // Where all of them move, a changed one stands in for an occurrence at its old place.
+    assert_eq!(
+        told(&saved_elsewhere(&rows, Some(own), false, &takes())),
+        (0, 1, 1)
+    );
+    // Behind an end that was set it is cut off, as in its own calendar.
+    let ended = "FREQ=WEEKLY;COUNT=11";
+    assert_eq!(
+        told(&saved_elsewhere(&rows, Some(ended), true, &takes())),
+        (1, 0, 1)
+    );
+    // Without a repeat no series misses one.
+    assert_eq!(
+        told(&saved_elsewhere(&rows, None, true, &takes())),
+        (0, 0, 0)
+    );
+}
+
+#[test]
+fn a_save_into_another_calendar_tells_the_guests() {
+    let source = icloud();
+    let meeting = series(json!({ "attendees": ["ada@example.org"] }));
+    let own = Some("FREQ=WEEKLY;COUNT=10");
+    let saved = |meeting: &Event| {
+        let into = takes();
+        Brought::elsewhere((meeting, &[]), own, true, Some(&source), &into, here()).loss
+    };
+    assert!(saved(&meeting).guests);
+    let cancelled = Event {
+        cancelled: true,
+        ..meeting
+    };
+    let loss = saved(&cancelled);
+    assert!(loss.cancelled && !loss.guests);
+}
+
+#[test]
+fn the_rest_of_a_cut_series_brings_what_comes_after_the_cut() {
+    let series = series(json!({}));
+    let at_cut = changed("2026-06-22", "2026-06-22 11:00");
+    let after = changed("2026-06-29", "2026-06-29 11:00");
+    let rows = [eighth(), at_cut, after, behind()];
+    let facts: Vec<_> = rows.iter().map(Row::from).collect();
+    let cut = at("2026-06-22 09:00");
+    let plan = crate::series_split::plan_series_split(&(&series).into(), cut, &facts, here().zone);
+    let plan = plan.unwrap();
+    let cut = Cut {
+        series: &series,
+        rows: &rows,
+        at: cut,
+        plan: &plan,
+    };
+    let rest = |rule, stays, into: &Target| told(&Brought::rest(&cut, rule, stays, into, here()));
+    // The rest begins with what the save makes of the series, not with the changed one. The
+    // one behind its end would stand beside it.
+    assert_eq!(rest(None, true, &takes()), (1, 1, 1));
+    assert_eq!(rest(None, true, &arbeit()), (0, 2, 1));
+    assert_eq!(rest(None, false, &takes()), (0, 2, 1));
+    // One that ends before the changed one does.
+    assert_eq!(
+        rest(Some(Some("FREQ=WEEKLY;COUNT=1")), true, &takes()),
+        (0, 1, 2)
+    );
+    // It repeats no more: only that at the cut is another one.
+    assert_eq!(rest(Some(None), true, &takes()), (0, 1, 0));
+}
+
+#[test]
+fn the_rest_of_a_series_is_spoken_of_as_that() {
+    let loss = Loss {
+        changed: 1,
+        outside: 2,
+        ..Loss::default()
+    };
+    let said: Vec<_> = reasons(&loss, true, Part::Rest, None)
+        .into_iter()
+        .map(|why| say("de", &why.into()))
+        .collect();
+    assert!(said[0].starts_with("Ein einzeln geänderter Termin steht im neuen Teil"));
+    assert!(said[1].starts_with("2 einzeln geänderte Termine passen nicht zum neuen Teil"));
+}
