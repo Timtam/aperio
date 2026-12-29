@@ -140,7 +140,7 @@ it('has the round of the system follow the refresh interval', async () => {
   const { useInFront } = await load<{ useInFront: () => void }>(IN_FRONT);
   await storedSettings({ refreshMinutes: 5 });
   renderHook(() => useInFront());
-  await storedSettings({ refreshMinutes: 5, weekStart: 'sunday' });
+  await storedSettings({ refreshMinutes: 5, weekStartsOn: 0 });
   expect(h.follow).toBe(0);
   await storedSettings({ refreshMinutes: 30 });
   expect(h.follow).toBe(1);

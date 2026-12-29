@@ -4411,16 +4411,16 @@ Konfigurierbar pro Sync-Adapter: Der Nutzer kann ein Passwort (oder einen Schlü
 **Das eine Aktualisierungs-Intervall** (Toni, 2026-11-09). `Einstellungen → Allgemein → Aktualisierungs-Intervall` (Schlüssel `sync.intervalMinutes`, synchronisiert, 1 bis 1440 Minuten, Standard 5, Auswahl 1/5/15/30/60/240) bestimmt, wie oft Aperio, solange es geöffnet ist:
 
 - mit den anderen Geräten synchronisiert (nur mit Sync-Ziel; am Desktop mit Rückfall-Verzögerung nach Fehlschlägen),
-- externe Kalender, Aufgabenlisten und Kontakte neu holt (Desktop: `CacheRefresher`, vorher fest 30 Minuten ohne Einstellung; Handy: eine Runde je Intervall im Vordergrund, `mobile/src/api/periodicRound.ts`, vorher nur mit Sync-Ziel),
+- externe Kalender, Aufgabenlisten und Kontakte neu holt (Desktop: `CacheRefresher`, vorher fest 30 Minuten ohne Einstellung; Handy: ebenso, solange die App im Vordergrund ist, `app_in_front`),
 - Kontakte abgleicht (vorher eigene Auswahl `contacts.syncIntervalMinutes`, Standard 60),
 - und wie lange der Desktop-Planer seinen Stand externer Erinnerungen hält (vorher fest 5 Minuten).
 
-Es gilt mit und ohne Sync-Ziel und ist auch ohne einstellbar. Unter `Synchronisation` und `Kontakte` steht ein Satz mit einem Knopf nach Allgemein. Eine Änderung hier misst jede Wartezeit sofort neu (`interval_changed`), ohne zusätzlichen Durchlauf der Synchronisation, der Aktualisierung externer Daten und der Kontakte. Nur der Erinnerungs-Planer am Desktop plant sofort neu: Ist sein Stand externer Erinnerungen älter als ein verkürztes Intervall, liest er ihn dabei neu. Ein Wert von einem anderen Gerät wirkt ebenso, am Desktop nach dem Durchlauf, der ihn brachte, auch wenn er in einem Schnappschuss kam (Beitreten, Wiederaufnahme), am Handy ab der nächsten Wartezeit; die Hintergrund-Synchronisation des Handys meldet sich dann mit dem neuen Takt neu an. Was gilt, sagt einmal `cal_core::settings::refresh_minutes`, gelesen über `host_core::user_prefs::sync_interval`. Die Hintergrund-Synchronisation des Handys wünscht sich das Intervall, mindestens 15 Minuten. Kosten: am Desktop werden externe Server standardmäßig alle 5 statt alle 30 Minuten gefragt.
+Es gilt mit und ohne Sync-Ziel und ist auch ohne einstellbar. Unter `Synchronisation` und `Kontakte` steht ein Satz mit einem Knopf nach Allgemein. Eine Änderung hier misst jede Wartezeit sofort neu (`interval_changed`), ohne zusätzlichen Durchlauf der Synchronisation, der Aktualisierung externer Daten und der Kontakte. Nur der Erinnerungs-Planer am Desktop plant sofort neu: Ist sein Stand externer Erinnerungen älter als ein verkürztes Intervall, liest er ihn dabei neu. Ein Wert von einem anderen Gerät wirkt ebenso, nach dem Durchlauf, der ihn brachte, auch wenn er in einem Schnappschuss kam (Beitreten, Wiederaufnahme); die Hintergrund-Synchronisation des Handys meldet sich dann mit dem neuen Takt neu an. Was gilt, sagt einmal `cal_core::settings::refresh_minutes`, gelesen über `host_core::user_prefs::sync_interval`. Die Hintergrund-Synchronisation des Handys wünscht sich das Intervall, mindestens 15 Minuten. Kosten: am Desktop werden externe Server standardmäßig alle 5 statt alle 30 Minuten gefragt.
 
 ### 19.9 Statusanzeige & Barrierefreiheit
 
 - Sync-Status dauerhaft in der Statusleiste sichtbar: `✓ Synchronisiert`, `↑ Wird hochgeladen…`, `⚠ Konflikt`, `✗ Keine Verbindung`
-- Per `aria-live="polite"` werden Statusänderungen angekündigt
+- Angesagt wird, wenn der Stand nach einem Durchlauf ein anderer ist als davor, und Beginn und Ausgang eines Durchlaufs, den man selbst auslöst. Worte und Zeitpunkt kommen vom Kern (`DESIGN-core-frontends.md` 3.23); das Handy spricht nur, was eine Entscheidung braucht oder fehlgeschlagen ist
 - Konflikte werden zusätzlich als Systembenachrichtigung gemeldet
 - Detailliertes Sync-Protokoll unter `Einstellungen → Synchronisation → Protokoll` einsehbar
 

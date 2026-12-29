@@ -260,6 +260,8 @@ Siehe DESIGN §4.2.
     - [x] 2-15: Abschnitte einer Liste (`list_sections`) und der Kontaktabgleich.
     - [x] 2-16: was die Zeile eines Termins oder einer Aufgabe anbietet, und
       alles, was du mit einer Aufgabe ohne ihren Editor tust.
+    - [x] 2-17: Vorschläge unter einem Titel.
+    - [x] 2-18: wann das Handy abgleicht, und wie die Synchronisation steht.
   - [ ] Stufe 3: Schreiben.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.
@@ -698,7 +700,7 @@ Siehe DESIGN §4.2.
   🚩 **Wenn der EWS-Adapter das Repository verlässt,** müssen `cldr/`, die
   erzeugte Tabelle und `cargo xtask windows-zones` mitgehen. Sonst fällt die
   Prüfung still weg.
-- [ ] Schritt 3: Darstellung (`titleSuggestions`, `eventDateTime`,
+- [ ] Schritt 3: Darstellung (`eventDateTime`,
   `taskRecurrence`, `eventKey`) bleibt pro Oberfläche und darf
   auseinanderlaufen.
 

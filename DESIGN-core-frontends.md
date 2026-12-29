@@ -186,6 +186,25 @@ Abhaken, ändern, verschieben, kopieren, speichern, anlegen, löschen: Der Host 
 - Ein Kalender, der nur zu lesen ist, lässt ansehen, kopieren, gruppieren und eine Farbe geben; eine solche Liste nur bearbeiten (die eigenen Erinnerungen) und kopieren.
 - Die Farbe gibt der Host (`colour_event`): einer Serie als Ganzes, einem geänderten Vorkommen dazu selbst, und nur auf diesem Gerät, wo der Anbieter keine Farben kennt.
 
+### 3.21 Vorschläge unter einem Titel
+
+Zu dem, was als Titel getippt wird, sucht der Host frühere Termine oder Aufgaben (`earlier_events`, `earlier_tasks`), ordnet sie und sagt zu jedem, woran man ihn erkennt (`cal_core::earlier`). Ab zwei Zeichen, höchstens sechs; ein Treffer darf mit jedem Wort des Titels beginnen. Was ein angenommener Vorschlag ins Formular trägt, bleibt bis Stufe 4 in `shared/titleSuggestions.ts`.
+
+### 3.22 Wann abgeglichen wird
+
+Der Host führt die Runden der Synchronisation und die Durchgänge über die Konten selbst, auf beiden Plattformen gleich (`Host::keep_syncing`, `CacheRefresher`). Eine Oberfläche, die kommt und geht, sagt nur, ob jemand sie vor sich hat (`app_in_front`): Jeder Aufenthalt beginnt mit einer Runde, eine Änderung geht zwei Sekunden später hinaus, im Hintergrund wird nur noch gesendet. Beim Verlassen ruft sie `send_before_leaving`, das iOS Zeit im Hintergrund gibt.
+
+- Der Schreibende sagt nichts mehr: Kein Aufruf stößt von Hand einen Abgleich oder eine neue Planung an.
+- `HostEvent::Upcoming` heißt: Was kommt, ist anders. Am Handy planen die Erinnerungen neu, und Widget und Zahl am App-Symbol werden neu geschrieben.
+- Eine Runde, zu der das System das Handy weckt, bleibt im Handy (`backgroundSync.ts`).
+
+### 3.23 Wie die Synchronisation steht
+
+`host_core::sync_standing` sagt in einem Stück, was zu zeigen ist: das Wichtigste daran (`tone`), ob jemand etwas tun muss, die Beschriftung und den Grund des letzten Fehlschlags. Der Host erzählt es mit dem Beginn und dem Ende jeder Runde (`sync_status`).
+
+- `said` ist, was es davon zu hören gibt: Beginn und Ausgang einer Runde, um die jemand gebeten hat, sonst nur, was seit der letzten anders ist. Das Handy spricht nur, was `urgent` ist, weil dort jede Ansage VoiceOver unterbricht.
+- Beide Oberflächen halten eine Kopie (`shared/syncStanding.ts`), aus dem Ereignis gefüllt.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |
