@@ -2,7 +2,7 @@ use super::*;
 
 use serde_json::{json, Value};
 
-use crate::{EventGroup, EventsInView};
+use crate::{EventGroup, EventGroupMember, EventsInView};
 
 /// Berlin, Monday 3 August 2026, in summer time.
 fn at(clock: &str) -> DateTime<Utc> {

@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use cal_core::live_activity::LiveTriggerKey;
 use cal_core::ItemKind;
 use cal_core::SoundConfig;
-use chrono::{DateTime, Duration, Local, SubsecRound, TimeZone, Timelike, Utc};
+use chrono::{DateTime, Duration, Local, NaiveTime, SubsecRound, TimeZone, Timelike, Utc};
 use host_core::reminders::Trigger;
 
 use super::*;

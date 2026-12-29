@@ -4916,6 +4916,19 @@ async fn your_own_person_is_noted_and_answered_while_held() {
     assert_eq!(me.asked(), 2);
 }
 
+/// What is drawn again and again asks an account once, and then takes what was noted.
+#[tokio::test]
+async fn only_who_you_were_never_told_is_asked_in_the_background() {
+    use super::{own_person, Lookup};
+    let store = setup();
+    let me = Me::answering();
+    for _ in 0..2 {
+        let known = own_person(&store, &me, ACC, Lookup::OnlyUnknown).await;
+        assert_eq!(known.unwrap(), Some(person("7", "Toni")));
+    }
+    assert_eq!(me.asked(), 1);
+}
+
 /// Both apps ask for every list of the account at once: that costs one call, also
 /// where it fails. Who comes afterwards asks anew, and who opened something does
 /// not wait for another's lookup (stage 4-4).
