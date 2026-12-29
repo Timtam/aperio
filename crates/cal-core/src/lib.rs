@@ -177,10 +177,12 @@ pub mod sync_failure;
 pub mod tail_exceptions;
 /// Changing one task without its editor.
 pub mod task_change;
+pub mod task_form;
 pub mod task_occurrences;
 pub mod task_priority;
 /// What is asked before a task is deleted, or loses its times.
 pub mod task_questions;
+pub mod task_repeat;
 pub mod task_status;
 pub mod task_words;
 #[cfg(all(feature = "collation", feature = "zones"))]

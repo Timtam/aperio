@@ -43,7 +43,7 @@ use crate::failure_words::{
 };
 #[cfg(feature = "zones")]
 use crate::given_series::{GivenClock, GivenRuleMove};
-use crate::home::{home_for_new, homes_offered, Home};
+use crate::home::{home_for_new, homes_offered, Home, NamedHome};
 use crate::message::Message;
 use crate::moved_words::{moved_words, ContainerNames, MovedRow};
 #[cfg(feature = "zones")]
@@ -56,6 +56,10 @@ use crate::settings::{setting_choices, SettingChange, SettingChoices, Settings};
 #[cfg(feature = "collation")]
 use crate::sources::{source_tree, AccountSources, SourceRows};
 use crate::sync_failure::sync_failure;
+use crate::task_form::{
+    task_form, TaskForm, TaskFormChange, TaskFormFilled, TaskFormGiven, TaskFormOn, TaskFormShown,
+};
+use crate::task_repeat::number_typed;
 use crate::task_words::{task_day_words, DatedTask};
 use crate::view_days::{day_offers, other_period, view_days, DatedView, DayOffer, ViewDays};
 use crate::visibility::{ListedSource, SourceKind, Visibility};
@@ -172,6 +176,24 @@ rules! {
     task_offers(row: TaskRowFacts) -> Vec<TaskOffer> = Ok(task_offers(row));
     /// What the menu of a calendar, a task list or an address book offers, in its order.
     container_offers(row: ContainerFacts) -> Vec<ContainerOffer> = Ok(container_offers(row));
+    /// The whole number `text` is, where it lies between `least` and `most`; the biggest for
+    /// one that is too big.
+    number_typed(text: String, least: u32, most: u32) -> Option<u32> =
+        Ok(number_typed(&text, least, most));
+    /// The form of a task that is opened, or of a new one.
+    task_form(on: TaskFormOn) -> TaskForm = Ok(task_form(on));
+    /// The form after a change that takes other fields along.
+    task_form_with(form: TaskForm, change: TaskFormChange) -> TaskForm = Ok(form.with(change));
+    /// The form filled from an earlier task. It `stays` in its list where you put it there.
+    task_form_filled(
+        form: TaskForm,
+        earlier: Task,
+        stays: bool,
+        lists: Vec<NamedHome>,
+    ) -> TaskFormFilled = Ok(form.filled(earlier, stays, &lists));
+    /// What an editor shows of the form.
+    task_form_shown(form: TaskForm, given: TaskFormGiven) -> TaskFormShown =
+        Ok(form.shown(given));
     /// The colour `text` stands for, as `#rrggbb`; none where it is not one.
     hex_typed(text: String) -> Option<String> = Ok(hex_typed(&text));
     /// Where the task list `id` can go among `lists`, all of them.
