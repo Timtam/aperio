@@ -89,6 +89,16 @@ pub(super) fn an_event(id: &str, calendar: &str, at: &str) -> Value {
     event
 }
 
+/// The account `id`, where it is not there yet.
+fn an_account(host: &Opened, id: &str, kind: &str) {
+    let account = "INSERT OR IGNORE INTO accounts
+        (id, adapter_kind, display_name, config_json, created_at, updated_at)
+        VALUES (?1, ?2, 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')";
+    host.db
+        .with_conn(|c| c.execute(account, [id, kind]))
+        .unwrap();
+}
+
 /// An account of `kind` whose events `adapter` serves, in the calendars named.
 fn serve(
     host: &Opened,
@@ -97,12 +107,7 @@ fn serve(
     calendars: &[&str],
     adapter: Arc<dyn CalendarFeature>,
 ) {
-    let account = "INSERT INTO accounts
-        (id, adapter_kind, display_name, config_json, created_at, updated_at)
-        VALUES (?1, ?2, 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')";
-    host.db
-        .with_conn(|c| c.execute(account, [id, kind]))
-        .unwrap();
+    an_account(host, id, kind);
     host.registry.register_host_adapter(id, Some(adapter), None);
     for calendar in calendars {
         host.registry.note_calendar_route(calendar, id);
@@ -491,14 +496,16 @@ fn hiding_cancelled_events_keeps_the_rows_of_deleted_occurrences() {
 
 /// What `calendars` show in June 2026, on Berlin's clock.
 fn window_in_june(host: &Opened, calendars: &[&str]) -> Result<Value, Refused> {
-    let mut asked = covering_range("");
-    asked["calendar_ids"] = json!(calendars);
-    asked["device"] = json!("Europe/Berlin");
+    let asked = json!({
+        "calendar_ids": calendars, "device": "Europe/Berlin",
+        "start": "2026-06-01T00:00:00Z", "end": "2026-07-01T00:00:00Z"
+    });
     host.ask("calendar_window", asked)
 }
 
 /// The rows of the external calendar `id`, as they were read last.
 fn cached(host: &Opened, id: &str, rows: &[Value]) {
+    an_account(host, "acc-x", "google");
     host.registry.note_calendar_route(id, "acc-x");
     let rows: Vec<Event> = rows
         .iter()
