@@ -1,5 +1,7 @@
 use cal_core::attendee::MailTo;
 use cal_core::booked_meeting::{BookedMeeting, MeetingField};
+use cal_core::contact_diff::ContactField;
+use cal_core::event_change::EventPart;
 use cal_core::message::spoken;
 use cal_core::operation::{Hold, OperationKind as K, OperationState as S};
 use cal_core::reminder_words::ItemKind;

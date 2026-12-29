@@ -1,17 +1,20 @@
 //! What a pending change changes, a sentence for each part of the item: from what to what,
 //! and for one you decide about also what the provider has now.
 
+use cal_core::booked_meeting::{BookedMeeting, MeetingField};
+use cal_core::contact_diff::ContactField;
 use cal_core::contact_label::label_words;
+use cal_core::event_change::EventPart;
 use cal_core::event_days::EventDays;
 use cal_core::expansion::Series;
 use cal_core::message::{key, Sentence, Slot};
 use cal_core::operation::{OperationKind, Subject};
 use cal_core::reminder_words::{reminder_phrase, ItemKind};
+use cal_core::task_diff::TaskField;
 use cal_core::task_priority::PriorityScale;
 use cal_core::{
-    has_no_year, status_i18n_key, task_repeat_words, AttendeeStatus, BookedMeeting, Contact,
-    ContactAddress, ContactField, ContactValue, Event, EventPart, MeetingField, Reminder, Task,
-    TaskEffort, TaskField, TaskPriority,
+    has_no_year, status_i18n_key, task_repeat_words, AttendeeStatus, Contact, ContactAddress,
+    ContactValue, Event, Reminder, Task, TaskEffort, TaskPriority,
 };
 use chrono::{DateTime, NaiveDate, NaiveTime, Timelike, Utc};
 

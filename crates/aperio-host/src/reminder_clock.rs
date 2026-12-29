@@ -357,7 +357,7 @@ impl ReminderClock {
     }
 
     /// Note what changed, where it is of use to anybody.
-    fn note(&self, change: impl FnOnce(&mut Changed)) {
+    fn note<T>(&self, change: impl FnOnce(&mut Changed) -> T) {
         if self.bell.get().is_some() {
             change(&mut lock(&self.changed));
         }
@@ -368,8 +368,8 @@ impl ReminderClock {
     pub fn container_updated(&self, scope: &str, id: &str) {
         let id = id.to_owned();
         match scope {
-            "events" => self.note(|it| drop(it.calendars.insert(id))),
-            "tasks" => self.note(|it| drop(it.task_lists.insert(id))),
+            "events" => self.note(|it| it.calendars.insert(id)),
+            "tasks" => self.note(|it| it.task_lists.insert(id)),
             "contacts" | "contact_lists" => self.note(|it| it.birthdays = true),
             "calendars" | "task_lists" => self.note(|it| it.everything = true),
             _ => return,
@@ -385,19 +385,19 @@ fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
 /// A written container is read again alone, and what is due is planned at once.
 impl WriteNotice for ReminderClock {
     fn external_list_written(&self, list_id: &str) {
-        self.note(|it| drop(it.task_lists.insert(list_id.to_owned())));
+        self.note(|it| it.task_lists.insert(list_id.to_owned()));
     }
 
     fn external_calendar_written(&self, calendar_id: &str) {
-        self.note(|it| drop(it.calendars.insert(calendar_id.to_owned())));
+        self.note(|it| it.calendars.insert(calendar_id.to_owned()));
     }
 
     fn external_list_removed(&self, list_id: &str) {
-        self.note(|it| drop(it.removed_task_lists.insert(list_id.to_owned())));
+        self.note(|it| it.removed_task_lists.insert(list_id.to_owned()));
     }
 
     fn external_calendar_removed(&self, calendar_id: &str) {
-        self.note(|it| drop(it.removed_calendars.insert(calendar_id.to_owned())));
+        self.note(|it| it.removed_calendars.insert(calendar_id.to_owned()));
     }
 
     fn contacts_changed(&self) {

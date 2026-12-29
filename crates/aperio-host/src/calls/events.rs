@@ -3,11 +3,12 @@
 
 use cal_core::question::Step;
 use cal_core::{
-    device_zone, AttendeeStatus, CalendarWindow, ColorLabelId, DateRange, Event, EventGroup,
-    EventLocalReminders, EventsInView, FileImport, Reminder, SuggestionDecline,
+    device_zone, AttendeeStatus, CalendarWindow, ColorLabelId, DateRange, Event,
+    EventLocalReminders, EventsInView, FileImport, Reminder,
 };
 use chrono::{DateTime, Utc};
 use host_core::cache::{series_rows, SeriesRows};
+use host_core::event_groups::EventGroupsRepo;
 use host_core::event_meetings::{
     AdoptMeetingRequest, AttachMeetingRequest, AttachedMeeting, EventMeetingInspection,
     MeetingEvent,
@@ -25,7 +26,6 @@ use host_core::series_read::{KeptSeries, WholeSeries};
 use host_core::user_prefs::settings;
 use host_core::wire::CalendarRow;
 use plugin_core::FALLBACK_LANG;
-use serde::{Deserialize, Serialize};
 
 use crate::call::host_calls;
 use crate::{Host, HostError, HostResult};

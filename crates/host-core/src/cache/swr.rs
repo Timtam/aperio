@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Duration, TimeZone, Timelike, Utc};
 
-use cal_core::account_gate::{held_answer, GateEntry, GateScope};
 use cal_core::{CalendarFeature, ChangeSet, ContactsFeature, DateRange, Section, TasksFeature};
 
 use super::{

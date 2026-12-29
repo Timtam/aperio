@@ -12,7 +12,7 @@ use crate::call::host_calls;
 use crate::{Host, HostResult};
 
 host_calls! {
-    pub(super) GroupCalls;
+    GroupCalls, host;
 
     /// The group of an event, and what else its day shows, of every calendar.
     Lookup grouping(

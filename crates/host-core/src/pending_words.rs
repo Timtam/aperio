@@ -10,9 +10,9 @@ use std::collections::{BTreeSet, HashMap};
 
 use cal_core::message::{key, Message, Sentence, Slot};
 use cal_core::operation::{OperationState, Subject};
+use cal_core::task_diff::TaskField;
 use cal_core::task_priority::PriorityScale;
 use cal_core::Zone;
-use cal_core::{ContactField, EventPart, TaskField};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 

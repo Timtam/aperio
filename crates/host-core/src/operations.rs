@@ -71,8 +71,8 @@ pub(crate) use items::{ItemBegun, ItemSent, Meant, Shown};
 pub(crate) use journal::{clear_lane, give_up_account};
 pub use leave::Left;
 pub use list::{
-    PendingAccount, PendingChange, PendingChanges, PendingEdit, PendingNews, PendingOrigin,
-    PendingWhat, SeriesSince,
+    OldSeries, PendingAccount, PendingChange, PendingChanges, PendingEdit, PendingNews,
+    PendingOrigin, PendingWhat, SeriesSince,
 };
 pub(crate) use new_items::{key_of_new, name_for, still_to_come, Along};
 pub(crate) use replaced::{gives_way, Replaces};

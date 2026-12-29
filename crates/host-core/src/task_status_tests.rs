@@ -6,6 +6,7 @@ use cal_core::ErrorClass;
 
 use super::*;
 use crate::task_family::tests::{task, Fixture, ACC};
+use crate::user_prefs::UserPrefsRepo;
 
 const REFUSES: fn() -> Error = || Error::InvalidInput("no".into());
 const UNREACHED: fn() -> Error = || Error::unreached("no route");
