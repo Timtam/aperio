@@ -115,7 +115,7 @@ impl EventMoves<'_> {
     /// Create `import` in its calendar, one after the other, once you agreed to what may
     /// surprise you there. Nobody is told of any.
     pub async fn import(&self, import: &EventsToImport, said: &Said) -> Step<EventsImported> {
-        self.asked_and_imported(import, said).await.into()
+        Box::pin(self.asked_and_imported(import, said)).await.into()
     }
 
     async fn asked_and_imported(
@@ -128,7 +128,7 @@ impl EventMoves<'_> {
         let target = target_of(&calendar);
         let title = import.events.first().map(|file| file.event.title.trim());
         if let Some(title) = title.filter(|_| calendar.inner.read_only) {
-            let refused = key("views.readOnlyCalendar.dropRefused").with("title", title);
+            let refused = key("views.readOnlyCalendar.saveRefused").with("title", title);
             return Err(told(refused.with("calendar", target.name.as_str())));
         }
         let events: Vec<_> = import
