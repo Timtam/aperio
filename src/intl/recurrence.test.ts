@@ -830,7 +830,10 @@ describe('splitRRuleForEdit', () => {
       { start: new Date(master.start), end: new Date(cut.getTime() - 1) },
     ).length;
     expect(before).toBe(5); // Mondays #1..#5, INCLUDING the exdated #3
-    const { newRule } = splitRRuleForEdit(master.recurrence!.rrule, cut, before);
+    const { newRule } = splitRRuleForEdit(master.recurrence!.rrule, cut, before, {
+      allDay: false,
+      start: master.start,
+    });
     expect(newRule).toBe('FREQ=WEEKLY;BYDAY=MO;COUNT=5'); // #6..#10, no phantom
   });
 });

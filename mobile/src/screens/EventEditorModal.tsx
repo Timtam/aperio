@@ -124,7 +124,7 @@ import {
   prefillTarget,
   prepareSavedMove,
   providerWayLabel,
-  type Question,
+  type SaveQuestion,
   rankEventSuggestions,
   readErrorMessage,
   readSeriesRows,
@@ -2209,7 +2209,7 @@ export default function EventEditorModal({
     const askSaveAnyway = async (
       utcClock: string | null,
       zoneWaits = false,
-      moveQuestion: Question | null = null,
+      moveQuestion: SaveQuestion | null = null,
       changed: readonly CalendarEvent[] = [],
     ): Promise<boolean> => {
       if (answered) return false;

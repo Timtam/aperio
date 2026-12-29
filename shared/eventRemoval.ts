@@ -2,6 +2,7 @@
 // frontend shows its questions and says what became of it.
 
 import { eventWriteErrorMessage } from './eventWriteError';
+import type { EventRemoved } from './generated/EventRemoved';
 import type { RemovalReach } from './generated/RemovalReach';
 import { hostCall } from './hostCall';
 import type { InvitationSendOffer } from './invitationSend';
@@ -11,7 +12,7 @@ import { say } from './say';
 import { type Ask, through } from './steps';
 import type { CalendarEvent } from './types';
 
-export type { RemovalReach };
+export type { EventRemoved, RemovalReach };
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 type Offer = InvitationSendOffer<CalendarEvent>;

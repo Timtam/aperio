@@ -182,7 +182,7 @@ import {
   prepareSavedMove,
   changedOccurrencesOf,
   savedMoveQuestion,
-  type Question,
+  type SaveQuestion,
   saveAnywayQuestion,
   type SavedMove,
   type SavedMoveForm,
@@ -2926,7 +2926,7 @@ export function EventDialog({
       const askSaveAnyway = (
         utcClock: string | null,
         zoneWaits = false,
-        moveQuestion: Question | null = null,
+        moveQuestion: SaveQuestion | null = null,
         changed: readonly CalendarEvent[] = [],
       ): boolean => {
         if (answered) return false;

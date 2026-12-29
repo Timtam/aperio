@@ -150,7 +150,6 @@ describe('deleting an event', () => {
 describe('an event dragged while its provider cannot be reached', () => {
   const dropOn = async (target: Element | undefined | null) => {
     if (!target) throw new Error('nowhere to drop');
-    h.changes = [aChange({ kind: 'edit_event' })];
     const payload = JSON.stringify(EVENT);
     const dataTransfer = {
       getData: (type: string) => (type === 'application/aperio-event' ? payload : ''),
