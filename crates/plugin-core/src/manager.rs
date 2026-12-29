@@ -482,7 +482,7 @@ impl Drop for LoadedInstance {
 /// command handlers + background tasks.
 pub struct PluginManager {
     inner: RwLock<Inner>,
-    /// The running Aperio's version, used for the per-plugin
+    /// The running core's version ([`cal_core::VERSION`]), used for the per-plugin
     /// `min_app_version` gate. Snapshotted at construction time
     /// so every load uses the same string + the manager's tests
     /// can pretend to be on a specific Aperio build.
@@ -607,9 +607,9 @@ impl FailedLoadReason {
 impl PluginManager {
     /// Create an empty manager. The host calls
     /// [`Self::scan_dir`] one or more times to populate it.
-    /// `app_version` is the running build's version
-    /// (typically `env!("CARGO_PKG_VERSION")`) — used to check
-    /// each manifest's `min_app_version` at load time.
+    /// `app_version` is the core's version ([`cal_core::VERSION`]):
+    /// each manifest's `min_app_version` is checked against it at
+    /// load time.
     pub fn new(app_version: impl Into<String>) -> Self {
         Self {
             inner: RwLock::new(Inner::default()),

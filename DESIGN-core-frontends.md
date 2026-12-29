@@ -91,3 +91,4 @@ Wo Desktop und Handy sich heute verschieden verhalten, gilt nach dem Umzug eines
 - In welcher Reihenfolge beim Speichern geprüft und gefragt wird: Desktop und Handy tun es heute verschieden. Fällt mit dem Speichern in Stufe 3.
 - Geburtstage: Der Host liefert den Namen des Kalenders als Schlüssel plus Listenname.
 - Fürs reMarkable: ob es Plugins lädt, wo Geheimnisse liegen und wie man sich anmeldet.
+- Wie die Oberflächen nach dem Auszug zählen: Abgleich und Plugins vergleichen die Version des Kerns (`cal_core::VERSION`). Der Satz, Aperio sei zu alt, nennt also diese; zählt eine Oberfläche anders, muss er sagen, welche Version von ihr gemeint ist.

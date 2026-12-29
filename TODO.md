@@ -230,8 +230,11 @@ Siehe DESIGN §4.2.
   - [~] Stufe 1, Fundament:
     - [x] 1-1: ein Aufruf für alle Regeln, die eine Oberfläche ohne Warten
       fragt.
-    - [ ] 1-2 bis 1-7: Host-Kiste mit benanntem Aufruf, Desktop darauf,
-      Ereignisse, Meldungen, Frage und Antwort, eigene Version des Kerns.
+    - [x] 1-2 bis 1-4: ein Host für beide Oberflächen, mit benanntem Aufruf
+      und einem Strom von Ereignissen.
+    - [ ] 1-5: Meldungen und Fehlersätze. 1-6: Frage und Antwort.
+    - [x] 1-7: eigene Version des Kerns (`cal_core::VERSION`) für Abgleich und
+      Plugins; die CI prüft den Host auch für Linux auf ARM.
   - [ ] Stufe 2: Lesen.
   - [ ] Stufe 3: Schreiben.
   - [ ] Stufe 4: Formulare.

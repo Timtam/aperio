@@ -26,7 +26,7 @@
 //!
 //! ## Why our own semver parser
 //!
-//! Aperio uses `CARGO_PKG_VERSION` (which is well-formed semver
+//! Aperio uses `cal_core::VERSION` (which is well-formed semver
 //! by definition) and the `meta.json.min_app_version` is also
 //! emitted by Aperio itself. The full RFC compliance the
 //! `semver` crate offers (build metadata, complex pre-release

@@ -34,7 +34,7 @@ pub enum PluginError {
     AppTooOld { required: String, running: String },
 
     /// A semver value couldn't be parsed (either the host's own
-    /// `CARGO_PKG_VERSION`, which would be a bug, or the manifest's
+    /// [`cal_core::VERSION`], which would be a bug, or the manifest's
     /// `version` / `min_app_version`, which is plugin author error).
     #[error("malformed semver string {value:?}: {reason}")]
     Semver { value: String, reason: String },

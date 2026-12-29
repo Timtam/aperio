@@ -67,8 +67,8 @@ use tracing::{info, warn};
 /// Per-plugin load errors are logged but never fail the startup
 /// — a broken plugin must NEVER keep the rest of the app from
 /// coming up.
-pub fn build_manager(app_version: &str, data_dir: &Path) -> Arc<PluginManager> {
-    let manager = PluginManager::new(app_version);
+pub fn build_manager(data_dir: &Path) -> Arc<PluginManager> {
+    let manager = PluginManager::new(cal_core::VERSION);
 
     // Bundled scan first — these are guaranteed to be present
     // on every install and shouldn't be overridden by a
@@ -213,7 +213,7 @@ mod tests {
             eprintln!("skipping: no staged plugins dir — run `cargo xtask stage-plugins --build`");
             return;
         };
-        let manager = PluginManager::new(env!("CARGO_PKG_VERSION"));
+        let manager = PluginManager::new(cal_core::VERSION);
         let errors = manager.scan_dir(&scan_dir);
         assert!(errors.is_empty(), "scan_dir reported {errors:?}");
 
@@ -263,7 +263,7 @@ mod tests {
             return;
         };
 
-        let manager = PluginManager::new(env!("CARGO_PKG_VERSION"));
+        let manager = PluginManager::new(cal_core::VERSION);
         let errors = manager.scan_dir(&scan_dir);
         assert!(
             errors.is_empty(),
@@ -364,7 +364,7 @@ mod tests {
 
         // The whole point: what came out of the archives is loadable, by the
         // same manager and the same code path a user's install would take.
-        let manager = PluginManager::new(env!("CARGO_PKG_VERSION"));
+        let manager = PluginManager::new(cal_core::VERSION);
         for id in &ids {
             manager
                 .load_from_dir(installed_root.join(id))
