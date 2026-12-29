@@ -69,12 +69,10 @@ const eventsCache = new Map<CacheKey, CalendarEvent[]>();
  */
 const perCalendarCache = new Map<string, CalendarEvent[]>();
 
-function perCalendarKey(id: string, startIso: string, endIso: string): string {
-  return `${id}|${startIso}|${endIso}`;
-}
-
-function cacheKey(idsKey: string, startIso: string, endIso: string): CacheKey {
-  return `${idsKey}|${startIso}|${endIso}`;
+/** What was read of these calendars. `readKey` names the range, and whether the
+ *  cancelled events of it came along. */
+function cacheKey(idsKey: string, readKey: string): CacheKey {
+  return `${idsKey}|${readKey}`;
 }
 
 function cacheGet(key: CacheKey): CalendarEvent[] | undefined {
@@ -126,7 +124,10 @@ export function useEvents(range: { start: Date; end: Date }) {
     () => [...effectiveIds].sort().join(' '),
     [effectiveIds],
   );
-  const key = cacheKey(idsKey, startIso, endIso);
+  // The host leaves the cancelled ones out where they are not to be shown: what was read
+  // before the setting changed is not what it says now.
+  const readKey = `${startIso}|${endIso}|${storedShowCancelledEvents}`;
+  const key = cacheKey(idsKey, readKey);
 
   // The state is TAGGED with the key it describes, and a render whose key
   // differs derives its value from the cache right here instead of showing
@@ -206,7 +207,7 @@ export function useEvents(range: { start: Date; end: Date }) {
     const rangeEnd = new Date(endIso);
     const perCalendar = new Map<string, CalendarEvent[]>();
     ids.forEach((id) => {
-      const prev = perCalendarCache.get(perCalendarKey(id, startIso, endIso));
+      const prev = perCalendarCache.get(cacheKey(id, readKey));
       if (prev) perCalendar.set(id, prev);
     });
     let remaining = ids.length;
@@ -230,7 +231,7 @@ export function useEvents(range: { start: Date; end: Date }) {
       });
 
     ids.forEach((id) => {
-      const ckey = perCalendarKey(id, startIso, endIso);
+      const ckey = cacheKey(id, readKey);
       getEvents({ calendar_id: id, start: startIso, end: endIso })
         .then(
           (batch) => {
@@ -294,7 +295,7 @@ export function useEvents(range: { start: Date; end: Date }) {
     // the Set ref would re-fetch on every CalendarStore update even
     // when no calendar actually changed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [calendarsLoading, key, dataVersion, storedShowCancelledEvents]);
+  }, [calendarsLoading, key, dataVersion]);
 
   // Lookup table: calendar id → calendar object. Cheap, useful when a
   // view wants to colour-code or label events by source.

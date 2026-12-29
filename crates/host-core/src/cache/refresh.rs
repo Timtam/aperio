@@ -93,9 +93,9 @@ pub struct CacheRefresher {
     /// [`Self::warm_all_queued`] records one follow-up instead.
     in_flight: Arc<Mutex<bool>>,
     /// Sticky "a USER asked for the next pass" latch. `Notify` holds at
-    /// most ONE permit, so a user `trigger` and an automatic
+    /// most ONE permit, so a user's `trigger_account` and an automatic
     /// `trigger_background` arriving before the worker wakes collapse into
-    /// a single pass — hence a latch that only `trigger` SETS and the pass
+    /// a single pass — hence a latch that only the former SETS and the pass
     /// CONSUMES, never a value the later caller overwrites. Collapsing
     /// therefore resolves in the user's favour (forced), and forced-ness
     /// can never leak into a later, unrelated wake. Which accounts it
@@ -456,7 +456,7 @@ impl CacheRefresher {
             follow_up: Arc::new(Mutex::new(None)),
             running_scope: Arc::new(Mutex::new(PassScope::FULL)),
             contact_sync: Arc::new(Mutex::new(None)),
-            // Unset until a user `trigger` latches it.
+            // Unset until `trigger_account` latches it.
             next_trigger: Arc::new(Mutex::new(Forcing::None)),
             last_refreshed: Arc::new(Mutex::new(initial_last)),
         })
@@ -464,35 +464,48 @@ impl CacheRefresher {
 
     /// Start the background worker: a warm pass after `APP_START_DELAY`,
     /// then a `tokio::select!` loop that re-warms on the prefs-driven
-    /// interval or whenever [`Self::trigger`] fires. Spawned onto `rt` so
+    /// interval or whenever [`Self::trigger_account`] fires. Spawned onto `rt` so
     /// it never blocks a command.
     pub fn start_periodic(self: &Arc<Self>, rt: &tokio::runtime::Handle) {
         let worker = self.clone();
         rt.spawn(async move {
             // Let the UI settle before the first (network-heavy) warm pass — but a
-            // manual trigger short-circuits the wait, so a cache-generation reset
-            // (or the user hitting "Re-sync from scratch") in these first seconds
-            // re-fetches AT ONCE instead of after the full delay.
-            tokio::select! {
-                _ = tokio::time::sleep(APP_START_DELAY) => {}
-                _ = worker.notify.notified() => {}
-            }
-            info!(target: "aperio::cache", "running app-start cache warm pass");
+            // trigger short-circuits the wait, so a cache-generation reset or an
+            // account signed in to in these first seconds is read AT ONCE instead
+            // of after the full delay.
+            let before = *worker
+                .last_refreshed
+                .lock()
+                .expect("cache refresher poisoned");
+            let woken = tokio::select! {
+                _ = tokio::time::sleep(APP_START_DELAY) => false,
+                _ = worker.notify.notified() => true,
+            };
+            info!(target: "aperio::cache", woken, "running app-start cache warm pass");
             // The app-start pass is NOT forced on its own: it is the one most
             // prone to a network-not-ready blip, so its failures must be
-            // confirmed by a second attempt before they surface. Unless a
-            // USER `trigger` cut the delay short (a click on "refresh now" in
-            // the first seconds): THIS pass then serves it, and runs forced,
-            // so the sentence that ends it names a failure at once, as a
-            // manual refresh promises. CONSUME the latch either way, so it
-            // cannot force an unrelated later pass. Automatic wakes
+            // confirmed by a second attempt before they surface. Unless
+            // `trigger_account` cut the delay short: THIS pass then serves it,
+            // and runs forced for that account. CONSUME the latch, so it cannot
+            // force an unrelated later pass. Automatic wakes
             // (`trigger_background`, the cache-generation reset at launch)
             // never set it.
-            // Queued, like every wake below: a pass another caller runs
-            // ("sync contacts now" on the command's task) must not swallow
-            // it.
-            let forcing = worker.take_trigger();
-            worker.warm_all_queued(forcing).await;
+            if woken {
+                // Queued, like every wake below: a pass another caller runs
+                // ("sync contacts now" on the command's task) must not swallow
+                // it.
+                worker.warm_all_queued(worker.take_trigger()).await;
+            } else if *worker
+                .last_refreshed
+                .lock()
+                .expect("cache refresher poisoned")
+                == before
+            {
+                // A pass somebody asked for meanwhile ("refresh now", an account
+                // that arrived through sync) read everything: it stands in for
+                // this one, whether it is through or still under way.
+                worker.warm_all(Forcing::None).await;
+            }
 
             loop {
                 match worker.next_wake().await {
@@ -504,7 +517,7 @@ impl CacheRefresher {
                     Wake::Retime => continue,
                     Wake::Trigger => {
                         // Forced only when the wake came from a USER action
-                        // (`trigger`); an automatic wake (`trigger_background`,
+                        // (`trigger_account`); an automatic wake (`trigger_background`,
                         // e.g. accounts that just arrived over sync) still
                         // needs its failures confirmed.
                         // CONSUME the latch: a collapsed forced+background
@@ -539,21 +552,12 @@ impl CacheRefresher {
         self.reschedule.notify_one();
     }
 
-    /// Wake the worker for an immediate pass on the user's manual refresh.
-    /// No-op if a pass is already running. The pass runs forced for every
-    /// account, so its failures surface at once instead of waiting for a
-    /// confirming second attempt. A change of one account goes through
-    /// [`Self::trigger_account`], which forces only that one (decision 271).
-    pub fn trigger(&self) {
-        self.latch(Forcing::All);
-        self.notify.notify_one();
-    }
-
-    /// [`Self::trigger`] for a change of ONE account (added, edited,
-    /// reconnected, reset): the pass runs forced for that account only, and
-    /// counts as an automatic round for the others (Toni, 2026-10-23), so an
-    /// unchanged account the provider is busy for does not warn after one
-    /// round (decision 271).
+    /// Wake the worker for an immediate pass after a change of ONE account
+    /// (added, edited, reconnected): it runs forced for that account, so its
+    /// failures surface at once instead of waiting for a confirming second
+    /// attempt, and counts as an automatic round for the others (Toni,
+    /// 2026-10-23), so an unchanged account the provider is busy for does not
+    /// warn after one round (decision 271).
     pub fn trigger_account(&self, account_id: &str) {
         self.latch(Forcing::account(account_id));
         self.notify.notify_one();
@@ -2856,11 +2860,43 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_click_in_the_first_seconds_runs_the_first_pass_forced() {
-        // The user's "refresh now" cut the start delay short: the pass that
-        // serves it says its failure at once, as a manual refresh promises.
-        let outcome = first_pass_woken_by(CacheRefresher::trigger).await;
+    async fn an_account_changed_in_the_first_seconds_is_forced_in_the_first_pass() {
+        let outcome = first_pass_woken_by(|refresher| refresher.trigger_account("acc-1")).await;
         assert_eq!(outcome.failing.len(), 1);
+    }
+
+    /// "Refresh now" in the first seconds reads everything at once: the pass of the start
+    /// does not read it all again, whether that one is through by then or still runs.
+    #[tokio::test(start_paused = true)]
+    async fn a_refresh_in_the_first_seconds_stands_in_for_the_first_pass() {
+        for ends_before in [true, false] {
+            let (refresher, gated, _) = refresher();
+            refresher.start_periodic(&tokio::runtime::Handle::current());
+            tokio::task::yield_now().await;
+            let asked = tokio::spawn({
+                let refresher = Arc::clone(&refresher);
+                async move { refresher.warm_all_queued(true).await }
+            });
+            gated.entered.notified().await;
+            if ends_before {
+                gated.release.notify_one();
+            }
+            tokio::time::sleep(APP_START_DELAY + StdDuration::from_secs(1)).await;
+            gated.release.notify_one();
+            asked.await.unwrap();
+            tokio::time::sleep(StdDuration::from_secs(1)).await;
+            assert_eq!(gated.listings.load(Ordering::SeqCst), 1, "{ends_before}");
+        }
+    }
+
+    /// Nobody asked for anything: the start reads everything by itself.
+    #[tokio::test(start_paused = true)]
+    async fn the_first_pass_comes_by_itself() {
+        let (refresher, gated, _) = refresher();
+        gated.release.notify_one();
+        refresher.start_periodic(&tokio::runtime::Handle::current());
+        tokio::time::sleep(APP_START_DELAY + StdDuration::from_secs(1)).await;
+        assert_eq!(gated.listings.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]
