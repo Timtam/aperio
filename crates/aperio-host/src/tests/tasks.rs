@@ -157,6 +157,7 @@ impl Lists {
             sent: Mutex::default(),
         });
         serve(host, kind, kind, lists, Arc::clone(&adapter) as _);
+        host.cache.replace_task_lists(kind, &adapter.lists).unwrap();
         adapter
     }
 
@@ -351,7 +352,7 @@ fn a_write_that_may_have_landed_has_its_list_read_again() {
     });
     read_again("a deletion", &|| {
         let left = go(&host, "delete_task", "deletion", deletion_of(&task), SURE);
-        assert_eq!(left["stands"], "partly", "{left}");
+        assert_eq!(left["stands"], "nothing", "{left}");
     });
 }
 
