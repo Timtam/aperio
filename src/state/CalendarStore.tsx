@@ -11,7 +11,7 @@ import { CalendarStoreContext } from './calendarStoreContext';
 import { handOverVisibility } from './handOverVisibility';
 import { useShown } from './visibility';
 
-import { containerColor, labelsLookup } from '@aperio/shared';
+import { containerColor, keepLastUsed, labelsLookup } from '@aperio/shared';
 import {
   listAccounts,
   listCalendars,
@@ -112,6 +112,7 @@ export function CalendarStoreProvider({ children }: { children: ReactNode }) {
   const [taskListsLoading, setTaskListsLoading] = useState(true);
   const [contactListsLoading, setContactListsLoading] = useState(true);
   useEffect(() => void handOverVisibility(), []);
+  useEffect(keepLastUsed, []);
   const shownCalendars = useShown('calendars', calendars);
   const shownTaskLists = useShown('tasks', taskLists);
   const shownContactLists = useShown('contacts', contactLists);

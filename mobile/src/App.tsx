@@ -13,7 +13,7 @@ import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { SFSymbol } from 'sf-symbols-typescript';
 
-import { followSettings, settingsBadge, settingsSettled } from '@aperio/shared';
+import { followSettings, keepLastUsed, settingsBadge, settingsSettled } from '@aperio/shared';
 
 import calendarIcon from '../assets/tabs/calendar.png';
 import contactsIcon from '../assets/tabs/contacts.png';
@@ -645,6 +645,7 @@ function AppContent() {
   // The pending changes, read once here and again whenever the core says so:
   // the settings, their badge and the header button only subscribe.
   useEffect(() => watchPendingChanges(), []);
+  useEffect(keepLastUsed, []);
   // Says once what became of the changes that waited for their provider.
   usePendingNews();
   // What was asked of Siri and failed, where the app ended before it said so.

@@ -259,7 +259,7 @@ const SPOKEN_EVENT_MINUTES = 60;
  * Create the event a voice request asked for.
  *
  * The calendar is the one the speaker NAMED. Falling back only when they did
- * not: to the last-used calendar, then to the first writable one, because "no
+ * not: to where something new goes (`readHomeForNew`), because "no
  * calendar chosen yet" must not swallow the request.
  *
  * That fallback used to be the whole story, and it was the wrong story. The

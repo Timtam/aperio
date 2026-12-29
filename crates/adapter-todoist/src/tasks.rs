@@ -154,8 +154,8 @@ pub async fn update_section(
     Ok(map_section(entry, list_id))
 }
 
-/// `DELETE /sections/{id}` — remove a section; its tasks become
-/// section-less at the source. Todoist returns 204.
+/// `DELETE /sections/{id}` — remove a section, and its tasks with it
+/// (`deletes_tasks_with_section` in the manifest). Todoist returns 204.
 pub async fn delete_section(client: &TodoistClient, section_id: &str) -> TodoistResult<()> {
     let encoded = urlencoding(section_id);
     client.delete(&format!("/sections/{encoded}")).await

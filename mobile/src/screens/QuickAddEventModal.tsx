@@ -276,7 +276,7 @@ export default function QuickAddEventModal({
           value={calId}
           options={calendarOptions}
           onChange={(next) => {
-            // Their pick wins over a late-landing last-used adoption.
+            // Their pick wins over a calendar the list brings later.
             if (!calIdTouchedRef.current) shownDefaultRef.current = calId;
             calIdTouchedRef.current = true;
             setCalId(next);

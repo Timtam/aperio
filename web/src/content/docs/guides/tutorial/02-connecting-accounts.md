@@ -56,8 +56,9 @@ live only on your device (and, if set up, are reconciled through your own
 
 1. At the bottom of the **sidebar**, click the matching add button:
    **+ New calendar**, **+ New task list** or **+ New address book**.
-2. In the dialog, enter a **name** and, optionally, a **color** (color
-   label), then confirm.
+2. In the dialog, enter a **name** and, for a calendar or an address book,
+   optionally a **color** (color label), then confirm. You give a task list
+   its color afterwards from its menu.
 
 > **Colors come from color labels:** The color of a calendar or list is
 > bound to a color label. If you later recolor a label, every calendar bound

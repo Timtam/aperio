@@ -5,6 +5,7 @@ use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, Utc};
 
 use crate::rrule_parts::{parse_parts, rule_until_text};
 use crate::series_end::cut_before;
+use crate::step_write::all_day_deletion_day;
 use crate::wall_clock::series_end_on_clock;
 use crate::{Series, Zone};
 
@@ -64,19 +65,10 @@ fn own_end(rule: &str, series: &Series<'_>, device: Zone) -> Option<(DateTime<Ut
     Some((at, written))
 }
 
-/// The day before the one that starts at `next`, on this device's calendar. In UTC
-/// that would be the day itself west of Greenwich, and the occurrence would stand in
-/// both parts of the series.
+/// The day before the one the slot `next` names, by the midnight of this device or of
+/// UTC.
 fn last_day(next: DateTime<Utc>, device: Zone) -> NaiveDate {
-    let before = if device == Zone::UTC {
-        // It stands for a device whose zone nobody can name, too. Eleven hours before any
-        // midnight is the day before in UTC, from Hawaii (-10) to New Zealand in summer
-        // (+13).
-        Duration::hours(11)
-    } else {
-        Duration::seconds(1)
-    };
-    device.wall(next - before).date()
+    all_day_deletion_day(next, &device) - Duration::days(1)
 }
 
 #[cfg(test)]
@@ -194,15 +186,23 @@ mod tests {
             let left = cut_days("FREQ=WEEKLY;BYDAY=MO", start, zone(name), next);
             assert_eq!(left, "FREQ=WEEKLY;BYDAY=MO;UNTIL=20260614", "{name}");
         }
-        // The same midnight in New Zealand, Greenwich and Hawaii, on a device that cannot
-        // name its zone.
-        for next in [
-            "2026-06-14T11:00:00Z",
-            "2026-06-15T00:00:00Z",
-            "2026-06-15T10:00:00Z",
+        // The same midnight in New Zealand, Greenwich and Hawaii: on a device that cannot
+        // name its zone, and as other programs name the day.
+        for (device, next) in [
+            (Zone::UTC, "2026-06-14T11:00:00Z"),
+            (Zone::UTC, "2026-06-15T00:00:00Z"),
+            (Zone::UTC, "2026-06-15T10:00:00Z"),
+            (zone("Europe/Berlin"), "2026-06-15T00:00:00Z"),
+            (zone("America/New_York"), "2026-06-15T00:00:00Z"),
+            (zone("Pacific/Auckland"), "2026-06-15T00:00:00Z"),
         ] {
-            let left = cut_days("FREQ=DAILY", "2026-06-01T04:00:00Z", Zone::UTC, next);
-            assert_eq!(left, "FREQ=DAILY;UNTIL=20260614", "{next}");
+            let left = cut_days("FREQ=DAILY", "2026-06-01T04:00:00Z", device, next);
+            assert_eq!(
+                left,
+                "FREQ=DAILY;UNTIL=20260614",
+                "{} {next}",
+                device.name()
+            );
         }
         let ends = "FREQ=DAILY;UNTIL=20261031T235959Z";
         let berlin = zone("Europe/Berlin");

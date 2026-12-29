@@ -878,7 +878,7 @@ export default function AccountsScreen() {
       setError(null);
       const { said, stands } = await renameAccount(account.id, editName);
       if (stands === 'nothing') {
-        showSaid(setError, said, t('mobile.error', { message: said }));
+        showSaid(setError, said);
         return;
       }
       setEditingId(null);
@@ -886,7 +886,7 @@ export default function AccountsScreen() {
       await load();
       sayAfterFocusMoveEverywhere(said);
     },
-    [editName, load, renameAccount, t],
+    [editName, load, renameAccount],
   );
 
   const startRepair = useCallback((account: Account) => {

@@ -137,8 +137,7 @@ export function deviceDefaultZone(calendar: EventZoneCalendar | null, device: Ev
 
 /**
  * The zones a new event with a time of day gets where no editor asks the core
- * (E1, DESIGN-event-time-zone.md, 3.1): quick add on both devices (Magic Tap
- * and "+ new event" on the phone land there) and Siri. The core's default for
+ * (E1, DESIGN-event-time-zone.md, 3.1): one that Siri was asked for. The core's default for
  * this device and `calendar`, the same zone at both edges; none where it gives
  * none (a device on UTC or on a name tzdata does not know, 26a; a calendar
  * without zones or without this one, T10), and never a question. `calendar`

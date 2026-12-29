@@ -52,15 +52,16 @@ export function SignaturesPanel() {
   const { addSignature, changeSignature, removeSignature } = useContainerActions();
   const { begin, questionDialog } = useQuestions();
 
+  // Each clears what stood there before: the same sentence is read again.
   const onAdd = useCallback(async () => {
     setBusy(true);
+    setError(null);
     const { said, stands } = await addSignature(newName, newBody);
     setBusy(false);
     if (stands === 'nothing') {
       setError(said);
       return;
     }
-    setError(null);
     setNewName('');
     setNewBody('');
     announce(said);
@@ -70,9 +71,10 @@ export function SignaturesPanel() {
     async (id: string, patch: Partial<Signature>) => {
       const before = signatures.find((s) => s.id === id);
       if (!before) return true;
+      setError(null);
       const { said, stands } = await changeSignature({ ...before, ...patch });
       const stored = stands !== 'nothing';
-      setError(stored ? null : said);
+      if (!stored) setError(said);
       return stored;
     },
     [signatures, changeSignature],
@@ -90,12 +92,13 @@ export function SignaturesPanel() {
       const neighbour = signatures[index + 1] ?? signatures[index - 1] ?? null;
       setPreferredId(neighbour?.id ?? null);
       setBusy(true);
+      setError(null);
       const told = await removeSignature(sig, asker);
       if (told !== null) {
         const isGone = told.stands !== 'nothing';
         refocus.current = isGone;
-        setError(isGone ? null : told.said);
         if (isGone) announce(told.said);
+        else setError(told.said);
       }
       setBusy(false);
     },

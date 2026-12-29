@@ -77,6 +77,14 @@ impl LocalAdapter {
         })
     }
 
+    /// Take away the colour label a contact list was created with.
+    pub fn forget_contact_list_colour(&self, id: &str) -> CoreResult<()> {
+        let conn = self.db().lock().expect("db mutex poisoned");
+        let sql = "UPDATE contact_lists SET color_label_id = NULL WHERE id = ?";
+        conn.execute(sql, params![id]).map_err(map_sql_err)?;
+        Ok(())
+    }
+
     /// Drop a contact list and every contact under it (the FK uses
     /// ON DELETE CASCADE). The local-default-contacts seed list
     /// can't be removed this way — same protection the local

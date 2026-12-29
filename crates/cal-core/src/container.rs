@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::message::{key, Sentence};
+use crate::message::{key, Sentence, Slot};
 use crate::question::{Question, Sure};
 use crate::visibility::SourceKind;
 
@@ -135,16 +135,18 @@ pub fn places_for(id: &str, lists: &[ListPlace]) -> ListPlaces {
 }
 
 /// What a container that is deleted takes along.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Going<'a> {
+#[derive(Clone, Debug, Default)]
+pub struct Going {
     /// The account it is deleted at for all devices; none where it is Aperio's own.
-    pub account: Option<&'a str>,
+    pub account: Option<String>,
     /// It is a calendar there as well, and its events go too.
     pub has_events: bool,
+    /// The lists below it, which go with their tasks.
+    pub below: Vec<String>,
 }
 
 /// Before a calendar, a list or a book goes with all it holds.
-pub fn ask_container_deletion(kind: SourceKind, name: &str, going: Going<'_>) -> Question {
+pub fn ask_container_deletion(kind: SourceKind, name: &str, going: Going) -> Question {
     let what = match kind {
         SourceKind::Calendars => "Calendar",
         SourceKind::Tasks => "TaskList",
@@ -160,7 +162,13 @@ pub fn ask_container_deletion(kind: SourceKind, name: &str, going: Going<'_>) ->
         .with("account", account),
         _ => of("Message"),
     };
-    Sure::to_delete(of("Title"), text.with("name", name))
+    let mut question = Sure::to_delete(of("Title"), text.with("name", name));
+    if !going.below.is_empty() {
+        let below: Vec<Slot> = going.below.into_iter().map(Slot::from).collect();
+        let too = key("dialogs.confirm.deleteListsBelow").with("names", below);
+        question.text = question.text.then(too);
+    }
+    question
 }
 
 /// Before the section `name` is deleted. Some providers delete its tasks with it.
