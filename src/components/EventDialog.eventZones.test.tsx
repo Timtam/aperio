@@ -35,12 +35,6 @@ const { invokeMock, onFile, announced, announce } = vi.hoisted(() => {
       return Promise.resolve(onFile.series);
     }
     if (command === 'save_event') return Promise.resolve(saved(payload));
-    }
-    }
-    }
-    }
-    }
-    }
     if (command === 'calendar_current_user_email' || command === 'get_user_pref') {
       return Promise.resolve(null);
     }

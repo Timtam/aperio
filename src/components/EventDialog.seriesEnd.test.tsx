@@ -2,9 +2,15 @@ import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import { DEFAULT_RECURRENCE_CAPABILITIES, expandAll, occurrenceOfSeries } from '@aperio/shared';
+import {
+  DEFAULT_RECURRENCE_CAPABILITIES,
+  expandAll,
+  occurrenceOfSeries,
+  type EditedEvent,
+} from '@aperio/shared';
 
 import type { Calendar, CalendarEvent, ImportedEvent } from '../api/types';
+import { saved as itStands, savedBy } from '../testing/saving';
 
 /**
  * The end of a repeat in the desktop editor (DESIGN-series-time-zone.md,
@@ -34,16 +40,7 @@ const { invokeMock, announce, announced, seriesById } = vi.hoisted(() => {
     if (command === 'get_event_by_id') {
       return Promise.resolve(seriesById.get((payload as { id: string }).id) ?? null);
     }
-    if (command === 'update_event') {
-      return Promise.resolve((payload as { event: unknown }).event);
-    }
-    if (command === 'create_event') {
-      const request = (payload as { request: Record<string, unknown> }).request;
-      return Promise.resolve({ ...request, id: 'created-1' });
-    }
-    if (command === 'get_series_rows') {
-      return Promise.resolve({ rows: [], reach: { kind: 'complete' } });
-    }
+    if (command === 'save_event') return Promise.resolve(itStands(payload));
     if (command === 'calendar_current_user_email' || command === 'get_user_pref') {
       return Promise.resolve(null);
     }
@@ -116,6 +113,13 @@ function deviceInBerlin() {
 
 const calls = (command: string) => invokeMock.mock.calls.filter((call) => call[0] === command);
 
+const sent = () => savedBy(invokeMock.mock.calls);
+/** As a row of it would be read. */
+const asRow = ({ start, end, tzid, end_tzid, repeat }: EditedEvent) => ({
+  ...{ start, end, tzid, end_tzid },
+  recurrence: { rrule: repeat.rrule! },
+});
+
 async function open(event: CalendarEvent | null, importFrom?: ImportedEvent) {
   const { EventDialog } = await import('./EventDialog');
   render(
@@ -174,32 +178,31 @@ async function newDailyInNewYork(time: string) {
   expect(endField('new york').value).toBe('2026-11-10');
 }
 
-/** Saves the new series and answers the rule it was created with. */
-async function created(): Promise<string> {
+/** Saves the new series and answers the rule handed over. */
+async function edited(): Promise<string> {
   fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
-  await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-  return (calls('create_event')[0][1] as { request: { recurrence: { rrule: string } } }).request
-    .recurrence.rrule;
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  return sent()[0].edited.repeat.rrule!;
 }
 
 describe('EventDialog → a new series keeps its typed end day (141a)', () => {
   it("spells the day through on the series' clock when it is saved", async () => {
     await newDailyInNewYork('19:00');
-    expect(await created()).toBe('FREQ=DAILY;UNTIL=20261111T045959Z');
+    expect(await edited()).toBe('FREQ=DAILY;UNTIL=20261111T045959Z');
   });
 
   it('keeps the day while the time moves to the blind spot', async () => {
     await newDailyInNewYork('09:00');
     fireEvent.change(input(/^startzeit \(new york\)$/i), { target: { value: '19:00' } });
     expect(endField('new york').value).toBe('2026-11-10');
-    expect(await created()).toBe('FREQ=DAILY;UNTIL=20261111T045959Z');
+    expect(await edited()).toBe('FREQ=DAILY;UNTIL=20261111T045959Z');
   });
 
   it('keeps the day when another zone is chosen, and spells it on that clock', async () => {
     await newDailyInNewYork('19:00');
     await pick('Honolulu', 'Honolulu');
     expect(endField('honolulu').value).toBe('2026-11-10');
-    expect(await created()).toBe('FREQ=DAILY;UNTIL=20261110T235959Z');
+    expect(await edited()).toBe('FREQ=DAILY;UNTIL=20261110T235959Z');
   });
 
   it('keeps the day east of UTC too', async () => {
@@ -208,7 +211,7 @@ describe('EventDialog → a new series keeps its typed end day (141a)', () => {
     // Berlin is the device's own clock: the label names none.
     fireEvent.change(input(/^startzeit$/i), { target: { value: '05:00' } });
     expect(input(/^ende-datum$/i).value).toBe('2026-11-10');
-    expect(await created()).toBe('FREQ=DAILY;UNTIL=20261110T235959Z');
+    expect(await edited()).toBe('FREQ=DAILY;UNTIL=20261110T235959Z');
   });
 });
 
@@ -237,9 +240,8 @@ describe("EventDialog → a stored series' end on its clock", () => {
       target: { value: 'Abendrunde neu' },
     });
     fireEvent.click(screen.getByRole('button', { name: /^speichern$/i }));
-    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
-    const sent = (calls('update_event')[0][1] as { event: CalendarEvent }).event;
-    expect(sent.recurrence?.rrule).toBe('FREQ=DAILY;UNTIL=20261111T045959Z');
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].edited.repeat.rrule).toBe('FREQ=DAILY;UNTIL=20261111T045959Z');
   });
 });
 
@@ -274,10 +276,10 @@ describe('EventDialog → a single event that becomes a series keeps its typed e
     fireEvent.change(field, { target: { value: '2026-11-10' } });
   };
 
-  async function saved(): Promise<string | undefined> {
+  async function saved(): Promise<string | null> {
     fireEvent.click(screen.getByRole('button', { name: /^speichern$/i }));
-    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
-    return (calls('update_event')[0][1] as { event: CalendarEvent }).event.recurrence?.rrule;
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    return sent()[0].edited.repeat.rrule;
   }
 
   it('keeps the day on the clock chosen and saves through it there, on CalDAV', async () => {
@@ -333,11 +335,11 @@ describe("EventDialog → a file's series: its end is read once as a day (136a, 
     tzid?: string | null;
   }
 
-  /** Saves the new series and answers what it was created with. */
+  /** Saves the new series and answers what was handed over. */
   async function createdSeries(): Promise<Sent> {
     fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-    return (calls('create_event')[0][1] as { request: Sent }).request;
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    return asRow(sent()[0].edited);
   }
   const created = async () => (await createdSeries()).recurrence.rrule;
 
@@ -369,7 +371,7 @@ describe("EventDialog → a file's series: its end is read once as a day (136a, 
     deviceInBerlin();
     await open(null, fromFile(until));
     expect(endField('new york').value).toBe('2026-11-10');
-    expect(await created()).toBe('FREQ=DAILY;UNTIL=20261111T045959Z');
+    expect(await edited()).toBe('FREQ=DAILY;UNTIL=20261111T045959Z');
   });
 
   it.each(['cal-work', 'cal-dav'])(
@@ -384,7 +386,7 @@ describe("EventDialog → a file's series: its end is read once as a day (136a, 
       });
       expect(endField('new york').value).toBe('2026-11-09');
       // Through 9 November, 19:00 New York.
-      expect(await created()).toBe('FREQ=DAILY;UNTIL=20261110T045959Z');
+      expect(await edited()).toBe('FREQ=DAILY;UNTIL=20261110T045959Z');
     },
   );
 
@@ -393,7 +395,7 @@ describe("EventDialog → a file's series: its end is read once as a day (136a, 
     await open(null, fromFile('20261111T045959Z'));
     fireEvent.change(endField('new york'), { target: { value: '2026-11-12' } });
     expect(endField('new york').value).toBe('2026-11-12');
-    expect(await created()).toBe('FREQ=DAILY;UNTIL=20261113T045959Z');
+    expect(await edited()).toBe('FREQ=DAILY;UNTIL=20261113T045959Z');
   });
 
   it('keeps a typed day while the time moves to the blind spot, on CalDAV', async () => {
@@ -459,7 +461,7 @@ describe("EventDialog → a file's series: its end is read once as a day (136a, 
     await open(null, { ...file, recurrence: { ...file.recurrence! }, tzid: 'US/Arizona' });
     expect(input(/^ende-datum \((phoenix|arizona)\)$/i).value).toBe('2026-11-10');
     // Through 10 November 17:00 Arizona.
-    expect(await created()).toBe('FREQ=DAILY;UNTIL=20261111T065959Z');
+    expect(await edited()).toBe('FREQ=DAILY;UNTIL=20261111T065959Z');
   });
 
   it('keeps the day when another zone is chosen, and spells it on that clock', async () => {
@@ -469,7 +471,7 @@ describe("EventDialog → a file's series: its end is read once as a day (136a, 
     await pick('Chicago', 'Chicago');
     expect(endField('chicago').value).toBe('2026-11-10');
     // Through 10 November 18:00 Chicago (11 November 00:00 UTC).
-    expect(await created()).toBe('FREQ=DAILY;UNTIL=20261111T055959Z');
+    expect(await edited()).toBe('FREQ=DAILY;UNTIL=20261111T055959Z');
   });
 });
 
@@ -516,7 +518,7 @@ describe("EventDialog → the end field reads its day on the series' zone, which
 
   /** Picks the whole series in the form, types `day` as its end on New York's
    *  clock and saves: the series as sent. */
-  async function savedThrough(day: string): Promise<CalendarEvent> {
+  async function savedThrough(day: string) {
     fireEvent.click(screen.getByRole('radio', { name: /^ganze serie$/i }));
     await settle();
     // The series' own clock, with its zone to choose (2g-2d).
@@ -524,8 +526,8 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     fireEvent.change(endField('new york'), { target: { value: day } });
     expect(endField('new york').value).toBe(day);
     fireEvent.click(screen.getByRole('button', { name: /^speichern$/i }));
-    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
-    return (calls('update_event')[0][1] as { event: CalendarEvent }).event;
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    return asRow(sent()[0].edited);
   }
 
   it("names the series' zone and reads a through-day end there, with the scope in the form", async () => {
@@ -547,11 +549,11 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     // (H14).
     expect(screen.queryByLabelText(/^ende-datum/i)).toBeNull();
     expect(repeatLine()).toMatch(/^jeden Tag, letzter Termin am 10\. November 2026\. /);
-    const sent = await savedThrough('2026-11-12');
-    expect(sent.tzid).toBe('America/New_York');
-    expect(sent.recurrence?.rrule).toBe('FREQ=DAILY;UNTIL=20261112T235959Z');
+    const series = await savedThrough('2026-11-12');
+    expect(series.tzid).toBe('America/New_York');
+    expect(series.recurrence.rrule).toBe('FREQ=DAILY;UNTIL=20261112T235959Z');
     // 12 November, 19:30 New York: the day typed, on the clock named.
-    expect(lastOccurrence(sent)).toBe('2026-11-13T00:30:00.000Z');
+    expect(lastOccurrence(series)).toBe('2026-11-13T00:30:00.000Z');
   });
 
   it("names the last day on UTC, where one occurrence's fields stand on the device's clock", async () => {
@@ -627,10 +629,10 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     const stored = { ...series('2026-11-03T00:00:00.000Z', '20261111T045959Z'), end_tzid: 'America/New_York' };
     await openFromReminder(stored, '2026-11-05T00:00:00.000Z');
     expect(repeatLine()).toMatch(/^jeden Tag, letzter Termin am 10\. November 2026\. /);
-    const sent = await savedThrough('2026-11-12');
-    expect(sent.recurrence?.rrule).toBe('FREQ=DAILY;UNTIL=20261113T045959Z');
+    const series = await savedThrough('2026-11-12');
+    expect(series.recurrence.rrule).toBe('FREQ=DAILY;UNTIL=20261113T045959Z');
     // 12 November, 19:00 New York.
-    expect(lastOccurrence(sent)).toBe('2026-11-13T00:00:00.000Z');
+    expect(lastOccurrence(series)).toBe('2026-11-13T00:00:00.000Z');
   });
 
   /** Makes this device's `Intl` refuse US/Arizona, a name the zone picker
@@ -699,6 +701,6 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     await waitFor(() =>
       expect(screen.getByRole('alert').textContent).toMatch(/nicht speichern\. Wähle eine andere Zeitzone\.$/),
     );
-    expect(calls('update_event')).toHaveLength(0);
+    expect(sent()).toHaveLength(0);
   });
 });

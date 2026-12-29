@@ -18,13 +18,9 @@ import { stored } from '../testing/settingsHost';
 const { invokeMock, said } = vi.hoisted(() => {
   const said: string[] = [];
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
-    }
-    }
-    }
     if (command === 'save_event') return Promise.resolve(stands(payload));
     if (command === 'calendar_current_user_email') {
       return Promise.resolve('me@example.com');
-    }
     }
     return Promise.resolve([]);
   });

@@ -4,7 +4,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 
 import { DEFAULT_RECURRENCE_CAPABILITIES, wallOf } from '@aperio/shared';
 
+import '../api/host';
 import type { Calendar, CalendarEvent } from '../api/types';
+import { SAVE_LOSES, asksFirst, saved, savedBy } from '../testing/saving';
 
 /**
  * Times typed on the series' clock (DESIGN-series-time-zone.md, stage 12).
@@ -22,38 +24,30 @@ import type { Calendar, CalendarEvent } from '../api/types';
  * The device is Berlin here, whatever clock the machine runs on.
  */
 
-const { invokeMock, onFile, announced, announce } = vi.hoisted(() => {
+const { invokeMock, onFile, asked, announced, announce } = vi.hoisted(() => {
   const announced: string[] = [];
   const announce = (message: string) => {
     announced.push(message);
   };
   /** What `get_event_by_id` answers: the series, or a failure. */
   const onFile: { series: unknown; fails: boolean } = { series: null, fails: false };
+  /** Whether the core asks before it saves. */
+  const asked = { first: false };
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
-    if (command === 'update_event') {
-      return Promise.resolve((payload as { event: unknown }).event);
-    }
-    if (command === 'create_event') {
-      const request = (payload as { request: Record<string, unknown> }).request;
-      return Promise.resolve({ ...request, id: 'created-1' });
+    if (command === 'save_event') {
+      return Promise.resolve(asked.first ? asksFirst(SAVE_LOSES, saved(payload))(payload) : saved(payload));
     }
     if (command === 'get_event_by_id') {
       return onFile.fails
         ? Promise.reject({ code: 'network', message: 'offline' })
         : Promise.resolve(onFile.series);
     }
-    if (command === 'get_series_rows') {
-      return Promise.resolve({ rows: [], reach: { kind: 'complete' } });
-    }
-    if (command === 'get_whole_series') {
-      return Promise.resolve({ series: onFile.series, rows: [] });
-    }
     if (command === 'calendar_current_user_email' || command === 'get_user_pref') {
       return Promise.resolve(null);
     }
     return Promise.resolve([]);
   });
-  return { invokeMock, onFile, announced, announce };
+  return { invokeMock, onFile, asked, announced, announce };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -112,6 +106,7 @@ afterEach(() => {
   invokeMock.mockClear();
   onFile.series = null;
   onFile.fails = false;
+  asked.first = false;
   announced.length = 0;
   (CALENDARS[0] as { recurrence_capabilities?: unknown }).recurrence_capabilities = {
     ...DEFAULT_RECURRENCE_CAPABILITIES,
@@ -129,6 +124,7 @@ function deviceInBerlin() {
   });
 }
 
+const sent = () => savedBy(invokeMock.mock.calls);
 const calls = (command: string) => invokeMock.mock.calls.filter((call) => call[0] === command);
 
 /**
@@ -217,12 +213,10 @@ describe('EventDialog → the labels name the series clock', () => {
     deviceInBerlin();
     await open(NEW_YORK);
     save();
-    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
-    const sent = (calls('update_event')[0][1] as { event: CalendarEvent }).event;
-    expect(sent.start).toBe(NEW_YORK.start);
-    expect(sent.end).toBe(NEW_YORK.end);
-    expect(sent.recurrence).toEqual(NEW_YORK.recurrence);
-    expect(sent.tzid).toBe(NEW_YORK.tzid);
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    const { start, end, tzid } = NEW_YORK;
+    const repeat = { rrule: NEW_YORK.recurrence?.rrule, set: null, exceptions: null };
+    expect(sent()[0].edited).toMatchObject({ start, end, tzid, repeat });
   });
 
   it('reads a typed time on the series clock', async () => {
@@ -230,12 +224,13 @@ describe('EventDialog → the labels name the series clock', () => {
     await open(NEW_YORK);
     fireEvent.change(input(/^startzeit \(new york\)$/i), { target: { value: '10:30' } });
     save();
-    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
-    const sent = (calls('update_event')[0][1] as { event: CalendarEvent }).event;
+    await waitFor(() => expect(sent()).toHaveLength(1));
     // 10:30 in New York (EDT) on 15 June, an hour and a half on, the end along.
-    expect(sent.start).toBe('2026-06-15T14:30:00.000Z');
-    expect(sent.end).toBe('2026-06-15T15:30:00.000Z');
-    expect(sent.tzid).toBe('America/New_York');
+    expect(sent()[0].edited).toMatchObject({
+      start: '2026-06-15T14:30:00.000Z',
+      end: '2026-06-15T15:30:00.000Z',
+      tzid: 'America/New_York',
+    });
   });
 });
 
@@ -321,7 +316,7 @@ describe('EventDialog → a time the series clock skips', () => {
 
     save();
     expect((await screen.findByRole('alert')).textContent).toMatch(message);
-    expect(calls('update_event')).toHaveLength(0);
+    expect(sent()).toHaveLength(0);
   });
 
   it('moves the rule to the day a skipped start shows, and notes a rule set there on it', async () => {
@@ -381,34 +376,12 @@ describe('EventDialog → a time the series clock skips', () => {
   });
 });
 
-describe('EventDialog → a reminder the calendar does not keep', () => {
-  // The calendar keeps no reminder after the start (no
-  // reminder_capabilities): the save asks first, and the reminder sentence
-  // names it (Toni, 2026-11-30: "Erinnerung kommt nicht an").
-  it('asks before saving, and saves once the answer is yes', async () => {
-    deviceInBerlin();
-    await open({
-      ...NEW_YORK,
-      recurrence: null,
-      reminders: [{ kind: { type: 'relative', minutes_before: -10 }, sound: null }],
-    } as unknown as CalendarEvent);
-    save();
-    const question = await screen.findByRole('dialog', { name: 'Trotzdem speichern?' });
-    expect(question.textContent).toMatch(
-      /Eine Erinnerung nach Beginn käme in „Arbeit“ nicht an: Der Kalender speichert keine\./,
-    );
-    expect(calls('update_event')).toHaveLength(0);
-    fireEvent.click(within(question).getByRole('button', { name: 'Trotzdem speichern' }));
-    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
-  });
-});
-
 describe('EventDialog → a new series', () => {
   it('is created with the zone the form gives it, never a device stamp', async () => {
     deviceInBerlin();
     // A calendar that cannot store Berlin: the new series starts on UTC
-    // (22a), and the save asks first (Toni, 2026-11-30: "Serie auf UTC").
-    // The calendar says so itself (T8).
+    // (22a), and the core is told so, which asks (Toni, 2026-11-30: "Serie
+    // auf UTC"). The calendar says so itself (T8).
     (CALENDARS[0] as { time_zones?: unknown }).time_zones = ['America/New_York'];
     await open(null);
     fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), {
@@ -418,30 +391,14 @@ describe('EventDialog → a new series', () => {
     // No warning sentence after the end time any more.
     expect(screen.queryByDisplayValue(/die Serie steht auf UTC/)).toBeNull();
     save(/^anlegen$/i);
-    const question = await screen.findByRole('dialog', { name: 'Trotzdem speichern?' });
-    expect(question.textContent).toMatch(
-      /kann die Zeitzone Berlin nicht speichern: Die Serie steht dann auf UTC/,
-    );
-    expect(calls('create_event')).toHaveLength(0);
-    fireEvent.click(within(question).getByRole('button', { name: 'Trotzdem speichern' }));
-    // Not in the same click: the save starts once the question has handed
-    // the focus back, so a "please wait" never opens while it closes.
-    expect(calls('create_event')).toHaveLength(0);
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-    // Yes does not send the focus to the zone: that is the way back after No.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-    expect(document.activeElement).not.toBe(
-      screen.queryByRole('button', { name: /^Zeitzone Beginn/ }),
-    );
-    const request = (calls('create_event')[0][1] as {
-      request: { recurrence: Record<string, unknown>; tzid?: string | null; end_tzid?: string | null };
-    }).request;
-    expect(request.recurrence.rrule).toMatch(/^FREQ=WEEKLY/);
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].on_utc).toEqual({ zone: 'Europe/Berlin', waits: false });
+    expect(sent()[0].edited.repeat.rrule).toMatch(/^FREQ=WEEKLY/);
     // Stamped with the device's zone it would carry `tzid: Europe/Berlin`.
-    expect(request.tzid ?? null).toBeNull();
+    expect(sent()[0].edited.tzid).toBeNull();
   });
 
-  it('writes nothing when the answer is no', async () => {
+  it('gives the focus to the zone when the answer is no', async () => {
     deviceInBerlin();
     (CALENDARS[0] as { time_zones?: unknown }).time_zones = ['America/New_York'];
     await open(null);
@@ -449,6 +406,7 @@ describe('EventDialog → a new series', () => {
       target: { value: 'Neu' },
     });
     fireEvent.change(repeatSelect(), { target: { value: 'WEEKLY' } });
+    asked.first = true;
     save(/^anlegen$/i);
     const question = await screen.findByRole('dialog', { name: 'Trotzdem speichern?' });
     fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
@@ -461,7 +419,7 @@ describe('EventDialog → a new series', () => {
     await waitFor(() => expect(document.activeElement).toBe(zone));
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(document.activeElement).toBe(zone);
-    expect(calls('create_event')).toHaveLength(0);
+    expect(sent()).toHaveLength(0);
   });
 
   it("gets the device's zone, written canonically, where the calendar stores it", async () => {
@@ -472,13 +430,9 @@ describe('EventDialog → a new series', () => {
     });
     fireEvent.change(repeatSelect(), { target: { value: 'DAILY' } });
     save(/^anlegen$/i);
-    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
-    const request = (calls('create_event')[0][1] as {
-      request: { recurrence: Record<string, unknown>; tzid?: string | null; end_tzid?: string | null };
-    }).request;
-    expect(request.tzid).toBe('Europe/Berlin');
+    await waitFor(() => expect(sent()).toHaveLength(1));
     // A series' end runs on its start's zone (DESIGN-event-time-zone.md, T1).
-    expect(request.end_tzid).toBe('Europe/Berlin');
+    expect(sent()[0].edited).toMatchObject({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
   });
 });
 
@@ -547,8 +501,8 @@ describe('EventDialog → "this and all following" stands on the series clock (K
 
     save();
     expect((await screen.findByRole('alert')).textContent).toBe(failure);
-    expect(calls('create_event')).toHaveLength(0);
-    expect(calls('update_event')).toHaveLength(0);
+    expect(sent()).toHaveLength(0);
+    expect(sent()).toHaveLength(0);
   });
 
   it('takes a time typed on the series clock from the first occurrence, though the device reads it as before', async () => {
@@ -583,9 +537,8 @@ describe('EventDialog → "this and all following" stands on the series clock (K
     fireEvent.change(input(/^startdatum \(/i), { target: { value: typed?.date } });
     fireEvent.change(input(/^startzeit \(/i), { target: { value: typed?.time } });
     save();
-    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
-    const sent = (calls('update_event')[0][1] as { event: CalendarEvent }).event;
-    expect(sent.start).toBe(to);
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].edited.start).toBe(to);
   });
 
   it('opens a series that no longer repeats without the failure, and the save says why', async () => {
@@ -596,7 +549,7 @@ describe('EventDialog → "this and all following" stands on the series clock (K
     expect(screen.queryByDisplayValue(/konnte nicht geladen werden/)).toBeNull();
     save();
     await screen.findByText(/wiederholt sich nicht mehr/i);
-    expect(calls('create_event')).toHaveLength(0);
+    expect(sent()).toHaveLength(0);
   });
 });
 
@@ -616,7 +569,7 @@ describe('EventDialog → the whole series opened from an occurrence stands on t
     }) as unknown as CalendarEvent;
   const zoneButton = (edge: 'beginn' | 'ende') =>
     screen.getByRole('button', { name: new RegExp(`^zeitzone ${edge}: `, 'i') });
-  const updated = () => (calls('update_event')[0][1] as { event: CalendarEvent }).event;
+  const edited = () => sent()[0].edited;
 
   it("loads the series when it opens, and stands on its clock with both pickers", async () => {
     deviceInBerlin();
@@ -643,10 +596,10 @@ describe('EventDialog → the whole series opened from an occurrence stands on t
     expect(input(/^startzeit \(utc\)$/i).value).toBe('13:00');
     expect(zoneButton('beginn')).toHaveAccessibleName('Zeitzone Beginn: UTC (ohne Sommerzeit)');
     save();
-    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
-    expect(updated().start).toBe(NEW_YORK.start);
-    expect(updated().tzid ?? null).toBeNull();
-    expect(updated().end_tzid ?? null).toBeNull();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(edited().start).toBe(NEW_YORK.start);
+    expect(edited().tzid).toBeNull();
+    expect(edited().end_tzid).toBeNull();
   });
 
   it('says a series that cannot be loaded at the start, at once, and writes nothing', async () => {
@@ -664,8 +617,8 @@ describe('EventDialog → the whole series opened from an occurrence stands on t
 
     save();
     expect((await screen.findByRole('alert')).textContent).toBe(failure);
-    expect(calls('update_event')).toHaveLength(0);
-    expect(calls('create_event')).toHaveLength(0);
+    expect(sent()).toHaveLength(0);
+    expect(sent()).toHaveLength(0);
   });
 
   it('says why where the series no longer repeats, at a pick and at the save', async () => {
@@ -681,7 +634,7 @@ describe('EventDialog → the whole series opened from an occurrence stands on t
     expect(announced.some((said) => /wiederholt sich nicht mehr/.test(said))).toBe(true);
     save();
     await screen.findByText(/wiederholt sich nicht mehr/i);
-    expect(calls('update_event')).toHaveLength(0);
+    expect(sent()).toHaveLength(0);
   });
 });
 
@@ -746,7 +699,7 @@ describe('EventDialog → the scope chosen in the form stands on the series as i
     expect(announced.filter((said) => said === failure)).toHaveLength(1);
     save();
     expect((await screen.findByRole('alert')).textContent).toBe(failure);
-    expect(calls('update_event')).toHaveLength(0);
+    expect(sent()).toHaveLength(0);
     // Chosen again: loaded again, and said again where it fails again.
     await scope(/^diesen und alle folgenden$/i, true);
     await waitFor(() => expect(announced.filter((said) => said === failure)).toHaveLength(2));
