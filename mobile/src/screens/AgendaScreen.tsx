@@ -49,6 +49,7 @@ import { PendingGlyph } from '../components/PendingGlyph';
 import { CALENDAR_VIEW_ROUTE } from '../components/calendarViews';
 import { useDeferredLoading } from '../hooks/useDeferredLoading';
 import { joinAction, openConference } from '../intl/conferencing';
+import { formatFullDay } from '../intl/dateFormat';
 import { useCacheReload } from '../state/cacheObserver';
 import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
 import { useCalendarVisibility } from '../state/calendarVisibility';

@@ -26,6 +26,7 @@ import type {
   CarryableFields,
   CarryScope,
   EventGroup,
+  EventOpening,
   InvitationOffer,
   InvitationSendOffer,
   GroupedEvent,

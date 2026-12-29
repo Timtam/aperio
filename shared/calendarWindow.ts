@@ -4,7 +4,7 @@
 // the event it shows, an occurrence of a series as a row of its own.
 
 import type { CollapsedRow } from './collapseEventGroups';
-import { MINUTES_PER_DAY, type TimedSpan } from './dayGridLayout';
+import { MINUTES_PER_DAY } from './dayGridLayout';
 import { eventInstanceKey } from './eventKey';
 import type { EventGroup } from './eventGroups';
 import type { CalendarEvent } from './generated/CalendarEvent';
@@ -14,8 +14,13 @@ import type { EventDays } from './generated/EventDays';
 import type { ShownOccurrence } from './generated/ShownOccurrence';
 import { occurrenceRow } from './recurrence';
 
+export type { CalendarWindow, EventDays };
+
 /** One row of a day, and the part of the day it takes up. */
-export interface WindowRow extends CollapsedRow<CalendarEvent>, TimedSpan {
+export interface WindowRow extends CollapsedRow<CalendarEvent> {
+  /** From which to which minute of the day its clock shows it. */
+  startMin: number;
+  endMin: number;
   /** Which day of the event this is, for one that covers several. */
   dayOfEvent: DayOfEvent | null;
 }

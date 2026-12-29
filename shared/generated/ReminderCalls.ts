@@ -2,6 +2,8 @@
 import type { AppStartRung } from "./AppStartRung";
 import type { CallShape } from "./CallShape";
 import type { LiveActivityAnswer } from "./LiveActivityAnswer";
+import type { Tap } from "./Tap";
+import type { TapOpens } from "./TapOpens";
 import type { UpcomingReminder } from "./UpcomingReminder";
 
 export type ReminderCalls = { 
@@ -21,6 +23,11 @@ live_activity_plan: CallShape<{ horizon_minutes: number, hidden_calendars: Array
  * per device. One of a hidden calendar waits until that is shown again.
  */
 app_start_reminders: CallShape<{ hidden_calendars: Array<string>, }, Array<UpcomingReminder>>, 
+/**
+ * What a tap on the notification of a reminder, or its row in the list, opens.
+ * `device` is the zone of this device, for the days of a series.
+ */
+tap_opens: CallShape<{ tap: Tap, device?: string | null, }, TapOpens>, 
 /**
  * Remember which of them were shown, so that none rings again.
  */

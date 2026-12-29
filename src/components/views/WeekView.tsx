@@ -976,7 +976,6 @@ export function WeekView() {
       setAnchor,
       goPrev,
       goNext,
-      days,
       focusIndex,
       eventIndex,
       eventsOn,

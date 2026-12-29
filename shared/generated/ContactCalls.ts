@@ -7,12 +7,23 @@ import type { ContactPhoto } from "./ContactPhoto";
 import type { ContactsSyncStatus } from "./ContactsSyncStatus";
 import type { NewContact } from "./NewContact";
 import type { PhotoChange } from "./PhotoChange";
+import type { ShownBook } from "./ShownBook";
 
 export type ContactCalls = { 
 /**
- * Every address book with its account and what can be done in it.
+ * Every address book with its account and what can be done in it, one its
+ * provider has no name for named in `lang`.
  */
-list_contact_lists: CallShape<Record<symbol, never>, Array<ContactListRow>>, 
+list_contact_lists: CallShape<{ lang?: string | null, }, Array<ContactListRow>>, 
+/**
+ * The contacts of this device and of the accounts by address book, without
+ * the books in `hidden`.
+ */
+contact_books: CallShape<{ hidden: Array<string>, language: string, }, Array<ShownBook>>, 
+/**
+ * Those of them that match, asked of every account that has some.
+ */
+found_contacts: CallShape<{ query: string, hidden: Array<string>, language: string, }, Array<ShownBook>>, 
 /**
  * The contacts of one address book.
  */

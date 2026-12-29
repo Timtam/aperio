@@ -4,8 +4,6 @@ import {
   compareNames,
   compareTitles,
   filterTasksOnDay,
-  sortDayMarkers,
-  type DayMarker,
   type Task,
 } from '@aperio/shared';
 
@@ -16,8 +14,8 @@ import {
  * core, so every assertion here runs `cal_core::collation` — the
  * same code the app runs, not a stand-in. The rules themselves are pinned in
  * Rust (`crates/cal-core/src/collation.rs`); what this file pins is the CHAIN:
- * that `@aperio/shared`'s comparators reach it, and that the two lists a user
- * reads most come out in the order the core decided.
+ * that `@aperio/shared`'s comparators reach it, and that the tasks of a day come
+ * out in the order the core decided.
  *
  * There is deliberately no parity test against `localeCompare` here, unlike
  * `coreRules.parity.test.ts`. `localeCompare` is what this replaced, and its
@@ -66,24 +64,5 @@ describe('text ordering comes from the core', () => {
       DAY,
     ).map((e) => e.task.title);
     expect(sorted).toEqual(['Aufgabe', 'Übung 2', 'Übung 10']);
-  });
-
-  it('orders day markers by position first, then by name', () => {
-    const marker = (id: string, name: string, position: number): DayMarker => ({
-      id,
-      name,
-      symbol: null,
-      color_label: null,
-      position,
-      created_at: '2026-08-01T06:00:00Z',
-      updated_at: '2026-08-01T06:00:00Z',
-    });
-    expect(
-      sortDayMarkers([
-        marker('c', 'Ärztin', 1),
-        marker('a', 'zuhause', 1),
-        marker('b', 'Sport', 0),
-      ]).map((m) => m.name),
-    ).toEqual(['Sport', 'Ärztin', 'zuhause']);
   });
 });

@@ -100,6 +100,7 @@ import {
 import { listColorLabels } from '../api/colorLabels';
 import { useDeferredLoading } from '../hooks/useDeferredLoading';
 import { joinAction, openConference } from '../intl/conferencing';
+import { formatFullDay } from '../intl/dateFormat';
 import type { RootStackParamList } from '../navigation/types';
 import { ActionsMenu, type MenuAction } from './ActionsMenu';
 import { JUMP_GIVE_UP_MS, jumpRowKey, jumpStep } from './jumpFocus';
@@ -1922,9 +1923,9 @@ export function CalendarDayList({
     // relative to the visible window. In-window items keep their canvas slot;
     // before/after items fall into the outside bands above/below the grid. Items
     // with no slot (defensive) are treated as in-window so nothing is dropped.
-    const before: { item: DayGridItem<CalendarEvent, Task> }[] = [];
-    const inWindow: { item: DayGridItem<CalendarEvent, Task>; idx: number }[] = [];
-    const after: { item: DayGridItem<CalendarEvent, Task> }[] = [];
+    const before: { item: DayGridItem<WindowRow, Task> }[] = [];
+    const inWindow: { item: DayGridItem<WindowRow, Task>; idx: number }[] = [];
+    const after: { item: DayGridItem<WindowRow, Task> }[] = [];
     b.timed.forEach((item, idx) => {
       const placement = slots.get(idx)?.placement ?? 'in';
       if (placement === 'before') before.push({ item });
