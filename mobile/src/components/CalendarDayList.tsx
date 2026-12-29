@@ -56,6 +56,7 @@ import {
 } from '@aperio/shared';
 import {
   assigneeSuffix,
+  coreDoor,
   effortSizeModifier,
   effortSuffix,
   eventBlockFactor,

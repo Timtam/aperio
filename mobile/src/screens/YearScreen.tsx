@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 
-import { calendarView, localTimeZone, readErrorMessage } from '@aperio/shared';
+import { calendarView, coreDoor, localTimeZone, readErrorMessage } from '@aperio/shared';
 
 import { calendarWindow, listCalendars } from '../api/calendar';
 import { CalendarActions } from '../components/CalendarActions';
@@ -64,9 +64,11 @@ export default function YearScreen({ navigation, route }: RootStackScreenProps<'
       const cals = await listCalendars();
       const shown = await calendarWindow({
         calendar_ids: cals.filter((c) => !hidden.has(c.id)).map((c) => c.id),
+        list_ids: [],
         start: new Date(year, 0, 1).toISOString(),
         end: new Date(year, 11, 31, 23, 59, 59, 999).toISOString(),
         device: localTimeZone(),
+        language: coreDoor().languageTag(),
       });
       if (reqToken.current !== token) return;
       const next = Array<number>(12).fill(0);

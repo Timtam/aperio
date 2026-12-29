@@ -587,7 +587,7 @@ fn hiding_cancelled_events_keeps_the_rows_of_deleted_occurrences() {
 /// What `calendars` show in June 2026, on Berlin's clock.
 fn window_in_june(host: &Opened, calendars: &[&str]) -> Result<Value, Refused> {
     let asked = json!({
-        "calendar_ids": calendars, "device": "Europe/Berlin",
+        "calendar_ids": calendars, "list_ids": [], "device": "Europe/Berlin", "language": "de",
         "start": "2026-06-01T00:00:00Z", "end": "2026-07-01T00:00:00Z"
     });
     host.ask("calendar_window", asked)
