@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hostTold, type SyncStanding } from '@aperio/shared';
 
 import type * as Client from '../api/client';
-import { aReport, aStanding, failedWith, keyed, newsOf } from '../testing/syncStanding';
+import { keyed } from '../testing/removals';
+import { aReport, aStanding, failedWith, newsOf } from '../testing/syncStanding';
 
 // What "Sync now" says of its round, and what follows from any round.
 

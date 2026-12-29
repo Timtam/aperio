@@ -1,11 +1,10 @@
 // How the sync stands, as the host tells it, for the tests of what shows and says it.
 
-import type { Message, SyncNews, SyncStanding } from '@aperio/shared';
+import type { SyncNews, SyncStanding } from '@aperio/shared';
+
+import { keyed } from './removals';
 
 const SENTENCE = 'dialogs.settings.sync';
-
-/** The core says `key`. */
-export const keyed = (key: string): Message => [{ key, slots: {} }];
 
 /** One that is synced; `over` says what is another. */
 export const aStanding = (over: Partial<SyncStanding> = {}): SyncStanding => ({

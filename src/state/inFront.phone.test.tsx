@@ -5,7 +5,8 @@ import { hostTold, installHost } from '@aperio/shared';
 
 import { hostThat } from '../testing/host';
 import { storedSettings } from '../testing/settings';
-import { aReport, aStanding, failedWith, keyed, newsOf } from '../testing/syncStanding';
+import { keyed } from '../testing/removals';
+import { aReport, aStanding, failedWith, newsOf } from '../testing/syncStanding';
 
 // When the phone tells the host that somebody has it in front, and what it does with what
 // the host tells of the sync.
