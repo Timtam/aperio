@@ -239,8 +239,10 @@ impl Host {
         if !report.settings_keys.is_empty() {
             let keys = report.settings_keys.clone();
             self.teller.tell(HostEvent::Settings(keys));
-            // A default reminder rings by what was read of the calendars, and
-            // that was read under the old one.
+        }
+        // A default reminder rings by what was read of the calendars, and that was read
+        // under the old one; so does a reminder kept only in Aperio.
+        if !report.settings_keys.is_empty() || report.event_reminders_touched {
             self.notice.reminders_changed();
         } else if report.applied > 0 {
             // An event, a task or a birthday that came may ring before what is planned.

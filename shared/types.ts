@@ -304,4 +304,5 @@ export type { SyncTrigger } from './generated/SyncTrigger';
 export type { EventOpening } from './generated/EventOpening';
 export type { Tap } from './generated/Tap';
 export type { TapOpens } from './generated/TapOpens';
+export type { ReminderOverview } from './generated/ReminderOverview';
 export type { UpcomingReminder } from './generated/UpcomingReminder';

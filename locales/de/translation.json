@@ -3238,6 +3238,7 @@
       "count_zero": "Keine Erinnerungen.",
       "count_one": "1 Erinnerung.",
       "count_other": "{{count}} Erinnerungen.",
+      "countAndMore": "{{count}} Erinnerungen. Danach folgen weitere.",
       "kindEvent": "Termin",
       "kindTask": "Aufgabe",
       "eventRow": "{{when}}: Termin „{{title}}\"",

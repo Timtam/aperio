@@ -2,6 +2,7 @@
 import type { AppStartRung } from "./AppStartRung";
 import type { CallShape } from "./CallShape";
 import type { LiveActivityAnswer } from "./LiveActivityAnswer";
+import type { ReminderOverview } from "./ReminderOverview";
 import type { Tap } from "./Tap";
 import type { TapOpens } from "./TapOpens";
 import type { UpcomingReminder } from "./UpcomingReminder";
@@ -27,7 +28,7 @@ app_start_reminders: CallShape<Record<symbol, never>, Array<UpcomingReminder>>,
  * What rings in the next three months, in its order, at most 100; `with_past`
  * also what rang in the last seven days, before it.
  */
-reminder_overview: CallShape<{ with_past: boolean, }, Array<UpcomingReminder>>, 
+reminder_overview: CallShape<{ with_past: boolean, }, ReminderOverview>, 
 /**
  * What a tap on the notification of a reminder, or its row in the list, opens.
  * `device` is the zone of this device, for the days of a series.

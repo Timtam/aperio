@@ -3238,6 +3238,7 @@
       "count_zero": "No reminders.",
       "count_one": "1 reminder.",
       "count_other": "{{count}} reminders.",
+      "countAndMore": "{{count}} reminders. More follow after them.",
       "kindEvent": "Event",
       "kindTask": "Task",
       "eventRow": "{{when}}: event \"{{title}}\"",

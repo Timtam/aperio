@@ -203,12 +203,13 @@ export default function PendingChangesScreen({
       // As it stands when it is said: that may be long after the answer.
       return (now, cameBack) => {
         const later = entriesOf(now).find(({ id }) => id === entry.id);
+        const isAsBefore = later?.state === after.state;
         // While you were away it may wait for another reason by now, or until another time.
-        const isAsSaid = !cameBack && later?.state === after.state;
-        if (later == null || isAsSaid) return inWords(after.said);
+        if (later == null || (isAsBefore && !cameBack)) return inWords(after.said);
         const isOver = later.state !== 'waiting' && later.state !== 'sending';
-        // What became of it while you were away is news, which is told next.
-        return cameBack && isOver ? null : inWords(later.standing);
+        // What became of it after that answer, while you were away, is news, which is
+        // told next.
+        return cameBack && isOver && !isAsBefore ? null : inWords(later.standing);
       };
     });
   };

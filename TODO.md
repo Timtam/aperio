@@ -258,6 +258,8 @@ Siehe DESIGN §4.2.
         nur zum Lesen dastehen, mit dem Grund dabei.
     - [x] 2-14: die Uhr der Erinnerungen im Host.
     - [x] 2-15: Abschnitte einer Liste (`list_sections`) und der Kontaktabgleich.
+    - [x] 2-16: was die Zeile eines Termins oder einer Aufgabe anbietet, und
+      alles, was du mit einer Aufgabe ohne ihren Editor tust.
   - [ ] Stufe 3: Schreiben.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.

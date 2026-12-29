@@ -87,7 +87,7 @@ import { useSound } from '../state/useCalendarSettings';
 import { useTaskStore } from '../state/taskStoreContext';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
-import { useListedSections } from '../state/useSections';
+import { useListedSections, useSeenSections } from '../state/useSections';
 import { useSettings } from '../state/useSettings';
 import { useTaskActions } from '../state/useTaskActions';
 
@@ -754,15 +754,13 @@ export default function TaskEditorModal({
     return [{ value: '', label: t('dialogs.task.noSection') }, ...known, ...missing];
   }, [listed, form.sectionId, t]);
   // One that is not in its list any more is no place.
-  const sectionSeen = useRef<string | null>(null);
+  const seenSections = useSeenSections(form.listId, listed);
   const ownSection = loaded?.list_id === form.listId ? (loaded.section_id ?? null) : null;
   useEffect(() => {
-    const { sectionId } = form;
-    if (isSectionGone(listed, sectionId, { own: ownSection, seen: sectionSeen.current })) {
+    if (isSectionGone(listed, form.sectionId, { own: ownSection, seen: seenSections })) {
       setForm((f) => ({ ...f, sectionId: '' }));
     }
-    if (listed?.sections.some(({ id }) => id === sectionId)) sectionSeen.current = sectionId;
-  }, [form, listed, ownSection]);
+  }, [form.sectionId, listed, ownSection, seenSections]);
   // Colour binds to a LOCAL task on its own row; on an external task it would be
   // a host-local override (a later increment), so only offer it for local lists.
   const isLocalList = useMemo(

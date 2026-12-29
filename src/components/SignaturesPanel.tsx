@@ -262,9 +262,17 @@ function SignatureDetail({
   const [typed, setTyped] = useState<{ name?: string; body?: string }>({});
   const name = typed.name ?? signature.name;
   const body = typed.body ?? signature.body;
+  const underWay = useRef({ name: 0, body: 0 });
   const save = async (field: 'name' | 'body', value: string) => {
-    if (value !== signature[field] && !(await onChange(signature.id, { [field]: value }))) return;
     const was = typed[field];
+    if (value !== signature[field]) {
+      underWay.current[field] += 1;
+      const stored = await onChange(signature.id, { [field]: value });
+      underWay.current[field] -= 1;
+      if (!stored) return;
+    }
+    // The signature shows what is being stored already. Only once that is through is it known.
+    if (underWay.current[field] > 0) return;
     setTyped((now) => (now[field] === was ? { ...now, [field]: undefined } : now));
   };
 

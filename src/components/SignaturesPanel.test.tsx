@@ -96,6 +96,18 @@ describe('SignaturesPanel', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('keeps it also where the field is left again before the first try is through', async () => {
+    await open(THREE);
+    stored.refusal = { code: 'internal', message: 'locked' };
+    const detail = screen.getByRole('region', { name: 'Signatur Raum 12' });
+    const nameField = within(detail).getByRole('textbox', { name: 'Name' });
+    fireEvent.change(nameField, { target: { value: 'Raum 13' } });
+    fireEvent.blur(nameField);
+    fireEvent.blur(nameField);
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBeTruthy());
+    expect(nameField).toHaveValue('Raum 13');
+  });
+
   it('after a delete, focus lands on the list and the selection moves to the neighbour', async () => {
     await open(THREE);
     const listbox = screen.getByRole('listbox', { name: 'Signaturen' });
