@@ -58,8 +58,6 @@ export function remindersNotArriving(
   return { afterStart, fromEnd, beyondFirst };
 }
 
-type WithReminders = { reminders?: readonly { kind: ReminderKind }[] | null };
-
 /**
  * The question before a change of a calendar's default reminders that makes
  * an attached default one the calendar does not keep, or `null` (Toni,

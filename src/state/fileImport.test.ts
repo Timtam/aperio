@@ -677,13 +677,12 @@ describe('importConfirmation', () => {
       { events, rows: [0], into: () => ({ kind: 'new' }), held: { status: 'known', held: new Set([0]) }, calendar: 'Privat', surface: 'editor' },
       t,
     );
-    const save = { title: 'S', message: 'r. a', confirm: 'c', reasons: ['Ein Grund.'], ask: 'a', zone: true };
+    const save = { title: 'S', message: 'r. a', confirm: 'c', reasons: ['Ein Grund.'], ask: 'a' };
     const both = oneQuestion(imported, save);
     expect(both?.title).toBe('Termin anlegen?');
     expect(both?.message).toBe(
       'Dieser Termin steht schon in „Privat“. Anlegen legt eine Kopie an. Ein Grund. Trotzdem anlegen?',
     );
-    expect(both?.zone).toBe(true);
     expect(oneQuestion(null, null)).toBeNull();
   });
 });

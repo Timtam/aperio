@@ -653,7 +653,6 @@ export function EventDialog({
     importedAlone,
     importCalendar?.keeps_uid,
   );
-  const importIsHeld = importHeld.status === 'known' && importHeld.held.has(0);
   const importCalendarName = importCalendar?.name ?? '';
   // That the calendar holds it already, or cannot tell, is asked on
   // "Anlegen" (`importConfirmation`; Toni, 2026-11-30), not said here.

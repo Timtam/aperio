@@ -362,10 +362,10 @@ describe('EventDialog → a row of a series saved as the whole series', () => {
     deviceInBerlin();
     onFile.series = SERIES;
     const edited = await saveEdited(JULY_OCCURRENCE, undefined, 'series');
-    const { start, end, occurrence_start: occurrence } = JULY_OCCURRENCE;
+    const { start, end } = JULY_OCCURRENCE;
     expect(edited).toMatchObject({ start, end, tzid: 'Europe/Berlin' });
     const opened = { scope: 'series', shown: { id: 'ev-series', start }, series: SERIES };
-    expect(sent()[0].opened).toMatchObject({ ...opened, occurrence });
+    expect(sent()[0].opened).toMatchObject({ ...opened, occurrence: start });
   });
 });
 

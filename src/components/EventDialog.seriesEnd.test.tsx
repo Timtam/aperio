@@ -111,8 +111,6 @@ function deviceInBerlin() {
   deviceIn('Europe/Berlin');
 }
 
-const calls = (command: string) => invokeMock.mock.calls.filter((call) => call[0] === command);
-
 const sent = () => savedBy(invokeMock.mock.calls);
 /** As a row of it would be read. */
 const asRow = ({ start, end, tzid, end_tzid, repeat }: EditedEvent) => ({
@@ -341,7 +339,6 @@ describe("EventDialog → a file's series: its end is read once as a day (136a, 
     await waitFor(() => expect(sent()).toHaveLength(1));
     return asRow(sent()[0].edited);
   }
-  const created = async () => (await createdSeries()).recurrence.rrule;
 
   /** The last occurrence the views show of a series as it was saved. */
   const lastOccurrence = (series: Sent) => {
@@ -549,11 +546,11 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     // (H14).
     expect(screen.queryByLabelText(/^ende-datum/i)).toBeNull();
     expect(repeatLine()).toMatch(/^jeden Tag, letzter Termin am 10\. November 2026\. /);
-    const series = await savedThrough('2026-11-12');
-    expect(series.tzid).toBe('America/New_York');
-    expect(series.recurrence.rrule).toBe('FREQ=DAILY;UNTIL=20261112T235959Z');
+    const sentSeries = await savedThrough('2026-11-12');
+    expect(sentSeries.tzid).toBe('America/New_York');
+    expect(sentSeries.recurrence.rrule).toBe('FREQ=DAILY;UNTIL=20261112T235959Z');
     // 12 November, 19:30 New York: the day typed, on the clock named.
-    expect(lastOccurrence(series)).toBe('2026-11-13T00:30:00.000Z');
+    expect(lastOccurrence(sentSeries)).toBe('2026-11-13T00:30:00.000Z');
   });
 
   it("names the last day on UTC, where one occurrence's fields stand on the device's clock", async () => {
@@ -629,10 +626,10 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     const stored = { ...series('2026-11-03T00:00:00.000Z', '20261111T045959Z'), end_tzid: 'America/New_York' };
     await openFromReminder(stored, '2026-11-05T00:00:00.000Z');
     expect(repeatLine()).toMatch(/^jeden Tag, letzter Termin am 10\. November 2026\. /);
-    const series = await savedThrough('2026-11-12');
-    expect(series.recurrence.rrule).toBe('FREQ=DAILY;UNTIL=20261113T045959Z');
+    const sentSeries = await savedThrough('2026-11-12');
+    expect(sentSeries.recurrence.rrule).toBe('FREQ=DAILY;UNTIL=20261113T045959Z');
     // 12 November, 19:00 New York.
-    expect(lastOccurrence(series)).toBe('2026-11-13T00:00:00.000Z');
+    expect(lastOccurrence(sentSeries)).toBe('2026-11-13T00:00:00.000Z');
   });
 
   /** Makes this device's `Intl` refuse US/Arizona, a name the zone picker

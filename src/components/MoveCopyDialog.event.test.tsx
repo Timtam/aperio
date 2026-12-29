@@ -39,14 +39,16 @@ const calendars = (areReadOnly: { home?: boolean; work?: boolean } = {}) => {
 };
 
 const EVENT = anEvent({ id: 'ev-1', calendar_id: 'cal-home', title: 'Zahnarzt' });
-const DATE = anEvent({
-  id: 'ev-1@2026-12-14T09:00:00.000Z',
+const DATE = {
+  ...anEvent({
+    id: 'ev-1@2026-12-14T09:00:00.000Z',
+    calendar_id: 'cal-home',
+    title: 'Teamrunde',
+    recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+  }),
   series_id: 'ev-1',
   occurrence_start: '2026-12-14T09:00:00.000Z',
-  calendar_id: 'cal-home',
-  title: 'Teamrunde',
-  recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
-});
+};
 
 const onClose = vi.fn();
 function open(mode: 'move' | 'copy' = 'move', event: CalendarEvent = EVENT) {
