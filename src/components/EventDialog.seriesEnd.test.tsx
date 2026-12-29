@@ -114,8 +114,8 @@ function deviceInBerlin() {
 const sent = () => savedBy(invokeMock.mock.calls);
 /** As a row of it would be read. */
 const asRow = ({ start, end, tzid, end_tzid, repeat }: EditedEvent) => ({
-  ...{ start, end, tzid, end_tzid },
-  recurrence: { rrule: repeat.rrule! },
+  ...{ start, end, tzid: tzid ?? null, end_tzid: end_tzid ?? null },
+  recurrence: { rrule: repeat.rrule!, exceptions: repeat.exceptions ?? [] },
 });
 
 async function open(event: CalendarEvent | null, importFrom?: ImportedEvent) {

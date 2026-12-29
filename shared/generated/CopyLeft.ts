@@ -7,6 +7,11 @@ export type CopyLeft = { at: CopyAt,
  */
 may_stand: boolean, 
 /**
+ * Where it began before that write, if that moved all of it: it stands once it begins
+ * elsewhere, and must not be moved once more.
+ */
+began?: string | null, 
+/**
  * You know that so many of its changed occurrences go.
  */
 loses: number, };

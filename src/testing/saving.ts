@@ -57,7 +57,8 @@ export function written(
   const { title, location, description, start, end, tzid, end_tzid, all_day } = edited;
   const { calendar_id, attendees, by_file, repeat } = edited;
   const stood = opened?.shown ?? null;
-  const times = { start, end, tzid, end_tzid, all_day };
+  const zones = { tzid: tzid ?? null, end_tzid: end_tzid ?? null };
+  const times = { start, end, ...zones, all_day };
   const guests = { attendees, invites_by_file: by_file };
   const recurrence =
     repeat.rrule == null ? null : { rrule: repeat.rrule, exceptions: repeat.exceptions ?? [] };
