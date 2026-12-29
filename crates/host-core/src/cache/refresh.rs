@@ -1588,6 +1588,19 @@ mod tests {
         assert_eq!(wake, Wake::Retime);
     }
 
+    /// And so does a pass somebody asked for beside the loop: the loop's next
+    /// one is a whole interval away.
+    #[tokio::test]
+    async fn a_pass_beside_the_loop_measures_the_wait_again() {
+        let (refresher, gated, _) = refresher();
+        gated.release.notify_one();
+        refresher.warm_all_queued(false).await;
+        let wake = tokio::time::timeout(StdDuration::from_secs(2), refresher.next_wake())
+            .await
+            .expect("the wait begins anew");
+        assert_eq!(wake, Wake::Retime);
+    }
+
     /// An adapter that goes while the pass asks it writes nothing more: what it
     /// lists is of the server before.
     #[tokio::test]

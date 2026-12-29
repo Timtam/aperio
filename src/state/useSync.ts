@@ -144,7 +144,7 @@ export function useSync() {
         }
       }
       if (error) {
-        setLastError(syncErrorText(rest.last_error_code, error, t));
+        setLastError(syncErrorText(rest.last_error_code ?? null, error, t));
       } else {
         // Clear the last-error on a successful round-end emit.
         if (report) setLastError(null);

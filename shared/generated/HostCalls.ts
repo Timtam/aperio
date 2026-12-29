@@ -73,6 +73,7 @@ import type { PendingNews } from "./PendingNews";
 import type { PhotoChange } from "./PhotoChange";
 import type { Redirect } from "./Redirect";
 import type { Reminder } from "./Reminder";
+import type { RenameOutcome } from "./RenameOutcome";
 import type { ReplyOutcome } from "./ReplyOutcome";
 import type { ResolutionChoice } from "./ResolutionChoice";
 import type { Rewritten } from "./Rewritten";
@@ -388,6 +389,11 @@ file_import_formats: CallShape<{ lang: string, }, Array<ImportFormat>>,
  */
 read_import_file: CallShape<{ path: string, }, FileImport>, 
 /**
+ * Read a file whose bytes came without a path, as one dropped on a window
+ * does. `content` is Base64.
+ */
+read_import_content: CallShape<{ file_name: string, content: string, }, FileImport>, 
+/**
  * Who each mail of a send goes to, before anything is written: a guest of
  * single occurrences gets a mail of their own.
  */
@@ -416,7 +422,12 @@ invitation_guest_answers: CallShape<{ event: CalendarEvent, occurrence?: string 
 /**
  * Every colour label, those made for a single colour too.
  */
-list_color_labels: CallShape<Record<symbol, never>, Array<ColorLabel>>, create_color_label: CallShape<{ name: string, hex: string, }, ColorLabel>, update_color_label: CallShape<{ label: ColorLabel, }, ColorLabel>, 
+list_color_labels: CallShape<Record<symbol, never>, Array<ColorLabel>>, create_color_label: CallShape<{ name: string, hex: string, }, ColorLabel>, 
+/**
+ * The label of a colour picked freely: the one there is, or a new one
+ * without a name.
+ */
+get_or_create_ad_hoc_color_label: CallShape<{ hex: string, }, ColorLabel>, update_color_label: CallShape<{ label: ColorLabel, }, ColorLabel>, 
 /**
  * Delete a colour label. What had it has no colour then.
  */
@@ -608,9 +619,10 @@ collect_logs: CallShape<{ redact?: boolean | null, }, string>,
 clear_logs: CallShape<Record<symbol, never>, null>, 
 /**
  * Whether this build can send feedback, and the line about the system the
- * form shows. `details` is what only the frontend knows of its device.
+ * form shows. `details` is what only the frontend knows of its device, where
+ * it knows anything.
  */
-feedback_info: CallShape<{ details: HostDetails, }, FeedbackInfo>, 
+feedback_info: CallShape<{ details?: HostDetails | null, }, FeedbackInfo>, 
 /**
  * The log a message would take along, without what is private.
  */
@@ -622,7 +634,16 @@ feedback_check: CallShape<{ draft: FeedbackDraft, }, FeedbackFailure | null>,
 /**
  * Send a message. However that ends, the outcome says so.
  */
-send_feedback: CallShape<{ draft: FeedbackDraft, details: HostDetails, }, FeedbackOutcome>, 
+send_feedback: CallShape<{ draft: FeedbackDraft, details?: HostDetails | null, }, FeedbackOutcome>, 
+/**
+ * Whether nothing was set up on this device yet: no account but its own, no
+ * sync, no list and no calendar. Then the first-launch wizard is offered.
+ */
+is_fresh_instance: CallShape<Record<symbol, never>, boolean>, 
+/**
+ * The version of the time zone data the host reckons with.
+ */
+tzdata_version: CallShape<Record<symbol, never>, string>, 
 /**
  * How the sync stands and how its last rounds ended. Starts none.
  */
@@ -809,9 +830,15 @@ move_family: CallShape<{ family: FamilyMove, }, FamilyThere>,
  */
 copy_task: CallShape<{ copy: TaskToCopy, }, FamilyThere>, 
 /**
- * The sections of one list.
+ * The sections of one list, as they are stored on this device.
  */
 get_sections: CallShape<{ list_id: string, }, Array<Section>>, 
+/**
+ * The same, asked of the provider, whose refusal is the answer. While a wait
+ * it named holds the account, what is stored is served and nothing is asked;
+ * `fresh`, the read after a section was written, asks anyway.
+ */
+read_sections: CallShape<{ list_id: string, fresh?: boolean | null, }, Array<Section>>, 
 /**
  * Create a section. `position` and `color_label` count in a list of this
  * device; a provider is told the name alone.
@@ -829,7 +856,12 @@ set_section_color: CallShape<{ section_id: string, list_id: string, color_label_
  * Rename a calendar, a task list or an address book. One whose provider
  * takes no name is called so on this device.
  */
-rename_container: CallShape<{ container_id: string, kind: ContainerKind, name: string, }, null>, 
+rename_container: CallShape<{ container_id: string, kind: ContainerKind, name: string, }, RenameOutcome>, 
+/**
+ * Forget the name this device gave it: from then on it is called as its
+ * provider calls it.
+ */
+clear_container_name_override: CallShape<{ container_id: string, kind: ContainerKind, }, null>, 
 /**
  * Give a calendar, a task list or an address book a colour, or take it away.
  */

@@ -40,8 +40,8 @@ fetch_failures: number,
  */
 conflicts: number, 
 /**
- * `user_prefs` keys this round wrote, de-duplicated. The desktop turns a
- * non-empty list into a `user-prefs-changed` event so the running app
+ * `user_prefs` keys this round wrote, de-duplicated. The host tells of a
+ * non-empty list (`HostEvent::Settings`), so the running app
  * re-reads exactly those settings instead of showing a value another
  * device already changed until the next launch.
  */

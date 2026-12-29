@@ -46,8 +46,9 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  expo-linking. */
   takeLaunchLink(): Promise<string | null>;
   /** Have a job of its own send what waits as soon as there is a network, with
-   *  or without the app. Nothing is planned where nothing waits. `anew` as the app is left: a job planned before gives way;
-   *  else one that is there stays. Android only: iOS wakes no app for that. */
+   *  or without the app. Nothing is planned where nothing waits. `anew` as the
+   *  app is left: a job planned before gives way; else one that is there stays.
+   *  Android only: iOS wakes no app for that. */
   planPendingSend(anew: boolean): Promise<void>;
   /** Go on running for a while after the app was left, until
    *  `releaseBackgroundTime` with the number this returns, or for as long as iOS
