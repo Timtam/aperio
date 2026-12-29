@@ -12,11 +12,10 @@ import i18n from '../i18n';
 
 /**
  * A row going into a calendar outside an editor (DESIGN-event-time-zone.md,
- * 3.3): the zones a copy, a move, a duplicate or a file's appointment takes
- * there, by the editor's rule for a move (the core), and why a calendar
- * refuses it, worded for where it is said (K2, K3). Copy, move and duplicate
- * take it through `zonesWrittenInto` (3.4), the import list through
- * `zoneRefusedRows` and `importedCreate` (3.5).
+ * 3.3): the zones a file's appointment, or a changed occurrence a save brings,
+ * takes there, by the editor's rule for a move (the core), and why a calendar
+ * refuses it, as the import list says it (K3; `zoneRefusedRows` and
+ * `importedCreate`, 3.5).
  */
 
 const de = i18n.getFixedT('de');
@@ -95,50 +94,32 @@ describe('intoCalendarRefusalText', () => {
   const endZone = { reason: 'end_zone' } as const;
 
   it('says nothing where the row fits', () => {
-    expect(intoCalendarRefusalText(undefined, 'copy', de)).toBeNull();
+    expect(intoCalendarRefusalText(undefined, de)).toBeNull();
   });
 
-  it('names the zone by its city and the way out where it is said', () => {
-    expect(intoCalendarRefusalText(notStorable, 'copy', de)).toBe(
-      'Dieser Kalender kann die Zeitzone New York nicht speichern. Wähle einen anderen Kalender oder ändere die Zeitzone im Termin.',
-    );
-    expect(intoCalendarRefusalText(notStorable, 'duplicate', de)).toBe(
-      'Dieser Kalender kann die Zeitzone New York nicht speichern. Ändere die Zeitzone im Termin.',
-    );
-    // The import list's reason is a part of its row (K3).
-    expect(intoCalendarRefusalText(notStorable, 'import', de)).toBe(
+  it('is the part of its row in the import list that says why (K3)', () => {
+    expect(intoCalendarRefusalText(notStorable, de)).toBe(
       'Zeitzone New York kann dieser Kalender nicht speichern',
     );
-    expect(intoCalendarRefusalText(notStorable, 'copy', en)).toBe(
-      'This calendar cannot store the time zone New York. Choose another calendar or change the time zone in the event.',
+    expect(intoCalendarRefusalText(notStorable, en)).toBe(
+      'this calendar cannot store the time zone New York',
     );
-    expect(intoCalendarRefusalText(notStorable, 'duplicate', en)).toBe(
-      'This calendar cannot store the time zone New York. Change the time zone in the event.',
-    );
-    expect(intoCalendarRefusalText(notStorable, 'import', en)).toBe('this calendar cannot store the time zone New York');
-  });
-
-  it('says an end of its own is not kept', () => {
-    expect(intoCalendarRefusalText(endZone, 'copy', de)).toBe(
-      'Dieser Kalender behält für das Ende keine eigene Zeitzone. Wähle einen anderen Kalender oder gib im Termin Beginn und Ende dieselbe Zeitzone.',
-    );
-    expect(intoCalendarRefusalText(endZone, 'duplicate', de)).toBe(
-      'Dieser Kalender behält für das Ende keine eigene Zeitzone. Gib im Termin Beginn und Ende dieselbe Zeitzone.',
-    );
-    expect(intoCalendarRefusalText(endZone, 'import', de)).toBe(
+    expect(intoCalendarRefusalText(endZone, de)).toBe(
       'ein Ende in einer anderen Zeitzone als der Beginn kann dieser Kalender nicht speichern',
     );
-    expect(intoCalendarRefusalText(endZone, 'duplicate', en)).toBe(
-      "This calendar keeps no time zone of its own for the end. Give the event's start and end the same time zone.",
-    );
-    expect(intoCalendarRefusalText(endZone, 'import', en)).toBe(
+    expect(intoCalendarRefusalText(endZone, en)).toBe(
       "this calendar cannot store an end in a different time zone from the start's",
     );
   });
 
   it('throws for a refusal the core never gives a row going into a calendar', () => {
-    expect(() => intoCalendarRefusalText({ reason: 'keeps_zone', edge: 'start' }, 'copy', de)).toThrow();
-    expect(() => intoCalendarRefusalText({ reason: 'unusable', zone: NEW_YORK }, 'import', de)).toThrow();
+    const never = [
+      { reason: 'keeps_zone', edge: 'start' },
+      { reason: 'unusable', zone: NEW_YORK },
+    ] as const;
+    for (const refusal of never) {
+      expect(() => intoCalendarRefusalText(refusal, de)).toThrow();
+    }
   });
 });
 
@@ -158,10 +139,10 @@ describe('zonesWrittenInto and intoCalendarRefusalOf (3.4)', () => {
       edge: 'start',
       zone: NEW_YORK,
     });
-    expect(intoCalendarFailureText(thrown, 'copy', de)).toBe(
-      'Dieser Kalender kann die Zeitzone New York nicht speichern. Wähle einen anderen Kalender oder ändere die Zeitzone im Termin.',
+    expect(intoCalendarFailureText(thrown, de)).toBe(
+      'Zeitzone New York kann dieser Kalender nicht speichern',
     );
-    expect(intoCalendarFailureText(new Error('other'), 'copy', de)).toBeNull();
+    expect(intoCalendarFailureText(new Error('other'), de)).toBeNull();
   });
 
   it('judges one occurrence as the single it becomes, on the zones it stood on', () => {

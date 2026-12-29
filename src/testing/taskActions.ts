@@ -53,19 +53,19 @@ export const isDone = (text: string, more: Partial<TaskDone> = {}): Step<TaskDon
 const wroteNothing = new WeakSet<object>();
 
 /** Asks `question` until it has its answer, and then does it: `end`. */
-export function asksFirst(
-  question: Question,
-  end: Step<TaskDone>,
-): (payload: unknown) => Step<TaskDone> {
+export function asksFirst<T>(question: Question, end: Step<T>): (payload: unknown) => Step<T> {
   return (payload) => {
     const { answers, go } = askedFor(payload).said;
     if (go) return end;
     wroteNothing.add(payload as object);
-    return answers[question.id] === undefined ? { step: 'ask', ...question } : { step: 'ready' };
+    return answers[question.id] === undefined
+      ? { step: 'ask', ...question }
+      : { step: 'ready', in_steps: false };
   };
 }
 
-const question = (id: string, title: string, yes: string, text: string): Question => ({
+/** One you answer with „Bestätigen“, which is `yes`. */
+export const question = (id: string, title: string, yes: string, text: string): Question => ({
   id,
   title: words(title),
   text: words(text),

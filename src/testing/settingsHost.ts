@@ -116,7 +116,7 @@ export const settingsHost = {
   },
   remove_signature: ({ signature, said }: Taken<'remove_signature'>): Step<Outcome> => {
     if (!said.go) {
-      return said.answers.sure === undefined ? { step: 'ask', ...SURE } : { step: 'ready' };
+      return said.answers.sure === undefined ? { step: 'ask', ...SURE } : { step: 'ready', in_steps: false };
     }
     storing();
     stored.signatures = stored.signatures.filter((one) => one.id !== signature.id);

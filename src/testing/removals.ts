@@ -36,6 +36,6 @@ export const removed = (said: string, more: Partial<EventRemoved> = {}): Step<Ev
 });
 
 /** Nothing is left to ask. */
-export const READY: Step<EventRemoved> = { step: 'ready' };
+export const READY: Step<EventRemoved> = { step: 'ready', in_steps: false };
 
 export const refused = (why: string): Step<EventRemoved> => ({ step: 'refused', why: words(why) });

@@ -6,6 +6,7 @@ import { acting, type Became } from './acting';
 import type { AnewWay } from './generated/AnewWay';
 import type { EventBrought } from './generated/EventBrought';
 import type { EventToAdd } from './generated/EventToAdd';
+import type { EventToBring } from './generated/EventToBring';
 import { noteUsed } from './homes';
 import { hostCall } from './hostCall';
 import {
@@ -46,7 +47,7 @@ export function colourEvent(
   return acting(t, language).done(hostCall('colour_event', { colouring }));
 }
 
-export type { AnewWay, EventBrought };
+export type { AnewWay, EventBrought, EventToBring };
 
 /** Where an event goes, and what of it. */
 export interface Bringing {
@@ -80,7 +81,7 @@ export async function bringEvent(
   const id = seriesIdOf(event);
   const { calendar_id, title } = event;
   const leaves = onlyThis && isSeriesOccurrence(event);
-  const bringing = {
+  const bringing: EventToBring = {
     event_id: id,
     calendar_id,
     title,

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type MoveCopySteps, SeriesNotLoadedError } from '@aperio/shared';
+import { SeriesNotLoadedError } from '@aperio/shared';
 
 import type { CalendarEvent, Task } from '../api/types';
 
@@ -11,8 +11,7 @@ import {
   EVENT_DND_TYPE,
   SeriesShiftRefusedError,
   moveEventToSlot,
-  moveOrCopyEvent as writeMoveOrCopy,
-  prepareWrite,
+  OriginalKeptError,
   readEventDrag,
   readTaskDrag,
   setEventDrag,
@@ -30,23 +29,6 @@ const moveEventToDay = (
   calendar?: Parameters<typeof moveEventToSlot>[4],
   options?: Parameters<typeof moveEventToSlot>[5],
 ) => moveEventToSlot(event, dayKey, null, scope, calendar, options);
-
-/** Made ready and written, as the surfaces do, without a "please wait" dialog. */
-async function moveOrCopyEvent(
-  event: CalendarEvent,
-  targetCalendarId: string,
-  mode: 'move' | 'copy',
-  scope: 'occurrence' | 'series',
-  source?: MoveCopySteps['source'],
-): Promise<CalendarEvent> {
-  const prepared = await prepareWrite(event, { mode, scope, source });
-  return writeMoveOrCopy(event, targetCalendarId, mode, scope, {
-    prepared,
-    source,
-    target: null,
-    wait: (_inSteps, write) => write(),
-  });
-}
 
 /** An expanded recurring occurrence (what the views/dialog hand in). */
 function occurrence(): CalendarEvent {
@@ -179,194 +161,6 @@ describe('moveActions drag payloads', () => {
 
   it('returns null for a missing event payload', () => {
     expect(readEventDrag(fakeDataTransfer())).toBeNull();
-  });
-});
-
-describe('moveOrCopyEvent recurrence scope (§7.5)', () => {
-  beforeEach(() => {
-    invokeMock.mockReset();
-    invokeMock.mockResolvedValue({});
-  });
-
-  it('copy + occurrence → one standalone create, recurrence stripped, no EXDATE', async () => {
-    await moveOrCopyEvent(occurrence(), 'c2', 'copy', 'occurrence');
-    expect(invokeMock.mock.calls).toHaveLength(1);
-    const [cmd, args] = invokeMock.mock.calls[0];
-    expect(cmd).toBe('create_event');
-    expect(args.request.calendar_id).toBe('c2');
-    expect(args.request.recurrence).toBeNull();
-    // The occurrence's concrete time, not the master's stored start.
-    expect(args.request.start).toBe('2026-06-15T09:00:00.000Z');
-  });
-
-  it('move + occurrence → detached from the source series, in one request', async () => {
-    await moveOrCopyEvent(occurrence(), 'c2', 'move', 'occurrence');
-    const { calls } = invokeMock.mock;
-    expect(calls.map(([cmd]) => cmd)).toEqual(['detach_occurrence']);
-    // The slot is named by the MASTER series id + the occurrence date on the source.
-    expect(calls[0][1].detach).toMatchObject({
-      calendar_id: 'c1',
-      series: 'e1',
-      occurrence: '2026-06-15T09:00:00.000Z',
-      event: { calendar_id: 'c2', recurrence: null },
-    });
-  });
-
-  /** The series `occurrence()` belongs to: it starts two weeks earlier. */
-  const seriesMaster = () =>
-    ({
-      ...occurrence(),
-      id: 'e1',
-      series_id: null,
-      occurrence_start: null,
-      start: '2026-06-01T09:00:00.000Z',
-      end: '2026-06-01T09:30:00.000Z',
-    }) as unknown as CalendarEvent;
-  /** The master `get_event_by_id` answers, and the whole series
-   *  `get_whole_series` answers with its rows, or a read that fails. */
-  const serving = (
-    series: CalendarEvent | null,
-    rows: CalendarEvent[] = [],
-    rowsFail = false,
-  ) =>
-    invokeMock.mockImplementation((cmd: string) => {
-      if (cmd === 'get_event_by_id') return Promise.resolve(series);
-      if (cmd === 'get_whole_series') {
-        return rowsFail
-          ? Promise.reject({ code: 'network', message: 'offline' })
-          : Promise.resolve({ series, rows });
-      }
-      return Promise.resolve({});
-    });
-  const callsTo = (cmd: string) => invokeMock.mock.calls.filter((call) => call[0] === cmd);
-
-  it('copy + series → copies the series from its own start with its rule, no EXDATE', async () => {
-    serving(seriesMaster());
-    await moveOrCopyEvent(occurrence(), 'c2', 'copy', 'series');
-    const creates = callsTo('create_event');
-    expect(creates).toHaveLength(1);
-    expect(creates[0][1].request.recurrence).toMatchObject({ rrule: 'FREQ=DAILY' });
-    // From an occurrence the copy used to start at that occurrence.
-    expect(creates[0][1].request.start).toBe('2026-06-01T09:00:00.000Z');
-    expect(callsTo('remove_event')).toHaveLength(0);
-  });
-
-  it('move + series → moves the master as it is via update_event, no create/EXDATE', async () => {
-    serving(seriesMaster());
-    await moveOrCopyEvent(occurrence(), 'c2', 'move', 'series');
-    const updates = callsTo('update_event');
-    expect(updates).toHaveLength(1);
-    const { event } = updates[0][1];
-    expect(event.id).toBe('e1'); // master series id, not the occurrence id
-    expect(event.calendar_id).toBe('c2');
-    expect(event.start).toBe('2026-06-01T09:00:00.000Z');
-    expect(callsTo('create_event')).toHaveLength(0);
-  });
-
-  it('move + series from a provider override keeps the rule of the master', async () => {
-    // An override carries no rule; written as the series it dropped the rule.
-    serving(seriesMaster());
-    const override = {
-      ...occurrence(),
-      id: 'e1::rid::2026-06-15T09:00:00Z',
-      series_id: null,
-      occurrence_start: null,
-      recurrence: null,
-    } as unknown as CalendarEvent;
-    await moveOrCopyEvent(override, 'c2', 'move', 'series');
-    const { event } = callsTo('update_event')[0][1];
-    expect(event.id).toBe('e1');
-    expect(event.recurrence).toMatchObject({ rrule: 'FREQ=DAILY' });
-    expect(event.start).toBe('2026-06-01T09:00:00.000Z');
-  });
-
-  it('writes nothing when the series cannot be loaded', async () => {
-    serving(null);
-    await expect(moveOrCopyEvent(occurrence(), 'c2', 'move', 'series')).rejects.toBeInstanceOf(
-      SeriesNotLoadedError,
-    );
-    await expect(moveOrCopyEvent(occurrence(), 'c2', 'copy', 'series')).rejects.toThrow(
-      /could not be loaded/,
-    );
-    expect(callsTo('update_event')).toHaveLength(0);
-    expect(callsTo('create_event')).toHaveLength(0);
-  });
-
-  /** The series from 1 June with the 3 June deleted and the 5 June changed
-   *  elsewhere: Exchange lists the changed slot too, and keeps its row. */
-  const withDeletions = () =>
-    ({
-      ...seriesMaster(),
-      recurrence: {
-        rrule: 'FREQ=DAILY',
-        exceptions: ['2026-06-03T09:00:00Z', '2026-06-05T09:00:00Z'],
-      },
-      tzid: null,
-    }) as unknown as CalendarEvent;
-  const changedRow = () =>
-    ({
-      ...seriesMaster(),
-      id: 'e1::rid::2026-06-05T09:00:00Z',
-      start: '2026-06-05T11:00:00.000Z',
-      end: '2026-06-05T11:30:00.000Z',
-      recurrence: null,
-    }) as unknown as CalendarEvent;
-
-  it('move + series carries only the real deletions: the changed occurrence comes back (224, 259)', async () => {
-    serving(withDeletions(), [changedRow()]);
-    await moveOrCopyEvent(occurrence(), 'c2', 'move', 'series');
-    const { event } = callsTo('update_event')[0][1];
-    expect(event.recurrence.exceptions).toEqual(['2026-06-03T09:00:00Z']);
-    // From its provider: the original is deleted afterwards.
-    expect(callsTo('get_whole_series')).toHaveLength(1);
-    expect(callsTo('get_whole_series')[0][1]).toMatchObject({
-      event: { calendar_id: 'c1', id: 'e1' },
-      live: true,
-    });
-  });
-
-  it('copy + series carries only the real deletions, and keeps the series without a zone (262)', async () => {
-    serving(withDeletions(), [changedRow()]);
-    // On a Berlin device the copy still goes without a zone: nothing on the
-    // way stamps the device's.
-    const zone = vi
-      .spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
-      .mockReturnValue({ timeZone: 'Europe/Berlin' } as Intl.ResolvedDateTimeFormatOptions);
-    try {
-      await moveOrCopyEvent(occurrence(), 'c2', 'copy', 'series');
-    } finally {
-      zone.mockRestore();
-    }
-    const { request } = callsTo('create_event')[0][1];
-    expect(request.recurrence.exceptions).toEqual(['2026-06-03T09:00:00Z']);
-    expect(request.tzid).toBeNull();
-  });
-
-  it('writes nothing when the series cannot be read whole', async () => {
-    serving(withDeletions(), [], true);
-    await expect(moveOrCopyEvent(occurrence(), 'c2', 'move', 'series')).rejects.toBeInstanceOf(
-      SeriesNotLoadedError,
-    );
-    await expect(moveOrCopyEvent(occurrence(), 'c2', 'copy', 'series')).rejects.toBeInstanceOf(
-      SeriesNotLoadedError,
-    );
-    expect(callsTo('update_event')).toHaveLength(0);
-    expect(callsTo('create_event')).toHaveLength(0);
-  });
-
-  it('a non-recurring event ignores occurrence scope (whole-row move)', async () => {
-    const plain = {
-      id: 'p1',
-      calendar_id: 'c1',
-      title: 'One-off',
-      start: '2026-06-15T09:00:00.000Z',
-      end: '2026-06-15T10:00:00.000Z',
-      recurrence: null,
-    } as unknown as CalendarEvent;
-    await moveOrCopyEvent(plain, 'c2', 'move', 'occurrence');
-    // Not an expanded occurrence → falls back to whole-series move (update).
-    expect(invokeMock.mock.calls).toHaveLength(1);
-    expect(invokeMock.mock.calls[0][0]).toBe('update_event');
   });
 });
 
@@ -571,7 +365,7 @@ describe('moveEventToDay (planner drag-and-drop)', () => {
   });
 });
 
-describe('an occurrence moved, copied or dragged keeps the zones it stood on (T9, E6)', () => {
+describe('a dragged occurrence keeps the zones it stood on (T9, E6)', () => {
   beforeEach(() => {
     invokeMock.mockReset();
     invokeMock.mockResolvedValue({});
@@ -595,17 +389,6 @@ describe('an occurrence moved, copied or dragged keeps the zones it stood on (T9
     const args = invokeMock.mock.calls.find((call) => call[0] === cmd)?.[1];
     return (args?.event ?? args?.request ?? args?.detach.event) as CalendarEvent;
   };
-
-  it("copies and moves an occurrence to another calendar with its series' zones", async () => {
-    for (const mode of ['copy', 'move'] as const) {
-      invokeMock.mockClear();
-      await moveOrCopyEvent(zoned(), 'c2', mode, 'occurrence');
-      const created = sent(mode === 'copy' ? 'create_event' : 'detach_occurrence');
-      expect(created.recurrence).toBeNull();
-      expect(created.tzid).toBe('Europe/Berlin');
-      expect(created.end_tzid).toBe('America/New_York');
-    }
-  });
 
   it('carves a dragged occurrence out as a single with its zones', async () => {
     const occ = zoned();
@@ -653,10 +436,6 @@ describe('an occurrence moved, copied or dragged keeps the zones it stood on (T9
     });
     expect(sent('update_event').tzid ?? null).toBeNull();
     expect(sent('update_event').end_tzid ?? null).toBeNull();
-    invokeMock.mockClear();
-    await moveOrCopyEvent(occ, 'c2', 'copy', 'occurrence');
-    expect(sent('create_event').tzid ?? null).toBeNull();
-    expect(sent('create_event').end_tzid ?? null).toBeNull();
   });
 });
 
@@ -1052,9 +831,42 @@ describe('a legacy end at the blind spot moves as its calendar reads it', () => 
     expect(await dropAt1800()).toBe(true);
     expect(callsTo('update_event')[0][1].event.recurrence.rrule).toBe('FREQ=DAILY;UNTIL=20261110T225958Z');
   });
+});
 
-  it('copies it from an ends-by-date calendar through its own date', async () => {
-    await moveOrCopyEvent(legacy, 'c2', 'copy', 'series', endsByDate);
-    expect(callsTo('create_event')[0][1].request.recurrence.rrule).toBe('FREQ=DAILY;UNTIL=20261111T045959Z');
+describe('an occurrence dragged to another day out of its series (277)', () => {
+  const detached = { id: 'copy', title: 'Standup', calendar_id: 'c1' };
+  const left = { container: 'c1', deletion: 'busy' };
+  const kept = { ...detached, original_left_in: left };
+  const drag = (...how: [Parameters<typeof moveEventToSlot>[4], { onSaved?: () => void }?]) =>
+    moveEventToDay(occurrence(), '2026-06-17', 'occurrence', ...how);
+  const commands = () => invokeMock.mock.calls.map(([command]) => command);
+
+  beforeEach(() => {
+    invokeMock.mockReset();
+  });
+
+  it('stands, and says that the slot it left stayed', async () => {
+    invokeMock.mockResolvedValue(kept);
+    const dragged = drag(null);
+    await expect(dragged).rejects.toBeInstanceOf(OriginalKeptError);
+    await expect(dragged).rejects.toMatchObject({ detached: { original_left_in: left } });
+    expect(commands()).toEqual(['detach_occurrence']);
+  });
+
+  it('says it too where its provider made an event of its own row', async () => {
+    invokeMock.mockResolvedValue(kept);
+    await expect(drag({ stores_occurrence_exceptions: true })).rejects.toBeInstanceOf(
+      OriginalKeptError,
+    );
+    expect(commands()).toEqual(['update_event']);
+  });
+
+  it('waits for its provider', async () => {
+    const waiting = { ...detached, pending: 'not_sent' };
+    invokeMock.mockResolvedValue(waiting);
+    const onSaved = vi.fn();
+    await expect(drag(null, { onSaved })).resolves.toBe(true);
+    expect(onSaved.mock.calls).toEqual([[waiting]]);
+    expect(invokeMock.mock.calls[0][1].detach.event.may_wait).toBe(true);
   });
 });

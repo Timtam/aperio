@@ -7,7 +7,6 @@ import {
   movesInSteps,
   movesWithProvider,
   NOTHING_LOST,
-  prepareAnew,
   prepareSavedMove,
   savedMoveKey,
   type SavedMoveForm,
@@ -107,109 +106,42 @@ describe('movesWithProvider', () => {
 });
 
 describe('anewLoss', () => {
-  it('names the guests only where a move cancels a standing meeting for them', () => {
-    expect(anewLoss(MEETING, [], 'move', ICLOUD).guests).toBe(true);
-    expect(anewLoss(MEETING, [], 'copy', ICLOUD).guests).toBe(false);
-    expect(anewLoss(MEETING, [], 'duplicate', ICLOUD).guests).toBe(false);
+  it('names the guests only where a standing meeting is cancelled for them', () => {
+    expect(anewLoss(MEETING, [], ICLOUD).guests).toBe(true);
     // They know already.
-    expect(anewLoss({ ...MEETING, cancelled: true }, [], 'move', ICLOUD)).toEqual({
+    expect(anewLoss({ ...MEETING, cancelled: true }, [], ICLOUD)).toEqual({
       ...NOTHING_LOST,
       cancelled: true,
     });
     // Nobody to tell, and a calendar that only offers it.
-    expect(anewLoss(SINGLE, [], 'move', ICLOUD).guests).toBe(false);
-    expect(
-      anewLoss(MEETING, [], 'move', { ...ICLOUD, always_notifies_attendees: false }).guests,
-    ).toBe(false);
+    expect(anewLoss(SINGLE, [], ICLOUD).guests).toBe(false);
+    const offers = { ...ICLOUD, always_notifies_attendees: false };
+    expect(anewLoss(MEETING, [], offers).guests).toBe(false);
   });
 
   it('names a guest who is invited to one changed occurrence alone', () => {
     const invited = { ...CHANGED, attendees: ['ana@example.org'] } as AnewEvent;
-    expect(anewLoss(SERIES, [invited], 'move', ICLOUD).guests).toBe(true);
-    expect(anewLoss(SERIES, [invited], 'copy', ICLOUD).guests).toBe(false);
+    expect(anewLoss(SERIES, [invited], ICLOUD).guests).toBe(true);
     // Deleted there: the guest was told then.
     const deleted = { ...invited, cancelled: true } as AnewEvent;
-    expect(anewLoss(SERIES, [deleted], 'move', ICLOUD).guests).toBe(false);
+    expect(anewLoss(SERIES, [deleted], ICLOUD).guests).toBe(false);
   });
 });
 
-describe('prepareAnew', () => {
-  it('reads a move from the provider, a copy and a duplicate from what is there', async () => {
-    const target = { id: 'c2', account_id: 'acc-2' };
-    for (const [mode, live, movesTo] of [
-      ['move', true, 'c2'],
-      ['copy', false, undefined],
-      ['duplicate', false, undefined],
-    ] as const) {
-      reads.getWholeSeries.mockClear();
-      const ready = await prepareAnew(OCCURRENCE, { mode, target }, reads);
-      expect(reads.getWholeSeries.mock.calls).toEqual([[SERIES, live, movesTo]]);
-      expect(ready).not.toHaveProperty('kept');
-      expect(ready.loss).toEqual({ ...NOTHING_LOST, series: true, changed: 1 });
-      // The changed occurrence is no deletion of the new series.
-      expect(ready.row.recurrence?.exceptions).toEqual(['2026-06-15T09:00:00Z']);
-    }
-  });
-
-  it('says that a series moves as Aperio last read it', async () => {
-    const target = { id: 'c2', account_id: 'acc-2' };
-    const kept = { series: SERIES, rows: [] };
-    reads.getWholeSeries.mockResolvedValue({ series: SERIES, rows: [CHANGED], kept });
-    const ready = await prepareAnew(SERIES, { mode: 'move', target }, reads);
-    expect(ready.kept).toBe(kept);
-    // What the move loses is asked by what was read then.
-    expect(ready.loss).toEqual({ ...NOTHING_LOST, series: true, changed: 1 });
-  });
-
-  it('writes the series as it was just read, not as it was opened', async () => {
-    const now = { ...SERIES, title: 'Teamrunde (neu)', cancelled: true } as unknown as AnewEvent;
-    reads.getWholeSeries.mockResolvedValue({ series: now, rows: [] });
-    const ready = await prepareAnew(SERIES, { mode: 'move' }, reads);
-    expect(ready.row).toMatchObject({ title: 'Teamrunde (neu)' });
-    expect(ready.loss).toEqual({ ...NOTHING_LOST, series: true, cancelled: true });
-  });
-
-  it('reads nothing for a single appointment, and none whole for the account to move', async () => {
-    const single = await prepareAnew(MEETING, { mode: 'move', source: ICLOUD }, reads);
-    expect(single).toEqual({
-      row: MEETING,
-      changed: [],
-      loss: { ...NOTHING_LOST, guests: true },
-    });
-    // Moved by its account: everything stays with it.
-    const byFile = { ...SERIES, invites_by_file: true, cancelled: true } as AnewEvent;
-    const as = { mode: 'move', source: ICLOUD, target: { account_id: 'acc-1' } } as const;
-    expect(await prepareAnew(byFile, as, reads)).toEqual({
-      row: byFile,
-      changed: [],
-      loss: NOTHING_LOST,
-    });
-    expect(reads.getWholeSeries).not.toHaveBeenCalled();
-    // A copy is written anew there, too.
-    reads.getWholeSeries.mockResolvedValue({ series: byFile, rows: [CHANGED] });
-    const copy = await prepareAnew(byFile, { ...as, mode: 'copy' }, reads);
-    expect(copy.loss).toEqual({ ...NOTHING_LOST, series: true, cancelled: true, changed: 1 });
-  });
-
-  it('judges one occurrence by its own row', async () => {
-    const off = { ...OCCURRENCE, cancelled: true } as AnewEvent;
-    const ready = await prepareAnew(off, { mode: 'move', scope: 'occurrence' }, reads);
-    // Written as a single: the sentence speaks of an event, not of a series.
-    expect(ready.loss).toEqual({ ...NOTHING_LOST, cancelled: true });
-    expect(reads.getWholeSeries).not.toHaveBeenCalled();
-  });
-
-  it('says a busy provider itself, and any other failure as a series not loaded', async () => {
-    const busy = coreError(Facts.busy());
-    reads.getWholeSeries.mockRejectedValue(busy);
-    const told = await prepareAnew(SERIES, { mode: 'move' }, reads).catch((err: unknown) => err);
-    expect(writeErrorOf(told)?.refusal).toBe('provider-busy');
-    reads.getWholeSeries.mockRejectedValue({ code: 'network', message: 'offline' });
-    await expect(prepareAnew(SERIES, { mode: 'copy' }, reads)).rejects.toBeInstanceOf(
-      SeriesNotLoadedError,
-    );
-  });
-});
+/** An editor's save of the whole series into another calendar. */
+const into: SavedMoveForm = {
+  scope: 'series',
+  occurrenceIso: '2026-06-22T09:00:00.000Z',
+  rrule: 'FREQ=WEEKLY;COUNT=10',
+  ruleSetAt: null,
+  zoneAnswered: false,
+  timesStand: true,
+  elsewhere: true,
+  byFile: false,
+  sendInvitations: false,
+  source: ICLOUD,
+  target: { id: 'c2', account_id: 'acc-2' },
+};
 
 /** A calendar that takes the changed occurrences with a new series. */
 const TAKES = {
@@ -221,21 +153,17 @@ const BEHIND = { ...CHANGED, id: 'e1::rid::2026-08-31T09:00:00Z' } as AnewEvent;
 const DELETED = { ...CHANGED, id: 'e1::rid::2026-06-29T09:00:00Z', cancelled: true } as AnewEvent;
 
 describe('the changed occurrences a calendar takes with a new series', () => {
-  it('go along with a move, a copy and a duplicate, and nothing is lost', async () => {
+  const saved = (target: object, event = SERIES) =>
+    prepareSavedMove(event, { ...into, scope: null, target: { id: 'c2', ...target } }, reads);
+
+  it('go along, and nothing is lost', async () => {
     reads.getWholeSeries.mockResolvedValue({ series: SERIES, rows: [CHANGED, BEHIND, DELETED] });
-    for (const mode of ['move', 'copy', 'duplicate'] as const) {
-      const ready = await prepareAnew(SERIES, { mode, target: TAKES }, reads);
-      expect(ready.loss).toEqual({ ...NOTHING_LOST, series: true });
-      expect(ready.changed).toEqual([
-        { ...CHANGED, recurrence: null },
-        { ...BEHIND, recurrence: null },
-      ]);
-      // The deleted one is a deletion of the new series.
-      expect(ready.row.recurrence?.exceptions).toEqual([
-        '2026-06-15T09:00:00Z',
-        '2026-06-29T09:00:00.000Z',
-      ]);
-    }
+    const ready = await saved(TAKES);
+    expect(ready.loss).toEqual({ ...NOTHING_LOST, series: true });
+    expect(ready.changed).toEqual([
+      { ...CHANGED, recurrence: null },
+      { ...BEHIND, recurrence: null },
+    ]);
   });
 
   describe('one by one, as Exchange and Google do', () => {
@@ -262,7 +190,7 @@ describe('the changed occurrences a calendar takes with a new series', () => {
         on('2026-06-22', from('2026-06-22')),
       ];
       reads.getWholeSeries.mockResolvedValue({ series: SERIES, rows });
-      const ready = await prepareAnew(SERIES, { mode: 'copy', target: STEPS }, reads);
+      const ready = await saved(STEPS);
       expect(ready.changed.map((row) => row.id)).toEqual(
         ['2026-06-15', '2026-07-06', '2026-06-22'].map((day) => `e1::rid::${day}T09:00:00Z`),
       );
@@ -272,7 +200,7 @@ describe('the changed occurrences a calendar takes with a new series', () => {
     it('stay behind where the new series has no occurrence for them', async () => {
       vi.useFakeTimers({ now: new Date(2026, 4, 1) });
       reads.getWholeSeries.mockResolvedValue({ series: SERIES, rows: [CHANGED, BEHIND] });
-      const ready = await prepareAnew(SERIES, { mode: 'copy', target: STEPS }, reads);
+      const ready = await saved(STEPS);
       expect(ready.changed.map((row) => row.id)).toEqual([CHANGED.id]);
       expect(ready.loss).toEqual({ ...NOTHING_LOST, series: true, outside: 1 });
     });
@@ -281,23 +209,23 @@ describe('the changed occurrences a calendar takes with a new series', () => {
   it('are counted where the calendar takes none, or cannot store the one', async () => {
     const lost = { ...NOTHING_LOST, series: true, changed: 1 };
     const other = { account_id: 'acc-2', recurrence_capabilities: { deletions_in_steps: false } };
-    const none = await prepareAnew(SERIES, { mode: 'copy', target: other }, reads);
+    const none = await saved(other);
     expect(none).toMatchObject({ changed: [], loss: lost });
     // It names no occurrence that can be read.
     const nameless = { ...CHANGED, id: 'e1::rid::neulich' } as AnewEvent;
     reads.getWholeSeries.mockResolvedValue({ series: SERIES, rows: [CHANGED, nameless] });
-    const some = await prepareAnew(SERIES, { mode: 'copy', target: TAKES }, reads);
+    const some = await saved(TAKES);
     expect(some.changed.map((row) => row.id)).toEqual([CHANGED.id]);
     expect(some.loss).toEqual(lost);
     // It stands on a zone the calendar does not store; the series does not.
     const abroad = { ...CHANGED, tzid: 'Asia/Tokyo', end_tzid: 'Asia/Tokyo' } as AnewEvent;
     reads.getWholeSeries.mockResolvedValue({ series: SERIES, rows: [abroad] });
     const berlin = { ...TAKES, time_zones: ['Europe/Berlin'], occurrence_zone: true };
-    const foreign = await prepareAnew(SERIES, { mode: 'copy', target: berlin }, reads);
-    expect(foreign).toMatchObject({ changed: [], loss: lost, refusal: undefined });
+    const foreign = await saved(berlin);
+    expect(foreign).toMatchObject({ changed: [], loss: lost });
     // One that keeps no zone of an occurrence's own has it in the series'.
     const exchange = { ...berlin, occurrence_zone: false };
-    const held = await prepareAnew(SERIES, { mode: 'copy', target: exchange }, reads);
+    const held = await saved(exchange);
     expect(held.changed).toMatchObject([
       { start: CHANGED.start, tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' },
     ]);
@@ -308,7 +236,7 @@ describe('the changed occurrences a calendar takes with a new series', () => {
     const abroad = { ...CHANGED, tzid: 'Asia/Tokyo', end_tzid: 'Asia/Seoul' } as AnewEvent;
     reads.getWholeSeries.mockResolvedValue({ series: SERIES, rows: [abroad] });
     const target = { ...TAKES, time_zones: 'all' as const, end_zone: true };
-    const ready = await prepareAnew(SERIES, { mode: 'move', target }, reads);
+    const ready = await saved(target);
     expect(ready.changed).toMatchObject([{ tzid: 'Asia/Tokyo', end_tzid: 'Asia/Seoul' }]);
   });
 
@@ -330,7 +258,7 @@ describe('the changed occurrences a calendar takes with a new series', () => {
       ({ ...days, id: `e1::rid::${slot}`, recurrence: null }) as unknown as AnewEvent;
     reads.getEventById.mockResolvedValue(days);
     reads.getWholeSeries.mockResolvedValue({ series: days, rows: [row(at), row(before)] });
-    const ready = await prepareAnew(days, { mode: 'move', target: TAKES }, reads);
+    const ready = await saved(TAKES, days);
     expect(ready.changed.map((changed) => Date.parse(changed.id.split('::rid::')[1]))).toEqual([
       Date.parse(midnight(8)),
       Date.parse(midnight(15)),
@@ -339,19 +267,6 @@ describe('the changed occurrences a calendar takes with a new series', () => {
 });
 
 describe("prepareSavedMove (an editor's save into another calendar)", () => {
-  const into: SavedMoveForm = {
-    scope: 'series',
-    occurrenceIso: '2026-06-22T09:00:00.000Z',
-    rrule: 'FREQ=WEEKLY;COUNT=10',
-    ruleSetAt: null,
-    zoneAnswered: false,
-    timesStand: true,
-    elsewhere: true,
-    byFile: false,
-    sendInvitations: false,
-    source: ICLOUD,
-    target: { id: 'c2', account_id: 'acc-2' },
-  };
   const key = savedMoveKey(into);
 
   it('reads the whole series from its provider, for the save to write from', async () => {
@@ -359,6 +274,16 @@ describe("prepareSavedMove (an editor's save into another calendar)", () => {
     expect(reads.getWholeSeries.mock.calls).toEqual([[SERIES, true, 'c2']]);
     expect(moved.whole?.rows).toEqual([CHANGED]);
     expect(moved.loss).toEqual({ ...NOTHING_LOST, series: true, changed: 1 });
+  });
+
+  it('says a busy provider itself, and any other failure as a series not loaded', async () => {
+    const failing = (err: unknown) => {
+      reads.getWholeSeries.mockRejectedValue(err);
+      return prepareSavedMove(OCCURRENCE, into, reads).catch((told: unknown) => told);
+    };
+    expect(writeErrorOf(await failing(coreError(Facts.busy())))?.refusal).toBe('provider-busy');
+    const offline = await failing({ code: 'network', message: 'offline' });
+    expect(offline).toBeInstanceOf(SeriesNotLoadedError);
   });
 
   it('asks nothing about what stays behind a cut, and all of it from the first occurrence on', async () => {

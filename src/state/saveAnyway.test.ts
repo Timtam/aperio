@@ -2,13 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   type AnewLoss,
   defaultsQuestion,
-  eventMoveQuestion,
   savedMoveQuestion,
   NOTHING_LOST,
   oneQuestion,
   remindersLostIn,
   remindersNotArriving,
-  type ReminderKind,
   remindersQuestion,
   saveAnywayQuestion,
 } from '@aperio/shared';
@@ -174,193 +172,57 @@ describe('defaultsQuestion', () => {
 // Moving, copying and importing write an appointment's reminders as they
 // are: what the target does not keep is asked first, in the action's own
 // words (review round 5; Toni: "gleich mit ins Paket").
-describe('eventMoveQuestion and remindersQuestion', () => {
+describe('remindersQuestion', () => {
   const after = { kind: { type: 'relative' as const, minutes_before: -10 } };
   const google = { name: 'Google', reminder_capabilities: { after_start: false, before_end: false } };
-  const icloud = { name: 'iCloud', reminder_capabilities: { after_start: true, before_end: true } };
-  const lossless = { source: null, invitation: null };
-  const written = (rows: { kind: ReminderKind }[], ...changed: { kind: ReminderKind }[][]) => ({
-    row: { reminders: rows },
-    changed: changed.map((reminders) => ({ reminders })),
-    loss: NOTHING_LOST,
-  });
-
-  it('asks a move into a calendar that does not keep a reminder, as a move', () => {
-    expect(
-      eventMoveQuestion({ ...lossless, target: google, prepared: written([after]), mode: 'move' }, de),
-    ).toEqual({
-      title: 'Trotzdem verschieben?',
-      message:
-        'Eine Erinnerung nach Beginn käme in „Google“ nicht an: Der Kalender speichert keine. Trotzdem so verschieben?',
-      confirm: 'Trotzdem verschieben',
-      destructive: false,
-    });
-    expect(
-      eventMoveQuestion({ ...lossless, target: google, prepared: written([after]), mode: 'copy' }, de)
-        ?.title,
-    ).toBe('Trotzdem kopieren?');
-  });
-
-  it('counts those of the changed occurrences the series brings', () => {
-    const prepared = written([], [after], [after]);
-    expect(eventMoveQuestion({ ...lossless, target: google, prepared, mode: 'copy' }, de)?.message).toMatch(
-      /^2 Erinnerungen nach Beginn kämen in „Google“ nicht an/,
-    );
-  });
-
-  it('asks nothing where the target keeps them, and nothing without reminders', () => {
-    expect(
-      eventMoveQuestion({ ...lossless, target: icloud, prepared: written([after]), mode: 'move' }, de),
-    ).toBeNull();
-    expect(
-      eventMoveQuestion({ ...lossless, target: google, prepared: written([]), mode: 'move' }, de),
-    ).toBeNull();
-    // A duplicate stays in its calendar, which keeps them as it did.
-    expect(
-      eventMoveQuestion({ ...lossless, target: google, prepared: written([after]), mode: 'duplicate' }, de),
-    ).toBeNull();
-  });
-
-  it("folds the reminders into the invitation question, reasons first, under the invitation's title", () => {
-    const q = eventMoveQuestion(
-      {
-        target: google,
-        source: null,
-        prepared: written([after]),
-        mode: 'move',
-        invitation: [
-          { key: 'dialogs.moveCopy.invitationMoveQuestion', slots: { title: 'Quartalsrunde' } },
-        ],
-      },
+  const ask = (...reminders: (typeof after)[][]) =>
+    remindersQuestion(
+      { calendar: google, appointments: reminders.map((rows) => ({ reminders: rows })) },
       de,
     );
-    expect(q?.destructive).toBe(true);
-    expect(q?.title).toBe('Einladung verschieben?');
-    expect(q?.confirm).toBe('Verschieben');
-    expect(q?.message).toMatch(
-      /^Eine Erinnerung nach Beginn käme in „Google“ nicht an: Der Kalender speichert keine\. „Quartalsrunde“ organisiert jemand anderes\. .*Trotzdem verschieben\?$/,
-    );
-  });
 
   it('sums the rows of an import list, as an import', () => {
-    expect(
-      remindersQuestion(
-        {
-          calendar: google,
-          appointments: [{ reminders: [after] }, { reminders: [after] }, { reminders: [] }],
-        },
-        de,
-      )?.message,
-    ).toBe(
-      '2 Erinnerungen nach Beginn kämen in „Google“ nicht an: Der Kalender speichert keine. Trotzdem so importieren?',
-    );
+    expect(ask([after], [after], [])).toMatchObject({
+      title: 'Trotzdem importieren?',
+      message:
+        '2 Erinnerungen nach Beginn kämen in „Google“ nicht an: Der Kalender speichert keine. Trotzdem so importieren?',
+    });
+    expect(ask([])).toBeNull();
   });
 });
 
 // An appointment written anew does not carry everything the old one had, and
 // that is asked before anything is written (Toni, 2026-12-22).
-describe('what a new appointment loses of the old one', () => {
-  const privat = { name: 'Privat', reminder_capabilities: { after_start: true, before_end: true } };
-  const iCloud = { notifier_name: 'iCloud' };
+describe('what a save loses of the old appointment', () => {
   const lost = (loss: Partial<AnewLoss>): AnewLoss => ({ ...NOTHING_LOST, ...loss });
-  const ask = (loss: Partial<AnewLoss>, mode: 'move' | 'copy' | 'duplicate', source: object | null = null) =>
-    eventMoveQuestion(
-      {
-        target: privat,
-        source,
-        prepared: { row: { reminders: [] }, changed: [], loss: lost(loss) },
-        mode,
-        invitation: null,
-      },
-      de,
-    );
+  const iCloud = { notifier_name: 'iCloud' };
+  const ask = (loss: Partial<AnewLoss>, source: object | null = null) =>
+    savedMoveQuestion({ loss: lost(loss), split: false }, { calendar: 'Privat', source }, de)
+      ?.message;
 
-  it('counts the changed occurrences, and says where they stand afterwards', () => {
-    expect(ask({ series: true, changed: 1 }, 'move')).toEqual({
-      title: 'Trotzdem verschieben?',
-      message:
-        'Ein einzeln geänderter Termin steht in „Privat“ wieder zu seiner üblichen Zeit, mit den Angaben der Serie. Trotzdem so verschieben?',
-      confirm: 'Trotzdem verschieben',
-      // The original goes, and the changes with it.
-      destructive: true,
-    });
-    expect(ask({ series: true, changed: 3 }, 'move')?.message).toMatch(
+  it('says where a changed occurrence stands afterwards, or that it is missing', () => {
+    expect(ask({ series: true, changed: 3 })).toMatch(
       /^3 einzeln geänderte Termine stehen in „Privat“ wieder zu ihrer üblichen Zeit/,
     );
-    const copy = ask({ series: true, changed: 1 }, 'copy');
-    expect(copy).toEqual({
-      title: 'Trotzdem kopieren?',
-      message:
-        'Ein einzeln geänderter Termin steht in der Kopie zu seiner üblichen Zeit, mit den Angaben der Serie. Trotzdem so kopieren?',
-      confirm: 'Trotzdem kopieren',
-      destructive: false,
-    });
-    expect(ask({ series: true, changed: 2 }, 'duplicate')).toEqual({
-      title: 'Trotzdem duplizieren?',
-      message:
-        '2 einzeln geänderte Termine stehen in der Kopie zu ihrer üblichen Zeit, mit den Angaben der Serie. Trotzdem so duplizieren?',
-      confirm: 'Trotzdem duplizieren',
-      destructive: false,
-    });
-  });
-
-  it('says that a changed occurrence outside the series is missing afterwards', () => {
-    expect(ask({ series: true, outside: 1 }, 'move')).toEqual({
-      title: 'Trotzdem verschieben?',
-      message:
-        'Ein einzeln geänderter Termin liegt außerhalb der Serie und kommt nicht mit nach „Privat“. Trotzdem so verschieben?',
-      confirm: 'Trotzdem verschieben',
-      destructive: true,
-    });
-    const both = ask({ series: true, changed: 1, outside: 2 }, 'copy');
-    expect(both?.message).toMatch(
-      /^Ein einzeln geänderter Termin steht in der Kopie .* 2 einzeln geänderte Termine liegen außerhalb der Serie und fehlen in der Kopie\. Trotzdem so kopieren\?$/,
+    expect(ask({ series: true, outside: 1 })).toBe(
+      'Ein einzeln geänderter Termin liegt außerhalb der Serie und kommt nicht mit nach „Privat“. Trotzdem so speichern?',
     );
-    expect(both?.destructive).toBe(false);
   });
 
   it('says that a cancelled event or series would stand as if it took place', () => {
-    expect(ask({ cancelled: true }, 'move')?.message).toBe(
-      'Dieser Termin ist abgesagt. In „Privat“ steht er als normaler Termin, als fände er statt. Trotzdem so verschieben?',
+    expect(ask({ cancelled: true })).toBe(
+      'Dieser Termin ist abgesagt. In „Privat“ steht er als normaler Termin, als fände er statt. Trotzdem so speichern?',
     );
-    expect(ask({ cancelled: true, series: true }, 'move')?.message).toMatch(
+    expect(ask({ cancelled: true, series: true })).toMatch(
       /^Diese Serie ist abgesagt\. In „Privat“ steht sie als normale Serie/,
-    );
-    expect(ask({ cancelled: true }, 'duplicate')?.message).toMatch(
-      /^Dieser Termin ist abgesagt\. Die Kopie ist ein normaler Termin/,
-    );
-    expect(ask({ cancelled: true, series: true }, 'copy')?.message).toMatch(
-      /^Diese Serie ist abgesagt\. Die Kopie ist eine normale Serie/,
     );
   });
 
   it('says that the guests hear of a cancellation and nobody is invited anew', () => {
-    const named = ask({ guests: true }, 'move', iCloud);
-    expect(named?.message).toBe(
-      'iCloud sagt den Teilnehmern ab, und in „Privat“ wird niemand neu eingeladen. Trotzdem so verschieben?',
+    expect(ask({ guests: true }, iCloud)).toBe(
+      'iCloud sagt den Teilnehmern ab, und in „Privat“ wird niemand neu eingeladen. Trotzdem so speichern?',
     );
-    expect(named?.destructive).toBe(true);
-    expect(ask({ guests: true }, 'move')?.message).toMatch(/^Der Kalenderserver sagt den Teilnehmern ab/);
-  });
-
-  it('puts every reason into one question', () => {
-    const q = eventMoveQuestion(
-      {
-        target: { name: 'Privat', reminder_capabilities: { after_start: false, before_end: false } },
-        source: iCloud,
-        prepared: {
-          row: { reminders: [{ kind: { type: 'relative', minutes_before: -10 } }] },
-          changed: [],
-          loss: lost({ series: true, changed: 2, guests: true }),
-        },
-        mode: 'move',
-        invitation: null,
-      },
-      de,
-    );
-    expect(q?.message).toMatch(
-      /^2 einzeln geänderte Termine .* iCloud sagt den Teilnehmern ab.* Eine Erinnerung nach Beginn .* Trotzdem so verschieben\?$/,
-    );
+    expect(ask({ guests: true })).toMatch(/^Der Kalenderserver sagt den Teilnehmern ab/);
   });
 
   it('speaks of the new part where a save cuts the series', () => {

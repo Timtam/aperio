@@ -51,7 +51,7 @@ describe('what is done with the core', () => {
       calls.push(go);
       if (go) return { step: 'done', ...gone } as Step<Outcome>;
       const question = asks('sure', 'Wirklich?', { yes: 'Ja' });
-      return (answers.sure ? { step: 'ready' } : question) as Step<Outcome>;
+      return (answers.sure ? { step: 'ready', in_steps: false } : question) as Step<Outcome>;
     };
     expect(await asked(removal, answering(null))).toBeNull();
     expect(calls).toEqual([false]);
