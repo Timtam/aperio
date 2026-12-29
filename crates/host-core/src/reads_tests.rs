@@ -35,6 +35,7 @@ struct Provider {
     refuses: bool,
     /// It hands out no series as one, as Microsoft 365.
     no_series: bool,
+    no_sections: bool,
     /// What happens while it reads sections, once.
     meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     asked: Mutex<Vec<String>>,
@@ -112,6 +113,9 @@ impl TasksFeature for Provider {
         }
         self.reached()?;
         Ok(self.sections.clone())
+    }
+    fn offers_sections(&self) -> bool {
+        !self.no_sections
     }
     async fn create_task(&self, _: &str, _: NewTask) -> cal_core::Result<Task> {
         unreachable!("reads write nothing")
@@ -1343,6 +1347,29 @@ async fn a_list_that_cannot_be_read_says_why_and_shows_what_was_written() {
     f.registry.note_task_list_route(LIST, ACC);
     let (_, unread) = listed(&f, LIST).await;
     assert!(unread.is_some(), "its account does not run");
+}
+
+/// A list of a provider without sections has none, whatever holds its account.
+#[tokio::test]
+async fn a_provider_without_sections_is_never_missing_any() {
+    let f = Fixture::new(
+        "caldav",
+        Provider {
+            no_sections: true,
+            ..Provider::default()
+        },
+    );
+    f.registry.note_task_list_route(LIST, ACC);
+    let busy = cal_core::Error::provider_busy_waiting(
+        cal_core::BusyDetail::TooManyRequests,
+        cal_core::BusyReach::Account,
+        Some(std::time::Duration::from_secs(600)),
+    );
+    let gates = crate::account_gate::AccountGates::new(f.db.clone());
+    gates.note(ACC, None, &busy).unwrap();
+    let (sections, unread) = listed(&f, LIST).await;
+    assert!(sections.is_empty() && unread.is_none(), "{unread:?}");
+    assert!(f.provider.asked().is_empty());
 }
 
 /// A section written while the list is read for the first time: that read is not kept, and

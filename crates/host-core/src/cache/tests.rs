@@ -1025,9 +1025,11 @@ async fn what_an_adapter_does_not_offer_is_not_asked() {
         .await
         .unwrap());
     assert_eq!(store.read_tasks(ACC, LIST).unwrap().len(), 1);
-    super::refresh_sections(&store, &Plain, ACC, LIST)
-        .await
-        .unwrap();
+    // Its first read is news also with none: until then it was shown as unread.
+    for is_first in [true, false] {
+        let changed = super::refresh_sections(&store, &Plain, ACC, LIST).await;
+        assert_eq!(changed.unwrap(), is_first);
+    }
     assert!(store.ever_loaded(ACC, SyncScope::Sections, LIST).unwrap());
     assert!(store.read_sections(ACC, LIST).unwrap().is_empty());
 }

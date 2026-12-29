@@ -87,6 +87,13 @@ describe('SignaturesPanel', () => {
     });
     expect(screen.getByRole('alert').textContent).toBeTruthy();
     expect(stored.signatures).toEqual(THREE);
+    // What was typed is still there, to be stored with the next try.
+    expect(nameField).toHaveValue('Raum 13');
+    await act(async () => {
+      fireEvent.blur(nameField);
+    });
+    expect(stored.signatures[0].name).toBe('Raum 13');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('after a delete, focus lands on the list and the selection moves to the neighbour', async () => {

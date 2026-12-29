@@ -79,8 +79,10 @@ export function SignaturesPanel() {
       try {
         const before = signatures.find((s) => s.id === id);
         if (before) await changeSignature({ ...before, ...patch });
+        return true;
       } catch (err) {
         setError(writeErrorMessage(err, t));
+        return false;
       }
     },
     [signatures, t],
@@ -251,17 +253,20 @@ function SignatureDetail({
 }: {
   signature: Signature;
   busy: boolean;
-  onChange: (id: string, patch: Partial<Signature>) => void;
+  /** Answers whether it is stored. */
+  onChange: (id: string, patch: Partial<Signature>) => Promise<boolean>;
   onDelete: () => void;
 }) {
   const { t } = useTranslation();
-  const [name, setName] = useState(signature.name);
-  const [body, setBody] = useState(signature.body);
-
-  // Adopt changes that arrived from elsewhere (a sync round) while this
-  // signature is not being edited.
-  useEffect(() => setName(signature.name), [signature.name]);
-  useEffect(() => setBody(signature.body), [signature.body]);
+  // What was typed stays until it is stored.
+  const [typed, setTyped] = useState<{ name?: string; body?: string }>({});
+  const name = typed.name ?? signature.name;
+  const body = typed.body ?? signature.body;
+  const save = async (field: 'name' | 'body', value: string) => {
+    if (value !== signature[field] && !(await onChange(signature.id, { [field]: value }))) return;
+    const was = typed[field];
+    setTyped((now) => (now[field] === was ? { ...now, [field]: undefined } : now));
+  };
 
   return (
     // A plain form block: the detail region already draws the border, and
@@ -274,11 +279,9 @@ function SignatureDetail({
         <input
           type="text"
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => setTyped((now) => ({ ...now, name: e.target.value }))}
           onBlur={() => {
-            if (name.trim() && name !== signature.name) {
-              onChange(signature.id, { name: name.trim() });
-            }
+            if (name.trim()) void save('name', name.trim());
           }}
         />
       </label>
@@ -289,10 +292,8 @@ function SignatureDetail({
         <textarea
           rows={4}
           value={body}
-          onChange={(e) => setBody(e.target.value)}
-          onBlur={() => {
-            if (body !== signature.body) onChange(signature.id, { body });
-          }}
+          onChange={(e) => setTyped((now) => ({ ...now, body: e.target.value }))}
+          onBlur={() => void save('body', body)}
         />
       </label>
       <button

@@ -60,24 +60,27 @@ export function buildSidebarTree(input: {
   selectedContactListIds: ReadonlySet<string>;
 }): AccountNode[] {
   const { accounts, calendars, taskLists, contactLists } = input;
-  const selected = [
-    input.selectedCalendarIds,
-    input.selectedTaskListIds,
-    input.selectedContactListIds,
-  ];
+  const selected: Record<SourceKind, ReadonlySet<string>> = {
+    calendars: input.selectedCalendarIds,
+    tasks: input.selectedTaskListIds,
+    contacts: input.selectedContactListIds,
+  };
   const accountsById = new Map(accounts.map((account) => [account.id, account]));
   // By account as well: two accounts of one provider can name their address
-  // books alike.
+  // books alike. And by kind: one collection can be a calendar and a task list.
+  const rowsOf = { calendars, tasks: taskLists, contacts: contactLists };
   const containers = new Map(
-    [...calendars, ...taskLists, ...contactLists].map((row) => [
-      `account:${row.account_id}#${row.id}`,
-      row,
-    ]),
+    (['calendars', 'tasks', 'contacts'] as const).flatMap((kind) =>
+      rowsOf[kind].map(
+        (row) => [`account:${row.account_id}#${kind}#${row.id}`, row] as const,
+      ),
+    ),
   );
   const leaf = (account: string, kind: SourceKind, source: Source): LeafNode => {
-    const row = containers.get(`${account}#${source.id}`);
+    const key = `${account}#${kind}#${source.id}`;
+    const row = containers.get(key);
     return {
-      key: `${account}#${kind}#${source.id}`,
+      key,
       kind,
       containerId: source.id,
       name: row?.name ?? '',
@@ -86,8 +89,8 @@ export function buildSidebarTree(input: {
       children: source.sources.map((below) => leaf(account, kind, below)),
     };
   };
-  const tree = sourceTree(accounts, { calendars, taskLists, contactLists }, (id) =>
-    selected.some((ids) => ids.has(id)),
+  const tree = sourceTree(accounts, { calendars, taskLists, contactLists }, (kind, id) =>
+    selected[kind].has(id),
   );
   return tree.map(({ id, shown, sections }): AccountNode => {
     const key = `account:${id}`;

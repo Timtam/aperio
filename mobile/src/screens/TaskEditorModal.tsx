@@ -7,7 +7,7 @@ import {
   type RefObject,
 } from 'react';
 import {
-  allSectionsKnown,
+  isSectionGone,
   editorSaved,
   familyTimeLossQuestion,
   rankTaskSuggestions,
@@ -768,17 +768,21 @@ export default function TaskEditorModal({
     const own = form.sectionId;
     // Without it the picker would read "No section" while the save keeps the section.
     const missing =
-      own && !allSectionsKnown(listed) && !known.some(({ value }) => value === own)
+      own && !known.some(({ value }) => value === own)
         ? [{ value: own, label: t('dialogs.task.section.unreadCurrent') }]
         : [];
     return [{ value: '', label: t('dialogs.task.noSection') }, ...known, ...missing];
   }, [listed, form.sectionId, t]);
-  // One that is not in its list any more, deleted on another device, is no place.
+  // One that is not in its list any more is no place.
+  const sectionSeen = useRef<string | null>(null);
+  const ownSection = loaded?.list_id === form.listId ? (loaded.section_id ?? null) : null;
   useEffect(() => {
-    if (!form.sectionId || !allSectionsKnown(listed)) return;
-    if (listed?.sections.some(({ id }) => id === form.sectionId)) return;
-    setForm((f) => ({ ...f, sectionId: '' }));
-  }, [form.sectionId, listed]);
+    const { sectionId } = form;
+    if (isSectionGone(listed, sectionId, { own: ownSection, seen: sectionSeen.current })) {
+      setForm((f) => ({ ...f, sectionId: '' }));
+    }
+    if (listed?.sections.some(({ id }) => id === sectionId)) sectionSeen.current = sectionId;
+  }, [form, listed, ownSection]);
   // Colour binds to a LOCAL task on its own row; on an external task it would be
   // a host-local override (a later increment), so only offer it for local lists.
   const isLocalList = useMemo(

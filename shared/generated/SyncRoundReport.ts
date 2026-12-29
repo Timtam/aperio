@@ -52,4 +52,9 @@ settings_keys: Array<string>,
  * signal, so a day ticked on the phone shows up on the desktop within the
  * round instead of at the next launch.
  */
-day_markers_touched: boolean, };
+day_markers_touched: boolean, 
+/**
+ * Whether the round took the whole dataset over, as a device that was away too long
+ * does. What came with it is not named: anything may be another.
+ */
+took_dataset: boolean, };

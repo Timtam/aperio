@@ -164,12 +164,19 @@ impl Host {
         if report.conflicts > 0 {
             self.teller.tell(HostEvent::SyncConflicts);
         }
+        if report.took_dataset {
+            self.dataset_came();
+            return;
+        }
         if !report.settings_keys.is_empty() {
             let keys = report.settings_keys.clone();
             self.teller.tell(HostEvent::Settings(keys));
             // A default reminder rings by what was read of the calendars, and
             // that was read under the old one.
             self.notice.reminders_changed();
+        } else if report.applied > 0 {
+            // An event, a task or a birthday that came may ring before what is planned.
+            self.notice.changed();
         }
         if report.day_markers_touched {
             self.teller.tell(HostEvent::DayMarkers);

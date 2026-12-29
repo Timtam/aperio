@@ -1807,7 +1807,13 @@ export default function EventEditorModal({
     attendees,
     way: invitation.way,
   });
-  const formNow = JSON.stringify({ file: fileForm, calId, colorLabel, reminders });
+  const formNow = JSON.stringify({
+    file: fileForm,
+    calId,
+    colorLabel,
+    // The calendar's own, shown until you touch them, are no change of the event.
+    reminders: keepRemindersAsDefault ? reminders.filter((r) => r.attach === false) : reminders,
+  });
   useEffect(() => {
     formNowRef.current = formNow;
   }, [formNow]);

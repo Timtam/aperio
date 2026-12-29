@@ -24,7 +24,7 @@ vi.mock('./calendarStoreContext', () => ({
   }),
 }));
 vi.mock('./dialogStateContext', () => ({
-  useDialogState: () => ({ dataVersion: 0 }),
+  useDialogState: () => ({ dataVersion: stored.version }),
 }));
 vi.mock('./viewStateContext', () => ({
   useViewState: () => ({ focusedCalendarId: null }),
@@ -36,7 +36,7 @@ vi.mock('./useSettings', () => ({
 import { windowOf } from '../testing/calendarWindow';
 import { __resetCalendarViewsForTests, useCalendarView } from './useCalendarView';
 
-const stored = vi.hoisted(() => ({ shown: true }));
+const stored = vi.hoisted(() => ({ shown: true, version: 0 }));
 
 function event(id: string, start: string): CalendarEvent {
   return {
@@ -133,6 +133,35 @@ it('asks once for all calendars that are on', async () => {
       },
     ],
   ]);
+});
+
+it('asks about two that look alike on no day read before one of them was answered for', async () => {
+  const pair: [CalendarEvent, CalendarEvent] = [
+    event('one', '2026-06-02T09:00:00.000Z'),
+    event('other', '2026-06-02T09:00:00.000Z'),
+  ];
+  const day = '2026-06-02';
+  calendarWindow.mockImplementation(async ({ start }: { start: string }) => {
+    const window = windowOf(FIXTURES[start] ?? []);
+    return { ...window, days: window.days.map((it) => ({ ...it, look_alike: pair })) };
+  });
+  const { result, rerender } = renderHook(
+    ({ range }: { range: { start: Date; end: Date } }) => useCalendarView(range),
+    { initialProps: { range: WEEK_1 } },
+  );
+  const asked = () => result.current.view.lookAlikes.get(day)?.map(({ id }) => id);
+  await waitFor(() => expect(asked()).toEqual(['one', 'other']));
+  rerender({ range: WEEK_2 });
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  // Read before, it is asked at once.
+  calendarWindow.mockReturnValue(new Promise(() => {}));
+  rerender({ range: WEEK_1 });
+  expect(asked()).toEqual(['one', 'other']);
+  rerender({ range: WEEK_2 });
+  stored.version += 1;
+  rerender({ range: WEEK_1 });
+  expect(asked()).toBeUndefined();
+  expect(idsOf(result.current.view)).toHaveLength(3);
 });
 
 it('keeps what it showed where the calendars cannot be read again', async () => {

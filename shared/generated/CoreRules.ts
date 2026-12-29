@@ -142,10 +142,6 @@ attendee_notice: RuleShape<[NoticeCalendar | null, Array<string>, NoticeEvent | 
  */
 change_notice_words: RuleShape<[NoticeCalendar | null, AttendeeNotice], Message | null>, 
 /**
- * That Aperio asks before a change goes out, and why; `null` where it does not.
- */
-mail_before: RuleShape<[OperationKind, MailTo | null], Message | null>, 
-/**
  * Whether the provider keeps the event as somebody else's.
  */
 invitation_locked: RuleShape<[NoticeCalendar | null, NoticeEvent], boolean>, 
@@ -383,10 +379,6 @@ expansion_clock: RuleShape<[boolean, string | null], ExpansionClock>,
  * What rows show between two instants, in the order it starts.
  */
 expand: RuleShape<[Array<GivenRow>, string | null, string, string], Array<Shown>>, 
-/**
- * The first and the last day an event covers.
- */
-event_days: RuleShape<[string, string, boolean, string | null], EventDays>, 
 /**
  * How many occurrences a series' rule has, one more than `limit` at most;
  * `null` for a rule that cannot be read.
