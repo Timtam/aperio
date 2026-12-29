@@ -49,12 +49,4 @@ rrule: string,
 /**
  * The series' start, an RFC 3339 instant.
  */
-start: string, allDay: boolean, tzid: string | null, } | { "op": "cutBefore", 
-/**
- * The occurrence, an RFC 3339 instant.
- */
-at: string, 
-/**
- * The series' rule, with or without `RRULE:`.
- */
-rrule: string, };
+start: string, allDay: boolean, tzid: string | null, };
