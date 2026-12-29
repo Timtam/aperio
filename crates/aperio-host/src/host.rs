@@ -15,6 +15,7 @@ use host_core::contact_save::ContactWriteHost;
 use host_core::contact_sync::ContactSyncCore;
 use host_core::containers::ContainerHost;
 use host_core::db::SharedConn;
+use host_core::event_anew::EventsAnew;
 use host_core::event_links::EventLinks;
 use host_core::event_log::OnboardingService;
 use host_core::event_meetings::EventMeetings;
@@ -375,6 +376,14 @@ impl Host {
 
     pub(crate) fn meetings(&self) -> EventMeetings<'_> {
         EventMeetings {
+            reads: self.reads(),
+            writes: self.event_writes(),
+        }
+    }
+
+    /// Moves, copies and duplicates events.
+    pub(crate) fn events_anew(&self) -> EventsAnew<'_> {
+        EventsAnew {
             reads: self.reads(),
             writes: self.event_writes(),
         }

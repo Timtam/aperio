@@ -3,7 +3,7 @@
 
 use cal_core::message::spoken::say;
 use cal_core::outcome::Stands;
-use cal_core::question::Question;
+use cal_core::question::{Ahead, Question};
 
 use super::*;
 use crate::containers::tests::{section, with, Provider, ACC};
@@ -139,7 +139,8 @@ async fn a_list_is_deleted_once_you_are_sure() {
         go: false,
         ..sure()
     };
-    assert_eq!(actions.remove(&both, &answered).await, Step::Ready);
+    let ready = actions.remove(&both, &answered).await;
+    assert_eq!(ready, Step::Ready(Ahead::default()));
     assert_eq!(provider.asked(), [""; 0]);
     let gone = "Aufgabenliste „Haus\" wurde gelöscht.";
     assert_eq!(done(actions.remove(&both, &sure()).await), whole(gone));

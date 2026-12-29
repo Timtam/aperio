@@ -3137,7 +3137,9 @@
       "submitMove": "Verschieben",
       "submitCopy": "Kopieren",
       "moved": "„{{title}}\" wurde verschoben.",
+      "movedSeries": "Die ganze Serie „{{title}}“ wurde verschoben.",
       "copied": "„{{title}}\" wurde kopiert.",
+      "copiedSeries": "Die ganze Serie „{{title}}“ wurde kopiert.",
       "subtasksIncluded_one": "Die Unteraufgabe wird mit übernommen.",
       "subtasksIncluded_other": "Die {{count}} Unteraufgaben werden mit übernommen.",
       "copyOnly": "Aus diesem Kalender lässt sich nur kopieren: Aperio kann ihn nicht bearbeiten.",
@@ -3435,10 +3437,6 @@
   },
   "sidebar": {
     "label": "Seitenleiste",
-    "dnd": {
-      "eventMoved": "„{{title}}\" in den Kalender verschoben.",
-      "seriesMoved": "Die ganze Serie „{{title}}\" ist in den Kalender verschoben."
-    },
     "calendars": "Kalender",
     "taskLists": "Aufgabenlisten",
     "contactLists": "Kontakte",

@@ -4,7 +4,7 @@
 use cal_core::event_removal::RemovalReach;
 use cal_core::message::spoken::say;
 use cal_core::operation::OperationKind;
-use cal_core::question::{Answers, Step};
+use cal_core::question::{Ahead, Answers, Step};
 use cal_core::EventRecurrence;
 
 use super::*;
@@ -115,7 +115,7 @@ impl Office {
             // Nothing happens before the last answer.
             assert!(self.provider.asked().is_empty());
             let Step::Ask(question) = &step else {
-                if step != Step::Ready {
+                if step != Step::Ready(Ahead::default()) {
                     return (asked, step);
                 }
                 removal.go = true;
@@ -142,7 +142,8 @@ async fn it_says_that_nothing_is_left_to_ask() {
         answers: Answers::from([("sure".into(), "yes".into())]),
         ..removal(None)
     };
-    assert_eq!(office.meetings().remove(&sure).await, Step::Ready);
+    let ready = office.meetings().remove(&sure).await;
+    assert_eq!(ready, Step::Ready(Ahead::default()));
     assert!(office.provider.asked().is_empty());
     // Who goes ahead without an answer is asked all the same.
     let unasked = EventRemoval {

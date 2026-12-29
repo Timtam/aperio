@@ -48,7 +48,7 @@ use crate::birthdays::{birthday_layer, BirthdayLayer};
 /// cannot be resolved report [`RecurrenceCapabilities::default`], i.e. full
 /// RFC 5545: a missing manifest must not silently strip options the source may
 /// well support.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct CalendarRow {
     #[serde(flatten)]

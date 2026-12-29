@@ -2,7 +2,7 @@
 //! meeting, its group and its private reminders.
 
 use cal_core::outcome::Outcome;
-use cal_core::question::Step;
+use cal_core::question::{Said, Step};
 use cal_core::row_offers::ListedCalendar;
 use cal_core::{
     device_zone, AttendeeStatus, CalendarWindow, DateRange, Event, EventLocalReminders,
@@ -11,6 +11,7 @@ use cal_core::{
 use chrono::{DateTime, Utc};
 use host_core::cache::{series_rows, SeriesRows};
 use host_core::event_actions::{add_event, colour_event, EventToAdd, EventToColour};
+use host_core::event_anew::{EventBrought, EventToBring};
 use host_core::event_groups::EventGroupsRepo;
 use host_core::event_meetings::{
     AdoptMeetingRequest, AttachMeetingRequest, AttachedMeeting, EventMeetingInspection,
@@ -129,6 +130,10 @@ host_calls! { EventCalls, host;
     /// Create an event of a title, a day and a time, and say what became of it.
     Send add_event(event: EventToAdd) -> Outcome =
         Ok::<_, HostError>(add_event(&host.event_writes(), event).await);
+    /// Move an event to another calendar, copy it there, or duplicate it beside itself: what
+    /// comes back is the question before it, or what became of it.
+    Send bring_event(event: EventToBring, said: Said) -> Step<EventBrought> =
+        Ok::<_, HostError>(host.events_anew().bring(&event, &said).await);
     /// Give an event another colour, wherever it is kept, or take it away.
     Send colour_event(colouring: EventToColour) -> Outcome =
         Ok::<_, HostError>(colour_event(&host.reads(), &host.event_writes(), colouring).await);

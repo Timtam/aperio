@@ -3137,7 +3137,9 @@
       "submitMove": "Move",
       "submitCopy": "Copy",
       "moved": "\"{{title}}\" moved.",
+      "movedSeries": "The whole series “{{title}}” was moved.",
       "copied": "\"{{title}}\" copied.",
+      "copiedSeries": "The whole series “{{title}}” was copied.",
       "subtasksIncluded_one": "The subtask will be moved or copied along with the parent.",
       "subtasksIncluded_other": "The {{count}} subtasks will be moved or copied along with the parent.",
       "copyOnly": "From this calendar you can only copy: Aperio cannot edit it.",
@@ -3435,10 +3437,6 @@
   },
   "sidebar": {
     "label": "Sidebar",
-    "dnd": {
-      "eventMoved": "\"{{title}}\" moved to the calendar.",
-      "seriesMoved": "The whole series \"{{title}}\" moved to the calendar."
-    },
     "calendars": "Calendars",
     "taskLists": "Task lists",
     "contactLists": "Contacts",
