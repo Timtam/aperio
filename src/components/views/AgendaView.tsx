@@ -219,6 +219,7 @@ export function AgendaView() {
       requestDelete,
       openEventMenu,
       itemId,
+      view,
     ],
   );
 

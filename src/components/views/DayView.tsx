@@ -881,6 +881,7 @@ export function DayView() {
       openEventMenu,
       openAnyTaskMenu,
       itemId,
+      view,
     ],
   );
 
