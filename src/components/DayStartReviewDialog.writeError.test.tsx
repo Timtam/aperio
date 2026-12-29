@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { Task } from '../api/types';
 import { Facts, coreError } from '../testing/coreErrors';
 import { storedSettings } from '../testing/settings';
+import { SURE, asksFirst, isDone } from '../testing/taskActions';
 
 /**
  * The day-start review's buttons say a write that failed (decision 273): it
@@ -171,6 +172,31 @@ describe('DayStartReviewDialog → a write that failed', () => {
     const dialog = screen.getByRole('dialog');
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
     STATUS.set = async () => true;
+  });
+
+  it('leaves the focus in an open question, and takes it back where its row has gone', async () => {
+    invokeMock.mockImplementation(async (command: string, taken: unknown) =>
+      command === 'delete_task' ? asksFirst(SURE, isDone('Gelöscht.'))(taken) : [],
+    );
+    TASKS.rows = ['t1', 't2', 't3'].map((id) => slipped(id, id));
+    const { DayStartReviewDialog } = await import('./DayStartReviewDialog');
+    const view = render(<DayStartReviewDialog isOpen onClose={() => {}} />);
+    const rereadWithout = (id: string) => {
+      TASKS.rows = TASKS.rows.filter((row) => row.id !== id);
+      view.rerender(<DayStartReviewDialog isOpen onClose={() => {}} />);
+    };
+    const [remove] = await screen.findAllByRole('button', { name: 'Löschen' });
+    remove.focus();
+    fireEvent.click(remove);
+    const question = await screen.findByRole('dialog', { name: 'Aufgabe löschen' });
+    // Other devices have done the others.
+    rereadWithout('t3');
+    expect(question.contains(document.activeElement)).toBe(true);
+    rereadWithout('t1');
+    fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
+    await waitFor(() => expect(question.isConnected).toBe(false));
+    const review = screen.getByRole('dialog');
+    await waitFor(() => expect(review.contains(document.activeElement)).toBe(true));
   });
 
   it('says a batch that landed in part as partly saved', async () => {
