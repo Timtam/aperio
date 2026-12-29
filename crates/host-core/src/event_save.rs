@@ -1394,8 +1394,8 @@ async fn save_at_provider(
     // Held until the save returns, as a [`Move`]'s.
     let write = event_write::guard_update(host.cache, account, &calendar, &mut event);
     let copies = before.into_iter().chain(write.held().cloned());
-    let saved = event_versions::save(ext.as_ref(), host.cache, account, event, copies).await;
-    let mut saved = match saved {
+    let saved = event_versions::save(ext.as_ref(), host.cache, account, event, copies);
+    let mut saved = match Box::pin(saved).await {
         Ok(saved) => saved,
         Err(err) => return host.failed((account, &calendar), sent, err),
     };

@@ -850,7 +850,7 @@ impl EventMoves<'_> {
             written: None,
             carry: None,
         };
-        let outcome = match split_series(&self.writes, split).await {
+        let outcome = match Box::pin(split_series(&self.writes, split)).await {
             Ok(outcome) => outcome,
             Err(err) => return failed(&err),
         };

@@ -143,7 +143,7 @@ impl TaskActions<'_> {
         // Its family follows a status that is another one.
         if changed.status != task.status {
             let edit = TaskEdit::of(task, changed, today);
-            return match save_task(writes, edit).await {
+            return match Box::pin(save_task(writes, edit)).await {
                 Ok(saved) => self.edited(saved, said, &[]).await,
                 Err(err) => TaskDone::failed(&err),
             };
@@ -318,7 +318,7 @@ impl TaskActions<'_> {
         }
         let done = key("actions.saved").with("title", edit.edited.title.as_str());
         let subtasks = edit.subtasks.clone();
-        Step::Done(match save_task(&self.writes, edit).await {
+        Step::Done(match Box::pin(save_task(&self.writes, edit)).await {
             Ok(saved) => self.edited(saved, done.into(), &subtasks).await,
             Err(err) => not_edited(&err, &subtasks),
         })
