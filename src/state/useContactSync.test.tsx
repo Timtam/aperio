@@ -5,7 +5,7 @@ import { hostTold } from '@aperio/shared';
 
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
 vi.mock('../api/client', () => ({
-  getContactsSyncStatus: async () => null,
+  getContactsSyncStatus: async () => ({ last_synced_at: null, in_flight: true }),
   syncContactsNow: async () => true,
 }));
 
@@ -22,13 +22,12 @@ describe('the end of a pass over the contacts', () => {
     const asked: (readonly string[])[] = [];
     registerDataReloadSink((scopes) => void asked.push(scopes));
     const { result } = renderHook(useContactSync);
+    await waitFor(() => expect(result.current.status?.in_flight).toBe(true));
     hostTold({
       kind: 'contacts_synced',
       of: { last_synced_at: '2026-12-29T06:00:00Z', in_flight: false },
     });
     expect(asked).toEqual([['contact_lists', 'contacts']]);
-    await waitFor(() =>
-      expect(result.current.status?.last_synced_at).toBe('2026-12-29T06:00:00Z'),
-    );
+    await waitFor(() => expect(result.current.status?.in_flight).toBe(false));
   });
 });
