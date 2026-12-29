@@ -59,9 +59,7 @@ import {
   effortSizeModifier,
   effortSuffix,
   eventBlockFactor,
-  expandScheduledRecurringTasks,
   gridSlots,
-  groupTasksByDay,
   type DayTaskEntry,
   isRecurringProjection,
   localDateKey,
@@ -71,13 +69,15 @@ import {
   parseDefaultDate,
   readHiddenCalendars,
   sameIds,
+  parentSuffix,
   pendingSuffix,
   prioritySuffix,
+  progressSuffix,
   recurringSeriesTaskId,
   statusI18nKey,
   statusMarker,
-  subtaskParentSuffix,
-  subtaskProgressSuffix,
+  taskBehind,
+  tasksOn,
 } from '@aperio/shared';
 
 import {
@@ -86,10 +86,7 @@ import {
   calendarWindow,
   listCalendars,
 } from '../api/calendar';
-import {
-  getTasks,
-  listTaskLists,
-} from '../api/client';
+import { listTaskLists } from '../api/client';
 import { listColorLabels } from '../api/colorLabels';
 import { useDeferredLoading } from '../hooks/useDeferredLoading';
 import { formatFullDay } from '../intl/dateFormat';
@@ -104,29 +101,27 @@ import { useCacheReload } from '../state/cacheObserver';
 import { useDayLogSummaries } from '../state/useDayLogSummaries';
 import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
 import { useHiddenCalendars } from '../state/visibility';
-import { useCurrentUserByList } from '../state/currentUser';
 import { usePullRefresh } from '../state/usePullRefresh';
 import { useAfterWrite } from '../state/afterWrite';
 import { useEventActions } from '../state/useEventActions';
 import { checkOff } from '../state/taskToggle';
 import { taskRowActions } from '../state/taskRowActions';
 import { useTaskActions } from '../state/useTaskActions';
-import { useTaskListShowCompleted } from '../state/useTaskListShowCompleted';
 import { DayLogDialog } from './DayLogDialog';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { chrome } from '../theme/uiScale';
 import { useSectionColors } from '../state/useSections';
-import { useSettings } from '../state/useSettings';
+import { useSettings, useStoredSettings } from '../state/useSettings';
 
 // The shared, screen-reader-first calendar day list — the rendering + data
 // engine behind both the Week and Month views (and any future day-range view).
 // Given the visible `days` and the `range` covering them, it loads everything
-// (calendars + palette + the core's calendar window + lists + tasks)
+// (calendars + palette + lists + the core's calendar window with their tasks)
 // and renders one accessible section per day: a header announcing the day's
 // item count, then that day's all-day events, its timed events + timed tasks
 // merged chronologically (mergeDayItems), then its untimed tasks. Behaviour
 // parity with the desktop comes from the same core (`calendar_window`) and the
-// SAME shared domain logic (filterTasksOnDay/mergeDayItems/taskTimeOnDay). Both
+// SAME shared drawing logic (mergeDayItems). Both
 // audiences: coloured dots for sighted users, the bound
 // label's NAME folded into every accessible label (WCAG 1.4.1). Event rows
 // offer edit + delete; task rows complete (shared status cascade) / edit /
@@ -178,13 +173,9 @@ const GRID_SCROLL_PAD_PX = 12;
  *  every step (which delayed the announcement and blocked the next swipe). */
 const RELOAD_DEBOUNCE_MS = 300;
 
-// ── Per-list retention ───────────────────────────────────────────────────────
-// Last successful batch per list, module-level so it survives remounts. A list
-// whose read FAILS during a reload reuses its last batch instead of degrading
-// to [] — one hiccuping backend must not shrink the day (and with it the entry
-// count screen readers announce). Successful reads always replace the slice, so
-// genuine deletions still propagate.
-const perListTasksCache = new Map<string, Task[]>();
+// ── Catalog retention ────────────────────────────────────────────────────────
+// The last palette and task lists that were read, module-level so they survive
+// remounts: one that FAILS to read during a reload reuses them.
 let lastKnownColorLabels: ColorLabel[] = [];
 let lastKnownTaskLists: TaskList[] = [];
 
@@ -205,7 +196,6 @@ interface WindowSnapshot {
   colorLabels: ColorLabel[];
   taskLists: TaskList[];
   view: CalendarView;
-  tasks: Task[];
 }
 const WINDOW_SNAPSHOT_MAX_ENTRIES = 32;
 const windowSnapshotCache = new Map<string, WindowSnapshot>();
@@ -433,12 +423,11 @@ export function CalendarDayList({
   const [colorLabels, setColorLabels] = useState<ColorLabel[]>(() => seed?.colorLabels ?? []);
   const [taskLists, setTaskLists] = useState<TaskList[]>(() => seed?.taskLists ?? []);
   const [view, setView] = useState<CalendarView>(() => seed?.view ?? EMPTY_VIEW);
-  const [tasks, setTasks] = useState<Task[]>(() => seed?.tasks ?? []);
   const [loading, setLoading] = useState(seed == null);
-  // A page step onto a window whose events nothing on hand covers: the days
-  // show no events because they are not read yet, not because there are none.
+  // A page step onto a window nothing on hand covers: the days show nothing
+  // because they are not read yet, not because there is nothing on them.
   // Cleared when that window's load lands.
-  const [eventsPending, setEventsPending] = useState(false);
+  const [windowPending, setWindowPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // A failed write's line, apart from a load's: a load clears only its own,
   // so a refresh after the write leaves it. It goes with the list's next
@@ -449,7 +438,7 @@ export function CalendarDayList({
   // useDeferredLoading, ported): a warm host-cache round trip stays silent
   // instead of flashing the text for a frame or two.
   const showLoading = useDeferredLoading(loading);
-  const showEventsPending = useDeferredLoading(eventsPending, PENDING_CUE_MS);
+  const showWindowPending = useDeferredLoading(windowPending, PENDING_CUE_MS);
   // The hour grid spans only the hours that are shown: the canvas height + ruler
   // shrink to them and timed items are placed relative to them (see
   // computeSlots). The compact list ignores them. The size by effort is for the
@@ -503,7 +492,7 @@ export function CalendarDayList({
     () => new Map(taskLists.map((l) => [l.id, l])),
     [taskLists],
   );
-  const sectionColorById = useSectionColors(tasks, labelsById);
+  const sectionColorById = useSectionColors(view.tasks, labelsById);
 
   const fmtFullDate = useCallback(
     (d: Date) => formatFullDay(d, i18n.language),
@@ -599,21 +588,19 @@ export function CalendarDayList({
   // instead, before the frame is drawn (a layout effect commits before
   // paint): a window loaded before paints its last content; one a wider
   // loaded window holds (the week of a day, the month of a week) paints that
-  // window's rows for it. Only a window nothing covers drops the old events
-  // and says "Loading …" — after PENDING_CUE_MS, in place of the empty text
-  // or above the tasks, and politely queued. Not the whole-list "loading"
-  // branch: it would swap the accessibility tree out on every cold page step,
-  // exactly the VoiceOver churn the reload debounce exists to avoid. Tasks
-  // stay: a list's tasks are read whole, whatever the window. So do the
-  // catalogs (calendars, labels, lists). A load still under way for
-  // the old window is dropped (`reqToken`): its rows would land under the new
-  // days.
+  // window's rows for it. Only a window nothing covers drops the old rows
+  // and says "Loading …" — after PENDING_CUE_MS, in place of the empty text,
+  // and politely queued. Not the whole-list "loading" branch: it would swap
+  // the accessibility tree out on every cold page step, exactly the VoiceOver
+  // churn the reload debounce exists to avoid. The catalogs (calendars,
+  // labels, lists) stay. A load still under way for the old window is dropped
+  // (`reqToken`): its rows would land under the new days.
   const windowKey = rangeKey(range);
-  // The window the events in state were seeded for. The re-seed below is a
+  // The window the rows in state were seeded for. The re-seed below is a
   // state update, so the commit that first shows the new days still holds
-  // the old window's events, and its passive effects run before the re-seed
+  // the old window's rows, and its passive effects run before the re-seed
   // renders: "Go to the current task" waits for this, or it would scroll the
-  // row into view above events about to land (review round 1).
+  // row into view above others about to land (review round 1).
   const [seededWindowKey, setSeededWindowKey] = useState(windowKey);
   useEffect(() => {
     setWriteError(null);
@@ -626,8 +613,7 @@ export function CalendarDayList({
     reqToken.current += 1;
     const snap = lastRead(range, hiddenCalendars);
     setView(snap?.view ?? EMPTY_VIEW);
-    if (snap) setTasks(snap.tasks);
-    setEventsPending(snap == null);
+    setWindowPending(snap == null);
     // `windowKey` says which window `range` is; hiding a calendar reads the
     // days anew (the effect below).
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -636,9 +622,9 @@ export function CalendarDayList({
   // The days say they are loading once that is worth saying (see above):
   // queued, so it does not cut off the period VoiceOver is reading out.
   useEffect(() => {
-    if (!showEventsPending) return;
+    if (!showWindowPending) return;
     AccessibilityInfo.announceForAccessibilityWithOptions(t('views.loading'), { queue: true });
-  }, [showEventsPending, t]);
+  }, [showWindowPending, t]);
 
   // ── Grid auto-scroll (dayLayout='grid' only; sighted/low-vision nicety) ──────
   // The grid renders a windowed-height canvas (dayHours × HOUR_PX) inside this
@@ -730,48 +716,27 @@ export function CalendarDayList({
         lastKnownTaskLists = lists;
       }
       const hidden = await readHiddenCalendars();
-      // Per-list retention: a list whose read FAILS keeps its last successful
-      // batch, so one hiccuping backend can't shrink the day. A successful
-      // read replaces the list's slice verbatim, so genuine deletions still
-      // propagate. Retention writes are fenced on the run being current: a
-      // superseded run's slow response landing after a newer run's write would
-      // put pre-mutation data back into the cache.
-      const isCurrent = () => reqToken.current === token;
-      const [shown, perList] = await Promise.all([
-        calendarWindow({
-          calendar_ids: cals.filter((c) => !hidden.has(c.id)).map((c) => c.id),
-          start: range.start.toISOString(),
-          end: range.end.toISOString(),
-          device: localTimeZone(),
-        }).then(calendarView, (err) => {
-          // Without the days the tasks are still worth showing.
-          console.warn('reading the calendars failed', err);
-          return lastRead(range, hidden)?.view ?? EMPTY_VIEW;
-        }),
-        Promise.all(
-          lists.map((l) =>
-            getTasks(l.id).then(
-              (batch) => {
-                if (isCurrent()) perListTasksCache.set(l.id, batch);
-                return batch;
-              },
-              (err) => {
-                console.warn('getTasks failed for list', l.id, err);
-                return perListTasksCache.get(l.id) ?? ([] as Task[]);
-              },
-            ),
-          ),
-        ),
-      ]);
+      const shown = await calendarWindow({
+        calendar_ids: cals.filter((c) => !hidden.has(c.id)).map((c) => c.id),
+        list_ids: lists.map((l) => l.id),
+        start: range.start.toISOString(),
+        end: range.end.toISOString(),
+        device: localTimeZone(),
+        language: coreDoor().languageTag(),
+      }).then(calendarView, (err) => {
+        const last = lastRead(range, hidden);
+        // Nothing to show instead: say why.
+        if (last == null) throw err;
+        console.warn('reading the calendars failed', err);
+        return last.view;
+      });
       // A newer load superseded this one — drop these stale results.
       if (reqToken.current !== token) return;
       setCalendars(cals);
       setColorLabels(labels);
       setTaskLists(lists);
-      const flatTasks = perList.flat();
       setView(shown);
-      setTasks(flatTasks);
-      setEventsPending(false);
+      setWindowPending(false);
       hasLoadedRef.current = true;
       // Remember the loaded window so the NEXT mount of this window (a view
       // switch re-mounts the list) paints instantly instead of blanking to
@@ -784,7 +749,6 @@ export function CalendarDayList({
         colorLabels: labels,
         taskLists: lists,
         view: shown,
-        tasks: flatTasks,
       });
     } catch (err) {
       if (reqToken.current !== token) return;
@@ -796,7 +760,7 @@ export function CalendarDayList({
       if (reqToken.current === token) {
         setLoading(false);
         // A failed load ends the wait too: its error line says why.
-        setEventsPending(false);
+        setWindowPending(false);
       }
       // Balances the hapticLoadBegin above — always, even for a superseded load.
       hapticLoadEnd();
@@ -830,8 +794,12 @@ export function CalendarDayList({
     [],
   );
 
-  // Reload when the window or the hidden calendars change, or the screen regains
-  // focus (after an editor).
+  // The host reads these beside the days: what is shown at all, and in which order.
+  const { showCancelledEvents, finishedInCalendar, priorityScale: order } = useStoredSettings();
+  const asSet = JSON.stringify([showCancelledEvents, finishedInCalendar, order]);
+
+  // Reload when the window, the hidden calendars or one of those settings change, or the
+  // screen regains focus (after an editor).
   // First mount loads immediately (fast first paint); every LATER change — most
   // importantly a page step, which recomputes `range` — goes through the debounce
   // so rapid paging collapses into one reload on the period the user settles on.
@@ -848,7 +816,7 @@ export function CalendarDayList({
       scheduleLoad();
     }
     return unsubscribe;
-  }, [navigation, load, scheduleLoad, hiddenCalendars]);
+  }, [navigation, load, scheduleLoad, hiddenCalendars, asSet]);
 
   // Live-update while focused: this view loads BOTH events and tasks per day, so
   // re-read on either an external calendar- or task-cache refresh — coalesced via
@@ -856,57 +824,14 @@ export function CalendarDayList({
   useCacheReload('calendar', scheduleLoad);
   useCacheReload('tasks', scheduleLoad);
 
-  // Per-list "show completed in calendar" opt-in (default hide). Shared store, so
-  // a toggle on the Lists screen reflects here on the next render.
-  const { shouldShow: showCompletedForList } = useTaskListShowCompleted();
-  const currentUserByList = useCurrentUserByList(tasks);
-  // Hide tasks assigned to a concrete OTHER user from MY calendar (mine +
-  // unassigned stay) — the day-start review's ownership filter (DESIGN §9.7).
-  const meFor = useCallback(
-    (listId: string) => currentUserByList[listId] ?? null,
-    [currentUserByList],
-  );
-
-  // Bucket each day's events + tasks. Completed tasks stay hidden by default;
-  // per list, the "show completed in calendar" opt-in (toggled on the Lists
-  // screen, shared with the desktop's `tasks.showCompletedInCalendar` pref)
-  // keeps them visible.
-  // Expand recurring SCHEDULED tasks into one occurrence per planned day across
-  // the visible window — so a task recurring every day/week shows on EVERY due
-  // day here (like a recurring event), not only its single current
-  // scheduled_date. The occurrence on the task's own date is the real,
-  // interactive task; the others are read-only projections (isRecurringProjection)
-  // that route to the series on tap and offer no complete/delete (the current
-  // instance advances the series on completion — mirrors the backend spawner).
-  // Non-recurring / from-completion / backlog tasks pass through untouched.
-  const expandedTasks = useMemo(() => {
-    if (dayKeys.length === 0) return tasks;
-    let fromKey = dayKeys[0];
-    let toKey = dayKeys[0];
-    for (const k of dayKeys) {
-      if (k < fromKey) fromKey = k;
-      if (k > toKey) toKey = k;
-    }
-    return expandScheduledRecurringTasks(tasks, fromKey, toKey);
-  }, [tasks, dayKeys]);
   const buckets = useMemo(() => {
-    // The whole window in one crossing into the core, not one per day: the
-    // day rule is `cal_core::task_day` now, and every ask goes over the
-    // native bridge with every task serialised.
-    const tasksByDay = groupTasksByDay(
-      expandedTasks,
-      dayKeys,
-      showCompletedForList,
-      meFor,
-      priorityScale,
-    );
     return days.map((date, i): DayBucket => {
       const key = dayKeys[i];
       const rows = rowsOn(view, key);
       const allDay = rows.filter((row) => row.event.all_day);
       const { timed, untimed } = mergeDayItems(
         rows.filter((row) => !row.event.all_day),
-        tasksByDay.get(key) ?? [],
+        tasksOn(view, key),
         key,
         (row) => Date.parse(row.event.start),
       );
@@ -919,15 +844,7 @@ export function CalendarDayList({
         count: allDay.length + timed.length + untimed.length,
       };
     });
-  }, [
-    days,
-    dayKeys,
-    view,
-    expandedTasks,
-    showCompletedForList,
-    meFor,
-    priorityScale,
-  ]);
+  }, [days, dayKeys, view]);
 
   const totalItems = useMemo(
     () => buckets.reduce((sum, b) => sum + b.count, 0),
@@ -1024,7 +941,7 @@ export function CalendarDayList({
     [announce, scrollRowIntoView],
   );
   // The window's rows are all in: none still loading, none of another window.
-  const jumpSettled = !loading && !eventsPending && seededWindowKey === windowKey;
+  const jumpSettled = !loading && !windowPending && seededWindowKey === windowKey;
   useEffect(() => {
     runPendingJump(dayKeys, jumpSettled);
   }, [buckets, dayKeys, jumpSettled, runPendingJump]);
@@ -1206,12 +1123,12 @@ export function CalendarDayList({
 
   const taskLabel = useCallback(
     (entry: DayTaskEntry, key: string, colourName: string | null): string => {
-      const { task, time } = entry;
+      const { task, time, below, above } = entry;
       const common = {
         title: task.title,
         state: t(statusI18nKey(task.status)),
         priority: prioritySuffix(tr, task.priority, priorityScale),
-        progress: subtaskProgressSuffix(tr, task.id, tasks),
+        progress: progressSuffix(tr, below),
         assignee: assigneeSuffix(tr, task.assignees),
       };
       // A planned block reads as a span, the same phrasing the desktop chip
@@ -1233,8 +1150,8 @@ export function CalendarDayList({
       } else if (task.deadline_date) {
         // Any untimed task with a deadline announces "fällig bis …": a pure
         // deadline-only marker on its due day, OR a scheduled task carrying its
-        // deadline on its plan row (the deadline-day duplicate is suppressed in
-        // filterTasksOnDay, so the plan row is where the due date is spoken).
+        // deadline on its plan row (it does not stand on its deadline day as
+        // well, so the plan row is where the due date is spoken).
         label = t('views.week.taskChipBy', {
           ...common,
           deadline: fmtDateOnly(task.deadline_date),
@@ -1259,11 +1176,11 @@ export function CalendarDayList({
       return (
         label +
         effortSuffix(tr, task.effort) +
-        subtaskParentSuffix(tr, task, tasks) +
+        parentSuffix(tr, above) +
         pendingSuffix(tr, task)
       );
     },
-    [fmtDateOnly, fmtTime, t, tasks, tr, priorityScale],
+    [fmtDateOnly, fmtTime, t, tr, priorityScale],
   );
 
   // `slot` (grid mode only) absolutely positions the row inside the 24h canvas
@@ -1355,7 +1272,7 @@ export function CalendarDayList({
   };
 
   const renderTaskRow = (entry: DayTaskEntry, key: string, slot?: GridSlot) => {
-    const { task, time, endTime, deadlineChip } = entry;
+    const { task, time, endTime, isDue } = entry;
     const done = task.status === 'completed';
     const grid = slot != null;
     const resolved = resolveTaskColor(task, listsById, labelsById, sectionColorById);
@@ -1389,12 +1306,12 @@ export function CalendarDayList({
             end: fmtTime(buildTimeDate(key, endTime)),
           })
         : fmtTime(buildTimeDate(key, time))
-      : deadlineChip
+      : isDue
         ? t('views.tasks.dueDeadline', { date: fmtDateOnly(key) })
         : t('views.tasks.dueScheduled', { date: fmtDateOnly(key) });
     // A scheduled task now carries its deadline on its plan row (no separate
     // deadline-day row), so surface the due date visibly alongside the meta.
-    if (!deadlineChip && task.deadline_date) {
+    if (!isDue && task.deadline_date) {
       meta += ` · ${t('views.week.taskChipDeadlineBadge', {
         deadline: fmtDateOnly(task.deadline_date),
       })}`;
@@ -1407,12 +1324,8 @@ export function CalendarDayList({
     // openTask — and shows a non-interactive recurrence marker instead of a
     // checkbox.
     const projection = isRecurringProjection(task);
-    // The real base row this projection previews — present by construction,
-    // since the expansion derives every projection from a base task in the
-    // SAME array. Its scheduled day is where the interactive row lives.
-    const seriesTask = projection
-      ? tasks.find((x) => x.id === recurringSeriesTaskId(task.id))
-      : undefined;
+    // The task it is a turn of. Its scheduled day is where the interactive row lives.
+    const seriesTask = projection ? taskBehind(view, task) : undefined;
     const seriesDay =
       seriesTask?.scheduled_date != null
         ? parseDefaultDate(seriesTask.scheduled_date)
@@ -1809,15 +1722,6 @@ export function CalendarDayList({
         </Text>
       )}
 
-      {/* The days' events are still being read, the tasks are there already:
-          said above them, so nobody takes the days for free (see
-          eventsPending). With no rows at all it stands in their place. */}
-      {!loading && showEventsPending && totalItems > 0 && (
-        <Text style={styles.muted} accessibilityRole="text">
-          {t('views.loading')}
-        </Text>
-      )}
-
       {loading ? (
         // Deferred: a fast (warm-cache) load never shows the text at all —
         // and crucially, "no events" must not show either while the answer
@@ -1828,10 +1732,10 @@ export function CalendarDayList({
           </Text>
         ) : null
       ) : totalItems === 0 ? (
-        // Not "nothing here" while the window's events are still being read:
-        // nothing at first, then "Loading …" (see eventsPending).
-        eventsPending ? (
-          showEventsPending ? (
+        // Not "nothing here" while the window is still being read:
+        // nothing at first, then "Loading …" (see windowPending).
+        windowPending ? (
+          showWindowPending ? (
             <Text style={styles.muted} accessibilityRole="text">
               {t('views.loading')}
             </Text>

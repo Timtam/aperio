@@ -51,11 +51,8 @@ import type { CalendarEvent, Task } from '../api/types';
 export const TASK_DND_TYPE = 'application/aperio-task';
 export const EVENT_DND_TYPE = 'application/aperio-event';
 
-/** Arm a task drag. Also sets the legacy `text/aperio-task` id used by the week
- *  planner's day-drop target. */
 export function setTaskDrag(dt: DataTransfer, task: Task): void {
   dt.setData(TASK_DND_TYPE, JSON.stringify(task));
-  dt.setData('text/aperio-task', task.id);
   dt.effectAllowed = 'move';
 }
 

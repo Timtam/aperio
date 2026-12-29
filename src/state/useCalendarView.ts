@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import {
   calendarView,
+  coreDoor,
   EMPTY_VIEW,
   localTimeZone,
   type CalendarView,
@@ -14,9 +15,10 @@ import { useStoredSettings } from './useSettings';
 import { useViewState } from './viewStateContext';
 
 /**
- * What the shown calendars hold between two moments, day by day. The core lays
- * it out (`cal_core::calendar_window`); the host reads what it has stored, so
- * no answer waits for a provider.
+ * What the shown calendars hold between two moments, day by day, and with
+ * `tasks` the shown task lists too. The core lays it out
+ * (`cal_core::calendar_window`); the host reads what it has stored, so no
+ * answer waits for a provider.
  *
  * Every view mounts this hook anew, and switching between them must not blank:
  * the last answer of each question is kept and shown at once, while the
@@ -55,11 +57,21 @@ export function __resetCalendarViewsForTests(): void {
   answers.clear();
 }
 
-export function useCalendarView(range: { start: Date; end: Date }) {
-  const { selectedCalendarIds, calendars, calendarsLoading } = useCalendarStore();
+export function useCalendarView(
+  range: { start: Date; end: Date },
+  { tasks: withTasks = false }: { tasks?: boolean } = {},
+) {
+  const {
+    selectedCalendarIds,
+    calendars,
+    calendarsLoading,
+    selectedTaskListIds,
+    taskLists,
+    taskListsLoading,
+  } = useCalendarStore();
   const { dataVersion } = useDialogState();
   const { focusedCalendarId } = useViewState();
-  const { showCancelledEvents } = useStoredSettings();
+  const { showCancelledEvents, finishedInCalendar, priorityScale } = useStoredSettings();
 
   const start = range.start.toISOString();
   const end = range.end.toISOString();
@@ -68,9 +80,16 @@ export function useCalendarView(range: { start: Date; end: Date }) {
     () => (focusedCalendarId ? [focusedCalendarId] : [...selectedCalendarIds].sort()),
     [focusedCalendarId, selectedCalendarIds],
   );
-  // The host leaves the cancelled ones out where they are not to be shown, so what
-  // was read before that changed is not what it says now.
-  const key = JSON.stringify([ids, start, end, showCancelledEvents]);
+  const listIds = useMemo(
+    () => (withTasks ? [...selectedTaskListIds].sort() : []),
+    [withTasks, selectedTaskListIds],
+  );
+  // The host reads what is set beside it: cancelled and finished ones are left out where
+  // they are not to be shown, and tasks stand in the order of their priority. What was read
+  // before that changed is not what it says now.
+  const set = [showCancelledEvents, withTasks && [finishedInCalendar, priorityScale]];
+  const key = JSON.stringify([ids, listIds, start, end, set]);
+  const isListing = calendarsLoading || (withTasks && taskListsLoading);
 
   // The state says which question it answers. A render that asks another reads
   // what is known of it here: the effect below runs after that render, which
@@ -80,17 +99,24 @@ export function useCalendarView(range: { start: Date; end: Date }) {
 
   useEffect(() => {
     // The rest of the store may take longer than the calendars do.
-    if (calendarsLoading) return;
+    if (isListing) return;
     let superseded = false;
     const settle = (view: CalendarView) => {
       answers.set(key, { view, version: dataVersion });
       setState({ key, view, loading: false });
     };
-    if (ids.length === 0) {
+    if (ids.length === 0 && listIds.length === 0) {
       settle(EMPTY_VIEW);
       return;
     }
-    calendarWindow({ calendar_ids: ids, start, end, device: localTimeZone() }).then(
+    calendarWindow({
+      calendar_ids: ids,
+      list_ids: listIds,
+      start,
+      end,
+      device: localTimeZone(),
+      language: coreDoor().languageTag(),
+    }).then(
       (answer) => {
         if (!superseded) settle(calendarView(answer));
       },
@@ -103,14 +129,19 @@ export function useCalendarView(range: { start: Date; end: Date }) {
     return () => {
       superseded = true;
     };
-    // `key` says what `ids`, `start` and `end` hold.
+    // `key` says what `ids`, `listIds`, `start` and `end` hold.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [calendarsLoading, key, dataVersion]);
+  }, [isListing, key, dataVersion]);
 
   const calendarById = useMemo(
     () => new Map(calendars.map((calendar) => [calendar.id, calendar])),
     [calendars],
   );
 
-  return { view: shown.view, loading: shown.loading, calendarById };
+  const taskListById = useMemo(
+    () => new Map(taskLists.map((list) => [list.id, list])),
+    [taskLists],
+  );
+
+  return { view: shown.view, loading: shown.loading, calendarById, taskListById };
 }

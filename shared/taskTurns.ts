@@ -1,27 +1,16 @@
-// The recurring-task projection — the shell around
-// `cal_core::task_occurrences`.
+// The turns of a repeating task that are still to come, as a surface knows them.
 //
-// Which occurrences a recurring scheduled task shows inside a window — the
-// real task on its own day, read-only projections on every other, everything
-// else passed through — one step of the same walk, and what "move to this
-// day" can be on a source that owns the date: that decision lives in the core
-// now, on the backend spawner's own stepping, and both surfaces (and the
-// widget snapshot) ask it while rendering. What stays here is the shell —
-// building the question from what a caller holds, and laying the answer
-// (positions and days) back over the caller's own rows: the projected copy,
-// its id (`<id> occ <day>`), and the decoding of that id back to the series.
-//
-// Pinned by `crates/cal-core/tests/fixtures/taskOccurrences.json`, measured
-// from the TypeScript this replaced; `expandTaskOccurrences.contract.test.ts`
-// replays it through this module, and the core's own contract test reads the
-// same file.
+// Which days they fall on the core says (`cal_core::task_occurrences`), with the days of
+// a calendar (`calendarWindow.ts`). Here is what a surface makes of one: a copy of the
+// task with an id of its own (`<id> occ <day>`), and the way back from that id to the
+// task. And two questions about one repeating task: when it comes next, and what "move it
+// to this day" can be where the date belongs to the source.
 
 import { coreRule } from './core';
 import { toBackend, type TaskRecurrenceValue } from './taskRecurrence';
 import type {
   MoveTargetInput,
   NextOccurrenceInput,
-  OccurrenceInput,
   Task,
 } from './types';
 
@@ -34,7 +23,7 @@ const OCC_SEP = ' occ ';
 const OCC_SUFFIX_RE = / occ \d{4}-\d{2}-\d{2}$/;
 
 /** Occurrence id for a projected instance of `baseId` on `dateKey`. */
-export function makeOccurrenceId(baseId: string, dateKey: string): string {
+function makeOccurrenceId(baseId: string, dateKey: string): string {
   return `${baseId}${OCC_SEP}${dateKey}`;
 }
 
@@ -52,61 +41,15 @@ export function recurringSeriesTaskId(idOrTask: string | { id: string }): string
   return id.replace(OCC_SUFFIX_RE, '');
 }
 
-/** Only what the projector reads crosses; a task carries far more. An empty
- *  `scheduled_date` is no date (the pin measured the TypeScript letting it
- *  make the task vanish; the port reads it as undated, on purpose). */
-function wireTask(task: Task): OccurrenceInput['tasks'][number] {
-  return {
-    status: task.status,
-    scheduled_date: task.scheduled_date || null,
-    deadline_date: task.deadline_date || null,
-    moved_from: task.moved_from ?? { scheduled: null, deadline: null },
-    recurrence: task.recurrence ?? null,
-  };
-}
-
 /**
- * Replace each expandable recurring scheduled task with its occurrences inside
- * `[fromKey, toKey]` (inclusive, `YYYY-MM-DD` keys). Non-expandable tasks pass
- * through verbatim. `maxPerTask` caps the number of RENDERED occurrences per
- * task over a wide window (a separate step cap in the core bounds the walk to
- * reach the window).
- *
- * The occurrence at the task's OWN `scheduled_date` is the REAL, interactive
- * task (returned verbatim). Every OTHER occurrence is a read-only PROJECTION:
- * a shallow copy with that day's `scheduled_date` and an occurrence id
- * (`isRecurringProjection` / `recurringSeriesTaskId` decode it) so the
- * calendar chips can render it as a preview and route a tap to the series.
+ * A turn of `task` that comes on `dateKey`: a copy with that day and an id of its own, so
+ * that a chip can show it and a tap on it finds the task. Only to be looked at.
  */
-export function expandScheduledRecurringTasks<T extends Task>(
-  tasks: T[],
-  fromKey: string,
-  toKey: string,
-  maxPerTask?: number,
-): T[] {
-  const input: OccurrenceInput = {
-    tasks: tasks.map(wireTask),
-    from: fromKey,
-    to: toKey,
-    max_per_task: maxPerTask ?? null,
-  };
-  const rows = coreRule('expand_task_occurrences', input);
-  return rows.map((row) => {
-    const task = tasks[row.task];
-    // A projected row always carries its day; the real task and a pass-through
-    // are the caller's own object.
-    return row.projection && row.day !== null ? projectionOf(task, row.day) : task;
-  });
-}
-
-/** A read-only projected copy of `task` on `dateKey`. */
-function projectionOf<T extends Task>(task: T, dateKey: string): T {
+export function turnToCome(task: Task, dateKey: string): Task {
   return {
     ...task,
     id: makeOccurrenceId(task.id, dateKey),
     scheduled_date: dateKey,
-    // The time-of-day (if any) rides each occurrence.
-    scheduled_time: task.scheduled_time,
     // What waits to be sent is the current turn's.
     pending: null,
   };

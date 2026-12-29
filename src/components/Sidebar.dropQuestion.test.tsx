@@ -128,7 +128,6 @@ const hooks = vi.hoisted(() => ({
   store: {} as Record<string, unknown>,
   dialogs: {} as Record<string, unknown>,
   expansion: { isExpanded: () => true, setExpanded: () => {} },
-  showCompleted: { shouldShow: () => false, toggle: () => {} },
   view: { focusedCalendarId: null, enterFocus: () => {}, exitFocus: () => {} },
   failures: new Map(),
   /** The read fails before its "please wait" is up. */
@@ -177,9 +176,6 @@ vi.mock('../a11y/announcerContext', () => ({
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => hooks.store }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => hooks.dialogs }));
 vi.mock('../state/useSidebarExpansion', () => ({ useSidebarExpansion: () => hooks.expansion }));
-vi.mock('../state/useTaskListShowCompleted', () => ({
-  useTaskListShowCompleted: () => hooks.showCompleted,
-}));
 vi.mock('../state/viewStateContext', () => ({ useViewState: () => hooks.view }));
 vi.mock('../state/useRefreshFailures', () => ({ useRefreshFailures: () => hooks.failures }));
 vi.mock('./accountsNeedingConnect', () => ({

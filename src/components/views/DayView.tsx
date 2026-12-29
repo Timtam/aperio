@@ -20,22 +20,16 @@ import {
 import { useDialogState } from '../../state/dialogStateContext';
 import { useCalendarView } from '../../state/useCalendarView';
 import { useEventDeleteRequest } from '../../state/useEventDeleteRequest';
-import { useTaskListShowCompleted } from '../../state/useTaskListShowCompleted';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useTaskActions, useTellTask } from '../../state/useTaskActions';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
-import { useTasks } from '../../state/useTasks';
 import { useViewState } from '../../state/viewStateContext';
 import {
-  expandScheduledRecurringTasks,
-  filterTasksOnDay,
   type DayTaskEntry,
   isRecurringProjection,
   mergeDayItems,
-  recurringSeriesTaskId,
 } from '../../intl/taskDay';
-import { useCurrentUserByList } from '../../state/currentUser';
 import { useSectionColors } from '../../state/useSections';
 import { useSettings } from '../../state/useSettings';
 import { useDuplicateEvent } from '../useDuplicateEvent';
@@ -75,8 +69,10 @@ import {
   rowsOn,
   statusI18nKey,
   statusMarker,
-  subtaskParentSuffix,
-  subtaskProgressSuffix,
+  parentSuffix,
+  progressSuffix,
+  taskBehind,
+  tasksOn,
   gridSlots,
   rangeOf,
   viewDays,
@@ -213,8 +209,7 @@ export function DayView() {
   const { duplicate, duplicateDialog } = useDuplicateEvent();
 
   const range = useMemo(() => rangeOf(viewDays('day', anchor, weekStartsOn)), [anchor, weekStartsOn]);
-  const { view, calendarById, loading } = useCalendarView(range);
-  const { tasks, taskListById } = useTasks();
+  const { view, calendarById, taskListById, loading } = useCalendarView(range, { tasks: true });
   const {
     visualEffortSizing,
     dayViewMode,
@@ -266,16 +261,7 @@ export function DayView() {
     }
     return out;
   }, [dayStartMin, dayEndMin]);
-  const currentUserByList = useCurrentUserByList(tasks);
-  // Hide tasks assigned to a concrete OTHER user from MY calendar (mine +
-  // unassigned stay) — the day-start review's ownership filter (DESIGN §9.7).
-  const meFor = useCallback(
-    (listId: string) => currentUserByList[listId] ?? null,
-    [currentUserByList],
-  );
   const toggleTaskStatus = useTaskStatusToggle();
-  const { shouldShow: shouldShowCompletedForList } =
-    useTaskListShowCompleted();
   const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest();
   const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
   const { change } = useTaskActions();
@@ -292,7 +278,7 @@ export function DayView() {
   const { colorLabels } = useCalendarStore();
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
   // A coloured section colours its tasks here too.
-  const sectionColorById = useSectionColors(tasks, labelById);
+  const sectionColorById = useSectionColors(view.tasks, labelById);
 
   /** What stands on this day, one row for each appointment. */
   const dayEvents = useMemo(
@@ -300,31 +286,8 @@ export function DayView() {
     [view, anchor],
   );
 
-  // Expand recurring SCHEDULED tasks into per-day occurrences for this single
-  // day — so a task recurring every day/week shows here on its due day even when
-  // its stored `scheduled_date` is another turn of the series (like a recurring
-  // event). The occurrence on the task's own date is the real, interactive task;
-  // an occurrence on any OTHER day is a read-only projection (isRecurringProjection)
-  // that opens the series on activate, offers no complete/reschedule/delete,
-  // and carries the reduced projection menu (edit + go to the current task)
-  // (the current instance advances the series on completion). Non-recurring /
-  // from-completion / backlog tasks pass through untouched.
-  const expandedTasks = useMemo(() => {
-    const key = localDateKey(anchor);
-    return expandScheduledRecurringTasks(tasks, key, key);
-  }, [tasks, anchor]);
-
-  // Resolve a (possibly projected) task back to its real series task so opening
-  // a projection opens the underlying task, not a non-existent occurrence id. A
-  // no-op for a real task.
-  const seriesTaskOf = useCallback(
-    (task: Task): Task => {
-      if (!isRecurringProjection(task)) return task;
-      const id = recurringSeriesTaskId(task.id);
-      return tasks.find((x) => x.id === id) ?? task;
-    },
-    [tasks],
-  );
+  /** Opening a turn to come opens the task that repeats. */
+  const seriesTaskOf = useCallback((task: Task) => taskBehind(view, task), [view]);
 
   // One dispatcher for every task context-menu site: a real task gets the full
   // menu, a projection gets the two things it can honour — edit the series,
@@ -364,21 +327,6 @@ export function DayView() {
     [openTaskMenu, openTaskProjectionMenu, seriesTaskOf, setAnchor],
   );
 
-  // Tasks visible on this day (§9.4): scheduled, On-deadline, or
-  // By-deadline window. Same filter as WeekView, including the
-  // per-list "show completed" sidebar toggle.
-  const dayTasks = useMemo(
-    () =>
-      filterTasksOnDay(
-        expandedTasks,
-        localDateKey(anchor),
-        shouldShowCompletedForList,
-        meFor,
-        priorityScale,
-      ),
-    [expandedTasks, anchor, shouldShowCompletedForList, meFor, priorityScale],
-  );
-
   // Split tasks into "timed" (carry a deadline_time on this specific
   // day) and "untimed" (everything else). Timed tasks slot into the
   // events listbox sorted by time so a 14:00 task deadline appears
@@ -389,12 +337,12 @@ export function DayView() {
   const { timedItems, untimedTasks } = useMemo(() => {
     const { timed, untimed } = mergeDayItems(
       dayEvents,
-      dayTasks,
+      tasksOn(view, dayKey),
       dayKey,
       (ev) => new Date(ev.start).getTime(),
     );
     return { timedItems: timed, untimedTasks: untimed };
-  }, [dayEvents, dayTasks, dayKey]);
+  }, [dayEvents, view, dayKey]);
 
   // Hour-grid placement: each timed item gets an absolute slot (top/height by
   // start + duration, side-by-side on overlap) inside the 24h canvas. Keyed by
@@ -752,7 +700,7 @@ export function DayView() {
     // land mid-drag, and re-sending the stale snapshot with a fresh
     // updated_at would silently revert another device's edit.
     const current =
-      tasks.find((row) => goesBy(row, dragged.id)) ?? dragged;
+      view.tasks.find((row) => goesBy(row, dragged.id)) ?? dragged;
     void tell(change(current, { change: 'put_on_time', day: dayKey, minute }));
   };
 
@@ -1094,10 +1042,10 @@ export function DayView() {
                       time: timeStr,
                       state,
                       priority: prioritySuffix(t, task.priority, priorityScale),
-                      progress: subtaskProgressSuffix(t, task.id, tasks),
+                      progress: progressSuffix(t, item.entry.below),
                       assignee: assigneeSuffix(t, task.assignees),
                     }) +
-                      subtaskParentSuffix(t, task, tasks) +
+                      parentSuffix(t, item.entry.above) +
                       effortSuffix(t, task.effort) +
                       (task.recurrence ? t('views.tasks.recurringOccurrence') : '') +
                       pendingSuffix(t, task),
@@ -1397,7 +1345,6 @@ export function DayView() {
         <DayUntimedTasks
           variant={listMode ? 'section' : 'band'}
           entries={untimedTasks}
-          allTasks={tasks}
           fmt={fmt}
           t={t}
           taskListById={taskListById}
@@ -1406,7 +1353,7 @@ export function DayView() {
           visualEffortSizing={visualEffortSizing}
           priorityScale={priorityScale}
           onToggle={toggleTaskStatus}
-          onOpen={openTaskDialog}
+          onOpen={(task) => openTaskDialog(seriesTaskOf(task))}
           onContextMenu={openAnyTaskMenu}
         />
       )}
@@ -1449,7 +1396,6 @@ export function DayView() {
 function DayUntimedTasks({
   variant,
   entries,
-  allTasks,
   fmt,
   t,
   taskListById,
@@ -1463,7 +1409,6 @@ function DayUntimedTasks({
 }: {
   variant: 'band' | 'section';
   entries: DayTaskEntry[];
-  allTasks: Task[];
   fmt: ReturnType<typeof useDateFormat>;
   t: ReturnType<typeof useTranslation>['t'];
   taskListById: Map<string, TaskList>;
@@ -1493,15 +1438,14 @@ function DayUntimedTasks({
     >
       <h3 className="day-tasks__heading">{t('views.day.tasksHeading')}</h3>
       <ul className="day-tasks__list">
-        {entries.map(({ task, deadlineChip }) => {
+        {entries.map(({ task, isDue, below, above }) => {
           // "Due here" when the task is on this day because of its
           // deadline (not its scheduled day) — that chip is the
           // deadline marker ("fällig bis …"). A task scheduled today
           // stays a plain work chip even with a later deadline. The
           // core says which, with the day row.
-          const isBy = deadlineChip;
           // The scheduled chip now also announces its deadline (the
-          // deadline-day duplicate is suppressed in filterTasksOnDay), so
+          // task does not stand on its deadline day as well), so
           // use the "fällig bis …" label whenever the task carries a
           // deadline — not only on a pure deadline marker.
           const hasDeadline = task.deadline_date != null;
@@ -1509,9 +1453,9 @@ function DayUntimedTasks({
             ? 'views.week.taskChipBy'
             : 'views.week.taskChip';
           // Visible deadline badge on the SCHEDULED chip (a deadline-only
-          // marker, `isBy`, already sits on its own day so it needs none).
+          // marker, `isDue`, already sits on its own day so it needs none).
           const deadlineBadge =
-            !isBy && task.deadline_date
+            !isDue && task.deadline_date
               ? fmt.format(new Date(`${task.deadline_date}T00:00:00`), 'P')
               : '';
           const color = resolveTaskColor(
@@ -1525,14 +1469,9 @@ function DayUntimedTasks({
           const effortMod = visualEffortSizing
             ? effortSizeModifier(task.effort)
             : '';
-          // A read-only future occurrence of a recurring task — a preview only:
-          // no drag/complete (menu = the reduced projection one), and it opens its underlying series (resolved
-          // from allTasks) on activate. recurringSeriesTaskId strips the
-          // occurrence suffix; the base task is always in allTasks.
+          // A turn to come is a preview only: no drag and no completion, and the menu is
+          // the reduced one.
           const projection = isRecurringProjection(task);
-          const seriesTask = projection
-            ? allTasks.find((x) => x.id === recurringSeriesTaskId(task.id)) ?? task
-            : task;
           return (
             <li key={lastingKey(task)} className="day-tasks__item">
               <button
@@ -1544,7 +1483,7 @@ function DayUntimedTasks({
                   'day-task' +
                   (projection ? ' day-task--projection' : '') +
                   ` day-task--${task.status.replace('_', '-')}` +
-                  (isBy ? ' day-task--by' : '') +
+                  (isDue ? ' day-task--by' : '') +
                   (effortMod ? ` day-task--effort-${effortMod}` : '')
                 }
                 // Default <button> would fire onClick on both
@@ -1558,7 +1497,7 @@ function DayUntimedTasks({
                     if (!projection) void onToggle(task);
                   } else if (ev.key === 'Enter') {
                     ev.preventDefault();
-                    onOpen(seriesTask);
+                    onOpen(task);
                   } else if (
                     ev.key === 'ContextMenu' ||
                     (ev.shiftKey && ev.key === 'F10')
@@ -1577,7 +1516,7 @@ function DayUntimedTasks({
                 }}
                 onDoubleClick={(e) => {
                   e.stopPropagation();
-                  onOpen(seriesTask);
+                  onOpen(task);
                 }}
                 onContextMenu={(ev) => {
                   ev.preventDefault();
@@ -1616,10 +1555,10 @@ function DayUntimedTasks({
                       : '',
                     state,
                     priority: prioritySuffix(t, task.priority, priorityScale),
-                    progress: subtaskProgressSuffix(t, task.id, allTasks),
+                    progress: progressSuffix(t, below),
                     assignee: assigneeSuffix(t, task.assignees),
                   }) +
-                  subtaskParentSuffix(t, task, allTasks) +
+                  parentSuffix(t, above) +
                   effortSuffix(t, task.effort) +
                   (task.recurrence ? t('views.tasks.recurringOccurrence') : '') +
                   pendingSuffix(t, task)

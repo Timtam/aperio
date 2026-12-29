@@ -26,7 +26,7 @@ import { getUserPref, setUserPref } from '../api/client';
  * `hydrating` flipped, so a transient empty/failed read during init would
  * persist `{}` and wipe every saved collapse. Persisting only real edits removes
  * that clobber; a shared cache + listener fan-out also keeps any future second
- * consumer in sync. (Mirrors the fix in `useTaskListShowCompleted`.)
+ * consumer in sync.
  */
 
 const PREF_KEY = 'sidebar.expansion';

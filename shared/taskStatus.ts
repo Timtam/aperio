@@ -261,9 +261,16 @@ export function subtaskProgressSuffix(
   parentId: string,
   allTasks: readonly Task[],
 ): string {
-  const progress = subtaskProgress(parentId, allTasks);
-  if (!progress) return '';
-  return t('views.tasks.subtaskProgress', progress);
+  return progressSuffix(t, subtaskProgress(parentId, allTasks));
+}
+
+/** {@link subtaskProgressSuffix} of what is already known: how far the tasks below a
+ *  row are, where it has any. */
+export function progressSuffix(
+  t: (key: string, vars?: Record<string, unknown>) => string,
+  below: SubtaskProgress | null,
+): string {
+  return below ? t('views.tasks.subtaskProgress', { ...below }) : '';
 }
 
 /**
@@ -280,17 +287,15 @@ export function subtaskParentTitle(
 }
 
 /**
- * SR-friendly suffix naming a subtask's parent (", Unteraufgabe von X"), or ''
- * when the task isn't a subtask. Resolves through `views.tasks.subtaskParent`,
- * which starts with a comma separator — mirrors {@link subtaskProgressSuffix}.
+ * SR-friendly suffix naming the task a subtask is below (", Unteraufgabe von X"), or ''
+ * where it is below none. Resolves through `views.tasks.subtaskParent`, which starts
+ * with a comma separator.
  */
-export function subtaskParentSuffix(
+export function parentSuffix(
   t: (key: string, vars?: Record<string, unknown>) => string,
-  task: Task,
-  allTasks: Task[],
+  above: string | null,
 ): string {
-  const parent = subtaskParentTitle(task, allTasks);
-  return parent ? t('views.tasks.subtaskParent', { parent }) : '';
+  return above ? t('views.tasks.subtaskParent', { parent: above }) : '';
 }
 
 /**

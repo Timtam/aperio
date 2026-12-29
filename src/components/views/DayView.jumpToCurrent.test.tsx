@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TASK_RECURRENCE_DEFAULT, toBackend } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent, Task, TaskList } from '../../api/types';
+import { turnsAfter } from '../../testing/calendarWindow';
 import { storedSettings } from '../../testing/settings';
 
 /**
@@ -62,7 +63,11 @@ const h = vi.hoisted(() => {
   };
   const noEvents = { events: [] as unknown[], calendarById: new Map(), loading: false };
   const events = { current: noEvents, none: noEvents };
-  const tasks = { tasks: [] as unknown[], taskListById: new Map() };
+  const tasks = {
+    tasks: [] as unknown[],
+    turns: {} as Record<string, string[]>,
+    taskListById: new Map(),
+  };
   const announce = vi.fn();
   const jump = { goToDay: null as ((day: Date) => void) | null };
   return { viewState, store, dialogState, events, tasks, announce, jump };
@@ -91,14 +96,8 @@ vi.mock('../../state/viewStateContext', async () => {
 });
 vi.mock('../../state/useCalendarView', async () => {
   const { showing } = await import('../../testing/calendarWindow');
-  return { useCalendarView: () => showing(h.events.current) };
+  return { useCalendarView: () => showing({ ...h.events.current, ...h.tasks }) };
 });
-vi.mock('../../state/useTasks', () => ({ useTasks: () => h.tasks }));
-
-vi.mock('../../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));
-vi.mock('../../state/useTaskListShowCompleted', () => ({
-  useTaskListShowCompleted: () => ({ shouldShow: () => false }),
-}));
 vi.mock('../../state/useTaskStatusToggle', () => ({ useTaskStatusToggle: () => () => {} }));
 vi.mock('../../state/calendarStoreContext', () => ({ useCalendarStore: () => h.store }));
 vi.mock('../../state/useChipContextMenu', () => ({
@@ -184,6 +183,7 @@ beforeEach(() => {
   const list = { id: 'L1', name: 'Arbeit', read_only: false } as unknown as TaskList;
   h.store.taskLists = [list];
   h.tasks.tasks = [TASK];
+  h.tasks.turns = { [TASK.id]: turnsAfter('2026-11-04', 7) };
   h.tasks.taskListById = new Map([[list.id, list]]);
   h.events.current = h.events.none;
   h.announce.mockReset();

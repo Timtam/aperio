@@ -1,6 +1,7 @@
 // The days of a calendar without a host: events that do not repeat, each on the days it
-// covers. What the core makes of series, copies and meetings is tested where it is decided,
-// in `cal_core::calendar_window`.
+// covers, and tasks on the day they are planned for or else due. What the core makes of
+// series, copies and meetings is tested where it is decided, in `cal_core::calendar_window`,
+// and which tasks a day shows in `cal_core::tasks_in_view`.
 
 import {
   calendarView,
@@ -11,7 +12,7 @@ import {
   localDateKey,
 } from '@aperio/shared';
 
-import type { CalendarEvent } from '../api/types';
+import type { CalendarEvent, Task } from '../api/types';
 
 /** What the row of a plain event offers. */
 const OFFERS: EventOffers = {
@@ -19,22 +20,50 @@ const OFFERS: EventOffers = {
   can: ['edit', 'move', 'copy', 'duplicate', 'group', 'colour', 'delete'],
 };
 
-/** What the host answers for calendars that hold `events`. */
-export function windowOf(events: readonly CalendarEvent[]): CalendarWindow {
+interface Planned {
+  tasks?: readonly Task[];
+  /** The days the turns to come of a repeating task fall on, by its id. */
+  turns?: Readonly<Record<string, readonly string[]>>;
+}
+
+/** What the host answers for calendars that hold `events`, with these tasks. */
+export function windowOf(
+  events: readonly CalendarEvent[],
+  { tasks = [], turns = {} }: Planned = {},
+): CalendarWindow {
   const shown = events.map((event, at) => ({
     event: at,
     occurrence: null,
     days: daysOf(event),
   }));
-  const keys = [...new Set(shown.flatMap(({ days }) => between(days.first, days.last)))].sort();
+  const rows = tasks.flatMap((task, at) => {
+    const own = task.scheduled_date ?? task.deadline_date;
+    const isDue = task.scheduled_date == null;
+    const row = {
+      task: at,
+      time: (isDue ? task.deadline_time : task.scheduled_time) ?? null,
+      end_time: (isDue ? null : task.scheduled_end_time) ?? null,
+      is_due: isDue,
+    };
+    const toCome = (turns[task.id] ?? []).map((day) => ({ day, row: { ...row, to_come: true } }));
+    return own ? [{ day: own, row: { ...row, to_come: false } }, ...toCome] : toCome;
+  });
+  const keys = [
+    ...new Set([
+      ...shown.flatMap(({ days }) => between(days.first, days.last)),
+      ...rows.map(({ day }) => day),
+    ]),
+  ].sort();
   return {
     events: [...events],
     shown,
     groups: [],
     offers: events.map(() => OFFERS),
+    tasks: tasks.map((task) => ({ task, below: null, above: null })),
     days: keys.map((day) => ({
       day,
       look_alike: null,
+      tasks: rows.filter((it) => it.day === day).map(({ row }) => row),
       rows: shown
         .filter(({ days }) => days.first <= day && day <= days.last)
         .map(({ event: at, days }) => {
@@ -66,6 +95,16 @@ export function windowOf(events: readonly CalendarEvent[]): CalendarWindow {
   };
 }
 
+/** The days on which a task of `day` comes again every `step` days, for eight weeks. */
+export function turnsAfter(day: string, step: number): string[] {
+  const [year, month, date] = day.split('-').map(Number);
+  const turns = [];
+  for (let at = step; at <= 56; at += step) {
+    turns.push(localDateKey(new Date(year, month - 1, date + at)));
+  }
+  return turns;
+}
+
 /** The first and the last day an event covers: its end is the first moment after it. */
 function daysOf({ start, end }: CalendarEvent) {
   const [from, to] = [new Date(start), new Date(end)];
@@ -85,14 +124,25 @@ function between(first: string, last: string): string[] {
 
 /** The views built so far, by their events: a hook gives the same view until something
  *  changes. */
-const views = new WeakMap<readonly unknown[], CalendarView>();
+const views = new WeakMap<readonly unknown[], { tasks: unknown; view: CalendarView }>();
 
-/** What `useCalendarView` gives while the calendars hold `events`. */
+/** What `useCalendarView` gives while the calendars hold `events` and the lists `tasks`. */
 export function showing<Rest extends object>({
   events,
+  tasks,
+  turns,
   ...rest
-}: { events: readonly unknown[] } & Rest) {
-  const view = views.get(events) ?? calendarView(windowOf(events as readonly CalendarEvent[]));
-  views.set(events, view);
-  return { view, ...rest };
+}: {
+  events: readonly unknown[];
+  tasks?: readonly unknown[];
+  turns?: Planned['turns'];
+} & Rest) {
+  let known = views.get(events);
+  if (known?.tasks !== tasks || known === undefined) {
+    const planned = { tasks: tasks as readonly Task[] | undefined, turns };
+    const window = windowOf(events as readonly CalendarEvent[], planned);
+    known = { tasks, view: calendarView(window) };
+    views.set(events, known);
+  }
+  return { view: known.view, ...rest };
 }

@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 
-import { type CalendarView, localTimeZone } from '@aperio/shared';
+import { type CalendarView, localTimeZone, tasksOn } from '@aperio/shared';
 
-import type { CalendarEvent } from '../api/types';
+import type { CalendarEvent, Task } from '../api/types';
 
 /**
  * Regression for the "count flashes on every page step" report: on a step to
@@ -21,6 +21,9 @@ vi.mock('./calendarStoreContext', () => ({
     selectedCalendarIds: new Set(['a', 'b']),
     calendars: [],
     calendarsLoading: false,
+    selectedTaskListIds: stored.lists,
+    taskLists: [],
+    taskListsLoading: stored.listing,
   }),
 }));
 vi.mock('./dialogStateContext', () => ({
@@ -30,13 +33,23 @@ vi.mock('./viewStateContext', () => ({
   useViewState: () => ({ focusedCalendarId: null }),
 }));
 vi.mock('./useSettings', () => ({
-  useStoredSettings: () => ({ showCancelledEvents: stored.shown }),
+  useStoredSettings: () => ({
+    showCancelledEvents: stored.shown,
+    finishedInCalendar: stored.finished,
+    priorityScale: 'three',
+  }),
 }));
 
 import { windowOf } from '../testing/calendarWindow';
 import { __resetCalendarViewsForTests, useCalendarView } from './useCalendarView';
 
-const stored = vi.hoisted(() => ({ shown: true, version: 0 }));
+const stored = vi.hoisted(() => ({
+  shown: true,
+  version: 0,
+  lists: new Set(['L2', 'L1']),
+  listing: false,
+  finished: [] as string[],
+}));
 
 function event(id: string, start: string): CalendarEvent {
   return {
@@ -127,12 +140,55 @@ it('asks once for all calendars that are on', async () => {
     [
       {
         calendar_ids: ['a', 'b'],
+        list_ids: [],
         start: WEEK_1.start.toISOString(),
         end: WEEK_1.end.toISOString(),
         device: localTimeZone(),
+        language: 'de',
       },
     ],
   ]);
+});
+
+describe('with tasks', () => {
+  const task = (id: string) => ({ id, title: id, scheduled_date: '2026-06-02' }) as Task;
+  const renderTasks = () =>
+    renderHook(() => {
+      const { view, loading } = useCalendarView(WEEK_1, { tasks: true });
+      return { titles: tasksOn(view, '2026-06-02').map((it) => it.task.title), loading };
+    });
+  beforeEach(() => {
+    calendarWindow.mockImplementation(async () => windowOf([], { tasks: [task('Post')] }));
+  });
+
+  it('asks for the lists that are on, once they are known', async () => {
+    stored.listing = true;
+    const { result, rerender } = renderTasks();
+    await act(async () => {});
+    expect(calendarWindow).not.toHaveBeenCalled();
+    expect(result.current).toEqual({ titles: [], loading: true });
+    stored.listing = false;
+    rerender();
+    await waitFor(() => expect(result.current).toEqual({ titles: ['Post'], loading: false }));
+    expect(calendarWindow.mock.calls).toEqual([
+      [expect.objectContaining({ calendar_ids: ['a', 'b'], list_ids: ['L1', 'L2'] })],
+    ]);
+  });
+
+  it('reads again once a list keeps its finished tasks in the calendar', async () => {
+    const { result, rerender } = renderTasks();
+    await waitFor(() => expect(result.current.titles).toEqual(['Post']));
+    calendarWindow.mockImplementation(async () =>
+      windowOf([], { tasks: [task('Post'), task('Müll')] }),
+    );
+    try {
+      stored.finished = ['L1'];
+      rerender();
+      await waitFor(() => expect(result.current.titles).toEqual(['Post', 'Müll']));
+    } finally {
+      stored.finished = [];
+    }
+  });
 });
 
 it('asks about two that look alike on no day read before one of them was answered for', async () => {
