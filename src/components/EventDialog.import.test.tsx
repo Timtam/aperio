@@ -1,8 +1,10 @@
 import { StrictMode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, ImportedEvent } from '../api/types';
+import { goes, HELD, looked } from '../testing/fileImport';
+import { words } from '../testing/removals';
 import { notSaved, saved, savedBy } from '../testing/saving';
 import { stored } from '../testing/settingsHost';
 
@@ -14,19 +16,13 @@ import { stored } from '../testing/settingsHost';
  * calendar is the editor's own default: the picker is where it goes.
  */
 
-/** What the calendar holds when asked (`get_events`), or an answer that does
- *  not come. */
-const calendarRows = vi.hoisted(() => ({
-  current: [] as Array<{ ical_uid?: string }> | 'pending',
-}));
+/** What the calendar makes of the appointment: a new one of its own. */
+const looksInto = vi.hoisted(() => ({ current: (): unknown => null }));
 /** What becomes of a save, where it does not just stand. */
 const becomes = vi.hoisted(() => ({ current: null as unknown }));
 const invokeMock = vi.hoisted(() =>
   vi.fn((command: string, payload?: unknown) => {
-    if (command === 'get_events') {
-      const rows = calendarRows.current;
-      return rows === 'pending' ? new Promise(() => {}) : Promise.resolve(rows);
-    }
+    if (command === 'look_into_calendar') return Promise.resolve(looksInto.current());
     if (command === 'save_event') return Promise.resolve(becomes.current ?? saved(payload));
     return Promise.resolve([]);
   }),
@@ -43,7 +39,6 @@ const CALENDARS: Calendar[] = [
     name: 'Kalender',
     read_only: false,
     account_id: 'local',
-    keeps_uid: true,
   } as unknown as Calendar,
 ];
 const STORE = {
@@ -56,22 +51,6 @@ const DIALOG_STATE = { invalidateData: () => {} };
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => DIALOG_STATE }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
-/** The account's address in the calendar, an answer that does not come, or
- *  one the test gives when it chooses (`answerOwn`). */
-const ownAddress = vi.hoisted(() => ({
-  current: null as string | null | 'pending' | 'later',
-  answer: null as null | ((address: string | null) => void),
-}));
-vi.mock('../state/currentUserEmail', () => ({
-  resolveCalendarUserEmail: () =>
-    ownAddress.current === 'pending'
-      ? new Promise(() => {})
-      : ownAddress.current === 'later'
-        ? new Promise((resolve) => {
-            ownAddress.answer = resolve;
-          })
-        : Promise.resolve(ownAddress.current),
-}));
 /** This signature is bound to that calendar. */
 function bound(calendarId: string) {
   stored.signatures = [{ id: 'sig-1', name: 'Büro', body: 'Grüße, Toni' }];
@@ -84,27 +63,17 @@ vi.mock('../state/useTitleSuggestions', async () => {
   return { ...actual, useTitleSuggestions: () => [] };
 });
 
+beforeEach(() => {
+  looksInto.current = () => looked([goes()]);
+});
 afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
-  calendarRows.current = [];
   becomes.current = null;
-  ownAddress.current = null;
-  ownAddress.answer = null;
   CALENDARS.splice(1);
   STORE.selectedCalendarIds = new Set(['cal-local']);
-  delete (CALENDARS[0] as { invitation_import?: string }).invitation_import;
   delete (CALENDARS[0] as { time_zones?: unknown }).time_zones;
-  (CALENDARS[0] as { keeps_uid?: boolean }).keeps_uid = true;
 });
-
-/** Once the calendar was asked whether it holds the appointment already. */
-async function asked() {
-  await waitFor(() =>
-    expect(invokeMock.mock.calls.some(([command]) => command === 'get_events')).toBe(true),
-  );
-  await act(async () => {});
-}
 
 const sent = () => savedBy(invokeMock.mock.calls);
 const edited = () => sent()[0].edited;
@@ -168,7 +137,6 @@ describe('EventDialog → an appointment from a file', () => {
   it('is saved with the file’s zone, beside the file itself, and says so', async () => {
     const onImported = vi.fn();
     await openImport(onImported);
-    await asked();
     create();
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(edited()).toMatchObject({
@@ -184,7 +152,7 @@ describe('EventDialog → an appointment from a file', () => {
       opened: null,
       from_file: { event: SERIES, into: 'new', held: 'no' },
     });
-    await waitFor(() => expect(onImported).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onImported.mock.calls).toEqual([['whole']]));
   });
 
   it('keeps the file’s zones of an appointment that does not repeat (F4)', async () => {
@@ -196,7 +164,6 @@ describe('EventDialog → an appointment from a file', () => {
       tzid: 'Europe/Berlin',
       end_tzid: 'America/New_York',
     });
-    await asked();
     create();
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(edited().repeat.rrule).toBeNull();
@@ -213,7 +180,6 @@ describe('EventDialog → an appointment from a file', () => {
       tzid: 'Europe/Berlin',
       end_tzid: 'America/New_York',
     });
-    await asked();
     create();
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Dieser Kalender kann die Zeitzone New York nicht speichern. Wähle eine andere Zeitzone oder einen anderen Kalender.',
@@ -227,19 +193,9 @@ describe('EventDialog → an appointment from a file', () => {
     becomes.current = notSaved('Er steht möglicherweise doch.', { may_stand: true });
     const onImported = vi.fn();
     await openImport(onImported);
-    await asked();
     create();
-    await waitFor(() => expect(onImported).toHaveBeenCalledWith(true));
+    await waitFor(() => expect(onImported).toHaveBeenCalledWith('in_part'));
     expect((await screen.findByRole('alert')).textContent).toContain('möglicherweise');
-  });
-
-  it('says that the calendar cannot tell whether it holds the appointment', async () => {
-    (CALENDARS[0] as { keeps_uid?: boolean }).keeps_uid = false;
-    await openImport();
-    expect(invokeMock.mock.calls.some(([command]) => command === 'get_events')).toBe(false);
-    create();
-    await waitFor(() => expect(sent()).toHaveLength(1));
-    expect(sent()[0].from_file?.held).toBe('unknowable');
   });
 
   it('gives a series the file keeps in UTC no zone of the device', async () => {
@@ -250,24 +206,22 @@ describe('EventDialog → an appointment from a file', () => {
       tzid: undefined,
     };
     render(<EventDialog isOpen onClose={() => {}} event={null} importFrom={utcSeries} />);
-    await asked();
     create();
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(edited()).toMatchObject({ tzid: null, repeat: { rrule: 'FREQ=DAILY;COUNT=3' } });
     expect(sent()[0].on_utc).toBeNull();
   });
 
-  it('says that the calendar holds it already', async () => {
-    calendarRows.current = [{ ical_uid: 'teams-series-0001@example.org' }];
+  it('hands over that the calendar holds it already', async () => {
+    looksInto.current = () => looked([HELD]);
     await openImport();
-    await asked();
     create();
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(sent()[0].from_file?.held).toBe('yes');
   });
 
   it('creates nothing while it still asks', async () => {
-    calendarRows.current = 'pending';
+    looksInto.current = () => new Promise(() => {});
     await openImport();
     create();
     expect(
@@ -286,21 +240,21 @@ describe('EventDialog → an invitation from a file, as the calendar takes it (I
     attendees: ['Toni <toni@example.org>', 'gast@example.org'],
   };
 
+  /** A calendar that keeps it as theirs. */
+  const THEIRS = goes({ into: 'invitation', kept: words('Eine Einladung von boss@example.org.') });
+
   it('keeps the account’s signature out of someone else’s invitation', async () => {
     // Moved from one calendar that keeps invitations to another that carries
     // a signature: the form is not filled from the file again, so only the
     // lock keeps the block out.
-    (CALENDARS[0] as { invitation_import?: string }).invitation_import = 'kept';
+    looksInto.current = () => looked([THEIRS]);
     CALENDARS.push({
       id: 'cal-office',
       name: 'Büro',
       read_only: false,
       account_id: 'local',
-      invitation_import: 'kept',
-      keeps_uid: true,
     } as unknown as Calendar);
     STORE.selectedCalendarIds = new Set(['cal-local', 'cal-office']);
-    ownAddress.current = 'toni@example.org';
     bound('cal-office');
     await openImport(() => {}, INVITATION);
     await screen.findByText(/Eine Einladung von boss@example\.org/);
@@ -308,7 +262,6 @@ describe('EventDialog → an invitation from a file, as the calendar takes it (I
       target: { value: 'cal-office' },
     });
     await screen.findByText(/Eine Einladung von boss@example\.org/);
-    await asked();
     create();
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(edited().description).toBe('Teams-Besprechung');
@@ -318,10 +271,8 @@ describe('EventDialog → an invitation from a file, as the calendar takes it (I
     // One rule for every import (Toni, 2026-10-26): the description stays as
     // the file gave it, though the calendar carries a signature and the
     // fields are open.
-    ownAddress.current = 'boss@example.org';
     bound('cal-local');
     await openImport(() => {}, INVITATION);
-    await asked();
     screen.getByRole('combobox', { name: /^titel$/i });
     create();
     await waitFor(() => expect(sent()).toHaveLength(1));
@@ -331,7 +282,8 @@ describe('EventDialog → an invitation from a file, as the calendar takes it (I
   it('keeps focus on the title when the fields open after the owner check', async () => {
     // Nothing before the title: it is the first stop, locked while it is
     // asked whose the meeting is.
-    ownAddress.current = 'later';
+    let answer = (_: unknown) => {};
+    looksInto.current = () => new Promise((resolve) => void (answer = resolve));
     const { EventDialog } = await import('./EventDialog');
     render(
       <EventDialog isOpen onClose={() => {}} event={null} importFrom={INVITATION} importNote={null} />,
@@ -342,7 +294,7 @@ describe('EventDialog → an invitation from a file, as the calendar takes it (I
     expect(document.activeElement).toBe(locked);
     // The account's own meeting: the title becomes a field to type into.
     await act(async () => {
-      ownAddress.answer?.('boss@example.org');
+      answer(looked([goes()]));
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     const title = screen.getByRole('combobox', { name: /^titel$/i });
@@ -350,18 +302,12 @@ describe('EventDialog → an invitation from a file, as the calendar takes it (I
   });
 
   it('keeps someone else’s invitation where the calendar keeps invitations, locked as received', async () => {
-    (CALENDARS[0] as { invitation_import?: string }).invitation_import = 'kept';
-    ownAddress.current = 'toni@example.org';
+    looksInto.current = () => looked([THEIRS]);
     await openImport(() => {}, INVITATION);
-    expect(
-      await screen.findByText(
-        'Eine Einladung von boss@example.org: Organisator und Teilnehmer bleiben, und niemand wird benachrichtigt.',
-      ),
-    ).toBeTruthy();
+    expect(await screen.findByText('Eine Einladung von boss@example.org.')).toBeTruthy();
     // The content as the organizer sent it: no field to type into.
     expect(screen.queryByRole('combobox', { name: /^titel$/i })).toBeNull();
     expect(screen.queryByRole('checkbox', { name: /benachrichtigen/i })).toBeNull();
-    await asked();
     create();
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(sent()[0].from_file).toEqual({ event: INVITATION, into: 'invitation', held: 'no' });
@@ -376,9 +322,8 @@ describe('EventDialog → an invitation from a file, as the calendar takes it (I
   });
 
   it('shows a locked invitation on its own clock with its zone to read, and refuses a zone the calendar cannot store (H1, E4)', async () => {
-    (CALENDARS[0] as { invitation_import?: string }).invitation_import = 'kept';
+    looksInto.current = () => looked([THEIRS]);
     (CALENDARS[0] as { time_zones?: unknown }).time_zones = ['America/New_York'];
-    ownAddress.current = 'toni@example.org';
     // The device in New York: the file's Berlin is another clock.
     const real = new Intl.DateTimeFormat().resolvedOptions();
     vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
@@ -397,7 +342,6 @@ describe('EventDialog → an invitation from a file, as the calendar takes it (I
     expect(refusal.value).toBe('Dieser Kalender kann die Zeitzone Berlin nicht speichern. Wähle einen anderen Kalender.');
     const end = screen.getByRole('textbox', { name: /^zeitzone ende$/i });
     expect((end.compareDocumentPosition(refusal) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(true);
-    await asked();
     create();
     // No zone can be chosen in an invitation as received: only another calendar.
     expect((await screen.findByRole('alert')).textContent).toBe(
@@ -407,40 +351,24 @@ describe('EventDialog → an invitation from a file, as the calendar takes it (I
     vi.restoreAllMocks();
   });
 
-  it('sets it aside where the calendar cannot keep it quietly, as the account’s own', async () => {
-    ownAddress.current = 'toni@example.org';
+  it('opens its fields where the calendar makes it the account’s own', async () => {
+    looksInto.current = () => looked([goes({ into: 'set-aside' })]);
     await openImport(() => {}, INVITATION);
-    // The account's own appointment: its content can be changed.
+    // Its content can be changed.
     expect(await screen.findByRole('combobox', { name: /^titel$/i })).toBeTruthy();
-    await asked();
     create();
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(sent()[0].from_file?.into).toBe('set-aside');
     expect(edited().attendees).toEqual([]);
   });
 
-  it('takes the account’s own meeting as a new appointment, with its invitees', async () => {
-    ownAddress.current = 'MAILTO:Boss@Example.org';
+  it('keeps the invitees of one that is the account’s own already', async () => {
     await openImport(() => {}, INVITATION);
     expect(await screen.findByRole('combobox', { name: /^titel$/i })).toBeTruthy();
     expect(screen.queryByText(/Eine Einladung von/)).toBeNull();
-    await asked();
     create();
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(sent()[0].from_file?.into).toBe('new');
     expect(edited().attendees).toEqual(['Toni <toni@example.org>', 'gast@example.org']);
-  });
-
-  it('creates nothing while it still asks whose it is', async () => {
-    ownAddress.current = 'pending';
-    await openImport(() => {}, INVITATION);
-    await asked();
-    create();
-    expect(
-      await screen.findByText(
-        'Aperio prüft noch, ob du diesen Termin selbst organisierst. Versuche es gleich noch einmal.',
-      ),
-    ).toBeTruthy();
-    expect(sent()).toHaveLength(0);
   });
 });

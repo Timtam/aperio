@@ -103,8 +103,8 @@ function EventsOfFile({ isOpen, onClose, file, list }: ImportDialogProps) {
   const [busy, setBusy] = useState(false);
   const importThem = async () => {
     const waits = importWaits(list, calendarName, t);
-    if (calendarId === null || waits !== null) {
-      setNotice(waits ?? t('fileImport.noCalendar'));
+    if (waits !== null) {
+      setNotice(waits);
       // Asked once more where that failed.
       if (calendarId !== null) list.into(calendarId);
       return;

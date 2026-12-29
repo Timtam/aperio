@@ -209,7 +209,8 @@ export function importRowText(
 /** Why nothing can be imported yet; `null` where nothing is in the way. An editor's list
  *  has one event. */
 export function importWaits(list: ImportList, calendar: string, t: Translate): string | null {
-  const { problem, rows } = list.read();
+  const { calendarId, problem, rows } = list.read();
+  if (calendarId === null) return t('fileImport.noCalendar');
   if (problem) return writeFailedSaid(problem.reason, t);
   if (rows !== null) return null;
   const key = list.events.length > 1 ? 'stillChecking' : 'editorStillChecking';

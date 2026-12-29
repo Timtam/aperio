@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultsQuestion, remindersNotArriving, remindersQuestion } from '@aperio/shared';
+import { defaultsQuestion, remindersNotArriving } from '@aperio/shared';
 
 import i18n from '../i18n';
 
@@ -68,7 +68,3 @@ describe('defaultsQuestion', () => {
     ).toBeNull();
   });
 });
-
-// Moving, copying and importing write an appointment's reminders as they
-// are: what the target does not keep is asked first, in the action's own
-// words (review round 5; Toni: "gleich mit ins Paket").

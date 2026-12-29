@@ -133,8 +133,8 @@ export default function FileImportScreen({
 
   const importThem = async () => {
     const waits = importWaits(list, calendarName, t);
-    if (calendarId === null || waits !== null) {
-      setNotice(calendarId === null ? t('fileImport.noCalendar') : waits);
+    if (waits !== null) {
+      setNotice(waits);
       // Asked once more where that failed.
       if (calendarId !== null) list.into(calendarId);
       return;

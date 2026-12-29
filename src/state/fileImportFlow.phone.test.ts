@@ -1,14 +1,14 @@
-import { describe, expect, it, vi } from 'vitest';
-
-import type { FileImport, ImportedEvent, InvitationReply, ReplyOutcome } from '@aperio/shared';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CameIn, OpenedFile } from '@aperio/shared';
 
 import i18n from '../i18n';
-import { Facts, phoneError } from '../testing/coreErrors';
+import { inFile } from '../testing/fileImport';
+import { stored } from '../testing/settingsHost';
 
 /**
  * What a calendar file opens on the phone (DESIGN-file-import.md, I5), run
  * here because the phone has no test runner: one appointment in the editor,
- * several in the list, a sentence for a file that failed or held nothing; and
+ * several in the list, a notice for a file that failed or held nothing; and
  * how the editor tells the list which rows it created.
  *
  * Loaded through paths the type checker does not follow: the desktop's tsc
@@ -18,29 +18,28 @@ const FLOW_MODULE = '../../mobile/src/state/fileImportFlow';
 const PROGRESS_MODULE = '../../mobile/src/state/importProgress';
 const ROUTE_ID_MODULE = '../../mobile/src/navigation/importRouteId';
 
+const h = vi.hoisted(() => ({ alert: vi.fn(), calendars: vi.fn() }));
+vi.mock('react-native', () => ({ Alert: { alert: h.alert } }));
+vi.mock('../../mobile/src/api/calendar', () => ({ listCalendars: h.calendars }));
+
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
-interface Presenter {
-  t: Translate;
-  read: (path: string) => Promise<FileImport>;
-  target: () => Promise<string | null>;
-  openEditor: (calendarId: string, event: ImportedEvent, note: string | null) => void;
-  openList: (fileName: string, read: FileImport) => void;
-  say: (sentence: string) => void;
-  log: (message: string) => void;
-  answer: (replies: InvitationReply[]) => Promise<ReplyOutcome[]>;
-  when: (iso: string) => string;
-}
-
 interface Flow {
-  readAndPresent: (fileName: string, path: string, p: Presenter) => Promise<void>;
+  showFile: (
+    file: OpenedFile,
+    t: Translate,
+    open: (screen: string, params: object) => void,
+  ) => Promise<void>;
   pathOfPicked: (uri: string) => string;
   incomingFileOfUrl: (url: string) => { path: string; name: string } | null;
 }
 
 interface Progress {
-  markImportedFromEditor: (token: string, index: number) => void;
-  onImportedFromEditor: (token: string, listener: (index: number) => void) => () => void;
+  markImportedFromEditor: (token: string, index: number, came: CameIn) => void;
+  onImportedFromEditor: (
+    token: string,
+    listener: (index: number, came: CameIn) => void,
+  ) => () => void;
   newImportToken: () => string;
 }
 
@@ -49,162 +48,52 @@ const progress = async () => (await import(/* @vite-ignore */ PROGRESS_MODULE)) 
 
 const t: Translate = (key, values) => i18n.t(key, values);
 
-const event = (title: string): ImportedEvent => ({
-  title,
-  start: '2026-11-18T13:00:00Z',
-  end: '2026-11-18T14:00:00Z',
-  all_day: false,
-  reminders: [],
-  attendees: [],
+beforeEach(() => {
+  h.alert.mockClear();
+  h.calendars.mockResolvedValue([
+    { id: 'feed', read_only: true },
+    { id: 'home', read_only: false },
+    { id: 'work', read_only: false },
+  ]);
 });
 
-function presenter(read: Presenter['read'], target: string | null = 'cal-1') {
-  const opened: { editor?: unknown[]; list?: unknown[] } = {};
-  const said: string[] = [];
-  const logged: string[] = [];
-  const p: Presenter = {
-    t,
-    read,
-    target: vi.fn(async () => target),
-    openEditor: (...args) => {
-      opened.editor = args;
-    },
-    openList: (...args) => {
-      opened.list = args;
-    },
-    say: (sentence) => said.push(sentence),
-    log: (message) => logged.push(message),
-    answer: vi.fn(async () => []),
-    when: (iso) => `am ${iso.slice(0, 10)}`,
+describe('showFile', () => {
+  const show = async (file: Partial<OpenedFile>) => {
+    const { showFile } = await flow();
+    const open = vi.fn();
+    await showFile({ events: [], said: '', inVain: false, ...file }, t, open);
+    return open;
   };
-  return { p, opened, said, logged };
-}
+  const [chor, yoga] = [inFile('Chorprobe'), inFile('Yoga')];
 
-describe('readAndPresent, a reply file', () => {
-  const reply: InvitationReply = {
-    uid: 'jf-1@aperio',
-    address: 'lea@example.org',
-    name: 'Lea Beispiel',
-    status: 'tentative',
-    occurrence: '2026-12-08T09:00:00Z',
-    sequence: 0,
-  };
-
-  it('enters the answers at their meetings and says each', async () => {
-    const { readAndPresent } = await flow();
-    const { p, opened, said } = presenter(async () => ({
-      events: [],
-      skipped: [],
-      replies: [reply, { ...reply, address: 'eve@example.org', name: 'Eve', occurrence: undefined }],
-    }));
-    p.answer = vi.fn(async () => [
-      {
-        guest: 'Lea Beispiel',
-        address: 'lea@example.org',
-        status: 'tentative',
-        occurrence: '2026-12-08T09:00:00Z',
-        title: 'Jour fixe',
-        result: { kind: 'in_aperio' },
-      },
-      {
-        guest: 'Eve',
-        address: 'eve@example.org',
-        status: 'tentative',
-        title: 'Jour fixe',
-        result: { kind: 'not_invited' },
-      },
-    ] satisfies ReplyOutcome[]);
-    await readAndPresent('Antwort.ics', '/tmp/Antwort.ics', p);
-    expect(p.answer).toHaveBeenCalledTimes(1);
-    expect(said).toEqual([
-      'Vorläufige Zusage von Lea Beispiel für am 2026-12-08 eingetragen: Jour fixe. ' +
-        'Eve hat von eve@example.org geantwortet; diese Adresse ist zu „Jour fixe“ nicht ' +
-        'eingeladen. Die Antwort ist nicht eingetragen.',
-    ]);
-    expect(opened).toEqual({});
-  });
-
-  it('says when the answers could not be entered, and logs why', async () => {
-    const { readAndPresent } = await flow();
-    const { p, said, logged } = presenter(async () => ({
-      events: [],
-      skipped: [],
-      replies: [reply],
-    }));
-    p.answer = vi.fn(async () => {
-      throw new Error('database is locked');
+  it('opens one appointment in the editor, in the calendar something new goes to', async () => {
+    stored.lastUsed = { calendars: 'work' };
+    const open = await show({ events: [chor], said: 'Eine Aufgabe bleibt draußen.' });
+    expect(open).toHaveBeenCalledWith('EventEditor', {
+      eventId: null,
+      calendarId: 'work',
+      importFrom: chor.event,
+      importNote: 'Eine Aufgabe bleibt draußen.',
+      importToken: expect.any(String),
     });
-    await readAndPresent('Antwort.ics', '/tmp/Antwort.ics', p);
-    expect(said).toEqual([
-      'Die Antworten in „Antwort.ics“ ließen sich nicht eintragen. Versuch es später noch einmal.',
-    ]);
-    expect(logged[0]).toContain('database is locked');
-  });
-});
-
-describe('readAndPresent', () => {
-  it('opens one appointment in the editor, in the calendar it goes to first', async () => {
-    const { readAndPresent } = await flow();
-    const jour = event('Jour fixe');
-    const { p, opened, said } = presenter(async () => ({
-      events: [jour],
-      skipped: [{ kind: 'task', title: 'Geschenke besorgen' }],
-      replies: [],
-    }));
-    await readAndPresent('jour.ics', '/cache/jour.ics', p);
-    expect(opened.editor).toEqual([
-      'cal-1',
-      jour,
-      'Nicht übernommen: die Aufgabe „Geschenke besorgen“.',
-    ]);
-    expect(opened.list).toBeUndefined();
-    expect(said).toEqual([]);
+    expect(h.alert).not.toHaveBeenCalled();
+    // The editor says itself that there is none to go to.
+    h.calendars.mockRejectedValue(new Error('locked'));
+    const params = (await show({ events: [chor] })).mock.lastCall?.[1];
+    expect(params).toMatchObject({ calendarId: '', importNote: null });
   });
 
-  it('opens several in the list, without asking for a calendar', async () => {
-    const { readAndPresent } = await flow();
-    const read: FileImport = { events: [event('A'), event('B')], skipped: [], replies: [] };
-    const { p, opened } = presenter(async () => read);
-    await readAndPresent('export.ics', '/cache/export.ics', p);
-    expect(opened.list).toEqual(['export.ics', read]);
-    expect(p.target).not.toHaveBeenCalled();
+  it('opens several in the list, which asks for the calendar itself', async () => {
+    const open = await show({ events: [chor, yoga], said: 'Zwei Termine.' });
+    const file = { events: [chor, yoga], said: 'Zwei Termine.', inVain: false };
+    expect(open.mock.calls).toEqual([['FileImport', { file, token: expect.any(String) }]]);
+    expect(h.calendars).not.toHaveBeenCalled();
   });
 
-  it('says what a file without an appointment held, and why one failed', async () => {
-    const { readAndPresent } = await flow();
-    const empty = presenter(async () => ({
-      events: [],
-      skipped: [{ kind: 'journal' }],
-      replies: [],
-    }));
-    await readAndPresent('notes.ics', '/cache/notes.ics', empty.p);
-    expect(empty.said).toEqual([
-      'In „notes.ics“ steht kein Termin, der sich importieren lässt. ' +
-        'Nicht übernommen: eine Notiz ohne Titel.',
-    ]);
-
-    // A read fails with a core error (stage 2-3a).
-    const unread = Facts.plain('unsupported', 'no plugin reads .pdf');
-    const failed = presenter(async () => {
-      throw phoneError(unread);
-    });
-    await readAndPresent('scan.pdf', '/cache/scan.pdf', failed.p);
-    expect(failed.said).toEqual([
-      '„scan.pdf“ ließ sich nicht importieren: Aperio kann Dateien dieser Art nicht importieren.',
-    ]);
-    // The error goes to the log as the host handed it, not on screen.
-    expect(failed.logged).toEqual([`reading a file for an import failed: ${JSON.stringify(unread)}`]);
-  });
-
-  it('says so when no calendar takes the one appointment', async () => {
-    const { readAndPresent } = await flow();
-    const { p, opened, said } = presenter(
-      async () => ({ events: [event('A')], skipped: [], replies: [] }),
-      null,
-    );
-    await readAndPresent('a.ics', '/cache/a.ics', p);
-    expect(opened.editor).toBeUndefined();
-    expect(said).toEqual(['Es gibt keinen Kalender, in den Aperio Termine schreiben kann.']);
+  it('says what there is to say of a file without one', async () => {
+    const open = await show({ said: 'Kein Termin.', inVain: true });
+    expect(open).not.toHaveBeenCalled();
+    expect(h.alert.mock.calls[0].slice(0, 2)).toEqual([t('fileImport.dialogTitle'), 'Kein Termin.']);
   });
 });
 
@@ -273,12 +162,12 @@ describe('importProgress', () => {
     const token = newImportToken();
     const other = newImportToken();
     expect(other).not.toBe(token);
-    const heard: number[] = [];
-    const stop = onImportedFromEditor(token, (index) => heard.push(index));
-    markImportedFromEditor(token, 2);
-    markImportedFromEditor(other, 5);
+    const heard: unknown[] = [];
+    const stop = onImportedFromEditor(token, (...it) => heard.push(it));
+    markImportedFromEditor(token, 2, 'in_part');
+    markImportedFromEditor(other, 5, 'whole');
     stop();
-    markImportedFromEditor(token, 3);
-    expect(heard).toEqual([2]);
+    markImportedFromEditor(token, 3, 'whole');
+    expect(heard).toEqual([[2, 'in_part']]);
   });
 });
