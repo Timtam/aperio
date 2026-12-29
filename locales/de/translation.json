@@ -69,15 +69,10 @@
     "loading": "Lädt…",
     "loadingLabel": "Lädt Aufgaben",
     "empty": "Noch keine Aufgaben. Füge oben eine hinzu.",
-    "added": "{{title}} hinzugefügt.",
-    "completed": "{{title}} erledigt.",
-    "reopened": "{{title}} wieder geöffnet.",
-    "deleted": "{{title}} gelöscht.",
     "error": "Fehler: {{message}}",
     "listsButtonLabel": "Aufgabenlisten",
     "editTaskLabel": "Aufgabe bearbeiten",
     "taskMissing": "Diese Aufgabe existiert nicht mehr.",
-    "saved": "{{title}} gespeichert.",
     "newListLabel": "Neue Liste",
     "newListPlaceholder": "Listenname",
     "noLists": "Noch keine Aufgabenlisten. Füge oben eine hinzu.",
@@ -120,9 +115,7 @@
     "plan": "Einplanen",
     "moveCopy": "Verschieben/Kopieren",
     "cyclePriority": "Priorität ändern",
-    "priorityCycled": "Priorität auf {{priority}} gesetzt.",
     "toggleImportant": "Wichtig ein/aus",
-    "subtaskStatusSet": "{{title}} auf {{status}} gesetzt.",
     "subtaskRowHint": "Zum Umschalten doppeltippen. Weitere Aktionen verfügbar.",
     "noContacts": "Noch keine Kontakte.",
     "contactHint": "Doppeltippen zum Bearbeiten. Nach oben oder unten wischen zum Löschen.",
@@ -2046,9 +2039,7 @@
       "applyCustom": "Übernehmen",
       "customDateRequired": "Bitte erst ein Datum auswählen.",
       "backToBacklog": "Zurück in den Backlog",
-      "cancel": "Abbrechen",
-      "plannedAnnouncement": "„{{title}}\" auf {{date}} gelegt.",
-      "backloggedAnnouncement": "„{{title}}\" zurück in den Backlog verschoben."
+      "cancel": "Abbrechen"
     },
     "dayStartReview": {
       "title": "Tageswechsel-Übersicht",
@@ -2061,8 +2052,6 @@
       "snoozed": "Erinnerung für 4 Stunden verschoben.",
       "allHandled": "Alle Einträge bearbeitet.",
       "delete": "Löschen",
-      "confirmDelete": "„{{title}}“ löschen? Das lässt sich nicht rückgängig machen.",
-      "announceDeleted": "„{{title}}“ gelöscht.",
       "deadlines": {
         "heading_one": "Verpasste Deadline (1)",
         "heading_other": "Verpasste Deadlines ({{count}})",
@@ -2894,9 +2883,6 @@
         "retry": "Erneut versuchen"
       },
       "delete": "Löschen",
-      "created": "Aufgabe „{{title}}\" wurde angelegt.",
-      "updated": "Aufgabe „{{title}}\" wurde aktualisiert.",
-      "deleted": "Aufgabe „{{title}}\" wurde gelöscht.",
       "fields": {
         "title": "Titel",
         "list": "Liste",
@@ -2950,7 +2936,6 @@
         "placeholder": "Unteraufgabe hinzufügen …",
         "newAria": "Titel der neuen Unteraufgabe",
         "addButton": "Hinzufügen",
-        "added": "Unteraufgabe „{{title}}\" hinzugefügt.",
         "listAria": "Unteraufgaben. Pfeiltasten zur Navigation, Leertaste zum Umschalten, Umschalt+F10 für Aktionen.",
         "rowLabel": "{{title}}, {{state}}{{priority}}",
         "removeAria": "Unteraufgabe „{{title}}\" entfernen",
@@ -3446,7 +3431,6 @@
   "sidebar": {
     "label": "Seitenleiste",
     "dnd": {
-      "taskMoved": "„{{title}}\" in die Liste verschoben.",
       "eventMoved": "„{{title}}\" in den Kalender verschoben.",
       "seriesMoved": "Die ganze Serie „{{title}}\" ist in den Kalender verschoben."
     },
@@ -3546,8 +3530,6 @@
     "eventMovedToDayNowAt": "„{{title}}“ auf {{date}} verschoben, auf deinem Gerät jetzt um {{time}}.",
     "eventNowAt": "„{{title}}“ beginnt auf deinem Gerät jetzt am {{date}} um {{time}}.",
     "eventMovedToTime": "„{{title}}“ auf {{date}} um {{time}} verschoben.",
-    "taskScheduledAtTime": "Aufgabe „{{title}}“ am {{date}} um {{time}} eingeplant.",
-    "taskScheduledDayOnly": "{{title}} für {{date}} geplant. Diese Liste speichert nur ganze Tage, die Uhrzeit wurde daher nicht übernommen.",
     "timeRange": "{{start}} bis {{end}}",
     "backlog": {
       "heading": "Backlog ({{count}})",
@@ -3565,8 +3547,6 @@
       "chipLabel": "{{title}}, Liste {{list}}{{priority}}{{assignee}}",
       "deadlineChipLabel": "{{title}}, Liste {{list}}, fällig {{deadline}}{{overdue}}{{priority}}{{assignee}}",
       "overdueSuffix": ", überfällig",
-      "movedToBacklog": "„{{title}}“ in den Backlog verschoben.",
-      "scheduled": "„{{title}}“ auf {{date}} geplant.",
       "listsButton": "Welche Listen der Backlog zeigt",
       "listsButtonFiltered": "Welche Listen der Backlog zeigt. {{count}} ausgeblendet.",
       "listsButtonShort": "Listen",
@@ -3598,8 +3578,7 @@
       "taskChip": "Aufgabe: {{title}}, {{state}}{{priority}}{{progress}}{{assignee}}",
       "taskChipBy": "Aufgabe: {{title}}, fällig bis {{deadline}}, {{state}}{{priority}}{{progress}}{{assignee}}",
       "taskChipDeadlineBadge": "bis {{deadline}}",
-      "taskChipTimed": "Aufgabe: {{title}}, {{time}}, {{state}}{{priority}}{{progress}}{{assignee}}",
-      "taskRescheduled": "Aufgabe „{{title}}“ auf {{date}} verschoben."
+      "taskChipTimed": "Aufgabe: {{title}}, {{time}}, {{state}}{{priority}}{{progress}}{{assignee}}"
     },
     "day": {
       "eventList": "Termine und Aufgaben des Tages",
@@ -3666,7 +3645,6 @@
       "sectionActions": "Aktionen für Abschnitt „{{name}}\"",
       "sectionColorSet": "Abschnitt „{{name}}\" auf {{color}} gesetzt.",
       "sectionColorCleared": "Farbe für Abschnitt „{{name}}\" entfernt.",
-      "movedToSection": "„{{title}}\" in den Abschnitt verschoben.",
       "stateDone": "erledigt",
       "stateOpen": "offen",
       "stateInProgress": "in Arbeit",
@@ -3692,10 +3670,6 @@
       "dueNone": "Ohne Datum",
       "resurfacesOn": "Taucht auf: {{date}}",
       "completedAt": "Erledigt: {{date}}",
-      "completedAnnounce": "Aufgabe „{{title}}\" als erledigt markiert.",
-      "reopenedAnnounce": "Aufgabe „{{title}}\" wieder geöffnet.",
-      "inProgressAnnounce": "Aufgabe „{{title}}\" als in Arbeit markiert.",
-      "cancelledAnnounce": "Aufgabe „{{title}}\" abgebrochen.",
       "cascadeSuffix_one": "Eine weitere Aufgabe wurde mit aktualisiert.",
       "cascadeSuffix_other": "{{count}} weitere Aufgaben wurden mit aktualisiert.",
       "statusChangeFailed": "„{{title}}\" konnte nicht geändert werden: {{message}}",

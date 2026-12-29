@@ -69,15 +69,10 @@
     "loading": "Loading…",
     "loadingLabel": "Loading tasks",
     "empty": "No tasks yet. Add one above.",
-    "added": "{{title}} added.",
-    "completed": "{{title}} completed.",
-    "reopened": "{{title}} reopened.",
-    "deleted": "{{title}} deleted.",
     "error": "Error: {{message}}",
     "listsButtonLabel": "Task lists",
     "editTaskLabel": "Edit task",
     "taskMissing": "This task no longer exists.",
-    "saved": "{{title}} saved.",
     "newListLabel": "New list",
     "newListPlaceholder": "List name",
     "noLists": "No task lists yet. Add one above.",
@@ -120,9 +115,7 @@
     "plan": "Plan",
     "moveCopy": "Move / copy",
     "cyclePriority": "Change priority",
-    "priorityCycled": "Priority set to {{priority}}.",
     "toggleImportant": "Important on/off",
-    "subtaskStatusSet": "{{title}} set to {{status}}.",
     "subtaskRowHint": "Double tap to toggle done. More actions available.",
     "noContacts": "No contacts yet.",
     "contactHint": "Double-tap to edit. Swipe up or down to delete.",
@@ -2049,9 +2042,7 @@
       "applyCustom": "Apply",
       "customDateRequired": "Please pick a date first.",
       "backToBacklog": "Move back to backlog",
-      "cancel": "Cancel",
-      "plannedAnnouncement": "Scheduled \"{{title}}\" for {{date}}.",
-      "backloggedAnnouncement": "Moved \"{{title}}\" back to the backlog."
+      "cancel": "Cancel"
     },
     "dayStartReview": {
       "title": "Day-start review",
@@ -2064,8 +2055,6 @@
       "snoozed": "Reminder snoozed for 4 hours.",
       "allHandled": "All review items handled.",
       "delete": "Delete",
-      "confirmDelete": "Delete \"{{title}}\"? This can't be undone.",
-      "announceDeleted": "\"{{title}}\" deleted.",
       "deadlines": {
         "heading_one": "Past deadline (1)",
         "heading_other": "Past deadline ({{count}})",
@@ -2894,9 +2883,6 @@
         "retry": "Try again"
       },
       "delete": "Delete",
-      "created": "Task \"{{title}}\" created.",
-      "updated": "Task \"{{title}}\" updated.",
-      "deleted": "Task \"{{title}}\" deleted.",
       "fields": {
         "title": "Title",
         "list": "List",
@@ -2950,7 +2936,6 @@
         "placeholder": "Add subtask …",
         "newAria": "New subtask title",
         "addButton": "Add",
-        "added": "Subtask \"{{title}}\" added.",
         "listAria": "Subtasks. Arrow keys to navigate, Space to toggle done, Shift+F10 for actions.",
         "rowLabel": "{{title}}, {{state}}{{priority}}",
         "removeAria": "Remove subtask \"{{title}}\"",
@@ -3446,7 +3431,6 @@
   "sidebar": {
     "label": "Sidebar",
     "dnd": {
-      "taskMoved": "\"{{title}}\" moved to the list.",
       "eventMoved": "\"{{title}}\" moved to the calendar.",
       "seriesMoved": "The whole series \"{{title}}\" moved to the calendar."
     },
@@ -3546,8 +3530,6 @@
     "eventMovedToDayNowAt": "Moved \"{{title}}\" to {{date}}, now at {{time}} on this device.",
     "eventNowAt": "\"{{title}}\" now starts on {{date}} at {{time}} on this device.",
     "eventMovedToTime": "Moved \"{{title}}\" to {{date}} at {{time}}.",
-    "taskScheduledAtTime": "Task \"{{title}}\" scheduled for {{date}} at {{time}}.",
-    "taskScheduledDayOnly": "{{title}} planned for {{date}}. This list stores whole days only, so the time was not kept.",
     "timeRange": "{{start}} to {{end}}",
     "backlog": {
       "heading": "Backlog ({{count}})",
@@ -3565,8 +3547,6 @@
       "chipLabel": "{{title}}, list {{list}}{{priority}}{{assignee}}",
       "deadlineChipLabel": "{{title}}, list {{list}}, due {{deadline}}{{overdue}}{{priority}}{{assignee}}",
       "overdueSuffix": ", overdue",
-      "movedToBacklog": "\"{{title}}\" moved to the backlog.",
-      "scheduled": "\"{{title}}\" scheduled for {{date}}.",
       "listsButton": "Which lists show in the backlog",
       "listsButtonFiltered": "Which lists show in the backlog. {{count}} hidden.",
       "listsButtonShort": "Lists",
@@ -3598,8 +3578,7 @@
       "taskChip": "Task: {{title}}, {{state}}{{priority}}{{progress}}{{assignee}}",
       "taskChipBy": "Task: {{title}}, due by {{deadline}}, {{state}}{{priority}}{{progress}}{{assignee}}",
       "taskChipDeadlineBadge": "by {{deadline}}",
-      "taskChipTimed": "Task: {{title}}, {{time}}, {{state}}{{priority}}{{progress}}{{assignee}}",
-      "taskRescheduled": "Task \"{{title}}\" moved to {{date}}."
+      "taskChipTimed": "Task: {{title}}, {{time}}, {{state}}{{priority}}{{progress}}{{assignee}}"
     },
     "day": {
       "eventList": "Events and tasks on this day",
@@ -3666,7 +3645,6 @@
       "sectionActions": "Actions for section \"{{name}}\"",
       "sectionColorSet": "Section \"{{name}}\" set to {{color}}.",
       "sectionColorCleared": "Color cleared for section \"{{name}}\".",
-      "movedToSection": "\"{{title}}\" moved to a section.",
       "stateDone": "done",
       "stateOpen": "open",
       "stateInProgress": "in progress",
@@ -3692,10 +3670,6 @@
       "dueNone": "No date",
       "resurfacesOn": "Resurfaces: {{date}}",
       "completedAt": "Completed: {{date}}",
-      "completedAnnounce": "Task \"{{title}}\" marked complete.",
-      "reopenedAnnounce": "Task \"{{title}}\" reopened.",
-      "inProgressAnnounce": "Task \"{{title}}\" marked in progress.",
-      "cancelledAnnounce": "Task \"{{title}}\" cancelled.",
       "cascadeSuffix_one": "1 related task also updated.",
       "cascadeSuffix_other": "{{count}} related tasks also updated.",
       "statusChangeFailed": "Could not change \"{{title}}\": {{message}}",

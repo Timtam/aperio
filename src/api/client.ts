@@ -359,17 +359,6 @@ export const taskSetMemberRight = (
 // What is written of a section shows wherever its list's are (`shared/sections.ts`).
 export { createSection, updateSection, deleteSection, setSectionColor } from '@aperio/shared';
 
-export interface CreateTaskRequest extends NewTask {
-  list_id: string;
-}
-
-/** Create a task. One its provider cannot take now is kept on this device, and
- *  comes back with `pending`. */
-export const createTask = (
-  { list_id, ...task }: CreateTaskRequest,
-  { by = 'you' }: Pick<TaskSave, 'by'> = {},
-) => hostCall('create_task', { list_id, task, asked: { by } });
-
 /** Save an edited task. The one way in: it says what the edit was made from,
  *  and who makes it. */
 export const updateTask = (

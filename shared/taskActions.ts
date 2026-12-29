@@ -55,6 +55,8 @@ export interface TaskActions {
   duplicate(task: Task): Promise<TaskTold | null>;
   save(edit: Edit, asker: Asker): Promise<TaskTold | null>;
   create(task: Creation, asker: Asker): Promise<TaskTold | null>;
+  /** A task of a title alone, on `day` or in the backlog: nothing is asked. */
+  add(listId: string, title: string, day: string | null): Promise<TaskTold | null>;
 }
 
 const UNASKED: Asker = { ask: () => Promise.resolve(null), done: () => {} };
@@ -93,6 +95,12 @@ export function taskActions(t: Translate, language: string, wrote = () => {}): T
   };
   const copy = (copy: TaskToCopy, asker: Asker) =>
     asked((said) => hostCall('copy_task', { copy, said }), asker);
+  const create = (task: Creation, asker: Asker) =>
+    asked(
+      (said) =>
+        hostCall('create_task_with_subtasks', { new: { ...task, today: todayIsoKey() }, said }),
+      asker,
+    );
   return {
     press: (task, status, by) =>
       done(hostCall('change_task_status', { change: { task, status, by, today: todayIsoKey() } })),
@@ -108,15 +116,14 @@ export function taskActions(t: Translate, language: string, wrote = () => {}): T
     move: (family, asker) => asked((said) => hostCall('move_family', { family, said }), asker),
     copy,
     duplicate: (task) => copy({ task }, UNASKED),
+    create,
+    add: (listId, title, day) => {
+      const plain: Creation['task'] = { title, status: 'open', priority: 'medium', reminders: [] };
+      return create({ list_id: listId, task: { ...plain, scheduled_date: day } }, UNASKED);
+    },
     save: (edit, asker) =>
       asked(
         (said) => hostCall('save_task', { edit: { ...edit, today: todayIsoKey() }, said }),
-        asker,
-      ),
-    create: (task, asker) =>
-      asked(
-        (said) =>
-          hostCall('create_task_with_subtasks', { new: { ...task, today: todayIsoKey() }, said }),
         asker,
       ),
   };

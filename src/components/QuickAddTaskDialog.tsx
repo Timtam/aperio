@@ -9,22 +9,19 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import {
-  eventWriteLeftover,
   findOffer,
   offerOptions,
   offerUsable,
   pickedOverOffer,
   rankTaskSuggestions,
   selectableTaskLists,
-  withWaiting,
-  writeErrorMessage,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import { createTask as apiCreateTask } from '../api/client';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
 import { useSettings } from '../state/useSettings';
+import { useTaskActions } from '../state/useTaskActions';
 import { readLastUsedTaskList, writeLastUsedTaskList } from './lastUsedTaskList';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
@@ -61,6 +58,7 @@ export function QuickAddTaskDialog({
   const { showHiddenTaskListTargets } = useSettings();
   const { openTaskDialog, invalidateData } = useDialogState();
   const { notice, showNotice } = useCloseOnlyNotice();
+  const { add } = useTaskActions();
 
   const initial = useMemo(
     () => buildInitial(taskLists, selectedTaskListIds, defaultDate),
@@ -164,50 +162,25 @@ export function QuickAddTaskDialog({
       }
 
       setSubmitting(true);
-      try {
-        const created = await apiCreateTask(
-          {
-            list_id: listId,
-            title: trimmed,
-            description: null,
-            status: 'open',
-            priority: 'medium',
-            effort: 'medium',
-            // Empty date → backlog; a chosen day schedules it.
-            scheduled_date: date || null,
-            scheduled_time: null,
-            deadline_date: null,
-            deadline_time: null,
-            // No per-task countdown override on quick-add → use the global.
-            deadline_reminder_days: null,
-            recurrence: null,
-            parent_id: null,
-            section_id: null,
-            color_label: null,
-            reminders: [],
-            assignees: [],
-            sound: null,
-          },
-        );
-        writeLastUsedTaskList(listId);
-        const said = t('dialogs.task.created', { title: trimmed });
-        announce(await withWaiting(said, [created], t));
-        onClose();
-      } catch (err) {
-        // Something stands that saving again would write twice: an item saved
-        // without one of its follow-up steps (273). Said in place of the
-        // form, which only closes, and the data reloads.
-        if (eventWriteLeftover(err)) {
-          invalidateData();
-          showNotice(writeErrorMessage(err, t));
-          return;
-        }
-        setError(writeErrorMessage(err, t));
-      } finally {
-        setSubmitting(false);
+      const told = await add(listId, trimmed, date || null);
+      setSubmitting(false);
+      if (told === null) return;
+      const { said, stands } = told;
+      if (stands === 'nothing') {
+        setError(said);
+        return;
       }
+      writeLastUsedTaskList(listId);
+      if (stands === 'whole') {
+        announce(said);
+        onClose();
+        return;
+      }
+      // Adding it again would make two: said in place of the form, which only closes (273).
+      invalidateData();
+      showNotice(said);
     },
-    [title, listId, date, announce, onClose, t, invalidateData, showNotice],
+    [title, listId, date, add, announce, onClose, t, invalidateData, showNotice],
   );
 
   const openFullDialog = useCallback(() => {

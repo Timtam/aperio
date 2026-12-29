@@ -1,10 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  eventWriteLeftover,
-  rankTaskSuggestions,
-  withWaiting,
-  writeErrorMessage,
-} from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -21,10 +15,10 @@ import {
   offerOptions,
   offerUsable,
   pickedOverOffer,
+  rankTaskSuggestions,
   selectableTaskLists,
 } from '@aperio/shared';
 
-import { createTask } from '../api/client';
 import { DateTimeFieldButton } from '../components/DateTimeFieldButton';
 import { QuickDateButton } from '../components/QuickDateButton';
 import { FormScrollView } from '../components/FormScrollView';
@@ -41,6 +35,7 @@ import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { useSettings } from '../state/useSettings';
+import { useTaskActions } from '../state/useTaskActions';
 
 // One-tap task capture — the RN twin of the desktop QuickAddTaskDialog. Minimal
 // form (title + optional scheduled day + list); empty day ⇒ the task lands in
@@ -70,6 +65,7 @@ export default function QuickAddTaskModal({
   const styles = useThemedStyles(makeStyles);
   const { taskLists, selectedTaskListIds, invalidateData } = useTaskStore();
   const { showHiddenTaskListTargets } = useSettings();
+  const { add } = useTaskActions();
 
   // Lists eligible as a create target: writable + checked in the Lists catalog
   // (shared `selectableTaskLists`, mirroring the event quick-add's calendar
@@ -199,6 +195,8 @@ export default function QuickAddTaskModal({
   }, []);
 
   const onCreate = useCallback(async () => {
+    // From the keyboard too, where no button is there to be disabled.
+    if (submitting) return;
     const trimmed = title.trim();
     if (!trimmed) {
       fail(t('dialogs.task.titleRequired'));
@@ -214,47 +212,23 @@ export default function QuickAddTaskModal({
     }
     setError(null);
     setSubmitting(true);
-    try {
-      const created = await createTask(
-        {
-          list_id: listId,
-          title: trimmed,
-          description: null,
-          status: 'open',
-          priority: 'medium',
-          effort: 'medium',
-          // Empty day → backlog; a chosen day schedules it.
-          scheduled_date: date.trim() || null,
-          scheduled_time: null,
-          deadline_date: null,
-          deadline_time: null,
-          // No per-task countdown override on quick-add → use the global.
-          deadline_reminder_days: null,
-          recurrence: null,
-          parent_id: null,
-          section_id: null,
-          color_label: null,
-          reminders: [],
-          assignees: [],
-          sound: null,
-        },
-      );
-      await writeLastUsedTaskList(listId);
-      const said = t('dialogs.task.created', { title: trimmed });
-      AccessibilityInfo.announceForAccessibility(await withWaiting(said, [created], t));
-      navigation.goBack();
-    } catch (err) {
-      // A task that stands without one of its steps (273): said in place of
-      // the form, which only closes.
-      if (eventWriteLeftover(err)) {
-        showNotice(writeErrorMessage(err, t));
-        return;
-      }
-      fail(writeErrorMessage(err, t));
-    } finally {
-      setSubmitting(false);
+    const told = await add(listId, trimmed, date.trim() || null);
+    setSubmitting(false);
+    if (told === null) return;
+    const { said, stands } = told;
+    if (stands === 'nothing') {
+      fail(said);
+      return;
     }
-  }, [date, fail, listId, navigation, t, title, showNotice]);
+    await writeLastUsedTaskList(listId);
+    // Adding it again would make two: said in place of the form, which only closes (273).
+    if (stands === 'partly') {
+      showNotice(said);
+      return;
+    }
+    AccessibilityInfo.announceForAccessibility(said);
+    navigation.goBack();
+  }, [add, date, fail, listId, navigation, submitting, t, title, showNotice]);
 
   // Stable, so the memoised title field is not re-rendered by everything that
   // happens around it — the suggestion list arriving, above all (see

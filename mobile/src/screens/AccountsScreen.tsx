@@ -847,7 +847,7 @@ export default function AccountsScreen() {
                 try {
                   await deleteAccount(account.id);
                   await load();
-                  announce(t('mobile.deleted', { title: account.display_name }));
+                  announce(t('actions.deleted', { title: account.display_name }));
                 } catch (err) {
                   const message = readErrorMessage(err, t);
                   setError(message);

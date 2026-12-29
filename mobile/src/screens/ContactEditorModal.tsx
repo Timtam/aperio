@@ -368,7 +368,7 @@ export default function ContactEditorModal({
     const personAnniversary = isGroup ? null : anniversary.trim() || null;
     const personJobTitle = isGroup ? null : jobTitle.trim() || null;
     const personDepartment = isGroup ? null : department.trim() || null;
-    let said = t('mobile.saved', { title: name });
+    let said = t('actions.saved', { title: name });
     try {
       if (editing) {
         if (original == null) {

@@ -1012,7 +1012,7 @@ export function TaskDialog({
     if (!trimmed) return;
     setDraftSubtasks((d) => [...d, trimmed]);
     setNewSubtaskTitle('');
-    announce(t('dialogs.task.subtasks.added', { title: trimmed }));
+    announce(t('actions.added', { title: trimmed }));
   }, [newSubtaskTitle, announce, t]);
 
   // Subtask status changes go through the shared hook — that gives
