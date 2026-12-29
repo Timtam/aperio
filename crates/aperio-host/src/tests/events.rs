@@ -225,6 +225,9 @@ fn an_occurrence_is_taken_out_of_a_series() {
     assert_eq!(done["step"], "done", "{done}");
     let kept = &by_id(&host, &id)["recurrence"]["exceptions"];
     assert_eq!(kept.as_array().unwrap().len(), 1, "{kept}");
+    // It is no date of the series any more.
+    let again = host.delete_event(&id, &calendar, Some("2026-06-21T09:00:00Z"));
+    assert_eq!(again["step"], "refused", "{again}");
 }
 
 /// The organizer never stays among the invitees, however the address is
