@@ -16,6 +16,22 @@ pub struct Reminder {
     pub sound: Option<SoundConfig>,
 }
 
+/// A reminder with where it is kept: with the event, so that everybody who reads its calendar
+/// is reminded, or in Aperio alone.
+///
+/// Among what a calendar reminds you of by itself, those that are attached go into its new
+/// events.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct PlacedReminder {
+    #[serde(flatten)]
+    pub reminder: Reminder,
+    /// Older lists of a calendar have none of these.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
+    pub attach: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]

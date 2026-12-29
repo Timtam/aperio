@@ -205,9 +205,7 @@ fn a_new_event_takes_the_reminders_of_its_calendar_where_nobody_chose() {
         { "kind": { "type": "relative", "minutes_before": 60 }, "attach": true },
         { "kind": { "type": "relative", "minutes_before": 1440 }, "attach": false },
     ]);
-    let change = json!({ "set": "default_reminders", "to": defaults });
-    let change = json!({ "calendar_id": calendar, "change": change });
-    host.ask("set_calendar_setting", change).unwrap();
+    settings::set_default_reminders(&host, &calendar, &defaults);
 
     let mut event = new_event(&calendar, "Zahnarzt");
     assert_eq!(create(&host, event.clone())["reminders"], json!([]));

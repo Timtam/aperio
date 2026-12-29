@@ -145,7 +145,12 @@ impl ReadHost<'_> {
                 let repeats = recurrence_capabilities_for_account(plugins, &account, &kinds);
                 let reminders = reminder_capabilities_for_account(plugins, &account, &kinds);
                 let moves_events = self.registry.moves_events(&account);
-                CalendarRow::new(calendar, account, repeats, reminders, moves_events)
+                let kind = kinds.get(&account);
+                let is_on_device = kind.is_some_and(|kind| *kind == AdapterKind::DEVICE_CALENDAR);
+                CalendarRow {
+                    is_on_device,
+                    ..CalendarRow::new(calendar, account, repeats, reminders, moves_events)
+                }
             })
             .collect();
         rows.extend(birthdays.into_iter().map(|(calendar, account)| {

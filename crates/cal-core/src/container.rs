@@ -10,7 +10,7 @@ use crate::question::{Question, Sure};
 use crate::visibility::SourceKind;
 
 /// The account whose calendars, lists and books are kept by Aperio itself.
-const OWN: &str = "local";
+pub(crate) const OWN: &str = "local";
 
 /// An entry of its menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

@@ -450,7 +450,8 @@
       "daysAfter_other": "{{count}} Tage danach",
       "atDayStart": "zur Tagesstart-Uhrzeit",
       "atClock": "um {{time}}",
-      "allDay": "{{day}}, {{time}}"
+      "allDay": "{{day}}, {{time}}",
+      "email": "Per E-Mail: {{when}}"
     },
     "fromCalendarLabel": "Erinnerung {{n}} vom Kalender",
     "deviceCalendarNoReminders": "Aperio erinnert nicht an Termine aus den Kalendern des Telefons. Erinnerungen dafür stellst du in der Kalender-App des Telefons ein."

@@ -450,7 +450,8 @@
       "daysAfter_other": "{{count}} days after",
       "atDayStart": "at the day-start time",
       "atClock": "at {{time}}",
-      "allDay": "{{day}}, {{time}}"
+      "allDay": "{{day}}, {{time}}",
+      "email": "By e-mail: {{when}}"
     },
     "fromCalendarLabel": "Reminder {{n}} from the calendar",
     "deviceCalendarNoReminders": "Aperio does not remind you of appointments in the phone's own calendars. Set reminders for them in the phone's Calendar app."

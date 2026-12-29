@@ -103,6 +103,8 @@ pub mod recurrence;
 pub mod recurrence_summary;
 pub mod reminder;
 #[cfg(feature = "zones")]
+pub mod reminder_rows;
+#[cfg(feature = "zones")]
 pub mod reminder_tap;
 pub mod reminder_words;
 // How an `RRULE` is read, once for the modules that ask. Only the words a
@@ -287,7 +289,7 @@ pub use recurrence::{
 pub use recurrence_summary::{
     repeat_days, repeat_words, task_repeat_words, RecurrenceSummaryQuestion,
 };
-pub use reminder::{Reminder, ReminderKind, SoundConfig, SoundSource};
+pub use reminder::{PlacedReminder, Reminder, ReminderKind, SoundConfig, SoundSource};
 pub use reminder_words::ItemKind;
 pub use rrule_parts::{at_most_once_a_day, rule_until_text, with_until};
 pub use rule_call::{call_rule, RuleCallError};

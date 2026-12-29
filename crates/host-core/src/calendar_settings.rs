@@ -7,10 +7,11 @@
 
 use cal_core::attendee::is_mail_address;
 use cal_core::settings::Stored;
+use cal_core::PlacedReminder;
 use serde::{Deserialize, Serialize};
 
 use crate::birthdays::is_birthday_calendar_id;
-use crate::reminders::{birthday_default_reminders, DefaultReminder};
+use crate::reminders::birthday_default_reminders;
 
 const SIGNATURES: &str = "signatures.list";
 const USED_ADDRESSES: &str = "invitations.replyAddresses";
@@ -34,7 +35,7 @@ pub enum InvitationWay {
 pub struct CalendarSettings {
     /// What its appointments remind you of. For a birthday calendar you never set
     /// this for, what it does by itself.
-    pub default_reminders: Vec<DefaultReminder>,
+    pub default_reminders: Vec<PlacedReminder>,
     /// The id of the signature a new appointment starts with. That signature may be
     /// deleted meanwhile: then it starts with none.
     pub signature: Option<String>,
@@ -44,12 +45,12 @@ pub struct CalendarSettings {
     pub invitation_way: Option<InvitationWay>,
 }
 
-/// One of them set anew. The names are those of [`CalendarSettings`].
+/// One of them set anew, beside what it reminds you of: that may have to be asked about.
+/// The names are those of [`CalendarSettings`].
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "set", content = "to", rename_all = "snake_case")]
 pub enum CalendarSetting {
-    DefaultReminders(Vec<DefaultReminder>),
     Signature(Option<String>),
     ReplyTo(Option<String>),
     InvitationWay(InvitationWay),
@@ -91,7 +92,6 @@ impl CalendarSettings {
 
     fn with(mut self, change: &CalendarSetting) -> Self {
         match change.clone() {
-            CalendarSetting::DefaultReminders(to) => self.default_reminders = to,
             CalendarSetting::Signature(to) => self.signature = said(to.as_deref()),
             CalendarSetting::ReplyTo(to) => self.reply_to = said(to.as_deref()),
             CalendarSetting::InvitationWay(to) => self.invitation_way = Some(to),
@@ -100,10 +100,28 @@ impl CalendarSettings {
     }
 }
 
-/// What to store for `change`, with its key; `None` where it is set so already.
+/// What to store for what a calendar reminds you of, with its key; `None` where it is set
+/// so already.
 ///
 /// "None" is stored as an empty text and not deleted: a key that is gone says that
 /// nobody was asked, and then a birthday calendar reminds you again.
+pub fn default_reminders_write(
+    stored: &Stored,
+    calendar_id: &str,
+    to: &[PlacedReminder],
+) -> Option<(String, String)> {
+    if CalendarSettings::read(stored, calendar_id).default_reminders == to {
+        return None;
+    }
+    let text = match to {
+        [] => String::new(),
+        _ => serde_json::to_string(to).expect("reminders are JSON"),
+    };
+    Some((default_reminders_key(calendar_id), text))
+}
+
+/// What to store for `change`, with its key; `None` where it is set so already. Nothing is
+/// an empty text here as well.
 pub fn calendar_write(
     stored: &Stored,
     calendar_id: &str,
@@ -116,13 +134,6 @@ pub fn calendar_write(
     }
     let key = |name: &str| format!("calendar.{calendar_id}.{name}");
     Some(match change {
-        CalendarSetting::DefaultReminders(to) if to.is_empty() => {
-            (default_reminders_key(calendar_id), String::new())
-        }
-        CalendarSetting::DefaultReminders(to) => (
-            default_reminders_key(calendar_id),
-            serde_json::to_string(to).expect("reminders are JSON"),
-        ),
         CalendarSetting::Signature(_) => (key("signature"), then.signature.unwrap_or_default()),
         CalendarSetting::ReplyTo(_) => (key("replyTo"), then.reply_to.unwrap_or_default()),
         CalendarSetting::InvitationWay(to) => {
