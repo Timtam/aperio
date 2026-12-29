@@ -376,7 +376,7 @@ impl DayStarts<'_> {
             Err(err) => return decided(Outcome::failed(&err), Vec::new()),
         };
         // One that is there already goes nowhere.
-        along.retain(|below| self.put(below, to).0 != *below);
+        along.retain(|below| self.there(below, to).0 != *below);
         let others = along.len();
         let (own, day) = self.moved(&task, to).await;
         let own = match own {
@@ -413,7 +413,7 @@ impl DayStarts<'_> {
 
     /// Put one task there because you said so, and on which day that is.
     async fn moved(&self, task: &Task, to: CarryTo) -> (cal_core::Result<Task>, Option<NaiveDate>) {
-        let (put, day) = self.put(task, to);
+        let (put, day) = self.there(task, to);
         let saved = match put == *task {
             true => Ok(put),
             false => self.save(put, task.clone(), SavedBy::You).await,
@@ -422,7 +422,7 @@ impl DayStarts<'_> {
     }
 
     /// The task as it stands there, and on which day that is.
-    fn put(&self, task: &Task, to: CarryTo) -> (Task, Option<NaiveDate>) {
+    fn there(&self, task: &Task, to: CarryTo) -> (Task, Option<NaiveDate>) {
         let writes = &self.tasks.writes;
         let can = writes
             .operations
