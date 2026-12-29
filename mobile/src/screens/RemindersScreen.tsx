@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 
-import { readErrorMessage, reminderTapData, reminderTapOf } from '@aperio/shared';
+import { readErrorMessage, reminderTapData, reminderTapOf, say } from '@aperio/shared';
 
 import { getEventById, listCalendars } from '../api/calendar';
 import { upcomingReminders, UpcomingReminder } from '../api/reminders';
@@ -147,9 +147,7 @@ export default function RemindersScreen({
               <Text style={styles.rowWhen}>
                 {`${r.item_kind === 'event' ? t('dialogs.reminders.kindEvent') : t('dialogs.reminders.kindTask')} · ${whenLabel(r.trigger_at)}`}
               </Text>
-              {r.body !== '' && r.body !== r.title && (
-                <Text style={styles.rowBody}>{r.body}</Text>
-              )}
+              <Text style={styles.rowBody}>{say(r.body, t, i18n.language)}</Text>
             </Pressable>
           ))}
         </View>

@@ -21,7 +21,6 @@ import {
   type RecurringEventLike,
 } from './recurrence';
 import { describeRecurrence, recurrenceSummaryText } from './recurrenceSummary';
-import { reminderPhrase } from './reminderPhrase';
 import { say } from './say';
 import { isImportantPriority, statusI18nKey, type PriorityScale } from './taskStatus';
 import type {
@@ -659,7 +658,9 @@ function remindersText(
 ): string {
   if (reminders.length === 0) return t('pendingChanges.value.none');
   return joinNames(
-    reminders.map(({ kind }) => reminderPhrase(kind, { ...whose, t, language })),
+    reminders.map(({ kind }) =>
+      say(coreRule('reminder_phrase', kind, whose.mode, whose.allDay), t, language),
+    ),
     t,
   );
 }

@@ -1,4 +1,4 @@
-import { allDayReminderDays, DAY_START_TAP_DATA, reminderTapData } from '@aperio/shared';
+import { DAY_START_TAP_DATA, reminderTapData, say } from '@aperio/shared';
 import * as Notifications from 'expo-notifications';
 import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
@@ -16,29 +16,6 @@ import { withFollowUp } from '../state/followUpRun';
 import { whenStartupSettled } from '../state/startupGate';
 import { ringAppStartReminders } from './appStart';
 import { upcomingDayStartNotifications } from './dayStartSchedule';
-
-/** The notification body for a trigger. An all-day event reads as "Ganztägig"
- *  (single day) or "Ganztägig · 24. Juni bis 26. Juni" (multi-day) — spelled-out,
- *  localized — instead of the bare "00:00" a midnight start would format to.
- *  Timed events and tasks keep the Rust-built body (the time). */
-function notificationBody(r: UpcomingReminder): string {
-  if (r.item_kind !== 'event' || !r.all_day) return r.body;
-  const days = allDayReminderDays(r.start, r.end);
-  if (days <= 1) return i18n.t('dialogs.reminders.allDay');
-  // `end` is exclusive (the next midnight), so step back one day for the
-  // inclusive last day the user sees: a day of the calendar, not 24 hours, for
-  // the day the clocks go forward has 23.
-  const lastDay = new Date(r.end);
-  lastDay.setDate(lastDay.getDate() - 1);
-  const fmt = new Intl.DateTimeFormat(i18n.language, {
-    day: 'numeric',
-    month: 'long',
-  });
-  return i18n.t('dialogs.reminders.allDayRange', {
-    from: fmt.format(new Date(r.start)),
-    to: fmt.format(lastDay),
-  });
-}
 
 // Mobile reminder delivery. The desktop fires reminders from a live tokio
 // worker that sleeps until the next trigger; iOS suspends background JS, so
@@ -276,7 +253,7 @@ async function rescheduleOnce(): Promise<void> {
       await Notifications.scheduleNotificationAsync({
         content: {
           title: r.title,
-          body: notificationBody(r),
+          body: say(r.body, i18n.t, i18n.language),
           sound,
           // What a tap opens: the item, for an occurrence that occurrence
           // (`ReminderTapRouter`). Written and read by `shared/reminderTap`.
@@ -390,7 +367,7 @@ async function fireAppStartRemindersOnce(): Promise<void> {
         await Notifications.scheduleNotificationAsync({
           content: {
             title: r.title,
-            body: notificationBody(r),
+            body: say(r.body, i18n.t, i18n.language),
             sound,
             data: reminderTapData(r),
           },

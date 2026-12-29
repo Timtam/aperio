@@ -1,12 +1,13 @@
 //! What a frontend says to the reader, as the core hands it over: keys of the
 //! locale files (`locales/<language>/translation.json`) and what fills their
 //! slots. The core knows no language; each frontend looks the keys up in its
-//! own (`say` in `shared/say.ts`).
+//! own (`say` in `shared/say.ts`, [`Texts::say`] for one written in Rust).
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// Sentences, one after the other. A frontend puts a space between them, and a
 /// full stop where the one before ends without a mark.
@@ -43,6 +44,10 @@ pub enum Slot {
     Message(Message),
     /// The days these instants are on here, written out and joined as a list.
     Days { days: Vec<DateTime<Utc>> },
+    /// A day of a year nobody has to be told: "24 June".
+    Day { day: NaiveDate },
+    /// The day and the time of an instant here.
+    Moment { moment: DateTime<Utc> },
 }
 
 /// The sentence `key`, its slots still empty.
@@ -110,6 +115,18 @@ impl From<Vec<DateTime<Utc>>> for Slot {
     }
 }
 
+impl From<NaiveDate> for Slot {
+    fn from(day: NaiveDate) -> Self {
+        Self::Day { day }
+    }
+}
+
+impl From<DateTime<Utc>> for Slot {
+    fn from(moment: DateTime<Utc>) -> Self {
+        Self::Moment { moment }
+    }
+}
+
 impl From<Sentence> for Slot {
     fn from(sentence: Sentence) -> Self {
         Self::Message(sentence.into())
@@ -122,33 +139,36 @@ impl From<Message> for Slot {
     }
 }
 
-/// What a reader hears, for tests: a frontend's own way of saying a message.
-#[cfg(any(test, feature = "test-support"))]
-pub mod spoken {
-    use serde_json::Value;
+/// The texts of one language (`locales/<language>/translation.json`), for a frontend
+/// written in Rust. What TypeScript leaves to `Intl` stands in them under `dates`.
+#[derive(Default)]
+pub struct Texts(Value);
 
-    use super::*;
-
-    fn texts(language: &str) -> Value {
-        let path = format!(
-            "{}/../../locales/{language}/translation.json",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+impl Texts {
+    /// `file`: what the file of the language holds.
+    pub fn read(file: &str) -> serde_json::Result<Self> {
+        serde_json::from_str(file).map(Self)
     }
 
-    /// `message` in `language`. Every key it names has to be there, and has to
-    /// have exactly the slots it fills.
-    pub fn say(language: &str, message: &Message) -> String {
-        say_with(&texts(language), message)
+    /// The text of `key`, or the key itself where there is none.
+    pub fn text<'a>(&'a self, key: &'a str) -> &'a str {
+        self.find(key).unwrap_or(key)
     }
 
-    fn say_with(texts: &Value, message: &Message) -> String {
+    /// `message` in words, its instants on the clock of `device`: a space between its
+    /// sentences, and a full stop where one ends without a mark and another follows.
+    pub fn say<Tz: TimeZone>(&self, message: &Message, device: &Tz) -> String {
         let mut said = String::new();
         for sentence in &message.0 {
             let next = match sentence {
                 Sentence::Words { words } => words.clone(),
-                Sentence::Key { key, slots } => filled(texts, key, slots),
+                Sentence::Key { key, slots } => {
+                    let form = form_of(key, slots);
+                    let filled = |(slot, value): (&'_ String, &Slot)| {
+                        (slot.clone(), self.in_words(value, device))
+                    };
+                    fill(self.text(&form), slots.iter().map(filled))
+                }
             };
             if !said.is_empty() {
                 said += if said.ends_with(['.', '!', '?', '…']) {
@@ -162,37 +182,130 @@ pub mod spoken {
         said
     }
 
-    fn filled(texts: &Value, key: &str, slots: &BTreeMap<String, Slot>) -> String {
-        let form = match slots.get("count") {
-            Some(Slot::Count(1)) => "_one",
-            Some(_) => "_other",
-            None => "",
-        };
-        let pointer = format!("/{}{form}", key.replace('.', "/"));
-        let mut text = texts
-            .pointer(&pointer)
-            .and_then(Value::as_str)
-            .unwrap_or_else(|| panic!("no text {key}{form}"))
-            .to_owned();
-        for (slot, value) in slots {
-            let place = format!("{{{{{slot}}}}}");
-            assert!(
-                text.contains(&place) || slot == "count",
-                "{key} has no {slot}: {text}"
-            );
-            let value = match value {
-                Slot::Text(text) => text.clone(),
-                Slot::Count(count) => count.to_string(),
-                Slot::Message(message) => say_with(texts, message),
-                Slot::Days { days } => {
-                    let days = days.iter().map(|day| day.format("%Y-%m-%d").to_string());
-                    days.collect::<Vec<_>>().join(", ")
-                }
-            };
-            text = text.replace(&place, &value);
+    fn find(&self, key: &str) -> Option<&str> {
+        let pointer = format!("/{}", key.replace('.', "/"));
+        self.0.pointer(&pointer).and_then(Value::as_str)
+    }
+
+    fn in_words<Tz: TimeZone>(&self, slot: &Slot, device: &Tz) -> String {
+        let here = |at: &DateTime<Utc>| at.with_timezone(device).naive_local();
+        match slot {
+            Slot::Text(text) => text.clone(),
+            Slot::Count(count) => count.to_string(),
+            Slot::Message(message) => self.say(message, device),
+            Slot::Days { days } => {
+                self.listed(days.iter().map(|day| self.long_day(here(day).date())))
+            }
+            Slot::Day { day } => self.day("dates.dayMonth", *day),
+            Slot::Moment { moment } => {
+                let moment = here(moment);
+                let day = self.long_day(moment.date());
+                let time = moment.format("%H:%M").to_string();
+                fill(self.text("dates.moment"), [("day", day), ("time", time)])
+            }
         }
-        assert!(!text.contains("{{"), "{key} is not filled: {text}");
-        text
+    }
+
+    fn long_day(&self, day: NaiveDate) -> String {
+        self.day("dates.longDay", day)
+    }
+
+    fn day(&self, form: &str, day: NaiveDate) -> String {
+        let month = format!("dates.months.{}", day.month());
+        fill(
+            self.text(form),
+            [
+                ("day", day.day().to_string()),
+                ("month", self.text(&month).to_owned()),
+                ("year", day.year().to_string()),
+            ],
+        )
+    }
+
+    /// "a, b and c".
+    fn listed(&self, names: impl Iterator<Item = String>) -> String {
+        let mut names: Vec<_> = names.collect();
+        let last = names.pop().unwrap_or_default();
+        if names.is_empty() {
+            return last;
+        }
+        let rest = names.join(self.text("recurrenceSummary.list.separator"));
+        let and = self.text("recurrenceSummary.list.and");
+        fill(and, [("rest", rest), ("last", last)])
+    }
+}
+
+/// The key of the text for one or for many, where the sentence counts.
+fn form_of(key: &str, slots: &BTreeMap<String, Slot>) -> String {
+    match slots.get("count") {
+        Some(Slot::Count(1)) => format!("{key}_one"),
+        Some(_) => format!("{key}_other"),
+        None => key.to_owned(),
+    }
+}
+
+/// `text` with its slots filled. What fills one is not looked at again: a title may
+/// have braces of its own.
+fn fill<K: Into<String>>(text: &str, slots: impl IntoIterator<Item = (K, String)>) -> String {
+    let slots: BTreeMap<String, _> = slots.into_iter().map(|(k, v)| (k.into(), v)).collect();
+    let mut filled = String::new();
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once("{{") {
+        let Some((slot, next)) = after.split_once("}}") else {
+            break;
+        };
+        filled += before;
+        filled += slots.get(slot).map_or("", String::as_str);
+        rest = next;
+    }
+    filled + rest
+}
+
+/// What a reader hears, for tests.
+#[cfg(any(test, feature = "test-support"))]
+pub mod spoken {
+    use super::*;
+
+    pub fn texts(language: &str) -> Texts {
+        let path = format!(
+            "{}/../../locales/{language}/translation.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        Texts::read(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    /// `message` in `language`, on the clock of Greenwich. Every key it names has to be
+    /// there, and has to have exactly the slots it fills.
+    pub fn say(language: &str, message: &Message) -> String {
+        let texts = texts(language);
+        check(&texts, message);
+        texts.say(message, &Utc)
+    }
+
+    fn check(texts: &Texts, message: &Message) {
+        for sentence in &message.0 {
+            let Sentence::Key { key, slots } = sentence else {
+                continue;
+            };
+            let key = form_of(key, slots);
+            let text = texts.find(&key).unwrap_or_else(|| panic!("no text {key}"));
+            for (slot, value) in slots {
+                assert!(
+                    text.contains(&format!("{{{{{slot}}}}}")) || slot == "count",
+                    "{key} has no {slot}: {text}"
+                );
+                if let Slot::Message(message) = value {
+                    check(texts, message);
+                }
+            }
+            let places = text
+                .split("{{")
+                .skip(1)
+                .filter_map(|at| at.split_once("}}"));
+            for (place, _) in places {
+                assert!(slots.contains_key(place), "{key} is not filled: {text}");
+            }
+        }
     }
 }
 
@@ -217,5 +330,71 @@ mod tests {
         ]);
         assert_eq!(serde_json::to_value(&message).unwrap(), json);
         assert_eq!(serde_json::from_value::<Message>(json).unwrap(), message);
+    }
+
+    #[test]
+    fn a_message_is_said_as_the_language_writes_it() {
+        let instant = |at: &str| at.parse::<DateTime<Utc>>().unwrap();
+        let days = |days: &[&str]| -> Vec<_> { days.iter().map(|day| instant(day)).collect() };
+        // Eastwards the day has changed already.
+        let east = chrono::FixedOffset::east_opt(2 * 3600).unwrap();
+        let said = |language: &str, slot: Slot| {
+            let texts = Texts::read(&format!(
+                r#"{{ "at": "- {{{{it}}}}", "dates": {}, "recurrenceSummary": {} }}"#,
+                spoken::texts(language).0["dates"],
+                spoken::texts(language).0["recurrenceSummary"],
+            ));
+            texts
+                .unwrap()
+                .say(&key("at").with("it", slot).into(), &east)
+        };
+        let evening = "2026-03-14T22:30:00Z";
+        let next = "2026-10-01T08:00:00Z";
+        let last = "2027-01-02T08:00:00Z";
+        for (slot, german, english) in [
+            (Slot::from(days(&[])), "-", "-"),
+            (
+                days(&[evening]).into(),
+                "- 15. März 2026",
+                "- March 15, 2026",
+            ),
+            (
+                days(&[evening, next, last]).into(),
+                "- 15. März 2026, 1. Oktober 2026 und 2. Januar 2027",
+                "- March 15, 2026, October 1, 2026 and January 2, 2027",
+            ),
+            (
+                NaiveDate::from_ymd_opt(2026, 6, 24).unwrap().into(),
+                "- 24. Juni",
+                "- June 24",
+            ),
+            (
+                instant(evening).into(),
+                "- 15. März 2026 um 00:30",
+                "- March 15, 2026 at 00:30",
+            ),
+        ] {
+            assert_eq!(said("de", slot.clone()), german);
+            assert_eq!(said("en", slot), english);
+        }
+    }
+
+    #[test]
+    fn what_fills_a_slot_is_left_as_it_is() {
+        let texts = Texts::read(
+            r#"{ "gone": "{{title}} is gone", "one": { "left_one": "{{count}} is left" } }"#,
+        )
+        .unwrap();
+        let said = |message: Message| texts.say(&message, &Utc);
+        let title = "{{title}} of {{count}}";
+        assert_eq!(
+            said(
+                Message::from(key("gone").with("title", title))
+                    .then(key("one.left").with("count", 1))
+            ),
+            "{{title}} of {{count}} is gone. 1 is left"
+        );
+        // Better the name of a text than nothing at all.
+        assert_eq!(said(key("no.such").into()), "no.such");
     }
 }

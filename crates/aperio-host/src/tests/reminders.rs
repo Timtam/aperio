@@ -1,9 +1,10 @@
 use std::collections::BTreeSet;
 
 use cal_core::live_activity::LiveTriggerKey;
+use cal_core::ItemKind;
 use cal_core::SoundConfig;
 use chrono::{DateTime, Duration, Local, TimeZone, Timelike, Utc};
-use host_core::reminders::{ItemKind, Trigger};
+use host_core::reminders::Trigger;
 
 use super::*;
 use crate::calls::reminders::{planned, ringing};
@@ -23,7 +24,7 @@ fn trigger(calendar: &str, fire: DateTime<Utc>, start: DateTime<Utc>) -> Trigger
         item_kind: ItemKind::Event,
         container_id: calendar.into(),
         title: "Standup".into(),
-        body: String::new(),
+        body: Default::default(),
         trigger_at: fire,
         relevant_until: start + Duration::minutes(15),
         start,

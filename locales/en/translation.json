@@ -172,6 +172,25 @@
     "changedOnServer": "This was changed on the server in the meantime. Aperio changed nothing. Look at the current version, then try again.",
     "accessNotGranted": "Aperio has no access to this device's calendars and reminders. Allow it for Aperio in the Settings app."
   },
+  "dates": {
+    "dayMonth": "{{month}} {{day}}",
+    "longDay": "{{month}} {{day}}, {{year}}",
+    "moment": "{{day}} at {{time}}",
+    "months": {
+      "1": "January",
+      "2": "February",
+      "3": "March",
+      "4": "April",
+      "5": "May",
+      "6": "June",
+      "7": "July",
+      "8": "August",
+      "9": "September",
+      "10": "October",
+      "11": "November",
+      "12": "December"
+    }
+  },
   "descriptionLinks": {
     "label": "Links in this description",
     "open": "Open link: {{url}}",
@@ -3214,7 +3233,7 @@
       "openHint": "Opens the linked item",
       "allDay": "All day",
       "allDayRange": "All day · {{from}} to {{to}}",
-      "dayMonth": "{{month}} {{day}}",
+      "at": "{{when}}",
       "tapWaits": "The reminder opens once the open dialog is closed.",
       "tapWaitsField": "The reminder opens once you leave the text field.",
       "tapNotFound": "This reminder's appointment or task was not found. It may have been deleted."

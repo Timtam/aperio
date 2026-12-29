@@ -1038,11 +1038,9 @@ export const quitApp = () => invoke<void>('quit_app');
 export const requestWindowMinimize = () =>
   invoke<void>('request_window_minimize');
 
-/** Push localized labels onto the tray menu items. The frontend calls this
- *  once i18n is ready and on every language change so the tray menu follows
- *  the app language. No-op on platforms without a tray. */
-export const setTrayLabels = (show: string, quit: string) =>
-  invoke<void>('set_tray_labels', { show, quit });
+/** Tell the Rust side the language of the window: the menu of the tray and the text of a
+ *  reminder, which rings with the window closed, are its own to say. */
+export const setLanguage = (language: string) => invoke<void>('set_language', { language });
 
 // ── Custom notification sounds (§14.4) ────────────────────────────────────
 
@@ -1090,16 +1088,6 @@ export const invalidateReminders = () =>
  */
 export const setReminderHiddenCalendars = (hiddenCalendarIds: string[]) =>
   invoke<void>('set_reminder_hidden_calendars', { hiddenCalendarIds });
-
-/** Push the notification wording to the reminder scheduler. The host fires
- *  reminders from Rust, with the window closed if need be, and has no i18n —
- *  so the words come from here, like the tray's labels. */
-export const setReminderLabels = (labels: {
-  allDay: string;
-  allDayRange: string;
-  dayMonth: string;
-  months: string[];
-}) => invoke<void>('set_reminder_labels', labels);
 
 // ── Native context menu ──────────────────────────────────────────────────
 

@@ -43,9 +43,8 @@ pub const MAIN_WINDOW: &str = "main";
 /// Settings gate.
 pub struct TrayHandles {
     pub available: bool,
-    /// The menu-item handles, kept so the frontend can push localized labels
-    /// onto them (via [`set_tray_labels`]) once i18n is up and on every
-    /// language change. `None` when no tray was built. muda menu items are
+    /// The menu-item handles, kept so that [`label`] can name them once the
+    /// window has said its language, and on every change of it. `None` when no tray was built. muda menu items are
     /// shared handles, so re-labelling these updates the live menu.
     show: Mutex<Option<MenuItem<Wry>>>,
     quit: Mutex<Option<MenuItem<Wry>>>,
@@ -79,10 +78,8 @@ pub fn build(app: &AppHandle) -> TrayHandles {
 }
 
 fn try_build(app: &AppHandle) -> tauri::Result<(TrayIcon<Wry>, MenuItem<Wry>, MenuItem<Wry>)> {
-    // Placeholder labels in the app's fallback language. The frontend pushes
-    // the localized labels via `set_tray_labels` as soon as i18n is ready
-    // (and again on every language change), so these are only visible in the
-    // brief window before the UI mounts.
+    // Placeholder labels in the app's fallback language, until the window has
+    // named its own (`words::set_language`).
     let show = MenuItem::with_id(app, "tray-show", "Show Aperio", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "tray-quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &quit])?;
@@ -163,16 +160,13 @@ pub fn tray_available(tray: State<'_, TrayHandles>) -> bool {
     tray.available
 }
 
-/// Push localized labels onto the tray menu items. The frontend calls this
-/// once i18n is ready and again whenever the language changes, so the tray
-/// menu follows the app language instead of the hard-coded placeholders.
+/// Name the entries of the tray's menu in the language of the app.
 ///
 /// Native menu mutation must happen on the main (UI) thread; Tauri commands
 /// run off it, so we hop via `run_on_main_thread`. No-op when there's no
 /// tray (the handles are `None`).
-#[tauri::command]
-pub fn set_tray_labels(app: AppHandle, show: String, quit: String) {
-    let target = app.clone();
+pub fn label(app: &AppHandle, show: &str, quit: &str) {
+    let (target, show, quit) = (app.clone(), show.to_owned(), quit.to_owned());
     let _ = app.run_on_main_thread(move || {
         let tray = target.state::<TrayHandles>();
         relabel(&tray.show, &show);

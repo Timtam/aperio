@@ -12,6 +12,7 @@ import {
   atStartLabelKey,
   clockOfText,
   clockText,
+  coreRule,
   DEFAULT_ALL_DAY_CLOCK,
   DEFAULT_MINUTES_BEFORE,
   minutesBeforeOfAllDay,
@@ -19,7 +20,7 @@ import {
   reminderKindFor,
   reminderKindOption,
   relativeAmount,
-  reminderPhrase,
+  say,
   splitRelativeMinutes,
   type AllDayKindOption,
   type AllDayReminder,
@@ -180,12 +181,11 @@ export function RemindersEditor({
         <ReadOnlyField
           key={`fixed-${i}`}
           label={t('reminders.fromCalendarLabel', { n: i + 1 })}
-          value={reminderPhrase(reminder.kind, {
-            mode,
-            allDay: allDayRows,
-            t,
-            language: i18n.language,
-          })}
+          value={say(
+              coreRule('reminder_phrase', reminder.kind, mode, allDayRows),
+              t,
+              i18n.language,
+            )}
         />
       ))}
       {lockedNote != null ? (
