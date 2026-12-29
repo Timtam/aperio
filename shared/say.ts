@@ -6,6 +6,8 @@ import { formatLongDay } from './intlNames';
 import { joinNames } from './listWords';
 import { localDateKey } from './dateKey';
 
+export type { Message };
+
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
 /**

@@ -15,11 +15,6 @@ export type InvitationCalls = {
  */
 invitation_mail_plan: CallShape<{ mail: InvitationToSend, }, Array<MailPlan>>, 
 /**
- * The changed occurrences of a series as a send reads them. A delete or a
- * cut reads them before it, for `gone`.
- */
-invitation_series_rows: CallShape<{ event: CalendarEvent, }, Array<CalendarEvent>>, 
-/**
  * Write the file of every mail, each into a new folder below `dir`, with
  * the answers to go to `reply_to`. The series' guests come first, then one
  * mail per changed occurrence to those who are guests of it alone.

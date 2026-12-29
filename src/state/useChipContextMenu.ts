@@ -4,10 +4,8 @@ import { useTranslation } from 'react-i18next';
 import {
   calendarWeekName,
   calendarWeekOf,
-  deletedOrWaiting,
   detectConference,
   eventWriteErrorMessage,
-  invitationLocked,
   isRecurringProjection,
   localDateKey,
   parseDefaultDate,
@@ -30,7 +28,6 @@ import {
   updateEvent as apiUpdateEvent,
   type ContextMenuItemRequest,
 } from '../api/client';
-import { deleteEventByUser } from './eventDeletion';
 import type {
   CalendarEvent,
   Task,
@@ -48,7 +45,6 @@ import {
 import { duplicateTaskAndSay } from '../components/duplicateActions';
 import { useCalendarStore } from './calendarStoreContext';
 import { useDialogState } from './dialogStateContext';
-import { meetingToo } from './meetingToo';
 import { surfaceTaskNow } from './moveActions';
 import { useTaskCascadeEnabled } from './taskCascadeContext';
 import { useTaskPriorityAction } from './useTaskPriority';
@@ -390,7 +386,6 @@ export function useChipContextMenu(
       invalidateData,
       colorLabels,
       calById,
-      calendars,
       requestDelete,
     ],
   );

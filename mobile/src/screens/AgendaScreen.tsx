@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { askAndRemoveEvent, readErrorMessage, sendsByFile } from '@aperio/shared';
+import { readErrorMessage, sendsByFile } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,

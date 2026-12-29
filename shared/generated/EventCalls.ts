@@ -14,17 +14,19 @@ import type { EventLocalReminders } from "./EventLocalReminders";
 import type { EventMeeting } from "./EventMeeting";
 import type { EventMeetingInspection } from "./EventMeetingInspection";
 import type { EventRef } from "./EventRef";
+import type { EventRemoval } from "./EventRemoval";
+import type { EventRemoved } from "./EventRemoved";
 import type { FileImport } from "./FileImport";
 import type { FreeBusy } from "./FreeBusy";
 import type { GroupedEvent } from "./GroupedEvent";
 import type { ImportFormat } from "./ImportFormat";
 import type { KeptSeries } from "./KeptSeries";
 import type { MeetingEvent } from "./MeetingEvent";
-import type { MeetingToo } from "./MeetingToo";
 import type { Reminder } from "./Reminder";
 import type { SeriesRows } from "./SeriesRows";
 import type { SeriesSplit } from "./SeriesSplit";
 import type { SeriesSplitOutcome } from "./SeriesSplitOutcome";
+import type { Step } from "./Step";
 import type { SuggestionDecline } from "./SuggestionDecline";
 import type { WholeSeries } from "./WholeSeries";
 
@@ -73,16 +75,11 @@ get_event_by_id: CallShape<{ id: string, calendar_id?: string | null, }, Calenda
  */
 update_event: CallShape<{ event: CalendarEvent, previous_calendar_id?: string | null, before?: CalendarEvent | null, changed_occurrences?: Array<CalendarEvent> | null, kept?: KeptSeries | null, }, CalendarEvent>, 
 /**
- * Delete an event, of this device where no calendar is named.
- * `send_cancellations` tells its guests, `with_meeting` deletes its meeting
- * too; neither where it is left out. The event as it is shown where the
- * deletion waits for its provider.
+ * Delete an event as the user does it: what comes back is the next question,
+ * or what became of it. Nothing is written before the last answer; start it
+ * anew with one answer more each time.
  */
-delete_event: CallShape<{ id: string, calendar_id?: string | null, send_cancellations?: boolean | null, with_meeting?: boolean | null, }, CalendarEvent | null>, 
-/**
- * Take one occurrence out of a series. The rest as for `delete_event`.
- */
-add_event_exdate: CallShape<{ id: string, occurrence: string, calendar_id: string, send_cancellations?: boolean | null, with_meeting?: boolean | null, }, CalendarEvent | null>, 
+remove_event: CallShape<{ removal: EventRemoval, }, Step<EventRemoved>>, 
 /**
  * One occurrence of a series becomes an event of its own.
  * `original_left_in` says where its slot is still in the series.
@@ -126,10 +123,6 @@ inspect_event_meeting: CallShape<{ request: MeetingEvent, }, EventMeetingInspect
  * be deleted here.
  */
 adopt_meeting: CallShape<{ request: AdoptMeetingRequest, }, EventMeeting>, 
-/**
- * What to ask about the meeting before its event is deleted.
- */
-meeting_before_deletion: CallShape<{ request: MeetingEvent, }, MeetingToo | null>, 
 /**
  * Say that these events mean the same appointment. `event_group_conflict`
  * where two of them are grouped with others already.

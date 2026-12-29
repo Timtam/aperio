@@ -26,7 +26,7 @@ import type { ZoneFormKind } from './generated/ZoneFormKind';
 import type { ZoneSaveRefusal } from './generated/ZoneSaveRefusal';
 import type { ZoneWait } from './generated/ZoneWait';
 import type { ClockChangeRefusal } from './seriesClock';
-import type { Question } from './saveAnyway';
+import type { SaveQuestion } from './saveAnyway';
 import { clockFieldGaps, zoneCityName, type ZoneSentence } from './zoneFormText';
 import { daysOn, keepRefusedWhy, refusalText, unreadableZoneEntry } from './zoneQuestion';
 
@@ -557,7 +557,7 @@ export function keepRuleZoneQuestion(
   ruleZone: string | null,
   t: Translate,
   refusal: ZoneSaveRefusal | null = null,
-): Question & { cancel: string } {
+): SaveQuestion & { cancel: string } {
   const key = (name: string) => `dialogs.event.zone.keepRuleZone.${name}`;
   const why =
     refusal?.reason === 'not_storable' && refusal.edge === 'start'

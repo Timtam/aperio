@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Calendar, CalendarEvent } from '../../api/types';
 import { anEvent } from '../../testing/pendingChanges';
 import { asks, removed } from '../../testing/removals';
-import { waitingHost } from '../../testing/waiting';
 
 /** An event deleted in a view, or dragged while its provider cannot be reached: the view
  *  says what became of it. */
@@ -110,10 +109,6 @@ beforeEach(() => {
   h.dialogs.invalidateData.mockReset();
   h.invoke.mockReset().mockImplementation((command: string, args?: Record<string, unknown>) => {
     if (command === 'remove_event') return Promise.resolve(h.steps.shift());
-    if (command === 'waiting_words') {
-      const taken = args as Parameters<typeof waitingHost.waiting_words>[0];
-      return Promise.resolve(waitingHost.waiting_words(taken));
-    }
     if (command === 'update_event') {
       return Promise.resolve({ ...(args?.event as CalendarEvent), pending: 'not_sent' });
     }
@@ -150,7 +145,6 @@ describe('deleting an event', () => {
 describe('an event dragged while its provider cannot be reached', () => {
   const dropOn = async (target: Element | undefined | null) => {
     if (!target) throw new Error('nowhere to drop');
-    h.changes = [aChange({ kind: 'edit_event' })];
     const payload = JSON.stringify(EVENT);
     const dataTransfer = {
       getData: (type: string) => (type === 'application/aperio-event' ? payload : ''),

@@ -27,7 +27,6 @@ const { invokeMock, invalidateData, announced, menuPick, writeFails, waits, seri
   const invokeMock = vi.fn((command: string, args?: unknown) => {
     if (command === 'show_context_menu') return Promise.resolve(menuPick.current);
     if (command === 'event_groups_for_events') return Promise.resolve([]);
-    if (command === 'waiting_words') return Promise.resolve([{ words: 'Wartet.' }]);
     if (['set_event_color', 'update_event', 'delete_task'].includes(command)) {
       if (writeFails.current) return Promise.reject(writeFails.current);
       if (waits.current) {

@@ -37,6 +37,8 @@ import type { EventLocalReminders } from "./EventLocalReminders";
 import type { EventMeeting } from "./EventMeeting";
 import type { EventMeetingInspection } from "./EventMeetingInspection";
 import type { EventRef } from "./EventRef";
+import type { EventRemoval } from "./EventRemoval";
+import type { EventRemoved } from "./EventRemoved";
 import type { FamilyMove } from "./FamilyMove";
 import type { FamilyThere } from "./FamilyThere";
 import type { FeedbackDraft } from "./FeedbackDraft";
@@ -59,8 +61,8 @@ import type { KeptSeries } from "./KeptSeries";
 import type { LiveActivityAnswer } from "./LiveActivityAnswer";
 import type { MailPlan } from "./MailPlan";
 import type { MeetingEvent } from "./MeetingEvent";
-import type { MeetingToo } from "./MeetingToo";
 import type { MemberRight } from "./MemberRight";
+import type { Message } from "./Message";
 import type { NewAccount } from "./NewAccount";
 import type { NewContact } from "./NewContact";
 import type { NewTask } from "./NewTask";
@@ -78,6 +80,7 @@ import type { ReplyOutcome } from "./ReplyOutcome";
 import type { ResolutionChoice } from "./ResolutionChoice";
 import type { Rewritten } from "./Rewritten";
 import type { SavedBy } from "./SavedBy";
+import type { SavedItem } from "./SavedItem";
 import type { SearchFilters } from "./SearchFilters";
 import type { SearchResults } from "./SearchResults";
 import type { Section } from "./Section";
@@ -87,6 +90,7 @@ import type { SeriesSplitOutcome } from "./SeriesSplitOutcome";
 import type { SignInPage } from "./SignInPage";
 import type { StatusChange } from "./StatusChange";
 import type { StatusChanged } from "./StatusChanged";
+import type { Step } from "./Step";
 import type { SubtaskCreated } from "./SubtaskCreated";
 import type { SubtaskToCreate } from "./SubtaskToCreate";
 import type { SuggestionDecline } from "./SuggestionDecline";
@@ -291,16 +295,11 @@ get_event_by_id: CallShape<{ id: string, calendar_id?: string | null, }, Calenda
  */
 update_event: CallShape<{ event: CalendarEvent, previous_calendar_id?: string | null, before?: CalendarEvent | null, changed_occurrences?: Array<CalendarEvent> | null, kept?: KeptSeries | null, }, CalendarEvent>, 
 /**
- * Delete an event, of this device where no calendar is named.
- * `send_cancellations` tells its guests, `with_meeting` deletes its meeting
- * too; neither where it is left out. The event as it is shown where the
- * deletion waits for its provider.
+ * Delete an event as the user does it: what comes back is the next question,
+ * or what became of it. Nothing is written before the last answer; start it
+ * anew with one answer more each time.
  */
-delete_event: CallShape<{ id: string, calendar_id?: string | null, send_cancellations?: boolean | null, with_meeting?: boolean | null, }, CalendarEvent | null>, 
-/**
- * Take one occurrence out of a series. The rest as for `delete_event`.
- */
-add_event_exdate: CallShape<{ id: string, occurrence: string, calendar_id: string, send_cancellations?: boolean | null, with_meeting?: boolean | null, }, CalendarEvent | null>, 
+remove_event: CallShape<{ removal: EventRemoval, }, Step<EventRemoved>>, 
 /**
  * One occurrence of a series becomes an event of its own.
  * `original_left_in` says where its slot is still in the series.
@@ -344,10 +343,6 @@ inspect_event_meeting: CallShape<{ request: MeetingEvent, }, EventMeetingInspect
  * be deleted here.
  */
 adopt_meeting: CallShape<{ request: AdoptMeetingRequest, }, EventMeeting>, 
-/**
- * What to ask about the meeting before its event is deleted.
- */
-meeting_before_deletion: CallShape<{ request: MeetingEvent, }, MeetingToo | null>, 
 /**
  * Say that these events mean the same appointment. `event_group_conflict`
  * where two of them are grouped with others already.
@@ -398,11 +393,6 @@ read_import_content: CallShape<{ file_name: string, content: string, }, FileImpo
  * single occurrences gets a mail of their own.
  */
 invitation_mail_plan: CallShape<{ mail: InvitationToSend, }, Array<MailPlan>>, 
-/**
- * The changed occurrences of a series as a send reads them. A delete or a
- * cut reads them before it, for `gone`.
- */
-invitation_series_rows: CallShape<{ event: CalendarEvent, }, Array<CalendarEvent>>, 
 /**
  * Write the file of every mail, each into a new folder below `dir`, with
  * the answers to go to `reply_to`. The series' guests come first, then one
@@ -524,6 +514,16 @@ get_refresh_errors: CallShape<Record<symbol, never>, Array<AccountRefreshErrors>
  * you, and what is over of late.
  */
 pending_changes: CallShape<Record<symbol, never>, PendingChanges>, 
+/**
+ * What is said beside a save where some of `saved` wait: that they are kept,
+ * and until when. Nothing where every one arrived. `many`: the action was on
+ * several.
+ */
+waiting_words: CallShape<{ saved: Array<SavedItem>, many: boolean, }, Message>, 
+/**
+ * What a deletion says where its item stands still, as `shown`.
+ */
+waiting_deletion_words: CallShape<{ shown: SavedItem, }, Message>, 
 /**
  * What is left of them now.
  */

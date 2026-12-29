@@ -53,9 +53,6 @@ const { invokeMock, onFile, invalidateData, announced } = vi.hoisted(() => {
       const { event } = payload as { event: unknown };
       return Promise.resolve({ series: event, rows: [] });
     }
-    if (command === 'pending_changes') {
-      return Promise.resolve({ accounts: [], changes: [] });
-    }
     return Promise.resolve([]);
   });
   return { invokeMock, onFile, invalidateData, announced };
@@ -272,7 +269,7 @@ describe('MoveCopyDialog → a series into a calendar that creates it in steps',
     await copyTo(/Privat/);
     submit();
     await waitFor(() => expect(announced).toHaveLength(1));
-    expect(announced[0]).toMatch(/ wurde kopiert\. Auf diesem Gerät gespeichert\. /);
+    expect(announced[0]).toMatch(/ wurde kopiert\. Wartet\.$/);
   });
 
   it('says a copy that may stand on screen, focused and only closed, and reads again (210)', async () => {

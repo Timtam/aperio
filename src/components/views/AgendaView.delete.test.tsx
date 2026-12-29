@@ -3,7 +3,7 @@ import { markShownInNotice } from '@aperio/shared';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../../api/types';
-import { Facts, coreError } from '../../testing/coreErrors';
+import { Facts, coreError, phoneError } from '../../testing/coreErrors';
 import { asks, refused, removed } from '../../testing/removals';
 
 /**
@@ -211,7 +211,7 @@ describe('AgendaView → the Delete key', () => {
   });
 
   it('says a call that broke off in words, not as its token', async () => {
-    await pressDelete(coreError(Facts.refused('day-zone-unreadable', 'no-zone')));
+    await pressDelete(phoneError(Facts.refused('day-zone-unreadable', 'no-zone')));
     await waitFor(() => expect(announced).toHaveLength(1));
     expect(announced[0]).toMatch(/Zeitzone, die Aperio nicht lesen kann/);
     expect(announced[0]).not.toMatch(/day-zone-unreadable|forbidden:/);
