@@ -398,7 +398,7 @@ async fn nothing_is_decided_in_a_list_only_to_be_read() {
     f.store.cache.replace_task_lists(ACC, &[only_read]).unwrap();
     let walk = planned("walk", 24);
     f.read(&[walk.clone(), due("pay", 25)]);
-    let (begun, _) = f.begins(BOTH).await;
+    let (begun, _) = f.begins(WHOLE).await;
     // You are reminded all the same.
     assert_eq!(say("de", &begun.said), "1 Aufgabe ist heute fällig");
     let decision = ReviewDecision::Carry {
