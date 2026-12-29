@@ -266,7 +266,9 @@ Siehe DESIGN §4.2.
     - [x] 2-20: was sich bei den Konten nicht lesen lässt, und wann davor
       gewarnt wird.
     - [x] 2-21: die Aufgaben der Tage kommen mit dem Kalenderfenster.
-  - [ ] Stufe 3: Schreiben.
+  - [~] Stufe 3, Schreiben:
+    - [x] 3-1: Kalender, Listen, Adressbücher, Abschnitte, Farb-Labels,
+      Check-in-Punkte, Signaturen und Kontonamen.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.

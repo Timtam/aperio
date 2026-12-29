@@ -224,6 +224,16 @@ Der Host führt die Runden der Synchronisation und die Durchgänge über die Kon
 - `refresh_end` antwortet den Satz zum Ende eines Durchgangs und die Warnung, die noch aussteht. Wer das Ende ansagt, sagt beides in einem Atemzug: Die Ansagefläche des Desktops behält von zwei Sätzen nur den letzten.
 - Wo es weitere Einzelheiten gibt, hängt jede Oberfläche selbst an.
 
+### 3.26 Was man mit Kalendern, Listen und Abschnitten tut
+
+Anlegen, umbenennen, einfärben, verschieben, löschen: Der Host fragt, schreibt und sagt, was daraus wurde (`host_core::container_actions`), für Kalender, Aufgabenlisten, Adressbücher und Abschnitte, dazu für Farb-Labels, Check-in-Punkte, Signaturen und den Namen eines Kontos. Eine Oberfläche ruft `shared/containerActions.ts`.
+
+- Was eine Zeile anbietet, sagt `cal_core::container` (`container_offers`), auch wohin eine Liste ziehen kann (`places_for`). Das Kontextmenü am Desktop und die Bearbeiten-Seite am Handy zeigen dasselbe.
+- Vor jedem Löschen wird gefragt, und die Frage sagt, was mitgeht: die Termine einer Liste, die beim Anbieter auch ein Kalender ist, oder die Aufgaben eines Abschnitts, wo der Anbieter sie mit löscht.
+- Ein leerer Name gibt einem Kalender oder einer Liste eines Kontos den Namen beim Anbieter zurück. Alles andere braucht einen Namen.
+- Ein Abschnitt und seine Farbe sind ein Schreiben. Steht danach nur der Abschnitt, sagt das Ergebnis es, und das Formular bietet nicht an, ihn noch einmal anzulegen.
+- `shared/acting.ts` ist das Gemeinsame daran: Ein Aufruf wird zu einem Satz und dazu, ob etwas steht. Er wirft nie. Aufgaben laufen über dasselbe.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |
