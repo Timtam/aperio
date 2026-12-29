@@ -73,7 +73,8 @@ export async function askAndRemoveEvent(
     if (step == null) return null;
     if (step.step === 'refused') return { removed: false, said: say(step.why, t, language) };
     const { to_send: offer, series_id: series } = step;
-    if (series != null) noteSavedEvent({ ...event, id: removal.event_id }, { ...event, id: series });
+    const { event_id: id, calendar_id } = removal;
+    if (series != null) noteSavedEvent({ id, calendar_id }, { id: series, calendar_id });
     if (offer) setTimeout(() => listeners.forEach((listener) => listener(offer)), 0);
     return { removed: true, said: say(step.said, t, language) };
   } catch (err) {

@@ -230,19 +230,11 @@ describe('DayStartReviewDialog → a write that failed', () => {
   });
 
   it('says how many of a batch are only on this device yet', async () => {
-    const waiting = (id: string) => ({ item_id: id, list_id: 'L1', account_id: 'a', state: 'waiting' });
-    invokeMock.mockImplementation((cmd: string, args: { task: Task }) => {
-      if (cmd === 'pending_changes') {
-        return Promise.resolve({
-          accounts: [{ account_id: 'a', paused: false, hold: null, next_at_ms: null }],
-          changes: [waiting('t1'), waiting('t2')],
-        });
-      }
-      if (cmd === 'list_accounts') return Promise.resolve([{ id: 'a', display_name: 'Google' }]);
-      return Promise.resolve(
+    invokeMock.mockImplementation((_cmd: string, args: { task: Task }) =>
+      Promise.resolve(
         args.task.list_id === 'L1' ? { ...args.task, pending: 'not_sent' } : args.task,
-      );
-    });
+      ),
+    );
     await open([
       slipped('t1', 'Einkaufen'),
       slipped('t2', 'Putzen'),
@@ -250,10 +242,7 @@ describe('DayStartReviewDialog → a write that failed', () => {
     ]);
     fireEvent.click(await screen.findByRole('button', { name: 'Alle auf heute' }));
     await waitFor(() =>
-      expect(announce).toHaveBeenCalledWith(
-        '3 Aufgaben auf heute übernommen. 2 Änderungen sind bisher nur auf diesem Gerät ' +
-          'gespeichert. Aperio schickt sie weiter, sobald Google antwortet.',
-      ),
+      expect(announce).toHaveBeenCalledWith('3 Aufgaben auf heute übernommen. 2 warten.'),
     );
   });
 
@@ -432,7 +421,7 @@ describe('DayStartReviewDialog → a write that failed', () => {
   it('closes as handled where the action that cleared the last row worked, its own words first', async () => {
     // "All handled" alone would cut off what the last action said, also that it
     // is only on this device yet.
-    const said = '„Einkaufen“ erledigt. Auf diesem Gerät gespeichert.';
+    const said = '„Einkaufen“ erledigt. Wartet.';
     STATUS.set = async (_task, _status, say) => {
       say?.done(said);
       return true;

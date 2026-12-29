@@ -239,15 +239,14 @@ describe('Sidebar → dropping an event on another calendar', () => {
   it('says that it is moved', async () => {
     await dropped();
     await waitFor(() => expect(announced.length).toBeGreaterThan(0));
-    expect(announced[0]).not.toContain('Aperio schickt es weiter');
+    expect(announced[0]).not.toContain('Wartet');
     expect(announced[0]).not.toContain('Serie');
   });
 
   it('says it where the move waits for its provider', async () => {
     await dropped('not_sent');
     await waitFor(() => expect(announced.length).toBeGreaterThan(0));
-    expect(announced[0]).toContain('verschoben. ');
-    expect(announced[0]).toContain('Aperio schickt es weiter');
+    expect(announced[0]).toMatch(/verschoben\. Wartet\.$/);
   });
 });
 

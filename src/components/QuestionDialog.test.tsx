@@ -10,7 +10,12 @@ function show(choices: Record<string, string>) {
   render(<QuestionDialog question={question} onAnswer={onAnswer} />);
   return onAnswer;
 }
-const labels = () => screen.getAllByRole('button').map((button) => button.textContent);
+/** What its buttons say, without the cross in its corner. */
+const labels = () =>
+  screen
+    .getAllByRole('button')
+    .filter((button) => button.closest('.form__actions'))
+    .map((button) => button.textContent);
 
 describe('a question of the core', () => {
   it('is read as it opens, with Cancel before its choices', () => {

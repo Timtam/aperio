@@ -25,7 +25,6 @@ const invokeMock = vi.hoisted(() =>
       const waiting = rows.map((row) => ({ ...row, task: { ...row.task, pending: answer.pending } }));
       return Promise.resolve({ rows: waiting, stopped });
     }
-    if (command === 'pending_changes') return Promise.resolve({ accounts: [], changes: [] });
     if (command === 'copy_task') return Promise.resolve(taskCopied(payload));
     return Promise.resolve([]);
   }),
@@ -191,7 +190,7 @@ describe('MoveCopyDialog → a task with a time into a list that keeps whole day
     fireEvent.change(picker, { target: { value: 'L2' } });
     fireEvent.click(screen.getByRole('button', { name: /^verschieben$/i }));
     await waitFor(() => expect(announced).toHaveLength(1));
-    expect(announced[0]).toMatch(/^„Arzt anrufen" wurde verschoben\. Auf diesem Gerät gespeichert\./);
+    expect(announced[0]).toBe('„Arzt anrufen" wurde verschoben. Wartet.');
   });
 
   it('asks nothing for a task without a time', async () => {
