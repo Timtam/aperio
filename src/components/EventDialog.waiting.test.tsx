@@ -27,14 +27,10 @@ const STORE = {
   selectedCalendarIds: new Set(['cal-1', 'cal-2']),
 };
 const DIALOG_STATE = { openEventGroupCarry: vi.fn() };
-const REMINDERS = { getDefaultsFor: () => [] };
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => DIALOG_STATE }));
 vi.mock('../a11y/announcerContext', () => ({
   useAnnouncer: () => (message: string) => void h.announced.push(message),
-}));
-vi.mock('../state/useCalendarDefaultReminders', () => ({
-  useCalendarDefaultReminders: () => REMINDERS,
 }));
 vi.mock('../state/useTitleSuggestions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../state/useTitleSuggestions')>()),

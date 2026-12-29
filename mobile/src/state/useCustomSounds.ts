@@ -12,8 +12,7 @@ import { refreshRemindersSoon } from '../reminders/scheduler';
 // The custom-sound library (§14.4 / §19.2.2): list, import (via the OS document
 // picker), and delete. Backs the SoundSelect picker. Import/delete kick a
 // reminder reschedule so already-scheduled OS notifications re-resolve their
-// sound against the new library (the mobile twin of the desktop
-// invalidateReminders()).
+// sound against the new library.
 
 export interface CustomSoundsBinding {
   sounds: CustomSound[];

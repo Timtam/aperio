@@ -64,6 +64,7 @@ import {
   clockFieldLabel,
   cutRuleSetAt,
   defaultNewEventTimes,
+  type DefaultReminder,
   deletionsBackSentence,
   DEVICE_CLOCK,
   deviceDefaultZone,
@@ -123,13 +124,12 @@ import {
   prefillTarget,
   prepareSavedMove,
   providerWayLabel,
-  type SaveQuestion,
   rankEventSuggestions,
   readErrorMessage,
   readSeriesRows,
-  repeatText,
   remindersLostIn,
   repeatClockSentence,
+  repeatText,
   rowsWithMovedSlots,
   ruleFramesOf,
   ruleSetAtIn,
@@ -140,6 +140,7 @@ import {
   savedMoveKey,
   savedMoveQuestion,
   savedSeries,
+  type SaveQuestion,
   savesInvitesByFile,
   say,
   scopeSwitchAnnouncement,
@@ -197,10 +198,7 @@ import { DescriptionLinks } from '../components/DescriptionLinks';
 import { GuestAnswers } from '../components/GuestAnswers';
 import { ReadOnlyField } from '../components/ReadOnlyField';
 import { SignatureButton } from '../components/SignatureButton';
-import {
-  signatureForCalendar,
-  useSignatures,
-} from '../state/useSignatures';
+import { useBoundSignature, useCalendarSettings, useSound } from '../state/useCalendarSettings';
 import { useInvitationWay } from '../state/useInvitationWay';
 import { RadioGroup } from '../components/RadioGroup';
 import { EventRsvp } from '../components/EventRsvp';
@@ -301,8 +299,6 @@ import { carryOfferOf, carryQuestion } from '../state/carryOffer';
 import { askAndDeleteEvent } from '../state/eventRemoval';
 import { stepWriteWait, waitForRead } from '../state/stepWriteWait';
 import { writeLastUsedCalendar } from '../state/lastUsedCalendar';
-import { useCalendarDefaultReminders } from '../state/useCalendarDefaultReminders';
-import { useSoundPref } from '../state/useSoundPref';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
 import { useKeptCaret } from '../a11y/useKeptCaret';
@@ -338,7 +334,7 @@ import { useSettings } from '../state/useSettings';
 // DateTimeFieldButtons (always present — an event has a start and end). On edit the
 // loaded event is sent back whole with the edits applied, so recurrence /
 // reminders / attendees / the inline sound field round-trip untouched (the
-// per-event sound OVERRIDE is a `sound.item.{id}` pref, edited below).
+// per-event sound OVERRIDE is set apart from it, edited below).
 
 /**
  * The form's date and time state: the four fields, the start's two on the
@@ -436,6 +432,9 @@ interface SaveConsent {
  * desktop.
  */
 class CloseOnlyNotice extends Error {}
+
+/** The same while nothing is read: what follows it must not run anew. */
+const NO_DEFAULTS: readonly DefaultReminder[] = [];
 
 export default function EventEditorModal({
   route,
@@ -1047,7 +1046,7 @@ export default function EventEditorModal({
   const [description, setDescription] = useState('');
   const descriptionCaret = useKeptCaret(description, setDescription);
 
-  const { signatures } = useSignatures();
+  const boundSignature = useBoundSignature(calId);
   const autoSignature = useRef<string | null>(null);
   /** Whether the user took out the block this editor had put in: it does not
    *  put in another one. */
@@ -1097,15 +1096,15 @@ export default function EventEditorModal({
   // invitations (only meaningful on an external calendar with attendees).
   const [attendees, setAttendees] = useState<string[]>([]);
   const [notifyAttendees, setNotifyAttendees] = useState(true);
-  // Per-event sound OVERRIDE (§14.4 item level) — a host-local `sound.item.{id}`
-  // pref, NOT the inline Event.sound (which the reminder resolver ignores). Keyed
+  // Per-event sound OVERRIDE (§14.4 item level) — set apart from
+  // the event, NOT the inline Event.sound (which the reminder resolver ignores). Keyed
   // by the loaded row's id, the id its reminders fire under: the master's (so
   // it's per-series), or a provider override's own when one was opened in place.
   // Edit-only: an event has no id before its provider created it, so it inherits the
   // container/global default until re-edited (matches the desktop, which hides this
   // picker until then).
   const soundItem = original != null && !isToBeCreated(original) ? original.id : null;
-  const itemSound = useSoundPref(soundItem ? `sound.item.${soundItem}` : null);
+  const itemSound = useSound(soundItem ? { of: 'item', id: soundItem } : null);
 
   // Per-calendar default reminders (Settings → Kalender). Two jobs, one read:
   // while EDITING they re-overlay the opened event's calendar default, since
@@ -1114,9 +1113,10 @@ export default function EventEditorModal({
   // fires; while CREATING they are OFFERED for the calendar the appointment is
   // heading for, so an attached default can be seen, changed or removed before
   // it is written in.
-  const calendarDefaults = useCalendarDefaultReminders(
-    editing ? (original?.calendar_id ?? '') : calId,
+  const calendarSettings = useCalendarSettings(
+    editing ? (original?.calendar_id ?? null) : calId,
   );
+  const calendarDefaults = calendarSettings.value?.default_reminders ?? NO_DEFAULTS;
   // Guards the one-shot overlay: it must not fire twice for the same event and
   // must never clobber rows the user already edited (the pref read can resolve
   // a beat after the editor is usable).
@@ -1154,8 +1154,8 @@ export default function EventEditorModal({
    * effect put there — anything the user changed is theirs.
    */
   useEffect(() => {
-    if (editing || calendarDefaults.loading || remindersTouchedRef.current) return;
-    const offered: EditableReminder[] = calendarDefaults.value
+    if (editing || calendarSettings.loading || remindersTouchedRef.current) return;
+    const offered: EditableReminder[] = calendarDefaults
       .filter((d) => d.attach === true)
       // Into an all-day appointment as the Host writes it: whole days
       // (`apply_default_reminder_policy`, TODO B7 222). Switching all-day on
@@ -1185,10 +1185,10 @@ export default function EventEditorModal({
       offeredRemindersRef.current = offered;
       return offered;
     });
-  }, [editing, calId, calendarDefaults.loading, calendarDefaults.value, allDay]);
+  }, [editing, calId, calendarSettings.loading, calendarDefaults, allDay]);
 
   useEffect(() => {
-    if (!editing || original == null || calendarDefaults.loading) return;
+    if (!editing || original == null || calendarSettings.loading) return;
     if (overlaidForRef.current === original.id) return;
     overlaidForRef.current = original.id;
     if (remindersTouchedRef.current) return;
@@ -1200,7 +1200,7 @@ export default function EventEditorModal({
     // so showing it as an editable row would lie: changing 15 to 30 would not
     // move it, it would add a second reminder and leave the 15 ringing. That
     // entry belongs to the calendar, and the settings page says so.
-    const attached = calendarDefaults.value.filter((d) => d.attach === true);
+    const attached = calendarDefaults.filter((d) => d.attach === true);
     if (attached.length === 0) return;
     // These ARE the calendar's ATTACHED defaults: the moment the user touches
     // them they ride on the appointment, so each row has to read as attached.
@@ -1217,14 +1217,14 @@ export default function EventEditorModal({
       ...prev.filter((r) => r.attach === false),
     ]);
     setKeepRemindersAsDefault(true);
-  }, [editing, original, calendarDefaults.loading, calendarDefaults.value]);
+  }, [editing, original, calendarSettings.loading, calendarDefaults]);
 
   // Switched between all-day and timed while the overlaid defaults are
   // untouched, they follow, so the rows keep saying how the default rings
   // (TODO B7 222); the private rows beside them stay.
   useEffect(() => {
     if (!editing || !keepRemindersAsDefault || remindersTouchedRef.current) return;
-    const attached = calendarDefaults.value
+    const attached = calendarDefaults
       .filter((d) => d.attach === true)
       .map(({ kind, sound }) => ({
         kind: allDay ? allDayDefaultKind(kind) : kind,
@@ -1879,34 +1879,27 @@ export default function EventEditorModal({
   // the load, which seeds a description and would wipe it.
   const fromFile = imported !== null;
   useEffect(() => {
-    if (editing || !calId || loading) return;
-    let cancelled = false;
-    void signatureForCalendar(calId, signatures).then((sig) => {
-      if (cancelled || signatureTakenOut.current) return;
-      const target = fromFile ? null : sig?.body?.trim() || null;
-      // Read before the update, which React may run twice.
-      const mine = autoSignature.current;
-      setDescription((prev) => {
-        const current = signatureIn(prev);
-        if (target === null) {
-          if (current === null || current !== mine) return prev;
-          autoSignature.current = null;
-          return applySignature(prev, '');
-        }
-        if (current === target) {
-          // Already there, whoever put it in: it goes with the calendar.
-          autoSignature.current = target;
-          return prev;
-        }
-        if (current !== null && current !== mine) return prev;
+    if (editing || loading || signatureTakenOut.current || boundSignature === undefined) return;
+    const target = fromFile ? null : boundSignature?.body?.trim() || null;
+    // Read before the update, which React may run twice.
+    const mine = autoSignature.current;
+    setDescription((prev) => {
+      const current = signatureIn(prev);
+      if (target === null) {
+        if (current === null || current !== mine) return prev;
+        autoSignature.current = null;
+        return applySignature(prev, '');
+      }
+      if (current === target) {
+        // Already there, whoever put it in: it goes with the calendar.
         autoSignature.current = target;
-        return applySignature(prev, target);
-      });
+        return prev;
+      }
+      if (current !== null && current !== mine) return prev;
+      autoSignature.current = target;
+      return applySignature(prev, target);
     });
-    return () => {
-      cancelled = true;
-    };
-  }, [editing, calId, signatures, loading, fromFile]);
+  }, [editing, calId, boundSignature, loading, fromFile]);
   // Where the rule is moved from and to, read as the save will write it:
   // "this and all following" from the occurrence's place to the form's start;
   // the whole series — which moves the same way from its own start (decision
@@ -4819,7 +4812,7 @@ export default function EventEditorModal({
           label={t('reminders.sound.label')}
           value={itemSound.value}
           allowInherit
-          onChange={(next) => void itemSound.save(next)}
+          onChange={itemSound.save}
           disabled={saving}
         />
       )}

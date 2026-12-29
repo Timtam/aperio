@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { InvitationToSend } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent } from '../api/types';
 import { Facts, coreError } from '../testing/coreErrors';
+import { stored } from '../testing/settingsHost';
 
 /**
  * "Send the invitation now?" (DESIGN-invitation-file.md, E2, E9, E11): the
@@ -13,8 +14,7 @@ import { Facts, coreError } from '../testing/coreErrors';
  * address used is offered again next time.
  */
 
-const { invokeMock, prefs, said, answer } = vi.hoisted(() => {
-  const prefs: Record<string, string> = {};
+const { invokeMock, said, answer } = vi.hoisted(() => {
   const said: string[] = [];
   const answer: {
     sent: unknown;
@@ -39,19 +39,6 @@ const { invokeMock, prefs, said, answer } = vi.hoisted(() => {
   // occurrences; a list stands as it is.
   const asMails = (sent: unknown) => asPlanned(Array.isArray(sent) ? sent : [{ sent }]);
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
-    // The dialog's calendar is asked, each account's suggestion is what it
-    // noted or asked (stage 1b-1b-5a); both are this one address here.
-    if (command === 'calendar_current_user_email' || command === 'own_address_suggestion') {
-      return Promise.resolve('me@example.com');
-    }
-    if (command === 'get_user_pref') {
-      return Promise.resolve(prefs[(payload as { key: string }).key] ?? null);
-    }
-    if (command === 'set_user_pref') {
-      const { key, value } = payload as { key: string; value: string };
-      prefs[key] = value;
-      return Promise.resolve();
-    }
     if (command === 'send_invitation_mail') {
       if (answer.fails !== undefined) return Promise.reject(answer.fails);
       return (answer.held ?? Promise.resolve(answer.sent)).then(asMails);
@@ -66,7 +53,7 @@ const { invokeMock, prefs, said, answer } = vi.hoisted(() => {
     if (command === 'get_event_by_id') return Promise.resolve(answer.series ?? null);
     return Promise.resolve([]);
   });
-  return { invokeMock, prefs, said, answer };
+  return { invokeMock, said, answer };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -97,6 +84,9 @@ const MEETING = {
   ical_uid: 'plan-1@aperio',
 } as unknown as CalendarEvent;
 
+beforeEach(() => {
+  stored.own = 'me@example.com';
+});
 afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
@@ -107,7 +97,6 @@ afterEach(() => {
   answer.plan = [];
   answer.planFails = 0;
   answer.fails = undefined;
-  for (const key of Object.keys(prefs)) delete prefs[key];
 });
 
 async function open(offer: 'invite' | 'update' | 'menu' = 'invite') {
@@ -490,11 +479,11 @@ describe('SendInvitationDialog', () => {
     expect(sentWith()?.mail.event.ical_uid).toBe('plan-1@aperio');
     expect(said).toContain('Die Einladung ist an dein Mailprogramm übergeben.');
     // Offered again next time, on every device.
-    expect(JSON.parse(prefs['invitations.replyAddresses'])).toEqual(['me@example.com']);
+    expect(stored.usedAddresses).toEqual(['me@example.com']);
   });
 
   it('opens with the calendar’s own reply address, changeable for this mail', async () => {
-    prefs['calendar.cal-ex.replyTo'] = 'team@example.com';
+    stored.calendars['cal-ex'] = { reply_to: 'team@example.com' };
     const { field } = await open('update');
     expect(screen.getByText(/aktualisierung zu „planning“/i)).toBeTruthy();
     await waitFor(() => expect(field.value).toBe('team@example.com'));
@@ -502,7 +491,7 @@ describe('SendInvitationDialog', () => {
     fireEvent.click(sendButton());
     await waitFor(() => expect(sentWith()?.replyTo).toBe('special@example.com'));
     // The calendar's setting stays as it was.
-    expect(prefs['calendar.cal-ex.replyTo']).toBe('team@example.com');
+    expect(stored.calendars['cal-ex'].reply_to).toBe('team@example.com');
   });
 
   it('says where the file is when no mail program took it', async () => {

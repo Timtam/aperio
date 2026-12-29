@@ -1,8 +1,9 @@
 import { StrictMode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
+import { stored } from '../testing/settingsHost';
 
 /**
  * A calendar's own signature stands in a new appointment by itself and goes
@@ -24,29 +25,18 @@ const STORE = {
   selectedCalendarIds: new Set(['cal-work', 'cal-home']) as ReadonlySet<string>,
 };
 const DIALOG_STATE = { openEventGroupCarry: () => {}, invalidateData: () => {} };
-const REMINDERS = { getDefaultsFor: () => [] };
 const OFFERS: { events: CalendarEvent[] } = { events: [] };
-const SIGNATURES = {
-  'cal-work': { id: 's1', name: 'Büro', body: 'Raum 12' },
-  'cal-home': { id: 's2', name: 'Zuhause', body: 'Bitte klingeln' },
-};
+beforeEach(() => {
+  stored.signatures = [
+    { id: 's1', name: 'Büro', body: 'Raum 12' },
+    { id: 's2', name: 'Zuhause', body: 'Bitte klingeln' },
+  ];
+  stored.calendars = { 'cal-work': { signature: 's1' }, 'cal-home': { signature: 's2' } };
+});
 
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => DIALOG_STATE }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
-vi.mock('../state/useSignatures', async () => ({
-  ...(await vi.importActual<typeof import('../state/useSignatures')>('../state/useSignatures')),
-  useSignatures: () => ({
-    signatures: Object.values(SIGNATURES),
-    loading: false,
-    save: async () => {},
-    forCalendar: (id: string) => SIGNATURES[id as keyof typeof SIGNATURES] ?? null,
-    bind: async () => {},
-  }),
-}));
-vi.mock('../state/useCalendarDefaultReminders', () => ({
-  useCalendarDefaultReminders: () => REMINDERS,
-}));
 vi.mock('../state/useTitleSuggestions', async () => ({
   ...(await vi.importActual<typeof import('../state/useTitleSuggestions')>(
     '../state/useTitleSuggestions',

@@ -254,13 +254,6 @@ export const invitationGuestAnswers = (event: CalendarEvent, occurrence: string 
 export const calendarCurrentUserEmail = (calendarId: string) =>
   hostCall('calendar_current_user_email', { calendar_id: calendarId });
 
-/** The address of `calendarId`'s account offered among the reply addresses of
- *  an invitation sent as a file: an account waiting out a wait its provider
- *  named answers the address noted last, and is asked only where none is
- *  known (stage 1b-1b-5a). */
-export const ownAddressSuggestion = (calendarId: string) =>
-  hostCall('own_address_suggestion', { calendar_id: calendarId });
-
 /** Answer an invitation, or one occurrence of a series of them, with `status`;
  *  its organizer is told. Only valid on external calendars where somebody else
  *  organizes the meeting. `seen` is what you had before you (`seenToAnswer`): it is
@@ -885,10 +878,6 @@ export const getUserPref = (key: string) =>
 export const setUserPref = (key: string, value: string) =>
   hostCall('set_user_pref', { key, value });
 
-/** Drop the stored value (no-op when nothing was set). */
-export const deleteUserPref = (key: string) =>
-  hostCall('delete_user_pref', { key });
-
 // ── Autostart (launch at OS login, §17.4) ─────────────────────────────
 
 /** Whether Aperio is registered to launch at OS login. The OS registration is
@@ -998,22 +987,6 @@ export const previewSound = (config: SoundConfig) =>
 /** Delete a custom sound from the store by hash (idempotent). */
 export const deleteCustomSound = (sha256: string) =>
   hostCall('delete_custom_sound', { sha256 });
-
-/**
- * Wake the reminder scheduler so it re-scans on the next tick AND
- * drop its external-trigger cache so the next scan re-fans out to
- * every adapter. The frontend calls this after editing things the
- * scheduler reads but doesn't watch directly — most notably the
- * per-calendar "Standard-Hinweise" in Settings → Kalender. Without
- * it, a freshly added default reminder doesn't reach the firing
- * loop until the cache TTL (~5 min) expires.
- *
- * Cheap on the wire: no payload, the scheduler's `Notify` coalesces
- * repeat calls, so it's safe to invoke per-change rather than
- * trying to batch.
- */
-export const invalidateReminders = () =>
-  invoke<void>('invalidate_reminders');
 
 /**
  * Push the set of HIDDEN (sidebar-unchecked) calendar ids to the reminder

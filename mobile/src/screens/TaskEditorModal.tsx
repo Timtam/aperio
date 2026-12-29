@@ -93,7 +93,7 @@ import { formatLocalDate, formatLocalTime } from '../intl/dateTimeField';
 import { currentUserForOpened } from '../state/currentUser';
 import { writeLastUsedTaskList } from '../state/lastUsedTaskList';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
-import { useSoundPref } from '../state/useSoundPref';
+import { useSound } from '../state/useCalendarSettings';
 import { useTaskStore } from '../state/taskStoreContext';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
@@ -328,12 +328,12 @@ export default function TaskEditorModal({
       lastNormalPriority.current = form.priority;
     }
   }, [form.priority]);
-  // Per-task sound OVERRIDE (§14.4 item level) — a host-local `sound.item.{id}`
-  // pref, NOT the inline Task.sound (which the reminder resolver ignores).
+  // Per-task sound OVERRIDE (§14.4 item level) — set apart from the
+  // task, NOT the inline Task.sound (which the reminder resolver ignores).
   // Edit-only: a new task has no id to key the pref on yet, so it inherits the
   // list/global default until re-edited (matches the desktop).
-  const itemSound = useSoundPref(
-    loaded && !isToBeCreated(loaded) ? `sound.item.${loaded.id}` : null,
+  const itemSound = useSound(
+    loaded && !isToBeCreated(loaded) ? { of: 'item', id: loaded.id } : null,
   );
 
   const titleRef = useRef<TextInputInstance | null>(null);
@@ -1385,7 +1385,7 @@ export default function TaskEditorModal({
           label={t('reminders.sound.label')}
           value={itemSound.value}
           allowInherit
-          onChange={(next) => void itemSound.save(next)}
+          onChange={itemSound.save}
         />
       )}
 

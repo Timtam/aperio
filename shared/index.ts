@@ -37,6 +37,8 @@ export * from './taskEdit';
 export * from './assigneePool';
 export * from './dayStart';
 export * from './settings';
+export * from './kept';
+export * from './calendarSettings';
 export * from './seriesShift';
 export * from './tailExceptions';
 export * from './recurrenceSummary';

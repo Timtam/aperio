@@ -455,9 +455,34 @@ pub fn parse(entry: &str) -> (Option<String>, String) {
     (None, entry.to_string())
 }
 
+/// Whether `text` is one mail address, and nothing else.
+pub fn is_mail_address(text: &str) -> bool {
+    let text = text.trim();
+    let odd = |c: char| c.is_whitespace() || matches!(c, '<' | '>');
+    let parts = text.split_once('@');
+    parts.is_some_and(|(who, at)| !who.is_empty() && !at.is_empty() && !at.contains('@'))
+        && !text.contains(odd)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::parse;
+    use super::{is_mail_address, parse};
+
+    #[test]
+    fn a_mail_address_is_one_and_nothing_else() {
+        assert!(is_mail_address(" me@example.com "));
+        for other in [
+            "",
+            "me at example.com",
+            "Me <me@example.com>",
+            "@example.com",
+            "me@",
+            "me@you@example.com",
+            "me @example.com",
+        ] {
+            assert!(!is_mail_address(other), "{other:?}");
+        }
+    }
 
     #[test]
     fn bare_email_has_no_display_name() {

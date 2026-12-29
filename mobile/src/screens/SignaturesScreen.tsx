@@ -1,7 +1,12 @@
-import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { withEditedSignature, writeErrorMessage } from '@aperio/shared';
+import {
+  addSignature,
+  changeSignature,
+  removeSignature,
+  writeErrorMessage,
+  type Signature,
+} from '@aperio/shared';
 import {
   AccessibilityInfo,
   Pressable,
@@ -11,12 +16,10 @@ import {
   View,
 } from 'react-native';
 
-import type { Signature } from '@aperio/shared';
-
 import { sayAfterFocusMoveEverywhere } from '../a11y/said';
 import { useListFocusManager } from '../a11y/useListFocusManager';
 import { FormScrollView } from '../components/FormScrollView';
-import { refreshSignatures, saveSignatures, useSignatures } from '../state/useSignatures';
+import { sent, useSignatures } from '../state/useCalendarSettings';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
 // Signature blocks, managed on the phone. Twin of the desktop SignaturesPanel —
@@ -64,15 +67,6 @@ export default function SignaturesScreen() {
   }, [focusRow, moveTo]);
   const emptySummary = useMemo(() => t('dialogs.settings.signatures.summaryEmpty'), [t]);
 
-  // The store hydrates once and re-reads on data reloads on its own; a screen
-  // that comes back into view re-reads as well, in case a round landed while
-  // it was on the stack but not focused.
-  useFocusEffect(
-    useCallback(() => {
-      void refreshSignatures();
-    }, []),
-  );
-
   // Where the screen-reader cursor goes when the inline editor closes: back
   // to the row it came from. The editor replaces the row while open, so
   // Save / Cancel would otherwise unmount the control under the cursor and
@@ -113,12 +107,7 @@ export default function SignaturesScreen() {
     setError(null);
     setBusy(true);
     try {
-      const written = await saveSignatures((stored) => [
-        ...stored,
-        // A random id, not a counter: two devices adding one between sync
-        // rounds must not mint the same one.
-        { id: `sig-${Math.random().toString(36).slice(2, 10)}`, name, body: newBody },
-      ]);
+      const written = await sent(addSignature(name, newBody));
       setNewName('');
       setNewBody('');
       setMoveTo({ row: written.length - 1 });
@@ -143,9 +132,7 @@ export default function SignaturesScreen() {
     setError(null);
     setBusy(true);
     try {
-      await saveSignatures((stored) =>
-        withEditedSignature(stored, { id: editingId, name, body: editBody }),
-      );
+      await sent(changeSignature({ id: editingId, name, body: editBody }));
       setEditingId(null);
       sayAfterFocusMoveEverywhere(t('dialogs.settings.signatures.updated', { name }));
     } catch (err) {
@@ -163,7 +150,7 @@ export default function SignaturesScreen() {
       setError(null);
       setBusy(true);
       try {
-        const written = await saveSignatures((stored) => stored.filter((s) => s.id !== sig.id));
+        const written = await sent(removeSignature(sig.id));
         // The calendars that pointed at it keep their binding: it simply
         // offers nothing now, and rewriting other calendars' settings to tidy
         // up would be a bigger action than the one asked for.

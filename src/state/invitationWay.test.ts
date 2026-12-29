@@ -6,10 +6,8 @@ import {
   effectiveInvitationWay,
   initialInvitationWay,
   invitationWayNow,
-  invitationWayPrefKey,
   invitationWays,
   occurrenceWays,
-  parseInvitationWay,
   providerWayLabel,
   savesInvitesByFile,
   sendsInvitations,
@@ -184,16 +182,6 @@ describe('the way a save takes', () => {
     expect(
       switchConfirmation({ supports_scheduling: true, invites_by_file: true }, provider, 'file'),
     ).toBeNull();
-  });
-});
-
-describe('the stored way', () => {
-  it('is a synced per-calendar preference', () => {
-    expect(invitationWayPrefKey('cal-1')).toBe('calendar.cal-1.invitationWay');
-    expect(parseInvitationWay('file')).toBe('file');
-    expect(parseInvitationWay('provider')).toBe('provider');
-    expect(parseInvitationWay('mail')).toBeNull();
-    expect(parseInvitationWay(null)).toBeNull();
   });
 });
 

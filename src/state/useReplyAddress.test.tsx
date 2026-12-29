@@ -1,49 +1,49 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
+import { installHost } from '@aperio/shared';
 
-/**
- * The addresses offered for the answers to an invitation sent as a file:
- * each account's own comes from `own_address_suggestion`, which answers a
- * waiting account from what it noted and asks only where nothing is known
- * (stage 1b-1b-5a, Toni 2026-12-21); the calendar the dialog is for is asked
- * as what you opened (G14).
- */
+import { hostThat } from '../testing/host';
 
-const state = vi.hoisted(() => ({
-  asked: [] as string[],
-  suggested: [] as string[],
-}));
+/** The addresses for the answers to an invitation sent as a file. An account that takes
+ *  its time must not hold up what the field starts with, nor the other way round. */
 
-vi.mock('../api/client', () => ({
-  getUserPref: async () => null,
-  setUserPref: async () => {},
-  calendarCurrentUserEmail: async (id: string) => {
-    state.asked.push(id);
-    return 'me@work.example';
-  },
-  ownAddressSuggestion: async (id: string) => {
-    state.suggested.push(id);
-    return id === 'c3' ? null : `me@${id}.example`;
-  },
-}));
-const calendars = [
-  { id: 'c1', account_id: 'work' },
-  { id: 'c2', account_id: 'work' },
-  { id: 'c3', account_id: 'home' },
-  { id: 'c4', account_id: 'club' },
-];
-vi.mock('./calendarStoreContext', () => ({
-  useCalendarStore: () => ({ calendars }),
-}));
+vi.mock('../../mobile/src/api/syncTriggers', () => ({ scheduleBackgroundPush: vi.fn() }));
 
-import { useReplyAddress } from './useReplyAddress';
+const PHONE = '../../mobile/src/state/useReplyAddress';
 
-describe('useReplyAddress', () => {
-  it("offers each account's suggestion and asks only the calendar opened", async () => {
+describe.each([
+  ['the desktop', './useReplyAddress'],
+  ['the phone', PHONE],
+])('useReplyAddress of %s', (_, path) => {
+  it('shows each answer when it is there', async () => {
+    const { useReplyAddress } = (await import(
+      /* @vite-ignore */ path
+    )) as typeof import('./useReplyAddress');
+    let answer = (_known: string[]) => {};
+    installHost(
+      hostThat({
+        reply_address: ({ calendar_id }) => ({ first: `team@${calendar_id}`, own: 'me@c2' }),
+        known_reply_addresses: () => new Promise((resolve) => (answer = resolve)),
+      }),
+    );
     const { result } = renderHook(() => useReplyAddress('c2'));
-    await waitFor(() => expect(result.current.initial).toBe('me@work.example'));
-    await waitFor(() => expect(result.current.known).toEqual(['me@c1.example', 'me@c4.example']));
-    expect(state.asked).toEqual(['c2']);
-    expect(state.suggested).toEqual(['c1', 'c3', 'c4']);
+    expect(result.current.address).toBeNull();
+    await waitFor(() =>
+      expect(result.current.address).toEqual({ first: 'team@c2', own: 'me@c2' }),
+    );
+    expect(result.current.known).toEqual([]);
+    answer(['me@c2', 'me@c4']);
+    await waitFor(() => expect(result.current.known).toEqual(['me@c2', 'me@c4']));
+  });
+
+  it('starts with an empty field where nothing is answered', async () => {
+    const { useReplyAddress } = (await import(
+      /* @vite-ignore */ path
+    )) as typeof import('./useReplyAddress');
+    installHost(hostThat({}));
+    const { result } = renderHook(() => useReplyAddress('c2'));
+    await waitFor(() => expect(result.current.address).toEqual({ first: '', own: null }));
+    // A convenience only: that it could not be noted stops nothing.
+    await result.current.rememberUsed('me@c2');
   });
 });

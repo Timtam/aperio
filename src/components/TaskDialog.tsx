@@ -2085,7 +2085,7 @@ export function TaskDialog({
             id to key the pref against, nor has one that is still to be
             created; new tasks inherit the list / global default. */}
         {isEdit && task && !isToBeCreated(task) && (
-          <SoundPrefField prefKey={`sound.item.${task.id}`} />
+          <SoundPrefField of={{ of: 'item', id: task.id }} />
         )}
 
         <label className="form__field">

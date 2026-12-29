@@ -136,7 +136,10 @@ Was auf allen Geräten gleich eingestellt ist, ist ein Datensatz: `cal_core::set
 - `settings` liest ihn, `set_setting` ändert genau eine Einstellung und antwortet mit dem neuen Stand und dem Satz, was sich dabei mitverschoben hat (die andere Grenze der sichtbaren Stunden). Geschrieben wird nur, was danach anders ist, und ein Standardwert nie: Er würde beim Abgleich über den Wert eines anderen Geräts siegen.
 - Beide Oberflächen halten den Datensatz an einer Stelle (`shared/settings.ts`). Eine Änderung zeigt sich sofort und springt zurück, wenn sie nicht gespeichert werden konnte; das wird gesagt. Ändert ein anderes Gerät etwas, zeigen es alle offenen Ansichten, und eine offene Einstellungsseite sagt es.
 - `setting_choices` nennt, was zur Wahl steht, `settings_of_list`, was für die Aufgaben einer Liste gilt.
-- Nicht darin: was nur ein Gerät betrifft (Design, Symbol im Infobereich, App-Sperre), und was zu einem Kalender, einer Liste oder einem Konto gehört.
+- Nicht darin: was nur ein Gerät betrifft (Design, Symbol im Infobereich, App-Sperre).
+- Was zu einem Kalender gehört, ist ein eigener Datensatz: `CalendarSettings` (`host_core::calendar_settings`) mit den Standard-Erinnerungen, der Signatur, der Adresse für Antworten und dem Weg der Einladungen. `calendar_settings` und `set_calendar_setting` gehen wie oben. „Keine“ wird als Antwort gespeichert, nicht als fehlender Wert: Ein Geburtstagskalender, für den nie jemand gewählt hat, erinnert von selbst am Tag, und genau das zeigen die Einstellungen dann.
+- Ein Ton hängt an allem, an einem Kalender, einer Liste oder einem Eintrag (`SoundOf`, `sound_of`, `set_sound`). Signaturen werden einzeln angelegt, geändert und gelöscht. Die Adressen für Antworten sammelt der Host selbst: die eigenen aller Konten, dann die früher benutzten.
+- Was mehrere Stellen einer Oberfläche zugleich zeigen, hält `shared/kept.ts` unter einem Schlüssel: einmal gelesen, sofort geändert, zurückgenommen, was nicht gespeichert werden konnte, und neu gelesen, wenn ein anderes Gerät etwas geändert hat.
 
 ## 4. Stufen
 

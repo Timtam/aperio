@@ -1,6 +1,35 @@
+use cal_core::{Calendar, CalendarFeature, DateRange, Event, FreeBusy, ItemRef, NewEvent};
 use host_core::account_gate::AccountGates;
 
 use super::*;
+
+/// A calendar account that knows whose it is.
+struct Mailbox;
+
+#[async_trait::async_trait]
+impl CalendarFeature for Mailbox {
+    async fn list_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
+        Ok(Vec::new())
+    }
+    async fn get_events(&self, _: &str, _: DateRange) -> cal_core::Result<Vec<Event>> {
+        Ok(Vec::new())
+    }
+    async fn create_event(&self, _: &str, _: NewEvent) -> cal_core::Result<Event> {
+        unreachable!()
+    }
+    async fn update_event(&self, event: Event) -> cal_core::Result<Event> {
+        Ok(event)
+    }
+    async fn delete_event(&self, _: &ItemRef, _: bool) -> cal_core::Result<()> {
+        Ok(())
+    }
+    async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
+        Ok(Vec::new())
+    }
+    async fn current_user_email(&self) -> cal_core::Result<Option<String>> {
+        Ok(Some(" me@example.org ".into()))
+    }
+}
 
 /// Where nobody is noted and the provider's named wait holds the account's
 /// tasks, a view that asks who you are hears of the wait, and nothing is sent;
@@ -41,4 +70,60 @@ fn who_you_are_at_a_held_account_is_asked_only_where_you_want_it() {
     for opened in [false, true] {
         assert_eq!(you(opened), Ok(json!(me)));
     }
+}
+
+/// The answers go where you said for the calendar, or else to your own address at its
+/// account. To choose from are your own of all accounts, and those you used before.
+#[test]
+fn answers_to_an_invitation_go_where_you_said_or_to_yourself() {
+    let (_dir, host) = open_host();
+    let calendar = make_calendar(&host);
+    super::events::serve(
+        &host,
+        "acc-x",
+        "caldav",
+        &["cal-x", "cal-y"],
+        Arc::new(Mailbox),
+    );
+    let calendars = ["cal-x", "cal-y"].map(|id| -> Calendar {
+        let row = json!({
+            "id": id, "name": "Work", "color": null, "read_only": false, "default_sound": null,
+        });
+        serde_json::from_value(row).unwrap()
+    });
+    host.cache.replace_calendars("acc-x", &calendars).unwrap();
+    let address = |calendar: &str| {
+        host.ask("reply_address", json!({ "calendar_id": calendar }))
+            .unwrap()
+    };
+    let known = || host.ask("known_reply_addresses", json!({})).unwrap();
+    // Nobody is anybody on this device alone.
+    assert_eq!(address(&calendar), json!({ "first": "", "own": null }));
+    assert_eq!(
+        address("cal-x"),
+        json!({ "first": "me@example.org", "own": "me@example.org" })
+    );
+    assert_eq!(known(), json!(["me@example.org"]));
+
+    let change = json!({ "set": "reply_to", "to": "team@example.org" });
+    let set = json!({ "calendar_id": calendar, "change": change });
+    host.ask("set_calendar_setting", set).unwrap();
+    assert_eq!(
+        address(&calendar),
+        json!({ "first": "team@example.org", "own": null })
+    );
+    for used in [
+        "a@example.org",
+        "b@example.org",
+        "A@example.org",
+        "Me@example.org",
+        "nobody",
+    ] {
+        host.ask("used_reply_address", json!({ "address": used }))
+            .unwrap();
+    }
+    assert_eq!(
+        known(),
+        json!(["me@example.org", "A@example.org", "b@example.org"])
+    );
 }

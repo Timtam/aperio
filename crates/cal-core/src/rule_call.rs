@@ -161,6 +161,8 @@ rules! {
         let (name, email) = attendee::parse(&entry);
         ParsedAttendee { name, email }
     });
+    /// Whether a text is one mail address, and nothing else.
+    is_mail_address(text: String) -> bool = Ok(attendee::is_mail_address(&text));
     /// Who tells the guests of a save with these attendees. `original` is the
     /// event as it was opened, `null` for a new one.
     attendee_notice(

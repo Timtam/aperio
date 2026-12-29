@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
+import type { DefaultReminder } from '@aperio/shared';
+
 import type { Calendar } from '../api/types';
+import { stored } from '../testing/settingsHost';
 import { CalendarsPanel } from './CalendarsPanel';
 
 /**
@@ -26,19 +29,7 @@ const EXCHANGE = {
   reminder_capabilities: { after_start: false, before_end: false, one_before_start: true },
 } as unknown as Calendar;
 
-const DEFAULTS = vi.hoisted(() => ({
-  rows: [] as unknown[],
-  saved: [] as unknown[][],
-}));
-vi.mock('../state/useCalendarDefaultReminders', () => ({
-  useCalendarDefaultReminders: () => ({
-    getDefaultsFor: () => DEFAULTS.rows,
-    setDefaultsFor: (_id: string, next: unknown[]) => {
-      DEFAULTS.saved.push(next);
-    },
-    hydrating: false,
-  }),
-}));
+const defaults = () => stored.calendars['cal-ex'].default_reminders ?? [];
 vi.mock('../state/calendarStoreContext', () => ({
   useCalendarStore: () => ({ calendars: [EXCHANGE], accounts: [] }),
 }));
@@ -50,16 +41,15 @@ vi.mock('./CalendarReplyToField', () => ({ CalendarReplyToField: () => null }));
 
 afterEach(() => {
   document.body.innerHTML = '';
-  DEFAULTS.rows = [];
-  DEFAULTS.saved = [];
 });
 
 /** Two "minutes before" defaults, the second in Aperio only. */
 function twoBefore() {
-  DEFAULTS.rows = [
+  const default_reminders: DefaultReminder[] = [
     { kind: { type: 'relative', minutes_before: 15 }, sound: null, attach: true },
     { kind: { type: 'relative', minutes_before: 60 }, sound: null, attach: false },
   ];
+  stored.calendars['cal-ex'] = { default_reminders };
 }
 
 async function attachSecond() {
@@ -80,18 +70,17 @@ describe('CalendarsPanel → defaults the calendar does not keep', () => {
     twoBefore();
     const question = await attachSecond();
     expect(question.textContent).toMatch(/speichert nur eine Erinnerung vor oder zu Beginn je Termin/);
-    expect(DEFAULTS.saved).toHaveLength(0);
+    expect(defaults()[1].attach).toBe(false);
     fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(DEFAULTS.saved).toHaveLength(0);
+    expect(defaults()[1].attach).toBe(false);
   });
 
   it('saves the change once the answer is yes', async () => {
     twoBefore();
     const question = await attachSecond();
     fireEvent.click(within(question).getByRole('button', { name: 'Trotzdem anhängen' }));
-    await waitFor(() => expect(DEFAULTS.saved).toHaveLength(1));
-    expect((DEFAULTS.saved[0][1] as { attach: boolean }).attach).toBe(true);
+    await waitFor(() => expect(defaults()[1].attach).toBe(true));
   });
 
   it('no longer warns about Exchange in the placement hint', async () => {

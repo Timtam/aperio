@@ -247,7 +247,9 @@ Siehe DESIGN §4.2.
     - [x] 2-9: Gruppendialog, Ausstehende Änderungen, Wiederholung in Worten.
     - [x] 2-10: Seitenleiste.
     - [x] 2-11: Einstellungen, ein Datensatz für beide Oberflächen.
-    - [ ] Uhr der Erinnerungen, was je Kalender eingestellt ist.
+    - [x] 2-12: was je Kalender eingestellt ist, Töne, Signaturen, Adressen
+      für Antworten.
+    - [ ] Uhr der Erinnerungen, Kontaktabgleich, Abschnitte einer Liste.
   - [ ] Stufe 3: Schreiben.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.

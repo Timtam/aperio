@@ -5,6 +5,7 @@
  * Typed structurally, so the desktop and the mobile shapes both fit.
  */
 
+import { coreRule } from './core';
 import type { MailOccurrence } from './generated/MailOccurrence';
 import type { MailPlan } from './generated/MailPlan';
 import type { MailRecipient } from './generated/MailRecipient';
@@ -389,64 +390,12 @@ export function sendsByFile(
   );
 }
 
-/** The synced per-calendar reply address (E9). The `calendar.` prefix puts it
- *  on the sync whitelist. */
-export function replyToPrefKey(calendarId: string): string {
-  return `calendar.${calendarId}.replyTo`;
-}
-
-/** The synced list of reply addresses used before (E9), newest first. */
-export const REPLY_ADDRESSES_PREF = 'invitations.replyAddresses';
-
-/** How many used addresses the list keeps. */
-export const REPLY_ADDRESSES_KEPT = 10;
-
 /** Whether `text` reads as one mail address. */
 export function isMailAddress(text: string): boolean {
-  return /^[^\s@<>]+@[^\s@<>]+$/.test(text.trim());
-}
-
-/** The stored list, or empty for anything else. */
-export function parseAddressList(raw: string | null | undefined): string[] {
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.filter((a): a is string => typeof a === 'string' && isMailAddress(a))
-      : [];
-  } catch {
-    return [];
-  }
+  return coreRule('is_mail_address', text);
 }
 
 const key = (address: string) => address.trim().toLowerCase();
-
-/** `list` with `address` in front, once, at most [`REPLY_ADDRESSES_KEPT`]
- *  long. */
-export function withUsedAddress(list: readonly string[], address: string): string[] {
-  const trimmed = address.trim();
-  if (!isMailAddress(trimmed)) return [...list];
-  return [trimmed, ...list.filter((a) => key(a) !== key(trimmed))].slice(
-    0,
-    REPLY_ADDRESSES_KEPT,
-  );
-}
-
-/** The addresses to choose from: the accounts' own first, then those used
- *  before, each once. */
-export function knownReplyAddresses(
-  accountAddresses: readonly (string | null | undefined)[],
-  used: readonly string[],
-): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const address of [...accountAddresses, ...used]) {
-    if (!address || !isMailAddress(address) || seen.has(key(address))) continue;
-    seen.add(key(address));
-    out.push(address.trim());
-  }
-  return out;
-}
 
 /** The known addresses offered for what is typed: those containing it, but
  *  not the one already there. */

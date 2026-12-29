@@ -17,13 +17,6 @@ vi.mock('@tauri-apps/api/event', () => ({
   emit: () => Promise.resolve(),
 }));
 const said = vi.hoisted(() => [] as string[]);
-vi.mock('../state/useCalendarDefaultReminders', () => ({
-  useCalendarDefaultReminders: () => ({
-    getDefaultsFor: () => [],
-    setDefaultsFor: () => {},
-    hydrating: false,
-  }),
-}));
 vi.mock('../state/calendarStoreContext', () => ({
   useCalendarStore: () => ({ calendars: [], accounts: [] }),
 }));

@@ -12,7 +12,7 @@ import {
   defaultsQuestion,
   isBirthdayCalendarId,
 } from '@aperio/shared';
-import { useCalendarDefaultReminders } from '../state/useCalendarDefaultReminders';
+import { useSetForCalendar, useSettingsOfCalendars } from '../state/useCalendarSettings';
 import { RemindersEditor } from './RemindersEditor';
 import { ConfirmDialog } from './ConfirmDialog';
 import type { EditableReminder } from './RemindersEditor';
@@ -62,8 +62,8 @@ function placementFor(cal: { id: string; read_only: boolean }): boolean {
  * "{account} › {calendar}, {summary}", plus a detail region that shows the
  * editor for ONLY the selected calendar.
  *
- * The panel reads the calendar catalog from `CalendarStore`; the hook fans
- * out one `getUserPref` per calendar on mount and writes are debounced.
+ * The panel reads the calendar catalog from `CalendarStore`, and what is set
+ * for each of them from the host.
  */
 export function CalendarsPanel() {
   const { t } = useTranslation();
@@ -75,8 +75,13 @@ export function CalendarsPanel() {
   useSayWhatWasBrought();
 
   const calendarIds = useMemo(() => calendars.map((c) => c.id), [calendars]);
-  const { getDefaultsFor, setDefaultsFor, hydrating } =
-    useCalendarDefaultReminders(calendarIds);
+  const settingsOf = useSettingsOfCalendars(calendarIds);
+  const setForCalendar = useSetForCalendar();
+  const getDefaultsFor = (id: string): EditableReminder[] =>
+    settingsOf(id).value?.default_reminders ?? [];
+  const setDefaultsFor = (id: string, to: EditableReminder[]) =>
+    setForCalendar(id, { set: 'default_reminders', to });
+  const hydrating = calendarIds.some((id) => settingsOf(id).loading);
   // A change of a calendar's defaults that makes an attached default one the
   // calendar does not keep, waiting for its answer (`defaultsQuestion`).
   const [defaultsAsk, setDefaultsAsk] = useState<{
@@ -234,7 +239,7 @@ export function CalendarsPanel() {
         </h3>
         <p className="form__hint">{t('dialogs.settings.notifications.hint')}</p>
         <SoundPrefField
-          prefKey="sound.global"
+          of={{ of: 'everything' }}
           allowInherit={false}
           legend={t('dialogs.settings.notifications.globalLabel')}
         />
@@ -331,7 +336,7 @@ export function CalendarsPanel() {
               )}
               {/* §14.4 per-calendar default sound — inherits the global
                   default unless overridden. */}
-              <SoundPrefField prefKey={`sound.calendar.${cal.id}`} />
+              <SoundPrefField of={{ of: 'calendar', id: cal.id }} />
               {/* The signature new appointments in this calendar carry. */}
               <CalendarSignatureField calendarId={cal.id} />
               {/* Where the answers to invitations sent as a file go (E9),

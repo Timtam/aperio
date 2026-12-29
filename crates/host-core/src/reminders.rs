@@ -38,6 +38,7 @@ use tracing::{debug, warn};
 use crate::account_traffic::for_something_waited_for;
 use crate::accounts::{AccountsRepo, AdapterKind};
 use crate::cache::{own_person_asked, CacheStore, Lookup, SyncScope};
+use crate::calendar_settings::default_reminders_key;
 use crate::db::{DbResult, SharedConn};
 use crate::registry::AdapterRegistry;
 use crate::sound::{ContainerKind, SoundPrefs};
@@ -1394,8 +1395,8 @@ pub fn mark_app_start_moments(db: &SharedConn, rung: &[AppStartRung]) {
 }
 
 /// Look up the user's "Settings → Kalender" default reminders for `calendar_id`
-/// (the key `useCalendarDefaultReminders` writes). Empty when nothing is
-/// configured — the wire reminders win as-is in that case.
+/// ([`default_reminders_key`]). Empty when nothing is configured — the wire
+/// reminders win as-is in that case.
 ///
 /// A failed read also yields an empty list — there is nothing better to fall
 /// back to, and the callers treat empty as "no defaults configured". It means a
@@ -1442,7 +1443,7 @@ pub fn configured_calendar_default_reminders(
     db: &SharedConn,
     calendar_id: &str,
 ) -> Option<Vec<DefaultReminder>> {
-    let key = format!("calendar.{}.defaultReminders", calendar_id);
+    let key = default_reminders_key(calendar_id);
     let repo = UserPrefsRepo::new(db);
     let raw = match repo.get(&key) {
         Ok(Some(raw)) => raw,
@@ -1518,12 +1519,8 @@ pub struct DefaultReminder {
     pub reminder: Reminder,
     /// Written into new appointments as their own reminder.
     ///
-    /// Optional in TypeScript, unlike every other generated field: the
-    /// desktop reads this list by `JSON.parse`ing the stored
-    /// `calendar.<id>.defaultReminders` pref DIRECTLY, without serde in
-    /// between, and a list written before the choice existed has no
-    /// `attach` key at all. `#[serde(default)]` covers the Rust reader;
-    /// `ts(optional)` covers the TypeScript one.
+    /// Optional, as a list stored before the choice existed has none, and as a
+    /// row of an editor that offers no choice has none either.
     #[serde(default)]
     #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
     pub attach: bool,
@@ -3132,16 +3129,12 @@ mod tests {
         assert!(written.contains(r#""attach":true"#));
     }
 
-    /// The Rust half of the wire contract in
-    /// `shared/contracts/calendarDefaultReminders.json`. Its TypeScript twin
-    /// (`src/state/calendarDefaultReminders.contract.test.ts`) reads the same
-    /// file, so the two languages check themselves against one fixture rather
-    /// than against each other's good intentions.
+    /// How the reminders are stored, as `shared/contracts/calendarDefaultReminders.json`
+    /// has it.
     ///
-    /// Everything above tests Rust against Rust: a value is built here,
-    /// serialised here and parsed back here, which keeps passing however the
-    /// TypeScript side spells things. This is the only test in the crate that
-    /// reads text the OTHER side is responsible for producing.
+    /// Everything above builds a value here, serialises it here and parses it
+    /// back here, which keeps passing however the text is spelled. Here it is
+    /// text another device wrote.
     mod wire_contract {
         use super::*;
 
@@ -3157,20 +3150,14 @@ mod tests {
 
         #[test]
         fn the_pref_key_is_built_the_way_the_contract_says() {
-            // Three places used to spell this key: two TypeScript hooks and
-            // the `format!` below. The apps now share one builder; this pins
-            // the Rust end of it. A mismatch is invisible — the settings panel
-            // reads back its own writer and looks right, while the host finds
-            // nothing and every default reminder of that calendar stops
-            // existing, including a birthday calendar's built-in one.
+            // Under another key nothing another device ever stored is found.
             let c = contract();
             let example = &c["prefKey"]["example"];
             let calendar_id = example["calendarId"].as_str().unwrap();
             let expected = example["key"].as_str().unwrap();
             assert_eq!(
-                format!("calendar.{}.defaultReminders", calendar_id),
-                expected,
-                "the Rust reader's key no longer matches the one the apps write"
+                crate::calendar_settings::default_reminders_key(calendar_id),
+                expected
             );
             // And it still carries the prefix that puts it on the sync
             // whitelist — a key outside it saves locally and never travels.
@@ -3179,7 +3166,7 @@ mod tests {
         }
 
         #[test]
-        fn every_shape_the_apps_write_parses_into_what_it_promised() {
+        fn every_shape_that_is_stored_parses_into_what_it_promised() {
             for sample in contract()["samples"].as_array().unwrap() {
                 let name = sample["name"].as_str().unwrap();
                 let stored = sample["stored"].as_str().unwrap();
@@ -3226,9 +3213,9 @@ mod tests {
 
         #[test]
         fn the_shapes_the_contract_calls_rejected_really_are() {
-            // These are not curiosities. Each is what a plausible edit on the
-            // TypeScript side would produce — a camelCase cleanup, a dropped
-            // serde tag — and each one takes the WHOLE list down with it,
+            // These are not curiosities. Each is what a plausible edit would
+            // produce — a camelCase cleanup, a dropped serde tag — and each
+            // one takes the WHOLE list down with it,
             // because the Vec parses all-or-nothing. If one of these ever
             // starts parsing, the contract has drifted and this test is the
             // only thing between that and a silent phone.

@@ -24,6 +24,7 @@ pub mod birthdays;
 pub mod builtin_adapters;
 pub mod cache;
 pub mod calendar_facts;
+pub mod calendar_settings;
 pub mod conflicts;
 pub mod contact_books;
 pub mod contact_save;

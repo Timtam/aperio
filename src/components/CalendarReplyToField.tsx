@@ -1,52 +1,33 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { errorMessage, isMailAddress, replyAddressOffers, replyToPrefKey } from '@aperio/shared';
+import { errorMessage, isMailAddress, replyAddressOffers, setForCalendar } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import {
-  calendarCurrentUserEmail,
-  deleteUserPref,
-  getUserPref,
-  setUserPref,
-} from '../api/client';
+import { useCalendarSettings } from '../state/useCalendarSettings';
 import { useReplyAddress } from '../state/useReplyAddress';
 import { TitleSuggestBox } from './TitleSuggestBox';
 
 /**
  * Where the answers to this calendar's invitations sent as a file go
  * (DESIGN-invitation-file.md, E9) — edited where the calendar is, beside its
- * signature. Empty means the account's own address. A synced setting
- * (`calendar.<id>.replyTo`); the send dialog opens with it and can change it
+ * signature. Empty means the account's own address. A synced
+ * setting; the send dialog opens with it and can change it
  * for one mail. Saved when the field is left.
  */
 export function CalendarReplyToField({ calendarId }: { calendarId: string }) {
   const { t } = useTranslation();
   const announce = useAnnouncer();
-  const { known } = useReplyAddress(calendarId);
-  const [stored, setStored] = useState<string | null>(null);
-  const [own, setOwn] = useState<string | null>(null);
+  const { address, known } = useReplyAddress(calendarId);
+  const own = address?.own ?? null;
+  const { value: settings } = useCalendarSettings(calendarId);
+  const stored = settings?.reply_to ?? '';
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    void Promise.all([
-      getUserPref(replyToPrefKey(calendarId)).catch(() => null),
-      calendarCurrentUserEmail(calendarId).catch(() => null),
-    ]).then(([setting, address]) => {
-      if (!live) return;
-      setStored(setting?.trim() || null);
-      setValue(setting?.trim() ?? '');
-      setOwn(address?.trim() || null);
-    });
-    return () => {
-      live = false;
-    };
-  }, [calendarId]);
+  useEffect(() => setValue(stored), [stored]);
 
   const save = async () => {
     const next = value.trim();
-    if (next === (stored ?? '')) {
+    if (next === stored) {
       setError(null);
       return;
     }
@@ -56,13 +37,7 @@ export function CalendarReplyToField({ calendarId }: { calendarId: string }) {
     }
     setError(null);
     try {
-      if (next === '') {
-        await deleteUserPref(replyToPrefKey(calendarId));
-        setStored(null);
-      } else {
-        await setUserPref(replyToPrefKey(calendarId), next);
-        setStored(next);
-      }
+      await setForCalendar(calendarId, { set: 'reply_to', to: next || null });
       announce(
         t('dialogs.settings.calendars.replyToSaved', {
           address: next || own || t('dialogs.settings.calendars.replyToAccount'),

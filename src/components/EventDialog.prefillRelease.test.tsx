@@ -81,7 +81,6 @@ const STORE = {
   selectedCalendarIds: new Set(['cal-local', 'cal-work']),
 };
 const DIALOG_STATE = { openEventGroupCarry: () => {} };
-const REMINDERS = { getDefaultsFor: () => [] };
 
 vi.mock('../state/calendarStoreContext', () => ({
   useCalendarStore: () => STORE,
@@ -90,9 +89,6 @@ vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => DIALOG_STATE,
 }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
-vi.mock('../state/useCalendarDefaultReminders', () => ({
-  useCalendarDefaultReminders: () => REMINDERS,
-}));
 vi.mock('../state/useTitleSuggestions', async () => {
   const actual = await vi.importActual<
     typeof import('../state/useTitleSuggestions')

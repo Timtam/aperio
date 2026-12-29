@@ -82,9 +82,6 @@ fn the_interval_set_here_is_measured_anew() {
     };
     assert_eq!(set("sync.intervalMinutes", json!("25")), ["changed"]);
     assert!(set("view.showCancelledEvents", json!("false")).is_empty());
-    host.ask("delete_user_pref", json!({ "key": "sync.intervalMinutes" }))
-        .unwrap();
-    assert_eq!(host.noticed(), ["changed"]);
 }
 
 /// Where the frontend leaves it to the host: a round after the start, and one

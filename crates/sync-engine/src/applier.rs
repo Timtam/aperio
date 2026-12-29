@@ -1231,8 +1231,7 @@ impl EventLogApplier {
     /// already gates which keys propagate; the applier writes
     /// whatever it receives (the whitelist on the writer side is
     /// the producer's responsibility, not the consumer's). Value
-    /// = JSON null encodes "delete the row" — see the
-    /// `delete_user_pref` hook for the symmetric write side.
+    /// = JSON null encodes "delete the row".
     fn apply_settings_updated(&self, payload: &SettingsPayload) -> SyncResult<()> {
         if payload.value.is_null() {
             self.store.delete_pref(&payload.key).map_err(|err| {

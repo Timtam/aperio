@@ -197,7 +197,6 @@ pub fn run() {
             commands::logs_dir_path,
             commands::open_external_url,
             commands::list_upcoming_reminders,
-            commands::invalidate_reminders,
             commands::set_reminder_hidden_calendars,
             // The SoundPicker's Test button.
             commands::preview_sound,

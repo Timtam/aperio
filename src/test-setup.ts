@@ -10,8 +10,11 @@ import i18n from './i18n';
 void i18n.changeLanguage('de');
 
 // The host is whatever `invoke` a test stands in with (`api/__mocks__/host.ts`).
-import { vi } from 'vitest';
+import { afterEach, vi } from 'vitest';
 vi.mock('./api/host');
+
+import { nothingStored } from './testing/settingsHost';
+afterEach(nothingStored);
 
 if (typeof window !== 'undefined' && !window.matchMedia) {
   Object.defineProperty(window, 'matchMedia', {

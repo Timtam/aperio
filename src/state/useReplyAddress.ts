@@ -1,87 +1,45 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  knownReplyAddresses,
-  parseAddressList,
-  REPLY_ADDRESSES_PREF,
-  replyToPrefKey,
-  withUsedAddress,
-} from '@aperio/shared';
+import { hostCall, type ReplyAddress } from '@aperio/shared';
 
-import {
-  calendarCurrentUserEmail,
-  getUserPref,
-  ownAddressSuggestion,
-  setUserPref,
-} from '../api/client';
-import { useCalendarStore } from './calendarStoreContext';
-
-/**
- * Where the answers to an invitation sent as a file go (E9): the calendar's
- * own setting, else its account's address; and the addresses to choose from
- * — every account's own, then those used before (a synced list). An account
- * waiting out a wait its provider named offers the address noted last and is
- * asked only where none is known (stage 1b-1b-5a); the calendar itself is
- * asked, as what you opened (G14).
- */
+/** Where the answers to an invitation sent as a file go: the address the field starts
+ *  with, and those to choose from. */
 export function useReplyAddress(calendarId: string): {
-  /** The address the field opens with; `null` until read, `''` if none. */
-  initial: string | null;
-  known: string[];
-  /** Put `address` in front of the addresses used before. */
+  /** `null` until read. */
+  address: ReplyAddress | null;
+  known: readonly string[];
+  /** Offer it first the next time. */
   rememberUsed: (address: string) => Promise<void>;
 } {
-  const { calendars } = useCalendarStore();
-  const [initial, setInitial] = useState<string | null>(null);
-  const [accountAddresses, setAccountAddresses] = useState<(string | null)[]>([]);
-  const [used, setUsed] = useState<string[]>([]);
+  const [address, setAddress] = useState<ReplyAddress | null>(null);
+  const [known, setKnown] = useState<readonly string[]>([]);
 
+  // Two questions: an account that takes its time holds only the second up.
   useEffect(() => {
     let live = true;
-    const quietly = <T,>(p: Promise<T>, fallback: T) => p.catch(() => fallback);
-    void Promise.all([
-      quietly(getUserPref(replyToPrefKey(calendarId)), null),
-      quietly(calendarCurrentUserEmail(calendarId), null),
-      quietly(getUserPref(REPLY_ADDRESSES_PREF), null),
-    ]).then(([setting, own, list]) => {
-      if (!live) return;
-      setInitial(setting?.trim() || own?.trim() || '');
-      setUsed(parseAddressList(list));
-    });
+    void hostCall('reply_address', { calendar_id: calendarId })
+      .catch(() => ({ first: '', own: null }))
+      .then((it) => live && setAddress(it));
     return () => {
       live = false;
     };
   }, [calendarId]);
-
-  // One calendar per account answers for the account's address.
-  const accountKeys = [...new Set(calendars.map((c) => c.account_id))]
-    .map((account) => calendars.find((c) => c.account_id === account)?.id)
-    .filter((id): id is string => id != null)
-    .join('\n');
   useEffect(() => {
     let live = true;
-    const ids = accountKeys === '' ? [] : accountKeys.split('\n');
-    void Promise.all(ids.map((id) => ownAddressSuggestion(id).catch(() => null))).then(
-      (addresses) => {
-        if (live) setAccountAddresses(addresses);
-      },
-    );
+    void hostCall('known_reply_addresses')
+      .catch(() => [])
+      .then((them) => live && setKnown(them));
     return () => {
       live = false;
     };
-  }, [accountKeys]);
+  }, []);
 
-  const rememberUsed = useCallback(
-    async (address: string) => {
-      const next = withUsedAddress(used, address);
-      setUsed(next);
-      try {
-        await setUserPref(REPLY_ADDRESSES_PREF, JSON.stringify(next));
-      } catch {
-        // A convenience: the address is offered again only on this run.
-      }
-    },
-    [used],
-  );
+  const rememberUsed = useCallback(async (used: string) => {
+    try {
+      await hostCall('used_reply_address', { address: used });
+    } catch {
+      // A convenience: it is not offered first the next time.
+    }
+  }, []);
 
-  return { initial, known: knownReplyAddresses(accountAddresses, used), rememberUsed };
+  return { address, known, rememberUsed };
 }

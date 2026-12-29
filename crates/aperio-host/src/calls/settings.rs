@@ -4,12 +4,17 @@ use std::path::PathBuf;
 
 use cal_core::message::Message;
 use cal_core::settings::{writes, SettingChange, Settings, Stored};
-use cal_core::CalendarFeature;
+use cal_core::{CalendarFeature, SoundConfig};
 use host_core::accounts::AccountsRepo;
+use host_core::calendar_settings::{
+    calendar_write, signatures, signatures_write, with_signature, CalendarSetting,
+    CalendarSettings, Signature,
+};
 use host_core::feedback::{
     self, FeedbackDraft, FeedbackFailure, FeedbackInfo, FeedbackOutcome, HostDetails,
 };
 use host_core::logging::{self, DEFAULT_LEVEL, PREF_LOG_LEVEL};
+use host_core::sound::SoundOf;
 use host_core::sound_assets::{import_sound, list_local_sounds, local_sound_path};
 use host_core::sync_target::selected_account_id;
 use host_core::user_prefs::UserPrefsRepo;
@@ -28,13 +33,39 @@ host_calls! { SettingCalls, host;
     Short settings() -> Settings = host.stored().map(|stored| Settings::read(&stored));
     /// Set one of the settings anew.
     Short set_setting(change: SettingChange) -> SettingSet = host.set_setting(&change);
+    /// What is set for one calendar.
+    Short calendar_settings(calendar_id: String) -> CalendarSettings =
+        host.stored().map(|stored| CalendarSettings::read(&stored, &calendar_id));
+    /// Set one thing of a calendar anew.
+    Short set_calendar_setting(
+        calendar_id: String,
+        change: CalendarSetting,
+    ) -> CalendarSettings =
+        host.set_calendar_setting(&calendar_id, &change);
+    /// The sound set for something; `null` where it takes the one of what it belongs to.
+    Short sound_of(sound_of: SoundOf) -> Option<SoundConfig> =
+        host.stored().map(|stored| sound_of.read(&stored));
+    Short set_sound(sound_of: SoundOf, sound: Option<SoundConfig>) -> Option<SoundConfig> =
+        host.set_sound(&sound_of, sound);
+
+    /// The blocks of text you made for descriptions.
+    Short list_signatures() -> Vec<Signature> =
+        host.stored().map(|stored| signatures(&stored));
+    /// Make one. Answers all of them.
+    Short add_signature(name: String, body: String) -> Vec<Signature> =
+        host.keep_signature(Signature::new(name, body));
+    /// Keep one as it is now. Answers all of them.
+    Short change_signature(signature: Signature) -> Vec<Signature> =
+        host.keep_signature(signature);
+    /// Delete one. A calendar that had it starts with none.
+    Short remove_signature(id: String) -> Vec<Signature> = host.remove_signature(&id);
+
     /// What a frontend keeps under a key of its own, as it was stored, or `null`.
     Short get_user_pref(key: String) -> Option<String> =
         UserPrefsRepo::new(&host.db.shared()).get(&key).map_err(HostError::internal);
     /// Keep something under a key. One that is the same on all your devices goes along with
     /// the next sync round.
     Short set_user_pref(key: String, value: String) -> () = host.set_pref(key, Some(value));
-    Short delete_user_pref(key: String) -> () = host.set_pref(key, None);
 
     /// Copy an audio file in, for reminders to play.
     Short import_sound(path: String) -> CustomSound = host.import_sound(&path);
@@ -107,6 +138,59 @@ pub struct CustomSound {
 }
 
 impl Host {
+    fn set_calendar_setting(
+        &self,
+        calendar_id: &str,
+        change: &CalendarSetting,
+    ) -> HostResult<CalendarSettings> {
+        if let Some((key, text)) = calendar_write(&self.stored()?, calendar_id, change) {
+            self.set_pref(key, Some(text))?;
+            if matches!(change, CalendarSetting::DefaultReminders(_)) {
+                self.notice.reminders_changed();
+            }
+        }
+        Ok(CalendarSettings::read(&self.stored()?, calendar_id))
+    }
+
+    fn set_sound(
+        &self,
+        of: &SoundOf,
+        sound: Option<SoundConfig>,
+    ) -> HostResult<Option<SoundConfig>> {
+        if of.read(&self.stored()?) != sound {
+            let text = sound.as_ref().map(serde_json::to_string).transpose();
+            self.set_pref(of.key(), text.map_err(HostError::internal)?)?;
+            self.notice.reminders_changed();
+        }
+        Ok(sound)
+    }
+
+    fn keep_signature(&self, signature: Signature) -> HostResult<Vec<Signature>> {
+        self.set_signatures(|listed| with_signature(listed, signature))
+    }
+
+    fn remove_signature(&self, id: &str) -> HostResult<Vec<Signature>> {
+        self.set_signatures(|mut listed| {
+            listed.retain(|one| one.id != id);
+            listed
+        })
+    }
+
+    /// They are one stored text, so all of them are written: from what is stored now.
+    /// Where that cannot be read nothing is.
+    fn set_signatures(
+        &self,
+        change: impl FnOnce(Vec<Signature>) -> Vec<Signature>,
+    ) -> HostResult<Vec<Signature>> {
+        let was = signatures(&self.stored()?);
+        let then = change(was.clone());
+        if then != was {
+            let (key, text) = signatures_write(&then);
+            self.set_pref(key, Some(text))?;
+        }
+        Ok(then)
+    }
+
     /// Read from what is there and not from a mark: a device that has data, an
     /// account or a sync is never offered the wizard again.
     async fn is_fresh(&self) -> HostResult<bool> {
@@ -123,7 +207,7 @@ impl Host {
             && self.adapter.list_calendars().await?.is_empty())
     }
 
-    fn stored(&self) -> HostResult<Stored> {
+    pub(super) fn stored(&self) -> HostResult<Stored> {
         let stored = UserPrefsRepo::new(&self.db.shared()).all();
         stored.map_err(HostError::internal)
     }
@@ -149,7 +233,7 @@ impl Host {
 
     /// The one place a setting is written, for the sync to hear of it. A
     /// deleted one travels as `null`.
-    fn set_pref(&self, key: String, value: Option<String>) -> HostResult<()> {
+    pub(super) fn set_pref(&self, key: String, value: Option<String>) -> HostResult<()> {
         let shared = self.db.shared();
         let prefs = UserPrefsRepo::new(&shared);
         match &value {

@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { withEditedSignature, writeErrorMessage, type Signature } from '@aperio/shared';
+import {
+  addSignature,
+  changeSignature,
+  removeSignature,
+  writeErrorMessage,
+  type Signature,
+} from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import { useSignatures } from '../state/useSignatures';
+import { useSignatures } from '../state/useCalendarSettings';
 import {
   SettingsSelectorDetail,
   type SettingsSelectorGroup,
@@ -39,7 +45,7 @@ export function SignaturesPanel() {
   // reminders — a matrix of every calendar was a poor way to answer a question
   // about one, and it only appeared once a signature existed, so the binding
   // read as missing entirely.
-  const { signatures, loading, save } = useSignatures();
+  const { signatures, loading } = useSignatures();
 
   const [newName, setNewName] = useState('');
   const [newBody, setNewBody] = useState('');
@@ -56,12 +62,7 @@ export function SignaturesPanel() {
     setBusy(true);
     setError(null);
     try {
-      await save((stored) => [
-        ...stored,
-        // `crypto.randomUUID` rather than a counter: two devices adding a
-        // signature between sync rounds must not mint the same id.
-        { id: crypto.randomUUID(), name, body: newBody },
-      ]);
+      await addSignature(name, newBody);
       setNewName('');
       setNewBody('');
       announce(t('dialogs.settings.signatures.added', { name }));
@@ -70,21 +71,19 @@ export function SignaturesPanel() {
     } finally {
       setBusy(false);
     }
-  }, [newName, newBody, save, announce, t]);
+  }, [newName, newBody, announce, t]);
 
   const onChange = useCallback(
     async (id: string, patch: Partial<Signature>) => {
       setError(null);
       try {
-        await save((stored) => {
-          const before = [...stored, ...signatures].find((s) => s.id === id);
-          return before ? withEditedSignature(stored, { ...before, ...patch }) : stored;
-        });
+        const before = signatures.find((s) => s.id === id);
+        if (before) await changeSignature({ ...before, ...patch });
       } catch (err) {
         setError(writeErrorMessage(err, t));
       }
     },
-    [signatures, save, t],
+    [signatures, t],
   );
 
   // Where the selection should land after a delete: the deleted signature's
@@ -99,7 +98,7 @@ export function SignaturesPanel() {
       const neighbour = signatures[index + 1] ?? signatures[index - 1] ?? null;
       setPreferredId(neighbour?.id ?? null);
       try {
-        await save((stored) => stored.filter((s) => s.id !== sig.id));
+        await removeSignature(sig.id);
         refocus.current = true;
         // Deliberately NOT unbinding the calendars that pointed at it: a
         // binding to a signature that no longer exists simply offers nothing,
@@ -112,7 +111,7 @@ export function SignaturesPanel() {
         setBusy(false);
       }
     },
-    [signatures, save, announce, t],
+    [signatures, announce, t],
   );
 
   // After a delete, once the list shows without the signature: the delete

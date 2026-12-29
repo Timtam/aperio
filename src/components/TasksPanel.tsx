@@ -598,7 +598,7 @@ export function TasksPanel() {
                   {/* §14.4 per-list default notification sound — inherits the
                       global default unless set. The selector re-keys this
                       detail per selection, so it reflects the current list. */}
-                  <SoundPrefField prefKey={`sound.tasklist.${list.id}`} />
+                  <SoundPrefField of={{ of: 'task_list', id: list.id }} />
                 </div>
               );
             }}

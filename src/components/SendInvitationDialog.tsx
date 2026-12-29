@@ -78,7 +78,7 @@ export function SendInvitationDialog({
   const announce = useAnnouncer();
   const messageId = useId();
   const sendRef = useRef<HTMLButtonElement>(null);
-  const { initial, known, rememberUsed } = useReplyAddress(event.calendar_id);
+  const { address: offered, known, rememberUsed } = useReplyAddress(event.calendar_id);
   const [replyTo, setReplyTo] = useState('');
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -102,8 +102,8 @@ export function SendInvitationDialog({
   };
 
   useEffect(() => {
-    if (initial != null && !touched) setReplyTo(initial);
-  }, [initial, touched]);
+    if (offered != null && !touched) setReplyTo(offered.first);
+  }, [offered, touched]);
   useEffect(() => {
     if (!isOpen) return;
     queueMicrotask(() => sendRef.current?.focus());

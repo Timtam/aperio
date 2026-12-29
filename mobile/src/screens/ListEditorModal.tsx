@@ -37,7 +37,7 @@ import { SelectFieldButton } from '../components/SelectFieldButton';
 import { SoundSelect } from '../components/SoundSelect';
 import { SwitchRow } from '../components/SwitchRow';
 import type { RootStackScreenProps } from '../navigation/types';
-import { useSoundPref } from '../state/useSoundPref';
+import { useSound } from '../state/useCalendarSettings';
 import { useTaskListShowCompleted } from '../state/useTaskListShowCompleted';
 import { useTaskStore } from '../state/taskStoreContext';
 import type { SectionWrite } from '../state/taskStore';
@@ -120,7 +120,7 @@ export default function ListEditorModal({
   // This list's default reminder sound (§14.4 container level), host-local +
   // inheritable. Offered for every list since the sound pref applies to any
   // container's reminders.
-  const sound = useSoundPref(`sound.tasklist.${listId}`);
+  const sound = useSound({ of: 'task_list', id: listId });
   // This list's "show completed tasks in calendar views" opt-in (host-local,
   // default hide) — the same shared store the calendar day cells read, so a
   // change here reflects on Day/Week/Month immediately.
@@ -549,7 +549,7 @@ export default function ListEditorModal({
           label={t('reminders.sound.label')}
           value={sound.value}
           allowInherit
-          onChange={(next) => void sound.save(next)}
+          onChange={sound.save}
           disabled={busy}
         />
       )}

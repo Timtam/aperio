@@ -1,20 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   asksInvitationWay,
   initialInvitationWay,
   invitationWayNow,
-  invitationWayPrefKey,
   invitationWays,
   occurrenceWays,
-  parseInvitationWay,
   savesInvitesByFile,
+  setForCalendar,
   settledInvitationWay,
   type InvitationWay,
   type WayCalendar,
   type WayEvent,
 } from '@aperio/shared';
 
-import { getUserPref, setUserPref } from '../api/prefs';
+import { sent, useSettingsOfCalendars } from './useCalendarSettings';
 
 /**
  * The editor's choice of who sends a meeting's invitations — the provider,
@@ -63,29 +62,17 @@ export function useInvitationWay(input: {
     return onlyAnOccurrence ? occurrenceWays(all, original) : all;
   };
   const ways = waysIn(calendar);
-  const [last, setLast] = useState<Record<string, InvitationWay | null>>({});
+  // Of every calendar the form was in: going back to one opens with its way again.
+  const [visited, setVisited] = useState<readonly string[]>([]);
+  if (calendarId !== '' && !visited.includes(calendarId)) setVisited([...visited, calendarId]);
+  const settingsOf = useSettingsOfCalendars(visited);
+  const lastIn = (id: string) => settingsOf(id).value?.invitation_way ?? null;
   // The way the user picked. It holds in every calendar the form visits:
   // the question a pick may need is about the calendar the meeting is
   // stored in, asked when it is made (`switchConfirmation`; review round 3,
   // finding 13).
   const [picked, setPicked] = useState<InvitationWay | null>(null);
-  const known = calendarId !== '' && calendarId in last;
-  useEffect(() => {
-    if (calendarId === '' || known) return;
-    let live = true;
-    const keep = (way: InvitationWay | null) => {
-      if (live) setLast((prev) => ({ ...prev, [calendarId]: way }));
-    };
-    getUserPref(invitationWayPrefKey(calendarId)).then(
-      (raw) => keep(parseInvitationWay(raw)),
-      () => keep(null),
-    );
-    return () => {
-      live = false;
-    };
-  }, [calendarId, known]);
-
-  const remembered = last[calendarId] ?? null;
+  const remembered = lastIn(calendarId);
   const opened = initialInvitationWay({ ways, original, last: remembered });
   const chosen = picked ?? opened;
   const way = invitationWayNow({ ways, original, calendarId, picked, last: remembered });
@@ -97,7 +84,7 @@ export function useInvitationWay(input: {
       original,
       calendarId: id,
       picked,
-      last: last[id] ?? null,
+      last: lastIn(id),
     });
 
   const reset = useCallback(() => setPicked(null), []);
@@ -109,8 +96,7 @@ export function useInvitationWay(input: {
   const remember = useCallback(async () => {
     if (!asks || !chosenByUser || way == null || calendarId === '' || remembered === way) return;
     try {
-      await setUserPref(invitationWayPrefKey(calendarId), way);
-      setLast((prev) => ({ ...prev, [calendarId]: way }));
+      await sent(setForCalendar(calendarId, { set: 'invitation_way', to: way }));
     } catch {
       // A preference: the next new meeting opens with the provider's way.
     }

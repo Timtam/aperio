@@ -470,10 +470,8 @@ Zwei Ausnahmen haben einen echten Grund:
 - Große Ganzzahlen (`i64`, `u64`) schriebe ts-rs als `bigint`, was `JSON.parse`
   niemals liefert. `cargo xtask ts-types` lässt sie als `number` schreiben
   (`TS_RS_LARGE_INT`), für jedes Feld.
-- `DefaultReminder.attach` ist in TypeScript optional. Der Desktop liest diese Liste per `JSON.parse` **direkt** aus der
-  gespeicherten Einstellung `calendar.<id>.defaultReminders`, ohne serde
-  dazwischen — und eine vor der Wahl gespeicherte Liste hat den Schlüssel gar
-  nicht.
+- `DefaultReminder.attach` ist in TypeScript optional: Eine Zeile des
+  Erinnerungs-Formulars hat den Schlüssel nur, wo es die Wahl gibt.
 
 **Warum das mehr ist als Aufräumen.** Eine reMarkable-Oberfläche wird kein
 JavaScript sein und kann `shared/*.ts` nicht benutzen. Die Regel einmal in Rust

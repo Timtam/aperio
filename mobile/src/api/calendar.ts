@@ -231,13 +231,6 @@ export const calendarCurrentUserEmail = async (
   calendarId: string,
 ): Promise<string | null> => hostCall('calendar_current_user_email', { calendar_id: calendarId });
 
-/** The address of `calendarId`'s account offered among the reply addresses of
- *  an invitation sent as a file: an account waiting out a wait its provider
- *  named answers the address noted last, and is asked only where none is known
- *  (stage 1b-1b-5a). Mirrors the desktop's `ownAddressSuggestion`. */
-export const ownAddressSuggestion = async (calendarId: string): Promise<string | null> =>
-  hostCall('own_address_suggestion', { calendar_id: calendarId });
-
 /** Enter the guests' answers a reply file brought, each at its meeting
  *  (DESIGN-invitation-file.md, stage 6): what became of each, in order.
  *  Mirrors the desktop `applyInvitationReplies`. */

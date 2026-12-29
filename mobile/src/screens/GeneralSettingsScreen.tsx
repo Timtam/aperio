@@ -37,7 +37,7 @@ import {
 import { useBackgroundSyncPref } from '../state/backgroundSync';
 import { useHapticsPref } from '../state/haptics';
 import { useSayWhatWasBrought, useSetSetting, useSettings } from '../state/useSettings';
-import { useSoundPref } from '../state/useSoundPref';
+import { useSound } from '../state/useCalendarSettings';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { useThemeModePref, type ThemeModeChoice } from '../theme/themeMode';
 
@@ -79,7 +79,7 @@ export default function GeneralSettingsScreen() {
   // The global default reminder sound (§14.4 root). System/Silent only on mobile
   // — Custom needs an asset store the host lacks; a custom value synced from
   // desktop still round-trips and is shown read-only by SoundSelect.
-  const globalSound = useSoundPref('sound.global');
+  const globalSound = useSound({ of: 'everything' });
   // Device-local light/dark/system theme mode (default: follow the OS).
   const [themeMode, setThemeMode] = useThemeModePref();
   // Whether the phone lets Aperio show its reminders (the twin of the
@@ -454,7 +454,7 @@ export default function GeneralSettingsScreen() {
             label={t('dialogs.settings.notifications.globalLabel')}
             value={globalSound.value}
             allowInherit={false}
-            onChange={(next) => void globalSound.save(next)}
+            onChange={globalSound.save}
           />
         )}
         <SwitchRow

@@ -35,14 +35,10 @@ const STORE = {
   selectedCalendarIds: new Set(['cal-1', 'cal-icloud']),
 };
 const DIALOG_STATE = { openEventGroupCarry: () => {}, invalidateData: () => {} };
-const REMINDERS = { getDefaultsFor: () => [] };
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => DIALOG_STATE }));
 vi.mock('../a11y/announcerContext', () => ({
   useAnnouncer: () => (message: string) => void h.announced.push(message),
-}));
-vi.mock('../state/useCalendarDefaultReminders', () => ({
-  useCalendarDefaultReminders: () => REMINDERS,
 }));
 
 const SLOT = '2026-11-16T09:00:00Z';

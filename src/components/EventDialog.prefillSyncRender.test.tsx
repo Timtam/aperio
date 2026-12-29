@@ -75,16 +75,12 @@ vi.mock('../state/calendarStoreContext', () => ({
 // Every hook's answer stable across renders, as the app's are.
 const stable = vi.hoisted(() => ({
   dialogs: { openEventGroupCarry: () => {} },
-  reminders: { getDefaultsFor: () => [] },
 }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => stable.dialogs }));
 // Stable, as the app's is: a new function per render would re-run the
 // prefill effect on every render and hide the bug.
 const announce = vi.hoisted(() => () => {});
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => announce }));
-vi.mock('../state/useCalendarDefaultReminders', () => ({
-  useCalendarDefaultReminders: () => stable.reminders,
-}));
 vi.mock('../state/useTitleSuggestions', async () => {
   const actual = await vi.importActual<
     typeof import('../state/useTitleSuggestions')
