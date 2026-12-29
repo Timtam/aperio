@@ -7,17 +7,14 @@ import { hostCall } from './hostCall';
 import { kept } from './kept';
 import { settingsSettled } from './settings';
 import type { Settings } from './settings';
-import { readShownIds } from './visibility';
-
-/** What holds something you make: a calendar or a task list. */
-export type HomeKind = 'calendars' | 'tasks';
+import { readShownIds, type SourceKind } from './visibility';
 
 interface Listed {
   id: string;
   read_only: boolean;
 }
 
-/** The calendars, or the task lists, as places for an item. */
+/** The calendars, the task lists or the address books, as places for an item. */
 export interface Homes<H> {
   /** What a form offers, always with the one its item is in. */
   offered(current?: string): H[];
@@ -43,9 +40,13 @@ export function homesOf<H extends Listed>(
   };
 }
 
-/** Whether the hidden ones are offered too. */
-export const offersHidden = (settings: Settings, kind: HomeKind): boolean =>
-  kind === 'calendars' ? settings.showHiddenCalendarTargets : settings.showHiddenTaskListTargets;
+/** Whether the hidden ones are offered too. Of the address books they always are. */
+export function offersHidden(settings: Settings, kind: SourceKind): boolean {
+  if (kind === 'contacts') return true;
+  return kind === 'calendars'
+    ? settings.showHiddenCalendarTargets
+    : settings.showHiddenTaskListTargets;
+}
 
 const ALL = 'all';
 const NONE: LastUsed = {};
@@ -57,7 +58,7 @@ export const lastUsedNow = (): LastUsed => used.look(ALL).value ?? NONE;
 export const onLastUsed = (listener: () => void): (() => void) => used.watch([ALL], listener);
 
 /** Something new was put there. */
-export function noteUsed(kind: HomeKind, id: string): void {
+export function noteUsed(kind: SourceKind, id: string): void {
   used
     .change(
       ALL,
@@ -69,7 +70,7 @@ export function noteUsed(kind: HomeKind, id: string): void {
 
 /** Where something new goes, for who draws nothing. */
 export async function readHomeForNew(
-  kind: HomeKind,
+  kind: SourceKind,
   listed: readonly Listed[],
   asked?: string | null,
 ): Promise<string | null> {

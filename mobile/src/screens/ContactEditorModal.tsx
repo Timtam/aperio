@@ -36,6 +36,7 @@ import {
   fromContactValues,
   goesBy,
   isToBeCreated,
+  noteUsed,
   parseDayKey,
   pendingEditorNote,
   readErrorMessage,
@@ -432,6 +433,7 @@ export default function ContactEditorModal({
           // distribution list has no avatar).
           photo: isGroup ? null : photo,
         });
+        noteUsed('contacts', selectedListId);
         // A provider that stores the photo in a step of its own (Google)
         // keeps the contact when that step fails, and says so by the row it
         // returns: said, and only closed (273). Mirrors the desktop.

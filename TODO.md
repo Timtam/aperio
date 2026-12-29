@@ -269,6 +269,8 @@ Siehe DESIGN §4.2.
   - [~] Stufe 3, Schreiben:
     - [x] 3-1: Kalender, Listen, Adressbücher, Abschnitte, Farb-Labels,
       Check-in-Punkte, Signaturen und Kontonamen.
+    - [x] 3-2: wohin etwas Neues kommt, und das schnelle Hinzufügen eines
+      Termins.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.

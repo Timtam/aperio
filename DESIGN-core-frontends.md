@@ -234,6 +234,15 @@ Anlegen, umbenennen, einfärben, verschieben, löschen: Der Host fragt, schreibt
 - Ein Abschnitt und seine Farbe sind ein Schreiben. Steht danach nur der Abschnitt, sagt das Ergebnis es, und das Formular bietet nicht an, ihn noch einmal anzulegen.
 - `shared/acting.ts` ist das Gemeinsame daran: Ein Aufruf wird zu einem Satz und dazu, ob etwas steht. Er wirft nie. Aufgaben laufen über dasselbe.
 
+### 3.27 Wohin etwas Neues kommt
+
+Ein neuer Termin kommt in einen Kalender, eine neue Aufgabe in eine Liste, ein neuer Kontakt in ein Adressbuch. Welches das ist, solange du nichts wählst, sagt eine Regel für alle Wege (`cal_core::home`): beide Editoren, das schnelle Hinzufügen, der Import, Siri.
+
+- Die Reihenfolge: das, was der Weg verlangt (etwa der Kalender, auf dem du stehst), dann das zuletzt benutzte, dann das erste gezeigte, dann das erste überhaupt. Nie eines, das nur zu lesen ist.
+- Das zuletzt benutzte zählt nur, wo die Auswahl es auch anbietet: Ausgeblendete bietet sie an, wenn du das eingestellt hast. Der Ort, an dem etwas schon steht, ist immer dabei.
+- Jedes Gerät merkt sich sein zuletzt benutztes selbst (`device.lastUsed`), wie auch, was es zeigt. Der Sync trägt es nicht weiter.
+- Das schnelle Hinzufügen eines Termins ist ein Aufruf (`add_event`): Titel, Tag und Uhrzeit. Der Host macht daraus einen Termin von einer Stunde in der Zeitzone dieses Geräts, mit den Standard-Erinnerungen des Kalenders, und sagt, was fehlt oder daraus wurde.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |

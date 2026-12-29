@@ -35,6 +35,7 @@ import {
   isToBeCreated,
   type ContactLabel,
   knownLabel,
+  noteUsed,
   parseDayKey,
   pendingEditorNote,
   toContactValues,
@@ -48,6 +49,7 @@ import { useDateFormat } from '../intl/dateFormat';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
+import { useHomes } from '../state/useHomes';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Modal } from './Modal';
@@ -282,7 +284,8 @@ export function ContactDialog({
   const { t } = useTranslation();
   const fmt = useDateFormat();
   const announce = useAnnouncer();
-  const { contactLists } = useCalendarStore();
+  const { contactLists, selectedContactListIds } = useCalendarStore();
+  const home = useHomes('contacts', contactLists, selectedContactListIds).forNew(defaultListId) ?? '';
   const { invalidateData } = useDialogState();
   // What the editor says in place of the form once a save landed in part:
   // saving again would create the contact or group twice (273).
@@ -291,16 +294,6 @@ export function ContactDialog({
   const isEdit = contact !== null;
   const titleId = useId();
   const firstFieldRef = useRef<HTMLInputElement>(null);
-
-  // Editable contact lists only — read-only books appear in the
-  // dropdown grayed out so the user can see them, but new contacts
-  // can't land there. Edited contacts stay in their list even if
-  // the list is read-only (we don't surface the dropdown for those
-  // on the create side, but the existing list_id is preserved).
-  const writableLists = useMemo(
-    () => contactLists.filter((l) => !l.read_only),
-    [contactLists],
-  );
 
   // View-only when the contact lives in a read-only list (e.g. the
   // EWS Global Address List). The dialog stays open so the user
@@ -312,20 +305,6 @@ export function ContactDialog({
     const list = contactLists.find((l) => l.id === contact.list_id);
     return list?.read_only ?? false;
   }, [contact, contactLists]);
-
-  // Default list resolution chain:
-  //   1. Editing → the contact's own list_id (locked, see below).
-  //   2. Caller-provided `defaultListId` if it's writable.
-  //   3. First writable list (typically `local-default-contacts`).
-  //   4. Fallback: first list overall (would be a misconfiguration —
-  //      no writable lists at all — but better than blank state).
-  const resolveDefaultListId = useCallback((): string => {
-    if (contact) return contact.list_id;
-    if (defaultListId && writableLists.some((l) => l.id === defaultListId)) {
-      return defaultListId;
-    }
-    return writableLists[0]?.id ?? contactLists[0]?.id ?? '';
-  }, [contact, defaultListId, writableLists, contactLists]);
 
   const [form, setForm] = useState<FormState>(emptyForm);
   const [submitting, setSubmitting] = useState(false);
@@ -411,10 +390,8 @@ export function ContactDialog({
   // swaps. Putting focus on the display-name field is the standard treatment —
   // that's almost always the first thing the user wants to type.
   //
-  // `resolveDefaultListId` re-derives while the dialog is OPEN whenever its memo
-  // inputs churn identity — routinely on every background contact_lists catalog
-  // refresh (CacheSyncListener → refreshContactLists rebuilds writableLists +
-  // contactLists). Re-hydrating then wiped the user's in-progress edits back to
+  // The book a new contact goes to may become another while the dialog is OPEN, as
+  // a background refresh brings the books. Re-hydrating then wiped the user's in-progress edits back to
   // the stored contact, dropped a freshly chosen photo, and yanked focus out of
   // the field being typed back to the display-name input — all with no
   // announcement. So: adopt a fresh form only while the form is still PRISTINE
@@ -429,7 +406,7 @@ export function ContactDialog({
     }
     const nextForm: FormState = contact
       ? fromContact(contact)
-      : { ...emptyForm(), listId: resolveDefaultListId() };
+      : { ...emptyForm(), listId: home };
     const baseline = appliedBaselineRef.current;
     const firstHydrate = baseline === null;
     const pristine =
@@ -453,7 +430,7 @@ export function ContactDialog({
       setPhotoLoading(false);
       queueMicrotask(() => firstFieldRef.current?.focus());
     }
-  }, [isOpen, contact, resolveDefaultListId]);
+  }, [isOpen, contact, home]);
 
   // Lazy photo fetch: only when editing a contact whose listing
   // flag claims it has one. Cancellable so a fast close-then-open
@@ -669,6 +646,7 @@ export function ContactDialog({
               photo: form.isGroup ? null : photo,
             },
           });
+          noteUsed('contacts', created.list_id);
           // A provider that stores the photo in a step of its own (Google)
           // keeps the contact when that step fails, and says so by the row
           // it returns: said, and only closed (273).

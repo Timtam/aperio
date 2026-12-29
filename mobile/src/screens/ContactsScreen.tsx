@@ -38,7 +38,8 @@ import {
 import { expandedA11y } from '../a11y/roles';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useCacheReload } from '../state/cacheObserver';
-import { useVisibility } from '../state/visibility';
+import { useHomes } from '../state/useHomes';
+import { useShown, useVisibility } from '../state/visibility';
 import { usePullRefresh } from '../state/usePullRefresh';
 import { MagicTapView } from '../components/MagicTapView';
 import { PendingGlyph } from '../components/PendingGlyph';
@@ -209,18 +210,16 @@ export default function ContactsScreen({
   );
   useCacheReload('contacts', reloadFromCache);
 
-  // A new contact goes to the first book shown that can be written to, or else to a
-  // hidden one.
-  const writable = (book: { read_only: boolean }) => !book.read_only;
-  const writableListId = (books.find(writable) ?? allBooks.find(writable))?.id ?? null;
+  const shownBooks = useShown('contacts', allBooks).ids;
+  const home = useHomes('contacts', allBooks, shownBooks).forNew();
 
   const addContact = useCallback(() => {
-    if (writableListId == null) return;
+    if (home == null) return;
     navigation.navigate('ContactEditor', {
       contactId: null,
-      listId: writableListId,
+      listId: home,
     });
-  }, [navigation, writableListId]);
+  }, [navigation, home]);
 
   const editContact = useCallback(
     (c: Contact) =>
@@ -372,14 +371,14 @@ export default function ContactsScreen({
       <View style={styles.actionBar}>
         <Pressable
           accessibilityRole="button"
-          accessibilityState={{ disabled: writableListId == null }}
+          accessibilityState={{ disabled: home == null }}
           accessibilityLabel={t('dialogs.contact.createTitle')}
-          disabled={writableListId == null}
+          disabled={home == null}
           onPress={addContact}
           style={({ pressed }) => [
             styles.primaryButton,
             pressed && styles.primaryPressed,
-            writableListId == null && styles.primaryDisabled,
+            home == null && styles.primaryDisabled,
           ]}
         >
           <Text style={styles.primaryButtonText}>{t('dialogs.contact.createTitle')}</Text>
