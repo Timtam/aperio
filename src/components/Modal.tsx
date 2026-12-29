@@ -133,7 +133,7 @@ export function Modal({
       previouslyFocused.current =
         candidate instanceof HTMLElement && candidate !== document.body
           ? candidate
-          : null;
+          : (returnFocusRef?.current ?? null);
     }
 
     if (dialog) {
@@ -154,7 +154,7 @@ export function Modal({
       // node this run saw; a real close removed it from the DOM before
       // this cleanup runs, a synthetic one did not.)
       if (dialog?.isConnected) return;
-      const target = previouslyFocused.current ?? returnFocusRef?.current;
+      const target = previouslyFocused.current;
       if (!target) return;
       // Defer past the current React commit so the caller's `inert`
       // cleanup has time to flush.
