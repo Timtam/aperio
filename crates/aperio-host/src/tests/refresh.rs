@@ -95,6 +95,10 @@ fn the_end_of_a_pass_takes_the_warning_along() {
     let ended = |end: &Value| end["ended"][0]["key"].clone();
     assert_eq!(ended(&end()), "cacheRefresh.ended", "none ended yet");
     let id = with_tasks(&host, "Tasks");
+    // A frontend asks once it was told of the end, a moment after the pass is over.
+    let is_over = |status: &Value| status["refreshing"] == false;
+    let is_told = || host.told("cache_refresh").iter().any(is_over);
+    assert!(within(Duration::from_secs(30), is_told));
     assert!(read_through(&host, &[&id]));
     host.told("");
     let first = end();

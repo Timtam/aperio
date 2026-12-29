@@ -1528,7 +1528,7 @@ mod tests {
     use cal_core::{Calendar, Event, FreeBusy, NewEvent};
     use std::sync::atomic::AtomicU32;
 
-    /// A calendar account whose FIRST listing waits until the test lets it
+    /// A calendar account one of whose listings waits until the test lets it
     /// go, so a second request can arrive while a pass is running.
     struct Gated {
         listings: AtomicU32,
@@ -1864,6 +1864,7 @@ mod tests {
         ));
         let gated = Arc::new(Gated {
             listings: AtomicU32::new(0),
+            hangs: AtomicU32::new(0),
             entered: Notify::new(),
             release: Notify::new(),
         });
