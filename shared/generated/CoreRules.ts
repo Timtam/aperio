@@ -482,6 +482,10 @@ event_write_failed: RuleShape<[Failure], Message>,
  */
 write_failed: RuleShape<[Failure], Message>, 
 /**
+ * The same where it is said on its own.
+ */
+write_failed_said: RuleShape<[Failure], Message>, 
+/**
  * The same in the caller's own sentence, or what stands where part landed.
  */
 write_failed_in: RuleShape<[Frame, Failure], Message>, 
