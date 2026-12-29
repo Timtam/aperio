@@ -70,7 +70,7 @@ pub struct Host {
     pub(crate) registry: Arc<AdapterRegistry>,
     pub(crate) secret_store: Arc<dyn SecretStore>,
     /// Where refreshes and the pending changes run on their own.
-    runtime: tokio::runtime::Handle,
+    pub(crate) runtime: tokio::runtime::Handle,
     /// Takes a change of this device's own data for the next sync round. One of
     /// an account goes to its provider and is not written here.
     pub(crate) writer: Arc<EventLogWriter>,

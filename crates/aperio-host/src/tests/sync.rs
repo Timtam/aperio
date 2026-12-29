@@ -143,7 +143,7 @@ fn a_round_beside_a_running_one_is_no_failure() {
     let device = Device::into_folder(&folder);
     let running = device
         .runtime
-        .block_on(device.orchestrator.hold_rounds())
+        .block_on(device.rounds.orchestrator.hold_rounds())
         .expect("held");
     for call in ["sync_now", "push_now"] {
         let refused = device.ask(call, json!({ "trigger": "manual" }));
