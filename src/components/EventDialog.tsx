@@ -1778,7 +1778,7 @@ export function EventDialog({
    * description it came with, someone else's invitation and the account's
    * own alike. The Signature button still adds one by hand.
    */
-  const fromFile = imported !== null;
+  const isFromFile = imported !== null;
   useEffect(() => {
     if (autoSignature.current !== null && signatureIn(form.description) === null) {
       signatureTakenOut.current = true;
@@ -1786,7 +1786,7 @@ export function EventDialog({
   }, [form.description]);
   useEffect(() => {
     if (!isOpen || isEdit || signatureTakenOut.current || boundSignature === undefined) return;
-    const target = fromFile ? null : boundSignature?.body?.trim() || null;
+    const target = isFromFile ? null : boundSignature?.body?.trim() || null;
     const calendarId = form.calendarId;
     // Read before the update, which React may run twice.
     const mine = autoSignature.current;
@@ -1810,7 +1810,7 @@ export function EventDialog({
       autoSignature.current = target;
       return { ...prev, description: applySignature(prev.description, target) };
     });
-  }, [isOpen, isEdit, boundSignature, form.calendarId, fromFile, baselineResets]);
+  }, [isOpen, isEdit, boundSignature, form.calendarId, isFromFile, baselineResets]);
 
   /**
    * The calendar's ATTACHED default reminders, put on a NEW appointment by

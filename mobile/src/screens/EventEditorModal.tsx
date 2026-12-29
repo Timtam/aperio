@@ -1430,10 +1430,10 @@ export default function EventEditorModal({
   // description it came with, someone else's invitation and the account's own
   // alike. The Signature button still adds one by hand. The block waits for
   // the load, which seeds a description and would wipe it.
-  const fromFile = imported !== null;
+  const isFromFile = imported !== null;
   useEffect(() => {
     if (editing || loading || signatureTakenOut.current || boundSignature === undefined) return;
-    const target = fromFile ? null : boundSignature?.body?.trim() || null;
+    const target = isFromFile ? null : boundSignature?.body?.trim() || null;
     // Read before the update, which React may run twice.
     const mine = autoSignature.current;
     setDescription((prev) => {
@@ -1452,7 +1452,7 @@ export default function EventEditorModal({
       autoSignature.current = target;
       return applySignature(prev, target);
     });
-  }, [editing, calId, boundSignature, loading, fromFile]);
+  }, [editing, calId, boundSignature, loading, isFromFile]);
   // Where the rule is moved from and to, read as the save will write it:
   // "this and all following" from the occurrence's place to the form's start;
   // the whole series — which moves the same way from its own start (decision
