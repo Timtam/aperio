@@ -140,7 +140,7 @@ search: CallShape<{ query: string, filters?: SearchFilters | null, }, SearchResu
  * The earlier events to offer while `title` is typed, the best first. One of them
  * fills the editor.
  */
-earlier_events: CallShape<{ title: string, lang?: string | null, }, Array<Earlier<CalendarEvent>>>, 
+earlier_events: CallShape<{ title: string, }, Array<Earlier<CalendarEvent>>>, 
 /**
  * The same of tasks.
  */

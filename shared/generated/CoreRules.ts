@@ -128,6 +128,10 @@ normal_priority: RuleShape<[TaskPriority | null], TaskPriority>,
  */
 parse_attendee: RuleShape<[string], ParsedAttendee>, 
 /**
+ * Which of these titles of earlier items still fit what is typed now.
+ */
+titles_that_fit: RuleShape<[Array<string>, string], Array<boolean>>, 
+/**
  * Whether a text is one mail address, and nothing else.
  */
 is_mail_address: RuleShape<[string], boolean>, 

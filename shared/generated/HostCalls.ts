@@ -857,7 +857,7 @@ enable_sync_encryption: CallShape<{ new_passphrase: string, }, Rewritten>,
  */
 disable_sync_encryption: CallShape<{ current_passphrase: string, }, Rewritten>, change_sync_passphrase: CallShape<{ old_passphrase: string, new_passphrase: string, }, null>, 
 /**
- * Go along with an encryption another device switched on.
+ * Go along with an encryption another device switched on. A round follows by itself.
  */
 adopt_remote_encryption: CallShape<{ passphrase: string, }, null>, 
 /**
@@ -1020,7 +1020,7 @@ search: CallShape<{ query: string, filters?: SearchFilters | null, }, SearchResu
  * The earlier events to offer while `title` is typed, the best first. One of them
  * fills the editor.
  */
-earlier_events: CallShape<{ title: string, lang?: string | null, }, Array<Earlier<CalendarEvent>>>, 
+earlier_events: CallShape<{ title: string, }, Array<Earlier<CalendarEvent>>>, 
 /**
  * The same of tasks.
  */

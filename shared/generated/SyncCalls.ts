@@ -92,7 +92,7 @@ enable_sync_encryption: CallShape<{ new_passphrase: string, }, Rewritten>,
  */
 disable_sync_encryption: CallShape<{ current_passphrase: string, }, Rewritten>, change_sync_passphrase: CallShape<{ old_passphrase: string, new_passphrase: string, }, null>, 
 /**
- * Go along with an encryption another device switched on.
+ * Go along with an encryption another device switched on. A round follows by itself.
  */
 adopt_remote_encryption: CallShape<{ passphrase: string, }, null>, 
 /**
