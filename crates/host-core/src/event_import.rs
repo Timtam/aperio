@@ -12,7 +12,7 @@ use cal_core::message::key;
 use cal_core::operation::Asked;
 use cal_core::outcome::{Outcome, Stands};
 use cal_core::question::{Ahead, Halt, Said, Step};
-use cal_core::{DateRange, Error, ErrorClass, Landed, WriteRefusal};
+use cal_core::{DateRange, Error, ErrorClass, Event, Landed, WriteRefusal};
 use serde::{Deserialize, Serialize};
 
 use crate::cache::Lookup;
@@ -78,23 +78,24 @@ impl EventMoves<'_> {
         };
         let holds = match &there {
             None => Holds::Unknowable,
-            Some(Err(err)) => {
-                tracing::warn!(%calendar_id, %err, "nobody knows what of a file is there already");
-                Holds::Failed
+            Some((rows, Some(err))) => {
+                tracing::warn!(%err, "nobody knows all that a calendar has of a file already");
+                Holds::AtLeast(rows)
             }
-            Some(Ok(rows)) => Holds::These(rows),
+            Some((rows, None)) => Holds::These(rows),
         };
         Ok(look_into(events, &into, holds))
     }
 
-    /// What the calendar has at the time of `events`; `None` where that tells nothing.
+    /// What the calendar has at the time of `events`, and why that may not be all; `None`
+    /// where that tells nothing.
     async fn there_already(
         &self,
         calendar: &CalendarRow,
         events: &[ImportedEvent],
-    ) -> Option<cal_core::Result<Vec<cal_core::Event>>> {
+    ) -> Option<(Vec<Event>, Option<Error>)> {
         if !events.iter().any(|event| uid_of(event).is_some()) {
-            return Some(Ok(Vec::new()));
+            return Some((Vec::new(), None));
         }
         if !calendar.inner.keeps_uid {
             return None;
@@ -103,6 +104,13 @@ impl EventMoves<'_> {
         let range = DateRange { start, end };
         let id = calendar.inner.id.as_str();
         Some(self.reads.events_once_read(id, range).await)
+    }
+
+    /// Whether the calendar may take an event of a file as one of yours, and so writes it as
+    /// any other. A meeting it took for somebody else's is yours where nobody could say
+    /// before who you are there: the adapter looks again.
+    pub(crate) fn may_be_yours(&self, file: &FromFile, calendar_id: &str) -> bool {
+        !file.is_theirs() || !self.reads.knows_own_address(calendar_id)
     }
 
     async fn import_calendar(&self, id: &str, language: &str) -> cal_core::Result<CalendarRow> {
@@ -149,9 +157,10 @@ impl EventMoves<'_> {
             let repeats = file.event.recurrence.as_ref();
             repeats.is_some_and(|it| !it.exceptions.is_empty())
         };
-        let mut series = taken.iter().filter(|file| !file.is_theirs());
+        let id = import.calendar_id.as_str();
+        let mut yours = taken.iter().filter(|file| self.may_be_yours(file, id));
         let then = Ahead {
-            in_steps: target.in_steps && series.any(|file| has_apart(file)),
+            in_steps: target.in_steps && yours.any(|file| has_apart(file)),
         };
         let question = ask_import(&taken, &target, then);
         let is_asked = question.is_some();

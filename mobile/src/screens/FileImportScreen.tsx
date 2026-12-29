@@ -185,8 +185,9 @@ export default function FileImportScreen({
           disabled={busy}
         />
       )}
-      {notes.map((note) => (
-        <Text key={note} style={styles.hint} accessibilityRole="text">
+      {notes.map((note, index) => (
+        // By its place: whoever stands on one while the calendar answers stays there.
+        <Text key={index} style={styles.hint} accessibilityRole="text">
           {note}
         </Text>
       ))}

@@ -179,8 +179,9 @@ function EventsOfFile({ isOpen, onClose, file, list }: ImportDialogProps) {
               ))}
             </select>
           </div>
-          {notes.map((note) => (
-            <FocusableNote key={note} className="form__hint">
+          {notes.map((note, index) => (
+            // By its place: whoever stands on one while the calendar answers stays there.
+            <FocusableNote key={index} className="form__hint">
               {note}
             </FocusableNote>
           ))}

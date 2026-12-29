@@ -533,33 +533,54 @@ impl ReadHost<'_> {
     }
 
     /// The events of one calendar as they are shown, once its provider was asked for a time
-    /// it was never read for. An error where that cannot be.
+    /// it was never read for. Where that cannot be, those known by now, and why.
     pub async fn events_once_read(
         &self,
         calendar: &str,
         range: DateRange,
-    ) -> cal_core::Result<Vec<Event>> {
-        self.first_read_of_events(calendar, range).await?;
-        self.events(calendar, range).await
+    ) -> (Vec<Event>, Option<cal_core::Error>) {
+        let unread = self.first_read_of_events(calendar, range).await.err();
+        match self.events(calendar, range).await {
+            Ok(events) => (events, unread),
+            Err(err) => (Vec::new(), unread.or(Some(err))),
+        }
     }
 
     /// Unless a wait its provider named holds the account (G1): that is the answer then.
     async fn first_read_of_events(&self, calendar: &str, range: DateRange) -> cal_core::Result<()> {
         let account = owner(self.registry.account_for_calendar(calendar));
         let scope = SyncScope::Events;
-        let state = self.state(&account, scope, calendar);
-        if account == LOCAL_ID || is_birthday_calendar_id(calendar) || covers(&state, range) {
+        let is_read = || covers(&self.state(&account, scope, calendar), range);
+        if account == LOCAL_ID || is_birthday_calendar_id(calendar) || is_read() {
             return Ok(());
         }
         let Some(adapter) = self.registry.calendar_adapter(&account) else {
             return Err(crate::registry::calendar_not_routable(calendar));
         };
-        if let Some((gate, entry)) = self.cache.held(&account, scope) {
-            return Err(held_answer(gate, &entry));
+        // Once more where an event written meanwhile had the read thrown away.
+        for _ in 0..3 {
+            if let Some((gate, entry)) = self.cache.held(&account, scope) {
+                return Err(held_answer(gate, &entry));
+            }
+            let read = refresh_events(self.cache, adapter.as_ref(), &account, calendar, range);
+            if for_something_waited_for(read).await? {
+                // A view that reads it after this finds nothing new, and would never hear of it.
+                tell_refreshed(&*self.observer, self.cache, scope, &account, calendar);
+            }
+            if is_read() {
+                return Ok(());
+            }
         }
-        let read = refresh_events(self.cache, adapter.as_ref(), &account, calendar, range);
-        for_something_waited_for(read).await?;
-        Ok(())
+        Err(cal_core::Error::Internal(
+            "the events could not be kept".into(),
+        ))
+    }
+
+    /// Whether it is known who you are at the account of a calendar.
+    pub(crate) fn knows_own_address(&self, calendar: &str) -> bool {
+        let account = self.registry.account_for_calendar(calendar);
+        let noted = account.map(|account| self.cache.noted_address(&account));
+        matches!(noted, Some(Ok(Some(_))))
     }
 
     /// Your address at the account of a calendar; `None` where it has none, or nobody can say.
