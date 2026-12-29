@@ -128,6 +128,19 @@ fn an_event_of_several_days_stands_on_those_in_view() {
     assert_eq!(all.last.to_string(), "2026-06-09");
 }
 
+/// The shift of Sunday night ends on Monday, the first day in view.
+#[test]
+fn an_occurrence_that_began_before_runs_into_the_view() {
+    let mut shift = event("shift", "work", "2026-06-06T20:00:00Z");
+    shift.end = at("2026-06-07T04:00:00Z");
+    let shift = repeating(shift, "FREQ=DAILY;COUNT=2");
+    let window = week(vec![shift]).with_groups(Vec::new());
+    assert_eq!(days(&window), [day("2026-06-08", &["shift"])]);
+    let row = &window.days[0].rows[0];
+    assert_eq!((row.from_minute, row.to_minute), (0, 6 * 60));
+    assert_eq!(row.day_of_event, Some(DayOfEvent { day: 2, of: 2 }));
+}
+
 /// A read may hand over more than was asked for: a series without an
 /// occurrence here, an event of the week before.
 #[test]
