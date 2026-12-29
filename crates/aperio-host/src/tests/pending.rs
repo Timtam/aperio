@@ -135,10 +135,7 @@ fn a_change_is_told_with_the_names_of_what_it_names() {
         .map(spoken)
         .collect();
     assert!(parts.iter().any(|part| part.contains("Rot")), "{parts:?}");
-    assert_eq!(
-        spoken(&list["status"]),
-        "1 Änderung steht aus."
-    );
+    assert_eq!(spoken(&list["status"]), "1 Änderung steht aus.");
 }
 
 /// A button answers in words what became of it, also where the change is not there any more.
