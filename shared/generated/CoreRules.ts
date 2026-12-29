@@ -2,6 +2,7 @@
 import type { AfterLandedQuestion } from "./AfterLandedQuestion";
 import type { ApplySignatureInput } from "./ApplySignatureInput";
 import type { AssignmentModeInput } from "./AssignmentModeInput";
+import type { AttendeeNotice } from "./AttendeeNotice";
 import type { BacklogWeeks } from "./BacklogWeeks";
 import type { BacklogWeeksInput } from "./BacklogWeeksInput";
 import type { CalendarWeeksInput } from "./CalendarWeeksInput";
@@ -41,6 +42,7 @@ import type { GroupingRow } from "./GroupingRow";
 import type { HandedError } from "./HandedError";
 import type { ListedZone } from "./ListedZone";
 import type { LossWords } from "./LossWords";
+import type { MailTo } from "./MailTo";
 import type { MateInput } from "./MateInput";
 import type { MeetingFilterEvent } from "./MeetingFilterEvent";
 import type { MeetingLinkInput } from "./MeetingLinkInput";
@@ -49,13 +51,17 @@ import type { Message } from "./Message";
 import type { MoveTarget } from "./MoveTarget";
 import type { MoveTargetInput } from "./MoveTargetInput";
 import type { NextOccurrenceInput } from "./NextOccurrenceInput";
+import type { NoticeCalendar } from "./NoticeCalendar";
+import type { NoticeEvent } from "./NoticeEvent";
 import type { OccurrenceInput } from "./OccurrenceInput";
 import type { OccurrenceRow } from "./OccurrenceRow";
+import type { OperationKind } from "./OperationKind";
 import type { ParsedAttendee } from "./ParsedAttendee";
 import type { PlanCarryInput } from "./PlanCarryInput";
 import type { PriorityScale } from "./PriorityScale";
 import type { RecurrenceSummary } from "./RecurrenceSummary";
 import type { RecurrenceSummaryQuestion } from "./RecurrenceSummaryQuestion";
+import type { RuleFacts } from "./RuleFacts";
 import type { RuleShape } from "./RuleShape";
 import type { SeriesClockChange } from "./SeriesClockChange";
 import type { SeriesLoss } from "./SeriesLoss";
@@ -97,6 +103,10 @@ import type { ZoneSearchQuestion } from "./ZoneSearchQuestion";
  */
 export type CoreRules = { 
 /**
+ * The rule a series keeps when it ends before its occurrence at `next`.
+ */
+rule_before: RuleShape<[string, string, RuleFacts], string>, 
+/**
  * Whether a priority is the top one, "important" in the two-level system.
  */
 is_important: RuleShape<[TaskPriority], boolean>, 
@@ -114,6 +124,28 @@ normal_priority: RuleShape<[TaskPriority | null], TaskPriority>,
  * bare address.
  */
 parse_attendee: RuleShape<[string], ParsedAttendee>, 
+/**
+ * Who tells the guests of a save with these attendees. `original` is the
+ * event as it was opened, `null` for a new one.
+ */
+attendee_notice: RuleShape<[NoticeCalendar | null, Array<string>, NoticeEvent | null, boolean], AttendeeNotice>, 
+/**
+ * What an editor says of who tells the guests; `null` where there is a
+ * choice, or nobody to tell.
+ */
+change_notice_words: RuleShape<[NoticeCalendar | null, AttendeeNotice], Message | null>, 
+/**
+ * That Aperio asks before a change goes out, and why; `null` where it does not.
+ */
+mail_before: RuleShape<[OperationKind, MailTo | null], Message | null>, 
+/**
+ * Whether the provider keeps the event as somebody else's.
+ */
+invitation_locked: RuleShape<[NoticeCalendar | null, NoticeEvent], boolean>, 
+/**
+ * The question before somebody else's meeting is moved out of the calendar.
+ */
+invitation_move_question: RuleShape<[NoticeCalendar | null, NoticeEvent], Message | null>, 
 /**
  * The online meeting in an event, `null` when there is none.
  */

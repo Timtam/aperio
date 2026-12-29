@@ -79,9 +79,8 @@ describe('a refusal on the phone', () => {
     expect(writeErrorMessage(bare, t)).toBe('B\u00fcro \ufffd');
     expect(eventWriteErrorMessage(bare, t)).toBe('B\u00fcro \ufffd');
     const slots = (_key: string, values?: Record<string, unknown>) => JSON.stringify(values);
-    expect(readFailureSentence('any.key', 'gone', slots, 'reason', { title: bare })).toBe(
-      JSON.stringify({ title: 'B\u00fcro \ufffd', reason: 'gone' }),
-    );
+    const said = readFailureSentence('any.key', 'gone', slots, 'reason', { title: bare });
+    expect(JSON.parse(said)).toEqual({ title: 'B\u00fcro \ufffd', reason: 'gone' });
   });
 });
 

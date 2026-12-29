@@ -93,18 +93,10 @@ const task = (id: string, title: string, more: Partial<Task> = {}): Task =>
 /** Google does not answer: what may wait is kept, under a name of Aperio's own. */
 function offline() {
   let made = 0;
-  const changes: unknown[] = [];
   /** `title` kept, under the next name. */
   const kept = (title: string, parent_id: string | null = null) => {
     made += 1;
     const id = `aperio-new-${made}`;
-    changes.push({
-      id: `op-${made}`,
-      account_id: 'A',
-      list_id: 'L1',
-      item_id: id,
-      state: 'waiting',
-    });
     return task(id, title, { parent_id, was: id, pending: 'not_sent' });
   };
   invokeMock.mockImplementation((command: string, args?: unknown) => {
@@ -125,15 +117,10 @@ function offline() {
       }
       case 'copy_task': {
         const id = 'aperio-new-copy';
-        changes.push({ id: 'op-c', account_id: 'A', list_id: 'L1', item_id: id, state: 'waiting' });
         const { rows } = taskCopied(args, id);
         const copy = { ...rows[0].task, was: id, pending: 'not_sent' };
         return Promise.resolve({ rows: [{ ...rows[0], task: copy }], stopped: null });
       }
-      case 'pending_changes':
-        return Promise.resolve({ accounts: [], changes });
-      case 'list_accounts':
-        return Promise.resolve([{ id: 'A', display_name: 'Google' }]);
       case 'task_current_user':
         return Promise.resolve(null);
       default:
@@ -141,8 +128,6 @@ function offline() {
     }
   });
 }
-
-const KEPT = 'Auf diesem Gerät gespeichert. Aperio schickt es an Google, sobald Google antwortet.';
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -171,7 +156,7 @@ describe('a new task that waits', () => {
     titled('Einkaufen');
     fireEvent.submit(screen.getByRole('combobox', { name: /^titel$/i }).closest('form')!);
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(announce.mock.calls).toEqual([[`Aufgabe „Einkaufen" wurde angelegt. ${KEPT}`]]);
+    expect(announce.mock.calls).toEqual([['Aufgabe „Einkaufen" wurde angelegt. Wartet.']]);
   });
 
   it('is kept and said by the editor, with the subtasks staged on it', async () => {
@@ -190,19 +175,14 @@ describe('a new task that waits', () => {
     expect(asked.map((c) => [c.list_id, c.task.title, c.subtasks])).toEqual([
       ['L1', 'Einkaufen', ['Milch', 'Brot']],
     ]);
-    expect(announce.mock.calls).toEqual([
-      [
-        'Aufgabe „Einkaufen" wurde angelegt. 3 Änderungen sind bisher nur auf diesem Gerät ' +
-          'gespeichert. Aperio schickt sie weiter, sobald Google antwortet.',
-      ],
-    ]);
+    expect(announce.mock.calls).toEqual([['Aufgabe „Einkaufen" wurde angelegt. 3 warten.']]);
   });
 
   it('is kept and said where one is copied', async () => {
     offline();
     const { default: i18n } = await import('i18next');
     await duplicateTaskAndSay(task('t1', 'Einkaufen'), { announce, invalidateData, t: i18n.t });
-    expect(announce.mock.calls).toEqual([[`„Einkaufen" wurde dupliziert. ${KEPT}`]]);
+    expect(announce.mock.calls).toEqual([['„Einkaufen" wurde dupliziert. Wartet.']]);
   });
 });
 

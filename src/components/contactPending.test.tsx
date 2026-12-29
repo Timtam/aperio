@@ -2,14 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { Contact, ContactListRow } from '../api/types';
-import { aChange, aContact } from '../testing/pendingChanges';
+import { aContact } from '../testing/pendingChanges';
 
 /** A contact whose change has not reached its provider: what its row and its
  *  editor say, and what a save or a deletion that waits does. */
 
 const h = vi.hoisted(() => ({
   contacts: [] as unknown[],
-  changes: [] as unknown[],
   /** What a save or a deletion leaves of the contact. */
   left: null as unknown,
   invoke: vi.fn(),
@@ -43,16 +42,13 @@ import { ContactsView } from './views/ContactsView';
 
 beforeEach(() => {
   h.left = null;
-  h.changes = [];
   h.announced = [];
   invalidateData.mockClear();
-  h.invoke.mockReset().mockImplementation((command: string) => {
-    if (command === 'pending_changes') return Promise.resolve({ accounts: [], changes: h.changes });
-    if (command === 'list_accounts') {
-      return Promise.resolve([{ id: 'google', display_name: 'Google' }]);
-    }
-    return Promise.resolve(command.endsWith('_contact') ? h.left : null);
-  });
+  h.invoke
+    .mockReset()
+    .mockImplementation((command: string) =>
+      Promise.resolve(command.endsWith('_contact') ? h.left : null),
+    );
 });
 afterEach(() => {
   document.body.innerHTML = '';
@@ -87,22 +83,17 @@ describe('a contact with a pending change', () => {
   it('is saved on this device where the provider cannot take it now', async () => {
     const contact = aContact();
     h.left = { ...contact, notes: 'Turin', pending: 'not_sent' };
-    h.changes = [aChange({ kind: 'edit_contact' })];
     const onClose = showDialog(contact);
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(h.announced).toEqual([
-      'Kontakt Ada Lovelace gespeichert. Auf diesem Gerät gespeichert. ' +
-        'Aperio schickt es an Google, sobald Google antwortet.',
-    ]);
+    expect(h.announced).toEqual(['Kontakt Ada Lovelace gespeichert. Wartet.']);
   });
 
   it('says of a deletion that waits when it goes, from the list and from its editor', async () => {
-    const said = '„Ada Lovelace“ wird gelöscht, sobald Google antwortet.';
+    const said = '„Ada Lovelace“ geht später.';
     const contact = aContact();
     h.contacts = [contact];
     h.left = { ...contact, pending: 'deleting' };
-    h.changes = [aChange({ kind: 'delete_contact' })];
     const confirm = async () => {
       const buttons = await screen.findAllByRole('button', { name: /^Löschen$/ });
       fireEvent.click(buttons[buttons.length - 1]);

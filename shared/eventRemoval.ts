@@ -2,6 +2,7 @@
 // frontend shows its questions and says what became of it.
 
 import { eventWriteErrorMessage } from './eventWriteError';
+import type { EventRemoved } from './generated/EventRemoved';
 import type { RemovalReach } from './generated/RemovalReach';
 import { hostCall } from './hostCall';
 import type { InvitationSendOffer } from './invitationSend';
@@ -11,7 +12,7 @@ import { say } from './say';
 import { type Ask, through } from './steps';
 import type { CalendarEvent } from './types';
 
-export type { RemovalReach };
+export type { EventRemoved, RemovalReach };
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 type Offer = InvitationSendOffer<CalendarEvent>;
@@ -72,7 +73,8 @@ export async function askAndRemoveEvent(
     if (step == null) return null;
     if (step.step === 'refused') return { removed: false, said: say(step.why, t, language) };
     const { to_send: offer, series_id: series } = step;
-    if (series != null) noteSavedEvent({ ...event, id: removal.event_id }, { ...event, id: series });
+    const { event_id: id, calendar_id } = removal;
+    if (series != null) noteSavedEvent({ id, calendar_id }, { id: series, calendar_id });
     if (offer) setTimeout(() => listeners.forEach((listener) => listener(offer)), 0);
     return { removed: true, said: say(step.said, t, language) };
   } catch (err) {

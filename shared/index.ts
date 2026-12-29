@@ -46,6 +46,7 @@ export * from './intlNames';
 export * from './eventSplit';
 export * from './eventAnew';
 export * from './eventRemoval';
+export * from './say';
 export * from './steps';
 export * from './eventWriteError';
 export * from './eventDuplicate';

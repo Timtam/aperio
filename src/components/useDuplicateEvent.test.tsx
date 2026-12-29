@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
-import { aChange } from '../testing/pendingChanges';
 import { useDuplicateEvent } from './useDuplicateEvent';
 
 /**
@@ -106,22 +105,16 @@ describe('useDuplicateEvent', () => {
 
   it('says that the copy waits where the provider cannot take it now', async () => {
     answers.whole = () => Promise.resolve({ series: SERIES, rows: [] });
-    const given: Record<string, unknown> = {
-      create_event: { ...SERIES, id: 'aperio-new-1', pending: 'not_sent' },
-      pending_changes: { accounts: [], changes: [aChange({ kind: 'create_event' })] },
-      list_accounts: [{ id: 'google', display_name: 'Google' }],
-    };
+    const waits = { ...SERIES, id: 'aperio-new-1', pending: 'not_sent' };
     const usual = invokeMock.getMockImplementation()!;
     invokeMock.mockImplementation((command: string) =>
-      command in given ? Promise.resolve(given[command]) : usual(command),
+      command === 'create_event' ? Promise.resolve(waits as unknown) : usual(command),
     );
     render(<App event={SERIES} />);
     press('Strg+D');
     await waitFor(() => expect(announced).toHaveLength(1));
     invokeMock.mockImplementation(usual);
-    expect(announced[0]).toMatch(
-      /^Die ganze Serie „Teamrunde“ wurde dupliziert\. Auf diesem Gerät gespeichert\. /,
-    );
+    expect(announced[0]).toBe('Die ganze Serie „Teamrunde“ wurde dupliziert. Wartet.');
     const [, sent] = callsTo('create_event')[0] as unknown as [string, { request: object }];
     expect(sent.request).toMatchObject({ may_wait: true });
   });

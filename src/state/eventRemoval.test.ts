@@ -9,7 +9,7 @@ import {
   type Question,
 } from '@aperio/shared';
 import i18n from '../i18n';
-import { Facts, coreError } from '../testing/coreErrors';
+import { Facts, phoneError } from '../testing/coreErrors';
 import { hostThat } from '../testing/host';
 import { anEvent } from '../testing/pendingChanges';
 import { asks, refused, removed } from '../testing/removals';
@@ -83,11 +83,12 @@ describe('deleting an event', () => {
   });
 
   it('says why it did not go', async () => {
-    coreThat(refused('Nur lesbar.'), coreError(Facts.unreached('offline')));
+    coreThat(refused('Nur lesbar.'), phoneError(Facts.unreached('offline')));
     const remove = () => askAndRemoveEvent(anEvent(), { ask: answering(), t, language: 'de' });
     expect(await remove()).toEqual({ removed: false, said: 'Nur lesbar.' });
     const broken = await remove();
     expect(broken?.removed).toBe(false);
+    expect(broken?.said).toMatch(/Anbieter nicht erreicht/);
     expect(broken?.said).not.toMatch(/unreached|\{/);
   });
 

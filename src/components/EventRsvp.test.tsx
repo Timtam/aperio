@@ -4,10 +4,8 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import type { PendingChange } from '@aperio/shared';
 import type { CalendarEvent } from '../api/types';
 import { Facts, coreError, phoneError } from '../testing/coreErrors';
-import { aChange } from '../testing/pendingChanges';
 import { EventRsvp } from './EventRsvp';
 
 /**
@@ -19,11 +17,7 @@ import { EventRsvp } from './EventRsvp';
 const { invokeMock, refusal, kept, announced } = vi.hoisted(() => {
   const refusal: { next: unknown } = { next: null };
   // What is shown of the answer from here on; `null`: the store has nothing of it.
-  const kept: { shown: unknown; outcome: string; list: unknown } = {
-    shown: null,
-    outcome: 'sent',
-    list: null,
-  };
+  const kept: { shown: unknown; outcome: string } = { shown: null, outcome: 'sent' };
   const invokeMock = vi.fn((command: string, _payload?: unknown) => {
     void _payload;
     if (command === 'respond_to_event' && refusal.next != null) {
@@ -33,10 +27,6 @@ const { invokeMock, refusal, kept, announced } = vi.hoisted(() => {
     }
     if (command === 'respond_to_event') {
       return Promise.resolve({ event: kept.shown, outcome: kept.outcome });
-    }
-    if (command === 'pending_changes') return Promise.resolve(kept.list);
-    if (command === 'list_accounts') {
-      return Promise.resolve([{ id: 'ews', display_name: 'Arbeit' }]);
     }
     return Promise.resolve(null);
   });
@@ -115,28 +105,16 @@ describe('EventRsvp → the scope the editor was opened on', () => {
     expect(requests()[0].seen).toEqual(SERIES);
   });
 
-  it('says that an answer was sent, and of one that waits that Aperio asks first', async () => {
+  it('says that an answer was sent, or that it waits', async () => {
     render(<EventRsvp event={SERIES} scope="series" onResponded={() => {}} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Zusagen' }));
     await waitFor(() => expect(announced).toHaveBeenCalledWith('Antwort gesendet: Zugesagt.'));
 
     kept.shown = { ...SERIES, pending: 'not_sent' };
     kept.outcome = 'waits';
-    const change = {
-      kind: 'answer_event',
-      account_id: 'ews',
-      list_id: 'cal-ews',
-      item_id: 'M:series',
-      mails: 'organizer',
-    };
-    kept.list = { accounts: [], changes: [aChange(change as Partial<PendingChange>)] };
     fireEvent.click(screen.getByRole('button', { name: 'Absagen' }));
     await waitFor(() =>
-      expect(announced).toHaveBeenLastCalledWith(
-        'Deine Antwort: Abgesagt. Auf diesem Gerät gespeichert. Aperio schickt es an Arbeit, ' +
-          'sobald Arbeit antwortet. Bevor Aperio deine Antwort sendet, fragt es dich, denn sie ' +
-          'geht an den Organisator.',
-      ),
+      expect(announced).toHaveBeenLastCalledWith('Deine Antwort: Abgesagt. Wartet.'),
     );
 
     // Taken back before it went out: nothing was sent, though another change waits.

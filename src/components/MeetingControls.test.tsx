@@ -74,7 +74,6 @@ const { invokeMock } = vi.hoisted(() => ({
       });
     }
     if (command === 'get_event_by_id') return Promise.resolve(detach.now);
-    if (command === 'pending_changes') return Promise.resolve({ accounts: [], changes: [] });
     if (command === 'detach_meeting') {
       if (detach.release === null && detach.leftover === false && holdNext.on) {
         holdNext.on = false;
@@ -291,9 +290,7 @@ describe('MeetingControls → removing a meeting asks first', () => {
     await screen.findByRole('dialog', { name: 'Meeting entfernen?' });
     fireEvent.click(screen.getByRole('button', { name: 'Entfernen' }));
     await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
-    expect(announce.mock.calls[0][0]).toMatch(
-      /^Meeting entfernt\. 1 Änderung ist bisher nur auf diesem Gerät gespeichert\./,
-    );
+    expect(announce.mock.calls[0][0]).toBe('Meeting entfernt. 1 warten.');
   });
 
   it('lands on the create button too when the meeting went but the link stayed', async () => {

@@ -39,8 +39,6 @@ const { invokeMock, onFile, invalidateData } = vi.hoisted(() => {
       if (onFile.waits) return Promise.resolve({ ...contact, pending: 'not_sent' });
       return Promise.resolve({ ...contact, id: `${String(contact.id)}|2` });
     }
-    if (command === 'pending_changes') return Promise.resolve({ accounts: [], changes: [] });
-    if (command === 'list_accounts') return Promise.resolve([]);
     if (command === 'set_contact_photo' && onFile.photoFails != null) {
       return Promise.reject(onFile.photoFails);
     }
@@ -132,12 +130,7 @@ describe('ContactDialog → a create that landed in part', () => {
     const onClose = vi.fn();
     await createContact(onClose, true);
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(announce.mock.calls).toEqual([
-      [
-        'Kontakt Anna angelegt. Auf diesem Gerät gespeichert. ' +
-          'Aperio schickt es weiter, sobald der Anbieter antwortet.',
-      ],
-    ]);
+    expect(announce.mock.calls).toEqual([['Kontakt Anna angelegt. Wartet.']]);
   });
 
   it('creates a group without a photo, and closes as created', async () => {
@@ -231,7 +224,7 @@ describe('ContactDialog → a create that landed in part', () => {
     onFile.photoFails = coreError(Facts.busy());
     const onClose = vi.fn();
     await saveWithPhoto(onClose);
-    const note = await screen.findByText(/Auf diesem Gerät gespeichert/);
+    const note = await screen.findByText(/Wartet\./);
     expect(note.textContent).toContain('Das Foto ließ sich nicht ändern. Grund: der Anbieter ist');
     expect(note.textContent).not.toContain('zum Teil');
     expect(screen.queryByRole('button', { name: 'Speichern' })).toBeNull();
