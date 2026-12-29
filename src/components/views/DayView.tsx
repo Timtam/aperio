@@ -454,7 +454,7 @@ export function DayView() {
   }, [
     timedItems,
     slotByIdx,
-    anchor,
+    view,
     calendarById,
     labelById,
     taskListById,
