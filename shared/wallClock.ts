@@ -7,10 +7,9 @@
 // skips (the spring gap) has no instant and says so, a time it shows twice
 // (the autumn fold) takes the earlier reading, and a stored repeat end reads
 // through a date or as an instant (`seriesEnd`). Every end Aperio writes is
-// spelled here too: "through day D" (`untilThrough`) and "just before this
-// occurrence" (`cutBefore`), so no end Aperio writes needs the 105a guard to
-// be read right (DESIGN-series-time-zone.md, 142a). It answers
-// synchronously, so a form can ask while it renders.
+// spelled by the core too, "through day D" (`untilThrough`) for one that is typed,
+// so none needs the 105a guard to be read right (DESIGN-series-time-zone.md, 142a).
+// It answers synchronously, so a form can ask while it renders.
 //
 // Pinned by `crates/cal-core/tests/fixtures/wallClock.json`;
 // `wallClock.contract.test.ts` replays it through this module, and the core
@@ -81,14 +80,4 @@ export function untilThrough(
   tzid: string | null,
 ): WallClockAnswer | null {
   return askWallClock({ op: 'untilThrough', date, rrule, start, allDay, tzid });
-}
-
-/**
- * The `UNTIL` that ends a series just before the occurrence at `at`
- * (`cal_core::cut_before`, 106a): one second before it, two where one would
- * spell `…T235959Z`, except in a rule that repeats by the second. `null` for
- * text that names no instant.
- */
-export function cutBefore(at: string, rrule: string): WallClockAnswer | null {
-  return askWallClock({ op: 'cutBefore', at, rrule });
 }

@@ -1,13 +1,14 @@
 import { coreRule } from './core';
+import type { GivenClock } from './generated/GivenClock';
+import type { GivenRow } from './generated/GivenRow';
 import type { GivenSeries } from './generated/GivenSeries';
 import {
   expansionClock,
   seriesClockZone,
   type ClockChangeAnswer,
-  type ExpansionClock,
   type SeriesClockChange,
 } from './seriesClock';
-import { cutBefore, seriesEnd, untilThrough, wallOf, type SeriesEnd } from './wallClock';
+import { seriesEnd, untilThrough, type SeriesEnd } from './wallClock';
 import type { FieldClock } from './clockFields';
 
 // The rows of the core's expander (`cal_core::expansion`), and what the forms
@@ -96,6 +97,27 @@ function given(series: SeriesFacts): GivenSeries {
   };
 }
 
+/** A row as the core reads it. */
+export function givenRow(event: RecurringEventLike): GivenRow {
+  return {
+    id: event.id,
+    start: event.start,
+    end: event.end,
+    cancelled: event.cancelled === true,
+    series: repeats(event) ? given(event) : null,
+  };
+}
+
+/** The clock a series repeats on, as the core reads it. */
+export function givenClock(tzid: string | null | undefined, allDay: boolean): GivenClock {
+  return { all_day: allDay, tzid: tzid ?? null, device: localTimeZone() };
+}
+
+/** An instant of the core as the frontends write it. */
+export function instant(at: string): string {
+  return new Date(at).toISOString();
+}
+
 /** The row of the occurrence of `series` at `start`, named after both. A series that
  *  got its provider's name lately still says the one it had (`was`), and so does the
  *  occurrence: a view knows its row again. */
@@ -116,50 +138,6 @@ export function occurrenceRow<E extends RecurringEventLike>(
   };
 }
 
-/** The recurrence zone, or `null` to expand in UTC: no zone, a UTC name
- *  (`Etc/UTC`, `GMT`, …), or a name tzdata does not know. The core's rule. */
-function zoneOrNull(tzid: string | null | undefined): string | null {
-  return seriesClockZone(tzid);
-}
-
-/** True when this series steps on the DEVICE's calendar days: the core's
- *  answer for an all-day series (48a), whatever zone it carries. */
-function readsCalendarDays(event: ZonedSeriesLike): boolean {
-  return expansionClock(event.all_day === true, seriesZoneOf(event)) === 'device-days';
-}
-
-/**
- * The zone a rule read on `clock` is expanded in, or `null` for UTC.
- *
- * The core chooses WHICH clock; this fills in the one name the core may not
- * know — the device's own zone, for a series of days. A device that reports
- * UTC, or a name tzdata or `Intl` does not know, reads days on UTC, which is
- * the same reading. Takes the clock rather than asking for it again: every
- * expansion of every series on screen passes through here.
- */
-function zoneOfClock(
-  clock: ExpansionClock,
-  tzid: string | null | undefined,
-): string | null {
-  switch (clock) {
-    case 'device-days':
-      return usableZone(localTimeZone());
-    case 'zone':
-      return usableZone(zoneOrNull(tzid));
-    default:
-      return null;
-  }
-}
-
-/**
- * How many occurrences a series' rule has, those it skips included: counted up
- * to `limit`, and `limit + 1` where there are more. `null` when the rule cannot
- * be read.
- */
-export function occurrenceCount(series: SeriesFacts, limit: number): number | null {
-  return coreRule('occurrence_count', given(series), localTimeZone(), limit);
-}
-
 /**
  * The `nth` occurrence (counted from 1) of a series' rule, as an instant;
  * `null` when it has fewer, or the rule cannot be read.
@@ -167,45 +145,6 @@ export function occurrenceCount(series: SeriesFacts, limit: number): number | nu
 export function nthOccurrence(series: SeriesFacts, nth: number): string | null {
   const at = coreRule('nth_occurrence', given(series), localTimeZone(), nth);
   return at === null ? null : new Date(at).toISOString();
-}
-
-/** The zone the rule of a series with these two facts is read on, or `null` for UTC. */
-function clockZone(allDay: boolean, tzid: string | null | undefined): string | null {
-  return zoneOfClock(expansionClock(allDay, tzid), tzid);
-}
-
-/**
- * Half a day. Two instants this close name the same DAY of a series of days,
- * and two that far apart never can: an all-day occurrence is local midnight,
- * and the instant another writer stored for that same day — midnight UTC,
- * noon, the local midnight of a zone an hour or two away, or the UTC-stepped
- * instant a build before 48a wrote — sits within hours of it, while the
- * neighbouring occurrence is a whole day away.
- *
- * Compared as DAYS instead, the reading is not symmetric: midnight UTC falls
- * on the day before in every zone west of Greenwich, so an exception would
- * cancel a day the user never deleted — and hiding a day is worse than showing
- * one that should be gone (`expandAll` keeps what it cannot place).
- */
-const SAME_DAY_MS = 12 * 60 * 60 * 1000;
-
-/** Whether `stored` and `occurrence` name the same day of a series of days. */
-function namesTheSameDay(stored: number, occurrence: number): boolean {
-  return Math.abs(stored - occurrence) < SAME_DAY_MS;
-}
-
-/**
- * Whether two instants name the same occurrence of `series`: exactly for a
- * timed series, the same day for a series of days (decision 95). It is the
- * reading the views make of a series' exceptions (`expandAll`) and of the
- * rows that stand in for its occurrences (`expandAll`), and a split reads them
- * the same way (`deletedSlots`), so the two cannot drift apart. Asked once per
- * series: which clock a series is read on is the core's answer
- * (`expansionClock`), a call across the WASM or FFI boundary, and a loop over
- * a year of occurrences asked it for every comparison.
- */
-export function slotMatcher(series: ZonedSeriesLike): (a: number, b: number) => boolean {
-  return readsCalendarDays(series) ? namesTheSameDay : (a, b) => a === b;
 }
 
 /**
@@ -216,14 +155,14 @@ export function slotMatcher(series: ZonedSeriesLike): (a: number, b: number) => 
  * stays the instant it is.
  */
 export function slotWrittenAnew(series: ZonedSeriesLike, slot: number): number {
-  return readsCalendarDays(series) ? dayNamedBy(slot) : slot;
+  return series.all_day === true ? dayNamedBy(slot) : slot;
 }
 
 /** The device's midnight of the day an all-day instant names, which may be
  *  spelled by another zone's. */
 export function dayNamedBy(instant: number): number {
   // Midnight again from half a day on: the instant lies within that of its day.
-  const day = new Date(instant + SAME_DAY_MS);
+  const day = new Date(instant + 12 * 60 * 60 * 1000);
   day.setHours(0, 0, 0, 0);
   return day.getTime();
 }
@@ -268,39 +207,6 @@ function zoneOffsetMs(instant: Date, tzid: string): number {
     get('second'),
   );
   return asIfUtc - instant.getTime();
-}
-
-/** Real UTC instant → a Date whose UTC fields hold its wall-clock in `tzid`. */
-function realToWall(instant: Date, tzid: string): Date {
-  return new Date(instant.getTime() + zoneOffsetMs(instant, tzid));
-}
-
-const DAY_MS = 86_400_000;
-
-/** Inverse of {@link realToWall}: a wall-clock-as-UTC Date → the real instant in
- *  `tzid`, resolving DST edges deterministically. A spring-forward GAP time (no
- *  such reading on the local clock) rounds FORWARD to the first valid instant; a
- *  fall-back AMBIGUOUS time (two readings) takes the FIRST (earlier) instant. */
-function wallToReal(wall: Date, tzid: string): Date {
-  const t = wall.getTime();
-  // Bracket any transition near the wall time: DST changes once per ~6 months
-  // and at most once within a day, so the offsets a day before/after pin it.
-  const offBefore = zoneOffsetMs(new Date(t - DAY_MS), tzid);
-  const offAfter = zoneOffsetMs(new Date(t + DAY_MS), tzid);
-  if (offBefore === offAfter) {
-    return new Date(t - offBefore); // no transition in range → unambiguous
-  }
-  const candBefore = t - offBefore;
-  const candAfter = t - offAfter;
-  // A candidate is real iff its actual offset matches the side it came from.
-  const beforeValid = zoneOffsetMs(new Date(candBefore), tzid) === offBefore;
-  const afterValid = zoneOffsetMs(new Date(candAfter), tzid) === offAfter;
-  if (beforeValid && afterValid) {
-    return new Date(Math.min(candBefore, candAfter)); // overlap → first reading
-  }
-  if (beforeValid) return new Date(candBefore);
-  if (afterValid) return new Date(candAfter);
-  return new Date(Math.max(candBefore, candAfter)); // gap → round forward
 }
 
 /** What the core needs to read a series' end: its start, whether it is
@@ -449,43 +355,13 @@ export function untilThroughText(day: string, rrule: string, facts: SeriesEndFac
 }
 
 /**
- * The UNTIL, as the rule stores it, that ends a series just before the
- * occurrence at `next` (`cal_core::cut_before`, 106a): one second before it,
- * two where one would spell `…T235959Z`, except in a rule that repeats by the
- * second. A cut Aperio writes so never needs the 105a guard (142a). Throws
- * where the core gives no answer: a cut has no other spelling.
- */
-export function cutBeforeText(next: string, rrule: string): string {
-  const at = cutBefore(next, rrule)?.at;
-  if (at === undefined) throw new Error('cutBefore: no answer');
-  return ruleDateTime(at);
-}
-
-/**
- * A stored rule ready to be counted, moved or carried to another calendar,
- * settled on the facts of the calendar it is read from
- * (DESIGN-series-time-zone.md, 140a; D1, D4).
- *
- * Only an end the core reads as an instant through the 105a guard alone
- * (`SeriesEnd.guarded`) changes. Where its own calendar stores an end as a
- * date (`endsByDate`), it ends through its own date and is written so
- * (`untilThroughText`); everywhere else it is the cut 105a reads it as, now
- * spelled `…T235958Z` (`cutBeforeText`), which every reader reads alike. Any
- * other rule comes back as it was. A leading `RRULE:` stays.
+ * A stored rule ready to be counted, moved or carried to another calendar, its end settled
+ * on the facts of the calendar it is read from (`cal_core::series_times::carried_end`; D1,
+ * D4). `endsByDate` is whether that one stores an end as a date.
  */
 export function carriedEnd(rrule: string, facts: SeriesEndFacts, endsByDate: boolean): string {
-  const end = seriesEndOf(rrule, facts, null);
-  if (end?.guarded !== true) return rrule;
-  const until = untilTextOf(rrule);
-  const day = until === null ? null : untilDigitsDay(until);
-  if (until === null || day === null) return rrule;
-  if (endsByDate) {
-    const text = untilThroughText(day, rrule, facts);
-    return text === null ? rrule : replacedUntil(rrule, text);
-  }
-  const at = untilInstantMs(until);
-  if (!Number.isFinite(at)) return rrule;
-  return replacedUntil(rrule, cutBeforeText(new Date(at + 1000).toISOString(), rrule));
+  const clock = givenClock(facts.tzid, facts.allDay);
+  return coreRule('carried_end', rrule, facts.start, clock, endsByDate);
 }
 
 /**
@@ -588,42 +464,23 @@ export function zoneUsableHere(zone: string): boolean {
   return usableZone(zone) !== null;
 }
 
-/** An instant on the clock a series recurs in, as a Date whose UTC fields hold
- *  that clock's reading. */
-function seriesWall(
-  instant: Date,
-  tzid: string | null | undefined,
-  allDay: boolean,
-): Date {
-  const zone = clockZone(allDay, tzid);
-  return zone ? realToWall(instant, zone) : instant;
-}
-
 /**
- * The `YYYY-MM-DD` day `iso` falls on in the clock a series recurs in: its
- * zone, the DEVICE's days for an all-day series (48a), or UTC (see
- * {@link expandAll}). A rule's weekdays and days of the month are read
- * against this day, which for a zoned series can differ from the day the
- * device shows.
+ * The `YYYY-MM-DD` day `iso` falls on in the clock a series recurs in: its zone, the
+ * DEVICE's days for an all-day series (48a), or UTC. For a zoned series it can differ from
+ * the day the device shows.
  *
- * `allDay` is the series' own flag, and it decides: an all-day series carries
- * no zone, so without it every all-day day would be read on UTC — the reading
- * that put a named weekday a day late east of Greenwich.
+ * `allDay` is the series' own flag, and it decides: an all-day series carries no zone.
  */
 export function seriesDayKey(
   iso: string,
   tzid: string | null | undefined,
   allDay: boolean,
 ): string {
-  return seriesWall(new Date(iso), tzid, allDay).toISOString().slice(0, 10);
+  return coreRule('series_day', iso, givenClock(tzid, allDay));
 }
 
-/**
- * `iso` moved by `days` whole days on the clock a series recurs in, and placed
- * at `timeOf`'s time of day on that clock when given. This is how each instant
- * of a series (its start, its exceptions) moves when the whole series moves, so
- * the exceptions still meet the occurrences they cancel.
- */
+/** `iso` moved by `days` whole days on the clock a series recurs in, and placed at
+ *  `timeOf`'s time of day on that clock when given. */
 export function moveSeriesInstant(
   iso: string,
   tzid: string | null | undefined,
@@ -631,36 +488,12 @@ export function moveSeriesInstant(
   days: number,
   timeOf?: string,
 ): string {
-  const zone = clockZone(allDay, tzid);
-  let moved = seriesWall(new Date(iso), tzid, allDay).getTime() + days * DAY_MS;
-  if (timeOf !== undefined) {
-    const timeOfDay = (ms: number) => ((ms % DAY_MS) + DAY_MS) % DAY_MS;
-    moved +=
-      timeOfDay(seriesWall(new Date(timeOf), tzid, allDay).getTime()) - timeOfDay(moved);
-  }
-  return (zone ? wallToReal(new Date(moved), zone) : new Date(moved)).toISOString();
+  const clock = givenClock(tzid, allDay);
+  return instant(coreRule('moved_instant', iso, clock, days, timeOf ?? null));
 }
 
-/**
- * A rule's UTC `UNTIL`, moved on the series' clock the way its start moved from
- * `from` to `to`, written `YYYYMMDDTHHMMSSZ` as the rule stores it; `undefined`
- * when the rule has no UTC date-time `UNTIL`.
- *
- * A timed series' bound is an instant. Moved by whole UTC days it slides an
- * hour against the occurrences across a clock change, and left in place while
- * the time of day changes, the last occurrence drops past it or a cut one
- * comes back. A series of days reads its bound by its digits, on its day clock
- * (decision 201), so the digits move as its days do: moved as an instant
- * across a clock change, they landed an hour into the next day, and the
- * series gained one.
- *
- * The end it gives needs no guard to be read (142a): an end through a day is
- * spelled by the core (`untilThroughText`), a moved cut never spells
- * `…T235959Z` (`cutBeforeText`, D5). An end that reads as a cut only through
- * the 105a guard is settled by the caller first, on the facts of the calendar
- * it is read from (`carriedEnd`, D4); moved as it stands, it would be moved
- * as a cut on a calendar where it ends through its own date.
- */
+/** A rule's UTC `UNTIL`, moved on the series' clock the way its start moved from `from` to
+ *  `to`; `undefined` when the rule has none, or moving it by days gives the same. */
 export function movedSeriesUntil(
   rrule: string,
   tzid: string | null | undefined,
@@ -668,60 +501,7 @@ export function movedSeriesUntil(
   from: string,
   to: string,
 ): string | undefined {
-  const match = /(?:^|;)\s*UNTIL=(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z\s*(?:;|$)/i.exec(rrule);
-  if (!match) return undefined;
-  // `…T235959Z` that reads as "through that date" on the series' clock
-  // (101b) is a date, not an instant: the core moves it by whole days and
-  // keeps its spelling, so the series keeps ending on the day it moved to.
-  // Moved as an instant across a clock change, it would no longer read so.
-  // Only where the moved series' time of day would make that spelling read
-  // as a cut (105a: New York at 19:00 in winter) is the day's end written as
-  // its instant on the series' clock instead, which reads the same day.
-  if (!allDay) {
-    const end = readEnd(rrule, { start: from, allDay, tzid: tzid ?? null }, null);
-    if (end?.reading === 'throughDay') {
-      const days = Math.round(
-        (Date.parse(seriesDayKey(to, tzid, allDay)) - Date.parse(seriesDayKey(from, tzid, allDay))) /
-          DAY_MS,
-      );
-      const day = new Date(Date.parse(end.wall.slice(0, 10)) + days * DAY_MS).toISOString().slice(0, 10);
-      const text = untilThroughText(day, rrule, { start: to, allDay, tzid: tzid ?? null });
-      if (text === null || text === `${day.replace(/-/g, '')}T235959Z`) return undefined;
-      return text;
-    }
-  }
-  const [, y, mo, d, h, mi, s] = match.map(Number);
-  const until = Date.UTC(y, mo - 1, d, h, mi, s);
-  if (Number.isNaN(until)) return undefined;
-  const zone = clockZone(allDay, tzid);
-  const wall = (ms: number) => (zone ? realToWall(new Date(ms), zone) : new Date(ms)).getTime();
-  const shift = wall(Date.parse(to)) - wall(Date.parse(from));
-  const byDigits = expansionClock(allDay, tzid) === 'device-days';
-  let untilWall = byDigits ? until : wall(until);
-  if (!byDigits) {
-    // An end that does not reach its own day (a cut) moves as "before that
-    // day's first occurrence". Its wall time alone can sit after the
-    // occurrence's nominal time: a cut at an occurrence the spring change
-    // pushes past its gap ends at 03:29:59 for an occurrence at 02:30, and
-    // moved onto a day without the change that bound let 02:30 back in.
-    const end = readEnd(rrule, { start: from, allDay, tzid: tzid ?? null }, null);
-    const untilDay = new Date(untilWall).toISOString().slice(0, 10);
-    if (end !== null && end.endDay < untilDay) {
-      const timeOfDay = ((wall(Date.parse(from)) % DAY_MS) + DAY_MS) % DAY_MS;
-      untilWall = Math.min(untilWall, Date.parse(`${untilDay}T00:00:00Z`) + timeOfDay - 1000);
-    }
-  }
-  const movedWall = untilWall + shift;
-  const moved = zone && !byDigits ? wallToReal(new Date(movedWall), zone) : new Date(movedWall);
-  // On a zone's clock a moved instant never spells the end of a UTC day
-  // (106a, D5): the 105a guard would have to read it, and only reads it right
-  // where it is a cut. On UTC that spelling is the end of the day it names,
-  // read alike with or without the guard, and the digits of a series of days
-  // are its date: both stay as moved.
-  if (expansionClock(allDay, tzid) !== 'zone') {
-    return moved.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-  }
-  return cutBeforeText(new Date(moved.getTime() + 1000).toISOString(), rrule);
+  return coreRule('moved_until', rrule, givenClock(tzid, allDay), from, to) ?? undefined;
 }
 
 /**
@@ -859,32 +639,10 @@ export function unusableZones(listed: readonly string[], stored: string | null):
   return refused;
 }
 
-/** The local calendar day of an instant, counted in days. */
-function localDayNumber(iso: string): number {
-  const d = new Date(iso);
-  return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS);
-}
-
 /**
- * The start and end a whole series gets from an edit made on the fields of one
- * of its occurrences.
- *
- * A whole-series edit opens the series itself, with its own start. A row of a
- * series can still reach an editor whose fields were filled from that
- * occurrence (the scope control inside the editor), and writing those fields as
- * they are moved the series start to the occurrence: the earlier occurrences
- * disappeared. So the edit is read as a change. The days the date moved move
- * the series start by as many days, a new time of day becomes the series' time
- * of day, and the length is the edited one; both are counted on the series'
- * clock (`tzid`, or UTC without one). Untouched fields leave the series exactly
- * where it was.
- *
- * Whether the time changed, and how many days an untouched time moved, are
- * read on `fieldClock`, the clock the form's start fields stand on
- * (`ClockFields.startClock`): the device's for the scope picker inside the
- * form, the series' own where the editor puts the fields there (stage 12 of
- * DESIGN-series-time-zone.md). A time typed on
- * that clock is a new time even where the device reads it as before.
+ * The start and end a whole series gets from an edit made on the fields of one of its
+ * occurrences (`cal_core::series_times::times_from_occurrence`). `fieldClock` is the clock
+ * the form's start fields stand on.
  */
 export function seriesTimesFromOccurrenceEdit(
   series: { start: string; end: string },
@@ -894,68 +652,22 @@ export function seriesTimesFromOccurrenceEdit(
   allDay: boolean,
   fieldClock: FieldClock = { kind: 'device' },
 ): { start: string; end: string } {
-  const same = (a: string, b: string) => Date.parse(a) === Date.parse(b);
-  if (same(edited.start, occurrence.start) && same(edited.end, occurrence.end)) {
-    return { start: series.start, end: series.end };
-  }
-  if (allDay) {
-    // An all-day series is a run of local days.
-    const start = new Date(series.start);
-    start.setDate(start.getDate() + localDayNumber(edited.start) - localDayNumber(occurrence.start));
-    start.setHours(0, 0, 0, 0);
-    const end = new Date(start);
-    end.setDate(end.getDate() + localDayNumber(edited.end) - localDayNumber(edited.start));
-    return { start: start.toISOString(), end: end.toISOString() };
-  }
-  // The time changed when its reading on the fields' clock did. Read on
-  // another clock, an untouched time on a date past a clock change there would
-  // read as a new time for every occurrence, and a typed time that clock reads
-  // as before would be lost.
-  const onFields = (iso: string): { day: number; minutes: number } => {
-    if (fieldClock.kind === 'device') {
-      const d = new Date(iso);
-      return { day: localDayNumber(iso), minutes: d.getHours() * 60 + d.getMinutes() };
-    }
-    const wall = wallOf(iso, fieldClock.tzid);
-    const [hours, minutes] = (wall?.time ?? '00:00').split(':').map(Number);
-    return {
-      day: Math.round(Date.parse(wall?.date ?? iso.slice(0, 10)) / DAY_MS),
-      minutes: hours * 60 + minutes,
-    };
-  };
-  const editedOn = onFields(edited.start);
-  const occurrenceOn = onFields(occurrence.start);
-  const timeChanged = editedOn.minutes !== occurrenceOn.minutes;
-  // An untouched time moves by the dates the user changed, counted on the
-  // fields' calendar: on another clock a date moved past a clock change near
-  // midnight would count a day too many. A new time counts on the series'
-  // clock, where it may land on another day.
-  // Past the all-day branch above, this series has a time of day.
-  const dayOf = (iso: string) => Date.parse(seriesDayKey(iso, tzid, false)) / DAY_MS;
-  const days = timeChanged
-    ? Math.round(dayOf(edited.start) - dayOf(occurrence.start))
-    : editedOn.day - occurrenceOn.day;
-  const start = moveSeriesInstant(
-    series.start,
-    tzid,
-    false,
-    days,
-    timeChanged ? edited.start : undefined,
+  const times = ({ start, end }: { start: string; end: string }) => ({ start, end });
+  const moved = coreRule(
+    'times_from_occurrence',
+    times(series),
+    times(occurrence),
+    times(edited),
+    givenClock(tzid, allDay),
+    fieldClock.kind === 'device' ? null : fieldClock.tzid,
   );
-  const end = new Date(Date.parse(start) + Date.parse(edited.end) - Date.parse(edited.start));
-  return { start, end: end.toISOString() };
+  return { start: instant(moved.start), end: instant(moved.end) };
 }
 
 /**
- * The exceptions of a series, moved to its new time of day when an edit of the
- * whole series changed it.
- *
- * An exception names the instant of the occurrence it cancels. When the series
- * moves to another time the old instants cancel nothing, and the cancelled
- * occurrences came back at the new time. Each exception takes the new time, on
- * the day the occurrence it cancels moves to. All-day series are left alone.
- * `tzid` is the zone the series repeats on (`seriesZoneOf`), which lives on
- * the event, not in its repeat (DESIGN-event-time-zone.md, T1).
+ * The recurrence of a series with its exceptions at its new time of day, when an edit of
+ * the whole series changed that (`cal_core::series_times::exceptions_at_new_time`). `tzid`
+ * is the zone the series repeats on (`seriesZoneOf`).
  */
 export function exceptionsAtSeriesTime<R extends { rrule: string; exceptions: string[] }>(
   recurrence: R | null,
@@ -964,35 +676,17 @@ export function exceptionsAtSeriesTime<R extends { rrule: string; exceptions: st
   start: string,
   allDay: boolean,
 ): R | null {
-  if (!recurrence || allDay || recurrence.exceptions.length === 0) {
-    return recurrence;
-  }
-  if (
-    moveSeriesInstant(previousStart, tzid, false, 0, start) ===
-    moveSeriesInstant(previousStart, tzid, false, 0)
-  ) {
-    return recurrence;
-  }
-  // A new time can land on another day on the series' clock while the device
-  // shows the same date. When the rule's day follows the start, its occurrences
-  // move to that day, so the exceptions do too; a date the user changed moves
-  // only the series start. A rule that names its days or months (BYDAY,
-  // BYMONTHDAY, …) keeps them, because the editors write it back as it is, so
-  // its exceptions stay on their day and still meet its occurrences.
-  const dayOf = (iso: string) => Date.parse(seriesDayKey(iso, tzid, false)) / DAY_MS;
-  const daysFollowStart = !/(?:^|[;:])\s*BY(?:DAY|MONTHDAY|YEARDAY|WEEKNO|SETPOS|MONTH)\s*=/i.test(
-    recurrence.rrule,
+  if (!recurrence || recurrence.exceptions.length === 0) return recurrence;
+  const { rrule, exceptions } = recurrence;
+  const moved = coreRule(
+    'exceptions_at_new_time',
+    { rrule, exceptions },
+    previousStart,
+    start,
+    givenClock(tzid, allDay),
   );
-  const days = daysFollowStart
-    ? Math.round(dayOf(start) - dayOf(previousStart)) -
-      (localDayNumber(start) - localDayNumber(previousStart))
-    : 0;
-  return {
-    ...recurrence,
-    exceptions: recurrence.exceptions.map((iso) =>
-      moveSeriesInstant(iso, tzid, false, days, start),
-    ),
-  };
+  const isMoved = moved.some((at, i) => Date.parse(at) !== Date.parse(exceptions[i]));
+  return isMoved ? { ...recurrence, exceptions: moved.map(instant) } : recurrence;
 }
 
 /**
@@ -1101,15 +795,8 @@ export function expandAll<E extends RecurringEventLike>(
   events: E[],
   range: { start: Date; end: Date },
 ): E[] {
-  const rows = events.map((event) => ({
-    id: event.id,
-    start: event.start,
-    end: event.end,
-    cancelled: event.cancelled === true,
-    series: repeats(event) ? given(event) : null,
-  }));
   const [from, to] = [range.start.toISOString(), range.end.toISOString()];
-  return coreRule('expand', rows, localTimeZone(), from, to).map(({ row, occurrence }) =>
+  return coreRule('expand', events.map(givenRow), localTimeZone(), from, to).map(({ row, occurrence }) =>
     occurrence === null
       ? events[row]
       : occurrenceRow(events[row], new Date(occurrence.start), new Date(occurrence.end)),
@@ -1193,86 +880,10 @@ export function occurrenceIsoOf<E extends RecurringEventLike>(
   return overrideRecurrenceIso(event);
 }
 
-/** Parse an RRULE `UNTIL` value (`YYYYMMDD` or `YYYYMMDDTHHMMSSZ`) to an epoch
- *  instant in ms for chronological comparison. A date-only value is inclusive of
- *  the whole day, so it maps to that day's last instant — this is what lets a
- *  date-only and a datetime bound compare correctly (a naive lexicographic
- *  compare mis-ranks same-date values because the date-only string is a prefix of
- *  the datetime form). Returns NaN for an unparseable value. */
-function untilInstantMs(until: string): number {
-  const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})Z?)?$/.exec(
-    until.trim(),
-  );
-  if (!m) return Number.NaN;
-  const [, y, mo, d, hh, mm, ss] = m;
-  if (hh == null) {
-    return Date.UTC(+y, +mo - 1, +d, 23, 59, 59, 999);
-  }
-  return Date.UTC(+y, +mo - 1, +d, +hh, +mm, +ss);
-}
-
-/** What a cut reads the rule of its series with. */
-export interface CutSeries {
-  start: string;
-  allDay?: boolean;
-  tzid?: string | null;
-}
-
-/** `rrule` as it keeps only what comes before the occurrence at `cutoff`, without a
- *  prefix (`cal_core::rule_before`). */
-export function truncateRRuleBefore(rrule: string, cutoff: Date, series: CutSeries): string {
-  return coreRule('rule_before', rrule, cutoff.toISOString(), {
-    start: series.start,
-    all_day: series.allDay === true,
-    tzid: series.tzid ?? null,
-    device_zone: localTimeZone(),
-  });
-}
-
-/**
- * Split a recurrence rule for "edit this and all following occurrences": the
- * ORIGINAL series is truncated to end just before `cutoff`, and a NEW series
- * takes over from `cutoff` (created with the edited fields by the caller).
- *
- * Returns `{ oldRule, newRule }` (rule bodies, no `RRULE:` prefix). The new
- * series reuses the same pattern; only a COUNT-bounded series needs adjusting —
- * its remaining count is `COUNT - occurrencesBeforeCutoff` (clamped to >= 1). An
- * UNTIL/absolute-ended or open-ended series carries its end unchanged: the same
- * UNTIL still bounds the new series from its later start, and an open series
- * stays open.
- */
-export function splitRRuleForEdit(
-  rrule: string,
-  cutoff: Date,
-  occurrencesBeforeCutoff: number,
-  series: CutSeries,
-): { oldRule: string; newRule: string } {
-  const oldRule = truncateRRuleBefore(rrule, cutoff, series);
-  return { oldRule, newRule: ruleFromCut(rrule, occurrencesBeforeCutoff) };
-}
-
-/**
- * A rule read from a cut on: its COUNT less the occurrences before the cut
- * (clamped to at least one), every other part as it is. No prefix.
- *
- * A COUNT counts from the series' first occurrence — which is what the editor
- * shows in its repeat field for any occurrence of the series. So the rule a
- * user set there for "this and all following" (decision 121) is read the same
- * way as an untouched one: "ends after 10 times" on the fifth occurrence
- * leaves six from here, not ten more.
- */
+/** A rule read from a cut on, without a prefix: its COUNT, which counts from the series'
+ *  first occurrence, less the occurrences before the cut (decision 121). */
 export function ruleFromCut(rrule: string, occurrencesBeforeCutoff: number): string {
-  const body = rrule.trim().replace(/^RRULE:/i, '');
-  const parts = body.split(';').filter(Boolean);
-  const countIdx = parts.findIndex((p) => p.toUpperCase().startsWith('COUNT='));
-  if (countIdx === -1) {
-    return body;
-  }
-  const count = Number(parts[countIdx].slice('COUNT='.length));
-  const remaining = Number.isFinite(count)
-    ? Math.max(1, count - Math.max(0, occurrencesBeforeCutoff))
-    : count;
-  return parts.map((p, i) => (i === countIdx ? `COUNT=${remaining}` : p)).join(';');
+  return coreRule('rule_from_cut', rrule, occurrencesBeforeCutoff);
 }
 
 /**
@@ -1302,24 +913,6 @@ export function occurrenceOfSeries<E extends RecurringEventLike>(
   const length = new Date(master.end).getTime() - new Date(master.start).getTime();
   const duration = Number.isFinite(length) ? Math.max(0, length) : 0;
   return occurrenceRow(master, slot, new Date(slot.getTime() + duration));
-}
-
-/**
- * Whether `master` still has an occurrence at `slotIso`, as the views expand
- * it: not deleted (an exception), not cut off (UNTIL, COUNT), not moved away
- * by a changed rule. A reminder can outlive its occurrence — the scan that
- * planned it ran before the delete, or the click waited behind an editor —
- * and an occurrence opened that is no longer there would come back when
- * saved (TODO A5). Compared as {@link slotMatcher} compares, so a series of days
- * by its day. A master without a rule has no occurrences: `false`.
- */
-export function seriesHasOccurrence<E extends RecurringEventLike>(
-  master: E,
-  slotIso: string,
-): boolean {
-  const at = new Date(slotIso).getTime();
-  if (!Number.isFinite(at) || !repeats(master)) return false;
-  return occurrenceNamed(given(master), at) !== null;
 }
 
 /**

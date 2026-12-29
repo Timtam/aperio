@@ -39,7 +39,6 @@ export * from './kept';
 export * from './sections';
 export * from './calendarSettings';
 export * from './seriesShift';
-export * from './tailExceptions';
 export * from './recurrenceSummary';
 export * from './calendarWeek';
 export * from './dayParts';

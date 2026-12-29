@@ -36,6 +36,7 @@ use crate::recurrence_summary::{repeat_words, RecurrenceSummaryQuestion};
 use crate::rrule_parts::{parse_freq, parse_interval, parse_parts, parse_weekday_token, Freq};
 use crate::series_clock::SAME_DAY_MS;
 use crate::series_end::EndReading;
+use crate::series_times::SeriesClock;
 use crate::wall_clock::{clock_of, series_end_on_clock};
 use crate::{
     expansion_clock, same_slot, split_override_id, Event, ExpansionClock, Weekday,
@@ -78,12 +79,26 @@ impl<'a> Series<'a> {
     }
 
     /// The clock it repeats on.
-    fn clock(&self, device: Zone) -> Zone {
-        match expansion_clock(self.all_day, self.tzid) {
-            ExpansionClock::DeviceDays => device,
-            ExpansionClock::Zone => clock_of(self.tzid).0,
-            ExpansionClock::Utc => Zone::UTC,
+    pub(crate) fn clock(&self, device: Zone) -> SeriesClock<'a> {
+        SeriesClock {
+            all_day: self.all_day,
+            tzid: self.tzid,
+            device,
         }
+    }
+
+    /// It with every occurrence its rule gives, the skipped ones too.
+    pub(crate) fn by_rule(&self) -> Self {
+        Self {
+            exceptions: &[],
+            ..*self
+        }
+    }
+
+    /// How far a slot of it may be spelled from the one it names: one of a series of days
+    /// names a day (95).
+    pub(crate) fn slot_margin(&self) -> Duration {
+        Duration::milliseconds(if self.all_day { SAME_DAY_MS } else { 0 })
     }
 
     /// How it repeats, in words; empty where it does not.
@@ -91,7 +106,7 @@ impl<'a> Series<'a> {
         let last_day = last_occurrence_day(self, device);
         repeat_words(&RecurrenceSummaryQuestion {
             rrule: self.rrule.to_owned(),
-            start: self.clock(device).wall(self.start).date().to_string(),
+            start: self.clock(device).day(self.start).to_string(),
             last_day: last_day.map(|day| day.to_string()),
         })
     }
@@ -123,7 +138,7 @@ struct Walk {
 impl Walk {
     /// `None` where the rule cannot be read.
     fn of(series: &Series<'_>, device: Zone) -> Option<Self> {
-        let zone = series.clock(device);
+        let zone = series.clock(device).zone();
         let start = zone.wall(series.start);
         let below_a_second = Duration::nanoseconds(i64::from(start.nanosecond()));
         let start = start - below_a_second;

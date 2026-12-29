@@ -239,11 +239,9 @@ pub enum ZoneCarry {
     },
 }
 
-/// How close a copy's occurrence must stand to the series' to pair with it,
-/// in hours: less than this. `PAIRING_MS` in `shared/seriesSplit.ts` mirrors
-/// it, pairing a copy's occurrence with a changed one ("Nur diesen Termin",
-/// step 3.8b of DESIGN-event-time-zone.md).
-const PAIRING: i64 = 12;
+/// How close a copy's occurrence must stand to the series' to pair with it: less than
+/// this. Copies of one appointment start a little apart; half a day apart they are two.
+pub(crate) const PAIRING: Duration = Duration::hours(12);
 
 /// How far a shift may reach: further than any date a stored series names,
 /// short of any a clock cannot hold, so no wall time overflows.
@@ -283,8 +281,7 @@ fn first_occurrence(series: &ClockMove) -> Option<DateTime<Utc>> {
     })
 }
 
-/// The copy's occurrence nearest `y` and less than [`PAIRING`] hours from
-/// it, on the day `y` reads as on the copy's clock or the one before or
+/// The copy's occurrence nearest `y` and less than [`PAIRING`] from it, on the day `y` reads as on the copy's clock or the one before or
 /// after; on a tie the earlier.
 fn nearest(copy: &ClockMove, y: DateTime<Utc>) -> Option<DateTime<Utc>> {
     let day: NaiveDate = copy.old_clock().wall(y).date();
@@ -292,7 +289,7 @@ fn nearest(copy: &ClockMove, y: DateTime<Utc>) -> Option<DateTime<Utc>> {
         .filter_map(|k| day.checked_add_signed(Duration::days(k)))
         .filter_map(|day| copy.occurrence_on(day))
         .map(|x| ((x - y).abs(), x))
-        .filter(|(gap, _)| *gap < Duration::hours(PAIRING))
+        .filter(|(gap, _)| *gap < PAIRING)
         .min()
         .map(|(_, x)| x)
 }

@@ -94,15 +94,6 @@ pub enum WallClockQuestion {
         all_day: bool,
         tzid: Option<String>,
     },
-    /// The `UNTIL` that ends a series just before its occurrence at `at`
-    /// ([`crate::cut_before`], 106a).
-    #[serde(rename_all = "camelCase")]
-    CutBefore {
-        /// The occurrence, an RFC 3339 instant.
-        at: String,
-        /// The series' rule, with or without `RRULE:`.
-        rrule: String,
-    },
 }
 
 /// How a wall time reads on the clock.
@@ -151,7 +142,7 @@ pub struct WallClockAnswer {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-export", ts(optional))]
     pub wall: Option<WallReading>,
-    /// For `untilThrough` and `cutBefore`: the `UNTIL` as an instant.
+    /// For `untilThrough`: the `UNTIL` as an instant.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-export", ts(optional))]
     pub at: Option<String>,
@@ -490,18 +481,6 @@ pub fn wall_clock(question: &WallClockQuestion) -> Option<WallClockAnswer> {
                 at: Some(instant_text(until_through(
                     date, rrule, start, *all_day, tzid,
                 ))),
-                end: None,
-            })
-        }
-        WallClockQuestion::CutBefore { at, rrule } => {
-            let at = DateTime::parse_from_rfc3339(at).ok()?.with_timezone(&Utc);
-            Some(WallClockAnswer {
-                clock: None,
-                date: None,
-                time: None,
-                second: None,
-                wall: None,
-                at: Some(instant_text(crate::cut_before(at, rrule))),
                 end: None,
             })
         }

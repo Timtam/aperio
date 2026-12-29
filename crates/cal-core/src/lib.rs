@@ -31,6 +31,8 @@ pub mod contact_diff;
 pub mod contact_label;
 pub mod contact_limits;
 pub mod container;
+#[cfg(feature = "zones")]
+pub mod day_drag;
 pub mod day_grid;
 pub mod day_marker;
 pub mod day_parts;
@@ -58,6 +60,8 @@ pub mod extras;
 /// What to say of a failure.
 pub mod failure_words;
 pub mod file_import;
+#[cfg(feature = "zones")]
+pub mod given_series;
 pub mod group_carry;
 // The zones a copy takes when a change is carried to it (event zone stage 3,
 // 3.6): asked through the event zone form's door.
@@ -79,6 +83,8 @@ pub mod meeting_link_grouping;
 pub mod new_event;
 // What becomes of a change that waits for its provider (stage 4 of the pending
 // changes).
+#[cfg(feature = "zones")]
+pub mod occurrence_pairs;
 pub mod operation;
 pub mod os_access;
 // How far apart the calls of an account begin (stage 4-4 of the pending changes).
@@ -143,7 +149,15 @@ pub mod series_clock_change;
 #[cfg(feature = "zones")]
 pub mod series_cut;
 pub mod series_end;
+#[cfg(all(test, feature = "zones"))]
+mod series_fixture;
 pub mod series_shift;
+#[cfg(feature = "zones")]
+pub mod series_split;
+#[cfg(feature = "zones")]
+pub mod series_tail;
+#[cfg(feature = "zones")]
+pub mod series_times;
 /// What you set, as one record.
 pub mod settings;
 pub mod shell_error;
@@ -302,9 +316,6 @@ pub use step_write::{
     INVITED, NO_CONNECTION, OCCURRENCES_STEP, OUT_OF_TIME, PROVIDER_BUSY, SERIES_WITH_DELETIONS,
 };
 pub use suggestion_decline::SuggestionDecline;
-pub use tail_exceptions::{
-    tail_exceptions, TailCarry, TailExceptions, TailExceptionsQuestion, TailSlot,
-};
 pub use task_assignment::{
     clamp_assignees, is_mine_or_unassigned, self_assign_on_status_change, task_assignment_mode,
     AssignmentCapabilities, AssignmentModeInput, ClampAssigneesInput, SelfAssignOutcome,

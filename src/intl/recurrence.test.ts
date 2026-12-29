@@ -18,15 +18,12 @@ import {
   movedTailRule,
   moveSeriesInstant,
   nthOccurrence,
-  occurrenceCount,
   occurrenceIsoOf,
   seriesDayKey,
   seriesEndOf,
   seriesIdOf,
   settledEnd,
   shiftSeriesRule,
-  splitRRuleForEdit,
-  truncateRRuleBefore,
 } from '@aperio/shared';
 
 function mkEvent(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
@@ -728,115 +725,6 @@ describe('which stored zones a series repeats on (cal_core::series_clock)', () =
   });
 });
 
-describe('truncateRRuleBefore', () => {
-  it('truncates a series so the cutoff occurrence and all after it fall away', () => {
-    const master = mkEvent({
-      start: '2026-07-06T09:00:00.000Z',
-      end: '2026-07-06T09:30:00.000Z',
-      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
-      tzid: null,
-    });
-    const cutoff = new Date('2026-07-20T09:00:00.000Z'); // the 3rd Monday
-    const truncated = {
-      ...master,
-      recurrence: {
-        ...master.recurrence!,
-        rrule: truncateRRuleBefore(master.recurrence!.rrule, cutoff, master),
-      },
-    };
-    const starts = expandAll([truncated], {
-      start: new Date('2026-07-01T00:00:00.000Z'),
-      end: new Date('2026-09-01T00:00:00.000Z'),
-    }).map((o) => o.start);
-    expect(starts).toEqual([
-      '2026-07-06T09:00:00.000Z',
-      '2026-07-13T09:00:00.000Z',
-    ]);
-  });
-});
-
-describe('splitRRuleForEdit', () => {
-  const cutoff = new Date('2026-08-06T12:00:00.000Z');
-  const series = { start: '2026-07-02T12:00:00.000Z' };
-
-  it('open-ended series: old truncated, new keeps the same open rule', () => {
-    const { oldRule, newRule } = splitRRuleForEdit(
-      'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH',
-      cutoff,
-      3,
-      series,
-    );
-    expect(oldRule).toBe('FREQ=WEEKLY;INTERVAL=2;BYDAY=TH;UNTIL=20260806T115959Z');
-    expect(newRule).toBe('FREQ=WEEKLY;INTERVAL=2;BYDAY=TH');
-  });
-
-  it('UNTIL series: the new series carries the same absolute UNTIL', () => {
-    const { newRule } = splitRRuleForEdit(
-      'FREQ=DAILY;UNTIL=20261231T235959Z',
-      cutoff,
-      5,
-      series,
-    );
-    expect(newRule).toBe('FREQ=DAILY;UNTIL=20261231T235959Z');
-  });
-
-  it('COUNT series: the new series gets the REMAINING count', () => {
-    const { oldRule, newRule } = splitRRuleForEdit(
-      'FREQ=WEEKLY;BYDAY=TH;COUNT=10',
-      cutoff,
-      3, // three occurrences kept on the old series
-      series,
-    );
-    // old series drops COUNT for a hard UNTIL cutoff…
-    expect(oldRule).toBe('FREQ=WEEKLY;BYDAY=TH;UNTIL=20260806T115959Z');
-    // …the new series continues for the remaining 7.
-    expect(newRule).toBe('FREQ=WEEKLY;BYDAY=TH;COUNT=7');
-  });
-
-  it('COUNT never drops below 1', () => {
-    const { newRule } = splitRRuleForEdit('FREQ=DAILY;COUNT=3', cutoff, 5, series);
-    expect(newRule).toBe('FREQ=DAILY;COUNT=1');
-  });
-
-  it('all-day option: oldRule carries a date-only UNTIL, new keeps remaining COUNT', () => {
-    const { oldRule, newRule } = splitRRuleForEdit(
-      'FREQ=WEEKLY;BYDAY=MO;COUNT=8',
-      // An all-day start is stored as midnight on this device's calendar.
-      new Date(2026, 5, 15),
-      2, // two occurrences kept on the old series
-      { allDay: true, start: new Date(2026, 5, 1).toISOString() },
-    );
-    expect(oldRule).toBe('FREQ=WEEKLY;BYDAY=MO;UNTIL=20260614');
-    expect(newRule).toBe('FREQ=WEEKLY;BYDAY=MO;COUNT=6');
-  });
-
-  it('split count must ignore EXDATEs before the cutoff (RFC-5545 COUNT includes them)', () => {
-    // Master: 10 Mondays; the 3rd (2026-07-20) is already deleted (EXDATE).
-    const master = mkEvent({
-      start: '2026-07-06T09:00:00.000Z',
-      end: '2026-07-06T09:30:00.000Z',
-      recurrence: {
-        rrule: 'FREQ=WEEKLY;BYDAY=MO;COUNT=10',
-        exceptions: ['2026-07-20T09:00:00.000Z'],
-      },
-      tzid: null,
-    });
-    const cut = new Date('2026-08-10T09:00:00.000Z'); // the 6th Monday
-    // The caller counts RRULE slots with exceptions CLEARED, else the exdated
-    // #3 undercounts and the tail gains a phantom 11th occurrence.
-    const before = expandAll(
-      [{ ...master, recurrence: { ...master.recurrence!, exceptions: [] } }],
-      { start: new Date(master.start), end: new Date(cut.getTime() - 1) },
-    ).length;
-    expect(before).toBe(5); // Mondays #1..#5, INCLUDING the exdated #3
-    const { newRule } = splitRRuleForEdit(master.recurrence!.rrule, cut, before, {
-      allDay: false,
-      start: master.start,
-    });
-    expect(newRule).toBe('FREQ=WEEKLY;BYDAY=MO;COUNT=5'); // #6..#10, no phantom
-  });
-});
-
 describe('an override is an occurrence of its series', () => {
   /** What every adapter emits for a modified occurrence: a real row whose id
    *  is `{master}::rid::{the slot it replaces}`, carrying no rule of its own. */
@@ -962,7 +850,7 @@ describe('the day an all-day series is read on', () => {
   });
 });
 
-describe('occurrenceCount and nthOccurrence read a rule as expandAll does', () => {
+describe('nthOccurrence reads a rule as expandAll does', () => {
   // Weekly Monday 09:00 Berlin across the October clock change.
   const series = {
     id: 'count',
@@ -979,18 +867,6 @@ describe('occurrenceCount and nthOccurrence read a rule as expandAll does', () =
     start: new Date('2026-10-01T00:00:00Z'),
     end: new Date('2026-12-01T00:00:00Z'),
   }).map((occ) => occ.start);
-
-  it('counts the same occurrences, its bound included', () => {
-    expect(occurrenceCount(series, 100)).toBe(expanded.length);
-    expect(expanded).toHaveLength(5);
-  });
-
-  it('stops counting past the limit', () => {
-    expect(occurrenceCount(series, 3)).toBe(4);
-    expect(
-      occurrenceCount({ ...series, recurrence: { ...series.recurrence, rrule: 'FREQ=DAILY' } }, 10),
-    ).toBe(11);
-  });
 
   it('gives the nth occurrence as the instant the views show', () => {
     expect(nthOccurrence(series, 1)).toBe(expanded[0]);
@@ -1035,8 +911,6 @@ describe('an all-day series ends on the day its UNTIL names (201)', () => {
             end: new Date('2027-01-31T00:00:00Z'),
           }).map((o) => o.start);
           expect(shown).toEqual(days);
-          // The counter the bound of a moved series is checked with agrees.
-          expect(occurrenceCount(series, 10)).toBe(3);
         } finally {
           spy.mockRestore();
         }
@@ -1162,8 +1036,6 @@ describe('a series cut in the spring gap (101b)', () => {
 
   it('counts and names occurrences as the views show them', () => {
     expect(expandAll([master], window)).toHaveLength(9);
-    expect(occurrenceCount({ start: master.start, recurrence: { rrule }, tzid }, 100)).toBe(9);
-    expect(occurrenceCount({ start: '2026-03-25T01:30:00.000Z', recurrence: { rrule }, tzid }, 100)).toBe(4);
     expect(nthOccurrence({ start: master.start, recurrence: { rrule }, tzid }, 9)).toBe('2026-03-28T01:30:00.000Z');
     expect(nthOccurrence({ start: master.start, recurrence: { rrule }, tzid }, 10)).toBeNull();
   });

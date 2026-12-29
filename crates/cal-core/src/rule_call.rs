@@ -42,16 +42,32 @@ use crate::failure_words::{
     event_write_failed, failure_words, loss_words, read_failed, read_failed_in, read_refused,
     write_failed, write_failed_in, write_failure_reason, Failure, Frame, LossWords,
 };
+#[cfg(feature = "zones")]
+use crate::given_series::{
+    read_rows, GivenClock, GivenRuleMove, GivenTail, GivenTailOnNewClock, TailAnswer,
+};
 use crate::group_carry::{CarryRowInput, PlanCarryInput};
 use crate::home::{home_for_new, homes_offered, Home};
 use crate::message::Message;
 use crate::moved_words::{detached_words, moved_words, ContainerNames, MovedRow};
 #[cfg(feature = "zones")]
+use crate::occurrence_pairs::{
+    first_occurrence_from, kind_changed_onto, paired_occurrence, PairedOccurrence, Placed,
+    TimesOnClock,
+};
+#[cfg(feature = "zones")]
 use crate::reminder_tap::{Carried, Tap};
 use crate::reminder_words::reminder_phrase;
 use crate::row_offers::{sends_by_file, task_offers, TaskOffer, TaskRowFacts};
 #[cfg(feature = "zones")]
-use crate::rule_before::{rule_before, RuleFacts};
+#[cfg(feature = "zones")]
+use crate::series_split::{
+    rule_from_cut, AnsweredTail, ChangedOccurrences, SeriesFromCut, SeriesSplitPlan,
+};
+#[cfg(feature = "zones")]
+use crate::series_tail::new_series_recurrence;
+#[cfg(feature = "zones")]
+use crate::series_times::{carried_end, exceptions_at_new_time, times_from_occurrence, EventTimes};
 use crate::settings::{
     setting_choices, SettingChange, SettingChoices, Settings, TaskListEffective,
 };
@@ -149,11 +165,6 @@ fn write<T: Serialize>(answer: &T) -> String {
 }
 
 rules! {
-    /// The rule a series keeps when it ends before its occurrence at `next`.
-    #[cfg(feature = "zones")]
-    rule_before(rrule: String, next: DateTime<Utc>, series: RuleFacts) -> String =
-        Ok(rule_before(&rrule, next, &series));
-
     /// Whether a priority is the top one, "important" in the two-level system.
     is_important(priority: TaskPriority) -> bool = Ok(priority.is_important());
     /// What "important" clears to: what the task had, unless that was the top.
@@ -388,9 +399,164 @@ rules! {
 
     /// A series' rule moved by whole days.
     series_shift(question: SeriesShiftQuestion) -> SeriesShift = Ok(series_shift(&question));
-    /// The exceptions a new series takes along from the old one.
-    tail_exceptions(question: TailExceptionsQuestion) -> TailExceptions =
-        Ok(tail_exceptions(&question));
+    /// What ending a series before one of its occurrences does, and what repeats from there
+    /// on; `null` for an event that does not repeat. `rows` are the ones its provider keeps
+    /// beside it.
+    #[cfg(feature = "zones")]
+    plan_series_split(
+        master: GivenRow,
+        cut: DateTime<Utc>,
+        rows: Vec<GivenRow>,
+        device: Option<String>,
+    ) -> Option<SeriesSplitPlan> = {
+        let device = device_zone(device.as_deref());
+        Ok(series_split::plan_series_split(&master.read(), cut, &read_rows(&rows), device))
+    };
+    /// The series as it stands from a cut on, before anything is changed.
+    #[cfg(feature = "zones")]
+    series_from_cut(master: GivenRow, plan: SeriesSplitPlan, cut: DateTime<Utc>) -> SeriesFromCut =
+        Ok(SeriesFromCut::of(&master.read(), &plan, cut));
+    /// The rest of a series after its zone was changed; `null` where it cannot be planned.
+    #[cfg(feature = "zones")]
+    answered_tail(asked: GivenTailOnNewClock, device: Option<String>) -> Option<AnsweredTail> =
+        Ok(asked.answer(device.as_deref()));
+    /// What a series is written with from its cut on.
+    #[cfg(feature = "zones")]
+    tail_series(asked: GivenTail, device: Option<String>) -> TailAnswer =
+        Ok(series_tail::tail_series(&asked.read(), device_zone(device.as_deref())).into());
+    /// The rule of a series from its new start on.
+    #[cfg(feature = "zones")]
+    moved_rule(asked: GivenRuleMove) -> SeriesShift =
+        Ok(match series_tail::moved_rule(&asked.read()) {
+            Ok(rrule) => SeriesShift::Shifted { rrule },
+            Err(reason) => SeriesShift::Refused { reason },
+        });
+    /// What a whole series is written with as a new one; `null` where it does not repeat.
+    #[cfg(feature = "zones")]
+    new_series_recurrence(
+        master: GivenRow,
+        rows: Vec<GivenRow>,
+        ends_by_date: bool,
+        device: Option<String>,
+    ) -> Option<EventRecurrence> = {
+        let device = device_zone(device.as_deref());
+        Ok(new_series_recurrence(&master.read(), &read_rows(&rows), ends_by_date, device))
+    };
+    /// The occurrences of a series that were changed on their own, as which rows they are.
+    #[cfg(feature = "zones")]
+    changed_occurrences(
+        master: GivenRow,
+        rows: Vec<GivenRow>,
+        device: Option<String>,
+    ) -> ChangedOccurrences = {
+        let device = device_zone(device.as_deref());
+        Ok(series_split::changed_occurrences(&master.read(), &read_rows(&rows), device))
+    };
+    /// A rule read from a cut on, `before` occurrences later.
+    #[cfg(feature = "zones")]
+    rule_from_cut(rrule: String, before: u32) -> String = Ok(rule_from_cut(&rrule, before));
+    /// When the first occurrence of an event starts that is not over at `from`; `null` where
+    /// nothing is left of it.
+    #[cfg(feature = "zones")]
+    first_occurrence_from(
+        master: GivenRow,
+        from: DateTime<Utc>,
+        rows: Vec<GivenRow>,
+        device: Option<String>,
+    ) -> Option<DateTime<Utc>> = {
+        let device = device_zone(device.as_deref());
+        Ok(first_occurrence_from(&master.read(), from, &read_rows(&rows), device))
+    };
+    /// The occurrence of a copy that stands for the one of another at `slot`.
+    #[cfg(feature = "zones")]
+    paired_occurrence(
+        master: GivenRow,
+        slot: Placed,
+        rows: Vec<GivenRow>,
+        device: Option<String>,
+    ) -> Option<PairedOccurrence> = {
+        let device = device_zone(device.as_deref());
+        Ok(paired_occurrence(&master.read(), slot, &read_rows(&rows), device))
+    };
+    /// Whether two occurrences stand for one appointment.
+    #[cfg(feature = "zones")]
+    placed_alike(one: Placed, other: Placed, device: Option<String>) -> bool =
+        Ok(one.pairs_with(&other, device_zone(device.as_deref())));
+    /// Something put on the day that something else names, in its own kind.
+    #[cfg(feature = "zones")]
+    on_day_named_by(own: TimesOnClock, by: Placed, device: Option<String>) -> EventTimes = {
+        let device = device_zone(device.as_deref());
+        Ok(own.on_day(by.day(device), device))
+    };
+    /// Where a copy goes when the changed event became all-day, or got a time of day.
+    #[cfg(feature = "zones")]
+    kind_changed_onto(
+        cut: Placed,
+        before: Placed,
+        after: TimesOnClock,
+        device: Option<String>,
+    ) -> EventTimes = Ok(kind_changed_onto(cut, before, &after, device_zone(device.as_deref())));
+    /// An appointment put on another day of this device.
+    #[cfg(feature = "zones")]
+    dropped_on_day(own: TimesOnClock, target: NaiveDate, device: Option<String>) -> EventTimes = {
+        let device = device_zone(device.as_deref());
+        let tzid = own.tzid.as_deref();
+        Ok(day_drag::dropped_on_day(own.times, own.all_day, tzid, target, device))
+    };
+    /// The day an instant falls on, on the clock of a series.
+    #[cfg(feature = "zones")]
+    series_day(at: DateTime<Utc>, clock: GivenClock) -> NaiveDate = Ok(clock.read().day(at));
+    /// An instant of a series moved by days on its clock, to the time of day of `time_of`
+    /// where that is given.
+    #[cfg(feature = "zones")]
+    moved_instant(
+        at: DateTime<Utc>,
+        clock: GivenClock,
+        days: i32,
+        time_of: Option<DateTime<Utc>>,
+    ) -> DateTime<Utc> = Ok(clock.read().moved(at, days.into(), time_of));
+    /// The `UNTIL` of a rule moved as the start of the series moved; `null` where it names
+    /// no moment, or moving it by days gives the same.
+    #[cfg(feature = "zones")]
+    moved_until(
+        rrule: String,
+        clock: GivenClock,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Option<String> = Ok(clock.read().moved_until(&rrule, from, to));
+    /// A stored rule with its end settled on the calendar it is read from.
+    #[cfg(feature = "zones")]
+    carried_end(
+        rrule: String,
+        start: DateTime<Utc>,
+        clock: GivenClock,
+        ends_by_date: bool,
+    ) -> String = Ok(carried_end(&rrule, start, &clock.read(), ends_by_date));
+    /// The times a whole series gets from an edit of one occurrence. `fields` is the zone
+    /// the fields stand in, `null` for this device's.
+    #[cfg(feature = "zones")]
+    times_from_occurrence(
+        series: EventTimes,
+        occurrence: EventTimes,
+        edited: EventTimes,
+        clock: GivenClock,
+        fields: Option<String>,
+    ) -> EventTimes = {
+        let clock = clock.read();
+        let fields = fields.map_or(clock.device, |zone| device_zone(Some(&zone)));
+        Ok(times_from_occurrence(series, occurrence, edited, &clock, fields))
+    };
+    /// The exceptions of a series whose start moved from `was` to `now`.
+    #[cfg(feature = "zones")]
+    exceptions_at_new_time(
+        recurrence: EventRecurrence,
+        was: DateTime<Utc>,
+        now: DateTime<Utc>,
+        clock: GivenClock,
+    ) -> Vec<DateTime<Utc>> = {
+        let EventRecurrence { rrule, exceptions } = &recurrence;
+        Ok(exceptions_at_new_time(rrule, exceptions, was, now, &clock.read()))
+    };
     /// How a series repeats, in words; empty where it does not.
     repeat_words(question: RecurrenceSummaryQuestion) -> Message = Ok(repeat_words(&question));
     /// Which days a rule repeats on, starting on the day `start` of its own clock; `null`
@@ -446,11 +612,6 @@ rules! {
         let rows: Vec<_> = rows.iter().map(GivenRow::read).collect();
         Ok(expand(&rows, device_zone(device.as_deref()), from, to))
     };
-    /// How many occurrences a series' rule has, one more than `limit` at most;
-    /// `null` for a rule that cannot be read.
-    #[cfg(feature = "zones")]
-    occurrence_count(series: GivenSeries, device: Option<String>, limit: usize) -> Option<usize> =
-        Ok(occurrence_count(&series.read(), device_zone(device.as_deref()), limit));
     /// When the nth occurrence of a series' rule starts, counted from 1.
     #[cfg(feature = "zones")]
     nth_occurrence(
