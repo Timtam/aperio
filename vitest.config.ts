@@ -61,6 +61,10 @@ export default defineConfig({
       '@react-native-async-storage/async-storage': fileURLToPath(
         new URL('./src/test-stubs/asyncStorage.ts', import.meta.url),
       ),
+      // As React Native: a phone hook that asks whether its screen is in front imports it.
+      '@react-navigation/native': fileURLToPath(
+        new URL('./src/test-stubs/reactNavigation.ts', import.meta.url),
+      ),
     },
   },
   test: {
