@@ -98,31 +98,41 @@ pub(crate) struct Between {
 
 impl Between {
     pub fn new(from: CalendarRow, into: CalendarRow) -> Self {
-        let zones = EventZoneCalendar {
-            time_zones: into.inner.time_zones.clone(),
-            end_zone: into.inner.end_zone,
-            occurrence_zone: into.inner.occurrence_zone,
-            clears_zone: into.inner.clears_zone,
-        };
-        let repeats = &into.recurrence_capabilities;
-        let reminders = &into.reminder_capabilities;
-        let target = Target {
-            name: into.inner.name.clone(),
-            zones,
-            takes_changed: repeats.takes_changed_occurrences,
-            in_steps: repeats.deletions_in_steps,
-            takes_no_series: repeats.frequencies.is_empty(),
-            reminders: RemindersKept {
-                after_start: reminders.after_start,
-                from_end: reminders.before_end,
-                one_before_start: reminders.one_before_start,
-            },
-        };
+        let target = target_of(&into);
         Self { from, into, target }
     }
 
     pub fn source(&self) -> NoticeCalendar {
         NoticeCalendar::from(&self.from.inner)
+    }
+}
+
+/// What the zones of an event become in `calendar`.
+pub(crate) fn zones_of(calendar: &CalendarRow) -> EventZoneCalendar {
+    let calendar = &calendar.inner;
+    EventZoneCalendar {
+        time_zones: calendar.time_zones.clone(),
+        end_zone: calendar.end_zone,
+        occurrence_zone: calendar.occurrence_zone,
+        clears_zone: calendar.clears_zone,
+    }
+}
+
+/// `calendar` as something is written into it.
+pub(crate) fn target_of(calendar: &CalendarRow) -> Target {
+    let repeats = &calendar.recurrence_capabilities;
+    let reminders = &calendar.reminder_capabilities;
+    Target {
+        name: calendar.inner.name.clone(),
+        zones: zones_of(calendar),
+        takes_changed: repeats.takes_changed_occurrences,
+        in_steps: repeats.deletions_in_steps,
+        takes_no_series: repeats.frequencies.is_empty(),
+        reminders: RemindersKept {
+            after_start: reminders.after_start,
+            from_end: reminders.before_end,
+            one_before_start: reminders.one_before_start,
+        },
     }
 }
 

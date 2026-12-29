@@ -32,6 +32,7 @@ use crate::cache::series_rows;
 use crate::calendar_facts::give_colour;
 use crate::event_actions::{event_failed, refused};
 use crate::event_anew::{told, Between, EventMoves};
+use crate::event_carry::ChangeToCarry;
 use crate::event_save::{
     create_event, detach_occurrence, split_series, update_event, Detach, EventCreate, EventSave,
     SeriesSplit, SeriesSplitOutcome,
@@ -110,10 +111,11 @@ pub struct EventSaved {
     pub may_stand: bool,
     /// `None` where nothing was written that others are to follow.
     pub written: Option<EventWritten>,
+    /// What may go to the other copies of the appointment, where it has any.
+    pub carry: Option<ChangeToCarry>,
 }
 
-/// What was written, for what is asked after it: whether the other copies of the appointment
-/// follow, and whether its guests get a file.
+/// What was written, for what is asked after it: whether its guests get a file.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct EventWritten {
@@ -260,7 +262,10 @@ impl EventMoves<'_> {
             return Err(told(key("dialogs.event.writeError.seriesNotStorable")));
         }
         self.agreed(self.loses(save, &ready, &between), ready.in_steps, said)?;
-        self.written(save, &between, ready, said, &names).await
+        let mut saved = self.written(save, &between, ready, said, &names).await?;
+        let written = saved.written.as_ref();
+        saved.carry = written.and_then(|written| self.to_carry(save, written));
+        Ok(saved)
     }
 
     /// Whether you agreed to what the save loses, where it loses anything.
@@ -392,6 +397,7 @@ impl EventMoves<'_> {
             notice: false,
             may_stand: false,
             written: None,
+            carry: None,
         })
     }
 
@@ -818,6 +824,7 @@ impl EventMoves<'_> {
             notice,
             may_stand: false,
             written: Some(written),
+            carry: None,
         }
     }
 
@@ -844,6 +851,7 @@ impl EventMoves<'_> {
             notice: true,
             may_stand: true,
             written: None,
+            carry: None,
         };
         let outcome = match split_series(&self.writes, split).await {
             Ok(outcome) => outcome,
@@ -873,6 +881,7 @@ impl EventMoves<'_> {
                     notice,
                     may_stand: false,
                     written: Some(written(*tail, Some(*head))),
+                    carry: None,
                 }
             }
             SeriesSplitOutcome::Unsure { tail, failure } => {
@@ -886,6 +895,7 @@ impl EventMoves<'_> {
                     notice: true,
                     may_stand: false,
                     written: Some(written(*tail, None)),
+                    carry: None,
                 }
             }
             SeriesSplitOutcome::TailUnsure { failure } => match failure.leftover {
@@ -1051,6 +1061,7 @@ fn failed(err: &Error) -> EventSaved {
         may_stand: err.landed() != Landed::Never,
         outcome,
         written: None,
+        carry: None,
     }
 }
 
@@ -1064,5 +1075,6 @@ fn failed_as(facts: &WriteError) -> EventSaved {
         may_stand: facts.landed() != Landed::Never,
         outcome,
         written: None,
+        carry: None,
     }
 }

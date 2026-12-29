@@ -49,8 +49,7 @@
 //! needs a zone, so it takes the one a new event takes in its calendar (E1). A series turning timed that way stays all-day and gets
 //! the texts only: its occurrences would move.
 //!
-//! Pinned by `tests/fixtures/eventZoneForm.json` (op `ontoCopy`), which both
-//! surfaces replay through the event zone form's door.
+//! Pinned by `tests/fixtures/groupCopyZones.json`.
 
 use serde::{Deserialize, Serialize};
 
@@ -67,7 +66,6 @@ use crate::{canonical_zone, one_clock, CalendarZones, ZoneCarryRefusal};
 /// `occurrenceWrite` in `shared` for the copy's occurrence, which keeps the
 /// one rule for every surface that writes an occurrence (79b).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct CopyOccurrence {
     /// It stays inside its series: it is a changed occurrence already, or
     /// its calendar keeps one. Otherwise it is carved out.
@@ -77,7 +75,6 @@ pub struct CopyOccurrence {
 
 /// What one copy gets of the changed event's zones.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "outcome", rename_all = "camelCase")]
 pub enum CopyZones {
     /// No zone travels to it, or it already stands on them: nothing is
@@ -309,6 +306,53 @@ pub fn zones_onto_copy(
         Some(ZoneSaveRefusal::EndZone) => on_default(ZoneCarryRefusal::EndZone),
         // A copy turning timed never: its all-day row's zones do not count.
         Some(ZoneSaveRefusal::KeepsZone { .. }) => refused(ZoneCarryRefusal::KeepsZone),
+    }
+}
+
+#[cfg(test)]
+mod contract {
+    //! The rows of the fixture.
+
+    use serde_json::Value;
+
+    use super::*;
+
+    #[derive(Deserialize)]
+    struct Question {
+        #[serde(default)]
+        after: Option<CarriedZone>,
+        changed: Vec<CarryField>,
+        #[serde(default)]
+        repeats: bool,
+        copy: EventZoneOpened,
+        #[serde(default)]
+        calendar: Option<EventZoneCalendar>,
+        #[serde(default)]
+        occurrence: Option<CopyOccurrence>,
+        #[serde(default)]
+        device: EventZoneDevice,
+    }
+
+    #[test]
+    fn every_row_gives_its_answer() {
+        let text = include_str!("../tests/fixtures/groupCopyZones.json");
+        let doc: Value = serde_json::from_str(text).expect("the fixture parses");
+        let rows = doc["rows"].as_array().expect("rows");
+        assert!(!rows.is_empty());
+        for row in rows {
+            let asked = Question::deserialize(&row["question"]).expect("the question reads");
+            let verdict = zones_onto_copy(
+                asked.after.as_ref(),
+                &asked.changed,
+                asked.repeats,
+                &asked.copy,
+                asked.calendar.as_ref(),
+                asked.occurrence.as_ref(),
+                &asked.device,
+            );
+            let verdict = serde_json::to_value(verdict).expect("the verdict is JSON");
+            assert_eq!(verdict, row["expect"], "{}", row["name"]);
+        }
     }
 }
 

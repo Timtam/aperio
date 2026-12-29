@@ -16,10 +16,7 @@ use crate::attendee_notice::{
 };
 use crate::event_days::midnight;
 use crate::event_edit::{slot_of, Cut};
-use crate::event_zone_form::{
-    zones_into_calendar, EventZoneCalendar, EventZoneOpened, OpenedRule, SavedZones,
-    ZoneSaveRefusal,
-};
+use crate::event_zone_form::{zones_into_calendar, EventZoneCalendar, SavedZones, ZoneSaveRefusal};
 use crate::expansion::Row;
 use crate::message::{key, Message, Sentence};
 use crate::question::{Agree, Ahead, Question};
@@ -85,17 +82,7 @@ pub fn on_its_own(occurrence: &Event) -> Event {
 
 /// `event` on the zones it has in `calendar`, or why that cannot take them (K2, K7).
 pub fn on_its_zones(event: Event, calendar: &EventZoneCalendar) -> Result<Event, ZoneSaveRefusal> {
-    let repeats = event.recurrence.as_ref();
-    let row = EventZoneOpened {
-        tzid: event.tzid.clone(),
-        end_tzid: event.end_tzid.clone(),
-        all_day: event.all_day,
-        recurrence: repeats.map(|it| OpenedRule {
-            rrule: it.rrule.clone(),
-        }),
-        zones_read_only: event.zones_read_only,
-    };
-    match zones_into_calendar(&row, Some(calendar)) {
+    match zones_into_calendar(&(&event).into(), Some(calendar)) {
         Some(SavedZones {
             refusal: Some(refusal),
             ..

@@ -66,16 +66,18 @@ pub mod failure_words;
 pub mod file_import;
 #[cfg(feature = "zones")]
 pub mod given_series;
+#[cfg(feature = "zones")]
 pub mod group_carry;
-// The zones a copy takes when a change is carried to it (event zone stage 3,
-// 3.6): asked through the event zone form's door.
-pub mod group_copy_zones;
+#[cfg(feature = "zones")]
+pub mod group_carry_words;
+#[cfg(feature = "zones")]
+mod group_copy_zones;
 #[cfg(feature = "zones")]
 pub mod group_suggestion;
 // Carrying a series' zone change to its copies (stage 13): moves series on
 // tzdata's clocks, so behind `zones` with cal-zone.
 #[cfg(feature = "zones")]
-pub mod group_zone_carry;
+mod group_zone_carry;
 #[cfg(feature = "zones")]
 pub mod grouping;
 pub mod home;
@@ -269,13 +271,6 @@ pub use extras::{
     recurrence_needs_extras, AperioExtras,
 };
 pub use file_import::{FileImport, ImportedEvent, InvitationReply, SkippedKind, SkippedPart};
-pub use group_carry::{
-    carry_onto, future_carry_fields, occurrence_carry_fields, plan_carry, CarriedZone, CarryField,
-    CarryPlan, CarryTarget, CarryableFields, ZoneCarryRefusal,
-};
-pub use group_copy_zones::{zones_onto_copy, CopyOccurrence, CopyZones};
-#[cfg(feature = "zones")]
-pub use group_zone_carry::{zone_carry, CopyFacts, SeriesFacts, ZoneCarry, ZoneCarryQuestion};
 pub use invitation::{reply_only_change, reply_only_verdict, ReplyOnlyVerdict};
 pub use meeting_events::{is_meeting_calendar, join_url_of, MEETINGS_CALENDAR_SUFFIX};
 pub use meeting_link_grouping::{

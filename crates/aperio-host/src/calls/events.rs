@@ -12,6 +12,7 @@ use chrono::{DateTime, Utc};
 use host_core::cache::{series_rows, SeriesRows};
 use host_core::event_actions::{add_event, colour_event, EventToAdd, EventToColour};
 use host_core::event_anew::{EventBrought, EventToBring};
+use host_core::event_carry::{Carried, ChangeToCarry};
 use host_core::event_drop::EventToDrop;
 use host_core::event_edit::{EventSaved, EventToSave};
 use host_core::event_groups::EventGroupsRepo;
@@ -140,6 +141,10 @@ host_calls! { EventCalls, host;
     /// question before it, or what became of it.
     Send save_event(event: EventToSave, said: Said) -> Step<EventSaved> =
         Ok::<_, HostError>(host.event_moves().save(&event, &said).await);
+    /// Let the other copies of an appointment follow a change of one of them: what comes
+    /// back is the question before it, or what became of it, and what to go on with.
+    Send carry_change(change: ChangeToCarry, said: Said) -> Step<Carried> =
+        Ok::<_, HostError>(host.event_moves().carry(&change, &said).await);
     /// Let an event go on another day, or on a time of it: what comes back is the question
     /// before it, or what became of it.
     Send drop_event(event: EventToDrop, said: Said) -> Step<EventBrought> =

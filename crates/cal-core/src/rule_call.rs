@@ -46,7 +46,6 @@ use crate::failure_words::{
 use crate::given_series::{
     read_rows, GivenClock, GivenRuleMove, GivenTail, GivenTailOnNewClock, TailAnswer,
 };
-use crate::group_carry::{CarryRowInput, PlanCarryInput};
 use crate::home::{home_for_new, homes_offered, Home};
 use crate::message::Message;
 use crate::moved_words::{detached_words, moved_words, ContainerNames, MovedRow};
@@ -208,32 +207,6 @@ rules! {
     /// The online meeting in an event, `null` when there is none.
     detect_conference(sources: ConferenceSourcesInput) -> Option<ConferenceLink> =
         Ok(sources.detect());
-
-    /// Which copies of a group an edit goes to, and what each would lose.
-    plan_carry(input: PlanCarryInput) -> CarryPlan = Ok(plan_carry(
-        &input.members,
-        (&input.anchor_calendar_id, &input.anchor_event_id),
-        &input.before,
-        &input.after,
-    ));
-    /// What a copy's occurrence takes from an edit of one occurrence.
-    occurrence_carry_fields(input: CarryRowInput) -> Option<CarryableFields> =
-        Ok(occurrence_carry_fields(&input.master, &input.at, &input.after, &input.changed));
-    /// What a copy takes from an edit of this and all following.
-    future_carry_fields(input: CarryRowInput) -> Option<CarryableFields> =
-        Ok(future_carry_fields(
-            &input.master,
-            &input.at,
-            &input.before,
-            &input.after,
-            &input.changed,
-        ));
-    /// What a copy takes from an edit of the whole event.
-    carry_onto(input: CarryRowInput) -> CarryableFields =
-        Ok(carry_onto(&input.master, &input.after, &input.changed));
-    /// What one copy gets when a series' change of zone is carried to it.
-    #[cfg(feature = "zones")]
-    zone_carry(question: ZoneCarryQuestion) -> ZoneCarry = Ok(zone_carry(&question));
 
     /// The accounts with their calendars, task lists and address books, in order.
     #[cfg(feature = "collation")]

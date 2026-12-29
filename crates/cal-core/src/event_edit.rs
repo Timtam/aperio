@@ -776,7 +776,7 @@ fn zone_of(series: &Event) -> Option<&str> {
         .filter(|_| series.recurrence.is_some())
 }
 
-fn repeating(series: &Event, from: SeriesFromCut) -> Event {
+pub(crate) fn repeating(series: &Event, from: SeriesFromCut) -> Event {
     let TailRecurrence {
         rrule,
         exceptions,

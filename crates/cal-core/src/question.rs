@@ -103,6 +103,10 @@ pub struct Question {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-export", ts(optional))]
     pub then: Option<Ahead>,
+    /// What the button is called that takes none of them; without one it cancels.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub leave: Option<Message>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -135,6 +139,7 @@ pub trait Choices: Copy + PartialEq + 'static {
             text: text.into(),
             choices: Vec::new(),
             then: None,
+            leave: None,
         }
     }
 
@@ -156,10 +161,29 @@ pub trait Choices: Copy + PartialEq + 'static {
 }
 
 impl Question {
+    /// Something to be read, and to close.
+    pub fn to_read(id: &str, title: Sentence, text: Message) -> Self {
+        Self {
+            id: id.to_owned(),
+            title: title.into(),
+            text,
+            choices: Vec::new(),
+            then: None,
+            leave: Some(key("dialogs.eventGroupCarry.dismiss").into()),
+        }
+    }
+
     /// The same with `choice` offered after the others.
     #[must_use]
     pub fn or(mut self, choice: Choice) -> Self {
         self.choices.push(choice);
+        self
+    }
+
+    /// The same with `label` on the button that takes no choice.
+    #[must_use]
+    pub fn or_leave(mut self, label: Sentence) -> Self {
+        self.leave = Some(label.into());
         self
     }
 
@@ -179,6 +203,7 @@ impl Question {
                 destructive,
             }],
             then: Some(then),
+            leave: None,
         }
     }
 

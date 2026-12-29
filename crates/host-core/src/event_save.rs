@@ -125,7 +125,7 @@ impl<'a> EventWriteHost<'a> {
             .ok_or_else(|| calendar_not_routable(calendar_id))
     }
 
-    fn links(&self) -> EventLinks<'a> {
+    pub(crate) fn links(&self) -> EventLinks<'a> {
         EventLinks::new(self.db, self.event_log)
     }
 
