@@ -302,7 +302,7 @@ impl Host {
 
     /// A round is over, and `front` was watched since it began. Said where somebody asked
     /// for it, and where it stands otherwise now than before. One that was cut off as the
-    /// app was left says nothing once it is back: that stay has a round of its own.
+    /// app was left is no news once it is back: that stay has a round of its own.
     pub(crate) fn tell_end(
         &self,
         front: &FrontWatch,
@@ -310,7 +310,11 @@ impl Host {
         report: Option<SyncRoundReport>,
     ) {
         let standing = self.sync_standing();
-        let is_news = front.is() && self.rounds.is_news(standing.tone);
+        let is_heard = match is_asked_for {
+            true => self.front.is(),
+            false => front.is(),
+        };
+        let is_news = is_heard && self.rounds.is_news(standing.tone);
         let said = match is_asked_for {
             true if report.is_none() => standing.failure_said(),
             true => standing.announcement(),
