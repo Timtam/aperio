@@ -1,8 +1,8 @@
 import { Alert, Platform } from 'react-native';
 
-// Bridge for the shared event-scope chooser. The calendar surfaces call
-// confirmDeleteEvent / editEventWithScope from row handlers with no dialog
-// state of their own; those push a config here. On iOS it is a native alert,
+// Bridge for the shared chooser: whether an occurrence or its series is edited, and
+// the core's questions with more than two answers (`askQuestion.ts`). Row handlers
+// have no dialog state of their own; they push a config here. On iOS it is a native alert,
 // which shows every option and lies above any sheet (Toni, 2026-11-30:
 // native pop-ups for decisions). Android shows at most three buttons in a
 // native alert, so there the single <EventScopeDialogHost /> mounted at the

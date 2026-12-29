@@ -1291,10 +1291,10 @@ Besprechung sagte sie dem Gast ab. Jetzt:
   den Satz „iCloud informiert die Teilnehmer über jede Änderung“, als
   Tab-Halt und beim Erscheinen angesagt; die Löschdialoge sagen, wer die
   Teilnehmer über die Absage informiert, statt „Ohne Benachrichtigung
-  entfernen“ anzubieten. Die Regeln stehen einmal in `@aperio/shared`
-  (`attendeeNotice`, `cancellationNotice`, `notifierSentence`), auch das
-  „Organisiert das Konto?“ der Löschdialoge: Es folgt jetzt
-  `organized_elsewhere` statt eines eigenen Adressvergleichs.
+  entfernen“ anzubieten. Die Regeln stehen einmal im Kern
+  (`cal_core::attendee_notice`), auch das „Organisiert das Konto?“ der
+  Löschfragen: Es folgt `organized_elsewhere` statt eines eigenen
+  Adressvergleichs.
 - **Ein Termin kann dem widersprechen (98).** `always_notifies_attendees` ist
   eine Eigenschaft des KALENDERS; ein einzelner Termin kann dem Server
   trotzdem verbieten, für ihn zu verschicken (`SCHEDULE-AGENT=CLIENT` oder

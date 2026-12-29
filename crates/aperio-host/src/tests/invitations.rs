@@ -40,9 +40,6 @@ fn an_invitation_file_lands_in_the_folder_named() {
     );
     let mail = json!({ "recipients": ana, "occurrences": [], "cancel": false, "left_out": [] });
     assert_eq!(plan, Ok(json!([mail])));
-    // A single meeting has no changed occurrences to read before it goes.
-    let rows = host.ask("invitation_series_rows", json!({ "event": event }));
-    assert_eq!(rows, Ok(json!([])));
 
     let nowhere = write(" ").unwrap_err();
     assert_eq!(nowhere.code, "invitation_no_reply_address");

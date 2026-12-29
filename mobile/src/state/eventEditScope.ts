@@ -10,7 +10,7 @@ import { showEventScopeDialog } from './eventScopeDialog';
 import { CalendarEvent } from '../api/calendar';
 
 // Shared "edit this occurrence vs the whole series" prompt — the mobile analogue
-// of the desktop EditEventScopeDialog, and the edit twin of confirmDeleteEvent.
+// of the desktop EditEventScopeDialog.
 // A concrete occurrence of a recurring series pops an Outlook-style choice before
 // the editor opens; a single event / master row opens the editor directly. Used
 // by every calendar surface so the scope choice lives in one place and can't be

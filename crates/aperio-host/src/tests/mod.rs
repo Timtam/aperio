@@ -76,6 +76,17 @@ impl Opened {
             .map(|answer| serde_json::from_value(answer).unwrap())
     }
 
+    /// Delete an event, or its occurrence at `occurrence`, as somebody does who is
+    /// sure of it.
+    fn delete_event(&self, id: &str, calendar: &str, occurrence: Option<&str>) -> Value {
+        let removal = json!({
+            "event_id": id, "calendar_id": calendar, "occurrence": occurrence, "language": "en",
+            "answers": { "sure": "yes", "reach": "occurrence" },
+        });
+        self.ask("remove_event", json!({ "removal": removal }))
+            .unwrap()
+    }
+
     /// What it told of `kind` since this was last asked for anything.
     fn told(&self, kind: &str) -> Vec<Value> {
         let events = std::mem::take(&mut *self.heard.events.lock().unwrap());

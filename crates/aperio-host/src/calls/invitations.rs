@@ -6,8 +6,8 @@ use std::path::Path;
 use cal_core::{Event, InvitationReply};
 use chrono::{DateTime, Utc};
 use host_core::invitation_mail::{
-    invitation_folder, invitation_mails, invitation_plan, rows_for_invitation,
-    series_for_invitation, MailOccurrence, MailPlan, MailRecipient, MailSend,
+    invitation_folder, invitation_mails, invitation_plan, rows_for_invitation, MailOccurrence,
+    MailPlan, MailRecipient, MailSend,
 };
 use host_core::invitation_reply::{
     apply_invitation_replies, guest_answers_from, GuestAnswer, PrefAnswerStore, ReplyOutcome,
@@ -22,10 +22,6 @@ host_calls! { InvitationCalls, host;
     /// single occurrences gets a mail of their own.
     Slow invitation_mail_plan(mail: InvitationToSend) -> Vec<MailPlan> =
         host.invitation_plan(mail).await;
-    /// The changed occurrences of a series as a send reads them. A delete or a
-    /// cut reads them before it, for `gone`.
-    Slow invitation_series_rows(event: Event) -> Vec<Event> =
-        series_for_invitation(&host.registry, &host.cache, event).await.map(|(_, rows)| rows);
     /// Write the file of every mail, each into a new folder below `dir`, with
     /// the answers to go to `reply_to`. The series' guests come first, then one
     /// mail per changed occurrence to those who are guests of it alone.

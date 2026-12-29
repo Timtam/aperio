@@ -4,7 +4,7 @@ import type { Message } from './generated/Message';
 import type { Slot } from './generated/Slot';
 import { formatLongDay } from './intlNames';
 import { joinNames } from './listWords';
-import { localDateKey } from './recurrence';
+import { localDateKey } from './dateKey';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 

@@ -7,7 +7,7 @@ import { deleteTask, updateTask } from '../api/client';
 import { showNativeChoice } from './eventScopeDialog';
 
 // Recurrence-scoped delete for DEVICE reminders (iOS/Android EventKit /
-// CalendarProvider), the task twin of confirmDeleteEvent. A recurring device
+// CalendarProvider). A recurring device
 // reminder gets the iOS-Reminders-style choice — "only this occurrence" vs "this
 // and all following" — while completed history is preserved either way. Every
 // other task (non-recurring, or a local/external recurring task) keeps the plain

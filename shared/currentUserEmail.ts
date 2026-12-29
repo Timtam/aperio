@@ -5,7 +5,7 @@
  * callers share one request; a failed one is asked again. It finds the account's
  * own attendee row to answer an invitation. Whether the account organizes an
  * event is not decided here but by the adapter on read (`organized_elsewhere`,
- * decision 70a), which the delete flows read through `cancellationNotice`.
+ * decision 70a).
  *
  * Identity does not change for an account's lifetime, so nothing invalidates it:
  * the cache goes with the page or the JS context.
