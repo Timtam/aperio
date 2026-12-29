@@ -42,7 +42,6 @@ const STORE = {
 const EMPTY_SELECTION = new Set<string>();
 const VIEW_STATE = {
   anchor: new Date('2026-06-20T08:00:00'),
-  showHiddenCalendarTargets: false,
 };
 
 const openEventDialog = vi.hoisted(() => vi.fn());

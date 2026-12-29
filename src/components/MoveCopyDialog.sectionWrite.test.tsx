@@ -45,9 +45,6 @@ const LIST: TaskList = {
 } as unknown as TaskList;
 
 const announce = vi.fn();
-vi.mock('../state/viewStateContext', () => ({
-  useViewState: () => ({ showHiddenCalendarTargets: false, showHiddenTaskListTargets: false }),
-}));
 vi.mock('../state/useTasks', () => ({ useTasks: () => ({ tasks: [] }) }));
 vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({ invalidateData: () => {} }),

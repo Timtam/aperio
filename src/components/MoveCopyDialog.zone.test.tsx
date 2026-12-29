@@ -68,9 +68,6 @@ const STORE = {
   needSections: () => {},
 };
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
-vi.mock('../state/viewStateContext', () => ({
-  useViewState: () => ({ showHiddenCalendarTargets: false, showHiddenTaskListTargets: false }),
-}));
 vi.mock('../state/useTasks', () => ({ useTasks: () => ({ tasks: [] }) }));
 vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({ invalidateData: () => {} }),

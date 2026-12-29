@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { Entry, PriorityScale, Task } from '@aperio/shared';
+import type { Entry, Task } from '@aperio/shared';
 import {
   idsNow,
   labelsLookup,

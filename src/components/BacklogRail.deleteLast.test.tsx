@@ -71,9 +71,6 @@ vi.mock('../state/useBacklogWidth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../state/useBacklogWidth')>()),
   useBacklogWidth: () => ({ width: 280, setWidth: () => {} }),
 }));
-vi.mock('../state/viewStateContext', () => ({
-  useViewState: () => ({}),
-}));
 vi.mock('../state/useChipContextMenu', () => ({
   useChipContextMenu: () => ({ openForTask: () => Promise.resolve() }),
 }));

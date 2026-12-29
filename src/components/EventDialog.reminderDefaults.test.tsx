@@ -116,16 +116,12 @@ const STORE = {
   colorLabels: [],
   selectedCalendarIds: new Set(['cal-work', 'cal-home']),
 };
-const VIEW_STATE = { showHiddenCalendarTargets: false, anchor: new Date() };
 const DIALOG_STATE = { openEventGroupCarry: () => {} };
 /** Swapped per test before mounting. */
 let defaults: DefaultReminder[] = [];
 
 vi.mock('../state/calendarStoreContext', () => ({
   useCalendarStore: () => STORE,
-}));
-vi.mock('../state/viewStateContext', () => ({
-  useViewState: () => VIEW_STATE,
 }));
 vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => DIALOG_STATE,

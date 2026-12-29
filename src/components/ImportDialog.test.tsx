@@ -74,12 +74,10 @@ const STORE = {
   calendars: CALENDARS,
   selectedCalendarIds: new Set(['cal-home', 'cal-work']) as ReadonlySet<string>,
 };
-const VIEW_STATE = { showHiddenCalendarTargets: false };
 const openEventDialog = vi.fn();
 const invalidateData = vi.fn();
 const announce = vi.fn();
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
-vi.mock('../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));
 vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({ openEventDialog, invalidateData }),
 }));

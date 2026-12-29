@@ -105,12 +105,10 @@ const STORE = {
   colorLabels: [],
   selectedCalendarIds: new Set(['local', 'cloud']),
 };
-const VIEW_STATE = { showHiddenCalendarTargets: false, anchor: new Date() };
 const DIALOG_STATE = { openEventGroupCarry: () => {} };
 const REMINDERS = { getDefaultsFor: () => [] };
 const announce = () => {};
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
-vi.mock('../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => DIALOG_STATE }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => announce }));
 vi.mock('../state/useCalendarDefaultReminders', () => ({

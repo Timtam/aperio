@@ -33,14 +33,12 @@ const STORE = {
   taskLists: LISTS as TaskList[],
   selectedTaskListIds: new Set(['list-inbox', 'list-work']),
 };
-const VIEW_STATE = { showHiddenTaskListTargets: false };
 
 const openTaskDialog = vi.hoisted(() => vi.fn());
 
 vi.mock('../state/calendarStoreContext', () => ({
   useCalendarStore: () => STORE,
 }));
-vi.mock('../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));
 vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({ openTaskDialog }),
 }));

@@ -74,11 +74,9 @@ vi.mock('../state/calendarStoreContext', () => ({
 }));
 // Every hook's answer stable across renders, as the app's are.
 const stable = vi.hoisted(() => ({
-  view: { showHiddenCalendarTargets: false, anchor: new Date() },
   dialogs: { openEventGroupCarry: () => {} },
   reminders: { getDefaultsFor: () => [] },
 }));
-vi.mock('../state/viewStateContext', () => ({ useViewState: () => stable.view }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => stable.dialogs }));
 // Stable, as the app's is: a new function per render would re-run the
 // prefill effect on every render and hide the bug.

@@ -31,7 +31,6 @@ import {
 } from 'react-native';
 
 import type {
-  PriorityScale,
   Reminder,
   Task,
   TaskEffort,

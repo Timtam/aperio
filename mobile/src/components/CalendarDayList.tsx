@@ -43,7 +43,6 @@ import type {
   ColorLabel,
   DayGridItem,
   GridSlot,
-  PriorityScale,
   Section,
   Task,
   TaskList,

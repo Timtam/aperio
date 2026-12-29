@@ -103,7 +103,6 @@ const STORE = {
   colorLabels: [],
   selectedCalendarIds: new Set(['cal-ex', 'cal-icloud']),
 };
-const VIEW_STATE = { showHiddenCalendarTargets: false, anchor: new Date() };
 const openSendInvitation = vi.fn();
 const DIALOG_STATE = {
   openEventGroupCarry: () => {},
@@ -113,7 +112,6 @@ const DIALOG_STATE = {
 const REMINDERS = { getDefaultsFor: () => [] };
 
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
-vi.mock('../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => DIALOG_STATE }));
 vi.mock('../a11y/announcerContext', () => ({
   useAnnouncer: () => (text: string) => said.push(text),

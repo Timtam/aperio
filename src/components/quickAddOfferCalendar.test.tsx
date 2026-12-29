@@ -69,7 +69,6 @@ const STORE = {
 };
 const VIEW_STATE = {
   anchor: new Date('2026-06-20T08:00:00'),
-  showHiddenCalendarTargets: false,
 };
 const announce = vi.hoisted(() => vi.fn());
 
