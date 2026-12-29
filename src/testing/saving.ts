@@ -60,7 +60,7 @@ export function written(
   const times = { start, end, tzid, end_tzid, all_day };
   const guests = { attendees, invites_by_file: by_file };
   const recurrence =
-    repeat.rrule === null ? null : { rrule: repeat.rrule, exceptions: repeat.exceptions ?? [] };
+    repeat.rrule == null ? null : { rrule: repeat.rrule, exceptions: repeat.exceptions ?? [] };
   const sent = {
     ...(stood ?? anEvent({ id: 'made' })),
     ...{ calendar_id, title, location, description, recurrence, ...times, ...guests },

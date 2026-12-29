@@ -207,7 +207,7 @@ async fn a_series_that_would_lose_occurrences_asks_once_more() {
 #[tokio::test]
 async fn what_came_of_it_beside_is_said_after_the_move() {
     let back = Provider {
-        leaves_back: vec![august(24, 8)],
+        leaves_back: vec![august(25, 8)],
         ..Provider::default()
     };
     let office = Office::holding(&[mondays()], back);

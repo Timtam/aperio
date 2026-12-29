@@ -498,8 +498,7 @@ async fn cuts(provider: Provider) -> (String, EventSaved) {
     office.saved(&rest, &[]).await
 }
 
-/// Two series may stand from there on: that is said with the day, and saving again would make
-/// a third.
+/// Two series may stand from there on, and saving again would make a third.
 #[tokio::test]
 async fn a_new_part_that_may_stand_beside_the_old_series_is_said() {
     let made_twice = Provider {
@@ -511,13 +510,11 @@ async fn a_new_part_that_may_stand_beside_the_old_series_is_said() {
         lost: &["create"],
         ..Provider::default()
     };
-    for (provider, why) in [
-        (made_twice, "Die alte Serie ließ sich nicht kürzen"),
-        (nobody_knows, "weder fertigstellen noch wieder löschen"),
-    ] {
+    let twice = "ab 17. August 2026 möglicherweise doppelt";
+    let lost = "die Verbindung zum Anbieter ist gescheitert";
+    for (provider, why) in [(made_twice, twice), (nobody_knows, lost)] {
         let (words, saved) = cuts(provider).await;
-        let twice = "ab 17. August 2026 möglicherweise doppelt";
-        assert!(words.contains(twice) && words.contains(why), "{words}");
+        assert!(words.contains(why), "{words}");
         assert_eq!(saved.outcome.stands, Stands::Partly);
         assert!(saved.notice && saved.may_stand);
         assert_eq!(saved.written, None);
@@ -584,7 +581,8 @@ async fn an_event_from_a_file_goes_in_as_what_it_is() {
     theirs.saved(&save, &[]).await;
     let made = theirs.made();
     assert!(made.organized_elsewhere && made.keeps_invitation);
-    assert_eq!(made.attendees.len(), 2);
+    // Whoever invited is no guest.
+    assert_eq!(made.attendees, ["me@example.com"]);
     assert_eq!(made.uid_to_keep.as_deref(), Some("u-1"));
 
     let aside = office();

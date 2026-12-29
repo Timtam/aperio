@@ -180,10 +180,16 @@ async fn nothing_is_asked_where_no_other_copy_would_change() {
 
     // It only repeats from here on, which is no part of the others.
     let mut office = Office::grouped(&standup, &[copy_of(standup.clone(), "copy")]);
-    let weekly = |edited: &mut EditedEvent| edited.repeat.rrule = Some("FREQ=WEEKLY".into());
+    let weekly = |edited: &mut EditedEvent| {
+        edited.repeat.rrule = Some("FREQ=WEEKLY".into());
+        // The editor gives it the clock it stood on already.
+        (edited.tzid, edited.end_tzid) = (
+            "Europe/Berlin".to_owned().into(),
+            "Europe/Berlin".to_owned().into(),
+        );
+    };
     let change = office.saves_what_changes(of(&standup, weekly), Provider::default());
     if let Some(change) = change.await {
-        println!("CHANGE {change:?}");
         let step = office.carry(&change, Answers::new(), false).await;
         assert_eq!(done(step), ChangeCarried::default());
     }

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../../api/types';
-import { Facts, coreError, phoneError } from '../../testing/coreErrors';
+import { Facts, phoneError } from '../../testing/coreErrors';
 import { LOSES, asksFirst, brought, broughtBy } from '../../testing/bringing';
 import { asks, READY, refused, removed } from '../../testing/removals';
 

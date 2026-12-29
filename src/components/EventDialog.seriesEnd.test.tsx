@@ -277,7 +277,7 @@ describe('EventDialog → a single event that becomes a series keeps its typed e
   async function saved(): Promise<string | null> {
     fireEvent.click(screen.getByRole('button', { name: /^speichern$/i }));
     await waitFor(() => expect(sent()).toHaveLength(1));
-    return sent()[0].edited.repeat.rrule;
+    return sent()[0].edited.repeat.rrule ?? null;
   }
 
   it('keeps the day on the clock chosen, on CalDAV', async () => {
@@ -508,7 +508,7 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     expect(sentSeries.tzid).toBe('America/New_York');
     expect(sentSeries.recurrence.rrule).toBe('FREQ=DAILY;UNTIL=20261112T235959Z');
     // 12 November, 19:30 New York: the day typed, on the clock named.
-    expect(lastOccurrence(sentSeries)).toBe('2026-11-13T00:30:00.000Z');
+    expect(lastOccurrence({ ...stored, ...sentSeries })).toBe('2026-11-13T00:30:00.000Z');
   });
 
   it("names the last day on UTC, where one occurrence's fields stand on the device's clock", async () => {
@@ -587,7 +587,7 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     const sentSeries = await savedThrough('2026-11-12');
     expect(sentSeries.recurrence.rrule).toBe('FREQ=DAILY;UNTIL=20261113T045959Z');
     // 12 November, 19:00 New York.
-    expect(lastOccurrence(sentSeries)).toBe('2026-11-13T00:00:00.000Z');
+    expect(lastOccurrence({ ...stored, ...sentSeries })).toBe('2026-11-13T00:00:00.000Z');
   });
 
   /** Makes this device's `Intl` refuse US/Arizona, a name the zone picker
