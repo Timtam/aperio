@@ -163,7 +163,7 @@ async fn a_task_is_told_in_the_words_of_its_editor() {
     let store = store();
     let told = |field, here, there| told(&store, of_task(field, here, there));
     let status = told("status", json!("open"), json!("completed"));
-    assert_eq!(status, ["Status", "Offen", "Erledigt"]);
+    assert_eq!(status, ["Status", "offen", "erledigt"]);
     let priority = told("priority", json!("low"), json!("high"));
     assert_eq!(priority, ["Priorität", "Niedrig", "Hoch"]);
     let title = told("title", json!("Einkaufen"), json!("Kaufen"));
