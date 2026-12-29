@@ -15,7 +15,6 @@ import { useStepWriteWait } from './useStepWriteWait';
 let api: {
   wait: StepWriteWait;
   readWait: ReadWait;
-  hold: () => () => Promise<void>;
 } | null = null;
 
 // What is tested is the browser's own order: the close commits and focus goes
@@ -33,10 +32,10 @@ afterAll(() => {
 });
 
 function Surface() {
-  const { waitDialog, wait, readWait, hold } = useStepWriteWait();
+  const { waitDialog, wait, readWait } = useStepWriteWait();
   useEffect(() => {
-    api = { wait, readWait, hold };
-  }, [wait, readWait, hold]);
+    api = { wait, readWait };
+  }, [wait, readWait]);
   return <div id="app-root">{waitDialog}</div>;
 }
 
@@ -106,30 +105,5 @@ describe('useStepWriteWait', () => {
     expect(dialog()!.textContent).toMatch(/Aperio legt die Serie an/);
     w.open();
     await written;
-  });
-
-  it('stays open across held writes and closes on the release', async () => {
-    render(<Surface />);
-    const release = api!.hold();
-    const first = gate();
-    const one = api!.wait(true, () => first.done);
-    await waitFor(() => expect(dialog()).not.toBeNull());
-    await act(async () => {
-      first.open();
-      await one;
-    });
-    // Between the copies it stays.
-    expect(dialog()).not.toBeNull();
-    await act(async () => {
-      await api!.wait(false, async () => undefined);
-      await api!.wait(true, async () => undefined);
-    });
-    expect(dialog()).not.toBeNull();
-    let goneWhenReleased: boolean | null = null;
-    const released = release().then(() => {
-      goneWhenReleased = dialog() === null;
-    });
-    await act(async () => released);
-    expect(goneWhenReleased).toBe(true);
   });
 });

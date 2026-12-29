@@ -16,7 +16,6 @@ const PHONE_MODULE = '../../mobile/src/state/stepWriteWait';
 interface PhoneBridge {
   registerStepWriteWaitHost: (host: { open: () => void; close: () => Promise<void> }) => () => void;
   stepWriteWait: StepWriteWait;
-  holdStepWriteWait: () => () => Promise<void>;
   waitForRead: <T>(texts: { title: string; body: string }, read: () => Promise<T>) => Promise<T>;
 }
 
@@ -114,23 +113,6 @@ describe("the phone's step-write wait", () => {
     }
   });
 
-  it('opens once across held writes and closes on the release', async () => {
-    const { stepWriteWait, registerStepWriteWaitHost, holdStepWriteWait } = await bridge();
-    const { host, log, gone } = recordingHost();
-    const unregister = registerStepWriteWaitHost(host);
-    const release = holdStepWriteWait();
-    await stepWriteWait(true, async () => undefined);
-    await stepWriteWait(false, async () => undefined);
-    await stepWriteWait(true, async () => undefined);
-    expect(log).toEqual(['open']);
-    const released = release();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    gone();
-    await released;
-    expect(log).toEqual(['open', 'close asked', 'gone']);
-    unregister();
-  });
-
   it('opens in the host registered last, and in the one before once that one is gone', async () => {
     const { stepWriteWait, registerStepWriteWaitHost } = await bridge();
     // Two hosts, as while a remount registers the new one before the old
@@ -155,18 +137,19 @@ describe("the phone's step-write wait", () => {
   });
 
   it('asks nothing more of a host that went while its dialog was up', async () => {
-    const { stepWriteWait, registerStepWriteWaitHost, holdStepWriteWait } = await bridge();
+    const { stepWriteWait, registerStepWriteWaitHost } = await bridge();
     const below = recordingHost();
     const above = recordingHost();
     const unregisterBelow = registerStepWriteWaitHost(below.host);
     const unregisterAbove = registerStepWriteWaitHost(above.host);
-    const release = holdStepWriteWait();
-    await stepWriteWait(true, async () => undefined);
+    let written = () => {};
+    const write = stepWriteWait(true, () => new Promise<void>((done) => (written = done)));
     expect(above.log).toEqual(['open']);
-    // The host goes mid-pass; closing its dialog is its own going's work
+    // The host goes while it writes; closing its dialog is its own going's work
     // (nativeWaitHost's dispose), not the bridge's.
     unregisterAbove();
-    await release();
+    written();
+    await write;
     expect(above.log).toEqual(['open']);
     expect(below.log).toEqual([]);
     unregisterBelow();

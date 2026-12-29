@@ -13,10 +13,6 @@ import { StepWriteWaitDialog, type WaitTexts } from './StepWriteWait';
  * focus is back where it was before it opened, before `wait` settles, so what
  * the caller says or opens next comes after it.
  *
- * `hold` keeps it open across several writes — the copies a carry writes one
- * after the other —, so it opens at the first that needs it and says so once;
- * the release it returns closes it, again before it settles.
- *
  * `readWait` is the same dialog around the read before a question, with its
  * own words, where that takes longer than a moment.
  */
@@ -24,13 +20,11 @@ export function useStepWriteWait(texts?: WaitTexts): {
   waitDialog: ReactNode;
   wait: StepWriteWait;
   readWait: ReadWait;
-  hold: () => () => Promise<void>;
 } {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [reading, setReading] = useState(false);
   const opened = useRef(false);
-  const held = useRef(0);
   const close = useCallback(async () => {
     opened.current = false;
     setOpen(false);
@@ -44,7 +38,6 @@ export function useStepWriteWait(texts?: WaitTexts): {
         setReading(false);
         setOpen(true);
       }
-      if (held.current > 0) return write();
       try {
         return await write();
       } finally {
@@ -67,16 +60,6 @@ export function useStepWriteWait(texts?: WaitTexts): {
       }),
     [close],
   );
-  const hold = useCallback(() => {
-    held.current += 1;
-    let released = false;
-    return async () => {
-      if (released) return;
-      released = true;
-      held.current -= 1;
-      if (held.current === 0 && opened.current) await close();
-    };
-  }, [close]);
   // `texts` by its strings: a caller builds the object anew on every render.
   const words = reading
     ? { title: t('dialogs.stepWrite.title'), body: t('dialogs.stepWrite.reading') }
@@ -92,5 +75,5 @@ export function useStepWriteWait(texts?: WaitTexts): {
     ),
     [open, title, body],
   );
-  return { waitDialog, wait, readWait, hold };
+  return { waitDialog, wait, readWait };
 }

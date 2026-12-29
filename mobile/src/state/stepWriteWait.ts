@@ -1,8 +1,8 @@
 // Imperative bridge for the "please wait" dialog while a series is created in
 // steps (decisions 227, 265): the calendar takes a new series without its
 // deleted and changed occurrences, and the adapter writes them one by one,
-// which can take up to a minute. The editor, the carry, Move/Copy and the file
-// import call `stepWriteWait` around such a write; the one
+// which can take up to a minute. Whatever writes one calls `stepWriteWait`
+// around it; the one
 // <StepWriteWaitHost /> at the app root shows it as the system's own alert,
 // which appears above any sheet (Toni, 2026-12-01). Kept apart from the host
 // COMPONENT so that file only exports a component (Fast Refresh). Mirrors the
@@ -32,7 +32,6 @@ export interface StepWriteWaitHost {
 const hosts: StepWriteWaitHost[] = [];
 /** The host the dialog is open in, until it is closed. */
 let openIn: StepWriteWaitHost | null = null;
-let held = 0;
 
 /** A host registers itself here; returns an unsubscribe. */
 export function registerStepWriteWaitHost(next: StepWriteWaitHost): () => void {
@@ -102,26 +101,9 @@ async function withDialog<T>(texts: WaitTexts | undefined, write: () => Promise<
     openIn = top;
     top.open(texts);
   }
-  if (held > 0) return write();
   try {
     return await write();
   } finally {
     await closeIfOpen();
   }
-}
-
-/**
- * Keep the dialog up across several writes — the copies a carry writes one
- * after the other —, so it opens at the first that needs it and says itself
- * once; the release closes it, settling once it is gone.
- */
-export function holdStepWriteWait(): () => Promise<void> {
-  held += 1;
-  let released = false;
-  return async () => {
-    if (released) return;
-    released = true;
-    held -= 1;
-    if (held === 0) await closeIfOpen();
-  };
 }
