@@ -12,7 +12,11 @@ use crate::{Event, Task, TaskStatus};
 
 /// One letter is in most of a calendar.
 const SHORTEST: usize = 2;
+/// So many are shown.
 const MOST: usize = 6;
+/// So many are found. With the next letter some of those shown fit no more, and the others
+/// take their place before a new search is through.
+const FOUND: usize = 30;
 
 /// An earlier item that is offered.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -58,7 +62,8 @@ pub fn is_enough(title: &str) -> bool {
     title.trim().chars().nth(SHORTEST - 1).is_some()
 }
 
-/// The events to offer for `title`, the best first. `place` knows the calendars.
+/// The events to offer for `title`, the best first, and more than are shown at once
+/// ([`shown`]). `place` knows the calendars.
 pub fn earlier_events<'a>(
     events: Vec<Event>,
     title: &str,
@@ -74,7 +79,7 @@ pub fn earlier_events<'a>(
     })
 }
 
-/// The tasks to offer for `title`, the best first. `place` knows the lists.
+/// The tasks to offer for `title`, as [`earlier_events`]. `place` knows the lists.
 pub fn earlier_tasks<'a>(
     tasks: Vec<Task>,
     title: &str,
@@ -143,7 +148,7 @@ fn choose<'a, T>(
         }
     }
     found.sort_by_key(|found| (found.rank, Reverse(found.at)));
-    found.truncate(MOST);
+    found.truncate(FOUND);
     found.into_iter().map(|found| found.offer).collect()
 }
 
@@ -153,6 +158,20 @@ fn hint(place: Place<'_>) -> Message {
         false => words(place.name),
     }
     .into()
+}
+
+/// Which of the items with these `titles`, found for what was typed a moment ago, are shown
+/// under what is `typed` now.
+#[must_use]
+pub fn shown(titles: &[String], typed: &str) -> Vec<bool> {
+    let mut left = if is_enough(typed) { MOST } else { 0 };
+    let typed = folded(typed);
+    let mut is_shown = |title: &String| {
+        let fits = left > 0 && rank(&folded(title), &typed).is_some();
+        left -= usize::from(fits);
+        fits
+    };
+    titles.iter().map(&mut is_shown).collect()
 }
 
 /// Case and spacing mean nothing here. An umlaut does.
@@ -241,14 +260,43 @@ mod tests {
     }
 
     #[test]
-    fn no_more_than_six_are_offered_and_an_umlaut_counts() {
-        let many = (1..=9).map(|day| {
-            let title = format!("Lauf {day}");
-            event(&title, "work", &title, &format!("2026-06-0{day}"))
+    fn an_offer_goes_with_the_letter_it_does_not_fit() {
+        let still = |typed: &str| shown(&["Team  Standup".into()], typed) == [true];
+        for typed in ["te", "team st", "STANDUP", " team standup"] {
+            assert!(still(typed), "{typed}");
+        }
+        for typed in ["", "t", "teams", "tandup"] {
+            assert!(!still(typed), "{typed}");
+        }
+    }
+
+    #[test]
+    fn six_are_shown_and_others_take_their_place() {
+        let many = (1..=40).map(|n| {
+            let title = format!("Lauf {n}");
+            event(
+                &title,
+                "work",
+                &title,
+                &format!("2026-0{}-{:02}", 1 + n / 28, 1 + n % 28),
+            )
         });
         let found = titles(many.collect(), "lauf");
-        let last: Vec<_> = (4..=9).rev().map(|day| format!("Lauf {day}")).collect();
+        let last: Vec<_> = (11..=40).rev().map(|n| format!("Lauf {n}")).collect();
         assert_eq!(found, last);
+        let shown = |typed: &str| -> Vec<&str> {
+            let shown = shown(&found, typed).into_iter().zip(&found);
+            shown
+                .filter_map(|(is, title)| is.then_some(&title[5..]))
+                .collect()
+        };
+        assert_eq!(shown("lauf"), ["40", "39", "38", "37", "36", "35"]);
+        assert_eq!(shown("lauf 2"), ["29", "28", "27", "26", "25", "24"]);
+        assert_eq!(shown("lauf 21"), ["21"]);
+    }
+
+    #[test]
+    fn an_umlaut_counts() {
         let greetings = vec![event("e", "work", "Grüße", "2026-06-01")];
         assert!(titles(greetings.clone(), "grusse").is_empty());
         assert_eq!(titles(greetings, "GRÜ"), ["Grüße"]);

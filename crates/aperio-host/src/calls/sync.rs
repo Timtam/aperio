@@ -97,9 +97,9 @@ host_calls! { SyncCalls, host;
         host.sync_target(&host.db.shared())
             .change_passphrase(&old_passphrase, &new_passphrase)
             .await;
-    /// Go along with an encryption another device switched on.
+    /// Go along with an encryption another device switched on. A round follows by itself.
     Slow adopt_remote_encryption(passphrase: String) -> () =
-        host.sync_target(&host.db.shared()).adopt_encryption(&passphrase).await;
+        host.go_along(&passphrase).await;
 
     /// The fingerprint a server shows, beside the one confirmed here. Confirms
     /// nothing.
@@ -171,7 +171,7 @@ impl Host {
     fn resolve_conflicts(&self, ids: &[i64], choice: ResolutionChoice) -> HostResult<Message> {
         let shared = self.db.shared();
         let repo = ConflictsRepo::new(&shared);
-        let mut scopes = Vec::new();
+        let mut scopes = Vec::<SyncScope>::new();
         // One after the other: where one fails, those before it are decided and stay so.
         let decided = ids.iter().try_for_each(|id| {
             let kind = repo.resolve(*id, choice, &self.adapter, &self.writer)?;
@@ -251,6 +251,16 @@ impl Host {
             .select(account_id, passphrase)
             .await?;
         self.rounds.another_target();
+        Ok(())
+    }
+
+    async fn go_along(&self, passphrase: &str) -> HostResult<()> {
+        let shared = self.db.shared();
+        self.sync_target(&shared)
+            .adopt_encryption(passphrase)
+            .await?;
+        self.rounds.another_target();
+        self.tell_sync();
         Ok(())
     }
 

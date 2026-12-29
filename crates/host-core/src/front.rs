@@ -4,40 +4,70 @@
 
 use tokio::sync::watch;
 
+/// The time somebody has it in front, or the one after it.
+#[derive(Clone, Copy, Default)]
+struct Stay {
+    in_front: bool,
+    /// Counts them: whoever was busy meanwhile sees by it that the app was away.
+    number: u64,
+}
+
 /// Says it.
-pub struct Front(watch::Sender<bool>);
+pub struct Front(watch::Sender<Stay>);
 
 /// Hears it. Each part of the host that does something by itself has one of its own.
-pub struct FrontWatch(watch::Receiver<bool>);
+pub struct FrontWatch {
+    stays: watch::Receiver<Stay>,
+    /// The stay this one knows of.
+    seen: u64,
+}
 
 impl Front {
     pub fn new(in_front: bool) -> Self {
-        Self(watch::Sender::new(in_front))
+        Self(watch::Sender::new(Stay {
+            in_front,
+            number: 0,
+        }))
     }
 
     pub fn is(&self) -> bool {
-        *self.0.borrow()
+        self.0.borrow().in_front
     }
 
     pub fn set(&self, in_front: bool) {
-        self.0.send_replace(in_front);
+        self.0.send_if_modified(|stay| {
+            let is_another = stay.in_front != in_front;
+            stay.number += u64::from(is_another && in_front);
+            stay.in_front = in_front;
+            is_another
+        });
     }
 
     pub fn watch(&self) -> FrontWatch {
-        FrontWatch(self.0.subscribe())
+        let stays = self.0.subscribe();
+        let seen = stays.borrow().number;
+        FrontWatch { stays, seen }
     }
 }
 
 impl FrontWatch {
+    /// Whether it is there, and was since [`Self::until`] saw it come.
     pub fn is(&self) -> bool {
-        *self.0.borrow()
+        let stay = *self.stays.borrow();
+        stay.in_front && stay.number == self.seen
     }
 
-    /// Until it is in front, or is not: at once where it stands like that already.
+    /// Until it is in front, or is not. At once where it stands like that already, and
+    /// where it went away unseen: then it is back in another stay.
     pub async fn until(&mut self, in_front: bool) {
-        if self.0.wait_for(|now| *now == in_front).await.is_err() {
+        let seen = self.seen;
+        let is_there = |stay: &Stay| stay.in_front && (in_front || stay.number == seen);
+        let stay = self.stays.wait_for(|stay| is_there(stay) == in_front).await;
+        match stay.map(|stay| *stay) {
+            Ok(stay) if in_front => self.seen = stay.number,
+            Ok(_) => {}
             // Nobody is left who would say otherwise.
-            std::future::pending::<()>().await;
+            Err(_) => std::future::pending().await,
         }
     }
 }
@@ -62,12 +92,28 @@ mod tests {
         assert!(at_once(&mut watch, false).await);
         assert!(!at_once(&mut watch, true).await);
         front.set(true);
-        assert!(front.is() && watch.is());
+        assert!(front.is() && !watch.is(), "nobody waited for it to come");
         assert!(at_once(&mut watch, true).await);
+        assert!(watch.is());
         assert!(!at_once(&mut watch, false).await);
         // Whoever said it is gone, and it stays as it is.
         drop(front);
         assert!(at_once(&mut watch, true).await);
+        assert!(!at_once(&mut watch, false).await);
+    }
+
+    #[tokio::test]
+    async fn an_absence_nobody_saw_ended_the_stay() {
+        let front = Front::new(true);
+        let mut watch = front.watch();
+        front.set(true);
+        assert!(watch.is(), "said twice, it is one stay");
+        front.set(false);
+        front.set(true);
+        assert!(!watch.is());
+        assert!(at_once(&mut watch, false).await);
+        assert!(at_once(&mut watch, true).await);
+        assert!(watch.is());
         assert!(!at_once(&mut watch, false).await);
     }
 }

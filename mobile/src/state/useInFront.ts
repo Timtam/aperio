@@ -23,6 +23,8 @@ export function useInFront(): void {
       // Not on 'inactive': a glance at the notifications is no leaving.
       if (state === 'active') {
         void tell(true);
+        // The system may have lost the task, or allow it only since.
+        void followBackgroundInterval();
       } else if (state === 'background') {
         void tell(false);
         void hostCall('send_before_leaving').catch(() => undefined);

@@ -317,7 +317,7 @@ interface DayBucket {
   key: string;
   date: Date;
   allDay: WindowRow[];
-  timed: DayGridItem<WindowRow, Task>[];
+  timed: DayGridItem<WindowRow>[];
   untimed: DayTaskEntry[];
   count: number;
 }
@@ -1522,7 +1522,7 @@ export function CalendarDayList({
   // listbox option and shows an aria-hidden bar), an RN band row is itself the
   // accessible element, so the screen reader reaches every outside item here.
   const renderOutsideRow = (
-    item: DayGridItem<WindowRow, Task>,
+    item: DayGridItem<WindowRow>,
     key: string,
   ): ReactNode =>
     item.kind === 'event'
@@ -1546,9 +1546,9 @@ export function CalendarDayList({
     // relative to the visible window. In-window items keep their canvas slot;
     // before/after items fall into the outside bands above/below the grid. Items
     // with no slot (defensive) are treated as in-window so nothing is dropped.
-    const before: { item: DayGridItem<WindowRow, Task> }[] = [];
-    const inWindow: { item: DayGridItem<WindowRow, Task>; idx: number }[] = [];
-    const after: { item: DayGridItem<WindowRow, Task> }[] = [];
+    const before: { item: DayGridItem<WindowRow> }[] = [];
+    const inWindow: { item: DayGridItem<WindowRow>; idx: number }[] = [];
+    const after: { item: DayGridItem<WindowRow> }[] = [];
     b.timed.forEach((item, idx) => {
       const placement = slots.get(idx)?.placement ?? 'in';
       if (placement === 'before') before.push({ item });

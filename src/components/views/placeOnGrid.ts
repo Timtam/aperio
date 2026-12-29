@@ -5,12 +5,12 @@ import {
   rowOf,
 } from '@aperio/shared';
 
-import type { CalendarEvent, Task } from '../../api/types';
+import type { CalendarEvent } from '../../api/types';
 
 /** What an item of a day takes up on its hour grid. An all-day event has no hour: it is
  *  drawn above the grid, and only the list names it here. */
 export function placeOnGrid(
-  item: DayGridItem<CalendarEvent, Task>,
+  item: DayGridItem<CalendarEvent>,
   view: CalendarView,
   dayKey: string,
 ): GridItem | null {

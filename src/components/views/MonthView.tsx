@@ -40,6 +40,7 @@ import {
   rangeOf,
   viewDays,
   say,
+  type DayTaskEntry,
 } from '@aperio/shared';
 import { useDateFormat } from '../../intl/dateFormat';
 import { buildAllDayBars } from '../../intl/allDayBars';

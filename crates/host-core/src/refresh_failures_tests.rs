@@ -40,7 +40,7 @@ fn lines(errors: Vec<ContainerRefreshError>) -> Vec<String> {
     let shown = shown(&[account("a", errors)]);
     let account = &shown.accounts[0];
     std::iter::once(&account.note)
-        .chain(&account.entries)
+        .chain(account.entries.iter().map(|entry| &entry.said))
         .map(|line| say("de", line))
         .collect()
 }
@@ -164,8 +164,8 @@ fn an_entry_says_what_it_is_and_how_old() {
     assert_eq!(
         said[1],
         format!(
-            "Familie: down for {cut}…. Letzte erfolgreiche Aktualisierung: \
-             24. Dezember 2026, 09:00."
+            "Familie: down for {cut}… Letzte erfolgreiche Aktualisierung: \
+             24. Dezember 2026 um 09:00."
         )
     );
     assert_eq!(
@@ -199,7 +199,7 @@ fn what_the_system_withholds_is_one_line() {
         "{said:?}"
     );
     assert!(
-        said[0].ends_with("18. September 2026, 08:00."),
+        said[0].ends_with("18. September 2026 um 08:00."),
         "the oldest of it: {said:?}"
     );
     let never = lines(vec![
