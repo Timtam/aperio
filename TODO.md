@@ -262,6 +262,9 @@ Siehe DESIGN §4.2.
       alles, was du mit einer Aufgabe ohne ihren Editor tust.
     - [x] 2-17: Vorschläge unter einem Titel.
     - [x] 2-18: wann das Handy abgleicht, und wie die Synchronisation steht.
+    - [x] 2-19: was zwei Geräte zugleich geändert haben, in Worten.
+    - [x] 2-20: was sich bei den Konten nicht lesen lässt, und wann davor
+      gewarnt wird.
   - [ ] Stufe 3: Schreiben.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.

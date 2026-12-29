@@ -205,6 +205,22 @@ Der Host führt die Runden der Synchronisation und die Durchgänge über die Kon
 - `said` ist, was es davon zu hören gibt: Beginn und Ausgang einer Runde, um die jemand gebeten hat, sonst nur, was seit der letzten anders ist. Das Handy spricht nur, was `urgent` ist, weil dort jede Ansage VoiceOver unterbricht.
 - Beide Oberflächen halten eine Kopie (`shared/syncStanding.ts`), aus dem Ereignis gefüllt.
 
+### 3.24 Was zwei Geräte zugleich geändert haben
+
+`sync_conflicts` antwortet eine Karte je Eintrag, darin je Feld seinen Namen und beide Fassungen in Worten (`host_core::pending_words::conflicts`): „Erledigt“ statt `completed`, ein Abschnitt mit seinem Namen, eine Zone mit ihrer Stadt.
+
+- Läsen sich beide Fassungen gleich, oder fehlen für eine die Worte, stehen beide da, wie sie gespeichert sind. Sonst stünde jemand vor zwei gleichen Sätzen und müsste wählen.
+- `resolve_sync_conflicts` entscheidet mehrere Felder nacheinander und sagt, wie viele. Schlägt eines fehl, bleibt, was vorher entschieden war.
+
+### 3.25 Was sich bei den Konten nicht lesen lässt
+
+`host_core::refresh_failures` macht aus den Fehlschlägen im Zwischenspeicher, was jede Fläche zeigt: die Zeile eines Kontos, die Überschrift, einen Satz zum ganzen Konto und je Liste einen Eintrag. `cause` entscheidet nur noch, welchen Knopf die Oberfläche daneben anbietet.
+
+- Der Host erzählt davon (`refresh_failures`), wenn fünf Sekunden lang kein Durchgang lief, und sieht danach jede Minute nach. Vor dem ersten Lesen erzählt er nichts, weil eine Warnung sonst niemand hörte.
+- Gewarnt wird je Konto einmal, und wieder, wenn der Grund schlimmer wird oder es zwischendurch gelesen werden konnte.
+- `refresh_end` antwortet den Satz zum Ende eines Durchgangs und die Warnung, die noch aussteht. Wer das Ende ansagt, sagt beides in einem Atemzug: Die Ansagefläche des Desktops behält von zwei Sätzen nur den letzten.
+- Wo es weitere Einzelheiten gibt, hängt jede Oberfläche selbst an.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |
