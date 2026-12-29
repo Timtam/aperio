@@ -22,7 +22,7 @@ use chrono::NaiveDate;
 use chrono::{DateTime, Utc};
 use serde::{de::DeserializeOwned, Serialize};
 
-use crate::attendee::{self, MailTo, ParsedAttendee};
+use crate::attendee::{self, ParsedAttendee};
 use crate::attendee_notice::{
     attendee_notice, change_notice_words, invitation_locked, invitation_move_question,
     AttendeeNotice, NoticeCalendar, NoticeEvent,
@@ -33,8 +33,6 @@ use crate::contact_label::ContactLabel;
 use crate::day_grid::{day_grid, drop_minute, DayWindow, GridItem, GridSlot};
 use crate::day_start::{self, DayStartListSettings};
 #[cfg(feature = "zones")]
-use crate::event_days::EventDays;
-#[cfg(feature = "zones")]
 use crate::expansion::{GivenRow, GivenSeries};
 use crate::failure_words::{
     event_write_failed, failure_words, loss_words, read_failed, read_failed_in, read_refused,
@@ -43,7 +41,6 @@ use crate::failure_words::{
 use crate::group_carry::{CarryRowInput, PlanCarryInput};
 use crate::message::Message;
 use crate::moved_words::{detached_words, moved_words, ContainerNames, MovedRow};
-use crate::operation::{mail_before, OperationKind};
 #[cfg(feature = "zones")]
 use crate::reminder_tap::{Carried, Tap};
 use crate::reminder_words::reminder_phrase;
@@ -184,9 +181,6 @@ rules! {
     /// choice, or nobody to tell.
     change_notice_words(calendar: Option<NoticeCalendar>, notice: AttendeeNotice) -> Option<Message> =
         Ok(change_notice_words(calendar.as_ref(), notice));
-    /// That Aperio asks before a change goes out, and why; `null` where it does not.
-    mail_before(kind: OperationKind, mails: Option<MailTo>) -> Option<Message> =
-        Ok(mail_before(kind, mails).map(Message::from));
     /// Whether the provider keeps the event as somebody else's.
     invitation_locked(calendar: Option<NoticeCalendar>, event: NoticeEvent) -> bool =
         Ok(invitation_locked(calendar.as_ref(), &event));
@@ -435,14 +429,6 @@ rules! {
         let rows: Vec<_> = rows.iter().map(GivenRow::read).collect();
         Ok(expand(&rows, device_zone(device.as_deref()), from, to))
     };
-    /// The first and the last day an event covers.
-    #[cfg(feature = "zones")]
-    event_days(
-        start: DateTime<Utc>,
-        end: DateTime<Utc>,
-        all_day: bool,
-        device: Option<String>,
-    ) -> EventDays = Ok(EventDays::of(start, end, all_day, device_zone(device.as_deref())));
     /// How many occurrences a series' rule has, one more than `limit` at most;
     /// `null` for a rule that cannot be read.
     #[cfg(feature = "zones")]

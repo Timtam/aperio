@@ -26,6 +26,7 @@ import {
   localDateKey,
   pendingSuffix,
   priorityMarker,
+  offersOf,
   prioritySuffix,
   resolveEventColor,
   resolveTaskColor,
@@ -434,8 +435,11 @@ export function MonthView() {
             const pos = rect
               ? { x: rect.left, y: rect.bottom }
               : undefined;
-            if (item.kind === 'event') void openEventMenu(item.event, offersOf(view, item.event), pos);
-            else void openAnyTaskMenu(item.task, pos);
+            if (item.kind === 'event') {
+              void openEventMenu(item.event, offersOf(view, item.event), pos);
+            } else {
+              void openAnyTaskMenu(item.task, pos);
+            }
           }
           return;
         }

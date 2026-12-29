@@ -63,6 +63,25 @@ describe('buildSidebarTree', () => {
     ]);
   });
 
+  it('tells the calendar of a collection from its task list, which has the same id', () => {
+    const [account_] = buildSidebarTree({
+      accounts: [account('work', 'Work')],
+      calendars: [
+        { id: 'both', name: 'Days', account_id: 'work', color: { hex: '#1e88e5' } } as Calendar,
+      ],
+      taskLists: [list('both', 'Chores')],
+      contactLists: [],
+      selectedCalendarIds: new Set(),
+      selectedTaskListIds: new Set(['both']),
+      selectedContactListIds: new Set(),
+    });
+    const leaves = account_.children.flatMap((part) => part.children);
+    expect(leaves.map(({ name, colorHex, selected }) => [name, colorHex, selected])).toEqual([
+      ['Days', '#1e88e5', false],
+      ['Chores', null, true],
+    ]);
+  });
+
   it('gives each leaf its name, its colour and whether it is shown', () => {
     const [calendars] = tree()[1].children;
     expect([calendars.key, calendars.kind]).toEqual(['account:work#calendars', 'calendars']);

@@ -6,6 +6,7 @@ import { coreDoor, coreRule } from './core';
 import type { AccountOfSources } from './generated/AccountOfSources';
 import type { AccountSources } from './generated/AccountSources';
 import type { Source } from './generated/Source';
+import type { SourceKind } from './generated/SourceKind';
 
 export type { AccountSources, Source };
 export type { HowMuchShown } from './generated/HowMuchShown';
@@ -28,26 +29,28 @@ interface Containers {
 export function sourceTree(
   accounts: readonly AccountOfSources[],
   { calendars = [], taskLists = [], contactLists = [] }: Containers,
-  shown: (id: string) => boolean = () => true,
+  /** Asked with the kind: a calendar and a task list of one collection share an id. */
+  shown: (kind: SourceKind, id: string) => boolean = () => true,
 ): AccountSources[] {
   // Only what is asked: a calendar's row says much more, and all of it would
   // be written out and read again.
-  const row = ({ id, account_id, name, parent_id }: Container) => ({
-    id,
-    account_id,
-    name,
-    parent_id: parent_id ?? undefined,
-    shown: shown(id),
-  });
+  const rows = (kind: SourceKind, of: readonly Container[]) =>
+    of.map(({ id, account_id, name, parent_id }) => ({
+      id,
+      account_id,
+      name,
+      parent_id: parent_id ?? undefined,
+      shown: shown(kind, id),
+    }));
   return coreRule('source_tree', {
     accounts: accounts.map(({ id, display_name, holds_data }) => ({
       id,
       display_name,
       holds_data,
     })),
-    calendars: calendars.map(row),
-    task_lists: taskLists.map(row),
-    contact_lists: contactLists.map(row),
+    calendars: rows('calendars', calendars),
+    task_lists: rows('tasks', taskLists),
+    contact_lists: rows('contacts', contactLists),
     language: coreDoor().languageTag(),
   });
 }

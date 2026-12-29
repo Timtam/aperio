@@ -26,7 +26,7 @@ import {
   type ContextMenuItemRequest,
 } from '../api/client';
 import {
-  allSectionsKnown,
+  isSectionGone,
   assigneeField,
   type AssigneePool,
   assigneePoolErrorMessage,
@@ -678,15 +678,11 @@ export function TaskDialog({
   // says where the task is filed.
   const sectionsForList = useMemo(() => listed?.sections ?? [], [listed]);
   const unread = sectionsUnread(listed, t);
-  // The edited task's own section, while its list's sections are not read:
+  // The edited task's own section where its list, as it is kept, does not have it:
   // offered by id alone, since its name is not known.
+  const ownSection = task?.list_id === form.listId ? (task.section_id ?? null) : null;
   const ownSectionUnread =
-    !allSectionsKnown(listed) &&
-    task?.section_id &&
-    form.listId === task.list_id &&
-    !sectionsForList.some((s) => s.id === task.section_id)
-      ? task.section_id
-      : null;
+    ownSection !== null && !sectionsForList.some((s) => s.id === ownSection) ? ownSection : null;
   // The section picked is one whose name is known: only that one can be
   // renamed or deleted here.
   const sectionKnown = sectionsForList.some((s) => s.id === form.sectionId);
@@ -764,17 +760,15 @@ export function TaskDialog({
     target?.focus({ preventScroll: true });
   }, [assignees]);
 
-  // If the chosen section no longer belongs to the selected list (the
-  // user switched lists), drop it back to ungrouped.
+  // One of another list, or that is not in its list any more, is no place.
+  const sectionSeen = useRef<string | null>(null);
   useEffect(() => {
-    if (
-      form.sectionId &&
-      allSectionsKnown(listed) &&
-      !sectionsForList.some((s) => s.id === form.sectionId)
-    ) {
+    const { sectionId } = form;
+    if (isSectionGone(listed, sectionId, { own: ownSection, seen: sectionSeen.current })) {
       setForm((prev) => ({ ...prev, sectionId: '' }));
     }
-  }, [form.sectionId, listed, sectionsForList]);
+    if (listed?.sections.some((s) => s.id === sectionId)) sectionSeen.current = sectionId;
+  }, [form, listed, ownSection]);
 
   // ── Section management (local lists only) ───────────────────────────
   // `sectionMode` reveals an inline name input for create / rename; the

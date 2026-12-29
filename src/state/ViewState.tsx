@@ -81,7 +81,9 @@ export function ViewStateProvider({ children }: { children: ReactNode }) {
           view,
           anchor: anchor.toISOString(),
           focusedCalendarId,
-            }),
+          // The next launch chooses its day before the settings are read.
+          startOnToday,
+        }),
       );
     } catch {
       // Quota / private mode — non-fatal.

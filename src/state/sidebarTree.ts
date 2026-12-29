@@ -60,24 +60,26 @@ export function buildSidebarTree(input: {
   selectedContactListIds: ReadonlySet<string>;
 }): AccountNode[] {
   const { accounts, calendars, taskLists, contactLists } = input;
-  const selected = [
-    input.selectedCalendarIds,
-    input.selectedTaskListIds,
-    input.selectedContactListIds,
-  ];
+  const selected: Record<SourceKind, ReadonlySet<string>> = {
+    calendars: input.selectedCalendarIds,
+    tasks: input.selectedTaskListIds,
+    contacts: input.selectedContactListIds,
+  };
   const accountsById = new Map(accounts.map((account) => [account.id, account]));
   // By account as well: two accounts of one provider can name their address
-  // books alike.
-  const containers = new Map(
-    [...calendars, ...taskLists, ...contactLists].map((row) => [
-      `account:${row.account_id}#${row.id}`,
-      row,
-    ]),
-  );
+  // books alike. And by kind: one collection can be a calendar and a task list.
+  const containers = new Map<string, Calendar | TaskList | ContactListRow>();
+  const keep = (kind: SourceKind, rows: readonly (Calendar | TaskList | ContactListRow)[]) => {
+    for (const row of rows) containers.set(`account:${row.account_id}#${kind}#${row.id}`, row);
+  };
+  keep('calendars', calendars);
+  keep('tasks', taskLists);
+  keep('contacts', contactLists);
   const leaf = (account: string, kind: SourceKind, source: Source): LeafNode => {
-    const row = containers.get(`${account}#${source.id}`);
+    const key = `${account}#${kind}#${source.id}`;
+    const row = containers.get(key);
     return {
-      key: `${account}#${kind}#${source.id}`,
+      key,
       kind,
       containerId: source.id,
       name: row?.name ?? '',
@@ -86,8 +88,8 @@ export function buildSidebarTree(input: {
       children: source.sources.map((below) => leaf(account, kind, below)),
     };
   };
-  const tree = sourceTree(accounts, { calendars, taskLists, contactLists }, (id) =>
-    selected.some((ids) => ids.has(id)),
+  const tree = sourceTree(accounts, { calendars, taskLists, contactLists }, (kind, id) =>
+    selected[kind].has(id),
   );
   return tree.map(({ id, shown, sections }): AccountNode => {
     const key = `account:${id}`;

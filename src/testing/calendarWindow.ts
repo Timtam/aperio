@@ -6,8 +6,6 @@ import {
   calendarView,
   type CalendarView,
   type CalendarWindow,
-  coreRule,
-  localTimeZone,
   MINUTES_PER_DAY,
   localDateKey,
 } from '@aperio/shared';
@@ -19,7 +17,7 @@ export function windowOf(events: readonly CalendarEvent[]): CalendarWindow {
   const shown = events.map((event, at) => ({
     event: at,
     occurrence: null,
-    days: coreRule('event_days', event.start, event.end, event.all_day, localTimeZone()),
+    days: daysOf(event),
   }));
   const keys = [...new Set(shown.flatMap(({ days }) => between(days.first, days.last)))].sort();
   return {
@@ -58,6 +56,13 @@ export function windowOf(events: readonly CalendarEvent[]): CalendarWindow {
         }),
     })),
   };
+}
+
+/** The first and the last day an event covers: its end is the first moment after it. */
+function daysOf({ start, end }: CalendarEvent) {
+  const [from, to] = [new Date(start), new Date(end)];
+  const last = new Date(Math.max(from.getTime(), to.getTime() - 1));
+  return { first: localDateKey(from), last: localDateKey(last) };
 }
 
 /** The day keys from `first` to `last`. */

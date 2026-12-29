@@ -33,7 +33,6 @@ import type { DayStartReminderSettings } from "./DayStartReminderSettings";
 import type { DayStartTask } from "./DayStartTask";
 import type { DayTaskRow } from "./DayTaskRow";
 import type { DayWindow } from "./DayWindow";
-import type { EventDays } from "./EventDays";
 import type { EventZoneAnswer } from "./EventZoneAnswer";
 import type { EventZoneQuestion } from "./EventZoneQuestion";
 import type { ExpansionClock } from "./ExpansionClock";
@@ -50,7 +49,6 @@ import type { ItemKind } from "./ItemKind";
 import type { ListedSource } from "./ListedSource";
 import type { ListedZone } from "./ListedZone";
 import type { LossWords } from "./LossWords";
-import type { MailTo } from "./MailTo";
 import type { Message } from "./Message";
 import type { MoveTarget } from "./MoveTarget";
 import type { MoveTargetInput } from "./MoveTargetInput";
@@ -59,7 +57,6 @@ import type { NoticeCalendar } from "./NoticeCalendar";
 import type { NoticeEvent } from "./NoticeEvent";
 import type { OccurrenceInput } from "./OccurrenceInput";
 import type { OccurrenceRow } from "./OccurrenceRow";
-import type { OperationKind } from "./OperationKind";
 import type { ParsedAttendee } from "./ParsedAttendee";
 import type { PlanCarryInput } from "./PlanCarryInput";
 import type { PriorityScale } from "./PriorityScale";
@@ -141,10 +138,6 @@ attendee_notice: RuleShape<[NoticeCalendar | null, Array<string>, NoticeEvent | 
  * choice, or nobody to tell.
  */
 change_notice_words: RuleShape<[NoticeCalendar | null, AttendeeNotice], Message | null>, 
-/**
- * That Aperio asks before a change goes out, and why; `null` where it does not.
- */
-mail_before: RuleShape<[OperationKind, MailTo | null], Message | null>, 
 /**
  * Whether the provider keeps the event as somebody else's.
  */
@@ -383,10 +376,6 @@ expansion_clock: RuleShape<[boolean, string | null], ExpansionClock>,
  * What rows show between two instants, in the order it starts.
  */
 expand: RuleShape<[Array<GivenRow>, string | null, string, string], Array<Shown>>, 
-/**
- * The first and the last day an event covers.
- */
-event_days: RuleShape<[string, string, boolean, string | null], EventDays>, 
 /**
  * How many occurrences a series' rule has, one more than `limit` at most;
  * `null` for a rule that cannot be read.

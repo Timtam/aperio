@@ -220,6 +220,14 @@ function retainWindowSnapshot(key: string, snap: WindowSnapshot): void {
   }
 }
 
+/** Two that look alike were answered for: they are asked about on no other of their days,
+ *  not even until that is read anew. */
+function forgetLookAlikes(): void {
+  for (const snap of windowSnapshotCache.values()) {
+    snap.view = { ...snap.view, lookAlikes: EMPTY_VIEW.lookAlikes };
+  }
+}
+
 /**
  * What was read last of `range`: of this very window, or of the newest wider
  * one that holds it whole — the week a day lies in, the month a week does. A
@@ -1853,7 +1861,10 @@ export function CalendarDayList({
             <GroupSuggestionNotice
               pair={view.lookAlikes.get(buckets[0].key)}
               calendars={calendars}
-              onChanged={() => void load()}
+              onChanged={() => {
+                forgetLookAlikes();
+                void load();
+              }}
             />
           )}
           {buckets.map((b) => {

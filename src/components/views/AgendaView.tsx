@@ -19,6 +19,7 @@ import {
   groupBadge,
   labelsLookup,
   localDateKey,
+  offersOf,
   pendingSuffix,
   resolveEventColor,
   weekOpenings,

@@ -1,7 +1,7 @@
 // What the host keeps of calendars, sounds and signatures, of the sections of lists, and
-// what this device shows, for every test of who shows it and changes it. Which keys it stands under, and what is
-// not stored at all, is tested where it is kept (`host_core::calendar_settings`,
-// `aperio_host::calls::visibility`).
+// what this device shows, for every test of who shows it and changes it. Which keys it
+// stands under, and what is not stored at all, is tested where it is kept
+// (`host_core::calendar_settings`, `aperio_host::calls::visibility`).
 
 import type {
   CalendarSettings,

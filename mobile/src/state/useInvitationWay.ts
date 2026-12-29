@@ -66,16 +66,25 @@ export function useInvitationWay(input: {
   const [visited, setVisited] = useState<readonly string[]>([]);
   if (calendarId !== '' && !visited.includes(calendarId)) setVisited([...visited, calendarId]);
   const settingsOf = useSettingsOfCalendars(visited);
-  const lastIn = (id: string) => settingsOf(id).value?.invitation_way ?? null;
+  const storedIn = (id: string) => settingsOf(id).value?.invitation_way ?? null;
+  // As it was when the form came there: one chosen on another device meanwhile must not
+  // change what this form was read out as.
+  const [held, setHeld] = useState<Readonly<Record<string, InvitationWay | null>>>({});
+  const readNow = visited.filter((id) => !(id in held) && !settingsOf(id).loading);
+  if (readNow.length > 0) {
+    setHeld({ ...held, ...Object.fromEntries(readNow.map((id) => [id, storedIn(id)])) });
+  }
+  const lastIn = (id: string) => (id in held ? held[id] : storedIn(id));
   // The way the user picked. It holds in every calendar the form visits:
   // the question a pick may need is about the calendar the meeting is
   // stored in, asked when it is made (`switchConfirmation`; review round 3,
   // finding 13).
   const [picked, setPicked] = useState<InvitationWay | null>(null);
-  const remembered = lastIn(calendarId);
-  const opened = initialInvitationWay({ ways, original, last: remembered });
+  const last = lastIn(calendarId);
+  const remembered = storedIn(calendarId);
+  const opened = initialInvitationWay({ ways, original, last });
   const chosen = picked ?? opened;
-  const way = invitationWayNow({ ways, original, calendarId, picked, last: remembered });
+  const way = invitationWayNow({ ways, original, calendarId, picked, last });
   const asks = asksInvitationWay(ways, attendees);
   const byFile = savesInvitesByFile(way, attendees, original);
   const wayFor = (other: HookCalendar | null | undefined, id: string) =>
@@ -87,7 +96,10 @@ export function useInvitationWay(input: {
       last: lastIn(id),
     });
 
-  const reset = useCallback(() => setPicked(null), []);
+  const reset = useCallback(() => {
+    setPicked(null);
+    setHeld({});
+  }, []);
   const choose = setPicked;
   // Only a way the user chose is remembered (E6): one picked here, or the
   // first of a meeting that had no guests. A saved meeting keeping its own

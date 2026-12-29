@@ -112,6 +112,10 @@ pub struct SyncRoundReport {
     /// round instead of at the next launch.
     #[serde(default)]
     pub day_markers_touched: bool,
+    /// Whether the round took the whole dataset over, as a device that was away too long
+    /// does. What came with it is not named: anything may be another.
+    #[serde(default)]
+    pub took_dataset: bool,
 }
 
 /// Read-only snapshot of the engine's state, surfaced by `get_sync_status`.

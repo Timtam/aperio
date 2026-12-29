@@ -68,6 +68,7 @@ import {
   type GridSlot,
   priorityMarker,
   type PriorityScale,
+  offersOf,
   prioritySuffix,
   resolveEventColor,
   resolveTaskColor,

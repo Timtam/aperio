@@ -879,7 +879,10 @@ impl SyncOrchestrator {
             round_meta = None;
         }
 
-        let mut report = SyncRoundReport::default();
+        let mut report = SyncRoundReport {
+            took_dataset: resumed,
+            ..SyncRoundReport::default()
+        };
         // What a resume or a catch-up applied counts as this round's: the
         // platform re-reads settings and reloads views from the report
         // (review round 2 of #130).

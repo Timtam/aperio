@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
+import { DEFAULT_TASK_CAPABILITIES, hostTold } from '@aperio/shared';
 
 import type { Task, TaskList } from '../api/types';
 import { CalendarStoreProvider } from '../state/CalendarStore';
@@ -87,6 +87,18 @@ const made = () => {
 /** A local write's failure: a section's colour never reaches a provider. */
 const LOCKED = { code: 'internal', message: 'database is locked' };
 
+const aTask = {
+  id: 't1',
+  list_id: 'L1',
+  title: 'Milch',
+  status: 'open',
+  priority: 'medium',
+  effort: 'medium',
+  assignees: [],
+  reminders: [],
+  parent_id: null,
+};
+
 beforeEach(() => storedSettings({ cascadeEnabled: false, autoDate: false, autoSelfAssign: false }));
 
 afterEach(() => {
@@ -133,18 +145,7 @@ describe('TaskDialog → a section written where none could be read', () => {
     // must not read "No section" while the save keeps the section.
     answers.list_task_lists = [() => Promise.resolve([LIST, OTHER])];
     stored.unread = { L1: BUSY };
-    const task = {
-      id: 't1',
-      list_id: 'L1',
-      title: 'Milch',
-      status: 'open',
-      priority: 'medium',
-      effort: 'medium',
-      assignees: [],
-      reminders: [],
-      parent_id: null,
-      section_id: 's1',
-    } as unknown as Task;
+    const task = { ...aTask, section_id: 's1' } as unknown as Task;
     const { TaskDialog } = await import('./TaskDialog');
     render(
       <CalendarStoreProvider>
@@ -171,6 +172,34 @@ describe('TaskDialog → a section written where none could be read', () => {
     fireEvent.change(lists, { target: { value: 'L2' } });
     await waitFor(() => expect(picker.querySelector('option[value="s1"]')).toBeNull());
     expect(screen.queryByText('Bisheriger Abschnitt (nicht geladen)')).toBeNull();
+  });
+
+  it('keeps the section of a task that its list does not have yet, until it goes away', async () => {
+    // Filed on another device: the task was read since, the sections were not.
+    answers.list_task_lists = [() => Promise.resolve([LIST])];
+    const BAD = { ...EINKAUF, id: 's0', name: 'Bad' };
+    stored.sections = { L1: [BAD] };
+    const task = { ...aTask, section_id: 's1' } as unknown as Task;
+    const { TaskDialog } = await import('./TaskDialog');
+    render(
+      <CalendarStoreProvider>
+        <TaskDialog isOpen onClose={() => {}} task={task} />
+      </CalendarStoreProvider>,
+    );
+    const picker = (await screen.findByLabelText('Abschnitt')) as HTMLSelectElement;
+    await waitFor(() => expect(picker.querySelector('option[value="s0"]')).not.toBeNull());
+    expect(picker.value).toBe('s1');
+    expect(picker.selectedOptions[0]?.textContent).toBe('Bisheriger Abschnitt (nicht geladen)');
+
+    const read = async (...sections: (typeof EINKAUF)[]) => {
+      stored.sections = { L1: sections };
+      const of = { scope: 'sections', account_id: '', container_id: 'L1' } as const;
+      await act(async () => hostTold({ kind: 'cache_updated', of }));
+    };
+    await read(BAD, EINKAUF);
+    await waitFor(() => expect(picker.selectedOptions[0]?.textContent).toBe('Einkauf'));
+    await read(BAD);
+    await waitFor(() => expect(picker.value).toBe(''));
   });
 
   it('carries no section to another list, even one whose sections could not be read', async () => {

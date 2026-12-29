@@ -17,11 +17,10 @@ import { showSaid } from '../a11y/said';
 // "Import file …" action, and Preview / Remove for the selected custom sound.
 // Custom playback in the actual OS notification is Android-only (a per-sound
 // channel); iOS previews here but the notification falls back to the system
-// sound (a build-time-bundle limitation). The caller (useSoundPref / per-item
-// state) owns the pref load/save; this owns the sound library via
-// useCustomSounds. The choice itself is ONE focus stop (SelectFieldButton) —
-// the options open in a dialog, so a long custom-sound library doesn't
-// stretch the editor it sits in.
+// sound (a build-time-bundle limitation). The caller keeps the choice
+// (`useSound`); this owns the sound library via useCustomSounds. The choice
+// itself is ONE focus stop (SelectFieldButton) — the options open in a dialog,
+// so a long custom-sound library doesn't stretch the editor it sits in.
 
 // OS notifications play at the system volume, so per-config volume is N/A on
 // mobile; this keeps the wire SoundConfig well-formed (matches cal_core
