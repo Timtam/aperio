@@ -272,6 +272,7 @@ Siehe DESIGN §4.2.
     - [x] 3-8: Termine aus einer Datei importieren.
     - [x] 3-9: der Beginn eines Tages und seine Übersicht.
   - [ ] Stufe 4: Formulare.
+    - [x] 4-1: das Formular einer Aufgabe.
   - [ ] Stufe 5: Grenzen im Repository.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
 - [~] **Termin-Wiederholung zieht in den Kern** — neuer Bogen (Toni,
