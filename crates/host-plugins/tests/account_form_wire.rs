@@ -77,7 +77,7 @@ fn every_field_carries_every_key_the_forms_read() {
         "the fixture's four fields all came through"
     );
 
-    // Named, not counted: these are the four keys the mobile form reads and the
+    // Named, not counted: these are the keys the forms read and the
     // hand-built JSON omitted. A field missing any of them is the crash.
     for field in fields {
         for key in [

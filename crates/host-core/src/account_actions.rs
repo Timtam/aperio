@@ -11,9 +11,7 @@ use cal_core::question::{Choices, Question, Said, Step, Sure};
 use cal_core::Error;
 use plugin_core::account_schema::PrivacyPolicy;
 use plugin_core::strings::StringCatalogue;
-use plugin_core::{
-    resolve_label, Capability, DiscoverError, InteractiveAuthError, PluginManifest,
-};
+use plugin_core::{resolve_label, Capability, DiscoverError, InteractiveAuthError, PluginManifest};
 use serde::{Deserialize, Serialize};
 
 use crate::account_form::{field_label, of_served, AccountForm, AccountFormOn, FormValues};

@@ -103,7 +103,8 @@ bearbeitet; dafür gibt es **Neu verbinden**.
 Den Anzeigenamen eines Kontos kannst du jederzeit ändern – entweder in
 **Einstellungen → Konten** (Eintrag wählen und **F2** drücken) oder über
 das **Kontextmenü der Konto-Zeile in der Seitenleiste** (Anwendungstaste →
-„Umbenennen"). Der neue Name wird zwischen deinen Geräten synchronisiert;
+„Umbenennen"), am Telefon mit **Umbenennen** in der Zeile des Kontos. Der
+neue Name wird zwischen deinen Geräten synchronisiert;
 auch das lokale Konto lässt sich so umbenennen.
 
 > **Screenreader-Hinweis:** In der Seitenleiste sind Konten, Kategorien
