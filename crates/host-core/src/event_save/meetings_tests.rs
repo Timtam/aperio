@@ -20,6 +20,8 @@ use crate::write_fixture::NoViews;
 mod deletion;
 #[path = "meeting_follows_tests.rs"]
 mod follows;
+#[path = "removal_tests.rs"]
+mod removal;
 
 const LINK: &str = "https://acme.webex.com/acme/j.php?MTID=m9";
 /// The link of m-10, the meeting [`Rooms::again`] makes.
