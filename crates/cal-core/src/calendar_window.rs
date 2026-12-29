@@ -33,7 +33,7 @@ use crate::meeting_events::{
 };
 use crate::row_offers::{event_offers, EventOffers, ListedCalendar};
 use crate::{
-    collapse_event_groups, find_meeting_link_pairs, series_master_id, Calendar, Event, EventGroup,
+    collapse_event_groups, find_meeting_link_pairs, series_master_id, Event, EventGroup,
     FoldableEvent, LinkableEvent, MeetingLinkPair, SuggestionDecline, OVERRIDE_ID_MARKER,
 };
 

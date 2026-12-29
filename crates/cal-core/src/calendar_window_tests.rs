@@ -2,7 +2,7 @@ use super::*;
 
 use serde_json::json;
 
-use crate::EventGroupMember;
+use crate::{Calendar, EventGroupMember};
 
 const ROOM: &str = "https://example.webex.com/meet/j.doe";
 
