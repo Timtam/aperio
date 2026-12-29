@@ -6,7 +6,7 @@ import type { ItemKind } from "./ItemKind";
  * needs: what the phone hands back of an entry `enumerate_app_start_triggers`
  * gave it.
  */
-export type AppStartRung = { item_kind: ItemKind, item_id: string, all_day?: boolean, 
+export type AppStartRung = { item_kind: ItemKind, item_id: string, all_day: boolean, 
 /**
  * The moment it rang for: the trigger's `start`.
  */

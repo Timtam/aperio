@@ -2,7 +2,7 @@ use super::*;
 
 use serde_json::{json, Value};
 
-use crate::{EventGroup, EventsInView};
+use crate::{EventGroup, EventGroupMember, EventsInView};
 
 /// Berlin, Monday 3 August 2026, in summer time.
 fn at(clock: &str) -> DateTime<Utc> {
@@ -168,7 +168,28 @@ fn a_cancelled_appointment_does_not_come() {
         at("11:00"),
         json!({ "cancelled": true }),
     );
-    assert!(events(vec![off]).at(at("07:00")).is_empty());
+    assert!(events(vec![off.clone()]).at(at("07:00")).is_empty());
+
+    // Its copy in another calendar, which still takes place, comes nevertheless.
+    let on = timed("on", "10:00", "11:00");
+    let member = |event: &Event| EventGroupMember {
+        calendar_id: event.calendar_id.clone(),
+        event_id: event.id.clone(),
+        title: String::new(),
+        starts_at: String::new(),
+        added_at: String::new(),
+    };
+    let group = EventGroup {
+        id: "g".into(),
+        created_at: String::new(),
+        updated_at: String::new(),
+        members: vec![member(&off), member(&on)],
+    };
+    let both = Given {
+        groups: vec![group],
+        ..events(vec![off, on])
+    };
+    assert_eq!(ids(&both.at(at("07:00"))), ["on"]);
 }
 
 /// Each with a name of its own, the one that is on among them.

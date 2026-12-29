@@ -20,6 +20,7 @@ import {
   deleteContact as apiDeleteContact,
   foundContacts,
   getContactsSyncStatus,
+  listContactLists,
   ShownBook,
 } from '../api/contacts';
 import {
@@ -61,6 +62,10 @@ export default function ContactsScreen({
   const styles = useThemedStyles(makeStyles);
 
   const [books, setBooks] = useState<ShownBook[]>([]);
+  // Whether any address book is actually syncable (an external provider), a hidden
+  // one too. Local device books never sync, so for an all-local setup the manual
+  // sync + the last-synced line are meaningless and hidden.
+  const [hasSyncable, setHasSyncable] = useState(false);
   const [loading, setLoading] = useState(true);
   const hasLoadedRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -99,7 +104,7 @@ export default function ContactsScreen({
 
   // Per-device address-book visibility — the user can hide books from browse +
   // search (toggled on the Manage-address-books screen).
-  const { hidden: hiddenBooks } = useContactVisibility();
+  const { hidden: hiddenBooks, known: hiddenKnown } = useContactVisibility();
   const hidden = useMemo(() => [...hiddenBooks], [hiddenBooks]);
 
   // Debounced cross-account Host search. Empty query → clear results + browse
@@ -128,23 +133,32 @@ export default function ContactsScreen({
     return () => clearTimeout(handle);
   }, [announce, hidden, trimmedQuery, refreshNonce, question, t]);
 
+  const [browsing] = useState(() => new OpenQuestion());
   const load = useCallback(async () => {
+    // A hidden directory may be large, and is nothing to read.
+    if (!hiddenKnown) return;
+    browsing.about(JSON.stringify(hidden));
+    // A read that took longer must not bring back what was hidden since.
+    const counts = browsing.ask();
     // Only the first load blanks the list, as in the agenda: a later one — a
     // focus return, the read after a failed delete, a cache refresh — keeps
     // the rows on screen, and with them the person's place and focus.
     if (!hasLoadedRef.current) setLoading(true);
     setError(null);
     try {
-      setBooks(await contactBooks(hidden));
+      const [shown, all] = await Promise.all([contactBooks(hidden), listContactLists()]);
+      if (!counts()) return;
+      setBooks(shown);
+      setHasSyncable(all.some((book) => book.account_id !== 'local'));
       hasLoadedRef.current = true;
     } catch (err) {
+      if (!counts()) return;
       const message = readErrorMessage(err, t);
       setError(message);
       announce(t('mobile.error', { message }));
-    } finally {
-      setLoading(false);
     }
-  }, [announce, hidden, t]);
+    setLoading(false);
+  }, [announce, browsing, hidden, hiddenKnown, t]);
 
   // Reload on mount + whenever the screen regains focus (after the editor). On
   // focus also re-run any active search so an edit made in the editor is
@@ -272,10 +286,6 @@ export default function ContactsScreen({
 
   const shownBooks = searching && found ? found.books : books;
   const total = shownBooks.reduce((n, book) => n + book.contacts.length, 0);
-  // Whether any address book is actually syncable (an external provider). Local
-  // device books never sync, so for an all-local setup the manual sync + the
-  // last-synced line are meaningless and hidden.
-  const hasSyncable = books.some((book) => book.account_id !== 'local');
   // Search is in flight until the debounced call resolves.
   const searchPending = searching && found?.query !== trimmedQuery;
   const searchError = searching && !searchPending ? (found?.error ?? null) : null;
@@ -396,7 +406,7 @@ export default function ContactsScreen({
       {/* Search is a SUPERSET of browse (local FTS + every provider, incl.
           directories), so the bar shows whenever any book exists — even if
           browse loaded zero contacts (a throttled directory, a transient error).*/}
-      {!loading && books.length > 0 && (
+      {!loading && (books.length > 0 || searching) && (
         <View style={styles.searchBar}>
           <TextInput
             style={styles.searchInput}

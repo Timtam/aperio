@@ -116,7 +116,8 @@ pub fn all_day_words(first: NaiveDate, last: NaiveDate) -> Message {
 /// `at`: with the day.
 pub fn late_words(at: DateTime<Utc>, all_day: bool) -> Message {
     if all_day {
-        return key("dialogs.reminders.allDay").into();
+        let days = Slot::Days { days: vec![at] };
+        return key("dialogs.reminders.allDayOn").with("day", days).into();
     }
     key("dialogs.reminders.at").with("when", at).into()
 }
@@ -219,6 +220,10 @@ mod tests {
         let late = |all_day| late_words("2026-12-01T08:30:00Z".parse().unwrap(), all_day);
         assert_eq!(say("de", &late(false)), "1. Dezember 2026 um 08:30");
         assert_eq!(say("en", &late(false)), "December 1, 2026 at 08:30");
-        assert_eq!(say("de", &late(true)), "Ganztägig");
+        assert_eq!(
+            say("de", &late(true)),
+            "Dienstag, 1. Dezember 2026, ganztägig"
+        );
+        assert_eq!(say("en", &late(true)), "Tuesday, December 1, 2026, all day");
     }
 }

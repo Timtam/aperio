@@ -141,6 +141,9 @@ jobs:
               # to the pinned one). A change to cal-zone or a jiff/jiff-tzdb bump
               # in the lockfile alone would otherwise run no frontend job.
               - 'crates/cal-zone/**'
+              # The occurrences of a series, which the module lays out by it
+              # (`cal_core::expansion`).
+              - 'crates/rrule/**'
               - 'Cargo.lock'
               - 'public/**'
               - 'index.html'

@@ -584,7 +584,7 @@ async fn drain_events_delta(
 }
 
 /// Window predicate shared by the delta drain: recurring masters always
-/// pass (the frontend expander handles the visible window); singles must
+/// pass (the core's expander handles the visible window); singles must
 /// overlap `[start, end)`.
 fn event_in_window(
     ev: &Event,

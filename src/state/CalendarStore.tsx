@@ -284,14 +284,14 @@ export function CalendarStoreProvider({ children }: { children: ReactNode }) {
 
   const refreshCalendars = useCallback(async () => {
     const [list, accountIds] = await Promise.all([
-      listCalendars(),
+      listCalendars(i18n.language),
       accountIdSet(),
     ]);
     setCalendars(list);
     setCalendarSel((prev) =>
       reconcileSelectionTracked(prev, list, undefined, accountIds),
     );
-  }, [accountIdSet]);
+  }, [accountIdSet, i18n.language]);
 
   const refreshTaskLists = useCallback(async () => {
     const [list, accountIds] = await Promise.all([
@@ -306,7 +306,7 @@ export function CalendarStoreProvider({ children }: { children: ReactNode }) {
 
   const refreshContactLists = useCallback(async () => {
     const [list, accountIds] = await Promise.all([
-      listContactLists(),
+      listContactLists(i18n.language),
       accountIdSet(),
     ]);
     setContactLists(list);
@@ -322,7 +322,7 @@ export function CalendarStoreProvider({ children }: { children: ReactNode }) {
     setContactListSel((prev) =>
       reconcileSelectionTracked(prev, list, (l) => !l.read_only, accountIds),
     );
-  }, [accountIdSet]);
+  }, [accountIdSet, i18n.language]);
 
   const refreshColorLabels = useCallback(async () => {
     const labels = await listColorLabels();

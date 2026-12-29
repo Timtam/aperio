@@ -876,7 +876,7 @@ pub async fn list_events_incremental(
 }
 
 /// Window predicate shared by the incremental sync: recurring masters
-/// always pass (the frontend expander handles the visible window);
+/// always pass (the core's expander handles the visible window);
 /// singles must overlap `[start, end)`.
 fn event_in_window(
     ev: &Event,

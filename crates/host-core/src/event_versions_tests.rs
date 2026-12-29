@@ -9,6 +9,7 @@ use cal_core::{
     series_master_id, split_override_id, Calendar, DateRange, EventRecurrence, FreeBusy, NewEvent,
     Reminder, ReminderKind,
 };
+use chrono::{DateTime, Utc};
 
 use super::*;
 use crate::write_fixture::{event, Store};

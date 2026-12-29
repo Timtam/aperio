@@ -7,6 +7,6 @@ import type { Message } from "./Message";
  */
 export type Availability = { 
 /**
- * In one sentence, of all of them.
+ * In a sentence of all of them, and one of those nobody could be asked about.
  */
 said: Message, guests: Array<GuestAvailability>, };

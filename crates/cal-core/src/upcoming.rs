@@ -145,7 +145,7 @@ impl Outlook<'_> {
             for row in &on_day.rows {
                 let shown = &window.shown[row.shown];
                 let event = &window.events[shown.event];
-                if on_day.day != shown.days.first.max(today) || event.cancelled {
+                if on_day.day != shown.days.first.max(today) {
                     continue;
                 }
                 // Named as a view names it, so that each of a series is known apart.
@@ -249,8 +249,8 @@ impl Outlook<'_> {
     }
 }
 
-/// How much is still ahead on the day of `now`: the appointments of `shown` that are not
-/// over, and the tasks of `lists` that are not done.
+/// How much is still ahead on the day of `now`: the appointments of `shown`, which holds
+/// what is still to come ([`crate::EventsInView::still_to_come`]), and the tasks of `lists` that are not done.
 pub fn left_today(
     now: DateTime<Utc>,
     device: Zone,
@@ -259,9 +259,7 @@ pub fn left_today(
 ) -> usize {
     let today = device.wall(now).date();
     let of_today = shown.days.iter().filter(|on_day| on_day.day == today);
-    let events = of_today
-        .flat_map(|on_day| &on_day.rows)
-        .filter(|row| !shown.events[shown.shown[row.shown].event].cancelled);
+    let events = of_today.flat_map(|on_day| &on_day.rows);
     let (tasks, me) = together(lists);
     let planned = tasks
         .iter()

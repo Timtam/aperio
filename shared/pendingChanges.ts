@@ -15,6 +15,8 @@ export type { PendingEntry } from './generated/PendingEntry';
 export type { PendingList } from './generated/PendingList';
 export type { PendingLeft } from './generated/PendingLeft';
 export type { PendingAccountRow } from './generated/PendingAccountRow';
+export type { RetriedChange } from './generated/RetriedChange';
+export type { ToldNews } from './generated/ToldNews';
 export type { RequestedItem };
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;

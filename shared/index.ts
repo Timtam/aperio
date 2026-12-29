@@ -108,7 +108,7 @@ export * from './seriesSplit';
 export * from './titleSuggestions';
 export * from './eventGroups';
 export * from './grouping';
-export * from './collapseEventGroups';
+export * from './groupedRow';
 export * from './calendarWindow';
 export * from './groupCarry';
 export * from './groupCarryRun';

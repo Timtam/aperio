@@ -196,7 +196,7 @@ export function ContactsView() {
    * not show it, the key says why, and both agree.
    */
   const deletable = useCallback(
-    (c: Contact) => !shownBooks.some((book) => book.id === c.list_id && book.read_only),
+    (c: Contact) => !shownBooks.some((book) => book.read_only && book.contacts.includes(c)),
     [shownBooks],
   );
 

@@ -21,7 +21,7 @@ import {
 import { FormScrollView } from '../components/FormScrollView';
 import { useListFocusManager } from '../a11y/useListFocusManager';
 import { useThemedStyles, type ThemeColors } from '../theme';
-import { showSaid } from '../a11y/said';
+import { sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
 
 // The day-marker vocabulary, managed on the phone. Twin of the desktop
 // DayMarkersPanel — same rules, same wording, the platform's own widgets.
@@ -41,6 +41,15 @@ export default function DayMarkersScreen() {
   const [newName, setNewName] = useState('');
   const [newSymbol, setNewSymbol] = useState('');
   const focus = useListFocusManager(markers.length);
+  // Moving to either end destroys the very button that was pressed — "Nach
+  // oben" disappears from row 1. RN does not move the screen reader's cursor
+  // when that happens, so it goes to the row itself, once that stands in its
+  // new place.
+  const { focusRow } = focus;
+  const [moveTo, setMoveTo] = useState<{ row: number } | null>(null);
+  useEffect(() => {
+    if (moveTo != null) focusRow(moveTo.row);
+  }, [focusRow, moveTo]);
 
   const announce = useCallback(
     (message: string) => AccessibilityInfo.announceForAccessibility(message),
@@ -143,13 +152,10 @@ export default function DayMarkersScreen() {
       if (from < 0 || to < 0 || to >= markers.length) return;
       try {
         const after = await moveDayMarker(marker.id, to);
-        setMarkers(after);
-        // Moving to either end destroys the very button that was pressed —
-        // "Nach oben" disappears from row 1. RN does not move the screen
-        // reader's cursor when that happens, so park it on the row itself.
         const landed = after.findIndex((m) => m.id === marker.id);
-        focus.focusRow(landed);
-        announce(
+        setMarkers(after);
+        setMoveTo({ row: landed });
+        sayAfterFocusMoveEverywhere(
           t('dialogs.settings.dayMarkers.moved', {
             name: marker.name,
             position: landed + 1,
@@ -161,7 +167,7 @@ export default function DayMarkersScreen() {
         await refresh();
       }
     },
-    [markers, refresh, announce, t, focus],
+    [markers, refresh, t],
   );
 
   return (

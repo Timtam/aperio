@@ -452,7 +452,7 @@ pub struct EventEntry {
     /// generates that slot, so without reconciliation the instance would render
     /// TWICE (the master's occurrence at the old time + the moved instance at the
     /// new time). We mint the override's id as `{master}::rid::{original}` so the
-    /// shared frontend expander drops the master's occurrence it stands in for —
+    /// shared expander of the core drops the master's occurrence it stands in for —
     /// the same RECURRENCE-ID scheme the CalDAV adapter uses.
     #[serde(default, rename = "recurringEventId")]
     pub recurring_event_id: Option<String>,
@@ -745,7 +745,7 @@ pub fn map_event(entry: EventEntry, calendar_id: &str) -> GoogleResult<Option<Ev
     )?;
 
     // Diagnostics for the recurring-occurrence delete/suppress path. A recurring
-    // master MUST carry its IANA zone (`tzid`) so the frontend expands it
+    // master MUST carry its IANA zone (`tzid`) so the core expands it
     // DST-correctly; without it, occurrences on the far side of a DST boundary
     // drift an hour and a cancelled override (whose RECURRENCE-ID is the
     // DST-correct instant) can't match and suppress them → the deleted occurrence
@@ -1899,7 +1899,7 @@ mod tests {
     #[test]
     fn map_event_carries_recurrence_timezone() {
         // Google attaches the IANA zone to a timed recurring master; it must ride
-        // onto EventRecurrence so the frontend expands it DST-correctly instead
+        // onto EventRecurrence so the core expands it DST-correctly instead
         // of drifting an hour across DST.
         let raw = r#"{
             "id": "ev-zoned",

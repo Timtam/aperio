@@ -12,7 +12,6 @@ import type { CarryRowInput } from "./CarryRowInput";
 import type { CarryableFields } from "./CarryableFields";
 import type { ClampAssigneesInput } from "./ClampAssigneesInput";
 import type { ClockChangeQuestion } from "./ClockChangeQuestion";
-import type { CollapsedRow } from "./CollapsedRow";
 import type { ColorLabel } from "./ColorLabel";
 import type { ColorSources } from "./ColorSources";
 import type { ConferenceLink } from "./ConferenceLink";
@@ -40,7 +39,6 @@ import type { EventZoneAnswer } from "./EventZoneAnswer";
 import type { EventZoneQuestion } from "./EventZoneQuestion";
 import type { ExpansionClock } from "./ExpansionClock";
 import type { Failure } from "./Failure";
-import type { FoldInput } from "./FoldInput";
 import type { Frame } from "./Frame";
 import type { GivenRow } from "./GivenRow";
 import type { GivenSeries } from "./GivenSeries";
@@ -171,10 +169,6 @@ suggest_group_mate: RuleShape<[MateInput], number | null>,
  * The positions that survive the filter for meetings listed twice.
  */
 without_duplicate_meetings: RuleShape<[Array<MeetingFilterEvent>], Array<number>>, 
-/**
- * One row per group and per event outside any.
- */
-collapse_event_groups: RuleShape<[FoldInput], Array<CollapsedRow>>, 
 /**
  * Which copies of a group an edit goes to, and what each would lose.
  */

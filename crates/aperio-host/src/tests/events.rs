@@ -516,6 +516,25 @@ fn cached(host: &Opened, id: &str, rows: &[Value]) {
         .unwrap();
 }
 
+/// The end of a night shift stands on the day after, unless that night was called off.
+#[test]
+fn a_view_begins_without_what_was_called_off_the_day_before() {
+    let (_dir, host) = open_host();
+    let mut nights = an_event("n", "cal-x", "2026-05-25T20:00:00Z");
+    nights["end"] = json!("2026-05-26T04:00:00Z");
+    nights["recurrence"] = json!({ "rrule": "FREQ=DAILY;COUNT=7", "exceptions": [] });
+    let last = "2026-05-31T20:00:00+00:00";
+    let mut off = an_event(&format!("n::rid::{last}"), "cal-x", last);
+    off["cancelled"] = json!(true);
+    let days = |rows: &[Value]| {
+        cached(&host, "cal-x", rows);
+        let window = window_in_june(&host, &["cal-x"]).unwrap();
+        window["days"].as_array().unwrap().len()
+    };
+    assert_eq!(days(std::slice::from_ref(&nights)), 1);
+    assert_eq!(days(&[nights, off]), 0);
+}
+
 #[test]
 fn a_view_gets_its_days_from_all_its_calendars() {
     let (_dir, host) = open_host();

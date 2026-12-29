@@ -1,11 +1,13 @@
 //! What is left of the day and what comes next, for the places outside of the views: the
 //! app's icon and the widgets on the home screen.
 
+use std::collections::hash_map::{Entry, HashMap};
+
 use cal_core::upcoming::{left_today, ListedTasks, Outlook, Upcoming};
-use cal_core::{device_zone, CollationLanguage, DateRange};
+use cal_core::{device_zone, CollationLanguage, DateRange, TaskUser};
 use chrono::{DateTime, Duration, SubsecRound, Utc};
 use host_core::cache::Lookup;
-use host_core::meeting_groups::groups_in_view;
+use host_core::event_groups::EventGroupsRepo;
 use plugin_core::FALLBACK_LANG;
 
 use crate::call::host_calls;
@@ -102,8 +104,18 @@ impl Host {
             Ok(view) => view,
             Err(_) => cal_core::EventsInView::of(Vec::new(), device_zone(device), now, until),
         };
+        // Only read: a count in the background ties no meeting to its appointment, which
+        // a view does that shows you both.
         let view = view.still_to_come(now);
-        let groups = groups_in_view(&self.db, &self.writer, &view);
+        let shared = self.db.shared();
+        let groups = EventGroupsRepo::new(&shared).groups_for_events(&view.members());
+        let groups = groups.unwrap_or_else(|err| {
+            tracing::warn!(
+                ?err,
+                "the event groups cannot be read; copies are not folded"
+            );
+            Vec::new()
+        });
         view.with_groups(groups, None)
     }
 
@@ -111,12 +123,19 @@ impl Host {
     /// out.
     async fn listed_tasks(&self) -> HostResult<Vec<ListedTasks>> {
         let mut listed = Vec::new();
+        // One account may have many lists, and does not answer at once.
+        let mut known: HashMap<Option<String>, Option<TaskUser>> = HashMap::new();
         for list in self.reads().task_lists(&self.plugin_manager).await? {
             let id = &list.inner.id;
             match self.reads().tasks(id).await {
                 Ok(tasks) => {
-                    let me = self.own_person(id, Lookup::for_task_user(false)).await;
-                    let me = me.unwrap_or(None);
+                    let me = match known.entry(self.registry.account_for_task_list(id)) {
+                        Entry::Occupied(known) => known.get().clone(),
+                        Entry::Vacant(unknown) => {
+                            let me = self.own_person(id, Lookup::OnlyUnknown).await;
+                            unknown.insert(me.unwrap_or(None)).clone()
+                        }
+                    };
                     listed.push(ListedTasks { tasks, me });
                 }
                 Err(err) => tracing::warn!(list_id = %id, %err, "a task list is left out"),
