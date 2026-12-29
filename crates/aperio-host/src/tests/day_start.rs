@@ -17,7 +17,7 @@ fn with_one_left_over(host: &Opened) {
 }
 
 fn is_due(host: &Opened) -> bool {
-    host.ask_as("day_start_due", json!({}))
+    host.ask_as("day_start_due", json!({})).unwrap()
 }
 
 fn begin(host: &Opened) -> Value {
@@ -72,7 +72,7 @@ fn a_review_that_was_put_off_rings_then() {
     begin(&host);
     assert_eq!(rings(&host), []);
     host.noticed();
-    let said: Message = host.ask_as("put_off_review", json!({}));
+    let said: Message = host.ask_as("put_off_review", json!({})).unwrap();
     assert_eq!(say("de", &said), "Erinnerung für 4 Stunden verschoben.");
     assert_eq!(
         host.noticed(),

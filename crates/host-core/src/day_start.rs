@@ -371,10 +371,12 @@ impl DayStarts<'_> {
             return decided(why.outcome, Vec::new());
         }
         // What cannot be read stays where it is, as one that is not yours to move.
-        let along = match self.read().await {
+        let mut along = match self.read().await {
             Ok(morning) => morning.along(&task, self.today, true),
             Err(err) => return decided(Outcome::failed(&err), Vec::new()),
         };
+        // One that is there already goes nowhere.
+        along.retain(|below| self.put(below, to).0 != *below);
         let others = along.len();
         let (own, day) = self.moved(&task, to).await;
         let own = match own {
@@ -411,6 +413,16 @@ impl DayStarts<'_> {
 
     /// Put one task there because you said so, and on which day that is.
     async fn moved(&self, task: &Task, to: CarryTo) -> (cal_core::Result<Task>, Option<NaiveDate>) {
+        let (put, day) = self.put(task, to);
+        let saved = match put == *task {
+            true => Ok(put),
+            false => self.save(put, task.clone(), SavedBy::You).await,
+        };
+        (saved, day)
+    }
+
+    /// The task as it stands there, and on which day that is.
+    fn put(&self, task: &Task, to: CarryTo) -> (Task, Option<NaiveDate>) {
         let writes = &self.tasks.writes;
         let can = writes
             .operations
@@ -419,11 +431,7 @@ impl DayStarts<'_> {
             .day(self.today)
             .map(|day| day_for(task, day, can.reschedule_single_occurrence));
         let put = put_on(day).made(task, self.tasks.changed_in(&task.list_id));
-        let saved = match put == *task {
-            true => Ok(put),
-            false => self.save(put, task.clone(), SavedBy::You).await,
-        };
-        (saved, day)
+        (put, day)
     }
 
     async fn all_carried(&self, tasks: Vec<Task>, act: DecidedForAll) -> ReviewDecided {
