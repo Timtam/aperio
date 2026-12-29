@@ -101,13 +101,16 @@ const busy = {
   heading: [{ key: 'refreshErrors.heading', slots: { name: 'Arbeit' } }],
   note: keyed('refreshErrors.busyHint'),
   entries: [
-    [
-      {
-        key: 'refreshErrors.entry',
-        slots: { container: 'Familie', error: keyed('refreshErrors.busyEntry') },
-      },
-      ...keyed('refreshErrors.neverSucceeded'),
-    ],
+    {
+      key: 'events cal-familie',
+      said: [
+        {
+          key: 'refreshErrors.entry',
+          slots: { container: 'Familie', error: keyed('refreshErrors.busyEntry') },
+        },
+        ...keyed('refreshErrors.neverSucceeded'),
+      ],
+    },
   ],
 };
 vi.mock('../state/useRefreshFailures', () => ({
