@@ -259,6 +259,12 @@ impl TaskActions<'_> {
 
     /// Copy a task: with its subtasks into a list, or on its own beside itself.
     pub async fn copy(&self, mut copy: TaskToCopy, said: &Said) -> Step<TaskDone> {
+        let is_beside = copy.target.is_none();
+        if is_beside {
+            if let Some(why) = self.only_to_read(&copy.task).await {
+                return Step::Done(why);
+            }
+        }
         let title = copy.task.title.clone();
         if let Some(target) = &mut copy.target {
             let without = self.without_times(Comes::Copied, &target.list_id, &copy.task, said);
@@ -270,7 +276,6 @@ impl TaskActions<'_> {
         if let Err(halt) = said.goes() {
             return halt.into();
         }
-        let is_beside = copy.target.is_none();
         Step::Done(match copy_task(&self.writes, copy).await {
             Ok(there) => {
                 let stopped = there.stopped.as_ref();
@@ -290,6 +295,9 @@ impl TaskActions<'_> {
     /// Save a task as its editor has it, with everything that goes along.
     pub async fn save(&self, mut edit: TaskEdit, said: &Said) -> Step<TaskDone> {
         let TaskEdit { task, edited, .. } = &edit;
+        if let Some(why) = self.only_to_read(task).await {
+            return Step::Done(why);
+        }
         let along = match edited.list_id != task.list_id {
             true => Some(task),
             false => None,
@@ -359,8 +367,7 @@ impl TaskActions<'_> {
             .find(|row| row.inner.id == id)
     }
 
-    /// That nothing is done to `task`, where its list takes no change. A save is not turned
-    /// away here: the reminders you set for it yourself are kept on this device.
+    /// That nothing is done to `task`, where its list takes no change.
     async fn only_to_read(&self, task: &Task) -> Option<TaskDone> {
         let list = self.list(&task.list_id).await?;
         list.inner.read_only.then(|| {
