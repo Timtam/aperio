@@ -1464,11 +1464,7 @@ export default function AccountsScreen() {
             {testMessage}
           </Text>
         )}
-        {error != null && (
-          <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="assertive">
-            {error}
-          </Text>
-        )}
+        {error != null && <Text style={styles.error}>{error}</Text>}
       </AppDialog>
 
     </FormScrollView>
