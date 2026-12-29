@@ -255,6 +255,18 @@ Wo eine Serie endet und die nächste beginnt, was von ihrer Regel, ihren Löschu
 
 Gerechnet wird auf der Uhr der Serie, nie auf der des Geräts; nur eine Serie ohne eigene Zeitzone läuft auf der des Geräts, und die nennt der Aufrufer.
 
+### 3.29 Verschieben, kopieren, duplizieren
+
+Ein Termin geht in einen anderen Kalender, als Kopie dorthin oder als Kopie neben sich selbst. Für alle drei gibt es einen Aufruf (`bring_event`, `host_core::event_anew`), aus dem Dialog, dem Menü, mit Strg+D und beim Ablegen in der Seitenleiste.
+
+- Ein neuer Termin trägt nicht alles, was der alte hatte: geänderte Termine einer Serie, Erinnerungen, die der Kalender nicht kennt, Gäste, denen abgesagt wird. Was verloren geht, zählt `cal_core::written_anew` und stellt es in einer Frage zusammen, zuerst die nach einer fremden Einladung.
+- Nichts wird zwischen den Aufrufen gemerkt. Zum Schreiben liest der Host noch einmal; ist der Termin bis dahin ein anderer, wird neu gefragt.
+- Eine Frage kann sagen, dass sie die letzte ist (`Question::then`), und dass es danach länger dauert (`in_steps`). Die Oberfläche nimmt sie dann weg, zeigt wenn nötig „Bitte warten“ und ruft nur noch einmal.
+- Nach „nichts steht“ bleibt der Dialog offen, nach „ein Teil steht“ lässt er sich nur schließen: Noch einmal verschieben ergäbe einen zweiten Termin.
+- Wird ein Termin woandershin gezogen, solange er noch unterwegs ist, geht er danach von dort weiter (`src/state/onTheirWay.ts`). Bei Aufgaben ist es dasselbe.
+
+Einen Termin im Raster auf einen anderen Tag oder eine andere Uhrzeit zu ziehen, gehört nicht dazu, und auch nicht der Kalenderwechsel beim Speichern im Editor.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |

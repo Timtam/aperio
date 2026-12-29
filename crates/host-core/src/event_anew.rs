@@ -1,5 +1,5 @@
 //! Moving an event to another calendar, copying it there and duplicating it beside itself
-//! (DESIGN-core-frontends.md §3.28): what is asked before, the write, and what is said
+//! (DESIGN-core-frontends.md §3.29): what is asked before, the write, and what is said
 //! after. What a new event loses of the old one is decided by [`cal_core::written_anew`].
 
 use cal_core::attendee_notice::NoticeCalendar;

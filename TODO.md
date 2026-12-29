@@ -272,6 +272,7 @@ Siehe DESIGN §4.2.
     - [x] 3-2: wohin etwas Neues kommt, und das schnelle Hinzufügen eines
       Termins.
     - [x] 3-3: eine Serie teilen, und wo ein gezogener Termin landet.
+    - [x] 3-4: einen Termin verschieben, kopieren und duplizieren.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
@@ -1253,13 +1254,6 @@ Vorschläge sind nicht aufgenommen.
       erteilt“ reist als Ablehnung im Fehlerobjekt, und `failure_kind` liest
       sie. Offen bleibt der Abgleich: `SyncError` kennt keine Auslastung, und
       `sync_error` liest `forbidden` weiter als Anmeldefehler.
-- [ ] **Das Ablegen in der Seitenleiste hat keinen eigenen Test.** Es teilt
-      den Warte-Dialog des Dialog-Stapels mit Strg+D und den Weg des
-      Verschiebens einer ganzen Serie mit dem Verschieben-Dialog (beides
-      getestet), aber das Ablegen selbst, seine Sperre gegen ein zweites
-      Ablegen und sein Satz `moveMayStand` sind ungetestet. Aus PR 8
-      (2026-10-18).
-
 - [ ] **Neuer Beginn verliert die Löschung eines ersten Termins neben der
       Regel.** Eine Serie, deren Beginn nicht auf ihrer eigenen Regel liegt
       (an einem Montag angelegt, wiederholt mittwochs; Anbieter zeigen den
