@@ -250,13 +250,15 @@ fn an_occurrence_is_taken_out_of_a_series() {
 fn writes_keep_the_organizer_out_of_the_invitees() {
     let (_dir, host) = open_host();
     let mut new = new_event(&make_calendar(&host), "Sync");
+    // Somebody else's: this device names nobody for one of your own.
+    new["keeps_invitation"] = json!(true);
     new["organizer"] = json!("boss@example.com");
     new["attendees"] = json!(["The Boss <Boss@Example.com>", "bob@example.com"]);
     let mut event = create(&host, new);
     assert_eq!(event["attendees"], json!(["bob@example.com"]));
 
-    let mut opened = event.clone();
-    opened["organizer"] = json!("boss@example.com");
+    let opened = event.clone();
+    assert_eq!(opened["organizer"], "boss@example.com");
     event["attendees"] = json!([
         "mailto:BOSS@example.com",
         "bob@example.com",

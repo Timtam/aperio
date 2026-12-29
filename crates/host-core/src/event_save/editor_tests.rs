@@ -512,11 +512,15 @@ async fn a_new_part_that_may_stand_beside_the_old_series_is_said() {
     };
     let twice = "ab 17. August 2026 möglicherweise doppelt";
     let lost = "die Verbindung zum Anbieter ist gescheitert";
-    for (provider, why) in [(made_twice, twice), (nobody_knows, lost)] {
+    for (provider, why, stands) in [
+        (made_twice, twice, Stands::Partly),
+        (nobody_knows, lost, Stands::Nothing),
+    ] {
         let (words, saved) = cuts(provider).await;
         assert!(words.contains(why), "{words}");
-        assert_eq!(saved.outcome.stands, Stands::Partly);
-        assert!(saved.notice && saved.may_stand);
+        assert_eq!(saved.outcome.stands, stands);
+        assert!(saved.may_stand);
+        assert_eq!(saved.notice, stands == Stands::Partly);
         assert_eq!(saved.written, None);
     }
 }
