@@ -585,6 +585,48 @@ fn a_task_of_a_list_only_to_read_stays() {
     assert_eq!(shared.sent(), []);
 }
 
+/// Nor is it changed. A copy of it can be made, and it can be saved for the reminders you
+/// set for it yourself.
+#[test]
+fn a_task_of_a_list_only_to_read_takes_no_change() {
+    let (_dir, host) = open_host();
+    let shared = Lists::at(&host, "todoist", &["T1"], true);
+    let inbox = make_list(&host, "Inbox");
+    let (task, today) = (a_task("t-1", "T1"), "2026-06-01");
+    let target = json!({ "list_id": inbox, "section_id": null });
+    for (call, what, payload) in [
+        (
+            "change_task_status",
+            "change",
+            json!({ "task": task, "status": "completed", "today": today }),
+        ),
+        (
+            "change_task",
+            "change",
+            json!({ "task": task, "today": today, "change": "priority", "to": "high" }),
+        ),
+        (
+            "create_subtask",
+            "subtask",
+            json!({ "parent": task, "title": "Milch", "today": today }),
+        ),
+    ] {
+        let done = host.ask(call, json!({ what: payload })).unwrap();
+        assert_eq!(done["stands"], "nothing", "{call}: {done}");
+        assert_eq!(
+            done["said"][0]["key"],
+            "views.readOnlyTaskList.changeRefused"
+        );
+    }
+    let family = json!({ "task": task, "target": target });
+    let moved = answer(&host, "move_family", "family", &family, &[], true);
+    assert_eq!(moved["stands"], "nothing", "{moved}");
+    assert_eq!(shared.sent(), []);
+    let copied = go(&host, "copy_task", "copy", family, &[]);
+    assert_eq!(copied["stands"], "whole", "{copied}");
+    assert_eq!(tasks_in(&host, &inbox).as_array().unwrap().len(), 1);
+}
+
 /// A list that keeps whole days would drop a time and say nothing: you are asked before,
 /// however the task comes there, and it goes without its times only then.
 #[test]

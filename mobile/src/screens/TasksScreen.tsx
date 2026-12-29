@@ -423,7 +423,8 @@ export default function TasksScreen({
         // it was the only visible task; otherwise the row stays visible, so keep
         // focus on it. Set just before the refetch so the pending-focus effect picks
         // it.
-        const leaves = status === 'completed' || status === 'cancelled';
+        const leaves =
+          status !== task.status && (status === 'completed' || status === 'cancelled');
         pendingFocusId.current = leaves ? next : lastingKey(task);
       }
       invalidateData();
