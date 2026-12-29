@@ -125,7 +125,7 @@ fn a_deletion_says_what_goes_along() {
         ..at("Todoist", false)
     };
     let [_, lists] = container(SourceKind::Tasks, with_lists);
-    let end = "Auch die Listen darunter werden mit ihren Aufgaben gelöscht: Küche, Bad.";
+    let end = "Auch die Listen darunter werden mit ihren Aufgaben gelöscht: Küche und Bad.";
     assert!(lists.ends_with(end), "{lists}");
 
     let [title, alone] = text(&ask_section_deletion("Später", false));
