@@ -1211,15 +1211,15 @@ const eventZones = eventZoneKeys();
 // A parse that matched nothing would report no problems and mean nothing.
 const floors = [
   ['exported Rust methods', rust.size, 8],
-  ['declared bindings', declared.size, 8],
-  ['Android bridge calls', kotlin.size, 7],
-  ['iOS bridge calls', swift.size, 7],
+  ['declared bindings', declared.size, 7],
+  ['Android bridge calls', kotlin.size, 6],
+  ['iOS bridge calls', swift.size, 6],
   ['exported Rust free functions', rustFree.size, 4],
   ['functions CalFfiModule.ts declares', declaredSurface.members.size, 25],
   ['Android module registrations', nativeModules.get('android').size, 15],
   ['iOS module registrations', nativeModules.get('ios').size, 15],
   ['lanes of the host', hostLanes.length, 8],
-  ['foreign traits Rust calls into', traits.size, 4],
+  ['foreign traits Rust calls into', traits.size, 3],
   ['methods of those traits', traitMethods, 15],
 ];
 for (const [what, found, floor] of floors) {

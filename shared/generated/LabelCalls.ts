@@ -8,7 +8,12 @@ export type LabelCalls = {
 /**
  * Every colour label, those made for a single colour too.
  */
-list_color_labels: CallShape<Record<symbol, never>, Array<ColorLabel>>, create_color_label: CallShape<{ name: string, hex: string, }, ColorLabel>, update_color_label: CallShape<{ label: ColorLabel, }, ColorLabel>, 
+list_color_labels: CallShape<Record<symbol, never>, Array<ColorLabel>>, create_color_label: CallShape<{ name: string, hex: string, }, ColorLabel>, 
+/**
+ * The label of a colour picked freely: the one there is, or a new one
+ * without a name.
+ */
+get_or_create_ad_hoc_color_label: CallShape<{ hex: string, }, ColorLabel>, update_color_label: CallShape<{ label: ColorLabel, }, ColorLabel>, 
 /**
  * Delete a colour label. What had it has no colour then.
  */

@@ -1,6 +1,9 @@
 use std::sync::{Arc, Mutex};
 
-use cal_core::{Calendar, CalendarFeature, DateRange, Error, Event, FreeBusy, ItemRef, NewEvent};
+use cal_core::{
+    AttendeeStatus, Calendar, CalendarFeature, DateRange, Error, Event, FreeBusy, ItemRef, NewEvent,
+};
+use chrono::{DateTime, Utc};
 use host_core::cache::{unbounded_window, SyncScope};
 use host_core::event_groups::{EventGroupsRepo, NewMember};
 use host_core::overrides::OverridesRepo;
@@ -68,6 +71,15 @@ impl CalendarFeature for MovesThrough {
     }
     async fn delete_event(&self, _: &ItemRef, _: bool) -> cal_core::Result<()> {
         Ok(())
+    }
+    async fn record_guest_answer(
+        &self,
+        _: &Event,
+        _: &str,
+        _: AttendeeStatus,
+        _: Option<DateTime<Utc>>,
+    ) -> cal_core::Result<bool> {
+        Ok(true)
     }
     async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
         Ok(Vec::new())

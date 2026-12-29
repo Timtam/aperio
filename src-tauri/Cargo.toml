@@ -134,13 +134,8 @@ tauri-winrt-notification = "0.7"
 
 [dev-dependencies]
 tempfile = "3"
-tokio = { workspace = true }
-# Lets the event-log applier's tests reuse the LocalAdapter's
-# in-memory migrated SQLite without duplicating the schema replay.
-adapter-local = { workspace = true, features = ["test-support"] }
-# The in-memory test doubles (FakeSecrets) for the applier tests —
-# they run against the real DesktopSyncStore but must not touch the OS
-# keychain. test-support only activates for the test build.
+# FakeSecrets for the scheduler tests (`reminders.rs`), which must not touch the
+# keychain of the system. test-support only activates for the test build.
 sync-engine = { workspace = true, features = ["test-support"] }
 # The scheduler tests' adapter double (`reminders.rs`, written_containers).
 async-trait.workspace = true

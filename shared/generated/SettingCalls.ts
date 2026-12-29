@@ -52,9 +52,10 @@ collect_logs: CallShape<{ redact?: boolean | null, }, string>,
 clear_logs: CallShape<Record<symbol, never>, null>, 
 /**
  * Whether this build can send feedback, and the line about the system the
- * form shows. `details` is what only the frontend knows of its device.
+ * form shows. `details` is what only the frontend knows of its device, where
+ * it knows anything.
  */
-feedback_info: CallShape<{ details: HostDetails, }, FeedbackInfo>, 
+feedback_info: CallShape<{ details?: HostDetails | null, }, FeedbackInfo>, 
 /**
  * The log a message would take along, without what is private.
  */
@@ -66,4 +67,13 @@ feedback_check: CallShape<{ draft: FeedbackDraft, }, FeedbackFailure | null>,
 /**
  * Send a message. However that ends, the outcome says so.
  */
-send_feedback: CallShape<{ draft: FeedbackDraft, details: HostDetails, }, FeedbackOutcome>, };
+send_feedback: CallShape<{ draft: FeedbackDraft, details?: HostDetails | null, }, FeedbackOutcome>, 
+/**
+ * Whether nothing was set up on this device yet: no account but its own, no
+ * sync, no list and no calendar. Then the first-launch wizard is offered.
+ */
+is_fresh_instance: CallShape<Record<symbol, never>, boolean>, 
+/**
+ * The version of the time zone data the host reckons with.
+ */
+tzdata_version: CallShape<Record<symbol, never>, string>, };

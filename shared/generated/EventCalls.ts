@@ -169,4 +169,9 @@ file_import_formats: CallShape<{ lang: string, }, Array<ImportFormat>>,
 /**
  * What is in the file at `path`. Nothing is written.
  */
-read_import_file: CallShape<{ path: string, }, FileImport>, };
+read_import_file: CallShape<{ path: string, }, FileImport>, 
+/**
+ * Read a file whose bytes came without a path, as one dropped on a window
+ * does. `content` is Base64.
+ */
+read_import_content: CallShape<{ file_name: string, content: string, }, FileImport>, };

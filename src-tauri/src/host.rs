@@ -132,7 +132,7 @@ pub async fn host_call(
     host: State<'_, Arc<Host>>,
     name: String,
     arguments: String,
-) -> Result<String, ()> {
+) -> tauri::Result<String> {
     Ok(host.call(&name, &arguments).await)
 }
 
