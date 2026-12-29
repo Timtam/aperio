@@ -23,12 +23,9 @@ import {
   pendingSuffix,
   resolveEventColor,
   rowTimes,
-  calendarWeekLabel,
-  calendarWeekName,
   otherPeriod,
   rangeOf,
   viewDays,
-  weekOpenings,
 } from '@aperio/shared';
 
 import {
