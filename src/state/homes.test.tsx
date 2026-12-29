@@ -41,9 +41,9 @@ describe('useHomes', () => {
     await waitFor(() => expect(result.current.forNew()).toBe('work'));
     act(() => noteUsed('calendars', 'old'));
     expect(result.current.forNew()).toBe('home');
+    await waitFor(() => expect(stored.lastUsed).toEqual({ calendars: 'old' }));
     await act(() => storedSettings({ showHiddenCalendarTargets: true }));
     expect(result.current.forNew()).toBe('old');
-    await waitFor(() => expect(stored.lastUsed).toEqual({ calendars: 'old' }));
   });
 });
 

@@ -97,13 +97,11 @@ const writes = () => invokeMock.mock.calls.filter((c) => WRITES.includes(String(
 
 function open(event: CalendarEvent = INVITATION, mode: 'move' | 'copy' = 'move') {
   render(
-    <div id="app-root">
-      <MoveCopyDialog
-        isOpen
-        onClose={() => {}}
-        target={{ kind: 'event', event, defaultMode: mode }}
-      />
-    </div>,
+    <MoveCopyDialog
+      isOpen
+      onClose={() => {}}
+      target={{ kind: 'event', event, defaultMode: mode }}
+    />,
   );
 }
 
@@ -336,9 +334,7 @@ describe('MoveCopyDialog → the whole series from a changed occurrence', () => 
     const onClose = vi.fn();
     try {
       render(
-        <div id="app-root">
-          <MoveCopyDialog isOpen onClose={onClose} target={{ kind: 'event', event: CHANGED, defaultMode: 'move' }} />
-        </div>,
+        <MoveCopyDialog isOpen onClose={onClose} target={{ kind: 'event', event: CHANGED, defaultMode: 'move' }} />,
       );
       const picker = (await screen.findByRole('combobox')) as HTMLSelectElement;
       fireEvent.change(picker, { target: { value: 'cal-google' } });
