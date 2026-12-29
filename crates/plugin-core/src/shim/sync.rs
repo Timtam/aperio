@@ -20,22 +20,15 @@ use sync_core::snapshot::Snapshot;
 use sync_core::{DeviceCursor, SyncAdapter};
 use tracing::warn;
 
-use crate::manager::{InFlightGuard, LoadedInstance};
+use crate::manager::LoadedInstance;
 use crate::vtables::SyncVtable;
 
 use super::call::{call_method, decode_payload, encode_args};
 use cal_core::{ErrorClass, WriteError};
 
 pub struct FfiSyncAdapter {
-    _instance: Arc<LoadedInstance>,
-    handle_addr: usize,
+    instance: Arc<LoadedInstance>,
     vtable: VtableSnapshot,
-    /// In-flight counter handle shared with the
-    /// [`crate::manager::LoadedPlugin`]. Every FFI-dispatching
-    /// trait method brackets its body with an [`InFlightGuard`]
-    /// derived from this Arc so the host's unload path can
-    /// observe a deterministic "is anything in flight" gate.
-    in_flight: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 #[derive(Clone, Copy)]
@@ -121,13 +114,9 @@ impl FfiSyncAdapter {
             push_sound_asset: vtable_ref.push_sound_asset,
             fetch_sound_asset: vtable_ref.fetch_sound_asset,
         };
-        let handle_addr = instance.handle() as usize;
-        let in_flight = Arc::clone(plugin.in_flight_handle());
         Some(Self {
-            _instance: instance,
-            handle_addr,
+            instance,
             vtable: snapshot,
-            in_flight,
         })
     }
 }
@@ -152,7 +141,7 @@ fn sync_error(err: WriteError) -> SyncError {
 
 async fn call_then_decode<T, A>(
     method: Option<crate::vtables::VtableMethodFn>,
-    instance_addr: usize,
+    instance: &Arc<LoadedInstance>,
     args: &A,
 ) -> SyncResult<T>
 where
@@ -160,7 +149,7 @@ where
     A: Serialize,
 {
     let bytes = encode_args(args).map_err(|e| SyncError::Internal(format!("encode args: {e}")))?;
-    let bytes = call_method(method, instance_addr, bytes)
+    let bytes = call_method(method, instance, bytes)
         .await
         .map_err(|err| sync_error(*err))?;
     decode_payload(&bytes).map_err(|e| SyncError::Protocol(format!("decode plugin response: {e}")))
@@ -168,11 +157,11 @@ where
 
 async fn call_for_unit<A: Serialize>(
     method: Option<crate::vtables::VtableMethodFn>,
-    instance_addr: usize,
+    instance: &Arc<LoadedInstance>,
     args: &A,
 ) -> SyncResult<()> {
     let bytes = encode_args(args).map_err(|e| SyncError::Internal(format!("encode args: {e}")))?;
-    call_method(method, instance_addr, bytes)
+    call_method(method, instance, bytes)
         .await
         .map_err(|err| sync_error(*err))?;
     Ok(())
@@ -195,47 +184,38 @@ struct FetchSoundAssetArgs<'a> {
 #[async_trait]
 impl SyncAdapter for FfiSyncAdapter {
     async fn test_connection(&self) -> SyncResult<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_for_unit(self.vtable.test_connection, self.handle_addr, &()).await
+        call_for_unit(self.vtable.test_connection, &self.instance, &()).await
     }
 
     async fn fetch_meta(&self) -> SyncResult<Option<MetaJson>> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(self.vtable.fetch_meta, self.handle_addr, &()).await
+        call_then_decode(self.vtable.fetch_meta, &self.instance, &()).await
     }
 
     async fn push_meta(&self, meta: &MetaJson) -> SyncResult<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_for_unit(self.vtable.push_meta, self.handle_addr, meta).await
+        call_for_unit(self.vtable.push_meta, &self.instance, meta).await
     }
 
     async fn fetch_new_logs(&self, since: &DeviceCursor) -> SyncResult<Vec<LogFile>> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(self.vtable.fetch_new_logs, self.handle_addr, since).await
+        call_then_decode(self.vtable.fetch_new_logs, &self.instance, since).await
     }
 
     async fn push_log(&self, log: &LogFile) -> SyncResult<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_for_unit(self.vtable.push_log, self.handle_addr, log).await
+        call_for_unit(self.vtable.push_log, &self.instance, log).await
     }
 
     async fn fetch_snapshot(&self) -> SyncResult<Option<Snapshot>> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(self.vtable.fetch_snapshot, self.handle_addr, &()).await
+        call_then_decode(self.vtable.fetch_snapshot, &self.instance, &()).await
     }
 
     async fn push_snapshot(&self, snapshot: &Snapshot) -> SyncResult<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_for_unit(self.vtable.push_snapshot, self.handle_addr, snapshot).await
+        call_for_unit(self.vtable.push_snapshot, &self.instance, snapshot).await
     }
 
     async fn delete_log(&self, name: &LogFileName) -> SyncResult<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_for_unit(self.vtable.delete_log, self.handle_addr, name).await
+        call_for_unit(self.vtable.delete_log, &self.instance, name).await
     }
 
     async fn push_sound_asset(&self, hash: &str, extension: &str, bytes: &[u8]) -> SyncResult<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         use base64::Engine as _;
         let args = PushSoundAssetArgs {
             hash,
@@ -243,15 +223,14 @@ impl SyncAdapter for FfiSyncAdapter {
             bytes_base64: base64::engine::general_purpose::STANDARD.encode(bytes),
             _phantom: std::marker::PhantomData,
         };
-        call_for_unit(self.vtable.push_sound_asset, self.handle_addr, &args).await
+        call_for_unit(self.vtable.push_sound_asset, &self.instance, &args).await
     }
 
     async fn fetch_sound_asset(&self, hash: &str, extension: &str) -> SyncResult<Option<Vec<u8>>> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         use base64::Engine as _;
         let args = FetchSoundAssetArgs { hash, extension };
         let maybe_b64: Option<String> =
-            call_then_decode(self.vtable.fetch_sound_asset, self.handle_addr, &args).await?;
+            call_then_decode(self.vtable.fetch_sound_asset, &self.instance, &args).await?;
         match maybe_b64 {
             None => Ok(None),
             Some(s) => base64::engine::general_purpose::STANDARD

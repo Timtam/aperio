@@ -14,21 +14,14 @@ use cal_core::types::{MemberRight, NewTask, Section, Task, TaskList, TaskListSha
 use serde::Serialize;
 use tracing::warn;
 
-use crate::manager::{InFlightGuard, LoadedInstance};
+use crate::manager::LoadedInstance;
 use crate::vtables::TasksVtable;
 
 use super::call::{cal_error, call_method, decode_payload, encode_args};
 
 pub struct FfiTasksAdapter {
-    _instance: Arc<LoadedInstance>,
-    handle_addr: usize,
+    instance: Arc<LoadedInstance>,
     vtable: VtableSnapshot,
-    /// In-flight counter handle shared with the
-    /// [`crate::manager::LoadedPlugin`]. Every FFI-dispatching
-    /// trait method brackets its body with an [`InFlightGuard`]
-    /// derived from this Arc so the host's unload path can
-    /// observe a deterministic "is anything in flight" gate.
-    in_flight: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 #[derive(Clone, Copy)]
@@ -132,20 +125,16 @@ impl FfiTasksAdapter {
             delete_section: vtable_ref.delete_section,
             created_task_id: vtable_ref.created_task_id,
         };
-        let handle_addr = instance.handle() as usize;
-        let in_flight = Arc::clone(plugin.in_flight_handle());
         Some(Self {
-            _instance: instance,
-            handle_addr,
+            instance,
             vtable: snapshot,
-            in_flight,
         })
     }
 }
 
 async fn call_then_decode<T, A>(
     method: Option<crate::vtables::VtableMethodFn>,
-    instance_addr: usize,
+    instance: &Arc<LoadedInstance>,
     args: &A,
 ) -> Result<T>
 where
@@ -153,7 +142,7 @@ where
     A: Serialize,
 {
     let bytes = encode_args(args).map_err(|e| Error::Internal(format!("encode args: {e}")))?;
-    let bytes = call_method(method, instance_addr, bytes)
+    let bytes = call_method(method, instance, bytes)
         .await
         .map_err(|err| cal_error(*err))?;
     decode_payload(&bytes).map_err(|e| Error::Protocol(format!("decode plugin response: {e}")))
@@ -161,11 +150,11 @@ where
 
 async fn call_for_unit<A: Serialize>(
     method: Option<crate::vtables::VtableMethodFn>,
-    instance_addr: usize,
+    instance: &Arc<LoadedInstance>,
     args: &A,
 ) -> Result<()> {
     let bytes = encode_args(args).map_err(|e| Error::Internal(format!("encode args: {e}")))?;
-    call_method(method, instance_addr, bytes)
+    call_method(method, instance, bytes)
         .await
         .map_err(|err| cal_error(*err))?;
     Ok(())
@@ -243,35 +232,29 @@ struct CreatedIdArgs<'a> {
 #[async_trait]
 impl TasksFeature for FfiTasksAdapter {
     async fn list_task_lists(&self) -> Result<Vec<TaskList>> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(self.vtable.list_task_lists, self.handle_addr, &()).await
+        call_then_decode(self.vtable.list_task_lists, &self.instance, &()).await
     }
 
     async fn get_tasks(&self, list_id: &str) -> Result<Vec<Task>> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(self.vtable.get_tasks, self.handle_addr, &list_id).await
+        call_then_decode(self.vtable.get_tasks, &self.instance, &list_id).await
     }
 
     async fn create_task(&self, list_id: &str, task: NewTask) -> Result<Task> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = CreateTaskArgs { list_id, task };
-        call_then_decode(self.vtable.create_task, self.handle_addr, &args).await
+        call_then_decode(self.vtable.create_task, &self.instance, &args).await
     }
 
     async fn update_task(&self, task: Task) -> Result<Task> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(self.vtable.update_task, self.handle_addr, &task).await
+        call_then_decode(self.vtable.update_task, &self.instance, &task).await
     }
 
     async fn delete_task(&self, task: &ItemRef) -> Result<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_for_unit(self.vtable.delete_task, self.handle_addr, task).await
+        call_for_unit(self.vtable.delete_task, &self.instance, task).await
     }
 
     async fn rename_task_list(&self, list_id: &str, new_name: &str) -> Result<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = RenameTaskListArgs { list_id, new_name };
-        call_for_unit(self.vtable.rename_task_list, self.handle_addr, &args).await
+        call_for_unit(self.vtable.rename_task_list, &self.instance, &args).await
     }
 
     fn offers_sections(&self) -> bool {
@@ -284,29 +267,25 @@ impl TasksFeature for FfiTasksAdapter {
         if self.vtable.list_sections.is_none() {
             return Ok(Vec::new());
         }
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(self.vtable.list_sections, self.handle_addr, &list_id).await
+        call_then_decode(self.vtable.list_sections, &self.instance, &list_id).await
     }
 
     async fn create_task_list(&self, name: &str, parent_id: Option<&str>) -> Result<TaskList> {
         // A null slot dispatches to Unsupported via `call_method`,
         // which matches the trait default — no special-casing needed.
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = CreateTaskListArgs { name, parent_id };
-        call_then_decode(self.vtable.create_task_list, self.handle_addr, &args).await
+        call_then_decode(self.vtable.create_task_list, &self.instance, &args).await
     }
 
     async fn delete_task_list(&self, list_id: &str) -> Result<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_for_unit(self.vtable.delete_task_list, self.handle_addr, &list_id).await
+        call_for_unit(self.vtable.delete_task_list, &self.instance, &list_id).await
     }
 
     async fn create_section(&self, list_id: &str, name: &str) -> Result<Section> {
         // A null slot dispatches to Unsupported via `call_method`,
         // matching the trait default — no special-casing needed.
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = CreateSectionArgs { list_id, name };
-        call_then_decode(self.vtable.create_section, self.handle_addr, &args).await
+        call_then_decode(self.vtable.create_section, &self.instance, &args).await
     }
 
     async fn update_section(
@@ -315,28 +294,25 @@ impl TasksFeature for FfiTasksAdapter {
         section_id: &str,
         new_name: &str,
     ) -> Result<Section> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = UpdateSectionArgs {
             list_id,
             section_id,
             new_name,
         };
-        call_then_decode(self.vtable.update_section, self.handle_addr, &args).await
+        call_then_decode(self.vtable.update_section, &self.instance, &args).await
     }
 
     async fn delete_section(&self, list_id: &str, section_id: &str) -> Result<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = DeleteSectionArgs {
             list_id,
             section_id,
         };
-        call_for_unit(self.vtable.delete_section, self.handle_addr, &args).await
+        call_for_unit(self.vtable.delete_section, &self.instance, &args).await
     }
 
     async fn created_task_id(&self, list_id: &str, key: &str) -> Result<Option<String>> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = CreatedIdArgs { list_id, key };
-        call_then_decode(self.vtable.created_task_id, self.handle_addr, &args).await
+        call_then_decode(self.vtable.created_task_id, &self.instance, &args).await
     }
 
     fn offers_changes(&self) -> bool {
@@ -351,12 +327,11 @@ impl TasksFeature for FfiTasksAdapter {
         // A null slot dispatches to Unsupported via `call_method`,
         // matching the trait default — the host then falls back to a
         // full `get_tasks`.
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = GetTasksDeltaArgs {
             list_id,
             since_token,
         };
-        call_then_decode(self.vtable.get_tasks_delta, self.handle_addr, &args).await
+        call_then_decode(self.vtable.get_tasks_delta, &self.instance, &args).await
     }
 
     async fn list_task_list_members(&self, list_id: &str) -> Result<Vec<TaskUser>> {
@@ -365,13 +340,7 @@ impl TasksFeature for FfiTasksAdapter {
         if self.vtable.list_task_list_members.is_none() {
             return Ok(Vec::new());
         }
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(
-            self.vtable.list_task_list_members,
-            self.handle_addr,
-            &list_id,
-        )
-        .await
+        call_then_decode(self.vtable.list_task_list_members, &self.instance, &list_id).await
     }
 
     fn offers_current_user(&self) -> bool {
@@ -383,29 +352,21 @@ impl TasksFeature for FfiTasksAdapter {
         if self.vtable.current_user.is_none() {
             return Ok(None);
         }
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(self.vtable.current_user, self.handle_addr, &()).await
+        call_then_decode(self.vtable.current_user, &self.instance, &()).await
     }
 
     async fn list_task_list_shares(&self, list_id: &str) -> Result<Vec<TaskListShare>> {
         if self.vtable.list_task_list_shares.is_none() {
             return Ok(Vec::new());
         }
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(
-            self.vtable.list_task_list_shares,
-            self.handle_addr,
-            &list_id,
-        )
-        .await
+        call_then_decode(self.vtable.list_task_list_shares, &self.instance, &list_id).await
     }
 
     async fn search_users(&self, query: &str) -> Result<Vec<TaskUser>> {
         if self.vtable.search_users.is_none() {
             return Ok(Vec::new());
         }
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(self.vtable.search_users, self.handle_addr, &query).await
+        call_then_decode(self.vtable.search_users, &self.instance, &query).await
     }
 
     async fn add_task_list_member(
@@ -414,22 +375,20 @@ impl TasksFeature for FfiTasksAdapter {
         member_ref: &str,
         right: Option<MemberRight>,
     ) -> Result<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = AddMemberArgs {
             list_id,
             member_ref,
             right,
         };
-        call_for_unit(self.vtable.add_task_list_member, self.handle_addr, &args).await
+        call_for_unit(self.vtable.add_task_list_member, &self.instance, &args).await
     }
 
     async fn remove_task_list_member(&self, list_id: &str, member_ref: &str) -> Result<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = MemberRefArgs {
             list_id,
             member_ref,
         };
-        call_for_unit(self.vtable.remove_task_list_member, self.handle_addr, &args).await
+        call_for_unit(self.vtable.remove_task_list_member, &self.instance, &args).await
     }
 
     async fn set_task_list_member_right(
@@ -438,7 +397,6 @@ impl TasksFeature for FfiTasksAdapter {
         member_ref: &str,
         right: MemberRight,
     ) -> Result<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = SetRightArgs {
             list_id,
             member_ref,
@@ -446,7 +404,7 @@ impl TasksFeature for FfiTasksAdapter {
         };
         call_for_unit(
             self.vtable.set_task_list_member_right,
-            self.handle_addr,
+            &self.instance,
             &args,
         )
         .await
