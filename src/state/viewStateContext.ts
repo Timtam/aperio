@@ -1,11 +1,6 @@
 import { createContext, useContext, useEffect } from 'react';
 
-import {
-  VIEWS,
-  type TimeStepMinutes,
-  type ViewId,
-  type WeekStart,
-} from './viewMath';
+import { VIEWS, type ViewId } from './viewMath';
 
 /**
  * Active-view state context + consumer hooks. Split out of
@@ -37,59 +32,6 @@ export interface ViewStateValue {
   focusedCalendarId: string | null;
   enterFocus: (calendarId: string) => void;
   exitFocus: () => void;
-  /**
-   * First day of the displayed week (0 = Sunday … 6 = Saturday), a synced
-   * user preference (`view.weekStart`, DESIGN.md §5.2). Defaults to Monday.
-   * A week carries the number of the ISO week most of its days fall in
-   * (`cal_core::calendar_week`).
-   */
-  weekStartsOn: WeekStart;
-  setWeekStartsOn: (d: WeekStart) => void;
-  /**
-   * When on, every view opens on TODAY at each app launch instead of
-   * restoring the last-opened day. A synced user preference
-   * (`view.startOnToday`); defaults to off (restore last day). Only the
-   * launch seed is affected — navigating away during the session works
-   * normally.
-   */
-  startOnToday: boolean;
-  setStartOnToday: (v: boolean) => void;
-  /**
-   * Show cancelled events (RFC 5545 STATUS:CANCELLED / EWS IsCancelled /
-   * Graph isCancelled) in the calendar, or hide them. A synced user preference
-   * (`view.showCancelledEvents`); defaults to ON (show, for Outlook
-   * consistency). Reminders for cancelled events are ALWAYS suppressed
-   * core-side, independent of this toggle.
-   */
-  showCancelledEvents: boolean;
-  setShowCancelledEvents: (v: boolean) => void;
-  /** {@link showCancelledEvents} as the host has it stored: it leaves the
-   *  cancelled ones out by that, so the events are read again as it changes. */
-  storedShowCancelledEvents: boolean;
-  /**
-   * Show and announce calendar weeks: the number in the week and month views
-   * and in the toolbar date, and the spoken week when the active day moves
-   * into another week. A synced user preference (`view.weekNumbers`);
-   * defaults to ON. Seen and spoken switch together; the K key says the week
-   * on request either way.
-   */
-  weekNumbers: boolean;
-  setWeekNumbers: (v: boolean) => void;
-  /**
-   * Offer HIDDEN (deselected) but writable calendars / task lists as assignment
-   * targets in the editors + move/copy pickers. Synced user preferences
-   * (`pickers.showHiddenCalendarTargets` / `pickers.showHiddenTaskListTargets`);
-   * both default ON. Off = only currently-visible containers are pickable (an
-   * item's own container is always kept, and read-only ones are never offered).
-   */
-  /** Minutes one press of a time field's spinner moves. Synced, because it
-   *  describes how the user likes to enter times, not this screen. */
-  timeStepMinutes: TimeStepMinutes;
-  setTimeStepMinutes: (minutes: TimeStepMinutes) => void;
-  showHiddenCalendarTargets: boolean;
-  setShowHiddenCalendarTargets: (v: boolean) => void;
-  showHiddenTaskListTargets: boolean;
-  setShowHiddenTaskListTargets: (v: boolean) => void;
 }
 
 export const ViewStateContext = createContext<ViewStateValue | null>(null);

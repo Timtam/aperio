@@ -3,11 +3,18 @@
 //! This device has neither users nor sharing: for a list of its own the reads
 //! answer nothing, so the frontends show nothing, and a change is an error.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use cal_core::{MemberRight, TaskListShare, TaskUser, TasksFeature};
+use futures::future::join_all;
 use host_core::cache::{own_address, own_person, Lookup};
+use host_core::calendar_settings::{
+    each_once, used_address_write, used_addresses, CalendarSettings,
+};
 use host_core::registry::LOCAL_ID;
+use plugin_core::FALLBACK_LANG;
+use serde::Serialize;
 
 use crate::call::host_calls;
 use crate::{Host, HostError, HostResult};
@@ -17,10 +24,14 @@ host_calls! { PeopleCalls, host;
     /// you were invited or invite yourself; `null` where it has none.
     Lookup calendar_current_user_email(calendar_id: String) -> Option<String> =
         Ok::<_, HostError>(host.own_address(&calendar_id, Lookup::Asks).await);
-    /// The same as a suggestion where answers should go: an account that is held
-    /// is asked only where nothing is known yet.
-    Lookup own_address_suggestion(calendar_id: String) -> Option<String> =
-        Ok::<_, HostError>(host.own_address(&calendar_id, Lookup::WaitsUnlessUnknown).await);
+
+    /// Where answers to a meeting of this calendar go.
+    Lookup reply_address(calendar_id: String) -> ReplyAddress = host.reply_address(&calendar_id).await;
+    /// The addresses to choose from: those of your accounts first, then those you used
+    /// before, each once.
+    Lookup known_reply_addresses() -> Vec<String> = host.known_reply_addresses().await;
+    /// Answers go to this address now: it is offered first the next time.
+    Short used_reply_address(address: String) -> () = host.used_reply_address(&address);
 
     /// The people a task of this list can be given to.
     Lookup task_list_members(list_id: String) -> Vec<TaskUser> = host.members(&list_id).await;
@@ -46,7 +57,51 @@ host_calls! { PeopleCalls, host;
             .await;
 }
 
+/// Where answers to a meeting go.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct ReplyAddress {
+    /// The one to start with: that of the calendar, or your own; empty for none.
+    pub first: String,
+    /// Your own at the account of the calendar, where it has one.
+    pub own: Option<String>,
+}
+
 impl Host {
+    async fn reply_address(&self, calendar_id: &str) -> HostResult<ReplyAddress> {
+        let set = CalendarSettings::read(&self.stored()?, calendar_id).reply_to;
+        let own = self.own_address(calendar_id, Lookup::Asks).await;
+        let own = own
+            .map(|it| it.trim().to_owned())
+            .filter(|it| !it.is_empty());
+        Ok(ReplyAddress {
+            first: set.or_else(|| own.clone()).unwrap_or_default(),
+            own,
+        })
+    }
+
+    async fn known_reply_addresses(&self) -> HostResult<Vec<String>> {
+        let rows = self
+            .reads()
+            .calendars(&self.plugin_manager, FALLBACK_LANG)
+            .await?;
+        // One calendar of each account answers for its address.
+        let mut accounts = HashSet::new();
+        let one_each = rows.iter().filter(|row| accounts.insert(&row.account_id));
+        let asked = one_each.map(|row| self.own_address(&row.inner.id, Lookup::WaitsUnlessUnknown));
+        let own = join_all(asked).await;
+        let used = used_addresses(&self.stored()?);
+        let known = own.iter().flatten().chain(&used);
+        Ok(each_once(known.map(String::as_str)))
+    }
+
+    fn used_reply_address(&self, address: &str) -> HostResult<()> {
+        match used_address_write(&self.stored()?, address) {
+            Some((key, text)) => self.set_pref(key, Some(text)),
+            None => Ok(()),
+        }
+    }
+
     async fn own_address(&self, calendar_id: &str, lookup: Lookup) -> Option<String> {
         let adapter = self.route(calendar_id).ok().flatten()?;
         let account = self.registry.account_for_calendar(calendar_id)?;

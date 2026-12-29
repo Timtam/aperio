@@ -2,8 +2,9 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Calendar, CalendarEvent } from '../../api/types';
-import { anEvent } from '../../testing/pendingChanges';
+import { anEvent } from '../../testing/items';
 import { asks, removed } from '../../testing/removals';
+import { storedSettings } from '../../testing/settings';
 
 /** An event deleted in a view, or dragged while its provider cannot be reached: the view
  *  says what became of it. */
@@ -12,8 +13,6 @@ const h = vi.hoisted(() => ({
   viewState: {
     anchor: new Date(2026, 11, 24),
     pageTurn: 0,
-    weekStartsOn: 1,
-    weekNumbers: true,
     setAnchor: () => {},
     goPrev: () => {},
     goNext: () => {},
@@ -22,10 +21,6 @@ const h = vi.hoisted(() => ({
   store: {
     calendars: [] as unknown[],
     colorLabels: [],
-    sectionColorById: new Map(),
-    sectionsByList: {},
-    loadSections: () => {},
-    needSections: () => {},
     taskLists: [],
     selectedCalendarIds: new Set<string>(),
   },
@@ -38,7 +33,6 @@ const h = vi.hoisted(() => ({
     invalidateData: vi.fn(),
     dataVersion: 0,
   },
-  dayViewMode: 'list',
   /** What the core answers to a deletion, one after the other. */
   steps: [] as unknown[],
   announce: vi.fn(),
@@ -58,15 +52,7 @@ vi.mock('../../state/useTasks', () => {
   const tasks = { tasks: [], taskListById: new Map() };
   return { useTasks: () => tasks };
 });
-vi.mock('../../state/taskCascadeContext', () => ({
-  useTaskCascadeEnabled: () => ({
-    visualEffortSizing: false,
-    priorityScale: 'three',
-    dayViewMode: h.dayViewMode,
-    dayStartMin: 0,
-    dayEndMin: 1440,
-  }),
-}));
+
 vi.mock('../../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));
 vi.mock('../../state/useTaskListShowCompleted', () => ({
   useTaskListShowCompleted: () => ({ shouldShow: () => false }),
@@ -97,13 +83,14 @@ const VIEWS = {
 };
 const SAVED = 'Wartet.';
 
+beforeEach(() => storedSettings({ dayViewMode: 'list', dayStartMin: 0, dayEndMin: 1440 }));
+
 beforeEach(() => {
   document.body.innerHTML = '';
   Element.prototype.scrollIntoView = () => {};
   h.store.calendars = [CALENDAR];
   h.events.events = [EVENT];
   h.events.calendarById = new Map([[CALENDAR.id, CALENDAR]]);
-  h.dayViewMode = 'list';
   h.announce.mockReset();
   h.dialogs.invalidateData.mockReset();
   h.invoke.mockReset().mockImplementation((command: string, args?: Record<string, unknown>) => {
@@ -178,7 +165,7 @@ describe('an event dragged while its provider cannot be reached', () => {
   });
 
   it('is said in the day view', async () => {
-    h.dayViewMode = 'grid';
+    await storedSettings({ dayViewMode: 'grid', dayStartMin: 0, dayEndMin: 1440 });
     const container = await show('day');
     // Without a layout every point of the grid is its first minute.
     const said = await dropOn(container.querySelector('.day-list'));

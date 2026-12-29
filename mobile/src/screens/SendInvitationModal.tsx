@@ -88,7 +88,7 @@ export default function SendInvitationModal({
     [i18n.language],
   );
   const styles = useThemedStyles(makeStyles);
-  const { initial, known, rememberUsed } = useReplyAddress(event.calendar_id);
+  const { address: offered, known, rememberUsed } = useReplyAddress(event.calendar_id);
   const [replyTo, setReplyTo] = useState('');
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -147,8 +147,8 @@ export default function SendInvitationModal({
   useCancelHeader(header, 'mobile.cancel', { writing: busy });
 
   useEffect(() => {
-    if (initial != null && !touched) setReplyTo(initial);
-  }, [initial, touched]);
+    if (offered != null && !touched) setReplyTo(offered.first);
+  }, [offered, touched]);
 
   // Who gets a mail of their own: the guests of single changed occurrences,
   // and guests taken off one, named before anything is sent. The plan reads

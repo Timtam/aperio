@@ -6,7 +6,7 @@ import { useAnnouncer } from '../a11y/announcerContext';
 import { updateTask } from '../api/client';
 import type { Task, TaskPriority } from '../api/types';
 import { useDialogState } from './dialogStateContext';
-import { useTaskCascadeEnabled } from './taskCascadeContext';
+import { useSettings } from './useSettings';
 
 /**
  * Set a task's priority.
@@ -33,7 +33,7 @@ export function useTaskPriorityAction(): (
   const { t } = useTranslation();
   const announce = useAnnouncer();
   const { invalidateData } = useDialogState();
-  const { priorityScale } = useTaskCascadeEnabled();
+  const { priorityScale } = useSettings();
 
   return useCallback(
     async (task: Task, next: TaskPriority): Promise<void> => {

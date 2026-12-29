@@ -4,11 +4,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as BackgroundTask from 'expo-background-task';
 import * as TaskManager from 'expo-task-manager';
 
-import { hostCall } from '@aperio/shared';
+import { freshSettings, hostCall, readSettings } from '@aperio/shared';
 
 import CalFfi from '../../modules/cal-ffi';
 
-import { applyLanguageChoice, readLanguageChoice } from '../settings/language';
+import { speakChosenLanguage } from '../settings/language';
 import {
   refreshExternalCacheInBackground,
   syncNow,
@@ -68,11 +68,11 @@ async function backgroundRound(): Promise<BackgroundTask.BackgroundTaskResult> {
     void logLine('info', 'background round: started');
     // In the language the user chose, before anything below words a
     // notification, the widget or a Live Activity. Only the app's screens
-    // applied the stored choice (`useStoredLanguage`), and a round in a
+    // applied the stored choice (`useChosenLanguage`), and a round in a
     // background launch runs without them: iOS starts React Native without a
     // window there (modules/background-launch), Android's headless runs never
     // had one. i18n would otherwise be the device's language.
-    await readLanguageChoice().then(applyLanguageChoice).catch(() => undefined);
+    await freshSettings().then(speakChosenLanguage).catch(() => undefined);
     // What is over is ended FIRST, from the last plan and without the
     // network: the providers below can take the whole of iOS's thirty
     // seconds, and an activity left on the lock screen until the app is next
@@ -240,8 +240,8 @@ async function sayWhatCameLate(drain: Promise<unknown>): Promise<void> {
 /** The refresh interval, at least what WorkManager takes (iOS ignores finer values
  *  anyway); that floor too where it cannot be read. */
 async function backgroundIntervalMinutes(): Promise<number> {
-  const minutes = await syncStatus().then(
-    (status) => status.interval_minutes,
+  const minutes = await readSettings().then(
+    (settings) => settings.refreshMinutes,
     () => MIN_BACKGROUND_INTERVAL_MINUTES,
   );
   return Math.max(MIN_BACKGROUND_INTERVAL_MINUTES, minutes);

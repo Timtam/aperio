@@ -7,7 +7,6 @@ import {
   readErrorMessage,
   resolveEventColor,
   resolveTaskColor,
-  sectionColorMap,
   sendsByFile,
   writeErrorMessage,
   taskDeleted,
@@ -43,8 +42,6 @@ import type {
   ColorLabel,
   DayGridItem,
   GridSlot,
-  PriorityScale,
-  Section,
   Task,
   TaskList,
 } from '@aperio/shared';
@@ -74,10 +71,11 @@ import {
   MINUTES_PER_DAY,
   parseDayKey,
   parseDefaultDate,
+  readHiddenCalendars,
+  sameIds,
   pendingSuffix,
   prioritySuffix,
   recurringSeriesTaskId,
-  sortSections,
   statusI18nKey,
   statusMarker,
   subtaskParentSuffix,
@@ -93,7 +91,6 @@ import {
 } from '../api/calendar';
 import {
   deleteTask as apiDeleteTask,
-  getSections,
   getTasks,
   listTaskLists,
 } from '../api/client';
@@ -106,17 +103,12 @@ import { ActionsMenu, type MenuAction } from './ActionsMenu';
 import { JUMP_GIVE_UP_MS, jumpRowKey, jumpStep } from './jumpFocus';
 import { skipNextPeriodAnnounce } from './periodAnnounce';
 import { sayAfterFocusMoveEverywhere } from '../a11y/said';
-import type { WeekStart } from '../settings/weekStart';
 import { GroupSuggestionNotice } from './GroupSuggestionNotice';
 import { PendingGlyph } from './PendingGlyph';
 import { useCacheReload } from '../state/cacheObserver';
 import { useDayLogSummaries } from '../state/useDayLogSummaries';
 import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
-import {
-  getHiddenCalendars,
-  sameCalendars,
-  useCalendarVisibility,
-} from '../state/calendarVisibility';
+import { useHiddenCalendars } from '../state/visibility';
 import { useCurrentUserByList } from '../state/currentUser';
 import { confirmDeleteTask } from '../state/taskDeleteScope';
 import { usePullRefresh } from '../state/usePullRefresh';
@@ -124,17 +116,18 @@ import { editEventWithScope } from '../state/eventEditScope';
 import { useAfterWrite } from '../state/afterWrite';
 import { askAndDeleteEvent } from '../state/eventRemoval';
 import { useDuplicateEvent } from '../state/useDuplicateEvent';
-import { priorityScaleFor, readTaskBehaviour } from '../state/taskBehaviour';
 import { checkOff } from '../state/taskToggle';
 import { useTaskListShowCompleted } from '../state/useTaskListShowCompleted';
 import { DayLogDialog } from './DayLogDialog';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { chrome } from '../theme/uiScale';
+import { useSectionColors } from '../state/useSections';
+import { useSettings } from '../state/useSettings';
 
 // The shared, screen-reader-first calendar day list — the rendering + data
 // engine behind both the Week and Month views (and any future day-range view).
 // Given the visible `days` and the `range` covering them, it loads everything
-// (calendars + palette + the core's calendar window + lists + tasks + sections)
+// (calendars + palette + the core's calendar window + lists + tasks)
 // and renders one accessible section per day: a header announcing the day's
 // item count, then that day's all-day events, its timed events + timed tasks
 // merged chronologically (mergeDayItems), then its untimed tasks. Behaviour
@@ -172,7 +165,7 @@ const FONT_SCALE = PixelRatio.getFontScale();
 
 /** Canvas pixels per hour → the canvas is HOUR_PX × (visible hours) tall. With
  *  the default full-day window the column is HOUR_PX*24; a narrower visible
- *  window (the synced `calendar.dayStartMin`/`dayEndMin` pref) shortens it
+ *  window (`dayStartMin`/`dayEndMin` of the settings) shortens it
  *  proportionally so the grid spans only [dayStartMin, dayEndMin]. The mobile
  *  twin of the desktop `--hour-px` × `--day-hours` height. */
 const HOUR_PX = Math.round(48 * FONT_SCALE);
@@ -198,7 +191,6 @@ const RELOAD_DEBOUNCE_MS = 300;
 // count screen readers announce). Successful reads always replace the slice, so
 // genuine deletions still propagate.
 const perListTasksCache = new Map<string, Task[]>();
-const perListSectionsCache = new Map<string, Section[]>();
 let lastKnownColorLabels: ColorLabel[] = [];
 let lastKnownTaskLists: TaskList[] = [];
 
@@ -220,7 +212,6 @@ interface WindowSnapshot {
   taskLists: TaskList[];
   view: CalendarView;
   tasks: Task[];
-  sections: Section[];
 }
 const WINDOW_SNAPSHOT_MAX_ENTRIES = 32;
 const windowSnapshotCache = new Map<string, WindowSnapshot>();
@@ -235,6 +226,14 @@ function retainWindowSnapshot(key: string, snap: WindowSnapshot): void {
   }
 }
 
+/** Two that look alike were answered for: they are asked about on no other of their days,
+ *  not even until that is read anew. */
+function forgetLookAlikes(): void {
+  for (const snap of windowSnapshotCache.values()) {
+    snap.view = { ...snap.view, lookAlikes: EMPTY_VIEW.lookAlikes };
+  }
+}
+
 /**
  * What was read last of `range`: of this very window, or of the newest wider
  * one that holds it whole — the week a day lies in, the month a week does. A
@@ -246,14 +245,14 @@ function lastRead(
   hidden: ReadonlySet<string>,
 ): WindowSnapshot | null {
   const exact = windowSnapshotCache.get(rangeKey(range));
-  if (exact && sameCalendars(exact.hidden, hidden)) return exact;
+  if (exact && sameIds(hidden, exact.hidden) === hidden) return exact;
   const covering = [...windowSnapshotCache.values()]
     .reverse()
     .find(
       (snap) =>
         snap.start <= range.start &&
         snap.end >= range.end &&
-        sameCalendars(snap.hidden, hidden),
+        sameIds(hidden, snap.hidden) === hidden,
     );
   return covering ?? null;
 }
@@ -394,7 +393,7 @@ export interface CalendarDayListProps {
    * week then says the week with the day, as on the desktop. Unset, a jump
    * says the day alone.
    */
-  jumpWeekStart?: WeekStart;
+  jumpWeekStart?: number;
   /**
    * Days whose header names their calendar week, by `YYYY-MM-DD` key: seen as
    * "KW 45" beside the date, spoken as "Kalenderwoche 45" between the date and
@@ -420,7 +419,7 @@ export function CalendarDayList({
 }: CalendarDayListProps) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const { hidden: hiddenCalendars } = useCalendarVisibility();
+  const hiddenCalendars = useHiddenCalendars();
 
   // Seed the mount from the window's last loaded snapshot (see
   // windowSnapshotCache): a view switch re-mounts this component, and without
@@ -440,7 +439,6 @@ export function CalendarDayList({
   const [taskLists, setTaskLists] = useState<TaskList[]>(() => seed?.taskLists ?? []);
   const [view, setView] = useState<CalendarView>(() => seed?.view ?? EMPTY_VIEW);
   const [tasks, setTasks] = useState<Task[]>(() => seed?.tasks ?? []);
-  const [sections, setSections] = useState<Section[]>(() => seed?.sections ?? []);
   const [loading, setLoading] = useState(seed == null);
   // A page step onto a window whose events nothing on hand covers: the days
   // show no events because they are not read yet, not because there are none.
@@ -457,32 +455,16 @@ export function CalendarDayList({
   // instead of flashing the text for a frame or two.
   const showLoading = useDeferredLoading(loading);
   const showEventsPending = useDeferredLoading(eventsPending, PENDING_CUE_MS);
-  // The synced "show effort as tile size" pref (default on). Hydrated on mount
-  // and re-read on focus so a Settings toggle / peer sync reflects without a
-  // restart. Purely visual — the SR effort suffix is always appended below.
-  const [effortSizing, setEffortSizing] = useState(true);
-  const [priorityScale, setPriorityScale] = useState<PriorityScale>('three');
-  // The synced visible day-window of the hour-grid (`calendar.dayStartMin` /
-  // `dayEndMin`, minutes from midnight; default 0/1440 = the full day). The
-  // single-day grid spans only [dayStartMin, dayEndMin]: the canvas height +
-  // ruler shrink to the window and timed items are positioned window-relative
-  // (see computeSlots). Read alongside the effort pref so one
-  // focus-refresh covers both; default 0/1440 reproduces today's full-day grid
-  // exactly. Window applies to the GRID only — the compact list ignores it.
-  const [dayStartMin, setDayStartMin] = useState(0);
-  const [dayEndMin, setDayEndMin] = useState(MINUTES_PER_DAY);
-  useEffect(() => {
-    const read = () =>
-      void readTaskBehaviour().then((b) => {
-        setEffortSizing(b.visualEffortSizing);
-        setPriorityScale(priorityScaleFor(b.twoLevelPriority));
-        setDayStartMin(b.dayStartMin);
-        setDayEndMin(b.dayEndMin);
-      });
-    read();
-    const unsubscribe = navigation.addListener('focus', read);
-    return unsubscribe;
-  }, [navigation]);
+  // The hour grid spans only the hours that are shown: the canvas height + ruler
+  // shrink to them and timed items are placed relative to them (see
+  // computeSlots). The compact list ignores them. The size by effort is for the
+  // eye alone; its spoken suffix is always there.
+  const {
+    visualEffortSizing: effortSizing,
+    priorityScale,
+    dayStartMin,
+    dayEndMin,
+  } = useSettings();
 
   const tr = useCallback(
     (key: string, vars?: Record<string, unknown>): string => t(key, vars) as string,
@@ -526,10 +508,7 @@ export function CalendarDayList({
     () => new Map(taskLists.map((l) => [l.id, l])),
     [taskLists],
   );
-  const sectionColorById = useMemo(
-    () => sectionColorMap(sections, labelsById),
-    [sections, labelsById],
-  );
+  const sectionColorById = useSectionColors(tasks, labelsById);
   const readOnlyIds = useMemo(
     () => new Set(calendars.filter((c) => c.read_only).map((c) => c.id)),
     [calendars],
@@ -638,8 +617,8 @@ export function CalendarDayList({
   // or above the tasks, and politely queued. Not the whole-list "loading"
   // branch: it would swap the accessibility tree out on every cold page step,
   // exactly the VoiceOver churn the reload debounce exists to avoid. Tasks
-  // and sections stay: a list's tasks are read whole, whatever the window. So
-  // do the catalogs (calendars, labels, lists). A load still under way for
+  // stay: a list's tasks are read whole, whatever the window. So do the
+  // catalogs (calendars, labels, lists). A load still under way for
   // the old window is dropped (`reqToken`): its rows would land under the new
   // days.
   const windowKey = rangeKey(range);
@@ -660,10 +639,7 @@ export function CalendarDayList({
     reqToken.current += 1;
     const snap = lastRead(range, hiddenCalendars);
     setView(snap?.view ?? EMPTY_VIEW);
-    if (snap) {
-      setTasks(snap.tasks);
-      setSections(snap.sections);
-    }
+    if (snap) setTasks(snap.tasks);
     setEventsPending(snap == null);
     // `windowKey` says which window `range` is; hiding a calendar reads the
     // days anew (the effect below).
@@ -766,7 +742,7 @@ export function CalendarDayList({
         lastKnownColorLabels = labels;
         lastKnownTaskLists = lists;
       }
-      const hidden = await getHiddenCalendars();
+      const hidden = await readHiddenCalendars();
       // Per-list retention: a list whose read FAILS keeps its last successful
       // batch, so one hiccuping backend can't shrink the day. A successful
       // read replaces the list's slice verbatim, so genuine deletions still
@@ -774,7 +750,7 @@ export function CalendarDayList({
       // superseded run's slow response landing after a newer run's write would
       // put pre-mutation data back into the cache.
       const isCurrent = () => reqToken.current === token;
-      const [shown, perList, perListSections] = await Promise.all([
+      const [shown, perList] = await Promise.all([
         calendarWindow({
           calendar_ids: cals.filter((c) => !hidden.has(c.id)).map((c) => c.id),
           start: range.start.toISOString(),
@@ -799,25 +775,6 @@ export function CalendarDayList({
             ),
           ),
         ),
-        Promise.all(
-          lists.map((l) =>
-            getSections(l.id).then(
-              (batch) => {
-                // This screen reads the API directly rather than through the
-                // task store, so the store's sort does not reach it — see
-                // `sortSections`. Sorted on the way INTO the cache so a cache
-                // hit and a fresh fetch read the same.
-                const sorted = sortSections(batch);
-                if (isCurrent()) perListSectionsCache.set(l.id, sorted);
-                return sorted;
-              },
-              (err) => {
-                console.warn('getSections failed for list', l.id, err);
-                return perListSectionsCache.get(l.id) ?? ([] as Section[]);
-              },
-            ),
-          ),
-        ),
       ]);
       // A newer load superseded this one — drop these stale results.
       if (reqToken.current !== token) return;
@@ -825,10 +782,8 @@ export function CalendarDayList({
       setColorLabels(labels);
       setTaskLists(lists);
       const flatTasks = perList.flat();
-      const flatSections = perListSections.flat();
       setView(shown);
       setTasks(flatTasks);
-      setSections(flatSections);
       setEventsPending(false);
       hasLoadedRef.current = true;
       // Remember the loaded window so the NEXT mount of this window (a view
@@ -843,7 +798,6 @@ export function CalendarDayList({
         taskLists: lists,
         view: shown,
         tasks: flatTasks,
-        sections: flatSections,
       });
     } catch (err) {
       if (reqToken.current !== token) return;
@@ -2141,10 +2095,12 @@ export function CalendarDayList({
               multi-day views would ask about a day the user is not reading. */}
           {dayLayout != null && buckets.length === 1 && (
             <GroupSuggestionNotice
-              events={rowsOn(view, buckets[0].key).map((row) => row.event)}
-              groups={view.groups}
+              pair={view.lookAlikes.get(buckets[0].key)}
               calendars={calendars}
-              onChanged={() => void load()}
+              onChanged={() => {
+                forgetLookAlikes();
+                void load();
+              }}
             />
           )}
           {buckets.map((b) => {

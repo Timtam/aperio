@@ -43,14 +43,6 @@
 import { coreRule } from './core';
 import type { ApplySignatureInput, SignatureTextInput } from './types';
 
-export interface Signature {
-  id: string;
-  /** What the user calls it — "Sprechstunde", "Vorlesung". Never sent. */
-  name: string;
-  /** The text itself, sent verbatim. */
-  body: string;
-}
-
 /** What the description's signature block says, or `null` when it has none. */
 export function signatureIn(description: string): string | null {
   const input: SignatureTextInput = { description };
@@ -72,60 +64,4 @@ export function applySignature(description: string, body: string): string {
   // it reads as an empty text.
   const input: ApplySignatureInput = { description: description ?? '', body };
   return coreRule('apply_signature', input);
-}
-
-/** The stored list; anything unreadable in it is left out, never a crash. */
-export function parseSignatures(raw: string | null): Signature[] {
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (s): s is Signature =>
-        typeof s === 'object' &&
-        s !== null &&
-        typeof (s as Signature).id === 'string' &&
-        typeof (s as Signature).name === 'string' &&
-        typeof (s as Signature).body === 'string',
-    );
-  } catch {
-    return [];
-  }
-}
-
-/** The list with `edited` in the place of the one it is an edit of, or at its
- *  end where another device deleted that one meanwhile: what somebody just
- *  typed is never dropped. */
-export function withEditedSignature(stored: Signature[], edited: Signature): Signature[] {
-  return stored.some((s) => s.id === edited.id)
-    ? stored.map((s) => (s.id === edited.id ? edited : s))
-    : [...stored, edited];
-}
-
-/** Changes the list as it is stored, one change after the other, and answers
- *  the list it wrote. */
-export type SignatureWriter = (
-  change: (stored: Signature[]) => Signature[],
-) => Promise<Signature[]>;
-
-/**
- * The list is one stored value, so a change writes all of it. It starts from
- * what is stored, read for this change: a list the screen could not read would
- * otherwise replace every signature there is. A read that fails fails the
- * change, and nothing is written.
- */
-export function signatureWriter(
-  read: () => Promise<string | null>,
-  write: (raw: string) => Promise<void>,
-): SignatureWriter {
-  let last: Promise<unknown> = Promise.resolve();
-  return (change) => {
-    const written = last.then(async () => {
-      const next = change(parseSignatures(await read()));
-      await write(JSON.stringify(next));
-      return next;
-    });
-    last = written.catch(() => undefined);
-    return written;
-  };
 }

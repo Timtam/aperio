@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
+import { stored } from '../testing/settingsHost';
 
 /**
  * Who sends a meeting's invitations (DESIGN-invitation-file.md, E1, E5, E6):
@@ -13,8 +14,7 @@ import type { Calendar, CalendarEvent } from '../api/types';
  * with guests, the way stays, and a sentence says which it is.
  */
 
-const { invokeMock, prefs, said, slot } = vi.hoisted(() => {
-  const prefs: Record<string, string> = {};
+const { invokeMock, said, slot } = vi.hoisted(() => {
   const said: string[] = [];
   /** What becomes of the slot a detached occurrence leaves; `null`: it is gone. */
   const slot = { left: null as string | null };
@@ -40,17 +40,9 @@ const { invokeMock, prefs, said, slot } = vi.hoisted(() => {
     if (command === 'search') {
       return Promise.resolve({ events: [], tasks: [] });
     }
-    if (command === 'get_user_pref') {
-      return Promise.resolve(prefs[(payload as { key: string }).key] ?? null);
-    }
-    if (command === 'set_user_pref') {
-      const { key, value } = payload as { key: string; value: string };
-      prefs[key] = value;
-      return Promise.resolve();
-    }
     return Promise.resolve([]);
   });
-  return { invokeMock, prefs, said, slot };
+  return { invokeMock, said, slot };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -103,23 +95,17 @@ const STORE = {
   colorLabels: [],
   selectedCalendarIds: new Set(['cal-ex', 'cal-icloud']),
 };
-const VIEW_STATE = { showHiddenCalendarTargets: false, anchor: new Date() };
 const openSendInvitation = vi.fn();
 const DIALOG_STATE = {
   openEventGroupCarry: () => {},
   openSendInvitation,
   invalidateData: () => {},
 };
-const REMINDERS = { getDefaultsFor: () => [] };
 
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
-vi.mock('../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => DIALOG_STATE }));
 vi.mock('../a11y/announcerContext', () => ({
   useAnnouncer: () => (text: string) => said.push(text),
-}));
-vi.mock('../state/useCalendarDefaultReminders', () => ({
-  useCalendarDefaultReminders: () => REMINDERS,
 }));
 
 afterEach(() => {
@@ -127,7 +113,6 @@ afterEach(() => {
   invokeMock.mockClear();
   openSendInvitation.mockClear();
   said.length = 0;
-  for (const key of Object.keys(prefs)) delete prefs[key];
 });
 
 /** The editor on a saved meeting. */
@@ -191,7 +176,7 @@ describe('EventDialog → who sends the invitations', () => {
     expect(sent.invites_by_file).toBe(true);
     expect(sent.send_invitations).toBe(false);
     expect(sent.attendees).toEqual(['ana@example.org']);
-    await waitFor(() => expect(prefs['calendar.cal-ex.invitationWay']).toBe('file'));
+    await waitFor(() => expect(stored.calendars['cal-ex']?.invitation_way).toBe('file'));
     // Then: "Send the invitation now?" (E11), for the meeting as saved.
     await waitFor(() => expect(openSendInvitation).toHaveBeenCalledTimes(1));
     const [{ event: offered, offer }] = openSendInvitation.mock.calls[0] as [
@@ -215,7 +200,7 @@ describe('EventDialog → who sends the invitations', () => {
   });
 
   it('opens a new meeting with the way last chosen in its calendar (E6)', async () => {
-    prefs['calendar.cal-ex.invitationWay'] = 'file';
+    stored.calendars['cal-ex'] = { invitation_way: 'file' };
     const byFile = await openNew();
     await waitFor(() => expect((byFile as HTMLInputElement).checked).toBe(true));
   });
@@ -353,7 +338,7 @@ describe('EventDialog → who sends the invitations', () => {
     await waitFor(() =>
       expect(invokeMock.mock.calls.some((call) => call[0] === 'update_event')).toBe(true),
     );
-    expect(prefs['calendar.cal-ex.invitationWay']).toBeUndefined();
+    expect(stored.calendars).toEqual({});
   });
 
   it('offers a cancellation to a removed guest, then the update to the others', async () => {

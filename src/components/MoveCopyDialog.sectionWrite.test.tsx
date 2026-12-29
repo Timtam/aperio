@@ -6,6 +6,7 @@ import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 import type { Task, TaskList } from '../api/types';
 import { CalendarStoreProvider } from '../state/CalendarStore';
 import { Facts, coreError } from '../testing/coreErrors';
+import { stored } from '../testing/settingsHost';
 
 /**
  * Move/Copy's "new section" against the real store (decision 277): a section
@@ -45,9 +46,6 @@ const LIST: TaskList = {
 } as unknown as TaskList;
 
 const announce = vi.fn();
-vi.mock('../state/viewStateContext', () => ({
-  useViewState: () => ({ showHiddenCalendarTargets: false, showHiddenTaskListTargets: false }),
-}));
 vi.mock('../state/useTasks', () => ({ useTasks: () => ({ tasks: [] }) }));
 vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({ invalidateData: () => {} }),
@@ -58,6 +56,11 @@ const BUSY = coreError(Facts.busy());
 const SAID_BUSY =
   'Der Anbieter ist gerade ausgelastet. Es wurde nichts geändert. Versuche es später noch einmal.';
 const EINKAUF = { id: 's1', list_id: 'L1', name: 'Einkauf', position: 0, color_label: null };
+/** The section is made, and its list has it. */
+const made = () => {
+  stored.sections = { L1: [EINKAUF] };
+  return Promise.resolve(EINKAUF);
+};
 const TASK = {
   id: 't1',
   list_id: 'L1',
@@ -99,9 +102,8 @@ function create(name: string) {
 
 describe('MoveCopyDialog → a new section where none could be read', () => {
   it('offers and selects it, and says why the rest is missing', async () => {
-    answers.read_sections = [() => Promise.reject(BUSY)];
-    answers.create_section = [() => Promise.resolve(EINKAUF)];
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    stored.unread = { L1: BUSY };
+    answers.create_section = [made];
     const picker = await open();
     await waitFor(() =>
       expect(picker).toHaveAccessibleDescription(
@@ -112,12 +114,10 @@ describe('MoveCopyDialog → a new section where none could be read', () => {
     create('Einkauf');
     await waitFor(() => expect(picker.value).toBe('s1'));
     expect(picker.selectedOptions[0]?.textContent).toBe('Einkauf');
-    warn.mockRestore();
   });
 
   it('takes a failed try away once the next one lands', async () => {
-    answers.read_sections = [() => Promise.resolve([]), () => Promise.resolve([EINKAUF])];
-    answers.create_section = [() => Promise.reject(BUSY), () => Promise.resolve(EINKAUF)];
+    answers.create_section = [() => Promise.reject(BUSY), made];
     const picker = await open();
     create('Einkauf');
     expect((await screen.findByRole('alert')).textContent).toBe(SAID_BUSY);
@@ -134,7 +134,7 @@ describe('MoveCopyDialog → another section of the same list', () => {
   const moved = () => invokeMock.mock.calls.filter(([command]) => command === 'move_family');
 
   it('starts at the section the task is in, and leaves it there', async () => {
-    answers.read_sections = [() => Promise.resolve([EINKAUF, GARTEN])];
+    stored.sections = { L1: [EINKAUF, GARTEN] };
     const onClose = vi.fn();
     const picker = await open(there, onClose);
     await waitFor(() => expect(picker).toHaveValue('s1'));
@@ -147,7 +147,7 @@ describe('MoveCopyDialog → another section of the same list', () => {
     ['s2', 's2'],
     ['', null],
   ])('files the task and what is below it into %j', async (picked, section) => {
-    answers.read_sections = [() => Promise.resolve([EINKAUF, GARTEN])];
+    stored.sections = { L1: [EINKAUF, GARTEN] };
     answers.move_family = [
       () =>
         Promise.resolve({

@@ -35,6 +35,9 @@ struct Provider {
     refuses: bool,
     /// It hands out no series as one, as Microsoft 365.
     no_series: bool,
+    no_sections: bool,
+    /// What happens while it reads sections, once.
+    meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     asked: Mutex<Vec<String>>,
 }
 
@@ -105,7 +108,14 @@ impl TasksFeature for Provider {
     }
     async fn list_sections(&self, id: &str) -> cal_core::Result<Vec<Section>> {
         self.note(format!("sections {id}"));
+        if let Some(meanwhile) = self.meanwhile.lock().unwrap().take() {
+            meanwhile();
+        }
+        self.reached()?;
         Ok(self.sections.clone())
+    }
+    fn offers_sections(&self) -> bool {
+        !self.no_sections
     }
     async fn create_task(&self, _: &str, _: NewTask) -> cal_core::Result<Task> {
         unreachable!("reads write nothing")
@@ -603,6 +613,7 @@ async fn a_contact_search_asks_every_account_and_outlives_one_that_fails() {
 #[tokio::test]
 async fn contacts_are_listed_by_book_and_name() {
     use crate::contact_books::BookView;
+    use cal_core::visibility::{SourceKind, Visibility};
 
     let person = |id: &str, name: &str, book: &str| Contact {
         display_name: name.into(),
@@ -616,6 +627,7 @@ async fn contacts_are_listed_by_book_and_name() {
                 person("a", "Person of nobody's", "gone"),
                 person("b", "Person hidden", "hidden"),
                 person("c", "Person in the directory", "directory"),
+                person("d", "Person in another", "unlisted"),
             ],
             ..Provider::default()
         },
@@ -624,15 +636,27 @@ async fn contacts_are_listed_by_book_and_name() {
         read_only: true,
         ..contact_list("directory")
     };
-    let books = [directory, contact_list("hidden"), contact_list(LIST)];
+    let unlisted = ContactList {
+        id: "unlisted".into(),
+        ..directory.clone()
+    };
+    let books = [
+        directory,
+        unlisted,
+        contact_list("hidden"),
+        contact_list(LIST),
+    ];
     f.cache.replace_contact_lists(ACC, &books).unwrap();
     let stored = ["zoe", "Ärger", "Bob"].map(|name| person(name, name, LIST));
     f.cache.replace_list_contacts(ACC, LIST, &stored).unwrap();
     let home = f.local.create_contact_list("Home", None, None).unwrap();
 
+    let mut visibility = Visibility::default();
+    visibility.set(SourceKind::Contacts, vec!["hidden".into()], false);
+    visibility.set(SourceKind::Contacts, vec!["directory".into()], true);
     let view = BookView {
         plugins: &f.plugins,
-        hidden: &["hidden".into()],
+        visibility: &visibility,
         language: "de",
     };
     let names = |books: &[crate::contact_books::ShownBook]| {
@@ -655,14 +679,15 @@ async fn contacts_are_listed_by_book_and_name() {
     assert!(said(0).ends_with("(0 Kontakte)"), "{}", said(0));
     assert!(said(1).ends_with("(3 Kontakte)"), "{}", said(1));
 
-    // A book without a hit is left out, and nobody found is.
+    // A book without a hit is left out, a directory with one never, and nobody found is.
     let found = view.found(&f.reads(), "Person").await.unwrap();
     let expected = [
         line("directory", "Person in the directory"),
+        line("unlisted", "Person in another"),
         line("", "Person of nobody's"),
     ];
     assert_eq!(names(&found), expected);
-    assert!(found[1].read_only && found[1].name.is_none());
+    assert!(found[2].read_only && found[2].name.is_none());
 }
 
 /// What is stored of the address books is searched here. One that was never read is asked
@@ -1234,6 +1259,140 @@ async fn sections_come_from_the_store_and_the_cache_in_the_colour_given_here() {
         f.registry.note_task_list_route(LIST, ACC);
         assert!(reads.sections(LIST).is_err());
     }
+}
+
+/// The sections as a view lists them, each by its name, and whether the list is unread.
+async fn listed(f: &Fixture, list: &str) -> (Vec<String>, Option<cal_core::Error>) {
+    let (sections, unread) = f
+        .reads()
+        .listed_sections(list, cal_core::CollationLanguage::from_tag("de"))
+        .await;
+    (sections.into_iter().map(|s| s.name).collect(), unread)
+}
+
+fn named(id: &str, name: &str) -> Section {
+    Section {
+        name: name.into(),
+        ..section(id, 0)
+    }
+}
+
+/// A list that was read is served as it is kept, by name. One that never was is asked for
+/// first: none would be taken for the answer.
+#[tokio::test]
+async fn a_list_never_read_asks_for_its_sections_once() {
+    let f = Fixture::new(
+        "caldav",
+        Provider {
+            sections: ["zoo", "Büro 10", "Ärzte", "Büro 2"]
+                .map(|name| named(name, name))
+                .into(),
+            ..Provider::default()
+        },
+    );
+    f.registry.note_task_list_route(LIST, ACC);
+    for _ in 0..2 {
+        let (sections, unread) = listed(&f, LIST).await;
+        assert_eq!(sections, ["Ärzte", "Büro 2", "Büro 10", "zoo"]);
+        assert!(unread.is_none());
+        settled().await;
+        assert_eq!(f.provider.asked(), ["sections list-1"], "read once");
+    }
+    let (sections, unread) = listed(&f, "of this device").await;
+    assert!(sections.is_empty() && unread.is_none());
+}
+
+/// Where a list was never read and its provider does not answer, or a wait it named holds
+/// the account, what was written here shows, and why the others are missing.
+#[tokio::test]
+async fn a_list_that_cannot_be_read_says_why_and_shows_what_was_written() {
+    let f = Fixture::new(
+        "caldav",
+        Provider {
+            offline: true,
+            ..Provider::default()
+        },
+    );
+    f.registry.note_task_list_route(LIST, ACC);
+    let written = named("s1", "Written here");
+    f.cache.write_through_section(ACC, LIST, &written).unwrap();
+    let (sections, unread) = listed(&f, LIST).await;
+    assert_eq!(sections, ["Written here"]);
+    assert!(matches!(unread, Some(cal_core::Error::Network(_))));
+    settled().await;
+    assert_eq!(
+        f.provider.asked(),
+        ["sections list-1"],
+        "not twice for one look"
+    );
+
+    let busy = cal_core::Error::provider_busy_waiting(
+        cal_core::BusyDetail::TooManyRequests,
+        cal_core::BusyReach::Account,
+        Some(std::time::Duration::from_secs(600)),
+    );
+    let gates = crate::account_gate::AccountGates::new(f.db.clone());
+    gates.note(ACC, None, &busy).unwrap();
+    let (sections, unread) = listed(&f, LIST).await;
+    assert_eq!(sections, ["Written here"]);
+    assert!(unread.unwrap().busy().is_some());
+    assert_eq!(f.provider.asked().len(), 1, "nothing is asked meanwhile");
+
+    // A list that was read is whole, whatever holds the account.
+    f.cache.replace_sections(ACC, LIST, &[]).unwrap();
+    let (sections, unread) = listed(&f, LIST).await;
+    assert!(sections.is_empty() && unread.is_none());
+
+    f.registry.unregister(ACC);
+    f.registry.note_task_list_route(LIST, ACC);
+    let (_, unread) = listed(&f, LIST).await;
+    assert!(unread.is_some(), "its account does not run");
+}
+
+/// A list of a provider without sections has none, whatever holds its account.
+#[tokio::test]
+async fn a_provider_without_sections_is_never_missing_any() {
+    let f = Fixture::new(
+        "caldav",
+        Provider {
+            no_sections: true,
+            ..Provider::default()
+        },
+    );
+    f.registry.note_task_list_route(LIST, ACC);
+    let busy = cal_core::Error::provider_busy_waiting(
+        cal_core::BusyDetail::TooManyRequests,
+        cal_core::BusyReach::Account,
+        Some(std::time::Duration::from_secs(600)),
+    );
+    let gates = crate::account_gate::AccountGates::new(f.db.clone());
+    gates.note(ACC, None, &busy).unwrap();
+    let (sections, unread) = listed(&f, LIST).await;
+    assert!(sections.is_empty() && unread.is_none(), "{unread:?}");
+    assert!(f.provider.asked().is_empty());
+}
+
+/// A section written while the list is read for the first time: that read is not kept, and
+/// the next has both.
+#[tokio::test]
+async fn a_first_read_a_write_overtook_is_read_again() {
+    let f = Fixture::new(
+        "caldav",
+        Provider {
+            sections: vec![named("s1", "Theirs")],
+            ..Provider::default()
+        },
+    );
+    f.registry.note_task_list_route(LIST, ACC);
+    let cache = Arc::clone(&f.cache);
+    *f.provider.meanwhile.lock().unwrap() = Some(Box::new(move || {
+        let written = named("s2", "Written here");
+        cache.write_through_section(ACC, LIST, &written).unwrap();
+    }));
+    let (sections, unread) = listed(&f, LIST).await;
+    assert_eq!(sections, ["Theirs"], "as the provider had them last");
+    assert!(unread.is_none());
+    assert_eq!(f.provider.asked().len(), 2);
 }
 
 /// A cache that cannot be read shows its container empty rather than taking

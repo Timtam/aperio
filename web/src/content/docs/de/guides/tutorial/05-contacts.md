@@ -37,6 +37,10 @@ so begräbt ein Firmenverzeichnis mit tausenden Einträgen nicht dein
 persönliches Buch. Jede Kontaktzeile trägt **Bearbeiten** und **Löschen** als
 Aktionen an der Zeile selbst.
 
+Ein Verzeichnis steht erst in der Liste, wenn du es anwählst: am Desktop in der
+Seitenleiste, am Telefon unter den Adressbüchern. Jedes Gerät merkt sich das für
+sich. Die Suche findet darin auch ohne das.
+
 > **Nur-Lese-Bücher.** Verzeichnisse – die Globale Adressliste, Google
 > Directory und „Weitere Kontakte", Microsofts „Vorgeschlagene Personen" – sind
 > ihrer Natur nach nur lesbar. Ihre Einträge öffnen sich in einem reinen

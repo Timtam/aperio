@@ -28,6 +28,7 @@ pub mod collation;
 pub mod color;
 pub mod conferencing;
 pub mod contact_diff;
+pub mod contact_label;
 pub mod contact_limits;
 pub mod day_grid;
 pub mod day_marker;
@@ -59,11 +60,14 @@ pub mod group_carry;
 // The zones a copy takes when a change is carried to it (event zone stage 3,
 // 3.6): asked through the event zone form's door.
 pub mod group_copy_zones;
+#[cfg(feature = "zones")]
 pub mod group_suggestion;
 // Carrying a series' zone change to its copies (stage 13): moves series on
 // tzdata's clocks, so behind `zones` with cal-zone.
 #[cfg(feature = "zones")]
 pub mod group_zone_carry;
+#[cfg(feature = "zones")]
+pub mod grouping;
 pub mod invitation;
 pub mod live_activity;
 pub mod meeting_events;
@@ -88,6 +92,8 @@ pub mod rule_before;
 /// The rules a frontend asks by name, through one function.
 pub mod rule_call;
 pub mod signatures;
+#[cfg(feature = "collation")]
+pub mod sources;
 pub mod spawn;
 pub mod suggestion_decline;
 pub mod task_assignment;
@@ -128,12 +134,13 @@ pub mod series_clock_change;
 pub mod series_cut;
 pub mod series_end;
 pub mod series_shift;
+/// What you set, as one record.
+pub mod settings;
 pub mod shell_error;
 pub mod step_write;
 pub mod tail_exceptions;
 pub mod task_occurrences;
 pub mod task_priority;
-pub mod task_settings;
 pub mod task_status;
 pub mod task_words;
 pub mod types;
@@ -141,6 +148,7 @@ pub mod types;
 #[cfg(all(feature = "collation", feature = "zones"))]
 pub mod upcoming;
 pub mod view_days;
+pub mod visibility;
 pub mod windows_zone;
 // Dates and times on a series' clock (stage 8): reads tzdata, so behind
 // `zones` with cal-zone.
@@ -224,16 +232,10 @@ pub use group_carry::{
     CarryPlan, CarryTarget, CarryableFields, ZoneCarryRefusal,
 };
 pub use group_copy_zones::{zones_onto_copy, CopyOccurrence, CopyZones};
-pub use group_suggestion::{
-    find_group_suggestions, is_meeting_calendar, suggest_group_mate, GroupSuggestion,
-    SuggestibleEvent, MEETINGS_CALENDAR_SUFFIX,
-};
 #[cfg(feature = "zones")]
 pub use group_zone_carry::{zone_carry, CopyFacts, SeriesFacts, ZoneCarry, ZoneCarryQuestion};
 pub use invitation::{reply_only_change, reply_only_verdict, ReplyOnlyVerdict};
-pub use meeting_events::{
-    join_url_of, meeting_join_url, without_duplicate_meetings, MeetingFilterEvent,
-};
+pub use meeting_events::{is_meeting_calendar, join_url_of, MEETINGS_CALENDAR_SUFFIX};
 pub use meeting_link_grouping::{
     find_meeting_link_pairs, normalize_join_url, LinkableEvent, MeetingLinkPair,
 };
@@ -243,8 +245,7 @@ pub use recurrence::{
     rrule_to_task_recurrence, rrule_until_instant, rule_beyond, task_recurrence_to_rrule,
 };
 pub use recurrence_summary::{
-    describe_recurrence, DaySet, Phrase, RecurrenceSummary, RecurrenceSummaryQuestion, RepeatUnit,
-    UndescribedReason, SUMMARY_KEYS,
+    repeat_days, repeat_words, task_repeat_words, RecurrenceSummaryQuestion,
 };
 pub use reminder::{Reminder, ReminderKind, SoundConfig, SoundSource};
 pub use reminder_words::ItemKind;
@@ -306,11 +307,6 @@ pub use task_occurrences::{
     DEFAULT_MAX_PER_TASK,
 };
 pub use task_priority::{normal_priority, priority_rank, PriorityScale};
-pub use task_settings::{
-    day_start_trigger, CheckoffMode, DayViewMode, DayWindowEdge, DayWindowEdited, DayWindowWrite,
-    TaskListEffective, TaskListGlobals, TaskListOverride, TaskListOverrideEntry, TaskSettingsRead,
-    TaskSettingsStored,
-};
 pub use task_status::{
     effort_i18n_key, priority_i18n_key, status_i18n_key, subtask_progress, task_i18n_keys,
     EffortKeys, PriorityKeys, PriorityKeysByScale, ProgressTask, StatusKeys, SubtaskProgress,

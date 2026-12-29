@@ -204,11 +204,10 @@ function alertFor(
  */
 export async function iosRemindersAndActivities(
   horizonMinutes: number,
-  hidden: ReadonlySet<string>,
 ): Promise<{ items: UpcomingReminder[]; covered: Set<string> }> {
   let answer: Awaited<ReturnType<typeof liveActivityPlan>>;
   try {
-    answer = await liveActivityPlan(horizonMinutes, [...hidden]);
+    answer = await liveActivityPlan(horizonMinutes);
   } catch (err) {
     void logLine(
       'warn',

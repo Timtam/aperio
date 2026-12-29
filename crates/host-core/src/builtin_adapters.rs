@@ -116,10 +116,6 @@ pub fn device_adapter_kind_info(lang: &str) -> AdapterKindInfo {
         declares_account_schema: m.account.is_some(),
         // It signs in nowhere — the OS decides.
         declares_oauth: false,
-        holds_data: m
-            .capabilities
-            .iter()
-            .any(|c| *c != plugin_core::capability::Capability::Sync),
     }
 }
 
@@ -143,9 +139,7 @@ pub fn builtin_adapter_kinds(lang: &str) -> Vec<AdapterKindInfo> {
     // folder sync's old name, and a row written under it still resolves — but
     // NAMING such a row is `kind_name_for`'s job now, and it reads the manifest
     // directly. Putting the kind in this list instead would hand it the store's
-    // own capability flags, and `holds_data` is what the sidebar filters
-    // account branches on: a retired sync kind would sprout a permanently empty
-    // branch that can never fill.
+    // own capability flags.
     let info = |kind: String, offered: bool, implicit: bool| {
         let (name, _) = plugin_core::resolve_kind_name(m, &m.strings, &kind, lang);
         AdapterKindInfo {
@@ -158,10 +152,6 @@ pub fn builtin_adapter_kinds(lang: &str) -> Vec<AdapterKindInfo> {
             owns_containers: m.has_data_family(),
             declares_account_schema: m.account.is_some(),
             declares_oauth: false,
-            holds_data: m
-                .capabilities
-                .iter()
-                .any(|c| *c != plugin_core::capability::Capability::Sync),
             can_sync: m
                 .capabilities
                 .contains(&plugin_core::capability::Capability::Sync),
@@ -435,6 +425,20 @@ pub fn kind_name_for(
         plugin_core::resolve_kind_name(manifest, strings, adapter_kind, lang)
     })
     .unwrap_or_else(|| (adapter_kind.to_string(), adapter_kind.to_string()))
+}
+
+/// Whether an account of `adapter_kind` holds data of its own
+/// ([`PluginManifest::holds_data`]), also while its plugin is switched off.
+pub fn holds_data(manager: &plugin_core::PluginManager, adapter_kind: &str) -> bool {
+    // The kind the built-in store adopted was the folder sync's: a place for the dataset.
+    if local_manifest().adopts_kind(adapter_kind) {
+        return false;
+    }
+    let fallback = plugin_core::FALLBACK_LANG;
+    let answer = of_manifest(manager, adapter_kind, fallback, |manifest, _| {
+        manifest.holds_data()
+    });
+    answer.unwrap_or(false)
 }
 
 /// What the manifest of the adapter behind `adapter_kind` says for `key` in `lang`, where it
@@ -712,14 +716,17 @@ mod tests {
         // Its adopted kind deliberately stays OUT of this list. A row written
         // under the folder sync's old name is named by `kind_name_for`, which
         // reads the manifest; listing the kind here would hand it the store's
-        // capability flags, and `holds_data` is what the sidebar filters
-        // account branches on.
+        // capability flags.
         assert!(
             !kinds.iter().any(|k| k.kind == "local_folder"),
             "an adopted kind must not inherit the store's data flags",
         );
         assert_eq!(kinds.len(), 1, "the store's own kind, and nothing else");
-        assert!(local.holds_data, "it holds calendars, tasks and contacts");
+        let manager = plugin_core::PluginManager::new("0.1.0");
+        assert!(holds_data(&manager, "local"));
+        assert!(holds_data(&manager, device_calendar_kind()));
+        assert!(!holds_data(&manager, "local_folder"));
+        assert!(!holds_data(&manager, "caldav"), "no plugin says so");
         assert!(local.owns_containers);
         assert!(
             local.can_sync,

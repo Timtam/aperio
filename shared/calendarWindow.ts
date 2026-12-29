@@ -10,6 +10,7 @@ import type { CalendarEvent } from './generated/CalendarEvent';
 import type { CalendarWindow } from './generated/CalendarWindow';
 import type { DayOfEvent } from './generated/DayOfEvent';
 import type { EventDays } from './generated/EventDays';
+import type { ShownOccurrence } from './generated/ShownOccurrence';
 import type { CollapsedRow } from './groupedRow';
 import { occurrenceRow } from './recurrence';
 
@@ -35,7 +36,11 @@ export interface CalendarView {
   allDay: readonly { event: CalendarEvent; days: EventDays }[];
   /** The groups the events belong to, each whole. */
   groups: readonly EventGroup[];
+  /** Two of a day that look like one appointment, by its key: an offer to group them. */
+  lookAlikes: ReadonlyMap<string, LookAlike>;
 }
+
+export type LookAlike = readonly [CalendarEvent, CalendarEvent];
 
 /** A view of nothing. */
 export const EMPTY_VIEW: CalendarView = {
@@ -43,14 +48,20 @@ export const EMPTY_VIEW: CalendarView = {
   rows: new Map(),
   allDay: [],
   groups: [],
+  lookAlikes: new Map(),
 };
 
+/** An event as it is shown, or one occurrence of it as a row of its own. */
+export function shownRow(
+  event: CalendarEvent,
+  occurrence: ShownOccurrence | null,
+): CalendarEvent {
+  if (occurrence === null) return event;
+  return occurrenceRow(event, new Date(occurrence.start), new Date(occurrence.end));
+}
+
 export function calendarView({ events, shown, groups, days }: CalendarWindow): CalendarView {
-  const drawnAs = shown.map(({ event, occurrence }) =>
-    occurrence === null
-      ? events[event]
-      : occurrenceRow(events[event], new Date(occurrence.start), new Date(occurrence.end)),
-  );
+  const drawnAs = shown.map(({ event, occurrence }) => shownRow(events[event], occurrence));
   const groupById = new Map(groups.map((group) => [group.id, group]));
   const drawn = new Set<number>();
   const byDay = new Map(
@@ -81,6 +92,11 @@ export function calendarView({ events, shown, groups, days }: CalendarWindow): C
       drawn.has(at) && drawnAs[at].all_day ? [{ event: drawnAs[at], days: one.days }] : [],
     ),
     groups,
+    lookAlikes: new Map(
+      days.flatMap(({ day, look_alike: pair }): [string, LookAlike][] =>
+        pair === null ? [] : [[day, [drawnAs[pair[0]], drawnAs[pair[1]]]]],
+      ),
+    ),
   };
 }
 

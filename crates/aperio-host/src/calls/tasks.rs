@@ -2,7 +2,7 @@
 
 use adapter_local::{SearchFilters, SearchResults};
 use cal_core::operation::{Asked, SavedBy};
-use cal_core::{ColorLabelId, NewTask, Section, Task};
+use cal_core::{CollationLanguage, ColorLabelId, NewTask, Section, Task};
 use host_core::builtin_adapters::task_capabilities_for_account;
 use host_core::containers::NewTaskList;
 use host_core::overrides::{ContainerKind, OverridesRepo};
@@ -16,7 +16,7 @@ use host_core::wire::TaskListRow;
 use serde::Serialize;
 
 use crate::call::host_calls;
-use crate::{Host, HostResult};
+use crate::{Host, HostError, HostResult};
 
 host_calls! { TaskCalls, host;
     /// Every task list with its account and what can be done in it. Asked before
@@ -86,13 +86,10 @@ host_calls! { TaskCalls, host;
     Send copy_task(copy: TaskToCopy) -> FamilyThere =
         task_family::copy_task(&host.task_writes(), copy).await;
 
-    /// The sections of one list, as they are stored on this device.
-    Read get_sections(list_id: String) -> Vec<Section> = host.reads().sections(&list_id);
-    /// The same, asked of the provider, whose refusal is the answer. While a wait
-    /// it named holds the account, what is stored is served and nothing is asked;
-    /// `fresh`, the read after a section was written, asks anyway.
-    Lookup read_sections(list_id: String, fresh: Option<bool>) -> Vec<Section> =
-        host.reads().sections_now(&list_id, fresh.unwrap_or(false)).await;
+    /// The sections of one list, by name, as they are stored on this device. The
+    /// provider is asked only for a list that was never read.
+    Lookup list_sections(list_id: String, language: String) -> ListedSections =
+        Ok::<_, HostError>(host.listed_sections(&list_id, &language).await);
     /// Create a section. `position` and `color_label` count in a list of this
     /// device; a provider is told the name alone.
     Send create_section(
@@ -154,7 +151,26 @@ pub struct RenameOutcome {
     pub synced_to_source: bool,
 }
 
+/// The sections of a list.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct ListedSections {
+    /// By name. Where the list is `unread`, only those written here.
+    pub sections: Vec<Section>,
+    /// Why the list was never read, and cannot be now.
+    pub unread: Option<HostError>,
+}
+
 impl Host {
+    async fn listed_sections(&self, list_id: &str, language: &str) -> ListedSections {
+        let language = CollationLanguage::from_tag(language);
+        let (sections, unread) = self.reads().listed_sections(list_id, language).await;
+        ListedSections {
+            sections,
+            unread: unread.map(HostError::from),
+        }
+    }
+
     async fn create_task_list(&self, new: NewTaskList) -> HostResult<TaskListRow> {
         let account = new.account.clone();
         let list = self.containers().create_task_list(new).await?;

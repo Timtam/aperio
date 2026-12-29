@@ -38,22 +38,6 @@ export const renameContainer = async (
   return outcome;
 };
 
-/** Set (or clear, with `null`) a SECTION's colour label. A local section binds
- *  it on its own row (+ sync event); an external section stores a host-local
- *  override. `listId` routes the call. */
-export const setSectionColor = async (
-  sectionId: string,
-  listId: string,
-  colorLabelId: string | null,
-): Promise<void> => {
-  await hostCall('set_section_color', {
-    section_id: sectionId,
-    list_id: listId,
-    color_label_id: colorLabelId,
-  });
-  scheduleBackgroundPush();
-};
-
 /** Set (or clear, with `null`) an external EVENT's host-local colour override.
  *  A no-op for local / colour-capable calendars (the colour rides the event
  *  there). `eventId` is the event's own, a changed occurrence's too;

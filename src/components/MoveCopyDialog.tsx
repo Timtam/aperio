@@ -25,8 +25,8 @@ import {
   type MoveCopyScope,
   movedSentence,
   type PreparedAnew,
-  readFailureSentence,
   sectionAtFirst,
+  sectionsUnread,
   selectableEventCalendars,
   selectableTaskLists,
   SeriesNotLoadedError,
@@ -52,7 +52,8 @@ import { FocusableNote } from '../a11y/FocusableNote';
 import { ConfirmDialog } from './ConfirmDialog';
 import type { MoveCopyTarget } from '../state/DialogState';
 import { useDialogState } from '../state/dialogStateContext';
-import { useViewState } from '../state/viewStateContext';
+import { useListedSections } from '../state/useSections';
+import { useSettings } from '../state/useSettings';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import { Modal } from './Modal';
@@ -106,14 +107,8 @@ export function MoveCopyDialog({
     taskLists,
     selectedCalendarIds,
     selectedTaskListIds,
-    sectionsByList,
-    sectionsWritten,
-    sectionsReadFailure,
-    loadSections,
-    needSections,
   } = useCalendarStore();
-  const { showHiddenCalendarTargets, showHiddenTaskListTargets } =
-    useViewState();
+  const { showHiddenCalendarTargets, showHiddenTaskListTargets } = useSettings();
 
   const initialContainerId =
     target.kind === 'event' ? target.event.calendar_id : target.task.list_id;
@@ -224,25 +219,9 @@ export function MoveCopyDialog({
   // picker — it just cannot grow a new one from here.
   const sectionsManageable =
     sectionsEnabled && !!targetList?.task_capabilities?.manageable_sections;
-  // A list whose sections could not be read still shows the ones made here,
-  // so the picker says where the task lands.
-  const sectionsForTarget = useMemo(
-    () => sectionsByList[targetContainerId] ?? sectionsWritten[targetContainerId] ?? [],
-    [sectionsByList, sectionsWritten, targetContainerId],
-  );
-  // Said with the picker, so its "No section" is not taken for all there is.
-  const sectionsUnread =
-    targetContainerId in sectionsReadFailure && !(targetContainerId in sectionsByList)
-      ? readFailureSentence(
-          'dialogs.task.section.unread',
-          sectionsReadFailure[targetContainerId],
-          t,
-        )
-      : null;
-
-  useEffect(() => {
-    if (isOpen && sectionsEnabled) needSections([targetContainerId]);
-  }, [isOpen, sectionsEnabled, targetContainerId, needSections]);
+  const listed = useListedSections(isOpen && sectionsEnabled ? targetContainerId : null).value;
+  const sectionsForTarget = listed?.sections ?? [];
+  const unread = sectionsUnread(listed, t);
 
   // A section id only means something inside its own list, so switching the
   // target drops the choice rather than carrying a stale one across.
@@ -279,8 +258,6 @@ export function MoveCopyDialog({
         name,
         position: 0,
       });
-      // The section stands: a read that fails shows it anyway (277).
-      await loadSections(targetContainerId, { upsert: created });
       setTargetSectionId(created.id);
       announce(t('dialogs.task.section.created', { name: created.name }));
       setSectionDraft(null);
@@ -292,7 +269,7 @@ export function MoveCopyDialog({
       // where this lands, and that is the control that answers.
       sectionSelectRef.current?.focus({ preventScroll: true });
     }
-  }, [sectionBusy, sectionDraft, targetContainerId, loadSections, announce, t]);
+  }, [sectionBusy, sectionDraft, targetContainerId, announce, t]);
 
   const itemTitle =
     target.kind === 'event' ? target.event.title : target.task.title;
@@ -655,7 +632,7 @@ export function MoveCopyDialog({
                 value={targetSectionId}
                 onChange={(e) => setTargetSectionId(e.target.value)}
                 disabled={sectionDraft !== null}
-                aria-describedby={sectionsUnread ? sectionUnreadId : undefined}
+                aria-describedby={unread ? sectionUnreadId : undefined}
               >
                 <option value="">{t('dialogs.task.noSection')}</option>
                 {sectionsForTarget.map((section) => (
@@ -674,9 +651,9 @@ export function MoveCopyDialog({
                 </button>
               )}
             </div>
-            {sectionsUnread && (
+            {unread && (
               <p id={sectionUnreadId} className="form__hint form__hint--warning">
-                {sectionsUnread}
+                {unread}
               </p>
             )}
             {/* Naming it here rather than in a second dialog: filing

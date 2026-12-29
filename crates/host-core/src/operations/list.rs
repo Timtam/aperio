@@ -32,8 +32,7 @@ use crate::db::DbResult;
 use crate::meetings;
 
 /// The pending changes of this device.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct PendingChanges {
     /// The accounts with a change that may still arrive, and those you stopped.
     pub accounts: Vec<PendingAccount>,
@@ -43,8 +42,7 @@ pub struct PendingChanges {
 }
 
 /// An account in the list.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PendingAccount {
     pub account_id: String,
     /// You stopped it: nothing is sent until you let it go on.
@@ -57,8 +55,7 @@ pub struct PendingAccount {
 }
 
 /// A change in the list.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PendingChange {
     pub id: String,
     pub account_id: String,
@@ -125,8 +122,7 @@ impl PendingChange {
 }
 
 /// Where something was before it was moved, or became an event of its own.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PendingOrigin {
     /// Its list or calendar.
     pub list_id: String,
@@ -135,8 +131,7 @@ pub struct PendingOrigin {
 }
 
 /// The series that a change creates the new part of.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OldSeries {
     pub account_id: String,
     /// You stopped that account: the new part waits for it.
@@ -146,7 +141,6 @@ pub struct OldSeries {
 /// What became, in its old calendar, of an event that waits to be moved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum SeriesSince {
     /// It is not there any more.
     Gone,
@@ -181,9 +175,7 @@ impl SeriesSince {
 }
 
 /// What a change does, by what it is made to.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(tag = "of", rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq)]
 pub enum PendingWhat {
     Task(Box<PendingEdit<Task, TaskField>>),
     Contact(Box<PendingEdit<Contact, ContactField>>),
@@ -192,8 +184,7 @@ pub enum PendingWhat {
 }
 
 /// What a change does to its item.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PendingEdit<T, F> {
     pub before: T,
     /// `None` for a deletion.
@@ -211,8 +202,7 @@ pub struct PendingEdit<T, F> {
 }
 
 /// A change that is over, or needs you, to be told once.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PendingNews {
     pub id: String,
     /// What it changes. For one that is still to be created the id its save gave back.

@@ -19,7 +19,6 @@ const invokeMock = vi.hoisted(() =>
             owns_containers: true,
             declares_account_schema: true,
             declares_oauth: true,
-            holds_data: true,
             can_sync: false,
           },
         ]);

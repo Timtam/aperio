@@ -15,6 +15,7 @@
 //! means the same table can hold JSON, plain strings, base64, …
 //! without growing schema variants.
 
+use cal_core::settings::{Settings, Stored};
 use chrono::Utc;
 use rusqlite::params;
 use thiserror::Error;
@@ -74,6 +75,14 @@ impl<'a> UserPrefsRepo<'a> {
         Ok(())
     }
 
+    /// Every text there is, by its key.
+    pub fn all(&self) -> UserPrefsResult<Stored> {
+        let conn = self.db.lock().expect("db mutex poisoned");
+        let mut stmt = conn.prepare("SELECT key, value FROM user_prefs")?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     /// The values of every row whose key starts with `prefix`, in key order.
     /// The comparison is exact, case and all; `prefix` holds no wildcard.
     pub fn values_with_prefix(&self, prefix: &str) -> UserPrefsResult<Vec<String>> {
@@ -95,24 +104,21 @@ impl<'a> UserPrefsRepo<'a> {
     }
 }
 
-/// The one refresh interval, in minutes (Einstellungen → Allgemein,
-/// `sync.intervalMinutes`; Toni, 2026-11-09). The sync round, the refresh of
-/// external data, contacts and the desktop reminder planner all read it here,
-/// through [`sync_engine::resolve_sync_interval_minutes`], so they cannot
-/// drift apart. An unreadable pref reads as the default.
-pub fn sync_interval_minutes(db: &SharedConn) -> u32 {
-    sync_engine::resolve_sync_interval_minutes(
-        UserPrefsRepo::new(db)
-            .get(sync_engine::PREF_SYNC_INTERVAL_MINUTES)
-            .ok()
-            .flatten()
-            .as_deref(),
-    )
+/// What you set. Where it cannot be read, as if nothing was set.
+pub fn settings(db: &SharedConn) -> Settings {
+    match UserPrefsRepo::new(db).all() {
+        Ok(stored) => Settings::read(&stored),
+        Err(err) => {
+            tracing::warn!(%err, "the settings cannot be read");
+            Settings::default()
+        }
+    }
 }
 
-/// [`sync_interval_minutes`] as a duration.
+/// The one refresh interval (Toni, 2026-11-09): the sync round, the refresh of
+/// external data and contacts and the desktop's reminder planner all wait by it.
 pub fn sync_interval(db: &SharedConn) -> std::time::Duration {
-    std::time::Duration::from_secs(u64::from(sync_interval_minutes(db)) * 60)
+    std::time::Duration::from_secs(u64::from(settings(db).refresh_minutes) * 60)
 }
 
 /// Holds `"true"` while the plugin is switched off on this device.
@@ -124,6 +130,7 @@ pub fn plugin_switched_off_key(plugin_id: &str) -> String {
 mod tests {
     use super::*;
     use crate::db::DbHandle;
+    use cal_core::settings::REFRESH_MINUTES;
     use tempfile::TempDir;
 
     fn fresh_db() -> (TempDir, DbHandle) {
@@ -139,24 +146,14 @@ mod tests {
     fn the_refresh_interval_is_the_sync_interval_and_nothing_else() {
         let (_tmp, db) = fresh_db();
         let shared = db.shared();
-        assert_eq!(
-            sync_interval_minutes(&shared),
-            sync_engine::DEFAULT_SYNC_INTERVAL_MINUTES
-        );
+        let minutes = |minutes: u64| std::time::Duration::from_secs(minutes * 60);
+        assert_eq!(sync_interval(&shared), minutes(5));
         let repo = UserPrefsRepo::new(&shared);
         repo.set("cache.refreshIntervalMinutes", "30").unwrap();
         repo.set("contacts.syncIntervalMinutes", "60").unwrap();
-        assert_eq!(
-            sync_interval_minutes(&shared),
-            sync_engine::DEFAULT_SYNC_INTERVAL_MINUTES
-        );
-        repo.set(sync_engine::PREF_SYNC_INTERVAL_MINUTES, "15")
-            .unwrap();
-        assert_eq!(sync_interval_minutes(&shared), 15);
-        assert_eq!(
-            sync_interval(&shared),
-            std::time::Duration::from_secs(15 * 60)
-        );
+        assert_eq!(sync_interval(&shared), minutes(5));
+        repo.set(REFRESH_MINUTES, "15").unwrap();
+        assert_eq!(sync_interval(&shared), minutes(15));
     }
 
     #[test]

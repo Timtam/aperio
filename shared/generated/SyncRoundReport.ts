@@ -52,4 +52,14 @@ settings_keys: Array<string>,
  * signal, so a day ticked on the phone shows up on the desktop within the
  * round instead of at the next launch.
  */
-day_markers_touched: boolean, };
+day_markers_touched: boolean, 
+/**
+ * Whether this round brought reminders another device keeps of a provider's event
+ * only in Aperio: what rings here is planned anew.
+ */
+event_reminders_touched: boolean, 
+/**
+ * Whether the round took the whole dataset over, as a device that was away too long
+ * does. What came with it is not named: anything may be another.
+ */
+took_dataset: boolean, };

@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { applySignature, signatureIn, type Signature } from '@aperio/shared';
 
-import { signatureForCalendar, useSignatures } from '../state/useSignatures';
+import { useBoundSignature, useSignatures } from '../state/useCalendarSettings';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { AppDialog } from './AppDialog';
 
@@ -30,18 +30,8 @@ export function SignatureButton({
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const { signatures } = useSignatures();
-  const [bound, setBound] = useState<Signature | null>(null);
+  const bound = useBoundSignature(boundTo);
   const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    void signatureForCalendar(boundTo, signatures).then((s) => {
-      if (!cancelled) setBound(s);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [boundTo, signatures]);
 
   if (signatures.length === 0) return null;
 

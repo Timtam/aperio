@@ -23,7 +23,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::group_suggestion::is_meeting_calendar;
+use crate::meeting_events::is_meeting_calendar;
 use crate::EventGroup;
 
 /// The minimum a row has to carry to be foldable.

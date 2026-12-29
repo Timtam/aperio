@@ -229,7 +229,7 @@ describe('the flush cadence', () => {
     const reload = vi.fn();
     const hook = vi.fn();
     bus.setRemindersRefreshHook(hook);
-    bus.subscribeScreenReload('sections', reload, screen(true));
+    bus.subscribeScreenReload('contacts', reload, screen(true));
     bus.notifyDataReload();
     expect(reload).toHaveBeenCalledTimes(1);
     expect(hook).toHaveBeenCalledTimes(1);

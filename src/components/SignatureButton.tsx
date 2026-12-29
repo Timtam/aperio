@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { applySignature, signatureIn } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import { useSignatures } from '../state/useSignatures';
+import { useBoundSignature, useSignatures } from '../state/useCalendarSettings';
 import { Modal } from './Modal';
 
 /**
@@ -35,12 +35,12 @@ export function SignatureButton({
 }) {
   const { t } = useTranslation();
   const announce = useAnnouncer();
-  const { signatures, forCalendar } = useSignatures(boundTo ? [boundTo] : []);
+  const { signatures } = useSignatures();
+  const bound = useBoundSignature(boundTo);
   const [open, setOpen] = useState(false);
 
   if (signatures.length === 0) return null;
 
-  const bound = boundTo ? forCalendar(boundTo) : null;
   const present = signatureIn(description) !== null;
 
   const insert = (body: string, name: string) => {

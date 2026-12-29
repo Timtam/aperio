@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 
 import type { Task, TaskList } from '../../api/types';
+import { stored } from '../../testing/settingsHost';
 import { familyMoved, moveAsked } from '../../testing/taskFamily';
 
 /**
@@ -77,15 +78,9 @@ vi.mock('../../state/useTasks', () => ({
 }));
 const STORE = {
   colorLabels: [],
-  sectionsByList: { L1: [], L2: [{ id: 'S2', list_id: 'L2', name: 'Später', color_label: null, order: 0 }] },
-  loadSections: () => Promise.resolve(),
-  needSections: () => {},
-  sectionColorById: new Map(),
 };
 vi.mock('../../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
-vi.mock('../../state/taskCascadeContext', () => ({
-  useTaskCascadeEnabled: () => ({ visualEffortSizing: false, priorityScale: 'three' }),
-}));
+
 vi.mock('../../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));
 vi.mock('../../state/useChipContextMenu', () => ({
   useChipContextMenu: () => ({
@@ -107,6 +102,9 @@ vi.mock('../../state/dialogStateContext', () => ({
 
 beforeEach(() => {
   localStorage.setItem('aperio.tasks.groupBy', 'list');
+});
+beforeEach(() => {
+  stored.sections = { L2: [{ id: 'S2', list_id: 'L2', name: 'Später', color_label: null, order: 0 }] };
 });
 afterEach(() => {
   document.body.innerHTML = '';

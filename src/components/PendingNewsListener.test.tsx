@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render } from '@testing-library/react';
-import { hostTold, type PendingLeft, type PendingNews } from '@aperio/shared';
+import { hostTold, type Message, type PendingLeft } from '@aperio/shared';
 
 import i18n from '../i18n';
 
@@ -8,9 +8,18 @@ import i18n from '../i18n';
  *  only while the window is in front. */
 
 const host = vi.hoisted(() => ({
-  news: [] as unknown[],
+  /** What came since it was last asked for, a sentence each. */
+  news: [] as string[],
+  urgent: false,
   asked: 0,
-  left: { waiting: [], questions: [], failed: [], signIn: [], goesNow: false } as PendingLeft,
+  left: {
+    waiting: [],
+    questions: [],
+    failed: [],
+    signIn: [],
+    goesNow: false,
+    forYou: [],
+  } as PendingLeft,
   notify: vi.fn(async (..._said: unknown[]) => {}),
   announce: vi.fn(),
   showToast: vi.fn(),
@@ -20,33 +29,23 @@ vi.mock('@tauri-apps/api/core', () => ({
     if (cmd === 'pending_left') return host.left;
     if (cmd !== 'pending_news') return null;
     host.asked += 1;
-    return host.news.splice(0);
+    return {
+      said: host.news.splice(0).map((words) => ({ words })),
+      urgent: host.urgent,
+      refused_requests: [],
+      requests_over: [],
+    };
   },
 }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => host.announce }));
 vi.mock('../state/notify', () => ({ notify: host.notify }));
 vi.mock('../state/toastContext', () => ({ useToast: () => ({ showToast: host.showToast }) }));
-vi.mock('../intl/language', () => ({ applyStoredLanguage: async () => {} }));
+vi.mock('../intl/useChosenLanguage', () => ({ speakChosenLanguage: async () => {} }));
 
+import '../api/host';
 import { PendingNewsListener } from './PendingNewsListener';
 
 const NOTHING = { ...host.left };
-const news = (state: PendingNews['state'], title: string): PendingNews => ({
-  id: title,
-  item: title,
-  account_id: 'google',
-  account_name: null,
-  kind: 'edit_task',
-  of_a_move: false,
-  of_split: false,
-  new_part_stays: false,
-  origin: null,
-  state,
-  title,
-  occurrence: null,
-  reason: null,
-  back: [],
-});
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 const inFront = vi.spyOn(document, 'hasFocus');
 
@@ -58,6 +57,7 @@ beforeEach(async () => {
 afterEach(() => {
   vi.useRealTimers();
   host.news = [];
+  host.urgent = false;
   host.asked = 0;
   host.announce.mockClear();
   host.showToast.mockClear();
@@ -70,44 +70,31 @@ describe('the news of the changes that waited', () => {
     render(<PendingNewsListener />);
     await pass(2_000);
     expect(host.announce).not.toHaveBeenCalled();
-    host.news.push(news('landed', 'Milch'));
+    host.news.push('Milch ist da.');
     act(() => hostTold({ kind: 'pending_changes' }));
     await pass(1_000);
-    host.news.push(news('landed', 'Brot'));
+    host.news.push('Brot ist da.');
     act(() => hostTold({ kind: 'pending_changes' }));
     await pass(1_000);
     expect(host.announce).not.toHaveBeenCalled();
     await pass(1_000);
-    const text = '2 Änderungen sind beim Anbieter angekommen.';
+    const text = 'Milch ist da. Brot ist da.';
     expect(host.announce.mock.calls).toEqual([[text, 'polite']]);
     // The card is no second announcement of the same words.
     expect(host.showToast.mock.calls).toEqual([[{ message: text, announced: true }]]);
   });
 
   it('says at once what needs you', async () => {
-    host.news.push(news('question', 'Milch'));
+    host.news.push('Milch wartet auf dich.');
+    host.urgent = true;
     render(<PendingNewsListener />);
     await pass(2_000);
-    expect(host.announce).toHaveBeenCalledWith(
-      expect.stringContaining('wartet auf deine Entscheidung'),
-      'assertive',
-    );
-  });
-
-  it('names one occurrence by its day', async () => {
-    const occurrence = new Date(2026, 11, 24, 9, 30).toISOString();
-    host.news.push({ ...news('landed', 'Yoga'), kind: 'delete_event', occurrence });
-    render(<PendingNewsListener />);
-    await pass(2_000);
-    expect(host.announce).toHaveBeenCalledWith(
-      '„Yoga am 24. Dezember 2026“ ist jetzt auch beim Anbieter gelöscht.',
-      'polite',
-    );
+    expect(host.announce).toHaveBeenCalledWith('Milch wartet auf dich.', 'assertive');
   });
 
   it('waits until the window is in front, where nobody would hear it before', async () => {
     inFront.mockReturnValue(false);
-    host.news.push(news('refused', 'Milch'));
+    host.news.push('Milch ging nicht.');
     const view = render(<PendingNewsListener />);
     await pass(2_000);
     act(() => hostTold({ kind: 'pending_changes' }));
@@ -131,8 +118,11 @@ describe('the news of the changes that waited', () => {
 describe('while Aperio is not in front', () => {
   const said = () => host.notify.mock.calls.map(([title, body, , tap]) => [title, body, tap]);
   const TITLE = 'Ausstehende Änderungen';
+  const forYou = (left: Partial<PendingLeft>): Message => [
+    { words: `Offen: ${[left.questions, left.failed, left.signIn].flat().filter(Boolean).join()}` },
+  ];
   const changes = async (left: Partial<PendingLeft>) => {
-    host.left = { ...NOTHING, ...left };
+    host.left = { ...NOTHING, ...left, forYou: forYou(left) };
     act(() => hostTold({ kind: 'pending_changes' }));
     await pass(2_000);
   };
@@ -144,14 +134,13 @@ describe('while Aperio is not in front', () => {
     await changes({ waiting: ['w'] });
     expect(said()).toEqual([]);
     await changes({ failed: ['a'], questions: ['b'] });
-    const text = '1 Änderung wartet auf deine Entscheidung. 1 Änderung ist fehlgeschlagen.';
-    expect(said()).toEqual([[TITLE, text, { kind: 'pending_changes' }]]);
+    expect(said()).toEqual([[TITLE, 'Offen: b,a', { kind: 'pending_changes' }]]);
     // Nothing new, and then less.
     await changes({ failed: ['a'], questions: ['b'] });
     await changes({ failed: ['a'] });
     expect(said()).toHaveLength(1);
     await changes({ failed: ['a', 'c'] });
-    expect(said().at(-1)?.[1]).toBe('2 Änderungen sind fehlgeschlagen.');
+    expect(said().at(-1)?.[1]).toBe('Offen: a,c');
     // Tried again, which failed once more.
     await changes({ failed: ['a'], waiting: ['c'] });
     await changes({ failed: ['a', 'c'] });
@@ -172,7 +161,7 @@ describe('while Aperio is not in front', () => {
   });
 
   it('names an account to sign in to once you leave, as nothing said so before', async () => {
-    host.left = { ...NOTHING, signIn: ['a'] };
+    host.left = { ...NOTHING, signIn: ['a'], forYou: forYou({ signIn: ['a'] }) };
     render(<PendingNewsListener />);
     await pass(2_000);
     const leaves = async (away: boolean) => {
@@ -182,8 +171,7 @@ describe('while Aperio is not in front', () => {
     };
     expect(said()).toEqual([]);
     await leaves(true);
-    const text = '1 Änderung wartet, bis du dich neu angemeldet hast.';
-    expect(said()).toEqual([[TITLE, text, { kind: 'pending_changes' }]]);
+    expect(said()).toEqual([[TITLE, 'Offen: a', { kind: 'pending_changes' }]]);
     await leaves(false);
     await leaves(true);
     expect(said()).toHaveLength(1);
@@ -197,6 +185,6 @@ describe('while Aperio is not in front', () => {
     await changes({ failed: ['a', 'b'], goesNow: true });
     expect(said()).toEqual([]);
     await changes({ failed: ['a', 'b'] });
-    expect(said().map(([, text]) => text)).toEqual(['2 Änderungen sind fehlgeschlagen.']);
+    expect(said().map(([, text]) => text)).toEqual(['Offen: a,b']);
   });
 });

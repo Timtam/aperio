@@ -24,8 +24,8 @@
 //! Listing those here as well would show every meeting twice.
 //!
 //! This calendar lists everything; the suppression happens where all of a
-//! window's events are actually in hand, which is the view layer
-//! (`shared/meetingEvents.ts`, one copy for both platforms). It cannot happen
+//! window's events are actually in hand, which is where a view is built
+//! (`cal_core::calendar_window`). It cannot happen
 //! here: an adapter is asked for ONE calendar's events and has no idea what the
 //! other calendars hold.
 //!

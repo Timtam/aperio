@@ -2,7 +2,13 @@
 
 import type { Message } from './generated/Message';
 import type { Slot } from './generated/Slot';
-import { formatDayMonth, formatLongDay, formatDayAndTime } from './intlNames';
+import {
+  formatClock,
+  formatDayAndTime,
+  formatDayMonth,
+  formatLongDay,
+  formatTimeOfDay,
+} from './intlNames';
 import { joinNames } from './listWords';
 import { localDateKey } from './dateKey';
 
@@ -16,12 +22,15 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
  * and another follows. `language` writes out the days and times it names.
  */
 export function say(message: Message, t: Translate, language = 'en'): string {
-  const inWords = (slot: Slot) => {
+  const inWords = (slot: Slot): string | number => {
     if (Array.isArray(slot)) return say(slot, t, language);
     if (typeof slot !== 'object') return slot;
     if ('day' in slot) return formatDayMonth(slot.day, language);
     if ('date' in slot) return formatLongDay(slot.date, language);
     if ('moment' in slot) return formatDayAndTime(slot.moment, language);
+    if ('time' in slot) return formatClock(slot.time, language);
+    if ('clock' in slot) return formatTimeOfDay(slot.clock, language);
+    if ('list' in slot) return joinNames(slot.list.map((one) => String(inWords(one))), t);
     const days = slot.days.map((day) => formatLongDay(localDateKey(new Date(day)), language));
     return joinNames(days, t);
   };

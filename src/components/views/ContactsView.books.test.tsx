@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { ContactListRow } from '../../api/types';
 import { aBook } from '../../testing/contactBooks';
-import { aContact } from '../../testing/pendingChanges';
+import { aContact } from '../../testing/items';
 import { ContactsView } from './ContactsView';
 
 /** Which books the contacts view asks for, and what it shows of them. */
@@ -59,7 +59,7 @@ describe('the address books of the contacts view', () => {
     await screen.findByText('Zoe');
     const rows = Array.from(screen.getByRole('listbox').children, (row) => row.textContent);
     expect(rows).toEqual(['B (1)', 'Zoe', 'A (1)', 'Ada']);
-    expect(asked('contact_books')).toEqual([{ hidden: ['directory'], language: 'de' }]);
+    expect(asked('contact_books')).toEqual([{ language: 'de' }]);
   });
 
   it('that nobody can write to offer no delete', async () => {
@@ -72,7 +72,7 @@ describe('the address books of the contacts view', () => {
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: ' a ' } });
     for (const name of ['Ada', 'Bob']) fireEvent.contextMenu(await screen.findByText(name));
     await waitFor(() => expect(menus).toEqual([['edit'], ['edit', 'delete']]));
-    const question = { query: 'a', hidden: ['directory'], language: 'de' };
+    const question = { query: 'a', language: 'de' };
     expect(asked('found_contacts')).toEqual([question]);
   });
 

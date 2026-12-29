@@ -151,8 +151,8 @@ es nicht über einen Nachbarn verschoben werden darf, ist ein neuer Termin; die
 Serie bleibt Mitglied. Die Oberfläche hört über `noteSavedEvent` davon: Die
 wartende Gruppen-Ansicht folgt der neuen Kennung, und die Mitzieh-Frage sucht
 die Gruppe dort, wo das Speichern die Serie hingelegt hat. Erneuert ein
-Anbieter die Kennung ohne Speichern in Aperio, fragt die Gruppen-Ansicht beim
-Neulesen unter der Kennung, die der Termin jetzt hat (`currentSeriesId`), und
+Anbieter die Kennung ohne Speichern in Aperio, antwortet der Kern der
+Gruppen-Ansicht unter der Kennung, die der Termin jetzt hat, und die Ansicht
 meldet sie ebenso. Ein Kalenderwechsel nimmt Gruppe und private Erinnerungen
 auch von der Kennung des gehaltenen Stands mit.
 
@@ -317,9 +317,9 @@ behält seinen Dialog.
 **Stufe 3** — Erkennung und Vorschlag; das Meeting wandert an die Gruppe, die
 heutige Verknüpfungs-Rückfrage entfällt.
 
-Die **Erkennung** ist gebaut (`cal_core::group_suggestion`, erreicht über die
-synchrone Tür — WebAssembly am Desktop, Expo-`Function` auf Mobile, weil beide
-Aufrufer während eines Renders fragen): gleicher Name, gleicher Beginn (bei
+Die **Erkennung** ist gebaut (`cal_core::group_suggestion`; der Kalender bringt
+ihren Fund mit jedem Tag mit, der Dialog mit der Antwort auf `grouping`):
+gleicher Name, gleicher Beginn (bei
 ganztägigen derselbe Tag), anderer Kalender — alle drei Bedingungen nötig. „Überlappend" hätte den Termin DAVOR angeboten, und ein
 Beinahe-Treffer beim Titel ist weit öfter etwas anderes als dieselbe Sache. Der
 Fund kommt als **Vorauswahl** in die Auswahlliste, mit einer Zeile, die sagt
@@ -367,7 +367,7 @@ Kennwort.
 Ein Videokonferenz-Konto liefert einen eigenen, nur lesbaren Kalender seiner
 Meetings. Die meisten dieser Meetings haben auch einen Kalendereintrag — Aperios
 eigenen oder die Einladung, die Outlook geschrieben hat —, also erschienen sie
-doppelt. `withoutDuplicateMeetings` warf darum in der Ansicht die Meeting-Zeile
+doppelt. `without_duplicate_meetings` warf darum in der Ansicht die Meeting-Zeile
 weg, sobald ein echter Termin dieselbe **Beitritts-URL** trug.
 
 Das Ergebnis stimmt meistens, aber der Weg dahin ist derselbe, den dieses ganze
@@ -396,7 +396,7 @@ führen, um die niemand gebeten hat. Diese Begründung zielt aber auf das
 
 Ein Meeting und sein Kalendereintrag sind nicht über den Namen verwandt,
 sondern über eine **vom Anbieter ausgestellte Kennung**: die Beitritts-URL, die
-im Termin steht. `withoutDuplicateMeetings` benutzt bereits genau die, und der
+im Termin steht. `without_duplicate_meetings` benutzt bereits genau die, und der
 Kommentar dort sagt auch, warum sie und nichts anderes: Aperio schreibt den
 Titel des Termins in das Meeting, das es anlegt — Titelgleichheit trägt hier
 also fast keine Information —, und die Zeiten laufen genau dann auseinander,
@@ -490,7 +490,7 @@ ID-Wechsel ist das billigere Übel.
 schlossen Meeting-Zeilen nicht aus — ein Fehler, der älter ist als Stufe 4 und
 den erst der einseitige Versuch sichtbar gemacht hat. Ein Meeting trägt eine
 Identität; danach zu raten war nie die Absicht, und die Antwort auf die falsche
-Frage wurde als Marke aufbewahrt. `findGroupSuggestions` überspringt sie jetzt.
+Frage wurde als Marke aufbewahrt. `find_copy` (cal-core) überspringt sie.
 
 Ein Altbestand, der `cleared_at` nicht kennt, liest eine zurückgenommene Marke
 als gültige Ablehnung — belanglos, solange nichts ausgeliefert ist, notiert für
@@ -556,7 +556,7 @@ steht also in der Seitenleiste und auf dem Kalender-Bildschirm und lässt sich
 an- und abschalten wie jeder andere. Es war nichts zu bauen; die halbe Stufe
 existierte bereits.
 
-**Der Filter bleibt, mit einer Ausnahme.** `withoutDuplicateMeetings` kommt
+**Der Filter bleibt, mit einer Ausnahme.** `without_duplicate_meetings` kommt
 nicht weg: Für ein Paar, das nicht eindeutig ist, ist er die einzige
 Doppelungs-Bremse, und beim allerersten Laden greift er, bevor die erste Gruppe
 geschrieben ist. Er lässt jetzt Zeilen in Ruhe, die **Mitglied einer Gruppe**

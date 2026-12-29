@@ -99,8 +99,36 @@ impl TasksFeature for PartlySavedTasks {
     }
 }
 
+/// A provider nobody reaches.
+pub(super) struct Unreached;
+
+#[async_trait::async_trait]
+impl TasksFeature for Unreached {
+    async fn list_task_lists(&self) -> cal_core::Result<Vec<TaskList>> {
+        Err(Error::Network("no route".into()))
+    }
+    async fn get_tasks(&self, _: &str) -> cal_core::Result<Vec<Task>> {
+        Err(Error::Network("no route".into()))
+    }
+    async fn create_task(&self, _: &str, _: NewTask) -> cal_core::Result<Task> {
+        unreachable!("its account is stopped")
+    }
+    async fn update_task(&self, _: Task) -> cal_core::Result<Task> {
+        unreachable!("its account is stopped")
+    }
+    async fn delete_task(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {
+        unreachable!("its account is stopped")
+    }
+}
+
 /// An account of `kind` whose tasks `adapter` serves, in the lists named.
-fn serve(host: &Opened, id: &str, kind: &str, lists: &[&str], adapter: Arc<dyn TasksFeature>) {
+pub(super) fn serve(
+    host: &Opened,
+    id: &str,
+    kind: &str,
+    lists: &[&str],
+    adapter: Arc<dyn TasksFeature>,
+) {
     let account = "INSERT INTO accounts
         (id, adapter_kind, display_name, config_json, created_at, updated_at)
         VALUES (?1, ?2, 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')";

@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, StyleSheet, Text, TextInput, View } from 'react-native';
-import { errorMessage, isMailAddress, replyAddressOffers, replyToPrefKey } from '@aperio/shared';
+import { errorMessage, isMailAddress, replyAddressOffers, setForCalendar } from '@aperio/shared';
 
-import { calendarCurrentUserEmail } from '../api/calendar';
-import { deleteUserPref, getUserPref, setUserPref } from '../api/prefs';
+import { sent, useCalendarSettings } from '../state/useCalendarSettings';
 import { useReplyAddress } from '../state/useReplyAddress';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { TitleSuggestions, type SuggestionSpeech } from './TitleSuggestions';
@@ -12,40 +11,28 @@ import { TitleSuggestions, type SuggestionSpeech } from './TitleSuggestions';
 /**
  * Where the answers to this calendar's invitations sent as a file go
  * (DESIGN-invitation-file.md, E9) — edited where the calendar is, beside its
- * signature. Empty means the account's own address. A synced setting
- * (`calendar.<id>.replyTo`); the send screen opens with it and can change it
+ * signature. Empty means the account's own address. A synced
+ * setting; the send screen opens with it and can change it
  * for one mail. Saved when the field is left (Return leaves it). Mirrors the
  * desktop's `CalendarReplyToField`, with the known addresses under the field.
  */
 export function CalendarReplyToField({ calendarId }: { calendarId: string }) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const { known } = useReplyAddress(calendarId);
-  const [stored, setStored] = useState<string | null>(null);
-  const [own, setOwn] = useState<string | null>(null);
-  const [value, setValue] = useState('');
+  const { address, known } = useReplyAddress(calendarId);
+  const own = address?.own ?? null;
+  const { value: settings } = useCalendarSettings(calendarId);
+  const stored = settings?.reply_to ?? '';
+  // What was typed stays until it is stored.
+  const [typed, setTyped] = useState<string | null>(null);
+  const value = typed ?? stored;
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    void Promise.all([
-      getUserPref(replyToPrefKey(calendarId)).catch(() => null),
-      calendarCurrentUserEmail(calendarId).catch(() => null),
-    ]).then(([setting, address]) => {
-      if (!live) return;
-      setStored(setting?.trim() || null);
-      setValue(setting?.trim() ?? '');
-      setOwn(address?.trim() || null);
-    });
-    return () => {
-      live = false;
-    };
-  }, [calendarId]);
 
   const save = useCallback(
     async (raw: string) => {
       const next = raw.trim();
-      if (next === (stored ?? '')) {
+      if (next === stored) {
+        setTyped(null);
         setError(null);
         return;
       }
@@ -57,13 +44,8 @@ export function CalendarReplyToField({ calendarId }: { calendarId: string }) {
       }
       setError(null);
       try {
-        if (next === '') {
-          await deleteUserPref(replyToPrefKey(calendarId));
-          setStored(null);
-        } else {
-          await setUserPref(replyToPrefKey(calendarId), next);
-          setStored(next);
-        }
+        await sent(setForCalendar(calendarId, { set: 'reply_to', to: next || null }));
+        setTyped((now) => (now === raw ? null : now));
         AccessibilityInfo.announceForAccessibility(
           t('dialogs.settings.calendars.replyToSaved', {
             address: next || own || t('dialogs.settings.calendars.replyToAccount'),
@@ -94,7 +76,7 @@ export function CalendarReplyToField({ calendarId }: { calendarId: string }) {
   // leave after it.
   const accept = useCallback(
     (address: string) => {
-      setValue(address);
+      setTyped(address);
       void save(address);
     },
     [save],
@@ -108,7 +90,7 @@ export function CalendarReplyToField({ calendarId }: { calendarId: string }) {
       <TextInput
         style={styles.input}
         value={value}
-        onChangeText={setValue}
+        onChangeText={setTyped}
         // Return ends the editing too: one save, said once (review round 3,
         // finding 15).
         onEndEditing={() => void save(value)}

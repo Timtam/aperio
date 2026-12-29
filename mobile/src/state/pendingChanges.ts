@@ -1,9 +1,8 @@
 import { useSyncExternalStore } from 'react';
 
-import { onHostEvent } from '@aperio/shared';
-import type { PendingChanges } from '@aperio/shared';
+import { onHostEvent, pendingChanges, type PendingList } from '@aperio/shared';
 
-import { pendingChanges } from '../api/pendingChanges';
+import i18n from '../../i18n';
 
 // The pending changes, app-wide: the root starts one watcher, which reads the
 // list once and again whenever the core says it changed. The settings, the
@@ -12,7 +11,7 @@ import { pendingChanges } from '../api/pendingChanges';
 
 export interface PendingSnapshot {
   /** `null` until the first read. */
-  list: PendingChanges | null;
+  list: PendingList | null;
   /** Why the last read failed; the list before it stays. */
   error: unknown;
 }
@@ -37,7 +36,7 @@ export async function reloadPendingChanges(): Promise<void> {
 async function read(mine: number): Promise<void> {
   let next: PendingSnapshot;
   try {
-    next = { list: await pendingChanges(), error: null };
+    next = { list: await pendingChanges(i18n.language), error: null };
   } catch (error) {
     next = { list: snapshot.list, error };
   }
@@ -62,7 +61,7 @@ export function watchPendingChanges(): () => void {
 }
 
 /** The list as last read, for what is said once something is done. */
-export const pendingListNow = (): PendingChanges | null => snapshot.list;
+export const pendingListNow = (): PendingList | null => snapshot.list;
 
 /** The list as last read. */
 export const usePendingChanges = (): PendingSnapshot =>
@@ -71,5 +70,5 @@ export const usePendingChanges = (): PendingSnapshot =>
 /** What `of` makes of the list: a value compared by itself, so the caller
  *  renders only when that changes. */
 export const usePendingValue = <T extends number | string | null>(
-  of: (list: PendingChanges | null) => T,
+  of: (list: PendingList | null) => T,
 ): T => useSyncExternalStore(subscribe, () => of(snapshot.list));

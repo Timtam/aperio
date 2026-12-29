@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
-import { anEvent } from '../testing/pendingChanges';
+import { anEvent } from '../testing/items';
 
 /** The event editor where the provider cannot be reached: a change of the whole
  *  event and its deletion wait, and the editor says so. A save that something is
@@ -26,17 +26,11 @@ const STORE = {
   colorLabels: [],
   selectedCalendarIds: new Set(['cal-1', 'cal-2']),
 };
-const VIEW_STATE = { showHiddenCalendarTargets: false, anchor: new Date() };
 const DIALOG_STATE = { openEventGroupCarry: vi.fn() };
-const REMINDERS = { getDefaultsFor: () => [] };
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
-vi.mock('../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => DIALOG_STATE }));
 vi.mock('../a11y/announcerContext', () => ({
   useAnnouncer: () => (message: string) => void h.announced.push(message),
-}));
-vi.mock('../state/useCalendarDefaultReminders', () => ({
-  useCalendarDefaultReminders: () => REMINDERS,
 }));
 vi.mock('../state/useTitleSuggestions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../state/useTitleSuggestions')>()),

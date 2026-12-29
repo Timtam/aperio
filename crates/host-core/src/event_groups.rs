@@ -22,6 +22,7 @@ use std::collections::HashMap;
 
 use cal_core::{EventGroup, EventGroupMember, SuggestionDecline};
 
+use crate::cache::item_key;
 use crate::db::SharedConn;
 
 /// What a caller hands over to put an event in a group.
@@ -634,6 +635,25 @@ impl<'a> EventGroupsRepo<'a> {
             out.remove(&key);
         }
         Ok(out)
+    }
+
+    /// The group that holds this event, and the id it holds it by. That is an older one
+    /// where the event got another since, and nothing has read its day yet.
+    pub fn holding(
+        &self,
+        calendar_id: &str,
+        event_id: &str,
+    ) -> Result<Option<(EventGroup, String)>, EventGroupsError> {
+        let mut held = self.members_of_calendar(calendar_id)?;
+        let asked = item_key(event_id);
+        held.retain(|(_, member)| item_key(&member.event_id) == asked);
+        held.sort_by_key(|(_, member)| member.event_id != event_id);
+        for (group_id, member) in held {
+            if let Some(group) = self.get(&group_id)? {
+                return Ok(Some((group, member.event_id)));
+            }
+        }
+        Ok(None)
     }
 
     /// Every group any of these events belongs to, each once.

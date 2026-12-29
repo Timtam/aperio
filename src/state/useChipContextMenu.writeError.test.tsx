@@ -1,10 +1,11 @@
 import { act, renderHook } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { eventWriteErrorMessage, writeErrorMessage } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent, Task } from '../api/types';
 import i18n from '../i18n';
+import { storedSettings } from '../testing/settings';
 
 /**
  * A write from a chip's or a row's context menu that failed reads the view
@@ -87,9 +88,7 @@ const STORE = {
 vi.mock('./calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 vi.mock('./useTaskStatusToggle', () => ({ useTaskStatusActions: () => ({ set: vi.fn() }) }));
 vi.mock('./useTaskPriority', () => ({ useTaskPriorityAction: () => vi.fn() }));
-vi.mock('./taskCascadeContext', () => ({
-  useTaskCascadeEnabled: () => ({ priorityScale: 'two-level' }),
-}));
+
 
 import { useChipContextMenu } from './useChipContextMenu';
 
@@ -117,6 +116,8 @@ const TASK = {
   parent_id: null,
   assignees: [],
 } as unknown as Task;
+
+beforeEach(() => storedSettings({ priorityScale: 'two' }));
 
 afterEach(() => {
   invokeMock.mockClear();

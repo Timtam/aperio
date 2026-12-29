@@ -46,7 +46,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::operation::{is_leaving, PendingMark};
-use crate::task_settings::CheckoffMode;
+use crate::settings::CheckoffMode;
 use crate::types::TaskStatus;
 
 /// What the planners read of a task. `scheduled_date` stays text: only its
@@ -387,7 +387,7 @@ pub fn plan_ancestor_recompute(
 #[cfg(test)]
 mod press {
     use super::next_status;
-    use crate::task_settings::CheckoffMode::{Cycle, Toggle};
+    use crate::settings::CheckoffMode::{Cycle, Toggle};
     use crate::types::TaskStatus::{Cancelled, Completed, InProgress, Open};
 
     #[test]

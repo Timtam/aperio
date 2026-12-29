@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Calendar, CalendarEvent } from '../../api/types';
+import { storedSettings } from '../../testing/settings';
 
 /**
  * The agenda moves its own focus through its entries and leaves the anchor on
@@ -59,8 +60,6 @@ const STORE = {
 const VIEW_STATE = {
   anchor: new Date(2026, 10, 4),
   pageTurn: 0,
-  weekStartsOn: 1,
-  weekNumbers: true,
 };
 const announce = vi.fn();
 const DIALOG_STATE = {
@@ -91,6 +90,8 @@ vi.mock('../../state/useChipContextMenu', () => ({ useChipContextMenu: () => MEN
 vi.mock('../../a11y/announcerContext', () => ({ useAnnouncer: () => announce }));
 vi.mock('../DayCheckInButton', () => ({ DayCheckInButton: () => null }));
 
+beforeEach(() => storedSettings());
+
 describe('the agenda names the day of its focused entry', () => {
   it('for the K key, moving with the focus', async () => {
     const { AgendaView } = await import('./AgendaView');
@@ -108,7 +109,6 @@ describe('the agenda names the day of its focused entry', () => {
 beforeEach(() => {
   VIEW_STATE.anchor = new Date(2026, 10, 4);
   VIEW_STATE.pageTurn = 0;
-  VIEW_STATE.weekNumbers = true;
   SHOWN.events = EVENTS;
   announce.mockReset();
 });
@@ -179,7 +179,7 @@ describe('the week in the agenda', () => {
   });
 
   it('says and shows no week with weeks switched off', async () => {
-    VIEW_STATE.weekNumbers = false;
+    await storedSettings({ weekNumbers: false });
     const { AgendaView } = await import('./AgendaView');
     const { container } = render(<AgendaView />);
     const list = await screen.findByRole('listbox');

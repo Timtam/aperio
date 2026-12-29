@@ -6,7 +6,7 @@ export interface SettingsSelectorGroup<T> {
   id: string;
   /** Visible + spoken group label (e.g. the account name). */
   label: string;
-  items: T[];
+  items: readonly T[];
 }
 
 export interface SettingsSelectorDetailProps<T> {

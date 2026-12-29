@@ -90,7 +90,7 @@ pub(super) fn an_event(id: &str, calendar: &str, at: &str) -> Value {
 }
 
 /// The account `id`, where it is not there yet.
-fn an_account(host: &Opened, id: &str, kind: &str) {
+pub(super) fn an_account(host: &Opened, id: &str, kind: &str) {
     let account = "INSERT OR IGNORE INTO accounts
         (id, adapter_kind, display_name, config_json, created_at, updated_at)
         VALUES (?1, ?2, 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')";
@@ -100,7 +100,7 @@ fn an_account(host: &Opened, id: &str, kind: &str) {
 }
 
 /// An account of `kind` whose events `adapter` serves, in the calendars named.
-fn serve(
+pub(super) fn serve(
     host: &Opened,
     id: &str,
     kind: &str,
@@ -202,11 +202,9 @@ fn a_new_event_takes_the_reminders_of_its_calendar_where_nobody_chose() {
         { "kind": { "type": "relative", "minutes_before": 60 }, "attach": true },
         { "kind": { "type": "relative", "minutes_before": 1440 }, "attach": false },
     ]);
-    let pref = json!({
-        "key": format!("calendar.{calendar}.defaultReminders"),
-        "value": defaults.to_string(),
-    });
-    host.ask("set_user_pref", pref).unwrap();
+    let change = json!({ "set": "default_reminders", "to": defaults });
+    let change = json!({ "calendar_id": calendar, "change": change });
+    host.ask("set_calendar_setting", change).unwrap();
 
     let mut event = new_event(&calendar, "Zahnarzt");
     assert_eq!(create(&host, event.clone())["reminders"], json!([]));

@@ -6,7 +6,7 @@ import type { EditorSaved, Task, TaskSaved } from '@aperio/shared';
 import i18n from '../i18n';
 import { coreError, Facts } from '../testing/coreErrors';
 import { hostThat } from '../testing/host';
-import { aTask } from '../testing/pendingChanges';
+import { aTask } from '../testing/items';
 import { subtasksStopped, taskStands } from '../testing/taskEdit';
 import { familyStopped } from '../testing/taskFamily';
 import { written } from '../testing/taskStatus';

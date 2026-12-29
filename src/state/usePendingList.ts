@@ -1,19 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
-import { onHostEvent, type PendingChanges } from '@aperio/shared';
-
-import { pendingChanges } from '../api/client';
-import { useDateFormat } from '../intl/dateFormat';
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { onHostEvent, pendingChanges, type PendingList } from '@aperio/shared';
 
 /** The list of the pending changes, read again whenever it changed. `null` until
  *  it was read. */
-export function usePendingList(): PendingChanges | null {
-  const [list, setList] = useState<PendingChanges | null>(null);
+export function usePendingList(): PendingList | null {
+  const { language } = useTranslation().i18n;
+  const [list, setList] = useState<PendingList | null>(null);
   useEffect(() => {
     let reads = 0;
     let over = false;
     const read = () => {
       const mine = ++reads;
-      pendingChanges()
+      pendingChanges(language)
         .then((changes) => {
           if (!over && mine === reads) setList(changes);
         })
@@ -25,19 +24,6 @@ export function usePendingList(): PendingChanges | null {
       over = true;
       stop();
     };
-  }, []);
+  }, [language]);
   return list;
-}
-
-/** When a pending change goes, in words: today by the time alone. */
-export function usePendingMoment(): (ms: number) => string {
-  const fmt = useDateFormat();
-  return useCallback(
-    (ms: number) => {
-      const at = new Date(ms);
-      const isToday = at.toDateString() === new Date().toDateString();
-      return fmt.format(at, isToday ? 'p' : 'PPp');
-    },
-    [fmt],
-  );
 }

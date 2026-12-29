@@ -22,17 +22,16 @@ use chrono::NaiveDate;
 use chrono::{DateTime, Utc};
 use serde::{de::DeserializeOwned, Serialize};
 
-use crate::attendee::{self, MailTo, ParsedAttendee};
+use crate::attendee::{self, ParsedAttendee};
 use crate::attendee_notice::{
     attendee_notice, change_notice_words, invitation_locked, invitation_move_question,
     AttendeeNotice, NoticeCalendar, NoticeEvent,
 };
 use crate::backlog::{backlog, BacklogSection, BacklogTask};
 use crate::conferencing::{ConferenceLink, ConferenceSourcesInput};
+use crate::contact_label::ContactLabel;
 use crate::day_grid::{day_grid, drop_minute, DayWindow, GridItem, GridSlot};
 use crate::day_start::{self, DayStartListSettings};
-#[cfg(feature = "zones")]
-use crate::event_days::EventDays;
 #[cfg(feature = "zones")]
 use crate::expansion::{GivenRow, GivenSeries};
 use crate::failure_words::{
@@ -41,16 +40,20 @@ use crate::failure_words::{
     Frame, LossWords,
 };
 use crate::group_carry::{CarryRowInput, PlanCarryInput};
-use crate::group_suggestion::{MateInput, SuggestionInput};
 use crate::message::Message;
-use crate::operation::{mail_before, OperationKind};
 #[cfg(feature = "zones")]
 use crate::reminder_tap::{Carried, Tap};
 use crate::reminder_words::reminder_phrase;
 #[cfg(feature = "zones")]
 use crate::rule_before::{rule_before, RuleFacts};
+use crate::settings::{
+    setting_choices, SettingChange, SettingChoices, Settings, TaskListEffective,
+};
+#[cfg(feature = "collation")]
+use crate::sources::{source_tree, AccountSources, SourceRows};
 use crate::task_words::{task_day_words, DatedTask};
 use crate::view_days::{day_offers, other_period, view_days, DatedView, DayOffer, ViewDays};
+use crate::visibility::{ListedSource, SourceKind, Visibility};
 use crate::*;
 
 /// A call that names no rule, or whose arguments the rule cannot read. Always
@@ -156,6 +159,8 @@ rules! {
         let (name, email) = attendee::parse(&entry);
         ParsedAttendee { name, email }
     });
+    /// Whether a text is one mail address, and nothing else.
+    is_mail_address(text: String) -> bool = Ok(attendee::is_mail_address(&text));
     /// Who tells the guests of a save with these attendees. `original` is the
     /// event as it was opened, `null` for a new one.
     attendee_notice(
@@ -169,9 +174,6 @@ rules! {
     /// choice, or nobody to tell.
     change_notice_words(calendar: Option<NoticeCalendar>, notice: AttendeeNotice) -> Option<Message> =
         Ok(change_notice_words(calendar.as_ref(), notice));
-    /// That Aperio asks before a change goes out, and why; `null` where it does not.
-    mail_before(kind: OperationKind, mails: Option<MailTo>) -> Option<Message> =
-        Ok(mail_before(kind, mails).map(Message::from));
     /// Whether the provider keeps the event as somebody else's.
     invitation_locked(calendar: Option<NoticeCalendar>, event: NoticeEvent) -> bool =
         Ok(invitation_locked(calendar.as_ref(), &event));
@@ -184,16 +186,6 @@ rules! {
     /// The online meeting in an event, `null` when there is none.
     detect_conference(sources: ConferenceSourcesInput) -> Option<ConferenceLink> =
         Ok(sources.detect());
-
-    /// Copies worth offering as a group among one day's rows, as positions.
-    find_group_suggestions(input: SuggestionInput) -> Vec<GroupSuggestion> =
-        Ok(find_group_suggestions(&input.events, &input.groups, &input.declines));
-    /// The position of the row that most looks like a copy of the anchor.
-    suggest_group_mate(input: MateInput) -> Option<usize> =
-        Ok(suggest_group_mate(&input.anchor, &input.candidates));
-    /// The positions that survive the filter for meetings listed twice.
-    without_duplicate_meetings(events: Vec<MeetingFilterEvent>) -> Vec<usize> =
-        Ok(without_duplicate_meetings(&events));
 
     /// Which copies of a group an edit goes to, and what each would lose.
     plan_carry(input: PlanCarryInput) -> CarryPlan = Ok(plan_carry(
@@ -221,6 +213,12 @@ rules! {
     #[cfg(feature = "zones")]
     zone_carry(question: ZoneCarryQuestion) -> ZoneCarry = Ok(zone_carry(&question));
 
+    /// The accounts with their calendars, task lists and address books, in order.
+    #[cfg(feature = "collation")]
+    source_tree(rows: SourceRows) -> Vec<AccountSources> = Ok(source_tree(&rows));
+    /// The ids of those that this device shows.
+    shown_ids(visibility: Visibility, kind: SourceKind, listed: Vec<ListedSource>) -> Vec<String> =
+        Ok(visibility.shown(kind, listed));
     /// The task list as it is shown: headers and rows in order.
     #[cfg(feature = "collation")]
     group_tasks(input: GroupingInput) -> Vec<GroupingRow> = Ok(group_tasks(&input));
@@ -340,46 +338,16 @@ rules! {
         settings: DayStartReminderSettings,
     ) -> DayStartPlan =
         Ok(day_start::plan(&tasks, &today, &identities, &lists, &settings));
-    /// The task and calendar settings from their stored texts.
-    read_task_settings(stored: TaskSettingsStored) -> TaskSettingsRead =
-        Ok(task_settings::read(&stored));
-    /// One list's settings: its own where it has them, else the globals.
-    effective_list_settings(globals: TaskListGlobals, list_override: Option<TaskListOverride>)
-        -> TaskListEffective = Ok(task_settings::effective(&globals, list_override.as_ref()));
-    /// The countdown window as it is stored. A number that is not finite
-    /// crosses as `null`, here and below.
-    countdown_days_to_store(value: Option<f64>) -> u32 =
-        Ok(task_settings::countdown_days_to_store(value));
-    /// The visible day window after one edge was set.
-    day_window_edit(
-        start_min: Option<f64>,
-        end_min: Option<f64>,
-        edge: DayWindowEdge,
-        value: Option<f64>,
-    ) -> DayWindowEdited =
-        Ok(task_settings::day_window_edit(start_min, end_min, edge, value));
-    /// Which keys of the day window to write, in order. A key that is not
-    /// stored is `null`; `unread` says the read of one failed.
-    day_window_writes(
-        stored_start: Option<String>,
-        stored_end: Option<String>,
-        unread: bool,
-        start_min: Option<f64>,
-        end_min: Option<f64>,
-    ) -> Vec<DayWindowWrite> = Ok(task_settings::day_window_writes(
-        stored_start.as_deref(),
-        stored_end.as_deref(),
-        unread,
-        start_min,
-        end_min,
-    ));
-    /// The lists' own settings with one list's set.
-    with_list_override(
-        list_overrides: Vec<TaskListOverrideEntry>,
-        list_id: String,
-        list_override: TaskListOverride,
-    ) -> Vec<TaskListOverrideEntry> =
-        Ok(task_settings::with_list_override(list_overrides, &list_id, list_override));
+    /// The settings where nothing is set: what a frontend shows until the host told it more.
+    unset_settings() -> Settings = Ok(Settings::default());
+    /// The settings after a change, to be shown at once; the host stores it.
+    settings_with(settings: Settings, change: SettingChange) -> Settings =
+        Ok(settings.with(&change));
+    /// What the settings offer where they offer a choice.
+    setting_choices(settings: Settings) -> SettingChoices = Ok(setting_choices(&settings));
+    /// What is in effect for the tasks of one list.
+    settings_of_list(settings: Settings, list_id: String) -> TaskListEffective =
+        Ok(settings.of_list(&list_id));
 
     /// The text of a description's signature block, `null` without one.
     signature_in(input: SignatureTextInput) -> Option<String> =
@@ -393,9 +361,13 @@ rules! {
     /// The exceptions a new series takes along from the old one.
     tail_exceptions(question: TailExceptionsQuestion) -> TailExceptions =
         Ok(tail_exceptions(&question));
-    /// What a rule says, as keys and values.
-    describe_recurrence(question: RecurrenceSummaryQuestion) -> RecurrenceSummary =
-        Ok(describe_recurrence(&question));
+    /// How a series repeats, in words; empty where it does not.
+    repeat_words(question: RecurrenceSummaryQuestion) -> Message = Ok(repeat_words(&question));
+    /// Which days a rule repeats on, starting on the day `start` of its own clock; `null`
+    /// where it has no words for them.
+    repeat_days(rrule: String, start: String) -> Option<Message> = Ok(repeat_days(&rrule, &start));
+    /// The kind a contact's label names, in whatever way its provider writes that.
+    known_contact_label(label: String) -> Option<ContactLabel> = Ok(ContactLabel::known(&label));
 
     /// The parts of a day key, `null` for a key that names no day.
     day_parts(day_key: String) -> Option<DayParts> = Ok(parse_day_key(&day_key).ok().map(day_parts));
@@ -444,14 +416,6 @@ rules! {
         let rows: Vec<_> = rows.iter().map(GivenRow::read).collect();
         Ok(expand(&rows, device_zone(device.as_deref()), from, to))
     };
-    /// The first and the last day an event covers.
-    #[cfg(feature = "zones")]
-    event_days(
-        start: DateTime<Utc>,
-        end: DateTime<Utc>,
-        all_day: bool,
-        device: Option<String>,
-    ) -> EventDays = Ok(EventDays::of(start, end, all_day, device_zone(device.as_deref())));
     /// How many occurrences a series' rule has, one more than `limit` at most;
     /// `null` for a rule that cannot be read.
     #[cfg(feature = "zones")]

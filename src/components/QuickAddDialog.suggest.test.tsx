@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
+import { storedSettings } from '../testing/settings';
 
 /**
  * Accepting an offer in the quick-add hands the editor the earlier
@@ -42,7 +43,6 @@ const STORE = {
 const EMPTY_SELECTION = new Set<string>();
 const VIEW_STATE = {
   anchor: new Date('2026-06-20T08:00:00'),
-  showHiddenCalendarTargets: false,
 };
 
 const openEventDialog = vi.hoisted(() => vi.fn());
@@ -62,6 +62,7 @@ vi.mock('../state/useTitleSuggestions', async () => {
   return { ...actual, useTitleSuggestions: () => [SOURCE] };
 });
 
+beforeEach(() => storedSettings());
 afterEach(() => {
   document.body.innerHTML = '';
   openEventDialog.mockClear();
@@ -104,6 +105,7 @@ describe('QuickAddDialog → accepting a title offer', () => {
     // re-derives to another one and slides under the untouched picker. Judging
     // "did the user pick?" by comparing the two then answers yes, and the
     // offer's calendar stops travelling into the editor.
+    await storedSettings({ showHiddenCalendarTargets: false });
     const { QuickAddDialog } = await import('./QuickAddDialog');
     const { rerender } = render(<QuickAddDialog isOpen onClose={() => {}} />);
     const select = screen.getByRole('combobox', {

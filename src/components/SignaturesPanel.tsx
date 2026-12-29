@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { withEditedSignature, writeErrorMessage, type Signature } from '@aperio/shared';
+import {
+  addSignature,
+  changeSignature,
+  removeSignature,
+  writeErrorMessage,
+  type Signature,
+} from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import { useSignatures } from '../state/useSignatures';
+import { useSignatures } from '../state/useCalendarSettings';
 import {
   SettingsSelectorDetail,
   type SettingsSelectorGroup,
@@ -39,7 +45,7 @@ export function SignaturesPanel() {
   // reminders — a matrix of every calendar was a poor way to answer a question
   // about one, and it only appeared once a signature existed, so the binding
   // read as missing entirely.
-  const { signatures, loading, save } = useSignatures();
+  const { signatures, loading } = useSignatures();
 
   const [newName, setNewName] = useState('');
   const [newBody, setNewBody] = useState('');
@@ -56,12 +62,7 @@ export function SignaturesPanel() {
     setBusy(true);
     setError(null);
     try {
-      await save((stored) => [
-        ...stored,
-        // `crypto.randomUUID` rather than a counter: two devices adding a
-        // signature between sync rounds must not mint the same id.
-        { id: crypto.randomUUID(), name, body: newBody },
-      ]);
+      await addSignature(name, newBody);
       setNewName('');
       setNewBody('');
       announce(t('dialogs.settings.signatures.added', { name }));
@@ -70,21 +71,21 @@ export function SignaturesPanel() {
     } finally {
       setBusy(false);
     }
-  }, [newName, newBody, save, announce, t]);
+  }, [newName, newBody, announce, t]);
 
   const onChange = useCallback(
     async (id: string, patch: Partial<Signature>) => {
       setError(null);
       try {
-        await save((stored) => {
-          const before = [...stored, ...signatures].find((s) => s.id === id);
-          return before ? withEditedSignature(stored, { ...before, ...patch }) : stored;
-        });
+        const before = signatures.find((s) => s.id === id);
+        if (before) await changeSignature({ ...before, ...patch });
+        return true;
       } catch (err) {
         setError(writeErrorMessage(err, t));
+        return false;
       }
     },
-    [signatures, save, t],
+    [signatures, t],
   );
 
   // Where the selection should land after a delete: the deleted signature's
@@ -99,7 +100,7 @@ export function SignaturesPanel() {
       const neighbour = signatures[index + 1] ?? signatures[index - 1] ?? null;
       setPreferredId(neighbour?.id ?? null);
       try {
-        await save((stored) => stored.filter((s) => s.id !== sig.id));
+        await removeSignature(sig.id);
         refocus.current = true;
         // Deliberately NOT unbinding the calendars that pointed at it: a
         // binding to a signature that no longer exists simply offers nothing,
@@ -112,7 +113,7 @@ export function SignaturesPanel() {
         setBusy(false);
       }
     },
-    [signatures, save, announce, t],
+    [signatures, announce, t],
   );
 
   // After a delete, once the list shows without the signature: the delete
@@ -252,17 +253,28 @@ function SignatureDetail({
 }: {
   signature: Signature;
   busy: boolean;
-  onChange: (id: string, patch: Partial<Signature>) => void;
+  /** Answers whether it is stored. */
+  onChange: (id: string, patch: Partial<Signature>) => Promise<boolean>;
   onDelete: () => void;
 }) {
   const { t } = useTranslation();
-  const [name, setName] = useState(signature.name);
-  const [body, setBody] = useState(signature.body);
-
-  // Adopt changes that arrived from elsewhere (a sync round) while this
-  // signature is not being edited.
-  useEffect(() => setName(signature.name), [signature.name]);
-  useEffect(() => setBody(signature.body), [signature.body]);
+  // What was typed stays until it is stored.
+  const [typed, setTyped] = useState<{ name?: string; body?: string }>({});
+  const name = typed.name ?? signature.name;
+  const body = typed.body ?? signature.body;
+  const underWay = useRef({ name: 0, body: 0 });
+  const save = async (field: 'name' | 'body', value: string) => {
+    const was = typed[field];
+    if (value !== signature[field]) {
+      underWay.current[field] += 1;
+      const stored = await onChange(signature.id, { [field]: value });
+      underWay.current[field] -= 1;
+      if (!stored) return;
+    }
+    // The signature shows what is being stored already. Only once that is through is it known.
+    if (underWay.current[field] > 0) return;
+    setTyped((now) => (now[field] === was ? { ...now, [field]: undefined } : now));
+  };
 
   return (
     // A plain form block: the detail region already draws the border, and
@@ -275,11 +287,9 @@ function SignatureDetail({
         <input
           type="text"
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => setTyped((now) => ({ ...now, name: e.target.value }))}
           onBlur={() => {
-            if (name.trim() && name !== signature.name) {
-              onChange(signature.id, { name: name.trim() });
-            }
+            if (name.trim()) void save('name', name.trim());
           }}
         />
       </label>
@@ -290,10 +300,8 @@ function SignatureDetail({
         <textarea
           rows={4}
           value={body}
-          onChange={(e) => setBody(e.target.value)}
-          onBlur={() => {
-            if (body !== signature.body) onChange(signature.id, { body });
-          }}
+          onChange={(e) => setTyped((now) => ({ ...now, body: e.target.value }))}
+          onBlur={() => void save('body', body)}
         />
       </label>
       <button

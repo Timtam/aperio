@@ -1,6 +1,10 @@
 import { useTranslation } from 'react-i18next';
 
-import { useSignatures } from '../state/useSignatures';
+import {
+  useCalendarSettings,
+  useSetForCalendar,
+  useSignatures,
+} from '../state/useCalendarSettings';
 
 /**
  * Which signature a calendar carries — edited where the calendar is.
@@ -16,7 +20,11 @@ import { useSignatures } from '../state/useSignatures';
  */
 export function CalendarSignatureField({ calendarId }: { calendarId: string }) {
   const { t } = useTranslation();
-  const { signatures, forCalendar, bind } = useSignatures([calendarId]);
+  const { signatures } = useSignatures();
+  const { value: settings } = useCalendarSettings(calendarId);
+  const set = useSetForCalendar();
+  // One that was deleted counts as none.
+  const bound = signatures.find((s) => s.id === settings?.signature);
 
   // Nothing to bind to yet. Silence beats a picker whose only entry is "none"
   // and a hint about a feature the user has not set up.
@@ -26,8 +34,8 @@ export function CalendarSignatureField({ calendarId }: { calendarId: string }) {
     <label className="form__field">
       <span className="form__label">{t('dialogs.signature.calendarLabel')}</span>
       <select
-        value={forCalendar(calendarId)?.id ?? ''}
-        onChange={(e) => void bind(calendarId, e.target.value || null)}
+        value={bound?.id ?? ''}
+        onChange={(e) => set(calendarId, { set: 'signature', to: e.target.value || null })}
       >
         <option value="">{t('dialogs.settings.signatures.bindingNone')}</option>
         {signatures.map((s) => (

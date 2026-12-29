@@ -11,11 +11,7 @@ import {
   seriesZoneOf,
   type RecurringEventLike,
 } from './recurrence';
-import {
-  describeRecurrence,
-  recurrenceSummaryText,
-  type SummaryRenderContext,
-} from './recurrenceSummary';
+import { repeatText, type Reader } from './recurrenceSummary';
 
 /** The series as an editor holds it for one of its occurrences: the
  *  occurrence's row on the desktop, which carries its series' rule, zone and
@@ -34,18 +30,18 @@ export type OccurrenceRepeatRow = RecurringEventLike;
  */
 export function occurrenceRepeatLine(
   row: OccurrenceRepeatRow,
-  context: SummaryRenderContext,
+  reader: Reader,
 ): string | null {
   if (isProviderOverride(row)) return null;
-  const { t } = context;
+  const { t } = reader;
   const rrule = row.recurrence?.rrule?.trim();
   if (!rrule) return t('dialogs.event.recurrence.none');
-  const summary = describeRecurrence({
+  const of = {
     rrule,
     start: seriesDayKey(row.start, seriesZoneOf(row), row.all_day ?? false),
     last_day: lastOccurrenceDayKey(row),
-  });
-  const words = recurrenceSummaryText(summary, context);
+  };
+  const words = repeatText(of, reader);
   if (words === '') return t('dialogs.event.recurrence.none');
   // The words for a rule the core describes are no sentence of their own;
   // the one for a rule it cannot describe is. Words that end on a period
@@ -76,7 +72,7 @@ export function repeatLeftBehind(row: OccurrenceRepeatRow, rrule: string | null)
 export function scopeSwitchAnnouncement(
   zones: string | null,
   repeatLeft: boolean,
-  t: SummaryRenderContext['t'],
+  t: Reader['t'],
 ): string | null {
   const parts = [zones ?? '', repeatLeft ? t('dialogs.event.recurrence.notHere') : ''].filter(
     (part) => part !== '',

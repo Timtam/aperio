@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CalendarEvent } from '../../api/types';
-import type { WeekStart } from '../../state/viewMath';
+import { storedSettings } from '../../testing/settings';
 
 /**
  * What the month grid draws. It reads its events for every day it shows: the
@@ -19,8 +19,6 @@ const h = vi.hoisted(() => {
   const viewState = {
     anchor: new Date(2026, 4, 15),
     pageTurn: 0,
-    weekStartsOn: 1 as WeekStart,
-    weekNumbers: true,
     // Moves the anchor in place: the next render, whatever triggers it,
     // reads the new day (Tab re-renders through its own selection).
     setAnchor: (d: Date) => {
@@ -33,10 +31,6 @@ const h = vi.hoisted(() => {
   const store = {
     calendars: [],
     colorLabels: [],
-    sectionColorById: new Map(),
-    sectionsByList: {},
-    loadSections: () => {},
-    needSections: () => {},
     selectedCalendarIds: new Set<string>(),
   };
   const dialogState = {
@@ -72,9 +66,7 @@ vi.mock('../../state/useCalendarView', async () => {
   };
 });
 vi.mock('../../state/useTasks', () => ({ useTasks: () => h.tasks }));
-vi.mock('../../state/taskCascadeContext', () => ({
-  useTaskCascadeEnabled: () => ({ visualEffortSizing: false, priorityScale: 'three' }),
-}));
+
 vi.mock('../../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));
 vi.mock('../../state/useTaskListShowCompleted', () => ({
   useTaskListShowCompleted: () => ({ shouldShow: () => false }),
@@ -99,11 +91,11 @@ vi.mock('../ExceptionsLossQuestion', () => ({
   useExceptionsLossQuestion: () => ({ ask: async () => true, dialog: null }),
 }));
 
+beforeEach(() => storedSettings());
+
 afterEach(() => {
   document.body.innerHTML = '';
   h.ranges.length = 0;
-  h.viewState.weekStartsOn = 1;
-  h.viewState.weekNumbers = true;
   h.viewState.anchor = new Date(2026, 4, 15);
   h.viewState.pageTurn = 0;
   h.announce.mockReset();
@@ -112,8 +104,8 @@ afterEach(() => {
 
 const day = (y: number, m: number, d: number) => new Date(y, m - 1, d);
 
-async function rangeFor(weekStartsOn: WeekStart) {
-  h.viewState.weekStartsOn = weekStartsOn;
+async function rangeFor(weekStartsOn: number) {
+  await storedSettings({ weekStartsOn });
   const { MonthView } = await import('./MonthView');
   render(<MonthView />);
   const range = h.ranges.at(-1);
@@ -184,7 +176,7 @@ describe('the week column of the month grid', () => {
   });
 
   it('is gone with weeks switched off, and the bars keep to their days', async () => {
-    h.viewState.weekNumbers = false;
+    await storedSettings({ weekNumbers: false });
     const { container, bar } = await renderMonth();
     expect(container.querySelectorAll('[role="rowheader"]')).toHaveLength(0);
     expect(container.querySelectorAll('[role="columnheader"]')).toHaveLength(7);
@@ -259,7 +251,7 @@ describe('the week in the name of a month cell', () => {
     const { MonthView } = await import('./MonthView');
     const view = render(<MonthView />);
     expect(activeCellName()).toBe('Freitag, 15. Mai 2026, 0 Einträge');
-    h.viewState.weekNumbers = false;
+    await storedSettings({ weekNumbers: false });
     screen.getByRole('grid').focus();
     await stepTo(view, new Date(2026, 4, 22));
     expect(activeCellName()).toBe('Freitag, 22. Mai 2026, 0 Einträge');

@@ -90,6 +90,7 @@ vi.mock('../../mobile/i18n', () => ({
 }));
 vi.mock('@aperio/shared', async () => ({
   ...(await vi.importActual<typeof import('@aperio/shared')>('@aperio/shared')),
+  freshSettings: async () => ({ dayStartTrigger: '00:00' }),
   todayIsoKey: () => h.today,
   shouldFireToday: (_trigger: unknown, fired: string | null, today: string) => fired !== today,
   filterDeadlinePinTargets: (tasks: Task[], _meFor: unknown, day?: string) => {
@@ -142,10 +143,6 @@ vi.mock('../../mobile/src/api/client', () => ({
   },
 }));
 vi.mock('../../mobile/src/api/logs', () => ({ logLine: () => Promise.resolve() }));
-vi.mock('../../mobile/src/api/accounts', () => ({ listAccounts: () => Promise.resolve([]) }));
-vi.mock('../../mobile/src/api/pendingChanges', () => ({
-  pendingChanges: () => Promise.resolve({ accounts: [], changes: [] }),
-}));
 vi.mock('../../mobile/src/navigation/navigationRef', () => ({
   navigationRef: {
     isReady: () => true,
@@ -207,17 +204,6 @@ vi.mock('../../mobile/src/state/deviceAccessGate', () => ({
 }));
 vi.mock('../../mobile/src/state/startupGate', () => ({
   whenStartupSettled: (_key: string, run: () => void) => run(),
-}));
-vi.mock('../../mobile/src/state/taskBehaviour', () => ({
-  readTaskBehaviour: () =>
-    Promise.resolve({
-      dayStartTrigger: '00:00',
-      remindUntimedToday: false,
-      remindDeadlineArrived: false,
-      remindDeadlineCountdown: false,
-      deadlineCountdownDays: 3,
-    }),
-  effectiveForList: () => ({}),
 }));
 const invalidateData = vi.fn();
 // Stable, as the store's callbacks are: a new one each render would start a

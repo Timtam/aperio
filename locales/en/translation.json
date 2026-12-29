@@ -189,6 +189,15 @@
       "10": "October",
       "11": "November",
       "12": "December"
+    },
+    "weekdays": {
+      "monday": "Monday",
+      "tuesday": "Tuesday",
+      "wednesday": "Wednesday",
+      "thursday": "Thursday",
+      "friday": "Friday",
+      "saturday": "Saturday",
+      "sunday": "Sunday"
     }
   },
   "descriptionLinks": {
@@ -866,7 +875,8 @@
       "yes": "yes",
       "no": "no",
       "leftOut": "{{day}} is left out",
-      "instead": "{{day}} becomes {{value}}"
+      "instead": "{{day}} becomes {{value}}",
+      "then": "{{first}}; {{next}}"
     },
     "changed": {
       "here": "{{label}}: changed.",
@@ -966,10 +976,10 @@
     "failed": "That did not work: {{reason}}",
     "button_one": "Pending changes, 1 change",
     "button_other": "Pending changes, {{count}} changes",
-    "buttonQuestions_one": ", 1 waiting for your decision",
-    "buttonQuestions_other": ", {{count}} waiting for your decision",
-    "buttonFailed_one": ", 1 failed",
-    "buttonFailed_other": ", {{count}} failed",
+    "buttonQuestions_one": "1 waiting for your decision",
+    "buttonQuestions_other": "{{count}} waiting for your decision",
+    "buttonFailed_one": "1 failed",
+    "buttonFailed_other": "{{count}} failed",
     "status": {
       "waiting_one": "1 change is pending.",
       "waiting_other": "{{count}} changes are pending.",
@@ -983,7 +993,8 @@
     "left_one": "1 change is still pending. Open Aperio so that it arrives.",
     "left_other": "{{count}} changes are still pending. Open Aperio so that they arrive.",
     "tapWaits": "The pending changes open once the open dialog is closed.",
-    "tapWaitsField": "The pending changes open once you leave the text field."
+    "tapWaitsField": "The pending changes open once you leave the text field.",
+    "beside": "{{first}}, {{next}}"
   },
   "syncStatus": {
     "label": "Sync status",
@@ -1280,6 +1291,7 @@
     "close": "Close",
     "settings": {
       "title": "Settings",
+      "notSaved": "The setting could not be saved: {{reason}}",
       "tablistAria": "Settings categories",
       "tabs": {
         "general": "General",
@@ -2220,16 +2232,18 @@
       "suggestHint": "\"{{title}}\" looks like the same appointment — same name, same time, another calendar. Confirm or choose another.",
       "noCandidates": "That day holds no other event.",
       "candidate": "{{title}}, {{time}}, {{calendar}}",
+      "candidateHidden": "{{title}}, {{time}}, {{calendar}} (calendar switched off)",
       "allDay": "all day",
       "add": "Group",
       "removeSelf": "Take this event out",
       "dissolve": "Dissolve group",
       "close": "Close",
       "grouped": "\"{{title}}\" and \"{{other}}\" now mean the same appointment.",
+      "groupedAlike": "\"{{title}}\" is now one appointment.",
       "ungrouped": "\"{{title}}\" is no longer grouped.",
+      "declined": "Noted. This pair will not be suggested again.",
       "dissolved": "Group dissolved. The events are untouched.",
       "conflict": "Both events already belong to different groups. Take one of them out first — merging two groups is a decision Aperio will not make for you.",
-      "candidateHiddenSuffix": " (calendar switched off)",
       "membersLabel": "The events in this group",
       "memberHint": "Opens this copy in the editor"
     },
@@ -3225,6 +3239,7 @@
       "count_zero": "No reminders.",
       "count_one": "1 reminder.",
       "count_other": "{{count}} reminders.",
+      "countAndMore": "{{count}} reminders. More follow after them.",
       "kindEvent": "Event",
       "kindTask": "Task",
       "eventRow": "{{when}}: event \"{{title}}\"",
@@ -3510,8 +3525,6 @@
       "message": "\"{{title}}\" is in {{first}} and in {{second}} at the same time. The same appointment?",
       "accept": "Yes, one appointment",
       "refuse": "No, not the same",
-      "grouped": "\"{{title}}\" is now one appointment.",
-      "declined": "Noted. This pair will not be suggested again.",
       "failed": "That did not work. Nothing was changed."
     },
     "eventGroupSuffix_one": ", one appointment with {{count}} other, in {{calendars}}",

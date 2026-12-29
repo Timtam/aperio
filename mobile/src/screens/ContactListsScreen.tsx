@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import {
   containerColor,
   containerDeleteKeys,
+  inSourceOrder,
   labelsLookup,
   readErrorMessage,
   writeErrorMessage,
@@ -22,6 +23,7 @@ import {
 
 import type { ColorLabel } from '@aperio/shared';
 
+import { listAccounts } from '../api/accounts';
 import { listColorLabels } from '../api/colorLabels';
 import { renameContainer, setContainerColorLabel } from '../api/containerColor';
 import {
@@ -33,7 +35,7 @@ import {
 import { ColorLabelSelect } from '../components/ColorLabelSelect';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useCacheReload } from '../state/cacheObserver';
-import { useContactVisibility } from '../state/contactVisibility';
+import { useShow, useShown } from '../state/visibility';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 
 // Address-book management — create, rename, recolour, and delete address books.
@@ -72,10 +74,11 @@ export default function ContactListsScreen({
   // controller), so there is a way out with or without a button.
   const styles = useThemedStyles(makeStyles);
   const { colors } = useTheme();
-  // Address-book visibility (hide a book from the Contacts browse + search).
-  const { hidden: hiddenBooks, toggle: toggleVisibility } = useContactVisibility();
 
   const [lists, setLists] = useState<ContactList[]>([]);
+  // A hidden book is left out of the contacts and of a search in them.
+  const { ids: shown } = useShown('contacts', lists);
+  const show = useShow();
   const [colorLabels, setColorLabels] = useState<ColorLabel[]>([]);
   const [newName, setNewName] = useState('');
   const [loading, setLoading] = useState(true);
@@ -100,11 +103,12 @@ export default function ContactListsScreen({
     setLoading(true);
     setError(null);
     try {
-      const [books, labels] = await Promise.all([
+      const [books, labels, accounts] = await Promise.all([
         listContactLists(),
         listColorLabels().catch(() => [] as ColorLabel[]),
+        listAccounts(),
       ]);
-      setLists(books);
+      setLists(inSourceOrder(accounts, books));
       setColorLabels(labels);
     } catch (err) {
       const message = readErrorMessage(err, t);
@@ -339,7 +343,7 @@ export default function ContactListsScreen({
                   }}
                   accessible
                   accessibilityRole="switch"
-                  accessibilityState={{ checked: !hiddenBooks.has(book.id) }}
+                  accessibilityState={{ checked: shown.has(book.id) }}
                   accessibilityLabel={rowLabel}
                   accessibilityHint={t('mobile.visibilityRowHint')}
                   accessibilityActions={
@@ -357,7 +361,7 @@ export default function ContactListsScreen({
                     // guard is belt and braces against a stale action list.
                     else if (action === 'delete' && deletable(book)) removeBook(book);
                   }}
-                  onPress={() => toggleVisibility(book.id)}
+                  onPress={() => show('contacts', [book.id], !shown.has(book.id))}
                   style={({ pressed }) => [styles.rowToggle, pressed && styles.pressed]}
                 >
                   {hex != null && (
@@ -374,7 +378,7 @@ export default function ContactListsScreen({
                       a11y trait (announced on toggle, unlike the old checkbox). */}
                   <View pointerEvents="none">
                     <Switch
-                      value={!hiddenBooks.has(book.id)}
+                      value={shown.has(book.id)}
                       trackColor={{ false: colors.border, true: colors.accent }}
                       importantForAccessibility="no"
                       accessibilityElementsHidden

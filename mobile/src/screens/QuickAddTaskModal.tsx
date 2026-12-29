@@ -35,12 +35,12 @@ import { SelectFieldButton } from '../components/SelectFieldButton';
 import { CloseOnlyNotice } from '../components/CloseOnlyNotice';
 import { useCancelHeader } from '../components/useCancelHeader';
 import { formatLocalDate } from '../intl/dateTimeField';
-import { useShowHiddenTaskListTargets } from '../settings/hiddenTargets';
 import { readLastUsedTaskList, writeLastUsedTaskList } from '../state/lastUsedTaskList';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { useSettings } from '../state/useSettings';
 
 // One-tap task capture — the RN twin of the desktop QuickAddTaskDialog. Minimal
 // form (title + optional scheduled day + list); empty day ⇒ the task lands in
@@ -69,7 +69,7 @@ export default function QuickAddTaskModal({
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const { taskLists, selectedTaskListIds, invalidateData } = useTaskStore();
-  const showHiddenTaskListTargets = useShowHiddenTaskListTargets();
+  const { showHiddenTaskListTargets } = useSettings();
 
   // Lists eligible as a create target: writable + checked in the Lists catalog
   // (shared `selectableTaskLists`, mirroring the event quick-add's calendar

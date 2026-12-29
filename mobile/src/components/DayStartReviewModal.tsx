@@ -17,25 +17,26 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
-  lastingKey,
   actionableDescendants,
   actionableDescendantsOf,
   buildReminderGroups,
   daysUntilDeadline,
   filterCarriedOver,
   filterOverdue,
+  lastingKey,
   movedToToday,
   occurrenceMoveTarget,
   pendingSuffix,
   priorityMarker,
   prioritySuffix,
   reminderCount,
+  settingsOfList,
+  taskDeleted,
   todayIsoKey,
+  withWaiting,
   writeAfterLanded,
   writeAll,
   writeErrorMessage,
-  taskDeleted,
-  withWaiting,
 } from '@aperio/shared';
 import type { Task } from '@aperio/shared';
 
@@ -53,18 +54,12 @@ import {
   focusAfterFailedAction,
   type FailedAction,
 } from '../state/reviewFocus';
-import {
-  effectiveForList,
-  priorityScaleFor,
-  readTaskBehaviour,
-  taskBehaviourDefaults,
-  type TaskBehaviour,
-} from '../state/taskBehaviour';
 import { setTaskStatusTo } from '../state/taskToggle';
 import { useCurrentUserByList } from '../state/currentUser';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useTasks } from '../state/useTasks';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { useSettings, useSettingsKnown } from '../state/useSettings';
 
 // The day-start review — the screen-reader-first twin of the desktop
 // DayStartReviewDialog (DESIGN.md § 9.5). Two sections: missed deadlines
@@ -156,40 +151,23 @@ export default function DayStartReviewModal({
     return takeLead() ?? queued;
   }, [takeLead]);
 
-  // The synced task-behaviour (cascade / carry-over defaults) drives the same
-  // per-list cascade decisions the checker used. Loaded fresh each time the
-  // modal opens; until then we render a loading state (cascade grouping needs
-  // the real values). resolvedIds also resets per opening.
-  const [behaviour, setBehaviour] = useState<TaskBehaviour | null>(null);
-  // Until the prefs land, read the world as three levels — the default.
-  const priorityScale = priorityScaleFor(behaviour?.twoLevelPriority ?? false);
+  // The same settings the pass was made by. Until they are read the review shows that it
+  // loads: grouping needs the real values.
+  const settings = useSettings();
+  const settingsRead = useSettingsKnown();
+  const { priorityScale } = settings;
   const [busy, setBusy] = useState(false);
   // Rows the user just handled vanish instantly even before the update_task
   // round-trip + refetch land — otherwise every tap feels laggy.
   const [resolvedIds, setResolvedIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    // Dropped on closing too: the next opening's first render must not take
-    // the last one's for its own (`settled` below).
-    if (!visible) {
-      setBehaviour(null);
-      return;
-    }
-    setResolvedIds(new Set());
-    setBehaviour(null);
-    let cancelled = false;
-    void readTaskBehaviour().then((b) => {
-      if (!cancelled) setBehaviour(b);
-    });
-    return () => {
-      cancelled = true;
-    };
+    if (visible) setResolvedIds(new Set());
   }, [visible]);
 
-  const beh = behaviour ?? taskBehaviourDefaults();
   const cascadeFor = useCallback(
-    (listId: string) => effectiveForList(beh, listId).cascade,
-    [beh],
+    (listId: string) => settingsOfList(settings, listId).cascade,
+    [settings],
   );
   // Only my own / unassigned tasks are offered; a task owned by a concrete other
   // user is theirs to handle (DESIGN §9.7). `meFor` resolves the connected user
@@ -207,8 +185,8 @@ export default function DayStartReviewModal({
   );
 
   // ── Read-only reminder groups ───────────────────────────────────────────────
-  // Gated by the same Settings toggles the checker uses (read off the loaded
-  // behaviour). Built via the SHARED `buildReminderGroups` so the rendered rows
+  // Gated by the same Settings toggles the checker uses. Built via the SHARED
+  // `buildReminderGroups` so the rendered rows
   // are de-duplicated EXACTLY like the checker's count (a task lands in one
   // group only: due-today > planned-today > countdown). Informational: the rows
   // open the task editor but never mutate state from the modal, so they sit
@@ -218,19 +196,19 @@ export default function DayStartReviewModal({
       buildReminderGroups(
         tasks,
         {
-          remindUntimedToday: beh.remindUntimedToday,
-          remindDeadlineArrived: beh.remindDeadlineArrived,
-          remindDeadlineCountdown: beh.remindDeadlineCountdown,
-          deadlineCountdownDays: beh.deadlineCountdownDays,
+          remindUntimedToday: settings.remindUntimedToday,
+          remindDeadlineArrived: settings.remindDeadlineArrived,
+          remindDeadlineCountdown: settings.remindDeadlineCountdown,
+          deadlineCountdownDays: settings.deadlineCountdownDays,
         },
         meFor,
       ),
     [
       tasks,
-      beh.remindUntimedToday,
-      beh.remindDeadlineArrived,
-      beh.remindDeadlineCountdown,
-      beh.deadlineCountdownDays,
+      settings.remindUntimedToday,
+      settings.remindDeadlineArrived,
+      settings.remindDeadlineCountdown,
+      settings.deadlineCountdownDays,
       meFor,
     ],
   );
@@ -268,12 +246,12 @@ export default function DayStartReviewModal({
         why: (task: Task) =>
           t('dialogs.dayStartReview.reminders.whyCountdown', {
             lead: t('dialogs.dayStartReview.reminders.inDays', {
-              count: daysUntilDeadline(task) ?? beh.deadlineCountdownDays,
+              count: daysUntilDeadline(task) ?? settings.deadlineCountdownDays,
             }),
           }),
       },
     ],
-    [reminders, beh.deadlineCountdownDays, t],
+    [reminders, settings.deadlineCountdownDays, t],
   );
 
   // Open a reminder task in the editor: close the review first (it overlays the
@@ -483,13 +461,13 @@ export default function DayStartReviewModal({
   // Close + snooze when the user has cleared everything mid-session. The
   // defensive empty-on-open (checker + modal raced) closes WITHOUT snoozing —
   // there's no reason to suppress a real future trigger. Both wait for the
-  // initial fetch + behaviour load so a transient empty state can't close us.
+  // initial fetch + the settings so a transient empty state can't close us.
   // Reminders keep the modal up — whether the review opened that way or the
   // user just cleared the last actionable row. The day's fire marker is written
   // BEFORE the modal opens, so closing here is FINAL for today: auto-dismissing
   // on the last "done" tap would silently eat reminders the user never read.
   // It falls through to the reminders-only state instead (announced below).
-  const settled = behaviour != null && readSinceOpening;
+  const settled = settingsRead && readSinceOpening;
   useEffect(() => {
     if (!visible || !settled || shown) return;
     const timer = setTimeout(() => setShowLate(true), SHOW_LATE_MS);
@@ -985,11 +963,11 @@ export default function DayStartReviewModal({
     // The pass's sentence first, in the same announcement, where the opening
     // has not said it.
     const opening = leadOnClose();
-    // Reachable as the hardware-back handler even while the behaviour read is
-    // still in flight (the visible "Remind me later" button only renders once
+    // Reachable as the hardware-back handler even while the settings are
+    // still being read (the visible "Remind me later" button only renders once
     // loaded). Don't burn a 4-hour snooze before the user saw a single row —
     // the day is already marked reviewed, so a plain close suffices.
-    if (behaviour != null) {
+    if (settingsRead) {
       void snoozeDayStartReview(4);
       const snoozed = t('dialogs.dayStartReview.snoozed');
       announce(opening != null ? `${opening} ${snoozed}` : snoozed);
@@ -1000,7 +978,7 @@ export default function DayStartReviewModal({
       announce(opening);
     }
     onClose();
-  }, [announce, behaviour, leadOnClose, onClose, t]);
+  }, [announce, leadOnClose, onClose, settingsRead, t]);
   // Reminders only, read and put away: the pass's sentence, where the
   // opening has not said it.
   const acknowledge = useCallback(() => {
@@ -1141,7 +1119,7 @@ export default function DayStartReviewModal({
           )}
         </Text>
 
-        {behaviour == null || (loading && totalRemaining === 0) ? (
+        {!settingsRead || (loading && totalRemaining === 0) ? (
           <View
             style={styles.center}
             accessible

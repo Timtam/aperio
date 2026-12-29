@@ -6,12 +6,10 @@
 //! §14.4 notification sound is resolved here too (via [`crate::sound`]), at
 //! enumerate time.
 //!
-//! This is the shared half: the desktop `ReminderScheduler` (a Tauri async
-//! worker that sleeps until the next trigger, fires an OS notification, plays
-//! custom audio, and tracks already-fired triggers) calls these functions, and
-//! so does the phone's host, `aperio-host` (which instead schedules the
-//! triggers as ahead-of-time OS-delivered local notifications). One source of
-//! truth for *what* fires *when*; each platform owns *how* it's delivered.
+//! `aperio-host` makes of them what rings: its clock sleeps until the next
+//! trigger, for a frontend that is running then (the desktop), and its calls
+//! hand the list over ahead of time, for one whose system rings (the phone).
+//! What fires when is said here alone; how it is heard belongs to a frontend.
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -38,17 +36,18 @@ use tracing::{debug, warn};
 use crate::account_traffic::for_something_waited_for;
 use crate::accounts::{AccountsRepo, AdapterKind};
 use crate::cache::{own_person_asked, CacheStore, Lookup, SyncScope};
+use crate::calendar_settings::default_reminders_key;
 use crate::db::{DbResult, SharedConn};
 use crate::registry::AdapterRegistry;
 use crate::sound::{ContainerKind, SoundPrefs};
-use crate::user_prefs::UserPrefsRepo;
+use crate::user_prefs::{settings, UserPrefsRepo};
 
 /// One concrete reminder occurrence, after expanding recurrence and resolving
 /// relative offsets to absolute UTC times.
 ///
 /// `relevant_until` is the wall-clock time after which firing this reminder no
 /// longer makes sense — the event's end for timed events, the task's due time
-/// otherwise. The desktop scheduler's catch-up logic uses it to decide whether
+/// otherwise. The clock's catch-up logic uses it to decide whether
 /// a past-trigger reminder should still fire at app start.
 #[derive(Debug, Clone)]
 pub struct Trigger {
@@ -81,18 +80,6 @@ pub struct Trigger {
     pub was: Option<String>,
 }
 
-/// Public DTO for a reminders overview / the mobile scheduler payload.
-#[derive(Debug, Clone, Serialize)]
-pub struct UpcomingReminder {
-    pub item_id: String,
-    pub item_kind: ItemKind,
-    pub title: String,
-    /// Trigger timestamp in RFC 3339 / ISO 8601 UTC.
-    pub trigger_at: String,
-    /// What the row opens: the same as a click on its notification.
-    pub tap: Tap,
-}
-
 impl Trigger {
     /// What a tap on the notification of this reminder opens.
     pub fn tap(&self) -> Tap {
@@ -114,7 +101,7 @@ impl Trigger {
 /// A small grace added to the later of `relevant_until` and the reminder's own
 /// moment when deciding whether a past-trigger reminder is still worth firing —
 /// lets a reminder for an event that started a couple of minutes ago still
-/// ring, and one set for after the end ring just as late. The desktop scheduler reads this when
+/// ring, and one set for after the end ring just as late. The clock reads this when
 /// filtering pending triggers; exposed so it and [`catchup_eligible`]'s tests
 /// share one value.
 pub const CATCH_UP_GRACE: ChronoDuration = ChronoDuration::minutes(5);
@@ -589,7 +576,7 @@ pub enum ContainerTriggers {
 /// The reminder triggers of ONE external calendar, computed as the full scan
 /// ([`enumerate_external_triggers`]) computes them.
 ///
-/// For a host that keeps the full scan in a cache (the desktop scheduler):
+/// For a host that keeps the full scan (`aperio-host`'s clock of the reminders):
 /// that scan reads every calendar of every account from its server, so it
 /// runs every few minutes, not after each write. After a write to one
 /// calendar, or when the external refresh reports it changed, the host reads
@@ -913,7 +900,7 @@ pub async fn enumerate_birthday_triggers(
 }
 
 /// Combined local + external enumeration within `[earliest, latest]`, for
-/// callers without the desktop scheduler's external TTL cache (the phone).
+/// callers without the clock's snapshot of the accounts (the phone).
 /// External triggers use their own fixed horizon then get filtered to the
 /// window. The desktop instead calls the local + external collectors separately
 /// so it can wrap the external fetch in its TTL cache.
@@ -1394,8 +1381,8 @@ pub fn mark_app_start_moments(db: &SharedConn, rung: &[AppStartRung]) {
 }
 
 /// Look up the user's "Settings → Kalender" default reminders for `calendar_id`
-/// (the key `useCalendarDefaultReminders` writes). Empty when nothing is
-/// configured — the wire reminders win as-is in that case.
+/// ([`default_reminders_key`]). Empty when nothing is configured — the wire
+/// reminders win as-is in that case.
 ///
 /// A failed read also yields an empty list — there is nothing better to fall
 /// back to, and the callers treat empty as "no defaults configured". It means a
@@ -1442,7 +1429,7 @@ pub fn configured_calendar_default_reminders(
     db: &SharedConn,
     calendar_id: &str,
 ) -> Option<Vec<DefaultReminder>> {
-    let key = format!("calendar.{}.defaultReminders", calendar_id);
+    let key = default_reminders_key(calendar_id);
     let repo = UserPrefsRepo::new(db);
     let raw = match repo.get(&key) {
         Ok(Some(raw)) => raw,
@@ -1518,12 +1505,8 @@ pub struct DefaultReminder {
     pub reminder: Reminder,
     /// Written into new appointments as their own reminder.
     ///
-    /// Optional in TypeScript, unlike every other generated field: the
-    /// desktop reads this list by `JSON.parse`ing the stored
-    /// `calendar.<id>.defaultReminders` pref DIRECTLY, without serde in
-    /// between, and a list written before the choice existed has no
-    /// `attach` key at all. `#[serde(default)]` covers the Rust reader;
-    /// `ts(optional)` covers the TypeScript one.
+    /// Optional, as a list stored before the choice existed has none, and as a
+    /// row of an editor that offers no choice has none either.
     #[serde(default)]
     #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
     pub attach: bool,
@@ -2501,30 +2484,12 @@ fn all_day_midnight_on<Tz: TimeZone>(occ_start: DateTime<Utc>, tz: &Tz) -> DateT
         .unwrap_or(occ_start)
 }
 
-/// The day-carryover time-of-day that anchors all-day / birthday reminders,
-/// read from the synced `tasks.dayStartTrigger` pref.
+/// When the reminders of all-day events and birthdays ring: as the day starts, by what you
+/// set. That is midnight too where it starts with the app: such a reminder still shows then,
+/// as one that was missed.
 fn day_start_time(db: &SharedConn) -> NaiveTime {
-    day_start_time_of(
-        UserPrefsRepo::new(db)
-            .get("tasks.dayStartTrigger")
-            .ok()
-            .flatten()
-            .as_deref(),
-    )
-}
-
-/// The stored trigger read as the surfaces read it (`cal_core::day_start_trigger`):
-/// one of the offered values, anything else `'00:00'` (decided 2026-09-13; it
-/// used to accept any `HH:MM`, seconds included). An offered clock time
-/// anchors at that time; `'00:00'` and `'app-start'` (no clock time) both
-/// anchor at midnight — a midnight-triggered reminder still surfaces at
-/// app-start via the catch-up filter.
-fn day_start_time_of(raw: Option<&str>) -> NaiveTime {
-    let midnight = NaiveTime::from_hms_opt(0, 0, 0).expect("00:00 is valid");
-    match cal_core::day_start_trigger(raw) {
-        "app-start" => midnight,
-        offered => NaiveTime::parse_from_str(offered, "%H:%M").unwrap_or(midnight),
-    }
+    let trigger = settings(db).day_start_trigger;
+    NaiveTime::parse_from_str(&trigger, "%H:%M").unwrap_or(NaiveTime::MIN)
 }
 
 fn parse_reminders(json: Option<&str>) -> Option<Vec<Reminder>> {
@@ -2585,7 +2550,16 @@ mod day_start_trigger_reading {
     use super::*;
 
     #[test]
-    fn the_host_reads_the_trigger_as_the_surfaces_do() {
+    fn the_day_starts_when_it_is_set_to() {
+        let db = crate::db::DbHandle::open_in_memory().unwrap().shared();
+        let day_start_time_of = |trigger: Option<&str>| {
+            let prefs = UserPrefsRepo::new(&db);
+            match trigger {
+                Some(trigger) => prefs.set("tasks.dayStartTrigger", trigger).unwrap(),
+                None => prefs.delete("tasks.dayStartTrigger").unwrap(),
+            }
+            day_start_time(&db)
+        };
         let at = |h, m| NaiveTime::from_hms_opt(h, m, 0).expect("a time");
         assert_eq!(day_start_time_of(Some("06:00")), at(6, 0));
         assert_eq!(day_start_time_of(Some("08:00")), at(8, 0));
@@ -2593,7 +2567,7 @@ mod day_start_trigger_reading {
         assert_eq!(day_start_time_of(Some("00:00")), at(0, 0));
         assert_eq!(day_start_time_of(Some("app-start")), at(0, 0));
         assert_eq!(day_start_time_of(None), at(0, 0));
-        // Not offered: midnight, where the host used to take the clock time.
+        // Not offered: midnight.
         assert_eq!(day_start_time_of(Some("07:00")), at(0, 0));
         assert_eq!(day_start_time_of(Some("08:00:00")), at(0, 0));
         assert_eq!(day_start_time_of(Some("garbage")), at(0, 0));
@@ -3141,16 +3115,12 @@ mod tests {
         assert!(written.contains(r#""attach":true"#));
     }
 
-    /// The Rust half of the wire contract in
-    /// `shared/contracts/calendarDefaultReminders.json`. Its TypeScript twin
-    /// (`src/state/calendarDefaultReminders.contract.test.ts`) reads the same
-    /// file, so the two languages check themselves against one fixture rather
-    /// than against each other's good intentions.
+    /// How the reminders are stored, as `shared/contracts/calendarDefaultReminders.json`
+    /// has it.
     ///
-    /// Everything above tests Rust against Rust: a value is built here,
-    /// serialised here and parsed back here, which keeps passing however the
-    /// TypeScript side spells things. This is the only test in the crate that
-    /// reads text the OTHER side is responsible for producing.
+    /// Everything above builds a value here, serialises it here and parses it
+    /// back here, which keeps passing however the text is spelled. Here it is
+    /// text another device wrote.
     mod wire_contract {
         use super::*;
 
@@ -3166,20 +3136,14 @@ mod tests {
 
         #[test]
         fn the_pref_key_is_built_the_way_the_contract_says() {
-            // Three places used to spell this key: two TypeScript hooks and
-            // the `format!` below. The apps now share one builder; this pins
-            // the Rust end of it. A mismatch is invisible — the settings panel
-            // reads back its own writer and looks right, while the host finds
-            // nothing and every default reminder of that calendar stops
-            // existing, including a birthday calendar's built-in one.
+            // Under another key nothing another device ever stored is found.
             let c = contract();
             let example = &c["prefKey"]["example"];
             let calendar_id = example["calendarId"].as_str().unwrap();
             let expected = example["key"].as_str().unwrap();
             assert_eq!(
-                format!("calendar.{}.defaultReminders", calendar_id),
-                expected,
-                "the Rust reader's key no longer matches the one the apps write"
+                crate::calendar_settings::default_reminders_key(calendar_id),
+                expected
             );
             // And it still carries the prefix that puts it on the sync
             // whitelist — a key outside it saves locally and never travels.
@@ -3188,7 +3152,7 @@ mod tests {
         }
 
         #[test]
-        fn every_shape_the_apps_write_parses_into_what_it_promised() {
+        fn every_shape_that_is_stored_parses_into_what_it_promised() {
             for sample in contract()["samples"].as_array().unwrap() {
                 let name = sample["name"].as_str().unwrap();
                 let stored = sample["stored"].as_str().unwrap();
@@ -3235,9 +3199,9 @@ mod tests {
 
         #[test]
         fn the_shapes_the_contract_calls_rejected_really_are() {
-            // These are not curiosities. Each is what a plausible edit on the
-            // TypeScript side would produce — a camelCase cleanup, a dropped
-            // serde tag — and each one takes the WHOLE list down with it,
+            // These are not curiosities. Each is what a plausible edit would
+            // produce — a camelCase cleanup, a dropped serde tag — and each
+            // one takes the WHOLE list down with it,
             // because the Vec parses all-or-nothing. If one of these ever
             // starts parsing, the contract has drifted and this test is the
             // only thing between that and a silent phone.

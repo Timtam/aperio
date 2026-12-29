@@ -30,7 +30,6 @@ const SITES: [file: string, reader: RegExp, places: number][] = [
   ['mobile/src/components/DayLogDialog.tsx', /(?<![A-Za-z])errorMessage\(err\)/g, 2],
   ['mobile/src/screens/SendInvitationModal.tsx', /writeFailureSentence\(/g, 1],
   ['mobile/src/components/CalendarReplyToField.tsx', /(?<![A-Za-z])errorMessage\(err\)/g, 1],
-  ['mobile/src/screens/GeneralSettingsScreen.tsx', /(?<![A-Za-z])errorMessage\(err\)/g, 1],
   ['mobile/src/screens/LogsScreen.tsx', /(?<![A-Za-z])errorMessage\(err\)/g, 2],
 ];
 

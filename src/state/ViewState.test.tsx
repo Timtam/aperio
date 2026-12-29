@@ -3,6 +3,7 @@ import { act, render, screen } from '@testing-library/react';
 
 import { ViewStateProvider } from './ViewState';
 import { useViewShortcuts, useViewState } from './viewStateContext';
+import { storedSettings } from '../testing/settings';
 
 function Probe() {
   useViewShortcuts();
@@ -88,6 +89,25 @@ describe('ViewStateProvider', () => {
     // would drift a day in positive-offset zones).
     const iso = screen.getByTestId('anchor').textContent ?? '';
     expect(new Date(iso).toDateString()).toBe(new Date().toDateString());
+  });
+
+  it('hands start-on-today to the next launch, which cannot wait for the settings', async () => {
+    await storedSettings({ startOnToday: true });
+    const { unmount } = render(
+      <ViewStateProvider>
+        <Probe />
+      </ViewStateProvider>,
+    );
+    act(() => screen.getByText('set-anchor').click());
+    unmount();
+    expect(JSON.parse(localStorage.getItem('aperio.view.v1') ?? '{}').startOnToday).toBe(true);
+    render(
+      <ViewStateProvider>
+        <Probe />
+      </ViewStateProvider>,
+    );
+    const shown = new Date(screen.getByTestId('anchor').textContent ?? '');
+    expect(shown.toDateString()).toBe(new Date().toDateString());
   });
 });
 

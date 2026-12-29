@@ -49,7 +49,8 @@ import {
   recurringSeriesTaskId,
 } from '../../intl/taskDay';
 import { useCurrentUserByList } from '../../state/currentUser';
-import { useTaskCascadeEnabled } from '../../state/taskCascadeContext';
+import { useSectionColors } from '../../state/useSections';
+import { useSettings } from '../../state/useSettings';
 import { DayCheckInButton } from '../DayCheckInButton';
 import { useDayLogSummaries } from '../../state/useDayLogSummaries';
 import { useCalendarStore } from '../../state/calendarStoreContext';
@@ -104,8 +105,8 @@ export function MonthView() {
   const { t } = useTranslation();
   const fmt = useDateFormat();
   const announce = useAnnouncer();
-  const { anchor, setAnchor, goPrev, goNext, weekStartsOn, weekNumbers } =
-    useViewState();
+  const { anchor, setAnchor, goPrev, goNext } = useViewState();
+  const { weekStartsOn, weekNumbers } = useSettings();
   const { openEventDialog, openTaskDialog, openCreateChooser, invalidateData } =
     useDialogState();
 
@@ -133,7 +134,7 @@ export function MonthView() {
     openForTaskProjection: openTaskProjectionMenu,
   } = useChipContextMenu({ requestDelete });
   const { tasks, taskListById } = useTasks();
-  const { visualEffortSizing, priorityScale } = useTaskCascadeEnabled();
+  const { visualEffortSizing, priorityScale } = useSettings();
   const currentUserByList = useCurrentUserByList(tasks);
   // Hide tasks assigned to a concrete OTHER user from MY calendar (mine +
   // unassigned stay) — the day-start review's ownership filter (DESIGN §9.7).
@@ -143,24 +144,16 @@ export function MonthView() {
   );
   const toggleTaskStatus = useTaskStatusToggle();
   const { shouldShow: shouldShowCompletedForList } = useTaskListShowCompleted();
-  const { colorLabels, sectionColorById, needSections } = useCalendarStore();
+  const { colorLabels } = useCalendarStore();
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
+  // A coloured section colours its tasks here too.
+  const sectionColorById = useSectionColors(tasks, labelById);
 
   // What each day in the window was marked with. ONE range read for the whole
   // window, hung on the cells' own accessible names — the overview costs no
   // extra focus stop, which is the entire point of putting it there.
   const dayMarkerKeys = useMemo(() => cells.map((c) => keyOf(c)), [cells]);
   const { symbolsFor, spokenFor } = useDayLogSummaries(dayMarkerKeys);
-
-
-  // Load sections for the lists with tasks so a colored section cascades to
-  // its tasks here too (cached + cheap; empty for section-less backends).
-  // Mirrors WeekView / TaskView.
-  const listIdsWithTasks = useMemo(
-    () => Array.from(new Set(tasks.map((task) => task.list_id))),
-    [tasks],
-  );
-  useEffect(() => needSections(listIdsWithTasks), [listIdsWithTasks, needSections]);
 
   // Expand recurring SCHEDULED tasks into one occurrence per planned day across
   // the visible month grid — so a task recurring every day/week shows on EVERY

@@ -3,14 +3,17 @@
 // desktop's (`src/api/client.ts`), so ported logic reads the same.
 
 import {
+  createSection as writeNewSection,
+  deleteSection as removeSection,
   goesBy,
   hostCall,
   notePersonFound,
+  setSectionColor as colorSection,
+  updateSection as writeSection,
   type FamilyMove,
   type FamilyThere,
   type MemberRight,
   type NewTask,
-  type Section,
   type StatusChange,
   type StatusChanged,
   type SubtaskCreated,
@@ -32,13 +35,6 @@ import { scheduleBackgroundPush } from './syncTriggers';
 
 export interface CreateTaskRequest extends NewTask {
   list_id: string;
-}
-
-export interface CreateSectionRequest {
-  list_id: string;
-  name: string;
-  position: number;
-  color_label?: string | null;
 }
 
 // ── Task lists ───────────────────────────────────────────────────────────────
@@ -216,28 +212,23 @@ export const copyTask = async (copy: TaskToCopy): Promise<FamilyThere> => {
 
 // ── Sections ─────────────────────────────────────────────────────────────────
 
-export const getSections = async (list_id: string): Promise<Section[]> =>
-  hostCall('get_sections', { list_id });
+// What is written of a section shows wherever its list's are (`shared/sections.ts`).
 
-export const createSection = async (
-  request: CreateSectionRequest,
-): Promise<Section> => {
-  const created = await hostCall('create_section', request);
-  scheduleBackgroundPush();
-  return created;
-};
+/** `write`, sent to your other devices once it is done. */
+const alsoSent =
+  <Taken extends unknown[], T>(write: (...taken: Taken) => Promise<T>) =>
+  async (...taken: Taken): Promise<T> => {
+    const answer = await write(...taken);
+    scheduleBackgroundPush();
+    return answer;
+  };
 
-export const updateSection = async (section: Section): Promise<Section> => {
-  const updated = await hostCall('update_section', { section });
-  scheduleBackgroundPush();
-  return updated;
-};
-
-/** Delete a section of the list `listId`. */
-export const deleteSection = async (id: string, listId: string): Promise<void> => {
-  await hostCall('delete_section', { id, list_id: listId });
-  scheduleBackgroundPush();
-};
+export const createSection = alsoSent(writeNewSection);
+export const updateSection = alsoSent(writeSection);
+/** Delete a section, by its id and its list's. */
+export const deleteSection = alsoSent(removeSection);
+/** Give a section (its id, its list's) a colour label, or none (`null`). */
+export const setSectionColor = alsoSent(colorSection);
 
 // ── Collaboration: assignees + members/sharing (§9.7) ──────────────────────────
 //

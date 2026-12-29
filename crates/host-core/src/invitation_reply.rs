@@ -188,8 +188,8 @@ pub trait AnswerStore: Send + Sync {
     fn remove(&self, key: &str) -> Result<(), String>;
 }
 
-/// [`AnswerStore`] over the user preferences, as `set_user_pref` and
-/// `delete_user_pref` write them: a key on the sync whitelist also goes into
+/// [`AnswerStore`] over the user preferences, as `set_user_pref` writes
+/// them: a key on the sync whitelist also goes into
 /// the event log (a removal as `null`), so the change reaches the user's
 /// other devices.
 pub struct PrefAnswerStore<'a> {

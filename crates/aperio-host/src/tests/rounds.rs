@@ -71,6 +71,21 @@ fn what_a_round_brings_is_told() {
     assert_eq!(b.told("day_markers").len(), 1);
 }
 
+/// What another device made may ring before what is planned here.
+#[test]
+fn what_a_round_brings_wakes_the_reminders() {
+    let folder = tempfile::tempdir().unwrap();
+    let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
+    b.round().unwrap();
+    b.noticed();
+    b.round().unwrap();
+    assert!(b.noticed().is_empty(), "nothing came");
+    a.make_event("Across devices");
+    a.send();
+    b.round().unwrap();
+    assert_eq!(b.noticed(), ["changed"]);
+}
+
 /// Set here, the interval counts at once; another setting paces nothing.
 #[test]
 fn the_interval_set_here_is_measured_anew() {
@@ -82,9 +97,6 @@ fn the_interval_set_here_is_measured_anew() {
     };
     assert_eq!(set("sync.intervalMinutes", json!("25")), ["changed"]);
     assert!(set("view.showCancelledEvents", json!("false")).is_empty());
-    host.ask("delete_user_pref", json!({ "key": "sync.intervalMinutes" }))
-        .unwrap();
-    assert_eq!(host.noticed(), ["changed"]);
 }
 
 /// Where the frontend leaves it to the host: a round after the start, and one

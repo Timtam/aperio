@@ -16,7 +16,7 @@ import {
 import { getRefreshErrors } from '../api/client';
 import type { AccountRefreshErrors } from '../api/types';
 import { useAnnouncer } from '../a11y/announcerContext';
-import { applyStoredLanguage } from '../intl/language';
+import { speakChosenLanguage } from '../intl/useChosenLanguage';
 import { refreshErrorAnnounceKey } from '../intl/refreshErrorKeys';
 
 /**
@@ -228,11 +228,9 @@ export function useRefreshErrors(options?: {
         // Defer the utterance (not the decision) until the stored
         // language is live, so the one deduped announcement comes out in
         // the user's language.
-        void applyStoredLanguage()
-          .catch(() => undefined)
-          .then(() => {
-            announceRef.current(tRef.current(refreshErrorAnnounceKey(cause)));
-          });
+        void speakChosenLanguage().then(() => {
+          announceRef.current(tRef.current(refreshErrorAnnounceKey(cause)));
+        });
       }
     };
     subscribers.add(cb);

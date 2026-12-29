@@ -7,13 +7,11 @@ use std::time::Duration;
 
 use aperio_host::{Host, HostEvent, HostObserver, Setup};
 use host_core::sync_log::SyncTrigger;
-use host_core::write_notice::WriteNotice;
 use plugin_core::PluginManager;
 use tauri::{AppHandle, Emitter, State};
 use tracing::{info, warn};
 
 use crate::logging::LogState;
-use crate::reminders::{ReminderScheduler, SchedulerHandle};
 use crate::secrets::KeyringSecretStore;
 
 /// Carries every [`HostEvent`] to the window (`src/api/host.ts`).
@@ -22,79 +20,23 @@ const HOST_EVENT: &str = "host-event";
 /// How long whoever quits is made to wait for the last push.
 const EXIT_PATIENCE: Duration = Duration::from_secs(10);
 
-/// Who hears what the host tells: the window, and what plans the reminders. Both
-/// come up after the host is open, and it tells nothing before it is started.
+/// The window, which hears what the host tells. It comes up after the host is open, and the
+/// host tells nothing before it is started.
 #[derive(Default)]
-pub struct Listeners {
-    app: OnceLock<AppHandle>,
-    reminders: OnceLock<SchedulerHandle>,
-}
+pub struct Listeners(OnceLock<AppHandle>);
 
 impl Listeners {
-    pub fn listen(&self, app: AppHandle, reminders: SchedulerHandle) {
-        let _ = self.app.set(app);
-        let _ = self.reminders.set(reminders);
-    }
-
-    fn planner(&self, tell: impl FnOnce(&ReminderScheduler)) {
-        if let Some(reminders) = self.reminders.get() {
-            tell(reminders);
-        }
+    pub fn listen(&self, app: AppHandle) {
+        let _ = self.0.set(app);
     }
 }
 
 impl HostObserver for Listeners {
     fn told(&self, event: HostEvent) {
-        // What changed at a provider rings as it stands there now.
-        if let HostEvent::CacheUpdated(changed) = &event {
-            self.planner(|reminders| {
-                reminders.external_container_changed(&changed.scope, &changed.container_id);
-            });
-        }
-        let Some(app) = self.app.get() else { return };
+        let Some(app) = self.0.get() else { return };
         if let Err(err) = app.emit(HOST_EVENT, &event) {
             warn!(?err, "the window could not be told of a change");
         }
-    }
-}
-
-/// The planner reads a written container again and plans at once.
-impl WriteNotice for Listeners {
-    fn external_list_written(&self, list_id: &str) {
-        self.planner(|reminders| reminders.external_task_list_written(list_id));
-    }
-
-    fn external_calendar_written(&self, calendar_id: &str) {
-        self.planner(|reminders| reminders.external_calendar_written(calendar_id));
-    }
-
-    fn external_list_removed(&self, list_id: &str) {
-        self.planner(|reminders| reminders.external_task_list_removed(list_id));
-    }
-
-    fn external_calendar_removed(&self, calendar_id: &str) {
-        self.planner(|reminders| reminders.external_calendar_removed(calendar_id));
-    }
-
-    fn contacts_changed(&self) {
-        self.planner(ReminderScheduler::contacts_changed);
-    }
-
-    fn changed(&self) {
-        self.planner(ReminderScheduler::invalidate);
-    }
-
-    fn accounts_changed(&self) {
-        self.planner(ReminderScheduler::accounts_changed);
-    }
-
-    /// What is planned of the external calendars was planned under what was set
-    /// before, a default reminder among it.
-    fn reminders_changed(&self) {
-        self.planner(|reminders| {
-            reminders.invalidate_external_cache();
-            reminders.invalidate();
-        });
     }
 }
 
@@ -118,7 +60,6 @@ pub fn open(
         plugins,
         logs,
         observer: Arc::clone(listeners) as _,
-        notice: Arc::clone(listeners) as _,
     })
     .expect("failed to open local database")
 }

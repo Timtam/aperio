@@ -7,14 +7,6 @@ import { hostCall, type LiveActivityAnswer } from '@aperio/shared';
 export type { LiveActivityAnswer, PlannedReminder } from '@aperio/shared';
 
 /** The notification list and the Live Activity plan within `horizonMinutes`
- *  from now. `hiddenCalendars` are the calendars hidden on this device: they
- *  open no window (their reminders stay in the list, as everywhere, and the
- *  scheduler filters them as it always has). */
-export const liveActivityPlan = async (
-  horizonMinutes: number,
-  hiddenCalendars: readonly string[],
-): Promise<LiveActivityAnswer> =>
-  hostCall('live_activity_plan', {
-    horizon_minutes: horizonMinutes,
-    hidden_calendars: hiddenCalendars,
-  });
+ *  from now. A calendar this device hides has neither. */
+export const liveActivityPlan = (horizonMinutes: number): Promise<LiveActivityAnswer> =>
+  hostCall('live_activity_plan', { horizon_minutes: horizonMinutes });

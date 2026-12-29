@@ -1,14 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
-import { onHostEvent, parseDayKey, pendingNewsSentence } from '@aperio/shared';
+import { onHostEvent, pendingNews, say as inWords } from '@aperio/shared';
 
 import i18n from '../../i18n';
 import { sayWhole } from '../a11y/speechHold';
-import { pendingNews } from '../api/pendingChanges';
-import { formatLongDate } from '../intl/dateFormat';
-import { applyLanguageChoice, readLanguageChoice } from '../settings/language';
+import { speakChosenLanguage } from '../settings/language';
 import { useAppLockLocked } from './appLockContext';
-import { keepRefusedRequests, showRequestNotices } from './requestNotice';
+import { keepRefusedRequests, requestsUnderWay, showRequestNotices } from './requestNotice';
 
 /** How long the list of the pending changes has to stay as it is before what is
  *  new in it is said: the changes of one account arrive one after the other. */
@@ -34,18 +32,12 @@ export function usePendingNews(): void {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const heard = () => AppState.currentState === 'active' && !lockedNow.current;
     const say = async () => {
-      await readLanguageChoice().then(applyLanguageChoice, () => undefined);
+      await speakChosenLanguage();
       if (!heard()) return;
-      const day = (key: string) => {
-        const at = parseDayKey(key);
-        return at ? formatLongDate(at, i18n.language) : key;
-      };
-      const said = pendingNewsSentence(await keepRefusedRequests(await pendingNews()), {
-        t: i18n.t,
-        language: i18n.language,
-        day,
-      });
-      if (said != null) await sayWhole(said.text);
+      const news = await pendingNews(requestsUnderWay());
+      const untold = await keepRefusedRequests(news);
+      const said = inWords([...untold, ...news.said], i18n.t, i18n.language);
+      if (said !== '') await sayWhole(said);
       void showRequestNotices();
     };
     look.current = () => {

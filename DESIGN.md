@@ -470,10 +470,8 @@ Zwei Ausnahmen haben einen echten Grund:
 - Große Ganzzahlen (`i64`, `u64`) schriebe ts-rs als `bigint`, was `JSON.parse`
   niemals liefert. `cargo xtask ts-types` lässt sie als `number` schreiben
   (`TS_RS_LARGE_INT`), für jedes Feld.
-- `DefaultReminder.attach` ist in TypeScript optional. Der Desktop liest diese Liste per `JSON.parse` **direkt** aus der
-  gespeicherten Einstellung `calendar.<id>.defaultReminders`, ohne serde
-  dazwischen — und eine vor der Wahl gespeicherte Liste hat den Schlüssel gar
-  nicht.
+- `DefaultReminder.attach` ist in TypeScript optional: Eine Zeile des
+  Erinnerungs-Formulars hat den Schlüssel nur, wo es die Wahl gibt.
 
 **Warum das mehr ist als Aufräumen.** Eine reMarkable-Oberfläche wird kein
 JavaScript sein und kann `shared/*.ts` nicht benutzen. Die Regel einmal in Rust
@@ -607,11 +605,10 @@ pro Kachel, und auf dem Telefon wäre jede Frage eine Überfahrt über die nativ
 Brücke für ein Wort, das sich zur Laufzeit nie ändert. Dazu zählt der Kern den
 Fortschritt der Unteraufgaben für alle Eltern einer Liste in einer Überfahrt.
 Ebenso die Wiederholung in Worten (84a): `cal_core::recurrence_summary`
-antwortet mit Schlüsseln und Werten — „jeden“ plus eine Wochentagsliste, ein
-Ende als Anzahl oder als Tag —, und `shared/recurrenceSummary.ts` setzt daraus
-den Satz in der Sprache des Lesers, mit den Wochentags- und Monatsnamen der
-Plattform. Eine Regel, die der Kern nicht in Worte fassen kann, sagt das
-(`Undescribed` mit dem Grund und der Häufigkeit); geraten wird nichts.
+antwortet mit einer Meldung (`Message`) aus Schlüsseln und Werten — „jeden“
+plus eine Liste von Wochentagen, ein Ende als Anzahl oder als Tag —, die
+`shared/say.ts` in der Sprache des Lesers sagt. Eine Regel, die der Kern nicht
+in Worte fassen kann, sagt das samt ihrer Häufigkeit; geraten wird nichts.
 
 Die Glyphen (○ ◐ ● ⊘, `!`/`★`) bleiben pro Oberfläche, genauso jede mit `t`
 gebaute Endung: das ist die Entscheidung vom 2026-09-09, ein E-Ink-Gerät will
@@ -677,8 +674,8 @@ auseinandergelaufen.
 
 **Installiert, nicht durchgereicht.** Jede Oberfläche setzt beim Start ihre
 Tür zum Kern (`installCore`), und die Tür nennt bei jeder Frage die Sprache;
-`sectionOrder` fragt über `compareTitles`; die Aufgaben-Ordnung selbst
-(`task_order`: Prioritätsband, dann Titel) liegt im Kern.
+die Aufgaben-Ordnung (`task_order`: Prioritätsband, dann Titel) und die der
+Abschnitte (`list_sections`) liegen im Kern.
 Der Grund ist praktisch: diese beiden werden aus neun Schichten Ansichtscode
 gerufen und aus `buildEntries`, das schon neun Parameter trägt. Eine Sprache
 durch all das zu fädeln hieße, die Wahl vor jeden künftigen Aufrufer zu
@@ -686,8 +683,7 @@ stellen — und das ist, wie sie überhaupt erst gedriftet ist. (Seit die
 Gruppierung im Kern liegt, sortiert `buildEntries` selbst nicht mehr: es
 reicht die Sprache (`languageTag()` der Tür) in
 `cal_core::task_grouping` hinein, und der Kern kollationiert; die
-Kalendertage fragen `cal_core::task_day` genauso. Über die installierte Tür
-geht noch `sectionOrder`, das die Stores zum Anzeigen rufen.)
+Kalendertage fragen `cal_core::task_day` genauso.)
 
 Ist **nichts** installiert, wird laut gefehlt statt auf Codepunkte
 zurückzufallen. Eine Rückfallebene wäre eine zweite Ordnungsregel, die sich nur
@@ -1638,14 +1634,12 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Vorschläge für Antwortadressen. Ein bearbeitetes oder umbenanntes
     Konto gilt als nie gefragt
     (1b-1b-5a-1, `cache::own_person`, `own_address`, `Lookup`).
-    Die Abschnitte einer Liste liest der Desktop dann aus dem
-    Zwischenspeicher statt beim Anbieter; eine Liste, deren Abschnitte er
-    nie las, sagt, was das Tor behielt, und das Lesen nach dem Schreiben
-    eines Abschnitts beim Anbieter fragt trotzdem (1b-1b-5b,
-    `swr::sections_unless_held`). Dafür behält der Zwischenspeicher, was
-    der Desktop sonst beim Anbieter liest, und einen neu angelegten,
-    umbenannten oder gelöschten Abschnitt an beiden Geräten
-    (`CacheStore::write_through_section`).
+    Die Abschnitte einer Liste kommen immer aus dem Zwischenspeicher, und
+    er behält auch einen neu angelegten, umbenannten oder gelöschten
+    (`CacheStore::write_through_section`). Nur bei einer Liste, deren
+    Abschnitte nie gelesen wurden, fragt Aperio den Anbieter und wartet
+    auf ihn; hält das Tor das Konto, sagt sie, was es behielt
+    (`HostReads::listed_sections`).
     Ein Abgleich von Hand, „Kontakte jetzt abgleichen“ für die Kontakte und
     eine Kontoänderung für ihr Konto fragen trotzdem (G5, G13, `Forcing`),
     eine erteilte Kalenderberechtigung am Handy nur für die Gerätekonten
@@ -1727,14 +1721,10 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     wird neu gelesen, statt seine Zeile zu entfernen, denn es kann noch
     stehen, und ein lokales Original gilt für die anderen Geräte nicht als
     gelöscht (`host_core::task_write`, Stufe 2-1).
-    Das Lesen nach einem Abschnitt, der angelegt, umbenannt oder gelöscht
-    wurde, ist ein Lesen: Scheitert es, zeigt die Auswahl, was geschrieben
-    wurde — bei einer Liste, deren Abschnitte nie gelesen wurden, neben dem
-    Lesestand (`sectionsWritten`), damit die Ansichten sie weiter als
-    ungelesen fragen —, und am Desktop sagt die Abschnittsauswahl, warum die
-    übrigen fehlen (`sectionsReadFailure`). Am Handy legt der Speicher das
-    Geschriebene über die Zeilen, die der Host bis zur Aktualisierung noch
-    liefert; deren Push `sections` liest die gehaltenen Listen neu. Die Farbe
+    Ein Abschnitt, der angelegt, umbenannt oder gelöscht wurde, steht im
+    Zwischenspeicher, sobald das Schreiben fertig ist; auch bei einer
+    Liste, deren Abschnitte nie gelesen wurden, und die Auswahl sagt dann,
+    warum die übrigen fehlen (`list_sections`, `unread`). Die Farbe
     eines Abschnitts ist ein eigener, lokaler Schritt nach ihm
     (`sectionColorAfterLanded`).
   - Jede Oberfläche liest Fehler nur über die geteilten Helfer (273); den Satz
@@ -1912,7 +1902,7 @@ Die Abschnittsfarbe wird an zwei Stellen gesetzt — im Abschnitt-Anlegen/Bearbe
 **Lokal vs. extern (Farbquelle).** Die Abschnittsfarbe ist **immer ein lokales Konzept** — kein Anbieter (Todoist/Vikunja) hat ein Section-Farbfeld. Sie wird über `set_section_color` gesetzt, das host-seitig verzweigt, exakt wie `set_container_color_label` (Container-Farben, §6.5):
 
 - **Lokale Abschnitte:** Bindung direkt am `sections.color_label_id` (Migration 0024) + `SectionUpdated`-Event (cross-device-synchronisiert).
-- **Externe Abschnitte:** lokales Override in `section_color_overrides` (Migration 0025; gespiegelt von `container_color_overrides`, nur `section_id`, kein `kind`). `get_sections` stempelt das Override beim Lesen auf `Section.color_label`, sodass die Kaskade einheitlich auflöst. Kein Event-Log (host-lokal).
+- **Externe Abschnitte:** lokales Override in `section_color_overrides` (Migration 0025; gespiegelt von `container_color_overrides`, nur `section_id`, kein `kind`). Der Host stempelt das Override beim Lesen auf `Section.color_label`, sodass die Kaskade einheitlich auflöst. Kein Event-Log (host-lokal).
 
 Ein Abschnitt ist sein Leben lang lokal **oder** extern (das Konto seiner Liste ändert sich nie), also kollidieren die beiden Farbquellen für eine `section_id` nie.
 
@@ -3226,9 +3216,10 @@ Eine relative Erinnerung mit negativen Minuten liegt **nach** dem Beginn („10 
 - **Wo sie ankommt**, sagt das Manifest des Adapters (`reminders.after_start`, standardmäßig `false`): CalDAV und iCloud ja, Aperios eigener Speicher ja, Geburtstagskalender immer (ihre Erinnerungen bleiben in Aperio). Google zählt nur 0 bis 40320 Minuten davor, Exchange und Outlook nichts unter 0; deren Adapter lassen eine solche Erinnerung weg und schreiben das ins Protokoll, statt den ganzen Schreibvorgang scheitern zu lassen. Die Kalenderzeile trägt die Fähigkeit (`CalendarRow.reminder_capabilities`), beide Hosts fragen dieselbe Funktion (`host_core::builtin_adapters::reminder_capabilities_for_account`).
 - **Nach dem Terminende** klingelt sie trotzdem, auf beiden Geräten gleich. Das Handy plant sie ohnehin beim System ein; der Desktop holt eine verpasste Erinnerung nach, solange ihr eigener Zeitpunkt (oder das Terminende, wenn es später liegt) höchstens 5 Minuten zurückliegt (`catchup_eligible`).
 - **Serien** klappt der Planer über jedes Vorkommen auf, dessen Erinnerung ins Fenster fällt, nicht nur über die, die darin beginnen: Ein schon laufendes Vorkommen behält seine Erinnerung nach Beginn, auch wenn das Handy während des Termins neu plant.
+- **Ein ausgeblendeter Kalender** erinnert auf dem Gerät nicht, das ihn ausblendet; eine Aufgabe einer ausgeblendeten Liste schon (DESIGN-core-frontends §3.16). Die Uhr, die am Desktop klingeln lässt, läuft im Host (dort §3.17).
 - **Externe Termine und Aufgaben** liest der Desktop-Planer für alle Konten auf einmal vom Server (ein wartendes oder nicht erreichbares Konto aus dem Zwischenspeicher, siehe unten) und hält das Ergebnis ein Aktualisierungs-Intervall lang (siehe §19.8), damit nicht jede Änderung jeden Kalender jedes Kontos neu holt. Gelesen wird nur, wenn der Planer aufwacht, und er schläft bis zu seiner nächsten Erinnerung. Was sich danach ändert, kommt auf zwei Wegen, jeweils als ein Kalender oder eine Liste, die allein neu gelesen und deren Einträge ersetzt werden (`external_calendar_triggers`, `external_task_list_triggers` im Kern, mit derselben Regel wie der volle Durchlauf):
   - **Aperio schreibt selbst** in einen externen Kalender oder eine externe Liste: anlegen, ändern, abhaken, verschieben (beide Seiten), löschen, ein Vorkommen auslassen, auf eine Einladung antworten (eine Absage nimmt den Exchange-Termin aus dem Kalender); auch wenn das Schreiben scheiterte, denn es kann trotzdem angekommen sein. Eine gelöschte Liste verliert ihre Einträge ohne Abfrage, ebenso der Kalender, wenn die gelöschte CalDAV-Sammlung beides war.
-  - **Die Aktualisierung externer Daten meldet eine Änderung** beim Anbieter oder von einem anderen Gerät (`cache_updated`, nur bei wirklich geänderten Daten; `external_container_changed`): Sie läuft im Hintergrund im Aktualisierungs-Intervall und wenn eine Ansicht einen Kalender lädt. Geänderte Kontakte machen die Geburtstagskalender neu (ohne Server), eine geänderte Liste der Kalender oder Listen eines Kontos liest alles neu.
+  - **Die Aktualisierung externer Daten meldet eine Änderung** beim Anbieter oder von einem anderen Gerät (`cache_updated`, nur bei wirklich geänderten Daten; `ReminderClock::container_updated`): Sie läuft im Hintergrund im Aktualisierungs-Intervall und wenn eine Ansicht einen Kalender lädt. Geänderte Kontakte machen die Geburtstagskalender neu (ohne Server), eine geänderte Liste der Kalender oder Listen eines Kontos liest alles neu.
 
   Ein Kalender oder eine Liste, die mehrere Konten mit derselben Id führen (ein geteilter Google-Kalender), wird ganz neu gelesen: Jedes Konto hat dort eigene Erinnerungen, und ein einzelner Weg liest nur eines. Nur der Planer selbst übernimmt, was sich geändert hat; die Erinnerungs-Übersicht liest es für sich und lässt es ihm. Vorher klingelte ein eben gelöschtes Vorkommen weiter, eine eben gesetzte Erinnerung konnte zu spät kommen, und eine beim Anbieter eingetragene erst, wenn der Planer zufällig aufwachte (2026-11-09). Das Löschen eines Kalenders oder einer Liste weckt den Planer, damit keine vorher geplante Erinnerung daraus noch klingelt. Ebenso eine Änderung der Konten mit Adapter (`accounts_changed`, alles neu ohne die verschwundenen): ein gelöschtes Konto, hier oder auf einem anderen Gerät (nach der Sync-Runde und nach Beitreten oder Wiederaufnahme meldet `unregister_removed` dessen Adapter ab; vorher blieb er bis zum nächsten Start, las weiter und klingelte), und ein Plugin, das ab-, ein- oder ausgeschaltet, entfernt oder ersetzt wird (auch ein Update, dessen neue Version scheitert). Ein voller Lesedurchgang, der vor einer solchen Änderung begann (etwa der der Erinnerungs-Übersicht), wird nicht mehr gespeichert, er könnte das verschwundene Konto enthalten. Eine Kontakt-Änderung und ein gelöschtes Adressbuch lesen die Geburtstage neu (`contacts_changed`); lokale Kontakte meldet keine Aktualisierung. Ein externes Adressbuch wird nach dem Schreiben im Hintergrund neu gelesen, seine neuen Geburtstage kommen dann über die Meldung der Aktualisierung. Das Handy hat diesen Speicher nicht: Es liest bei jeder Planung live (außer wartenden und nicht erreichbaren Konten, siehe unten) und plant nach einem gelöschten Konto, einer Kontakt-Änderung und einer Sync-Runde, die Konten entfernte, neu (2026-11-09).
 - **Wartende und nicht erreichbare Konten** (1b-1b-5a-2, Toni 2026-12-21): Solange das Tor eine Datenart eines Kontos hält (G1), liest der Planer ihre Kalender oder Listen aus dem Zwischenspeicher statt beim Anbieter, an beiden Geräten, im vollen Durchgang wie beim Neulesen eines einzelnen Kalenders oder einer Liste (`FamilyRead` in `host_core::reminders`). Scheitert ein Lesen, ohne Netz, mit einem Serverfehler oder ausgelastet mit oder ohne Zeit, kommt diese Datenart des Kontos für den Rest des Durchgangs ebenfalls aus dem Zwischenspeicher (Q2). Vorher fielen seine Erinnerungen bis zum nächsten guten Durchgang weg, und das Handy nahm seine geplanten Benachrichtigungen zurück. Was der Zwischenspeicher nie las, klingelt nicht, und ein einzeln neu gelesener Kalender behält dann, was der Planer hat. Welche Aufgaben deine sind, sagt die gemerkte eigene Person (1b-1b-5a-1); ist keine gemerkt, filtert nichts, wie nach einem gescheiterten Nachschlagen. Das Nachschlagen der eigenen Person zählt als Lesen der Aufgaben, und eine gescheiterte Liste der Kalender oder Listen ebenso. Der Planer zählt dabei keine Runde; was er beim Anbieter fragt, sieht der Beobachter des Tors wie jeden Aufruf (1b-1b-3).
@@ -4422,7 +4413,7 @@ Konfigurierbar pro Sync-Adapter: Der Nutzer kann ein Passwort (oder einen Schlü
 - Kontakte abgleicht (vorher eigene Auswahl `contacts.syncIntervalMinutes`, Standard 60),
 - und wie lange der Desktop-Planer seinen Stand externer Erinnerungen hält (vorher fest 5 Minuten).
 
-Es gilt mit und ohne Sync-Ziel und ist auch ohne einstellbar. Unter `Synchronisation` und `Kontakte` steht ein Satz mit einem Knopf nach Allgemein. Eine Änderung hier misst jede Wartezeit sofort neu (`interval_changed`), ohne zusätzlichen Durchlauf der Synchronisation, der Aktualisierung externer Daten und der Kontakte. Nur der Erinnerungs-Planer am Desktop plant sofort neu: Ist sein Stand externer Erinnerungen älter als ein verkürztes Intervall, liest er ihn dabei neu. Ein Wert von einem anderen Gerät wirkt ebenso, am Desktop nach dem Durchlauf, der ihn brachte, auch wenn er in einem Schnappschuss kam (Beitreten, Wiederaufnahme), am Handy ab der nächsten Wartezeit; die Hintergrund-Synchronisation des Handys meldet sich dann mit dem neuen Takt neu an. Der Resolver steht einmal in `sync_engine::resolve_sync_interval_minutes`, gelesen über `host_core::user_prefs::sync_interval_minutes`. Die Hintergrund-Synchronisation des Handys wünscht sich das Intervall, mindestens 15 Minuten. Kosten: am Desktop werden externe Server standardmäßig alle 5 statt alle 30 Minuten gefragt.
+Es gilt mit und ohne Sync-Ziel und ist auch ohne einstellbar. Unter `Synchronisation` und `Kontakte` steht ein Satz mit einem Knopf nach Allgemein. Eine Änderung hier misst jede Wartezeit sofort neu (`interval_changed`), ohne zusätzlichen Durchlauf der Synchronisation, der Aktualisierung externer Daten und der Kontakte. Nur der Erinnerungs-Planer am Desktop plant sofort neu: Ist sein Stand externer Erinnerungen älter als ein verkürztes Intervall, liest er ihn dabei neu. Ein Wert von einem anderen Gerät wirkt ebenso, am Desktop nach dem Durchlauf, der ihn brachte, auch wenn er in einem Schnappschuss kam (Beitreten, Wiederaufnahme), am Handy ab der nächsten Wartezeit; die Hintergrund-Synchronisation des Handys meldet sich dann mit dem neuen Takt neu an. Was gilt, sagt einmal `cal_core::settings::refresh_minutes`, gelesen über `host_core::user_prefs::sync_interval`. Die Hintergrund-Synchronisation des Handys wünscht sich das Intervall, mindestens 15 Minuten. Kosten: am Desktop werden externe Server standardmäßig alle 5 statt alle 30 Minuten gefragt.
 
 ### 19.9 Statusanzeige & Barrierefreiheit
 

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { ViewId, WeekStart } from '../state/viewMath';
+import type { ViewId } from '../state/viewMath';
 
 /**
  * The toolbar's "New task" plans the task on the day the calendar has
@@ -17,8 +17,6 @@ const h = vi.hoisted(() => ({
     jumpToToday: () => {},
     goPrev: () => {},
     goNext: () => {},
-    weekStartsOn: 1 as WeekStart,
-    weekNumbers: true,
   },
   dialogState: {
     openQuickAdd: vi.fn(),
@@ -30,9 +28,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock('../state/viewStateContext', () => ({ useViewState: () => h.viewState }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => h.dialogState }));
-vi.mock('../state/taskCascadeContext', () => ({
-  useTaskCascadeEnabled: () => ({ dayViewMode: 'grid', setDayViewMode: () => {} }),
-}));
+
 vi.mock('../state/useFileImport', () => ({ useFileImport: () => ({ importFromDisk: () => {} }) }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
 vi.mock('./CacheRefreshIndicator', () => ({ CacheRefreshIndicator: () => null }));

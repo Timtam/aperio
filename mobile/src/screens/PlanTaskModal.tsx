@@ -26,11 +26,11 @@ import { CloseOnlyNotice } from '../components/CloseOnlyNotice';
 import { useCancelHeader } from '../components/useCancelHeader';
 import { formatFullDay } from '../intl/dateFormat';
 import { formatLocalDate } from '../intl/dateTimeField';
-import { peekWeekStart } from '../settings/weekStart';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { useSettings } from '../state/useSettings';
 
 // Plan-from-backlog quick scheduler — the RN twin of the desktop PlanTaskDialog
 // (DESIGN.md §9.3). Picks a scheduled day three ways: quick presets (the days the
@@ -174,7 +174,8 @@ export default function PlanTaskModal({ route, navigation }: RootStackScreenProp
     void commit({ kind: 'date', iso: customDate.trim() });
   }, [commit, customDate, t]);
 
-  const presets = dayOffers(peekWeekStart()).map(({ name, day }, at) => ({
+  const { weekStartsOn } = useSettings();
+  const presets = dayOffers(weekStartsOn).map(({ name, day }, at) => ({
     key: name,
     iso: day,
     label: t(`dialogs.quickDate.${name}`, { date: fmtDate(day) }),

@@ -14,7 +14,7 @@ use host_core::sync::FailureStreak;
 use host_core::sync_log::{SyncLogRepo, SyncTrigger};
 use host_core::user_prefs;
 use sync_core::{SyncError, SyncResult};
-use sync_engine::{SyncOrchestrator, SyncRoundReport, SyncStatus, PREF_SYNC_INTERVAL_MINUTES};
+use sync_engine::{SyncOrchestrator, SyncRoundReport, SyncStatus};
 use tokio::sync::Notify;
 
 use crate::event::{HostEvent, SyncNews};
@@ -75,7 +75,7 @@ impl Host {
         tokio::time::sleep(START_DELAY).await;
         self.round_by_itself(SyncTrigger::AppStart).await;
         loop {
-            let interval = Duration::from_secs(u64::from(self.interval_minutes()) * 60);
+            let interval = self.interval();
             tokio::select! {
                 () = tokio::time::sleep(longer(interval, rounds.streak.failures())) => {
                     self.round_by_itself(SyncTrigger::Periodic).await;
@@ -121,7 +121,7 @@ impl Host {
     /// that one reports for itself.
     pub(crate) async fn round(&self, trigger: SyncTrigger) -> SyncResult<SyncRoundReport> {
         let started = Instant::now();
-        let interval_before = self.interval_minutes();
+        let interval_before = self.interval();
         let result = self.rounds.orchestrator.sync_now().await;
         if matches!(result, Err(SyncError::AlreadyRunning)) {
             return result;
@@ -135,7 +135,7 @@ impl Host {
                 self.tell_what_came(report);
                 // By its value, not by its key: a round that takes over a whole
                 // dataset writes settings its report does not name.
-                if self.interval_minutes() != interval_before {
+                if self.interval() != interval_before {
                     self.interval_changed();
                 }
                 self.register_synced_accounts();
@@ -164,12 +164,21 @@ impl Host {
         if report.conflicts > 0 {
             self.teller.tell(HostEvent::SyncConflicts);
         }
+        if report.took_dataset {
+            self.dataset_came();
+            return;
+        }
         if !report.settings_keys.is_empty() {
             let keys = report.settings_keys.clone();
             self.teller.tell(HostEvent::Settings(keys));
-            // A default reminder rings by what was read of the calendars, and
-            // that was read under the old one.
+        }
+        // A default reminder rings by what was read of the calendars, and that was read
+        // under the old one; so does a reminder kept only in Aperio.
+        if !report.settings_keys.is_empty() || report.event_reminders_touched {
             self.notice.reminders_changed();
+        } else if report.applied > 0 {
+            // An event, a task or a birthday that came may ring before what is planned.
+            self.notice.changed();
         }
         if report.day_markers_touched {
             self.teller.tell(HostEvent::DayMarkers);
@@ -184,8 +193,8 @@ impl Host {
         }));
     }
 
-    fn interval_minutes(&self) -> u32 {
-        user_prefs::sync_interval_minutes(&self.db.shared())
+    fn interval(&self) -> Duration {
+        user_prefs::sync_interval(&self.db.shared())
     }
 
     /// The refresh interval is another, here or on another device: everything it
@@ -199,7 +208,7 @@ impl Host {
 
 /// Whether `key` is the refresh interval.
 pub(crate) fn paces(key: &str) -> bool {
-    key == PREF_SYNC_INTERVAL_MINUTES
+    key == cal_core::settings::REFRESH_MINUTES
 }
 
 /// The wait after `failures` rounds that failed one after another: twice as long

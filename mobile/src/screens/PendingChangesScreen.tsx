@@ -1,4 +1,4 @@
-import { type ElementRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ElementRef, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -11,48 +11,25 @@ import {
 } from 'react-native';
 
 import {
-  accountOfChange,
-  decidedSentence,
-  discardedSentence,
-  parseDayKey,
-  pendingAccountState,
-  pendingActions,
-  pendingCannotKeep,
-  pendingChoices,
-  pendingDiscardMessage,
-  pendingGroups,
-  pendingKind,
-  pendingParts,
-  pendingStateText,
-  pendingSubject,
-  pendingSummary,
-  pendingTitle,
-  readErrorMessage,
-  retriedSentence,
-  standsNowSentence,
-  writeErrorMessage,
-  type PendingAccount,
+  decidePendingChange,
+  discardPendingChange,
+  type Message,
+  type OpensItem,
+  pausePendingChanges,
+  type PendingAccountRow,
   type PendingActions,
-  type PendingChange,
-  type PendingChanges,
-  type PendingWords,
-  type PriorityScale,
+  type PendingEntry,
+  type PendingList,
+  readErrorMessage,
+  retryPendingChange,
+  say,
+  writeErrorMessage,
 } from '@aperio/shared';
 
 import { sayAfterFocusMoveEverywhere } from '../a11y/said';
 import { announceAround, sayWhole } from '../a11y/speechHold';
-import { listAccounts, type Account } from '../api/accounts';
-import { listCalendars, type Calendar } from '../api/calendar';
-import { listContactLists, type ContactList } from '../api/contacts';
-import {
-  decidePendingChange,
-  discardPendingChange,
-  pausePendingChanges,
-  retryPendingChange,
-} from '../api/pendingChanges';
 import { askNative } from '../components/askNative';
 import { useCancelHeader } from '../components/useCancelHeader';
-import { formatLongDate, formatMoment } from '../intl/dateFormat';
 import type { RootStackScreenProps } from '../navigation/types';
 import {
   pendingListNow,
@@ -60,15 +37,14 @@ import {
   usePendingChanges,
 } from '../state/pendingChanges';
 import { isReordered, pendingFocusAfter } from '../state/pendingFocus';
-import { priorityScaleFor, readTaskBehaviour } from '../state/taskBehaviour';
-import { useTaskStore } from '../state/taskStoreContext';
 import { whenAlertCanShow } from '../state/whenAlertCanShow';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
 // Settings → Pending changes: what has not reached its provider yet, what needs
 // your decision, and the last changes that arrived. The phone's twin of the
-// desktop's settings page (DESIGN-write-operations.md §9.4.7); the rules are the
-// core's, the words are shared (shared/pendingChanges.ts).
+// desktop's settings page (DESIGN-write-operations.md §9.4.7); the host says what
+// there is, what can be done with it and what became of that
+// (`host_core::pending_words`).
 //
 // Screen-reader-first: each entry is a card headed by the title of its item, what
 // the change does, where it stands and when it goes, so the headings alone tell
@@ -94,7 +70,10 @@ interface Acting {
 
 /** What an action says, from the list as read afterwards and whether Aperio was
  *  away meanwhile; `null` where the news says it. */
-type Sentence = (now: PendingChanges | null, cameBack: boolean) => string | null;
+type Sentence = (now: PendingList | null, cameBack: boolean) => string | null;
+
+const entriesOf = (list: PendingList | null): PendingEntry[] =>
+  (list?.groups ?? []).flatMap((group) => group.entries);
 
 /** The list as a sheet of its own (see its place in `App.tsx`). */
 export function PendingChangesSheet(props: RootStackScreenProps<'PendingChangesSheet'>) {
@@ -107,15 +86,7 @@ export default function PendingChangesScreen({
 }: RootStackScreenProps<'PendingChanges' | 'PendingChangesSheet'>) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const { colorLabels, sectionsByList, taskLists } = useTaskStore();
   const { list, error } = usePendingChanges();
-  /** `null` until they are read: the groups are named by them. */
-  const [accounts, setAccounts] = useState<Account[] | null>(null);
-  const [accountsError, setAccountsError] = useState<unknown>(null);
-  /** Where a moved event comes from and goes. */
-  const [calendars, setCalendars] = useState<Calendar[]>([]);
-  const [books, setBooks] = useState<ContactList[]>([]);
-  const [scale, setScale] = useState<PriorityScale>('three');
   /** What is being done: no second press goes out beside it. */
   const [acting, setActing] = useState<Acting | null>(null);
   const busy = acting != null;
@@ -127,69 +98,8 @@ export default function PendingChangesScreen({
   // rest (`watchPendingChanges`).
   useEffect(() => {
     void reloadPendingChanges();
-    readTaskBehaviour()
-      .then(({ twoLevelPriority }) => setScale(priorityScaleFor(twoLevelPriority)))
-      .catch((err) => console.warn('reading the priority setting failed', err));
   }, []);
-  useEffect(() => {
-    let left = false;
-    listAccounts(i18n.language)
-      .then((known) => {
-        if (left) return;
-        setAccounts(known);
-        setAccountsError(null);
-      })
-      .catch((err) => {
-        console.warn('listing the accounts failed', err);
-        if (!left) setAccountsError(err);
-      });
-    listCalendars()
-      .then((known) => {
-        if (!left) setCalendars(known);
-      })
-      .catch((err) => console.warn('listing the calendars failed', err));
-    listContactLists()
-      .then((known) => {
-        if (!left) setBooks(known);
-      })
-      .catch((err) => console.warn('listing the address books failed', err));
-    return () => {
-      left = true;
-    };
-  }, [i18n.language, list]);
-
-  const words = useMemo<PendingWords>(
-    () => ({
-      t,
-      language: i18n.language,
-      moment: (ms) => formatMoment(new Date(ms), i18n.language),
-      day: (key) => {
-        const day = parseDayKey(key);
-        return day ? formatLongDate(day, i18n.language) : key;
-      },
-      scale,
-      names: {
-        list: (id) => taskLists.find((list) => list.id === id)?.name,
-        calendar: (id) => calendars.find((calendar) => calendar.id === id)?.name,
-        book: (id) => books.find((book) => book.id === id)?.name,
-        section: (id) =>
-          Object.values(sectionsByList)
-            .flat()
-            .find((section) => section.id === id)?.name,
-        colour: (id) => colorLabels.find((label) => label.id === id)?.name,
-      },
-    }),
-    [books, calendars, colorLabels, i18n.language, scale, sectionsByList, t, taskLists],
-  );
-
-  const groups = useMemo(
-    () => (list && accounts ? pendingGroups(list, accounts) : []),
-    [accounts, list],
-  );
-  const nameOf = (id: string) =>
-    accounts?.find((account) => account.id === id)?.display_name ??
-    list?.changes.find((change) => change.account_id === id)?.account_name ??
-    id;
+  const inWords = (message: Message) => say(message, t, i18n.language);
 
   // What was done last, until the list that shows it is there: the entries as
   // they stood, the one it was done with, and what to say then.
@@ -227,7 +137,7 @@ export default function PendingChangesScreen({
     const last = done.current;
     done.current = null;
     if (last == null) return;
-    const after = groupsNow.current.flatMap((group) => group.items);
+    const after = entriesOf(listNow.current);
     const moved = order.current?.moved ?? false;
     const focus = pendingFocusAfter(last.before, after, last.id, last.action, moved);
     const target =
@@ -238,13 +148,13 @@ export default function PendingChangesScreen({
           : null;
     sayAt(target, last.say);
   }, [sayAt]);
-  const groupsNow = useRef(groups);
-  groupsNow.current = groups;
+  const listNow = useRef(list);
+  listNow.current = list;
   // The reader's place is lost with each move, even where the entry goes back.
   useEffect(() => {
-    const now = groups.flatMap((group) => group.items.map((change) => change.id));
+    const now = entriesOf(list).map((entry) => entry.id);
     if (order.current && isReordered(order.current.before, now)) order.current.moved = true;
-  }, [groups]);
+  }, [list]);
   // After the commit in which the entry went, or changed its buttons.
   useEffect(() => {
     if (!busy) settle();
@@ -254,16 +164,16 @@ export default function PendingChangesScreen({
    *  answers with the sentence, made from that list, and from whether Aperio was
    *  away meanwhile. `null`: the news says it. */
   const act = async (
-    change: PendingChange,
+    entry: PendingEntry,
     action: keyof PendingActions,
     work: () => Promise<Sentence>,
   ) => {
     if (busy) return;
-    const { id } = change;
-    const title = pendingTitle(change, words);
-    setActing({ id, can: pendingActions(change), sending: action === 'retry' });
+    const { id, can } = entry;
+    const title = inWords(entry.title);
+    setActing({ id, can, sending: action === 'retry' });
     const pressed = Date.now();
-    const before = groups.flatMap((group) => group.items.map((change) => change.id));
+    const before = entriesOf(list).map((one) => one.id);
     order.current = { before, moved: false };
     let sentence: Sentence;
     try {
@@ -275,87 +185,80 @@ export default function PendingChangesScreen({
     // Said only where you hear it, and never over the lock: the core takes the
     // outcome as told, so nothing says it again.
     const cameBack = await whenAlertCanShow();
-    const say = sentence(pendingListNow(), cameBack);
+    const said = sentence(pendingListNow(), cameBack);
     const stillThere =
       !gone.current && navigation.isFocused() && Date.now() - pressed < STILL_THERE_MS;
-    if (say != null) {
-      if (cameBack) void sayWhole(`${title}: ${say}`);
-      else if (stillThere) done.current = { before, id, action, say };
-      else announceAround(`${title}: ${say}`);
+    if (said != null) {
+      if (cameBack) void sayWhole(`${title}: ${said}`);
+      else if (stillThere) done.current = { before, id, action, say: said };
+      else announceAround(`${title}: ${said}`);
     }
     setActing(null);
   };
 
-  const retry = (change: PendingChange) => {
+  const retry = (entry: PendingEntry) => {
     AccessibilityInfo.announceForAccessibility(t('pendingChanges.retrying'));
-    void act(change, 'retry', async () => {
-      const after = await retryPendingChange(change.id);
+    void act(entry, 'retry', async () => {
+      const after = await retryPendingChange(entry.id);
       // As it stands when it is said: that may be long after the answer.
       return (now, cameBack) => {
-        const later = now?.changes.find(({ id }) => id === change.id) ?? after;
-        const isOver = later?.state !== 'waiting' && later?.state !== 'sending';
-        // What became of it while you were away is news, which is told next.
-        if (cameBack && isOver && later?.state !== after?.state) return null;
-        return retriedSentence(later, words);
+        const later = entriesOf(now).find(({ id }) => id === entry.id);
+        const isAsBefore = later?.state === after.state;
+        // While you were away it may wait for another reason by now, or until another time.
+        if (later == null || (isAsBefore && !cameBack)) return inWords(after.said);
+        const isOver = later.state !== 'waiting' && later.state !== 'sending';
+        // What became of it after that answer, while you were away, is news, which is
+        // told next.
+        return cameBack && isOver && !isAsBefore ? null : inWords(later.standing);
       };
     });
   };
-  const drop = (change: PendingChange, action: 'discard' | 'remove') =>
-    act(change, action, async () => {
-      const dropped = await discardPendingChange(change.id);
-      return (now) => {
-        if (!dropped) return standsNowSentence(change.id, now, words);
-        return action === 'remove'
-          ? t('pendingChanges.removed')
-          : discardedSentence(change, now, words);
-      };
+  const drop = (entry: PendingEntry, action: 'discard' | 'remove') =>
+    act(entry, action, async () => {
+      const said = inWords(await discardPendingChange(entry.id));
+      return () => said;
     });
-  const discard = async (change: PendingChange) => {
+  const discard = async (entry: PendingEntry, message: Message) => {
     const question = {
       title: t('pendingChanges.discardTitle'),
-      message: pendingDiscardMessage(change, words),
+      message: inWords(message),
       confirm: t('pendingChanges.discard'),
     };
-    if (await askNative(question, t('mobile.cancel'), true)) await drop(change, 'discard');
+    if (await askNative(question, t('mobile.cancel'), true)) await drop(entry, 'discard');
   };
-  const decide = (change: PendingChange, mine: boolean) =>
-    void act(change, 'decide', async () => {
-      const decided = await decidePendingChange(change.id, mine);
-      return (now) =>
-        decided
-          ? decidedSentence(change, mine, now, words)
-          : standsNowSentence(change.id, now, words);
+  const decide = (entry: PendingEntry, mine: boolean) =>
+    void act(entry, mine ? 'keep_mine' : 'keep_theirs', async () => {
+      const said = inWords(await decidePendingChange(entry.id, mine));
+      return () => said;
     });
-  const open = (change: PendingChange) => {
-    const { item_id: id, list_id: listId } = change;
-    if (pendingSubject(change) === 'contact') {
-      navigation.navigate('ContactEditor', { contactId: id, listId });
-    } else if (pendingSubject(change) === 'event') {
-      navigation.navigate('EventEditor', { eventId: id, calendarId: listId });
+  const open = (item: OpensItem) => {
+    if (item.of === 'contact') {
+      navigation.navigate('ContactEditor', { contactId: item.id, listId: item.list_id });
+    } else if (item.of === 'event') {
+      navigation.navigate('EventEditor', { eventId: item.id, calendarId: item.calendar_id });
     } else {
-      navigation.navigate('TaskEditor', { taskId: id, listId });
+      navigation.navigate('TaskEditor', { taskId: item.id, listId: item.list_id });
     }
   };
-  const pause = async (account: PendingAccount, name: string) => {
+  const pause = async ({ account_id: id, name, paused }: PendingAccountRow) => {
     if (busy) return;
-    setActing({ id: account.account_id });
-    let say: string;
+    setActing({ id });
+    let said: string;
     try {
-      await pausePendingChanges(account.account_id, !account.paused);
-      const said = account.paused ? 'resumedNow' : 'pausedNow';
-      say = t(`pendingChanges.account.${said}`, { account: name });
+      await pausePendingChanges(id, !paused);
+      said = t(`pendingChanges.account.${paused ? 'resumedNow' : 'pausedNow'}`, { account: name });
     } catch (err) {
-      say = t('pendingChanges.failed', { reason: writeErrorMessage(err, t) });
+      said = t('pendingChanges.failed', { reason: writeErrorMessage(err, t) });
     }
     await reloadPendingChanges();
     setActing(null);
     // The button stays, with its new name, unless nothing of the account is left
     // to show.
-    const stays = pendingListNow()?.accounts.some((one) => one.account_id === account.account_id);
+    const stays = pendingListNow()?.accounts.some((one) => one.account_id === id);
     if (stays || gone.current || !navigation.isFocused()) {
-      AccessibilityInfo.announceForAccessibility(say);
+      AccessibilityInfo.announceForAccessibility(said);
     } else {
-      sayAt(introRef.current, say);
+      sayAt(introRef.current, said);
     }
   };
 
@@ -378,24 +281,21 @@ export default function PendingChangesScreen({
     </Pressable>
   );
 
-  const card = (change: PendingChange) => {
-    const now = acting?.id === change.id ? acting : null;
-    const can = now?.can ?? pendingActions(change);
-    const account = accountOfChange(list, change);
-    const summary = pendingSummary(change, account, words);
-    const cannotKeep = pendingCannotKeep(change, words);
-    const choices = pendingChoices(change, t);
-    const title = pendingTitle(change, words);
+  const card = (entry: PendingEntry) => {
+    const now = acting?.id === entry.id ? acting : null;
+    const can = now?.can ?? entry.can;
+    const { keep_mine: mine, keep_theirs: theirs, open: item, discard: question } = can;
+    const title = inWords(entry.title);
     return (
-      <View key={change.id} style={styles.card}>
+      <View key={entry.id} style={styles.card}>
         <Text
           ref={(node) => {
-            if (node) names.current.set(change.id, node);
-            else names.current.delete(change.id);
+            if (node) names.current.set(entry.id, node);
+            else names.current.delete(entry.id);
           }}
           style={styles.cardName}
           accessibilityRole="header"
-          accessibilityLabel={`${title}, ${summary}`}
+          accessibilityLabel={`${title}, ${inWords(entry.summary)}`}
         >
           {title}
         </Text>
@@ -405,73 +305,67 @@ export default function PendingChangesScreen({
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
         >
-          {pendingKind(change, t)}
+          {inWords(entry.does)}
         </Text>
         <Text style={styles.text}>
-          {now?.sending
-            ? t('pendingChanges.retrying')
-            : pendingStateText(change, account, words)}
+          {now?.sending ? t('pendingChanges.retrying') : inWords(entry.standing)}
         </Text>
-        {pendingParts(change, words).map((part) => (
+        {entry.parts.map(inWords).map((part) => (
           <Text key={part} style={styles.text}>
             {part}
           </Text>
         ))}
-        {cannotKeep && <Text style={styles.text}>{cannotKeep}</Text>}
+        {entry.cannot_keep && <Text style={styles.text}>{inWords(entry.cannot_keep)}</Text>}
         <View style={styles.buttons}>
-          {can.retry && button(t('pendingChanges.retry'), title, () => retry(change))}
-          {can.keepMine && button(choices.mine, title, () => decide(change, true))}
-          {can.decide && button(choices.theirs, title, () => decide(change, false))}
-          {can.open &&
-            button(t(`pendingChanges.open.${pendingSubject(change)}`), title, () => open(change))}
-          {can.discard && button(t('pendingChanges.discard'), title, () => void discard(change))}
+          {can.retry && button(t('pendingChanges.retry'), title, () => retry(entry))}
+          {mine && button(inWords(mine), title, () => decide(entry, true))}
+          {theirs && button(inWords(theirs), title, () => decide(entry, false))}
+          {item && button(t(`pendingChanges.open.${item.of}`), title, () => open(item))}
+          {question &&
+            button(t('pendingChanges.discard'), title, () => void discard(entry, question))}
           {can.remove &&
-            button(t('pendingChanges.remove'), title, () => void drop(change, 'remove'))}
+            button(t('pendingChanges.remove'), title, () => void drop(entry, 'remove'))}
         </View>
       </View>
     );
   };
 
-  const failed = error ?? accountsError;
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <Text ref={introRef} style={styles.text}>
-        {list != null && list.changes.length === 0
+        {list != null && list.groups.length === 0
           ? `${t('pendingChanges.empty')} ${t('pendingChanges.intro')}`
           : t('pendingChanges.intro')}
       </Text>
-      {failed != null && (
+      {error != null && (
         <Text style={styles.error} accessibilityLiveRegion="polite">
-          {t('pendingChanges.loadError', { reason: readErrorMessage(failed, t) })}
+          {t('pendingChanges.loadError', { reason: readErrorMessage(error, t) })}
         </Text>
       )}
-      {(list == null || accounts == null) && failed == null && (
+      {list == null && error == null && (
         <Text style={styles.text}>{t('pendingChanges.loading')}</Text>
       )}
-      {groups.map((group) => (
-        <View key={group.id} style={styles.group}>
+      {list?.groups.map((group) => (
+        <View key={group.account_id} style={styles.group}>
           <Text style={styles.groupName} accessibilityRole="header">
-            {group.label}
+            {group.name}
           </Text>
-          {group.items.map(card)}
+          {group.entries.map(card)}
         </View>
       ))}
-      {list != null && accounts != null && list.accounts.length > 0 && (
+      {list != null && list.accounts.length > 0 && (
         <View style={styles.group}>
           <Text style={styles.groupName} accessibilityRole="header">
             {t('pendingChanges.account.heading')}
           </Text>
           {list.accounts.map((account) => {
-            const name = nameOf(account.account_id);
-            const state = pendingAccountState(account, words);
-            const label = account.paused
-              ? 'pendingChanges.account.resume'
-              : 'pendingChanges.account.pause';
+            const { account_id, name, paused, state } = account;
+            const press = paused ? 'pendingChanges.account.resume' : 'pendingChanges.account.pause';
             return (
-              <View key={account.account_id} style={styles.card}>
-                <Text style={styles.text}>{state ? `${name}: ${state}` : name}</Text>
+              <View key={account_id} style={styles.card}>
+                <Text style={styles.text}>{state ? `${name}: ${inWords(state)}` : name}</Text>
                 <View style={styles.buttons}>
-                  {button(t(label, { account: name }), null, () => void pause(account, name))}
+                  {button(t(press, { account: name }), null, () => void pause(account))}
                 </View>
               </View>
             );

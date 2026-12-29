@@ -107,8 +107,8 @@ pub fn all_day_words(first: NaiveDate, last: NaiveDate) -> Message {
         return key("dialogs.reminders.allDay").into();
     }
     key("dialogs.reminders.allDayRange")
-        .with("from", first)
-        .with("to", last)
+        .with("from", Slot::Day { day: first })
+        .with("to", Slot::Day { day: last })
         .into()
 }
 

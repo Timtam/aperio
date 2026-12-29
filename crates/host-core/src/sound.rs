@@ -28,8 +28,10 @@
 
 use std::collections::HashMap;
 
+use cal_core::settings::Stored;
 use cal_core::SoundConfig;
 use rusqlite::params;
+use serde::Deserialize;
 use tracing::warn;
 
 use crate::db::SharedConn;
@@ -40,6 +42,34 @@ use crate::db::SharedConn;
 pub enum ContainerKind {
     Calendar,
     TaskList,
+}
+
+/// What a sound is set for.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[serde(tag = "of", content = "id", rename_all = "snake_case")]
+pub enum SoundOf {
+    Everything,
+    Calendar(String),
+    TaskList(String),
+    /// An appointment or a task.
+    Item(String),
+}
+
+impl SoundOf {
+    pub fn key(&self) -> String {
+        match self {
+            Self::Everything => "sound.global".to_owned(),
+            Self::Calendar(id) => format!("sound.calendar.{id}"),
+            Self::TaskList(id) => format!("sound.tasklist.{id}"),
+            Self::Item(id) => format!("sound.item.{id}"),
+        }
+    }
+
+    /// `None` where it takes the one of what it belongs to.
+    pub fn read(&self, stored: &Stored) -> Option<SoundConfig> {
+        serde_json::from_str(stored.get(&self.key())?).ok()
+    }
 }
 
 /// In-memory snapshot of every `sound.*` user pref. Built once per

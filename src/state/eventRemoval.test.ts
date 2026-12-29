@@ -11,7 +11,7 @@ import {
 import i18n from '../i18n';
 import { Facts, phoneError } from '../testing/coreErrors';
 import { hostThat } from '../testing/host';
-import { anEvent } from '../testing/pendingChanges';
+import { anEvent } from '../testing/items';
 import { asks, READY, refused, removed } from '../testing/removals';
 
 /** A deletion between the core and a frontend (`shared/eventRemoval.ts`). */

@@ -35,7 +35,8 @@ import { useDateFormat } from '../intl/dateFormat';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useBacklogLists } from '../state/useBacklogLists';
 import { BacklogListsDialog } from './BacklogListsDialog';
-import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
+import { useSectionColors } from '../state/useSections';
+import { useSettings } from '../state/useSettings';
 import { useDialogState } from '../state/dialogStateContext';
 import {
   moveTaskToBacklog,
@@ -49,7 +50,6 @@ import {
   useBacklogWidth,
 } from '../state/useBacklogWidth';
 import { useChipContextMenu } from '../state/useChipContextMenu';
-import { useViewState } from '../state/viewStateContext';
 import { useTaskDeleteRequest } from '../state/useTaskDeleteRequest';
 import { useTasks } from '../state/useTasks';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
@@ -165,7 +165,7 @@ export function BacklogRail() {
   const todayKey = useCurrentDayKey();
   const { tasks: allTasks } = useTasks();
   const { invalidateData } = useDialogState();
-  const { colorLabels, needSections, taskLists, selectedTaskListIds } = useCalendarStore();
+  const { colorLabels, taskLists, selectedTaskListIds } = useCalendarStore();
   // The backlog's OWN list filter, on top of the sidebar's. Hiding a list in
   // the sidebar removes it from the calendar days too, which is not what
   // somebody with a long household list wants — they want its dated tasks on
@@ -186,12 +186,9 @@ export function BacklogRail() {
   // Two-level priority collapses low+medium into one band, so the rail's two
   // priority sorts have to ask which system is on (`priority_rank`, the
   // same door `cal_core::task_grouping::task_order` ranks with).
-  const { priorityScale } = useTaskCascadeEnabled();
+  const { priorityScale, weekStartsOn, weekNumbers } = useSettings();
   const headingId = useId();
   const { width, setWidth } = useBacklogWidth();
-  // Where a week begins is the user's setting, not a constant — the same one
-  // the month grid lays its columns out by.
-  const { weekStartsOn, weekNumbers } = useViewState();
   const rootRef = useRef<HTMLElement>(null);
   const focusHandoff = useFocusHandoff();
 
@@ -257,15 +254,7 @@ export function BacklogRail() {
     }));
   }, [tasks, todayKey, weekStartsOn, priorityScale, weekNumbers, t]);
   const shown = useMemo(() => sections.flatMap(({ items }) => items), [sections]);
-
-  // Per-chip color follows the task → section → list chain. Sections load
-  // lazily, so trigger a load for every list that has a rail task.
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
-  const listIds = useMemo(
-    () => Array.from(new Set(shown.map((task) => task.list_id))),
-    [shown],
-  );
-  useEffect(() => needSections(listIds), [listIds, needSections]);
 
   const dropToBacklog = async (e: React.DragEvent) => {
     e.preventDefault();
@@ -402,10 +391,11 @@ export function BacklogList({
   const fmt = useDateFormat();
   const { tasks, taskListById } = useTasks();
   const { openTaskDialog, openPlanTask, invalidateData } = useDialogState();
-  const { sectionColorById } = useCalendarStore();
+  // A task without a colour of its own takes its section's.
+  const sectionColorById = useSectionColors(tasks, labelById);
   const { openForTask } = useChipContextMenu();
   const { requestTaskDelete, taskDeleteDialog, taskDeleteOpen } = useTaskDeleteRequest();
-  const { visualEffortSizing, priorityScale } = useTaskCascadeEnabled();
+  const { visualEffortSizing, priorityScale } = useSettings();
   const [activeIndex, setActiveIndex] = useState(0);
   const groupId = useId();
   const listRef = useRef<HTMLDivElement>(null);

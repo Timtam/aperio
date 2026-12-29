@@ -43,7 +43,7 @@ import {
 import { useAnnouncer } from '../a11y/announcerContext';
 import { useDateFormat } from '../intl/dateFormat';
 import { timeInputStep } from '../state/timeStep';
-import { useSignatures } from '../state/useSignatures';
+import { useBoundSignature, useCalendarSettings } from '../state/useCalendarSettings';
 import { useInvitationWay } from '../state/useInvitationWay';
 import { GuestAnswers } from './GuestAnswers';
 import { FocusableNote } from '../a11y/FocusableNote';
@@ -68,7 +68,6 @@ import {
   answeredTail,
   asNewSeries,
   newSeriesRecurrence,
-  describeRecurrence,
   eventPrefillFrom,
   findOffer,
   offerOptions,
@@ -88,7 +87,7 @@ import {
   onSavedEventIdChange,
   savedSeriesKeys,
   type SavedEventIdChange,
-  recurrenceSummaryText,
+  repeatText,
   privateReminderWrites,
   readFailureSentence,
   seriesDayKey,
@@ -131,12 +130,11 @@ import {
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
 import { seriesContent, type EventContent } from '../state/seriesContent';
-import { useCalendarDefaultReminders } from '../state/useCalendarDefaultReminders';
 import { useEventLocalReminders } from '../state/useEventLocalReminders';
 import { useCalendarOwnAddress } from '../state/useCalendarOwnAddress';
 import { useHeldOnImport } from '../state/useHeldOnImport';
 import { useQuestions } from '../state/useQuestions';
-import { useViewState } from '../state/viewStateContext';
+import { useSettings } from '../state/useSettings';
 import { AttendeePicker } from './AttendeePicker';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ColorLabelSelect } from './ColorLabelSelect';
@@ -606,7 +604,7 @@ export function EventDialog({
   const announce = useAnnouncer();
   const { openEventGroupCarry, openSendInvitation, invalidateData } = useDialogState();
   const { calendars, colorLabels, selectedCalendarIds } = useCalendarStore();
-  const { showHiddenCalendarTargets, timeStepMinutes } = useViewState();
+  const { showHiddenCalendarTargets, timeStepMinutes } = useSettings();
 
   const isEdit = event !== null;
   // 77a: someone else's meeting, on a provider that takes only this account's
@@ -662,13 +660,7 @@ export function EventDialog({
   // an iCloud event without touching anything doesn't silently promote
   // the calendar default into a per-event VALARM on the server.
   const dialogCalendarId = event?.calendar_id;
-  const calendarIdsForDefaults = useMemo(
-    () => (dialogCalendarId ? [dialogCalendarId] : []),
-    [dialogCalendarId],
-  );
-  const { getDefaultsFor } = useCalendarDefaultReminders(
-    calendarIdsForDefaults,
-  );
+  const { value: openedSettings } = useCalendarSettings(dialogCalendarId ?? null);
 
   // Only an ATTACHED default belongs in these rows. The core skips it as soon
   // as the event carries reminders of its own (`effective_reminders`), so the
@@ -677,10 +669,9 @@ export function EventDialog({
   // as an editable row would lie: changing 15 to 30 would not move it, it
   // would add a second reminder at 30 and leave the 15 ringing. That entry
   // belongs to the calendar, and the settings page says so.
-  const attachedDefaultsFor = useCallback(
-    (calendarId: string) =>
-      getDefaultsFor(calendarId).filter((d) => d.attach === true),
-    [getDefaultsFor],
+  const attachedDefaults = useMemo(
+    () => (openedSettings?.default_reminders ?? []).filter((d) => d.attach === true),
+    [openedSettings],
   );
 
   // This event's PRIVATE reminders — the ones Aperio keeps and tells no
@@ -699,7 +690,7 @@ export function EventDialog({
     isEdit &&
     event !== null &&
     (event.reminders ?? []).length === 0 &&
-    attachedDefaultsFor(event.calendar_id).length > 0;
+    attachedDefaults.length > 0;
 
   // Read once: the editor is not reopened on another file without closing.
   const imported = !isEdit ? (importFrom ?? null) : null;
@@ -729,7 +720,7 @@ export function EventDialog({
         // On an all-day appointment as the planner rings a default: whole days
         // at the day-start time (TODO B7 222), so the row says what happens.
         reminders: [
-          ...attachedDefaultsFor(event.calendar_id).map(({ kind, sound }) => ({
+          ...attachedDefaults.map(({ kind, sound }) => ({
             kind: event.all_day ? allDayDefaultKind(kind) : kind,
             sound,
             attach: true,
@@ -750,7 +741,7 @@ export function EventDialog({
     calendars,
     selectedCalendarIds,
     remindersWereFromDefault,
-    attachedDefaultsFor,
+    attachedDefaults,
     privateSeed.reminders,
   ]);
 
@@ -1138,14 +1129,7 @@ export function EventDialog({
   // The defaults of the calendar a NEW appointment is heading for. A second
   // read, because the one above is keyed to the OPENED event and has to exist
   // before `initialState` does — while this one follows the calendar picker.
-  const createTargetIds = useMemo(
-    // No calendar yet (a cold open, before the catalog lands) means nothing to
-    // ask about — an empty id would send a read for `calendar..defaultReminders`.
-    () => (isEdit || !form.calendarId ? [] : [form.calendarId]),
-    [isEdit, form.calendarId],
-  );
-  const { getDefaultsFor: getCreateDefaultsFor } =
-    useCalendarDefaultReminders(createTargetIds);
+  const { value: targetSettings } = useCalendarSettings(isEdit ? null : form.calendarId);
   // Whether the appointment lives on a calendar only Aperio reads. A local
   // calendar has no other client to tell, so "attached" and "only in Aperio"
   // would mean the same thing there and the choice is not offered.
@@ -1375,7 +1359,7 @@ export function EventDialog({
   // beside them stay as they are.
   useEffect(() => {
     if (!isEdit || !event || !keepRemindersAsDefault || remindersTouchedRef.current) return;
-    const attached = attachedDefaultsFor(event.calendar_id).map(({ kind, sound }) => ({
+    const attached = attachedDefaults.map(({ kind, sound }) => ({
       kind: form.allDay ? allDayDefaultKind(kind) : kind,
       sound,
       attach: true,
@@ -1954,12 +1938,12 @@ export function EventDialog({
             tzid: seriesZone,
           }
         : stored;
-    return recurrenceSummaryText(
-      describeRecurrence({
+    return repeatText(
+      {
         rrule,
         start: seriesDayKey(series.start, seriesZone, stored.all_day),
         last_day: lastOccurrenceDayKey(series),
-      }),
+      },
       { t, language: i18n.language },
     );
   }, [
@@ -1981,8 +1965,8 @@ export function EventDialog({
     if (!imported) return '';
     const rrule = imported.recurrence?.rrule?.trim();
     if (!rrule) return t('dialogs.event.recurrence.none');
-    return recurrenceSummaryText(
-      describeRecurrence({
+    return repeatText(
+      {
         rrule,
         start: seriesDayKey(imported.start, seriesZoneOf(imported), imported.all_day),
         // The series from the file, under no id of any calendar's.
@@ -1991,7 +1975,7 @@ export function EventDialog({
           id: '',
           recurrence: imported.recurrence ?? null,
         }),
-      }),
+      },
       { t, language: i18n.language },
     );
   }, [imported, t, i18n.language]);
@@ -2010,12 +1994,7 @@ export function EventDialog({
   // Live mirror of the form for the pristine check below — a ref, so the reset
   // effect reads the CURRENT form without listing it as a dep (which would
   // re-run it on every keystroke).
-  const { forCalendar: signatureForCalendar } = useSignatures(
-    form.calendarId ? [form.calendarId] : [],
-  );
-  const boundSignature = form.calendarId
-    ? signatureForCalendar(form.calendarId)
-    : null;
+  const boundSignature = useBoundSignature(form.calendarId);
 
   /** Which offer this opening has already applied, so a re-render does not
    *  re-fill a form the user has since edited. Cleared by the reset effect
@@ -2057,6 +2036,10 @@ export function EventDialog({
   );
   // The initialState this dialog last reset to — the pristine baseline.
   const appliedInitialRef = useRef<FormState | null>(null);
+  /** The form that baseline replaced. It is still in `formRef` where a store pushed
+   *  synchronously, as that renders ahead of the reset's own update: nobody has touched
+   *  the form then, though it is not the baseline yet. */
+  const replacedFormRef = useRef<FormState | null>(null);
   // The stored private list that baseline carried. A save may only write the
   // private rows the form ends up with — an empty list included — when THIS
   // list reached the form: then a missing row is the user's decision, not a
@@ -2095,9 +2078,13 @@ export function EventDialog({
     }
     const baseline = appliedInitialRef.current;
     const firstHydrate = baseline === null;
-    const pristine = firstHydrate || untouched(formRef.current, baseline);
+    const pristine =
+      firstHydrate ||
+      formRef.current === replacedFormRef.current ||
+      untouched(formRef.current, baseline);
     if (!pristine) return; // user touched the form → their edits win
     appliedInitialRef.current = formBaseline;
+    replacedFormRef.current = formRef.current;
     landedPrivateSeedRef.current = privateSeed.reminders;
     setForm(formBaseline);
     autoSignature.current = null;
@@ -2247,7 +2234,7 @@ export function EventDialog({
     }
   }, [form.description]);
   useEffect(() => {
-    if (!isOpen || isEdit || signatureTakenOut.current) return;
+    if (!isOpen || isEdit || signatureTakenOut.current || boundSignature === undefined) return;
     const target = fromFile ? null : boundSignature?.body?.trim() || null;
     const calendarId = form.calendarId;
     // Read before the update, which React may run twice.
@@ -2285,7 +2272,7 @@ export function EventDialog({
    *
    * Only the ATTACHED half. An entry that stays in Aperio fires beside the
    * event's own reminders rather than instead of them, so a row for it would
-   * lie — see `attachedDefaultsFor`.
+   * lie — see `attachedDefaults`.
    *
    * Declared after the prefill effect, and it yields to it: rows that came
    * from an earlier appointment are the user's, not this calendar's. It
@@ -2301,7 +2288,7 @@ export function EventDialog({
   const offeredJson = JSON.stringify(
     isEdit
       ? []
-      : getCreateDefaultsFor(form.calendarId)
+      : (targetSettings?.default_reminders ?? [])
           .filter((d) => d.attach === true)
           // Into an all-day appointment as the host writes it: whole days
           // (`apply_default_reminder_policy`, TODO B7 222). Switching all-day
@@ -5472,7 +5459,7 @@ export function EventDialog({
             event's (series) id, which an event has only once its provider
             created it. New events inherit the calendar / global default. */}
         {isEdit && event && !isToBeCreated(event) && (
-          <SoundPrefField prefKey={`sound.item.${seriesIdOf(event)}`} />
+          <SoundPrefField of={{ of: 'item', id: seriesIdOf(event) }} />
         )}
 
         {/* The recurring-edit scope is normally chosen in the up-front

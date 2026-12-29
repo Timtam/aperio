@@ -22,6 +22,7 @@ import {
   pendingSuffix,
   priorityI18nKey,
   priorityMarker,
+  settingsOfList,
   writeAfterLanded,
   writeAll,
   writeErrorMessage,
@@ -35,7 +36,7 @@ import type { Task } from '../api/types';
 import { todayIsoKey } from '../intl/taskDay';
 import { useCurrentUserByList } from '../state/currentUser';
 import { useDialogState } from '../state/dialogStateContext';
-import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
+import { useSettings } from '../state/useSettings';
 import { useTaskStatusActions } from '../state/useTaskStatusToggle';
 import { useTasks } from '../state/useTasks';
 import { snoozeDayStartReview } from './dayStartReview';
@@ -139,17 +140,11 @@ export function DayStartReviewDialog({
   // subtask as hidden iff its own list has cascade on AND it has a
   // slipped ancestor in that same list; the per-row action
   // handlers walk descendants the same way.
-  const {
-    effectiveForList,
-    priorityScale,
-    remindUntimedToday,
-    remindDeadlineArrived,
-    remindDeadlineCountdown,
-    deadlineCountdownDays,
-  } = useTaskCascadeEnabled();
+  const settings = useSettings();
+  const { priorityScale, deadlineCountdownDays } = settings;
   const cascadeEnabledFor = useCallback(
-    (listId: string) => effectiveForList(listId).cascade,
-    [effectiveForList],
+    (listId: string) => settingsOfList(settings, listId).cascade,
+    [settings],
   );
   const { set: setTaskStatus } = useTaskStatusActions();
 
@@ -184,24 +179,8 @@ export function DayStartReviewDialog({
   // notification exactly — no task appears in two sections.
   const groups = useMemo(
     () =>
-      buildReminderGroups(
-        tasks,
-        {
-          remindUntimedToday,
-          remindDeadlineArrived,
-          remindDeadlineCountdown,
-          deadlineCountdownDays,
-        },
-        meFor,
-      ),
-    [
-      tasks,
-      remindUntimedToday,
-      remindDeadlineArrived,
-      remindDeadlineCountdown,
-      deadlineCountdownDays,
-      meFor,
-    ],
+      buildReminderGroups(tasks, settings, meFor),
+    [tasks, settings, meFor],
   );
   const hasReminders =
     groups.untimed.length + groups.dueToday.length + groups.countdown.length >
@@ -712,7 +691,7 @@ export function DayStartReviewDialog({
         // row's list has cascade on. A user with cascade off for
         // "Hobby" can move the parent without dragging the kids
         // along, even if "Work" cascades.
-        const cascade = effectiveForList(root.list_id).cascade;
+        const cascade = cascadeEnabledFor(root.list_id);
         const followers = cascade
           ? actionableDescendants(root.id, tasks)
           : [];
@@ -784,7 +763,7 @@ export function DayStartReviewDialog({
         setBusy(false);
       }
     },
-    [tasks, taskListById, effectiveForList, t, sayDone, invalidateData, sayFailure],
+    [tasks, taskListById, cascadeEnabledFor, t, sayDone, invalidateData, sayFailure],
   );
 
   const carryToToday = useCallback(
@@ -827,7 +806,7 @@ export function DayStartReviewDialog({
     // Per-list cascade, applied to every visible carry-over row and asked of
     // the core once. Unlike the per-row action above, only subtasks that are
     // mine or nobody's come along — decided for the bulk buttons.
-    const coupled = remainingSlipped.filter((row) => effectiveForList(row.list_id).cascade);
+    const coupled = remainingSlipped.filter((row) => cascadeEnabledFor(row.list_id));
     const below = actionableDescendantsOf(
       coupled.map((row) => row.id),
       tasks,
@@ -842,7 +821,7 @@ export function DayStartReviewDialog({
       }
     }
     return [...collected.values()];
-  }, [remainingSlipped, effectiveForList, meFor, tasks]);
+  }, [remainingSlipped, cascadeEnabledFor, meFor, tasks]);
 
   const allCarryToToday = useCallback(async () => {
     lastSaid.current = null;

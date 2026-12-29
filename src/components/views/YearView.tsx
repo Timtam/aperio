@@ -13,6 +13,7 @@ import { viewDays } from '@aperio/shared';
 import { useAutoFocus } from '../../hooks/useAutoFocus';
 import { usePageTurnAnnouncement } from '../../hooks/usePageTurnAnnouncement';
 import { useDateFormat } from '../../intl/dateFormat';
+import { useSettings } from '../../state/useSettings';
 import { useViewState } from '../../state/viewStateContext';
 
 /**
@@ -31,7 +32,8 @@ import { useViewState } from '../../state/viewStateContext';
 export function YearView() {
   const { t } = useTranslation();
   const fmt = useDateFormat();
-  const { anchor, setAnchor, setView, weekStartsOn } = useViewState();
+  const { anchor, setAnchor, setView } = useViewState();
+  const { weekStartsOn } = useSettings();
 
   const months = useMemo(
     () => Array.from({ length: 12 }, (_, i) => setMonth(anchor, i)),

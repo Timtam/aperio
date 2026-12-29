@@ -6,6 +6,7 @@
 //! menus, plugins, the mail program.
 
 pub mod audio;
+mod bell;
 pub mod bundled_plugins;
 pub mod commands;
 pub mod host;
@@ -15,7 +16,6 @@ pub mod notification_shortcut;
 pub mod os_notification;
 mod platform;
 pub mod quit;
-pub mod reminders;
 pub mod secrets;
 pub mod sound;
 pub mod toast;
@@ -24,7 +24,6 @@ mod window_state;
 pub mod words;
 
 use host_core::paths::resolve_data_dir;
-use reminders::ReminderScheduler;
 use std::sync::Arc;
 use tauri::Manager;
 use tracing::info;
@@ -85,14 +84,14 @@ pub fn run() {
 
     // The sounds you imported (§14.4), for the reminders and the SoundPicker's Test button.
     let sounds_dir = host_core::sound_assets::sounds_dir_under(&data_dir.path);
-    let sounds_dir_for_scheduler = sounds_dir.clone();
+    let sounds_dir_for_bell = sounds_dir.clone();
 
     // §14.4: one process-wide audio thread owns the output stream and
-    // plays custom notification sounds. Shared between the reminder
-    // scheduler (which plays on fire) and the `preview_sound` command
+    // plays custom notification sounds. Shared between the bell of the
+    // reminders and the `preview_sound` command
     // (the Test button in the SoundPicker UI).
     let audio_player = crate::audio::AudioPlayer::spawn();
-    let audio_for_scheduler = audio_player.clone();
+    let audio_for_bell = audio_player.clone();
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
@@ -196,9 +195,6 @@ pub fn run() {
             commands::export_logs,
             commands::logs_dir_path,
             commands::open_external_url,
-            commands::list_upcoming_reminders,
-            commands::invalidate_reminders,
-            commands::set_reminder_hidden_calendars,
             // The SoundPicker's Test button.
             commands::preview_sound,
             // The sign-ins that open a browser.
@@ -246,22 +242,16 @@ pub fn run() {
             // The Start menu shortcut, off the main thread: repaired when ours
             // points at another copy, and known before most reminders fire.
             notification_shortcut::spawn_startup_check(app.handle().clone());
-            // What plans the reminders reads what the host holds, and hears of every
-            // write from it.
-            let reminders = ReminderScheduler::spawn(
-                host_for_setup.db().shared(),
-                Arc::clone(host_for_setup.registry()),
-                Arc::clone(host_for_setup.cache()),
-                sounds_dir_for_scheduler.clone(),
-                audio_for_scheduler.clone(),
-                app.handle().clone(),
-            );
-            listeners.listen(app.handle().clone(), Arc::clone(&reminders));
-            app.manage(reminders);
+            listeners.listen(app.handle().clone());
             // From here on the host runs by itself, and what it tells is heard.
             host_for_setup.start_pending_changes();
             host_for_setup.start_refreshing();
             host_for_setup.start_rounds();
+            host_for_setup.start_reminders(Arc::new(bell::DesktopBell {
+                app: app.handle().clone(),
+                sounds_dir: sounds_dir_for_bell,
+                audio: audio_for_bell,
+            }));
 
             // Shared state for the native context-menu popups. The
             // global `on_menu_event` handler below routes selections

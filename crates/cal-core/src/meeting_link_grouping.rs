@@ -44,7 +44,7 @@
 //! What it does NOT fold is the query string. A meeting's id and password live
 //! there, and two links that differ in the query are two different meetings.
 
-use crate::group_suggestion::is_meeting_calendar;
+use crate::meeting_events::is_meeting_calendar;
 use crate::meeting_events::join_url_of;
 use crate::{EventGroup, SuggestionDecline};
 

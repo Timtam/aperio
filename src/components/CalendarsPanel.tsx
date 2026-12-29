@@ -1,22 +1,18 @@
 import { useId, useMemo, useState } from 'react';
 import { FocusableNote } from '../a11y/FocusableNote';
-import { useAnnouncer } from '../a11y/announcerContext';
 import { useTranslation } from 'react-i18next';
 
 import { useCalendarStore } from '../state/calendarStoreContext';
-import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
-import type { CalendarDayViewMode } from '../state/TaskCascadeProvider';
+import { useSayWhatWasBrought, useSetSetting, useSettings } from '../state/useSettings';
 import {
   clockText,
   DAY_WINDOW_ENDS,
   DAY_WINDOW_STARTS,
-  dayWindowEdit,
-  dayWindowMovedSentence,
-  type DayWindowEdge,
+  type DayViewMode,
   defaultsQuestion,
   isBirthdayCalendarId,
 } from '@aperio/shared';
-import { useCalendarDefaultReminders } from '../state/useCalendarDefaultReminders';
+import { useSetForCalendar, useSettingsOfCalendars } from '../state/useCalendarSettings';
 import { RemindersEditor } from './RemindersEditor';
 import { ConfirmDialog } from './ConfirmDialog';
 import type { EditableReminder } from './RemindersEditor';
@@ -26,7 +22,7 @@ import { CalendarSignatureField } from './CalendarSignatureField';
 import { CalendarReplyToField } from './CalendarReplyToField';
 
 /** Calendar day/week layout choices, rendered as a radio group. */
-const DAY_VIEW_MODE_OPTIONS: readonly CalendarDayViewMode[] = ['grid', 'list'];
+const DAY_VIEW_MODE_OPTIONS: readonly DayViewMode[] = ['grid', 'list'];
 
 /** Stable id accessor for the selector (module scope so its identity holds). */
 const calendarItemId = (c: { id: string }) => c.id;
@@ -66,21 +62,26 @@ function placementFor(cal: { id: string; read_only: boolean }): boolean {
  * "{account} › {calendar}, {summary}", plus a detail region that shows the
  * editor for ONLY the selected calendar.
  *
- * The panel reads the calendar catalog from `CalendarStore`; the hook fans
- * out one `getUserPref` per calendar on mount and writes are debounced.
+ * The panel reads the calendar catalog from `CalendarStore`, and what is set
+ * for each of them from the host.
  */
 export function CalendarsPanel() {
   const { t } = useTranslation();
-  const announce = useAnnouncer();
   const { calendars, accounts } = useCalendarStore();
   // Calendar day/week layout is a synced view preference (also toggled from the
   // calendar toolbar); both write the same `calendar.dayViewMode` pref.
-  const { dayViewMode, setDayViewMode, dayStartMin, dayEndMin, setDayWindow } =
-    useTaskCascadeEnabled();
+  const { dayViewMode, dayStartMin, dayEndMin } = useSettings();
+  const set = useSetSetting();
+  useSayWhatWasBrought();
 
   const calendarIds = useMemo(() => calendars.map((c) => c.id), [calendars]);
-  const { getDefaultsFor, setDefaultsFor, hydrating } =
-    useCalendarDefaultReminders(calendarIds);
+  const settingsOf = useSettingsOfCalendars(calendarIds);
+  const setForCalendar = useSetForCalendar();
+  const getDefaultsFor = (id: string): EditableReminder[] =>
+    settingsOf(id).value?.default_reminders ?? [];
+  const setDefaultsFor = (id: string, to: EditableReminder[]) =>
+    setForCalendar(id, { set: 'default_reminders', to });
+  const hydrating = calendarIds.some((id) => settingsOf(id).loading);
   // A change of a calendar's defaults that makes an attached default one the
   // calendar does not keep, waiting for its answer (`defaultsQuestion`).
   const [defaultsAsk, setDefaultsAsk] = useState<{
@@ -132,17 +133,6 @@ export function CalendarsPanel() {
     return t('dialogs.settings.calendars.reminderSummaryOther', { count: n });
   };
 
-  // The core keeps the value just set and moves the OTHER edge when the window
-  // would close (`dayWindowEdit`, the phone asks the same). The move is said:
-  // the focused select re-reads itself, but the other one would change
-  // unnoticed for a screen-reader user.
-  const onChangeEdge = (edge: DayWindowEdge, value: number) => {
-    const next = dayWindowEdit(dayStartMin, dayEndMin, edge, value);
-    const said = dayWindowMovedSentence(next, t);
-    if (said != null) announce(said);
-    setDayWindow(next.startMin, next.endMin);
-  };
-
   return (
     <div className="settings-panel calendars-panel">
       <FocusableNote className="form__hint">
@@ -178,7 +168,7 @@ export function CalendarsPanel() {
                 name={dayViewModeGroupId}
                 value={option}
                 checked={dayViewMode === option}
-                onChange={() => setDayViewMode(option)}
+                onChange={() => set({ set: 'dayViewMode', to: option })}
               />
               <span>
                 {t(`dialogs.settings.calendars.dayViewMode.options.${option}`)}
@@ -190,9 +180,9 @@ export function CalendarsPanel() {
 
       {/* Visible day window — the START + END of the calendar hour-grid. Two
           native <select>s of half-hour times (NOT a slider) so the primary
-          (blind) user can operate it with a screen reader + keyboard. Each
-          change asks the core which window it makes (dayWindowEdit), and
-          setDayWindow stores it. Synced like dayViewMode. */}
+          (blind) user can operate it with a screen reader + keyboard. An end
+          that reaches the other takes it along, and that is said: the focused
+          select re-reads itself, but the other one would change unnoticed. */}
       <section
         className="calendars-panel__group"
         aria-label={t('dialogs.settings.calendars.dayWindow.heading')}
@@ -210,7 +200,7 @@ export function CalendarsPanel() {
           <select
             value={dayStartMin}
             aria-describedby={dayWindowHintId}
-            onChange={(e) => onChangeEdge('start', Number(e.target.value))}
+            onChange={(e) => set({ set: 'dayStartMin', to: Number(e.target.value) })}
           >
             {DAY_WINDOW_STARTS.map((min) => (
               <option key={min} value={min}>
@@ -226,7 +216,7 @@ export function CalendarsPanel() {
           <select
             value={dayEndMin}
             aria-describedby={dayWindowHintId}
-            onChange={(e) => onChangeEdge('end', Number(e.target.value))}
+            onChange={(e) => set({ set: 'dayEndMin', to: Number(e.target.value) })}
           >
             {DAY_WINDOW_ENDS.map((min) => (
               <option key={min} value={min}>
@@ -249,7 +239,7 @@ export function CalendarsPanel() {
         </h3>
         <p className="form__hint">{t('dialogs.settings.notifications.hint')}</p>
         <SoundPrefField
-          prefKey="sound.global"
+          of={{ of: 'everything' }}
           allowInherit={false}
           legend={t('dialogs.settings.notifications.globalLabel')}
         />
@@ -346,7 +336,7 @@ export function CalendarsPanel() {
               )}
               {/* §14.4 per-calendar default sound — inherits the global
                   default unless overridden. */}
-              <SoundPrefField prefKey={`sound.calendar.${cal.id}`} />
+              <SoundPrefField of={{ of: 'calendar', id: cal.id }} />
               {/* The signature new appointments in this calendar carry. */}
               <CalendarSignatureField calendarId={cal.id} />
               {/* Where the answers to invitations sent as a file go (E9),

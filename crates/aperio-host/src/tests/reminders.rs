@@ -101,22 +101,14 @@ fn the_plan_names_reminders_of_its_own_list() {
     let created = host
         .ask("create_event", json!({ "request": request }))
         .unwrap();
-    let plan = |hidden: Value| {
-        host.ask(
-            "live_activity_plan",
-            json!({ "horizon_minutes": WEEK, "hidden_calendars": hidden }),
-        )
-        .unwrap()
-    };
-    let plain = host
-        .ask("upcoming_reminders", json!({ "horizon_minutes": WEEK }))
-        .unwrap();
+    let within = |call: &str| host.ask(call, json!({ "horizon_minutes": WEEK })).unwrap();
+    let plain = within("upcoming_reminders");
     let absorbed = |answer: &Value| -> Vec<Value> {
         let list = answer["reminders"].as_array().unwrap().iter();
         list.filter(|r| r["absorbed"] == true).cloned().collect()
     };
 
-    let answer = plan(json!([]));
+    let answer = within("live_activity_plan");
     assert_eq!(keys(&answer["reminders"]), keys(&plain), "{answer}");
     let chains = answer["plan"]["chains"].as_array().unwrap();
     assert_eq!(chains.len(), 1, "{answer}");
@@ -138,12 +130,12 @@ fn the_plan_names_reminders_of_its_own_list() {
     assert_eq!(instant(&signal["fire_at"]), instant(&entry["trigger_at"]));
     assert_eq!(instant(&signal["fire_at"]), start - Duration::minutes(15));
 
-    // A calendar hidden on this device opens no activity. Its reminder stays in
-    // the list: leaving it out is the frontend's.
-    let hidden = plan(json!([calendar]));
+    // A calendar this device hides opens no activity, and does not ring.
+    hide(&host, "calendars", &calendar);
+    let hidden = within("live_activity_plan");
     assert_eq!(hidden["plan"]["chains"], json!([]));
-    assert_eq!(absorbed(&hidden), Vec::<Value>::new());
-    assert_eq!(keys(&hidden["reminders"]), keys(&plain));
+    assert_eq!(hidden["reminders"], json!([]));
+    assert_eq!(within("upcoming_reminders"), json!([]));
 }
 
 /// A task for `days` from today at noon, which no change of the clocks is near.
@@ -170,10 +162,7 @@ fn task_with(host: &Opened, days: i64, reminder: Value) -> Value {
 fn a_reminder_at_the_next_start_rings_once() {
     let (_dir, host) = open_host();
     let task = task_with(&host, -1, json!({ "type": "app_start" }));
-    let due = || {
-        host.ask("app_start_reminders", json!({ "hidden_calendars": [] }))
-            .unwrap()
-    };
+    let due = || host.ask("app_start_reminders", json!({})).unwrap();
     let first = due();
     assert_eq!(first.as_array().unwrap().len(), 1, "{first}");
     assert_eq!(first[0]["item_id"], task["id"]);
@@ -197,13 +186,15 @@ fn one_of_a_whole_day_rings_once_too() {
     request["reminders"] = json!([{ "kind": { "type": "app_start" }, "sound": null }]);
     host.ask("create_event", json!({ "request": request }))
         .unwrap();
-    let due = || {
-        host.ask("app_start_reminders", json!({ "hidden_calendars": [] }))
-            .unwrap()
-    };
+    let due = || host.ask("app_start_reminders", json!({})).unwrap();
     let first = due();
     assert_eq!(first.as_array().unwrap().len(), 1, "{first}");
-    host.ask("mark_app_start_rung", json!({ "rung": first }))
+    // It waits while its calendar is hidden.
+    let calendar = first[0]["container_id"].as_str().unwrap().to_owned();
+    hide(&host, "calendars", &calendar);
+    assert_eq!(due(), json!([]));
+    show(&host, "calendars", &calendar);
+    host.ask("mark_app_start_rung", json!({ "rung": due() }))
         .unwrap();
     assert_eq!(due(), json!([]));
 }

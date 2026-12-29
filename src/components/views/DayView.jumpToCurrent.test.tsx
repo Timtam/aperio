@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TASK_RECURRENCE_DEFAULT, toBackend } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent, Task, TaskList } from '../../api/types';
-import type { WeekStart } from '../../state/viewMath';
+import { storedSettings } from '../../testing/settings';
 
 /**
  * "Zur aktuellen Aufgabe" in the day view (TODO B14, from #310). The cursor
@@ -19,14 +19,10 @@ const h = vi.hoisted(() => {
   type State = {
     anchor: Date;
     pageTurn: number;
-    weekStartsOn: WeekStart;
-    weekNumbers: boolean;
   };
   let state: State = {
     anchor: new Date(2026, 10, 11),
     pageTurn: 0,
-    weekStartsOn: 1,
-    weekNumbers: true,
   };
   const listeners = new Set<() => void>();
   const set = (patch: Partial<State>) => {
@@ -52,10 +48,6 @@ const h = vi.hoisted(() => {
   const store = {
     calendars: [],
     colorLabels: [],
-    sectionColorById: new Map(),
-    sectionsByList: {},
-    loadSections: () => {},
-    needSections: () => {},
     taskLists: [] as unknown[],
     selectedCalendarIds: new Set<string>(),
   };
@@ -102,15 +94,7 @@ vi.mock('../../state/useCalendarView', async () => {
   return { useCalendarView: () => showing(h.events.current) };
 });
 vi.mock('../../state/useTasks', () => ({ useTasks: () => h.tasks }));
-vi.mock('../../state/taskCascadeContext', () => ({
-  useTaskCascadeEnabled: () => ({
-    visualEffortSizing: false,
-    dayViewMode: 'list',
-    dayStartMin: 0,
-    dayEndMin: 1440,
-    priorityScale: 'three',
-  }),
-}));
+
 vi.mock('../../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));
 vi.mock('../../state/useTaskListShowCompleted', () => ({
   useTaskListShowCompleted: () => ({ shouldShow: () => false }),
@@ -192,6 +176,8 @@ const loaded = (...events: CalendarEvent[]) => ({
   loading: false,
 });
 const stillLoading = (...events: CalendarEvent[]) => ({ ...loaded(...events), loading: true });
+
+beforeEach(() => storedSettings({ dayViewMode: 'list', dayStartMin: 0, dayEndMin: 1440 }));
 
 beforeEach(() => {
   h.viewState.set({ anchor: new Date(2026, 10, 11), pageTurn: 0 });

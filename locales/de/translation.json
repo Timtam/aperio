@@ -189,6 +189,15 @@
       "10": "Oktober",
       "11": "November",
       "12": "Dezember"
+    },
+    "weekdays": {
+      "monday": "Montag",
+      "tuesday": "Dienstag",
+      "wednesday": "Mittwoch",
+      "thursday": "Donnerstag",
+      "friday": "Freitag",
+      "saturday": "Samstag",
+      "sunday": "Sonntag"
     }
   },
   "descriptionLinks": {
@@ -866,7 +875,8 @@
       "yes": "ja",
       "no": "nein",
       "leftOut": "{{day}} entfällt",
-      "instead": "{{day}} wird zu {{value}}"
+      "instead": "{{day}} wird zu {{value}}",
+      "then": "{{first}}; {{next}}"
     },
     "changed": {
       "here": "{{label}}: geändert.",
@@ -966,10 +976,10 @@
     "failed": "Das hat nicht geklappt: {{reason}}",
     "button_one": "Ausstehende Änderungen, 1 Änderung",
     "button_other": "Ausstehende Änderungen, {{count}} Änderungen",
-    "buttonQuestions_one": ", 1 wartet auf deine Entscheidung",
-    "buttonQuestions_other": ", {{count}} warten auf deine Entscheidung",
-    "buttonFailed_one": ", 1 fehlgeschlagen",
-    "buttonFailed_other": ", {{count}} fehlgeschlagen",
+    "buttonQuestions_one": "1 wartet auf deine Entscheidung",
+    "buttonQuestions_other": "{{count}} warten auf deine Entscheidung",
+    "buttonFailed_one": "1 fehlgeschlagen",
+    "buttonFailed_other": "{{count}} fehlgeschlagen",
     "status": {
       "waiting_one": "1 Änderung steht aus.",
       "waiting_other": "{{count}} Änderungen stehen aus.",
@@ -983,7 +993,8 @@
     "left_one": "1 Änderung steht noch aus. Öffne Aperio, damit sie ankommt.",
     "left_other": "{{count}} Änderungen stehen noch aus. Öffne Aperio, damit sie ankommen.",
     "tapWaits": "Die ausstehenden Änderungen öffnen sich, sobald der offene Dialog geschlossen ist.",
-    "tapWaitsField": "Die ausstehenden Änderungen öffnen sich, sobald du das Eingabefeld verlässt."
+    "tapWaitsField": "Die ausstehenden Änderungen öffnen sich, sobald du das Eingabefeld verlässt.",
+    "beside": "{{first}}, {{next}}"
   },
   "syncStatus": {
     "label": "Sync-Status",
@@ -1277,6 +1288,7 @@
     "cancel": "Abbrechen",
     "settings": {
       "title": "Einstellungen",
+      "notSaved": "Die Einstellung konnte nicht gespeichert werden: {{reason}}",
       "tablistAria": "Einstellungs-Kategorien",
       "tabs": {
         "general": "Allgemein",
@@ -2217,16 +2229,18 @@
       "suggestHint": "„{{title}}“ sieht nach derselben Verabredung aus — gleicher Name, gleiche Zeit, anderer Kalender. Bestätigen oder etwas anderes wählen.",
       "noCandidates": "An diesem Tag liegt kein weiterer Termin.",
       "candidate": "{{title}}, {{time}}, {{calendar}}",
+      "candidateHidden": "{{title}}, {{time}}, {{calendar}} (Kalender ausgeblendet)",
       "allDay": "ganztägig",
       "add": "Gruppieren",
       "removeSelf": "Diesen Termin herauslösen",
       "dissolve": "Gruppe auflösen",
       "close": "Schließen",
       "grouped": "„{{title}}“ und „{{other}}“ meinen jetzt dieselbe Verabredung.",
+      "groupedAlike": "„{{title}}“ ist jetzt eine Verabredung.",
       "ungrouped": "„{{title}}“ ist nicht mehr gruppiert.",
+      "declined": "Notiert. Dieses Paar wird nicht wieder vorgeschlagen.",
       "dissolved": "Gruppe aufgelöst. Die Termine bleiben unverändert.",
-      "conflict": "Beide Termine gehören bereits zu verschiedenen Gruppen. Lösen Sie einen davon zuerst heraus — zwei Gruppen zusammenzuführen entscheidet Aperio nicht für Sie.",
-      "candidateHiddenSuffix": " (Kalender ausgeblendet)",
+      "conflict": "Beide Termine gehören schon zu verschiedenen Gruppen. Löse erst einen davon heraus: Zwei Gruppen führt Aperio nicht zusammen.",
       "membersLabel": "Die Termine dieser Gruppe",
       "memberHint": "Öffnet diese Kopie im Editor"
     },
@@ -3225,6 +3239,7 @@
       "count_zero": "Keine Erinnerungen.",
       "count_one": "1 Erinnerung.",
       "count_other": "{{count}} Erinnerungen.",
+      "countAndMore": "{{count}} Erinnerungen. Danach folgen weitere.",
       "kindEvent": "Termin",
       "kindTask": "Aufgabe",
       "eventRow": "{{when}}: Termin „{{title}}\"",
@@ -3510,8 +3525,6 @@
       "message": "„{{title}}“ liegt zur selben Zeit in {{first}} und in {{second}}. Dieselbe Verabredung?",
       "accept": "Ja, eine Verabredung",
       "refuse": "Nein, nicht dasselbe",
-      "grouped": "„{{title}}“ ist jetzt eine Verabredung.",
-      "declined": "Notiert. Dieses Paar wird nicht wieder vorgeschlagen.",
       "failed": "Das hat nicht geklappt. Es wurde nichts geändert."
     },
     "eventGroupSuffix_one": ", ein Termin mit {{count}} weiteren, in {{calendars}}",

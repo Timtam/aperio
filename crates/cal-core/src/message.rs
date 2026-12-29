@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, NaiveTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -50,6 +50,12 @@ pub enum Slot {
     Date { date: NaiveDate },
     /// The day and the time of an instant here.
     Moment { moment: DateTime<Utc> },
+    /// The time of an instant here, without its day.
+    Time { time: DateTime<Utc> },
+    /// A time of day.
+    Clock { clock: NaiveTime },
+    /// Several of the same, joined as a list.
+    List { list: Vec<Slot> },
 }
 
 /// The sentence `key`, its slots still empty.
@@ -117,15 +123,21 @@ impl From<Vec<DateTime<Utc>>> for Slot {
     }
 }
 
-impl From<NaiveDate> for Slot {
-    fn from(day: NaiveDate) -> Self {
-        Self::Day { day }
-    }
-}
-
 impl From<DateTime<Utc>> for Slot {
     fn from(moment: DateTime<Utc>) -> Self {
         Self::Moment { moment }
+    }
+}
+
+impl From<NaiveTime> for Slot {
+    fn from(clock: NaiveTime) -> Self {
+        Self::Clock { clock }
+    }
+}
+
+impl From<Vec<Slot>> for Slot {
+    fn from(list: Vec<Slot>) -> Self {
+        Self::List { list }
     }
 }
 
@@ -216,10 +228,12 @@ impl Texts {
             Slot::Date { date } => self.long_day(*date),
             Slot::Moment { moment } => {
                 let moment = here(moment);
-                let day = self.long_day(moment.date());
-                let time = moment.format("%H:%M").to_string();
+                let (day, time) = (self.long_day(moment.date()), clock(moment.time()));
                 fill(self.text("dates.moment"), [("day", day), ("time", time)])
             }
+            Slot::Time { time } => clock(here(time).time()),
+            Slot::Clock { clock: time } => clock(*time),
+            Slot::List { list } => self.listed(list.iter().map(|one| self.in_words(one, device))),
         }
     }
 
@@ -250,6 +264,10 @@ impl Texts {
         let and = self.text("recurrenceSummary.list.and");
         fill(and, [("rest", rest), ("last", last)])
     }
+}
+
+fn clock(time: NaiveTime) -> String {
+    time.format("%H:%M").to_string()
 }
 
 /// `text` with its slots filled. What fills one is not looked at again: a title may
@@ -302,9 +320,7 @@ pub mod spoken {
                     text.contains(&format!("{{{{{slot}}}}}")) || slot == "count",
                     "{key} has no {slot}: {text}"
                 );
-                if let Slot::Message(message) = value {
-                    check(texts, message);
-                }
+                check_slot(texts, value);
             }
             let places = text
                 .split("{{")
@@ -313,6 +329,14 @@ pub mod spoken {
             for (place, _) in places {
                 assert!(slots.contains_key(place), "{key} is not filled: {text}");
             }
+        }
+    }
+
+    fn check_slot(texts: &Texts, slot: &Slot) {
+        match slot {
+            Slot::Message(message) => check(texts, message),
+            Slot::List { list } => list.iter().for_each(|one| check_slot(texts, one)),
+            _ => {}
         }
     }
 }
@@ -372,7 +396,9 @@ mod tests {
                 "- March 15, 2026, October 1, 2026 and January 2, 2027",
             ),
             (
-                NaiveDate::from_ymd_opt(2026, 6, 24).unwrap().into(),
+                Slot::Day {
+                    day: NaiveDate::from_ymd_opt(2026, 6, 24).unwrap(),
+                },
                 "- 24. Juni",
                 "- June 24",
             ),

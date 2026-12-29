@@ -2,8 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Task, TaskList } from '../../api/types';
-import type { WeekStart } from '../../state/viewMath';
 import { deletionAsked } from '../../testing/taskStatus';
+import { storedSettings } from '../../testing/settings';
 
 /**
  * The Delete key on a task in the week and month grids (Toni, 2026-12-16):
@@ -15,8 +15,6 @@ const h = vi.hoisted(() => {
   const viewState = {
     anchor: new Date(2026, 10, 4),
     pageTurn: 0,
-    weekStartsOn: 1 as WeekStart,
-    weekNumbers: true,
     setAnchor: (d: Date) => {
       viewState.anchor = d;
     },
@@ -26,10 +24,6 @@ const h = vi.hoisted(() => {
   const store = {
     calendars: [],
     colorLabels: [],
-    sectionColorById: new Map(),
-    sectionsByList: {},
-    loadSections: () => {},
-    needSections: () => {},
     taskLists: [] as unknown[],
     selectedCalendarIds: new Set<string>(),
   };
@@ -63,13 +57,7 @@ vi.mock('../../state/useCalendarView', async () => {
   };
 });
 vi.mock('../../state/useTasks', () => ({ useTasks: () => h.tasks }));
-vi.mock('../../state/taskCascadeContext', () => ({
-  useTaskCascadeEnabled: () => ({
-    visualEffortSizing: false,
-    priorityScale: 'three',
-    dayViewMode: 'list',
-  }),
-}));
+
 vi.mock('../../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));
 vi.mock('../../state/useTaskListShowCompleted', () => ({
   useTaskListShowCompleted: () => ({ shouldShow: () => false }),
@@ -120,6 +108,8 @@ function useList(readOnly: boolean) {
   h.tasks.tasks = [TASK];
   h.tasks.taskListById = new Map([[list.id, list]]);
 }
+
+beforeEach(() => storedSettings({ dayViewMode: 'list' }));
 
 beforeEach(() => {
   h.viewState.anchor = new Date(2026, 10, 4);

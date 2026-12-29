@@ -81,7 +81,7 @@ impl Device {
         id_of(&self.ask("create_task", new).unwrap())
     }
 
-    fn make_event(&self, title: &str) -> Value {
+    pub fn make_event(&self, title: &str) -> Value {
         let request = new_event(&make_calendar(self), title);
         self.ask("create_event", json!({ "request": request }))
             .unwrap()
@@ -252,7 +252,10 @@ fn a_deleted_event_retires_its_private_reminders_on_every_device() {
         let of_event = rows.find(|r| r["event_id"] == event["id"]);
         of_event.cloned().unwrap_or_default()
     };
+    b.noticed();
     assert_eq!(on_b()["title"], "Zahnarzt");
+    // It rings here too, and what is planned was read without it.
+    assert_eq!(b.noticed(), ["reminders"]);
 
     let done = a.delete_event(&id_of(&event), event["calendar_id"].as_str().unwrap(), None);
     assert_eq!(done["step"], "done", "{done}");
@@ -293,6 +296,8 @@ fn a_device_away_for_too_long_comes_back_by_itself() {
     let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
     let list = a.make_list();
     a.make_task(&list, "t");
+    let hide = json!({ "key": "view.showCancelledEvents", "value": "false" });
+    a.ask("set_user_pref", hide).unwrap();
     a.send();
     b.round().unwrap();
     a.ask("compact_now", json!({})).unwrap();
@@ -304,7 +309,13 @@ fn a_device_away_for_too_long_comes_back_by_itself() {
     }
     std::fs::write(&path, meta.to_string()).unwrap();
 
+    b.told("");
+    b.noticed();
     b.round().unwrap();
+    // The settings among it are told, and only those the devices share.
+    let told = b.told("settings");
+    assert_eq!(told, [json!(["view.showCancelledEvents"])], "{told:?}");
+    assert!(b.noticed().contains(&"reminders"));
     assert!(b.status()["stale_device_since"].is_null());
     let lists = b.ask("list_task_lists", json!({})).unwrap();
     assert_eq!(row(&lists, &list)["name"], "Shared");
@@ -421,7 +432,23 @@ fn a_second_device_joins_an_encrypted_dataset_by_its_passphrase() {
     };
     assert!(join(&Device::new(), "not the passphrase").is_err());
     let b = Device::new();
+    b.told("");
+    b.noticed();
     join(&b, PASSPHRASE).unwrap();
+    // What came with it is read anew where it shows, and rings.
+    assert!(b.noticed().contains(&"reminders"));
+    let told = b.told("cache_updated");
+    for scope in [
+        "calendars",
+        "events",
+        "task_lists",
+        "sections",
+        "tasks",
+        "contacts",
+    ] {
+        let of_all = json!({ "scope": scope, "account_id": "", "container_id": "" });
+        assert!(told.contains(&of_all), "{scope}: {told:?}");
+    }
     assert_eq!(b.status()["e2e_enabled"], true);
     assert_eq!(b.has_event(&event), 1);
     b.round().unwrap();

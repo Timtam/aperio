@@ -10,35 +10,34 @@
 //! the first paint, and on the phone every other read behind it. Where the
 //! snapshot is old, missing or does not reach far enough, one deduplicated
 //! refresh is queued, and the host's [`CacheObserver`] says when it brought
-//! something new. Two reads do ask the provider and wait for it: a contact
+//! something new. Three reads do ask the provider and wait for it: a contact
 //! search ([`ReadHost::search_contacts`]) for what a provider finds by itself,
-//! as a company's directory may be too large to keep, and a series that is
-//! written anew ([`ReadHost::whole_series`]).
+//! as a company's directory may be too large to keep, a series that is
+//! written anew ([`ReadHost::whole_series`]), and the sections of a list that
+//! was never read ([`ReadHost::listed_sections`]): none would be taken for the
+//! answer.
 //!
 //! What stays with the hosts: how a command or a JSON call hands the request
 //! in and the rows out, and the phone's switch that hides cancelled events,
 //! which the desktop applies in its views.
-//!
-//! The desktop reads a task list's sections elsewhere: it asks the provider
-//! ([`crate::cache::sections_unless_held`]), as the read after a section was
-//! written has to show it. The phone's come from the cache
-//! ([`ReadHost::sections`]).
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::Arc;
 
 use adapter_local::{prepare_fts_query, LocalAdapter, SearchFilters, SearchResults};
+use cal_core::account_gate::held_answer;
 use cal_core::event_anchor::split_override_id;
 use cal_core::event_change::keeps_occurrences;
 use cal_core::operation::is_own_name;
 use cal_core::series_cut::runs_alike;
 use cal_core::{
-    Calendar, CalendarFeature, ColorLabelId, Contact, ContactList, ContactsFeature, DateRange,
-    Event, Section, Task, TaskList, TasksFeature,
+    compare_titles, Calendar, CalendarFeature, CollationLanguage, ColorLabelId, Contact,
+    ContactList, ContactsFeature, DateRange, Event, Section, Task, TaskList, TasksFeature,
 };
 use plugin_core::{PluginManager, RecurrenceCapabilities, ReminderCapabilities};
 
+use crate::account_traffic::for_something_waited_for;
 use crate::accounts::{AccountsRepo, AdapterKind};
 use crate::birthdays::{
     is_birthday_calendar_id, list_birthday_calendars, synthesise_birthday_events,
@@ -49,11 +48,11 @@ use crate::builtin_adapters::{
 };
 use crate::cache::{
     event_self_warm, is_stale, refresh_contacts, refresh_events, refresh_sections, refresh_tasks,
-    same_contact, sections_unless_held, spawn_item_refresh, spawn_read_refresh, tell_refreshed,
-    CacheObserver, CacheStore, RefreshCoordinator, SyncScope, SWR_TTL_SECS,
+    same_contact, spawn_item_refresh, spawn_read_refresh, tell_refreshed, CacheObserver,
+    CacheStore, RefreshCoordinator, SyncScope, SWR_TTL_SECS,
 };
 use crate::contact_sync::PREF_LAST_SYNCED_AT;
-use crate::db::{DbHandle, DbResult};
+use crate::db::{DbError, DbHandle, DbResult};
 use crate::event_groups::{heal_event_group_anchors, EventGroupsRepo};
 use crate::event_log::EventLogWriter;
 use crate::event_save::a_move_can_wait;
@@ -432,30 +431,83 @@ impl ReadHost<'_> {
         let Some(adapter) = self.registry.task_adapter(&account) else {
             return Err(crate::registry::task_list_not_routable(list));
         };
-        let rows = self.cache.read_sections(&account, list);
+        let sections = self.stored_sections(&account, list);
         let (cache, acc, id) = (Arc::clone(self.cache), account.clone(), list.to_owned());
         self.refresh_if_old(SyncScope::Sections, account, list, move || async move {
             refresh_sections(&cache, adapter.as_ref(), &acc, &id).await
         });
-        let mut sections = rows_or_logged_empty(rows, "sections", list);
-        apply_color_to_sections(&OverridesRepo::new(&self.db.shared()), &mut sections);
         Ok(sections)
     }
 
-    /// The same read at the provider, unless a wait it named holds the account
-    /// ([`sections_unless_held`]).
-    pub async fn sections_now(&self, list: &str, fresh: bool) -> cal_core::Result<Vec<Section>> {
+    fn stored_sections(&self, account: &str, list: &str) -> Vec<Section> {
+        let rows = self.cache.read_sections(account, list);
+        let mut sections = rows_or_logged_empty(rows, "sections", list);
+        apply_color_to_sections(&OverridesRepo::new(&self.db.shared()), &mut sections);
+        sections
+    }
+
+    /// The sections of one task list as they are shown, by name. Of a list that was never
+    /// read and cannot be now only those written here, and why.
+    pub async fn listed_sections(
+        &self,
+        list: &str,
+        language: CollationLanguage,
+    ) -> (Vec<Section>, Option<cal_core::Error>) {
+        let read = match self.first_read_of_sections(list).await {
+            Ok(()) => self.sections(list),
+            Err(err) => Err(err),
+        };
+        let (mut sections, unread) = match read {
+            Ok(sections) => (sections, None),
+            Err(err) => {
+                let account = owner(self.registry.account_for_task_list(list));
+                (self.stored_sections(&account, list), Some(err))
+            }
+        };
+        sections.sort_by(|a, b| compare_titles(&a.name, &b.name, language));
+        (sections, unread)
+    }
+
+    /// Ask the provider for the sections of a list that was never read, unless a wait it
+    /// named holds the account (G1): that is the answer then.
+    async fn first_read_of_sections(&self, list: &str) -> cal_core::Result<()> {
         let account = owner(self.registry.account_for_task_list(list));
         if account == LOCAL_ID {
-            return self.local.list_sections_sync(list);
+            return Ok(());
         }
         let Some(adapter) = self.registry.task_adapter(&account) else {
             return Err(crate::registry::task_list_not_routable(list));
         };
-        let mut sections =
-            sections_unless_held(self.cache, adapter.as_ref(), &account, list, fresh).await?;
-        apply_color_to_sections(&OverridesRepo::new(&self.db.shared()), &mut sections);
-        Ok(sections)
+        if !adapter.offers_sections() {
+            return Ok(());
+        }
+        let failed = |err: DbError| cal_core::Error::Internal(err.to_string());
+        let scope = SyncScope::Sections;
+        // Once more where a section written meanwhile had the read thrown away.
+        for _ in 0..3 {
+            if self
+                .cache
+                .ever_loaded(&account, scope, list)
+                .map_err(failed)?
+            {
+                return Ok(());
+            }
+            if let Some((gate, entry)) = self.cache.held(&account, scope) {
+                return Err(held_answer(gate, &entry));
+            }
+            let read = refresh_sections(self.cache, adapter.as_ref(), &account, list);
+            for_something_waited_for(read).await?;
+        }
+        match self
+            .cache
+            .ever_loaded(&account, scope, list)
+            .map_err(failed)?
+        {
+            true => Ok(()),
+            false => Err(cal_core::Error::Internal(
+                "the sections could not be kept".into(),
+            )),
+        }
     }
 
     /// The contacts of one address book, with the changes that wait laid over them.

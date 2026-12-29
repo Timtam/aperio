@@ -19,7 +19,7 @@ Früher entschieden und weiter gültig: `cal-core` ist der Kern für alles, was 
 
 Vermessen am 2026-12-28 (sechs Kartierungen, jede gegengeprüft):
 
-- **Lesen:** das Ausrollen von Serien (`shared/recurrence.ts` mit rrule.js; seit 2-1 `cal_core::expansion`), das Kalenderfenster mit Gruppen und Dubletten (seit 2-2 `cal_core::calendar_window`), Farben, Sichtbarkeit und Auswahl, die Zeitpläne für Abgleich und Erinnerungen am Desktop (`src-tauri`), die Seitenleiste, die Stundenraster-Rechnung.
+- **Lesen:** das Ausrollen von Serien (`shared/recurrence.ts` mit rrule.js; seit 2-1 `cal_core::expansion`), das Kalenderfenster mit Gruppen und Dubletten (seit 2-2 `cal_core::calendar_window`), Farben, Sichtbarkeit und Auswahl, die Zeitpläne für Abgleich und Erinnerungen am Desktop (`src-tauri`), die Seitenleiste, die Stundenraster-Rechnung, die Gruppen (`cal_core::grouping`) und die Sätze zu ausstehenden Änderungen (`host_core::pending_words`).
 - **Schreiben:** die Abläufe von Speichern, Teilen einer Serie, Verschieben, Kopieren, Löschen, Gruppen-Übertrag, Import und Tagesstart, samt ihren Rückfragen und Fehlersätzen. Desktop und Handy haben sie je einmal gebaut.
 - **Formulare:** Aufgabe, Termin, Kontakt, Konto.
 - **Der Host des Handys** steckte in `cal-ffi`, der des Desktops in `src-tauri/src/commands`. Beide riefen `host-core`, jeder mit eigener Verdrahtung.
@@ -40,7 +40,7 @@ Ein Aufruf für alle Regeln: `cal_core::call_rule(name, argumente)` nimmt den Na
 - Auch er wird mit Namen und JSON gerufen: ein Objekt mit benannten Argumenten hinein, die Antwort oder ein Fehler mit Code und Meldung heraus. Weil auch der Fehler eine Antwort ist, geht unterwegs keiner verloren (Expo verwirft auf dem iPhone den Code eines geworfenen Fehlers). Eine Tabelle je Bereich nennt jeden Aufruf unter dem Namen, den der Desktop schon benutzt, und dazu die Spur, in die er gehört (`CallLane`), damit das Handy ihn auf die richtige Warteschlange legt.
 - Aus den Tabellen entsteht `shared/generated/HostCalls.ts`. TypeScript ruft mit `hostCall('get_tasks', { list_id })`; ein falscher Name oder ein falsches Argument ist ein Typfehler. Jede Oberfläche setzt ihre Tür beim Start (`installHost` in `shared/hostCall.ts`).
 - Die beiden nativen Module des Handys haben dafür je eine Funktion, `hostCall`. Daneben steht nur, was das Handy selbst tut: Widget, Live-Aktivitäten, Mitteilungen, Dateien und Links, die die App öffnen, und die Zeit im Hintergrund.
-- Der Desktop hat dafür einen einzigen Tauri-Befehl, `host_call`, und ein einziges Tauri-Ereignis, `host-event`. Eigene Befehle hat er nur für das, was nur er tut: Fenster, Infobereich, Töne, Dateien, Plugins und die Anmeldung im Browser. Die Uhr der Erinnerungen steht noch in `src-tauri` und zieht in Stufe 2 um.
+- Der Desktop hat dafür einen einzigen Tauri-Befehl, `host_call`, und ein einziges Tauri-Ereignis, `host-event`. Eigene Befehle hat er nur für das, was nur er tut: Fenster, Infobereich, Töne, Dateien, Plugins und die Anmeldung im Browser. Von den Erinnerungen hat er nur die Glocke (3.17).
 
 ### 3.3 Ereignisse (Stufe 1-3)
 
@@ -108,10 +108,65 @@ Für Flächen außerhalb der Ansichten antwortet der Kern fertig: `upcoming_item
 - `backlog` teilt die Backlog-Spalte in ihre drei Abschnitte, ordnet sie und nennt jeden beim Namen, sichtbar und gesprochen. Abgebrochene Aufgaben gehören nicht hinein.
 - `shown_color` sagt, in welcher Farbe ein Termin, eine Aufgabe, ein Kalender oder eine Liste gezeichnet wird und ob ihr Name dazu gesprochen wird: eigenes Label, Farbe des Anbieters, Abschnitt, Kalender oder Liste. Das Widget fragt dieselbe Funktion. `shared/itemColor.ts` trägt nur zusammen, woraus gewählt wird.
 - Ein Adressbuch, für das der Anbieter keinen Namen hat (ein Firmenverzeichnis, vorgeschlagene Personen), benennt der Adapter: `ContactList::name_key` zeigt in die Texte seines Manifests. `list_contact_lists` und `list_calendars` (für die Geburtstage daraus) antworten in der Sprache, die gefragt wird. Keine Oberfläche kennt die Id eines solchen Buchs.
-- `contact_books(hidden)` und `found_contacts(query, hidden)` antworten mit den Adressbüchern samt Überschrift und ihren Kontakten nach Namen: erst die auf diesem Gerät, dann die beschreibbaren, zuletzt die Verzeichnisse. Welche Bücher ein Gerät ausblendet, weiß nur das Gerät und sagt es dazu. Was eine Zeile neben dem Namen zeigt, bleibt bei der Oberfläche.
+- `contact_books` und `found_contacts(query)` antworten mit den Adressbüchern samt Überschrift und ihren Kontakten nach Namen: erst die auf diesem Gerät, dann die beschreibbaren, zuletzt die Verzeichnisse. Welche Bücher dieses Gerät ausblendet, weiß der Host selbst (3.16). Was eine Zeile neben dem Namen zeigt, bleibt bei der Oberfläche.
 - `task_day_words` nennt den einen Tag einer Aufgabe, der heute zählt: erledigt am, taucht auf, geplant, fällig oder ohne Datum.
 - `check_availability` sagt je Gast, ob er frei ist, und in einem Satz, wie es insgesamt steht. Konnte die Frage nicht beantwortet werden, ist das ein Fehler mit Grund, nie „alle frei“.
 - Eine Kalenderwoche trägt ihren Namen (`CalendarWeek::name`) und ihr Kürzel (`label`) als Meldung.
+
+### 3.12 Gruppen von Terminen
+
+`grouping` beantwortet den ganzen Dialog zu einem Termin: seine Gruppe, was der Tag sonst zeigt und was davon dazugehören könnte. `group_with`, `leave_group` und `decline_group_suggestion` schreiben und sagen, was geworden ist. Ob zwei Termine gleich aussehen und zusammengelegt werden könnten, steht schon im Kalenderfenster (`WindowDay::look_alike`, höchstens ein Paar je Tag).
+
+### 3.13 Ausstehende Änderungen
+
+`pending_changes` liefert die ganze Liste fertig: nach Konten geordnet, je Eintrag Name, was er tut, wo er steht, was er ändert, und was du mit ihm tun kannst, samt den Namen der Knöpfe. Die Regel steht in `host_core::pending_words`; sie liest dafür auch, wie Listen, Abschnitte und Farben heißen.
+
+- Ein Knopf bekommt als Antwort den Satz, der danach gesagt wird. Ist die Änderung inzwischen fort oder unterwegs, sagt er das.
+- `pending_news` fasst zusammen, was seit dem letzten Mal neu ist, jede Änderung einmal. Was über Siri verlangt und abgelehnt wurde, kommt gesondert: Das Handy zeigt es in einem Fenster.
+- Die Marken an Aufgaben, Kontakten und Terminen (Zeichen und Zusatz zum Namen) bleiben bei der Oberfläche.
+
+### 3.14 Konten und ihre Listen
+
+`source_tree` (`cal_core::sources`) ordnet Kalender, Aufgabenlisten und Adressbücher: das lokale Konto zuerst, die anderen nach Namen, Unterlisten unter ihrer Liste, und je Ebene, wie viel davon gezeigt wird. Der Desktop zeichnet daraus den Baum der Seitenleiste, das Handy seine drei Listen in derselben Reihenfolge. Ob ein Konto überhaupt Daten hält oder nur Ablage für den Abgleich ist, steht an der Kontozeile (`holds_data`).
+
+### 3.15 Einstellungen
+
+Was auf allen Geräten gleich eingestellt ist, ist ein Datensatz: `cal_core::settings::Settings`. Unter welchen Schlüsseln und in welcher Schreibweise er gespeichert ist, weiß nur Rust.
+
+- `settings` liest ihn, `set_setting` ändert genau eine Einstellung und antwortet mit dem neuen Stand und dem Satz, was sich dabei mitverschoben hat (die andere Grenze der sichtbaren Stunden). Geschrieben wird nur, was danach anders ist, und ein Standardwert nie: Er würde beim Abgleich über den Wert eines anderen Geräts siegen.
+- Beide Oberflächen halten den Datensatz an einer Stelle (`shared/settings.ts`). Eine Änderung zeigt sich sofort und springt zurück, wenn sie nicht gespeichert werden konnte; das wird gesagt. Ändert ein anderes Gerät etwas, zeigen es alle offenen Ansichten, und eine offene Einstellungsseite sagt es.
+- `setting_choices` nennt, was zur Wahl steht, `settings_of_list`, was für die Aufgaben einer Liste gilt.
+- Nicht darin: was nur ein Gerät betrifft (Design, Symbol im Infobereich, App-Sperre).
+- Was zu einem Kalender gehört, ist ein eigener Datensatz: `CalendarSettings` (`host_core::calendar_settings`) mit den Standard-Erinnerungen, der Signatur, der Adresse für Antworten und dem Weg der Einladungen. `calendar_settings` und `set_calendar_setting` gehen wie oben. „Keine“ wird als Antwort gespeichert, nicht als fehlender Wert: Ein Geburtstagskalender, für den nie jemand gewählt hat, erinnert von selbst am Tag, und genau das zeigen die Einstellungen dann.
+- Ein Ton hängt an allem, an einem Kalender, einer Liste oder einem Eintrag (`SoundOf`, `sound_of`, `set_sound`). Signaturen werden einzeln angelegt, geändert und gelöscht. Die Adressen für Antworten sammelt der Host selbst: die eigenen aller Konten, dann die früher benutzten.
+- Was mehrere Stellen einer Oberfläche zugleich zeigen, hält `shared/kept.ts` unter einem Schlüssel: einmal gelesen, sofort geändert, zurückgenommen, was nicht gespeichert werden konnte, und neu gelesen, wenn ein anderes Gerät etwas geändert hat.
+
+### 3.16 Was ein Gerät zeigt
+
+Welche Kalender, Listen und Adressbücher du siehst, merkt sich jedes Gerät für sich, und zwar im Host (`cal_core::visibility::Visibility` unter `device.visibility`). Der Abgleich trägt es nicht.
+
+- Gespeichert ist nur, was jemand gewählt hat. Alles andere zeigt sich, bis auf ein Adressbuch, das nur gelesen werden kann: Ein Verzeichnis hat Tausende Einträge und bleibt weg, bis du es anwählst. Durchsucht wird es immer.
+- `visibility` liest, `show` wählt eines oder mehrere, und die Regel `shown_ids` sagt, was von einer Liste zu sehen ist. Eine Oberfläche übergibt nirgends mehr, was sie ausblendet: Widget, Kontaktliste, Gruppendialog und Erinnerungen fragen den Host.
+- Ein Termin eines ausgeblendeten Kalenders erinnert nicht und hat keine Live-Aktivität. Eine Aufgabe einer ausgeblendeten Liste erinnert: Ausblenden räumt die Ansicht auf, und die Aufgabe ist noch zu tun.
+- Was die Oberflächen vorher selbst gespeichert hatten, geben sie einmal ab (`handOverVisibility.ts`).
+
+### 3.17 Die Uhr der Erinnerungen
+
+Was wann erinnert, sagt `host_core::reminders`. Klingeln lässt es, wer dann läuft:
+
+- Am Desktop die Uhr im Host (`aperio_host`, `reminder_clock.rs`). `Host::start_reminders` bekommt eine Klingel (`Bell`), und die ist alles, was dem Desktop bleibt: die Benachrichtigung, der Ton und was ein Klick öffnet.
+- Am Handy das System. Es bekommt die nächsten Tage im Voraus (`upcoming_reminders`, `live_activity_plan`), und die Uhr läuft nicht.
+- Von allem, was geschrieben wird oder vom Anbieter kommt, erfährt die Uhr im Host selbst. Eine Oberfläche muss ihr nichts sagen.
+- Die Erinnerungs-Übersicht ist auf beiden derselbe Aufruf (`reminder_overview`).
+
+### 3.18 Abschnitte einer Liste
+
+Ein Aufruf für beide: `list_sections(list_id, language)`. Er antwortet mit den Abschnitten und, wo der Anbieter sie nicht hergab, mit dem Grund (`unread`).
+
+- Sie kommen aus dem Zwischenspeicher, der sich im Hintergrund erneuert. Nur bei einer Liste, die noch nie gelesen wurde, wird der Anbieter gefragt und auf ihn gewartet.
+- Was du hier angelegt hast, steht auch dann da, wenn der Anbieter nicht antwortet. Daneben steht, warum andere fehlen können.
+- Geordnet sind sie nach dem Namen, Zahlen nach ihrem Wert („Büro 2“ vor „Büro 10“).
+- In den Oberflächen gibt es sie einmal (`shared/sections.ts` auf `shared/kept.ts`): Wer sie zeigt, bekommt dieselben, und gelesen wird neu, wenn der Host sagt, dass es andere sind.
 
 ## 4. Stufen
 

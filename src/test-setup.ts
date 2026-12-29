@@ -10,8 +10,11 @@ import i18n from './i18n';
 void i18n.changeLanguage('de');
 
 // The host is whatever `invoke` a test stands in with (`api/__mocks__/host.ts`).
-import { vi } from 'vitest';
+import { afterEach, vi } from 'vitest';
 vi.mock('./api/host');
+
+import { nothingStored } from './testing/settingsHost';
+afterEach(nothingStored);
 
 if (typeof window !== 'undefined' && !window.matchMedia) {
   Object.defineProperty(window, 'matchMedia', {
@@ -41,7 +44,7 @@ if (typeof window !== 'undefined' && !window.matchMedia) {
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { installCore } from '@aperio/shared';
+import { installCore, installHost } from '@aperio/shared';
 
 import { initSync } from '../crates/cal-core-wasm/pkg/cal_core_wasm';
 import { markCoreRulesReady, wasmCoreDoor } from './wasm/coreRules';
@@ -55,3 +58,7 @@ markCoreRulesReady();
 
 // The door the app installs. German, because the suite asserts the German UI.
 installCore(wasmCoreDoor(() => 'de'));
+
+// A test may ask the host without the client that installs its door. Not loaded before it
+// asks: what the test itself mocks has to be mocked by then.
+installHost(async (...asked) => (await import('./api/__mocks__/host')).door(...asked));

@@ -6,6 +6,7 @@
 //! failure, every manifest parses + is ABI/version compatible, and
 //! each expected plugin id ends up loaded.
 
+use host_core::builtin_adapters::holds_data;
 use plugin_core::manager::PluginManager;
 
 /// The reverse-DNS ids of all bundled plugins, mirroring the
@@ -209,7 +210,7 @@ fn every_bundled_adapter_answers_both_picker_questions() {
 
     for info in &kinds {
         assert!(
-            info.holds_data || info.can_sync,
+            holds_data(&manager, &info.kind) || info.can_sync,
             "{} answers neither question, so it appears in no picker and              cannot be reached at all",
             info.kind,
         );
@@ -279,7 +280,10 @@ fn every_bundled_adapter_answers_both_picker_questions() {
         .find(|k| k.kind == "local")
         .expect("the built-in store declares itself");
     assert!(local.can_sync, "folder sync folded into it");
-    assert!(local.holds_data, "and it still holds the calendars");
+    assert!(
+        holds_data(&manager, "local"),
+        "and it still holds the calendars"
+    );
     assert!(!local.offered, "there is one, and it exists from bootstrap");
 
     // A sync backend that holds no data keeps its account row OFF the wire
@@ -300,7 +304,7 @@ fn every_bundled_adapter_answers_both_picker_questions() {
     // quietly.
     let both: Vec<&str> = kinds
         .iter()
-        .filter(|i| i.can_sync && i.holds_data)
+        .filter(|i| i.can_sync && holds_data(&manager, &i.kind))
         .map(|i| i.kind.as_str())
         .collect();
     assert_eq!(

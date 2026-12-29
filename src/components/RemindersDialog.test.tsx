@@ -35,11 +35,11 @@ const OPENING = {
 
 const h = vi.hoisted(() => ({
   opens: vi.fn(),
+  more: false,
   dialog: { openTappedEvent: vi.fn(), openTaskDialog: vi.fn(), openEventDialog: vi.fn() },
   announce: vi.fn(),
 }));
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: () => Promise.resolve([ROW]) }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => h.dialog }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => h.announce }));
 
@@ -55,7 +55,22 @@ async function enterOnFirstRow() {
 // Braces: a function returned from beforeEach runs as its teardown.
 beforeEach(() => {
   vi.clearAllMocks();
-  installHost(hostThat({ tap_opens: h.opens }));
+  h.more = false;
+  const overview = () => ({ reminders: [ROW], more: h.more });
+  installHost(hostThat({ tap_opens: h.opens, reminder_overview: overview }));
+});
+
+describe('the reminders overview counts', () => {
+  it.each([
+    [false, '1 Erinnerung.'],
+    [true, '1 Erinnerungen. Danach folgen weitere.'],
+  ])('and says whether more follow: %s', async (more, said) => {
+    h.more = more;
+    render(<RemindersDialog isOpen onClose={() => {}} />);
+    const line = await screen.findByText(said);
+    // Whoever sees the list sees that it goes on.
+    expect(line.classList.contains('sr-only')).toBe(!more);
+  });
 });
 
 describe('the reminders overview opens a row', () => {

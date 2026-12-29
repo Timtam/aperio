@@ -11,7 +11,7 @@ vi.mock('../intl/taskDay', () => ({ todayIsoKey: () => '2026-12-25' }));
 import { invoke } from '@tauri-apps/api/core';
 import { useTaskStatusActions } from './useTaskStatusToggle';
 import { coreError, Facts } from '../testing/coreErrors';
-import { aTask } from '../testing/pendingChanges';
+import { aTask } from '../testing/items';
 import { statusAsked, statusNotTaken, statusTaken } from '../testing/taskStatus';
 
 /**

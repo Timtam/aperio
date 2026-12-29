@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { afterLanded, containerDeleteKeys, readErrorMessage, writeErrorMessage } from '@aperio/shared';
+import {
+  afterLanded,
+  type CarryOverDefault,
+  containerDeleteKeys,
+  sectionsUnread,
+  type TaskListOverride,
+  writeErrorMessage,
+} from '@aperio/shared';
 import {
   AccessibilityInfo,
   Alert,
@@ -17,32 +24,23 @@ import {
   deleteSection,
   deleteTaskList,
   reparentTaskList,
+  setSectionColor,
   updateSection,
 } from '../api/client';
-import {
-  renameContainer,
-  setContainerColorLabel,
-  setSectionColor,
-} from '../api/containerColor';
+import { renameContainer, setContainerColorLabel } from '../api/containerColor';
 import { ColorLabelSelect } from '../components/ColorLabelSelect';
 import { FormScrollView } from '../components/FormScrollView';
 import { SelectFieldButton } from '../components/SelectFieldButton';
 import { SoundSelect } from '../components/SoundSelect';
 import { SwitchRow } from '../components/SwitchRow';
 import type { RootStackScreenProps } from '../navigation/types';
-import {
-  readTaskBehaviour,
-  withListOverride,
-  writeListOverrides,
-  type CarryOverDefault,
-  type ListOverrides,
-} from '../state/taskBehaviour';
-import { useSoundPref } from '../state/useSoundPref';
+import { useSound } from '../state/useCalendarSettings';
 import { useTaskListShowCompleted } from '../state/useTaskListShowCompleted';
 import { useTaskStore } from '../state/taskStoreContext';
-import type { SectionWrite } from '../state/taskStore';
 import { useThemedStyles, type ThemeColors } from '../theme';
-import { showSaid } from '../a11y/said';
+import { sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
+import { useListedSections } from '../state/useSections';
+import { useSetSetting, useSettings } from '../state/useSettings';
 
 /** Tri-state mapping for a per-list boolean override: undefined = inherit the
  *  global, true = on, false = off. */
@@ -72,9 +70,8 @@ const fromTri = (s: TriState): boolean | undefined =>
 //
 // Screen-reader-first: the parent picker is a collapsed one-stop picker (selecting
 // an option reparents immediately); each section is its own row with Rename +
-// Delete; add/remove/rename move SR focus via useListFocusManager; section
-// mutations refresh the SHARED store cache so the grouped Tasks screen regroups;
-// results announced.
+// Delete; add/remove/rename move SR focus via useListFocusManager; results
+// announced.
 
 const TOP_LEVEL = '__top__';
 
@@ -89,20 +86,13 @@ export default function ListEditorModal({
     taskLists,
     refreshTaskLists,
     invalidateData,
-    loadSections,
-    sectionsByList,
     colorLabels,
   } = useTaskStore();
 
   const list = taskLists.find((l) => l.id === listId);
-  // Sections live in the SHARED store cache (the same `sectionsByList` the Tasks
-  // screen groups by), so mutating them here regroups there. Never a private
-  // copy — that was the bug a private copy reintroduces. Memoised so its
-  // identity is stable across renders (the callbacks below depend on it).
-  const sections = useMemo(
-    () => sectionsByList[listId] ?? [],
-    [sectionsByList, listId],
-  );
+  const listed = useListedSections(listId).value;
+  const sections = useMemo(() => listed?.sections ?? [], [listed]);
+  const unread = sectionsUnread(listed, t);
 
   const [newSectionName, setNewSectionName] = useState('');
   // The list's own name, edited in place (local lists only).
@@ -119,15 +109,16 @@ export default function ListEditorModal({
   // This list's default reminder sound (§14.4 container level), host-local +
   // inheritable. Offered for every list since the sound pref applies to any
   // container's reminders.
-  const sound = useSoundPref(`sound.tasklist.${listId}`);
+  const sound = useSound({ of: 'task_list', id: listId });
   // This list's "show completed tasks in calendar views" opt-in (host-local,
   // default hide) — the same shared store the calendar day cells read, so a
   // change here reflects on Day/Week/Month immediately.
   const showCompleted = useTaskListShowCompleted();
-  // This list's task-behaviour override (§ Settings → Tasks per-list): the full
-  // synced map, of which this list's entry (or {} = inherit globals) is edited
-  // here. Read once on open; each change persists the whole map.
-  const [overrides, setOverrides] = useState<Record<string, ListOverrides>>({});
+  // What this list has of its own; what it has not, it takes from the settings.
+  const own = useSettings().listOverrides[listId] ?? {};
+  const set = useSetSetting();
+  const setOwn = (change: TaskListOverride) =>
+    set({ set: 'listOverride', to: { listId, own: { ...own, ...change } } });
 
   // Index of the row currently being renamed, so SR focus can be restored to it
   // on Save/Cancel (a rename doesn't change the row count, so the focus
@@ -143,31 +134,10 @@ export default function ListEditorModal({
     [],
   );
 
-  // Load (refresh) this list's sections into the shared store on open.
+  // Beside the sections the line stands; here it is said, behind what the opening says.
   useEffect(() => {
-    void loadSections(listId).catch((err) => showSaid(setError, readErrorMessage(err, t)));
-  }, [listId, loadSections, t]);
-
-  // Load the per-list task-behaviour override map on open.
-  useEffect(() => {
-    void readTaskBehaviour().then((b) => setOverrides(b.listOverrides));
-  }, []);
-
-  // This list's current override entry (or {} = inherit globals).
-  const listOverride: ListOverrides = overrides[listId] ?? {};
-
-  // Patch one field of this list's override, persisting the whole synced map.
-  const patchOverride = useCallback(
-    (patch: ListOverrides) => {
-      setOverrides((prev) => {
-        const merged = { ...(prev[listId] ?? {}), ...patch };
-        const next = withListOverride(prev, listId, merged);
-        void writeListOverrides(next);
-        return next;
-      });
-    },
-    [listId],
-  );
+    if (unread != null) showSaid(() => {}, unread, unread, true);
+  }, [unread]);
 
   const isLocal = list?.account_id === 'local';
   const canReparent = isLocal;
@@ -307,19 +277,14 @@ export default function ListEditorModal({
     }
   }, [editingId, focus]);
 
-  // The read after a section write that landed is a read (decision 277): what
-  // was written shows until a read shows it (where the host kept no rows to
-  // write it into, it serves the rows from before until the list's refresh
-  // lands), its failure is never said as the write's, and a sentence the
-  // write left stays.
-  const reloadAfterWrite = useCallback(
-    (written: SectionWrite) =>
-      loadSections(listId, written).then(
-        () => undefined,
-        (err: unknown) => setError((prev) => prev ?? readErrorMessage(err, t)),
-      ),
-    [listId, loadSections, t],
-  );
+  // The one just made gets the focus, wherever its name puts it.
+  const [madeId, setMadeId] = useState<string | null>(null);
+  useEffect(() => {
+    const index = madeId == null ? -1 : sections.findIndex(({ id }) => id === madeId);
+    if (index < 0) return;
+    setMadeId(null);
+    focus.focusRow(index);
+  }, [madeId, sections, focus]);
 
   const addSection = useCallback(async () => {
     if (busy) return;
@@ -330,14 +295,12 @@ export default function ListEditorModal({
     try {
       // Append after the current last section.
       const position = sections.reduce((max, s) => Math.max(max, s.order + 1), 0);
-      focus.onAdd();
       const created = await createSection({ list_id: listId, name, position });
       setNewSectionName('');
+      setMadeId(created.id);
       invalidateData();
-      announce(t('dialogs.task.section.created', { name }));
-      await reloadAfterWrite({ upsert: created });
+      sayAfterFocusMoveEverywhere(t('dialogs.task.section.created', { name }));
     } catch (err) {
-      focus.forget();
       const message = writeErrorMessage(err, t);
       setError(message);
       announce(t('mobile.error', { message }));
@@ -347,11 +310,9 @@ export default function ListEditorModal({
   }, [
     announce,
     busy,
-    focus,
     invalidateData,
     listId,
     newSectionName,
-    reloadAfterWrite,
     sections,
     t,
   ]);
@@ -389,13 +350,6 @@ export default function ListEditorModal({
       } else {
         announce(t('dialogs.task.section.renamed', { name }));
       }
-      await reloadAfterWrite({
-        upsert: {
-          ...section,
-          name,
-          color_label: colorFailure ? section.color_label : editingColor || null,
-        },
-      });
     } catch (err) {
       const message = writeErrorMessage(err, t);
       setError(message);
@@ -411,7 +365,6 @@ export default function ListEditorModal({
     editingName,
     invalidateData,
     listId,
-    reloadAfterWrite,
     sections,
     t,
   ]);
@@ -432,8 +385,7 @@ export default function ListEditorModal({
         focus.onRemove(index);
         await deleteSection(sectionId, listId);
         invalidateData();
-        announce(t('dialogs.task.section.deleted', { name: sectionName }));
-        await reloadAfterWrite({ remove: sectionId });
+        sayAfterFocusMoveEverywhere(t('dialogs.task.section.deleted', { name: sectionName }));
       } catch (err) {
         focus.forget();
         const message = writeErrorMessage(err, t);
@@ -443,7 +395,7 @@ export default function ListEditorModal({
         setBusy(false);
       }
     },
-    [announce, busy, focus, invalidateData, listId, reloadAfterWrite, t],
+    [announce, busy, focus, invalidateData, listId, t],
   );
 
   const removeList = useCallback(() => {
@@ -568,7 +520,7 @@ export default function ListEditorModal({
           label={t('reminders.sound.label')}
           value={sound.value}
           allowInherit
-          onChange={(next) => void sound.save(next)}
+          onChange={sound.save}
           disabled={busy}
         />
       )}
@@ -593,29 +545,29 @@ export default function ListEditorModal({
       </Text>
       <SelectFieldButton<TriState>
         label={t('dialogs.tasks.perList.cascade')}
-        value={toTri(listOverride.cascade)}
+        value={toTri(own.cascade)}
         options={[
           { value: 'inherit', label: t('dialogs.tasks.perList.inherit') },
           { value: 'on', label: t('dialogs.tasks.perList.on') },
           { value: 'off', label: t('dialogs.tasks.perList.off') },
         ]}
-        onChange={(v) => patchOverride({ cascade: fromTri(v) })}
+        onChange={(v) => setOwn({ cascade: fromTri(v) })}
         disabled={busy}
       />
       <SelectFieldButton<TriState>
         label={t('dialogs.tasks.perList.autoDate')}
-        value={toTri(listOverride.autoDate)}
+        value={toTri(own.autoDate)}
         options={[
           { value: 'inherit', label: t('dialogs.tasks.perList.inherit') },
           { value: 'on', label: t('dialogs.tasks.perList.on') },
           { value: 'off', label: t('dialogs.tasks.perList.off') },
         ]}
-        onChange={(v) => patchOverride({ autoDate: fromTri(v) })}
+        onChange={(v) => setOwn({ autoDate: fromTri(v) })}
         disabled={busy}
       />
       <SelectFieldButton<string>
         label={t('dialogs.tasks.perList.carryOver')}
-        value={listOverride.carryOverDefault ?? 'inherit'}
+        value={own.carryOverDefault ?? 'inherit'}
         options={[
           { value: 'inherit', label: t('dialogs.tasks.perList.inherit') },
           { value: 'ask', label: t('dialogs.tasks.carryOverDefault.options.ask') },
@@ -623,7 +575,7 @@ export default function ListEditorModal({
           { value: 'backlog', label: t('dialogs.tasks.carryOverDefault.options.backlog') },
         ]}
         onChange={(v) =>
-          patchOverride({
+          setOwn({
             carryOverDefault: v === 'inherit' ? undefined : (v as CarryOverDefault),
           })
         }
@@ -679,7 +631,12 @@ export default function ListEditorModal({
             </Pressable>
           </View>
 
-          {sections.length === 0 ? (
+          {unread != null && (
+            <Text style={styles.muted} accessibilityRole="text" accessibilityLiveRegion="polite">
+              {unread}
+            </Text>
+          )}
+          {sections.length === 0 && unread == null ? (
             <Text style={styles.muted} accessibilityRole="text">
               {t('dialogs.task.noSection')}
             </Text>

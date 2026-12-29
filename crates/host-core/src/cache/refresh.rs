@@ -1577,7 +1577,7 @@ mod tests {
     async fn a_changed_interval_ends_the_wait_at_once() {
         let (refresher, _gated, _) = refresher();
         crate::user_prefs::UserPrefsRepo::new(&refresher.db)
-            .set(sync_engine::PREF_SYNC_INTERVAL_MINUTES, "240")
+            .set(cal_core::settings::REFRESH_MINUTES, "240")
             .unwrap();
         let waiting = {
             let refresher = Arc::clone(&refresher);
@@ -1802,7 +1802,7 @@ mod tests {
     async fn a_changed_interval_runs_no_pass_in_the_loop() {
         let (refresher, gated, statuses) = refresher();
         crate::user_prefs::UserPrefsRepo::new(&refresher.db)
-            .set(sync_engine::PREF_SYNC_INTERVAL_MINUTES, "240")
+            .set(cal_core::settings::REFRESH_MINUTES, "240")
             .unwrap();
         refresher.start_periodic(&tokio::runtime::Handle::current());
         // Cut the start delay short, and let the first pass through.

@@ -54,18 +54,13 @@ const STORE = {
 };
 const VIEW_STATE = {
   anchor: new Date('2026-06-20T08:00:00'),
-  showHiddenCalendarTargets: false,
 };
-const REMINDERS = { getDefaultsFor: () => [] };
 
 vi.mock('../state/calendarStoreContext', () => ({
   useCalendarStore: () => STORE,
 }));
 vi.mock('../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
-vi.mock('../state/useCalendarDefaultReminders', () => ({
-  useCalendarDefaultReminders: () => REMINDERS,
-}));
 vi.mock('../state/useTitleSuggestions', async () => {
   const actual = await vi.importActual<
     typeof import('../state/useTitleSuggestions')

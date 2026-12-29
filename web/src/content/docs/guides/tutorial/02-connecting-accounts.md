@@ -68,7 +68,9 @@ live only on your device (and, if set up, are reconciled through your own
 You can connect as many accounts as you like at the same time – even
 several from the same provider (e.g. two Google accounts). Each source
 appears in the sidebar with its own name and color and can be shown or
-hidden individually.
+hidden individually. That goes for this device only, and it does not remind
+you of the events of a hidden calendar. Tasks remind you from a hidden list
+too.
 
 ### Editing an account
 

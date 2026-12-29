@@ -311,6 +311,9 @@ pub struct ApplyReport {
     /// without the signal a day ticked on the phone would sit in SQLite while
     /// the desktop went on showing an unmarked day until the next launch.
     pub day_markers_touched: bool,
+    /// Whether this pass wrote reminders somebody keeps of a provider's event only in
+    /// Aperio. They ring, and what is planned was read without them.
+    pub event_reminders_touched: bool,
     /// Field-level conflicts the applier wrote into
     /// `sync_conflicts` during this pass (DESIGN.md §19.3).
     /// Surfaced through `SyncRoundReport` so the scheduler can
@@ -560,6 +563,9 @@ impl EventLogApplier {
                                 | SyncEvent::DayLogSet(_)
                         ) {
                             report.day_markers_touched = true;
+                        }
+                        if matches!(&env.event, SyncEvent::EventLocalRemindersSet(_)) {
+                            report.event_reminders_touched = true;
                         }
                     }
                 }
@@ -1231,8 +1237,7 @@ impl EventLogApplier {
     /// already gates which keys propagate; the applier writes
     /// whatever it receives (the whitelist on the writer side is
     /// the producer's responsibility, not the consumer's). Value
-    /// = JSON null encodes "delete the row" — see the
-    /// `delete_user_pref` hook for the symmetric write side.
+    /// = JSON null encodes "delete the row".
     fn apply_settings_updated(&self, payload: &SettingsPayload) -> SyncResult<()> {
         if payload.value.is_null() {
             self.store.delete_pref(&payload.key).map_err(|err| {

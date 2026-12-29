@@ -9,7 +9,6 @@ import {
   type EventGroup,
   type EventRef,
   type GroupedEvent,
-  type SuggestionDecline,
 } from '@aperio/shared';
 
 /** Declare that these events mean the same appointment.
@@ -53,18 +52,3 @@ export const eventGroupsForEvents = async (
   events: EventRef[],
 ): Promise<EventGroup[]> =>
   hostCall('event_groups_for_events', { events });
-
-/** Record that two events are NOT the same appointment.
- *
- *  Silences the OFFER only — grouping them by hand still works and never
- *  consults this. */
-export const declineGroupSuggestion = (
-  first: EventRef,
-  second: EventRef,
-): Promise<void> =>
-  hostCall('decline_group_suggestion', { first, second });
-
-/** Every pair the user has said is not one appointment. */
-export const groupSuggestionDeclines = async (): Promise<SuggestionDecline[]> =>
-  hostCall('group_suggestion_declines');
-

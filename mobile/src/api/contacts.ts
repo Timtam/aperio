@@ -16,6 +16,7 @@ import {
   type ContactsSyncStatus,
   type NewContact,
   type ShownBook,
+  visibilityStored,
 } from '@aperio/shared';
 
 import i18n from '../../i18n';
@@ -56,13 +57,17 @@ export const deleteContactList = (id: string): Promise<void> =>
 
 // ── Contacts ─────────────────────────────────────────────────────────────────
 
-/** The contacts by address book, without the books in `hidden`. */
-export const contactBooks = async (hidden: string[]): Promise<ShownBook[]> =>
-  hostCall('contact_books', { hidden, language: i18n.language });
+/** The contacts by address book, of the books this device shows. */
+export const contactBooks = async (): Promise<ShownBook[]> => {
+  await visibilityStored();
+  return hostCall('contact_books', { language: i18n.language });
+};
 
 /** Those of them that match, asked of every account that has some. */
-export const foundContacts = async (query: string, hidden: string[]): Promise<ShownBook[]> =>
-  hostCall('found_contacts', { query, hidden, language: i18n.language });
+export const foundContacts = async (query: string): Promise<ShownBook[]> => {
+  await visibilityStored();
+  return hostCall('found_contacts', { query, language: i18n.language });
+};
 
 export const getContacts = async (listId: string): Promise<Contact[]> =>
   hostCall('get_contacts', { list_id: listId });

@@ -22,7 +22,7 @@ use crate::accounts::{
     create_account, kind_taken, travels_between_devices, Account, AccountsError, AccountsRepo,
     AdapterKind,
 };
-use crate::builtin_adapters::kind_name_for;
+use crate::builtin_adapters::{holds_data, kind_name_for};
 use crate::credential_sync::emit_credential_set;
 use crate::db::SharedConn;
 use crate::operations::Operations;
@@ -97,6 +97,9 @@ pub struct AccountRow {
     /// Whether this account can mint meetings. Read from the manifest rather than from a
     /// list of provider names, so an adapter added later is offered as well.
     pub is_videoconference: bool,
+    /// Whether it holds calendars, task lists, contacts or meetings; an account that is
+    /// only a place for the dataset does not.
+    pub holds_data: bool,
 }
 
 /// What a provider's sign-in brought.
@@ -276,6 +279,7 @@ impl AccountHost<'_> {
             kind_short_name,
             plugin_loaded: account.adapter_kind.is_host_internal() || plugin.is_some(),
             is_videoconference: plugin.is_some_and(|p| p.manifest.has_capability(meets)),
+            holds_data: holds_data(self.plugins, kind),
             account,
         }
     }

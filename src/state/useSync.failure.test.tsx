@@ -52,7 +52,6 @@ describe('a manual sync that failed', () => {
           configured: true,
           in_flight: false,
           last_synced_at: null,
-          interval_minutes: 5,
           e2e_enabled: false,
           schema_too_old: false,
           min_app_version_required: null,

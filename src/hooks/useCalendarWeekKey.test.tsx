@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ViewId, WeekStart } from '../state/viewMath';
+import type { ViewId } from '../state/viewMath';
+import { storedSettings } from '../testing/settings';
 
 /**
  * The K key says the calendar week of the day the view stands on (calendar-week
@@ -14,8 +15,6 @@ const h = vi.hoisted(() => ({
   viewState: {
     view: 'week' as ViewId,
     anchor: new Date(2026, 10, 4),
-    weekStartsOn: 1 as WeekStart,
-    weekNumbers: true,
   },
   announce: vi.fn(),
 }));
@@ -23,11 +22,11 @@ const h = vi.hoisted(() => ({
 vi.mock('../state/viewStateContext', () => ({ useViewState: () => h.viewState }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => h.announce }));
 
+beforeEach(() => storedSettings());
+
 beforeEach(() => {
   h.viewState.view = 'week';
   h.viewState.anchor = new Date(2026, 10, 4);
-  h.viewState.weekStartsOn = 1;
-  h.viewState.weekNumbers = true;
   h.announce.mockReset();
 });
 
@@ -70,7 +69,7 @@ describe('the K key', () => {
   });
 
   it('answers with the week start the views use', async () => {
-    h.viewState.weekStartsOn = 0;
+    await storedSettings({ weekStartsOn: 0 });
     h.viewState.anchor = new Date(2026, 10, 1);
     await renderShell();
     fireEvent.keyDown(screen.getByRole('grid'), { key: 'K' });
@@ -88,7 +87,7 @@ describe('the K key', () => {
   );
 
   it('answers with weeks switched off: it is a request', async () => {
-    h.viewState.weekNumbers = false;
+    await storedSettings({ weekNumbers: false });
     await renderShell();
     fireEvent.keyDown(screen.getByRole('grid'), { key: 'k' });
     expect(h.announce).toHaveBeenCalledWith('Kalenderwoche 45, 2. bis 8. November 2026');

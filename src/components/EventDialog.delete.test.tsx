@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Calendar, CalendarEvent } from '../api/types';
-import { anEvent } from '../testing/pendingChanges';
+import { anEvent } from '../testing/items';
 import { asks, refused, removed } from '../testing/removals';
 
 /** Deleting from the editor: the core asks and deletes, the editor shows its questions and
@@ -34,17 +34,11 @@ const STORE = {
   colorLabels: [],
   selectedCalendarIds: new Set(['cal-1', 'cal-icloud']),
 };
-const VIEW_STATE = { showHiddenCalendarTargets: false, anchor: new Date() };
 const DIALOG_STATE = { openEventGroupCarry: () => {}, invalidateData: () => {} };
-const REMINDERS = { getDefaultsFor: () => [] };
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
-vi.mock('../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => DIALOG_STATE }));
 vi.mock('../a11y/announcerContext', () => ({
   useAnnouncer: () => (message: string) => void h.announced.push(message),
-}));
-vi.mock('../state/useCalendarDefaultReminders', () => ({
-  useCalendarDefaultReminders: () => REMINDERS,
 }));
 
 const SLOT = '2026-11-16T09:00:00Z';

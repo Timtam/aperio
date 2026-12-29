@@ -15,6 +15,7 @@ mod calls;
 mod error;
 mod event;
 mod host;
+mod reminder_clock;
 mod rounds;
 
 #[cfg(test)]
@@ -22,6 +23,8 @@ mod tests;
 
 pub use call::{lane_of, CallLane, HostAnswer};
 pub use calls::invitations::{InvitationFile, InvitationToSend};
+pub use calls::reminders::UpcomingReminder;
 pub use error::{HostError, HostResult};
 pub use event::{HostEvent, HostObserver, SyncNews};
 pub use host::{Host, LogSink, Setup};
+pub use reminder_clock::Bell;

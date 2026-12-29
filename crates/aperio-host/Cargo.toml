@@ -18,6 +18,7 @@ adapter-device-calendar.workspace = true
 # `collation`: what comes next is ordered by title too (cal_core::upcoming).
 cal-core = { workspace = true, features = ["collation", "zones"] }
 chrono.workspace = true
+futures.workspace = true
 host-core.workspace = true
 plugin-core.workspace = true
 serde.workspace = true
@@ -29,6 +30,8 @@ tracing.workspace = true
 
 [dev-dependencies]
 async-trait.workspace = true
+# What the core answers, in words.
+cal-core = { workspace = true, features = ["test-support"] }
 # The tests open a host as the phone does, with every bundled adapter. The
 # crate itself links none: the frontend hands over a filled `PluginManager`.
 host-plugins = { workspace = true, features = ["static"] }

@@ -27,8 +27,10 @@ use cal_zone::Zone;
 
 use crate::event_days::{minutes_on, DayOfEvent, EventDays};
 use crate::expansion::{expand, Row, Shown, ShownOccurrence};
-use crate::group_suggestion::is_meeting_calendar;
-use crate::meeting_events::{join_url_of, without_duplicates, MeetingRow};
+use crate::group_suggestion::{find_copy, SuggestibleEvent};
+use crate::meeting_events::{
+    is_meeting_calendar, join_url_of, without_duplicate_meetings, MeetingRow,
+};
 use crate::{
     collapse_event_groups, find_meeting_link_pairs, series_master_id, Event, EventGroup,
     FoldableEvent, LinkableEvent, MeetingLinkPair, SuggestionDecline, OVERRIDE_ID_MARKER,
@@ -68,6 +70,10 @@ pub struct WindowDay {
     #[cfg_attr(feature = "ts-export", ts(type = "string"))]
     pub day: NaiveDate,
     pub rows: Vec<DayRow>,
+    /// Two of what stands on it that look like one appointment
+    /// ([`crate::group_suggestion`]), by their places in [`CalendarWindow::shown`]: to be
+    /// offered, never to be done.
+    pub look_alike: Option<(usize, usize)>,
 }
 
 /// One row of a day.
@@ -196,8 +202,52 @@ impl EventsInView {
             .any(|event| is_meeting_calendar(&event.calendar_id))
     }
 
-    /// The days, with the copies of an appointment folded into one row.
-    pub fn with_groups(self, groups: Vec<EventGroup>) -> CalendarWindow {
+    /// What stands on the day of `at`, in the order it starts: every copy of an
+    /// appointment, but no meeting whose appointment stands there too, unless one of
+    /// `groups` holds it.
+    pub fn on_day_of(
+        &self,
+        at: DateTime<Utc>,
+        groups: &[EventGroup],
+    ) -> Vec<(&Event, Option<&ShownOccurrence>)> {
+        let day = self.device.wall(at).date();
+        let here = self.by_day(groups).remove(&day).unwrap_or_default();
+        here.into_iter()
+            .map(|at| {
+                let one = &self.shown[at];
+                (&self.events[one.event], one.occurrence.as_ref())
+            })
+            .collect()
+    }
+
+    /// The days, with the copies of an appointment folded into one row. `declines` are the
+    /// pairs somebody said are two appointments. Where they are not known, nothing is
+    /// offered: such a pair must not come again.
+    pub fn with_groups(
+        self,
+        groups: Vec<EventGroup>,
+        declines: Option<&[SuggestionDecline]>,
+    ) -> CalendarWindow {
+        let days = self
+            .by_day(&groups)
+            .into_iter()
+            .map(|(day, here)| WindowDay {
+                day,
+                rows: self.folded(day, &here, &groups),
+                look_alike: declines.and_then(|declines| self.copies(&here, &groups, declines)),
+            })
+            .collect();
+        CalendarWindow {
+            days,
+            events: self.events,
+            shown: self.shown,
+            groups,
+        }
+    }
+
+    /// What stands on each day, by its place in `shown`: without a meeting whose
+    /// appointment stands there too, unless one of `groups` holds it.
+    fn by_day(&self, groups: &[EventGroup]) -> BTreeMap<NaiveDate, Vec<usize>> {
         let links: Vec<Option<String>> = if self.has_meetings() {
             let link = |event: &Event| {
                 join_url_of(event.location.as_deref(), event.description.as_deref())
@@ -222,7 +272,7 @@ impl EventsInView {
                 on_day.entry(day).or_default().push(at);
             }
         }
-        let days = on_day
+        on_day
             .into_iter()
             .map(|(day, here)| {
                 let meetings: Vec<MeetingRow<'_>> = here
@@ -237,22 +287,28 @@ impl EventsInView {
                         }
                     })
                     .collect();
-                let here: Vec<usize> = without_duplicates(&meetings)
-                    .into_iter()
-                    .map(|at| here[at])
-                    .collect();
-                WindowDay {
-                    day,
-                    rows: self.folded(day, &here, &groups),
-                }
+                let kept = without_duplicate_meetings(&meetings).into_iter();
+                (day, kept.map(|at| here[at]).collect())
+            })
+            .collect()
+    }
+
+    /// Two of `here` that look like one appointment.
+    fn copies(
+        &self,
+        here: &[usize],
+        groups: &[EventGroup],
+        declines: &[SuggestionDecline],
+    ) -> Option<(usize, usize)> {
+        let rows: Vec<_> = here
+            .iter()
+            .map(|&at| {
+                let one = &self.shown[at];
+                comparable(&self.events[one.event], one.occurrence.as_ref())
             })
             .collect();
-        CalendarWindow {
-            days,
-            events: self.events,
-            shown: self.shown,
-            groups,
-        }
+        let (first, second) = find_copy(&rows, groups, declines)?;
+        Some((here[first], here[second]))
     }
 
     /// The rows of `day`, one for each appointment `here` shows.
@@ -314,6 +370,20 @@ fn linkable(event: &Event) -> LinkableEvent {
     }
 }
 
+/// What recognising a copy needs of an event, or of one occurrence of it.
+pub(crate) fn comparable<'a>(
+    event: &'a Event,
+    occurrence: Option<&ShownOccurrence>,
+) -> SuggestibleEvent<'a> {
+    SuggestibleEvent {
+        calendar_id: &event.calendar_id,
+        series_id: series_master_id(&event.id),
+        title: &event.title,
+        start: occurrence.map_or(event.start, |one| one.start),
+        all_day: event.all_day,
+    }
+}
+
 #[cfg(test)]
 #[path = "calendar_window_tests.rs"]
-mod tests;
+pub(crate) mod tests;

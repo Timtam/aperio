@@ -249,8 +249,7 @@ pub(crate) use series::prefix_end;
 pub use series::{series_rows, SeriesReach, SeriesRows};
 pub use swr::{
     event_self_warm, has_snapshot, is_stale, refresh_contacts, refresh_events, refresh_sections,
-    refresh_tasks, sections_unless_held, spawn_item_refresh, spawn_read_refresh, ReadRefresh,
-    SWR_TTL_SECS,
+    refresh_tasks, spawn_item_refresh, spawn_read_refresh, ReadRefresh, SWR_TTL_SECS,
 };
 pub(crate) use swr::{reread_contacts, reread_tasks};
 
@@ -1637,10 +1636,9 @@ impl CacheStore {
     /// the gate holds afterwards, even after a restart, serves the section as
     /// written, not as it was (decision 277, review rounds 1 and 2 of #345),
     /// and a read already under way cannot land over it
-    /// ([`Self::replace_sections_if_current`]). Skipped for a list never
-    /// read: a lone row would stand as the whole list. A list read as empty
-    /// keeps it, its first section most of all: the empty read was the whole
-    /// list (review round 3 of #345).
+    /// ([`Self::replace_sections_if_current`]). A list never read keeps it too:
+    /// it is shown, and why the others are missing is said beside it
+    /// ([`crate::reads::ReadHost::listed_sections`]).
     pub fn write_through_section(
         &self,
         account: &str,
@@ -1648,10 +1646,7 @@ impl CacheStore {
         section: &Section,
     ) -> DbResult<()> {
         self.invalidate(account, SyncScope::Sections, list)?;
-        if self.ever_loaded(account, SyncScope::Sections, list)? {
-            self.upsert_by_list("cache_sections", account, list, section, &section.id)?;
-        }
-        Ok(())
+        self.upsert_by_list("cache_sections", account, list, section, &section.id)
     }
 
     /// Delete-side twin of [`Self::write_through_section`]: the row goes, so

@@ -28,7 +28,12 @@ plugin_loaded: boolean,
  * Whether this account can mint meetings. Read from the manifest rather than from a
  * list of provider names, so an adapter added later is offered as well.
  */
-is_videoconference: boolean, id: string, adapter_kind: AdapterKind, display_name: string, 
+is_videoconference: boolean, 
+/**
+ * Whether it holds calendars, task lists, contacts or meetings; an account that is
+ * only a place for the dataset does not.
+ */
+holds_data: boolean, id: string, adapter_kind: AdapterKind, display_name: string, 
 /**
  * Adapter-specific non-secret config (server URL, …). Stored
  * verbatim as a JSON string so this module doesn't need to know

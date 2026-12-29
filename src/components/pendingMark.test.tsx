@@ -2,10 +2,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { act, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Calendar, Task, TaskList } from '../api/types';
-import { anEvent } from '../testing/pendingChanges';
+import { anEvent } from '../testing/items';
+import { storedSettings } from '../testing/settings';
 
 /**
  * A task or event whose change has not arrived says so wherever it is listed: in
@@ -17,8 +18,6 @@ const h = vi.hoisted(() => ({
   view: {
     anchor: new Date(2026, 10, 4),
     pageTurn: 0,
-    weekStartsOn: 1,
-    weekNumbers: true,
     setAnchor: () => {},
     goPrev: () => {},
     goNext: () => {},
@@ -27,17 +26,12 @@ const h = vi.hoisted(() => ({
   store: {
     calendars: [],
     colorLabels: [],
-    sectionColorById: new Map(),
-    sectionsByList: {},
-    loadSections: () => {},
-    needSections: () => {},
     taskLists: [] as unknown[],
     selectedCalendarIds: new Set<string>(),
   },
   tasks: { tasks: [] as unknown[], taskListById: new Map(), loading: false },
   events: { events: [] as unknown[], calendarById: new Map(), loading: false },
   dialogs: { invalidateData: () => {}, dataVersion: 0 },
-  hours: { dayViewMode: 'list', dayStartMin: 0, dayEndMin: 1440 },
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: () => Promise.resolve([]) }));
@@ -54,13 +48,7 @@ vi.mock('../state/useCalendarView', async () => {
   return { useCalendarView: () => showing(h.events) };
 });
 vi.mock('../state/useTasks', () => ({ useTasks: () => h.tasks }));
-vi.mock('../state/taskCascadeContext', () => ({
-  useTaskCascadeEnabled: () => ({
-    visualEffortSizing: false,
-    ...h.hours,
-    priorityScale: 'three',
-  }),
-}));
+
 vi.mock('../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));
 vi.mock('../state/useTaskListShowCompleted', () => ({
   useTaskListShowCompleted: () => ({ shouldShow: () => false }),
@@ -110,11 +98,13 @@ const VIEWS = {
   agenda: async () => (await import('./views/AgendaView')).AgendaView,
 };
 
+const LISTED = { dayViewMode: 'list', dayStartMin: 0, dayEndMin: 1440 } as const;
+beforeEach(() => storedSettings(LISTED));
+
 afterEach(() => {
   document.body.innerHTML = '';
   h.tasks.tasks = [];
   h.events.events = [];
-  h.hours = { dayViewMode: 'list', dayStartMin: 0, dayEndMin: 1440 };
 });
 
 /** Every row of `title` says in the end that it is not sent, and shows it. */
@@ -181,7 +171,7 @@ describe('an event whose change has not arrived', () => {
     for (const shown of [event, allDay]) {
       h.events.events = [shown];
       // The day shows its hours as a grid for the all-day event.
-      h.hours.dayViewMode = shown.all_day ? 'grid' : 'list';
+      await storedSettings({ ...LISTED, dayViewMode: shown.all_day ? 'grid' : 'list' });
       const View = await VIEWS[view]();
       const { container, unmount } = render(<View />);
       await act(async () => {});
@@ -197,7 +187,7 @@ describe('an event whose change has not arrived', () => {
   it.each(['day', 'week'] as const)('says so outside the visible hours of the %s', async (view) => {
     h.events.calendarById = new Map([[calendar.id, calendar]]);
     h.events.events = [{ ...event, start: on4November(1), end: on4November(2) }];
-    h.hours = { dayViewMode: 'grid', dayStartMin: 8 * 60, dayEndMin: 18 * 60 };
+    await storedSettings({ dayViewMode: 'grid', dayStartMin: 8 * 60, dayEndMin: 18 * 60 });
     const View = await VIEWS[view]();
     const { container } = render(<View />);
     await act(async () => {});

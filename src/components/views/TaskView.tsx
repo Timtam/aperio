@@ -44,7 +44,8 @@ import { useAutoFocus } from '../../hooks/useAutoFocus';
 import { useCurrentDayKey } from '../../hooks/useCurrentDayKey';
 import { useDeferredLoading } from '../../hooks/useDeferredLoading';
 import { useCalendarStore } from '../../state/calendarStoreContext';
-import { useTaskCascadeEnabled } from '../../state/taskCascadeContext';
+import { useSectionColors, useSectionsOfTasks } from '../../state/useSections';
+import { useSettings } from '../../state/useSettings';
 import { useCurrentUserByList } from '../../state/currentUser';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useDialogState } from '../../state/dialogStateContext';
@@ -91,20 +92,12 @@ export function TaskView() {
   const { language } = i18n;
   const announce = useAnnouncer();
   const { tasks, taskListById, loading } = useTasks();
-  const { visualEffortSizing, priorityScale } = useTaskCascadeEnabled();
-  const { colorLabels, sectionsByList, loadSections, needSections, sectionColorById } =
-    useCalendarStore();
+  const { visualEffortSizing, priorityScale } = useSettings();
+  const { colorLabels } = useCalendarStore();
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
 
-  // Pull sections for every list that currently has tasks. The fetch
-  // is cached + cheap (section-less backends return [] via the trait
-  // default), so we don't gate on the list's `sections` capability —
-  // an empty result is the same "render flat" path.
-  const listIdsWithTasks = useMemo(
-    () => Array.from(new Set(tasks.map((task) => task.list_id))),
-    [tasks],
-  );
-  useEffect(() => needSections(listIdsWithTasks), [listIdsWithTasks, needSections]);
+  const sectionsByList = useSectionsOfTasks(tasks);
+  const sectionColorById = useSectionColors(tasks, labelById);
   const {
     openTaskDialog,
     openMoveCopy,
@@ -252,12 +245,6 @@ export function TaskView() {
     async (section: Section, labelId: string | null, colorName?: string) => {
       try {
         await setSectionColorCmd(section.id, section.list_id, labelId);
-        // The colour stands: a read that fails shows it anyway (277). It
-        // stays on this device, so the read after it asks no held provider.
-        await loadSections(section.list_id, {
-          upsert: { ...section, color_label: labelId },
-          local: true,
-        });
         announce(
           colorName
             ? t('views.tasks.sectionColorSet', {
@@ -271,7 +258,7 @@ export function TaskView() {
         announce(writeErrorMessage(err, t));
       }
     },
-    [loadSections, announce, t],
+    [announce, t],
   );
 
   // Full section-header menu (right-click + the ⋮ button): create /
@@ -338,8 +325,6 @@ export function TaskView() {
         // the tasks survive.
         try {
           await deleteSection(section.id, section.list_id);
-          // The section is gone: a read that fails shows that anyway (277).
-          await loadSections(section.list_id, { remove: section.id });
           announce(t('dialogs.task.section.deleted', { name: section.name }));
           invalidateData();
         } catch (err) {
@@ -362,7 +347,6 @@ export function TaskView() {
       t,
       setSectionColor,
       openSectionDialog,
-      loadSections,
       announce,
       invalidateData,
     ],

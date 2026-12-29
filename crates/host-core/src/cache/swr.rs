@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Duration, TimeZone, Timelike, Utc};
 
-use cal_core::account_gate::{held_answer, GateEntry, GateScope};
 use cal_core::{CalendarFeature, ChangeSet, ContactsFeature, DateRange, Section, TasksFeature};
 
 use super::{
@@ -637,8 +636,9 @@ async fn sections_of(ext: &dyn TasksFeature, list: &str) -> cal_core::Result<Vec
 /// Keep `sections`, read from the provider at refresh generation `gen`,
 /// as the list's snapshot: dropped where a write of this app changed the
 /// list since that read began (see [`refresh_sections`]), asked under the
-/// writer lock ([`CacheStore::replace_sections_if_current`]). Whether the
-/// snapshot changed; a write that fails counts as a change.
+/// writer lock ([`CacheStore::replace_sections_if_current`]). Whether what is
+/// shown changed: also where the list was never read before and has none, for
+/// it was shown as unread. A write that fails counts as a change.
 fn keep_sections(
     cache: &CacheStore,
     account: &str,
@@ -646,91 +646,11 @@ fn keep_sections(
     gen: u64,
     sections: &[Section],
 ) -> bool {
+    let known = cache.ever_loaded(account, SyncScope::Sections, list);
     match cache.replace_sections_if_current(account, list, sections, gen) {
-        Ok(Some(changed)) => changed,
+        Ok(Some(changed)) => changed || !known.unwrap_or(false),
         Ok(None) => false,
         Err(_) => true,
-    }
-}
-
-/// The sections of an external list for a host that reads them from the
-/// provider (the desktop; the phone serves them from the cache and its
-/// refresh waits for the gate). What the provider answers is kept in the
-/// cache, as the warm pass keeps it, so a later wait serves the sections
-/// this host last saw (review round 1 of #345). While a wait the provider
-/// named holds the account's tasks, it serves what the cache keeps and asks
-/// nothing (G1, stage 1b-1b-5b). A list the cache never read answers what
-/// the gate kept, as the busy provider would: its reader says why (decision
-/// 273), and a later read tries again, asking once the gate lets go; so does
-/// a cache that cannot be read. The same where the wait is named while the read
-/// stands in line for its turn, or by its own answer (stage 4-4). `fresh` asks
-/// anyway: the read after a section write is part of that write (G2).
-pub async fn sections_unless_held(
-    cache: &CacheStore,
-    ext: &dyn TasksFeature,
-    account: &str,
-    list: &str,
-    fresh: bool,
-) -> cal_core::Result<Vec<Section>> {
-    let live = live_sections(cache, ext, account, list);
-    if fresh {
-        return live.await;
-    }
-    if let Some((gate, entry)) = cache.held(account, SyncScope::Sections) {
-        return kept_sections(cache, account, list, gate, &entry);
-    }
-    let read = for_something_waited_for(live).await;
-    let busy = matches!(&read, Err(err) if err.busy().is_some());
-    match cache.held(account, SyncScope::Sections) {
-        Some((gate, entry)) if busy => kept_sections(cache, account, list, gate, &entry),
-        _ => read,
-    }
-}
-
-/// The sections of `list` read from the provider now, and kept.
-async fn live_sections(
-    cache: &CacheStore,
-    ext: &dyn TasksFeature,
-    account: &str,
-    list: &str,
-) -> cal_core::Result<Vec<Section>> {
-    let gen = cache.refresh_generation(account, SyncScope::Sections, list);
-    let sections = sections_of(ext, list).await?;
-    keep_sections(cache, account, list, gen, &sections);
-    Ok(sections)
-}
-
-/// What the cache keeps of the sections of `list` while `gate` holds the account by
-/// `entry`; the wait where it never read them, or cannot now.
-fn kept_sections(
-    cache: &CacheStore,
-    account: &str,
-    list: &str,
-    gate: GateScope,
-    entry: &GateEntry,
-) -> cal_core::Result<Vec<Section>> {
-    let kept = cache
-        .ever_loaded(account, SyncScope::Sections, list)
-        .and_then(|loaded| {
-            if loaded {
-                cache.read_sections(account, list).map(Some)
-            } else {
-                Ok(None)
-            }
-        });
-    match kept {
-        Ok(Some(sections)) => Ok(sections),
-        Ok(None) => Err(held_answer(gate, entry)),
-        Err(err) => {
-            tracing::warn!(
-                target: "aperio::cache",
-                account,
-                list,
-                error = %err,
-                "the kept sections could not be read; answering the wait",
-            );
-            Err(held_answer(gate, entry))
-        }
     }
 }
 

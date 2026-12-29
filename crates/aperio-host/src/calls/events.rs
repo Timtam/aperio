@@ -3,12 +3,12 @@
 
 use cal_core::question::Step;
 use cal_core::{
-    device_zone, AttendeeStatus, CalendarWindow, ColorLabelId, DateRange, Event, EventGroup,
-    EventLocalReminders, EventsInView, FileImport, Reminder, SuggestionDecline,
+    device_zone, AttendeeStatus, CalendarWindow, ColorLabelId, DateRange, Event,
+    EventLocalReminders, EventsInView, FileImport, Reminder,
 };
 use chrono::{DateTime, Utc};
 use host_core::cache::{series_rows, SeriesRows};
-use host_core::event_groups::{EventGroupsRepo, NewMember, Removal};
+use host_core::event_groups::EventGroupsRepo;
 use host_core::event_meetings::{
     AdoptMeetingRequest, AttachMeetingRequest, AttachedMeeting, EventMeetingInspection,
     MeetingEvent,
@@ -23,10 +23,9 @@ use host_core::free_busy::{availability, Availability};
 use host_core::meeting_groups::groups_in_view;
 use host_core::meetings::EventMeeting;
 use host_core::series_read::{KeptSeries, WholeSeries};
-use host_core::user_prefs::UserPrefsRepo;
+use host_core::user_prefs::settings;
 use host_core::wire::CalendarRow;
 use plugin_core::FALLBACK_LANG;
-use serde::{Deserialize, Serialize};
 
 use crate::call::host_calls;
 use crate::{Host, HostError, HostResult};
@@ -174,33 +173,6 @@ host_calls! { EventCalls, host;
     Write adopt_meeting(request: AdoptMeetingRequest) -> EventMeeting =
         host.meetings().adopt(request);
 
-    /// Say that these events mean the same appointment. `event_group_conflict`
-    /// where two of them are grouped with others already.
-    Write group_events(members: Vec<GroupedEvent>) -> EventGroup =
-        host.event_links()
-            .group(&members.into_iter().map(NewMember::from).collect::<Vec<_>>());
-    /// Take an event out of its group, and answer the group as it then stands;
-    /// `null` where there is none left. `bookkeeping` where nobody asked for it,
-    /// as for an event that is gone.
-    Write ungroup_event(
-        calendar_id: String,
-        event_id: String,
-        bookkeeping: Option<bool>,
-    ) -> Option<EventGroup> =
-        host.event_links().ungroup(&calendar_id, &event_id, removal(bookkeeping));
-    /// Dissolve a group. Its events stay as they are.
-    Write dissolve_event_group(group_id: String) -> () = host.event_links().dissolve(&group_id);
-    /// Say that two events are NOT the same appointment: it is not offered again.
-    Write decline_group_suggestion(first: EventRef, second: EventRef) -> () =
-        host.event_links().decline_suggestion(first.pair(), second.pair());
-    Read group_suggestion_declines() -> Vec<SuggestionDecline> =
-        EventGroupsRepo::new(&host.db.shared()).declined_suggestions();
-    /// The groups any of these events is in, each with all its members.
-    Read event_groups_for_events(events: Vec<EventRef>) -> Vec<EventGroup> =
-        EventGroupsRepo::new(&host.db.shared()).groups_for_events(
-            &events.into_iter().map(|e| (e.calendar_id, e.event_id)).collect::<Vec<_>>(),
-        );
-
     /// The reminders Aperio keeps to itself, one entry per event that has some.
     Read list_event_local_reminders() -> Vec<EventLocalReminders> =
         EventRemindersRepo::new(&host.db.shared()).list().map_err(HostError::internal);
@@ -230,54 +202,6 @@ host_calls! { EventCalls, host;
         import_base64(&host.plugin_manager, &file_name, &content).await;
 }
 
-/// One event by its calendar and its id.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct EventRef {
-    pub calendar_id: String,
-    pub event_id: String,
-}
-
-impl EventRef {
-    fn pair(&self) -> (&str, &str) {
-        (&self.calendar_id, &self.event_id)
-    }
-}
-
-/// An event that joins a group, and what it looks like as it does: to find it
-/// again once its provider gave it another id.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct GroupedEvent {
-    pub calendar_id: String,
-    pub event_id: String,
-    pub title: String,
-    pub starts_at: String,
-}
-
-impl From<GroupedEvent> for NewMember {
-    fn from(member: GroupedEvent) -> Self {
-        Self {
-            calendar_id: member.calendar_id,
-            event_id: member.event_id,
-            title: member.title,
-            starts_at: member.starts_at,
-        }
-    }
-}
-
-fn removal(bookkeeping: Option<bool>) -> Removal {
-    if bookkeeping.unwrap_or(false) {
-        Removal::Bookkeeping
-    } else {
-        Removal::ByUser
-    }
-}
-
-/// Whether cancelled events are shown. They are, as in Outlook, until somebody
-/// switched it off; the setting travels between the devices.
-const PREF_SHOW_CANCELLED: &str = "view.showCancelledEvents";
-
 impl Host {
     async fn calendar_window(
         &self,
@@ -286,7 +210,12 @@ impl Host {
         device: Option<&str>,
     ) -> HostResult<CalendarWindow> {
         let view = self.events_in_view(calendar_ids, range, device).await?;
-        Ok(self.with_groups(view))
+        let groups = groups_in_view(&self.db, &self.writer, &view);
+        let declines = EventGroupsRepo::new(&self.db.shared()).declined_suggestions();
+        if let Err(err) = &declines {
+            tracing::warn!(%err, "nothing is offered to be grouped");
+        }
+        Ok(view.with_groups(groups, declines.ok().as_deref()))
     }
 
     /// One calendar that cannot be read does not keep the others from being
@@ -319,11 +248,6 @@ impl Host {
         Ok(EventsInView::of(events, device, range.start, range.end))
     }
 
-    pub(super) fn with_groups(&self, view: EventsInView) -> CalendarWindow {
-        let groups = groups_in_view(&self.db, &self.writer, &view);
-        view.with_groups(groups)
-    }
-
     async fn events(
         &self,
         calendar_id: &str,
@@ -331,12 +255,8 @@ impl Host {
         with_cancelled: Option<bool>,
     ) -> HostResult<Vec<Event>> {
         let mut events = self.reads().events(calendar_id, range).await?;
-        if with_cancelled.unwrap_or(false) {
-            return Ok(events);
-        }
-        let shared = self.db.shared();
-        let shown = UserPrefsRepo::new(&shared).get(PREF_SHOW_CANCELLED);
-        if matches!(shown, Ok(Some(value)) if value == "false") {
+        let all = with_cancelled.unwrap_or(false);
+        if !all && !settings(&self.db.shared()).show_cancelled_events {
             // A cancelled `{series}::rid::{slot}` row stays: it is a deleted
             // OCCURRENCE, which Google keeps that way. The view hides its slot
             // by it, and a split plans with it (decision 125).

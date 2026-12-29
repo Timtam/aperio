@@ -36,7 +36,7 @@ import type { FileImportOutcome } from '../state/DialogState';
 import { useDialogState } from '../state/dialogStateContext';
 import { useCalendarOwnAddress } from '../state/useCalendarOwnAddress';
 import { useHeldOnImport } from '../state/useHeldOnImport';
-import { useViewState } from '../state/viewStateContext';
+import { useSettings } from '../state/useSettings';
 import { readLastUsedCalendar, writeLastUsedCalendar } from './lastUsedCalendar';
 import { Modal } from './Modal';
 import { useStepWriteWait } from './useStepWriteWait';
@@ -191,7 +191,7 @@ function ImportList({
   const announce = useAnnouncer();
   const { openEventDialog, invalidateData } = useDialogState();
   const { calendars, selectedCalendarIds } = useCalendarStore();
-  const { showHiddenCalendarTargets } = useViewState();
+  const { showHiddenCalendarTargets } = useSettings();
   const calendarFieldId = useId();
   const noticeRef = useRef<HTMLParagraphElement>(null);
   const progress = progressOf(read);

@@ -37,7 +37,8 @@ import {
   recurringSeriesTaskId,
 } from '../../intl/taskDay';
 import { useCurrentUserByList } from '../../state/currentUser';
-import { useTaskCascadeEnabled } from '../../state/taskCascadeContext';
+import { useSectionColors } from '../../state/useSections';
+import { useSettings } from '../../state/useSettings';
 import { useDuplicateEvent } from '../useDuplicateEvent';
 import { useDayLogSummaries } from '../../state/useDayLogSummaries';
 import { DayLogDialog } from '../DayLogDialog';
@@ -209,8 +210,8 @@ export function DayView() {
   const { t } = useTranslation();
   const fmt = useDateFormat();
   const announce = useAnnouncer();
-  const { anchor, setAnchor, pageTurn, weekStartsOn, weekNumbers } =
-    useViewState();
+  const { anchor, setAnchor, pageTurn } = useViewState();
+  const { weekStartsOn, weekNumbers } = useSettings();
   const { openEventDialog, openTaskDialog, openMoveCopy, invalidateData } = useDialogState();
   const { duplicate, duplicateDialog } = useDuplicateEvent();
 
@@ -223,7 +224,7 @@ export function DayView() {
     dayStartMin,
     dayEndMin,
     priorityScale,
-  } = useTaskCascadeEnabled();
+  } = useSettings();
   // Compact-list layout vs the proportional hour-grid. In list mode the timed
   // listbox is normal vertical flow (no positioned 24h canvas), the ruler +
   // all-day band are not rendered, and each option is sized inline instead of a
@@ -284,17 +285,10 @@ export function DayView() {
     openForTask: openTaskMenu,
     openForTaskProjection: openTaskProjectionMenu,
   } = useChipContextMenu({ requestDelete });
-  const { colorLabels, sectionColorById, needSections, taskLists } = useCalendarStore();
+  const { colorLabels, taskLists } = useCalendarStore();
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
-
-  // Load sections for the lists with tasks here so a colored section
-  // cascades to its tasks in this view too (cached + cheap; empty for
-  // section-less backends). Mirrors TaskView.
-  const listIdsWithTasks = useMemo(
-    () => Array.from(new Set(tasks.map((task) => task.list_id))),
-    [tasks],
-  );
-  useEffect(() => needSections(listIdsWithTasks), [listIdsWithTasks, needSections]);
+  // A coloured section colours its tasks here too.
+  const sectionColorById = useSectionColors(tasks, labelById);
 
   /** What stands on this day, one row for each appointment. */
   const dayEvents = useMemo(
@@ -933,7 +927,7 @@ export function DayView() {
     <section className="view view--day" aria-label={fmt.format(anchor, 'PPPP')}>
       {/* Above the day, and only when there is something to ask: the whole
           proactive surface of event groups is one dismissible row. */}
-      <GroupSuggestionNotice events={dayEvents} groups={view.groups} />
+      <GroupSuggestionNotice pair={view.lookAlikes.get(dayKey)} />
       <header className="view__header">
         {/* The summary rides the heading's own accessible name rather than
             standing as its own element. The ask was an overview from every

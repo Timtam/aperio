@@ -10,6 +10,7 @@ import {
 import { calendarWindow } from '../api/client';
 import { useCalendarStore } from './calendarStoreContext';
 import { useDialogState } from './dialogStateContext';
+import { useStoredSettings } from './useSettings';
 import { useViewState } from './viewStateContext';
 
 /**
@@ -24,7 +25,13 @@ import { useViewState } from './viewStateContext';
  * one is there. A question whose answer is not known yet shows nothing and
  * says it is loading, never the days of another.
  */
-const answers = new Map<string, CalendarView>();
+const answers = new Map<string, Answer>();
+
+interface Answer {
+  view: CalendarView;
+  /** The `dataVersion` it was read under. */
+  version: number;
+}
 
 interface Shown {
   /** The question this answers. */
@@ -33,9 +40,14 @@ interface Shown {
   loading: boolean;
 }
 
-function known(key: string): Shown {
-  const view = answers.get(key);
-  return { key, view: view ?? EMPTY_VIEW, loading: view === undefined };
+function known(key: string, version: number): Shown {
+  const answer = answers.get(key);
+  if (answer === undefined) return { key, view: EMPTY_VIEW, loading: true };
+  // Two that look alike may have been answered for since, on another of their days: that
+  // question must not come again.
+  const isLast = answer.version === version;
+  const view = isLast ? answer.view : { ...answer.view, lookAlikes: EMPTY_VIEW.lookAlikes };
+  return { key, view, loading: false };
 }
 
 /** Each test starts without answers. */
@@ -46,7 +58,8 @@ export function __resetCalendarViewsForTests(): void {
 export function useCalendarView(range: { start: Date; end: Date }) {
   const { selectedCalendarIds, calendars, calendarsLoading } = useCalendarStore();
   const { dataVersion } = useDialogState();
-  const { focusedCalendarId, storedShowCancelledEvents } = useViewState();
+  const { focusedCalendarId } = useViewState();
+  const { showCancelledEvents } = useStoredSettings();
 
   const start = range.start.toISOString();
   const end = range.end.toISOString();
@@ -57,20 +70,20 @@ export function useCalendarView(range: { start: Date; end: Date }) {
   );
   // The host leaves the cancelled ones out where they are not to be shown, so what
   // was read before that changed is not what it says now.
-  const key = JSON.stringify([ids, start, end, storedShowCancelledEvents]);
+  const key = JSON.stringify([ids, start, end, showCancelledEvents]);
 
   // The state says which question it answers. A render that asks another reads
   // what is known of it here: the effect below runs after that render, which
   // would show the days of the question before.
-  const [state, setState] = useState<Shown>(() => known(key));
-  const shown = state.key === key ? state : known(key);
+  const [state, setState] = useState<Shown>(() => known(key, dataVersion));
+  const shown = state.key === key ? state : known(key, dataVersion);
 
   useEffect(() => {
     // The rest of the store may take longer than the calendars do.
     if (calendarsLoading) return;
     let superseded = false;
     const settle = (view: CalendarView) => {
-      answers.set(key, view);
+      answers.set(key, { view, version: dataVersion });
       setState({ key, view, loading: false });
     };
     if (ids.length === 0) {
@@ -84,7 +97,7 @@ export function useCalendarView(range: { start: Date; end: Date }) {
       (err: unknown) => {
         if (superseded) return;
         console.warn('reading the calendars failed', err);
-        setState({ ...known(key), loading: false });
+        setState({ ...known(key, dataVersion), loading: false });
       },
     );
     return () => {

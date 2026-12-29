@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import {
-  accountRemovalMessage,
+  accountRemovalQuestion,
   collectValues,
   firstMissingField,
   readErrorMessage,
@@ -33,7 +33,6 @@ import {
   getUserPref,
   listAccounts,
   listAccountsMissingCredentials,
-  pendingChanges,
   renameAccount,
   resetAccountSync,
   setUserPref,
@@ -709,11 +708,9 @@ export function AccountsPanel() {
         return;
       }
       // Read before the question opens: it is spoken as it opens.
-      void pendingChanges()
-        .catch(() => null)
-        .then((list) =>
-          setConfirmTarget({ account: acc, message: accountRemovalMessage(acc, list, t) }),
-        );
+      void accountRemovalQuestion(acc, t).then((message) =>
+        setConfirmTarget({ account: acc, message }),
+      );
     },
     [accounts, announce, t],
   );

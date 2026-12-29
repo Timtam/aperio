@@ -26,7 +26,6 @@ const store = vi.hoisted(() => ({
 }));
 const VIEW_STATE = {
   anchor: new Date('2026-06-20T08:00:00'),
-  showHiddenCalendarTargets: false,
 };
 
 vi.mock('../state/calendarStoreContext', () => ({

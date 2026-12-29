@@ -22,10 +22,12 @@ mod accounts;
 mod contacts;
 mod device;
 mod error;
+mod event_groups;
 mod events;
 mod invitations;
 mod labels;
 mod overview;
+mod pending;
 mod people;
 mod refresh;
 mod reminders;
@@ -34,6 +36,7 @@ mod settings;
 mod sync;
 mod tables;
 mod tasks;
+mod visibility;
 
 /// Why a call was refused, as a frontend reads it.
 #[derive(Debug, PartialEq, serde::Deserialize)]
@@ -167,15 +170,14 @@ fn open_at(db_path: &Path, secrets: Arc<FakeSecrets>) -> Opened {
     let heard = Arc::new(Heard::default());
     let host = {
         let _inside = runtime.enter();
-        Host::open(Setup {
+        let setup = Setup {
             db_path: db_path.to_path_buf(),
             secrets: Arc::clone(&secrets) as _,
             plugins,
             logs: Arc::clone(&logs) as _,
             observer: Arc::clone(&heard) as _,
-            notice: Arc::clone(&heard) as _,
-        })
-        .unwrap()
+        };
+        Host::open_noticed(setup, |_| Arc::clone(&heard) as _).unwrap()
     };
     Opened {
         host,
@@ -228,6 +230,17 @@ fn with_tasks(host: &Opened, name: &str) -> String {
             .ask("connect_account", json!({ "request": request }))
             .unwrap(),
     )
+}
+
+/// Hide a calendar, a task list or an address book on this device.
+fn hide(host: &Opened, kind: &str, id: &str) -> Value {
+    host.ask("show", json!({ "kind": kind, "ids": [id], "shown": false }))
+        .unwrap()
+}
+
+fn show(host: &Opened, kind: &str, id: &str) -> Value {
+    host.ask("show", json!({ "kind": kind, "ids": [id], "shown": true }))
+        .unwrap()
 }
 
 /// Asks until `over`, but not for ever: a stall fails loudly.

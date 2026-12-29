@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
@@ -13,6 +13,8 @@ import { TaskDialog } from './TaskDialog';
 import { Facts, coreError } from '../testing/coreErrors';
 import { editAsked, editSaved, taskStands } from '../testing/taskEdit';
 import { familyStopped } from '../testing/taskFamily';
+import { storedSettings } from '../testing/settings';
+import { stored } from '../testing/settingsHost';
 
 /**
  * The "Assigned to" field says what it knows (decision 130).
@@ -79,22 +81,9 @@ const STORE = {
   taskLists: [SHARED, OTHER, LOCAL],
   selectedTaskListIds: new Set(['list-shared', 'list-other', 'list-local']),
   colorLabels: [],
-  sectionsByList: {} as Record<string, unknown[]>,
-  sectionsWritten: {},
-  sectionsReadFailure: {},
-  loadSections: () => Promise.resolve(),
-  needSections: () => {},
-};
-const VIEW_STATE = { showHiddenTaskListTargets: false, timeStepMinutes: 15 };
-const CASCADE = {
-  enabled: false,
-  autoDate: false,
-  autoSelfAssign: false,
-  priorityScale: 'three',
 };
 
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
-vi.mock('../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));
 vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({ invalidateData: () => {} }),
 }));
@@ -104,7 +93,6 @@ vi.mock('../state/useTaskStatusToggle', () => ({
   useTaskStatusActions: () => ({ toggle: () => {}, set: () => {} }),
 }));
 vi.mock('../state/useTaskPriority', () => ({ useTaskPriorityAction: () => () => {} }));
-vi.mock('../state/taskCascadeContext', () => ({ useTaskCascadeEnabled: () => CASCADE }));
 vi.mock('./lastUsedTaskList', () => ({
   readLastUsedTaskList: () => null,
   writeLastUsedTaskList: () => {},
@@ -116,6 +104,8 @@ vi.mock('../state/useTitleSuggestions', async () => {
   return { ...actual, useTitleSuggestions: () => [] };
 });
 
+beforeEach(() => storedSettings({ cascadeEnabled: false, autoDate: false, autoSelfAssign: false }));
+
 afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
@@ -123,7 +113,6 @@ afterEach(() => {
   members.reset();
   TASKS.rows = [];
   STORE.taskLists = [SHARED, OTHER, LOCAL];
-  STORE.sectionsByList = {};
   saved.answer = null;
 });
 
@@ -446,7 +435,7 @@ describe('TaskDialog → moving to another list', () => {
     // picked section goes with the whole family, and a copy short of a part
     // finishes the move and says so.
     STORE.taskLists = [withSections(SHARED), withSections(OTHER), LOCAL];
-    STORE.sectionsByList = {
+    stored.sections = {
       'list-shared': [{ id: 's1', list_id: 'list-shared', name: 'Wochenende' }],
       'list-other': [{ id: 's9', list_id: 'list-other', name: 'Diese Woche' }],
     };

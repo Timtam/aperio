@@ -73,59 +73,6 @@ pub mod test_support;
 /// module, which owns the UI that sets it.
 pub const PREF_DEVICE_NAME: &str = "sync.deviceName";
 
-/// `user_prefs` key holding the ONE refresh interval, in minutes (Toni,
-/// 2026-11-09). Shown as "Aktualisierungs-Intervall" under Einstellungen →
-/// Allgemein, synced across devices, and read whether or not a sync target
-/// is set up. It paces the device sync round, the refresh of external
-/// calendars, task lists and contacts, and the desktop reminder planner's own
-/// safety read. The key keeps its old name: it always was this setting's.
-pub const PREF_SYNC_INTERVAL_MINUTES: &str = "sync.intervalMinutes";
-
-/// The interval (minutes) when the pref is unset or unreadable.
-pub const DEFAULT_SYNC_INTERVAL_MINUTES: u32 = 5;
-
-/// The shortest interval: a stray "0" must not busy-loop.
-pub const MIN_SYNC_INTERVAL_MINUTES: u32 = 1;
-
-/// The longest interval, a day: beyond it nothing would ever refresh while
-/// the app is open.
-pub const MAX_SYNC_INTERVAL_MINUTES: u32 = 1440;
-
-/// The interval a stored value means, for every reader: parsed as minutes,
-/// held to [`MIN_SYNC_INTERVAL_MINUTES`]..=[`MAX_SYNC_INTERVAL_MINUTES`], the
-/// default when absent or not a number.
-pub fn resolve_sync_interval_minutes(raw: Option<&str>) -> u32 {
-    raw.and_then(|s| s.trim().parse::<u32>().ok())
-        .map(|m| m.clamp(MIN_SYNC_INTERVAL_MINUTES, MAX_SYNC_INTERVAL_MINUTES))
-        .unwrap_or(DEFAULT_SYNC_INTERVAL_MINUTES)
-}
-
-#[cfg(test)]
-mod interval_tests {
-    use super::*;
-
-    #[test]
-    fn a_stored_interval_reads_as_minutes_within_bounds() {
-        assert_eq!(
-            resolve_sync_interval_minutes(None),
-            DEFAULT_SYNC_INTERVAL_MINUTES
-        );
-        assert_eq!(resolve_sync_interval_minutes(Some("30")), 30);
-        assert_eq!(resolve_sync_interval_minutes(Some("0")), 1);
-        assert_eq!(
-            resolve_sync_interval_minutes(Some("abc")),
-            DEFAULT_SYNC_INTERVAL_MINUTES
-        );
-        assert_eq!(resolve_sync_interval_minutes(Some("1440")), 1440);
-        assert_eq!(resolve_sync_interval_minutes(Some("100000")), 1440);
-    }
-
-    #[test]
-    fn the_default_is_five_minutes() {
-        assert_eq!(DEFAULT_SYNC_INTERVAL_MINUTES, 5);
-    }
-}
-
 // ─────────────────────────── round report / status ─────────────────────────
 
 /// Result of one `sync_now()` invocation. Surfaced to the UI so the user can
@@ -165,6 +112,14 @@ pub struct SyncRoundReport {
     /// round instead of at the next launch.
     #[serde(default)]
     pub day_markers_touched: bool,
+    /// Whether this round brought reminders another device keeps of a provider's event
+    /// only in Aperio: what rings here is planned anew.
+    #[serde(default)]
+    pub event_reminders_touched: bool,
+    /// Whether the round took the whole dataset over, as a device that was away too long
+    /// does. What came with it is not named: anything may be another.
+    #[serde(default)]
+    pub took_dataset: bool,
 }
 
 /// Read-only snapshot of the engine's state, surfaced by `get_sync_status`.
@@ -174,7 +129,6 @@ pub struct SyncStatus {
     pub configured: bool,
     pub in_flight: bool,
     pub last_synced_at: Option<String>,
-    pub interval_minutes: u32,
     pub e2e_enabled: bool,
     pub schema_too_old: bool,
     pub min_app_version_required: Option<String>,
@@ -286,64 +240,6 @@ impl SecretSlot {
             "oauth_client_secret" => Some(SecretSlot::OauthClientSecret),
             _ => None,
         }
-    }
-}
-
-#[cfg(test)]
-mod secret_slot_tests {
-    use super::SecretSlot;
-
-    /// The match is the point. Adding a variant fails to compile here, which is
-    /// the only reliable way to make someone remember `ALL` — and `ALL` is what
-    /// deletes an account's credentials from the keychain.
-    #[test]
-    fn all_holds_every_slot() {
-        for slot in SecretSlot::ALL.iter().copied() {
-            match slot {
-                SecretSlot::AccessToken
-                | SecretSlot::RefreshToken
-                | SecretSlot::Password
-                | SecretSlot::ApiToken
-                | SecretSlot::SyncEncryptionKey
-                | SecretSlot::OauthClientSecret
-                | SecretSlot::KeyPassphrase => {}
-            }
-        }
-        assert_eq!(
-            SecretSlot::ALL.len(),
-            7,
-            "a variant was added but not listed"
-        );
-        let mut names: Vec<&str> = SecretSlot::ALL.iter().map(|s| s.wire_name()).collect();
-        names.sort_unstable();
-        let count = names.len();
-        names.dedup();
-        assert_eq!(names.len(), count, "two slots share a keychain name");
-    }
-
-    /// A key passphrase unlocks a file that exists on one machine at one path.
-    /// Sending it to a device with no such file is exposure for nothing.
-    #[test]
-    fn a_key_passphrase_never_arrives_from_another_device() {
-        assert!(SecretSlot::syncable_from_wire("key_passphrase").is_none());
-    }
-
-    /// The bring-your-own OAuth client secret DOES travel. It exists on exactly
-    /// one device, and the refresh token it unlocks already syncs — refusing it
-    /// left a synced Google account permanently dead on every second device.
-    #[test]
-    fn the_oauth_client_secret_travels() {
-        assert_eq!(
-            SecretSlot::syncable_from_wire("oauth_client_secret"),
-            Some(SecretSlot::OauthClientSecret)
-        );
-    }
-
-    /// The access token and the E2E key stay device-local, whatever else moves.
-    #[test]
-    fn the_short_lived_and_the_key_never_travel() {
-        assert!(SecretSlot::syncable_from_wire("access_token").is_none());
-        assert!(SecretSlot::syncable_from_wire("sync_encryption_key").is_none());
     }
 }
 
@@ -590,4 +486,62 @@ pub struct NewConflict {
     /// Of a task's day: where the other device had moved it from
     /// ([`cal_core::MovedDay`]), as JSON. `None` where it chose that day.
     pub remote_moved: Option<String>,
+}
+
+#[cfg(test)]
+mod secret_slot_tests {
+    use super::SecretSlot;
+
+    /// The match is the point. Adding a variant fails to compile here, which is
+    /// the only reliable way to make someone remember `ALL` — and `ALL` is what
+    /// deletes an account's credentials from the keychain.
+    #[test]
+    fn all_holds_every_slot() {
+        for slot in SecretSlot::ALL.iter().copied() {
+            match slot {
+                SecretSlot::AccessToken
+                | SecretSlot::RefreshToken
+                | SecretSlot::Password
+                | SecretSlot::ApiToken
+                | SecretSlot::SyncEncryptionKey
+                | SecretSlot::OauthClientSecret
+                | SecretSlot::KeyPassphrase => {}
+            }
+        }
+        assert_eq!(
+            SecretSlot::ALL.len(),
+            7,
+            "a variant was added but not listed"
+        );
+        let mut names: Vec<&str> = SecretSlot::ALL.iter().map(|s| s.wire_name()).collect();
+        names.sort_unstable();
+        let count = names.len();
+        names.dedup();
+        assert_eq!(names.len(), count, "two slots share a keychain name");
+    }
+
+    /// A key passphrase unlocks a file that exists on one machine at one path.
+    /// Sending it to a device with no such file is exposure for nothing.
+    #[test]
+    fn a_key_passphrase_never_arrives_from_another_device() {
+        assert!(SecretSlot::syncable_from_wire("key_passphrase").is_none());
+    }
+
+    /// The bring-your-own OAuth client secret DOES travel. It exists on exactly
+    /// one device, and the refresh token it unlocks already syncs — refusing it
+    /// left a synced Google account permanently dead on every second device.
+    #[test]
+    fn the_oauth_client_secret_travels() {
+        assert_eq!(
+            SecretSlot::syncable_from_wire("oauth_client_secret"),
+            Some(SecretSlot::OauthClientSecret)
+        );
+    }
+
+    /// The access token and the E2E key stay device-local, whatever else moves.
+    #[test]
+    fn the_short_lived_and_the_key_never_travel() {
+        assert!(SecretSlot::syncable_from_wire("access_token").is_none());
+        assert!(SecretSlot::syncable_from_wire("sync_encryption_key").is_none());
+    }
 }

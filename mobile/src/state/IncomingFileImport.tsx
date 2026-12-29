@@ -10,12 +10,12 @@ import { applyInvitationReplies, listCalendars } from '../api/calendar';
 import { readImportFile } from '../api/fileImport';
 import { logLine } from '../api/logs';
 import { navigateNested, whenNavigationReady } from '../navigation/navigationRef';
-import { useShowHiddenCalendarTargets } from '../settings/hiddenTargets';
-import { useCalendarVisibility } from './calendarVisibility';
+import { useHiddenCalendars } from './visibility';
 import { importTarget, incomingFileOfUrl, readAndPresent } from './fileImportFlow';
 import { newImportToken } from './importProgress';
 import { formatLongDateTime } from '../intl/dateFormat';
 import { readLastUsedCalendar } from './lastUsedCalendar';
+import { useSettings } from './useSettings';
 
 /**
  * A calendar file shared into Aperio or opened in it from another app
@@ -33,8 +33,8 @@ import { readLastUsedCalendar } from './lastUsedCalendar';
  */
 export function IncomingFileImport() {
   const { t } = useTranslation();
-  const { hidden } = useCalendarVisibility();
-  const includeHidden = useShowHiddenCalendarTargets();
+  const hidden = useHiddenCalendars();
+  const { showHiddenCalendarTargets: includeHidden } = useSettings();
   // Read when a file arrives, as they are then: the listeners below are set
   // up once and outlive a change of language or of the hidden calendars.
   const latest = useRef({ t, hidden, includeHidden });

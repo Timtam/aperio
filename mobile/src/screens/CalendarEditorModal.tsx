@@ -13,6 +13,7 @@ import {
 import {
   type ColorLabel,
   containerDeleteKeys,
+  type DefaultReminder,
   defaultsQuestion,
   isBirthdayCalendarId,
   readErrorMessage,
@@ -31,13 +32,12 @@ import { afterModalClosed, askNative } from '../components/askNative';
 import { SoundSelect } from '../components/SoundSelect';
 import type { RootStackScreenProps } from '../navigation/types';
 import { SelectFieldButton } from '../components/SelectFieldButton';
-import { useCalendarDefaultReminders } from '../state/useCalendarDefaultReminders';
 import {
-  bindSignature,
-  signatureForCalendar,
+  useCalendarSettings,
+  useSetForCalendar,
   useSignatures,
-} from '../state/useSignatures';
-import { useSoundPref } from '../state/useSoundPref';
+  useSound,
+} from '../state/useCalendarSettings';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
 
@@ -69,23 +69,16 @@ export default function CalendarEditorModal({
   // This calendar's default reminder sound (§14.4 container level), host-local +
   // inheritable. Offered for every calendar (local + external) since the sound
   // pref applies to any container's reminders.
-  const sound = useSoundPref(`sound.calendar.${calendarId}`);
+  const sound = useSound({ of: 'calendar', id: calendarId });
   // Per-calendar default reminders (§ iOS "Default Alert Times" parity): applied
   // at notification time to events in this calendar that carry no own reminder.
   // The Host's reminder computation already reads this pref, so it genuinely
   // fires. Offered for every calendar (the iCloud display-fill is its use case).
-  const defaultReminders = useCalendarDefaultReminders(calendarId);
+  const { value: settings } = useCalendarSettings(calendarId);
+  const setForCalendar = useSetForCalendar();
   const { signatures } = useSignatures();
-  const [boundId, setBoundId] = useState('');
-  useEffect(() => {
-    let cancelled = false;
-    void signatureForCalendar(calendarId, signatures).then((sig) => {
-      if (!cancelled) setBoundId(sig?.id ?? '');
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [calendarId, signatures]);
+  // One that was deleted counts as none.
+  const boundId = signatures.find((sig) => sig.id === settings?.signature)?.id ?? '';
 
   const announce = useCallback(
     (message: string) => AccessibilityInfo.announceForAccessibility(message),
@@ -128,13 +121,14 @@ export default function CalendarEditorModal({
   // one the calendar does not keep asks first, in a native alert once the
   // picker that made it has closed (Toni, 2026-11-30). Mirrors the desktop.
   const changeDefaults = useCallback(
-    (next: typeof defaultReminders.value) => {
+    (next: DefaultReminder[]) => {
+      const save = () => setForCalendar(calendarId, { set: 'default_reminders', to: next });
       const keptAnyway =
         calendar?.read_only === true && accountKind !== ADAPTER_KIND_DEVICE_CALENDAR;
       const question = defaultsQuestion(
         {
           calendar: calendar?.name ?? '',
-          prev: defaultReminders.value,
+          prev: settings?.default_reminders ?? [],
           next,
           kept: {
             afterStart: (calendar?.reminder_capabilities?.after_start ?? false) || keptAnyway,
@@ -145,16 +139,16 @@ export default function CalendarEditorModal({
         t,
       );
       if (question === null) {
-        defaultReminders.save(next);
+        save();
         return;
       }
       afterModalClosed(() => {
         void askNative(question, t('dialogs.confirm.cancel')).then((yes) => {
-          if (yes) defaultReminders.save(next);
+          if (yes) save();
         });
       });
     },
-    [accountKind, calendar, defaultReminders, t],
+    [accountKind, calendar, calendarId, setForCalendar, settings, t],
   );
   // Synthetic birthday calendars have no backing row: rename/colour/delete
   // don't apply, so the editor reduces to just their default reminders (+ the
@@ -343,7 +337,7 @@ export default function CalendarEditorModal({
           label={t('reminders.sound.label')}
           value={sound.value}
           allowInherit
-          onChange={(next) => void sound.save(next)}
+          onChange={sound.save}
           disabled={busy}
         />
       )}
@@ -362,10 +356,7 @@ export default function CalendarEditorModal({
             { value: '', label: t('dialogs.settings.signatures.bindingNone') },
             ...signatures.map((sig) => ({ value: sig.id, label: sig.name })),
           ]}
-          onChange={(id) => {
-            setBoundId(id);
-            void bindSignature(calendarId, id || null);
-          }}
+          onChange={(id) => setForCalendar(calendarId, { set: 'signature', to: id || null })}
         />
       )}
 
@@ -375,7 +366,7 @@ export default function CalendarEditorModal({
         <CalendarReplyToField calendarId={calendarId} />
       )}
 
-      {!defaultReminders.loading && (
+      {settings != null && (
         <View style={styles.field}>
           <Text style={styles.hint} accessibilityRole="text">
             {t('dialogs.settings.calendars.hint')}
@@ -401,7 +392,7 @@ export default function CalendarEditorModal({
               (calendar?.reminder_capabilities?.before_end ?? false) ||
               (calendar?.read_only === true && accountKind !== ADAPTER_KIND_DEVICE_CALENDAR)
             }
-            value={defaultReminders.value}
+            value={settings.default_reminders}
             onChange={changeDefaults}
             placement={placementOffered}
             // "On next app start" is host-local by construction and could

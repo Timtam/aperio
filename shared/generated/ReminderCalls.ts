@@ -2,6 +2,7 @@
 import type { AppStartRung } from "./AppStartRung";
 import type { CallShape } from "./CallShape";
 import type { LiveActivityAnswer } from "./LiveActivityAnswer";
+import type { ReminderOverview } from "./ReminderOverview";
 import type { Tap } from "./Tap";
 import type { TapOpens } from "./TapOpens";
 import type { UpcomingReminder } from "./UpcomingReminder";
@@ -9,20 +10,25 @@ import type { UpcomingReminder } from "./UpcomingReminder";
 export type ReminderCalls = { 
 /**
  * The reminders within the next `horizon_minutes`, in the order they ring,
- * each once.
+ * each once. A calendar this device hides does not ring.
  */
 upcoming_reminders: CallShape<{ horizon_minutes: number, }, Array<UpcomingReminder>>, 
 /**
  * The same list and the plan of the Live Activities, from one look at the
  * accounts: two could see different states, and a reminder would ring twice
- * or not at all. `hidden_calendars` are those hidden on this device.
+ * or not at all.
  */
-live_activity_plan: CallShape<{ horizon_minutes: number, hidden_calendars: Array<string>, }, LiveActivityAnswer>, 
+live_activity_plan: CallShape<{ horizon_minutes: number, }, LiveActivityAnswer>, 
 /**
  * The reminders "at the next start of the app" that are due now, each once
  * per device. One of a hidden calendar waits until that is shown again.
  */
-app_start_reminders: CallShape<{ hidden_calendars: Array<string>, }, Array<UpcomingReminder>>, 
+app_start_reminders: CallShape<Record<symbol, never>, Array<UpcomingReminder>>, 
+/**
+ * What rings in the next three months, in its order, at most 100; `with_past`
+ * also what rang in the last seven days, before it.
+ */
+reminder_overview: CallShape<{ with_past: boolean, }, ReminderOverview>, 
 /**
  * What a tap on the notification of a reminder, or its row in the list, opens.
  * `device` is the zone of this device, for the days of a series.

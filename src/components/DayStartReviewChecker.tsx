@@ -8,6 +8,8 @@ import {
   LEFT_ALONE,
   planDayStart,
   sameTaskDay,
+  settingsOfList,
+  type CarryOverDefault,
   type SilentBatchDeps,
   silentCarryBatches,
   withWaiting,
@@ -27,8 +29,7 @@ import {
 import { useCurrentUserByList } from '../state/currentUser';
 import { useDialogState } from '../state/dialogStateContext';
 import { notify } from '../state/notify';
-import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
-import type { CarryOverDefault } from '../state/TaskCascadeProvider';
+import { useSettings, useSettingsKnown } from '../state/useSettings';
 import { useToast } from '../state/toastContext';
 import { useTasks } from '../state/useTasks';
 import { isDayStartReviewSnoozed } from './dayStartReview';
@@ -56,7 +57,7 @@ import { silentBatchDeps } from './silentTaskBatch';
  *
  * Per-list overrides: the cascade-coupling and carry-over-default
  * preferences resolve per task list via
- * `useTaskCascadeEnabled().effectiveForList(listId)`. The silent
+ * `settingsOfList`. The silent
  * auto-batch path groups slipped tasks by their list and applies
  * each list's chosen action — Work might "ask", Hobby might
  * "auto-today", and the user gets a dialog for the Work rows while
@@ -119,15 +120,8 @@ export function DayStartReviewChecker() {
     reviewWaits.current = false;
     openDayStartReview();
   }, [dialogMode.kind, openDayStartReview]);
-  const {
-    effectiveForList,
-    dayStartTrigger,
-    hydrating,
-    remindUntimedToday,
-    remindDeadlineArrived,
-    remindDeadlineCountdown,
-    deadlineCountdownDays,
-  } = useTaskCascadeEnabled();
+  const settings = useSettings();
+  const settingsKnown = useSettingsKnown();
   const { showToast } = useToast();
   const todayKey = useCurrentDayKey();
   // Persistent fire markers — hydrated from localStorage on mount so a
@@ -144,11 +138,11 @@ export function DayStartReviewChecker() {
     // — otherwise a default-`ask` from the pre-hydration state would
     // open the dialog even for users who opted into auto-today /
     // auto-backlog.
-    if (loading || hydrating) return;
+    if (loading || !settingsKnown) return;
     // The day the hook names lags the clock by up to a minute (longer after a
     // sleep): the pass waits for it, so it never runs as a day already over.
     if (todayIsoKey() !== todayKey) return;
-    const pinDue = shouldFireToday(dayStartTrigger, pinFiredRef.current, todayKey);
+    const pinDue = shouldFireToday(settings.dayStartTrigger, pinFiredRef.current, todayKey);
     // Snooze respects the user's "Später erinnern" choice. Do NOT
     // mark fired — when the snooze expires, the next tick should
     // run the gate properly.
@@ -157,7 +151,7 @@ export function DayStartReviewChecker() {
     // user gets the reminders when the gate re-runs after the snooze,
     // not a separate nag. Intentional.
     const reviewDue =
-      shouldFireToday(dayStartTrigger, firedRef.current, todayKey) &&
+      shouldFireToday(settings.dayStartTrigger, firedRef.current, todayKey) &&
       !isDayStartReviewSnoozed();
     if (!pinDue && !reviewDue) return;
     // Don't pile a second day-start dialog (or silent batch) on top
@@ -219,13 +213,8 @@ export function DayStartReviewChecker() {
         const plan = planDayStart(
           planned,
           {
-            reminders: {
-              remindUntimedToday,
-              remindDeadlineArrived,
-              remindDeadlineCountdown,
-              deadlineCountdownDays,
-            },
-            listSettings: effectiveForList,
+            reminders: settings,
+            listSettings: (listId) => settingsOfList(settings, listId),
             meFor,
           },
           passDay,
@@ -349,15 +338,10 @@ export function DayStartReviewChecker() {
     })();
   }, [
     loading,
-    hydrating,
+    settingsKnown,
     tasks,
     currentUserByList,
-    effectiveForList,
-    dayStartTrigger,
-    remindUntimedToday,
-    remindDeadlineArrived,
-    remindDeadlineCountdown,
-    deadlineCountdownDays,
+    settings,
     todayKey,
     dialogMode.kind,
     openDayStartReview,

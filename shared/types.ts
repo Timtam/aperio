@@ -54,31 +54,16 @@ export type { WriteError } from './generated/WriteError';
 export type { WriteLeftover } from './generated/WriteLeftover';
 export type { WriteRefusal } from './generated/WriteRefusal';
 
-// The pending changes (DESIGN-write-operations.md §9.4.7). The words for them
-// are in `shared/pendingChanges.ts`.
+// The pending changes (DESIGN-write-operations.md §9.4.7): see `pendingChanges.ts`.
 export type { Answered } from './generated/Answered';
-export type { OperationKind } from './generated/OperationKind';
-export type { OperationState } from './generated/OperationState';
 export type { SavedBy } from './generated/SavedBy';
-export type { PendingAccount } from './generated/PendingAccount';
-export type { PendingChange } from './generated/PendingChange';
-export type { PendingChanges } from './generated/PendingChanges';
-export type { PendingEdit } from './generated/PendingEdit';
 export type { PendingMark } from './generated/PendingMark';
-export type { PendingLeft } from './generated/PendingLeft';
-export type { PendingNews } from './generated/PendingNews';
-export type { PendingWhat } from './generated/PendingWhat';
-export type { TaskField } from './generated/TaskField';
-export type { BookedMeeting } from './generated/BookedMeeting';
-export type { MeetingField } from './generated/MeetingField';
 
 // Contacts
 export type { Contact } from './generated/Contact';
 export type { ContactAddress } from './generated/ContactAddress';
-export type { ContactField } from './generated/ContactField';
 export type { ContactLoss } from './generated/ContactLoss';
 export type { ContactPart } from './generated/ContactPart';
-export type { EventPart } from './generated/EventPart';
 export type { GroupMember } from './generated/GroupMember';
 export type { WireContactValue } from './generated/WireContactValue';
 
@@ -103,9 +88,9 @@ export type { RecurrenceAnchor } from './generated/RecurrenceAnchor';
 export type { RecurrencePlacement } from './generated/RecurrencePlacement';
 export type { MonthDay } from './generated/MonthDay';
 export type { Weekday } from './generated/Weekday';
+export type { ReplyAddress } from './generated/ReplyAddress';
 
 // Grouping
-export type { SuggestionDecline } from './generated/SuggestionDecline';
 // The task view's grouping, `cal_core::task_grouping` — what it is asked
 // with and what it answers. The shell in `shared/taskGrouping.ts`
 // speaks these; nothing else builds them by hand.
@@ -156,17 +141,11 @@ export type { DayStartMoved } from './generated/DayStartMoved';
 export type { DayStartReminderGroups } from './generated/DayStartReminderGroups';
 export type { CarryOverDefault } from './generated/CarryOverDefault';
 export type { DayStartListSettings } from './generated/DayStartListSettings';
-// The task settings, `cal_core::task_settings`. The shell in
-// `shared/taskSettings.ts` speaks these.
-export type { DayWindowEdge } from './generated/DayWindowEdge';
-export type { DayWindowEdited } from './generated/DayWindowEdited';
-export type { DayWindowWrite } from './generated/DayWindowWrite';
-export type { TaskListEffective } from './generated/TaskListEffective';
-export type { TaskListGlobals } from './generated/TaskListGlobals';
+// What you set, `cal_core::settings`: read and changed through `shared/settings.ts`.
+export type { CheckoffMode } from './generated/CheckoffMode';
+export type { DayViewMode } from './generated/DayViewMode';
+export type { LanguageChoice } from './generated/LanguageChoice';
 export type { TaskListOverride } from './generated/TaskListOverride';
-export type { TaskListOverrideEntry } from './generated/TaskListOverrideEntry';
-export type { TaskSettingsRead } from './generated/TaskSettingsRead';
-export type { TaskSettingsStored } from './generated/TaskSettingsStored';
 export type { SeriesShift } from './generated/SeriesShift';
 export type { SeriesShiftQuestion } from './generated/SeriesShiftQuestion';
 export type { ShiftRefusal } from './generated/ShiftRefusal';
@@ -325,4 +304,5 @@ export type { SyncTrigger } from './generated/SyncTrigger';
 export type { EventOpening } from './generated/EventOpening';
 export type { Tap } from './generated/Tap';
 export type { TapOpens } from './generated/TapOpens';
+export type { ReminderOverview } from './generated/ReminderOverview';
 export type { UpcomingReminder } from './generated/UpcomingReminder';

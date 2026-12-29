@@ -10,29 +10,20 @@ import {
   View,
 } from 'react-native';
 
-import { readErrorMessage, say, tapOpens } from '@aperio/shared';
+import { readErrorMessage, say, tapOpens, type ReminderOverview } from '@aperio/shared';
 
-import { upcomingReminders, UpcomingReminder } from '../api/reminders';
+import { reminderOverview, type UpcomingReminder } from '../api/reminders';
 import { openingParams } from '../reminders/openingParams';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { SaidText } from '../components/SaidText';
 import { showSaid } from '../a11y/said';
 
-// Overview of upcoming reminder triggers — the mobile twin of the desktop
-// "Reminders overview" dialog. Lists the same triggers the on-device scheduler
-// turns into OS notifications (one source of truth via the Host's
-// host_core::reminders enumeration), so a screen-reader user can review what's
-// coming up at a glance. Each row opens the underlying task/event editor.
-// Reachable from Settings.
+// What rings in the coming months, from the settings. The system is handed only
+// the next days of it (reminders/scheduler.ts). A row opens the appointment or
+// the task it is for.
 
-/** The overview is a planning view of upcoming reminders — match the DESKTOP
- *  overview's 90-day forward horizon (src-tauri reminders OVERVIEW_FUTURE_DAYS),
- *  NOT the on-device scheduler's deliberately narrow 7-day window (that bound
- *  exists only to stay under iOS's ~64 pending-notification limit; see
- *  reminders/scheduler.ts). Kept at 90 days = the Host's EXTERNAL_FUTURE_DAYS so
- *  the external reminder scan still covers the whole window. */
-const HORIZON_MINUTES = 90 * 24 * 60;
+const NOTHING: ReminderOverview = { reminders: [], more: false };
 
 export default function RemindersScreen({
   navigation,
@@ -40,7 +31,7 @@ export default function RemindersScreen({
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
 
-  const [reminders, setReminders] = useState<UpcomingReminder[]>([]);
+  const [{ reminders, more }, setListed] = useState<ReminderOverview>(NOTHING);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,7 +39,7 @@ export default function RemindersScreen({
     setLoading(true);
     setError(null);
     try {
-      setReminders(await upcomingReminders(HORIZON_MINUTES));
+      setListed(await reminderOverview());
     } catch (err) {
       const message = readErrorMessage(err, t);
       // Heard on both platforms, a busy provider included (decision 272).
@@ -110,7 +101,9 @@ export default function RemindersScreen({
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <SaidText style={styles.count}>
-        {t('dialogs.reminders.count', { count: reminders.length })}
+        {t(more ? 'dialogs.reminders.countAndMore' : 'dialogs.reminders.count', {
+          count: reminders.length,
+        })}
       </SaidText>
 
       {error != null && (

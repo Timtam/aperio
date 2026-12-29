@@ -18,7 +18,9 @@
  *
  * Typed structurally, so the desktop and the mobile shapes both fit.
  */
-export type InvitationWay = 'provider' | 'file';
+import type { InvitationWay } from './generated/InvitationWay';
+
+export type { InvitationWay };
 
 /** The calendar capabilities these rules read (`host_core::wire::CalendarRow`). */
 export interface WayCalendar {
@@ -74,17 +76,6 @@ export function occurrenceWays(
 export function settledInvitationWay(original: WayEvent | null): InvitationWay | null {
   if ((original?.attendees?.length ?? 0) === 0) return null;
   return original?.invites_by_file === true ? 'file' : 'provider';
-}
-
-/** The synced preference that remembers the way last chosen in a calendar
- *  (E6). The `calendar.` prefix puts it on the sync whitelist. */
-export function invitationWayPrefKey(calendarId: string): string {
-  return `calendar.${calendarId}.invitationWay`;
-}
-
-/** A stored preference value, or `null` for anything else. */
-export function parseInvitationWay(raw: string | null | undefined): InvitationWay | null {
-  return raw === 'provider' || raw === 'file' ? raw : null;
 }
 
 /**

@@ -13,7 +13,7 @@ import {
 } from '@aperio/shared';
 import { useDateFormat } from '../intl/dateFormat';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
-import { useViewState } from '../state/viewStateContext';
+import { useSettings } from '../state/useSettings';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { Modal } from './Modal';
 
@@ -57,7 +57,7 @@ export function PlanTaskDialog({
 }: PlanTaskDialogProps) {
   const { t } = useTranslation();
   const fmt = useDateFormat();
-  const { weekStartsOn } = useViewState();
+  const { weekStartsOn } = useSettings();
   const announce = useAnnouncer();
   const titleId = useId();
   const hintId = useId();

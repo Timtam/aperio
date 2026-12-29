@@ -13,7 +13,7 @@ import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { SFSymbol } from 'sf-symbols-typescript';
 
-import { pendingNeedsYou, settingsBadge } from '@aperio/shared';
+import { followSettings, settingsBadge, settingsSettled } from '@aperio/shared';
 
 import calendarIcon from '../assets/tabs/calendar.png';
 import contactsIcon from '../assets/tabs/contacts.png';
@@ -39,9 +39,6 @@ import { armStartupGate } from './state/startupGate';
 import { SyncStatusContext } from './state/syncStatusContext';
 import { ThemeProvider, useTheme, navigationThemeFor } from './theme';
 import { loadThemeModePref } from './theme/themeMode';
-import { readStartOnToday } from './settings/startOnToday';
-import { readWeekNumbers } from './settings/weekNumbers';
-import { readWeekStart } from './settings/weekStart';
 import { navigationRef } from './navigation/navigationRef';
 import { IncomingFileImport } from './state/IncomingFileImport';
 import { InvitationSendOfferHost } from './state/InvitationSendOfferHost';
@@ -55,7 +52,7 @@ import { usePendingInBackground } from './state/pendingNotice';
 import { showRequestNotices } from './state/requestNotice';
 import { usePendingNews } from './state/usePendingNews';
 import { startRefreshErrorsWatcher } from './state/useRefreshErrors';
-import { useStoredLanguage } from './settings/language';
+import { useChosenLanguage } from './settings/language';
 import { useSyncStatus } from './state/useSyncStatus';
 import AccountsScreen from './screens/AccountsScreen';
 import ContactEditorModal from './screens/ContactEditorModal';
@@ -642,8 +639,9 @@ function WidgetSnapshot() {
 function AppContent() {
   const { t } = useTranslation();
   const theme = useTheme();
-  // Apply the stored language override (if any) over the device-locale default.
-  useStoredLanguage();
+  // What you set: read now, and again whenever another device changed something.
+  useEffect(followSettings, []);
+  useChosenLanguage();
   // JS-driven sync: full round on launch + every foreground-resume, a push on
   // background, and a debounced push after each mutation (wired in the api
   // clients). The mobile stand-in for the desktop SyncScheduler.
@@ -673,7 +671,7 @@ function AppContent() {
   useEffect(() => void showRequestNotices(), []);
   // Sends them on as the app is left, and says what is left then.
   usePendingInBackground();
-  const pending = usePendingValue(pendingNeedsYou);
+  const pending = usePendingValue((list) => list?.needs_you ?? 0);
   // App-wide sync status: a Settings-tab badge for sighted users + spoken
   // announcements of attention-class transitions (conflict / failure /
   // schema-too-old) for screen-reader users. The data is already bridged.
@@ -701,22 +699,21 @@ function AppContent() {
     // Load the device-local theme choice alongside the nav state: both gate
     // `navReady`, so a pinned theme is resolved BEFORE the first visible
     // frame (the splash screen covers the wait) instead of racing it and
-    // flashing the system palette on cold start. The synced start-on-today
-    // pref joins them so, when on, the restored views open on today, and the
-    // two week prefs so the calendar screens start on the stored week start
-    // and week numbers instead of correcting their heading after opening.
+    // flashing the system palette on cold start. So are the settings: the
+    // restored views may have to open on today, and the calendar screens start
+    // on the week as it is set instead of correcting their heading after opening.
     const navRestore = Promise.all([
       AsyncStorage.getItem(NAV_STATE_KEY),
-      readStartOnToday(),
+      settingsSettled(),
     ])
-      .then(([saved, startToday]) => {
+      .then(([saved, { startOnToday }]) => {
         if (cancelled || saved == null) return;
         try {
           let parsed = JSON.parse(saved) as PartialState<NavigationState>;
           // Start-on-today: keep WHICH view/tab was open, but reset its date to
           // today by rewriting every restored route's `anchor` param (screens
           // seed their day from it). Off (default) restores the last day as-is.
-          if (startToday) parsed = seedAnchorsToToday(parsed);
+          if (startOnToday) parsed = seedAnchorsToToday(parsed);
           setInitialNavState(parsed);
           // onStateChange does NOT fire for a restored initialState, so compute
           // the tab-bar visibility from it here — otherwise relaunching the app
@@ -731,8 +728,7 @@ function AppContent() {
     Promise.allSettled([
       navRestore,
       loadThemeModePref(),
-      readWeekStart(),
-      readWeekNumbers(),
+      settingsSettled(),
     ]).then(() => {
       if (!cancelled) setNavReady(true);
     });

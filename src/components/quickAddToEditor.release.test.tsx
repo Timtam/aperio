@@ -1,7 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+import type { DefaultReminder } from '@aperio/shared';
+
 import type { Calendar, CalendarEvent } from '../api/types';
+import { stored } from '../testing/settingsHost';
 
 // Imported up front, not inside a test: the first test would otherwise pay
 // for loading the whole dialog (1-3 s alone, many times that while the
@@ -22,30 +25,12 @@ import { DialogHost } from './DialogHost';
  * while the form still looks pristine, the reset puts the default calendar
  * back and nothing ever runs the prefill again.
  *
- * So this file mocks NOTHING that carries the calendar: the real
- * `useCalendarDefaultReminders` (an async pref read per calendar) and the real
- * dialog stack are in play, and only the wire is faked.
+ * So this file mocks NOTHING that carries the calendar: what is set for each (an
+ * answer that comes a beat late) and the real dialog stack are in play, and only the
+ * wire is faked.
  */
 
-/** The calendar's default reminders, answered a beat late like a real read. */
-const invokeMock = vi.hoisted(() =>
-  vi.fn((command: string, args?: Record<string, unknown>) => {
-    if (command === 'get_user_pref') {
-      const key = String(args?.key ?? '');
-      // Both calendars carry an ATTACHED default, which is what makes the
-      // editor's create-time offer fire and re-derive its baseline.
-      if (key.endsWith('.defaultReminders')) {
-        return Promise.resolve(
-          JSON.stringify([
-            { kind: { minutes_before: 15 }, sound: null, attach: true },
-          ]),
-        );
-      }
-      return Promise.resolve(null);
-    }
-    return Promise.resolve([]);
-  }),
-);
+const invokeMock = vi.hoisted(() => vi.fn(() => Promise.resolve([])));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
   listen: () => Promise.resolve(() => {}),
@@ -79,7 +64,6 @@ const STORE = {
 };
 const VIEW_STATE = {
   anchor: new Date('2026-06-20T08:00:00'),
-  showHiddenCalendarTargets: false,
 };
 
 vi.mock('../state/calendarStoreContext', () => ({
@@ -94,6 +78,16 @@ vi.mock('../state/useTitleSuggestions', async () => {
   return { ...actual, useTitleSuggestions: () => [SOURCE] };
 });
 
+// Both calendars carry an ATTACHED default, which is what makes the editor's
+// create-time offer fire and re-derive its baseline.
+beforeEach(() => {
+  const before: DefaultReminder = {
+    kind: { type: 'relative', minutes_before: 15 },
+    sound: null,
+    attach: true,
+  };
+  for (const { id } of CALENDARS) stored.calendars[id] = { default_reminders: [before] };
+});
 afterEach(() => {
   document.body.innerHTML = '';
 });

@@ -194,10 +194,10 @@ fn a_section_takes_a_colour() {
             "section_id": section, "list_id": list, "color_label_id": label
         });
         host.ask("set_section_color", binding).unwrap();
-        let sections = host
-            .ask("get_sections", json!({ "list_id": list }))
-            .unwrap();
-        assert_eq!(row(&sections, &section)["color_label"], label);
+        let listed = json!({ "list_id": list, "language": "de" });
+        let listed = host.ask("list_sections", listed).unwrap();
+        assert_eq!(listed["unread"], Value::Null);
+        assert_eq!(row(&listed["sections"], &section)["color_label"], label);
     }
 }
 

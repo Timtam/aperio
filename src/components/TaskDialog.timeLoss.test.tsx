@@ -1,11 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 
 import type { Task, TaskList } from '../api/types';
 import { TaskDialog } from './TaskDialog';
 import { editAsked, editSaved } from '../testing/taskEdit';
+import { storedSettings } from '../testing/settings';
 
 /**
  * A task with a time saved into a list that keeps whole days only: the time
@@ -47,17 +48,9 @@ const STORE = {
   taskLists: [TIMED, DAYS] as TaskList[],
   selectedTaskListIds: new Set(['L1', 'L2']),
   colorLabels: [],
-  sectionsByList: {},
-  sectionsWritten: {},
-  sectionsReadFailure: {},
-  loadSections: () => Promise.resolve(),
-  needSections: () => {},
 };
-const VIEW_STATE = { showHiddenTaskListTargets: false, timeStepMinutes: 15 };
-const CASCADE = { enabled: false, autoDate: false, autoSelfAssign: false, priorityScale: 'three' };
 
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
-vi.mock('../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));
 vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({ invalidateData: () => {} }),
 }));
@@ -68,7 +61,6 @@ vi.mock('../state/useTaskStatusToggle', () => ({
   useTaskStatusActions: () => ({ toggle: () => {}, set: () => {} }),
 }));
 vi.mock('../state/useTaskPriority', () => ({ useTaskPriorityAction: () => () => {} }));
-vi.mock('../state/taskCascadeContext', () => ({ useTaskCascadeEnabled: () => CASCADE }));
 vi.mock('./lastUsedTaskList', () => ({
   readLastUsedTaskList: () => null,
   writeLastUsedTaskList: () => {},
@@ -119,6 +111,8 @@ async function openInDaysList(task: Task = TASK) {
   const question = await screen.findByRole('dialog', { name: 'Ohne Uhrzeit speichern?' });
   return { picker, question };
 }
+
+beforeEach(() => storedSettings({ cascadeEnabled: false, autoDate: false, autoSelfAssign: false }));
 
 afterEach(() => {
   document.body.innerHTML = '';

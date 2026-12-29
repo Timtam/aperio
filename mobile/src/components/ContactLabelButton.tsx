@@ -6,7 +6,7 @@ import {
   channelLabelText,
   CONTACT_LABELS,
   knownLabel,
-  type KnownContactLabel,
+  type ContactLabel,
 } from '@aperio/shared';
 
 import { useThemedStyles, type ThemeColors } from '../theme';
@@ -58,7 +58,7 @@ export function ContactLabelButton({
 
   const options = [
     { value: NONE, label: t('dialogs.contact.channelLabelNone') },
-    ...CONTACT_LABELS.map((l: KnownContactLabel) => ({
+    ...CONTACT_LABELS.map((l: ContactLabel) => ({
       value: l as string,
       label: t(`dialogs.contact.channelLabel.${l}`),
     })),

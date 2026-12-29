@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render } from '@testing-library/react';
 
 import { refusedBesideMayStand } from '@aperio/shared';
 
 import i18n from '../i18n';
+import { storedSettings } from '../testing/settings';
 
 /**
  * The review a silent carry-over batch opens once it is done: not on top of a
@@ -152,23 +153,15 @@ vi.mock('../hooks/useCurrentDayKey', () => ({
   useCurrentDayKey: () => '2026-10-18',
   writeFiredDayKey: () => {},
 }));
-vi.mock('../state/taskCascadeContext', () => ({
-  useTaskCascadeEnabled: () => ({
-    effectiveForList: () => ({}),
-    dayStartTrigger: 'immediate',
-    hydrating: false,
-    remindUntimedToday: false,
-    remindDeadlineArrived: false,
-    remindDeadlineCountdown: false,
-    deadlineCountdownDays: 3,
-  }),
-}));
+
 
 import { DayStartReviewChecker } from './DayStartReviewChecker';
 import { Facts, coreError, rejected, rejectionOf } from '../testing/coreErrors';
 
 // A failed batch goes to the log only (`console.warn`), as before.
 const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+beforeEach(() => storedSettings({ dayStartTrigger: 'immediate' }));
 
 afterEach(() => {
   warn.mockClear();

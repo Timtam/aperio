@@ -17,7 +17,7 @@ import type {
   TaskList,
 } from './types';
 
-type LabelsById = ReadonlyMap<string, ColorLabel>;
+export type LabelsById = ReadonlyMap<string, ColorLabel>;
 
 /** A calendar, a task list or an address book. */
 interface ColoredContainer {

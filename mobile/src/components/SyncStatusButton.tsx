@@ -2,10 +2,9 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, Pressable, StyleSheet, Text } from 'react-native';
 
-import { pendingStatus, withPending } from '@aperio/shared';
+import { say, withPending } from '@aperio/shared';
 
 import { refreshExternalCache, syncNow } from '../api/sync';
-import { formatMoment } from '../intl/dateFormat';
 import {
   getCacheRefreshProgress,
   subscribeCacheRefreshProgress,
@@ -45,9 +44,7 @@ export function SyncStatusButton() {
   useEffect(() => subscribeRefreshErrors(setRefreshErrs), []);
   // What has not reached its provider yet, and when it goes next (E4). The list
   // itself is in the settings.
-  const pending = usePendingValue((list) =>
-    pendingStatus(list, { t, moment: (ms) => formatMoment(new Date(ms), i18n.language) }),
-  );
+  const pending = usePendingValue((list) => say(list?.status ?? [], t, i18n.language));
   if (info == null) return null;
 
   const attention =

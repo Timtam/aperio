@@ -20,10 +20,9 @@ import { notify } from './notify';
  *
  * Tracks two strands of state:
  *
- *   - [`SyncStatus`] — configured / in_flight / last_synced_at /
- *     interval_minutes. Polled once on mount, then refreshed
- *     reactively from the `sync_status` the host tells before + after
- *     every round.
+ *   - [`SyncStatus`] — configured / in_flight / last_synced_at.
+ *     Polled once on mount, then refreshed reactively from the
+ *     `sync_status` the host tells before + after every round.
  *   - Unresolved-conflict count — drives the status-bar badge and
  *     the "Konflikte" entry in Settings. Refreshed on
  *     `sync_conflicts`, which the host tells when a new conflict lands

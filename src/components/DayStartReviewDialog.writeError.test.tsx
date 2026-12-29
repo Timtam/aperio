@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Task } from '../api/types';
 import { Facts, coreError } from '../testing/coreErrors';
+import { storedSettings } from '../testing/settings';
 
 /**
  * The day-start review's buttons say a write that failed (decision 273): it
@@ -85,15 +86,6 @@ vi.mock('../state/dialogStateContext', () => ({
     dataVersion: TASKS.version,
   }),
 }));
-const CASCADE = {
-  effectiveForList: () => ({ cascade: false, autoDate: false }),
-  priorityScale: 'three',
-  remindUntimedToday: false,
-  remindDeadlineArrived: false,
-  remindDeadlineCountdown: false,
-  deadlineCountdownDays: 3,
-};
-vi.mock('../state/taskCascadeContext', () => ({ useTaskCascadeEnabled: () => CASCADE }));
 interface Say {
   done: (sentence: string) => void;
   failed: (sentence: string) => void;
@@ -106,6 +98,16 @@ const NOBODY = {};
 vi.mock('../state/currentUser', () => ({ useCurrentUserByList: () => NOBODY }));
 
 const BUSY = coreError(Facts.busy());
+
+/** Each task by itself, and no reminders. */
+const ALONE = {
+  cascadeEnabled: false,
+  autoDate: false,
+  remindUntimedToday: false,
+  remindDeadlineArrived: false,
+  remindDeadlineCountdown: false,
+};
+beforeEach(() => storedSettings(ALONE));
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -305,7 +307,7 @@ describe('DayStartReviewDialog → a write that failed', () => {
   it('keeps a batch failure on screen when every row it showed landed', async () => {
     // "All to today" with cascade: the row moved, its hidden subtask was
     // turned away busy.
-    CASCADE.effectiveForList = () => ({ cascade: true, autoDate: false });
+    await storedSettings({ ...ALONE, cascadeEnabled: true });
     invokeMock.mockImplementation((_cmd: string, args: { task: Task }) =>
       args.task.id === 'p1' ? Promise.resolve(args.task) : Promise.reject(BUSY),
     );
@@ -316,7 +318,6 @@ describe('DayStartReviewDialog → a write that failed', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Alle auf heute' }));
     expect(await screen.findByText(`${PARTLY} Alle Einträge bearbeitet.`)).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
-    CASCADE.effectiveForList = () => ({ cascade: false, autoDate: false });
   });
 
   it('keeps a failure on screen when only its re-read took the last row away', async () => {

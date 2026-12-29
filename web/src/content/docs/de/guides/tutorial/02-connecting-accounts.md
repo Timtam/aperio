@@ -72,7 +72,9 @@ eigene [Synchronisation](/de/guides/tutorial/09-synchronization/) abgeglichen):
 Du kannst beliebig viele Konten gleichzeitig verbinden – auch mehrere vom
 selben Anbieter (z. B. zwei Google-Konten). Jede Quelle erscheint in der
 Seitenleiste mit eigenem Namen und eigener Farbe und lässt sich einzeln
-ein- und ausblenden.
+ein- und ausblenden. Das gilt nur für dieses Gerät, und an die Termine eines
+ausgeblendeten Kalenders erinnert es dich nicht. Aufgaben erinnern auch aus
+einer ausgeblendeten Liste.
 
 ### Ein Konto bearbeiten
 

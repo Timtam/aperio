@@ -17,14 +17,12 @@ host_calls! { OverviewCalls, host;
     /// The appointments and tasks of the next `days` days, soonest first and at most
     /// `limit`. Without the calendars hidden on this device; a task list is never hidden.
     Lookup upcoming_items(
-        hidden_calendars: Vec<String>,
         days: u32,
         limit: usize,
         device: Option<String>,
         language: String,
     ) -> Upcoming =
         host.upcoming_items(
-            &hidden_calendars,
             Duration::days(days.into()),
             limit,
             device.as_deref(),
@@ -39,7 +37,6 @@ host_calls! { OverviewCalls, host;
 impl Host {
     async fn upcoming_items(
         &self,
-        hidden: &[String],
         reach: Duration,
         limit: usize,
         device: Option<&str>,
@@ -49,6 +46,7 @@ impl Host {
         let now = Utc::now().trunc_subsecs(0);
         let until = now + reach;
         let mut calendars = self.calendars().await?;
+        let hidden = self.visibility()?.hidden_calendars();
         calendars.retain(|calendar| !hidden.contains(&calendar.id));
         let ids: Vec<_> = calendars.iter().map(|it| it.id.clone()).collect();
         let shown = self.still_to_come(&ids, now, until, device).await;
@@ -116,7 +114,7 @@ impl Host {
             );
             Vec::new()
         });
-        view.with_groups(groups)
+        view.with_groups(groups, None)
     }
 
     /// The tasks of every list, and who you are there. A list that cannot be read is left

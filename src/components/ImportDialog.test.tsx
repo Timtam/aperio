@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { Calendar, FileImport, ImportedEvent } from '../api/types';
 import i18n from '../i18n';
 import { Facts, coreError } from '../testing/coreErrors';
+import { storedSettings } from '../testing/settings';
 
 const t = (key: string, values?: Record<string, unknown>) => i18n.t(key, values);
 
@@ -74,12 +75,10 @@ const STORE = {
   calendars: CALENDARS,
   selectedCalendarIds: new Set(['cal-home', 'cal-work']) as ReadonlySet<string>,
 };
-const VIEW_STATE = { showHiddenCalendarTargets: false };
 const openEventDialog = vi.fn();
 const invalidateData = vi.fn();
 const announce = vi.fn();
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
-vi.mock('../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));
 vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({ openEventDialog, invalidateData }),
 }));
@@ -92,6 +91,7 @@ vi.mock('../state/currentUserEmail', () => ({
       : Promise.resolve(ownAddress.current[calendarId] ?? null),
 }));
 
+beforeEach(() => storedSettings());
 afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
@@ -466,6 +466,7 @@ describe('ImportDialog → several appointments', () => {
   });
 
   it('says there is no calendar to write to, and writes nothing', async () => {
+    await storedSettings({ showHiddenCalendarTargets: false });
     STORE.selectedCalendarIds = new Set();
     await open({ read: READ });
     expect(screen.queryByText(/„“/)).toBeNull();

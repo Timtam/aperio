@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Calendar, CalendarEvent } from '../../api/types';
-import type { WeekStart } from '../../state/viewMath';
+import { storedSettings } from '../../testing/settings';
 
 /**
  * What a day change says in the day view (calendar-week TODO, step 3). NVDA in
@@ -17,14 +17,10 @@ const h = vi.hoisted(() => {
   type State = {
     anchor: Date;
     pageTurn: number;
-    weekStartsOn: WeekStart;
-    weekNumbers: boolean;
   };
   let state: State = {
     anchor: new Date(2026, 10, 3),
     pageTurn: 0,
-    weekStartsOn: 1,
-    weekNumbers: true,
   };
   const listeners = new Set<() => void>();
   const set = (patch: Partial<State>) => {
@@ -55,10 +51,6 @@ const h = vi.hoisted(() => {
   const store = {
     calendars: [],
     colorLabels: [],
-    sectionColorById: new Map(),
-    sectionsByList: {},
-    loadSections: () => {},
-    needSections: () => {},
     taskLists: [],
     selectedCalendarIds: new Set<string>(),
   };
@@ -105,15 +97,7 @@ vi.mock('../../state/useCalendarView', async () => {
   return { useCalendarView: () => showing(h.events.current) };
 });
 vi.mock('../../state/useTasks', () => ({ useTasks: () => h.tasks }));
-vi.mock('../../state/taskCascadeContext', () => ({
-  useTaskCascadeEnabled: () => ({
-    visualEffortSizing: false,
-    dayViewMode: 'list',
-    dayStartMin: 0,
-    dayEndMin: 1440,
-    priorityScale: 'three',
-  }),
-}));
+
 vi.mock('../../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));
 vi.mock('../../state/useTaskListShowCompleted', () => ({
   useTaskListShowCompleted: () => ({ shouldShow: () => false }),
@@ -166,12 +150,13 @@ const MEETINGS = [
   meeting('mon', 'Wochenstart', 9),
 ];
 
+const LISTED = { dayViewMode: 'list', dayStartMin: 0, dayEndMin: 1440 } as const;
+beforeEach(() => storedSettings(LISTED));
+
 beforeEach(() => {
   h.viewState.set({
     anchor: new Date(2026, 10, 3),
     pageTurn: 0,
-    weekStartsOn: 1,
-    weekNumbers: true,
   });
   h.events.current = {
     events: MEETINGS,
@@ -313,7 +298,8 @@ describe('a day change in the day view', () => {
   });
 
   it('says no week with weeks switched off', async () => {
-    h.viewState.set({ anchor: new Date(2026, 10, 8), weekNumbers: false });
+    h.viewState.set({ anchor: new Date(2026, 10, 8) });
+    await storedSettings({ ...LISTED, weekNumbers: false });
     await renderDay();
     await pageInList('forward');
     expect(activeName()).toMatch(/^Montag, 9\. November 2026, Termin: Wochenstart/);

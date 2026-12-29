@@ -9,6 +9,8 @@ use host_core::contact_sync::{ContactSyncObserver, ContactsSyncedPayload};
 use serde::Serialize;
 use sync_engine::{SyncRoundReport, SyncStatus};
 
+use crate::reminder_clock::ReminderClock;
+
 /// Something is another now. `of` says what, where the kind alone does not.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
@@ -56,23 +58,35 @@ pub trait HostObserver: Send + Sync {
     fn told(&self, event: HostEvent);
 }
 
-/// The one observer, for the parts of `host-core` that know their own.
+/// Tells the frontend, and the clock of the reminders what changed at a provider. The parts
+/// of `host-core` know it as their own observers.
 #[derive(Clone)]
-pub(crate) struct Teller(pub Arc<dyn HostObserver>);
+pub(crate) struct Teller {
+    pub observer: Arc<dyn HostObserver>,
+    pub clock: Arc<ReminderClock>,
+}
 
 impl Teller {
     pub fn tell(&self, event: HostEvent) {
-        self.0.told(event);
+        if let HostEvent::CacheUpdated(changed) = &event {
+            self.clock
+                .container_updated(&changed.scope, &changed.container_id);
+        }
+        self.observer.told(event);
     }
 
-    /// Calendars, lists and address books came or went. About no account in
-    /// particular, so the ids stay empty.
+    /// Calendars, lists and address books came or went.
     pub fn listings_changed(&self) {
-        for scope in [
+        self.all_updated(&[
             SyncScope::Calendars,
             SyncScope::TaskLists,
             SyncScope::ContactLists,
-        ] {
+        ]);
+    }
+
+    /// About no account and no container in particular, so the ids stay empty.
+    pub fn all_updated(&self, scopes: &[SyncScope]) {
+        for scope in scopes {
             self.tell(HostEvent::CacheUpdated(CacheUpdatedPayload {
                 scope: scope.as_str().to_string(),
                 account_id: String::new(),

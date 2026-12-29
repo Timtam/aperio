@@ -60,7 +60,6 @@ const STORE = {
 };
 const VIEW_STATE = {
   anchor: new Date('2026-06-20T08:00:00'),
-  showHiddenCalendarTargets: false,
 };
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 vi.mock('../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));

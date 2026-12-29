@@ -1,10 +1,11 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { act, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 
 import type { Task, TaskList } from '../api/types';
+import { storedSettings } from '../testing/settings';
 
 /**
  * The task twin of `EventDialog.prefillSyncRender.test.tsx`: a store the
@@ -63,20 +64,12 @@ store.set({
   taskLists: [INBOX, WORK, SHARED],
   selectedTaskListIds: new Set(['list-inbox', 'list-work', 'list-shared']),
   colorLabels: [],
-  sectionsByList: {},
-  sectionsWritten: {},
-  sectionsReadFailure: {},
-  loadSections: () => Promise.resolve(),
-  needSections: () => {},
 });
-const VIEW_STATE = { showHiddenTaskListTargets: false, timeStepMinutes: 15 };
-const CASCADE = { enabled: false, autoDate: false, autoSelfAssign: false, priorityScale: 'three' };
 const announce = vi.hoisted(() => vi.fn());
 
 vi.mock('../state/calendarStoreContext', () => ({
   useCalendarStore: () => useSyncExternalStore(store.subscribe, store.get),
 }));
-vi.mock('../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));
 const DIALOGS = vi.hoisted(() => ({ invalidateData: () => {} }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => DIALOGS }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => announce }));
@@ -85,7 +78,6 @@ vi.mock('../state/useTasks', () => ({ useTasks: () => TASKS }));
 const ACTIONS = vi.hoisted(() => ({ toggle: () => {}, set: () => {}, priority: () => {} }));
 vi.mock('../state/useTaskStatusToggle', () => ({ useTaskStatusActions: () => ACTIONS }));
 vi.mock('../state/useTaskPriority', () => ({ useTaskPriorityAction: () => ACTIONS.priority }));
-vi.mock('../state/taskCascadeContext', () => ({ useTaskCascadeEnabled: () => CASCADE }));
 vi.mock('./lastUsedTaskList', () => ({
   readLastUsedTaskList: () => null,
   writeLastUsedTaskList: () => {},
@@ -109,6 +101,8 @@ function StorePushesAfterTheEditor() {
   }, []);
   return null;
 }
+
+beforeEach(() => storedSettings({ cascadeEnabled: false, autoDate: false, autoSelfAssign: false }));
 
 describe('TaskDialog prefill → list, a store pushing before the prefill renders', () => {
   it("keeps the offer's list", async () => {

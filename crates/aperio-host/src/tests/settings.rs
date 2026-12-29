@@ -1,16 +1,148 @@
 use super::*;
 
+fn set(host: &Opened, set: &str, to: Value) -> Value {
+    host.ask("set_setting", json!({ "change": { "set": set, "to": to } }))
+        .unwrap()
+}
+
 #[test]
-fn a_setting_is_kept_until_it_is_deleted() {
+fn a_setting_is_read_back_and_what_moved_with_it_is_said() {
     let (_dir, host) = open_host();
-    let locale = || host.ask("get_user_pref", json!({ "key": "locale" }));
-    assert_eq!(locale(), Ok(Value::Null));
-    host.ask("set_user_pref", json!({ "key": "locale", "value": "de" }))
-        .unwrap();
-    assert_eq!(locale(), Ok(json!("de")));
-    host.ask("delete_user_pref", json!({ "key": "locale" }))
-        .unwrap();
-    assert_eq!(locale(), Ok(Value::Null));
+    let settings = || host.ask("settings", json!({})).unwrap();
+    assert_eq!(settings()["dayEndMin"], 1440);
+
+    set(&host, "dayEndMin", json!(1080));
+    let answer = set(&host, "dayStartMin", json!(1200));
+    assert_eq!(answer["settings"]["dayStartMin"], 1200);
+    assert_eq!(answer["settings"]["dayEndMin"], 1230);
+    let said: cal_core::message::Message =
+        serde_json::from_value(answer["besides"].clone()).unwrap();
+    let said = cal_core::message::spoken::say("de", &said);
+    assert_eq!(said, "Endzeit auf 20:30 angepasst");
+    assert_eq!(settings(), answer["settings"]);
+
+    let answer = set(&host, "weekNumbers", json!(false));
+    assert_eq!(answer["besides"], json!([]));
+}
+
+/// How often the host noted `key` for the other devices.
+pub(super) fn gone_out(dir: &tempfile::TempDir, host: &Opened, key: &str) -> usize {
+    host.runtime.block_on(host.writer.flush());
+    let noted = std::fs::read_dir(dir.path().join("sync/log/pending"));
+    let files = noted.into_iter().flatten().flatten();
+    let texts = files.map(|file| std::fs::read_to_string(file.path()).unwrap());
+    texts.map(|text| text.matches(key).count()).sum()
+}
+
+/// The later write wins between two devices, so a choice that was made already must not go
+/// out as if it was made just now.
+#[test]
+fn only_what_becomes_another_goes_to_the_other_devices() {
+    let (dir, host) = open_host();
+    let gone_out = || gone_out(&dir, &host, "view.weekNumbers");
+    set(&host, "weekNumbers", json!(true));
+    assert_eq!(gone_out(), 0);
+    set(&host, "weekNumbers", json!(false));
+    set(&host, "weekNumbers", json!(false));
+    assert_eq!(gone_out(), 1);
+}
+
+/// One thing of a calendar is set, and the others stay. What rings is planned anew at once
+/// where that is another.
+#[test]
+fn a_calendar_has_settings_of_its_own() {
+    let (dir, host) = open_host();
+    let settings = |calendar: &str| {
+        host.ask("calendar_settings", json!({ "calendar_id": calendar }))
+            .unwrap()
+    };
+    let set = |set: &str, to: Value| {
+        let change = json!({ "set": set, "to": to });
+        host.ask(
+            "set_calendar_setting",
+            json!({ "calendar_id": "work", "change": change }),
+        )
+        .unwrap()
+    };
+    let nothing = json!({
+        "default_reminders": [], "signature": null, "reply_to": null, "invitation_way": null,
+    });
+    assert_eq!(settings("work"), nothing);
+
+    let reminder = json!({
+        "kind": { "type": "relative", "minutes_before": 15 }, "sound": null, "attach": true,
+    });
+    set("default_reminders", json!([reminder]));
+    assert_eq!(host.noticed(), ["reminders"]);
+    set("default_reminders", json!([reminder]));
+    assert!(host.noticed().is_empty());
+    set("reply_to", json!(" team@example.org "));
+    set("invitation_way", json!("file"));
+    let now = set("signature", json!("s1"));
+    assert!(host.noticed().is_empty());
+    let expected = json!({
+        "default_reminders": [reminder],
+        "signature": "s1",
+        "reply_to": "team@example.org",
+        "invitation_way": "file",
+    });
+    assert_eq!(now, expected);
+    assert_eq!(settings("work"), expected);
+    assert_eq!(settings("home"), nothing);
+    assert_eq!(gone_out(&dir, &host, "calendar.work.defaultReminders"), 1);
+    assert_eq!(set("signature", Value::Null)["signature"], Value::Null);
+}
+
+#[test]
+fn a_sound_is_set_for_what_it_belongs_to() {
+    let (dir, host) = open_host();
+    let sound = |of: &Value| host.ask("sound_of", json!({ "sound_of": of })).unwrap();
+    let set = |of: &Value, sound: &Value| {
+        host.ask("set_sound", json!({ "sound_of": of, "sound": sound }))
+            .unwrap()
+    };
+    let [list, item] = ["task_list", "item"].map(|of| json!({ "of": of, "id": "x" }));
+    let silent = json!({ "source": { "type": "silent" }, "volume": 50 });
+    assert_eq!(sound(&list), Value::Null);
+    assert_eq!(set(&list, &silent), silent);
+    assert_eq!(set(&list, &silent), silent);
+    assert_eq!(host.noticed(), ["reminders"], "only the first is another");
+    assert_eq!(sound(&list), silent);
+    assert_eq!(sound(&item), Value::Null);
+    assert_eq!(gone_out(&dir, &host, "sound.tasklist.x"), 1);
+
+    assert_eq!(set(&list, &Value::Null), Value::Null);
+    assert_eq!(sound(&list), Value::Null);
+}
+
+#[test]
+fn signatures_are_made_changed_and_deleted_one_by_one() {
+    let (_dir, host) = open_host();
+    let names = |rows: &Value| -> Vec<String> {
+        let rows = rows.as_array().unwrap().iter();
+        rows.map(|row| row["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let add = |name: &str| {
+        host.ask("add_signature", json!({ "name": name, "body": "Raum 12" }))
+            .unwrap()
+    };
+    add("Büro");
+    let both = add("Zuhause");
+    assert_eq!(names(&both), ["Büro", "Zuhause"]);
+    assert_ne!(both[0]["id"], both[1]["id"]);
+
+    let mut first = both[0].clone();
+    first["name"] = json!("Labor");
+    let changed = host.ask("change_signature", json!({ "signature": first }));
+    assert_eq!(names(&changed.unwrap()), ["Labor", "Zuhause"]);
+    let left = host.ask("remove_signature", json!({ "id": both[1]["id"] }));
+    assert_eq!(names(&left.unwrap()), ["Labor"]);
+    // Changed here while another device deleted it: what was typed stays.
+    let second = json!({ "signature": both[1] });
+    host.ask("change_signature", second).unwrap();
+    let listed = host.ask("list_signatures", json!({})).unwrap();
+    assert_eq!(names(&listed), ["Labor", "Zuhause"]);
 }
 
 /// The level is set at once and again when the host opens the next time. One

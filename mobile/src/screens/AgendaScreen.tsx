@@ -52,17 +52,16 @@ import { joinAction, openConference } from '../intl/conferencing';
 import { formatFullDay } from '../intl/dateFormat';
 import { useCacheReload } from '../state/cacheObserver';
 import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
-import { useCalendarVisibility } from '../state/calendarVisibility';
+import { useHiddenCalendars } from '../state/visibility';
 import { editEventWithScope } from '../state/eventEditScope';
 import { useAfterWrite } from '../state/afterWrite';
 import { askAndDeleteEvent } from '../state/eventRemoval';
 import { useDuplicateEvent } from '../state/useDuplicateEvent';
 import type { RootStackScreenProps } from '../navigation/types';
-import { peekWeekNumbers, readWeekNumbers } from '../settings/weekNumbers';
-import { peekWeekStart, readWeekStart, type WeekStart } from '../settings/weekStart';
 import { MagicTapView } from '../components/MagicTapView';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { chrome } from '../theme/uiScale';
+import { useSettings } from '../state/useSettings';
 
 // Accessible Agenda view — a flat ~30-day-forward list of events grouped by
 // day, the screen-reader-natural sibling of the day view (EventsScreen). The
@@ -82,7 +81,7 @@ export default function AgendaScreen({
 }: RootStackScreenProps<'Agenda'>) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const { hidden } = useCalendarVisibility();
+  const hidden = useHiddenCalendars();
 
   // Window anchor (local midnight); seeded from the switcher's `anchor` param so
   // switching Day⇄Agenda keeps the selected date, else today.
@@ -219,19 +218,7 @@ export default function AgendaScreen({
     return counts;
   }, [entries]);
 
-  // The synced week prefs, from the values the app read at launch, re-read
-  // whenever the screen regains focus (Settings, another device).
-  const [weekStart, setWeekStart] = useState<WeekStart>(peekWeekStart);
-  const [weekNumbers, setWeekNumbers] = useState<boolean>(peekWeekNumbers);
-  useEffect(() => {
-    const read = () => {
-      void readWeekStart().then(setWeekStart);
-      void readWeekNumbers().then(setWeekNumbers);
-    };
-    const unsubscribe = navigation.addListener('focus', read);
-    read();
-    return unsubscribe;
-  }, [navigation]);
+  const { weekStartsOn: weekStart, weekNumbers } = useSettings();
   // The first day each week reaches in the list names that week in its
   // header (calendar-week TODO, step 5): a fixed place, as in the month list.
   const headerWeeks = useMemo(() => {

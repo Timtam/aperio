@@ -1,18 +1,16 @@
-import { useSoundPref } from '../state/useSoundPref';
+import type { SoundOf } from '@aperio/shared';
+
+import { useSound } from '../state/useCalendarSettings';
 import { SoundPicker } from './SoundPicker';
 
 /**
- * Binds a `user_prefs` sound key to a {@link SoundPicker} (DESIGN.md
- * §14.4). Used for every prefs-backed level: the global default
- * (`sound.global`, `allowInherit={false}`), per-calendar /
- * per-tasklist container defaults, and per-item overrides.
- *
- * Pass `prefKey={null}` to render an inert picker — used by the item
- * dialogs on a not-yet-saved item, where there's no id to key against
- * yet.
+ * The sound set for something, in a {@link SoundPicker} (DESIGN.md §14.4):
+ * for everything (`allowInherit={false}`), for a calendar or a task list, or
+ * for one item.
  */
 export interface SoundPrefFieldProps {
-  prefKey: string | null;
+  /** What the sound is for. */
+  of: SoundOf;
   /** Offer the "use default / inherit" option. Defaults to true; the
    *  global picker passes false. */
   allowInherit?: boolean;
@@ -21,16 +19,16 @@ export interface SoundPrefFieldProps {
 }
 
 export function SoundPrefField({
-  prefKey,
+  of,
   allowInherit,
   legend,
   compact,
 }: SoundPrefFieldProps) {
-  const { value, setValue } = useSoundPref(prefKey);
+  const { value, save } = useSound(of);
   return (
     <SoundPicker
       value={value}
-      onChange={setValue}
+      onChange={save}
       allowInherit={allowInherit}
       legend={legend}
       compact={compact}

@@ -1,4 +1,6 @@
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { followSettings } from '@aperio/shared';
 
 import { AnnouncerProvider } from './a11y/Announcer';
 import { DayStartReviewChecker } from './components/DayStartReviewChecker';
@@ -25,13 +27,11 @@ import { useFileDrop } from './hooks/useFileDrop';
 import { useRegionFocus } from './hooks/useRegionFocus';
 import { useSuppressBrowserDefaults } from './hooks/useSuppressBrowserDefaults';
 import { useHostLanguage } from './intl/useHostLanguage';
-import { useStoredLanguage } from './intl/useStoredLanguage';
+import { useChosenLanguage } from './intl/useChosenLanguage';
 import { CacheSyncListener } from './state/CacheSyncListener';
 import { CalendarStoreProvider } from './state/CalendarStore';
-import { ReminderVisibilitySync } from './state/ReminderVisibilitySync';
 import { DialogStateProvider } from './state/DialogState';
 import { useDialogState } from './state/dialogStateContext';
-import { TaskCascadeProvider } from './state/TaskCascadeProvider';
 import { ToastProvider } from './state/ToastProvider';
 import { useSidebarCollapse } from './state/useSidebarCollapse';
 import { ViewStateProvider } from './state/ViewState';
@@ -45,14 +45,9 @@ import { useViewShortcuts, useViewState } from './state/viewStateContext';
  *  2. CalendarStoreProvider — owns calendars/task-lists + selection.
  *  3. ViewStateProvider — owns active view + anchor date.
  *  4. DialogStateProvider — owns which dialog (if any) is open.
- *  5. TaskCascadeProvider — owns the parent/subtask status-coupling
- *     preference. Sits inside the dialog provider so the Settings
- *     panel can read it via context.
- *  6. ToastProvider — owns the bottom-right toast stack (currently
- *     the Undo handle for silent carry-over batches). Sits inside
- *     TaskCascadeProvider so the DayStartReviewChecker can pull
- *     both via context, and renders its toast stack alongside
- *     DialogHost (outside the inert shell).
+ *  5. ToastProvider — owns the bottom-right toast stack (currently
+ *     the Undo handle for silent carry-over batches), and renders it
+ *     alongside DialogHost (outside the inert shell).
  *
  * `role="application"` stays on the outermost wrapper so portaled
  * dialogs and announcer live regions all sit inside the application
@@ -61,9 +56,8 @@ import { useViewShortcuts, useViewState } from './state/viewStateContext';
 export function App() {
   useSuppressBrowserDefaults();
   useRegionFocus();
-  // Apply the persisted/synced language choice on start (defaults to the
-  // system language, set synchronously by i18n init).
-  useStoredLanguage();
+  useEffect(followSettings, []);
+  useChosenLanguage();
   useHostLanguage();
 
   return (
@@ -77,41 +71,36 @@ export function App() {
         <CalendarStoreProvider>
           <ViewStateProvider>
             <DialogStateProvider>
-              <TaskCascadeProvider>
-                <ToastProvider>
-                  <Shell />
-                  <DialogHost />
-                  {/* Mount-once gate for the morning's pass. Renders
-                      nothing itself. First it silently pins every task
-                      with `deadline_date == today` to today; then it runs
-                      the silent carry-over batch (if the user opted into
-                      auto-today / auto-backlog) and/or opens the unified
-                      review dialog when there are overdue deadlines or
-                      slipped schedules left to discuss. In that order, as
-                      on the phone: the review plans from what the pin
-                      wrote. */}
-                  <DayStartReviewChecker />
-                  {/* §19.11 first-launch wizard gate. On a genuinely fresh
-                      instance (no account / no sync / empty store) it opens the
-                      wizard once; otherwise it's a no-op. Renders nothing. */}
-                  <FirstLaunchWizardChecker />
-                  <NotificationShortcutHintChecker />
-                  {/* A click on a reminder's notification opens its occurrence,
-                      its task or the day-start review (TODO A5). */}
-                  <ReminderTapListener />
-                  {/* Bridges the host's `cache_updated` to data
-                      invalidation so external views refresh when a
-                      background snapshot refresh lands. Renders nothing. */}
-                  <CacheSyncListener />
-                  {/* Mirrors the sidebar's calendar visibility to the reminder
-                      scheduler so a hidden calendar fires no reminders. */}
-                  <ReminderVisibilitySync />
-                  {/* Says once what became of the changes that waited for their
-                      provider. */}
-                  <PendingNewsListener />
-                  <QuitQuestion />
-                </ToastProvider>
-              </TaskCascadeProvider>
+              <ToastProvider>
+                <Shell />
+                <DialogHost />
+                {/* Mount-once gate for the morning's pass. Renders
+                    nothing itself. First it silently pins every task
+                    with `deadline_date == today` to today; then it runs
+                    the silent carry-over batch (if the user opted into
+                    auto-today / auto-backlog) and/or opens the unified
+                    review dialog when there are overdue deadlines or
+                    slipped schedules left to discuss. In that order, as
+                    on the phone: the review plans from what the pin
+                    wrote. */}
+                <DayStartReviewChecker />
+                {/* §19.11 first-launch wizard gate. On a genuinely fresh
+                    instance (no account / no sync / empty store) it opens the
+                    wizard once; otherwise it's a no-op. Renders nothing. */}
+                <FirstLaunchWizardChecker />
+                <NotificationShortcutHintChecker />
+                {/* A click on a reminder's notification opens its occurrence,
+                    its task or the day-start review (TODO A5). */}
+                <ReminderTapListener />
+                {/* Bridges the host's `cache_updated` to data
+                    invalidation so external views refresh when a
+                    background snapshot refresh lands. Renders nothing. */}
+                <CacheSyncListener />
+                {/* Says once what became of the changes that waited for their
+                    provider. */}
+                <PendingNewsListener />
+                <QuitQuestion />
+              </ToastProvider>
             </DialogStateProvider>
           </ViewStateProvider>
         </CalendarStoreProvider>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -10,40 +10,27 @@ import {
 } from 'react-native';
 
 import {
-  currentSeriesId,
-  groupHolding,
-  type EventGroup,
-  eventGroupMemberKey,
-  expandAll,
   followSavedEventId,
-  memberFromEvent,
+  type Grouping,
+  groupingKey,
+  groupWith,
+  leaveGroup,
   onSavedEventIdChange,
   readErrorMessage,
+  readGrouping,
+  say,
   seriesIdOf,
-  suggestGroupMate,
-  withoutDuplicateMeetings,
+  shownOf,
   writeErrorMessage,
 } from '@aperio/shared';
 
-import {
-  getEventById,
-  getEvents,
-  listCalendars,
-  type Calendar,
-  type CalendarEvent,
-} from '../api/calendar';
-import {
-  dissolveEventGroup,
-  eventGroupsForEvents,
-  groupEvents,
-  ungroupEvent,
-} from '../api/eventGroups';
+import { listCalendars, type CalendarEvent } from '../api/calendar';
+import { dissolveEventGroup } from '../api/eventGroups';
 import { FormScrollView } from '../components/FormScrollView';
 import { SelectFieldButton } from '../components/SelectFieldButton';
 import { useCancelHeader } from '../components/useCancelHeader';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useCacheReload } from '../state/cacheObserver';
-import { useCalendarVisibility } from '../state/calendarVisibility';
 import { editEventWithScope } from '../state/eventEditScope';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
@@ -59,15 +46,6 @@ import { showSaid } from '../a11y/said';
 //
 // Nothing here reaches a provider: grouping two events changes neither of
 // them, and ungrouping leaves both exactly as they were.
-
-/** The day the anchor event starts, as a local midnight-to-midnight range. */
-function dayRangeOf(event: CalendarEvent): { start: string; end: string } {
-  const at = new Date(event.start);
-  const from = new Date(at.getFullYear(), at.getMonth(), at.getDate(), 0, 0, 0, 0);
-  const to = new Date(from);
-  to.setDate(to.getDate() + 1);
-  return { start: from.toISOString(), end: to.toISOString() };
-}
 
 export default function EventGroupModal({
   route,
@@ -105,41 +83,11 @@ export default function EventGroupModal({
   useCacheReload('calendar', readAgain);
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const { hidden: hiddenCalendars } = useCalendarVisibility();
   useCancelHeader(navigation);
 
-  const anchorId = seriesIdOf(event);
-  const anchorKey = eventGroupMemberKey(event.calendar_id, anchorId);
-
-  // `undefined` while the lookup is in flight — distinct from `null`, the
-  // answer "not grouped". Without the distinction the screen would claim the
-  // event is ungrouped for the first frame of every open.
-  const [group, setGroup] = useState<EventGroup | null | undefined>(undefined);
-  const [rawDayEvents, setRawDayEvents] = useState<CalendarEvent[]>([]);
-  /**
-   * The day's rows as this screen reads them.
-   *
-   * `withoutDuplicateMeetings` for the same reason every view runs it: a
-   * videoconference account contributes a read-only calendar of its own
-   * meetings, and the ones that already have a calendar entry are dropped
-   * there. Offering one here would invite the user to group an event with a
-   * row that is not shown anywhere.
-   *
-   * A meeting that is a member of THIS group stays. It is shown — folded into
-   * the row it belongs to — and this screen is where its own copy is named and
-   * opened (DESIGN-event-groups.md, Stufe 4).
-   */
-  const dayEvents = useMemo(() => {
-    const members = new Set(
-      (group?.members ?? []).map((m) =>
-        eventGroupMemberKey(m.calendar_id, m.event_id),
-      ),
-    );
-    return withoutDuplicateMeetings(rawDayEvents, (ev) =>
-      members.has(eventGroupMemberKey(ev.calendar_id, seriesIdOf(ev))),
-    );
-  }, [rawDayEvents, group]);
-  const [calendars, setCalendars] = useState<Calendar[]>([]);
+  /** `null` until the host has answered: the screen says nothing about the event
+   *  before. */
+  const [grouping, setGrouping] = useState<Grouping | null>(null);
   const [picked, setPicked] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -162,305 +110,95 @@ export default function EventGroupModal({
     if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
   }, []);
 
-  const calendarName = useCallback(
-    (id: string) => calendars.find((c) => c.id === id)?.name ?? id,
-    [calendars],
-  );
-
-  /** The loaded row a member points at, when this day holds it. */
-  const liveMember = useCallback(
-    (m: { calendar_id: string; event_id: string }) => {
-      const key = eventGroupMemberKey(m.calendar_id, m.event_id);
-      return dayEvents.find(
-        (ev) => eventGroupMemberKey(ev.calendar_id, seriesIdOf(ev)) === key,
-      );
-    },
-    [dayEvents],
-  );
-
-  /**
-   * What to call a member.
-   *
-   * The stored `title` is the SIGNATURE — what the event was called when it
-   * joined, kept so a member whose provider id changed can be found again. It
-   * is explicitly not for display: after a rename it is simply wrong. So the
-   * day's loaded events answer first, and the signature is the fallback for a
-   * member outside that range, where a stale name still beats no name.
-   */
-  const memberTitle = useCallback(
-    (m: { calendar_id: string; event_id: string; title: string }) => {
-      const key = eventGroupMemberKey(m.calendar_id, m.event_id);
-      const live = dayEvents.find(
-        (ev) => eventGroupMemberKey(ev.calendar_id, seriesIdOf(ev)) === key,
-      );
-      return live?.title ?? m.title;
-    },
-    [dayEvents],
-  );
-
-  // Every id the anchor had while this screen is open: see `loadGroup`.
-  // Mirrors the desktop.
-  const heldIds = useRef<string[]>([anchorId]);
-  const loadTurn = useRef(0);
-  const anchorKeys = useCallback(
-    (current: string) =>
-      [current, ...[...heldIds.current].reverse()]
-        .filter((one, at, all) => all.indexOf(one) === at)
-        .map((event_id) => ({ calendar_id: event.calendar_id, event_id })),
-    [event.calendar_id],
-  );
-  // The id the group holds the anchor by NOW, asked at the moment of an
-  // action: a heal may have moved the member since the last load (the day
-  // read heals), and a snapshot then named an id that no longer exists —
-  // "take this event out" did nothing and said it had (review of the A9
-  // gaps, 2026-11-28). `null` when no group holds it under any id it had.
-  const memberIdNow = useCallback(async () => {
-    const keys = anchorKeys(anchorId);
-    return groupHolding(await eventGroupsForEvents(keys), keys)?.anchor.event_id ?? null;
-  }, [anchorKeys, anchorId]);
-
-  const loadGroup = useCallback(async () => {
-    try {
-      // Under the id the event has now: a provider may have re-minted it
-      // (Exchange's ChangeKey) since this screen opened, and the group member
-      // followed. A newer id is reported, so the route follows too. Mirrors
-      // the desktop.
-      const turn = ++loadTurn.current;
-      if (!heldIds.current.includes(anchorId)) heldIds.current.push(anchorId);
-      const id = await currentSeriesId(
-        { id: anchorId, calendar_id: event.calendar_id },
-        (held, calendarId) => getEventById(held, calendarId),
-      );
-      // Under every id the event had while this screen was open, the newest
-      // first: the member follows its event only once the healing has seen
-      // the calendar under the new id, and following the new id here (the
-      // route does) must not lose the group found under an older one.
-      // Mirrors the desktop.
-      const keys = anchorKeys(id);
-      const held = groupHolding(await eventGroupsForEvents(keys), keys);
-      // A later load answers for the anchor as it is now.
-      if (turn !== loadTurn.current) return;
-      setGroup(held?.group ?? null);
-    } catch {
-      // A failed lookup reads as "not grouped" rather than as a blank screen:
-      // the picker below still works, and grouping is idempotent.
-      setGroup(null);
-    }
-  }, [event.calendar_id, anchorId, anchorKeys]);
-
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      await loadGroup();
-      try {
-        const range = dayRangeOf(event);
-        const cals = await listCalendars();
-        if (cancelled) return;
-        setCalendars(cals);
-        // EVERY calendar, switched off ones included — the same reach as the
-        // desktop dialog. A calendar is switched off because its rows are
-        // noise on the day, and the colleague's calendar, which is exactly the
-        // one people keep off, is exactly where the third copy of the meeting
-        // sits. Refusing to offer it left the gap this feature exists to close
-        // open in the one case that hurts most; candidates from a hidden
-        // calendar say so in their label instead.
-        const perCalendar = await Promise.all(
-          cals.map((c) =>
-            getEvents({ calendar_id: c.id, ...range }).catch(() => [] as CalendarEvent[]),
-          ),
-        );
-        // Expanded, like every other calendar surface: the adapters hand back
-        // a recurring SERIES as its master row, so an unexpanded list offers
-        // series that have no occurrence on this day and hides the ones whose
-        // master lies outside it. `expandAll` is the same helper the day list
-        // itself uses, so the picker offers exactly what the view showed.
-        if (!cancelled) {
-          setRawDayEvents(
-            expandAll(perCalendar.flat(), {
-              start: new Date(range.start),
-              end: new Date(range.end),
-            }),
-          );
-        }
-      } catch (err) {
-        if (!cancelled) showSaid(setError, readErrorMessage(err, t));
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [event, loadGroup, t, reread]);
-
-  /**
-   * The events that can be named as "the same appointment".
-   *
-   * By SERIES, not by occurrence: a recurring event shows up once per day in
-   * the range, and offering the same series three times would be three ways to
-   * say one thing. Members of the anchor's own group drop out — they already
-   * say it.
-   */
-  const candidates = useMemo(() => {
-    const seen = new Set<string>([anchorKey]);
-    for (const m of group?.members ?? []) {
-      seen.add(eventGroupMemberKey(m.calendar_id, m.event_id));
-    }
-    const out: CalendarEvent[] = [];
-    for (const ev of dayEvents) {
-      const key = eventGroupMemberKey(ev.calendar_id, seriesIdOf(ev));
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(ev);
-    }
-    return out;
-  }, [dayEvents, group, anchorKey]);
-
-  /**
-   * The candidate that looks like a copy of this event — same name, same
-   * start, another calendar (`suggestGroupMate`).
-   *
-   * Offered, never applied: it arrives preselected with a line saying why, so
-   * confirming is one tap and disagreeing is just choosing something else.
-   */
-  const suggested = useMemo(
-    () => suggestGroupMate({ ...event, id: anchorId }, candidates),
-    [event, anchorId, candidates],
-  );
-  // Applied ONCE. A ref rather than reading `picked` in the effect: the point
-  // is "did we already offer this", which is not the same question as "is
-  // something chosen right now" — a user who deliberately clears the choice
-  // must not have the suggestion pushed back at them.
+  // Offered once, and only into an empty choice: whoever cleared it, or chose
+  // something else, must not have the suggestion pushed back.
   const suggestionOffered = useRef(false);
-  useEffect(() => {
-    if (suggestionOffered.current || suggested == null) return;
-    suggestionOffered.current = true;
-    // Only into an empty choice: the day is read again after a change, so a
-    // suggestion can arrive after the user has chosen. Mirrors the desktop.
-    const key = eventGroupMemberKey(suggested.calendar_id, seriesIdOf(suggested));
-    setPicked((current) => (current === '' ? key : current));
-  }, [suggested]);
-
-  const options = useMemo(
-    () =>
-      candidates.map((ev) => ({
-        value: eventGroupMemberKey(ev.calendar_id, seriesIdOf(ev)),
-        label: t('dialogs.eventGroup.candidate', {
-          title: ev.title,
-          // `i18n.language`, not the device locale: Aperio's language is a
-          // setting of its own, and a German app that reads out 8:00 AM in an
-          // otherwise German sentence is jarring — the rest of the app already
-          // formats this way.
-          time: ev.all_day
-            ? t('dialogs.eventGroup.allDay')
-            : new Date(ev.start).toLocaleTimeString(i18n.language, {
-                hour: '2-digit',
-                minute: '2-digit',
-              }),
-          calendar: calendarName(ev.calendar_id),
-        }) +
-          // Said, not hidden: the picker reaches into calendars the day itself
-          // does not show, and a candidate the user cannot see anywhere else
-          // would otherwise look like an event out of nowhere.
-          (hiddenCalendars.has(ev.calendar_id)
-            ? t('dialogs.eventGroup.candidateHiddenSuffix')
-            : ''),
-      })),
-    [candidates, calendarName, hiddenCalendars, t, i18n.language],
-  );
-
-  const fail = useCallback(
-    (err: unknown) => {
-      // The one refusal a user can actually meet: both events are already
-      // grouped, with different partners. Only they can decide what that
-      // should become, so it is said plainly.
-      //
-      // Recognised by the code the host answers with, not by words in the
-      // message — the message is the Rust `Display` text, in English, and a
-      // string match on it would silently stop working the day that sentence
-      // is reworded (it never matched to begin with).
-      const message =
-        (err as { code?: string })?.code === 'event_group_conflict'
-          ? t('dialogs.eventGroup.conflict')
-          : writeErrorMessage(err, t);
-      // Said on iOS too: the one refusal a user has to act on ("take one of
-      // them out first") was once set into a Text near the top of the screen
-      // and never spoken there, while the cursor sat on a button that sounded
-      // exactly as it had before the tap.
-      showSaid(setError, message);
-    },
-    [t],
-  );
-
-  const addPicked = useCallback(async () => {
-    if (busy || picked === '') return;
-    const other = candidates.find(
-      (ev) => eventGroupMemberKey(ev.calendar_id, seriesIdOf(ev)) === picked,
-    );
-    if (!other) return;
-    setBusy(true);
-    setError(null);
+  const loadTurn = useRef(0);
+  const load = useCallback(async () => {
+    const turn = ++loadTurn.current;
     try {
-      // Joined under the id its group holds it by: under the new one, the
-      // group would be a second one, and the old membership could never heal.
-      // Mirrors the desktop.
-      const anchorNow = (await memberIdNow()) ?? anchorId;
-      const next = await groupEvents([
-        memberFromEvent({ ...event, id: anchorNow }),
-        memberFromEvent({ ...other, id: seriesIdOf(other) }),
-      ]);
-      setGroup(next);
-      setPicked('');
-      AccessibilityInfo.announceForAccessibility(
-        t('dialogs.eventGroup.grouped', { title: event.title, other: other.title }),
-      );
+      const read = await readGrouping(event, i18n.language);
+      // A later load answers for the event as it is now.
+      if (turn !== loadTurn.current) return;
+      setGrouping(read);
+      if (read.suggested === null || suggestionOffered.current) return;
+      suggestionOffered.current = true;
+      const copy = groupingKey(read.candidates[read.suggested]);
+      setPicked((current) => (current === '' ? copy : current));
     } catch (err) {
-      fail(err);
-    } finally {
-      setBusy(false);
+      if (turn === loadTurn.current) showSaid(setError, readErrorMessage(err, t));
     }
-  }, [busy, picked, candidates, event, anchorId, memberIdNow, t, fail]);
+  }, [event, i18n.language, t]);
+  useEffect(() => {
+    void load();
+  }, [load, reread]);
 
-  const removeSelf = useCallback(async () => {
+  /** Do `write`, read the group again and say what came of it. */
+  const change = async (write: () => Promise<string | null>, parks: boolean) => {
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      // Under the id the group holds it by, which may still be an older one.
-      await ungroupEvent(event.calendar_id, (await memberIdNow()) ?? anchorId);
-      // `null`, not the group that came back: the call returns what is LEFT of
-      // the group, which — with three or more members — still exists without
-      // this event in it. Storing that made the dialog go on claiming this
-      // event was grouped, and go on offering to dissolve a group it had just
-      // left. What this screen states is always about THIS event.
-      setGroup(null);
-      AccessibilityInfo.announceForAccessibility(
-        t('dialogs.eventGroup.ungrouped', { title: event.title }),
-      );
-      // Both buttons unmount with the membership the user was standing on.
-      reparkFocus();
+      const said = await write();
+      if (said === null) return;
+      await load();
+      AccessibilityInfo.announceForAccessibility(said);
+      if (parks) reparkFocus();
     } catch (err) {
-      fail(err);
+      showSaid(setError, writeErrorMessage(err, t));
     } finally {
       setBusy(false);
     }
-  }, [busy, event, anchorId, memberIdNow, t, fail, reparkFocus]);
+  };
 
-  const dissolve = useCallback(async () => {
-    if (busy || !group) return;
-    setBusy(true);
-    setError(null);
+  const addPicked = () =>
+    change(async () => {
+      const row = candidates.find((one) => groupingKey(one) === picked);
+      const other = row && shownOf(row);
+      if (!other) return null;
+      const step = await groupWith(event, other);
+      // Said on iOS too: the cursor sits on a button that sounds exactly as it
+      // had before the tap.
+      if (step.step === 'refused') showSaid(setError, say(step.why, t));
+      if (step.step !== 'done') return null;
+      setPicked('');
+      return say(step.said, t);
+    }, false);
+
+  // Both buttons unmount with the membership the user was standing on.
+  const removeSelf = () => change(async () => say((await leaveGroup(event)).said, t), true);
+
+  const dissolve = () =>
+    change(async () => {
+      if (!grouping?.group_id) return null;
+      await dissolveEventGroup(grouping.group_id);
+      return t('dialogs.eventGroup.dissolved');
+    }, true);
+
+  const open = async (live: CalendarEvent) => {
+    let calendar = null;
     try {
-      await dissolveEventGroup(group.id);
-      setGroup(null);
-      AccessibilityInfo.announceForAccessibility(t('dialogs.eventGroup.dissolved'));
-      reparkFocus();
+      calendar = (await listCalendars()).find((c) => c.id === live.calendar_id) ?? null;
     } catch (err) {
-      fail(err);
-    } finally {
-      setBusy(false);
+      showSaid(setError, readErrorMessage(err, t));
+      return;
     }
-  }, [busy, group, t, fail, reparkFocus]);
+    // A calendar Aperio cannot write to: the series showing this occurrence,
+    // as from the calendar (review of the read-only view, 2026-11-29).
+    if (calendar?.read_only === true) {
+      editEventWithScope(live, t, (params) => navigation.navigate('EventEditor', params), {
+        calendar,
+      });
+      return;
+    }
+    navigation.navigate('EventEditor', {
+      eventId: seriesIdOf(live),
+      calendarId: live.calendar_id,
+    });
+  };
 
-  const members = group?.members ?? [];
+  const members = grouping?.members ?? [];
+  const candidates = grouping?.candidates ?? [];
   const addBlocked = busy || picked === '';
 
   return (
@@ -476,14 +214,7 @@ export default function EventGroupModal({
           line, not a header: it is a sentence about state, and heading
           navigation should not stop on it. */}
       <Text ref={headingRef} style={styles.intro} accessibilityRole="text">
-        {group === undefined
-          ? t('dialogs.eventGroup.loading')
-          : members.length > 0
-            ? t('dialogs.eventGroup.inGroup', {
-                title: event.title,
-                count: members.length - 1,
-              })
-            : t('dialogs.eventGroup.notGrouped', { title: event.title })}
+        {grouping ? say(grouping.said, t) : t('dialogs.eventGroup.loading')}
       </Text>
 
       {error != null && (
@@ -504,12 +235,9 @@ export default function EventGroupModal({
         </Text>
       )}
 
-      {members.map((m) => {
-        const live = liveMember(m);
-        const label = t('dialogs.eventGroup.member', {
-          title: memberTitle(m),
-          calendar: calendarName(m.calendar_id),
-        });
+      {members.map((row) => {
+        const live = shownOf(row);
+        const label = say(row.said, t);
         // Openable: from here you can reach any copy's own editor and come
         // back. Reading the members was possible before; reaching them was
         // not, so "which of the four carries the reminder" meant leaving,
@@ -520,33 +248,18 @@ export default function EventGroupModal({
         // opens nothing is worse than a line that says what it knows.
         return live ? (
           <Pressable
-            key={eventGroupMemberKey(m.calendar_id, m.event_id)}
+            key={groupingKey(row)}
             accessibilityRole="button"
             accessibilityLabel={label}
             accessibilityHint={t('dialogs.eventGroup.memberHint')}
-            onPress={() => {
-              const calendar = calendars.find((c) => c.id === live.calendar_id) ?? null;
-              // A calendar Aperio cannot write to: the series showing this
-              // occurrence, as from the calendar (review of the read-only
-              // view, 2026-11-29).
-              if (calendar?.read_only === true) {
-                editEventWithScope(live, t, (params) => navigation.navigate('EventEditor', params), {
-                  calendar,
-                });
-                return;
-              }
-              navigation.navigate('EventEditor', {
-                eventId: seriesIdOf(live),
-                calendarId: live.calendar_id,
-              });
-            }}
+            onPress={() => void open(live)}
             style={({ pressed }) => [styles.memberRow, pressed && styles.memberPressed]}
           >
             <Text style={styles.member}>{label}</Text>
           </Pressable>
         ) : (
           <Text
-            key={eventGroupMemberKey(m.calendar_id, m.event_id)}
+            key={groupingKey(row)}
             style={styles.member}
             accessibilityRole="text"
           >
@@ -555,24 +268,21 @@ export default function EventGroupModal({
         );
       })}
 
-      {options.length > 0 ? (
-        <>
-          {suggested != null && (
-            <Text style={styles.hint} accessibilityRole="text">
-              {t('dialogs.eventGroup.suggestHint', { title: suggested.title })}
-            </Text>
-          )}
-          <SelectFieldButton<string>
-            label={t('dialogs.eventGroup.pickLabel')}
-            value={picked}
-            options={options}
-            onChange={setPicked}
-          />
-        </>
-      ) : (
+      {grouping && (candidates.length === 0 || grouping.suggested !== null) && (
         <Text style={styles.hint} accessibilityRole="text">
-          {t('dialogs.eventGroup.noCandidates')}
+          {say(grouping.hint, t)}
         </Text>
+      )}
+      {candidates.length > 0 && (
+        <SelectFieldButton<string>
+          label={t('dialogs.eventGroup.pickLabel')}
+          value={picked}
+          options={candidates.map((row) => ({
+            value: groupingKey(row),
+            label: say(row.said, t, i18n.language),
+          }))}
+          onChange={setPicked}
+        />
       )}
 
       <Pressable

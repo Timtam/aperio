@@ -9,7 +9,6 @@ mod external;
 mod invitations;
 mod logs;
 mod plugins;
-mod reminders;
 mod sounds;
 
 use plugin_core::PluginManager;
@@ -22,7 +21,6 @@ pub use external::*;
 pub use invitations::*;
 pub use logs::*;
 pub use plugins::*;
-pub use reminders::*;
 pub use sounds::*;
 
 /// What a command refuses with: the host's error, so that the window reads one

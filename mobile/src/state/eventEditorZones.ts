@@ -41,7 +41,7 @@ import {
   type InvitationSendOffer,
   type RuleFrames,
   type SeriesFromOccurrence,
-  type SummaryRenderContext,
+  type Reader,
   type ZoneAnswer,
   type ZoneApplied,
   type ZoneEdge,
@@ -553,10 +553,10 @@ export function editorScopeSwitch(args: {
  *  other scope, and for a row its provider changed. Mirrors the desktop. */
 export function editorRepeatLine(
   setting: EditorZoneSetting,
-  context: SummaryRenderContext,
+  reader: Reader,
 ): string | null {
   if (!editorZoneSetup(setting).onlyTheOccurrence || setting.original == null) return null;
-  return occurrenceRepeatLine(setting.original, context);
+  return occurrenceRepeatLine(setting.original, reader);
 }
 
 /** The zone in effect at an edge as its button and its line name it, from

@@ -5,8 +5,10 @@ import {
   carriedCount,
   errorWireText,
   filterDeadlinePinTargets,
+  freshSettings,
   planDayStart,
   reminderCount,
+  settingsOfList,
   shouldFireToday,
   silentCarryBatches,
   todayIsoKey,
@@ -31,7 +33,6 @@ import { onDayStartReviewRequests } from './dayStartRequest';
 import { isDayStartReviewSnoozed } from './dayStartSnooze';
 import { whenDeviceAccessSettled } from './deviceAccessGate';
 import { whenStartupSettled } from './startupGate';
-import { effectiveForList, readTaskBehaviour } from './taskBehaviour';
 import { useTaskStore } from './taskStoreContext';
 
 // The mobile day-start checks — the screen-reader-first twin of the desktop's
@@ -142,9 +143,9 @@ async function runDeadlinePin(
   todayKey: string,
 ): Promise<PinOutcome> {
   const none: PinOutcome = { sentence: null, saved: [], waitsFor: [] };
-  const behaviour = await readTaskBehaviour();
+  const settings = await freshSettings();
   const fired = await readFiredDayKey('deadlinePin');
-  if (!shouldFireToday(behaviour.dayStartTrigger, fired, todayKey)) return none;
+  if (!shouldFireToday(settings.dayStartTrigger, fired, todayKey)) return none;
   // An empty selection is a transient dip, as for the review: keep the marker.
   if (selectedIds.length === 0) return none;
   const all = await loadTasksForLists(selectedIds);
@@ -265,9 +266,9 @@ async function runDayStartReview(
   todayKey: string,
 ): Promise<ReviewOutcome> {
   const quiet: ReviewOutcome = { ran: false, said: null, opens: false, waitsFor: [] };
-  const behaviour = await readTaskBehaviour();
+  const settings = await freshSettings();
   const fired = await readFiredDayKey('dayStartReview');
-  if (!shouldFireToday(behaviour.dayStartTrigger, fired, todayKey)) return quiet;
+  if (!shouldFireToday(settings.dayStartTrigger, fired, todayKey)) return quiet;
   // Snooze respects the user's "remind me later" choice. Do NOT mark fired —
   // the next eligible tick should run the gate once the snooze expires. NB: this
   // bail also defers the day's TASK REMINDERS (announcement + notification +
@@ -301,16 +302,11 @@ async function runDayStartReview(
   const plan = planDayStart(
     all,
     {
-      reminders: {
-        remindUntimedToday: behaviour.remindUntimedToday,
-        remindDeadlineArrived: behaviour.remindDeadlineArrived,
-        remindDeadlineCountdown: behaviour.remindDeadlineCountdown,
-        deadlineCountdownDays: behaviour.deadlineCountdownDays,
-      },
+      reminders: settings,
       // Slipped rows split by each list's carry-over default: 'today' /
       // 'backlog' run silently, 'ask' surfaces in the modal. A mix produces a
       // hybrid.
-      listSettings: (listId) => effectiveForList(behaviour, listId),
+      listSettings: (listId) => settingsOfList(settings, listId),
       meFor,
     },
     todayKey,
@@ -389,7 +385,7 @@ async function runDayStartReview(
       }),
     );
   }
-  if (surfaced > 0 && !dayStartPreschedulesOsNotification(behaviour.dayStartTrigger)) {
+  if (surfaced > 0 && !dayStartPreschedulesOsNotification(settings.dayStartTrigger)) {
     // One combined OS notification for the "you're not looking at Aperio"
     // reach — but ONLY for the modes the reminder scheduler does NOT
     // pre-schedule ('app-start' / the '00:00' default). For an explicit
@@ -577,16 +573,16 @@ export function useDayStartChecks(): {
         // A cheap marker precheck FIRST, so the settle below (which kicks a
         // warm pass) only ever runs when a day-start slot is actually still
         // due — not on every foreground-resume all day long.
-        const behaviour = await readTaskBehaviour();
+        const settings = await freshSettings();
         const todayKey = passDay;
         const pinDue = shouldFireToday(
-          behaviour.dayStartTrigger,
+          settings.dayStartTrigger,
           await readFiredDayKey('deadlinePin'),
           todayKey,
         );
         const reviewDue =
           shouldFireToday(
-            behaviour.dayStartTrigger,
+            settings.dayStartTrigger,
             await readFiredDayKey('dayStartReview'),
             todayKey,
           ) &&
@@ -775,10 +771,10 @@ export function useDayStartChecks(): {
       return;
     }
     void (async () => {
-      const behaviour = await readTaskBehaviour();
+      const settings = await freshSettings();
       const due =
         shouldFireToday(
-          behaviour.dayStartTrigger,
+          settings.dayStartTrigger,
           await readFiredDayKey('dayStartReview'),
           todayIsoKey(),
         ) && !(await isDayStartReviewSnoozed());

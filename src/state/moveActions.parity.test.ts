@@ -41,8 +41,8 @@ const moveEventToDay = (
 ) => moveEventToSlot(event, dayKey, null, scope, calendar, options);
 
 /**
- * The phone's module, loaded through a path the type checker does not follow,
- * as `taskSettings.contractSupport.ts` does: a static import pulls the mobile
+ * The phone's module, loaded through a path the type checker does not follow:
+ * a static import pulls the mobile
  * sources — and through them the Expo bridge — into the desktop's `tsc`, which
  * runs without the mobile packages installed. The test runner resolves it next
  * to this file at run time.

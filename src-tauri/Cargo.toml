@@ -62,11 +62,10 @@ tracing-appender.workspace = true
 
 # The host: the database, the accounts, the pending changes and the sync, asked
 # by name. The crates below it are for what the desktop still does itself:
-# reminders, plugins, the sign-ins that open a browser.
+# plugins, the sounds, the sign-ins that open a browser.
 aperio-host.workspace = true
 aperio-locales.workspace = true
 cal-core.workspace = true
-adapter-local.workspace = true
 host-core.workspace = true
 sync-core.workspace = true
 sync-engine.workspace = true
@@ -83,9 +82,6 @@ plugin-core.workspace = true
 #   - `aperio_plugin_discover` (Iteration 8): EWS Autodiscover.
 #   - `aperio_plugin_probe_host_key` (Iteration 9): SFTP TOFU
 #     first-use trust dialog probe.
-# The local adapter (adapter-local) stays as a workspace
-# dep because the host uses its in-memory SQLite directly for
-# the read-side (it IS the cache layer, not a remote service).
 
 # NOTE: the 12 *-plugin crates are NOT listed as deps here.
 # Plugins are loaded via dlopen from `plugins/bundled/` at
@@ -135,11 +131,6 @@ tauri-winrt-notification = "0.7"
 
 [dev-dependencies]
 tempfile = "3"
-# FakeSecrets for the scheduler tests (`reminders.rs`), which must not touch the
-# keychain of the system. test-support only activates for the test build.
-sync-engine = { workspace = true, features = ["test-support"] }
-# The scheduler tests' adapter double (`reminders.rs`, written_containers).
-async-trait.workspace = true
 # A test account of its own in the platform store (`secrets.rs`).
 uuid.workspace = true
 

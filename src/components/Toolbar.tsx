@@ -2,11 +2,10 @@ import { useTranslation } from 'react-i18next';
 
 import { calendarWeekLabel, calendarWeekName, calendarWeekOf, localDateKey } from '@aperio/shared';
 
-import { useAnnouncer } from '../a11y/announcerContext';
 import { useDateFormat } from '../intl/dateFormat';
 import { selectedCalendarDay } from '../state/calendarDay';
 import { useDialogState } from '../state/dialogStateContext';
-import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
+import { useSetSetting, useSettings } from '../state/useSettings';
 import { useFileImport } from '../state/useFileImport';
 import { useViewState } from '../state/viewStateContext';
 import { VIEWS, type ViewId } from '../state/viewMath';
@@ -39,20 +38,11 @@ const VIEW_SHORTCUT: Record<ViewId, string> = {
 export function Toolbar() {
   const { t } = useTranslation();
   const fmt = useDateFormat();
-  const announce = useAnnouncer();
-  const {
-    view,
-    setView,
-    anchor,
-    jumpToToday,
-    goPrev,
-    goNext,
-    weekStartsOn,
-    weekNumbers,
-  } = useViewState();
+  const { view, setView, anchor, jumpToToday, goPrev, goNext } = useViewState();
+  const { weekStartsOn, weekNumbers, dayViewMode } = useSettings();
+  const set = useSetSetting();
   const { openQuickAdd, openQuickAddTask, openSearch, openReminders } =
     useDialogState();
-  const { dayViewMode, setDayViewMode } = useTaskCascadeEnabled();
   const { importFromDisk } = useFileImport();
 
   // The grid↔list layout toggle is only meaningful on the day + week
@@ -105,8 +95,7 @@ export function Toolbar() {
               // region speaks the RESULT state ("Hour grid layout"), not the
               // imperative toGrid string (which reads as an instruction).
               if (dayViewMode !== 'grid') {
-                setDayViewMode('grid');
-                announce(t('toolbar.dayViewMode.announceGrid'));
+                set({ set: 'dayViewMode', to: 'grid' }, t('toolbar.dayViewMode.announceGrid'));
               }
             }}
             title={t('toolbar.dayViewMode.toGrid')}
@@ -121,8 +110,7 @@ export function Toolbar() {
               // See the grid button: silent on a no-op re-click; the live
               // region speaks the RESULT state ("Compact list layout").
               if (dayViewMode !== 'list') {
-                setDayViewMode('list');
-                announce(t('toolbar.dayViewMode.announceList'));
+                set({ set: 'dayViewMode', to: 'list' }, t('toolbar.dayViewMode.announceList'));
               }
             }}
             title={t('toolbar.dayViewMode.toList')}

@@ -12,6 +12,7 @@ import {
 import { DEFAULT_TASK_CAPABILITIES, markShownInNotice } from '@aperio/shared';
 
 import type { AccountRow, Calendar, CalendarEvent, Task, TaskList } from '../api/types';
+import { stored } from '../testing/settingsHost';
 import { familyMoved, moveAsked } from '../testing/taskFamily';
 
 /**
@@ -32,8 +33,8 @@ vi.mock('@tauri-apps/api/event', () => ({
 }));
 
 const ACCOUNTS = [
-  { id: 'acc-ews', adapter_kind: 'ews', display_name: 'Exchange', config_json: '{}' },
-  { id: 'acc-icloud', adapter_kind: 'icloud', display_name: 'iCloud', config_json: '{}' },
+  { id: 'acc-ews', adapter_kind: 'ews', display_name: 'Exchange', holds_data: true },
+  { id: 'acc-icloud', adapter_kind: 'icloud', display_name: 'iCloud', holds_data: true },
 ] as unknown as AccountRow[];
 const CALENDARS = [
   {
@@ -135,11 +136,6 @@ const hooks = vi.hoisted(() => ({
 }));
 /** The "please wait" around the read before a question. */
 const waits: string[] = [];
-const toggles = {
-  toggleCalendar: vi.fn(),
-  toggleTaskList: vi.fn(),
-  toggleContactList: vi.fn(),
-};
 hooks.store = {
   accounts: ACCOUNTS,
   refreshAccounts: () => Promise.resolve(),
@@ -153,7 +149,6 @@ hooks.store = {
   selectedContactListIds: new Set(),
   refreshContactLists: () => Promise.resolve(),
   colorLabels: [],
-  ...toggles,
 };
 hooks.dialogs = {
   openSettings: () => {},
@@ -195,7 +190,6 @@ afterEach(() => {
   document.body.innerHTML = '';
   announced.length = 0;
   invokeMock.mockReset();
-  Object.values(toggles).forEach((fn) => fn.mockClear());
   waits.length = 0;
 });
 
@@ -319,7 +313,7 @@ describe('Sidebar → dropping someone else’s meeting on another calendar', ()
       }
     }
     // And no row of the tree was switched on or off while answering.
-    for (const fn of Object.values(toggles)) expect(fn).not.toHaveBeenCalled();
+    expect(stored.visibility).toEqual({ calendars: {}, tasks: {}, contacts: {} });
   });
 
   it('moves once the answer is yes', async () => {

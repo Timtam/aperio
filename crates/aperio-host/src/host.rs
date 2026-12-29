@@ -33,6 +33,7 @@ use plugin_core::PluginManager;
 use sync_engine::{EventLogWriter, SecretStore};
 
 use crate::event::Teller;
+use crate::reminder_clock::{Bell, ReminderClock};
 use crate::rounds::Rounds;
 use crate::{HostError, HostObserver, HostResult};
 
@@ -56,10 +57,6 @@ pub struct Setup {
     pub logs: Arc<dyn LogSink>,
     /// Is told what is another now.
     pub observer: Arc<dyn HostObserver>,
-    /// Plans the reminders, and so has to know of every write at once.
-    /// [`host_core::write_notice::NoNotice`] for a frontend that plans them
-    /// itself after what it does.
-    pub notice: Arc<dyn WriteNotice>,
 }
 
 pub struct Host {
@@ -79,6 +76,9 @@ pub struct Host {
     pub(crate) cache: Arc<CacheStore>,
     coord: Arc<RefreshCoordinator>,
     pub(crate) teller: Teller,
+    /// Rings what is due, where the frontend has it ([`Host::start_reminders`]).
+    pub(crate) clock: Arc<ReminderClock>,
+    /// Hears of every write: the clock.
     pub(crate) notice: Arc<dyn WriteNotice>,
     pub(crate) cache_refresher: Arc<CacheRefresher>,
     /// The changes that wait for their provider on this device.
@@ -97,15 +97,21 @@ impl Host {
     /// Open the database, bring it up to date, and open every account in it.
     /// Called inside the runtime the host then lives in.
     pub fn open(setup: Setup) -> HostResult<Arc<Self>> {
+        Self::open_noticed(setup, |clock| clock)
+    }
+
+    /// [`Host::open`], with who hears of the writes instead of the clock.
+    pub(crate) fn open_noticed(
+        setup: Setup,
+        notice: impl FnOnce(Arc<ReminderClock>) -> Arc<dyn WriteNotice>,
+    ) -> HostResult<Arc<Self>> {
         let Setup {
             db_path,
             secrets,
             plugins,
             logs,
             observer,
-            notice,
         } = setup;
-        let teller = Teller(observer);
         let db = DbHandle::open(&db_path).map_err(HostError::internal)?;
         if let Ok(Some(level)) =
             UserPrefsRepo::new(&db.shared()).get(host_core::logging::PREF_LOG_LEVEL)
@@ -124,6 +130,15 @@ impl Host {
             sync: graph,
             cache_reset,
         } = host_core::startup::open(&db, &data_dir, &secrets, &plugins);
+        let clock = Arc::new(ReminderClock::new(
+            db.shared(),
+            Arc::clone(&registry),
+            Arc::clone(&cache),
+        ));
+        let teller = Teller {
+            observer,
+            clock: Arc::clone(&clock),
+        };
         let cache_refresher = CacheRefresher::new(
             Arc::clone(&registry),
             Arc::clone(&cache),
@@ -159,7 +174,8 @@ impl Host {
             cache,
             coord,
             teller,
-            notice,
+            notice: notice(Arc::clone(&clock)),
+            clock,
             cache_refresher,
             operations,
             contact_sync,
@@ -181,6 +197,12 @@ impl Host {
     /// passes itself, with the rounds of the sync ([`crate::rounds`]).
     pub fn start_refreshing(&self) {
         self.cache_refresher.start_periodic(&self.runtime);
+    }
+
+    /// Ring from now on what is due, and what waited for this start. Once. A frontend whose
+    /// system rings by itself hands the list over instead (`upcoming_reminders`).
+    pub fn start_reminders(&self, bell: Arc<dyn Bell>) {
+        self.clock.start(bell, &self.runtime);
     }
 
     /// Send what waits, for at most `within`, and say what is left: for an app

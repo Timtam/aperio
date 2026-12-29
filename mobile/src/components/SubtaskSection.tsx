@@ -48,7 +48,6 @@ import { createSubtask, deleteTask, getTasks, updateTask } from '../api/client';
 import { useListFocusManager } from '../a11y/useListFocusManager';
 import { useCacheReload } from '../state/cacheObserver';
 import { FAILED_FOCUS_WATCH_MS } from '../state/reviewFocus';
-import { canStoreInProgress } from '../state/taskBehaviour';
 import { checkOff, setTaskStatusTo } from '../state/taskToggle';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
@@ -120,7 +119,7 @@ export function SubtaskSection({
     () => all.filter((tk) => tk.parent_id === parentTask.id),
     [all, parentTask.id],
   );
-  const canInProgress = canStoreInProgress(list);
+  const canInProgress = list?.task_capabilities?.supports_in_progress ?? true;
 
   // Move SR focus to the new/sibling row after add/remove (RN won't on its own).
   const { registerRow, registerAdd, onAdd, onRemove } = useListFocusManager(subtasks.length);

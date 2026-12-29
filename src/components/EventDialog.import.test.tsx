@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 
 import type { Calendar, CalendarEvent, ImportedEvent } from '../api/types';
 import { Facts, coreError } from '../testing/coreErrors';
+import { stored } from '../testing/settingsHost';
 
 /**
  * An appointment read from a file fills the editor as it stands
@@ -54,12 +55,9 @@ const STORE = {
   colorLabels: [],
   selectedCalendarIds: new Set(['cal-local']) as ReadonlySet<string>,
 };
-const VIEW_STATE = { showHiddenCalendarTargets: false, anchor: new Date() };
 const DIALOG_STATE = { openEventGroupCarry: () => {}, invalidateData: () => {} };
-const REMINDERS = { getDefaultsFor: () => [] };
 
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
-vi.mock('../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => DIALOG_STATE }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
 /** The account's address in the calendar, an answer that does not come, or
@@ -78,30 +76,11 @@ vi.mock('../state/currentUserEmail', () => ({
           })
         : Promise.resolve(ownAddress.current),
 }));
-/** The signature bound to the calendar, the same object on every read. */
-const boundSignature = vi.hoisted(() => ({
-  current: null as null | { id: string; name: string; body: string },
-  calendarId: 'cal-local',
-}));
-vi.mock('../state/useSignatures', async () => {
-  const actual = await vi.importActual<typeof import('../state/useSignatures')>(
-    '../state/useSignatures',
-  );
-  return {
-    ...actual,
-    useSignatures: () => ({
-      signatures: boundSignature.current ? [boundSignature.current] : [],
-      loading: false,
-      save: async () => {},
-      forCalendar: (calendarId: string) =>
-        calendarId === boundSignature.calendarId ? boundSignature.current : null,
-      bind: async () => {},
-    }),
-  };
-});
-vi.mock('../state/useCalendarDefaultReminders', () => ({
-  useCalendarDefaultReminders: () => REMINDERS,
-}));
+/** This signature is bound to that calendar. */
+function bound(calendarId: string) {
+  stored.signatures = [{ id: 'sig-1', name: 'Büro', body: 'Grüße, Toni' }];
+  stored.calendars[calendarId] = { signature: 'sig-1' };
+}
 vi.mock('../state/useTitleSuggestions', async () => {
   const actual = await vi.importActual<typeof import('../state/useTitleSuggestions')>(
     '../state/useTitleSuggestions',
@@ -115,8 +94,6 @@ afterEach(() => {
   calendarRows.current = [];
   ownAddress.current = null;
   ownAddress.answer = null;
-  boundSignature.current = null;
-  boundSignature.calendarId = 'cal-local';
   CALENDARS.splice(1);
   STORE.selectedCalendarIds = new Set(['cal-local']);
   delete (CALENDARS[0] as { invitation_import?: string }).invitation_import;
@@ -357,8 +334,7 @@ describe('EventDialog → an invitation from a file, as the calendar takes it (I
     } as unknown as Calendar);
     STORE.selectedCalendarIds = new Set(['cal-local', 'cal-office']);
     ownAddress.current = 'toni@example.org';
-    boundSignature.current = { id: 'sig-1', name: 'Büro', body: 'Grüße, Toni' };
-    boundSignature.calendarId = 'cal-office';
+    bound('cal-office');
     await openImport(() => {}, INVITATION);
     await screen.findByText(/Eine Einladung von boss@example\.org/);
     fireEvent.change(screen.getByRole('combobox', { name: /^kalender$/i }), {
@@ -378,8 +354,7 @@ describe('EventDialog → an invitation from a file, as the calendar takes it (I
     // the file gave it, though the calendar carries a signature and the
     // fields are open.
     ownAddress.current = 'boss@example.org';
-    boundSignature.current = { id: 'sig-1', name: 'Büro', body: 'Grüße, Toni' };
-    boundSignature.calendarId = 'cal-local';
+    bound('cal-local');
     await openImport(() => {}, INVITATION);
     await asked();
     screen.getByRole('combobox', { name: /^titel$/i });

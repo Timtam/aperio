@@ -1,7 +1,8 @@
 import { render } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ViewId, WeekStart } from '../state/viewMath';
+import type { ViewId } from '../state/viewMath';
+import { storedSettings } from '../testing/settings';
 
 /**
  * The toolbar's date names the calendar week of the day the views stand on
@@ -18,8 +19,6 @@ const h = vi.hoisted(() => ({
     jumpToToday: () => {},
     goPrev: () => {},
     goNext: () => {},
-    weekStartsOn: 1 as WeekStart,
-    weekNumbers: true,
   },
   dialogState: {
     openQuickAdd: () => {},
@@ -31,18 +30,16 @@ const h = vi.hoisted(() => ({
 
 vi.mock('../state/viewStateContext', () => ({ useViewState: () => h.viewState }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => h.dialogState }));
-vi.mock('../state/taskCascadeContext', () => ({
-  useTaskCascadeEnabled: () => ({ dayViewMode: 'grid', setDayViewMode: () => {} }),
-}));
+
 vi.mock('../state/useFileImport', () => ({ useFileImport: () => ({ importFromDisk: () => {} }) }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
 vi.mock('./CacheRefreshIndicator', () => ({ CacheRefreshIndicator: () => null }));
 vi.mock('./SyncStatusIndicator', () => ({ SyncStatusIndicator: () => null }));
 
+beforeEach(() => storedSettings());
+
 afterEach(() => {
   document.body.innerHTML = '';
-  h.viewState.weekNumbers = true;
-  h.viewState.weekStartsOn = 1;
 });
 
 async function anchorText() {
@@ -65,13 +62,13 @@ describe('the toolbar date', () => {
   });
 
   it('follows the week start', async () => {
-    h.viewState.weekStartsOn = 0;
+    await storedSettings({ weekStartsOn: 0 });
     const { spoken } = await anchorText();
     expect(spoken).toBe(', Kalenderwoche 45');
   });
 
   it('stands alone with weeks switched off', async () => {
-    h.viewState.weekNumbers = false;
+    await storedSettings({ weekNumbers: false });
     const { all } = await anchorText();
     expect(all).toBe('Sonntag, 1. November 2026');
   });

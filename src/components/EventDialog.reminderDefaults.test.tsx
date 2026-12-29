@@ -1,10 +1,11 @@
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { DefaultReminder } from '@aperio/shared';
 import type { Calendar, CalendarEvent } from '../api/types';
 import { splitAsked, splitDone } from '../testing/seriesSplit';
+import { stored } from '../testing/settingsHost';
 
 /**
  * Which of a calendar's default reminders may appear as an editable row.
@@ -116,31 +117,14 @@ const STORE = {
   colorLabels: [],
   selectedCalendarIds: new Set(['cal-work', 'cal-home']),
 };
-const VIEW_STATE = { showHiddenCalendarTargets: false, anchor: new Date() };
 const DIALOG_STATE = { openEventGroupCarry: () => {} };
-/** Swapped per test before mounting. */
-let defaults: DefaultReminder[] = [];
-
 vi.mock('../state/calendarStoreContext', () => ({
   useCalendarStore: () => STORE,
-}));
-vi.mock('../state/viewStateContext', () => ({
-  useViewState: () => VIEW_STATE,
 }));
 vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => DIALOG_STATE,
 }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
-// ONE object with ONE function, like the sibling prefill test. A fresh
-// identity per render would make the dialog re-derive its baseline on every
-// render — the editor is built to adopt a fresh baseline while the form is
-// pristine, so a churning mock turns that into an endless loop and the test
-// spins instead of failing. The mutable `defaults` behind it is what each test
-// swaps.
-const REMINDERS = { getDefaultsFor: () => defaults };
-vi.mock('../state/useCalendarDefaultReminders', () => ({
-  useCalendarDefaultReminders: () => REMINDERS,
-}));
 vi.mock('../state/useTitleSuggestions', async () => {
   const actual = await vi.importActual<
     typeof import('../state/useTitleSuggestions')
@@ -149,9 +133,9 @@ vi.mock('../state/useTitleSuggestions', async () => {
 });
 
 afterEach(() => {
-  document.body.innerHTML = '';
+  // Unmounted, so that the settings it shows are forgotten with it.
+  cleanup();
   invokeMock.mockClear();
-  defaults = [];
   privateRows.current = [];
   savedEvent.current = null;
   seriesMaster.current = null;
@@ -168,7 +152,7 @@ async function openEditor(
     initialScope,
   }: { event?: CalendarEvent; initialScope?: 'occurrence' | 'this_and_future' | 'series' } = {},
 ) {
-  defaults = calendarDefaults;
+  for (const { id } of CALENDARS) stored.calendars[id] = { default_reminders: calendarDefaults };
   const { EventDialog } = await import('./EventDialog');
   render(
     <StrictMode>
@@ -230,7 +214,7 @@ describe('EventDialog → the calendar defaults it shows', () => {
 
 describe('EventDialog → creating an appointment', () => {
   async function openCreate(calendarDefaults: DefaultReminder[]) {
-    defaults = calendarDefaults;
+    for (const { id } of CALENDARS) stored.calendars[id] = { default_reminders: calendarDefaults };
     const { EventDialog } = await import('./EventDialog');
     render(
       <StrictMode>

@@ -61,15 +61,9 @@ vi.mock('../../state/useTasks', () => ({
 const STORE = {
   taskLists: [LIST],
   colorLabels: [],
-  sectionsByList: { L1: [] },
-  loadSections: () => Promise.resolve(),
-  needSections: () => {},
-  sectionColorById: new Map(),
 };
 vi.mock('../../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
-vi.mock('../../state/taskCascadeContext', () => ({
-  useTaskCascadeEnabled: () => ({ visualEffortSizing: false, priorityScale: 'three' }),
-}));
+
 vi.mock('../../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));
 vi.mock('../../state/useChipContextMenu', () => ({
   useChipContextMenu: () => ({

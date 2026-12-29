@@ -14,10 +14,7 @@ import {
 
 import i18n from '../../i18n';
 import { refreshErrors, type AccountRefreshErrors } from '../api/sync';
-import {
-  applyLanguageChoice,
-  readLanguageChoice,
-} from '../settings/language';
+import { speakChosenLanguage } from '../settings/language';
 import {
   getCacheRefreshProgress,
   subscribeCacheRefreshProgress,
@@ -194,11 +191,8 @@ function armSettle(): void {
 export function startRefreshErrorsWatcher(): void {
   if (started) return;
   started = true;
-  // Idempotent re-apply of the stored language: useStoredLanguage does
-  // the same on mount, but the first publish below can win that race.
-  languageSettled = readLanguageChoice()
-    .then(applyLanguageChoice)
-    .catch(() => undefined);
+  // The first publish below can win the race with the choice being read.
+  languageSettled = speakChosenLanguage();
   subscribeCacheRefreshProgress((p) => {
     if (p.refreshing) {
       // A pass is running — hold off; wait for the burst to finish so we

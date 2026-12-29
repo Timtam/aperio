@@ -23,7 +23,6 @@ import type {
   TaskGroupBy,
   TaskUser,
 } from './types';
-import { compareTitles } from './ordering';
 import type { PriorityScale } from './taskStatus';
 
 /** Sentinel id of the synthetic "Done (N)" group row. */
@@ -118,50 +117,10 @@ function groupTask(
   };
 }
 
-/** Natural (numeric-aware) ascending title compare: "Aufgabe 2" sorts before
- *  "Aufgabe 10", not after. */
-function naturalCompare(a: string, b: string): number {
-  // `cal_core::compare_titles`. Digit runs order by value, so "Kapitel 2" comes
-  // before "Kapitel 10", and umlauts sort with their base letter instead of
-  // behind every ASCII word.
-  return compareTitles(a, b);
-}
-
 // `taskOrder` — priority band, then natural title — is the core's now:
 // `cal_core::task_grouping::task_order`, asked by the task view through
 // `buildEntries` and by the calendar days through `filterTasksOnDay`. The
 // TypeScript twin went with the last caller that used it directly.
-
-/**
- * THE section ordering: by name, the same natural compare the tasks inside
- * them use.
- *
- * `Section.order` is what this replaces, and it was never a user's choice.
- * Nothing in either frontend lets a section be dragged or renumbered — the
- * field is assigned once at creation as "append to the end" and never touched
- * again. So it is creation order wearing the name of a preference, and reading
- * a list meant remembering which evening you happened to add which section.
- *
- * Applied at DISPLAY time rather than in the core: the field stays as the
- * providers send it, so a backend that grows a real reorder gesture later has
- * something to reorder, and nothing that writes `order` has to change today.
- *
- * The one place this must be applied and cannot be reached from here is a
- * caller that reads sections straight from the API instead of the store cache.
- */
-export function sectionOrder(
-  a: { name: string },
-  b: { name: string },
-): number {
-  return naturalCompare(a.name, b.name);
-}
-
-/** `sections`, sorted for display. A copy — callers hold arrays that came out
- *  of a store or an API response, and sorting those in place mutates state
- *  somebody else is rendering from. */
-export function sortSections<T extends { name: string }>(sections: T[]): T[] {
-  return [...sections].sort(sectionOrder);
-}
 
 // What the rule reads of a task, and nothing else — `GroupableTask` from
 // `./types`. Sent instead of the whole row: a task carries twice as many

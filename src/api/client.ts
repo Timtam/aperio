@@ -35,7 +35,6 @@ import {
   type Reminder,
   type ResolutionChoice,
   type SearchFilters,
-  type Section,
   type SeriesRowsRequest,
   type SeriesSplit,
   type SeriesSplitOutcome,
@@ -49,7 +48,7 @@ import {
   type TaskToCopy,
   type TaskToCreate,
   type TaskToDelete,
-  type UpcomingReminder,
+  visibilityStored,
 } from '@aperio/shared';
 import i18n from '../i18n';
 import './host';
@@ -254,13 +253,6 @@ export const invitationGuestAnswers = (event: CalendarEvent, occurrence: string 
 export const calendarCurrentUserEmail = (calendarId: string) =>
   hostCall('calendar_current_user_email', { calendar_id: calendarId });
 
-/** The address of `calendarId`'s account offered among the reply addresses of
- *  an invitation sent as a file: an account waiting out a wait its provider
- *  named answers the address noted last, and is asked only where none is
- *  known (stage 1b-1b-5a). */
-export const ownAddressSuggestion = (calendarId: string) =>
-  hostCall('own_address_suggestion', { calendar_id: calendarId });
-
 /** Answer an invitation, or one occurrence of a series of them, with `status`;
  *  its organizer is told. Only valid on external calendars where somebody else
  *  organizes the meeting. `seen` is what you had before you (`seenToAnswer`): it is
@@ -315,13 +307,6 @@ export const reparentTaskList = (id: string, parentId: string | null) =>
 
 export const getTasks = (list_id: string) =>
   hostCall('get_tasks', { list_id });
-
-/** List the sections (Vikunja buckets / Todoist sections) of a list.
- *  Section-less backends return an empty array. While a wait the provider
- *  named holds the list's account, the host serves what it keeps and asks
- *  nothing; `fresh`, the read after a section write, asks anyway. */
-export const getSections = (list_id: string, fresh = false) =>
-  hostCall('read_sections', { list_id, fresh });
 
 /** Users assignable to a task in this list — its collaborator pool
  *  (DESIGN §9.7). Empty for local lists / providers without sharing. */
@@ -379,18 +364,8 @@ export const taskSetMemberRight = (
     right,
   });
 
-/** Create a section. On local lists it's stored locally; on external lists
- *  whose provider declares `manageable_sections` (Todoist, Vikunja) the
- *  backend creates it at the provider. The section colour is always a local
- *  concern — set it separately via `setSectionColor`. */
-export const createSection = (request: HostCalls['create_section']['arguments']) =>
-  hostCall('create_section', request);
-
-export const updateSection = (section: Section) =>
-  hostCall('update_section', { section });
-
-export const deleteSection = (id: string, list_id: string) =>
-  hostCall('delete_section', { id, list_id });
+// What is written of a section shows wherever its list's are (`shared/sections.ts`).
+export { createSection, updateSection, deleteSection, setSectionColor } from '@aperio/shared';
 
 export interface CreateTaskRequest extends NewTask {
   list_id: string;
@@ -514,42 +489,7 @@ export const search = (query: string, filters?: SearchFilters) =>
 
 // ── Reminders ──────────────────────────────────────────────────────────────
 
-/** A row of the list of reminders. */
-export type ListedReminder = Pick<
-  UpcomingReminder,
-  'item_id' | 'item_kind' | 'title' | 'trigger_at' | 'tap'
->;
-
-export const listUpcomingReminders = () => invoke<ListedReminder[]>('list_upcoming_reminders');
-
-// ── Pending changes ────────────────────────────────────────────────────────
-
-/** What has not reached its provider yet, what needs you, and the last changes
- *  that are over. That it changed arrives as the `pending-changes` event. */
-export const pendingChanges = () => hostCall('pending_changes');
-
-/** What is over, or needs you, since this was last asked: each change once. */
-export const pendingNews = () => hostCall('pending_news');
-
-/** What is left of the changes, and what of it needs you and was not said yet. */
-export const pendingLeft = () => hostCall('pending_left');
-
-/** Send a change now, whatever holds it. The change as it stands then; `null`
- *  where it is not there any more. */
-export const retryPendingChange = (id: string) =>
-  hostCall('retry_pending_change', { id });
-
-/** Drop a change. `false` where it is on its way or not there any more. */
-export const discardPendingChange = (id: string) =>
-  hostCall('discard_pending_change', { id });
-
-/** Decide about a change that needs you: yours, or what the provider has. */
-export const decidePendingChange = (id: string, keepMine: boolean) =>
-  hostCall('decide_pending_change', { id, keep_mine: keepMine });
-
-/** Stop sending the changes of an account, or go on. */
-export const pausePendingChanges = (accountId: string, paused: boolean) =>
-  hostCall('pause_pending_changes', { account_id: accountId, paused });
+export const reminderOverview = () => hostCall('reminder_overview', { with_past: true });
 
 // ── Accounts ───────────────────────────────────────────────────────────────
 
@@ -792,19 +732,6 @@ export const ungroupEvent = (
 export const dissolveEventGroup = (group_id: string) =>
   hostCall('dissolve_event_group', { group_id });
 
-/** Record that two events are NOT the same appointment.
- *
- *  Silences the OFFER only — grouping them by hand still works and never
- *  consults this. */
-export const declineGroupSuggestion = (
-  first: { calendar_id: string; event_id: string },
-  second: { calendar_id: string; event_id: string },
-) => hostCall('decline_group_suggestion', { first, second });
-
-/** Every pair the user has said is not one appointment. */
-export const groupSuggestionDeclines = () =>
-  hostCall('group_suggestion_declines');
-
 /** Every private-reminder row. Small by nature — one per event that has one. */
 export const listEventLocalReminders = () =>
   hostCall('list_event_local_reminders');
@@ -871,20 +798,6 @@ export const setContainerColorLabel = (
     color_label_id,
   });
 
-/** Set / clear a section's color label. Routes host-side: local sections
- *  store the binding on their (synced) row; external sections (Todoist /
- *  Vikunja) store a local color override. `list_id` routes the call. */
-export const setSectionColor = (
-  section_id: string,
-  list_id: string,
-  color_label_id: string | null,
-) =>
-  hostCall('set_section_color', {
-    section_id,
-    list_id,
-    color_label_id,
-  });
-
 /** Set / clear the host-local color override for an EXTERNAL event whose
  *  calendar can't store a per-event color (iCloud etc.). No-op for local
  *  events (those keep their color on the row via `update_event`). The
@@ -926,10 +839,6 @@ export const getUserPref = (key: string) =>
 /** Upsert a user-pref value. */
 export const setUserPref = (key: string, value: string) =>
   hostCall('set_user_pref', { key, value });
-
-/** Drop the stored value (no-op when nothing was set). */
-export const deleteUserPref = (key: string) =>
-  hostCall('delete_user_pref', { key });
 
 // ── Autostart (launch at OS login, §17.4) ─────────────────────────────
 
@@ -1041,32 +950,6 @@ export const previewSound = (config: SoundConfig) =>
 export const deleteCustomSound = (sha256: string) =>
   hostCall('delete_custom_sound', { sha256 });
 
-/**
- * Wake the reminder scheduler so it re-scans on the next tick AND
- * drop its external-trigger cache so the next scan re-fans out to
- * every adapter. The frontend calls this after editing things the
- * scheduler reads but doesn't watch directly — most notably the
- * per-calendar "Standard-Hinweise" in Settings → Kalender. Without
- * it, a freshly added default reminder doesn't reach the firing
- * loop until the cache TTL (~5 min) expires.
- *
- * Cheap on the wire: no payload, the scheduler's `Notify` coalesces
- * repeat calls, so it's safe to invoke per-change rather than
- * trying to batch.
- */
-export const invalidateReminders = () =>
-  invoke<void>('invalidate_reminders');
-
-/**
- * Push the set of HIDDEN (sidebar-unchecked) calendar ids to the reminder
- * scheduler so event reminders on those calendars are suppressed — hiding a
- * calendar silences its reminders too. The visibility lives in localStorage
- * (frontend-only), so the Rust scheduler can't read it; this bridges it. Called
- * on startup + whenever the sidebar selection changes.
- */
-export const setReminderHiddenCalendars = (hiddenCalendarIds: string[]) =>
-  invoke<void>('set_reminder_hidden_calendars', { hiddenCalendarIds });
-
 // ── Native context menu ──────────────────────────────────────────────────
 
 /** One entry in the native context menu. The shape supports four
@@ -1124,13 +1007,17 @@ export const renameContactList = (id: string, newName: string) =>
     name: newName,
   });
 
-/** The contacts by address book, without the books in `hidden`. */
-export const contactBooks = (hidden: string[]) =>
-  hostCall('contact_books', { hidden, language: i18n.language });
+/** The contacts by address book, of the books this device shows. */
+export const contactBooks = async () => {
+  await visibilityStored();
+  return hostCall('contact_books', { language: i18n.language });
+};
 
 /** Those of them that match, asked of every account that has some. */
-export const foundContacts = (query: string, hidden: string[]) =>
-  hostCall('found_contacts', { query, hidden, language: i18n.language });
+export const foundContacts = async (query: string) => {
+  await visibilityStored();
+  return hostCall('found_contacts', { query, language: i18n.language });
+};
 
 export const getContacts = (listId: string) =>
   hostCall('get_contacts', { list_id: listId });
@@ -1350,15 +1237,6 @@ export const selectSyncAccount = (accountId: string, passphrase?: string) =>
  *  time and devices. Writes nothing; refuses as `selectSyncAccount` would. */
 export const previewSyncAccount = (accountId: string) =>
   hostCall('preview_sync_account', { account_id: accountId });
-
-/** Set the one refresh interval (in minutes; "Aktualisierungs-Intervall",
- *  Einstellungen → Allgemein): sync, external data, contacts and reminders,
- *  with or without a sync target. Answers what counts from now on: the host
- *  takes at least a minute and at most a day. */
-export const setSyncInterval = async (minutes: number): Promise<number> => {
-  await setUserPref('sync.intervalMinutes', String(minutes));
-  return (await getSyncStatus()).interval_minutes;
-};
 
 /** Manual override for the auto-trigger compaction. The auto path
  *  fires inside `syncNow` whenever the §19.10 thresholds breach. */

@@ -206,6 +206,7 @@ async fn an_account_is_added_opened_and_told() {
     let row = rows.find(|row| row["id"] == json!(account.id)).unwrap();
     assert_eq!(row["plugin_loaded"], json!(true));
     assert_eq!(row["is_videoconference"], json!(false));
+    assert_eq!(row["holds_data"], json!(true));
     assert!(!row["kind_name"].as_str().unwrap().is_empty());
 }
 

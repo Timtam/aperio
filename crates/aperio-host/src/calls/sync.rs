@@ -1,6 +1,7 @@
 //! The sync between your devices: where it goes, its rounds, its encryption,
 //! the devices that take part, and what two of them changed at once.
 
+use host_core::cache::SyncScope;
 use host_core::conflicts::{ConflictRecord, ConflictsRepo, ResolutionChoice};
 use host_core::db::SharedConn;
 use host_core::device_names::{local_device_name, set_local_device_name};
@@ -10,6 +11,7 @@ use host_core::sync_target::{
     self, Described, HostKeyPinInfo, HostKeyPreview, Rewritten, SyncTargetSummary,
 };
 use host_core::user_prefs::UserPrefsRepo;
+use sync_engine::whitelist::is_synced_key;
 use sync_engine::{CompactionReport, SyncRoundReport, SyncStatus};
 
 use super::accounts::FormValues;
@@ -218,11 +220,29 @@ impl Host {
     }
 
     /// A whole dataset was taken over, not told by its parts: accounts, settings with
-    /// the refresh interval among them, and day markers.
-    fn dataset_came(&self) {
+    /// the refresh interval among them, day markers, everything a view shows, and
+    /// whatever rings.
+    pub(crate) fn dataset_came(&self) {
         self.register_synced_accounts();
         self.interval_changed();
+        match UserPrefsRepo::new(&self.db.shared()).all() {
+            Ok(stored) => {
+                let synced = stored.into_keys().filter(|key| is_synced_key(key));
+                self.teller.tell(HostEvent::Settings(synced.collect()));
+            }
+            Err(err) => tracing::error!(%err, "nobody hears which settings came"),
+        }
+        self.notice.reminders_changed();
         self.teller.tell(HostEvent::DayMarkers);
+        self.teller.all_updated(&[
+            SyncScope::Calendars,
+            SyncScope::Events,
+            SyncScope::TaskLists,
+            SyncScope::Sections,
+            SyncScope::Tasks,
+            SyncScope::ContactLists,
+            SyncScope::Contacts,
+        ]);
     }
 
     /// Read the conflicts, without those that are none any more: one that an

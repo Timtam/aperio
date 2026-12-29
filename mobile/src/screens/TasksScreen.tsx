@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { Entry, PriorityScale, Task } from '@aperio/shared';
+import type { Entry, Task } from '@aperio/shared';
 import {
   idsNow,
   labelsLookup,
@@ -32,7 +32,6 @@ import {
   prioritySuffix,
   resolveTaskColor,
   say,
-  sectionColorMap,
   statusI18nKey,
   statusMarker,
   subtaskProgressSuffix,
@@ -58,19 +57,20 @@ import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
 import { useCurrentUserByList } from '../state/currentUser';
 import { useTaskStore } from '../state/taskStoreContext';
 import { surfaceTaskNow } from '../state/moveActions';
-import { priorityScaleFor, readTaskBehaviour } from '../state/taskBehaviour';
 import {
   FAILED_FOCUS_WATCH_MS,
   focusAfterFailedAction,
   type FailedAction,
 } from '../state/reviewFocus';
 import { checkOff } from '../state/taskToggle';
+import { useSectionColors, useSectionsOfTasks } from '../state/useSections';
 import { useTasks } from '../state/useTasks';
 import { MagicTapView } from '../components/MagicTapView';
 import { PendingGlyph } from '../components/PendingGlyph';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { chrome } from '../theme/uiScale';
 import type { RootStackScreenProps } from '../navigation/types';
+import { useSettings } from '../state/useSettings';
 
 // The grouped tasks tree — a faithful port of the desktop TaskView, adapted to
 // the RN per-element + custom-actions a11y idiom (no aria-tree / roving focus).
@@ -96,8 +96,6 @@ export default function TasksScreen({
   const {
     selectedTaskListIds,
     taskLists,
-    sectionsByList,
-    loadSections,
     colorLabels,
     invalidateData,
     dataVersion,
@@ -139,22 +137,8 @@ export default function TasksScreen({
 
   const today = useCurrentDayKey();
 
-  // The synced "show effort as tile size" pref (default on). Hydrated on mount
-  // and re-read whenever the screen regains focus, so toggling it in Settings —
-  // or a peer's sync — reflects here without an app restart. Purely visual; the
-  // SR effort suffix is appended unconditionally below regardless of this flag.
-  const [effortSizing, setEffortSizing] = useState(true);
-  const [priorityScale, setPriorityScale] = useState<PriorityScale>('three');
-  useEffect(() => {
-    const read = () =>
-      void readTaskBehaviour().then((b) => {
-        setEffortSizing(b.visualEffortSizing);
-        setPriorityScale(priorityScaleFor(b.twoLevelPriority));
-      });
-    read();
-    const unsubscribe = navigation.addListener('focus', read);
-    return unsubscribe;
-  }, [navigation]);
+  // The size by effort is for the eye alone; its spoken suffix is always there.
+  const { visualEffortSizing: effortSizing, priorityScale } = useSettings();
 
   // Collapsed group/subtask ids. Done + Upcoming start collapsed (desktop
   // default); hydrated from storage, which can only EXPAND them (explicit
@@ -258,18 +242,7 @@ export default function TasksScreen({
     onAction: (name: string) => void;
   } | null>(null);
 
-  // Load sections for every list that has tasks so buildEntries can group by
-  // section. Mirrors TaskView's sections-loading effect; lazy + sticky.
-  const listIdsWithTasks = useMemo(
-    () => Array.from(new Set(tasks.map((task) => task.list_id))),
-    [tasks],
-  );
-  useEffect(() => {
-    listIdsWithTasks.forEach((listId) => {
-      if (!(listId in sectionsByList)) void loadSections(listId);
-    });
-  }, [listIdsWithTasks, sectionsByList, loadSections]);
-
+  const sectionsByList = useSectionsOfTasks(tasks);
   const currentUserByList = useCurrentUserByList(tasks);
   const entries = useMemo(
     () =>
@@ -315,10 +288,7 @@ export default function TasksScreen({
     () => labelsLookup(colorLabels),
     [colorLabels],
   );
-  const sectionColorById = useMemo(
-    () => sectionColorMap(Object.values(sectionsByList).flat(), labelsById),
-    [sectionsByList, labelsById],
-  );
+  const sectionColorById = useSectionColors(tasks, labelsById);
 
   // Restore focus to a sibling row after a mutation refetch remounts the list.
   useEffect(() => {

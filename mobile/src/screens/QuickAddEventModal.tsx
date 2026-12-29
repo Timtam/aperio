@@ -36,8 +36,7 @@ import { useTitleSuggestions } from '../state/useTitleSuggestions';
 import { SelectFieldButton } from '../components/SelectFieldButton';
 import { useCancelHeader } from '../components/useCancelHeader';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
-import { useShowHiddenCalendarTargets } from '../settings/hiddenTargets';
-import { useCalendarVisibility } from '../state/calendarVisibility';
+import { useHiddenCalendars } from '../state/visibility';
 import {
   readLastUsedCalendar,
   writeLastUsedCalendar,
@@ -45,6 +44,7 @@ import {
 import { quickAddTimes } from '../state/quickAddZones';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { useSettings } from '../state/useSettings';
 
 // One-tap EVENT capture — the RN twin of the desktop QuickAddDialog. Minimal
 // form (title + date + time + calendar); the event runs one hour from the
@@ -59,8 +59,8 @@ export default function QuickAddEventModal({
 }: RootStackScreenProps<'QuickAddEvent'>) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const { hidden } = useCalendarVisibility();
-  const includeHidden = useShowHiddenCalendarTargets();
+  const hidden = useHiddenCalendars();
+  const { showHiddenCalendarTargets: includeHidden } = useSettings();
 
   const [calendars, setCalendars] = useState<Calendar[]>([]);
   const [title, setTitle] = useState('');

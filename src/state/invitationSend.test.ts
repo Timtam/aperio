@@ -3,18 +3,13 @@ import {
   invitationOffer,
   isMailAddress,
   mailAddressee,
-  knownReplyAddresses,
-  parseAddressList,
-  REPLY_ADDRESSES_KEPT,
   replyAddressOffers,
   occurrenceUpdateOffer,
   ownMailsSentence,
   removedGuests,
   sentMailsSentence,
-  replyToPrefKey,
   sendsAfterSave,
   sendsByFile,
-  withUsedAddress,
   type MailPlan,
 } from '@aperio/shared';
 import i18n from '../i18n';
@@ -277,27 +272,12 @@ describe('reply addresses', () => {
     expect(isMailAddress('')).toBe(false);
   });
 
-  it('keeps the used ones newest first, once, and not too many', () => {
-    expect(withUsedAddress(['a@x.org', 'b@x.org'], 'B@x.org')).toEqual(['B@x.org', 'a@x.org']);
-    expect(withUsedAddress(['a@x.org'], 'not an address')).toEqual(['a@x.org']);
-    const many = Array.from({ length: 20 }, (_, i) => `u${i}@x.org`);
-    expect(withUsedAddress(many, 'new@x.org')).toHaveLength(REPLY_ADDRESSES_KEPT);
-    expect(parseAddressList('["a@x.org", 3, "nope"]')).toEqual(['a@x.org']);
-    expect(parseAddressList('{')).toEqual([]);
-    expect(parseAddressList(null)).toEqual([]);
-  });
-
-  it('offers the accounts’ addresses first, then the used ones, each once', () => {
-    const known = knownReplyAddresses(['me@example.com', null, 'Me@Example.com'], [
-      'team@example.com',
-      'me@example.com',
-    ]);
-    expect(known).toEqual(['me@example.com', 'team@example.com']);
+  it('offers those that hold what is typed', () => {
+    const known = ['me@example.com', 'team@example.com'];
     expect(replyAddressOffers(known, 'team')).toEqual(['team@example.com']);
     // The one already in the field is not offered again.
     expect(replyAddressOffers(known, 'me@example.com')).toEqual([]);
     expect(replyAddressOffers(known, '')).toEqual(known);
-    expect(replyToPrefKey('cal-1')).toBe('calendar.cal-1.replyTo');
   });
 });
 

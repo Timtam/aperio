@@ -33,7 +33,7 @@ import {
   eventWriteLeftover,
   fromContactValues,
   isToBeCreated,
-  type KnownContactLabel,
+  type ContactLabel,
   knownLabel,
   parseDayKey,
   pendingEditorNote,
@@ -403,6 +403,9 @@ export function ContactDialog({
   // The form this dialog last hydrated to — the pristine baseline. Null until
   // the first hydrate of this open.
   const appliedBaselineRef = useRef<FormState | null>(null);
+  /** The form it replaced, which may still be the one shown (see the twin in
+   *  EventDialog). */
+  const replacedFormRef = useRef<FormState | null>(null);
 
   // Reset / hydrate the form whenever the dialog opens or the editing target
   // swaps. Putting focus on the display-name field is the standard treatment —
@@ -431,10 +434,12 @@ export function ContactDialog({
     const firstHydrate = baseline === null;
     const pristine =
       firstHydrate ||
-      (JSON.stringify(formRef.current) === JSON.stringify(baseline) &&
+      ((formRef.current === replacedFormRef.current ||
+        JSON.stringify(formRef.current) === JSON.stringify(baseline)) &&
         !photoDirtyRef.current);
     if (!pristine) return; // user touched the form → their edits win
     appliedBaselineRef.current = nextForm;
+    replacedFormRef.current = formRef.current;
     setForm(nextForm);
     setError(null);
     setConfirmDelete(false);
@@ -1320,7 +1325,7 @@ const CHANNEL_KINDS = {
 type ChannelKind = keyof typeof CHANNEL_KINDS;
 
 /** i18n key for one of the offered labels. */
-function labelKey(label: KnownContactLabel): string {
+function labelKey(label: ContactLabel): string {
   return `dialogs.contact.channelLabel.${label}`;
 }
 

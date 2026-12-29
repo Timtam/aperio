@@ -594,21 +594,7 @@ pub struct AdapterKindInfo {
     /// decision from being a list of provider names in the UI.
     pub declares_oauth: bool,
 
-    /// Whether an account of this adapter is worth having on its own — it
-    /// holds calendars, task lists, contacts, or meetings.
-    ///
-    /// The question the Add-account picker asks. An adapter whose only
-    /// capability is `sync` answers `false`: it is a place to put the dataset,
-    /// not a source of anything, and offering it here would let a user create
-    /// an account that shows nothing and does nothing.
-    pub holds_data: bool,
-
     /// Whether this adapter can be chosen as the sync target.
-    ///
-    /// The question the sync settings ask. The two are not exclusive — a
-    /// provider offering both a calendar and file storage answers `true` to
-    /// both and is ONE account either way, which is the point of the whole
-    /// exercise.
     pub can_sync: bool,
 }
 
@@ -1019,6 +1005,13 @@ impl PluginManifest {
     /// something else still answers yes.
     pub fn has_data_family(&self) -> bool {
         self.capabilities.iter().any(Capability::is_data_family)
+    }
+
+    /// Whether an account of this adapter holds anything of its own: calendars, task
+    /// lists, contacts or meetings. One whose only capability is `sync` is a place to put
+    /// the dataset.
+    pub fn holds_data(&self) -> bool {
+        self.capabilities.iter().any(|c| *c != Capability::Sync)
     }
 
     /// Whether this plugin serves `kind` — as its own, or by adoption.

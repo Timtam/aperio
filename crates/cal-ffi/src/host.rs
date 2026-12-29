@@ -11,7 +11,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use aperio_host::{CallLane, LogSink, Setup};
-use host_core::write_notice::NoNotice;
 use plugin_core::PluginManager;
 
 use crate::device_store::{BridgeDeviceProvider, DeviceEventStoreBridge};
@@ -101,8 +100,6 @@ impl Host {
                 plugins,
                 logs: Arc::new(ProcessLog),
                 observer: Arc::clone(&observer) as _,
-                // JavaScript plans the reminders itself after what it did.
-                notice: Arc::new(NoNotice),
             })
             .map_err(|err| BridgeError::open(err.message))?
         };

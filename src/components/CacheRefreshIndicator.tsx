@@ -1,12 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { passEndSentence, pendingNeedsYou, pendingStatus, withPending } from '@aperio/shared';
+import { passEndSentence, say, withPending } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { refreshErrorAnnounceKey } from '../intl/refreshErrorKeys';
 import { useCacheRefresh } from '../state/useCacheRefresh';
-import { usePendingList, usePendingMoment } from '../state/usePendingList';
+import { usePendingList } from '../state/usePendingList';
 import { notePassEndSpoken } from '../state/useRefreshErrors';
 
 /**
@@ -71,11 +71,10 @@ export function CacheRefreshIndicator() {
       : t('cacheRefresh.refreshing');
 
   const pending = usePendingList();
-  const moment = usePendingMoment();
-  const needsYou = pendingNeedsYou(pending);
+  const needsYou = pending?.needs_you ?? 0;
   const name = withPending(
     refreshing ? refreshingLabel : lastLabel,
-    pendingStatus(pending, { t, moment }),
+    say(pending?.status ?? [], t, i18n.language),
   );
 
   const start = async () => {
