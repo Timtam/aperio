@@ -20,7 +20,7 @@
 //!
 //! The writes, their order and what undoes them are the host's (`split_series`).
 
-use chrono::{DateTime, Duration, SecondsFormat, Utc};
+use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::expansion::{occurrence_named, occurrences_between, Row, Series};
@@ -163,8 +163,16 @@ pub fn changed_occurrences(master: &Row<'_>, rows: &[Row<'_>], device: Zone) -> 
     found
 }
 
-/// Whether anything of the series is shown before its occurrence at `cut`. A rule that
-/// cannot be read shows the series itself.
+/// What the rule of `series` has before its occurrence at `cut`. One that cannot be read
+/// has the series itself.
+fn slots_before(series: &Series<'_>, cut: DateTime<Utc>, device: Zone) -> Vec<DateTime<Utc>> {
+    let slots = occurrences_between(series, device, series.start, cut);
+    let mut slots = slots.unwrap_or_else(|| vec![series.start]);
+    slots.retain(|at| is_after(cut, *at, series.all_day));
+    slots
+}
+
+/// Whether anything of the series is shown before its occurrence at `cut`.
 fn shows_before(
     master: &Row<'_>,
     series: &Series<'_>,
@@ -172,13 +180,12 @@ fn shows_before(
     cut: DateTime<Utc>,
     device: Zone,
 ) -> bool {
-    let is_before = |at: DateTime<Utc>| is_after(cut, at, series.all_day);
     let mut apart = Vec::new();
     for row in rows {
         let Some(slot) = slot_in(master.id, row) else {
             continue;
         };
-        if is_before(slot) && !row.cancelled {
+        if is_after(cut, slot, series.all_day) && !row.cancelled {
             return true;
         }
         apart.push(slot);
@@ -188,8 +195,8 @@ fn shows_before(
             .iter()
             .any(|slot| same_slot(*slot, at, series.all_day))
     };
-    occurrences_between(series, device, series.start, cut)
-        .is_none_or(|shown| shown.iter().any(|at| is_before(*at) && !stands_in(*at)))
+    let mut shown = slots_before(series, cut, device).into_iter();
+    shown.any(|at| !stands_in(at))
 }
 
 /// What cutting `master` at its occurrence at `cut` does. `rows` are those its provider
@@ -202,11 +209,8 @@ pub fn plan_series_split(
     device: Zone,
 ) -> Option<SeriesSplitPlan> {
     let series = master.series.as_ref().filter(|it| !it.rrule.is_empty())?;
-    let is_before = |at: &DateTime<Utc>| is_after(cut, *at, series.all_day);
-    let before = occurrences_between(&series.by_rule(), device, series.start, cut);
-    let occurrences_before =
-        before.map_or(1, |slots| slots.iter().filter(|at| is_before(at)).count());
-    let occurrences_before = u32::try_from(occurrences_before).unwrap_or(u32::MAX);
+    let before = slots_before(&series.by_rule(), cut, device).len();
+    let occurrences_before = u32::try_from(before).unwrap_or(u32::MAX);
 
     let deleted = deleted_slots(master, rows);
     let tail = |exceptions| TailRecurrence {

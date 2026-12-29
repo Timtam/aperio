@@ -5,6 +5,7 @@ use crate::series_clock_change::{series_clock_change, ClockChangeAnswer, ClockCh
 use crate::series_fixture::{at, cancelled, changed, foreign, mondays, repeating, texts};
 
 const CUT: &str = "2026-08-24 08:00";
+const NO_DAYS: [DateTime<Utc>; 0] = [];
 
 fn zone(name: &str) -> Zone {
     Zone::named(name).unwrap()
@@ -95,7 +96,7 @@ fn with_nothing_before_it_the_whole_series_is_meant() {
     assert_eq!(split.kind, SplitKind::Whole);
     assert_eq!(split.occurrences_before, 2);
     assert_eq!(split.tail.rrule, "FREQ=WEEKLY;COUNT=8");
-    assert_eq!(split.tail.exceptions, []);
+    assert_eq!(split.tail.exceptions, NO_DAYS);
 
     let one_left = mondays().without(&["2026-08-03 08:00"]);
     let split = plan(&one_left, "2026-08-17 08:00", &[]);
@@ -155,7 +156,7 @@ fn a_series_written_in_place_keeps_what_its_rows_stand_in_for() {
     assert_eq!(texts(&split.deleted), ["2026-08-10 08:00"]);
     assert_eq!(split.tail.exceptions.len(), 2);
     let anew = split.clone().as_new_series();
-    assert_eq!(anew.standing, []);
+    assert_eq!(anew.standing, NO_DAYS);
     assert_eq!(anew.deleted, split.deleted);
 }
 
@@ -322,7 +323,7 @@ fn the_rest_moves_onto_another_clock_with_what_was_deleted() {
     assert_eq!(rest.plan.occurrences_before, 2);
     let moved = ["2026-11-29 23:30", "2026-12-13 23:30"];
     assert_eq!(texts(&rest.plan.deleted), moved);
-    assert_eq!(rest.plan.standing, [], "a new series owns no rows");
+    assert_eq!(rest.plan.standing, NO_DAYS, "a new series owns no rows");
 
     // A copy whose rest was asked about by itself counts from there already.
     let own = TailZoneAnswer {
@@ -376,8 +377,8 @@ fn what_was_deleted_before_the_cut_never_hides_the_new_start() {
         let answer = as_rule_says(&master, cut);
         let rest = in_berlin(&master, cut, &rows, Some(&answer));
         assert_eq!(rest.series.start, at(monday));
-        assert_eq!(rest.series.repeats.exceptions, []);
-        assert_eq!(rest.plan.deleted, []);
+        assert_eq!(rest.series.repeats.exceptions, NO_DAYS);
+        assert_eq!(rest.plan.deleted, NO_DAYS);
     }
 }
 
@@ -396,14 +397,14 @@ fn a_row_that_moves_before_the_kept_start_is_none_of_the_rest() {
         assert_eq!(answer.moved_minutes, -1080);
         let rest = in_berlin(&master, tuesday, &[changed(tuesday)], Some(&answer));
         assert_eq!(rest.series.start, at(tuesday));
-        assert_eq!(rest.plan.deleted, []);
-        assert_eq!(rest.plan.standing, []);
+        assert_eq!(rest.plan.deleted, NO_DAYS);
+        assert_eq!(rest.plan.standing, NO_DAYS);
     }
     let master = weekdays(tuesday).without(&[tuesday, thursday]);
     let answer = as_rule_says(&master, tuesday);
     let rows = [changed(tuesday), changed(thursday)];
     let rest = in_berlin(&master, tuesday, &rows, Some(&answer));
-    assert_eq!(rest.plan.deleted, []);
+    assert_eq!(rest.plan.deleted, NO_DAYS);
     assert_eq!(texts(&rest.plan.standing), ["2026-11-11 23:00"]);
     assert_eq!(rest.series.repeats.exceptions, rest.plan.standing);
 }
@@ -428,5 +429,5 @@ fn a_row_of_a_day_belongs_to_the_rest_however_it_is_spelled() {
     };
     let rest = answered_tail(&asked, new_york).unwrap();
     assert_eq!(texts(&rest.plan.standing), [start]);
-    assert_eq!(rest.plan.deleted, []);
+    assert_eq!(rest.plan.deleted, NO_DAYS);
 }
