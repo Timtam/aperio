@@ -48,6 +48,17 @@ const DEFAULT_ENABLED = true;
 const MIN_BACKGROUND_INTERVAL_MINUTES = 15;
 
 let cached = DEFAULT_ENABLED;
+let known: Promise<void> | null = null;
+/** Once `cached` is what is stored: the default registered a task that is switched off. */
+function choiceKnown(): Promise<void> {
+  known ??= AsyncStorage.getItem(KEY).then(
+    (stored) => {
+      if (stored != null) cached = stored === 'true';
+    },
+    () => undefined,
+  );
+  return known;
+}
 
 // Define the task at module scope: Expo requires the handler to be registered as
 // the JS bundle loads, including in the headless background context. The handler
@@ -289,6 +300,7 @@ export async function unregisterBackgroundSync(): Promise<void> {
  *  else registered as it is (idempotent, and it puts back a task the OS lost).
  *  Nothing when background sync is off. */
 export async function followBackgroundInterval(): Promise<void> {
+  await choiceKnown();
   if (!cached) return;
   let had: string | null = null;
   try {
@@ -304,12 +316,7 @@ export async function followBackgroundInterval(): Promise<void> {
 /** Load the stored pref and reconcile the OS registration to match. Call once on
  *  app start (`useInFront`). */
 export async function initBackgroundSync(): Promise<void> {
-  try {
-    const v = await AsyncStorage.getItem(KEY);
-    if (v != null) cached = v === 'true';
-  } catch {
-    // Keep the default.
-  }
+  await choiceKnown();
   if (cached) await followBackgroundInterval();
   else await unregisterBackgroundSync();
 }

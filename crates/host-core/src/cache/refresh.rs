@@ -422,8 +422,7 @@ impl CacheRefresher {
     /// Construct the refresher WITHOUT starting any background worker.
     /// The returned `Arc` is shared with the host so a manual-refresh
     /// command can drive a pass through the same in-flight guard. Call
-    /// [`Self::start_periodic`] to enable the warm-on-boot + periodic
-    /// loop (desktop); a manual-only host can skip it.
+    /// [`Self::start_periodic`] to enable the loop that reads by itself.
     pub fn new(
         registry: Arc<AdapterRegistry>,
         cache: Arc<CacheStore>,
@@ -1533,6 +1532,8 @@ mod tests {
     /// go, so a second request can arrive while a pass is running.
     struct Gated {
         listings: AtomicU32,
+        /// Which of them waits for `release`, counted from none.
+        hangs: AtomicU32,
         entered: Notify,
         release: Notify,
     }
@@ -1540,7 +1541,8 @@ mod tests {
     #[async_trait]
     impl CalendarFeature for Gated {
         async fn list_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
-            if self.listings.fetch_add(1, Ordering::SeqCst) == 0 {
+            let before = self.listings.fetch_add(1, Ordering::SeqCst);
+            if before == self.hangs.load(Ordering::SeqCst) {
                 self.entered.notify_one();
                 self.release.notified().await;
             }
@@ -2954,26 +2956,29 @@ mod tests {
     }
 
     /// What the system let the app read while nobody looked is old by the time somebody
-    /// does, and so is a pass that hung since then.
+    /// does, and a pass that hangs since then stands in for none.
     #[tokio::test(start_paused = true)]
-    async fn a_stay_begins_with_a_pass_whatever_ran_before_it() {
+    async fn a_stay_begins_with_a_pass_whatever_runs_already() {
         let (refresher, gated, _) = refresher();
         let listings = || gated.listings.load(Ordering::SeqCst);
         let front = Front::new(false);
         refresher.start_periodic(&tokio::runtime::Handle::current(), front.watch());
-        gated.release.notify_one();
-        refresher.warm_periodic_queued().await;
-        assert_eq!(listings(), 1);
-        front.set(true);
-        tokio::time::sleep(StdDuration::from_secs(1)).await;
-        assert_eq!(listings(), 2, "the first stay");
-        // Away and back while its pass still hangs.
-        front.set(false);
-        front.set(true);
-        gated.release.notify_one();
-        tokio::time::sleep(StdDuration::from_secs(1)).await;
-        assert_eq!(listings(), 3, "the second one");
-        gated.release.notify_one();
+        for (hangs, stay) in [(0, "the first stay"), (2, "the second one")] {
+            gated.hangs.store(hangs, Ordering::SeqCst);
+            let running = tokio::spawn({
+                let refresher = Arc::clone(&refresher);
+                async move { refresher.warm_all(false).await }
+            });
+            gated.entered.notified().await;
+            front.set(false);
+            front.set(true);
+            tokio::time::sleep(StdDuration::from_secs(1)).await;
+            assert_eq!(listings(), hangs + 1, "{stay} waits for its turn");
+            gated.release.notify_one();
+            running.await.unwrap();
+            tokio::time::sleep(StdDuration::from_secs(1)).await;
+            assert_eq!(listings(), hangs + 2, "{stay}");
+        }
     }
 
     #[tokio::test]

@@ -66,11 +66,18 @@ fn a_round_is_said_where_that_is_news() {
     std::fs::write(&meta, &whole).unwrap();
     assert_eq!(said("periodic"), ["announceSynced"]);
 
-    // What is met while nobody looks is said once somebody does.
+    // What is met while nobody looks is said once somebody does, but not by a round that
+    // still ran as the app was left.
+    let stay_before = device.front.watch();
     in_front(false);
     std::fs::write(&meta, "no JSON").unwrap();
     assert_eq!(said("periodic"), nothing);
     in_front(true);
+    device.told("");
+    device.tell_end(&stay_before, false, None);
+    let told = device.told("sync_status");
+    assert_eq!(told[0]["tone"], "error");
+    assert_eq!(told[0]["said"], json!([]));
     assert_eq!(said("periodic"), ["announceFailure"]);
 }
 

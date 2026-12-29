@@ -60,7 +60,8 @@ impl Rounds {
         }
     }
 
-    /// Whether `tone` is another than the last one that lasted.
+    /// Whether `tone` is another than the last one that lasted. Asked only while somebody
+    /// has the app in front: what is met while nobody has is news still for whoever comes.
     fn is_news(&self, tone: SyncTone) -> bool {
         if tone == SyncTone::Uploading {
             return false;
@@ -146,7 +147,8 @@ impl Host {
     async fn send_what_is_new(&self, trigger: SyncTrigger) {
         let orchestrator = &self.rounds.orchestrator;
         // Asked first as well: where nothing is new, no round that hangs is waited for.
-        if !orchestrator.has_unsent().await
+        if !orchestrator.status().configured
+            || !orchestrator.has_unsent().await
             || !self.may_begin(trigger).await
             || !orchestrator.has_unsent().await
         {
@@ -189,12 +191,13 @@ impl Host {
 
     /// One round: send what is new here, take over what is new elsewhere, and
     /// have everybody hear of it. How it ended is kept for the status and in the
-    /// log, also where it failed. One that found another running did nothing, and
-    /// that one reports for itself.
+    /// log, also where it failed. One that found another running did nothing: that
+    /// is told where somebody asked for it, and logged nowhere.
     pub(crate) async fn round(&self, trigger: SyncTrigger) -> SyncResult<SyncRoundReport> {
         let started = Instant::now();
         let interval_before = self.interval();
         let is_asked_for = trigger == SyncTrigger::Manual;
+        let front = self.front.watch();
         self.tell_begin(is_asked_for);
         let result = self.rounds.orchestrator.sync_now().await;
         if matches!(result, Err(SyncError::AlreadyRunning)) {
@@ -210,7 +213,7 @@ impl Host {
         self.teller.tell(HostEvent::SyncLog);
         match &result {
             Ok(report) => {
-                self.tell_end(is_asked_for, Some(report.clone()));
+                self.tell_end(&front, is_asked_for, Some(report.clone()));
                 self.tell_what_came(report);
                 // By its value, not by its key: a round that takes over a whole
                 // dataset writes settings its report does not name.
@@ -219,7 +222,7 @@ impl Host {
                 }
                 self.register_synced_accounts();
             }
-            Err(_) => self.tell_end(is_asked_for, None),
+            Err(_) => self.tell_end(&front, is_asked_for, None),
         }
         result
     }
@@ -227,6 +230,7 @@ impl Host {
     /// Only send what is new here. How many files that were.
     async fn push(&self, trigger: SyncTrigger) -> HostResult<usize> {
         let started = Instant::now();
+        let front = self.front.watch();
         let result = self.rounds.orchestrator.push_now().await;
         if matches!(result, Err(SyncError::AlreadyRunning)) {
             return Ok(result?);
@@ -234,7 +238,7 @@ impl Host {
         self.rounds.streak.heard(&result);
         SyncLogRepo::new(&self.db.shared()).push(trigger, &result, started.elapsed());
         self.teller.tell(HostEvent::SyncLog);
-        self.tell_end(false, None);
+        self.tell_end(&front, false, None);
         result.map_err(HostError::from)
     }
 
@@ -296,11 +300,17 @@ impl Host {
         self.tell_standing(self.standing_while(running), said, false, None);
     }
 
-    /// A round is over. Said where somebody asked for it, and where it stands otherwise now
-    /// than before.
-    fn tell_end(&self, is_asked_for: bool, report: Option<SyncRoundReport>) {
+    /// A round is over, and `front` was watched since it began. Said where somebody asked
+    /// for it, and where it stands otherwise now than before. One that was cut off as the
+    /// app was left says nothing once it is back: that stay has a round of its own.
+    pub(crate) fn tell_end(
+        &self,
+        front: &FrontWatch,
+        is_asked_for: bool,
+        report: Option<SyncRoundReport>,
+    ) {
         let standing = self.sync_standing();
-        let is_news = self.is_news(standing.tone);
+        let is_news = front.is() && self.rounds.is_news(standing.tone);
         let said = match is_asked_for {
             true if report.is_none() => standing.failure_said(),
             true => standing.announcement(),
@@ -314,14 +324,10 @@ impl Host {
     /// Something of it is another without a round. Nothing is said: somebody just did it.
     pub(crate) fn tell_sync(&self) {
         let standing = self.sync_standing();
-        self.is_news(standing.tone);
+        if self.front.is() {
+            self.rounds.is_news(standing.tone);
+        }
         self.tell_standing(standing, Message::default(), false, None);
-    }
-
-    /// Whether it stands otherwise than was told last. While nobody has the app in front
-    /// nothing is told, and it is news still once somebody has.
-    fn is_news(&self, tone: SyncTone) -> bool {
-        self.front.is() && self.rounds.is_news(tone)
     }
 
     fn tell_standing(

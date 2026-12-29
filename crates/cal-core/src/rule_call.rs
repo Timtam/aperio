@@ -161,9 +161,9 @@ rules! {
         let (name, email) = attendee::parse(&entry);
         ParsedAttendee { name, email }
     });
-    /// Which of these titles of earlier items still fit what is typed now.
-    titles_that_fit(titles: Vec<String>, typed: String) -> Vec<bool> =
-        Ok(titles.iter().map(|title| earlier::still_fits(title, &typed)).collect());
+    /// Which of these titles of earlier items are shown under what is typed now.
+    titles_shown(titles: Vec<String>, typed: String) -> Vec<bool> =
+        Ok(earlier::shown(&titles, &typed));
     /// Whether a text is one mail address, and nothing else.
     is_mail_address(text: String) -> bool = Ok(attendee::is_mail_address(&text));
     /// Whether an event can be sent to its guests as a file. `calendar` is the one it is

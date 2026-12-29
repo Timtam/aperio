@@ -388,7 +388,7 @@ export function SyncPanel() {
   }, [refreshAdapterSummary, targetGone]);
 
   const disableErrorLine = disableError && (
-    <p className="sync-panel__error" role="alert">
+    <p className="sync-panel__error form__error" role="alert">
       {t('dialogs.settings.sync.errorPrefix')}: {disableError}
     </p>
   );
@@ -439,7 +439,7 @@ export function SyncPanel() {
         )}
         {/* No alert: the host says it (`useSyncNews`). */}
         {(failure ?? lastFailure) && (
-          <p className="sync-panel__error">
+          <p className="sync-panel__error form__error">
             {t('dialogs.settings.sync.errorPrefix')}: {failure ?? lastFailure}
           </p>
         )}
@@ -612,7 +612,7 @@ export function SyncPanel() {
               </label>
             </div>
             {adoptRemoteError && (
-              <p className="sync-panel__error" role="alert">
+              <p className="sync-panel__error form__error" role="alert">
                 {t('dialogs.settings.sync.errorPrefix')}: {adoptRemoteError}
               </p>
             )}
@@ -657,7 +657,7 @@ export function SyncPanel() {
             </label>
           </div>
           {enableError && (
-            <p className="sync-panel__error" role="alert">
+            <p className="sync-panel__error form__error" role="alert">
               {t('dialogs.settings.sync.errorPrefix')}: {enableError}
             </p>
           )}
@@ -710,7 +710,7 @@ export function SyncPanel() {
             </label>
           </div>
           {passphraseChangeError && (
-            <p className="sync-panel__error" role="alert">
+            <p className="sync-panel__error form__error" role="alert">
               {t('dialogs.settings.sync.errorPrefix')}: {passphraseChangeError}
             </p>
           )}

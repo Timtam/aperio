@@ -19,35 +19,36 @@ export type Offers<K extends keyof EarlierItems> = readonly Earlier<EarlierItems
 /** None. Always this one, so that nothing is drawn anew for it. */
 export const NO_OFFERS: readonly never[] = [];
 
-/** Those of `offers` that fit what is typed by now, and `offers` itself where all do. */
-function fitting<K extends keyof EarlierItems>(offers: Offers<K>, typed: string): Offers<K> {
-  if (offers.length === 0) return offers;
-  const titles = offers.map(({ item }) => item.title);
-  const fits = coreRule('titles_that_fit', titles, typed);
-  if (fits.every(Boolean)) return offers;
-  const left = offers.filter((_, at) => fits[at]);
-  return left.length > 0 ? left : NO_OFFERS;
+/** Those of what was `found` a moment ago that are shown under what is `typed` now. */
+export function offersFor<K extends keyof EarlierItems>(
+  found: Offers<K>,
+  typed: string,
+): Offers<K> {
+  if (found.length === 0) return NO_OFFERS;
+  const titles = found.map(({ item }) => item.title);
+  const isShown = coreRule('titles_shown', titles, typed);
+  const shown = found.filter((_, at) => isShown[at]);
+  return shown.length > 0 ? shown : NO_OFFERS;
 }
 
-/** Ask for the earlier items to offer for `title`, once nothing was typed for `pauseMs`,
- *  and `show` them. Until then those from before stay that still fit. Answers how to take
- *  the question back. */
+/** Look for the earlier items to offer for `title`, once nothing was typed for `pauseMs`,
+ *  and hand over what was `found`; until then `offersFor` goes on with what was found
+ *  before. Answers how to take the question back. */
 export function askForEarlier<K extends keyof EarlierItems>(
   kind: K,
   title: string,
   pauseMs: number,
-  show: (next: (before: Offers<K>) => Offers<K>) => void,
+  found: (offers: Offers<K>) => void,
 ): () => void {
   if (title.trim() === '') {
-    show(() => NO_OFFERS);
+    found(NO_OFFERS);
     return () => {};
   }
-  show((before) => fitting(before, title));
   let isAsked = true;
   const ask = (): Promise<Offers<keyof EarlierItems>> =>
     hostCall(kind === 'events' ? 'earlier_events' : 'earlier_tasks', { title });
   const answered = (offers: Offers<keyof EarlierItems>) => {
-    if (isAsked) show(() => offers as Offers<K>);
+    if (isAsked) found(offers as Offers<K>);
   };
   const timer = setTimeout(() => {
     // The title is a title first: a search that failed beside it is not worth a word.
