@@ -449,22 +449,70 @@ async fn a_save_that_failed_says_whether_it_may_stand() {
     let (_, saved) = Office::holding(&[], refuses).saved(&new(), &[]).await;
     assert_eq!(saved.outcome.stands, Stands::Nothing);
     assert!(!saved.may_stand && !saved.notice);
+}
 
-    // The old series could not be cut, nor the new one be taken back.
-    let breaks = Provider {
-        stands: Some(mondays()),
+/// Cut from the 17th on at a provider that fails so. What was said, and what became of it.
+async fn cuts(provider: Provider) -> (String, EventSaved) {
+    let stands = Some(mondays());
+    let office = Office::holding(&[mondays()], Provider { stands, ..provider });
+    let rest = of_date(17, EditScope::ThisAndFuture, renamed);
+    office.saved(&rest, &[]).await
+}
+
+/// Two series may stand from there on: that is said with the day, and saving again would make
+/// a third.
+#[tokio::test]
+async fn a_new_part_that_may_stand_beside_the_old_series_is_said() {
+    let made_twice = Provider {
         refused: &["update"],
         lost: &["delete"],
         ..Provider::default()
     };
-    let office = Office::holding(&[mondays()], breaks);
-    let rest = of_date(17, EditScope::ThisAndFuture, renamed);
-    let (words, saved) = office.saved(&rest, &[]).await;
+    let nobody_knows = Provider {
+        lost: &["create"],
+        ..Provider::default()
+    };
+    for (provider, why) in [
+        (made_twice, "Die alte Serie ließ sich nicht kürzen"),
+        (nobody_knows, "weder fertigstellen noch wieder löschen"),
+    ] {
+        let (words, saved) = cuts(provider).await;
+        let twice = "ab 17. August 2026 möglicherweise doppelt";
+        assert!(words.contains(twice) && words.contains(why), "{words}");
+        assert_eq!(saved.outcome.stands, Stands::Partly);
+        assert!(saved.notice && saved.may_stand);
+        assert_eq!(saved.written, None);
+    }
+}
+
+/// The new part stands, whatever became of the old one: it is saved, and goes to the group.
+#[tokio::test]
+async fn a_cut_without_an_answer_leaves_the_new_part() {
+    let (words, saved) = cuts(Provider {
+        lost: &["update"],
+        ..Provider::default()
+    })
+    .await;
     assert!(
-        words.contains("ab 17. August 2026 möglicherweise doppelt"),
+        words.contains("Ob die alte Serie jetzt davor endet"),
         "{words}"
     );
-    assert!(saved.notice && saved.may_stand);
+    assert_eq!(saved.outcome.stands, Stands::Partly);
+    assert!(saved.notice && !saved.may_stand);
+    let written = saved.written.unwrap();
+    assert_eq!((written.saved.id.as_str(), written.head), ("made", None));
+}
+
+/// The old series is as it was, and the editor may try again.
+#[tokio::test]
+async fn a_cut_that_was_taken_back_is_a_failed_save() {
+    let (_, saved) = cuts(Provider {
+        refused: &["update"],
+        ..Provider::default()
+    })
+    .await;
+    assert_eq!(saved.outcome.stands, Stands::Nothing);
+    assert!(!saved.may_stand && !saved.notice);
     assert_eq!(saved.written, None);
 }
 
