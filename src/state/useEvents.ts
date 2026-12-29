@@ -106,7 +106,7 @@ export function useEvents(range: { start: Date; end: Date }) {
   const { selectedCalendarIds, calendars, calendarsLoading } =
     useCalendarStore();
   const { dataVersion } = useDialogState();
-  const { focusedCalendarId, showCancelledEvents } = useViewState();
+  const { focusedCalendarId, storedShowCancelledEvents } = useViewState();
 
   // Stabilise the range to ISO strings so we only re-fetch when the
   // boundary actually moves, not on every render that re-creates a Date.
@@ -294,7 +294,7 @@ export function useEvents(range: { start: Date; end: Date }) {
     // the Set ref would re-fetch on every CalendarStore update even
     // when no calendar actually changed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [calendarsLoading, key, dataVersion]);
+  }, [calendarsLoading, key, dataVersion, storedShowCancelledEvents]);
 
   // Lookup table: calendar id → calendar object. Cheap, useful when a
   // view wants to colour-code or label events by source.
@@ -304,15 +304,5 @@ export function useEvents(range: { start: Date; end: Date }) {
     return map;
   }, [calendars]);
 
-  // Cancelled events are cached raw; the show-cancelled toggle filters them at
-  // read time so flipping it re-filters instantly without a refetch. (Reminders
-  // for cancelled events are suppressed separately, core-side, regardless.)
-  const events = current.events;
-  const visibleEvents = useMemo(
-    () =>
-      showCancelledEvents ? events : events.filter((e) => !e.cancelled),
-    [events, showCancelledEvents],
-  );
-
-  return { events: visibleEvents, loading: current.loading, calendarById };
+  return { events: current.events, loading: current.loading, calendarById };
 }

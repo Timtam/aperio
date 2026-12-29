@@ -30,10 +30,12 @@ vi.mock('./dialogStateContext', () => ({
   useDialogState: () => ({ dataVersion: 0 }),
 }));
 vi.mock('./viewStateContext', () => ({
-  useViewState: () => ({ focusedCalendarId: null, showCancelledEvents: true }),
+  useViewState: () => ({ focusedCalendarId: null, storedShowCancelledEvents: stored.shown }),
 }));
 
 import { __resetEventsCacheForTests, useEvents } from './useEvents';
+
+const stored = vi.hoisted(() => ({ shown: true }));
 
 function event(id: string, start: string): CalendarEvent {
   return {
@@ -91,6 +93,15 @@ function renderLogged() {
   );
   return { ...hook, log };
 }
+
+it('reads again once the host shows the cancelled ones, or no longer does', async () => {
+  const { rerender } = renderHook(() => useEvents(WEEK_1));
+  await waitFor(() => expect(getEventsMock).toHaveBeenCalledTimes(2));
+  stored.shown = false;
+  rerender();
+  await waitFor(() => expect(getEventsMock).toHaveBeenCalledTimes(4));
+  stored.shown = true;
+});
 
 describe('useEvents key changes', () => {
   it('renders a warm range from the cache on the first render after paging', async () => {

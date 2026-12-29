@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use cal_core::CalendarFeature;
 use host_core::accounts::AccountsRepo;
 use host_core::feedback::{
     self, FeedbackDraft, FeedbackFailure, FeedbackInfo, FeedbackOutcome, HostDetails,
