@@ -360,13 +360,12 @@ pub struct TailOnNewClock<'a> {
 ///   more. What its provider does with that row is the adapter's.
 /// - The plan is of the whole rest from its own start.
 ///
-/// `None` where that cannot be planned, as for a rule nobody can read: written on the old
-/// clock instead it would stand where nobody put it.
+/// `None` for a rule nobody can read here: which occurrences the rest has is not known.
 pub fn answered_tail(asked: &TailOnNewClock<'_>, device: Zone) -> Option<AnsweredTail> {
     let TailOnNewClock {
         master, plan, cut, ..
     } = asked;
-    let repeats = master.series.as_ref()?;
+    let repeats = master.series.as_ref().filter(|it| it.is_read(device))?;
     let margin = repeats.slot_margin();
     let stored = SeriesFromCut::of(master, plan, *cut);
     let is_of_rest = |slot: DateTime<Utc>| match plan.kind {
@@ -424,9 +423,6 @@ pub fn answered_tail(asked: &TailOnNewClock<'_>, device: Zone) -> Option<Answere
         .collect();
     let rows: Vec<_> = rows.iter().map(|(id, row)| Row { id, ..*row }).collect();
     let rest = plan_series_split(&series.row(master), start, &rows, device)?;
-    if rest.kind != SplitKind::Whole {
-        return None;
-    }
     let rest = SeriesSplitPlan {
         occurrences_before: plan.occurrences_before,
         ..rest

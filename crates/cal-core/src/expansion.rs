@@ -95,6 +95,11 @@ impl<'a> Series<'a> {
         }
     }
 
+    /// Whether its rule can be read here at all.
+    pub(crate) fn is_read(&self, device: Zone) -> bool {
+        Walk::of(self, device).is_some()
+    }
+
     /// How far a slot of it may be spelled from the one it names: one of a series of days
     /// names a day (95).
     pub(crate) fn slot_margin(&self) -> Duration {

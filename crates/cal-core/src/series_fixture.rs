@@ -5,30 +5,30 @@ use chrono::{DateTime, Duration, NaiveDateTime, SecondsFormat, Utc};
 use crate::expansion::{GivenRow, GivenSeries, Row};
 use crate::OVERRIDE_ID_MARKER;
 
-pub fn read_rows(rows: &[GivenRow]) -> Vec<Row<'_>> {
+pub(crate) fn read_rows(rows: &[GivenRow]) -> Vec<Row<'_>> {
     rows.iter().map(GivenRow::read).collect()
 }
 
 /// The series the rows here belong to.
-pub const ID: &str = "ev-1";
+pub(crate) const ID: &str = "ev-1";
 
 /// `2026-08-24 08:00`, in UTC.
-pub fn at(text: &str) -> DateTime<Utc> {
+pub(crate) fn at(text: &str) -> DateTime<Utc> {
     let read = NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M");
     read.unwrap().and_utc()
 }
 
 /// The other way round.
-pub fn text(at: DateTime<Utc>) -> String {
+pub(crate) fn text(at: DateTime<Utc>) -> String {
     at.format("%Y-%m-%d %H:%M").to_string()
 }
 
-pub fn texts(all: &[DateTime<Utc>]) -> Vec<String> {
+pub(crate) fn texts(all: &[DateTime<Utc>]) -> Vec<String> {
     all.iter().copied().map(text).collect()
 }
 
 /// A series of an hour each, without a zone.
-pub fn repeating(rrule: &str, start: &str) -> GivenRow {
+pub(crate) fn repeating(rrule: &str, start: &str) -> GivenRow {
     let start = at(start);
     GivenRow {
         id: ID.into(),
@@ -46,7 +46,7 @@ pub fn repeating(rrule: &str, start: &str) -> GivenRow {
 }
 
 /// Ten Mondays at 08:00 from 3 August 2026.
-pub fn mondays() -> GivenRow {
+pub(crate) fn mondays() -> GivenRow {
     repeating("FREQ=WEEKLY;COUNT=10", "2026-08-03 08:00")
 }
 
@@ -88,7 +88,7 @@ impl GivenRow {
 }
 
 /// The row its provider keeps for the occurrence at `slot`, two hours later.
-pub fn changed(slot: &str) -> GivenRow {
+pub(crate) fn changed(slot: &str) -> GivenRow {
     let slot = at(slot);
     let named = slot.to_rfc3339_opts(SecondsFormat::Secs, true);
     GivenRow {
@@ -101,7 +101,7 @@ pub fn changed(slot: &str) -> GivenRow {
 }
 
 /// The occurrence at `slot`, deleted as Google keeps it.
-pub fn cancelled(slot: &str) -> GivenRow {
+pub(crate) fn cancelled(slot: &str) -> GivenRow {
     GivenRow {
         cancelled: true,
         ..changed(slot)
@@ -109,7 +109,7 @@ pub fn cancelled(slot: &str) -> GivenRow {
 }
 
 /// The occurrence of another series at `slot`.
-pub fn foreign(row: GivenRow) -> GivenRow {
+pub(crate) fn foreign(row: GivenRow) -> GivenRow {
     let id = row.id.replacen(ID, "ev-10", 1);
     row.named(&id)
 }

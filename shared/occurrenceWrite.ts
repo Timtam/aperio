@@ -21,10 +21,8 @@ import {
  * write; an occurrence the provider already keeps changed (Exchange's
  * modified occurrence too) is written through its own id.
  *
- * One rule, because six call sites asked the question and each answered it
- * slightly differently: both editors, both drag paths, the group carry
- * (`occurrenceCarryFor`, for each copy's own occurrence) and the delete
- * paths.
+ * The core decides it where it writes (`EventMoves::keeps_apart` in host-core); this is
+ * what a surface has to know before.
  */
 export type OccurrenceWrite =
   /** Write the occurrence itself, through `id`: it is already an exception, or
@@ -58,7 +56,7 @@ export interface ExceptionCalendar {
 
 /**
  * The copy an edit of `row` was made from, for the host to compare with what the
- * provider holds (`EventSaveOptions.before`): the row itself. An occurrence a
+ * provider holds: the row itself. An occurrence a
  * surface expanded goes under the id of its series, as which it was shown, and under
  * the name that had before; its own id means nothing outside the surface.
  */

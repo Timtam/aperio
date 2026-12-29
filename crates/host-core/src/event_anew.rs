@@ -146,7 +146,7 @@ impl EventMoves<'_> {
     /// Nothing is kept from one call to the next: the event is read again to be written, and
     /// where it is another by then, so is the question, and you are asked again.
     pub async fn bring(&self, bring: &EventToBring, said: &Said) -> Step<EventBrought> {
-        self.asked_and_brought(bring, said).await.into()
+        Box::pin(self.asked_and_brought(bring, said)).await.into()
     }
 
     async fn asked_and_brought(
@@ -364,8 +364,12 @@ fn between(calendars: Vec<CalendarRow>, bring: &EventToBring) -> Result<Option<B
         _ => {}
     }
     let into = find(into)?;
-    if bring.way == Way::Move && into.inner.read_only {
-        let refused = key("views.readOnlyCalendar.dropRefused").with("title", title);
+    if into.inner.read_only {
+        let word = match bring.way {
+            Way::Move => "dropRefused",
+            Way::Copy | Way::Duplicate => "copyRefused",
+        };
+        let refused = key(format!("views.readOnlyCalendar.{word}")).with("title", title);
         return Err(told(refused.with("calendar", into.inner.name.as_str())));
     }
     Ok(Some(Between::new(from, into)))

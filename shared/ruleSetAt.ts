@@ -122,9 +122,14 @@ export function ownRuleScope(from: string, opened: string): RuleScopeFrame {
 export interface SeriesFromOccurrence {
   /** The series the edit is carried onto: as the answers leave it
    *  (`seriesAsAnswered`), or, where "this and all following" from the
-   *  first occurrence rewrites it, the series from that cut
-   *  (`seriesFromCut`). */
-  series: { start: string; end: string; recurrence?: unknown; tzid?: string | null };
+   *  first occurrence rewrites it, the series from that cut. */
+  series: {
+    start: string;
+    end: string;
+    all_day?: boolean;
+    recurrence?: unknown;
+    tzid?: string | null;
+  };
   /** The occurrence as the answers leave it (`occurrenceAsAnswered`). */
   occurrence: { start: string; end: string };
   allDay: boolean;

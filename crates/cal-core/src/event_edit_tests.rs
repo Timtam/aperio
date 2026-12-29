@@ -459,8 +459,9 @@ fn a_repeat_that_was_just_switched_on_ends_through_the_day_typed() {
     );
     assert_eq!(rrule, end);
 
-    // 20:30 in New York, where the occurrence of 10 August is on the 11th in UTC.
-    let start = at("2026-08-04 00:30");
+    // 20:00 in New York, where the occurrence of 10 August is at midnight in UTC: read on
+    // that clock, the text of the day would leave it out.
+    let start = at("2026-08-04 00:00");
     let settled = |rule: &str| settled_end(rule, start, false, Some(NEW_YORK));
     let days = "FREQ=DAILY;UNTIL=20260810T235959Z";
     assert_eq!(settled(days), "FREQ=DAILY;UNTIL=20260811T035959Z");
@@ -473,6 +474,35 @@ fn a_repeat_that_was_just_switched_on_ends_through_the_day_typed() {
         assert_eq!(settled(kept), kept);
     }
     assert_eq!(settled_end(days, start, true, None), days);
+}
+
+/// Which occurrences it has is not known here, but each of its deletions goes along.
+#[test]
+fn a_rule_nobody_can_read_loses_no_deletion() {
+    let mut series = mondays();
+    let gone = ["2026-08-10 08:00", "2026-10-26 09:00"];
+    series.recurrence = Some(EventRecurrence {
+        rrule: "RSCALE=GREGORIAN;FREQ=WEEKLY;BYDAY=MO".into(),
+        exceptions: gone.map(at).to_vec(),
+    });
+    let edited = at_time(untouched(&series), "2026-08-03 09:00");
+    let saved = on(&edited, &series, None).whole(&series, &[]).unwrap();
+    let later = ["2026-08-10 09:00", "2026-10-26 10:00"];
+    assert_eq!(repeats(&saved.event).2, later);
+
+    let first = "2026-08-03 08:00";
+    let shown = date(&series, first);
+    let edited = at_time(untouched(&shown), "2026-08-03 09:00");
+    let plan = planned(&series, &[], first);
+    let cut = Cut {
+        series: &series,
+        rows: &[],
+        at: at(first),
+        plan: &plan,
+    };
+    let editing = on(&edited, &shown, Some(first));
+    let saved = editing.from_its_first(&cut).unwrap();
+    assert_eq!(repeats(&saved.event).2, later);
 }
 
 /// At the last Monday on its own clock, which eight o'clock in Berlin would leave out.

@@ -296,7 +296,7 @@ Nach dem Speichern reicht die Oberfläche weiter, was ihr der Kern mitgegeben ha
 - Bevor geschrieben wird, liest der Kern jede Serie, die geteilt wird, bei ihrem Anbieter. Gingen dort mehr geänderte Termine verloren als angesagt, bleibt die Kopie stehen und wird danach genannt; sie noch einmal zu versuchen ist die Zustimmung.
 - Lief alles wie angekündigt, wird nur ein kurzer Satz gesprochen. Sonst steht der Bericht zum Lesen da, mit dem Grund je Kopie, und mit „Rest erneut versuchen“, wo etwas übrig ist. Eine Kopie, die jetzt doppelt stehen kann, wird nicht noch einmal versucht.
 - Der Kern merkt sich zwischen zwei Fragen nichts: Was noch fehlt, gibt er der Oberfläche mit, und die reicht es nur zurück.
-- Eine Kopie, deren Serie an einem anderen Tag begann, wird um denselben Abstand verschoben und bekommt nicht den Beginn der anderen.
+- Eine Kopie, deren Serie an einem anderen Tag begann, wird um denselben Abstand verschoben und bekommt nicht den Beginn der anderen. Gezählt wird auf der Uhr jeder Kopie: Eine Uhrzeit bleibt dieselbe, auch wenn nur eine der beiden über eine Zeitumstellung wandert. Eine Kopie, die schon dort steht, wo die geänderte jetzt ist, wandert nicht weiter.
 - Der Editor bleibt offen, bis das durch ist. Dann folgt die Frage nach der Datei für die Gäste.
 - Auf dem Desktop steht eine Frage mit vielen Sätzen, oder eine, die nur zu lesen ist, Satz für Satz da, jeder einzeln mit Tab erreichbar. Das Handy zeigt alles als Hinweisfenster des Systems.
 

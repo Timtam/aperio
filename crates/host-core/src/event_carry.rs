@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use crate::cache::series_rows;
 use crate::event_actions::refused;
 use crate::event_anew::{target_of, zones_of, EventMoves};
-use crate::event_edit::{EventToSave, EventWritten, WrittenPart};
+use crate::event_edit::{EventToSave, EventWritten, OpenedEvent, WrittenPart};
 use crate::event_groups::{EventGroupsError, NewMember, Removal};
 use crate::event_save::{
     detach_occurrence, split_series, update_event, Detach, EventCreate, EventSave, SeriesSplit,
@@ -104,11 +104,15 @@ pub struct CarriedSoFar {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
 pub struct CopyLeft {
     pub at: CopyAt,
     /// Its write went out, and no answer came: it may stand.
     pub may_stand: bool,
+    /// Where it began before that write, if that moved it: it stands once it begins
+    /// elsewhere, and must not be moved once more.
+    #[serde(default)]
+    pub began: Option<DateTime<Utc>>,
     /// You know that so many of its changed occurrences go.
     pub loses: u32,
 }
@@ -231,7 +235,7 @@ impl EventMoves<'_> {
     ///
     /// Nothing is kept here: what is left to do goes back with [`ChangeCarried::rest`].
     pub async fn carry(&self, asked: &ChangeToCarry, said: &Said) -> Step<ChangeCarried> {
-        self.asked_and_carried(asked, said).await.into()
+        Box::pin(self.asked_and_carried(asked, said)).await.into()
     }
 
     /// What of `written`, which came of `save`, may go to the other copies of its
@@ -248,8 +252,7 @@ impl EventMoves<'_> {
         let (reach, before) = match part {
             WrittenPart::New => return None,
             WrittenPart::Occurrence | WrittenPart::OfItsOwn => {
-                let by_day = opened.series.as_ref().map(|series| series.all_day);
-                let by_day = by_day.unwrap_or(stood.all_day);
+                let by_day = self.repeats_by_day(opened).unwrap_or(stood.all_day);
                 (Reach::Occurrence { slot, by_day }, stood)
             }
             // Against what the editor showed: its provider may have moved that occurrence.
@@ -284,6 +287,18 @@ impl EventMoves<'_> {
             language: save.language.clone(),
             so_far: None,
         })
+    }
+
+    /// Whether the series of the open occurrence is one of days. A changed one can be of the
+    /// other kind, and its slot is read as its series has it.
+    fn repeats_by_day(&self, opened: &OpenedEvent) -> Option<bool> {
+        let OpenedEvent { shown, series, .. } = opened;
+        if let Some(series) = series {
+            return Some(series.all_day);
+        }
+        let series = series_master_id(&shown.id);
+        let series = self.reads.event(series, Some(&shown.calendar_id));
+        Some(series.ok()??.all_day)
     }
 
     /// The group of the copy `at`, and the others in it; `None` where it is alone.
@@ -332,8 +347,8 @@ impl EventMoves<'_> {
             calendars: &calendars,
         };
         match &asked.so_far {
-            None => self.first_pass(&carry, said).await,
-            Some(so_far) => self.next_pass(&carry, so_far, said).await,
+            None => Box::pin(self.first_pass(&carry, said)).await,
+            Some(so_far) => Box::pin(self.next_pass(&carry, so_far, said)).await,
         }
     }
 
@@ -354,6 +369,7 @@ impl EventMoves<'_> {
             let left = CopyLeft {
                 at,
                 may_stand: false,
+                began: None,
                 loses: 0,
             };
             let other = match self.read_copy(left, calendar)? {
@@ -536,17 +552,20 @@ impl EventMoves<'_> {
         let Planned { copy, gets } = it;
         let name = copy.calendar.inner.name.clone();
         let mut left = copy.left.clone();
+        // It moved ahead with the write whose answer was lost.
+        let went_ahead = left.may_stand
+            && (matches!(gets.write, Write::Stays(Stays::NoOccurrence))
+                || left.began.is_some_and(|it| it != copy.event.start));
+        if went_ahead {
+            pass.written += 1;
+            if carry.is_from_there() {
+                pass.made.push(CopyMade::from(&copy.event));
+            }
+            return;
+        }
         let write = match gets.write {
             Write::Nothing => {
                 pass.written += 1;
-                return;
-            }
-            // It moved ahead with the write whose answer was lost.
-            Write::Stays(Stays::NoOccurrence) if left.may_stand => {
-                pass.written += 1;
-                if carry.is_from_there() {
-                    pass.made.push(CopyMade::from(&copy.event));
-                }
                 return;
             }
             Write::Stays(why) => {
@@ -561,7 +580,11 @@ impl EventMoves<'_> {
             }
             write => write,
         };
-        match self.write_copy(carry, copy, write, accepts).await {
+        let began = match &write {
+            Write::Over { before, event } if before.start != event.start => Some(before.start),
+            _ => None,
+        };
+        match Box::pin(self.write_copy(carry, copy, write, accepts)).await {
             Became::Written(written) => {
                 let Written { saved, made, said } = *written;
                 pass.written += 1;
@@ -574,6 +597,7 @@ impl EventMoves<'_> {
             Became::Loses(loss) => pass.losing.push((left, name, loss)),
             Became::Failed { reason, may_stand } => {
                 left.may_stand |= may_stand;
+                left.began = began.filter(|_| may_stand);
                 pass.failed(left, &name, reason);
             }
             Became::Doubt(doubt) => pass.tell(doubt.words(&name)),
@@ -669,7 +693,7 @@ impl EventMoves<'_> {
                     kept: copy.kept,
                     opened: copy.event.clone(),
                 };
-                let outcome = match Box::pin(split_series(&self.writes, split)).await {
+                let outcome = match split_series(&self.writes, split).await {
                     Ok(outcome) => outcome,
                     Err(err) => return not_written(&err.to_write_error(), false),
                 };

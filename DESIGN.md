@@ -1414,9 +1414,9 @@ Besprechung sagte sie dem Gast ab. Jetzt:
   Oberflächen jetzt genau das: eine echte Ausnahme (`RECURRENCE-ID` bei CalDAV,
   eine Instanz bei Google). Ob er es kann, sagt der Kalender selbst
   (`stores_occurrence_exceptions`); wo er es nicht kann, bleibt es beim
-  Herauslösen, und niemand rät. Die Entscheidung trifft EINE Regel in
-  `@aperio/shared` (`occurrenceWrite`), die beide Editoren und das Ziehen
-  fragen — ein Umfang, der die Serie meint, kommt dort nie an, und ein Zug in
+  Herauslösen, und niemand rät. Die Entscheidung trifft EINE Regel im
+  Kern (`EventMoves::keeps_apart` in `host-core`) für den Editor und das
+  Ziehen — ein Umfang, der die Serie meint, kommt dort nie an, und ein Zug in
   einen ANDEREN Kalender ist immer ein Herauslösen, weil eine Ausnahme nur in
   der Ressource ihrer eigenen Serie existiert. Die `RECURRENCE-ID` selbst
   schreibt CalDAV in der Form, die der `DTSTART` des Masters hat (RFC 5545
@@ -1425,7 +1425,7 @@ Besprechung sagte sie dem Gast ab. Jetzt:
   zurück, bevor sie geschrieben wird. Lehnt der Anbieter ab, sagt Aperio es
   (92) und löst nicht heimlich heraus. Seit 3.9b der Zeitzonen-Arbeit gilt
   das auch für die Kopien einer Gruppe, wenn „Nur diesen Termin“ mitgezogen
-  wird (`occurrenceCarryFor`, DESIGN-event-time-zone.md).
+  wird (`cal_core::group_carry`, DESIGN-event-time-zone.md).
 - **Fremde Einladungen sind schreibgeschützt (77a, 83b, 84a):** Auf einem
   Server mit Terminplanung nimmt der Anbieter von einem Gast nur dessen
   eigene Antwort und dessen eigene Wecker an (RFC 6638 §3.2.2.1); alles

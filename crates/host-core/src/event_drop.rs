@@ -59,7 +59,7 @@ impl EventMoves<'_> {
     /// would lose changed occurrences by that, it asks once more, after the provider turned
     /// it away (250).
     pub async fn drop(&self, drop: &EventToDrop, said: &Said) -> Step<EventBrought> {
-        self.asked_and_dropped(drop, said).await.into()
+        Box::pin(self.asked_and_dropped(drop, said)).await.into()
     }
 
     async fn asked_and_dropped(
@@ -90,11 +90,12 @@ impl EventMoves<'_> {
             return Err(stays("dialogs.event.invitation.moveRefused"));
         }
         let device = device_zone(drop.device.as_deref());
+        let is_there = EventBrought {
+            outcome: Outcome::whole(Message::default()),
+            event: None,
+        };
         let Some(there) = drop.to.times_of(&shown, device) else {
-            return Ok(EventBrought {
-                outcome: Outcome::whole(Message::default()),
-                event: None,
-            });
+            return Ok(is_there);
         };
         let dropped = |event: Event| Event {
             start: there.start,
@@ -119,6 +120,10 @@ impl EventMoves<'_> {
                     }
                     (None, _, Ok((event, landed)))
                     | (_, Some(Along::Series), Ok((event, landed))) => {
+                        // A changed occurrence can go where its series has it anyway.
+                        if event.start == series.start {
+                            return Ok(is_there);
+                        }
                         let event = Event {
                             accepts_exception_loss: accepts_loss(said),
                             ..event

@@ -181,9 +181,11 @@ pub fn carried_end(
 /// one. Untouched fields leave the series where it was.
 ///
 /// `fields` is the clock the fields stand on. A time typed there is a new one even where
-/// the clock of the series reads it as before.
+/// the clock of the series reads it as before. A series that was `all_day` and gets a time
+/// of day has it, too, as the fields say it: it had no clock of its own to read it on.
 pub fn times_from_occurrence(
     series: EventTimes,
+    all_day: bool,
     occurrence: EventTimes,
     edited: EventTimes,
     clock: &SeriesClock<'_>,
@@ -209,6 +211,13 @@ pub fn times_from_occurrence(
             (Some(start), Some(end)) => EventTimes { start, end },
             _ => series,
         };
+    }
+    if all_day {
+        let day = |at| clock.device.wall(at).date();
+        let typed = fields.wall(edited.start);
+        let first = day(series.start) + (typed.date() - day(occurrence.start));
+        let start = fields.to_utc(first.and_time(typed.time()), WallPolicy::Rfc5545);
+        return start.map_or(series, |start| edited.from(start));
     }
     let time = |at| {
         let time = fields.wall(at).time();

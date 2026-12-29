@@ -415,7 +415,9 @@ export default function EventEditorModal({
   const closeNotice = useCallback(() => {
     if (splitNotice == null || leavingNotice.current) return;
     leavingNotice.current = true;
-    void splitNotice.proceed();
+    // The copies of its appointment may be written now.
+    setSaving(true);
+    void splitNotice.proceed().finally(() => setSaving(false));
   }, [splitNotice]);
   // Every way out of the notice goes on as its Close does, as the desktop's
   // Escape does: the header button, the swipe and the Android back button.
@@ -922,19 +924,9 @@ export default function EventEditorModal({
   // others are reminders Aperio keeps for this appointment alone (migration
   // 0043). See `EditableReminder`.
   const [reminders, setReminders] = useState<EditableReminder[]>([]);
-  // What was STORED for this event, and whether it actually reached the rows
-  // on screen. An emptied list is a decision worth writing only if the stored
-  // rows were there to be emptied; and the SIGNATURE is kept so a save that
-  // does not describe the keyed event leaves it as it was.
-  const privateSeedRef = useRef<{
-    reminders: Reminder[];
-    /** Whether a row was stored at all — an emptied list is one too, and a
-     *  key the save leaves behind still has to be retired. */
-    hadRow: boolean;
-    title: string;
-    startsAt: string;
-    landed: boolean;
-  }>({ reminders: [], hadRow: false, title: '', startsAt: '', landed: false });
+  // Whether the stored reminders of this event reached the rows on screen: an
+  // emptied list is a decision only if they were there to be emptied.
+  const privateLandedRef = useRef(false);
   // True while the rows on screen came from the CALENDAR's default reminders
   // rather than from the event itself (see the overlay effect below). While it
   // holds, the save sends `[]` — the default stays a default instead of being
@@ -1179,13 +1171,7 @@ export default function EventEditorModal({
                 // stored ones either: their absence would be ignorance, not a
                 // decision, and writing an empty list would destroy them.
                 if (remindersTouchedRef.current) return;
-                privateSeedRef.current = {
-                  reminders: row?.reminders ?? [],
-                  hadRow: row !== undefined,
-                  title: row?.title ?? '',
-                  startsAt: row?.starts_at ?? '',
-                  landed: true,
-                };
+                privateLandedRef.current = true;
                 if (!row || row.reminders.length === 0) return;
                 const late = row.reminders.map((r) => ({ ...r, attach: false }));
                 // Into an untouched form the late rows join what it opened
@@ -1524,8 +1510,8 @@ export default function EventEditorModal({
         ? { rrule: answer.rrule, refused: null }
         : { rrule: recurrence, refused: answer.reason };
     } catch {
-      // A door into the core that is missing fails the save loudly, in
-      // `tailSeriesFor`; the field keeps showing the rule meanwhile.
+      // A door into the core that is missing fails the save loudly;
+      // the field keeps showing the rule meanwhile.
       return unmoved;
     }
   }, [recurrence, allDay, original, ruleFrame, seriesZone, targetCalendar, seriesEndsByDate]);
@@ -1795,8 +1781,7 @@ export default function EventEditorModal({
           },
           use_calendar_defaults: !editing && !remindersTouchedRef.current,
           // Nobody chose anything where the stored ones never came into the form.
-          private_reminders:
-            privateSeedRef.current.landed || inAperio.length > 0 ? inAperio : null,
+          private_reminders: privateLandedRef.current || inAperio.length > 0 ? inAperio : null,
           on_utc: calendarRefuses ? { zone: calendarRefuses, waits: start.wait !== null } : null,
           from_file: fromFile(importing),
         };
