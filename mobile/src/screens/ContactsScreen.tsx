@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 
 import {
+  type ContactList,
   Contact,
   contactBooks,
   ContactsSyncStatus,
@@ -62,10 +63,11 @@ export default function ContactsScreen({
   const styles = useThemedStyles(makeStyles);
 
   const [books, setBooks] = useState<ShownBook[]>([]);
-  // Whether any address book is actually syncable (an external provider), a hidden
-  // one too. Local device books never sync, so for an all-local setup the manual
-  // sync + the last-synced line are meaningless and hidden.
-  const [hasSyncable, setHasSyncable] = useState(false);
+  /** Every address book, a hidden one too. */
+  const [allBooks, setAllBooks] = useState<ContactList[]>([]);
+  // Local device books never sync, so for an all-local setup the manual sync + the
+  // last-synced line are meaningless and hidden.
+  const hasSyncable = allBooks.some((book) => book.account_id !== 'local');
   const [loading, setLoading] = useState(true);
   const hasLoadedRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -149,7 +151,7 @@ export default function ContactsScreen({
       const [shown, all] = await Promise.all([contactBooks(hidden), listContactLists()]);
       if (!counts()) return;
       setBooks(shown);
-      setHasSyncable(all.some((book) => book.account_id !== 'local'));
+      setAllBooks(all);
       hasLoadedRef.current = true;
     } catch (err) {
       if (!counts()) return;
@@ -209,8 +211,10 @@ export default function ContactsScreen({
   );
   useCacheReload('contacts', reloadFromCache);
 
-  // The first shown book that can be written to is the create target.
-  const writableListId = books.find((book) => !book.read_only)?.id ?? null;
+  // A new contact goes to the first book shown that can be written to, or else to a
+  // hidden one.
+  const writable = (book: { read_only: boolean }) => !book.read_only;
+  const writableListId = (books.find(writable) ?? allBooks.find(writable))?.id ?? null;
 
   const addContact = useCallback(() => {
     if (writableListId == null) return;
@@ -404,9 +408,10 @@ export default function ContactsScreen({
       )}
 
       {/* Search is a SUPERSET of browse (local FTS + every provider, incl.
-          directories), so the bar shows whenever any book exists — even if
-          browse loaded zero contacts (a throttled directory, a transient error).*/}
-      {!loading && (books.length > 0 || searching) && (
+          directories), so the bar shows whenever any book exists — a hidden one
+          too, as the field must not go while you empty it — and even if browse
+          loaded zero contacts (a throttled directory, a transient error). */}
+      {!loading && (allBooks.length > 0 || searching) && (
         <View style={styles.searchBar}>
           <TextInput
             style={styles.searchInput}

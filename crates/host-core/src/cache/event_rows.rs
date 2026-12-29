@@ -382,7 +382,7 @@ impl CacheStore {
                 true => rows.clone(),
                 false => shown_among(&tx, (account, calendar), range, &waiting, &rows)?,
             };
-            let elsewhere = taken_elsewhere(&tx, (account, calendar), range, &shown)?;
+            let elsewhere = taken_elsewhere(&tx, (account, calendar), range, &waiting, &shown)?;
             shown.extend(elsewhere);
             Ok(shown)
         });
@@ -663,6 +663,7 @@ fn taken_elsewhere(
     c: &Connection,
     (account, calendar): (&str, &str),
     range: DateRange,
+    waiting: &WaitingChanges<Event>,
     rows: &[Event],
 ) -> DbResult<Vec<Event>> {
     let known: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
@@ -684,7 +685,10 @@ fn taken_elsewhere(
                 continue;
             };
             let is_near = slot < range.end + reach && slot + reach > range.start;
-            if !is_near || known.contains(id.as_str()) {
+            // One that is not shown any more leaves nothing: its series ends before it, or
+            // knows that something else has its place.
+            let is_left_out = waiting.is_left_out(&event_key(&id));
+            if !is_near || is_left_out || known.contains(id.as_str()) {
                 continue;
             }
             let payload: String = found.get(1)?;
