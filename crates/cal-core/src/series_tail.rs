@@ -368,7 +368,11 @@ fn exceptions_of(
     };
     if !old.is_read(device) || !new.is_read(device) {
         let clock = new.clock(device);
-        return exceptions_at_new_time(rrule, &plan.tail.exceptions, *cut, to.start, &clock);
+        let moved = exceptions_at_new_time(rrule, &plan.deleted, *cut, to.start, &clock);
+        let mut exceptions = [plan.standing.clone(), moved].concat();
+        exceptions.sort();
+        exceptions.dedup();
+        return exceptions;
     }
     let (mut old_slots, mut slots) = (Vec::new(), Vec::new());
     if let Some(last) = plan.deleted.iter().max() {

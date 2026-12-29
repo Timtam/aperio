@@ -505,6 +505,21 @@ fn a_rule_nobody_can_read_loses_no_deletion() {
     assert_eq!(repeats(&saved.event).2, later);
 }
 
+/// One its provider keeps as a cancelled row, and does not name among the exceptions.
+#[test]
+fn a_rule_nobody_can_read_loses_no_cancelled_row() {
+    let mut series = mondays();
+    series.recurrence = Some(EventRecurrence {
+        rrule: "RSCALE=GREGORIAN;FREQ=WEEKLY;BYDAY=MO".into(),
+        exceptions: vec![at("2026-08-24 08:00")],
+    });
+    let rows = [deleted("2026-08-10 08:00")];
+    let edited = at_time(untouched(&series), "2026-08-03 09:00");
+    let saved = on(&edited, &series, None).whole(&series, &rows).unwrap();
+    let later = ["2026-08-10 09:00", "2026-08-24 09:00"];
+    assert_eq!(repeats(&saved.event).2, later);
+}
+
 /// At the last Monday on its own clock, which eight o'clock in Berlin would leave out.
 #[test]
 fn a_series_of_days_that_gets_a_time_ends_at_the_last_of_them() {
