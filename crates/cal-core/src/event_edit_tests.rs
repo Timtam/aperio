@@ -399,6 +399,28 @@ fn a_series_goes_to_its_new_zone_once() {
     assert_eq!(gone, ["2026-09-01 14:00"]);
 }
 
+/// On its days in summer and in winter.
+#[test]
+fn a_series_made_all_day_after_a_new_zone_keeps_its_deletions() {
+    let mut series = mondays();
+    series.recurrence = Some(EventRecurrence {
+        rrule: "FREQ=WEEKLY".into(),
+        exceptions: vec![at("2026-08-31 08:00"), at("2026-12-07 09:00")],
+    });
+    let edited = EditedEvent {
+        all_day: true,
+        tzid: None,
+        end_tzid: None,
+        start: at("2026-08-02 22:00"),
+        end: at("2026-08-03 22:00"),
+        ..to_new_york(untouched(&series), &series, "2026-08-03 14:00")
+    };
+    let saved = on(&edited, &series, None).whole(&series, &[]).unwrap();
+    let (start, _, gone) = repeats(&saved.event);
+    assert_eq!(start, "2026-08-02 22:00");
+    assert_eq!(gone, ["2026-08-30 22:00", "2026-12-06 23:00"]);
+}
+
 #[test]
 fn the_rest_goes_to_its_new_zone_alone() {
     let series = mondays();
