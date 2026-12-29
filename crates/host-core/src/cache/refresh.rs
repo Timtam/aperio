@@ -2921,7 +2921,7 @@ mod tests {
             .unwrap();
         let front = Front::new(false);
         refresher.start_periodic(&tokio::runtime::Handle::current(), front.watch());
-        let read = |minutes| {
+        let read = |minutes: u64| {
             let gated = &gated;
             async move {
                 let before = gated.listings.load(Ordering::SeqCst);

@@ -150,9 +150,8 @@ export function DayStartReviewDialog({
   const { set: setTaskStatus } = useTaskStatusActions();
   const { remove } = useTaskActions();
   const { begin, questionDialog } = useQuestions();
-  // The focus is in the question then, and goes back by itself.
-  const isAsking = useRef(false);
-  isAsking.current = questionDialog !== null;
+  const isAsking = questionDialog !== null;
+  const wasAsking = useRef(false);
 
   // Only my own / unassigned tasks are offered; a task owned by a concrete other
   // user is someone else's to handle (DESIGN §9.7). `meFor` resolves the
@@ -439,17 +438,29 @@ export function DayStartReviewDialog({
   // carries the reminders-only hint, so the screen reader describes the state
   // the dialog just switched into.
   useLayoutEffect(() => {
-    if (!isOpen || isAsking.current) return;
+    const askedBefore = wasAsking.current;
+    wasAsking.current = isAsking;
+    // While a question is up the focus belongs there.
+    if (!isOpen || isAsking) return;
     if (resolvedIds.size === 0 && !acted.current) return;
-    const body = introRef.current?.closest('.modal__body') ?? null;
-    const active = document.activeElement;
-    if (active instanceof HTMLElement && body?.contains(active)) return;
-    const next =
-      (totalRemaining > 0
-        ? body?.querySelector<HTMLElement>('.missed-tasks__actions button')
-        : null) ?? introRef.current;
-    next?.focus({ preventScroll: true });
-  }, [isOpen, totalRemaining, resolvedIds]);
+    const repark = () => {
+      const body = introRef.current?.closest('.modal__body') ?? null;
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && body?.contains(active)) return;
+      const next =
+        (totalRemaining > 0
+          ? body?.querySelector<HTMLElement>('.missed-tasks__actions button')
+          : null) ?? introRef.current;
+      next?.focus({ preventScroll: true });
+    };
+    if (!askedBefore) {
+      repark();
+      return;
+    }
+    // It gives the focus back by itself, unless that row has gone meanwhile.
+    const frame = requestAnimationFrame(repark);
+    return () => cancelAnimationFrame(frame);
+  }, [isOpen, isAsking, totalRemaining, resolvedIds]);
 
   // ── Deadline-section actions ────────────────────────────────────────
 
