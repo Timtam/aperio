@@ -1495,8 +1495,8 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     `series-zone-not-storable`, `section-full`, `series-not-storable`,
     `rule-not-storable`; bis Stufe 2-3d reiste sie als Marke vor dem Text,
     seitdem als Feld `refusal` des Fehlerobjekts), und beide Oberflächen
-    sagen daraus einen Satz in der Sprache des Nutzers (`shared/eventWriteError.ts`, am Handy bei jedem
-    Schreiben über `writeErrorMessage`). `access-not-granted` kommt vom
+    sagen daraus einen Satz in der Sprache des Nutzers, den der Kern wählt
+    (`cal_core::failure_words`). `access-not-granted` kommt vom
     Gerätekonto ohne vollen Zugriff (`cal_core::Error::AccessNotGranted`) und
     reist als `forbidden`. Eine Ablehnung heißt auch: Es wurde sicher
     nichts geschrieben (`writeNeverLanded`); beim Ändern eines Termins melden
@@ -1740,7 +1740,8 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     liefert; deren Push `sections` liest die gehaltenen Listen neu. Die Farbe
     eines Abschnitts ist ein eigener, lokaler Schritt nach ihm
     (`sectionColorAfterLanded`).
-  - Jede Oberfläche liest Fehler nur über die geteilten Helfer (273):
+  - Jede Oberfläche liest Fehler nur über die geteilten Helfer (273); den Satz
+    wählt der Kern (`cal_core::failure_words`):
     `writeErrorMessage` und `eventWriteErrorMessage` beim Schreiben,
     `readErrorMessage` und `readFailureSentence` beim Lesen,
     `writeFailureSentence` für ein Schreiben im Rahmen des Aufrufers (das

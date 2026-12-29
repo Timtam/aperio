@@ -52,7 +52,11 @@ Was sich ohne Frage ändert, erzählt der Host in einem Strom: `HostEvent` nennt
 
 ### 3.4 Sätze (Stufe 1-5)
 
-Eine Meldung ist ein Textschlüssel mit Werten; ein Wert darf selbst eine Meldung sein. Welcher Fehler welchen Satz bekommt, entscheidet der Kern.
+Eine Meldung (`cal_core::Message`) ist eine Folge von Sätzen: je ein Textschlüssel mit Werten oder Worte, die niemand übersetzt, etwa die eines Anbieters. Ein Wert ist Text, eine Anzahl oder selbst eine Meldung, etwa der Grund in einem Satz.
+
+- Welcher Fehler welchen Satz bekommt, entscheidet der Kern (`cal_core::failure_words`): beim Schreiben, beim Lesen, als Grund im Satz des Aufrufers und als Verlust, nach dem gefragt wird.
+- TypeScript macht mit `say(meldung, t)` (`shared/say.ts`) Worte daraus, eine Oberfläche in Rust tut dasselbe mit ihrer eigenen Übersetzung.
+- Die Tests im Kern lesen die echten Sprachdateien. Ein Schlüssel ohne Text oder ein Wert ohne Platz im Satz fällt dort auf.
 
 ### 3.5 Rückfragen (Stufe 1-6)
 
