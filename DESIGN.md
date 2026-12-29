@@ -3503,12 +3503,14 @@ Rechtsklick (oder `Shift+F10` / `Kontextmenü-Taste`) öffnet ein kontextsensiti
 
 | Kontext | Menüeinträge |
 |---|---|
-| **Klick auf Termin** | Öffnen, Bearbeiten, Duplizieren, In Kalender verschieben, In Kalender kopieren, Löschen |
-| **Klick auf Aufgabe** | Öffnen, Bearbeiten, Als erledigt markieren, Datum ändern, In Liste verschieben, In Liste kopieren, In Backlog zurück, Löschen |
+| **Klick auf Termin** | Bearbeiten oder Ansehen, Verschieben, Kopieren, Duplizieren, Gruppieren, Einladung schicken, Farbe, Absagen oder Löschen |
+| **Klick auf Aufgabe** | Bearbeiten, Einplanen, Duplizieren, Status, Priorität, Zurück ins Backlog, Verschieben, Kopieren, Löschen |
 | **Klick auf leeren Zeitslot** | Neuer Termin um diese Zeit, Neue Aufgabe für diesen Tag |
 | **Klick auf Kalender (Sidebar)** | Kalender bearbeiten, Farbe ändern, Ein-/Ausblenden, Abonnement aktualisieren |
 | **Klick auf Aufgabenliste (Sidebar)** | Liste bearbeiten, Farbe ändern, Ein-/Ausblenden, Sync aktualisieren |
 | **Klick auf Titelleiste** | Minimieren, Maximieren, Schließen |
+
+Was ein Termin oder eine Aufgabe gerade anbietet, und in welcher Reihenfolge, sagt der Kern für beide Apps (`cal_core::row_offers`, `DESIGN-core-frontends.md` 3.20).
 
 ### 15.6 Drag & Drop
 

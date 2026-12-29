@@ -1143,10 +1143,10 @@ Vorschläge sind nicht aufgenommen.
       Liste als veraltet markiert, liest `bring` sie vorher neu
       (`reread_tasks`); klappt das nicht, geht es wie heute weiter. Aus den
       Prüfrunden von 11-4 und 11-7 (2026-12-28).
-- [ ] **Unteraufgabe einzeln verschieben: Desktop und Handy uneins.** Das
-      Kontextmenü am Desktop verbirgt „Verschieben“ für Unteraufgaben,
-      Umschalt+M und Ziehen in der Aufgaben-Ansicht nicht; das Handy bietet es
-      an jeder Zeile. Am Ziel kommt sie mit der Kennung ihrer alten Mutter
+- [ ] **Unteraufgabe einzeln verschieben: Menü und Tasten uneins.** Die Menüs
+      beider Apps bieten „Verschieben“ für Unteraufgaben nicht an
+      (`cal_core::row_offers`); Umschalt+M und Ziehen in der Aufgaben-Ansicht
+      am Desktop tun es doch. Am Ziel kommt sie mit der Kennung ihrer alten Mutter
       an. Einheitlich entscheiden. Aus dem Bau von `moveStoppedSentence`
       (2026-12-17).
 - [ ] **Zwei Vikunja-Server: Aufgaben mit derselben Nummer.** Vikunja

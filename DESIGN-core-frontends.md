@@ -1,6 +1,6 @@
 # Kern und Oberflächen
 
-**Stand:** 2026-12-28. Richtung von Toni am selben Tag; Stufe 0 und 1 laufen.
+**Stand:** 2026-12-29. Richtung von Toni am 2026-12-28; Stufe 0 und 1 sind fertig, Stufe 2 läuft.
 
 ## 1. Ziel
 
@@ -167,6 +167,24 @@ Ein Aufruf für beide: `list_sections(list_id, language)`. Er antwortet mit den 
 - Was du hier angelegt hast, steht auch dann da, wenn der Anbieter nicht antwortet. Daneben steht, warum andere fehlen können.
 - Geordnet sind sie nach dem Namen, Zahlen nach ihrem Wert („Büro 2“ vor „Büro 10“).
 - In den Oberflächen gibt es sie einmal (`shared/sections.ts` auf `shared/kept.ts`): Wer sie zeigt, bekommt dieselben, und gelesen wird neu, wenn der Host sagt, dass es andere sind.
+
+### 3.19 Was man mit einer Aufgabe tut
+
+Abhaken, ändern, verschieben, kopieren, speichern, anlegen, löschen: Der Host fragt, was zu fragen ist, schreibt und sagt, was daraus wurde (`host_core::task_actions`). Eine Oberfläche ruft `shared/taskActions.ts`, zeigt die Fragen und spricht den Satz.
+
+- Die Antwort ist immer ein Ergebnis (`TaskDone`), nie ein Fehler: `said` ist der fertige Satz, `stands` sagt, ob alles, ein Teil oder nichts davon steht.
+- `change_task` nimmt eine Änderung an einer Stelle (`TaskChange`): Tag planen, auf einen Tag oder eine Uhrzeit legen, zurück ins Backlog, wieder hervorholen, Priorität.
+- Vor dem Löschen wird überall gefragt; bei einer Wiederholung, die das Gerät selbst führt, nach „nur diese“ oder „diese und alle folgenden“. Ginge am Ziel eine Uhrzeit verloren, fragt der Kern auch das.
+- Eine Liste, die nur zu lesen ist, lehnt ab und sagt warum.
+
+### 3.20 Was eine Zeile anbietet
+
+`cal_core::row_offers` sagt, was man mit einem Termin oder einer Aufgabe tun kann, in der Reihenfolge eines Menüs. Die Oberfläche benennt jeden Eintrag und tut ihn: der Desktop im nativen Kontextmenü, das Handy in den Aktionen des Screenreaders und im Menü nach langem Druck.
+
+- Bei Terminen kommt es mit dem Kalenderfenster (`CalendarWindow::offers`), denn dafür braucht es den Kalender und die Gruppen. Bei Aufgaben ist es eine Regel (`task_offers`).
+- Steht im Termin ein Online-Meeting, führt „Beitreten“ das Menü an.
+- Ein Kalender, der nur zu lesen ist, lässt ansehen, kopieren, gruppieren und eine Farbe geben; eine solche Liste nur bearbeiten (die eigenen Erinnerungen) und kopieren.
+- Die Farbe gibt der Host (`colour_event`): einer Serie als Ganzes, einem geänderten Vorkommen dazu selbst, und nur auf diesem Gerät, wo der Anbieter keine Farben kennt.
 
 ## 4. Stufen
 

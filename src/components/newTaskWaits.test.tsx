@@ -6,7 +6,7 @@ import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 import type { Task, TaskList } from '../api/types';
 import { QuickAddTaskDialog } from './QuickAddTaskDialog';
 import { TaskDialog } from './TaskDialog';
-import { askedFor, done } from '../testing/taskActions';
+import { askedFor, done, isDone } from '../testing/taskActions';
 import { storedSettings } from '../testing/settings';
 
 /**
@@ -78,14 +78,12 @@ const task = (id: string, title: string, more: Partial<Task> = {}): Task =>
     ...more,
   }) as unknown as Task;
 
-/** Google does not answer: what may wait is kept, under a name of Aperio's own. */
+/** Google does not answer: what may wait is kept. */
 function offline() {
   invokeMock.mockImplementation(async (command: string, args?: unknown) => {
     switch (command) {
-      case 'create_task': {
-        const { title } = (args as { task: { title: string } }).task;
-        return task(OWN, title, { was: OWN, pending: 'not_sent' });
-      }
+      case 'create_task_with_subtasks':
+        return isDone(`„${askedFor(args).new.task.title}“ hinzugefügt. Wartet.`);
       case 'create_subtask':
         return done(`„${askedFor(args).subtask.title}“ hinzugefügt.`);
       case 'task_current_user':
@@ -125,7 +123,7 @@ describe('a new task that waits', () => {
     titled('Einkaufen');
     fireEvent.submit(screen.getByRole('combobox', { name: /^titel$/i }).closest('form')!);
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(announce.mock.calls).toEqual([['Aufgabe „Einkaufen" wurde angelegt. Wartet.']]);
+    expect(announce.mock.calls).toEqual([['„Einkaufen“ hinzugefügt. Wartet.']]);
   });
 });
 
