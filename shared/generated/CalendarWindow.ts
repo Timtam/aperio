@@ -3,6 +3,7 @@ import type { CalendarEvent } from "./CalendarEvent";
 import type { EventGroup } from "./EventGroup";
 import type { EventOffers } from "./EventOffers";
 import type { ShownEvent } from "./ShownEvent";
+import type { ShownTask } from "./ShownTask";
 import type { WindowDay } from "./WindowDay";
 
 /**
@@ -30,4 +31,8 @@ days: Array<WindowDay>,
  * What each of `events` offers, in their order; empty until somebody asks
  * ([`Self::with_offers`]).
  */
-offers: Array<EventOffers>, };
+offers: Array<EventOffers>, 
+/**
+ * The tasks in view, each once; empty until somebody asks ([`Self::with_tasks`]).
+ */
+tasks: Array<ShownTask>, };

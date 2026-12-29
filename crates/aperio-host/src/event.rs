@@ -56,7 +56,8 @@ pub struct SyncNews {
     /// What is worth hearing of it now, mostly nothing: rounds nobody asked for begin and
     /// end all the time.
     pub said: Message,
-    /// Whether it may cut other speech short: somebody has to do something.
+    /// Whether it may cut other speech short: somebody has to do something, or does not get
+    /// what they asked for.
     pub urgent: bool,
     /// What the round did; `None` where none just ended, or it failed.
     pub report: Option<SyncRoundReport>,

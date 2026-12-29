@@ -5,7 +5,7 @@ import { hostTold, type CacheRefreshStatus } from '@aperio/shared';
 
 import i18n from '../i18n';
 import { listOf } from '../testing/pendingChanges';
-import { words } from '../testing/removals';
+import { keyed, words } from '../testing/removals';
 
 /** The button for the external data names what has not reached its provider yet and when it
  *  goes next, as the phone's does (E4). */
@@ -44,8 +44,8 @@ const NEVER = 'Externe Daten noch nicht aktualisiert';
 const NOTHING = { ...listOf(), status: [] };
 const refresh = (status: Partial<CacheRefreshStatus>) =>
   hostTold({ kind: 'cache_refresh', of: { ...IDLE, ...status } });
-const DONE = { ended: [{ key: 'cacheRefresh.done' }], warning: [] };
-const WARNING = [{ key: 'refreshErrors.announceAuth', slots: {} }];
+const DONE = { ended: keyed('cacheRefresh.done'), warning: [] };
+const WARNING = keyed('refreshErrors.announceAuth');
 const said = () => host.announce.mock.calls.map(([text]) => text as string);
 
 beforeEach(async () => {
@@ -138,7 +138,7 @@ describe('the button for the external data', () => {
     act(() => hostTold({ kind: 'refresh_failures', of: [] }));
     fireEvent.keyDown(document.body, { key: 'F5' });
     await settle();
-    host.end = { ended: [{ key: 'cacheRefresh.failed' }], warning: WARNING };
+    host.end = { ended: keyed('cacheRefresh.failed'), warning: WARNING };
     act(() => refresh({}));
     await settle();
     expect(said().slice(2)).toEqual([

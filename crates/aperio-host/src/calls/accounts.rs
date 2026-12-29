@@ -167,6 +167,8 @@ impl Host {
             Err(missing) => return Ok(missing),
         };
         self.accounts(&self.db.shared()).rename(id, name)?;
+        // What fails there is told by its name.
+        self.tell_failures();
         let said = key("dialogs.accounts.renamed").with("name", name);
         Ok(Outcome::whole(said))
     }

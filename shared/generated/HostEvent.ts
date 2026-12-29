@@ -2,9 +2,10 @@
 import type { CacheRefreshStatus } from "./CacheRefreshStatus";
 import type { CacheUpdatedPayload } from "./CacheUpdatedPayload";
 import type { ContactsSyncedPayload } from "./ContactsSyncedPayload";
+import type { Message } from "./Message";
 import type { SyncNews } from "./SyncNews";
 
 /**
  * Something is another now. `of` says what, where the kind alone does not.
  */
-export type HostEvent = { "kind": "cache_updated", "of": CacheUpdatedPayload } | { "kind": "cache_refresh", "of": CacheRefreshStatus } | { "kind": "contacts_synced", "of": ContactsSyncedPayload } | { "kind": "pending_changes" } | { "kind": "sync_status", "of": SyncNews } | { "kind": "sync_log" } | { "kind": "sync_conflicts" } | { "kind": "settings", "of": Array<string> } | { "kind": "day_markers" };
+export type HostEvent = { "kind": "cache_updated", "of": CacheUpdatedPayload } | { "kind": "cache_refresh", "of": CacheRefreshStatus } | { "kind": "refresh_failures", "of": Message } | { "kind": "contacts_synced", "of": ContactsSyncedPayload } | { "kind": "pending_changes" } | { "kind": "sync_status", "of": SyncNews } | { "kind": "sync_log" } | { "kind": "sync_conflicts" } | { "kind": "settings", "of": Array<string> } | { "kind": "day_markers" } | { "kind": "upcoming" };
