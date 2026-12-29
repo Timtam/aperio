@@ -1,6 +1,7 @@
 //! Calendars, their events, and what belongs to an event: its answer, its
 //! meeting, its group and its private reminders.
 
+use cal_core::question::Step;
 use cal_core::{
     AttendeeStatus, ColorLabelId, DateRange, Event, EventGroup, EventLocalReminders, FileImport,
     FreeBusy, Reminder, SuggestionDecline,
@@ -13,6 +14,7 @@ use host_core::event_meetings::{
     MeetingEvent, MeetingToo,
 };
 use host_core::event_reminders::EventRemindersRepo;
+use host_core::event_removal::{EventRemoval, EventRemoved};
 use host_core::event_save::{
     self, Answered, Detach, EventCreate, EventSave, SeriesSplit, SeriesSplitOutcome,
 };
@@ -81,6 +83,11 @@ host_calls! { EventCalls, host;
             kept,
         })
         .await;
+    /// Delete an event as the user does it: what comes back is the next question,
+    /// or what became of it. Nothing is written before the last answer; start it
+    /// anew with one answer more each time.
+    Send remove_event(removal: EventRemoval) -> Step<EventRemoved> =
+        Ok::<_, HostError>(host.meetings().remove(&removal).await);
     /// Delete an event, of this device where no calendar is named.
     /// `send_cancellations` tells its guests, `with_meeting` deletes its meeting
     /// too; neither where it is left out. The event as it is shown where the

@@ -74,8 +74,8 @@ impl Sentence {
 impl Message {
     /// The same with `next` said after it.
     #[must_use]
-    pub fn then(mut self, next: Sentence) -> Self {
-        self.0.push(next);
+    pub fn then(mut self, next: impl Into<Message>) -> Self {
+        self.0.extend(next.into().0);
         self
     }
 }

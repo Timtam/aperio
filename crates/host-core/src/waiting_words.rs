@@ -231,9 +231,8 @@ impl WaitingFacts {
                 .iter()
                 .any(|item| self.open_of(item).into_iter().any(partly))
         };
-        let said = |which: &str| {
-            key(format!("pendingChanges.saved.{which}")).with("until", until.clone())
-        };
+        let said =
+            |which: &str| key(format!("pendingChanges.saved.{which}")).with("until", until.clone());
         // Of one that went out without a clear answer, "saved on this device" alone would
         // not be true.
         let said = match (unconfirmed.is_empty(), many, account) {

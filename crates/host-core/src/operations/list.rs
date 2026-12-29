@@ -32,7 +32,7 @@ use crate::db::DbResult;
 use crate::meetings;
 
 /// The pending changes of this device.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct PendingChanges {
     /// The accounts with a change that may still arrive, and those you stopped.

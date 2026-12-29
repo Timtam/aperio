@@ -2,16 +2,24 @@
 
 import type { Message } from './generated/Message';
 import type { Slot } from './generated/Slot';
+import { formatLongDay } from './intlNames';
+import { joinNames } from './listWords';
+import { localDateKey } from './recurrence';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
 /**
  * `message` (`cal_core::message`) in words: its keys looked up with `t`, a
  * space between its sentences, and a full stop where one ends without a mark
- * and another follows.
+ * and another follows. `language` writes out the days it names.
  */
-export function say(message: Message, t: Translate): string {
-  const inWords = (slot: Slot) => (Array.isArray(slot) ? say(slot, t) : slot);
+export function say(message: Message, t: Translate, language = 'en'): string {
+  const inWords = (slot: Slot) => {
+    if (Array.isArray(slot)) return say(slot, t, language);
+    if (typeof slot !== 'object') return slot;
+    const days = slot.days.map((day) => formatLongDay(localDateKey(new Date(day)), language));
+    return joinNames(days, t);
+  };
   let said = '';
   for (const sentence of message) {
     const next = (

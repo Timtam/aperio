@@ -32,7 +32,7 @@
 //!
 //! [`Event::organized_elsewhere`]: crate::Event::organized_elsewhere
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{AttendeeResponse, AttendeeStatus, Calendar, Event, InvitationImport, NewEvent};
 
@@ -260,7 +260,7 @@ pub fn guard_update(event: &mut Event, read: Option<&Event>) {
 }
 
 /// Who gets mail from the provider with a write of an event.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum MailTo {

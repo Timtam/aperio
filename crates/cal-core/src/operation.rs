@@ -20,10 +20,12 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
 use crate::account_gate::LONGEST_WAIT;
+use crate::attendee::MailTo;
 pub use crate::change::{
     changed, is_own_name, own_name, unique_part, Change, Found, Item, Next, Remaining,
 };
 use crate::contact_diff::{self, contact_against_deletion, with_contact_fields, ContactField};
+use crate::message::{key, Sentence};
 use crate::spawn::{is_counted_down, next_trigger, turn_day};
 use crate::step_write::OCCURRENCES_STEP;
 use crate::task_diff::{
@@ -35,7 +37,7 @@ use crate::{
 };
 
 /// What a waiting change does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum OperationKind {
@@ -289,6 +291,22 @@ impl OperationState {
     pub const fn can_discard(self) -> bool {
         !matches!(self, Self::Sending | Self::Landed)
     }
+}
+
+/// That Aperio asks you before a change of this kind goes out, and why: somebody gets
+/// mail with it. `None` where nobody does.
+pub fn mail_before(kind: OperationKind, mails: Option<MailTo>) -> Option<Sentence> {
+    let said = match (kind, mails?) {
+        (OperationKind::AnswerEvent, _) => "answer",
+        (_, MailTo::Organizer) => "decline",
+        (_, MailTo::Guests) if kind.is_deletion() => "delete",
+        (_, MailTo::Guests) => "edit",
+    };
+    let of = match kind.subject() {
+        Subject::Meeting => "_meeting",
+        _ => "",
+    };
+    Some(key(format!("pendingChanges.mail.before.{said}{of}")))
 }
 
 /// What a task, a contact or an event says about a change of it that has not arrived.

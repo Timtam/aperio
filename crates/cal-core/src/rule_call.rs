@@ -17,7 +17,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{de::DeserializeOwned, Serialize};
 
 use crate::attendee::{self, ParsedAttendee};
@@ -37,6 +37,8 @@ use crate::group_carry::{CarryRowInput, PlanCarryInput};
 use crate::group_suggestion::{MateInput, SuggestionInput};
 use crate::meeting_link_grouping::MeetingLinkInput;
 use crate::message::Message;
+use crate::operation::{mail_before, MailTo, OperationKind};
+use crate::rule_before::{rule_before, RuleFacts};
 use crate::*;
 
 /// A call that names no rule, or whose arguments the rule cannot read. Always
@@ -125,6 +127,10 @@ fn write<T: Serialize>(answer: &T) -> String {
 }
 
 rules! {
+    /// The rule a series keeps when it ends before its occurrence at `next`.
+    rule_before(rrule: String, next: DateTime<Utc>, series: RuleFacts) -> String =
+        Ok(rule_before(&rrule, next, &series));
+
     /// Whether a priority is the top one, "important" in the two-level system.
     is_important(priority: TaskPriority) -> bool = Ok(priority.is_important());
     /// The sort rank of a priority: 0 sorts first, and in the two-level scale
@@ -154,6 +160,9 @@ rules! {
     /// choice, or nobody to tell.
     change_notice_words(calendar: Option<NoticeCalendar>, notice: AttendeeNotice) -> Option<Message> =
         Ok(change_notice_words(calendar.as_ref(), notice));
+    /// That Aperio asks before a change goes out, and why; `null` where it does not.
+    mail_before(kind: OperationKind, mails: Option<MailTo>) -> Option<Message> =
+        Ok(mail_before(kind, mails).map(Message::from));
     /// Whether the provider keeps the event as somebody else's.
     invitation_locked(calendar: Option<NoticeCalendar>, event: NoticeEvent) -> bool =
         Ok(invitation_locked(calendar.as_ref(), &event));

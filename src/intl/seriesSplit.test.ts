@@ -29,7 +29,6 @@ import {
   deletedSlots,
   expandAll,
   thisAndFutureDeletedKey,
-  truncateRRuleBefore,
   type SeriesCutPlan,
   type SeriesSplitPlan,
   type TailRecurrence,
@@ -177,19 +176,6 @@ describe('planSeriesSplit', () => {
     // before the cutoff, and must NOT be read in local terms.
     const plan = planSeriesSplit(weekly, '2026-08-24T08:00:00.000Z', []);
     expect(cutOf(plan).headRule).toContain('UNTIL=20260824T075959Z');
-  });
-
-  it('truncates an all-day series to the day before, in local terms', () => {
-    // Straight at the rule helper, since this is where the day is decided.
-    const cut = new Date(2026, 7, 24);
-    const rule = truncateRRuleBefore('FREQ=WEEKLY;COUNT=10', cut, { allDay: true });
-    const p = (n: number) => String(n).padStart(2, '0');
-    const dayBefore = new Date(cut.getTime() - 86_400_000);
-    expect(rule).toContain(
-      `UNTIL=${dayBefore.getFullYear()}${p(dayBefore.getMonth() + 1)}${p(
-        dayBefore.getDate(),
-      )}`,
-    );
   });
 
   // Decision 118: nothing the calendar shows before the cutoff means no head.

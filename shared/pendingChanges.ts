@@ -7,6 +7,7 @@
  */
 
 import { channelLabelText, toContactValues } from './contactChannels';
+import { coreRule } from './core';
 import { localDateKey } from './dateKey';
 import { eventWriteFailureReason } from './eventWriteError';
 import { deletionsBackSentence } from './exceptionsLoss';
@@ -21,6 +22,7 @@ import {
 } from './recurrence';
 import { describeRecurrence, recurrenceSummaryText } from './recurrenceSummary';
 import { reminderPhrase } from './reminderPhrase';
+import { say } from './say';
 import { isImportantPriority, statusI18nKey, type PriorityScale } from './taskStatus';
 import type {
   BookedMeeting,
@@ -360,7 +362,7 @@ export function pendingStateText(
     case 'waiting': {
       const waits = waitingText(change, account?.paused === true, words);
       const said = withNext(waits, change.next_at_ms, words);
-      const mail = pendingMailNote(change, t);
+      const mail = mailNote(change, t);
       return mail ? `${said} ${mail}` : said;
     }
   }
@@ -377,11 +379,9 @@ const mailOf = (change: PendingChange): string | null => {
 };
 
 /** That Aperio asks you before `change` goes out, and why; `null` where it does not. */
-export function pendingMailNote(change: PendingChange, t: Translate): string | null {
-  const mail = mailOf(change);
-  if (mail == null) return null;
-  const meeting = pendingSubject(change) === 'meeting';
-  return t(`pendingChanges.mail.before.${meeting ? `${mail}_meeting` : mail}`);
+function mailNote(change: PendingChange, t: Translate): string | null {
+  const note = coreRule('mail_before', change.kind, change.mails ?? null);
+  return note && say(note, t);
 }
 
 /** What the change asks you, and who gets mail where yours counts. */

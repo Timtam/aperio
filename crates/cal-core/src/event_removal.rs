@@ -109,10 +109,20 @@ impl Choices for MeetingGoes {
 #[derive(Clone, Debug, Default)]
 pub struct Leaving {
     pub calendar: Option<NoticeCalendar>,
-    /// The event, or the one occurrence of a series.
+    /// The event, or the occurrence of a series you picked.
     pub event: NoticeEvent,
-    /// It is one occurrence of a series.
-    pub of_series: bool,
+    /// The series, where it is one or belongs to one.
+    pub series: Option<NoticeEvent>,
+}
+
+impl Leaving {
+    /// What goes, for so much of a series.
+    fn of(&self, reach: RemovalReach) -> &NoticeEvent {
+        match (reach, &self.series) {
+            (RemovalReach::Occurrence, _) | (_, None) => &self.event,
+            (_, Some(series)) => series,
+        }
+    }
 }
 
 /// What was settled where the deletion started.
@@ -134,14 +144,14 @@ pub struct Agreed {
 
 /// What you agreed to with `answers`, or the next question.
 pub fn agreed(leaving: &Leaving, settled: Settled, answers: &Answers) -> Result<Agreed, Question> {
-    let notice = cancellation_notice(leaving.calendar.as_ref(), &leaving.event);
-    let known = match leaving.of_series {
-        true => settled.reach,
-        false => Some(RemovalReach::Series),
+    let known = match leaving.series {
+        Some(_) => settled.reach,
+        None => Some(RemovalReach::Series),
     };
     let Some(reach) = known.or_else(|| RemovalReach::answered(answers)) else {
         return Err(ask_reach(leaving));
     };
+    let notice = cancellation_notice(leaving.calendar.as_ref(), leaving.of(reach));
     let offers = notice == AttendeeNotice::Offer;
     let settled = settled.tells.filter(|_| offers);
     let answered = || Guests::answered(answers).map(|guests| guests == Guests::Tell);
@@ -162,7 +172,7 @@ pub fn agreed(leaving: &Leaving, settled: Settled, answers: &Answers) -> Result<
 
 fn ask_reach(leaving: &Leaving) -> Question {
     let calendar = leaving.calendar.as_ref();
-    let text = with_title("dialogs.deleteScope.message", leaving).into();
+    let text = with_title("dialogs.deleteScope.message", &leaving.event).into();
     let title = key("dialogs.deleteScope.title");
     let question = RemovalReach::ask(
         title,
@@ -185,7 +195,7 @@ fn ask_guests(leaving: &Leaving, reach: RemovalReach) -> Question {
         RemovalReach::ThisAndFuture => "thisAndFutureMessage",
         RemovalReach::Series => "message",
     };
-    let text = with_title(&format!("{CANCEL}.{text}"), leaving);
+    let text = with_title(&format!("{CANCEL}.{text}"), leaving.of(reach));
     Guests::ask(key(format!("{CANCEL}.title")), text)
         .or(Guests::Leave.taking(silently()))
         .or(Guests::Tell.taking(cancels(reach)))
@@ -199,25 +209,26 @@ fn ask_whether(
     tells: bool,
 ) -> Question {
     let calendar = leaving.calendar.as_ref();
-    let who = removal_words(calendar, &leaving.event);
+    let event = leaving.of(reach);
+    let who = removal_words(calendar, event);
     if let (AttendeeNotice::Always, Some(who)) = (notice, &who) {
         let text = match reach {
             RemovalReach::Occurrence => "alwaysOccurrenceMessage",
             RemovalReach::ThisAndFuture => "alwaysThisAndFutureMessage",
             RemovalReach::Series => "alwaysMessage",
         };
-        let text = with_title(&format!("{CANCEL}.{text}"), leaving).with("sentence", who.clone());
+        let text = with_title(&format!("{CANCEL}.{text}"), event).with("sentence", who.clone());
         return Sure::ask(key(format!("{CANCEL}.title")), text).or(Sure.taking(cancels(reach)));
     }
-    let text = match leaving.of_series {
-        true => format!("dialogs.deleteScope.sure.{}", reach.word()),
-        false => "dialogs.confirm.deleteEventMessage".to_owned(),
+    let text = match leaving.series {
+        Some(_) => format!("dialogs.deleteScope.sure.{}", reach.word()),
+        None => "dialogs.confirm.deleteEventMessage".to_owned(),
     };
-    let text = followed(with_title(&text, leaving).into(), who);
+    let text = followed(with_title(&text, event).into(), who);
     let (title, label) = match (notice, tells) {
         (AttendeeNotice::Offer, true) => (key(format!("{CANCEL}.title")), cancels(reach)),
         (AttendeeNotice::Offer, false) => (key(PLAIN_TITLE), silently()),
-        _ if invitation_locked(calendar, &leaving.event) => {
+        _ if invitation_locked(calendar, event) => {
             (key(PLAIN_TITLE), key("dialogs.event.deleteAndDecline"))
         }
         _ => (key(PLAIN_TITLE), key("dialogs.event.delete")),
@@ -228,8 +239,8 @@ fn ask_whether(
 const CANCEL: &str = "dialogs.event.cancelChoice";
 const PLAIN_TITLE: &str = "dialogs.confirm.deleteEventTitle";
 
-fn with_title(text: &str, leaving: &Leaving) -> Sentence {
-    key(text).with("title", leaving.event.title.as_str())
+fn with_title(text: &str, event: &NoticeEvent) -> Sentence {
+    key(text).with("title", event.title.as_str())
 }
 
 fn followed(message: Message, next: Option<Sentence>) -> Message {
@@ -343,13 +354,13 @@ mod tests {
                 attendees: vec!["bob@example.com".into()],
                 ..Default::default()
             },
-            of_series: false,
+            series: None,
         }
     }
 
     fn date(leaving: Leaving) -> Leaving {
         Leaving {
-            of_series: true,
+            series: Some(leaving.event.clone()),
             ..leaving
         }
     }
@@ -502,6 +513,21 @@ mod tests {
             ]
             .map(of);
             assert!(one != following && following != all && one != all);
+        }
+    }
+
+    /// Whoever is invited to one occurrence alone hears of nothing where the series goes.
+    #[test]
+    fn who_is_told_goes_by_what_is_deleted() {
+        let mut leaving = date(meeting());
+        leaving.series.as_mut().unwrap().attendees.clear();
+        let take = |reach| [("reach", reach), ("guests", "tell")];
+        let (questions, _) = asked(&leaving, ALL, &take("occurrence"));
+        assert_eq!(ids(&questions), ["reach", "guests"]);
+        for reach in ["this_and_future", "series"] {
+            let (questions, agreed) = asked(&leaving, ALL, &take(reach));
+            assert_eq!(ids(&questions), ["reach"]);
+            assert!(!agreed.tells);
         }
     }
 
