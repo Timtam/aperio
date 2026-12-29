@@ -1809,9 +1809,13 @@ function LeafRow({
       // No section: a drop onto a LIST names no place inside it, and
       // the section the task came from belongs to the list it left.
       const target = { list_id: listId, section_id: null };
-      inTurn((asker) => tell(move({ task, target }, asker)));
+      inTurn(
+        task.id,
+        (asker) => tell(move({ task, target }, asker)),
+        () => announce(t('actions.moveDropped', { title: task.title })),
+      );
     },
-    [inTurn, move, tell],
+    [announce, inTurn, move, t, tell],
   );
   // Someone else's meeting dropped here declines it for the organizer, a new
   // appointment does not carry everything the old one has, and reminders this

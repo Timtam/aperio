@@ -312,7 +312,7 @@
       "status": "den Status „erledigt“"
     },
     "quotedTitle": "„{{title}}“",
-    "moveDropped": "„{{title}}“ wurde nicht verschoben: Aperio wollte vorher etwas fragen, die Kalenderliste war aber schon verändert.",
+    "moveDropped": "„{{title}}“ wurde nicht verschoben: Aperio wollte vorher etwas fragen, die Ansicht war aber schon verändert.",
     "duplicateDropped": "„{{title}}“ wurde nicht dupliziert: Aperio wollte vorher etwas fragen, die Ansicht war aber schon gewechselt.",
     "duplicateFailed": "„{{title}}“ konnte nicht dupliziert werden: {{reason}}.",
     "taskPlanned": "„{{title}}“ für {{date}} eingeplant.",

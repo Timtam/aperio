@@ -363,9 +363,13 @@ export function TaskView() {
       if (!task) return;
       if (task.list_id === sectionListId && task.section_id === sectionId) return;
       const target = { list_id: sectionListId, section_id: sectionId };
-      inTurn((asker) => tell(move({ task, target }, asker)));
+      inTurn(
+        task.id,
+        (asker) => tell(move({ task, target }, asker)),
+        () => announce(t('actions.moveDropped', { title: task.title })),
+      );
     },
-    [inTurn, move, tell],
+    [announce, inTurn, move, t, tell],
   );
 
   // Shared toggle: WeekView and DayView use the same hook so the

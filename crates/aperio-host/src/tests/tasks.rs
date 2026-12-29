@@ -529,8 +529,7 @@ fn a_task_of_a_list_only_to_read_stays() {
     assert_eq!(shared.sent(), []);
 }
 
-/// Nor is it changed. A copy of it can be made, and it can be saved for the reminders you
-/// set for it yourself.
+/// Nor is it changed, or taken away by its editor. A copy of it can be made elsewhere.
 #[test]
 fn a_task_of_a_list_only_to_read_takes_no_change() {
     let (_dir, host) = open_host();
@@ -563,9 +562,24 @@ fn a_task_of_a_list_only_to_read_takes_no_change() {
         );
     }
     let family = json!({ "task": task, "target": target });
-    let moved = answer(&host, "move_family", "family", &family, &[], true);
-    assert_eq!(moved["stands"], "nothing", "{moved}");
+    let mut elsewhere = task.clone();
+    elsewhere["list_id"] = json!(inbox);
+    let edit = |edited: &Value| json!({ "task": task, "edited": edited, "status_chosen": false, "today": today });
+    for (call, what, payload) in [
+        ("move_family", "family", family.clone()),
+        ("copy_task", "copy", json!({ "task": task })),
+        ("save_task", "edit", edit(&task)),
+        ("save_task", "edit", edit(&elsewhere)),
+    ] {
+        let refused = answer(&host, call, what, &payload, &[], true);
+        assert_eq!(refused["stands"], "nothing", "{call}: {refused}");
+        assert_eq!(
+            refused["said"][0]["key"],
+            "views.readOnlyTaskList.changeRefused"
+        );
+    }
     assert_eq!(shared.sent(), []);
+    assert_eq!(tasks_in(&host, &inbox), json!([]));
     let copied = go(&host, "copy_task", "copy", family, &[]);
     assert_eq!(copied["stands"], "whole", "{copied}");
     assert_eq!(tasks_in(&host, &inbox).as_array().unwrap().len(), 1);
