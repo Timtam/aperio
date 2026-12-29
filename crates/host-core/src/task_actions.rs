@@ -568,8 +568,7 @@ fn pressed(shown: Task, changed: StatusChanged, waiting: &WaitingFacts) -> TaskD
             let counts = key("views.tasks.cascadePartial")
                 .with("count", missed)
                 .with("applied", count(others.saturating_sub(failures.len())))
-                .with("total", count(others))
-                .with("failed", missed);
+                .with("total", count(others));
             let failures: Vec<Failure> = failures.iter().map(Failure::from).collect();
             let why = write_failed(&failure_of_writes(WritesStep::Cascade, &failures, true));
             (done.then(counts).then(why), Stands::Partly)

@@ -3677,7 +3677,7 @@
       "cascadeSuffix_other": "{{count}} related tasks also updated.",
       "statusChangeFailed": "Could not change \"{{title}}\": {{message}}",
       "cascadePartial_one": "{{applied}} of {{total}} related tasks also updated, 1 failed.",
-      "cascadePartial_other": "{{applied}} of {{total}} related tasks also updated, {{failed}} failed."
+      "cascadePartial_other": "{{applied}} of {{total}} related tasks also updated, {{count}} failed."
     },
     "contacts": {
       "heading": "Contacts",
