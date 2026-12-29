@@ -170,6 +170,12 @@ in `cal-core` and one entry in that table; neither binding changes. Each
 frontend installs its one door at startup (`installCore`, `shared/core.ts`).
 The bindings only translate: no rule may live in them.
 
+What a frontend tells the reader comes from the core as well, but never as finished
+text: a `cal_core::Message` names keys of `locales/<language>/translation.json` and
+what fills their slots. `say(message, t)` (`shared/say.ts`) puts it in words. Which
+sentence a failure gets is decided in `cal_core::failure_words`, whose tests read the
+real locale files.
+
 The app's Content Security Policy (`src-tauri/tauri.conf.json`) carries
 `'wasm-unsafe-eval'` in `script-src`: a webview compiles WebAssembly only with
 it, and it allows nothing broader (unlike `'unsafe-eval'`). `tauri dev` and the

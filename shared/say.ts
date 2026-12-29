@@ -1,0 +1,31 @@
+// What the core says to the reader, in this frontend's language.
+
+import type { Message } from './generated/Message';
+import type { Slot } from './generated/Slot';
+
+type Translate = (key: string, values?: Record<string, unknown>) => string;
+
+/**
+ * `message` (`cal_core::message`) in words: its keys looked up with `t`, a
+ * space between its sentences, and a full stop where one ends without a mark
+ * and another follows.
+ */
+export function say(message: Message, t: Translate): string {
+  const inWords = (slot: Slot) => (Array.isArray(slot) ? say(slot, t) : slot);
+  let said = '';
+  for (const sentence of message) {
+    const next = (
+      'words' in sentence
+        ? sentence.words
+        : t(
+            sentence.key,
+            Object.fromEntries(
+              Object.entries(sentence.slots).map(([name, slot]) => [name, inWords(slot)]),
+            ),
+          )
+    ).trim();
+    if (said !== '') said += /[.!?\u2026]$/.test(said) ? ' ' : '. ';
+    said += next;
+  }
+  return said;
+}

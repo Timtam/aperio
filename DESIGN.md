@@ -1495,8 +1495,8 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     `series-zone-not-storable`, `section-full`, `series-not-storable`,
     `rule-not-storable`; bis Stufe 2-3d reiste sie als Marke vor dem Text,
     seitdem als Feld `refusal` des Fehlerobjekts), und beide Oberflächen
-    sagen daraus einen Satz in der Sprache des Nutzers (`shared/eventWriteError.ts`, am Handy bei jedem
-    Schreiben über `writeErrorMessage`). `access-not-granted` kommt vom
+    sagen daraus einen Satz in der Sprache des Nutzers, den der Kern wählt
+    (`cal_core::failure_words`). `access-not-granted` kommt vom
     Gerätekonto ohne vollen Zugriff (`cal_core::Error::AccessNotGranted`) und
     reist als `forbidden`. Eine Ablehnung heißt auch: Es wurde sicher
     nichts geschrieben (`writeNeverLanded`); beim Ändern eines Termins melden
@@ -1740,7 +1740,8 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     liefert; deren Push `sections` liest die gehaltenen Listen neu. Die Farbe
     eines Abschnitts ist ein eigener, lokaler Schritt nach ihm
     (`sectionColorAfterLanded`).
-  - Jede Oberfläche liest Fehler nur über die geteilten Helfer (273):
+  - Jede Oberfläche liest Fehler nur über die geteilten Helfer (273); den Satz
+    wählt der Kern (`cal_core::failure_words`):
     `writeErrorMessage` und `eventWriteErrorMessage` beim Schreiben,
     `readErrorMessage` und `readFailureSentence` beim Lesen,
     `writeFailureSentence` für ein Schreiben im Rahmen des Aufrufers (das
@@ -2573,8 +2574,9 @@ Ohne Rückfrage festgelegt:
   (`invitation_file`, eine Datei, die der Desktop nicht speichern konnte; am
   Handy der Code eines Sync-Schritts wie `invitation_no_reply_address`) hat
   keine Worte: Dort steht sein Text allein, ohne den Code davor, und nur ohne
-  Text sein Code (2-3c). Ein Lesen sagt seinen Grund noch als `Code: Text`
-  (`readFailureReason`, TODO).
+  Text sein Code (2-3c). Ein Lesen sagt als Grund die Worte des Fehlers, wie
+  sie kamen, und nur ohne Worte seinen Code; die Art in Worten fehlt ihm noch
+  (`cal_core::failure_words::read_failed`, TODO).
 - Bei Auslastung rät der Satz, den Rest später noch einmal zu versuchen;
   sonst sagt er nur „Prüfe, was angekommen ist“: Nach einer Ablehnung hilft
   Wiederholen nicht, und „sie“ hatte kein klares Bezugswort (Prüfrunde 1).

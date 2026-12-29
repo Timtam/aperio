@@ -6,7 +6,6 @@ import {
   failureOfWrites,
   meetingFailureSentence,
   readErrorMessage,
-  readFailureReason,
   readFailureSentence,
   writeErrorMessage,
   writeFailureSentence,
@@ -43,9 +42,9 @@ function coreCarriers(facts: WriteError): unknown[] {
 }
 
 describe('errorMessage', () => {
-  it('says a desktop rejection as code and message, never "[object Object]"', () => {
-    expect(errorMessage({ code: 'network', message: 'timed out' })).toBe('network: timed out');
-    expect(writeErrorMessage({ code: 'network', message: 'timed out' }, t)).toBe('network: timed out');
+  it('says a host error as its words, never "[object Object]"', () => {
+    expect(errorMessage({ code: 'network', message: 'timed out' })).toBe('timed out');
+    expect(writeErrorMessage({ code: 'network', message: 'timed out' }, t)).toBe('timed out');
   });
 
   it('says a change somebody else got in first with in words', () => {
@@ -91,7 +90,6 @@ describe('a read that failed', () => {
       const said = readErrorMessage(err, t);
       expect(said).toBe('Der Anbieter ist gerade ausgelastet. Versuche es später noch einmal.');
       expect(said).not.toMatch(/geändert/);
-      expect(readFailureReason(err, t)).toBe('der Anbieter ist gerade ausgelastet');
     }
   });
 
@@ -102,8 +100,7 @@ describe('a read that failed', () => {
   });
 
   it('says any other failure as what the host said', () => {
-    expect(readErrorMessage({ code: 'network', message: 'timed out' }, t)).toBe('network: timed out');
-    expect(readFailureReason(new Error('kaputt'), t)).toBe('kaputt');
+    expect(readErrorMessage({ code: 'network', message: 'timed out' }, t)).toBe('timed out');
   });
 
   it('frames a busy reason and adds that trying later may work, without a duration', () => {

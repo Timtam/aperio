@@ -1741,8 +1741,8 @@ Handy im selben PR.
    im Detail ein Wort fürs Protokoll, `no-windows-zone`, `other-clock`,
    `not-on-server`); beim Anlegen immer, beim Ändern nur,
    wo die Zone neu hinausginge (nicht, wo die Kopie des Servers schon auf
-   ihr wiederholt). Beide Oberflächen lesen die Zone als ihre Stadt
-   aus der Weltliste des Kerns (`zoneCityText`). Kopieren und Verschieben
+   ihr wiederholt). Der Satz nennt die Zone als ihre Stadt aus der
+   Weltliste des Kerns (`cal_core::zone_list::zone_city`). Kopieren und Verschieben
    nach Exchange legen an und werden so mit der Zone im Grund abgelehnt.
    99a: Ändert Aperio eine Serie, deren Kopie auf dem Server auf einer
    benannten Zone wiederholt, auf UTC (oder auf keine Zone), schreibt der

@@ -636,9 +636,8 @@ pub fn is_auth_shaped(error: &str) -> bool {
 pub const STATUS_STEP: &str = "status";
 
 /// The steps a surface names as where a save made in part stopped
-/// (`PARTLY_SAVED_PART_KEYS` in shared/eventWriteError.ts reads the same
-/// words): a task's people, section and parent, a contact group's members, and
-/// a contact's photo. Any other step reads as "partly saved" alone — [`STATUS_STEP`]
+/// ([`crate::failure_words`] has a word for each): a task's people, section and
+/// parent, a contact group's members, and a contact's photo. Any other step reads as "partly saved" alone — [`STATUS_STEP`]
 /// too, which stands for a request before the status as well while the
 /// status is still due (Todoist's section move; review round 2 of #309).
 pub const PARTLY_SAVED_PARTS: [&str; 5] = [

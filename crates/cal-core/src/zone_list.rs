@@ -359,6 +359,20 @@ pub fn listed_zone_labels() -> Vec<ListedZone> {
         .collect()
 }
 
+/// A zone as a sentence names it: its city, with the area of a three-part id
+/// ("Vancouver", "Indianapolis (Indiana)"). One the list does not hold reads as
+/// its name, never as a guess.
+pub fn zone_city(zone: &str) -> String {
+    if !series_clock::listed_zones().contains(&zone) {
+        return zone.to_owned();
+    }
+    let ListedZone { city, area, .. } = label_of(zone);
+    match area {
+        Some(area) => format!("{city} ({area})"),
+        None => city,
+    }
+}
+
 fn label_of(zone: &str) -> ListedZone {
     let parts: Vec<&str> = zone.split('/').collect();
     let region = ZoneRegion::of_area(parts[0])
