@@ -1,6 +1,5 @@
 //! The recurring-task projection: which occurrences a recurring scheduled
-//! task shows inside a window, one step of the same walk, and what "move to
-//! this day" can be on a source that owns the date.
+//! task shows inside a window, and one step of the same walk.
 //!
 //! A recurring dated task shows on EVERY planned day of the window, like a
 //! recurring event, not only on its single current `scheduled_date`; the days

@@ -52,9 +52,7 @@ use crate::reminder_words::reminder_phrase;
 use crate::row_offers::{sends_by_file, task_offers, TaskOffer, TaskRowFacts};
 #[cfg(feature = "zones")]
 use crate::series_times::{carried_end, times_from_occurrence, EventTimes};
-use crate::settings::{
-    setting_choices, SettingChange, SettingChoices, Settings, TaskListEffective,
-};
+use crate::settings::{setting_choices, SettingChange, SettingChoices, Settings};
 #[cfg(feature = "collation")]
 use crate::sources::{source_tree, AccountSources, SourceRows};
 use crate::sync_failure::sync_failure;
@@ -264,9 +262,6 @@ rules! {
         Ok(settings.with(&change));
     /// What the settings offer where they offer a choice.
     setting_choices(settings: Settings) -> SettingChoices = Ok(setting_choices(&settings));
-    /// What is in effect for the tasks of one list.
-    settings_of_list(settings: Settings, list_id: String) -> TaskListEffective =
-        Ok(settings.of_list(&list_id));
 
     /// The text of a description's signature block, `null` without one.
     signature_in(input: SignatureTextInput) -> Option<String> =

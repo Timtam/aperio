@@ -861,7 +861,8 @@ seit der Aufräumrunde im Dezember 2026 weg; ihre Aufrufer sind im Kern.)
 
 **Der Wächter ist eine geteilte Tabelle**, nach dem Muster von
 `shared/contracts/taskOwnership.json`: eine Fixture-Datei, von beiden Seiten
-gelesen (`normalizedTitle.json` liest seit der Aufräumrunde nur noch der Kern), mit einer Zeile pro Entscheidung und einer Notiz, warum die Zeile da
+gelesen (`normalizedTitle.json` und `taskOwnership.json` liest inzwischen nur
+noch Rust), mit einer Zeile pro Entscheidung und einer Notiz, warum die Zeile da
 ist. Nicht gezählt wird — benannt. Und die Zeilen, die eine Sprache
 allein nie hervorgebracht hätte, sind genau die wertvollen: NEL, die BOM und
 das Sigma haben in dieser Runde je eine echte Abweichung gefangen, zwei davon
@@ -2276,12 +2277,10 @@ geschrieben. Jetzt steht sie als `cal_core::is_mine_or_unassigned` im Kern.
 Die TypeScript-Hälfte gibt es nicht mehr: sie diente zuletzt dem Tagesstart,
 und der fragt seit seinem Umzug (`cal_core::day_start`) den Kern. Die Regel
 bleibt **festgenagelt** durch `shared/contracts/taskOwnership.json`, das der
-Erinnerungsplaner in Rust und die TypeScript-Suite lesen — diese durch die
-Tagesstart-Tür, weil die Hülle davor noch die Identität je Liste und die Ids
-baut. Das ist kein Wire-Format, sondern eine **Entscheidung** — und ein
-Auseinanderlaufen wäre still in beide Richtungen: ein Telefon, das für die
-Aufgabe einer Kollegin klingelt, oder eine eigene, die nie klingelt. Nichts
-stürzt ab, nichts protokolliert.
+Test des Erinnerungsplaners liest. Das ist kein Wire-Format, sondern eine
+**Entscheidung**, und eine Abweichung wäre still in beide Richtungen: ein
+Telefon, das für die Aufgabe einer Kollegin klingelt, oder eine eigene, die nie
+klingelt. Nichts stürzt ab, nichts protokolliert.
 
 **Verschieben in eine andere Liste (Toni, 2026-12-16).** Eine Aufgabe aus der
 lokalen Liste kam im Editor in eine Vikunja-Liste, im selben Speichern mit

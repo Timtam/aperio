@@ -1,6 +1,6 @@
-/** A task's save as a surface hands it on, and whether an item is on its way out. */
+/** A task's save as a surface hands it on. */
 
-import type { CalendarEvent, Contact, SavedBy, Task } from './types';
+import type { SavedBy, Task } from './types';
 
 /** What a surface says beside the task it saves. */
 export interface TaskSave {
@@ -14,9 +14,3 @@ export interface TaskSave {
    *  comes back as the list has it (`not_saved`). */
   by?: SavedBy;
 }
-
-/** Whether `item` is on its way out, its deletion still to arrive or to be
- *  decided on: written again it would stay, and a task counts for its family no
- *  more (the core's `is_leaving`). */
-export const isLeaving = (item: Pick<Task | Contact | CalendarEvent, 'pending'>): boolean =>
-  item.pending === 'deleting' || item.pending === 'deletion_question';

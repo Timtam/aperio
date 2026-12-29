@@ -226,9 +226,7 @@ pub struct SettingChoices {
 }
 
 /// A list's settings in effect.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TaskListEffective {
     pub cascade: bool,
     pub auto_date: bool,

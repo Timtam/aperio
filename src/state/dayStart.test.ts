@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   dayStartActions,
   type DayStartReview,
+  type HostDoor,
   installHost,
   openReview,
   type ReviewShown,
@@ -11,7 +12,6 @@ import {
   rowSaid,
 } from '@aperio/shared';
 
-import { door } from '../api/host';
 import i18n from '../i18n';
 import { REMINDERS, reviewOf, row, slipped } from '../testing/dayStart';
 import { hostThat } from '../testing/host';
@@ -30,11 +30,12 @@ const LATER = 'Bis später.';
 let held: DayStartReview | Error;
 /** Reads wait until they are let go. */
 let gates: (() => void)[] | null;
+let before: HostDoor | null;
 
 beforeEach(() => {
   held = reviewOf();
   gates = null;
-  installHost(
+  before = installHost(
     hostThat({
       day_start_review: async () => {
         const now = held;
@@ -48,7 +49,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  installHost(door);
+  installHost(before);
   vi.useRealTimers();
 });
 
