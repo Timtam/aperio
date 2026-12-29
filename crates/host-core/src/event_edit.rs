@@ -248,7 +248,7 @@ impl EventMoves<'_> {
         }
         let title = save.edited.title.trim();
         if into.inner.read_only {
-            let refused = key("views.readOnlyCalendar.dropRefused").with("title", title);
+            let refused = key("views.readOnlyCalendar.saveRefused").with("title", title);
             return Err(told(refused.with("calendar", into.inner.name.as_str())));
         }
         let between = Between::new(from, into);
