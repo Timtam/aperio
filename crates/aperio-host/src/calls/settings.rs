@@ -179,8 +179,8 @@ impl Host {
     }
 
     fn remove_signature(&self, gone: &Signature, said: &Said) -> HostResult<Step<Outcome>> {
-        if let Some(step) = said.before_deletion(|| ask_signature_deletion(&gone.name)) {
-            return Ok(step);
+        if let Err(halt) = said.before_deletion(|| ask_signature_deletion(&gone.name)) {
+            return Ok(halt.into());
         }
         self.set_signatures(|mut listed| {
             listed.retain(|one| one.id != gone.id);

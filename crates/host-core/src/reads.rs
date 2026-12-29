@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use adapter_local::{prepare_fts_query, LocalAdapter, SearchFilters, SearchResults};
 use cal_core::account_gate::held_answer;
-use cal_core::event_anchor::split_override_id;
+use cal_core::event_anchor::{occurrence_of, override_id, split_override_id};
 use cal_core::event_change::keeps_occurrences;
 use cal_core::operation::is_own_name;
 use cal_core::series_cut::runs_alike;
@@ -36,6 +36,7 @@ use cal_core::{
     ContactList, ContactsFeature, DateRange, Event, Section, Task, TaskList, TaskUser,
     TasksFeature,
 };
+use chrono::{DateTime, Utc};
 use plugin_core::{PluginManager, RecurrenceCapabilities, ReminderCapabilities};
 
 use crate::account_traffic::for_something_waited_for;
@@ -347,6 +348,27 @@ impl ReadHost<'_> {
         let mut events = rows_or_logged_empty(rows, "events", calendar);
         self.colour(&OverridesRepo::new(&self.db.shared()), &mut events);
         Ok(self.cache.pick_event(&account, calendar, id, events))
+    }
+
+    /// The event `id`, or its occurrence at `slot` where one was picked, and beside it the
+    /// series it is or belongs to.
+    pub(crate) fn picked(
+        &self,
+        id: &str,
+        calendar: &str,
+        slot: Option<DateTime<Utc>>,
+    ) -> cal_core::Result<(Event, Option<Event>)> {
+        let stored = self.event(id, Some(calendar))?;
+        let account = self.registry.account_for_calendar(calendar);
+        let event = match (&stored, slot) {
+            (_, None) => stored.clone(),
+            // This device's own store keeps no row for one date of a series.
+            (Some(series), Some(slot)) if owner(account) == LOCAL_ID => date_of(series, slot),
+            (_, Some(slot)) => self.event_or_date(&override_id(id, slot), calendar)?,
+        };
+        let event = event.ok_or_else(|| cal_core::Error::NotFound(format!("event {id}")))?;
+        let is_series = |event: &Event| slot.is_some() || event.recurrence.is_some();
+        Ok((event, stored.filter(is_series)))
     }
 
     /// [`Self::event`], and also a date of a series that has no row of its own, as its
@@ -870,6 +892,13 @@ fn book_name(
 }
 
 /// The account a container belongs to; one nobody named is the local store's.
+/// The occurrence of `series` at `slot`, as the series gives it; `None` where the
+/// series skips it.
+fn date_of(series: &Event, slot: DateTime<Utc>) -> Option<Event> {
+    let skipped = &series.recurrence.as_ref()?.exceptions;
+    (!skipped.contains(&slot)).then(|| occurrence_of(series, slot))
+}
+
 fn owner(account: Option<String>) -> String {
     account.unwrap_or_else(|| LOCAL_ID.to_string())
 }

@@ -17,7 +17,7 @@ use cal_core::moved_words::{
 };
 use cal_core::operation::SavedBy;
 use cal_core::outcome::{Outcome, Stands};
-use cal_core::question::{Answers, Choices, Question, Said, Step, Sure};
+use cal_core::question::{Answers, Choices, Halt, Question, Said, Step, Sure};
 use cal_core::task_change::{ChangedIn, TaskChange};
 use cal_core::task_occurrences::next_task_occurrence;
 use cal_core::task_questions::{
@@ -77,13 +77,6 @@ pub struct TaskActions<'a> {
     pub writes: TaskWriteHost<'a>,
 }
 
-/// Why it stops for now.
-enum Halt {
-    Ask(Question),
-    Ready,
-    Refused(Message),
-}
-
 impl TaskDone {
     fn of(outcome: Outcome, task: Option<Task>) -> Self {
         Self {
@@ -96,24 +89,6 @@ impl TaskDone {
 
     fn failed(err: &Error) -> Self {
         Self::of(Outcome::failed(err), None)
-    }
-}
-
-impl From<Halt> for Step<TaskDone> {
-    fn from(halt: Halt) -> Self {
-        match halt {
-            Halt::Ask(question) => Self::Ask(question),
-            Halt::Ready => Self::Ready,
-            Halt::Refused(why) => Self::Refused { why },
-        }
-    }
-}
-
-/// Go ahead, where nothing is left to ask.
-fn goes(said: &Said) -> Result<(), Halt> {
-    match said.goes() {
-        true => Ok(()),
-        false => Err(Halt::Ready),
     }
 }
 
@@ -224,7 +199,7 @@ impl TaskActions<'_> {
                 None
             }
         };
-        goes(said)?;
+        said.goes()?;
         let next = turn.and_then(|day| next_task_occurrence(day, task.recurrence.as_ref()));
         if let (Some(TurnsGo::This), Some(next)) = (goes, next) {
             let save = TaskSave {

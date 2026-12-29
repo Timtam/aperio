@@ -140,8 +140,8 @@ impl Host {
 
     fn delete_label(&self, label: ColorLabel, said: &Said) -> HostResult<Step<Outcome>> {
         let ColorLabel { id, name, .. } = label;
-        if let Some(step) = said.before_deletion(|| ask_label_deletion(&name)) {
-            return Ok(step);
+        if let Err(halt) = said.before_deletion(|| ask_label_deletion(&name)) {
+            return Ok(halt.into());
         }
         self.adapter.delete_color_label(id.as_str())?;
         let gone = IdPayload {
@@ -220,8 +220,8 @@ impl Host {
 
     fn delete_marker(&self, marker: DayMarker, said: &Said) -> HostResult<Step<Outcome>> {
         let DayMarker { id, name, .. } = marker;
-        if let Some(step) = said.before_deletion(|| ask_marker_deletion(&name)) {
-            return Ok(step);
+        if let Err(halt) = said.before_deletion(|| ask_marker_deletion(&name)) {
+            return Ok(halt.into());
         }
         self.adapter.delete_day_marker(&id)?;
         self.writer
