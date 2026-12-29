@@ -1,7 +1,6 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import type {
-  EventGroup,
   InvitationOffer,
   InvitationSendOffer,
   OccurrenceCancel,

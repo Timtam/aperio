@@ -9,7 +9,7 @@ use cal_core::question::{Answers, Question, Said, Step};
 use cal_core::{Reminder, ReminderKind};
 
 use super::editor::{of, of_date, renamed};
-use super::removal::{august, done, mondays, row_of};
+use super::removal::{august, done, mondays, row_of, yes};
 use super::*;
 use crate::event_anew::EventMoves;
 use crate::event_carry::{ChangeCarried, ChangeToCarry};
@@ -125,13 +125,6 @@ impl Office {
 }
 
 /// Its only choice is taken.
-fn yes(question: &Question) -> Answers {
-    let [choice] = question.choices.as_slice() else {
-        panic!("not one choice: {question:?}")
-    };
-    Answers::from([(question.id.clone(), choice.id.clone())])
-}
-
 /// Each with what it is there: its own reminder stays.
 #[tokio::test]
 async fn every_copy_takes_the_change_and_keeps_the_rest() {
@@ -187,7 +180,14 @@ async fn nothing_is_asked_where_no_other_copy_would_change() {
 
     // It only repeats from here on, which is no part of the others.
     let mut office = Office::grouped(&standup, &[copy_of(standup.clone(), "copy")]);
-    let weekly = |edited: &mut EditedEvent| edited.repeat.rrule = Some("FREQ=WEEKLY".into());
+    let weekly = |edited: &mut EditedEvent| {
+        edited.repeat.rrule = Some("FREQ=WEEKLY".into());
+        // The editor gives it the clock it stood on already.
+        (edited.tzid, edited.end_tzid) = (
+            "Europe/Berlin".to_owned().into(),
+            "Europe/Berlin".to_owned().into(),
+        );
+    };
     let change = office.saves_what_changes(of(&standup, weekly), Provider::default());
     if let Some(change) = change.await {
         let step = office.carry(&change, Answers::new(), false).await;
@@ -409,6 +409,11 @@ async fn a_date_that_would_go_is_told_before_the_cut() {
 async fn a_new_part_that_may_stand_twice_is_told_and_left() {
     let series = mondays();
     let copy = copy_of(series.clone(), "copy");
+    // Invited by file, it cannot wait until that is known.
+    let copy = Event {
+        invites_by_file: true,
+        ..copy
+    };
     let mut office = Office::grouped(&series, std::slice::from_ref(&copy));
     let rest = of_date(17, EditScope::ThisAndFuture, renamed);
     let nobody_knows = Provider {

@@ -4,7 +4,7 @@
 use cal_core::event_removal::RemovalReach;
 use cal_core::message::spoken::say;
 use cal_core::operation::OperationKind;
-use cal_core::question::{Ahead, Answers, Step};
+use cal_core::question::{Ahead, Answers, Question, Step};
 use cal_core::EventRecurrence;
 
 use super::*;
@@ -76,6 +76,14 @@ pub(super) fn done<T: std::fmt::Debug>(step: Step<T>) -> T {
     }
 }
 
+/// `question` is agreed to.
+pub(super) fn yes(question: &Question) -> Answers {
+    let [choice] = question.choices.as_slice() else {
+        panic!("not one choice: {question:?}")
+    };
+    Answers::from([(question.id.clone(), choice.id.clone())])
+}
+
 impl Office {
     /// An office whose "cal-a" has `rows`.
     pub(super) fn holding(rows: &[Event], provider: Provider) -> Self {
@@ -87,6 +95,7 @@ impl Office {
             rows,
         );
         kept.unwrap();
+        office.list(["cal-a", "cal-b"].map(calendar));
         office
     }
 

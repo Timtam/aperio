@@ -230,7 +230,6 @@ export type { ContainerKind } from './generated/ContainerKind';
 export type { CustomSound } from './generated/CustomSound';
 export type { DayLog } from './generated/DayLog';
 export type { DayMarker } from './generated/DayMarker';
-export type { Detach } from './generated/Detach';
 export type { DeviceSummary } from './generated/DeviceSummary';
 export type { EventCreate } from './generated/EventCreate';
 export type { EventLocalReminders } from './generated/EventLocalReminders';

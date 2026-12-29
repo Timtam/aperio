@@ -193,6 +193,7 @@ describe('EventDialog → what became of a save', () => {
     ]);
     expect(h.announced).toEqual([
       '„Teamrunde“ gespeichert.',
+      'Die Änderung wird auf die Kopien übertragen …',
       'In einem anderen Kalender geändert.',
     ]);
     expect(h.sends).toEqual([{ event: expect.objectContaining(change), offer: 'update' }]);

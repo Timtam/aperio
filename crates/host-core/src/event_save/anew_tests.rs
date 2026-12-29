@@ -3,10 +3,10 @@
 
 use cal_core::message::spoken::say;
 use cal_core::outcome::Stands;
-use cal_core::question::{Answers, Said, Step};
+use cal_core::question::{Said, Step};
 use cal_core::written_anew::Way;
 
-use super::removal::{august, done, mondays, row_of};
+use super::removal::{august, done, mondays, row_of, yes};
 use super::*;
 use crate::event_anew::{EventBrought, EventMoves, EventToBring};
 
@@ -31,12 +31,16 @@ const GO: bool = true;
 impl Office {
     async fn bring(&self, bring: &EventToBring, agrees: bool, go: bool) -> Step<EventBrought> {
         let EventMeetings { reads, writes } = self.meetings();
-        let answers = match agrees {
-            true => Answers::from([("anew".into(), "yes".into())]),
-            false => Answers::new(),
-        };
-        let said = Said { answers, go };
-        EventMoves { reads, writes }.bring(bring, &said).await
+        let moves = EventMoves { reads, writes };
+        let mut said = Said::default();
+        if agrees {
+            let Step::Ask(question) = moves.bring(bring, &said).await else {
+                panic!("it asks nothing")
+            };
+            said.answers = yes(&question);
+        }
+        said.go = go;
+        moves.bring(bring, &said).await
     }
 
     /// It is through without a question. What was said, and whether something stands.
@@ -256,8 +260,7 @@ async fn a_copy_waits_for_its_provider() {
     };
     let office = Office::holding(&[event("ev-1", "cal-a")], offline);
     let (words, stands) = office.brought(&bring(Way::Copy)).await;
-    assert_eq!(
-        (words.as_str(), stands),
-        ("„Standup\" wurde kopiert. Wartet.", Stands::Whole)
-    );
+    let said = "„Standup\" wurde kopiert. Auf diesem Gerät gespeichert. Aperio schickt es an \
+                Work, sobald Work antwortet.";
+    assert_eq!((words.as_str(), stands), (said, Stands::Whole));
 }

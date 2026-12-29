@@ -51,7 +51,9 @@ const settled = (doing: () => void) =>
   });
 const said = () => h.announce.mock.calls.map(([words]) => words as string);
 
-beforeEach(() => answers(() => brought('Verschoben.')));
+beforeEach(() => {
+  answers(() => brought('Verschoben.'));
+});
 
 afterEach(() => {
   cleanup();

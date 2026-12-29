@@ -1,13 +1,13 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Calendar, CalendarEvent } from '../../api/types';
+import type { Calendar } from '../../api/types';
+import { brought, droppedBy } from '../../testing/bringing';
 import { anEvent } from '../../testing/items';
 import { asks, removed } from '../../testing/removals';
 import { storedSettings } from '../../testing/settings';
 
-/** An event deleted in a view, or dragged while its provider cannot be reached: the view
- *  says what became of it. */
+/** An event deleted in a view, or dropped in it: the view says what became of it. */
 
 const h = vi.hoisted(() => ({
   viewState: {
@@ -35,6 +35,8 @@ const h = vi.hoisted(() => ({
   },
   /** What the core answers to a deletion, one after the other. */
   steps: [] as unknown[],
+  /** And to a drop. */
+  dropped: null as unknown,
   announce: vi.fn(),
   invoke: vi.fn(),
 }));
@@ -70,7 +72,6 @@ const VIEWS = {
   month: async () => (await import('./MonthView')).MonthView,
   agenda: async () => (await import('./AgendaView')).AgendaView,
 };
-const SAVED = 'Wartet.';
 
 beforeEach(() => storedSettings({ dayViewMode: 'list', dayStartMin: 0, dayEndMin: 1440 }));
 
@@ -82,11 +83,9 @@ beforeEach(() => {
   h.events.calendarById = new Map([[CALENDAR.id, CALENDAR]]);
   h.announce.mockReset();
   h.dialogs.invalidateData.mockReset();
-  h.invoke.mockReset().mockImplementation((command: string, args?: Record<string, unknown>) => {
+  h.invoke.mockReset().mockImplementation((command: string) => {
     if (command === 'remove_event') return Promise.resolve(h.steps.shift());
-    if (command === 'update_event') {
-      return Promise.resolve({ ...(args?.event as CalendarEvent), pending: 'not_sent' });
-    }
+    if (command === 'drop_event') return Promise.resolve(h.dropped);
     return Promise.resolve(null);
   });
 });
@@ -117,48 +116,24 @@ describe('deleting an event', () => {
   );
 });
 
-describe('an event dragged while its provider cannot be reached', () => {
-  const dropOn = async (target: Element | undefined | null) => {
-    if (!target) throw new Error('nowhere to drop');
-    const payload = JSON.stringify(EVENT);
+describe('an event dropped in the day view', () => {
+  it('goes to the time it was let go at, and what became of it is said', async () => {
+    await storedSettings({ dayViewMode: 'grid', dayStartMin: 0, dayEndMin: 1440 });
+    h.dropped = brought('Verschoben. Wartet.');
+    const container = await show('day');
     const dataTransfer = {
-      getData: (type: string) => (type === 'application/aperio-event' ? payload : ''),
+      getData: (type: string) =>
+        type === 'application/aperio-event' ? JSON.stringify(EVENT) : '',
       types: ['application/aperio-event'],
     };
     await act(async () => {
-      fireEvent.drop(target, { dataTransfer });
+      fireEvent.drop(container.querySelector('.day-list')!, { dataTransfer });
     });
     await waitFor(() => expect(h.dialogs.invalidateData).toHaveBeenCalledTimes(1));
-    expect(h.announce).toHaveBeenCalledTimes(1);
-    return h.announce.mock.calls[0][0] as string;
-  };
-
-  it('is said in the week view', async () => {
-    const container = await show('week');
-    const cells = [...container.querySelectorAll('.week-grid__cell')];
-    const cell = cells.find((one) => one.getAttribute('aria-label')?.includes('23. Dezember'));
-    const said = await dropOn(cell);
-    expect(said).toMatch(/„Zahnarzt“ auf .*23\. Dezember 2026.* verschoben/);
-    expect(said.endsWith(` ${SAVED}`)).toBe(true);
-  });
-
-  it('is said in the month view', async () => {
-    const container = await show('month');
-    const cells = [...container.querySelectorAll('.month-grid__cell')];
-    const cell = cells.find(
-      (one) => one.querySelector('.month-grid__date')?.textContent === '23',
-    );
-    const said = await dropOn(cell);
-    expect(said).toMatch(/„Zahnarzt“ auf .*23\. Dezember 2026.* verschoben/);
-    expect(said.endsWith(` ${SAVED}`)).toBe(true);
-  });
-
-  it('is said in the day view', async () => {
-    await storedSettings({ dayViewMode: 'grid', dayStartMin: 0, dayEndMin: 1440 });
-    const container = await show('day');
     // Without a layout every point of the grid is its first minute.
-    const said = await dropOn(container.querySelector('.day-list'));
-    expect(said).toMatch(/„Zahnarzt“ auf .*24\. Dezember 2026.*00:00/);
-    expect(said.endsWith(` ${SAVED}`)).toBe(true);
+    expect(droppedBy(h.invoke.mock.calls)).toMatchObject([
+      { event_id: EVENT.id, to: { day: '2026-12-24', minute: 0 } },
+    ]);
+    expect(h.announce.mock.calls).toEqual([['Verschoben. Wartet.']]);
   });
 });

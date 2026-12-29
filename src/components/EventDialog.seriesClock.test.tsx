@@ -597,7 +597,8 @@ describe('EventDialog → the whole series opened from an occurrence stands on t
     expect(zoneButton('beginn')).toHaveAccessibleName('Zeitzone Beginn: UTC (ohne Sommerzeit)');
     save();
     await waitFor(() => expect(sent()).toHaveLength(1));
-    expect(edited().start).toBe(NEW_YORK.start);
+    // Its own place, untouched: the core reads what moved from it.
+    expect(edited().start).toBe('2026-07-06T13:00:00.000Z');
     expect(edited().tzid).toBeNull();
     expect(edited().end_tzid).toBeNull();
   });

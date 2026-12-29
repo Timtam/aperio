@@ -27,7 +27,7 @@ import type { CalendarEvent } from './types';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
-export type { EventSaved, EventWritten };
+export type { EditedEvent, EditedRepeat, EventSaved, EventToSave, EventWritten };
 
 /** When an edited event takes place, and in which zones it is saved. */
 export type EditedTimes = Pick<EditedEvent, 'start' | 'end' | 'tzid' | 'end_tzid'>;

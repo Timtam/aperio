@@ -36,6 +36,8 @@ import {
   type ZoneAnswer,
 } from '@aperio/shared';
 
+import { spelledAlike } from '../testing/saving';
+
 /**
  * "Diesen und alle folgenden" in the phone's event editor sends the zones the core names
  * (DESIGN-event-time-zone.md, E1, E7, F2; 2g-3c) and the rule with the start it was set at, as
@@ -252,7 +254,7 @@ async function tailAt(series: CalendarEvent, slot: string, cal: Calendar) {
         setAt: ruleSetAtIn(frame(fields), ruleSetAt),
         ruleSetAt,
       });
-      return { start, end, tzid, end_tzid, repeat };
+      return spelledAlike({ start, end, tzid, end_tzid, repeat });
     },
   };
 }

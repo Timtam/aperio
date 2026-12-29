@@ -35,7 +35,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 /** It stands as it was edited: a new one, an occurrence or a whole event. */
 function stands(payload: unknown) {
   const { opened } = toSave(payload);
-  const part = opened === null ? 'new' : opened.scope === 'occurrence' ? 'occurrence' : 'whole';
+  const part = opened == null ? 'new' : opened.scope === 'occurrence' ? 'occurrence' : 'whole';
   return saved(payload, { written: written(payload, part) });
 }
 const sent = () => savedBy(invokeMock.mock.calls);

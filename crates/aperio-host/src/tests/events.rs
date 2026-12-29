@@ -255,7 +255,8 @@ fn writes_keep_the_organizer_out_of_the_invitees() {
     let mut event = create(&host, new);
     assert_eq!(event["attendees"], json!(["bob@example.com"]));
 
-    let opened = event.clone();
+    let mut opened = event.clone();
+    opened["organizer"] = json!("boss@example.com");
     event["attendees"] = json!([
         "mailto:BOSS@example.com",
         "bob@example.com",
