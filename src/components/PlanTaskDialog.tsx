@@ -2,18 +2,12 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import { updateTask } from '../api/client';
 import type { Task } from '../api/types';
-import {
-  dayOffers,
-  eventWriteLeftover,
-  parseDayKey,
-  withWaiting,
-  writeErrorMessage,
-} from '@aperio/shared';
+import { dayOffers, parseDayKey, type TaskChange } from '@aperio/shared';
 import { useDateFormat } from '../intl/dateFormat';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import { useSettings } from '../state/useSettings';
+import { useTaskActions } from '../state/useTaskActions';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { Modal } from './Modal';
 
@@ -27,13 +21,9 @@ import { Modal } from './Modal';
  *     says its date, the dominant interaction for backlog grooming
  *   - **Custom date** — native `<input type="date">` for any other
  *     date; tab-accessible, screen reader friendly via aria-label
- *   - **Back to backlog** — clears `scheduled_date` only (KEEPS the
- *     deadline — it's independent data); reopens the task. Status flips
- *     to `Open` if it was anything else.
+ *   - **Back to backlog** — takes the plan away and keeps the deadline
  *
- * Save dispatches `update_task` against the backend; the dialog
- * doesn't reach into useTasks/useCalendarView — `invalidateData()`
- * bumps the global counter and both hooks refetch.
+ * What each makes of the task is the core's (`cal_core::task_change`).
  *
  * Auto-focus lands on the first quick-preset (Today) — the most
  * frequently-used action. Esc cancels without writing.
@@ -45,10 +35,6 @@ export interface PlanTaskDialogProps {
   onPlanned: () => void;
 }
 
-type Choice =
-  | { kind: 'date'; iso: string }
-  | { kind: 'backlog' };
-
 export function PlanTaskDialog({
   isOpen,
   onClose,
@@ -59,6 +45,7 @@ export function PlanTaskDialog({
   const fmt = useDateFormat();
   const { weekStartsOn } = useSettings();
   const announce = useAnnouncer();
+  const { change } = useTaskActions();
   const titleId = useId();
   const hintId = useId();
   const todayRef = useRef<HTMLButtonElement>(null);
@@ -90,59 +77,26 @@ export function PlanTaskDialog({
   );
 
   const commit = useCallback(
-    async (choice: Choice) => {
+    async (choice: TaskChange) => {
       if (!task) return;
       setSubmitting(true);
       setError(null);
-      try {
-        const updated: Task = {
-          ...task,
-          scheduled_date: choice.kind === 'date' ? choice.iso : null,
-          // Picking a specific day drops the per-day time too; the
-          // task is being moved as a whole, so the previously planned
-          // minute (if any) doesn't transfer to the new date.
-          scheduled_time:
-            choice.kind === 'date' ? null : task.scheduled_time,
-          // "Back to backlog" only UNSCHEDULES — it keeps the deadline. A
-          // deadline is independent data (when it's due, not when you planned
-          // to do it); a backlog task with a deadline still shows on its
-          // deadline day + the backlog deadline rail. (Dropping it here was a
-          // data-loss bug.)
-          deadline_date: task.deadline_date,
-          deadline_time: task.deadline_time,
-          ...(choice.kind === 'backlog' && task.status === 'completed'
-            ? { status: 'open', completed_at: null }
-            : {}),
-          // Bump the timestamp so sync engines pick up the change.
-          updated_at: new Date().toISOString(),
-        };
-        const saved = await updateTask(updated, { before: task });
-        const announcement =
-          choice.kind === 'date'
-            ? t('dialogs.plan.plannedAnnouncement', {
-                title: task.title,
-                date: inWords(choice.iso),
-              })
-            : t('dialogs.plan.backloggedAnnouncement', {
-                title: task.title,
-              });
-        announce(await withWaiting(announcement, [saved], t));
-        onPlanned();
-        onClose();
-      } catch (err) {
-        // The plan landed without one of its follow-up steps (273): said in
-        // place of the form, which only closes, and the data reloads.
-        if (eventWriteLeftover(err)) {
-          onPlanned();
-          showNotice(writeErrorMessage(err, t));
-          return;
-        }
-        setError(writeErrorMessage(err, t));
-      } finally {
-        setSubmitting(false);
+      const { said, stands } = await change(task, choice);
+      setSubmitting(false);
+      if (stands === 'nothing') {
+        setError(said);
+        return;
       }
+      onPlanned();
+      // It landed without all of it (273): said in place of the form, which only closes.
+      if (stands === 'partly') {
+        showNotice(said);
+        return;
+      }
+      announce(said);
+      onClose();
     },
-    [task, t, inWords, announce, onPlanned, onClose, showNotice],
+    [task, change, announce, onPlanned, onClose, showNotice],
   );
 
   if (!task) return null;
@@ -188,7 +142,7 @@ export function PlanTaskDialog({
               ref={at === 0 ? todayRef : undefined}
               type="button"
               className="form__action"
-              onClick={() => void commit({ kind: 'date', iso: day })}
+              onClick={() => void commit({ change: 'plan', day })}
               aria-disabled={submitting || undefined}
             >
               {t(`dialogs.quickDate.${name}`, { date: inWords(day) })}
@@ -212,7 +166,7 @@ export function PlanTaskDialog({
                 setError(t('dialogs.plan.customDateRequired'));
                 return;
               }
-              void commit({ kind: 'date', iso: customDate });
+              void commit({ change: 'plan', day: customDate });
             }}
             aria-disabled={submitting || undefined}
           >
@@ -225,7 +179,7 @@ export function PlanTaskDialog({
         <button
           type="button"
           className="form__action form__action--secondary"
-          onClick={() => void commit({ kind: 'backlog' })}
+          onClick={() => void commit({ change: 'to_backlog' })}
           aria-disabled={submitting || undefined}
         >
           {t('dialogs.plan.backToBacklog')}

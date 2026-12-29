@@ -365,23 +365,9 @@ export function MonthView() {
         if (dropped) dropEvent(dropped, dayKey, null);
         return;
       }
-      if (task.scheduled_date === dayKey) return;
-      try {
-        const saved = await scheduleTaskOnDay(task, dayKey);
-        invalidateData();
-        const said = t('views.backlog.scheduled', {
-          title: task.title,
-          date: fmt.format(day, 'PPP'),
-        });
-        announce(await withWaiting(said, [saved], t));
-      } catch (err) {
-        // A failed save may have landed in part: the rows read again, as the
-        // week and day drops do (decision 277).
-        invalidateData();
-        announce(writeErrorMessage(err, t));
-      }
+      await tell(change(task, { change: 'put_on_day', day: dayKey }));
     },
-    [invalidateData, announce, t, fmt, dropEvent],
+    [change, tell, dropEvent],
   );
 
   // Deferred indicator — see DayView for the rationale.

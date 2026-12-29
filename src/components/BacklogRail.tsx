@@ -261,18 +261,7 @@ export function BacklogRail() {
     const task = readTaskDrag(e.dataTransfer);
     if (!task) return;
     if (!task.scheduled_date && !task.deadline_date) return; // already backlog
-    try {
-      const saved = await moveTaskToBacklog(task);
-      invalidateData();
-      const said = t('views.backlog.movedToBacklog', { title: task.title });
-      announce(await withWaiting(said, [saved], t));
-    } catch (err) {
-      // A drop that failed may have landed in part — the date cleared, the
-      // reopen turned away — so the views read again, as every other task
-      // drop does (decision 277).
-      invalidateData();
-      announce(writeErrorMessage(err, t));
-    }
+    await tell(change(task, { change: 'to_backlog' }));
   };
 
   const total = shown.length;
