@@ -97,6 +97,12 @@ Für Flächen außerhalb der Ansichten antwortet der Kern fertig: `upcoming_item
 - Die Wörter legt das Handy dazu (`mobile/src/state/widgetFile.ts`), denn die Sprache ist die der App.
 - Ein abgesagter Termin kommt nicht als Nächstes und zählt nicht.
 
+### 3.10 Worte einer Erinnerung und was ein Tipp öffnet (Stufe 2-6 und 2-7)
+
+- Was unter dem Titel einer Erinnerung steht, sagt `cal_core::reminder_words` als Meldung (`Message`).
+- Eine Benachrichtigung trägt, was ein Tipp auf sie öffnet (`cal_core::reminder_tap::Tap`): einen Termin mit Beginn des Vorkommens, eine Aufgabe, den Tageswechsel oder die ausstehenden Änderungen. Jede Zeile der Erinnerungsliste trägt dasselbe.
+- `tap_opens` liest den Eintrag und sagt, wie er aufgeht: als Vorkommen einer eigenen Serie, als Einzeländerung, nur zum Ansehen mit den Zeiten des Vorkommens, oder dass er nicht mehr da ist. Die Oberfläche öffnet nur noch.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |

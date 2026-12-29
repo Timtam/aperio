@@ -7,9 +7,7 @@
 //! sound and nothing else (`desktop.rs:26-53`). A toast built here carries an
 //! `Activated` handler instead. A click on the banner while Aperio runs,
 //! hidden in the tray included, shows the window and hands the page what the
-//! reminder was for: the keys `reminderTapData` writes on the phone
-//! (`host_core::reminders::TapData`), `{dayStart: true}` or
-//! `{pendingChanges: true}`.
+//! notification was about (`cal_core::reminder_tap::Tap`).
 //!
 //! What this does not reach yet: a click in the notification center (Win+N)
 //! after the banner went away, and any click once Aperio has quit. Windows
@@ -21,7 +19,7 @@
 
 use std::sync::Mutex;
 
-use serde_json::Value;
+use cal_core::reminder_tap::Tap;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tracing::info;
 
@@ -32,39 +30,39 @@ pub const REMINDER_TAP_EVENT: &str = "reminder-tap";
 /// One OS notification.
 pub struct ToastRequest {
     pub title: String,
-    /// `None` shows the title alone: an all-day reminder before the page has
-    /// pushed its labels has no body, and an empty line would read as one.
+    /// `None` shows the title alone: an all-day reminder before the window has named
+    /// its language has no body, and an empty line would read as one.
     pub body: Option<String>,
     /// The sound name `os_notification` chose (§14.4). `None` is silent.
     pub sound: Option<&'static str>,
     /// What a click opens. `None`: a click shows the window and nothing more.
-    pub tap: Option<Value>,
+    pub tap: Option<Tap>,
 }
 
 /// The tap of the last click, until the page takes it. The page may not be
 /// listening yet (a click while the webview loads), so the click leaves it
 /// here and the page asks.
 #[derive(Default)]
-pub struct ReminderTapState(Mutex<Option<Value>>);
+pub struct ReminderTapState(Mutex<Option<Tap>>);
 
 impl ReminderTapState {
     /// Keep a click's tap. A later click replaces an earlier one the page has
     /// not taken: it is the one the user just asked for. Off Windows nothing
     /// clicks yet (see the module note), so only the tests call it there.
     #[cfg_attr(not(windows), allow(dead_code))]
-    fn store(&self, tap: Value) {
+    fn store(&self, tap: Tap) {
         *self.0.lock().expect("reminder tap poisoned") = Some(tap);
     }
 
     /// Hand the tap out once, so a reload of the page never reopens it.
-    fn take(&self) -> Option<Value> {
+    fn take(&self) -> Option<Tap> {
         self.0.lock().expect("reminder tap poisoned").take()
     }
 }
 
 /// The page takes the tap of the last click, if there is one.
 #[tauri::command]
-pub fn take_reminder_tap(state: tauri::State<'_, ReminderTapState>) -> Option<Value> {
+pub fn take_reminder_tap(state: tauri::State<'_, ReminderTapState>) -> Option<Tap> {
     state.take()
 }
 
@@ -82,14 +80,14 @@ pub fn show_toast<R: Runtime>(app: &AppHandle<R>, request: ToastRequest) {
 /// loop from there. No store work here. Only Windows' toast has a click to
 /// report; the plugin's on macOS and Linux has none.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn on_click<R: Runtime>(app: &AppHandle<R>, tap: Option<Value>) {
+fn on_click<R: Runtime>(app: &AppHandle<R>, tap: Option<Tap>) {
     crate::tray::show_main_window(app);
     let Some(tap) = tap else {
         info!("notification clicked");
         return;
     };
     // The kind only: ids name calendars, which stay out of the log.
-    info!(kind = tap_kind(&tap), "reminder notification clicked");
+    info!(kind = kind(&tap), "reminder notification clicked");
     if let Some(state) = app.try_state::<ReminderTapState>() {
         state.store(tap);
     }
@@ -98,17 +96,12 @@ fn on_click<R: Runtime>(app: &AppHandle<R>, tap: Option<Value>) {
 
 /// What a tap is for, for the log.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn tap_kind(tap: &Value) -> &'static str {
-    if tap.get("dayStart") == Some(&Value::Bool(true)) {
-        return "dayStart";
-    }
-    if tap.get("pendingChanges") == Some(&Value::Bool(true)) {
-        return "pendingChanges";
-    }
-    match tap.get("itemKind").and_then(Value::as_str) {
-        Some("event") => "event",
-        Some("task") => "task",
-        _ => "unknown",
+fn kind(tap: &Tap) -> &'static str {
+    match tap {
+        Tap::Event { .. } => "event",
+        Tap::Task { .. } => "task",
+        Tap::DayStart => "day_start",
+        Tap::PendingChanges => "pending_changes",
     }
 }
 
@@ -196,38 +189,15 @@ fn plugin_toast<R: Runtime>(app: &AppHandle<R>, request: ToastRequest) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
-    fn a_tap_is_taken_once() {
+    fn a_tap_is_taken_once_and_a_later_click_wins() {
         let state = ReminderTapState::default();
         assert_eq!(state.take(), None);
-        state.store(json!({"itemId": "a"}));
-        assert_eq!(state.take(), Some(json!({"itemId": "a"})));
+        state.store(Tap::DayStart);
+        state.store(Tap::PendingChanges);
+        assert_eq!(state.take(), Some(Tap::PendingChanges));
         assert_eq!(state.take(), None, "a reload must not reopen it");
-    }
-
-    #[test]
-    fn a_later_click_replaces_one_not_taken_yet() {
-        let state = ReminderTapState::default();
-        state.store(json!({"itemId": "a"}));
-        state.store(json!({"itemId": "b"}));
-        assert_eq!(state.take(), Some(json!({"itemId": "b"})));
-        assert_eq!(state.take(), None);
-    }
-
-    #[test]
-    fn the_log_names_a_taps_kind_only() {
-        assert_eq!(tap_kind(&json!({"dayStart": true})), "dayStart");
-        assert_eq!(
-            tap_kind(&json!({"itemKind": "event", "itemId": "x"})),
-            "event"
-        );
-        assert_eq!(
-            tap_kind(&json!({"itemKind": "task", "itemId": "x"})),
-            "task"
-        );
-        assert_eq!(tap_kind(&json!({"title": "x"})), "unknown");
     }
 
     #[cfg(windows)]

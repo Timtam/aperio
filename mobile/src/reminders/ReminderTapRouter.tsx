@@ -1,11 +1,10 @@
-import { reminderTapOf, reminderTapOfUrl, type ReminderTap } from '@aperio/shared';
+import { coreRule, tapOpens, type Tap } from '@aperio/shared';
 import * as Linking from 'expo-linking';
 import * as Notifications from 'expo-notifications';
 import { useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
 import CalFfi from '../../modules/cal-ffi';
-import { getEventById, listCalendars } from '../api/calendar';
 import { logLine } from '../api/logs';
 import { newTapToken } from '../navigation/importRouteId';
 import {
@@ -17,35 +16,33 @@ import { useAppLockLocked } from '../state/appLockContext';
 import i18n from '../../i18n';
 import { announceAround } from '../a11y/speechHold';
 import { closeDayStartReview, requestDayStartReview } from '../state/dayStartRequest';
-import { eventEditorParams } from './tapParams';
+import { openingParams } from './openingParams';
 
 /**
  * Open what a tapped notification is about. `'locked'` when the lock came up
  * while the event was being read: nothing was opened, and the tap waits for
  * the unlock again.
  */
-async function openTap(tap: ReminderTap, isLocked: () => boolean): Promise<'opened' | 'locked'> {
+async function openTap(tap: Tap, isLocked: () => boolean): Promise<'opened' | 'locked'> {
   await whenNavigationReady();
-  if (tap.kind === 'dayStart') {
+  const opens = await tapOpens(tap);
+  if (opens.kind === 'day_start') {
     requestDayStartReview();
     return 'opened';
   }
+  if (opens.kind === 'gone') {
+    announceAround(i18n.t('dialogs.reminders.tapNotFound'));
+    return 'opened';
+  }
   let open: () => void;
-  if (tap.kind === 'pendingChanges') {
+  if (opens.kind === 'pending_changes') {
     open = openPendingChanges;
-  } else if (tap.kind === 'task') {
+  } else if (opens.kind === 'task') {
+    const { id: taskId, list_id: listId } = opens.task;
     open = () =>
-      navigateNested('TasksTab', 'TaskEditor', {
-        taskId: tap.taskId,
-        listId: tap.listId,
-        tapToken: newTapToken(),
-      });
+      navigateNested('TasksTab', 'TaskEditor', { taskId, listId, tapToken: newTapToken() });
   } else {
-    const params = await eventEditorParams(tap, { listCalendars, getEventById });
-    if (params == null) {
-      announceAround(i18n.t('dialogs.reminders.tapNotFound'));
-      return 'opened';
-    }
+    const params = openingParams(opens);
     open = () =>
       navigateNested('CalendarTab', 'EventEditor', { ...params, tapToken: newTapToken() });
   }
@@ -75,7 +72,7 @@ export function ReminderTapRouter() {
   const lockedRef = useRef(locked);
   lockedRef.current = locked;
   const handled = useRef<string | null>(null);
-  const [waiting, setWaiting] = useState<ReminderTap | null>(null);
+  const [waiting, setWaiting] = useState<Tap | null>(null);
 
   useEffect(() => {
     if (response == null) return;
@@ -86,8 +83,7 @@ export function ReminderTapRouter() {
     if (handled.current === seen) return;
     handled.current = seen;
     Notifications.clearLastNotificationResponse();
-    const { data } = response.notification.request.content;
-    const tap = reminderTapOf(data);
+    const tap = coreRule('tap_of', response.notification.request.content.data);
     if (tap != null) setWaiting(tap);
   }, [response]);
 
@@ -95,7 +91,7 @@ export function ReminderTapRouter() {
   // it runs. Other addresses (a shared calendar file) are someone else's.
   useEffect(() => {
     const take = (url: string | null) => {
-      const tap = url ? reminderTapOfUrl(url) : null;
+      const tap = url ? coreRule('tap_of_address', url) : null;
       if (tap == null) return;
       // Taken: Expo's record of the last link must not hand it out again
       // when this mounts anew (on iOS, a window that reconnects).

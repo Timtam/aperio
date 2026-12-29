@@ -79,7 +79,7 @@ impl Host {
         ))
     }
 
-    async fn calendars(&self) -> HostResult<Vec<cal_core::Calendar>> {
+    pub(super) async fn calendars(&self) -> HostResult<Vec<cal_core::Calendar>> {
         let rows = self.reads().calendars(&self.plugin_manager).await?;
         Ok(rows.into_iter().map(|row| row.inner).collect())
     }

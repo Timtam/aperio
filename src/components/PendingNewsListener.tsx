@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import {
   onHostEvent,
   parseDayKey,
-  PENDING_TAP_DATA,
   pendingForYou,
   type PendingLeft,
   pendingNewsSentence,
@@ -70,7 +69,7 @@ export function PendingNewsListener() {
       t('pendingChanges.title'),
       pendingForYou(left, t),
       'pending changes notification',
-      PENDING_TAP_DATA,
+      { kind: 'pending_changes' },
     );
   };
 

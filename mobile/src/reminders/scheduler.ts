@@ -1,4 +1,4 @@
-import { DAY_START_TAP_DATA, reminderTapData, say } from '@aperio/shared';
+import { say, type Tap } from '@aperio/shared';
 import * as Notifications from 'expo-notifications';
 import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
@@ -227,7 +227,7 @@ async function rescheduleOnce(): Promise<void> {
           sound: 'default',
           // A tap opens the day-start review with fresh data
           // (`ReminderTapRouter`), not the counts planned here.
-          data: DAY_START_TAP_DATA,
+          data: { kind: 'day_start' } satisfies Tap,
         },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -255,9 +255,8 @@ async function rescheduleOnce(): Promise<void> {
           title: r.title,
           body: say(r.body, i18n.t, i18n.language),
           sound,
-          // What a tap opens: the item, for an occurrence that occurrence
-          // (`ReminderTapRouter`). Written and read by `shared/reminderTap`.
-          data: reminderTapData(r),
+          // What a tap opens (`ReminderTapRouter`).
+          data: r.tap,
         },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -369,7 +368,7 @@ async function fireAppStartRemindersOnce(): Promise<void> {
             title: r.title,
             body: say(r.body, i18n.t, i18n.language),
             sound,
-            data: reminderTapData(r),
+            data: r.tap,
           },
           // Channel-aware immediate trigger: rings now, on the reminder's channel.
           trigger: { channelId },

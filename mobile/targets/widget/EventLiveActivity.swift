@@ -171,21 +171,20 @@ struct RelativeTimes: View {
 }
 
 /// What a tap opens: the appointment on screen (`ReminderTapRouter`, read by
-/// `reminderTapOfUrl` in shared/reminderTap.ts).
+/// `Tap::of_address` in cal-core).
 ///
 /// Every value is encoded down to letters and digits. `URLQueryItem` leaves
-/// `&` and `=` alone, so a title like "Q&A" would split the query, and a `+`
-/// in an instant's offset reads as a space to some decoders.
+/// `&` and `=` alone, so an id with one of them would split the query, and a `+`
+/// reads as a space.
 func tapURL(_ state: AperioEventAttributes.ContentState, isStale: Bool) -> URL? {
     let shown = ActivityView(state: state, isStale: isStale).shown
     func encoded(_ value: String) -> String {
         value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
     }
     let query = [
-        "eventId=\(encoded(shown.eventId))",
-        "calendarId=\(encoded(shown.calendarId))",
+        "event_id=\(encoded(shown.eventId))",
+        "calendar_id=\(encoded(shown.calendarId))",
         "start=\(encoded(shown.start))",
-        "title=\(encoded(shown.title))",
     ].joined(separator: "&")
     return URL(string: "aperio://event?\(query)")
 }

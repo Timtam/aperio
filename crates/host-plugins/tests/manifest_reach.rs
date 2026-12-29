@@ -392,13 +392,6 @@ const KNOWN_REACHES: [(&str, &str); 8] = [
         "crates/host-core/src/birthdays.rs",
         "shared/contracts/birthdayIds.json",
     ),
-    // The data a click on a reminder carries (TODO A5): the desktop's toast
-    // writes it in Rust, the phone's notification in TypeScript, and one
-    // TypeScript reader reads both. Same crate, same reason as above.
-    (
-        "crates/host-core/src/reminders.rs",
-        "shared/contracts/reminderTap.json",
-    ),
     // The device's access status, which the phone's two native bridges write
     // and the device adapter reads (decision 187). Read by the host, through the
     // provider it is handed, and not in the adapter, which may leave this

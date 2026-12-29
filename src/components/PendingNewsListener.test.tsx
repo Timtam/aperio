@@ -145,7 +145,7 @@ describe('while Aperio is not in front', () => {
     expect(said()).toEqual([]);
     await changes({ failed: ['a'], questions: ['b'] });
     const text = '1 Änderung wartet auf deine Entscheidung. 1 Änderung ist fehlgeschlagen.';
-    expect(said()).toEqual([[TITLE, text, { pendingChanges: true }]]);
+    expect(said()).toEqual([[TITLE, text, { kind: 'pending_changes' }]]);
     // Nothing new, and then less.
     await changes({ failed: ['a'], questions: ['b'] });
     await changes({ failed: ['a'] });
@@ -183,7 +183,7 @@ describe('while Aperio is not in front', () => {
     expect(said()).toEqual([]);
     await leaves(true);
     const text = '1 Änderung wartet, bis du dich neu angemeldet hast.';
-    expect(said()).toEqual([[TITLE, text, { pendingChanges: true }]]);
+    expect(said()).toEqual([[TITLE, text, { kind: 'pending_changes' }]]);
     await leaves(false);
     await leaves(true);
     expect(said()).toHaveLength(1);

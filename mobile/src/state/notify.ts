@@ -1,3 +1,4 @@
+import type { Tap } from '@aperio/shared';
 import * as Notifications from 'expo-notifications';
 
 import { CHANNEL_ID, ensureAndroidChannel, ensurePermission } from '../reminders/scheduler';
@@ -26,8 +27,8 @@ export async function notify(
   title: string,
   body: string,
   context = 'notification',
-  /** What a tap opens (`shared/reminderTap`); none opens just the app. */
-  data?: Record<string, string | boolean>,
+  /** What a tap opens; none opens just the app. */
+  data?: Tap,
 ): Promise<void> {
   try {
     if (!(await ensurePermission())) return;

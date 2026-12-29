@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use cal_core::live_activity::LiveTriggerKey;
 use cal_core::ItemKind;
 use cal_core::SoundConfig;
-use chrono::{DateTime, Duration, Local, TimeZone, Timelike, Utc};
+use chrono::{DateTime, Duration, Local, SubsecRound, TimeZone, Timelike, Utc};
 use host_core::reminders::Trigger;
 
 use super::*;
@@ -215,4 +215,97 @@ fn private_reminders_are_planned_as_soon_as_they_are_set() {
     });
     host.ask("set_event_local_reminders", set).unwrap();
     assert_eq!(host.noticed(), ["reminders"]);
+}
+
+fn opens(host: &Opened, tap: Value) -> Value {
+    let asked = json!({ "tap": tap, "device": "UTC" });
+    host.ask("tap_opens", asked).unwrap()
+}
+
+/// By the reminder's own tap, as the notification carries it.
+#[test]
+fn a_reminder_opens_its_date_of_the_series() {
+    let (_dir, host) = open_host();
+    let calendar = json!({ "name": "Work" });
+    let calendar = id_of(&host.ask("create_calendar", calendar).unwrap());
+    let start = (Utc::now() + Duration::days(1)).trunc_subsecs(0);
+    let mut event = new_event(&calendar, "Standup");
+    event["start"] = json!(start);
+    event["end"] = json!(start + Duration::minutes(15));
+    event["recurrence"] = json!({ "rrule": "FREQ=DAILY", "exceptions": [] });
+    event["reminders"] = json!([{ "kind": { "type": "relative", "minutes_before": 5 } }]);
+    let event = events::create(&host, event);
+
+    let listed = json!({ "horizon_minutes": WEEK });
+    let listed = host.ask("upcoming_reminders", listed).unwrap();
+    let second = &listed[1];
+    assert_eq!(instant(&second["start"]), start + Duration::days(1));
+    let opened = opens(&host, second["tap"].clone());
+    assert_eq!(opened["kind"], "event");
+    assert_eq!(opened["event"]["id"], event["id"]);
+    assert_eq!(instant(&opened["occurrence"]), start + Duration::days(1));
+    assert_eq!(opened["scope"], Value::Null);
+}
+
+#[test]
+fn a_task_opens_from_its_list_and_what_is_gone_says_so() {
+    let (_dir, host) = open_host();
+    let list = id_of(
+        &host
+            .ask("create_task_list", json!({ "name": "List" }))
+            .unwrap(),
+    );
+    let task =
+        json!({ "list_id": list, "task": tasks::new_task("Report"), "asked": { "by": "you" } });
+    host.ask("create_task", task).unwrap();
+    let task = &host.ask("get_tasks", json!({ "list_id": list })).unwrap()[0];
+    let tap = |id: &Value| json!({ "kind": "task", "task_id": id, "list_id": list });
+    let opened = opens(&host, tap(&task["id"]));
+    assert_eq!(opened["task"]["title"], "Report");
+
+    let nobody = json!("nobody");
+    let event = json!({
+        "kind": "event",
+        "event_id": nobody,
+        "calendar_id": "local-default",
+        "start": Utc::now(),
+    });
+    let birthday = json!({
+        "kind": "event",
+        "event_id": "aperio-birthday:nobody:2026",
+        "calendar_id": "aperio-birthdays:nobody",
+        "start": Utc::now(),
+    });
+    for gone in [tap(&nobody), event, birthday] {
+        assert_eq!(opens(&host, gone.clone())["kind"], "gone", "{gone}");
+    }
+    for itself in ["day_start", "pending_changes"] {
+        let tap = json!({ "kind": itself });
+        assert_eq!(opens(&host, tap.clone()), tap);
+    }
+}
+
+/// It is made when its calendar is read, and has no row of its own.
+#[test]
+fn a_birthday_opens_from_its_calendar() {
+    let (_dir, host) = open_host();
+    let book = contacts::make_book(&host);
+    let ada = contacts::new_contact("Ada", Some("1990-06-15"));
+    contacts::make_contact(&host, &book, ada);
+    let calendars = host.ask("list_calendars", json!({})).unwrap();
+    let mut calendars = calendars.as_array().unwrap().iter().map(id_of);
+    let calendar = calendars.find(|id| id.starts_with("aperio-birthdays:"));
+    let calendar = calendar.unwrap();
+    let birthday = &host.ask("get_events", covering_range(&calendar)).unwrap()[0];
+    let tap = json!({
+        "kind": "event",
+        "event_id": birthday["id"],
+        "calendar_id": calendar,
+        "start": birthday["start"],
+    });
+    let opened = opens(&host, tap);
+    assert_eq!(opened["event"], *birthday);
+    for open in ["occurrence", "shown_occurrence", "scope"] {
+        assert_eq!(opened[open], Value::Null, "{open}");
+    }
 }

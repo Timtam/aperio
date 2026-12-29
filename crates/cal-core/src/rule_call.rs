@@ -42,6 +42,8 @@ use crate::group_carry::{CarryRowInput, PlanCarryInput};
 use crate::group_suggestion::{MateInput, SuggestionInput};
 use crate::message::Message;
 use crate::operation::{mail_before, OperationKind};
+#[cfg(feature = "zones")]
+use crate::reminder_tap::Tap;
 use crate::reminder_words::reminder_phrase;
 use crate::rule_before::{rule_before, RuleFacts};
 use crate::view_days::{day_offers, other_period, view_days, DatedView, DayOffer, ViewDays};
@@ -295,6 +297,12 @@ rules! {
     /// A reminder in words, for a row that is read and not edited.
     reminder_phrase(kind: ReminderKind, of: ItemKind, all_day: bool) -> Message =
         Ok(reminder_phrase(&kind, of, all_day));
+    /// What the notification a tap was on carried; `null` for one that is not Aperio's.
+    #[cfg(feature = "zones")]
+    tap_of(carried: serde_json::Value) -> Option<Tap> = Ok(Tap::read(carried));
+    /// What the address asks for that opened the app; `null` where it is no tap.
+    #[cfg(feature = "zones")]
+    tap_of_address(address: String) -> Option<Tap> = Ok(Tap::of_address(&address));
     /// The three groups of the day's task reminders.
     reminder_groups(
         tasks: Vec<DayStartTask>,

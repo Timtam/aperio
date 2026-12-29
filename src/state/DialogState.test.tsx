@@ -83,6 +83,9 @@ const single = {
   title: 'Zahnarzt',
 } as unknown as CalendarEvent;
 
+/** What a reminder of the series opens, before the core says how. */
+const opening = { event: series, occurrence: null, shown_occurrence: null, scope: null };
+
 function Probe() {
   const d = useDialogState();
   const m = d.mode;
@@ -119,15 +122,21 @@ function Probe() {
       <button type="button" onClick={() => d.openEventDialog(feedOccurrence)}>
         open-feed
       </button>
-      <button type="button" onClick={() => d.openTappedEvent(occurrence)}>
+      <button
+        type="button"
+        onClick={() =>
+          d.openTappedEvent({ ...opening, occurrence: '2026-07-20T08:30:00.000Z' })
+        }
+      >
         tap-occ
       </button>
       <button
         type="button"
         onClick={() =>
-          d.openTappedEvent(series, {
-            initialScope: 'series',
-            shownOccurrence: '2026-07-20T08:30:00.000Z',
+          d.openTappedEvent({
+            ...opening,
+            scope: 'series',
+            shown_occurrence: '2026-07-20T08:30:00.000Z',
           })
         }
       >
@@ -139,7 +148,7 @@ function Probe() {
       <button type="button" onClick={() => d.openDayStartReview('the pass said')}>
         open-review-lead
       </button>
-      <button type="button" onClick={() => d.openTappedEvent(single)}>
+      <button type="button" onClick={() => d.openTappedEvent({ ...opening, event: single })}>
         tap-single
       </button>
       <button type="button" onClick={() => d.chooseEventEditScope('occurrence')}>

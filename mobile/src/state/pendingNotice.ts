@@ -6,9 +6,9 @@ import * as Notifications from 'expo-notifications';
 import {
   hostCall,
   onHostEvent,
-  PENDING_TAP_DATA,
   pendingForYou,
   type PendingLeft,
+  type Tap,
 } from '@aperio/shared';
 
 import i18n from '../../i18n';
@@ -116,7 +116,7 @@ async function notice(left: PendingLeft, leaving: boolean): Promise<void> {
         .join(' '),
       sound: loud ? 'default' : false,
       ...(loud ? {} : { interruptionLevel: 'passive' as const }),
-      data: PENDING_TAP_DATA,
+      data: { kind: 'pending_changes' } satisfies Tap,
     },
     trigger: { channelId: CHANNEL_ID },
   });

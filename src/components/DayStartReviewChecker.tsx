@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 
 import {
   carriedCount,
-  DAY_START_TAP_DATA,
   filterDeadlinePinTargets,
   isLeaving,
   LEFT_ALONE,
@@ -287,7 +286,7 @@ export function DayStartReviewChecker() {
             }),
             'day-start reminders notification',
             // A click brings the review up again (TODO A5).
-            DAY_START_TAP_DATA,
+            { kind: 'day_start' },
           );
         }
 

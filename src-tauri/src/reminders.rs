@@ -391,12 +391,11 @@ impl ReminderScheduler {
             .into_iter()
             .take(limit)
             .map(|t| UpcomingReminder {
+                tap: t.tap(),
                 item_id: t.item_id,
                 item_kind: t.item_kind,
-                container_id: t.container_id,
                 title: t.title,
                 trigger_at: t.trigger_at.to_rfc3339(),
-                start: t.start.to_rfc3339(),
             })
             .collect()
     }
@@ -656,15 +655,14 @@ impl ReminderScheduler {
             }
             SoundSource::System | SoundSource::Silent => false,
         };
-        // A click opens what the reminder was for (TODO A5, `toast`).
-        let tap = serde_json::to_value(t.tap_data()).ok();
         show_toast(
             app,
             ToastRequest {
                 title: t.title.clone(),
                 body: app.state::<Words>().say(&t.body),
                 sound: reminder_sound_name(&t.sound.source, custom_file_found),
-                tap,
+                // A click opens what the reminder was for (TODO A5, `toast`).
+                tap: Some(t.tap()),
             },
         );
         // Windows stores this toast and shows nothing while Aperio has no

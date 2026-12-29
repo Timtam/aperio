@@ -11,13 +11,12 @@ import { ReminderTapListener } from './ReminderTapListener';
  */
 
 const EVENT_TAP = {
-  itemId: 'ev-1',
-  itemKind: 'event',
-  containerId: 'work',
-  start: '2026-11-16T09:00:00+00:00',
-  title: 'Standup',
+  kind: 'event',
+  event_id: 'ev-1',
+  calendar_id: 'work',
+  start: '2026-11-16T09:00:00Z',
 };
-const ROW = { id: 'ev-1', calendar_id: 'work', title: 'Standup' };
+const OPENING = { kind: 'event', event: { id: 'ev-1', calendar_id: 'work', title: 'Standup' } };
 
 const h = vi.hoisted(() => {
   const dialog = {
@@ -64,7 +63,10 @@ vi.mock('@tauri-apps/api/window', () => ({
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => h.dialog }));
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => h.store }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => h.announce }));
-vi.mock('../state/reminderTapTarget', () => ({ resolveReminderTap: h.resolve }));
+vi.mock('@aperio/shared', async (original) => ({
+  ...(await original<object>()),
+  tapOpens: h.resolve,
+}));
 vi.mock('react-i18next', () => ({ useTranslation: () => h.translation }));
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
@@ -99,11 +101,7 @@ beforeEach(() => {
   h.announce.mockClear();
   h.resolve.mockReset();
   h.resolve.mockImplementation((tap: { kind: string }) =>
-    Promise.resolve(
-      tap.kind === 'dayStart' || tap.kind === 'pendingChanges'
-        ? tap
-        : { kind: 'event', event: ROW, shownOccurrence: undefined, initialScope: undefined },
-    ),
+    Promise.resolve(tap.kind === 'event' ? OPENING : tap),
   );
 });
 
@@ -114,10 +112,7 @@ describe('a click on a reminder', () => {
   it('opens its event, and the tap is gone after', async () => {
     const view = await mount();
     await click();
-    expect(h.dialog.openTappedEvent).toHaveBeenCalledWith(ROW, {
-      initialScope: undefined,
-      shownOccurrence: undefined,
-    });
+    expect(h.dialog.openTappedEvent).toHaveBeenCalledWith(OPENING);
     view.rerender(<ReminderTapListener />);
     await settle();
     expect(opened()).toBe(1);
@@ -135,13 +130,6 @@ describe('a click on a reminder', () => {
     first.unmount();
     await mount();
     expect(opened()).toBe(1);
-  });
-
-  it('ignores data that is no reminder', async () => {
-    await mount();
-    await click({ something: 'else' });
-    expect(h.resolve).not.toHaveBeenCalled();
-    expect(opened()).toBe(0);
   });
 
   it('waits for Aperio to have focus', async () => {
@@ -209,7 +197,6 @@ describe('a click on a reminder', () => {
     await mount();
     await click();
     expect(opened()).toBe(1);
-    expect(h.dialog.openTappedEvent.mock.calls[0][1]).not.toHaveProperty('replace');
   });
 
   it('a review that opened while the tap waited stays under it', async () => {
@@ -221,16 +208,15 @@ describe('a click on a reminder', () => {
     view.rerender(<ReminderTapListener />);
     await settle();
     expect(opened()).toBe(1);
-    expect(h.dialog.openTappedEvent.mock.calls[0][1]).not.toHaveProperty('replace');
   });
 
   it('a day-start click opens the review, but not a second one', async () => {
     const view = await mount();
-    await click({ dayStart: true });
+    await click({ kind: 'day_start' });
     expect(h.dialog.openDayStartReview).toHaveBeenCalledTimes(1);
     h.dialog.mode = { kind: 'dayStartReview' };
     view.rerender(<ReminderTapListener />);
-    await click({ dayStart: true });
+    await click({ kind: 'day_start' });
     expect(h.dialog.openDayStartReview).toHaveBeenCalledTimes(1);
   });
 
@@ -238,29 +224,31 @@ describe('a click on a reminder', () => {
     const task = { id: 't-1', list_id: 'l' };
     h.resolve.mockResolvedValue({ kind: 'task', task });
     await mount();
-    await click({ itemId: 't-1', itemKind: 'task', containerId: 'l', start: EVENT_TAP.start, title: 'x' });
+    await click({ kind: 'task', task_id: 't-1', list_id: 'l' });
     expect(h.dialog.openTaskDialog).toHaveBeenCalledWith(task);
   });
 
   it('says so when the item is gone, and opens nothing', async () => {
-    h.resolve.mockResolvedValue({ kind: 'notFound' });
+    h.resolve.mockResolvedValueOnce({ kind: 'gone' });
+    h.resolve.mockRejectedValueOnce(new Error('closed'));
     await mount();
     await click();
+    await click();
     expect(opened()).toBe(0);
-    expect(announced()).toEqual(['dialogs.reminders.tapNotFound']);
+    expect(announced()).toEqual(Array(2).fill('dialogs.reminders.tapNotFound'));
   });
 });
 
 it('opens the list of the pending changes from the notification about them', async () => {
   await mount();
-  await click({ pendingChanges: true });
+  await click({ kind: 'pending_changes' });
   expect(h.dialog.openSettings.mock.calls).toEqual([['pending']]);
 });
 
 it('does not open that list a second time where it is in front', async () => {
   h.dialog.mode = { kind: 'settings', initialTab: 'pending' } as typeof h.dialog.mode;
   const view = await mount();
-  await click({ pendingChanges: true });
+  await click({ kind: 'pending_changes' });
   expect(announced()).toEqual([]);
   h.dialog.mode = { kind: 'none' };
   view.rerender(<ReminderTapListener />);
@@ -271,7 +259,7 @@ it('does not open that list a second time where it is in front', async () => {
 it('says what will open once the open dialog is closed', async () => {
   h.dialog.mode = { kind: 'settings', initialTab: 'accounts' } as typeof h.dialog.mode;
   await mount();
-  await click({ pendingChanges: true });
-  await click({ dayStart: true });
+  await click({ kind: 'pending_changes' });
+  await click({ kind: 'day_start' });
   expect(announced()).toEqual(['pendingChanges.tapWaits', 'dialogs.dayStartReview.tapWaits']);
 });

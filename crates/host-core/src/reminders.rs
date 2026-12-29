@@ -20,6 +20,7 @@ use std::sync::Arc;
 use cal_core::live_activity::LiveOccurrence;
 use cal_core::message::{words, Message};
 use cal_core::operation::is_leaving;
+use cal_core::reminder_tap::Tap;
 use cal_core::reminder_words::{all_day_words, late_words};
 use cal_core::spawn::moved_turn;
 use cal_core::{
@@ -85,42 +86,27 @@ pub struct Trigger {
 pub struct UpcomingReminder {
     pub item_id: String,
     pub item_kind: ItemKind,
-    /// The calendar of an event, the list of a task: an external item is read
-    /// through its container, so a row without it opens nothing.
-    pub container_id: String,
     pub title: String,
     /// Trigger timestamp in RFC 3339 / ISO 8601 UTC.
     pub trigger_at: String,
-    /// The occurrence's own start in RFC 3339, so the overview opens THAT
-    /// occurrence of a series, as a click on its notification does.
-    pub start: String,
-}
-
-/// What a click on a reminder's notification opens (DESIGN §14.3): the keys
-/// `reminderTapData` in `shared/reminderTap.ts` writes on the phone, so one
-/// reader (`reminderTapOf`) reads both apps. Pinned for both languages by
-/// `shared/contracts/reminderTap.json`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TapData {
-    pub item_id: String,
-    pub item_kind: ItemKind,
-    pub container_id: String,
-    /// The occurrence's start in RFC 3339. Read as an instant: the two apps do
-    /// not spell it alike.
-    pub start: String,
-    pub title: String,
+    /// What the row opens: the same as a click on its notification.
+    pub tap: Tap,
 }
 
 impl Trigger {
-    /// The data a click on this reminder's notification carries.
-    pub fn tap_data(&self) -> TapData {
-        TapData {
-            item_id: self.item_id.clone(),
-            item_kind: self.item_kind,
-            container_id: self.container_id.clone(),
-            start: self.start.to_rfc3339(),
-            title: self.title.clone(),
+    /// What a tap on the notification of this reminder opens.
+    pub fn tap(&self) -> Tap {
+        let (item, container) = (self.item_id.clone(), self.container_id.clone());
+        match self.item_kind {
+            ItemKind::Event => Tap::Event {
+                event_id: item,
+                calendar_id: container,
+                start: self.start,
+            },
+            ItemKind::Task => Tap::Task {
+                task_id: item,
+                list_id: container,
+            },
         }
     }
 }
@@ -3398,51 +3384,6 @@ mod tests {
                 "a cleared list must not read as 'never configured'"
             );
             assert!(calendar_default_reminders(&db, "cal").is_empty());
-        }
-    }
-
-    /// The Rust half of the reminder-click contract. Its TypeScript twin is
-    /// `src/intl/reminderTap.contract.test.ts`; both read the SAME file. The
-    /// phone writes a notification's data in TypeScript, the desktop writes a
-    /// toast's in Rust, and one TypeScript reader reads both: a key spelt
-    /// differently here would make every desktop click open nothing.
-    mod tap_contract {
-        use super::*;
-
-        /// `include_str!` on purpose — see the note on the wire contract above.
-        const CONTRACT: &str = include_str!("../../../shared/contracts/reminderTap.json");
-
-        fn trigger_of(source: &serde_json::Value) -> Trigger {
-            let text = |key: &str| source[key].as_str().unwrap().to_string();
-            let start = DateTime::parse_from_rfc3339(&text("start"))
-                .unwrap()
-                .with_timezone(&Utc);
-            Trigger {
-                item_id: text("item_id"),
-                item_kind: serde_json::from_value(source["item_kind"].clone()).unwrap(),
-                container_id: text("container_id"),
-                title: text("title"),
-                body: Message::default(),
-                trigger_at: start - ChronoDuration::minutes(15),
-                relevant_until: start + ChronoDuration::hours(1),
-                start,
-                all_day: false,
-                sound: SoundConfig::default(),
-                absolute: false,
-                was: None,
-            }
-        }
-
-        #[test]
-        fn a_toast_carries_the_data_the_phone_writes() {
-            let contract: serde_json::Value = serde_json::from_str(CONTRACT).unwrap();
-            let cases = contract["cases"].as_array().unwrap();
-            assert!(!cases.is_empty());
-            for case in cases {
-                let name = case["name"].as_str().unwrap();
-                let data = serde_json::to_value(trigger_of(&case["source"]).tap_data()).unwrap();
-                assert_eq!(data, case["data"], "{name}");
-            }
         }
     }
 

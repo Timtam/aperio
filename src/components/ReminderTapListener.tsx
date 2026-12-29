@@ -2,27 +2,19 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { reminderTapOf, type ReminderTap } from '@aperio/shared';
+import { tapOpens, type Tap } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import {
-  getEventById,
-  getEvents,
-  getTaskById,
-  getTasks,
-  REMINDER_TAP_EVENT,
-  takeReminderTap,
-} from '../api/client';
+import { REMINDER_TAP_EVENT, takeReminderTap } from '../api/client';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
 import { fieldInUse, modalOpen } from '../state/pageBusy';
-import { resolveReminderTap } from '../state/reminderTapTarget';
 
 /** What a tap that waits says: what will open, and when. */
 const WAITS = {
   reminder: ['dialogs.reminders.tapWaits', 'dialogs.reminders.tapWaitsField'],
-  dayStart: ['dialogs.dayStartReview.tapWaits', 'dialogs.dayStartReview.tapWaitsField'],
-  pendingChanges: ['pendingChanges.tapWaits', 'pendingChanges.tapWaitsField'],
+  day_start: ['dialogs.dayStartReview.tapWaits', 'dialogs.dayStartReview.tapWaitsField'],
+  pending_changes: ['pendingChanges.tapWaits', 'pendingChanges.tapWaitsField'],
 } as const;
 
 /**
@@ -35,8 +27,7 @@ const WAITS = {
  *  - Aperio's window has focus: NVDA reads a dialog only in the focused
  *    window. The click asks Windows for it; if Windows only flashes the
  *    taskbar, the tap opens once the user switches over.
- *  - The calendars are listed: whether a meeting is someone else's depends on
- *    its calendar, and the listing routes an external event's read.
+ *  - The calendars are listed: the editor names and offers them.
  *  - Nothing holds the user. Only the top dialog is shown, so one pushed onto
  *    an editor would unmount it and lose its input: the tap waits, says so
  *    once, and opens when the dialog closes. A text field in use (the
@@ -56,14 +47,14 @@ export function ReminderTapListener() {
   const announce = useAnnouncer();
   const { mode, openTappedEvent, openTaskDialog, openDayStartReview, openSettings } =
     useDialogState();
-  const { calendars, loading } = useCalendarStore();
-  const [pending, setPending] = useState<ReminderTap | null>(null);
+  const { loading } = useCalendarStore();
+  const [pending, setPending] = useState<Tap | null>(null);
   const [focused, setFocused] = useState(false);
   // Bumped on every focus move, so a tap held back by `pageBusy` is tried
   // again once the user is done (a rename ends, a view's dialog closes).
   const [focusTick, setFocusTick] = useState(0);
   // The pending tap the wait was announced for, and why it waited: once each.
-  const waitAnnounced = useRef<{ tap: ReminderTap; why: string } | null>(null);
+  const waitAnnounced = useRef<{ tap: Tap; why: string } | null>(null);
 
   useEffect(() => {
     const bump = () => setFocusTick((n) => n + 1);
@@ -76,7 +67,7 @@ export function ReminderTapListener() {
     let unlisten: (() => void) | undefined;
     const take = async () => {
       try {
-        const tap = reminderTapOf(await takeReminderTap());
+        const tap = await takeReminderTap();
         if (tap != null && !disposed) setPending(tap);
       } catch {
         // Nothing waits, or the backend is gone with the window.
@@ -135,8 +126,8 @@ export function ReminderTapListener() {
     const overPending = mode.kind === 'settings' && mode.initialTab === 'pending';
     // What the click asks for is already in front.
     if (
-      (pending.kind === 'dayStart' && overReview) ||
-      (pending.kind === 'pendingChanges' && overPending)
+      (pending.kind === 'day_start' && overReview) ||
+      (pending.kind === 'pending_changes' && overPending)
     ) {
       setPending(null);
       return;
@@ -144,7 +135,7 @@ export function ReminderTapListener() {
     const dialogOpen = mode.kind !== 'none' || modalOpen();
     if (!overReview && !overList && (dialogOpen || fieldInUse())) {
       const kind =
-        pending.kind === 'dayStart' || pending.kind === 'pendingChanges'
+        pending.kind === 'day_start' || pending.kind === 'pending_changes'
           ? pending.kind
           : 'reminder';
       const why = WAITS[kind][dialogOpen ? 0 : 1];
@@ -157,34 +148,26 @@ export function ReminderTapListener() {
     }
     let cancelled = false;
     const tap = pending;
-    void resolveReminderTap(tap, {
-      calendars,
-      getEventById,
-      getEvents,
-      getTaskById,
-      getTasks,
-    }).then((target) => {
+    const gone = () => ({ kind: 'gone' }) as const;
+    void tapOpens(tap).catch(gone).then((opens) => {
       // A dialog opened, or another tap came, while the item was read: this
       // runs again for what is current.
       if (cancelled) return;
       setPending(null);
-      switch (target.kind) {
+      switch (opens.kind) {
         case 'event':
-          openTappedEvent(target.event, {
-            initialScope: target.initialScope,
-            shownOccurrence: target.shownOccurrence,
-          });
+          openTappedEvent(opens);
           return;
         case 'task':
-          openTaskDialog(target.task);
+          openTaskDialog(opens.task);
           return;
-        case 'dayStart':
+        case 'day_start':
           openDayStartReview();
           return;
-        case 'pendingChanges':
+        case 'pending_changes':
           openSettings('pending');
           return;
-        case 'notFound':
+        case 'gone':
           announce(t('dialogs.reminders.tapNotFound'), 'assertive');
           return;
       }
@@ -198,7 +181,6 @@ export function ReminderTapListener() {
     loading,
     mode,
     focusTick,
-    calendars,
     announce,
     t,
     openTappedEvent,

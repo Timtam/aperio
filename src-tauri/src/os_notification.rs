@@ -12,6 +12,7 @@
 //! name as a sound file (mac-notification-sys 0.6 `notification.rs:53-60`),
 //! so the name is set on Windows only.
 
+use cal_core::reminder_tap::Tap;
 use cal_core::SoundSource;
 use tauri::AppHandle;
 
@@ -40,15 +41,14 @@ pub fn reminder_sound_name(source: &SoundSource, custom_file_found: bool) -> Opt
 /// An OS notification the frontend sends (the day-start review, sync
 /// conflicts, the pending changes), with the system sound. Through here rather than the plugin's
 /// own JavaScript call, so its sound follows the same rule as a reminder's,
-/// and a click on it can open what `tap` names (`{dayStart: true}` for the
-/// review, `{pendingChanges: true}` for the list of those; none for the sync
-/// conflicts, whose click only shows the window).
+/// and a click on it can open what `tap` names; a click on the one about sync
+/// conflicts, which names nothing, only shows the window.
 #[tauri::command]
 pub fn notify_system(
     app: AppHandle,
     title: String,
     body: String,
-    tap: Option<serde_json::Value>,
+    tap: Option<Tap>,
 ) -> Result<(), String> {
     show_toast(
         &app,

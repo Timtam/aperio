@@ -435,15 +435,14 @@ object LiveActivityNotifier {
   }
 
   /** A tap opens the appointment: the same address a tapped iPhone Live
-   *  Activity uses, read by `reminderTapOfUrl`. Straight to the app's
+   *  Activity uses, read by `Tap::of_address` in cal-core. Straight to the app's
    *  activity — Android 12 refuses a detour through a receiver. */
   private fun openIntent(context: Context, s: LiveSection, id: Int): PendingIntent {
     val uri =
       Uri.parse(
-        "aperio://event?eventId=${Uri.encode(s.eventId)}" +
-          "&calendarId=${Uri.encode(s.calendarId)}" +
-          "&start=${Uri.encode(isoOf(s.start))}" +
-          "&title=${Uri.encode(s.title)}",
+        "aperio://event?event_id=${Uri.encode(s.eventId)}" +
+          "&calendar_id=${Uri.encode(s.calendarId)}" +
+          "&start=${Uri.encode(isoOf(s.start))}",
       )
     val intent =
       Intent(Intent.ACTION_VIEW, uri)

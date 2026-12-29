@@ -42,7 +42,7 @@ import {
   type SoundConfig,
   type StatusChange,
   type SubtaskToCreate,
-  type TapData,
+  type Tap,
   type Task,
   type TaskEdit,
   type TaskSave,
@@ -521,8 +521,13 @@ export const search = (query: string, filters?: SearchFilters) =>
 
 // ── Reminders ──────────────────────────────────────────────────────────────
 
-export const listUpcomingReminders = () =>
-  invoke<UpcomingReminder[]>('list_upcoming_reminders');
+/** A row of the list of reminders. */
+export type ListedReminder = Pick<
+  UpcomingReminder,
+  'item_id' | 'item_kind' | 'title' | 'trigger_at' | 'tap'
+>;
+
+export const listUpcomingReminders = () => invoke<ListedReminder[]>('list_upcoming_reminders');
 
 // ── Pending changes ────────────────────────────────────────────────────────
 
@@ -948,18 +953,17 @@ export const autostartSet = (enabled: boolean) =>
 
 /** Show an OS notification with the system sound (the day-start review,
  *  sync conflicts; reminders are sent by the backend itself). `tap` is what a
- *  click on it opens (`DAY_START_TAP_DATA`); without one a click only shows
- *  the window. */
-export const notifySystem = (title: string, body: string, tap?: TapData) =>
+ *  click on it opens; without one a click only shows the window. */
+export const notifySystem = (title: string, body: string, tap?: Tap) =>
   invoke<void>('notify_system', { title, body, tap: tap ?? null });
 
 /** Raised by the backend when a reminder's notification was clicked
  *  (TODO A5, backend `toast`); the page then takes the tap. */
 export const REMINDER_TAP_EVENT = 'reminder-tap';
 
-/** What the last click on a reminder's notification asked to open, once:
- *  `reminderTapOf` reads it. A reload of the page gets nothing again. */
-export const takeReminderTap = () => invoke<unknown>('take_reminder_tap');
+/** What the last click on a notification asked to open, once: a reload of the page gets
+ *  nothing again. */
+export const takeReminderTap = () => invoke<Tap | null>('take_reminder_tap');
 
 /** Where the Start menu shortcut stands that Windows needs before it shows
  *  Aperio's notifications (backend `notification_shortcut`). `needs_set_up`
