@@ -9,7 +9,7 @@ import { hostCall } from './hostCall';
 import type { Asker } from './steps';
 import type { Contact } from './types';
 
-export type { ContactToSave };
+export type { ContactDone, ContactToSave };
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
