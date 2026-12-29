@@ -459,8 +459,9 @@ fn a_repeat_that_was_just_switched_on_ends_through_the_day_typed() {
     );
     assert_eq!(rrule, end);
 
-    // 20:30 in New York, where the occurrence of 10 August is on the 11th in UTC.
-    let start = at("2026-08-04 00:30");
+    // 20:00 in New York, where the occurrence of 10 August is at midnight in UTC: read on
+    // that clock, the text of the day would leave it out.
+    let start = at("2026-08-04 00:00");
     let settled = |rule: &str| settled_end(rule, start, false, Some(NEW_YORK));
     let days = "FREQ=DAILY;UNTIL=20260810T235959Z";
     assert_eq!(settled(days), "FREQ=DAILY;UNTIL=20260811T035959Z");
