@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 
-import { settingsHost, stored } from '../testing/settingsHost';
+import { stored } from '../testing/settingsHost';
 
 /** What both apps show of a calendar's settings, the signatures and the sounds, and what
  *  they say where a change is not stored. */
@@ -67,7 +67,6 @@ describe.each([
 
   it('stay on screen while another calendar joins them', async () => {
     const { useSettingsOfCalendars } = await hooks();
-    const read = vi.spyOn(settingsHost, 'calendar_settings');
     const { result, rerender } = renderHook(({ ids }) => useSettingsOfCalendars(ids), {
       initialProps: { ids: ['a'] },
     });
@@ -75,7 +74,6 @@ describe.each([
     rerender({ ids: ['a', 'b'] });
     expect(result.current('a').loading).toBe(false);
     await waitFor(() => expect(result.current('b').loading).toBe(false));
-    read.mockRestore();
   });
 
   it('name the signature of a calendar once both are known', async () => {
