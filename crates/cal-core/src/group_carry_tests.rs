@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 
 use super::*;
 use crate::series_fixture::{at, text, texts};
-use crate::{override_id, Zone};
+use crate::{override_id, PendingMark, Zone};
 
 const BERLIN: &str = "Europe/Berlin";
 const NEW_YORK: &str = "America/New_York";
@@ -302,6 +302,61 @@ fn a_series_that_began_on_another_day_moves_by_the_same_distance() {
     assert_eq!(takes_place(&now), ["2026-08-10 09:00", "2026-08-10 09:30"]);
 }
 
+/// 10:00 stays 10:00 where only one of them moves past the clock change on 29 March.
+#[test]
+fn a_time_of_day_stays_one_across_a_clock_change() {
+    let (january, moved_january) = (
+        ["2026-01-09 09:00", "2026-01-09 09:30"],
+        ["2026-01-12 09:00", "2026-01-12 09:30"],
+    );
+    let (march, moved_march) = (
+        ["2026-03-27 09:00", "2026-03-27 09:30"],
+        ["2026-03-30 08:00", "2026-03-30 08:30"],
+    );
+    for (was, now, own, expected) in [
+        (march, moved_march, january, moved_january),
+        (january, moved_january, march, moved_march),
+    ] {
+        let was = starts(mondays(json!({})), was[0], 30);
+        let later = change(Reach::Whole, &was, starts(was.clone(), now[0], 30));
+        let own = copy(starts(was.clone(), own[0], 30));
+        assert_eq!(takes_place(&over(gets(&later, &own, &[]))), expected);
+    }
+    // From one whole day to the two on which the clock changes.
+    let day = whole_day(mondays(json!({})));
+    let was = starts(day.clone(), "2026-03-26 23:00", 24 * 60);
+    let longer = starts(day.clone(), "2026-03-27 23:00", 47 * 60);
+    let longer = change(Reach::Whole, &was, longer);
+    let own = copy(starts(day, "2026-01-08 23:00", 24 * 60));
+    let now = over(gets(&longer, &own, &[]));
+    assert_eq!(takes_place(&now), ["2026-01-09 23:00", "2026-01-11 23:00"]);
+}
+
+/// Somebody moved it by hand already: it is one appointment with the changed one again.
+#[test]
+fn a_copy_that_went_ahead_moves_no_further() {
+    let was = mondays(json!({}));
+    let tuesdays = starts(was.clone(), "2026-08-04 08:00", 30);
+    let later = change(Reach::Whole, &was, tuesdays.clone());
+    let ahead = copy(tuesdays.clone());
+    assert_eq!(gets(&later, &ahead, &[]).write, Write::Nothing);
+    let day = copy(starts(whole_day(tuesdays), "2026-08-03 22:00", 24 * 60));
+    assert_eq!(gets(&later, &day, &[]).write, Write::Nothing);
+    // Its day alone was moved.
+    let earlier = copy(starts(was.clone(), "2026-08-04 05:00", 30));
+    let now = over(gets(&later, &earlier, &[]));
+    assert_eq!(takes_place(&now), ["2026-08-04 08:00", "2026-08-04 08:30"]);
+
+    let there = starts(seventeenth(), "2026-08-18 08:00", 30);
+    let later = change(from("2026-08-17 08:00"), &seventeenth(), there);
+    let (cut, _, event, ..) = rest(gets(&later, &ahead, &[]));
+    assert_eq!(cut, "2026-08-18 08:00");
+    assert_eq!(
+        takes_place(&event),
+        ["2026-08-18 08:00", "2026-08-18 08:30"]
+    );
+}
+
 /// The first occurrence of one on the last days of a month has no other day to go to.
 #[test]
 fn a_copy_whose_rule_cannot_move_stays() {
@@ -350,6 +405,29 @@ fn a_zone_goes_to_a_copy_whose_calendar_can_store_it() {
         (now.title.as_str(), now.tzid.as_deref()),
         ("Runde", Some(BERLIN))
     );
+}
+
+/// A single event that repeats now, in the zone its calendar gave it: nobody chose one, so
+/// none travels. One somebody chose goes to no copy that is a series already.
+#[test]
+fn only_a_zone_you_chose_goes_with_a_new_series() {
+    let was = single(json!({ "tzid": null, "end_tzid": null, "zones_read_only": true }));
+    let repeats = |tzid: Option<&str>| {
+        let zones = json!({ "tzid": tzid, "end_tzid": tzid, "zones_read_only": true });
+        change(Reach::Whole, &was, mondays(zones))
+    };
+    assert_eq!(fields(&repeats(None)), []);
+
+    let away = repeats(Some(NEW_YORK));
+    assert_eq!(fields(&away), [CarryField::StartZone, CarryField::EndZone]);
+    let refused = gets(&away, &copy(mondays(json!({}))), &[]);
+    let why = ZoneRefused {
+        reason: ZoneCarryRefusal::ASeries,
+        rule: None,
+    };
+    let times_stay = false;
+    assert_eq!(refused.zones, ZonesTaken::Refused { why, times_stay });
+    assert_eq!(refused.write, Write::Nothing);
 }
 
 /// Ten Mondays at 10:00 in New York from now on, as the answer says.
@@ -464,13 +542,28 @@ fn an_occurrence_that_stands_apart_already_is_written_over() {
     // One that was never sent is not there.
     let only_here = Event {
         etag: None,
-        pending: serde_json::from_value(json!({ "op_id": "op", "kind": "update" })).ok(),
+        pending: Some(PendingMark::NotSent),
         ..apart
     };
-    if only_here.pending.is_some() {
-        let write = gets(&change, &own, &[only_here]).write;
-        assert!(matches!(write, Write::OfItsOwn { .. }), "{write:?}");
-    }
+    let write = gets(&change, &own, &[only_here]).write;
+    assert!(matches!(write, Write::OfItsOwn { .. }), "{write:?}");
+}
+
+/// The place of an occurrence in a series of days is a day, also where that one has a time.
+#[test]
+fn a_date_of_a_series_of_days_is_found_by_its_day() {
+    let on = |by_day| Reach::Occurrence {
+        slot: at("2026-08-09 22:00"),
+        by_day,
+    };
+    let own = copy(starts(mondays(json!({})), "2026-08-03 13:00", 30));
+    let gets = |reach| {
+        let titled_now = change(reach, &tenth(), titled(tenth()));
+        Calendar::keeps_changed().gets(&titled_now, &own, &[])
+    };
+    let there = override_id("copy", at("2026-08-10 13:00"));
+    assert_eq!(over(gets(on(true))).id, there);
+    assert_eq!(gets(on(false)).write, Write::Stays(Stays::NoOccurrence));
 }
 
 #[test]

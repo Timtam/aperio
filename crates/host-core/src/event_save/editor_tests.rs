@@ -336,6 +336,46 @@ async fn from_its_first_on_the_series_itself_is_written() {
     assert_eq!(saved.written.unwrap().part, WrittenPart::FromFirst);
 }
 
+/// As a save of the whole of it does.
+#[tokio::test]
+async fn from_its_first_on_it_waits_for_its_provider() {
+    let offline = Provider {
+        unreached: &["read", "update"],
+        ..Provider::default()
+    };
+    let office = Office::holding(&[mondays()], offline);
+    let all = of_date(3, EditScope::ThisAndFuture, renamed);
+    let (words, saved) = office.saved(&all, &[]).await;
+    assert_eq!(saved.outcome.stands, Stands::Whole, "{words}");
+    assert_eq!(office.listed(OperationKind::EditEvent).len(), 1);
+}
+
+/// Its account moves it with all that is of it, so nothing is lost by it.
+#[tokio::test]
+async fn from_its_first_on_an_invitation_moves_as_it_is() {
+    let invites = Event {
+        invites_by_file: true,
+        cancelled: true,
+        ..mondays()
+    };
+    let moves = Provider {
+        moves: true,
+        stands: Some(invites.clone()),
+        apart: vec![row_of(17)],
+        ..Provider::default()
+    };
+    let office = Office::holding(&[invites.clone(), row_of(17)], moves);
+    let mut all = of_date(3, EditScope::ThisAndFuture, into_b);
+    let opened = all.opened.as_mut().unwrap();
+    opened.series = Some(invites.clone());
+    opened.shown = invites;
+    all.edited.by_file = true;
+    let (words, saved) = office.saved(&all, &[]).await;
+    assert_eq!(saved.outcome.stands, Stands::Whole, "{words}");
+    let asked = office.provider.asked();
+    assert_eq!(asked[0], "move ev-1 from cal-a to cal-b", "{asked:?}");
+}
+
 /// What was moved at one occurrence moves all of them, and the rule with it.
 #[tokio::test]
 async fn a_series_opened_at_an_occurrence_moves_as_that_did() {

@@ -8,7 +8,7 @@ use crate::expansion::{nth_occurrence, occurrence_count, occurrences_between, Ro
 use crate::rrule_parts::{parse_parts, part, rule_until_text, with_until};
 use crate::series_shift::begin_series_anew;
 use crate::series_split::{deleted_slots, rule_from_cut, SeriesSplitPlan};
-use crate::series_times::{carried_end, SeriesClock};
+use crate::series_times::{carried_end, exceptions_at_new_time, SeriesClock};
 use crate::tail_exceptions::{tail_exceptions, TailExceptionsQuestion, TailSlot};
 use crate::{same_slot, EventRecurrence, SeriesShift, ShiftRefusal, Zone};
 
@@ -341,7 +341,8 @@ pub fn tail_series(asked: &TailToWrite<'_>, device: Zone) -> Result<TailSeries, 
     })
 }
 
-/// The exceptions of the series that is written, by `rrule` in the zone `tzid`.
+/// The exceptions of the series that is written, by `rrule` in the zone `tzid`. Of a rule
+/// nobody can read here no occurrence is known: each one goes along by its time alone.
 fn exceptions_of(
     asked: &TailToWrite<'_>,
     rrule: &str,
@@ -365,6 +366,10 @@ fn exceptions_of(
         all_day: to.all_day,
         tzid,
     };
+    if !old.is_read(device) || !new.is_read(device) {
+        let clock = new.clock(device);
+        return exceptions_at_new_time(rrule, &plan.tail.exceptions, *cut, to.start, &clock);
+    }
     let (mut old_slots, mut slots) = (Vec::new(), Vec::new());
     if let Some(last) = plan.deleted.iter().max() {
         let margin = old.slot_margin();
@@ -411,8 +416,7 @@ fn slots_between(
 ) -> Vec<TailSlot> {
     let clock = series.clock(device);
     occurrences_between(series, device, from, to)
-        // A rule nobody can read shows the series itself.
-        .unwrap_or_else(|| vec![series.start])
+        .unwrap_or_default()
         .into_iter()
         .map(|at| TailSlot {
             at,

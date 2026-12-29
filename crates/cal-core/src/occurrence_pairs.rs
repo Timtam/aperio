@@ -183,7 +183,7 @@ pub fn kind_changed_onto(
 }
 
 /// `span` in whole days: a day may be an hour longer or shorter.
-fn nearest_days(span: Duration) -> i64 {
+pub(crate) fn nearest_days(span: Duration) -> i64 {
     let half = Duration::hours(12);
     (span + half)
         .num_milliseconds()

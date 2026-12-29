@@ -74,10 +74,12 @@ impl DropPlace {
             tzid: series.tzid.as_deref(),
             device,
         };
-        let time = self
-            .minute_of(series)
-            .and_then(|_| self.times_of(shown, device))
-            .map(|there| there.start);
+        // A day, or an occurrence that is one, names no time.
+        let has_time = [series, shown]
+            .iter()
+            .all(|it| self.minute_of(it).is_some());
+        let there = self.times_of(shown, device).filter(|_| has_time);
+        let time = there.map(|there| there.start);
         let days = match time {
             Some(there) => clock.days_between(shown.start, there),
             None => (self.day - device.wall(shown.start).date()).num_days(),

@@ -38,7 +38,7 @@ struct Provider {
     lost: &'static [&'static str],
     /// And these it turns down.
     refused: &'static [&'static str],
-    /// And for these there is no connection.
+    /// And for these there is no connection, as for "read", a series as it stands there.
     unreached: &'static [&'static str],
     /// Whether it moves an event itself, and whether it can read it back there.
     moves: bool,
@@ -120,6 +120,9 @@ impl CalendarFeature for Provider {
     async fn get_series_rows(&self, _: &Event) -> cal_core::Result<Vec<Event>> {
         if self.gone {
             return Err(Error::NotFound("the event is gone".into()));
+        }
+        if self.unreached.contains(&"read") {
+            return Err(Error::unreached("offline"));
         }
         let stands = self.stands.clone();
         let rows = stands.map(|event| [vec![event], self.apart.clone()].concat());

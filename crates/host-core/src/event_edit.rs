@@ -192,8 +192,20 @@ impl Edit<'_> {
         self.between.from.inner.id != self.between.into.inner.id
     }
 
-    /// The edit left it where it was opened.
-    fn stays(&self) -> bool {
+    /// The whole of `series` goes to another calendar as a new event there. Its account
+    /// moves it itself otherwise, with all that is of it.
+    fn goes_anew(&self, series: &Event) -> bool {
+        let Between { from, into, .. } = self.between;
+        let as_sent = Event {
+            invites_by_file: self.save.edited.by_file || series.invites_by_file,
+            ..series.clone()
+        };
+        let is_same_account = from.account_id == into.account_id;
+        let goes_itself = moves_itself(Way::Move, &as_sent, is_same_account, from.moves_events);
+        self.goes_elsewhere() && !goes_itself
+    }
+
+    /// The edit left it where it was opened.&self) -> bool {
         stands_where_it_was(&self.opened.shown, &self.editing.occurrence())
     }
 
@@ -215,7 +227,7 @@ impl EventMoves<'_> {
     /// would lose changed occurrences of the series by it, it asks once more, after the
     /// provider turned it away (243-253).
     pub async fn save(&self, save: &EventToSave, said: &Said) -> Step<EventSaved> {
-        self.asked_and_saved(save, said).await.into()
+        Box::pin(self.asked_and_saved(save, said)).await.into()
     }
 
     async fn asked_and_saved(&self, save: &EventToSave, said: &Said) -> Result<EventSaved, Halt> {
@@ -563,8 +575,9 @@ impl EventMoves<'_> {
         let into = edited.calendar_id.as_str();
         let mut read = self.live(&stored, Some(into)).await?;
         let mut plan = self.planned(edit, &read, slot)?;
-        // The series itself is written then, and that does not wait.
-        if plan.kind == SplitKind::Whole && read.kept.is_some() {
+        // The whole of it is made anew there then, and that does not wait.
+        let is_anew = edit.goes_anew(&stored);
+        if plan.kind == SplitKind::Whole && is_anew && read.kept.is_some() {
             read = self.live(&stored, None).await?;
             plan = self.planned(edit, &read, slot)?;
         }
@@ -578,6 +591,9 @@ impl EventMoves<'_> {
                 plan: &plan,
             };
             let rewritten = edit.editing.from_its_first(&cut).map_err(told)?;
+            if !is_anew {
+                return Ok(edit.keeps(rewritten, &series, WrittenPart::FromFirst));
+            }
             let whole = (&series, rows.as_slice());
             return Ok(edit.rewrites(rewritten, whole, stands, None, WrittenPart::FromFirst));
         }
@@ -633,26 +649,13 @@ impl EventMoves<'_> {
     /// An event, or a series as a whole.
     async fn all_of_it(&self, edit: &Edit<'_>) -> Result<Ready, Halt> {
         let shown = &edit.opened.shown;
-        let between = edit.between;
         let is_of_series = edit.opened.occurrence.is_some();
         let stored = match is_of_series {
             true => self.series_of(edit)?,
             false => shown.clone(),
         };
-        let as_sent = Event {
-            invites_by_file: edit.save.edited.by_file || stored.invites_by_file,
-            ..stored.clone()
-        };
-        let is_same_account = between.from.account_id == between.into.account_id;
-        let goes_itself = moves_itself(
-            Way::Move,
-            &as_sent,
-            is_same_account,
-            between.from.moves_events,
-        );
         let repeats = stored.recurrence.is_some();
-        let is_anew = edit.goes_elsewhere() && !goes_itself;
-        if is_anew && repeats {
+        if edit.goes_anew(&stored) && repeats {
             let into = edit.save.edited.calendar_id.as_str();
             let WholeSeries { series, rows, kept } = self.live(&stored, Some(into)).await?;
             let loaded = match is_of_series {
@@ -676,12 +679,7 @@ impl EventMoves<'_> {
             false => Vec::new(),
         };
         let rewritten = edit.editing.whole(&stored, &rows).map_err(told)?;
-        let mut ready = edit.rewrites(rewritten, (&stored, &[]), true, None, WrittenPart::Whole);
-        if goes_itself {
-            ready.brought = Brought::default();
-            ready.in_steps = false;
-        }
-        Ok(ready)
+        Ok(edit.keeps(rewritten, &stored, WrittenPart::Whole))
     }
 
     /// The series the open occurrence is of, as the editor read it.
@@ -952,6 +950,20 @@ impl Edit<'_> {
             use_calendar_defaults: false,
             may_wait: true,
             asked: Asked::default(),
+        }
+    }
+
+    /// What is written of a whole event that stays the one it is, also where its account
+    /// moves it.
+    fn keeps(&self, rewritten: Rewritten, stored: &Event, part: WrittenPart) -> Ready {
+        let ready = self.rewrites(rewritten, (stored, &[]), true, None, part);
+        match self.goes_anew(stored) {
+            true => ready,
+            false => Ready {
+                brought: Brought::default(),
+                in_steps: false,
+                ..ready
+            },
         }
     }
 

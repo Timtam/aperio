@@ -89,6 +89,19 @@ async fn where_it_is_already_nothing_is_written_or_said() {
     assert!(office.provider.asked().is_empty());
 }
 
+/// A changed occurrence, let go at the time its series has.
+#[tokio::test]
+async fn a_series_that_would_not_move_is_not_written() {
+    let mut row = row_of(17);
+    (row.start, row.end) = (august(17, 12), august(17, 13));
+    let office = Office::holding(&[mondays(), row], Provider::default());
+    let mut back = onto(17, Some(17));
+    back.to.minute = Some(10 * 60);
+    let said = office.dropped(&back, ALL).await;
+    assert_eq!(said, (String::new(), Stands::Whole));
+    assert!(office.provider.asked().is_empty());
+}
+
 #[tokio::test]
 async fn a_series_asks_how_much_of_it_goes_along() {
     let office = || Office::holding(&[mondays()], Provider::default());

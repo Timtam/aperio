@@ -147,6 +147,19 @@ fn a_series_moves_as_far_as_its_occurrence() {
     assert_eq!(later, there);
 }
 
+/// Of a changed one that is a whole day now, only the days travel.
+#[test]
+fn an_occurrence_that_is_a_day_gives_its_series_no_time() {
+    let mondays = series("2026-06-15 07:00", "FREQ=WEEKLY;BYDAY=MO", &[], None);
+    let day = event(
+        "2026-07-05 22:00",
+        json!({ "all_day": true, "end": at("2026-07-06 22:00") }),
+    );
+    let there = place("2026-07-07", Some(10 * 60));
+    let there = there.moved_series(&mondays, &day, false, zone(BERLIN));
+    assert_eq!(there.unwrap().0.start, at("2026-06-16 07:00"));
+}
+
 #[test]
 fn its_rule_is_read_on_its_own_clock() {
     // Monday 23:00 there. Two hours later it is Tuesday, and here the same day.
