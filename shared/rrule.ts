@@ -13,7 +13,7 @@
  */
 import { dayParts } from './dayParts';
 import type { RecurrenceCapabilities } from './generated/RecurrenceCapabilities';
-import type { RecurrenceFreq } from './generated/RecurrenceFreq';
+import type { RecurrenceFrequency } from './generated/RecurrenceFrequency';
 import { nthOccurrence, seriesEndOf, untilThroughText, type SeriesEndFacts } from './recurrence';
 
 export type Freq = 'NONE' | 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
@@ -216,8 +216,8 @@ export function resolveAgainstDay(parsed: ParsedRule, startDay: string): ParsedR
 
 /** The wire's name of a frequency; `null` for "does not repeat", which every
  *  calendar can store. */
-function freqKey(freq: Freq): RecurrenceFreq | null {
-  return freq === 'NONE' ? null : (freq.toLowerCase() as RecurrenceFreq);
+function freqKey(freq: Freq): RecurrenceFrequency | null {
+  return freq === 'NONE' ? null : (freq.toLowerCase() as RecurrenceFrequency);
 }
 
 /** Whether a calendar with `caps` can store a series of this frequency. */

@@ -35,6 +35,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use cal_core::pace::LONGEST_GAP_MS;
+use cal_core::task_form::TaskListTakes;
+use cal_core::task_repeat::RepeatTakes;
+use cal_core::RecurrenceFrequency;
 use serde::{Deserialize, Serialize};
 
 use crate::account_schema::AccountSchema;
@@ -47,21 +50,8 @@ use crate::version::{check_abi_version, check_min_app_version};
 /// Filename the manager looks for next to a plugin's shared library.
 pub const MANIFEST_FILENAME: &str = "plugin.json";
 
-/// One of the four RFC-5545 frequencies a calendar adapter can
-/// claim support for. Mirrors the frontend's `Freq` (minus `NONE`,
-/// which isn't a recurrence at all).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub enum RecurrenceFreq {
-    Daily,
-    Weekly,
-    Monthly,
-    Yearly,
-}
-
-fn all_frequencies() -> Vec<RecurrenceFreq> {
-    use RecurrenceFreq::*;
+fn all_frequencies() -> Vec<RecurrenceFrequency> {
+    use RecurrenceFrequency::*;
     vec![Daily, Weekly, Monthly, Yearly]
 }
 
@@ -130,12 +120,12 @@ pub struct ReminderCapabilities {
 pub struct RecurrenceCapabilities {
     /// Frequencies offered in the "Repeat" dropdown.
     #[serde(default = "all_frequencies")]
-    pub frequencies: Vec<RecurrenceFreq>,
+    pub frequencies: Vec<RecurrenceFrequency>,
     /// Frequencies whose INTERVAL (>1) the source can store. EWS
     /// drops `yearly` here — its AbsoluteYearly/RelativeYearly
     /// patterns carry no Interval element.
     #[serde(default = "all_frequencies")]
-    pub interval_frequencies: Vec<RecurrenceFreq>,
+    pub interval_frequencies: Vec<RecurrenceFrequency>,
     /// Relative monthly ("third Wednesday") — BYDAY=Nxx on MONTHLY.
     #[serde(default = "yes")]
     pub relative_monthly: bool,
@@ -422,6 +412,34 @@ impl Default for TaskCapabilities {
             member_add_by: MemberAddMethod::Search,
             task_assignment: TaskAssignment::None,
             recurrence: RecurrenceCapabilities::default(),
+        }
+    }
+}
+
+impl From<&RecurrenceCapabilities> for RepeatTakes {
+    fn from(can: &RecurrenceCapabilities) -> Self {
+        Self {
+            frequencies: can.frequencies.clone(),
+            interval_frequencies: can.interval_frequencies.clone(),
+            weekly_byday: can.weekly_byday,
+            monthly_day_of_month: can.monthly_day_of_month,
+            count: can.count,
+            until: can.until,
+        }
+    }
+}
+
+impl From<&TaskCapabilities> for TaskListTakes {
+    fn from(can: &TaskCapabilities) -> Self {
+        Self {
+            subtasks: can.subtasks,
+            sections: can.sections,
+            task_recurrence: can.task_recurrence,
+            move_between_projects: can.move_between_projects,
+            task_time_of_day: can.task_time_of_day,
+            task_span: can.task_span,
+            task_assignment: can.task_assignment,
+            recurrence: RepeatTakes::from(&can.recurrence),
         }
     }
 }
@@ -1046,6 +1064,30 @@ mod tests {
     use super::*;
     use crate::version::ABI_VERSION;
 
+    /// The frontends hand a list's capabilities to the rules of the task form as they got
+    /// them, and the host by [`From`]. A new part must arrive the same way by both.
+    #[test]
+    fn what_a_list_keeps_is_the_same_by_both_ways() {
+        let little: TaskCapabilities = serde_json::from_value(serde_json::json!({
+            "subtasks": false, "sections": true, "task_recurrence": false,
+            "move_between_projects": false, "task_time_of_day": false, "task_span": true,
+            "task_assignment": "single",
+            "recurrence": {
+                "frequencies": ["daily", "weekly"], "interval_frequencies": ["daily"],
+                "weekly_byday": false, "monthly_day_of_month": false,
+                "count": false, "until": false,
+            },
+        }))
+        .unwrap();
+        for can in [TaskCapabilities::default(), little] {
+            let read: TaskListTakes =
+                serde_json::from_value(serde_json::to_value(&can).unwrap()).unwrap();
+            assert_eq!(read, TaskListTakes::from(&can));
+        }
+        let said_nothing = TaskListTakes::from(&TaskCapabilities::default());
+        assert_eq!(said_nothing, TaskListTakes::default());
+    }
+
     fn sample_manifest_json() -> String {
         format!(
             r#"{{
@@ -1599,9 +1641,9 @@ mod tests {
         assert_eq!(
             r.interval_frequencies,
             vec![
-                RecurrenceFreq::Daily,
-                RecurrenceFreq::Weekly,
-                RecurrenceFreq::Monthly,
+                RecurrenceFrequency::Daily,
+                RecurrenceFrequency::Weekly,
+                RecurrenceFrequency::Monthly,
             ],
         );
         // Every other axis stayed at the permissive default.

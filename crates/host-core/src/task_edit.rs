@@ -21,9 +21,8 @@ use crate::task_family::{
 use crate::task_status::{assign, subtask_of, Family, StatusesWritten};
 use crate::task_write::{create_task, update_task, TaskSave, TaskWriteHost};
 
-/// What an editor made of a task, as both shells hand it in.
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+/// What an editor made of a task.
+#[derive(Debug)]
 pub struct TaskEdit {
     /// The task as it was opened.
     pub task: Task,
@@ -31,19 +30,13 @@ pub struct TaskEdit {
     pub edited: Task,
     /// Somebody chose its status. Otherwise it keeps the one it has by now, which a subtask
     /// may have changed under the open editor.
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
     pub status_chosen: bool,
     /// Its subtasks go without their times, as the person agreed to for a list that keeps
     /// whole days.
-    #[serde(skip)]
     pub without_times: bool,
     /// Its days were not chosen for this turn and those after it: it was only put elsewhere.
-    #[serde(skip)]
     pub days_only_moved: bool,
     /// The titles of the subtasks to create under it.
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<Vec<String>>", optional))]
     pub subtasks: Vec<String>,
     /// The day it is where it was saved.
     pub today: NaiveDate,
@@ -64,14 +57,11 @@ impl TaskEdit {
     }
 }
 
-/// A new task of an editor, as both shells hand it in.
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+/// A new task of an editor.
+#[derive(Debug)]
 pub struct TaskToCreate {
     pub list_id: String,
     pub task: NewTask,
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<Vec<String>>", optional))]
     pub subtasks: Vec<String>,
     pub today: NaiveDate,
 }
