@@ -19,8 +19,8 @@ use cal_core::operation::Asked;
 use cal_core::question::{Ahead, Choices, Halt, Question, Said, Step};
 use cal_core::written_anew::{Here, Target};
 use cal_core::{
-    device_zone, series_master_id, Event, EventGroup, EventZoneCalendar, EventZoneDevice, Landed,
-    SeriesLoss, WriteError, WriteRefusal, OVERRIDE_ID_MARKER,
+    device_zone, series_master_id, Event, EventGroup, EventRecurrence, EventZoneCalendar,
+    EventZoneDevice, Landed, SeriesLoss, WriteError, WriteRefusal, OVERRIDE_ID_MARKER,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -109,12 +109,34 @@ pub struct CopyLeft {
     pub at: CopyAt,
     /// Its write went out, and no answer came: it may stand.
     pub may_stand: bool,
-    /// Where it began before that write, if that moved all of it: it stands once it begins
-    /// elsewhere, and must not be moved once more.
+    /// When it took place before that write, if that moved all of it: once it takes place at
+    /// another time it stands, and must not be moved once more.
     #[serde(default)]
-    pub began: Option<DateTime<Utc>>,
+    pub took_place: Option<TakesPlace>,
     /// You know that so many of its changed occurrences go.
     pub loses: u32,
+}
+
+/// When all of a copy takes place. A move back over deleted dates, or onto another clock, can
+/// leave the start of a series as it is.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct TakesPlace {
+    pub start: DateTime<Utc>,
+    pub all_day: bool,
+    pub tzid: Option<String>,
+    pub recurrence: Option<EventRecurrence>,
+}
+
+impl From<&Event> for TakesPlace {
+    fn from(event: &Event) -> Self {
+        Self {
+            start: event.start,
+            all_day: event.all_day,
+            tzid: event.tzid.clone(),
+            recurrence: event.recurrence.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -369,7 +391,7 @@ impl EventMoves<'_> {
             let left = CopyLeft {
                 at,
                 may_stand: false,
-                began: None,
+                took_place: None,
                 loses: 0,
             };
             let other = match self.read_copy(left, calendar)? {
@@ -556,9 +578,10 @@ impl EventMoves<'_> {
         let name = copy.calendar.inner.name.clone();
         let mut left = copy.left.clone();
         // It moved ahead with the write whose answer was lost.
+        let took_place = left.took_place.as_ref();
         let went_ahead = left.may_stand
             && (matches!(gets.write, Write::Stays(Stays::NoOccurrence))
-                || left.began.is_some_and(|it| it != copy.event.start));
+                || took_place.is_some_and(|it| *it != TakesPlace::from(&copy.event)));
         if went_ahead {
             pass.written += 1;
             if carry.is_from_there() {
@@ -584,11 +607,10 @@ impl EventMoves<'_> {
             write => write,
         };
         // One occurrence gets its time, not a move: once more changes nothing there.
-        let began = match &write {
-            Write::Over { before, event }
-                if before.id == copy.event.id && before.start != event.start =>
-            {
-                Some(before.start)
+        let took_place = match &write {
+            Write::Over { before, event } if before.id == copy.event.id => {
+                let before = TakesPlace::from(&**before);
+                (before != TakesPlace::from(&**event)).then_some(before)
             }
             _ => None,
         };
@@ -606,7 +628,7 @@ impl EventMoves<'_> {
             Became::Failed { reason, may_stand } => {
                 left.may_stand |= may_stand;
                 // One that surely did not arrive says nothing of the one before it.
-                left.began = began.filter(|_| may_stand).or(left.began);
+                left.took_place = took_place.filter(|_| may_stand).or(left.took_place);
                 pass.failed(left, &name, reason);
             }
             Became::Doubt(doubt) => pass.tell(doubt.words(&name)),
