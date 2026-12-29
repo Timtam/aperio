@@ -675,7 +675,7 @@ export function CalendarDayList({
   // lands (300 ms + the fetch) the PREVIOUS window's rows stayed in state and
   // were bucketed under the NEW window's days — an occurrence the old window
   // did not expand was missing, and a row touched meanwhile announced a stale
-  // count (the desktop useEvents fix, mirrored). Re-seed synchronously
+  // count (the desktop's useCalendarView, mirrored). Re-seed synchronously
   // instead, before the frame is drawn (a layout effect commits before
   // paint): a window loaded before paints its last content; one a wider
   // loaded window holds (the week of a day, the month of a week) paints that

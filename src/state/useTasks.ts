@@ -10,14 +10,11 @@ import { useDialogState } from './dialogStateContext';
 /**
  * Pull tasks from every selected task list and return the aggregated list.
  *
- * Mirrors the shape of `useEvents` — same fan-out strategy, same
- * per-container retention policy. Sorting key: tasks with a concrete
- * scheduled date come first (ordered by date), tasks with only a
- * deadline next, undated tasks last.
+ * Sorting key: tasks with a concrete scheduled date come first (ordered by
+ * date), tasks with only a deadline next, undated tasks last.
  *
- * Stale-while-revalidate cache: see `useEvents` for the full rationale.
- * The aggregate entry is KEPT across `dataVersion` bumps and served
- * stale while the refetch runs (the contract useEvents documents — an
+ * Stale-while-revalidate cache: the aggregate entry is KEPT across
+ * `dataVersion` bumps and served stale while the refetch runs (an
  * earlier version wiped the whole cache on every bump, which turned each
  * of the many app-start bumps into a cold refetch and let a shrunken
  * batch replace a fuller one). A per-list layer additionally retains
@@ -67,7 +64,7 @@ export function useTasks() {
   );
 
   // Key-tagged state, derived from the cache during render when the key
-  // changed — same reason as useEvents: the effect re-seeds AFTER the
+  // changed — same reason as useCalendarView: the effect re-seeds AFTER the
   // render, so the render in between would otherwise show the previous
   // selection's tasks (and their day counts) under the new one.
   const [state, setState] = useState<{
@@ -83,7 +80,7 @@ export function useTasks() {
     if (dataVersion > latestVersion) latestVersion = dataVersion;
 
     const cached = cacheGet(idsKey);
-    // `prev` back when nothing changed keeps React's bail-out (see useEvents).
+    // `prev` back when nothing changed keeps React's bail-out.
     if (cached) {
       setState((prev) =>
         prev.key === idsKey && prev.tasks === cached && !prev.loading
@@ -126,8 +123,7 @@ export function useTasks() {
           },
           (err) => {
             // A transient per-list failure keeps the list's last known
-            // batch instead of shrinking the aggregate (same policy as
-            // useEvents' per-calendar retention).
+            // batch instead of shrinking the aggregate.
             console.warn('get_tasks failed for list', id, err);
             return perListCache.get(id) ?? ([] as Task[]);
           },

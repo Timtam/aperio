@@ -210,7 +210,13 @@ fn a_repeating_appointment_is_left_alone() {
 /// The host's case is noise, the query is not: the meeting's id and password stand there.
 #[test]
 fn a_link_is_the_same_in_another_spelling_of_its_host() {
-    let with = |url: &str| pairs(&[row(MEETING, Some(url)), row(AT_WORK, Some(LINK))], &[], &[]);
+    let with = |url: &str| {
+        pairs(
+            &[row(MEETING, Some(url)), row(AT_WORK, Some(LINK))],
+            &[],
+            &[],
+        )
+    };
     assert_eq!(
         with("https://Example.Webex.com/example/j.php?MTID=m1234abcd"),
         of("m1", "e1")

@@ -15,6 +15,7 @@ import { weekdayName } from './intlNames';
 import { joinNames } from './listWords';
 import {
   lastOccurrenceDayKey,
+  localTimeZone,
   seriesDayKey,
   seriesZoneOf,
   type RecurringEventLike,

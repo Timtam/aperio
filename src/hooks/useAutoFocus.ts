@@ -8,7 +8,7 @@ import { useEffect, useRef, type RefObject } from 'react';
  * dependency — YearView, the Modal body, etc.
  *
  * With a `ready` boolean: defers the focus until `ready` first turns
- * `true`. The grids that depend on `useEvents` / `useTasks` pass
+ * `true`. The grids that depend on `useCalendarView` / `useTasks` pass
  * `!loading` so the focus only lands after the data has arrived. That
  * matters because the cell's `aria-label` carries the event count
  * ("Wednesday, 14 May, 4 events"); focusing before the fetch resolves

@@ -3567,7 +3567,6 @@
       "entryAfterDayChange": "{{day}}, {{entry}}",
       "tasksHeading": "Aufgaben",
       "empty": "Nichts an diesem Tag.",
-      "eventLabel": "Termin: {{title}}, {{start}} bis {{end}}, Kalender: {{calendar}}",
       "taskLabel": "Aufgabe: {{title}}, {{time}}, {{state}}{{priority}}{{progress}}{{assignee}}",
       "gridLabel": "Einträge des Tages",
       "outsideBefore": "Vor {{time}}",

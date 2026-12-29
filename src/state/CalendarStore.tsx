@@ -58,7 +58,7 @@ function withResolvedColors<
  *
  * One context holds the **set of containers** (calendars, task lists) and
  * which of them the user currently has visible. Individual data hooks
- * (`useEvents`, `useTasks`) live next door and consume the selection
+ * (`useCalendarView`, `useTasks`) live next door and consume the selection
  * from here.
  *
  * The selection is persisted to `localStorage` so it survives reloads; it

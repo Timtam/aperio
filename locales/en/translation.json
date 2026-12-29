@@ -3566,7 +3566,6 @@
       "dayWithWeek": "{{day}}, {{week}}",
       "entryAfterDayChange": "{{day}}, {{entry}}",
       "empty": "Nothing on this day.",
-      "eventLabel": "Event: {{title}}, {{start}} to {{end}}, calendar: {{calendar}}",
       "taskLabel": "Task: {{title}}, {{time}}, {{state}}{{priority}}{{progress}}{{assignee}}",
       "tasksHeading": "Tasks",
       "gridLabel": "Day's items",

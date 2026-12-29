@@ -228,11 +228,15 @@ Siehe DESIGN §4.2.
   Entwurf, Stufen und offene Fragen in `DESIGN-core-frontends.md`.
   - [x] Stufe 0: Fehler, die die Vermessung gefunden hat.
   - [~] Stufe 1, Fundament:
-    - [x] 1-1: ein Aufruf für alle Regeln, die eine Oberfläche ohne Warten
-      fragt.
-    - [ ] 1-2 bis 1-7: Host-Kiste mit benanntem Aufruf, Desktop darauf,
-      Ereignisse, Meldungen, Frage und Antwort, eigene Version des Kerns.
-  - [ ] Stufe 2: Lesen.
+    - [x] 1-1 bis 1-6: ein Aufruf für alle Regeln, Host-Kiste mit benanntem
+      Aufruf, Ereignisse, Desktop darauf, Meldungen, Frage und Antwort.
+    - [ ] 1-7: eigene Version des Kerns.
+  - [~] Stufe 2, Lesen:
+    - [x] 2-1: ein Ausrollen für Ansichten, Widget und Erinnerungen.
+    - [x] 2-2: ein Kalenderfenster für alle Ansichten, die Jahresansicht und
+      die Zahl am App-Symbol.
+    - [ ] Widget, Gruppendialog, Erinnerungen und ihre Uhr, Einstellungen,
+      Kontaktliste, Seitenleiste, Stundenraster.
   - [ ] Stufe 3: Schreiben.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.

@@ -19,7 +19,7 @@ Früher entschieden und weiter gültig: `cal-core` ist der Kern für alles, was 
 
 Vermessen am 2026-12-28 (sechs Kartierungen, jede gegengeprüft):
 
-- **Lesen:** das Ausrollen von Serien (`shared/recurrence.ts` mit rrule.js; seit 2-1 `cal_core::expansion`), das Kalenderfenster mit Gruppen und Dubletten, Farben, Sichtbarkeit und Auswahl, die Zeitpläne für Abgleich und Erinnerungen am Desktop (`src-tauri`), die Seitenleiste, die Stundenraster-Rechnung.
+- **Lesen:** das Ausrollen von Serien (`shared/recurrence.ts` mit rrule.js; seit 2-1 `cal_core::expansion`), das Kalenderfenster mit Gruppen und Dubletten (seit 2-2 `cal_core::calendar_window`), Farben, Sichtbarkeit und Auswahl, die Zeitpläne für Abgleich und Erinnerungen am Desktop (`src-tauri`), die Seitenleiste, die Stundenraster-Rechnung.
 - **Schreiben:** die Abläufe von Speichern, Teilen einer Serie, Verschieben, Kopieren, Löschen, Gruppen-Übertrag, Import und Tagesstart, samt ihren Rückfragen und Fehlersätzen. Desktop und Handy haben sie je einmal gebaut.
 - **Formulare:** Aufgabe, Termin, Kontakt, Konto.
 - **Der Host des Handys** steckte in `cal-ffi`, der des Desktops in `src-tauri/src/commands`. Beide riefen `host-core`, jeder mit eigener Verdrahtung.
@@ -65,6 +65,15 @@ Ein Ablauf antwortet mit einem von dreien: fertig, abgelehnt, oder eine Frage (`
 Das Löschen eines Termins ist der erste solche Ablauf (`remove_event`, `host_core::event_removal`). Es fragt, wie viel einer Serie gehen soll, ob die Gäste davon hören, ob das Online-Meeting mitgeht, und wo sonst nichts gefragt wurde, ob du sicher bist. Danach sagt es, was geworden ist, und nennt die Mail, die den Gästen angeboten wird.
 
 Manche Frage entsteht erst aus der Ablehnung eines Schreibens; dann muss die Antwort auch tragen, was schon gespeichert ist. Das kommt mit dem Speichern in Stufe 3.
+
+### 3.6 Das Kalenderfenster (Stufe 2-2)
+
+Eine Ansicht fragt einmal für alle ihre Kalender: `calendar_window(calendar_ids, start, end, device)`. Die Antwort nennt die gelesenen Termine, die daraus ausgerollten Vorkommen mit den Tagen, die sie belegen, die Gruppen und je Tag die fertigen Zeilen: was gezeigt wird, wofür eine Zeile steht, der wievielte Tag eines längeren Termins es ist und von welcher bis zu welcher Minute er an diesem Tag geht. In TypeScript macht `calendarView` (`shared/calendarWindow.ts`) daraus Zeilen; der Desktop liest sie über `useCalendarView`.
+
+- Gefaltet und um doppelte Meetings bereinigt wird je Tag: Ein Meeting fehlt nur an dem Tag, an dem sein Termin steht.
+- Minuten sind die der Uhr, nicht die seit Mitternacht vergangenen: Am Tag der Zeitumstellung steht ein Termin im Raster bei seiner Stunde.
+- Ein Kalender, der sich nicht lesen lässt, hält die anderen nicht auf. Läuft sein Konto gerade nicht, zeigt er, was er zuletzt hatte.
+- Ein Meeting und sein Termin werden beim Lesen gruppiert, einmal für alle Oberflächen (`host_core::meeting_groups`).
 
 ## 4. Stufen
 

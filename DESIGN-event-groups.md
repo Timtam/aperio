@@ -569,6 +569,12 @@ liefern jetzt **alles**, und gefiltert wird dort, wo die Gruppen bekannt sind �
 (`shared/widgetSnapshot.ts`) je Tag vor dem Falten. Das Paaren braucht beide
 Zeilen, und die gab es vorher nach dem Filter nicht mehr.
 
+Seit dem 29.12.2026 macht das der Kern: `calendar_window` liest alle Kalender
+einer Ansicht, gruppiert Meetings mit ihrem Termin
+(`host_core::meeting_groups`) und liefert je Tag gefaltete Zeilen
+(`cal_core::calendar_window`). `useEventGroups` gibt es nicht mehr; nur der
+Widget-Schnappschuss faltet noch selbst.
+
 **Schreibrechte klären sich von selbst.** Der Meeting-Kalender ist nur lesbar,
 und das ist überall richtig behandelt: Gruppieren geht auf nur lesbaren Zeilen
 (die Gruppe ist Aperios Aussage, kein Schreibvorgang), und das Mitziehen nennt

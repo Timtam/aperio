@@ -505,7 +505,7 @@ export interface DialogStateValue {
   close: () => void;
   /**
    * Counter that bumps whenever data on the wire might have changed.
-   * Consumers like `useEvents` / `useTasks` watch it as a dependency
+   * Consumers like `useCalendarView` / `useTasks` watch it as a dependency
    * so they refetch after any mutation — including ones that happen
    * outside a globally-tracked dialog (e.g. the DeleteEventScope or
    * Confirm dialogs that live inside a view's local state).
@@ -1048,7 +1048,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
     setStack((s) => s.slice(0, -1));
     // Closing a dialog is the canonical "data may have changed" hint
     // — the user just confirmed an edit / create / delete. Bump
-    // unconditionally so useEvents / useTasks refetch on the next
+    // unconditionally so useCalendarView / useTasks refetch on the next
     // tick. Doing it here keeps every existing call site working
     // without remembering to call invalidateData() itself.
     setDataVersion((v) => v + 1);
@@ -1058,7 +1058,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
     // ancestor and silently landed on <body>. RAF guarantees the
     // DOM has been mutated; we additionally double-check on the
     // next frame and re-focus if the element is no longer the
-    // active one (e.g. because useEvents re-rendered after a
+    // active one (e.g. because useCalendarView re-rendered after a
     // mutation between the two frames).
     const region = target ? triggerRegionsRef.current.get(target) : undefined;
     const restore = () => {

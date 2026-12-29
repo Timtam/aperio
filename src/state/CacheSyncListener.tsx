@@ -16,7 +16,7 @@ import { useDialogState } from './dialogStateContext';
  * (app start warms many containers at once) and then, per scope:
  *
  *   - item scopes (`events` / `tasks` / `contacts`) → bump `dataVersion`
- *     so the SWR hooks (`useEvents` / `useTasks` / `useContacts`) refetch
+ *     so the SWR hooks (`useCalendarView` / `useTasks` / `useContacts`) refetch
  *     and pick up the now-fresh cache;
  *   - listing scopes (`calendars` / `task_lists` / `contact_lists`) →
  *     re-run the matching CalendarStore refresh so the sidebar updates;

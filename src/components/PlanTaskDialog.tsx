@@ -32,7 +32,7 @@ import { Modal } from './Modal';
  *     to `Open` if it was anything else.
  *
  * Save dispatches `update_task` against the backend; the dialog
- * doesn't reach into useTasks/useEvents directly — `invalidateData()`
+ * doesn't reach into useTasks/useCalendarView — `invalidateData()`
  * bumps the global counter and both hooks refetch.
  *
  * Auto-focus lands on the first quick-preset (Today) — the most
