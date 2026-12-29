@@ -92,8 +92,9 @@ mod tests {
         assert!(at_once(&mut watch, false).await);
         assert!(!at_once(&mut watch, true).await);
         front.set(true);
-        assert!(front.is() && watch.is());
+        assert!(front.is() && !watch.is(), "nobody waited for it to come");
         assert!(at_once(&mut watch, true).await);
+        assert!(watch.is());
         assert!(!at_once(&mut watch, false).await);
         // Whoever said it is gone, and it stays as it is.
         drop(front);
