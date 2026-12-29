@@ -22,7 +22,7 @@ import { useDialogState } from './dialogStateContext';
  *   - Hear the host's `contacts_synced` so the panel footer reflects the latest sync time without polling.
  *   - When a sync completes, bump the global `dataVersion` so
  *     `useContacts` (and any other contact-aware hook) drops its
- *     SWR cache and refetches via `get_contacts` — that's how
+ *     SWR cache and asks `contact_books` again — that's how
  *     the freshly-warmed adapter cache reaches the UI.
  *   - Expose `triggerSync(includeReadOnly?)` so the "Refresh"
  *     button can drive a manual pass.

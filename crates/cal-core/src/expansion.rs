@@ -48,6 +48,9 @@ pub const MOST_OCCURRENCES: usize = 10_000;
 /// walked from its start, however long ago that is.
 const MOST_STEPS: usize = 500_000;
 
+/// Two hundred years: an end further away names no day anybody plans for.
+const FAR_AWAY_DAYS: i64 = 73_000;
+
 /// What a series repeats by.
 #[derive(Debug, Clone, Copy)]
 pub struct Series<'a> {
@@ -175,6 +178,7 @@ fn read_rule(rrule: &str) -> Option<(RRule<rrule::Unvalidated>, bool)> {
         Freq::Monthly => Frequency::Monthly,
         Freq::Yearly => Frequency::Yearly,
     };
+    let counts_days = matches!(freq, Frequency::Monthly | Frequency::Yearly);
     let mut rule = RRule::new(freq);
     let mut has_until = false;
     for part in &parts {
@@ -188,9 +192,11 @@ fn read_rule(rrule: &str) -> Option<(RRule<rrule::Unvalidated>, bool)> {
             "INTERVAL" => rule.interval(parse_interval(Some(value))?.try_into().ok()?),
             "COUNT" => rule.count(value.parse().ok()?),
             "WKST" => rule.week_start(chrono_day(parse_weekday_token(value)?.1)),
+            // A week has each of its days once, so "the first Monday" is Monday there.
             "BYDAY" => rule.by_weekday(list(value, |day| {
                 let (nth, day) = parse_weekday_token(day)?;
-                Some(NWeekday::new(nth.map(i16::from), chrono_day(day)))
+                let nth = nth.filter(|_| counts_days).map(i16::from);
+                Some(NWeekday::new(nth, chrono_day(day)))
             })?),
             "BYMONTH" => rule.by_month(&list(value, |month| {
                 Month::try_from(month.parse::<u8>().ok()?).ok()
@@ -288,8 +294,8 @@ pub fn nth_occurrence(series: &Series<'_>, device: Zone, nth: usize) -> Option<D
 /// An end is a bound and no occurrence, and three providers write it in three
 /// ways, so its digits can name a day the series does not take place on
 /// (decision 85a). `None` where the rule names no `UNTIL`, where it counts
-/// instead, where it repeats by the hour or faster, and where nothing comes
-/// before the end.
+/// instead, where it repeats by the hour or faster, where nothing comes before the
+/// end, and where that is so far away that it means none: some write the year 9999.
 pub fn last_occurrence_day(series: &Series<'_>, device: Zone) -> Option<NaiveDate> {
     let (_, parts) = parse_parts(series.rrule).ok()?;
     let part = |key| crate::rrule_parts::part(&parts, key);
@@ -300,7 +306,12 @@ pub fn last_occurrence_day(series: &Series<'_>, device: Zone) -> Option<NaiveDat
     if part("UNTIL").is_none() || part("COUNT").is_some() || by_the_hour {
         return None;
     }
-    Walk::of(series, device)?.last().map(|it| it.wall.date())
+    let walk = Walk::of(series, device)?;
+    let is_far = |end: DateTime<Utc>| end - series.start > Duration::days(FAR_AWAY_DAYS);
+    if walk.end.is_some_and(is_far) {
+        return None;
+    }
+    walk.last().map(|it| it.wall.date())
 }
 
 /// The occurrence of `series` that `slot` names, where it takes place: not

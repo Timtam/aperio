@@ -3004,7 +3004,7 @@ END:VCALENDAR\r
     fn zoned_recurring_master_carries_its_dtstart_timezone() {
         // The reporter's "oagdu" shape: a monthly 2nd-Sunday 19:00 Eastern series.
         // The DTSTART tzid must ride onto the event (`Event::tzid`) so the
-        // frontend expands in local wall-clock time instead of flattening to
+        // core expands it in local wall-clock time instead of flattening to
         // UTC and drifting an hour (and a day) once the series crosses the
         // EST->EDT boundary.
         let body = "BEGIN:VCALENDAR\r

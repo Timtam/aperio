@@ -102,8 +102,8 @@ export const readImportContent = (fileName: string, contentBase64: string) =>
  *  HERE, at the single loading boundary, so every consumer (sidebar, pickers,
  *  chip labels) inherits it without knowing the rule. The same function the
  *  mobile wrapper calls. */
-export const listCalendars = async () =>
-  (await hostCall('list_calendars', { lang: i18n.language })).map((cal) =>
+export const listCalendars = async (lang = i18n.language) =>
+  (await hostCall('list_calendars', { lang })).map((cal) =>
     localizeBirthdayCalendarName(cal, (key, vars) => i18n.t(key, vars)),
   );
 
@@ -1108,8 +1108,8 @@ export const showContextMenu = (
 
 // ── Contacts (DESIGN.md §10) ────────────────────────────────────────────
 
-export const listContactLists = () =>
-  hostCall('list_contact_lists', { lang: i18n.language });
+export const listContactLists = (lang = i18n.language) =>
+  hostCall('list_contact_lists', { lang });
 
 export const createContactList = (request: HostCalls['create_contact_list']['arguments']) =>
   hostCall('create_contact_list', request);

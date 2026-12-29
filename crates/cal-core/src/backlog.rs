@@ -43,8 +43,8 @@ pub struct BacklogSection {
     pub heading: Message,
     /// As it is heard: "This week, Week 45, 3 tasks".
     pub spoken: Message,
-    /// The ids of its tasks, in their order.
-    pub tasks: Vec<String>,
+    /// Which of the tasks handed over, in the order of the section.
+    pub tasks: Vec<usize>,
 }
 
 /// The backlog's three sections on the day `today`, the empty ones too. They name their
@@ -68,33 +68,36 @@ pub fn backlog(
     };
     let rank = |task: &BacklogTask| priority_rank(task.priority, scale);
     let ended = [TaskStatus::Completed, TaskStatus::Cancelled];
-    let open = tasks.iter().filter(|task| !ended.contains(&task.status));
+    let open = tasks
+        .iter()
+        .enumerate()
+        .filter(|(_, task)| !ended.contains(&task.status));
 
     let due = open
         .clone()
-        .filter_map(|task| Some((task.deadline_date?, task)));
+        .filter_map(|(at, task)| Some((task.deadline_date?, at, task)));
     let mut due: Vec<_> = due.collect();
-    due.sort_by_key(|(day, task)| (*day, rank(task), task.created_at));
-    let undated = open.filter(|task| {
+    due.sort_by_key(|(day, _, task)| (*day, rank(task), task.created_at));
+    let undated = open.filter(|(_, task)| {
         task.deadline_date.is_none()
             && task.scheduled_date.is_none()
             && !is_task_deferred(task.resurface_date, today)
             && !goes_with_parent(task)
     });
     let mut undated: Vec<_> = undated.collect();
-    undated.sort_by_key(|task| rank(task));
+    undated.sort_by_key(|(_, task)| rank(task));
 
     let this_week = calendar_week(today, week_starts_on);
     let next_week = calendar_week(this_week.last_day + Days::new(1), week_starts_on);
-    let after = |week: &CalendarWeek| due.partition_point(|(day, _)| *day <= week.last_day);
+    let after = |week: &CalendarWeek| due.partition_point(|(day, ..)| *day <= week.last_day);
     let (next, later) = (after(&this_week), after(&next_week));
-    let ids = |due: &[(NaiveDate, &BacklogTask)]| -> Vec<String> {
-        due.iter().map(|(_, task)| task.id.clone()).collect()
+    let places = |due: &[(NaiveDate, usize, &BacklogTask)]| -> Vec<usize> {
+        due.iter().map(|(_, at, _)| *at).collect()
     };
-    let mut rest = ids(&due[later..]);
-    rest.extend(undated.iter().map(|task| task.id.clone()));
+    let mut rest = places(&due[later..]);
+    rest.extend(undated.iter().map(|(at, _)| at));
 
-    let section = |week, name, calendar_week: Option<&CalendarWeek>, tasks: Vec<String>| {
+    let section = |week, name, calendar_week: Option<&CalendarWeek>, tasks: Vec<usize>| {
         let named = |sentence| {
             let count = u32::try_from(tasks.len()).unwrap_or(u32::MAX);
             let sentence = key(sentence).with("name", key(name));
@@ -122,13 +125,13 @@ pub fn backlog(
             BacklogWeek::ThisWeek,
             "views.backlog.thisWeekName",
             Some(&this_week),
-            ids(&due[..next]),
+            places(&due[..next]),
         ),
         section(
             BacklogWeek::NextWeek,
             "views.backlog.nextWeekName",
             Some(&next_week),
-            ids(&due[next..later]),
+            places(&due[next..later]),
         ),
         section(BacklogWeek::Rest, "views.backlog.restName", None, rest),
     ]
@@ -164,6 +167,10 @@ mod tests {
         }
     }
 
+    fn named(tasks: &[BacklogTask], places: &[usize]) -> Vec<String> {
+        places.iter().map(|at| tasks[*at].id.clone()).collect()
+    }
+
     /// What this week, next week and the rest hold on `today`.
     fn held(tasks: &[BacklogTask], today: &str, week_starts_on: u32) -> [Vec<String>; 3] {
         let sections = backlog(
@@ -173,8 +180,8 @@ mod tests {
             PriorityScale::Three,
             true,
         );
-        let held: Vec<_> = sections.into_iter().map(|section| section.tasks).collect();
-        held.try_into().unwrap()
+        let held = sections.iter().map(|section| named(tasks, &section.tasks));
+        held.collect::<Vec<_>>().try_into().unwrap()
     }
 
     /// Weeks as the calendar has them, not seven days from now.
@@ -229,7 +236,16 @@ mod tests {
         // Two levels tell no low from a medium: they keep their order.
         let (today, scale) = (day("2026-08-12"), PriorityScale::Two);
         let sections = backlog(&tasks, today, 1, scale, true);
-        assert_eq!(sections[2].tasks[4..], ["first", "someday", "soon"]);
+        let rest = named(&tasks, &sections[2].tasks);
+        assert_eq!(rest[4..], ["first", "someday", "soon"]);
+    }
+
+    /// Two accounts may give the same id to a task each.
+    #[test]
+    fn two_tasks_of_one_id_are_two() {
+        let tasks = [task("42"), due("42", "2026-08-13")];
+        let sections = backlog(&tasks, day("2026-08-12"), 1, PriorityScale::Three, true);
+        assert_eq!([&sections[0].tasks, &sections[2].tasks], [&[1], &[0]]);
     }
 
     #[test]

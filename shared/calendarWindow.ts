@@ -3,7 +3,6 @@
 // rule about them applied. The host answers with positions; here a row gets
 // the event it shows, an occurrence of a series as a row of its own.
 
-import type { CollapsedRow } from './collapseEventGroups';
 import { MINUTES_PER_DAY } from './dayGridLayout';
 import { eventInstanceKey } from './eventKey';
 import type { EventGroup } from './eventGroups';
@@ -11,6 +10,7 @@ import type { CalendarEvent } from './generated/CalendarEvent';
 import type { CalendarWindow } from './generated/CalendarWindow';
 import type { DayOfEvent } from './generated/DayOfEvent';
 import type { EventDays } from './generated/EventDays';
+import type { CollapsedRow } from './groupedRow';
 import { occurrenceRow } from './recurrence';
 
 export type { CalendarWindow, EventDays };

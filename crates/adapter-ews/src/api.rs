@@ -1970,7 +1970,7 @@ async fn locate_occurrence(
 /// Delete / cancel ONE occurrence of a recurring series addressed by its MASTER
 /// id (`M:…`) + the occurrence's UTC instant `target`.
 ///
-/// The read path only ever surfaces the master (the frontend expands the series
+/// The read path only ever surfaces the master (the core expands the series
 /// client-side), so "delete/cancel only this occurrence" hands us the master id.
 /// `DeleteItem` on a master deletes the WHOLE series — so instead we address the
 /// single occurrence by EWS `OccurrenceItemId(master, InstanceIndex)`.

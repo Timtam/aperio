@@ -107,7 +107,7 @@ export * from './meetingEvents';
 export * from './seriesSplit';
 export * from './titleSuggestions';
 export * from './eventGroups';
-export * from './collapseEventGroups';
+export * from './groupedRow';
 export * from './calendarWindow';
 export * from './groupCarry';
 export * from './groupCarryRun';

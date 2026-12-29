@@ -1452,7 +1452,7 @@ Besprechung sagte sie dem Gast ab. Jetzt:
   Titel einer Frei/Belegt-Freigabe hält es nicht auf). Die Farbe geht nur bei
   einer Änderung und unter der Id der Zeile selbst: Farben werden nach
   genauer Id gefunden, ein einzeln geändertes Vorkommen trägt seine eigene.
-  Die Erinnerungen des Kalenders stehen nur lesbar da (`reminderPhrase`),
+  Die Erinnerungen des Kalenders stehen nur lesbar da (`reminder_phrase`),
   weil eine Änderung dort nie gespeichert würde; was dort neu entsteht, ist
   Aperios eigenes und darf auch „nach Beginn“ und „vor dem Ende“ sein.
   Antworten, „Teilnehmer benachrichtigen“, der Weg der Einladungen, Löschen

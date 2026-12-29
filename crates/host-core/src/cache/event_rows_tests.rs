@@ -190,3 +190,59 @@ fn an_event_read_again_replaces_what_the_store_has_of_it() {
     assert_eq!(ids(&store), ["S:B|ck1"]);
     assert_eq!(keep(&[], current()), Some(false));
 }
+
+/// A series knows nothing of its occurrences that were deleted, or moved, as a row of
+/// their own. Where such a row lies outside of what is read, the old place of it must not
+/// show there: neither by its end, as last night's shift does, nor whole.
+#[test]
+fn what_a_series_has_elsewhere_leaves_its_place_empty() {
+    let at = |day, hour| Utc.with_ymd_and_hms(2026, 5, day, hour, 0, 0).unwrap();
+    let nights = Event {
+        start: at(20, 22),
+        end: at(21, 6),
+        ..daily("nights")
+    };
+    let apart = |day, start, end, cancelled| {
+        let marker = cal_core::OVERRIDE_ID_MARKER;
+        let slot = at(day, 22).to_rfc3339();
+        Event {
+            id: format!("nights{marker}{slot}"),
+            start,
+            end,
+            cancelled,
+            ..event("nights", 8, 9)
+        }
+    };
+    let rows = [
+        nights,
+        // Off since the 25th, whose end no other day shows.
+        apart(25, at(25, 22), at(25, 22), true),
+        // Off last night, as Google says it: without a time of its own.
+        apart(29, at(29, 22), at(29, 22), true),
+        // Tonight's was moved to the next month.
+        apart(
+            30,
+            at(30, 22) + TimeDelta::days(9),
+            at(31, 6) + TimeDelta::days(9),
+            false,
+        ),
+    ];
+    let store = with(&rows);
+    let shown = store.shown_events(ACC, CAL, day()).unwrap();
+    let empty: Vec<_> = shown[1..]
+        .iter()
+        .map(|row| (row.id.as_str(), row.start, row.end, row.cancelled))
+        .collect();
+    let left = |row: &Event, day| (at(day, 22), row.id.clone());
+    let expected = [left(&rows[2], 29), left(&rows[3], 30)];
+    assert_eq!(shown[0].id, "nights");
+    assert_eq!(empty.len(), 2);
+    for ((id, start, end, cancelled), (slot, expected)) in empty.into_iter().zip(&expected) {
+        assert_eq!((id, start, end), (expected.as_str(), *slot, *slot));
+        assert!(cancelled);
+    }
+
+    // One that is read itself is not there twice.
+    let whole = DateRange::new(at(20, 0), at(31, 0) + TimeDelta::days(30));
+    assert_eq!(store.shown_events(ACC, CAL, whole).unwrap().len(), 4);
+}

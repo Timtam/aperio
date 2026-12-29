@@ -116,7 +116,6 @@ export function CacheSyncListener(): null {
         scopes.has('contact_lists');
       if (scopes.has('calendars')) void h.refreshCalendars();
       if (scopes.has('task_lists')) void h.refreshTaskLists();
-      if (scopes.has('contact_lists')) void h.refreshContactLists();
       const lists = [...sectionLists];
       sectionLists.clear();
       for (const listId of lists) {
@@ -137,7 +136,11 @@ export function CacheSyncListener(): null {
         scopes.has('tasks') ||
         scopes.has('contacts')
       ) {
-        h.invalidateData();
+        // The contacts ask for every book but those not ticked, so a new one has
+        // to be known first: a directory nobody ticked would be read in full.
+        const listed = scopes.has('contact_lists') ? h.refreshContactLists() : null;
+        if (listed) void listed.catch(() => {}).then(h.invalidateData);
+        else h.invalidateData();
       }
     };
 

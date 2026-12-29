@@ -217,7 +217,7 @@ fn validate_by_weekday(
 ) -> Result<(), ValidationError> {
     let range = match rrule.freq {
         Frequency::Yearly | Frequency::Daily => (-366 / 7)..=(366 / 7 + 1), // TODO is the daily range correct?
-        Frequency::Monthly => (-31 / 7)..=(31 / 7 + 1),
+        Frequency::Monthly => (-31 / 7 - 1)..=(31 / 7 + 1),
         Frequency::Weekly => (-53 / 7)..=(53 / 7 + 1),
         Frequency::Hourly => (-24 / 7)..=(24 / 7 + 1),
         Frequency::Minutely | Frequency::Secondly => (-60 / 7)..=(60 / 7 + 1),

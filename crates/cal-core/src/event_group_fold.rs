@@ -21,22 +21,19 @@
 //!
 //! Every view already buckets by day before it renders, so this costs nothing.
 
-use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 
 use crate::group_suggestion::is_meeting_calendar;
 use crate::EventGroup;
 
 /// The minimum a row has to carry to be foldable.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoldableEvent {
     pub calendar_id: String,
     /// The id membership is keyed by — the series master, resolved by the
     /// caller, because only a rendered row knows which series it belongs to.
     pub series_id: String,
-    #[serde(default)]
     pub start: Option<String>,
-    #[serde(default)]
     pub all_day: bool,
     /// Whether the user can ACT on this row — see `actionable`.
     ///
@@ -46,20 +43,17 @@ pub struct FoldableEvent {
     /// an option rather than a plain bool so a caller that knows more — which
     /// calendars are read-only, say — can still say so without the rule having
     /// to guess.
-    #[serde(default)]
     pub actionable: Option<bool>,
 }
 
 /// One rendered row after folding.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CollapsedRow {
     /// The row to draw, as a POSITION in the input. For a group, the member
     /// that was chosen to stand for it — which is not always the row whose
     /// slot this is.
     pub event: usize,
     /// The id of the group this row stands for, when it stands for one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group_id: Option<String>,
     /// How many OTHER events the group holds — from the group itself, not from
     /// what happened to be on screen. A copy in a calendar the user has
@@ -75,15 +69,6 @@ pub struct CollapsedRow {
     /// the problem the user needs to see, so the row says so and the divergent
     /// members are NOT folded away.
     pub diverged: bool,
-}
-
-/// Everything [`collapse_event_groups`] needs, in one JSON value.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct FoldInput {
-    pub events: Vec<FoldableEvent>,
-    #[serde(default)]
-    pub groups: Vec<EventGroup>,
 }
 
 /// The moment, as an INSTANT rather than as the string it arrived in.
@@ -134,8 +119,8 @@ fn actionable(event: &FoldableEvent) -> bool {
 
 /// Fold each group's members into a single row, keeping the input order.
 ///
-/// The representative is chosen over the whole window before anything is
-/// emitted — the first ACTIONABLE member, else the first at all — because the
+/// The representative is chosen over the whole day before anything is
+/// emitted — for each time the appointment has there, the first ACTIONABLE member, else the first at all — because the
 /// row that stands for the group has to be picked from all of its members and
 /// not from the one that happened to come first.
 ///
@@ -157,8 +142,7 @@ pub fn collapse_event_groups(events: &[FoldableEvent], groups: &[EventGroup]) ->
             .collect();
     }
 
-    let mut by_member: std::collections::HashMap<(&str, &str), &EventGroup> =
-        std::collections::HashMap::new();
+    let mut by_member: HashMap<(&str, &str), &EventGroup> = HashMap::new();
     for group in groups {
         for member in &group.members {
             by_member.insert(
@@ -176,54 +160,61 @@ pub fn collapse_event_groups(events: &[FoldableEvent], groups: &[EventGroup]) ->
     // First pass: which groups are represented here, and do their members
     // agree about when the appointment is. Divergence has to be known BEFORE
     // the first member is folded, because it decides whether to fold at all.
-    let mut starts_by_group: std::collections::HashMap<&str, std::collections::HashSet<String>> =
-        std::collections::HashMap::new();
+    let mut starts: HashMap<&str, HashMap<(&str, &str), HashSet<String>>> = HashMap::new();
     for event in events {
         if let Some(group) = group_of(event) {
-            starts_by_group
-                .entry(group.id.as_str())
-                .or_default()
-                .insert(start_key(event));
+            let copy = (event.calendar_id.as_str(), event.series_id.as_str());
+            let copies = starts.entry(group.id.as_str()).or_default();
+            copies.entry(copy).or_default().insert(start_key(event));
         }
     }
+    // A night shift stands on one day twice, its end and its next beginning. Its
+    // copies agree where one of them has the starts of all: another may be over a
+    // little earlier, and is not there any more.
+    let agree = |copies: &HashMap<_, HashSet<String>>| {
+        let all: HashSet<_> = copies.values().flatten().collect();
+        copies.values().any(|own| own.len() == all.len())
+    };
+    let diverged: HashSet<&str> = starts
+        .iter()
+        .filter(|(_, copies)| !agree(copies))
+        .map(|(group, _)| *group)
+        .collect();
 
-    // Which member each group SHOWS.
-    let mut show_for: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    // Which member each group SHOWS, for each of its starts.
+    let mut show_for: HashMap<(&str, String), usize> = HashMap::new();
     for (i, event) in events.iter().enumerate() {
         let Some(group) = group_of(event) else {
             continue;
         };
-        match show_for.get(group.id.as_str()) {
+        let turn = (group.id.as_str(), start_key(event));
+        match show_for.get(&turn) {
             Some(&current) if actionable(&events[current]) || !actionable(event) => {}
             _ => {
-                show_for.insert(group.id.as_str(), i);
+                show_for.insert(turn, i);
             }
         }
     }
 
-    let mut represented: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    let mut represented = HashSet::new();
     let mut out = Vec::new();
     for (i, event) in events.iter().enumerate() {
         let Some(group) = group_of(event) else {
             out.push(alone(i, event));
             continue;
         };
-        let diverged = starts_by_group
-            .get(group.id.as_str())
-            .map_or(1, std::collections::HashSet::len)
-            > 1;
+        let diverged = diverged.contains(group.id.as_str());
+        let turn = (group.id.as_str(), start_key(event));
         // A group whose members have drifted apart is not folded: every copy
         // stays visible, each marked, because that disagreement is the thing to
         // act on.
-        if !diverged && represented.contains(group.id.as_str()) {
+        let shown_at = match diverged {
+            true => i,
+            false => show_for.get(&turn).copied().unwrap_or(i),
+        };
+        if !represented.insert(turn) && !diverged {
             continue;
         }
-        represented.insert(group.id.as_str());
-        let shown_at = if diverged {
-            i
-        } else {
-            show_for.get(group.id.as_str()).copied().unwrap_or(i)
-        };
         let shown = &events[shown_at];
         let mut calendar_ids = vec![shown.calendar_id.clone()];
         for member in &group.members {
@@ -414,6 +405,37 @@ mod tests {
         assert!(folded
             .iter()
             .all(|r| r.group_id.is_none() && r.other_members == 0 && !r.diverged));
+    }
+
+    /// Last night's end and tonight's beginning are two rows of one day. The copies
+    /// agree about both, also where one of them is over before the other.
+    #[test]
+    fn a_night_shift_in_two_calendars_is_one_row_for_each_night() {
+        let nights = ["2026-08-09T20:00:00Z", "2026-08-10T20:00:00Z"];
+        let both = |calendar, id| nights.map(|start| row(calendar, id, start));
+        let of = [group("g1", &[("work", "ev-a"), ("private", "ev-b")])];
+        let [last, tonight] = both("work", "ev-a");
+        let [last_copy, tonight_copy] = both("private", "ev-b");
+        let events = [last, last_copy, tonight, tonight_copy];
+        let folded = collapse_event_groups(&events, &of);
+        assert_eq!(folded.iter().map(|r| r.event).collect::<Vec<_>>(), [0, 2]);
+        assert!(folded.iter().all(|r| !r.diverged && r.other_members == 1));
+
+        let [_, tonight, ..] = &events[1..] else {
+            unreachable!()
+        };
+        let events = [events[1].clone(), tonight.clone(), events[3].clone()];
+        let folded = collapse_event_groups(&events, &of);
+        assert_eq!(folded.iter().map(|r| r.event).collect::<Vec<_>>(), [0, 1]);
+        assert!(folded.iter().all(|r| !r.diverged));
+
+        // One that was moved to another time is told.
+        let events = [
+            events[0].clone(),
+            row("work", "ev-a", "2026-08-10T08:00:00Z"),
+        ];
+        let folded = collapse_event_groups(&events, &of);
+        assert!(folded.len() == 2 && folded.iter().all(|r| r.diverged));
     }
 
     /// An all-day copy agrees on the DAY, so two spellings of the same day do

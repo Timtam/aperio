@@ -6,13 +6,28 @@ use std::sync::RwLock;
 
 use cal_core::message::{Message, Sentence, Texts};
 use chrono::Local;
+use host_core::db::{DbHandle, SharedConn};
+use host_core::user_prefs::UserPrefsRepo;
 use tauri::{AppHandle, State};
 
-/// The texts of the language the window is in; none before it has named one.
+/// The language the window was in last. What rings at the start of the app rings before
+/// the window is there. Of this device: another may be in another.
+const LAST_LANGUAGE: &str = "window.lastLanguage";
+
+/// The texts of the language the window is in; none before it has ever named one.
 #[derive(Default)]
 pub struct Words(RwLock<Option<Texts>>);
 
 impl Words {
+    /// In the language the window was in last.
+    pub fn as_last_time(db: &SharedConn) -> Self {
+        let speaker = Self::default();
+        if let Ok(Some(language)) = UserPrefsRepo::new(db).get(LAST_LANGUAGE) {
+            speaker.speak(&language);
+        }
+        speaker
+    }
+
     /// `message` in words. Before the window has named its language only what needs none
     /// can be said, a time of day for instance.
     pub fn say(&self, message: &Message) -> Option<String> {
@@ -37,8 +52,16 @@ impl Words {
 
 /// The language the window is in, as it starts and whenever another is chosen.
 #[tauri::command]
-pub fn set_language(app: AppHandle, words: State<'_, Words>, language: String) {
+pub fn set_language(
+    app: AppHandle,
+    words: State<'_, Words>,
+    db: State<'_, DbHandle>,
+    language: String,
+) {
     words.speak(&language);
+    if let Err(err) = UserPrefsRepo::new(&db.shared()).set(LAST_LANGUAGE, &language) {
+        tracing::warn!(%err, "the language of the window is not kept for the next start");
+    }
     if let Some(texts) = words.0.read().expect("words poisoned").as_ref() {
         crate::tray::label(&app, texts.text("tray.show"), texts.text("tray.quit"));
     }

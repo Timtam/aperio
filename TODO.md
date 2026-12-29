@@ -3001,7 +3001,6 @@ Vorteil.
   Detektor liefert ohnehin nur http(s). Genau das prüft der Test jetzt.
   ↳ **Drei Zwillinge sind damit frei geworden und gelöscht:**
   `isDeclineInForce`, `suggestionPairKey` und `meetingJoinUrl`.
-  `isMeetingCalendarEvent` bleibt — `collapseEventGroups.ts` braucht es noch.
   ↳ Die 23 bestehenden Testfälle blieben und prüfen jetzt die KETTE. Rot
   bewiesen, indem ich im RUST-Kern die Regel strich, die ein bereits
   gruppiertes Meeting in Ruhe lässt.
@@ -3697,48 +3696,14 @@ Vorteil.
   Aperio-Schreiber erzeugt so etwas.
 
 - **Termin-Wiederholung zieht in den Kern** — der erledigte Teil; was daran offen ist, steht oben.
-  ↳ **Schritt 1 (Pin): gebaut.** `shared/contracts/eventOccurrences.json`
-  (dort, weil host-core die Tabelle liest und nur von dort einbetten darf),
-  heute 88 Zeilen: Regeln (auch WKST, BYMONTH mit BYDAY, BYMONTHDAY=-1), Bereich
-  (auch zonierte Serien genau an den Rändern), UNTIL (auch das `T235959Z` des
-  Editors und ein zoniertes UNTIL über eine Zeitumstellung), Ausnahmen, Zonen,
-  ganztägig, Einzeländerungen, Größe. `expect` ist die Antwort der Ansichten
-  (`expandAll`); wo die Erinnerungen anders antworten — so wie
-  `event_triggers` ausrollt, seit 214 jede Einzeländerung mit ihrem Platz aus
-  ihrer Serie genommen —, trägt die Zeile `reminders`. Verglichen
-  werden Zeitpunkte, sortiert nach Zeitpunkt und Position; die Reihenfolge von
-  `expandAll` (nach dem Text des Starts) zählt nicht. Beim Pin wichen **22
-  Zeilen** ab (heute 13, benannt in `DIFFERING` in `reminders.rs`; die Zonen
-  seit 26a, das UNTIL einer Serie von Tagen seit 201 und die
-  Einzeländerungen seit 214 sind einig), jede eine Entscheidung für den Port: UNTIL als reines Datum, ohne `Z` oder
-  vor dem Start (die rrule-Kiste nimmt die Regel nicht an, die Erinnerungen
-  behalten nur den Starttermin; rrule.js liest ohne Zone ein Datum als 00:00
-  UTC und eine Uhrzeit ohne `Z` als UTC, bei einer zonierten Serie beides als
-  Wanduhrzeit — eine ganztägige Serie westlich von UTC verliert so ihren
-  letzten Tag, `wasTypeScript`); ein Start mit Millisekunden (die Erinnerungen
-  verlieren sie und beginnen einen Tag später); ein abschließendes Semikolon
-  (rrule.js scheitert, die Kiste liest es); eine Ausnahme eine Millisekunde
-  daneben (die Erinnerungen löschen das Vorkommen trotzdem); ein Zonenname mit
-  Leerzeichen (host-core trimmt, Intl nicht) oder in Kleinbuchstaben (Intl
-  nimmt ihn, chrono-tz nicht); eine Zeitumstellung um Mitternacht (Santiago:
-  die Ansichten schieben 00:30 auf 01:30, die Erinnerungen lassen den Tag aus
-  und enden einen Tag später); eine abgesagte Serie (die Erinnerungen überspringen sie,
-  gewollt); und die Kappe der Erinnerungen bei 500 Vorkommen. Auf beiden Seiten
-  gleich und gepinnt: die Sommerzeit-Lücke (vorwärts um die Lückenlänge), die
-  Überlappung (die frühere Lesung), Einzeländerungen, abgesagt oder verschoben,
-  auch an einer zonierten Serie nach der Umstellung (seit 214 nehmen sie auch
-  in den Erinnerungen ihren Platz aus der Serie), zonierte Serien an den
-  Bereichsrändern, ein
-  zoniertes UNTIL mit `Z` über eine Umstellung, WKST, ganztägige Serien ohne
-  Zone (steppen in UTC, nach der Umstellung um 23:00 am Vortag), das
-  `T235959Z` des Editors auf einer ganztägigen Serie östlich von UTC (behielt
-  einen Tag zu viel — seit 201 entschieden: Ziffern auf der Tagesuhr) und ein
-  Vorkommen, das vor dem Bereich
-  begann (fehlt, gewählt wird nach dem Start). Verträge:
-  `src/intl/eventOccurrences.contract.test.ts` (Ansichten) und
-  `event_occurrence_contract` in `host-core/src/reminders.rs` (Erinnerungen,
-  die abweichenden Zeilen namentlich). Die Prüfung von #67 fand die Lücken und
-  das Reihenfolge-Artefakt; die Tabelle wurde danach neu gemessen.
+  ↳ **Ein Ausroller für alles (Lese-Schritt des Kern-Bogens, 2026-12-29).**
+  `cal_core::expansion` rollt eine Serie für die Ansichten, die Erinnerungen,
+  das Widget und das Badge aus; rrule.js ist weg. Eine Tabelle pinnt es:
+  `crates/cal-core/tests/fixtures/eventOccurrences.json`, je Zeile eine
+  erwartete Antwort. Sie wird im Kern und durch die WebAssembly-Tür
+  (`src/intl/eventOccurrences.contract.test.ts`) geprüft. Vorher rollten
+  Ansichten und Erinnerungen getrennt aus und wichen beim ersten Pin
+  (2026-09) in 22 Zeilen voneinander ab.
   ↳ **Beifund, vorab behoben (Toni, 2026-09-14):** eine Serie verlor beim
   Bearbeiten als Ganzes ihre Zeitzone. Beide Editoren bauten
   `{rrule, exceptions}` aus dem Formular neu, ohne `tzid`, und jeder Schreiber

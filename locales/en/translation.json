@@ -2463,7 +2463,9 @@
         "someBusy_other": "{{count}} attendees are busy at this time.",
         "busy": "Busy",
         "free": "Free",
-        "failed": "Availability could not be checked: {{reason}}."
+        "failed": "Availability could not be checked: {{reason}}.",
+        "askedFree": "Every attendee who was checked is free at this time.",
+        "notAsked": "Without an e-mail address, so not checked: {{names}}."
       },
       "rsvp": {
         "yourResponseLabel": "Your response",
@@ -3229,6 +3231,7 @@
       "taskRow": "{{when}}: task \"{{title}}\"",
       "openHint": "Opens the linked item",
       "allDay": "All day",
+      "allDayOn": "{{day}}, all day",
       "allDayRange": "All day · {{from}} to {{to}}",
       "at": "{{when}}",
       "tapWaits": "The reminder opens once the open dialog is closed.",

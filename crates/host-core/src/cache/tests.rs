@@ -363,7 +363,7 @@ fn open_ended_recurring_master_survives_a_future_range_read() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].id, "weekly");
     // The payload round-trips the TRUE (past) start — only row selection
-    // changed, not the event the frontend expands.
+    // changed, not the event that is expanded.
     assert_eq!(
         rows[0].start,
         Utc.with_ymd_and_hms(2025, 1, 6, 10, 0, 0).unwrap()

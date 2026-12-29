@@ -2463,7 +2463,9 @@
         "someBusy_other": "{{count}} Teilnehmer sind zu dieser Zeit beschäftigt.",
         "busy": "Beschäftigt",
         "free": "Frei",
-        "failed": "Die Verfügbarkeit ließ sich nicht prüfen: {{reason}}."
+        "failed": "Die Verfügbarkeit ließ sich nicht prüfen: {{reason}}.",
+        "askedFree": "Alle geprüften Teilnehmer sind zu dieser Zeit frei.",
+        "notAsked": "Ohne E-Mail-Adresse und deshalb nicht geprüft: {{names}}."
       },
       "rsvp": {
         "yourResponseLabel": "Deine Antwort",
@@ -3229,6 +3231,7 @@
       "taskRow": "{{when}}: Aufgabe „{{title}}\"",
       "openHint": "Öffnet das zugehörige Element",
       "allDay": "Ganztägig",
+      "allDayOn": "{{day}}, ganztägig",
       "allDayRange": "Ganztägig · {{from}} bis {{to}}",
       "at": "{{when}}",
       "tapWaits": "Die Erinnerung öffnet sich, sobald der offene Dialog geschlossen ist.",

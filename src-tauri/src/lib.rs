@@ -110,7 +110,7 @@ pub fn run() {
         .manage(audio_player)
         .manage(notification_shortcut)
         .manage(quit::QuitQuestion::default())
-        .manage(words::Words::default())
+        .manage(words::Words::as_last_time(&host.db().shared()))
         // Before setup: the app-start reminders fire early, and a click on
         // one stores its tap here.
         .manage(toast::ReminderTapState::default())

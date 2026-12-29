@@ -33,7 +33,6 @@ use crate::day_grid::{day_grid, drop_minute, DayWindow, GridItem, GridSlot};
 use crate::day_start::{self, DayStartListSettings};
 #[cfg(feature = "zones")]
 use crate::event_days::EventDays;
-use crate::event_group_fold::FoldInput;
 #[cfg(feature = "zones")]
 use crate::expansion::{GivenRow, GivenSeries};
 use crate::failure_words::{
@@ -195,9 +194,6 @@ rules! {
     /// The positions that survive the filter for meetings listed twice.
     without_duplicate_meetings(events: Vec<MeetingFilterEvent>) -> Vec<usize> =
         Ok(without_duplicate_meetings(&events));
-    /// One row per group and per event outside any.
-    collapse_event_groups(input: FoldInput) -> Vec<CollapsedRow> =
-        Ok(collapse_event_groups(&input.events, &input.groups));
 
     /// Which copies of a group an edit goes to, and what each would lose.
     plan_carry(input: PlanCarryInput) -> CarryPlan = Ok(plan_carry(

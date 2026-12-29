@@ -4906,7 +4906,7 @@ export default function EventEditorModal({
 
       {/* Free/busy — attendee availability over the entered window. Shown only
           when there are attendees AND the target calendar advertises scheduling
-          (a local calendar / non-scheduling provider returns no slots anyway).
+          (nobody's free time is known to a local calendar, or a provider without it).
           The window honours the all-day end-exclusive convention. */}
       {attendees.length > 0 &&
         (calendars.find((c) => c.id === calId)?.supports_scheduling ?? false) && (

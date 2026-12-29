@@ -371,7 +371,7 @@ impl CaldavAdapter {
                     ev.etag = Some(etag);
                 }
                 // Singles outside the cached window are dropped; recurring
-                // masters always pass (the frontend expands them).
+                // masters always pass (the core expands them).
                 if event_in_window(ev, range) {
                     out.push(ev.clone());
                 }
@@ -1042,7 +1042,7 @@ fn to_core_error(err: CaldavError) -> CoreError {
 }
 
 /// Window predicate for the sync-collection incremental read: recurring
-/// masters always pass (the frontend expander handles the visible
+/// masters always pass (the core's expander handles the visible
 /// window); singles must overlap `[range.start, range.end)`. Mirrors the
 /// EWS/Google/Graph delta adapters so the cache stays windowed even
 /// though `sync-collection` reports across the whole collection.
@@ -1326,27 +1326,11 @@ impl CalendarFeature for CaldavAdapter {
         // Free-busy rides RFC 6638: POST an iTIP VFREEBUSY to the
         // principal's schedule-outbox. Needs both the outbox URL and a
         // usable ORGANIZER address (the user's calendar-user-address).
-        // Discovery is cached; a server without an outbox — or a
-        // discovery failure — degrades to "availability unknown"
-        // (empty slots per address) rather than erroring.
-        let discovery = match self.discover().await {
-            Ok(d) => d,
-            // A busy server says so (decision 270), where "unknown" read as
-            // every attendee free.
-            Err(err) if busy_detail(&err).is_some() => return Err(to_core_error(err)),
-            Err(_) => return Ok(freebusy::unknown(emails)),
-        };
-        // A scheduling probe that met a busy server left no outbox: asked
-        // again, a busy answer is said rather than read as no scheduling.
-        let discovery = if discovery.scheduling_probe_failed {
-            match self.discovery_with_scheduling().await {
-                Ok(fresh) => fresh,
-                Err(err) if err.is_provider_busy() => return Err(err),
-                Err(_) => discovery,
-            }
-        } else {
-            discovery
-        };
+        // Discovery is cached. A server without an outbox knows of nobody's
+        // time ("availability unknown", empty slots per address); one that
+        // could not be asked says so (decision 270): an empty answer reads as
+        // every attendee free.
+        let discovery = self.discovery_with_scheduling().await?;
         let (Some(outbox), Some(organizer)) = (
             discovery.schedule_outbox_url,
             discovery.calendar_user_address,
@@ -2478,6 +2462,10 @@ mod tests {
         let err = adapter.own_identity().await.unwrap_err();
         assert_eq!(err.class(), cal_core::ErrorClass::Unreached, "{err:?}");
         failing.assert_async().await;
+        // Nor is anybody said to be free.
+        let start = Utc.with_ymd_and_hms(2026, 11, 2, 9, 0, 0).unwrap();
+        let hour = DateRange::new(start, start + chrono::Duration::hours(1));
+        assert!(adapter.get_free_busy(&["b@c.de"], hour).await.is_err());
         failing.remove_async().await;
 
         let answer = r#"<?xml version="1.0"?>

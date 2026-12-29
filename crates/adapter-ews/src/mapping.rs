@@ -1779,7 +1779,7 @@ pub fn to_event(item: ParsedItem, calendar_id: &str) -> EwsResult<Event> {
         );
         // For an all-day master, `start`/`end` above are re-anchored to LOCAL
         // midnight, but `deleted_occurrence_starts` / `original_start` arrive as
-        // raw "some-zone midnight" instants. The frontend expander anchors the
+        // raw "some-zone midnight" instants. The core's expander anchors the
         // series on the re-anchored `start` and matches EXDATEs by exact instant,
         // so un-anchored exceptions miss on any non-UTC device → the vacated slot
         // isn't suppressed and renders alongside its override (a duplicate row).
@@ -8154,7 +8154,7 @@ mod tests {
         );
 
         // READ back: the pattern carries Sunday, and to_rrule re-emits WKST=SU so
-        // the frontend expands the straddling series on the right week grid.
+        // the core expands the straddling series on the right week grid.
         let rec = parse_ews_recurrence(&xml).unwrap();
         assert!(matches!(
             rec.pattern,
@@ -8767,7 +8767,7 @@ mod tests {
             item.start.unwrap().to_rfc3339(),
             "2025-12-15T00:00:00+00:00"
         );
-        // …and it reads as tzdata's zone for the frontend expander.
+        // …and it reads as tzdata's zone for the core's expander.
         assert_eq!(
             crate::windows_tz::read_windows_zone(item.start_time_zone.as_deref().unwrap()),
             crate::windows_tz::WindowsZoneRead::Zone("America/New_York")
@@ -9728,7 +9728,7 @@ mod tests {
     fn to_event_folds_override_original_start_into_exdate_list() {
         // Modified occurrences displace the RRULE slot at their
         // OriginalStart — the master's EXDATE list must include
-        // that slot so the frontend expander doesn't render two
+        // that slot so the core's expander doesn't render two
         // events (the wrongly-placed master-expanded one + the
         // override). The deleted-occurrence list survives the
         // merge intact.
@@ -9769,7 +9769,7 @@ mod tests {
     fn to_event_anchors_allday_exdates_like_the_master_start() {
         // For an all-day master, `start` is re-anchored to LOCAL midnight; the
         // EXDATEs (deleted + displaced slots) must be anchored the SAME way, or
-        // the frontend expander — which anchors on `start` and matches EXDATEs by
+        // the core's expander — which anchors on `start` and matches EXDATEs by
         // exact instant — won't suppress the vacated slot on a non-UTC device,
         // rendering it as a duplicate. Zone-generic: asserts the exceptions equal
         // `all_day_anchor` of the raw instants (identity under UTC, shifted

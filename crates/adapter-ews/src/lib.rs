@@ -593,7 +593,7 @@ impl EwsAdapter {
         // every item regardless of the caller's `range`. An unbounded
         // range disables the single/override range filter inside
         // `emit_item_events` without duplicating its recurrence logic.
-        // (Masters always pass anyway; the frontend expander windows them.)
+        // (Masters always pass anyway; the core's expander windows them.)
         let full = DateRange::new(
             chrono::DateTime::<chrono::Utc>::MIN_UTC,
             chrono::DateTime::<chrono::Utc>::MAX_UTC,
@@ -716,7 +716,7 @@ enum ItemEmit {
 /// surface series identically. Emission rules:
 ///   - `Occurrence`-typed rows are dropped defensively — `SyncFolderItems`
 ///     on a calendar folder shouldn't surface them.
-///   - Recurring masters always pass (the frontend expander handles the
+///   - Recurring masters always pass (the core's expander handles the
 ///     visible window), and each in-range [`ModifiedOccurrence`] is emitted
 ///     as a synthetic standalone event at the moved time, carrying the
 ///     OCCURRENCE's own content where the enrichment could read it
@@ -744,7 +744,7 @@ fn emit_item_events(
     }
     let ev = to_event(item.clone(), calendar_id)?;
     // Range filter applies to singles only; masters carry a recurrence and
-    // the frontend expander handles the window.
+    // the core's expander handles the window.
     if ev.recurrence.is_none() && (ev.end < range.start || ev.start >= range.end) {
         return Ok(ItemEmit::SkippedOutOfRange);
     }
