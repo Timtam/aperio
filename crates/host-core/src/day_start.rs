@@ -615,6 +615,7 @@ impl DayStarts<'_> {
                     continue;
                 }
             };
+            is_whole &= reads.has_read_tasks(&id);
             let account = writes.account_of(&id);
             let set = settings.of_list(&id);
             let list = DayStartList {

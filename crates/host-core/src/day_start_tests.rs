@@ -264,6 +264,9 @@ async fn one_due_today_is_not_taken_back() {
 async fn a_day_with_nothing_is_over_once_everything_was_read() {
     let mut f = Morning::new();
     f.read(&[planned("walk", 28)]);
+    // `L2` was never read.
+    assert_eq!(f.begins(WHOLE).await.1, NONE);
+    f.has("L2", &[]);
     for (is_settled, over) in [(false, NONE), (true, WHOLE)] {
         let (begun, was_over) = f.starts().begin(WHOLE, is_settled).await.unwrap();
         assert_eq!(was_over, over);

@@ -468,6 +468,20 @@ impl ReadHost<'_> {
         Ok(rows_or_logged_empty(rows, "tasks", list))
     }
 
+    /// Whether the tasks of a list were ever read. Until then [`Self::tasks`] says that there
+    /// are none, or only those made here.
+    pub fn has_read_tasks(&self, list: &str) -> bool {
+        let account = owner(self.registry.account_for_task_list(list));
+        account == LOCAL_ID
+            || self
+                .cache
+                .ever_loaded(&account, SyncScope::Tasks, list)
+                .unwrap_or_else(|err| {
+                    tracing::warn!(list_id = %list, %err, "whether a list was read is unknown");
+                    false
+                })
+    }
+
     /// One task: of Aperio's own by its id, of an account in its `list`, also by the name it
     /// had before its provider gave it one.
     pub async fn task(&self, id: &str, list: Option<&str>) -> cal_core::Result<Option<Task>> {
