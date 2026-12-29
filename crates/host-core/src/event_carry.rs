@@ -373,27 +373,11 @@ impl EventMoves<'_> {
             let calendar = calendar.inner.name.clone();
             named.push(Named { calendar, other });
         }
-        let ahead = |planned: &[(usize, Planned)]| Ahead {
-            in_steps: planned.iter().any(|(_, it)| is_in_steps(it)),
-        };
-        let agreed = |named: &[Named], then: Ahead| {
-            let question = ask_carry(&carry.carrying, named, then);
-            match question {
-                Some(question) if !question.is_agreed(&said.answers) => Err(Halt::Ask(question)),
-                question => Ok(question.is_some()),
-            }
-        };
-        let then = ahead(&planned);
-        if !agreed(&named, then)? {
-            return Ok(ChangeCarried::default());
-        }
-        if !said.go {
-            return Err(Halt::Ready(then));
-        }
-        // A cut is held against the series as it stands at its provider.
+        // A cut is held against the series as it stands at its provider, before what you
+        // agreed to is: that may have made another question of it.
         let mut unread = Vec::new();
         for (at, it) in &mut planned {
-            if !matches!(it.gets.write, Write::Rest { .. }) {
+            if !said.go || !matches!(it.gets.write, Write::Rest { .. }) {
                 continue;
             }
             match self.read_live(&mut it.copy).await {
@@ -404,8 +388,17 @@ impl EventMoves<'_> {
                 Err(err) => unread.push((*at, err)),
             }
         }
-        if !agreed(&named, ahead(&planned))? {
+        let then = Ahead {
+            in_steps: planned.iter().any(|(_, it)| is_in_steps(it)),
+        };
+        let Some(question) = ask_carry(&carry.carrying, &named, then) else {
             return Ok(ChangeCarried::default());
+        };
+        if !question.is_agreed(&said.answers) {
+            return Err(Halt::Ask(question));
+        }
+        if !said.go {
+            return Err(Halt::Ready(then));
         }
         let mut pass = Pass::default();
         for (at, mut it) in planned {

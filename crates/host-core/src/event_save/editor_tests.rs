@@ -6,11 +6,11 @@ use cal_core::event_zone_form::EditScope;
 use cal_core::file_import::ImportedEvent;
 use cal_core::message::spoken::say;
 use cal_core::outcome::Stands;
-use cal_core::question::{Answers, Question, Said, Step};
+use cal_core::question::{Question, Said, Step};
 use cal_core::save_question::{Held, ImportedAs, OnUtc};
-use cal_core::{Reminder, ReminderKind};
+use cal_core::{InvitationImport, Reminder, ReminderKind};
 
-use super::removal::{august, done, mondays, row_of};
+use super::removal::{august, done, mondays, row_of, yes};
 use super::*;
 use crate::event_anew::EventMoves;
 use crate::event_edit::{EventSaved, EventToSave, FromFile, OpenedEvent, WrittenPart};
@@ -115,14 +115,20 @@ fn ten_before() -> Reminder {
 impl Office {
     async fn save(&self, save: &EventToSave, answers: &[(&str, &str)]) -> Step<EventSaved> {
         let EventMeetings { reads, writes } = self.meetings();
-        let answers = answers
-            .iter()
-            .map(|(id, one)| ((*id).into(), (*one).into()));
-        let said = Said {
-            answers: Answers::from_iter(answers),
-            go: true,
-        };
-        EventMoves { reads, writes }.save(save, &said).await
+        let moves = EventMoves { reads, writes };
+        let mut said = Said::default();
+        for (id, choice) in answers {
+            if *id != "save" {
+                said.answers.insert((*id).into(), (*choice).into());
+                continue;
+            }
+            let Step::Ask(question) = moves.save(save, &said).await else {
+                panic!("it asks nothing")
+            };
+            said.answers.extend(yes(&question));
+        }
+        said.go = true;
+        moves.save(save, &said).await
     }
 
     /// What became of it, and what was said.
@@ -369,7 +375,12 @@ async fn occurrences_a_save_would_lose_are_asked_about() {
 /// Elsewhere it is made anew, where its changed occurrences do not go.
 #[tokio::test]
 async fn a_series_that_goes_elsewhere_says_what_stays_behind() {
-    let office = Office::holding(&[mondays(), row_of(17)], Provider::default());
+    let stands = Provider {
+        stands: Some(mondays()),
+        apart: vec![row_of(17)],
+        ..Provider::default()
+    };
+    let office = Office::holding(&[mondays(), row_of(17)], stands);
     let mut set = of(&mondays(), into_b);
     // Set at another start, all of it moves, and nothing changed fits there any more.
     set.edited.repeat.set = Some(RuleSet {
@@ -409,7 +420,7 @@ async fn a_locked_invitation_takes_your_reminders_only() {
     };
     let office = Office::holding(std::slice::from_ref(&theirs), Provider::default());
     office.list(["cal-a", "cal-b"].map(|id| Calendar {
-        supports_scheduling: true,
+        invitations_reply_only: true,
         ..calendar(id)
     }));
     let save = of(&theirs, |edited| {
@@ -459,11 +470,31 @@ async fn a_save_that_failed_says_whether_it_may_stand() {
     assert!(!saved.may_stand && !saved.notice);
 }
 
-/// Cut from the 17th on at a provider that fails so. What was said, and what became of it.
+/// Cut from the 17th on at a provider that fails so, invited by file: nothing of it can wait
+/// until its answer comes. What was said, and what became of it.
 async fn cuts(provider: Provider) -> (String, EventSaved) {
-    let stands = Some(mondays());
-    let office = Office::holding(&[mondays()], Provider { stands, ..provider });
-    let rest = of_date(17, EditScope::ThisAndFuture, renamed);
+    let by_file = Event {
+        invites_by_file: true,
+        attendees: vec!["ada@example.com".into()],
+        ..mondays()
+    };
+    let stands = Some(by_file.clone());
+    let provider = Provider { stands, ..provider };
+    let office = Office::holding(std::slice::from_ref(&by_file), provider);
+    office.list(["cal-a", "cal-b"].map(|id| Calendar {
+        invites_by_file: true,
+        ..calendar(id)
+    }));
+    let mut rest = of_date(17, EditScope::ThisAndFuture, |edited| {
+        renamed(edited);
+        edited.attendees.clone_from(&by_file.attendees);
+        edited.by_file = true;
+    });
+    let opened = rest.opened.as_mut().unwrap();
+    for event in [&mut opened.shown, opened.series.as_mut().unwrap()] {
+        event.attendees.clone_from(&by_file.attendees);
+        event.invites_by_file = true;
+    }
     office.saved(&rest, &[]).await
 }
 
@@ -540,7 +571,14 @@ fn file(into: ImportedAs, held: Held) -> EventToSave {
 /// which UID it goes in (I4, I6).
 #[tokio::test]
 async fn an_event_from_a_file_goes_in_as_what_it_is() {
-    let office = || Office::holding(&[], Provider::default());
+    let office = || {
+        let office = Office::holding(&[], Provider::default());
+        office.list(["cal-a", "cal-b"].map(|id| Calendar {
+            invitation_import: InvitationImport::Kept,
+            ..calendar(id)
+        }));
+        office
+    };
     let theirs = office();
     let save = file(ImportedAs::Invitation, Held::No);
     theirs.saved(&save, &[]).await;

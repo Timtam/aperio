@@ -212,7 +212,8 @@ async fn what_came_of_it_beside_is_said_after_the_move() {
     };
     let office = Office::holding(&[mondays()], back);
     let (words, stands) = office.dropped(&onto(18, Some(17)), ALL).await;
-    assert!(words.starts_with("„Standup“ auf 18. August 2026 verschoben. Ein gelöschtes"));
+    let back = "„Standup“ auf 18. August 2026 verschoben. Ein gelöschtes";
+    assert!(words.starts_with(back), "{words}");
     assert_eq!(stands, Stands::Whole);
 
     // Its place in the series is still taken: once more would make a second one.
@@ -248,6 +249,7 @@ async fn a_drop_that_fails_says_why() {
     };
     let office = Office::holding(&[versioned], unreached);
     let (words, stands) = office.dropped(&onto(5, None), &[]).await;
-    assert_eq!(words, "„Standup“ auf 5. August 2026 verschoben. Wartet.");
+    let waits = "„Standup“ auf 5. August 2026 verschoben. Auf diesem Gerät gespeichert. ";
+    assert!(words.starts_with(waits), "{words}");
     assert_eq!(stands, Stands::Whole);
 }
