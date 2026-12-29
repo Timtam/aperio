@@ -400,8 +400,4 @@ failure_words: RuleShape<[Failure], Message>,
 /**
  * What a save would write anew, and what that loses.
  */
-loss_words: RuleShape<[SeriesLoss], LossWords>, 
-/**
- * A zone as a sentence names it.
- */
-zone_city: RuleShape<[string], string>, };
+loss_words: RuleShape<[SeriesLoss], LossWords>, };

@@ -83,27 +83,24 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
 > eine Absage bekommen kann. Änderst du nur Titel oder Zeit, lässt Aperio die
 > Teilnehmerliste beim Anbieter genau, wie sie ist, samt ihren Antworten.
 >
-> Löschst du eine **Besprechung, die du organisierst** (mit Teilnehmern, auf
-> einem Konto mit Server-Terminplanung), fragt Aperio in **einem** Dialog nach –
-> ohne versteckten zweiten Schritt. Bei einem **Serientermin** hat der Dialog
-> eine Auswahlgruppe **Teilnehmer benachrichtigen / Ohne Benachrichtigung
-> entfernen** (Standard: benachrichtigen) und darunter je eine Schaltfläche für
-> den Umfang: **nur diesen Termin**, **diesen und alle folgenden** sowie **die
-> ganze Serie**. So kannst du gezielt eine einzelne Wiederholung absagen (die
-> Teilnehmer bekommen genau für dieses Datum eine Absage), die Serie ab einem
-> Datum beenden (**diesen und alle folgenden** behält die früheren Termine und
-> entfernt diesen sowie jeden späteren) oder alles absagen – die Auswahlgruppe
-> entscheidet jeweils, ob eine E-Mail rausgeht. Bei einem Einzeltermin bleibt
-> nur die Benachrichtigen-Auswahl. Bei iCloud und Microsoft 365 verschickt das
-> Löschen die Absage immer. Dort gibt es keine Auswahlgruppe: Der Dialog sagt,
-> wer die Teilnehmer informiert, und jeder Umfang sagt ab. Bei einer
-> Besprechung, zu der du nur eingeladen bist, oder einem Termin ohne
-> Teilnehmer wird ohne Rückfrage gelöscht. Am Handy sind es bei einem
-> Serientermin, bei dem du die Benachrichtigung wählst, zwei Fragen
-> nacheinander: erst der Umfang, dann, ob die Teilnehmer benachrichtigt
-> werden; bei iCloud und Microsoft 365 nur die Frage nach dem Umfang.
-> Löschst du im Editor eines Vorkommens, gilt der Umfang, den der Editor
-> schon nennt.
+> **Löschen fragt immer erst nach**, egal ob du es im Editor, im Kalender oder
+> im Kontextmenü beginnst, und Abbrechen lässt alles, wie es ist. Bei einem
+> Termin einer **Serie** ist die Frage, wie viel davon weg soll: **Nur diesen
+> Termin**, **Diesen und alle folgenden** (die früheren bleiben) oder die
+> **Ganze Serie**. Löschst du im Editor eines Vorkommens, gilt der Umfang, den
+> der Editor schon nennt.
+>
+> Bei einer **Besprechung, die du organisierst** (mit Teilnehmern, auf einem
+> Konto mit Server-Terminplanung) folgt eine zweite Frage: ob die Teilnehmer
+> benachrichtigt werden oder ob sie ohne Benachrichtigung entfernt wird. So
+> kannst du gezielt eine einzelne Wiederholung absagen (die Teilnehmer bekommen
+> genau für dieses Datum eine Absage), die Serie ab einem Datum beenden oder
+> alles absagen, und entscheidest jeweils, ob eine E-Mail rausgeht. Im
+> Kontextmenü am Desktop beantworten die zwei Einträge einer einzelnen
+> Besprechung das schon. Bei iCloud und Microsoft 365 verschickt das Löschen die
+> Absage immer. Dort gibt es nichts zu wählen: Die Frage sagt, wer die
+> Teilnehmer informiert. Hat der Termin ein Online-Meeting, das mit weg kann,
+> fragt Aperio danach zuletzt.
 >
 > Verschickst du die Einladung selbst (siehe „Einladungen selbst
 > verschicken“), benachrichtigt der Kalenderserver niemanden, auch iCloud

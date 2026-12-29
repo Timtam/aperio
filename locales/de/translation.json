@@ -2225,22 +2225,14 @@
         "thisAndFuture": "Diesen und alle folgenden Termine von „{{title}}“ löschen? Das kann nicht rückgängig gemacht werden.",
         "series": "Die ganze Serie „{{title}}“ löschen? Das kann nicht rückgängig gemacht werden."
       },
-      "cancel": "Abbrechen",
-      "notifyLegend": "Teilnehmer",
-      "notifyAttendees": "Teilnehmer benachrichtigen",
-      "notifySilent": "Ohne Benachrichtigung entfernen",
       "notifyAlways": "Der Kalenderserver informiert die Teilnehmer über die Absage.",
       "notifyAlwaysNamed": "{{service}} informiert die Teilnehmer über die Absage.",
-      "organizerMessage": "„{{title}}\" ist Teil einer Serie, die du organisierst. Wähle unten, ob die Teilnehmer benachrichtigt werden, und dann den Umfang:",
       "organizerGetsDecline": "Der Organisator bekommt eine Absage.",
       "organizerNotTold": "Der Organisator erfährt davon nichts.",
       "attendeesNotTold": "Die Teilnehmer erfahren von der Absage nichts."
     },
     "meetingToo": {
       "title": "Meeting auch löschen?",
-      "label": "{{service}}-Meeting auch löschen",
-      "labelSeries": "{{service}}-Meeting auch löschen, wenn die ganze Serie gelöscht wird",
-      "labelDateOrSeries": "{{service}}-Meeting auch löschen, wenn nur dieser Termin oder die ganze Serie gelöscht wird",
       "tellsGuests": "{{service}} schickt den Teilnehmern dann selbst eine Absage.",
       "more_one": "Mit der ganzen Serie wird auch ein weiteres Meeting gelöscht, das ein einzelner Termin hat.",
       "more_other": "Mit der ganzen Serie werden auch {{count}} weitere Meetings gelöscht, die einzelne Termine haben.",

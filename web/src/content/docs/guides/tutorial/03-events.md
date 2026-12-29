@@ -77,24 +77,23 @@ In the event dialog you can also set:
 > or the time, Aperio leaves the attendee list at the provider exactly as it
 > is, their answers included.
 >
-> When you delete a **meeting you organize** (with attendees, on an account
-> with server-side scheduling), Aperio asks in **one** dialog what should happen
-> — no hidden second step. For a **recurring** meeting the dialog has a
-> **Notify attendees / Remove without notifying** radio group (default: notify)
-> and, below it, a button for each scope: **this occurrence**, **this and all
-> following**, and **the whole series**. So you can cancel a single occurrence
-> (attendees get a cancellation for exactly that date), end the series from a
-> chosen date onward (**this and all following** keeps the earlier occurrences
-> and drops this one plus every later one), or cancel all of it — and the radio
-> decides in each case whether an email goes out. A single event has just the
-> notify/silent choice. On iCloud and Microsoft 365 deleting always sends the
-> cancellation, so there is no radio group: the dialog says who informs the
-> attendees, and every scope cancels. A meeting you were only invited to, or
-> an event with no attendees, is deleted without asking. On the phone, where
-> you choose whether to notify, a recurring meeting asks two questions in
-> turn: the scope first, then whether to notify the attendees; on iCloud and
-> Microsoft 365 it asks only the scope. Deleting from an occurrence's editor
-> takes the scope the editor already names.
+> **Deleting always asks first**, whether you start it in the editor, in the
+> calendar or in the context menu, and Cancel leaves everything as it is. For an
+> occurrence of a **series** the question is how much goes: **This occurrence
+> only**, **This and all following** (the earlier occurrences stay) or the
+> **Whole series**. Started in an occurrence's editor, it takes the scope the
+> editor already names.
+>
+> For a **meeting you organize** (with attendees, on an account with
+> server-side scheduling) a second question follows: whether the attendees are
+> notified or it is removed without notifying them. So you can cancel a single
+> occurrence (attendees get a cancellation for exactly that date), end the
+> series from a chosen date onward, or cancel all of it, and you decide in each
+> case whether an email goes out. In the desktop's context menu the two entries
+> for a single meeting already answer that. On iCloud and Microsoft 365
+> deleting always sends the cancellation, so there is nothing to choose: the
+> question says who informs the attendees. If the event has an online meeting
+> that can go too, Aperio asks about that last.
 >
 > When you send the invitation yourself (see "Sending invitations
 > yourself"), the calendar server notifies nobody, iCloud neither, and not

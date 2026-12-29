@@ -12,7 +12,9 @@ use cal_core::message::{key, Message};
 use cal_core::operation::PendingMark;
 use cal_core::question::{Answers, Choices, Question, Step};
 use cal_core::rule_before::{rule_before, RuleFacts};
-use cal_core::{override_id, same_slot, split_override_id, Error, Event, Series, Zone};
+use cal_core::{
+    occurrence_of, override_id, same_slot, split_override_id, Error, Event, Series, Zone,
+};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +24,7 @@ use crate::cache::series_rows;
 use crate::event_meetings::{EventMeetings, MeetingEvent, MeetingToo};
 use crate::event_save::{update_event, EventSave};
 use crate::invitation_mail::series_for_invitation;
+use crate::registry::LOCAL_ID;
 use crate::reminders::{device_clock, occurrences};
 use crate::waiting_words::{SavedItem, WaitingFacts};
 
@@ -194,9 +197,19 @@ impl EventMeetings<'_> {
         let slot = removal.occurrence;
         let (event, series) = match slot {
             Some(slot) => {
-                let date = override_id(id, slot);
-                let event = self.reads.event_or_date(&date, calendar_id)?;
-                (event, self.reads.event(id, Some(calendar_id))?)
+                let series = self.reads.event(id, Some(calendar_id))?;
+                let account = self.reads.registry.account_for_calendar(calendar_id);
+                let event = match &series {
+                    // This device's own store keeps no row for one date of a series.
+                    Some(series) if account.is_none_or(|account| account == LOCAL_ID) => {
+                        date_of(series, slot)
+                    }
+                    _ => {
+                        let date = override_id(id, slot);
+                        self.reads.event_or_date(&date, calendar_id)?
+                    }
+                };
+                (event, series)
             }
             None => (self.reads.event(id, Some(calendar_id))?, None),
         };
@@ -459,6 +472,13 @@ impl InvitationToOffer {
 /// Whether the guests of `event` hear of it by the mails Aperio offers to send.
 fn tells_by_file(event: &Event) -> bool {
     event.invites_by_file && !event.attendees.is_empty() && !event.organized_elsewhere
+}
+
+/// The occurrence of `series` at `slot`, as the series gives it; `None` where the
+/// series skips it.
+fn date_of(series: &Event, slot: DateTime<Utc>) -> Option<Event> {
+    let skipped = &series.recurrence.as_ref()?.exceptions;
+    (!skipped.contains(&slot)).then(|| occurrence_of(series, slot))
 }
 
 fn has_address(event: &Event) -> bool {

@@ -2228,22 +2228,14 @@
         "thisAndFuture": "Delete this and all following occurrences of \"{{title}}\"? This cannot be undone.",
         "series": "Delete the whole series \"{{title}}\"? This cannot be undone."
       },
-      "cancel": "Cancel",
-      "notifyLegend": "Attendees",
-      "notifyAttendees": "Notify attendees",
-      "notifySilent": "Remove without notifying",
       "notifyAlways": "The calendar server informs the attendees of the cancellation.",
       "notifyAlwaysNamed": "{{service}} informs the attendees of the cancellation.",
-      "organizerMessage": "\"{{title}}\" is part of a series you organize. Choose below whether attendees are notified, then the scope:",
       "organizerGetsDecline": "The organizer gets a decline.",
       "organizerNotTold": "The organizer is not told.",
       "attendeesNotTold": "The attendees are not told about the cancellation."
     },
     "meetingToo": {
       "title": "Delete the meeting too?",
-      "label": "Also delete the {{service}} meeting",
-      "labelSeries": "Also delete the {{service}} meeting if the whole series is deleted",
-      "labelDateOrSeries": "Also delete the {{service}} meeting if only this event or the whole series is deleted",
       "tellsGuests": "{{service}} then sends the attendees a cancellation itself.",
       "more_one": "With the whole series, one more meeting is deleted that a single date has.",
       "more_other": "With the whole series, {{count}} more meetings are deleted that single dates have.",
