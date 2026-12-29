@@ -362,6 +362,8 @@ pub struct ShownOccurrence {
 /// What `rows` show between `from` and `to`, in the order it starts.
 ///
 /// - A row that does not repeat stands as it is, wherever it lies.
+/// - An occurrence that began before `from` and goes on past it is among them: the night
+///   shift of yesterday, the second day of a yearly trip.
 /// - A changed occurrence is a row of its own whose id names the series and the
 ///   slot it stands in for. The series does not show that slot again.
 /// - A cancelled one of those is a deletion: the slot stays empty.
@@ -393,15 +395,17 @@ pub fn expand(
             shown.push((row.start, itself));
             continue;
         };
-        let Some(starts) = occurrences_between(series, device, from, to) else {
+        let length = (row.end - row.start).max(Duration::zero());
+        let begins = from.checked_sub_signed(length).unwrap_or(from);
+        let Some(starts) = occurrences_between(series, device, begins, to) else {
             shown.push((row.start, itself));
             continue;
         };
         let by_day = series.by_day();
         let taken = apart.get(row.id).map_or(&[][..], Vec::as_slice);
-        let length = row.end - row.start;
         let own = starts
             .into_iter()
+            .filter(|start| *start >= from || *start + length > from)
             .filter(|start| !taken.iter().any(|slot| same_slot(*slot, *start, by_day)));
         shown.extend(own.map(|start| {
             let occurrence = ShownOccurrence {
