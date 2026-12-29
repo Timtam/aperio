@@ -134,9 +134,10 @@ impl EventMoves<'_> {
         let calendar = self.import_calendar(&import.calendar_id, &import.language);
         let calendar = calendar.await.map_err(refused)?;
         let target = target_of(&calendar);
-        let title = import.events.first().map(|file| file.event.title.trim());
-        if let Some(title) = title.filter(|_| calendar.inner.read_only) {
-            let refused = key("views.readOnlyCalendar.saveRefused").with("title", title);
+        let first = import.events.first();
+        if let Some(file) = first.filter(|_| calendar.inner.read_only) {
+            let refused = key("views.readOnlyCalendar.saveRefused");
+            let refused = refused.with("title", named(&file.event));
             return Err(told(refused.with("calendar", target.name.as_str())));
         }
         let events: Vec<_> = import
