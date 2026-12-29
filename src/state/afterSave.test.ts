@@ -48,7 +48,7 @@ function asked(
     opened: row && { shown: row, occurrence: null, series: null, scope: 'series' },
     edited: { repeat },
   } as unknown as EventInEditor;
-  const whole = { sent: written.saved, stood: row, occurrence: null, ...written };
+  const whole = { sent: written.saved, stood: row, occurrence: null, head: null, ...written };
   return afterSave(whole, editor, row);
 }
 

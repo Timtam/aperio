@@ -126,6 +126,9 @@ pub struct EventWritten {
     pub stood: Option<Event>,
     /// The occurrence that was meant, by its place in the series.
     pub occurrence: Option<DateTime<Utc>>,
+    /// The part before it that stays, as it stands now, where the rest left it: its provider
+    /// may have given it a new id. `None` too where nobody knows how it stands.
+    pub head: Option<Event>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -783,6 +786,7 @@ impl EventMoves<'_> {
             saved,
             stood,
             occurrence,
+            head: None,
         };
         Ok(self.landed(done, stays, written))
     }
@@ -845,12 +849,13 @@ impl EventMoves<'_> {
             Ok(outcome) => outcome,
             Err(err) => return failed(&err),
         };
-        let written = |saved: Event| EventWritten {
+        let written = |saved: Event, head: Option<Event>| EventWritten {
             part: WrittenPart::Rest,
             sent,
             saved,
             stood,
             occurrence: Some(cut_at),
+            head,
         };
         match outcome {
             SeriesSplitOutcome::Done { head, tail } => {
@@ -867,7 +872,7 @@ impl EventMoves<'_> {
                     outcome: Outcome::whole(said.then(waits)),
                     notice,
                     may_stand: false,
-                    written: Some(written(*tail)),
+                    written: Some(written(*tail, Some(*head))),
                 }
             }
             SeriesSplitOutcome::Unsure { tail, failure } => {
@@ -880,7 +885,7 @@ impl EventMoves<'_> {
                     outcome: Outcome::partly(said),
                     notice: true,
                     may_stand: false,
-                    written: Some(written(*tail)),
+                    written: Some(written(*tail, None)),
                 }
             }
             SeriesSplitOutcome::TailUnsure { failure } => match failure.leftover {

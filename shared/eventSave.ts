@@ -116,6 +116,9 @@ export async function saveEvent(
   } else if (shown && (written?.part === 'whole' || written?.part === 'from_first')) {
     const { calendar_id } = shown;
     noteSavedEvent({ id: seriesIdOf(shown), calendar_id }, written.saved);
+  } else if (shown && written?.head) {
+    const { calendar_id } = shown;
+    noteSavedEvent({ id: seriesIdOf(shown), calendar_id }, written.head);
   }
   return told;
 }

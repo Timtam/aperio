@@ -61,7 +61,7 @@ export function written(
     ...{ calendar_id, title, location, description, recurrence, ...times, ...guests },
   };
   const row = { ...sent, ...more };
-  return { part, sent, saved: row, stood, occurrence: opened?.occurrence ?? null };
+  return { part, sent, saved: row, stood, occurrence: opened?.occurrence ?? null, head: null };
 }
 
 /** Before a save that loses something. */

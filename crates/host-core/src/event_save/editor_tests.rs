@@ -301,6 +301,7 @@ async fn from_one_on_the_series_is_cut() {
     let written = saved.written.unwrap();
     assert_eq!(written.part, WrittenPart::Rest);
     assert_eq!(written.stood.unwrap().start, august(17, 8));
+    assert_eq!(written.head.unwrap().id, "ev-1");
 }
 
 /// Nothing is shown before it, so that is the series itself (118).
