@@ -313,10 +313,10 @@ series_day: RuleShape<[string, GivenClock], string>,
  */
 carried_end: RuleShape<[string, string, GivenClock, boolean], string>, 
 /**
- * The times a whole series gets from an edit of one occurrence. `fields` is the zone
- * the fields stand in, `null` for this device's.
+ * The times a whole series, which was `all_day` or not, gets from an edit of one
+ * occurrence. `fields` is the zone the fields stand in, `null` for this device's.
  */
-times_from_occurrence: RuleShape<[EventTimes, EventTimes, EventTimes, GivenClock, string | null], EventTimes>, 
+times_from_occurrence: RuleShape<[EventTimes, boolean, EventTimes, EventTimes, GivenClock, string | null], EventTimes>, 
 /**
  * How a series repeats, in words; empty where it does not.
  */
