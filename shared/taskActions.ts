@@ -14,6 +14,7 @@ import type { TaskDone } from './generated/TaskDone';
 import type { TaskEdit } from './generated/TaskEdit';
 import type { TaskToCopy } from './generated/TaskToCopy';
 import type { TaskToCreate } from './generated/TaskToCreate';
+import { noteUsed } from './homes';
 import { hostCall } from './hostCall';
 import type { Asker, Step } from './steps';
 import { todayIsoKey } from './taskDay';

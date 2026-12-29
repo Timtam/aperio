@@ -33,6 +33,12 @@ sections: boolean,
  */
 manageable_sections: boolean, 
 /**
+ * Deleting a section at the source deletes the tasks in it (Todoist). Elsewhere they
+ * stay, in none. Asked about before, so an adapter that says nothing where this is so
+ * has its user lose tasks unwarned.
+ */
+deletes_tasks_with_section: boolean, 
+/**
  * Tasks support a recurrence rule.
  */
 task_recurrence: boolean, 

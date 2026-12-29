@@ -19,7 +19,7 @@ pub(crate) const ACC: &str = "acc-x";
 /// "book". Where it takes `no_names`, a rename is not supported.
 #[derive(Default)]
 pub(crate) struct Provider {
-    asked: Mutex<Vec<String>>,
+    pub asked: Mutex<Vec<String>>,
     pub no_names: bool,
     /// It takes no sections, being busy.
     pub is_busy: bool,
@@ -56,7 +56,7 @@ impl Provider {
 
 /// A section without a colour.
 pub(crate) fn section(id: &str, list_id: &str, name: &str) -> Section {
-    let section = json!({ "id": id, "list_id": list_id, "name": name, "position": 0 });
+    let section = json!({ "id": id, "list_id": list_id, "name": name, "order": 0 });
     serde_json::from_value(section).unwrap()
 }
 

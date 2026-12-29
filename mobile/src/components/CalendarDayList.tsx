@@ -181,7 +181,7 @@ let lastKnownColorLabels: ColorLabel[] = [];
 let lastKnownTaskLists: TaskList[] = [];
 
 // The last successfully LOADED state per visited window — the render-level
-// stale-while-revalidate layer the retention maps above are not. The calendar
+// stale-while-revalidate layer those above are not. The calendar
 // views are sibling routes swapped by `navigation.replace`, so every view
 // switch MOUNTS a fresh list whose `hasLoadedRef` starts false — and the first
 // load of a fresh instance used to blank to "Loading …" even though this very
@@ -193,6 +193,8 @@ interface WindowSnapshot {
   end: Date;
   /** The calendars that were hidden when it was read. */
   hidden: ReadonlySet<string>;
+  /** What was set then of what the host reads beside the days. */
+  asSet: string;
   calendars: Calendar[];
   colorLabels: ColorLabel[];
   taskLists: TaskList[];
@@ -223,22 +225,20 @@ function forgetLookAlikes(): void {
  * What was read last of `range`: of this very window, or of the newest wider
  * one that holds it whole — the week a day lies in, the month a week does. A
  * view of more days holds these as well. `null` where neither was read, or
- * other calendars were hidden then.
+ * other calendars were hidden then, or something else was set.
  */
 function lastRead(
   range: { start: Date; end: Date },
   hidden: ReadonlySet<string>,
+  asSet: string,
 ): WindowSnapshot | null {
+  const holds = (snap: WindowSnapshot) =>
+    snap.asSet === asSet && sameIds(hidden, snap.hidden) === hidden;
   const exact = windowSnapshotCache.get(rangeKey(range));
-  if (exact && sameIds(hidden, exact.hidden) === hidden) return exact;
+  if (exact && holds(exact)) return exact;
   const covering = [...windowSnapshotCache.values()]
     .reverse()
-    .find(
-      (snap) =>
-        snap.start <= range.start &&
-        snap.end >= range.end &&
-        sameIds(hidden, snap.hidden) === hidden,
-    );
+    .find((snap) => snap.start <= range.start && snap.end >= range.end && holds(snap));
   return covering ?? null;
 }
 
@@ -406,6 +406,9 @@ export function CalendarDayList({
   const { begin, change, duplicate, press, remove } = useTaskActions();
   const styles = useThemedStyles(makeStyles);
   const hiddenCalendars = useHiddenCalendars();
+  // The host reads these beside the days: what is shown at all, and in which order.
+  const { showCancelledEvents, finishedInCalendar, priorityScale: order } = useStoredSettings();
+  const asSet = JSON.stringify([showCancelledEvents, finishedInCalendar, order]);
 
   // Seed the mount from the window's last loaded snapshot (see
   // windowSnapshotCache): a view switch re-mounts this component, and without
@@ -416,7 +419,7 @@ export function CalendarDayList({
   if (seedRef.current === undefined) {
     // A day first opened from its week (or a week from its month) paints the
     // wider window's rows for it rather than "Loading …".
-    seedRef.current = lastRead(range, hiddenCalendars);
+    seedRef.current = lastRead(range, hiddenCalendars, asSet);
   }
   const seed = seedRef.current;
 
@@ -612,7 +615,7 @@ export function CalendarDayList({
     seededWindowKeyRef.current = windowKey;
     setSeededWindowKey(windowKey);
     reqToken.current += 1;
-    const snap = lastRead(range, hiddenCalendars);
+    const snap = lastRead(range, hiddenCalendars, asSet);
     setView(snap?.view ?? EMPTY_VIEW);
     setWindowPending(snap == null);
     // `windowKey` says which window `range` is; hiding a calendar reads the
@@ -725,7 +728,7 @@ export function CalendarDayList({
         device: localTimeZone(),
         language: coreDoor().languageTag(),
       }).then(calendarView, (err) => {
-        const last = lastRead(range, hidden);
+        const last = lastRead(range, hidden, asSet);
         // Nothing to show instead: say why.
         if (last == null) throw err;
         console.warn('reading the calendars failed', err);
@@ -746,6 +749,7 @@ export function CalendarDayList({
         start: range.start,
         end: range.end,
         hidden,
+        asSet,
         calendars: cals,
         colorLabels: labels,
         taskLists: lists,
@@ -766,7 +770,7 @@ export function CalendarDayList({
       // Balances the hapticLoadBegin above — always, even for a superseded load.
       hapticLoadEnd();
     }
-  }, [announce, range, t]);
+  }, [announce, asSet, range, t]);
 
   // Coalesce reload requests: the two cache-reload subscriptions (calendar +
   // tasks) usually fire TOGETHER (a warm pass refreshes both) and focus can race
@@ -795,10 +799,6 @@ export function CalendarDayList({
     [],
   );
 
-  // The host reads these beside the days: what is shown at all, and in which order.
-  const { showCancelledEvents, finishedInCalendar, priorityScale: order } = useStoredSettings();
-  const asSet = JSON.stringify([showCancelledEvents, finishedInCalendar, order]);
-
   // Reload when the window, the hidden calendars or one of those settings change, or the
   // screen regains focus (after an editor).
   // First mount loads immediately (fast first paint); every LATER change — most
@@ -817,7 +817,7 @@ export function CalendarDayList({
       scheduleLoad();
     }
     return unsubscribe;
-  }, [navigation, load, scheduleLoad, hiddenCalendars, asSet]);
+  }, [navigation, load, scheduleLoad, hiddenCalendars]);
 
   // Live-update while focused: this view loads BOTH events and tasks per day, so
   // re-read on either an external calendar- or task-cache refresh — coalesced via

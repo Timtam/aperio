@@ -40,7 +40,8 @@ use crate::day_start::{self, DayStartListSettings};
 use crate::expansion::{GivenRow, GivenSeries};
 use crate::failure_words::{
     ask_loss, event_write_failed, failure_words, loss_words, read_failed, read_failed_in,
-    read_refused, write_failed, write_failed_in, write_failure_reason, Failure, Frame, LossWords,
+    read_refused, write_failed, write_failed_in, write_failed_said, write_failure_reason, Failure,
+    Frame, LossWords,
 };
 #[cfg(feature = "zones")]
 use crate::given_series::{
@@ -649,6 +650,8 @@ rules! {
     event_write_failed(failure: Failure) -> Message = Ok(event_write_failed(&failure));
     /// What to say of any other write that failed.
     write_failed(failure: Failure) -> Message = Ok(write_failed(&failure));
+    /// The same where it is said on its own.
+    write_failed_said(failure: Failure) -> Message = Ok(write_failed_said(&failure));
     /// The same in the caller's own sentence, or what stands where part landed.
     write_failed_in(frame: Frame, failure: Failure) -> Message =
         Ok(write_failed_in(frame, &failure));

@@ -16,6 +16,7 @@ const account = (id: string, display_name: string): AccountRow => ({
   plugin_loaded: true,
   is_videoconference: false,
   holds_data: true,
+  takes_new_task_lists: false,
   display_name,
   config_json: '{}',
   created_at: '2026-01-01T00:00:00Z',

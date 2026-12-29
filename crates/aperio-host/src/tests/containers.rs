@@ -83,7 +83,7 @@ fn a_section_is_made_changed_and_deleted() {
     };
     save(Value::Null, "Später", Value::Null);
     let made = save(Value::Null, "Heute", json!(label));
-    assert_eq!(made["position"], 1, "behind the other");
+    assert_eq!(made["order"], 1, "behind the other");
     assert_eq!(row(&sections(&host, &list), &id_of(&made)), &made);
     assert_eq!(made["color_label"], json!(label));
     let changed = save(made, "Morgen", Value::Null);
@@ -112,7 +112,7 @@ fn a_provider_may_delete_the_tasks_of_a_section_with_it() {
             task("elsewhere", json!("T"), Value::Null),
         ];
         host.cache.replace_list_tasks(kind, "L", &tasks).unwrap();
-        let section = json!({ "id": "S", "list_id": "L", "name": "Später", "position": 0 });
+        let section = json!({ "id": "S", "list_id": "L", "name": "Später", "order": 0 });
         let asked = json!({ "section": section, "said": { "answers": {}, "go": false } });
         let asked = host.ask("delete_section", asked).unwrap();
         let text = spoken(&asked["text"]);
