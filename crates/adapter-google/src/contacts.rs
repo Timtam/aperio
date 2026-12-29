@@ -99,12 +99,11 @@ const UPDATE_PERSON_FIELDS: &str = "names,emailAddresses,phoneNumbers,birthdays,
 /// lists to deselected so personal-Gmail users don't pay for a
 /// guaranteed-empty Directory pull on every panel mount.
 ///
-/// The English labels here get re-translated in the frontend
-/// via the `intl/contactList` sentinel map (same trick the EWS
-/// GAL uses), so DE users see "Andere Kontakte" / "Verzeichnis".
+/// Google has no names for them: they stand in the manifest.
 pub fn list_contact_lists() -> Vec<ContactList> {
     vec![
         ContactList {
+            name_key: Some("contacts.personal".to_string()),
             color_label: None,
             id: GOOGLE_CONTACT_LIST_ID.to_string(),
             name: "Google Contacts".to_string(),
@@ -125,14 +124,16 @@ pub fn list_contact_lists() -> Vec<ContactList> {
             },
         },
         ContactList {
+            name_key: Some("contacts.other".to_string()),
             color_label: None,
             id: GOOGLE_OTHER_CONTACTS_LIST_ID.to_string(),
-            name: "Google Other Contacts".to_string(),
+            name: "Other Contacts (Google)".to_string(),
             color: None,
             read_only: true,
             limits: Default::default(),
         },
         ContactList {
+            name_key: Some("contacts.directory".to_string()),
             color_label: None,
             id: GOOGLE_DIRECTORY_LIST_ID.to_string(),
             name: "Google Directory".to_string(),

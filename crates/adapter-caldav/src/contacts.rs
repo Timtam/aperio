@@ -106,6 +106,7 @@ fn to_contact_list(home_url: &Url, entry: ResponseEntry) -> ContactList {
     });
 
     ContactList {
+        name_key: None,
         color_label: None,
         id,
         name: entry

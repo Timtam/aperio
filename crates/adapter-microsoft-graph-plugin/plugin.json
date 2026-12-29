@@ -59,6 +59,7 @@
       "account.authority.label": "Account type",
       "account.client_id.hint": "From the Azure portal (Entra ID → App registrations → your app → Application (client) ID). Register the app as type \"Public client/native (mobile & desktop)\" with redirect URI \"http://localhost\". It looks like 12345678-1234-1234-1234-123456789abc.",
       "account.client_id.label": "Microsoft Application (Client) ID",
+      "contacts.suggested": "Suggested People",
       "kind.microsoft_graph.name": "Microsoft 365 / Outlook",
       "kind.microsoft_graph.short": "Microsoft 365"
     },
@@ -67,6 +68,7 @@
       "account.authority.label": "Konto-Typ",
       "account.client_id.hint": "Aus dem Azure-Portal (Entra ID → App registrations → deine App → Application (client) ID). Lege die App als Typ „Public client/native (mobile & desktop)\" an, Redirect-URI auf „http://localhost\". Sie sieht aus wie 12345678-1234-1234-1234-123456789abc.",
       "account.client_id.label": "Microsoft Application (Client) ID",
+      "contacts.suggested": "Vorgeschlagene Personen",
       "kind.microsoft_graph.name": "Microsoft 365 / Outlook",
       "kind.microsoft_graph.short": "Microsoft 365"
     }

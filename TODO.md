@@ -242,17 +242,14 @@ Siehe DESIGN §4.2.
     - [x] 2-6: Worte einer Erinnerung.
     - [x] 2-7: was ein Tipp auf eine Erinnerung öffnet.
     - [x] 2-8: Backlog-Spalte, Tag einer Aufgabe, Verfügbarkeit der Gäste,
-      Farbe von Terminen, Aufgaben, Kalendern und Listen.
+      Farbe von Terminen, Aufgaben, Kalendern und Listen, Namen der
+      Adressbücher vom Adapter.
     - [ ] Gruppendialog, Uhr der Erinnerungen, Einstellungen,
       Kontaktliste, Ausstehende Änderungen, Seitenleiste.
   - [ ] Stufe 3: Schreiben.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
-- [ ] **`birthdays` in den Kern** braucht einen Entwurf: der Host liefert
-  den Namen eines Geburtstagskalenders als Schlüssel plus Listenname statt
-  „Birthdays – “ (DESIGN §4.5 a), dann fallen die Schere und die
-  Präfix-Zwillinge (vom Bogen der kleinen Doppelungen übrig).
 - [~] **Termin-Wiederholung zieht in den Kern** — neuer Bogen (Toni,
   2026-09-14), mit Entwurfsrunde. Das Ausrollen ist da (2026-12-29,
   `cal_core::expansion`, mit der rrule-Kiste): eine Regel für Ansichten,

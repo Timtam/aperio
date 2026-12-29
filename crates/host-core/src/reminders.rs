@@ -879,9 +879,10 @@ pub async fn enumerate_birthday_triggers(
     let day_start = day_start_time(db);
 
     let mut acc: Vec<Trigger> = Vec::new();
-    for (cal, _account_id) in
-        crate::birthdays::list_birthday_calendars(local, registry, cache).await
-    {
+    // What they are called is nowhere said here.
+    let name = |_: &str, list: &cal_core::ContactList| list.name.clone();
+    let calendars = crate::birthdays::list_birthday_calendars(local, registry, cache, &name);
+    for (cal, _account_id) in calendars.await {
         // Opt-OUT, not opt-in: a birthday calendar nobody has configured gets
         // the built-in default rather than silence. Only a list the user
         // deliberately emptied stays quiet.
@@ -2605,7 +2606,7 @@ mod day_start_trigger_reading {
 mod tests {
     use super::*;
     use cal_core::{EventRecurrence, Reminder, ReminderKind, Task, TaskStatus, TaskUser};
-    use chrono::{Datelike, NaiveDate, NaiveTime, Timelike};
+    use chrono::{NaiveDate, NaiveTime, Timelike};
 
     fn prefs_db() -> SharedConn {
         crate::db::DbHandle::open_in_memory()
@@ -4366,7 +4367,7 @@ mod tests {
 
     #[test]
     fn a_reminder_says_the_time_or_the_days_of_the_device() {
-        let berlin = RruleTz::named("Europe/Berlin").expect("bundled");
+        let berlin = Zone::named("Europe/Berlin").expect("bundled");
         let at = |instant: &str| instant.parse::<DateTime<Utc>>().unwrap();
         let said = |from, until, all_day| {
             let body = body_of(at(from), at(until), all_day, &berlin);

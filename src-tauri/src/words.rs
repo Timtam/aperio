@@ -6,7 +6,7 @@ use std::sync::RwLock;
 
 use cal_core::message::{Message, Sentence, Texts};
 use chrono::Local;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 
 const FILES: [(&str, &str); 2] = [
     ("de", include_str!("../../locales/de/translation.json")),

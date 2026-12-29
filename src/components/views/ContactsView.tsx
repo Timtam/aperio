@@ -30,7 +30,6 @@ import { PendingGlyph } from '../PendingGlyph';
 import { useAutoFocus } from '../../hooks/useAutoFocus';
 import { useDeferredLoading } from '../../hooks/useDeferredLoading';
 import type { Contact, ContactListRow } from '../../api/types';
-import { getContactListDisplayName } from '../../intl/contactList';
 import { useCalendarStore } from '../../state/calendarStoreContext';
 import { useContacts } from '../../state/useContacts';
 import { useContactSync } from '../../state/useContactSync';
@@ -674,7 +673,7 @@ function buildEntries(
       kind: 'separator',
       key: `sep:${list.id}`,
       label: t('views.contacts.groupLabel', {
-        name: getContactListDisplayName(list, t),
+        name: list.name,
         count: bucket.length,
       }),
     });
@@ -728,7 +727,7 @@ function buildAriaLabel(
   if (email) parts.push(email);
   if (list)
     parts.push(
-      t('views.contacts.fromList', { list: getContactListDisplayName(list, t) }),
+      t('views.contacts.fromList', { list: list.name }),
     );
   return parts.join(', ') + pendingSuffix(t, c);
 }

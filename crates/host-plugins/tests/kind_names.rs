@@ -49,6 +49,27 @@ fn every_kind_this_build_serves_has_a_name_that_is_not_the_kind() {
     }
 }
 
+/// The address books Exchange, Google and Microsoft have no name for.
+#[test]
+fn an_adapter_names_the_address_books_its_provider_does_not() {
+    let manager = manager();
+    for (kind, key, german) in [
+        ("ews", "contacts.directory", "Globale Adressliste"),
+        ("google", "contacts.personal", "Google-Kontakte"),
+        ("google", "contacts.other", "Andere Kontakte (Google)"),
+        ("google", "contacts.directory", "Google-Verzeichnis"),
+        (
+            "microsoft_graph",
+            "contacts.suggested",
+            "Vorgeschlagene Personen",
+        ),
+    ] {
+        let said = |lang| host_core::builtin_adapters::adapter_text(&manager, kind, key, lang);
+        assert_eq!(said("de").as_deref(), Some(german), "{kind} {key}");
+        assert!(said("en").is_some(), "{kind} {key}");
+    }
+}
+
 #[test]
 fn a_disabled_plugins_accounts_keep_their_name() {
     // The regression this whole arrangement exists to prevent. Disabling a

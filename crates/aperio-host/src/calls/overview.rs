@@ -5,6 +5,7 @@ use cal_core::upcoming::{left_today, ListedTasks, Outlook, Upcoming};
 use cal_core::{device_zone, CollationLanguage, DateRange};
 use chrono::{DateTime, Duration, SubsecRound, Utc};
 use host_core::cache::Lookup;
+use plugin_core::FALLBACK_LANG;
 
 use crate::call::host_calls;
 use crate::{Host, HostResult};
@@ -79,8 +80,10 @@ impl Host {
         ))
     }
 
+    /// To look into, not to name.
     pub(super) async fn calendars(&self) -> HostResult<Vec<cal_core::Calendar>> {
-        let rows = self.reads().calendars(&self.plugin_manager).await?;
+        let rows = self.reads().calendars(&self.plugin_manager, FALLBACK_LANG);
+        let rows = rows.await?;
         Ok(rows.into_iter().map(|row| row.inner).collect())
     }
 

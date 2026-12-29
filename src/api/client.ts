@@ -103,7 +103,7 @@ export const readImportContent = (fileName: string, contentBase64: string) =>
  *  chip labels) inherits it without knowing the rule. The same function the
  *  mobile wrapper calls. */
 export const listCalendars = async () =>
-  (await hostCall('list_calendars')).map((cal) =>
+  (await hostCall('list_calendars', { lang: i18n.language })).map((cal) =>
     localizeBirthdayCalendarName(cal, (key, vars) => i18n.t(key, vars)),
   );
 
@@ -1109,7 +1109,7 @@ export const showContextMenu = (
 // ── Contacts (DESIGN.md §10) ────────────────────────────────────────────
 
 export const listContactLists = () =>
-  hostCall('list_contact_lists');
+  hostCall('list_contact_lists', { lang: i18n.language });
 
 export const createContactList = (request: HostCalls['create_contact_list']['arguments']) =>
   hostCall('create_contact_list', request);

@@ -17,6 +17,7 @@ import {
   type NewContact,
 } from '@aperio/shared';
 
+import i18n from '../../i18n';
 import { refreshRemindersSoon } from '../reminders/scheduler';
 
 export type {
@@ -43,7 +44,7 @@ async function replanningBirthdays<T>(write: Promise<T>): Promise<T> {
 /** All address books (local + external); also primes the Host's route map, so
  *  call it before contact operations. */
 export const listContactLists = async (): Promise<ContactListRow[]> =>
-  hostCall('list_contact_lists');
+  hostCall('list_contact_lists', { lang: i18n.language });
 
 export const createContactList = async (name: string): Promise<ContactListRow> =>
   hostCall('create_contact_list', { name });

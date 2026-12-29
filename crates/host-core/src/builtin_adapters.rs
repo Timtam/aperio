@@ -431,14 +431,40 @@ pub fn kind_name_for(
     adapter_kind: &str,
     lang: &str,
 ) -> (String, String) {
+    of_manifest(manager, adapter_kind, lang, |manifest, strings| {
+        plugin_core::resolve_kind_name(manifest, strings, adapter_kind, lang)
+    })
+    .unwrap_or_else(|| (adapter_kind.to_string(), adapter_kind.to_string()))
+}
+
+/// What the manifest of the adapter behind `adapter_kind` says for `key` in `lang`, where it
+/// says something.
+pub fn adapter_text(
+    manager: &plugin_core::PluginManager,
+    adapter_kind: &str,
+    key: &str,
+    lang: &str,
+) -> Option<String> {
+    of_manifest(manager, adapter_kind, lang, |_, strings| {
+        strings.lookup(key, lang).map(str::to_string)
+    })?
+}
+
+/// `read` of the manifest behind `adapter_kind` and its texts.
+fn of_manifest<T>(
+    manager: &plugin_core::PluginManager,
+    adapter_kind: &str,
+    lang: &str,
+    read: impl Fn(&PluginManifest, &plugin_core::StringCatalogue) -> T,
+) -> Option<T> {
     for manifest in builtin_manifests() {
         if manifest.serves_kind(adapter_kind) {
-            return plugin_core::resolve_kind_name(manifest, &manifest.strings, adapter_kind, lang);
+            return Some(read(manifest, &manifest.strings));
         }
     }
     if let Some(plugin) = manager.any_plugin_for_adapter_kind(adapter_kind) {
         let strings = plugin_core::PluginManager::strings_for(&plugin, lang);
-        return plugin_core::resolve_kind_name(&plugin.manifest, &strings, adapter_kind, lang);
+        return Some(read(&plugin.manifest, &strings));
     }
     // A plugin whose LIBRARY would not load still parsed its manifest — the
     // manager keeps it on the failed-load list for the plugins panel to explain
@@ -447,15 +473,10 @@ pub fn kind_name_for(
     // adapter missing from the staged directory. The account rows stay on
     // screen saying "plugin missing", and they can say it about something with
     // a name.
-    for failed in manager.failed_loads() {
-        if let Some(manifest) = failed.manifest {
-            if manifest.serves_kind(adapter_kind) {
-                let strings = manifest.strings.clone();
-                return plugin_core::resolve_kind_name(&manifest, &strings, adapter_kind, lang);
-            }
-        }
-    }
-    (adapter_kind.to_string(), adapter_kind.to_string())
+    let failed = manager.failed_loads().into_iter();
+    let mut manifests = failed.filter_map(|failed| failed.manifest);
+    let manifest = manifests.find(|manifest| manifest.serves_kind(adapter_kind))?;
+    Some(read(&manifest, &manifest.strings))
 }
 
 /// The plugin kinds plus the built-in ones, sorted and deduplicated the same

@@ -50,7 +50,7 @@ export type {
  *  language — the same function the desktop wrapper calls; also primes the
  *  Host's route map, so call it before event operations. */
 export const listCalendars = async (): Promise<Calendar[]> =>
-  (await hostCall('list_calendars')).map((cal) =>
+  (await hostCall('list_calendars', { lang: i18n.language })).map((cal) =>
     localizeBirthdayCalendarName(cal, (key, vars) => i18n.t(key, vars)),
   );
 

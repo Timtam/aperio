@@ -40,7 +40,7 @@
 use std::collections::BTreeMap;
 use std::collections::{HashMap, HashSet};
 
-use chrono::{Duration, NaiveDate, NaiveTime};
+use chrono::{NaiveDate, NaiveTime};
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "collation")]

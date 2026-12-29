@@ -312,6 +312,7 @@ async fn a_contact_of_this_device_waits_to_move() {
 /// The book contacts are moved to, with `limits`.
 fn book_of(limits: ContactLimits) -> ContactList {
     ContactList {
+        name_key: None,
         id: TO.into(),
         name: "Exchange".into(),
         color: None,

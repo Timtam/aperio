@@ -369,7 +369,7 @@ fn no_crate_embeds_a_file_from_outside_itself() {
 /// fix — a crate that owns the contracts and hands out their bytes — is the
 /// same move every `plugin.json` already made, and it is worth making once the
 /// mechanism is chosen rather than twice.
-const KNOWN_REACHES: [(&str, &str); 8] = [
+const KNOWN_REACHES: [(&str, &str); 6] = [
     // The app reading its own file: the near end of the chain, a stored pref
     // parsing into reminders.
     (

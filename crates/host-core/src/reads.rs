@@ -44,7 +44,7 @@ use crate::birthdays::{
     is_birthday_calendar_id, list_birthday_calendars, synthesise_birthday_events,
 };
 use crate::builtin_adapters::{
-    recurrence_capabilities_for_account, reminder_capabilities_for_account,
+    adapter_text, recurrence_capabilities_for_account, reminder_capabilities_for_account,
     task_capabilities_for_account,
 };
 use crate::cache::{
@@ -100,8 +100,13 @@ impl ReadHost<'_> {
     /// names and colours given to it on this device, and one read-only calendar
     /// for each address book that knows a birthday (DESIGN.md §10.3). Reading
     /// them tells the registry which account each belongs to, so it comes
-    /// before any read or write of their events.
-    pub async fn calendars(&self, plugins: &PluginManager) -> cal_core::Result<Vec<CalendarRow>> {
+    /// before any read or write of their events. An address book its provider has no name
+    /// for is named in `lang`.
+    pub async fn calendars(
+        &self,
+        plugins: &PluginManager,
+        lang: &str,
+    ) -> cal_core::Result<Vec<CalendarRow>> {
         // Local first: that account stays at the top of the list.
         let mut calendars = self.local.list_calendars().await?;
         for calendar in &calendars {
@@ -124,11 +129,13 @@ impl ReadHost<'_> {
         let overrides = OverridesRepo::new(&shared);
         apply_to_calendars(&overrides, &mut calendars);
         apply_color_to_calendars(&overrides, &mut calendars);
-        let birthdays = list_birthday_calendars(self.local, self.registry, self.cache).await;
+        let kinds = self.account_kinds();
+        let name =
+            |account: &str, book: &ContactList| book_name(plugins, &kinds, account, book, lang);
+        let birthdays = list_birthday_calendars(self.local, self.registry, self.cache, &name).await;
         for (calendar, account) in &birthdays {
             self.registry.note_calendar_route(&calendar.id, account);
         }
-        let kinds = self.account_kinds();
         let mut rows: Vec<CalendarRow> = calendars
             .into_iter()
             .map(|calendar| {
@@ -193,7 +200,11 @@ impl ReadHost<'_> {
 
     /// Every address book of the local store and the external accounts, as
     /// [`Self::calendars`] reads calendars.
-    pub async fn contact_lists(&self) -> cal_core::Result<Vec<ContactListRow>> {
+    pub async fn contact_lists(
+        &self,
+        plugins: &PluginManager,
+        lang: &str,
+    ) -> cal_core::Result<Vec<ContactListRow>> {
         let mut lists = self.local.list_contact_lists().await?;
         for list in &lists {
             self.registry.note_contact_list_route(&list.id, LOCAL_ID);
@@ -212,11 +223,13 @@ impl ReadHost<'_> {
             |adapter| async move { adapter.list_contact_lists().await },
         ));
         apply_color_to_contact_lists(&OverridesRepo::new(&self.db.shared()), &mut lists);
+        let kinds = self.account_kinds();
         Ok(lists
             .into_iter()
-            .map(|inner| ContactListRow {
-                account_id: owner(self.registry.account_for_contact_list(&inner.id)),
-                inner,
+            .map(|mut inner| {
+                let account_id = owner(self.registry.account_for_contact_list(&inner.id));
+                inner.name = book_name(plugins, &kinds, &account_id, &inner, lang);
+                ContactListRow { inner, account_id }
             })
             .collect())
     }
@@ -761,6 +774,21 @@ impl ReadHost<'_> {
             })
             .unwrap_or_default()
     }
+}
+
+/// What `book` is called: by its adapter in `lang`, where its provider has no name for it.
+fn book_name(
+    plugins: &PluginManager,
+    kinds: &HashMap<String, AdapterKind>,
+    account: &str,
+    book: &ContactList,
+    lang: &str,
+) -> String {
+    let by_its_adapter = || {
+        let kind = kinds.get(account)?;
+        adapter_text(plugins, kind.as_str(), book.name_key.as_deref()?, lang)
+    };
+    by_its_adapter().unwrap_or_else(|| book.name.clone())
 }
 
 /// The account a container belongs to; one nobody named is the local store's.

@@ -38,7 +38,6 @@ import {
   retryPendingChange,
 } from '../api/client';
 import type { AccountRow, PendingAccount, PendingChange, PendingChanges } from '../api/types';
-import { getContactListDisplayName } from '../intl/contactList';
 import { useDateFormat } from '../intl/dateFormat';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
@@ -170,10 +169,7 @@ export function PendingChangesPanel() {
       names: {
         list: (id) => taskLists.find((list) => list.id === id)?.name,
         calendar: (id) => calendars.find((calendar) => calendar.id === id)?.name,
-        book: (id) => {
-          const book = contactLists.find((list) => list.id === id);
-          return book && getContactListDisplayName(book, t);
-        },
+        book: (id) => contactLists.find((list) => list.id === id)?.name,
         section: (id) =>
           Object.values(sectionsByList)
             .flat()

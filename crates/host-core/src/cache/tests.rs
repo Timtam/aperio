@@ -249,6 +249,7 @@ pub(crate) fn task_list(id: &str) -> TaskList {
 
 pub(crate) fn contact_list(id: &str) -> ContactList {
     ContactList {
+        name_key: None,
         color_label: None,
         id: id.into(),
         name: format!("Book {id}"),

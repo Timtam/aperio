@@ -81,6 +81,9 @@
       "account.client_secret.label": "Google OAuth client secret",
       "account.folder_name.hint": "Only used if you later pick this account as the place your data is stored. It is the folder under My Drive that holds it; Aperio creates it on the first sync, and blank means Aperio. Aperio asks for the drive.file scope alone, so it can only ever see the files it created itself — nothing else in your Drive.",
       "account.folder_name.label": "Drive folder",
+      "contacts.personal": "Google Contacts",
+      "contacts.other": "Other Contacts (Google)",
+      "contacts.directory": "Google Directory",
       "kind.google.name": "Google",
       "kind.googledrive.name": "Google Drive"
     },
@@ -91,6 +94,9 @@
       "account.client_secret.label": "Google OAuth Client-Secret",
       "account.folder_name.hint": "Wird nur gebraucht, wenn du dieses Konto später als Speicherort deiner Daten wählst. Es ist der Ordner unter „Meine Ablage“, der sie enthält; Aperio legt ihn beim ersten Synchronisieren an, leer bedeutet Aperio. Aperio fordert allein den Scope drive.file an und sieht deshalb ausschließlich die Dateien, die es selbst angelegt hat — sonst nichts in deiner Ablage.",
       "account.folder_name.label": "Drive-Ordner",
+      "contacts.personal": "Google-Kontakte",
+      "contacts.other": "Andere Kontakte (Google)",
+      "contacts.directory": "Google-Verzeichnis",
       "kind.google.name": "Google",
       "kind.googledrive.name": "Google Drive"
     }

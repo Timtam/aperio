@@ -25,6 +25,7 @@ use host_core::meetings::EventMeeting;
 use host_core::series_read::{KeptSeries, WholeSeries};
 use host_core::user_prefs::UserPrefsRepo;
 use host_core::wire::CalendarRow;
+use plugin_core::FALLBACK_LANG;
 use serde::{Deserialize, Serialize};
 
 use crate::call::host_calls;
@@ -32,9 +33,12 @@ use crate::{Host, HostError, HostResult};
 
 host_calls! { EventCalls, host;
     /// Every calendar with its account and what can be done in it, those with
-    /// the birthdays of your contacts included. Asked before any event is.
-    Read list_calendars() -> Vec<CalendarRow> =
-        host.reads().calendars(&host.plugin_manager).await;
+    /// the birthdays of your contacts included. Asked before any event is. An
+    /// address book its provider has no name for is named in `lang`.
+    Read list_calendars(lang: Option<String>) -> Vec<CalendarRow> =
+        host.reads()
+            .calendars(&host.plugin_manager, lang.as_deref().unwrap_or(FALLBACK_LANG))
+            .await;
     /// Create a calendar on this device.
     Send create_calendar(name: String, color_label: Option<String>) -> CalendarRow =
         host.containers()
