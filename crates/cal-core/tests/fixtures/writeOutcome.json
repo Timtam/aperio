@@ -762,7 +762,7 @@
       "landed": "partly"
     }
   ],
-  "_doc_after_landed": "What an error becomes when it met a later request of a save after an earlier one had landed (cal_core::Error::after_landed; the shells ask the rule `after_landed`): a save that stands in part at `step` with the input as its cause, a busy one without its wait; what already says something stands stays as it is, as a network error — except, where `others` says the step carries other items' writes (a surface's `cascade`, `subtasks`, `batch`, `undo`), another item's save made in part, which is said under `step` with its cause (review rounds 2 and 3 of #309). `after_error` is what it becomes, as the core reads it, `after_log` its log text. Other columns as in `rows`.",
+  "_doc_after_landed": "What an error becomes when it met a later request of a save after an earlier one had landed (cal_core::Error::after_landed): a save that stands in part at `step` with the input as its cause, a busy one without its wait; what already says something stands stays as it is, as a network error — except, where `others` says the step carries other items' writes (a surface's `cascade`, `subtasks`, `batch`, `undo`), another item's save made in part, which is said under `step` with its cause (review rounds 2 and 3 of #309). `after_error` is what it becomes, as the core reads it, `after_log` its log text. Other columns as in `rows`.",
   "after_landed": [
     {
       "log": "provider-busy: http-429 wait=600",

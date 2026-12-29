@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::message::{key, words, Message, Sentence, Slot};
 use crate::question::{Ahead, Choices, Question};
-use crate::shell_error::{after_landed, read_shell_error, HandedError};
+use crate::shell_error::{after_others_landed, read_shell_error, HandedError};
 use crate::step_write::{INVITATION, OUT_OF_TIME, PROVIDER_BUSY};
 use crate::zone_list::zone_city;
 use crate::{
@@ -65,7 +65,7 @@ impl Failure {
 
     /// What it becomes where another write of the action landed.
     fn after_others(&self, step: WritesStep) -> Self {
-        let HandedError { code, message } = after_landed(&self.handed(), step.word(), true);
+        let HandedError { code, message } = after_others_landed(&self.handed(), step.word());
         Self {
             code,
             message,

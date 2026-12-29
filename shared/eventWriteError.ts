@@ -13,7 +13,6 @@
 // ran in.
 
 import { coreRule } from './core';
-import type { AfterLandedQuestion } from './generated/AfterLandedQuestion';
 import type { Failure } from './generated/Failure';
 import type { HandedError } from './generated/HandedError';
 import type { Landed } from './generated/Landed';
@@ -256,38 +255,6 @@ export function isProviderBusy(err: unknown): boolean {
  */
 export function writeNeverLanded(err: unknown): boolean {
   return landedOf(err) === 'never';
-}
-
-/**
- * What a failed request of a save becomes when an earlier request of the same
- * save had landed (decision 277), as the core says
- * (`cal_core::shell_error::after_landed`): never an error a surface reads as
- * "nothing was changed", and never one that keeps an editor open whose save
- * would write it twice. Whatever the cause, the change stands in part, with
- * the step that did not land and the error it met as its cause: a busy
- * provider, which the sentences say as "try the rest later", or any other,
- * which they say in words (Toni 2026-12-16). The surfaces name the part of the
- * steps `cal_core::failure_words` has a word for. What already says something stands (a
- * leftover) stays as it is, under `network`. For a save a surface sends as several calls;
- * pinned to the `after_landed` and `host_errors` rows of `writeOutcome.json`.
- */
-export function afterLanded(err: unknown, step: string): CodedError {
-  const question: AfterLandedQuestion = { ...handed(err), step };
-  const after = coreRule('after_landed', question);
-  // The core hands every error it writes on under a code: `network` here.
-  return { code: after.code ?? 'network', message: after.message };
-}
-
-/**
- * A write that follows one of the same save that landed: its failure reads as
- * {@link afterLanded} says, never as "nothing was changed".
- */
-export async function writeAfterLanded<T>(step: string, write: () => Promise<T>): Promise<T> {
-  try {
-    return await write();
-  } catch (err) {
-    throw afterLanded(err, step);
-  }
 }
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;

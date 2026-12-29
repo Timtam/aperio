@@ -48,7 +48,6 @@ use crate::failure_words::{
 use crate::given_series::{GivenClock, GivenRuleMove};
 use crate::home::{home_for_new, homes_offered, Home, NamedHome};
 use crate::message::Message;
-use crate::moved_words::{moved_words, ContainerNames, MovedRow};
 #[cfg(feature = "zones")]
 use crate::reminder_tap::{Carried, Tap};
 use crate::reminder_words::reminder_phrase;
@@ -252,9 +251,6 @@ rules! {
     /// What an event, a task, a calendar or a list is drawn in.
     shown_color(sources: ColorSources, labels: Vec<ColorLabel>) -> ShownColor =
         Ok(shown_color(&sources, &labels));
-    /// What a move says beyond that it was done, `names` by the ids of the places.
-    moved_words(rows: Vec<MovedRow>, names: ContainerNames) -> Message =
-        Ok(moved_words(&rows, &names));
     /// The one day of a task that matters today.
     task_day_words(task: DatedTask, today: NaiveDate) -> Message = Ok(task_day_words(&task, today));
     /// The translation keys of every task word.
@@ -430,16 +426,6 @@ rules! {
 
     /// What an error a host handed over says: its code and its facts.
     read_shell_error(handed: HandedError) -> ShellError = Ok(read_shell_error(&handed));
-    /// An error of a later write after an earlier one landed.
-    after_landed(question: AfterLandedQuestion) -> HandedError =
-        Ok(shell_error::after_landed(
-            &HandedError {
-                code: question.code,
-                message: question.message,
-            },
-            &question.step,
-            false,
-        ));
 
     /// What to say of a write of an event that failed.
     event_write_failed(failure: Failure) -> Message = Ok(event_write_failed(&failure));

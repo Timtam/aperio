@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
-  Alert,
   Pressable,
   RefreshControl,
   SectionList,
@@ -18,26 +17,25 @@ import {
   Contact,
   contactBooks,
   ContactsSyncStatus,
-  deleteContact as apiDeleteContact,
   foundContacts,
   getContactsSyncStatus,
   listContactLists,
   ShownBook,
 } from '../api/contacts';
 import {
-  deletedOrWaiting,
   lastingKey,
   OpenQuestion,
   pendingSuffix,
   primaryChannelValue,
   readErrorMessage,
   say,
-  writeErrorMessage,
 } from '@aperio/shared';
 
 import { expandedA11y } from '../a11y/roles';
+import { showSaid } from '../a11y/said';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useCacheReload } from '../state/cacheObserver';
+import { useContactActions } from '../state/useContactActions';
 import { useHomes } from '../state/useHomes';
 import { useShown, useVisibility } from '../state/visibility';
 import { usePullRefresh } from '../state/usePullRefresh';
@@ -230,43 +228,25 @@ export default function ContactsScreen({
     [navigation],
   );
 
+  const { begin, remove } = useContactActions();
   const removeContact = useCallback(
-    (c: Contact) => {
-      Alert.alert(
-        t('dialogs.contact.deleteTitle'),
-        t('dialogs.contact.deleteMessage', { name: c.display_name }),
-        [
-          { text: t('mobile.cancel'), style: 'cancel' },
-          {
-            text: t('dialogs.contact.delete'),
-            style: 'destructive',
-            onPress: () => {
-              void (async () => {
-                try {
-                  const shown = await apiDeleteContact(c.id, c.list_id);
-                  setWriteError(null);
-                  const said = t('dialogs.contact.deleted', { name: c.display_name });
-                  announce(await deletedOrWaiting(said, shown, t));
-                  await load();
-                  // Re-run any active search so the deleted row leaves the
-                  // overlay (load() only refreshes the browse groups).
-                  setRefreshNonce((n) => n + 1);
-                } catch (err) {
-                  // A delete whose answer was lost may have landed: the list
-                  // and any search read again, as on the desktop (277).
-                  const message = writeErrorMessage(err, t);
-                  setWriteError(message);
-                  void load();
-                  setRefreshNonce((n) => n + 1);
-                  announce(t('mobile.error', { message }));
-                }
-              })();
-            },
-          },
-        ],
-      );
+    async (c: Contact) => {
+      const asker = begin();
+      if (asker === null) return;
+      const told = await remove(c, asker);
+      if (told === null) return;
+      if (told.stands === 'nothing') {
+        showSaid(setWriteError, told.said);
+      } else {
+        setWriteError(null);
+        announce(told.said);
+      }
+      // Also after a failure: a delete whose answer was lost may have landed, so the
+      // list and any active search read again, as on the desktop (277).
+      void load();
+      setRefreshNonce((n) => n + 1);
     },
-    [announce, load, t],
+    [announce, begin, load, remove],
   );
 
   /** Subtitle: a group's member count, else organization / first email / phone —
@@ -338,7 +318,7 @@ export default function ContactsScreen({
             ]
       }
       onAccessibilityAction={(e) => {
-        if (e.nativeEvent.actionName === 'delete' && !readOnly) removeContact(c);
+        if (e.nativeEvent.actionName === 'delete' && !readOnly) void removeContact(c);
         else editContact(c);
       }}
       style={styles.row}
@@ -355,7 +335,7 @@ export default function ContactsScreen({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${t('dialogs.contact.delete')}: ${c.display_name}`}
-          onPress={() => removeContact(c)}
+          onPress={() => void removeContact(c)}
           style={({ pressed }) => [styles.deleteButton, pressed && styles.pressed]}
         >
           <Text style={styles.deleteButtonText}>{t('dialogs.contact.delete')}</Text>

@@ -5,10 +5,8 @@ import {
   hostCall,
   type Contact,
   type ContactListRow,
-  type ContactLoss,
   type ContactPhoto,
   type ContactsSyncStatus,
-  type NewContact,
   type ShownBook,
   visibilityStored,
 } from '@aperio/shared';
@@ -17,11 +15,9 @@ import i18n from '../../i18n';
 
 export type {
   Contact,
-  ContactAddress,
   ContactListRow as ContactList,
   ContactPhoto,
   ContactsSyncStatus,
-  NewContact,
   ShownBook,
 } from '@aperio/shared';
 
@@ -54,41 +50,6 @@ export const getContacts = async (listId: string): Promise<Contact[]> =>
 export const searchContacts = async (query: string): Promise<Contact[]> =>
   hostCall('search_contacts', { query });
 
-export const createContact = async (
-  listId: string,
-  contact: NewContact,
-): Promise<Contact> =>
-  hostCall('create_contact', { list_id: listId, contact });
-
-/** What would be lost of `contact`, saved over `before`, by moving it to its book. */
-export const contactLosses = async (
-  contact: Contact,
-  before: Contact,
-): Promise<ContactLoss[]> =>
-  hostCall('contact_losses', { contact, before });
-
-/** Save an edited contact; its `list_id` selects the route. In another book than
- *  `before` it is moved there, with its photo. `before` is the
- *  contact as the editor opened it: where somebody else changed it since, the
- *  edit goes over what stands there now, unless both changed the same thing. The
- *  contact as it is shown from here on: where its provider cannot take the edit
- *  now, it waits, and `pending` says so. */
-export const updateContact = async (
-  contact: Contact,
-  before: Contact,
-): Promise<Contact> =>
-  hostCall('update_contact', { contact, before });
-
-/** Delete a contact. Pass the owning `listId` so the delete routes to the right
- *  account (external contacts need it; local ones ignore it). The contact as it is
- *  shown until then where the deletion waits; `null` where it is gone. */
-export const deleteContact = async (
-  id: string,
-  listId: string | null = null,
-): Promise<Contact | null> => {
-  return hostCall('delete_contact', { id, list_id: listId });
-};
-
 // ── Contact photos ───────────────────────────────────────────────────────────
 
 /** The contact's avatar, or `null` when it has none. Call only when the
@@ -99,21 +60,6 @@ export const getContactPhoto = async (
   listId: string | null = null,
 ): Promise<ContactPhoto | null> =>
   hostCall('get_contact_photo', { id, list_id: listId });
-
-/** Set (or replace) a contact's avatar. `data` is base64 image bytes. Routed by
- *  `listId`. Rejects (Unsupported) on a provider that doesn't model photos. */
-export const setContactPhoto = (
-  id: string,
-  photo: ContactPhoto,
-  listId: string | null = null,
-): Promise<void> =>
-  hostCall('set_contact_photo', { id, list_id: listId, photo });
-
-/** Remove a contact's avatar (other fields untouched). Routed by `listId`. */
-export const deleteContactPhoto = (
-  id: string,
-  listId: string | null = null,
-): Promise<void> => hostCall('delete_contact_photo', { id, list_id: listId });
 
 // ── Contact sync (§10.5) ──────────────────────────────────────────────────────
 //

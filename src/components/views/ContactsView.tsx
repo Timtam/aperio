@@ -10,13 +10,11 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import {
-  deleteContact as apiDeleteContact,
   foundContacts,
   showContextMenu,
   type ContextMenuItemRequest,
 } from '../../api/client';
 import {
-  deletedOrWaiting,
   lastingKey,
   OpenQuestion,
   pendingSuffix,
@@ -24,18 +22,18 @@ import {
   readErrorMessage,
   sameContact,
   say,
-  writeErrorMessage,
   type ShownBook,
 } from '@aperio/shared';
 import { useAnnouncer } from '../../a11y/announcerContext';
-import { ConfirmDialog } from '../ConfirmDialog';
 import { PendingGlyph } from '../PendingGlyph';
 import { useAutoFocus } from '../../hooks/useAutoFocus';
 import { useDeferredLoading } from '../../hooks/useDeferredLoading';
 import type { Contact } from '../../api/types';
+import { useContactActions } from '../../state/useContactActions';
 import { useContacts } from '../../state/useContacts';
 import { useContactSync } from '../../state/useContactSync';
 import { useDialogState } from '../../state/dialogStateContext';
+import { useQuestions } from '../../state/useQuestions';
 
 /**
  * Contacts view (DESIGN.md §10).
@@ -107,7 +105,8 @@ export function ContactsView() {
   const answeredQuery = useRef('');
   const [question] = useState(() => new OpenQuestion());
   /** The contact the confirmation is currently about. */
-  const [pendingDelete, setPendingDelete] = useState<Contact | null>(null);
+  const { begin, questionDialog } = useQuestions();
+  const { remove } = useContactActions();
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -200,37 +199,19 @@ export function ContactsView() {
     [shownBooks],
   );
 
-  const requestDelete = useCallback(
-    (c: Contact) => {
-      if (!deletable(c)) {
-        announce(t('views.contacts.deleteReadOnly'));
-        return;
-      }
-      setPendingDelete(c);
+  const deleteContact = useCallback(
+    async (c: Contact) => {
+      const asker = begin();
+      if (asker === null) return;
+      const told = await remove(c, asker);
+      if (told === null) return;
+      announce(told.said);
+      // Also after a failure: a delete whose answer was lost may have landed, so the
+      // list and any search read again, as after an event's or a task's delete (277).
+      invalidateData();
     },
-    [deletable, announce, t],
+    [begin, remove, announce, invalidateData],
   );
-
-  const performDelete = useCallback(async () => {
-    const target = pendingDelete;
-    if (!target) return;
-    setPendingDelete(null);
-    try {
-      const shown = await apiDeleteContact(target.id, target.list_id);
-      const said = t('dialogs.contact.deleted', { name: target.display_name });
-      announce(await deletedOrWaiting(said, shown, t));
-      invalidateData();
-    } catch (err) {
-      // A delete whose answer was lost may have landed: the list and any
-      // search read again, as an event's or a task's delete does (277).
-      invalidateData();
-      announce(writeErrorMessage(err, t));
-    }
-    // The confirmation took focus out of the list; the list is where the user
-    // was and where the next row now sits: `focusIndex` stays where the row
-    // was once the shorter list arrives.
-    listRef.current?.focus();
-  }, [pendingDelete, announce, t, invalidateData, listRef]);
 
   /**
    * The row's own menu — Edit and Delete, the two things a row can do.
@@ -257,9 +238,9 @@ export function ContactsView() {
         console.warn('show_context_menu failed', err);
       }
       if (selected === 'edit') openEdit(c);
-      else if (selected === 'delete') requestDelete(c);
+      else if (selected === 'delete') void deleteContact(c);
     },
-    [t, deletable, openEdit, requestDelete],
+    [t, deletable, openEdit, deleteContact],
   );
 
   const openCreate = useCallback(() => {
@@ -299,7 +280,7 @@ export function ContactsView() {
         return;
       case 'Delete':
         e.preventDefault();
-        if (focusedContact) requestDelete(focusedContact);
+        if (focusedContact) void deleteContact(focusedContact);
         return;
       case 'ContextMenu':
       case 'F10': {
@@ -578,23 +559,7 @@ export function ContactsView() {
           })}
       </ul>
     </section>
-    {/* Deleting a person is not undoable and the row it starts from is one
-        arrow key away from the wrong one, so it asks first — the same
-        confirmation the editor's own Delete button uses, with the name in
-        the message. */}
-    <ConfirmDialog
-      isOpen={pendingDelete !== null}
-      onClose={() => {
-        setPendingDelete(null);
-        listRef.current?.focus();
-      }}
-      onConfirm={() => void performDelete()}
-      title={t('dialogs.contact.deleteTitle')}
-      message={t('dialogs.contact.deleteMessage', {
-        name: pendingDelete?.display_name ?? '',
-      })}
-      confirmLabel={t('dialogs.contact.delete')}
-    />
+    {questionDialog}
     </>
   );
 }

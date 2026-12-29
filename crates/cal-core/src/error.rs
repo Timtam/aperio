@@ -1323,9 +1323,7 @@ mod tests {
     }
 
     /// What a later request's error becomes after an earlier one of the save
-    /// landed (decision 277), as both shells ask it through the core's door
-    /// (`writeOutcome.json`; `afterLanded` in `shared/eventWriteError.ts`):
-    /// the rule itself where the step carries no other items' writes.
+    /// landed (decision 277; `writeOutcome.json`).
     #[test]
     fn the_shared_rows_say_what_a_landed_save_leaves() {
         let rows = shared_rows("after_landed");
@@ -1337,12 +1335,13 @@ mod tests {
             let err = row_error(row);
             let expected: WriteError = serde_json::from_value(row["after_error"].clone()).unwrap();
             assert_eq!(expected.text(), row["after_log"].as_str().unwrap(), "{log}");
-            let after = crate::shell_error::after_landed(&handed(row), step, others);
-            assert_eq!(after.code.as_deref(), Some("network"), "{log}");
-            let read = crate::read_shell_error(&after);
-            assert_eq!(read.error.as_ref(), Some(&expected), "{log}");
-            assert_ne!(read.landed, crate::Landed::Never, "{log}");
-            if !others {
+            if others {
+                let after = crate::shell_error::after_others_landed(&handed(row), step);
+                assert_eq!(after.code.as_deref(), Some("network"), "{log}");
+                let read = crate::read_shell_error(&after);
+                assert_eq!(read.error.as_ref(), Some(&expected), "{log}");
+                assert_ne!(read.landed, crate::Landed::Never, "{log}");
+            } else {
                 let after = err.after_landed(step);
                 assert_eq!(after.to_write_error(), expected, "{log}");
                 assert!(!after.never_landed(), "{log}");

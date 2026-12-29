@@ -16,7 +16,6 @@ import {
   sendsAfterSave,
   type InvitationSendOffer,
 } from './invitationSend';
-import { leavesItsSeries } from './movedOriginals';
 import { openedCopy } from './occurrenceWrite';
 import { isSeriesOccurrence, localTimeZone, seriesIdOf } from './recurrence';
 import type { RuleSetAt } from './ruleSetAt';
@@ -104,6 +103,16 @@ export async function saveEvent(
     noteSavedEvent({ id: seriesIdOf(shown), calendar_id }, written.head);
   }
   return told;
+}
+
+/** Whether its series is without a detached occurrence: only then is there a gap to tell
+ *  its guests of. Not yet while the event or the deletion of its slot waits, as what they
+ *  are sent is made from the series as its provider has it. */
+export function leavesItsSeries({
+  original_left_in: left,
+  pending,
+}: Pick<CalendarEvent, 'original_left_in' | 'pending'>): boolean {
+  return left == null && pending == null;
 }
 
 /**

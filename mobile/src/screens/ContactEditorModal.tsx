@@ -1,8 +1,9 @@
 import * as ImagePicker from 'expo-image-picker';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
+  findNodeHandle,
   Image,
   Pressable,
   StyleSheet,
@@ -10,56 +11,48 @@ import {
   Text,
   TextInput,
   View,
+  type ViewInstance,
 } from 'react-native';
 
 import {
-  Contact,
-  ContactAddress,
-  ContactList,
-  ContactPhoto,
-  contactLosses,
-  createContact,
-  deleteContactPhoto,
+  type Contact,
+  type ContactList,
+  type ContactPhoto,
   getContactPhoto,
   getContacts,
   listContactLists,
-  setContactPhoto,
-  updateContact,
 } from '../api/contacts';
 import {
-  type ContactValue,
-  type GroupMember,
-  contactLossQuestion,
-  contactOriginalSentence,
-  deriveDisplayName,
-  eventWriteLeftover,
-  fromContactValues,
+  ADDRESS_LABELS,
+  type ContactForm,
+  contactFormOf,
+  contactFormWith,
+  contactPhotoRefused,
+  type ContactToSave,
   goesBy,
-  isToBeCreated,
-  noteUsed,
-  parseDayKey,
+  type NamePart,
+  newContactForm,
   pendingEditorNote,
   readErrorMessage,
-  toContactValues,
-  writeErrorMessage,
-  withWaiting,
+  type TypedAddress,
+  type TypedChannel,
 } from '@aperio/shared';
 
-import { askNative } from '../components/askNative';
 import { CloseOnlyNotice } from '../components/CloseOnlyNotice';
 import { ContactLabelButton } from '../components/ContactLabelButton';
+import { ContactToRead } from '../components/ContactToRead';
 import { DateTimeFieldButton } from '../components/DateTimeFieldButton';
 import { FormScrollView } from '../components/FormScrollView';
 import { useActionHeader } from '../components/useActionHeader';
 import { useCancelHeader } from '../components/useCancelHeader';
 import { SelectFieldButton } from '../components/SelectFieldButton';
-import { formatLongDate } from '../intl/dateFormat';
 import { formatLocalDate } from '../intl/dateTimeField';
+import { sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
 import { useListFocusManager } from '../a11y/useListFocusManager';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
+import { useContactActions } from '../state/useContactActions';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
-import { showSaid } from '../a11y/said';
 
 // Create / edit a contact OR a distribution list (group). Screen-reader-first:
 // every field is a labelled stop; the address book is a radio group (no native
@@ -72,170 +65,39 @@ import { showSaid } from '../a11y/said';
 // the person fields into a members editor (one "Name <email>" / bare email per
 // line), exactly like the desktop. The avatar is shown (a real image for sighted
 // users + an accessible alt), can be set from the device photo library (the
-// image picker), and removed; on a new contact the picked photo rides the
-// create.
-
-/** Photo guards — match the desktop ContactDialog (MAX_PHOTO_BYTES /
- *  ALLOWED_PHOTO_TYPES). */
-const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
-const ALLOWED_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/gif'];
-
-/** Parse the members textarea into structured records — one per line, either
- *  "Name <email>" (CN kept) or a bare email; lines without an "@" are skipped
- *  (a member needs an email). Ported verbatim from the desktop ContactDialog. */
-function parseMembers(raw: string): GroupMember[] {
-  const out: GroupMember[] = [];
-  for (const line of raw.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    const angle = trimmed.match(/^(.*?)\s*<\s*([^>]+?)\s*>\s*$/);
-    if (angle) {
-      const email = angle[2].trim();
-      if (email.includes('@')) out.push({ name: angle[1].trim() || null, email });
-      continue;
-    }
-    if (trimmed.includes('@')) out.push({ name: null, email: trimmed });
-  }
-  return out;
-}
-
-/** Members → the editable textarea text ("Name <email>" / bare email per line). */
-function formatMembers(members: GroupMember[] | null): string {
-  return (members ?? [])
-    .map(({ name, email }) => (name ? `${name} <${email}>` : email))
-    .join('\n');
-}
-
-/** Editable address row — all fields are strings (`''` = empty) so they bind to
- *  TextInputs; mapped to/from the wire `ContactAddress` (null = empty). */
-interface AddressRow {
-  label: string;
-  street: string;
-  city: string;
-  region: string;
-  postal_code: string;
-  country: string;
-}
-
-const EMPTY_ADDRESS: AddressRow = {
-  label: '',
-  street: '',
-  city: '',
-  region: '',
-  postal_code: '',
-  country: '',
-};
-
-/** Wire address → editable row (a `None`/absent field reads as `''`). */
-function toRow(a: ContactAddress): AddressRow {
-  return {
-    label: a.label ?? '',
-    street: a.street ?? '',
-    city: a.city ?? '',
-    region: a.region ?? '',
-    postal_code: a.postal_code ?? '',
-    country: a.country ?? '',
-  };
-}
-
-/** Editable rows → wire addresses: trim, empty field → null, and drop a row
- *  whose every field is blank (matching the desktop `sanitiseAddresses`). */
-function sanitiseAddresses(rows: AddressRow[]): ContactAddress[] {
-  return rows
-    .map((r) => ({
-      label: r.label.trim() || null,
-      street: r.street.trim() || null,
-      city: r.city.trim() || null,
-      region: r.region.trim() || null,
-      postal_code: r.postal_code.trim() || null,
-      country: r.country.trim() || null,
-    }))
-    .filter(
-      (a) =>
-        a.label !== null ||
-        a.street !== null ||
-        a.city !== null ||
-        a.region !== null ||
-        a.postal_code !== null ||
-        a.country !== null,
-    );
-}
+// image picker), and removed; saving writes it. The core has the form's rules, asks,
+// saves and says what became of it (DESIGN-core-frontends.md §3.36).
 
 export default function ContactEditorModal({
   route,
   navigation,
 }: RootStackScreenProps<'ContactEditor'>) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const { colors } = useTheme();
   const { contactId, listId } = route.params;
   const editing = contactId != null;
+  const { begin, save: saveForm } = useContactActions();
 
   const [lists, setLists] = useState<ContactList[]>([]);
-  const [selectedListId, setSelectedListId] = useState(listId);
-  const [displayName, setDisplayName] = useState('');
-  const [givenName, setGivenName] = useState('');
-  const [familyName, setFamilyName] = useState('');
-  const [namePrefix, setNamePrefix] = useState('');
-  const [nameSuffix, setNameSuffix] = useState('');
-  // Editing a NAME PART keeps the display name composed from the parts —
-  // but only while the current display name still IS that composition (or
-  // empty): the moment the user types their own, the comparison fails and
-  // the automation stands down until the field is cleared again. The
-  // Outlook shape; Apple/Google compose outright (shared/contactName.ts).
-  const applyNamePart = (patch: {
-    prefix?: string;
-    given?: string;
-    family?: string;
-    suffix?: string;
-    org?: string;
-  }) => {
-    if (patch.prefix !== undefined) setNamePrefix(patch.prefix);
-    if (patch.given !== undefined) setGivenName(patch.given);
-    if (patch.family !== undefined) setFamilyName(patch.family);
-    if (patch.suffix !== undefined) setNameSuffix(patch.suffix);
-    if (patch.org !== undefined) setOrganization(patch.org);
-    if (isGroup) return;
-    const prevAuto = deriveDisplayName({
-      namePrefix,
-      givenName,
-      familyName,
-      nameSuffix,
-      organization,
-    });
-    if (displayName.trim() === '' || displayName === prevAuto) {
-      setDisplayName(
-        deriveDisplayName({
-          namePrefix: patch.prefix ?? namePrefix,
-          givenName: patch.given ?? givenName,
-          familyName: patch.family ?? familyName,
-          nameSuffix: patch.suffix ?? nameSuffix,
-          organization: patch.org ?? organization,
-        }),
-      );
-    }
-  };
-  const [organization, setOrganization] = useState('');
-  const [jobTitle, setJobTitle] = useState('');
-  const [department, setDepartment] = useState('');
-  const [emails, setEmails] = useState<ContactValue[]>([]);
-  const [phones, setPhones] = useState<ContactValue[]>([]);
-  const [urls, setUrls] = useState<ContactValue[]>([]);
-  const [birthday, setBirthday] = useState('');
-  const [anniversary, setAnniversary] = useState('');
-  const [addresses, setAddresses] = useState<AddressRow[]>([]);
-  const [notes, setNotes] = useState('');
-  // A distribution list (group) vs a person; when on, the person fields give way
-  // to a members editor. `members != null` marks a group on the wire.
-  const [isGroup, setIsGroup] = useState(false);
-  const [membersText, setMembersText] = useState('');
-  // An existing contact's avatar (fetched when has_photo), or null. Display +
-  // remove only — setting a new photo needs the device image picker (follow-up).
-  const [photo, setPhoto] = useState<ContactPhoto | null>(null);
-  const addressFocus = useListFocusManager(addresses.length);
-  /** The loaded contact (edit mode) — kept whole so un-edited fields
-   *  (addresses, members, photo, etag, birthday, timestamps) round-trip. */
+  const [form, setForm] = useState(() => newContactForm(listId));
+  const update = useCallback(
+    <K extends keyof ContactForm>(key: K, value: ContactForm[K]) =>
+      setForm((prev) => ({ ...prev, [key]: value })),
+    [],
+  );
+  /** The name shown follows, until you write that yourself. */
+  const setNamePart = (part: NamePart, to: string) =>
+    setForm((prev) => contactFormWith(prev, { set: 'name', part, to }));
+  const addressFocus = useListFocusManager(form.addresses.length);
+  /** The contact that is edited, once it is loaded. */
   const [original, setOriginal] = useState<Contact | null>(null);
+  /** Its photo as it is stored, once it was read. */
+  const [storedPhoto, setStoredPhoto] = useState<ContactPhoto | null>(null);
+  /** What saving makes of it; `null` where it stays. */
+  const [photoChange, setPhotoChange] = useState<ContactToSave['photo']>(null);
+  const photo = photoChange ? photoChange.to : storedPhoto;
+  const photoButtonRef = useRef<ViewInstance | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // What the editor says in place of the form once a save landed in part:
@@ -249,11 +111,6 @@ export default function ContactEditorModal({
     writing: busy,
   });
 
-  const announce = useCallback(
-    (message: string) => AccessibilityInfo.announceForAccessibility(message),
-    [],
-  );
-
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -263,44 +120,24 @@ export default function ContactEditorModal({
         // Writable books are the create/move targets; always include the
         // contact's current book even if read-only so editing still works.
         setLists(all.filter((l) => !l.read_only || l.id === listId));
-        if (contactId != null) {
-          const found = (await getContacts(listId)).find((c) => goesBy(c, contactId));
-          if (cancelled) return;
-          // A miss (e.g. a directory hit the re-enumeration didn't return) must
-          // NOT leave a silent blank form that would save as a junk create.
-          if (!found) {
-            showSaid(setError, t('dialogs.contact.loadFailed'));
-            return;
-          }
-          setOriginal(found);
-          setDisplayName(found.display_name);
-          setGivenName(found.given_name ?? '');
-          setFamilyName(found.family_name ?? '');
-          setNamePrefix(found.name_prefix ?? '');
-          setNameSuffix(found.name_suffix ?? '');
-          setOrganization(found.organization ?? '');
-          setJobTitle(found.job_title ?? '');
-          setDepartment(found.department ?? '');
-          setEmails(toContactValues(found.emails));
-          setPhones(toContactValues(found.phone_numbers));
-          setUrls(toContactValues(found.urls));
-          setBirthday(found.birthday ?? '');
-          setAnniversary(found.anniversary ?? '');
-          setAddresses((found.addresses ?? []).map(toRow));
-          setNotes(found.notes ?? '');
-          setIsGroup(found.members !== null);
-          setMembersText(formatMembers(found.members));
-          setSelectedListId(found.list_id);
-          // Fetch the avatar lazily (only when the row says it has one). A load
-          // failure is non-fatal — leave it null, the editor still works.
-          if (found.has_photo) {
-            try {
-              const p = await getContactPhoto(found.id, found.list_id);
-              if (!cancelled) setPhoto(p);
-            } catch {
-              /* photoLoadFailed — non-fatal; the section shows "no photo". */
-            }
-          }
+        if (contactId == null) return;
+        const found = (await getContacts(listId)).find((c) => goesBy(c, contactId));
+        if (cancelled) return;
+        // A miss (e.g. a directory hit the re-enumeration didn't return) must
+        // NOT leave a silent blank form that would save as a junk create.
+        if (!found) {
+          showSaid(setError, t('dialogs.contact.loadFailed'));
+          return;
+        }
+        setOriginal(found);
+        setForm(contactFormOf(found));
+        if (!found.has_photo) return;
+        try {
+          const stored = await getContactPhoto(found.id, found.list_id);
+          if (!cancelled) setStoredPhoto(stored);
+        } catch {
+          // The editor works without it.
+          if (!cancelled) showSaid(setError, t('dialogs.contact.photoLoadFailed'));
         }
       } catch (err) {
         if (!cancelled) showSaid(setError, readErrorMessage(err, t));
@@ -316,229 +153,47 @@ export default function ContactEditorModal({
     [lists],
   );
 
-  // A read-only address book (e.g. a directory / GAL): the contact is view-only
-  // — disable the structural controls + hide Save (the desktop ContactDialog
-  // disables the whole form for read-only books).
-  const viewOnly =
-    editing && (lists.find((l) => l.id === selectedListId)?.read_only ?? false);
-
-  const bookName = useCallback(
-    (id: string) => lists.find((list) => list.id === id)?.name,
-    [lists],
-  );
-  const sayDay = useCallback(
-    (key: string) => {
-      const day = parseDayKey(key);
-      return day ? formatLongDate(day, i18n.language) : key;
-    },
-    [i18n.language],
-  );
+  // A read-only address book (e.g. a directory / GAL): the contact is only read.
+  const book = lists.find((l) => l.id === (original ?? form).list_id);
+  const viewOnly = editing && (book?.read_only ?? false);
 
   const save = useCallback(async () => {
-    const name = displayName.trim();
-    if (name.length === 0) {
-      const message = t('dialogs.contact.displayNameRequired');
-      setError(message);
-      announce(message);
+    if (editing && original == null) {
+      // The contact never loaded (a missed directory hit) — refuse to save
+      // (it would otherwise fall through to a junk create).
+      showSaid(setError, t('dialogs.contact.loadFailed'));
       return;
     }
+    const asker = begin();
+    if (asker === null) return;
     setBusy(true);
     setError(null);
-    const given = givenName.trim() || null;
-    const family = familyName.trim() || null;
-    const org = organization.trim() || null;
-    const note = notes.trim() || null;
-    const birthdayValue = birthday.trim() || null;
-    // A group carries members (and no person fields); a person carries the
-    // person fields and members: null. `members != null` is the wire marker.
-    const members = isGroup ? parseMembers(membersText) : null;
-    // A group carries none of the person-only channels. Emails DO travel on a
-    // group in the desktop editor's model too — but a distribution list's
-    // addresses are its members, so the channel lists go empty here.
-    const cleanEmails = isGroup ? [] : fromContactValues(emails);
-    const cleanPhones = isGroup ? [] : fromContactValues(phones);
-    const cleanUrls = isGroup ? [] : fromContactValues(urls);
-    const cleanedAddresses = isGroup ? [] : sanitiseAddresses(addresses);
-    const personGiven = isGroup ? null : given;
-    const personFamily = isGroup ? null : family;
-    const personNamePrefix = isGroup ? null : namePrefix.trim() || null;
-    const personNameSuffix = isGroup ? null : nameSuffix.trim() || null;
-    // A group shows none, but one it has stays.
-    const personOrg = isGroup && !editing ? null : org;
-    const personBirthday = isGroup ? null : birthdayValue;
-    const personAnniversary = isGroup ? null : anniversary.trim() || null;
-    const personJobTitle = isGroup ? null : jobTitle.trim() || null;
-    const personDepartment = isGroup ? null : department.trim() || null;
-    let said = t('actions.saved', { title: name });
-    try {
-      if (editing) {
-        if (original == null) {
-          // The contact never loaded (a missed directory hit) — refuse to save
-          // (it would otherwise fall through to a junk create).
-          showSaid(setError, t('dialogs.contact.loadFailed'));
-          return;
-        }
-        const edited = {
-          ...original,
-          list_id: selectedListId,
-          display_name: name,
-          given_name: personGiven,
-          family_name: personFamily,
-          name_prefix: personNamePrefix,
-          name_suffix: personNameSuffix,
-          organization: personOrg,
-          job_title: personJobTitle,
-          department: personDepartment,
-          emails: cleanEmails,
-          phone_numbers: cleanPhones,
-          urls: cleanUrls,
-          birthday: personBirthday,
-          anniversary: personAnniversary,
-          addresses: cleanedAddresses,
-          notes: note,
-          members,
-        };
-        if (selectedListId !== original.list_id) {
-          const losses = await contactLosses(edited, original);
-          const book = bookName(selectedListId) ?? selectedListId;
-          const question = contactLossQuestion({ name, book, losses }, t, sayDay);
-          if (question && !(await askNative(question, t('dialogs.confirm.cancel')))) return;
-        }
-        const saved = await updateContact(edited, original);
-        const left = contactOriginalSentence(saved, bookName, t);
-        if (left) {
-          showNotice(left);
-          return;
-        }
-        said = await withWaiting(said, [saved], t);
-      } else {
-        const created = await createContact(selectedListId, {
-          display_name: name,
-          given_name: personGiven,
-          family_name: personFamily,
-          name_prefix: personNamePrefix,
-          name_suffix: personNameSuffix,
-          organization: personOrg,
-          job_title: personJobTitle,
-          department: personDepartment,
-          emails: cleanEmails,
-          phone_numbers: cleanPhones,
-          urls: cleanUrls,
-          birthday: personBirthday,
-          anniversary: personAnniversary,
-          notes: note,
-          addresses: cleanedAddresses,
-          members,
-          // A photo picked before saving rides the create (a person only — a
-          // distribution list has no avatar).
-          photo: isGroup ? null : photo,
-        });
-        noteUsed('contacts', selectedListId);
-        // A provider that stores the photo in a step of its own (Google)
-        // keeps the contact when that step fails, and says so by the row it
-        // returns: said, and only closed (273). Mirrors the desktop.
-        if (!isGroup && photo != null && !created.has_photo) {
-          showNotice(t('dialogs.contact.createdWithoutPhoto', { name }));
-          return;
-        }
-        said = await withWaiting(said, [created], t);
-      }
-      announce(said);
+    const told = await saveForm({ form, contact: original, photo: photoChange }, asker);
+    setBusy(false);
+    if (told === null) return;
+    if (told.stands === 'nothing') {
+      showSaid(setError, told.said);
+    } else if (told.stands === 'partly') {
+      showNotice(told.said);
+    } else {
+      AccessibilityInfo.announceForAccessibility(told.said);
       navigation.goBack();
-    } catch (err) {
-      const message = writeErrorMessage(err, t);
-      // A contact or group that stands without one of its steps — a group's
-      // members (273): said in place of the form, which only closes.
-      if (eventWriteLeftover(err)) {
-        showNotice(message);
-        return;
-      }
-      setError(message);
-      announce(t('mobile.error', { message }));
-    } finally {
-      setBusy(false);
     }
-  }, [
-    addresses,
-    anniversary,
-    announce,
-    birthday,
-    bookName,
-    department,
-    displayName,
-    editing,
-    emails,
-    familyName,
-    givenName,
-    isGroup,
-    jobTitle,
-    membersText,
-    namePrefix,
-    nameSuffix,
-    navigation,
-    notes,
-    organization,
-    original,
-    phones,
-    photo,
-    sayDay,
-    selectedListId,
-    showNotice,
-    t,
-    urls,
-  ]);
+  }, [begin, editing, form, navigation, original, photoChange, saveForm, showNotice, t]);
 
-  // What the provider holds after a photo write that failed: one that stands
-  // in part (the old picture gone, the new one not taken) leaves the editor
-  // showing what is there, not what was (decision 277). The line already says
-  // the failure; a read that fails too leaves the editor as it is.
-  const rereadPhoto = useCallback(async (contact: Contact) => {
-    try {
-      const now = await getContactPhoto(contact.id, contact.list_id);
-      setPhoto(now);
-      setOriginal({ ...contact, has_photo: now != null });
-    } catch {
-      /* said by the failure before it */
-    }
-  }, []);
-
-  // What became of the photo of `contact`: one still to be created takes it along.
-  const sayPhoto = useCallback(
-    async (key: string, contact: Contact) => {
-      const said = t(key, { name: contact.display_name });
-      announce(isToBeCreated(contact) ? await withWaiting(said, [contact], t) : said);
-    },
-    [announce, t],
-  );
-
-  const removePhoto = useCallback(async () => {
-    // A new (unsaved) contact's picked photo lives only in state — just clear it.
-    if (original == null) {
-      setPhoto(null);
-      return;
-    }
-    setBusy(true);
+  const removePhoto = () => {
+    // One that was only chosen is not at the provider yet.
+    setPhotoChange(original?.has_photo ? { to: null } : null);
     setError(null);
-    try {
-      await deleteContactPhoto(original.id, original.list_id);
-      setPhoto(null);
-      setOriginal({ ...original, has_photo: false });
-      await sayPhoto('dialogs.contact.photoRemoved', original);
-    } catch (err) {
-      const message = writeErrorMessage(err, t);
-      setError(message);
-      announce(t('mobile.error', { message }));
-      void rereadPhoto(original);
-    } finally {
-      setBusy(false);
-    }
-  }, [announce, original, rereadPhoto, sayPhoto, t]);
+    // The button goes with the photo.
+    const tag = findNodeHandle(photoButtonRef.current);
+    if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
+    sayAfterFocusMoveEverywhere(t('dialogs.contact.photoCleared'));
+  };
 
-  // Pick an image from the device library → validate type + size → set it. For
-  // an existing contact it's pushed immediately (setContactPhoto); for a new one
-  // it's held in state and rides the create. A cancel / denied permission is
+  // Pick an image from the device library; a cancel / denied permission is
   // silent.
-  const pickPhoto = useCallback(async () => {
+  const pickPhoto = async () => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) return;
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -547,75 +202,39 @@ export default function ContactEditorModal({
       quality: 0.7,
     });
     if (result.canceled) return;
-    const asset = result.assets[0];
-    const mime = asset.mimeType ?? 'image/jpeg';
-    if (!ALLOWED_PHOTO_TYPES.includes(mime)) {
-      const m = t('dialogs.contact.photoUnsupportedType');
-      setError(m);
-      announce(m);
+    const { base64, mimeType } = result.assets[0];
+    if (base64 == null) {
+      showSaid(setError, t('dialogs.contact.photoLoadFailed'));
       return;
     }
-    if (asset.base64 == null) {
-      const m = t('dialogs.contact.photoLoadFailed');
-      setError(m);
-      announce(m);
-      return;
-    }
+    const picked = { content_type: mimeType ?? 'image/jpeg', data: base64 };
     // base64 decodes to ~3/4 of its length in bytes.
-    if (Math.floor((asset.base64.length * 3) / 4) > MAX_PHOTO_BYTES) {
-      const m = t('dialogs.contact.photoTooLarge', {
-        limit: `${MAX_PHOTO_BYTES / (1024 * 1024)} MB`,
-      });
-      setError(m);
-      announce(m);
+    const bytes = Math.floor((base64.length * 3) / 4);
+    const refused = contactPhotoRefused(picked.content_type, bytes, t);
+    if (refused) {
+      showSaid(setError, refused);
       return;
     }
-    const picked: ContactPhoto = { content_type: mime, data: asset.base64 };
-    if (original != null) {
-      setBusy(true);
-      setError(null);
-      try {
-        await setContactPhoto(original.id, picked, original.list_id);
-        setPhoto(picked);
-        setOriginal({ ...original, has_photo: true });
-        await sayPhoto('dialogs.contact.photoUpdated', original);
-      } catch (err) {
-        const message = writeErrorMessage(err, t);
-        setError(message);
-        announce(t('mobile.error', { message }));
-        void rereadPhoto(original);
-      } finally {
-        setBusy(false);
-      }
-    } else {
-      // New contact — hold it; it's saved with the create.
-      setPhoto(picked);
-      setError(null);
-      announce(t('dialogs.contact.photoUpdated', { name: displayName.trim() }));
-    }
-  }, [announce, displayName, original, rereadPhoto, sayPhoto, t]);
+    setPhotoChange({ to: picked });
+    setError(null);
+    AccessibilityInfo.announceForAccessibility(t('dialogs.contact.photoChosen'));
+  };
 
-  const addAddress = useCallback(() => {
+  const addAddress = () => {
     addressFocus.onAdd();
-    setAddresses((rows) => [...rows, { ...EMPTY_ADDRESS }]);
-  }, [addressFocus]);
+    setForm((prev) => contactFormWith(prev, { set: 'another', of: 'addresses' }));
+  };
 
-  const removeAddress = useCallback(
-    (index: number) => {
-      addressFocus.onRemove(index);
-      setAddresses((rows) => rows.filter((_, i) => i !== index));
-    },
-    [addressFocus],
-  );
+  const removeAddress = (index: number) => {
+    addressFocus.onRemove(index);
+    update('addresses', form.addresses.filter((_, i) => i !== index));
+  };
 
-  const updateAddress = useCallback(
-    (index: number, field: keyof AddressRow, value: string) => {
-      setAddresses((rows) =>
-        rows.map((row, i) => (i === index ? { ...row, [field]: value } : row)),
-      );
-    },
-    [],
-  );
+  const updateAddress = (index: number, field: keyof TypedAddress, value: string) =>
+    update(
+      'addresses',
+      form.addresses.map((row, i) => (i === index ? { ...row, [field]: value } : row)),
+    );
 
   // Save in the header, always on screen: below the fold, with the keyboard
   // open, VoiceOver did not scroll down to it (useActionHeader). Not for a
@@ -638,19 +257,39 @@ export default function ContactEditorModal({
     );
   }
 
-  return (
-    <FormScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      {error != null && (
-        <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="assertive">
-          {error}
-        </Text>
-      )}
+  const errorLine = error != null && (
+    <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="assertive">
+      {error}
+    </Text>
+  );
+  const picture = photo != null && (
+    <Image
+      source={{ uri: `data:${photo.content_type};base64,${photo.data}` }}
+      style={styles.photo}
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={t('dialogs.contact.photoAltSet', { name: form.display_name })}
+    />
+  );
 
-      {viewOnly && (
+  const photoLabel = t(photo ? 'dialogs.contact.photoReplace' : 'dialogs.contact.photoChoose');
+
+  if (viewOnly) {
+    return (
+      <FormScrollView style={styles.screen} contentContainerStyle={styles.content}>
+        {errorLine}
         <Text style={styles.readOnlyBanner} accessibilityRole="text">
           {t('dialogs.contact.readOnlyHint')}
         </Text>
-      )}
+        {picture}
+        <ContactToRead form={form} book={book?.name ?? ''} />
+      </FormScrollView>
+    );
+  }
+
+  return (
+    <FormScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      {errorLine}
       {original?.pending != null && (
         <Text style={styles.hint}>{pendingEditorNote(t, original, 'contact')}</Text>
       )}
@@ -661,8 +300,8 @@ export default function ContactEditorModal({
       >
         <TextInput
           style={styles.input}
-          value={displayName}
-          onChangeText={setDisplayName}
+          value={form.display_name}
+          onChangeText={(v) => update('display_name', v)}
           accessibilityLabel={t('dialogs.contact.displayNameLabel')}
         />
       </Field>
@@ -670,69 +309,44 @@ export default function ContactEditorModal({
       {/* Photo — a person's avatar (a distribution list has none). A real image
           for sighted users carrying an accessible alt; pick from the device
           library (new + existing) and remove. */}
-      {!isGroup && (
+      {!form.is_group && (
         <View style={styles.field}>
           <Text style={styles.label} accessibilityRole="header">
             {t('dialogs.contact.photoSectionLabel')}
           </Text>
-          {photo != null ? (
-            <Image
-              source={{ uri: `data:${photo.content_type};base64,${photo.data}` }}
-              style={styles.photo}
-              accessible
-              accessibilityRole="image"
-              accessibilityLabel={t('dialogs.contact.photoAltSet', {
-                name: original?.display_name ?? displayName,
-              })}
-            />
-          ) : (
+          {picture || (
             <Text
               style={styles.hint}
-              accessibilityLabel={t('dialogs.contact.photoAltNone', {
-                name: original?.display_name ?? displayName,
-              })}
+              accessibilityLabel={t('dialogs.contact.photoAltNone', { name: form.display_name })}
             >
               {t('dialogs.contact.photoNone')}
             </Text>
           )}
-          {!viewOnly && (
-            <View style={styles.photoActions}>
+          <View style={styles.photoActions}>
+            <Pressable
+              ref={photoButtonRef}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: busy }}
+              accessibilityLabel={photoLabel}
+              disabled={busy}
+              onPress={() => void pickPhoto()}
+              style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}
+            >
+              <Text style={styles.addButtonText}>{photoLabel}</Text>
+            </Pressable>
+            {photo != null && (
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ disabled: busy }}
-                accessibilityLabel={t(
-                  photo != null
-                    ? 'dialogs.contact.photoReplace'
-                    : 'dialogs.contact.photoChoose',
-                )}
+                accessibilityLabel={t('dialogs.contact.photoRemove')}
                 disabled={busy}
-                onPress={() => void pickPhoto()}
-                style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}
+                onPress={removePhoto}
+                style={({ pressed }) => [styles.removeButton, pressed && styles.pressed]}
               >
-                <Text style={styles.addButtonText}>
-                  {t(
-                    photo != null
-                      ? 'dialogs.contact.photoReplace'
-                      : 'dialogs.contact.photoChoose',
-                  )}
-                </Text>
+                <Text style={styles.removeButtonText}>{t('dialogs.contact.photoRemove')}</Text>
               </Pressable>
-              {photo != null && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: busy }}
-                  accessibilityLabel={t('dialogs.contact.photoRemove')}
-                  disabled={busy}
-                  onPress={() => void removePhoto()}
-                  style={({ pressed }) => [styles.removeButton, pressed && styles.pressed]}
-                >
-                  <Text style={styles.removeButtonText}>
-                    {t('dialogs.contact.photoRemove')}
-                  </Text>
-                </Pressable>
-              )}
-            </View>
-          )}
+            )}
+          </View>
         </View>
       )}
 
@@ -742,10 +356,9 @@ export default function ContactEditorModal({
           the visual indicator, hidden + non-interactive). */}
       <Pressable
         accessibilityRole="switch"
-        accessibilityState={{ checked: isGroup, disabled: viewOnly }}
+        accessibilityState={{ checked: form.is_group }}
         accessibilityLabel={t('dialogs.contact.isGroupLabel')}
-        disabled={viewOnly}
-        onPress={() => setIsGroup((v) => !v)}
+        onPress={() => update('is_group', !form.is_group)}
         style={({ pressed }) => [styles.switchRow, pressed && styles.pressed]}
       >
         <Text style={styles.switchLabel} importantForAccessibility="no">
@@ -753,7 +366,7 @@ export default function ContactEditorModal({
         </Text>
         <View pointerEvents="none">
           <Switch
-            value={isGroup}
+            value={form.is_group}
             trackColor={{ false: colors.border, true: colors.accent }}
             importantForAccessibility="no"
             accessibilityElementsHidden
@@ -761,15 +374,15 @@ export default function ContactEditorModal({
         </View>
       </Pressable>
 
-      {isGroup && (
+      {form.is_group && (
         <Field
           label={t('dialogs.contact.membersLabel')}
           hint={t('dialogs.contact.membersHint')}
         >
           <TextInput
             style={[styles.input, styles.multiline]}
-            value={membersText}
-            onChangeText={setMembersText}
+            value={form.members}
+            onChangeText={(v) => update('members', v)}
             placeholder={t('dialogs.contact.membersPlaceholder')}
             accessibilityLabel={t('dialogs.contact.membersLabel')}
             autoCapitalize="none"
@@ -779,62 +392,64 @@ export default function ContactEditorModal({
         </Field>
       )}
 
-      {!isGroup && (
+      {!form.is_group && (
         <>
           <Field label={t('dialogs.contact.givenNameLabel')}>
-        <TextInput
-          style={styles.input}
-          value={givenName}
-          onChangeText={(v) => applyNamePart({ given: v })}
-          accessibilityLabel={t('dialogs.contact.givenNameLabel')}
-        />
-      </Field>
+            <TextInput
+              style={styles.input}
+              value={form.given_name}
+              onChangeText={(v) => setNamePart('given_name', v)}
+              accessibilityLabel={t('dialogs.contact.givenNameLabel')}
+            />
+          </Field>
 
-      <Field label={t('dialogs.contact.familyNameLabel')}>
-        <TextInput
-          style={styles.input}
-          value={familyName}
-          onChangeText={(v) => applyNamePart({ family: v })}
-          accessibilityLabel={t('dialogs.contact.familyNameLabel')}
-        />
-      </Field>
+          <Field label={t('dialogs.contact.familyNameLabel')}>
+            <TextInput
+              style={styles.input}
+              value={form.family_name}
+              onChangeText={(v) => setNamePart('family_name', v)}
+              accessibilityLabel={t('dialogs.contact.familyNameLabel')}
+            />
+          </Field>
 
-      {/* Honorific prefix + suffix — the vCard `N` components Apple calls
-          Prefix/Suffix ("Prof. Dr." … "jun."), beside the name they belong to. */}
-      <Field label={t('dialogs.contact.namePrefixLabel')}>
-        <TextInput
-          style={styles.input}
-          value={namePrefix}
-          onChangeText={(v) => applyNamePart({ prefix: v })}
-          accessibilityLabel={t('dialogs.contact.namePrefixLabel')}
-        />
-      </Field>
+          {/* Honorific prefix + suffix — the vCard `N` components Apple calls
+              Prefix/Suffix ("Prof. Dr." … "jun."), beside the name they belong to. */}
+          <Field label={t('dialogs.contact.namePrefixLabel')}>
+            <TextInput
+              style={styles.input}
+              value={form.name_prefix}
+              onChangeText={(v) => setNamePart('name_prefix', v)}
+              accessibilityLabel={t('dialogs.contact.namePrefixLabel')}
+            />
+          </Field>
 
-      <Field label={t('dialogs.contact.nameSuffixLabel')}>
-        <TextInput
-          style={styles.input}
-          value={nameSuffix}
-          onChangeText={(v) => applyNamePart({ suffix: v })}
-          accessibilityLabel={t('dialogs.contact.nameSuffixLabel')}
-        />
-      </Field>
+          <Field label={t('dialogs.contact.nameSuffixLabel')}>
+            <TextInput
+              style={styles.input}
+              value={form.name_suffix}
+              onChangeText={(v) => setNamePart('name_suffix', v)}
+              accessibilityLabel={t('dialogs.contact.nameSuffixLabel')}
+            />
+          </Field>
+        </>
+      )}
 
       <Field label={t('dialogs.contact.organizationLabel')}>
         <TextInput
           style={styles.input}
-          value={organization}
-          onChangeText={(v) => applyNamePart({ org: v })}
+          value={form.organization}
+          onChangeText={(v) => setNamePart('organization', v)}
           accessibilityLabel={t('dialogs.contact.organizationLabel')}
         />
       </Field>
 
-      {!isGroup && (
+      {!form.is_group && (
         <>
           <Field label={t('dialogs.contact.jobTitleLabel')}>
             <TextInput
               style={styles.input}
-              value={jobTitle}
-              onChangeText={setJobTitle}
+              value={form.job_title}
+              onChangeText={(v) => update('job_title', v)}
               accessibilityLabel={t('dialogs.contact.jobTitleLabel')}
             />
           </Field>
@@ -842,224 +457,141 @@ export default function ContactEditorModal({
           <Field label={t('dialogs.contact.departmentLabel')}>
             <TextInput
               style={styles.input}
-              value={department}
-              onChangeText={setDepartment}
+              value={form.department}
+              onChangeText={(v) => update('department', v)}
               accessibilityLabel={t('dialogs.contact.departmentLabel')}
             />
           </Field>
-        </>
-      )}
 
-      <ChannelSection
-        kind="email"
-        values={emails}
-        onChange={setEmails}
-      />
-
-      {!isGroup && (
-        <>
-          <ChannelSection
-            kind="phone"
-            values={phones}
-            onChange={setPhones}
-          />
-
-          <ChannelSection
-            kind="url"
-            values={urls}
-            onChange={setUrls}
-          />
-        </>
-      )}
-
-      <Field
-        label={t('dialogs.contact.birthdayLabel')}
-        hint={t('dialogs.contact.birthdayHint')}
-      >
-        {birthday.trim() === '' ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('dialogs.contact.birthdayAdd')}
-            onPress={() => setBirthday(formatLocalDate(new Date()))}
-            style={({ pressed }) => [styles.ghostButton, pressed && styles.pressed]}
-          >
-            <Text style={styles.ghostButtonText}>{t('dialogs.contact.birthdayAdd')}</Text>
-          </Pressable>
-        ) : (
-          <View style={styles.pickerRow}>
-            {/* Accessible field button (value in the label, picker in a
-                dialog) — the inline compact picker never joined the VoiceOver
-                swipe order. */}
-            <DateTimeFieldButton
-              label={t('dialogs.contact.birthdayLabel')}
-              mode="date"
-              value={birthday}
-              onChange={setBirthday}
+          {(['emails', 'phone_numbers', 'urls'] as const).map((of) => (
+            <ChannelSection
+              key={of}
+              of={of}
+              values={form[of]}
+              onChange={(next) => update(of, next)}
+              onAdd={() => setForm((prev) => contactFormWith(prev, { set: 'another', of }))}
             />
+          ))}
+
+          <DayRow
+            words={BIRTHDAY_WORDS}
+            value={form.birthday}
+            onChange={(day) => update('birthday', day)}
+          />
+          <DayRow
+            words={ANNIVERSARY_WORDS}
+            value={form.anniversary}
+            onChange={(day) => update('anniversary', day)}
+          />
+
+          {/* Postal addresses — a dynamic list of structured rows. */}
+          <View style={styles.field}>
+            <Text style={styles.label} accessibilityRole="header">
+              {t('dialogs.contact.addressesLabel')}
+            </Text>
+            {form.addresses.length === 0 ? (
+              <Text style={styles.hint} accessibilityRole="text">
+                {t('dialogs.contact.addressesEmpty')}
+              </Text>
+            ) : (
+              form.addresses.map((addr, i) => (
+                <View key={i} style={styles.addressRow}>
+                  <Text style={styles.addressHeading} accessibilityRole="header">
+                    {`${t('dialogs.contact.addressesLabel')} ${i + 1}`}
+                  </Text>
+                  <ContactLabelButton
+                    label={addr.label}
+                    offered={ADDRESS_LABELS}
+                    fieldLabel={`${t('dialogs.contact.addressesLabel')} ${i + 1}`}
+                    onChange={(v) => updateAddress(i, 'label', v)}
+                  />
+                  <Text style={styles.subLabel} aria-hidden>
+                    {t('dialogs.contact.addressStreet')}
+                  </Text>
+                  <TextInput
+                    ref={addressFocus.registerRow(i)}
+                    style={[styles.input, styles.multiline]}
+                    value={addr.street}
+                    onChangeText={(v) => updateAddress(i, 'street', v)}
+                    accessibilityLabel={t('dialogs.contact.addressStreet')}
+                    multiline
+                  />
+                  <Text style={styles.subLabel} aria-hidden>
+                    {t('dialogs.contact.addressCity')}
+                  </Text>
+                  <TextInput
+                    style={styles.input}
+                    value={addr.city}
+                    onChangeText={(v) => updateAddress(i, 'city', v)}
+                    accessibilityLabel={t('dialogs.contact.addressCity')}
+                  />
+                  <Text style={styles.subLabel} aria-hidden>
+                    {t('dialogs.contact.addressRegion')}
+                  </Text>
+                  <TextInput
+                    style={styles.input}
+                    value={addr.region}
+                    onChangeText={(v) => updateAddress(i, 'region', v)}
+                    accessibilityLabel={t('dialogs.contact.addressRegion')}
+                  />
+                  <Text style={styles.subLabel} aria-hidden>
+                    {t('dialogs.contact.addressPostalCode')}
+                  </Text>
+                  <TextInput
+                    style={styles.input}
+                    value={addr.postal_code}
+                    onChangeText={(v) => updateAddress(i, 'postal_code', v)}
+                    accessibilityLabel={t('dialogs.contact.addressPostalCode')}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                  />
+                  <Text style={styles.subLabel} aria-hidden>
+                    {t('dialogs.contact.addressCountry')}
+                  </Text>
+                  <TextInput
+                    style={styles.input}
+                    value={addr.country}
+                    onChangeText={(v) => updateAddress(i, 'country', v)}
+                    accessibilityLabel={t('dialogs.contact.addressCountry')}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('dialogs.contact.addressRemoveAria', {
+                      index: i + 1,
+                    })}
+                    onPress={() => removeAddress(i)}
+                    style={({ pressed }) => [
+                      styles.removeButton,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={styles.removeButtonText}>
+                      {t('dialogs.contact.addressRemove')}
+                    </Text>
+                  </Pressable>
+                </View>
+              ))
+            )}
             <Pressable
+              ref={addressFocus.registerAdd}
               accessibilityRole="button"
-              accessibilityLabel={t('dialogs.contact.birthdayClear')}
-              onPress={() => setBirthday('')}
-              style={({ pressed }) => [styles.ghostButton, pressed && styles.pressed]}
+              accessibilityLabel={t('dialogs.contact.addressAdd')}
+              onPress={addAddress}
+              style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}
             >
-              <Text style={styles.ghostButtonText}>
-                {t('dialogs.contact.birthdayClear')}
+              <Text style={styles.addButtonText}>
+                {t('dialogs.contact.addressAdd')}
               </Text>
             </Pressable>
           </View>
-        )}
-      </Field>
-
-      {!isGroup && (
-        <Field label={t('dialogs.contact.anniversaryLabel')}>
-          {anniversary.trim() === '' ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('dialogs.contact.anniversaryAdd')}
-              onPress={() => setAnniversary(formatLocalDate(new Date()))}
-              style={({ pressed }) => [styles.ghostButton, pressed && styles.pressed]}
-            >
-              <Text style={styles.ghostButtonText}>
-                {t('dialogs.contact.anniversaryAdd')}
-              </Text>
-            </Pressable>
-          ) : (
-            <View style={styles.pickerRow}>
-              <DateTimeFieldButton
-                label={t('dialogs.contact.anniversaryLabel')}
-                mode="date"
-                value={anniversary}
-                onChange={setAnniversary}
-              />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t('dialogs.contact.anniversaryClear')}
-                onPress={() => setAnniversary('')}
-                style={({ pressed }) => [styles.ghostButton, pressed && styles.pressed]}
-              >
-                <Text style={styles.ghostButtonText}>
-                  {t('dialogs.contact.anniversaryClear')}
-                </Text>
-              </Pressable>
-            </View>
-          )}
-        </Field>
-      )}
-
-      {/* Postal addresses — a dynamic list of structured rows. */}
-      <View style={styles.field}>
-        <Text style={styles.label} accessibilityRole="header">
-          {t('dialogs.contact.addressesLabel')}
-        </Text>
-        {addresses.length === 0 ? (
-          <Text style={styles.hint} accessibilityRole="text">
-            {t('dialogs.contact.addressesEmpty')}
-          </Text>
-        ) : (
-          addresses.map((addr, i) => (
-            <View key={i} style={styles.addressRow}>
-              <Text style={styles.addressHeading} accessibilityRole="header">
-                {`${t('dialogs.contact.addressesLabel')} ${i + 1}`}
-              </Text>
-              <Text style={styles.subLabel} aria-hidden>
-                {t('dialogs.contact.channelLabelField')}
-              </Text>
-              <TextInput
-                ref={addressFocus.registerRow(i)}
-                style={styles.input}
-                value={addr.label}
-                onChangeText={(v) => updateAddress(i, 'label', v)}
-                placeholder={t('dialogs.contact.addressLabelHome')}
-                accessibilityLabel={`${t('dialogs.contact.channelLabelField')}, ${t('dialogs.contact.addressesLabel')} ${i + 1}`}
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <Text style={styles.subLabel} aria-hidden>
-                {t('dialogs.contact.addressStreet')}
-              </Text>
-              <TextInput
-                style={[styles.input, styles.multiline]}
-                value={addr.street}
-                onChangeText={(v) => updateAddress(i, 'street', v)}
-                accessibilityLabel={t('dialogs.contact.addressStreet')}
-                multiline
-              />
-              <Text style={styles.subLabel} aria-hidden>
-                {t('dialogs.contact.addressCity')}
-              </Text>
-              <TextInput
-                style={styles.input}
-                value={addr.city}
-                onChangeText={(v) => updateAddress(i, 'city', v)}
-                accessibilityLabel={t('dialogs.contact.addressCity')}
-              />
-              <Text style={styles.subLabel} aria-hidden>
-                {t('dialogs.contact.addressRegion')}
-              </Text>
-              <TextInput
-                style={styles.input}
-                value={addr.region}
-                onChangeText={(v) => updateAddress(i, 'region', v)}
-                accessibilityLabel={t('dialogs.contact.addressRegion')}
-              />
-              <Text style={styles.subLabel} aria-hidden>
-                {t('dialogs.contact.addressPostalCode')}
-              </Text>
-              <TextInput
-                style={styles.input}
-                value={addr.postal_code}
-                onChangeText={(v) => updateAddress(i, 'postal_code', v)}
-                accessibilityLabel={t('dialogs.contact.addressPostalCode')}
-                autoCapitalize="characters"
-                autoCorrect={false}
-              />
-              <Text style={styles.subLabel} aria-hidden>
-                {t('dialogs.contact.addressCountry')}
-              </Text>
-              <TextInput
-                style={styles.input}
-                value={addr.country}
-                onChangeText={(v) => updateAddress(i, 'country', v)}
-                accessibilityLabel={t('dialogs.contact.addressCountry')}
-              />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t('dialogs.contact.addressRemoveAria', {
-                  index: i + 1,
-                })}
-                onPress={() => removeAddress(i)}
-                style={({ pressed }) => [
-                  styles.removeButton,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={styles.removeButtonText}>
-                  {t('dialogs.contact.addressRemove')}
-                </Text>
-              </Pressable>
-            </View>
-          ))
-        )}
-        <Pressable
-          ref={addressFocus.registerAdd}
-          accessibilityRole="button"
-          accessibilityLabel={t('dialogs.contact.addressAdd')}
-          onPress={addAddress}
-          style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}
-        >
-          <Text style={styles.addButtonText}>
-            {t('dialogs.contact.addressAdd')}
-          </Text>
-        </Pressable>
-      </View>
         </>
       )}
 
       <Field label={t('dialogs.contact.notesLabel')}>
         <TextInput
           style={[styles.input, styles.multiline]}
-          value={notes}
-          onChangeText={setNotes}
+          value={form.notes}
+          onChangeText={(v) => update('notes', v)}
           accessibilityLabel={t('dialogs.contact.notesLabel')}
           multiline
         />
@@ -1068,14 +600,70 @@ export default function ContactEditorModal({
       {listOptions.length > 0 && (
         <SelectFieldButton
           label={t('dialogs.contact.listLabel')}
-          value={selectedListId}
+          value={form.list_id}
           options={listOptions}
-          onChange={setSelectedListId}
-          disabled={busy || viewOnly}
+          onChange={(id) => update('list_id', id)}
+          disabled={busy}
         />
       )}
-
     </FormScrollView>
+  );
+}
+
+const BIRTHDAY_WORDS = {
+  label: 'dialogs.contact.birthdayLabel',
+  hint: 'dialogs.contact.birthdayHint',
+  add: 'dialogs.contact.birthdayAdd',
+  clear: 'dialogs.contact.birthdayClear',
+};
+const ANNIVERSARY_WORDS = {
+  label: 'dialogs.contact.anniversaryLabel',
+  hint: null,
+  add: 'dialogs.contact.anniversaryAdd',
+  clear: 'dialogs.contact.anniversaryClear',
+};
+
+/** A day that may be missing. */
+function DayRow({
+  words,
+  value,
+  onChange,
+}: {
+  words: typeof BIRTHDAY_WORDS | typeof ANNIVERSARY_WORDS;
+  value: string | null;
+  onChange: (next: string | null) => void;
+}) {
+  const { t } = useTranslation();
+  const styles = useThemedStyles(makeStyles);
+  const button = (label: string, onPress: () => void) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [styles.ghostButton, pressed && styles.pressed]}
+    >
+      <Text style={styles.ghostButtonText}>{label}</Text>
+    </Pressable>
+  );
+  return (
+    <Field label={t(words.label)} hint={words.hint ? t(words.hint) : undefined}>
+      {value === null ? (
+        button(t(words.add), () => onChange(formatLocalDate(new Date())))
+      ) : (
+        <View style={styles.pickerRow}>
+          {/* Accessible field button (value in the label, picker in a
+              dialog) — the inline compact picker never joined the VoiceOver
+              swipe order. */}
+          <DateTimeFieldButton
+            label={t(words.label)}
+            mode="date"
+            value={value}
+            onChange={onChange}
+          />
+          {button(t(words.clear), () => onChange(null))}
+        </View>
+      )}
+    </Field>
   );
 }
 
@@ -1083,7 +671,7 @@ export default function ContactEditorModal({
  *  differ between them. Everything else about a row is identical, so one
  *  component serves all three instead of three near-copies. */
 const CHANNEL_KINDS = {
-  email: {
+  emails: {
     legend: 'dialogs.contact.emailsLabel',
     empty: 'dialogs.contact.emailsEmpty',
     add: 'dialogs.contact.emailAdd',
@@ -1091,9 +679,8 @@ const CHANNEL_KINDS = {
     remove: 'dialogs.contact.emailRemove',
     removeAria: 'dialogs.contact.emailRemoveAria',
     keyboard: 'email-address',
-    defaultLabel: 'home',
   },
-  phone: {
+  phone_numbers: {
     legend: 'dialogs.contact.phoneNumbersLabel',
     empty: 'dialogs.contact.phonesEmpty',
     add: 'dialogs.contact.phoneAdd',
@@ -1101,9 +688,8 @@ const CHANNEL_KINDS = {
     remove: 'dialogs.contact.phoneRemove',
     removeAria: 'dialogs.contact.phoneRemoveAria',
     keyboard: 'phone-pad',
-    defaultLabel: 'mobile',
   },
-  url: {
+  urls: {
     legend: 'dialogs.contact.urlsLabel',
     empty: 'dialogs.contact.urlsEmpty',
     add: 'dialogs.contact.urlAdd',
@@ -1111,11 +697,8 @@ const CHANNEL_KINDS = {
     remove: 'dialogs.contact.urlRemove',
     removeAria: 'dialogs.contact.urlRemoveAria',
     keyboard: 'url',
-    defaultLabel: 'home',
   },
 } as const;
-
-type ChannelKind = keyof typeof CHANNEL_KINDS;
 
 /** One list of labelled values with an Add button below — the same
  *  repeating-row shape as the postal addresses further down the form, so the
@@ -1125,17 +708,19 @@ type ChannelKind = keyof typeof CHANNEL_KINDS;
  *  lives on a button rather than an inline radio group precisely so a contact
  *  with four numbers doesn't cost two dozen swipes to walk past. */
 function ChannelSection({
-  kind,
+  of,
   values,
   onChange,
+  onAdd,
 }: {
-  kind: ChannelKind;
-  values: ContactValue[];
-  onChange: (next: ContactValue[]) => void;
+  of: keyof typeof CHANNEL_KINDS;
+  values: TypedChannel[];
+  onChange: (next: TypedChannel[]) => void;
+  onAdd: () => void;
 }) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const spec = CHANNEL_KINDS[kind];
+  const spec = CHANNEL_KINDS[of];
   const focus = useListFocusManager(values.length);
   return (
     <View style={styles.field}>
@@ -1199,7 +784,7 @@ function ChannelSection({
           // move into its new row. Two lists in one screen behaving
           // differently is the bug.
           focus.onAdd();
-          onChange([...values, { value: '', label: spec.defaultLabel }]);
+          onAdd();
         }}
         style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}
       >

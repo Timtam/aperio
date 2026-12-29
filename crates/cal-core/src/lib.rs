@@ -306,7 +306,7 @@ pub use series_end::{
     SeriesEnd,
 };
 pub use series_shift::{shift_series, SeriesShift, ShiftRefusal};
-pub use shell_error::{read_shell_error, AfterLandedQuestion, HandedError, ShellError};
+pub use shell_error::{read_shell_error, HandedError, ShellError};
 pub use signatures::{
     apply_signature, signature_in, strip_signature, ApplySignatureInput, SignatureTextInput,
     SIGNATURE_MARKER,

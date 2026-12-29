@@ -40,17 +40,6 @@ pub struct ShellError {
     pub landed: Landed,
 }
 
-/// The question the rule `after_landed` answers: the error a later call met,
-/// as it was handed, and the `step` it met it at.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct AfterLandedQuestion {
-    #[serde(default)]
-    pub code: Option<String>,
-    pub message: String,
-    pub step: String,
-}
-
 /// The core error a message carries, where it is one: the object a host
 /// wrote ([`Error::shell_message`]), read as every object is read
 /// (`From<WriteError>`), so its facts hold together. A message that is no
@@ -96,13 +85,11 @@ pub fn read_shell_error(handed: &HandedError) -> ShellError {
     }
 }
 
-/// What the error `handed` a later call of a save met at `step` becomes when
-/// an earlier call of it landed (decision 277): [`Error::after_landed`]. A
-/// host's own error is its cause as the kind its code names, internal where
-/// it names none of the core's. Where `others` says the step carries other
-/// items' writes, [`Error::after_others_landed`]. Handed back as a host hands
-/// a core error on.
-pub fn after_landed(handed: &HandedError, step: &str, others: bool) -> HandedError {
+/// What the error `handed` that the writes of other items met at `step` becomes when
+/// another write of the same action landed (decision 277): [`Error::after_others_landed`].
+/// A host's own error is its cause as the kind its code names, internal where it names none
+/// of the core's. Handed back as a host hands a core error on.
+pub fn after_others_landed(handed: &HandedError, step: &str) -> HandedError {
     let err = carried(&handed.message).unwrap_or_else(|| {
         let class = handed
             .code
@@ -111,11 +98,7 @@ pub fn after_landed(handed: &HandedError, step: &str, others: bool) -> HandedErr
             .unwrap_or(ErrorClass::Internal);
         Error::from(WriteError::new(class, handed.message.clone()))
     });
-    let after = if others {
-        err.after_others_landed(step)
-    } else {
-        err.after_landed(step)
-    };
+    let after = err.after_others_landed(step);
     HandedError {
         code: Some(after.code().to_owned()),
         message: after.shell_message(),
@@ -208,14 +191,14 @@ mod tests {
     /// own error by the kind its code names, internal where it names none.
     #[test]
     fn a_later_call_stands_in_part() {
-        let after = |handed: HandedError, others: bool| {
-            let out = after_landed(&handed, "subtasks", others);
+        let after = |handed: HandedError| {
+            let out = after_others_landed(&handed, "subtasks");
             assert_eq!(out.code.as_deref(), Some("network"));
             read_shell_error(&out).error.unwrap()
         };
         let auth = Error::Authentication("expired".into());
         assert_eq!(
-            after(handed(&auth), false),
+            after(handed(&auth)),
             auth.after_landed("subtasks").to_write_error()
         );
         for (code, class) in [
@@ -223,7 +206,7 @@ mod tests {
             (Some("invitation_file"), ErrorClass::Internal),
             (None, ErrorClass::Internal),
         ] {
-            let facts = after(host(code, "words"), false);
+            let facts = after(host(code, "words"));
             assert_eq!(facts.leftover, Some(WriteLeftover::PartlySaved));
             assert_eq!(facts.step.as_deref(), Some("subtasks"));
             assert_eq!(facts.cause.unwrap().class, class, "{code:?}");
@@ -234,28 +217,23 @@ mod tests {
             BusyReach::Account,
             Some(std::time::Duration::from_secs(600)),
         );
-        let cause = after(handed(&busy), false).cause.unwrap();
+        let cause = after(handed(&busy)).cause.unwrap();
         assert_eq!(cause.refusal, Some(WriteRefusal::ProviderBusy));
         assert_eq!(cause.wait_ms, None);
     }
 
     /// Another item's save made in part is said under the step that carries
-    /// it, its cause kept; under any other step, and for any other leftover,
-    /// it stays as it is, under `network`.
+    /// it, its cause kept; any other leftover stays as it is,
+    /// under `network`.
     #[test]
     fn another_items_part_is_said_under_its_carrier() {
         let part = Error::Authentication("expired".into()).after_landed(crate::ASSIGNEES_STEP);
-        let under = |others: bool| {
-            read_shell_error(&after_landed(&handed(&part), "subtasks", others))
-                .error
-                .unwrap()
-        };
-        let carried = under(true);
+        let under = |step: &str| read_shell_error(&after_others_landed(&handed(&part), step));
+        let carried = under("subtasks").error.unwrap();
         assert_eq!(carried.step.as_deref(), Some("subtasks"));
         assert_eq!(carried.cause, part.to_write_error().cause);
-        assert_eq!(under(false), part.to_write_error());
         let may_stand = Error::created_may_stand("out-of-time", false, None);
-        let kept = read_shell_error(&after_landed(&handed(&may_stand), "subtasks", true));
+        let kept = read_shell_error(&after_others_landed(&handed(&may_stand), "subtasks"));
         assert_eq!(
             kept.error.unwrap(),
             WriteError {
@@ -286,16 +264,16 @@ mod tests {
                 (handed.code.as_deref(), None, landed),
                 "{handed:?}"
             );
-            let after = after_landed(&handed, row["step"].as_str().unwrap(), false);
+            let after = after_others_landed(&handed, row["step"].as_str().unwrap());
             let expected: WriteError = serde_json::from_value(row["after_error"].clone()).unwrap();
             assert_eq!(expected.text(), row["after_log"].as_str().unwrap());
             assert_eq!(read_shell_error(&after).error, Some(expected), "{handed:?}");
         }
     }
 
-    /// The doors read and write JSON, and refuse what is no question.
+    /// The door reads and writes JSON, and refuses what is no question.
     #[test]
-    fn the_doors_speak_json() {
+    fn the_door_speaks_json() {
         let read: ShellError = serde_json::from_str(
             &crate::rule_call::ask("read_shell_error", r#"{"code":"forbidden","message":"no"}"#)
                 .unwrap(),
@@ -308,15 +286,5 @@ mod tests {
         .unwrap();
         assert_eq!(read.code, None);
         assert!(crate::rule_call::ask("read_shell_error", "{}").is_err());
-        let out: HandedError = serde_json::from_str(
-            &crate::rule_call::ask(
-                "after_landed",
-                r#"{"code":"auth","message":"x","step":"status"}"#,
-            )
-            .unwrap(),
-        )
-        .unwrap();
-        assert!(read_shell_error(&out).landed == Landed::Partly);
-        assert!(crate::rule_call::ask("after_landed", r#"{"message":"x"}"#).is_err());
     }
 }

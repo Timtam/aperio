@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  afterLanded,
   codeOf,
   errorMessage,
   errorMessageText,
@@ -62,9 +61,6 @@ describe('a refusal on the phone', () => {
     expect(writeNeverLanded(desktop)).toBe(false);
     expect(errorMessageText(new Error('\udc00 B\u00fcro'))).toBe('\ufffd B\u00fcro');
     expect(errorMessageText(new Error('\ud83d\ude00'))).toBe('\ud83d\ude00');
-    expect(writeErrorOf(afterLanded(desktop, 'status'))).toEqual(
-      Facts.partlySaved('status', Facts.plain('network', 'B\u00fcro \ufffd')),
-    );
     // A bare string is its own name too, and a caller's frame may hold a title.
     const bare = 'B\u00fcro \ud83d';
     expect(errorMessage(bare)).toBe('B\u00fcro \ufffd');
@@ -468,8 +464,8 @@ describe('a section that is full (TODO B14, Vikunja code 10004)', () => {
   });
 
   it('says an edit that stopped at a full section stands in part, the same on every surface', () => {
-    const desktop = afterLanded(full, 'section');
     const stopped = Facts.partlySaved('section', Facts.refused('section-full', 'vikunja-10004'));
+    const desktop = coreError(stopped);
     const said =
       'Die Änderung ist nur zum Teil gespeichert: Sie brach bei der Zuordnung zum Abschnitt ab. Grund: der Abschnitt ist voll, der Anbieter lässt dort keine weitere Aufgabe zu. Prüfe, was angekommen ist.';
     for (const err of [desktop, phoneError(stopped)]) {
@@ -598,22 +594,7 @@ describe('the shared rows, through both hosts and the core (stage 2-3d)', () => 
     }
   });
 
-  it('reads what a later request of a landed save leaves as the core does (277)', () => {
-    // Those of other items' writes only the core itself makes.
-    const rows = outcome.after_landed.filter((row) => !row.others);
-    expect(rows.length).toBeGreaterThanOrEqual(20);
-    for (const row of rows) {
-      for (const err of carriers(row.code, row.wire)) {
-        const after = afterLanded(err, row.step);
-        expect(after.code, row.log).toBe('network');
-        expect(writeErrorOf(after), `${row.log} at ${row.step}`).toEqual(row.after_error);
-        // Never "nothing was changed": something of the save stands.
-        expect(writeNeverLanded(after), row.log).toBe(false);
-      }
-    }
-  });
-
-  it("reads a host's own error by its code, and as the cause of a save made in part", () => {
+  it("reads a host's own error by its code", () => {
     expect(outcome.host_errors.length).toBeGreaterThanOrEqual(6);
     for (const row of outcome.host_errors) {
       const given = row.code == null ? new Error(row.message) : command(row.code, row.message);
@@ -621,7 +602,6 @@ describe('the shared rows, through both hosts and the core (stage 2-3d)', () => 
       expect(codeOf(given), row.message).toBe(row.code);
       expect(landedOf(given), row.message).toBe(row.landed);
       expect(errorMessageText(given), row.message).toBe(row.message);
-      expect(writeErrorOf(afterLanded(given, row.step)), row.message).toEqual(row.after_error);
     }
   });
 
@@ -630,7 +610,7 @@ describe('the shared rows, through both hosts and the core (stage 2-3d)', () => 
     // a renamed step in either language fails here.
     expect(outcome.partly_saved_parts.length).toBeGreaterThanOrEqual(5);
     for (const step of outcome.partly_saved_parts) {
-      const said = writeErrorMessage(afterLanded(coreError(Facts.plain('auth', 'no')), step), t);
+      const said = writeErrorMessage(coreError(Facts.partlySaved(step, Facts.plain('auth', 'no'))), t);
       expect(said, step).toMatch(/^Die Änderung ist nur zum Teil gespeichert: Sie brach .+ ab\./);
       expect(said, step).not.toContain('{{');
     }
@@ -658,27 +638,21 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
       phoneError(Facts.partlySaved('assignees', Facts.busy())),
       phoneError(Facts.createdMayStand('time')),
     ]) {
-      const after = afterLanded(err, 'photo');
-      expect(eventWriteLeftover(after), String(err)).not.toBeNull();
-      expect(writeErrorMessage(after, t)).toBe(writeErrorMessage(err, t));
+      expect(eventWriteLeftover(err), String(err)).not.toBeNull();
     }
   });
 
   it('says a busy provider after a landed request as the partly-saved sentence', () => {
     // With the part a known step writes.
-    const busy = coreError(Facts.busy());
-    expect(writeErrorMessage(afterLanded(busy, 'subtasks'), t)).toBe(
+    const busyAt = (step: string) => coreError(Facts.partlySaved(step, Facts.busy()));
+    expect(writeErrorMessage(busyAt('subtasks'), t)).toBe(
       'Die Änderung ist nur zum Teil gespeichert: Sie brach bei den übrigen Unteraufgaben ab, ' +
         'weil der Anbieter gerade ausgelastet ist. Prüfe, was angekommen ist, und versuche den Rest ' +
         'später noch einmal.',
     );
-    expect(writeErrorMessage(afterLanded(busy, 'cascade'), t)).toBe(
+    expect(writeErrorMessage(busyAt('cascade'), t)).toBe(
       'Die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist. ' +
         'Prüfe sie und versuche den Rest später noch einmal.',
-    );
-    // Its cause is the busy refusal, without the wait it named.
-    expect(writeErrorOf(afterLanded(coreError(Facts.busy({ waitSecs: 600 })), 'subtasks'))).toEqual(
-      Facts.partlySaved('subtasks', Facts.busy()),
     );
   });
 
@@ -687,13 +661,13 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     // missing (review round 1 of #309) —; any other says "partly saved"
     // alone.
     expect(
-      writeErrorMessage(afterLanded(coreError(Facts.plain('auth', 'token refused')), 'assignees'), t),
+      writeErrorMessage(coreError(Facts.partlySaved('assignees', Facts.plain('auth', 'token refused'))), t),
     ).toBe(
       'Die Änderung ist nur zum Teil gespeichert: Sie brach beim Speichern der Personen ab. Grund: der ' +
         'Anbieter hat den Zugang abgelehnt (token refused). Prüfe, was angekommen ist.',
     );
     expect(
-      writeErrorMessage(afterLanded(coreError(Facts.plain('network', 'connection reset')), 'cascade'), t),
+      writeErrorMessage(coreError(Facts.partlySaved('cascade', Facts.plain('network', 'connection reset'))), t),
     ).toBe(
       'Die Änderung ist nur zum Teil gespeichert. Grund: die Verbindung zum Anbieter ist gescheitert ' +
         '(connection reset). Prüfe, was angekommen ist.',
@@ -701,7 +675,7 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     // A refusal as the cause reads as its own reason.
     expect(
       eventWriteFailureReason(
-        afterLanded(coreError(Facts.refused('server-refused', 'HTTP 400: bad')), 'photo'),
+        coreError(Facts.partlySaved('photo', Facts.refused('server-refused', 'HTTP 400: bad'))),
         t,
       ),
     ).toBe('die Änderung ist nur zum Teil gespeichert, denn der Server hat es abgelehnt (HTTP 400: bad)');
@@ -717,10 +691,8 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
       'Die Änderung ist nur zum Teil gespeichert. Grund: der Anbieter hat den Zugang abgelehnt ' +
         '(token refused). Prüfe, was angekommen ist.',
     );
-    // A surface's own error without a code is its cause as an internal one,
-    // its text said in words.
-    const own = afterLanded(new Error('Vikunja HTTP 403: nope'), 'parent');
-    expect(writeErrorOf(own)).toEqual(
+    // A host's own error is its cause as an internal one, its text said in words.
+    const own = coreError(
       Facts.partlySaved('parent', Facts.plain('internal', 'Vikunja HTTP 403: nope')),
     );
     expect(writeErrorMessage(own, t)).toBe(
@@ -731,18 +703,11 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     const english = (k: string, v?: Record<string, unknown>) =>
       i18n.getFixedT('en')(k, v as never) as unknown as string;
     expect(
-      writeErrorMessage(afterLanded(coreError(Facts.plain('auth', 'token refused')), 'section'), english),
+      writeErrorMessage(coreError(Facts.partlySaved('section', Facts.plain('auth', 'token refused'))), english),
     ).toBe(
       "The change was only partly saved: it stopped while updating the task's section. Reason: the provider " +
         'refused access (token refused). Check what got through.',
     );
-  });
-
-  it('keeps what an earlier step left', () => {
-    const members = Facts.partlySaved('members', Facts.busy());
-    expect(writeErrorOf(afterLanded(coreError(members), 'photo'))).toEqual(members);
-    const mayStand = Facts.createdMayStand('time');
-    expect(writeErrorOf(afterLanded(coreError(mayStand), 'subtasks'))).toEqual(mayStand);
   });
 
   it('says a series taken back in words, with the cancellation where invitees were invited', () => {
