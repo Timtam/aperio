@@ -8,10 +8,8 @@
 //! field, so adding either account on a phone dereferenced `undefined` and took
 //! the form down.
 //!
-//! Nothing caught it. The desktop built the same spec correctly from its own
-//! copy, and the mobile side parses the bridge's answer with a bare
-//! `as AccountFormSpec` cast — the TypeScript type said the key was there,
-//! because a person had typed it there.
+//! Nothing caught it: the TypeScript type said the key was there, because a person had
+//! typed it there.
 //!
 //! There is one builder now (`host_core::account_form`) and the TypeScript is
 //! generated from it, so the class of bug is structurally gone. These two tests
@@ -19,7 +17,7 @@
 
 use std::collections::BTreeMap;
 
-use host_core::account_form::spec_from_manifest;
+use host_core::account_form::form_of_manifest;
 use plugin_core::account_schema::AccountFieldKind;
 use plugin_core::manager::PluginManager;
 use plugin_core::manifest::PluginManifest;
@@ -68,7 +66,7 @@ const MANIFEST_JSON: &str = r#"{
 fn every_field_carries_every_key_the_forms_read() {
     let manifest: PluginManifest =
         serde_json::from_str(MANIFEST_JSON).expect("the fixture manifest parses");
-    let spec = spec_from_manifest(&manifest, &empty_catalogue(), "en")
+    let spec = form_of_manifest(&manifest, &empty_catalogue(), "en", None)
         .expect("the fixture declares an account form");
     let json = serde_json::to_value(&spec).expect("the spec serialises");
 
@@ -83,15 +81,7 @@ fn every_field_carries_every_key_the_forms_read() {
     // hand-built JSON omitted. A field missing any of them is the crash.
     for field in fields {
         for key in [
-            "key",
-            "kind",
-            "label",
-            "hint",
-            "required",
-            "options",
-            "default_bool",
-            "default_text",
-            "device_local",
+            "key", "kind", "label", "hint", "required", "options", "value",
         ] {
             assert!(
                 field.get(key).is_some(),
@@ -121,9 +111,9 @@ fn every_field_carries_every_key_the_forms_read() {
             .find(|f| f["key"] == k)
             .unwrap_or_else(|| panic!("the fixture declares {k}"))
     };
-    assert_eq!(by_key("root")["device_local"], true);
-    assert_eq!(by_key("passive")["default_bool"], true);
-    assert_eq!(by_key("host")["default_text"], "example.org");
+    assert_eq!(by_key("root")["value"], "");
+    assert_eq!(by_key("passive")["value"], true);
+    assert_eq!(by_key("host")["value"], "example.org");
     // A field that is not a choice publishes an EMPTY list, never a null: the
     // mobile form maps over it unconditionally.
     assert_eq!(
@@ -149,7 +139,8 @@ fn the_shipped_adapters_publish_their_choices() {
 
     let mut with_choices: Vec<String> = Vec::new();
     for plugin in manager.all() {
-        let Some(spec) = spec_from_manifest(&plugin.manifest, &empty_catalogue(), "en") else {
+        let strings = empty_catalogue();
+        let Some(spec) = form_of_manifest(&plugin.manifest, &strings, "en", None) else {
             continue;
         };
         let declares_choice = plugin

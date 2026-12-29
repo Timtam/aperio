@@ -55,10 +55,7 @@ pub(crate) fn settings_digest(schema: Option<&AccountSchema>, config_json: &str)
             config.retain(|key, _| !HOST_KEYS.contains(&key.as_str()));
             for field in schema.iter().flat_map(|schema| &schema.fields) {
                 let oauth = schema.and_then(|schema| schema.oauth.as_ref());
-                let client = oauth.is_some_and(|oauth| {
-                    oauth.client_id_field == field.key
-                        || oauth.client_secret_field.as_ref() == Some(&field.key)
-                });
+                let client = oauth.is_some_and(|oauth| oauth.is_client_field(&field.key));
                 let no_name = client || field.is_secret() || field.device_local || field.sync_only;
                 let says_nothing = |value: &Value| {
                     let blank =
@@ -108,6 +105,8 @@ pub enum AccountSetupError {
     /// does not have. The one refusal of a new sign-in the user can answer: the
     /// surfaces ask for it and try again.
     ClientSecretRequired(String),
+    /// What one field of the form holds cannot be taken.
+    Field { key: String, why: FieldRefusal },
     /// Bad or missing input, at the moment the user is being asked for it.
     InvalidInput(String),
     /// The stored row does not describe an account this build can open.
@@ -116,9 +115,34 @@ pub enum AccountSetupError {
     Secret(String),
 }
 
+/// Why what a field of the form holds cannot be taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldRefusal {
+    /// It is needed, and there is nothing in it.
+    Missing,
+    /// It takes a whole number.
+    NoNumber,
+    /// The number is not within what its adapter takes.
+    Outside { min: Option<i64>, max: Option<i64> },
+}
+
+impl std::fmt::Display for FieldRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Missing => f.write_str("is required"),
+            Self::NoNumber => f.write_str("must be a whole number"),
+            Self::Outside { min, max } => {
+                let end = |end: &Option<i64>| end.map_or("…".to_owned(), |end| end.to_string());
+                write!(f, "must be from {} to {}", end(min), end(max))
+            }
+        }
+    }
+}
+
 impl std::fmt::Display for AccountSetupError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Field { key, why } => write!(f, "`{key}` {why}"),
             Self::ClientSecretRequired(m)
             | Self::InvalidInput(m)
             | Self::Config(m)
@@ -130,6 +154,13 @@ impl std::fmt::Display for AccountSetupError {
 impl std::error::Error for AccountSetupError {}
 
 type Result<T> = std::result::Result<T, AccountSetupError>;
+
+fn refused(field: &AccountField, why: FieldRefusal) -> AccountSetupError {
+    AccountSetupError::Field {
+        key: field.key.clone(),
+        why,
+    }
+}
 
 /// Map a schema's slot onto the host's. Total by construction — the schema
 /// enum has no variant for the end-to-end encryption key, so there is no case
@@ -470,19 +501,20 @@ pub fn signs_in_with_oauth(schema: &AccountSchema) -> bool {
 /// The OAuth client secret never counts. It is part of the client registration
 /// the user configured, not a credential that expires and needs re-entering.
 pub fn repair_slot(schema: &AccountSchema) -> Option<SecretSlot> {
+    repair_field(schema)?.secret_slot.map(host_slot)
+}
+
+/// The field of that credential, whose label says what to type.
+pub fn repair_field(schema: &AccountSchema) -> Option<&AccountField> {
     if signs_in_with_oauth(schema) {
         return None;
     }
-    let mut secrets = schema
-        .fields
-        .iter()
-        .filter_map(|f| f.secret_slot)
-        .filter(|s| *s != AccountSecretSlot::OauthClientSecret);
+    let mut secrets = schema.fields.iter().filter(|field| {
+        let slot = field.secret_slot;
+        slot.is_some_and(|slot| slot != AccountSecretSlot::OauthClientSecret)
+    });
     let first = secrets.next()?;
-    if secrets.next().is_some() {
-        return None;
-    }
-    Some(host_slot(first))
+    secrets.next().is_none().then_some(first)
 }
 
 // ── 2. Creating an account ───────────────────────────────────────────────────
@@ -557,18 +589,12 @@ pub fn plan_new_account(
     let mut config = Map::new();
     let mut secrets = Vec::new();
     let mut device_local = Map::new();
-    // The OAuth client pair is settled by the posture, not by the form, so the
-    // generic loop must not also route those two fields.
-    let (id_field, secret_field) = match schema.oauth.as_ref() {
-        Some(o) => (
-            Some(o.client_id_field.as_str()),
-            o.client_secret_field.as_deref(),
-        ),
-        None => (None, None),
-    };
+    let registration = schema.oauth.as_ref();
 
     for field in &schema.fields {
-        if Some(field.key.as_str()) == id_field || Some(field.key.as_str()) == secret_field {
+        // The OAuth client pair is settled by the posture, not by the form, so this
+        // must not also route those two fields.
+        if registration.is_some_and(|oauth| oauth.is_client_field(&field.key)) {
             continue;
         }
         let supplied = values.get(&field.key);
@@ -612,38 +638,23 @@ pub fn plan_new_account(
                 };
                 if text.is_empty() {
                     if field.required {
-                        return Err(AccountSetupError::InvalidInput(format!(
-                            "`{}` is required",
-                            field.key
-                        )));
+                        return Err(refused(field, FieldRefusal::Missing));
                     }
                     continue;
                 }
                 // Rejected here rather than at the adapter, where the failure
                 // would name a deserialisation error instead of the field the
                 // user typed in.
-                let number: i64 = text.parse().map_err(|_| {
-                    AccountSetupError::InvalidInput(format!(
-                        "`{}` must be a whole number, not `{text}`",
-                        field.key
-                    ))
-                })?;
+                let number = text.parse::<i64>();
+                let number = number.map_err(|_| refused(field, FieldRefusal::NoNumber))?;
                 // The declared bound, checked here for the same reason the kind
                 // exists: at the adapter this is a serde error naming a Rust
                 // type, and the whole struct fails with it.
                 if field.min.is_some_and(|min| number < min)
                     || field.max.is_some_and(|max| number > max)
                 {
-                    return Err(AccountSetupError::InvalidInput(
-                        match (field.min, field.max) {
-                            (Some(min), Some(max)) => {
-                                format!("`{}` must be between {min} and {max}", field.key)
-                            }
-                            (Some(min), None) => format!("`{}` must be at least {min}", field.key),
-                            (None, Some(max)) => format!("`{}` must be at most {max}", field.key),
-                            (None, None) => unreachable!("neither bound set"),
-                        },
-                    ));
+                    let (min, max) = (field.min, field.max);
+                    return Err(refused(field, FieldRefusal::Outside { min, max }));
                 }
                 let number = Value::Number(number.into());
                 if field.device_local {
@@ -668,10 +679,7 @@ pub fn plan_new_account(
                 };
                 if text.is_empty() {
                     if field.required {
-                        return Err(AccountSetupError::InvalidInput(format!(
-                            "`{}` is required",
-                            field.key
-                        )));
+                        return Err(refused(field, FieldRefusal::Missing));
                     }
                     // An absent optional value is absent, not empty: writing ""
                     // would turn "the user did not say" into "the user said

@@ -250,27 +250,24 @@ fn an_account_that_changed_is_read_at_once() {
     assert!(read(), "added, and not read");
     assert_eq!(failing(&host), std::slice::from_ref(&id));
     let secret = json!({ "account_id": id, "secret": "tok_456" });
-    for (call, arguments) in [
-        ("set_account_secret", secret),
-        (
-            "update_account",
-            json!({ "account_id": id, "display_name": "Renamed", "values": {
-                "server_url": "https://vikunja.example.invalid/"
-            } }),
-        ),
-    ] {
-        host.ask(call, arguments).unwrap();
-        assert!(read(), "{call}");
-    }
+    host.ask("set_account_secret", secret).unwrap();
+    assert!(read(), "a new token, and not read");
+    moved(&host, &id, "https://vikunja.example.invalid/");
+    assert!(read(), "saved, and not read");
 
-    let storage = json!({
-        "adapter_kind": "webdav", "display_name": "Storage",
-        "values": { "url": "https://nas.example.invalid/", "user": "u", "password": "pw" }
-    });
-    host.ask("connect_account", json!({ "request": storage }))
-        .unwrap();
+    let nas = "https://nas.example.invalid/";
+    let storage = json!({ "url": nas, "user": "u", "password": "pw" });
+    added(&host, "webdav", "Storage", storage);
     let passes = || !host.told("cache_refresh").is_empty();
     assert!(!within(Duration::from_millis(300), passes));
+}
+
+/// Saves the form of the Vikunja account `id` with this server.
+fn moved(host: &Opened, id: &str, server: &str) {
+    let form = json!({ "opens": "account", "account_id": id });
+    let save = json!({ "form": form, "name": "Tasks", "values": { "server_url": server } });
+    let saved = host.ask("save_account", json!({ "save": save })).unwrap();
+    assert_eq!(saved["stands"], "whole", "{saved}");
 }
 
 /// The reminders of an account that goes, or moves to another server, do not
@@ -280,11 +277,8 @@ fn the_reminders_hear_of_an_account_that_goes_or_moves() {
     let (_dir, host) = open_host();
     let id = with_tasks(&host, "Tasks");
     assert!(host.noticed().is_empty(), "nothing of it rang before");
-    let moved = json!({ "account_id": id, "display_name": "Tasks", "values": {
-        "server_url": "https://other.example.invalid/"
-    } });
-    host.ask("update_account", moved).unwrap();
+    moved(&host, &id, "https://other.example.invalid/");
     assert_eq!(host.noticed(), ["accounts"]);
-    host.ask("delete_account", json!({ "id": id })).unwrap();
+    super::accounts::remove(&host, &id);
     assert_eq!(host.noticed(), ["accounts"]);
 }

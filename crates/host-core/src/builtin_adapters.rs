@@ -441,6 +441,15 @@ pub fn holds_data(manager: &plugin_core::PluginManager, adapter_kind: &str) -> b
     answer.unwrap_or(false)
 }
 
+/// Whether an account of `adapter_kind` has calendars, task lists or address books.
+pub fn owns_containers(manager: &plugin_core::PluginManager, adapter_kind: &str) -> bool {
+    let fallback = plugin_core::FALLBACK_LANG;
+    let answer = of_manifest(manager, adapter_kind, fallback, |manifest, _| {
+        manifest.has_data_family()
+    });
+    answer.unwrap_or(false)
+}
+
 /// Whether a task list can be created at an account of `adapter_kind`, while its adapter is
 /// there.
 pub fn takes_new_task_lists(manager: &plugin_core::PluginManager, adapter_kind: &str) -> bool {

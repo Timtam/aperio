@@ -50,6 +50,10 @@
     }
   },
   "account": {
+    "privacy_policy": {
+      "provider": "Microsoft",
+      "url": "https://privacy.microsoft.com/privacystatement"
+    },
     "fields": [
       {
         "key": "endpoint",

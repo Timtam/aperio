@@ -5,6 +5,11 @@ use super::pending::spoken;
 use super::*;
 use crate::calls::accounts::{auth_args, SignInPage};
 
+/// What a page that was closed, or one that was left, hands back.
+fn came_back(url: Option<&str>) -> Value {
+    json!({ "url": url, "pkce_verifier": "v", "state": "AAAA" })
+}
+
 const REDIRECT: &str = "aperio://oauth-callback";
 
 fn accounts_of(host: &Opened) -> Value {
@@ -17,8 +22,24 @@ fn a_fresh_host_has_the_store_of_the_device_alone() {
     let accounts = accounts_of(&host);
     assert_eq!(accounts.as_array().unwrap().len(), 1, "{accounts}");
     assert_eq!(accounts[0]["adapter_kind"], "local");
-    let gone = host.ask("delete_account", json!({ "id": "local" }));
-    assert_eq!(gone.unwrap_err().code, "forbidden");
+    let gone = delete(&host, "local", json!({}), true);
+    assert_eq!(gone["step"], "refused");
+}
+
+/// Removes an account and says yes to it; answers the question it asked.
+pub(super) fn remove(host: &Opened, id: &str) -> Value {
+    let asked = delete(host, id, json!({}), false);
+    assert_eq!(asked["step"], "ask", "{asked}");
+    let (question, yes) = (asked["id"].as_str().unwrap(), &asked["choices"][0]["id"]);
+    let gone = delete(host, id, json!({ question: yes }), true);
+    assert_eq!(gone["stands"], "whole", "{gone}");
+    asked
+}
+
+pub(super) fn delete(host: &Opened, id: &str, answers: Value, go: bool) -> Value {
+    let said = json!({ "answers": answers, "go": go });
+    let step = json!({ "account_id": id, "said": said });
+    host.ask("delete_account", step).unwrap()
 }
 
 /// Its token goes to the secret store, and goes with it.
@@ -31,8 +52,7 @@ fn an_account_goes_with_its_credentials() {
     let listed = accounts_of(&host).to_string();
     assert!(listed.contains("Tasks") && !listed.contains("tok_123"));
 
-    host.ask("delete_account", json!({ "id": account_id }))
-        .unwrap();
+    remove(&host, &account_id);
     assert!(!accounts_of(&host).to_string().contains("Tasks"));
     assert!(token().is_err());
 }
@@ -59,22 +79,33 @@ fn an_account_is_renamed_where_the_name_is_another() {
 #[test]
 fn only_an_account_that_signs_in_on_a_page_does_so_again() {
     let (_dir, host) = open_host();
-    let redirect = json!({
-        "code": "c", "pkce_verifier": "v", "state": "s", "returned_state": "s"
-    });
-    let refused = |call: &str, arguments| host.ask(call, arguments).unwrap_err().code;
-    let complete = |id: &str| {
-        refused(
-            "complete_account_reconnect",
-            json!({ "account_id": id, "redirect": redirect }),
-        )
+    let redirect = came_back(Some("aperio://oauth-callback?code=c&state=AAAA"));
+    let finish = |id: &str| {
+        let to = json!({ "to": "renew", "account_id": id, "client_secret": null });
+        let done = json!({ "to": to, "redirect": redirect });
+        host.ask("finish_sign_in", done).unwrap()
     };
-    assert_eq!(complete("nope"), "not_found");
+    assert_eq!(finish("nope")["stands"], "nothing");
     // This one has a token that is typed, by what its adapter says of itself.
     let id = with_tasks(&host, "Tasks");
-    assert_eq!(complete(&id), "invalid_input");
-    let begin = json!({ "account_id": id });
-    assert_eq!(refused("begin_account_reconnect", begin), "invalid_input");
+    assert_eq!(finish(&id)["stands"], "nothing");
+    let begun = begin(&host, renew(&id));
+    assert_eq!(begun["step"], "done");
+    assert_eq!(begun["stands"], "nothing");
+}
+
+fn begin(host: &Opened, to: Value) -> Value {
+    host.ask("begin_sign_in", json!({ "to": to })).unwrap()
+}
+
+fn renew(id: &str) -> Value {
+    json!({ "to": "renew", "account_id": id, "client_secret": null })
+}
+
+/// To add an account of `kind` called Work.
+fn add(kind: &str, values: Value) -> Value {
+    let form = json!({ "opens": "new", "adapter_kind": kind });
+    json!({ "to": "add", "save": { "form": form, "name": "Work", "values": values } })
 }
 
 /// Opening the host discards the cache of a family an account's adapter does
@@ -210,12 +241,8 @@ fn google_hears_whose_registration_signs_in() {
 fn a_typed_google_pair_keeps_the_directory() {
     let (_dir, host) = open_host();
     let values = json!({ "client_id": "abc.apps.googleusercontent.com", "client_secret": "s" });
-    let page = host
-        .ask(
-            "begin_account_oauth",
-            json!({ "adapter_kind": "google", "values": values }),
-        )
-        .unwrap();
+    let page = begin(&host, add("google", values));
+    assert_eq!(page["step"], "open", "{page}");
     let url = page["authorize_url"].as_str().unwrap();
     assert!(url.contains("directory.readonly"), "{url}");
 }
@@ -232,8 +259,8 @@ fn signing_in_to_google_again_keeps_the_registration() {
             .create(AdapterKind::new("google"), "G", config)
             .unwrap()
             .id;
-        host.ask_as::<SignInPage>("begin_account_reconnect", json!({ "account_id": id }))
-            .map(|page| page.authorize_url)
+        let begun = begin(&host, renew(&id));
+        begun["authorize_url"].as_str().map(str::to_owned)
     };
     let own = again(r#"{"client_id":"abc.apps.googleusercontent.com","client_source":"builtin"}"#)
         .unwrap();
@@ -243,35 +270,53 @@ fn signing_in_to_google_again_keeps_the_registration() {
     let shared = host.db.shared();
     let (_, schema) = host.accounts(&shared).served("google").unwrap();
     assert_eq!(
-        builtin.is_ok(),
+        builtin.is_some(),
         has_builtin_client(schema.oauth.as_ref().unwrap())
     );
-    if let Ok(url) = builtin {
+    if let Some(url) = builtin {
         assert!(!url.contains("directory.readonly"), "{url}");
     }
 }
 
 /// A redirect that carries another `state` than the page was opened with
 /// (CSRF) is refused by the plugin before any token is asked for, and leaves no
-/// account behind.
+/// account behind. Nor does one that says no, or that says nothing.
 #[test]
-fn a_sign_in_whose_state_does_not_match_is_refused() {
+fn a_sign_in_that_does_not_come_through_adds_nothing() {
     let (_dir, host) = open_host();
     let before = accounts_of(&host);
-    let request = json!({
-        "adapter_kind": "dropbox",
-        "display_name": "Dropbox",
-        "values": { "client_id": "dbx-client", "client_secret": "dbx-secret" },
-        "redirect": {
-            "code": "c", "pkce_verifier": "v", "state": "AAAA", "returned_state": "BBBB"
-        },
-    });
-    let refused = host
-        .ask("connect_account", json!({ "request": request }))
-        .unwrap_err();
-    assert_eq!(refused.code, "auth");
-    assert!(refused.message.contains("state mismatch"), "{refused:?}");
+    let to = add(
+        "dropbox",
+        json!({ "client_id": "dbx-client", "client_secret": "dbx-secret" }),
+    );
+    let page = "aperio://oauth-callback";
+    for (url, why) in [
+        (Some(format!("{page}?code=c&state=BBBB")), "state mismatch"),
+        (Some(format!("{page}?error=access_denied")), "abgebrochen"),
+        (None, "abgebrochen"),
+        (Some(format!("{page}?state=AAAA")), "Autorisierungscode"),
+        (Some(format!("{page}?error=server_error")), "server_error"),
+    ] {
+        let redirect = came_back(url.as_deref());
+        let done = json!({ "to": to, "redirect": redirect });
+        let done = host.ask("finish_sign_in", done).unwrap();
+        assert_eq!(done["stands"], "nothing");
+        let said = spoken(&done["said"]);
+        assert!(said.contains(why), "{said} / {why}");
+    }
     assert_eq!(accounts_of(&host), before);
+}
+
+/// What the form lacks is said before the provider's page opens.
+#[test]
+fn a_page_opens_only_for_a_form_that_can_be_taken() {
+    let (_dir, host) = open_host();
+    let mut to = add("google", json!({ "client_id": "c", "client_secret": "s" }));
+    assert_eq!(begin(&host, to.clone())["step"], "open");
+    to["save"]["name"] = json!(" ");
+    let refused = begin(&host, to);
+    assert_eq!(refused["step"], "done");
+    assert!(spoken(&refused["said"]).contains("Anzeigenamen"));
 }
 
 /// A button of the form reaches its plugin, which says itself what is wrong
@@ -279,21 +324,45 @@ fn a_sign_in_whose_state_does_not_match_is_refused() {
 #[test]
 fn an_action_of_the_form_reaches_its_plugin() {
     let (_dir, host) = open_host();
-    for (username, code, why) in [
-        ("nobody", "not_found", "not a valid email address"),
-        ("", "invalid_input", "e-mail"),
-    ] {
-        let request = json!({
-            "adapter_kind": "ews",
-            "action_key": "discover",
+    for (username, why) in [("nobody", "not a valid email address"), ("", "E-Mail")] {
+        let save = json!({
+            "form": { "opens": "new", "adapter_kind": "ews" },
+            "name": null,
             "values": { "username": username, "password": "x" },
         });
-        let refused = host
-            .ask("run_account_action", json!({ "request": request }))
-            .unwrap_err();
-        assert_eq!(refused.code, code);
-        assert!(refused.message.contains(why), "{refused:?}");
+        let asked = json!({ "save": save, "action_key": "discover", "lang": "de" });
+        let done = host.ask("run_account_action", asked).unwrap();
+        assert_eq!(done["stands"], "nothing");
+        let said = spoken(&done["said"]);
+        assert!(said.contains(why), "{said}");
     }
+}
+
+/// An account is saved from its form, and a stored password stays where its field is empty.
+#[test]
+fn an_account_is_saved_from_its_form() {
+    let (_dir, host) = open_host();
+    let id = with_tasks(&host, "Tasks");
+    let form = json!({ "opens": "account", "account_id": id });
+    let shown = json!({ "form": form, "lang": "de" });
+    let shown = host.ask("account_form", shown).unwrap();
+    assert_eq!(shown["name"], "Tasks");
+    let mut values = serde_json::Map::new();
+    for field in shown["fields"].as_array().unwrap() {
+        let key = field["key"].as_str().unwrap();
+        values.insert(key.to_owned(), field["value"].clone());
+    }
+    let mut save = json!({ "form": form, "name": "Haus", "values": values });
+    let saved = host.ask("save_account", json!({ "save": save })).unwrap();
+    assert_eq!(spoken(&saved["said"]), "Haus gespeichert.");
+    assert_eq!(saved["account"]["display_name"], "Haus");
+    let token = host.secrets.retrieve(&id, SecretSlot::ApiToken);
+    assert_eq!(token.unwrap(), "tok_123");
+
+    save["name"] = json!("");
+    let refused = json!({ "save": save });
+    let refused = host.ask("account_refused", refused).unwrap();
+    assert!(spoken(&refused).contains("Anzeigenamen"));
 }
 
 /// A plugin switched off on this device is not there for anything, whichever

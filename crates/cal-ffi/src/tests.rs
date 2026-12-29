@@ -91,22 +91,30 @@ fn the_host_opens_over_what_the_phone_brings() {
     host.set_observer(Arc::clone(&hears) as _);
 
     let added = host.call(
-        "connect_account".into(),
-        serde_json::json!({ "request": {
-            "adapter_kind": "vikunja",
-            "display_name": "Tasks",
+        "save_account".into(),
+        serde_json::json!({ "save": {
+            "form": { "opens": "new", "adapter_kind": "vikunja" },
+            "name": "Tasks",
             "values": { "server_url": "https://vikunja.example.invalid/", "token": "tok_123" },
         }})
         .to_string(),
     );
     let added: serde_json::Value = serde_json::from_str(&added).unwrap();
-    let id = added["ok"]["id"].as_str().unwrap().to_string();
+    let id = added["ok"]["account"]["id"].as_str().unwrap().to_string();
     let token = keychain.retrieve(id.clone(), "api_token".into());
     assert_eq!(token.unwrap(), "tok_123");
 
-    let refused = host.call("delete_account".into(), r#"{"id":"local"}"#.into());
-    let refused: serde_json::Value = serde_json::from_str(&refused).unwrap();
-    assert_eq!(refused["error"]["code"], "forbidden");
+    let delete = |id: &str, answers: serde_json::Value| {
+        let said = serde_json::json!({ "answers": answers, "go": true });
+        let step = serde_json::json!({ "account_id": id, "said": said });
+        let step = host.call("delete_account".into(), step.to_string());
+        serde_json::from_str::<serde_json::Value>(&step).unwrap()["ok"].clone()
+    };
+    let refused = delete("local", serde_json::json!({}));
+    assert_eq!(refused["step"], "refused");
+    let unknown = host.call("list_sections".into(), "{}".into());
+    let unknown: serde_json::Value = serde_json::from_str(&unknown).unwrap();
+    assert_eq!(unknown["error"]["code"], "invalid_input");
 
     // A new account is read without being asked to.
     let heard = (0..600).any(|_| {
@@ -115,7 +123,8 @@ fn the_host_opens_over_what_the_phone_brings() {
     });
     assert!(heard, "nobody was told of the pass");
 
-    host.call("delete_account".into(), by_id(&id));
+    let gone = delete(&id, serde_json::json!({ "sure": "yes" }));
+    assert_eq!(gone["stands"], "whole");
     assert!(keychain.0.lock().unwrap().is_empty(), "its token stayed");
 
     assert_eq!(host.next_pending_in().unwrap(), None);

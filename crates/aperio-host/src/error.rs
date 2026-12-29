@@ -115,6 +115,7 @@ impl From<AccountError> for HostError {
             // provider, decision 273).
             AccountError::Probe(RegistryError::Probe(err)) => return err.into(),
             AccountError::Action(err) => return err.into(),
+            AccountError::SignIn(err) => return err.into(),
             AccountError::Probe(_) => "probe_failed",
             // The one refusal a frontend answers: it asks for the secret and
             // signs in again.
@@ -124,7 +125,8 @@ impl From<AccountError> for HostError {
             AccountError::Setup(AccountSetupError::Secret(_)) | AccountError::Adapter(_) => {
                 "internal"
             }
-            AccountError::Setup(_) => "invalid_input",
+            AccountError::Setup(_) | AccountError::Needs { .. } => "invalid_input",
+            AccountError::Cancelled | AccountError::NoCode => "auth",
             AccountError::Unserved(_) => "unsupported",
             AccountError::SyncTarget => "active_sync_conflict",
             AccountError::Protocol(_) => "protocol",

@@ -27,6 +27,8 @@ sync-core.workspace = true
 sync-engine.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+# What came back from a provider's sign-in page.
+url = "2"
 
 [dev-dependencies]
 async-trait.workspace = true

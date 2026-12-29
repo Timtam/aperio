@@ -12,6 +12,7 @@
 //! what it moved out so existing `crate::<mod>` references keep
 //! resolving.
 
+pub mod account_actions;
 pub mod account_form;
 pub mod account_gate;
 pub mod account_host;

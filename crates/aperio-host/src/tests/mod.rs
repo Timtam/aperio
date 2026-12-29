@@ -244,16 +244,18 @@ fn sync_into_folder(host: &Opened, folder: &Path) {
 
 /// Adds an account at a task server that is never reached, and answers its id.
 fn with_tasks(host: &Opened, name: &str) -> String {
-    let request = json!({
-        "adapter_kind": "vikunja",
-        "display_name": name,
-        "values": { "server_url": "https://vikunja.example.invalid/", "token": "tok_123" },
-    });
-    id_of(
-        &host
-            .ask("connect_account", json!({ "request": request }))
-            .unwrap(),
-    )
+    let server = "https://vikunja.example.invalid/";
+    let values = json!({ "server_url": server, "token": "tok_123" });
+    added(host, "vikunja", name, values)
+}
+
+/// Adds an account of `kind`, and answers its id.
+fn added(host: &Opened, kind: &str, name: &str, values: Value) -> String {
+    let form = json!({ "opens": "new", "adapter_kind": kind });
+    let save = json!({ "form": form, "name": name, "values": values });
+    let added = host.ask("save_account", json!({ "save": save })).unwrap();
+    assert_eq!(added["stands"], "whole", "{added}");
+    id_of(&added["account"])
 }
 
 /// Hide a calendar, a task list or an address book on this device.

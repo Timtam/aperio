@@ -2,6 +2,7 @@
 //! the devices that take part, and what two of them changed at once.
 
 use cal_core::message::{key, Message};
+use host_core::account_form::FormValues;
 use host_core::cache::SyncScope;
 use host_core::conflicts::{ConflictKind, ConflictsRepo, ResolutionChoice};
 use host_core::db::SharedConn;
@@ -17,7 +18,6 @@ use host_core::user_prefs::UserPrefsRepo;
 use sync_engine::whitelist::is_synced_key;
 use sync_engine::{CompactionReport, SyncRoundReport};
 
-use super::accounts::FormValues;
 use crate::call::host_calls;
 use crate::{Host, HostError, HostEvent, HostResult};
 
