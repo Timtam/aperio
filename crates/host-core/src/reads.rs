@@ -891,7 +891,6 @@ fn book_name(
     by_its_adapter().unwrap_or_else(|| book.name.clone())
 }
 
-/// The account a container belongs to; one nobody named is the local store's.
 /// The occurrence of `series` at `slot`, as the series gives it; `None` where the
 /// series skips it.
 fn date_of(series: &Event, slot: DateTime<Utc>) -> Option<Event> {
@@ -899,6 +898,7 @@ fn date_of(series: &Event, slot: DateTime<Utc>) -> Option<Event> {
     (!skipped.contains(&slot)).then(|| occurrence_of(series, slot))
 }
 
+/// The account a container belongs to; one nobody named is the local store's.
 fn owner(account: Option<String>) -> String {
     account.unwrap_or_else(|| LOCAL_ID.to_string())
 }
