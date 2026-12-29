@@ -92,7 +92,7 @@ import {
   canSetTaskSpan,
 } from '../state/taskMoves';
 import { useDialogState } from '../state/dialogStateContext';
-import { useListedSections } from '../state/useSections';
+import { useListedSections, useSeenSections } from '../state/useSections';
 import { useSettings } from '../state/useSettings';
 import { useTasks } from '../state/useTasks';
 import { useTaskPriorityAction } from '../state/useTaskPriority';
@@ -686,8 +686,13 @@ export function TaskDialog({
   // The edited task's own section where its list, as it is kept, does not have it:
   // offered by id alone, since its name is not known.
   const ownSection = task?.list_id === form.listId ? (task.section_id ?? null) : null;
+  const seenSections = useSeenSections(listed);
   const ownSectionUnread =
-    ownSection !== null && !sectionsForList.some((s) => s.id === ownSection) ? ownSection : null;
+    ownSection !== null &&
+    !seenSections.has(ownSection) &&
+    !sectionsForList.some((s) => s.id === ownSection)
+      ? ownSection
+      : null;
   // The section picked is one whose name is known: only that one can be
   // renamed or deleted here.
   const sectionKnown = sectionsForList.some((s) => s.id === form.sectionId);
@@ -766,14 +771,11 @@ export function TaskDialog({
   }, [assignees]);
 
   // One of another list, or that is not in its list any more, is no place.
-  const sectionSeen = useRef<string | null>(null);
   useEffect(() => {
-    const { sectionId } = form;
-    if (isSectionGone(listed, sectionId, { own: ownSection, seen: sectionSeen.current })) {
+    if (isSectionGone(listed, form.sectionId, { own: ownSection, seen: seenSections })) {
       setForm((prev) => ({ ...prev, sectionId: '' }));
     }
-    if (listed?.sections.some((s) => s.id === sectionId)) sectionSeen.current = sectionId;
-  }, [form, listed, ownSection]);
+  }, [form.sectionId, listed, ownSection, seenSections]);
 
   // ── Section management (local lists only) ───────────────────────────
   // `sectionMode` reveals an inline name input for create / rename; the

@@ -56,16 +56,16 @@ export const allSectionsKnown = (listed: ListedSections | undefined): boolean =>
 /**
  * Whether the section `chosen` is not in its list any more, as one deleted on another
  * device. What is kept of a list may be older than its tasks, so the one a task came with
- * (`own`, in the list shown) is gone only where the list had it a moment ago (`seen`).
+ * (`own`, in the list shown) is gone only where the list had it before (`seen`).
  */
 export function isSectionGone(
   listed: ListedSections | undefined,
   chosen: string,
-  { own, seen }: { own: string | null; seen: string | null },
+  { own, seen }: { own: string | null; seen: ReadonlySet<string> },
 ): boolean {
   if (chosen === '' || !allSectionsKnown(listed)) return false;
   if (listed?.sections.some(({ id }) => id === chosen)) return false;
-  return chosen !== own || chosen === seen;
+  return chosen !== own || seen.has(chosen);
 }
 
 /** Said with a picker whose list could not be read, so that its "No section" is not taken

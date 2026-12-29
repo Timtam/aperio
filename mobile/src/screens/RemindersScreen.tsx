@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 
-import { readErrorMessage, say, tapOpens } from '@aperio/shared';
+import { readErrorMessage, say, tapOpens, type ReminderOverview } from '@aperio/shared';
 
 import { reminderOverview, type UpcomingReminder } from '../api/reminders';
 import { openingParams } from '../reminders/openingParams';
@@ -23,13 +23,15 @@ import { showSaid } from '../a11y/said';
 // the next days of it (reminders/scheduler.ts). A row opens the appointment or
 // the task it is for.
 
+const NOTHING: ReminderOverview = { reminders: [], more: false };
+
 export default function RemindersScreen({
   navigation,
 }: RootStackScreenProps<'Reminders'>) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
 
-  const [reminders, setReminders] = useState<UpcomingReminder[]>([]);
+  const [{ reminders, more }, setListed] = useState<ReminderOverview>(NOTHING);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -37,7 +39,7 @@ export default function RemindersScreen({
     setLoading(true);
     setError(null);
     try {
-      setReminders(await reminderOverview());
+      setListed(await reminderOverview());
     } catch (err) {
       const message = readErrorMessage(err, t);
       // Heard on both platforms, a busy provider included (decision 272).
@@ -99,7 +101,9 @@ export default function RemindersScreen({
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <SaidText style={styles.count}>
-        {t('dialogs.reminders.count', { count: reminders.length })}
+        {t(more ? 'dialogs.reminders.countAndMore' : 'dialogs.reminders.count', {
+          count: reminders.length,
+        })}
       </SaidText>
 
       {error != null && (

@@ -2,7 +2,7 @@
 // enumeration the desktop scheduler uses (one source of truth for what fires
 // when). The on-device scheduler turns these into OS local notifications.
 
-import { hostCall, type UpcomingReminder } from '@aperio/shared';
+import { hostCall, type ReminderOverview, type UpcomingReminder } from '@aperio/shared';
 
 export type { SoundConfig, UpcomingReminder } from '@aperio/shared';
 
@@ -14,7 +14,7 @@ export const upcomingReminders = async (
   hostCall('upcoming_reminders', { horizon_minutes: horizonMinutes });
 
 /** What rings in the next three months, in its order. */
-export const reminderOverview = (): Promise<UpcomingReminder[]> =>
+export const reminderOverview = (): Promise<ReminderOverview> =>
   hostCall('reminder_overview', { with_past: false });
 
 /** The "on next app start" reminders due at this opening of the app. They ring

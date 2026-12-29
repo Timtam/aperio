@@ -311,6 +311,9 @@ pub struct ApplyReport {
     /// without the signal a day ticked on the phone would sit in SQLite while
     /// the desktop went on showing an unmarked day until the next launch.
     pub day_markers_touched: bool,
+    /// Whether this pass wrote reminders somebody keeps of a provider's event only in
+    /// Aperio. They ring, and what is planned was read without them.
+    pub event_reminders_touched: bool,
     /// Field-level conflicts the applier wrote into
     /// `sync_conflicts` during this pass (DESIGN.md §19.3).
     /// Surfaced through `SyncRoundReport` so the scheduler can
@@ -560,6 +563,9 @@ impl EventLogApplier {
                                 | SyncEvent::DayLogSet(_)
                         ) {
                             report.day_markers_touched = true;
+                        }
+                        if matches!(&env.event, SyncEvent::EventLocalRemindersSet(_)) {
+                            report.event_reminders_touched = true;
                         }
                     }
                 }

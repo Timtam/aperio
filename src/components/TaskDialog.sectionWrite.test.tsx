@@ -200,6 +200,13 @@ describe('TaskDialog → a section written where none could be read', () => {
     await waitFor(() => expect(picker.selectedOptions[0]?.textContent).toBe('Einkauf'));
     await read(BAD);
     await waitFor(() => expect(picker.value).toBe(''));
+    // It is offered no more, neither here nor where another is picked meanwhile.
+    expect(picker.querySelector('option[value="s1"]')).toBeNull();
+    await read(BAD, EINKAUF);
+    fireEvent.change(picker, { target: { value: 's0' } });
+    await read(BAD);
+    await waitFor(() => expect(picker.querySelector('option[value="s1"]')).toBeNull());
+    expect(picker.value).toBe('s0');
   });
 
   it('carries no section to another list, even one whose sections could not be read', async () => {

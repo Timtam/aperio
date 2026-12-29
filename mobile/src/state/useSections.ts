@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   listedSections,
   sectionColorMap,
@@ -17,6 +17,17 @@ import { useAllKept, useKept } from './useKept';
 /** The sections of one list, and why some are missing; of no list nothing. */
 export const useListedSections = (listId: string | null): Look<ListedSections> =>
   useKept(listedSections, listId || null);
+
+/** The ids of all the sections that were in it while this is shown: one of them that is not
+ *  in it now was deleted. */
+export function useSeenSections(listed: ListedSections | undefined): ReadonlySet<string> {
+  const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const ids = listed?.sections.map(({ id }) => id) ?? [];
+    setSeen((had) => (ids.every((id) => had.has(id)) ? had : new Set([...had, ...ids])));
+  }, [listed]);
+  return seen;
+}
 
 /** The sections of every list these tasks are in, as far as they are known, by list. */
 export function useSectionsOfTasks(tasks: readonly Task[]): Record<string, Section[]> {

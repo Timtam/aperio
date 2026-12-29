@@ -47,7 +47,7 @@ host_calls! { ReminderCalls, host;
         );
     /// What rings in the next three months, in its order, at most 100; `with_past`
     /// also what rang in the last seven days, before it.
-    Reminders reminder_overview(with_past: bool) -> Vec<UpcomingReminder> =
+    Reminders reminder_overview(with_past: bool) -> ReminderOverview =
         Ok::<_, HostError>(host.reminder_overview(with_past).await);
     /// What a tap on the notification of a reminder, or its row in the list, opens.
     /// `device` is the zone of this device, for the days of a series.
@@ -130,6 +130,15 @@ pub enum TapOpens {
 pub struct LiveActivityAnswer {
     pub reminders: Vec<PlannedReminder>,
     pub plan: LiveActivityPlan,
+}
+
+/// What a list of the reminders shows.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct ReminderOverview {
+    pub reminders: Vec<UpcomingReminder>,
+    /// More follow within the three months: a list is read, or listened to, from its start.
+    pub more: bool,
 }
 
 impl Host {
@@ -221,9 +230,12 @@ impl Host {
         Ok(tasks.into_iter().find(goes_by))
     }
 
-    async fn reminder_overview(&self, with_past: bool) -> Vec<UpcomingReminder> {
-        let listed = self.clock.overview(with_past).await;
-        listed.into_iter().map(UpcomingReminder::from).collect()
+    async fn reminder_overview(&self, with_past: bool) -> ReminderOverview {
+        let (listed, more) = self.clock.overview(with_past).await;
+        ReminderOverview {
+            reminders: listed.into_iter().map(UpcomingReminder::from).collect(),
+            more,
+        }
     }
 
     async fn upcoming(&self, horizon_minutes: u32) -> Vec<UpcomingReminder> {

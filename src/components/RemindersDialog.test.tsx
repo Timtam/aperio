@@ -35,6 +35,7 @@ const OPENING = {
 
 const h = vi.hoisted(() => ({
   opens: vi.fn(),
+  more: false,
   dialog: { openTappedEvent: vi.fn(), openTaskDialog: vi.fn(), openEventDialog: vi.fn() },
   announce: vi.fn(),
 }));
@@ -54,7 +55,20 @@ async function enterOnFirstRow() {
 // Braces: a function returned from beforeEach runs as its teardown.
 beforeEach(() => {
   vi.clearAllMocks();
-  installHost(hostThat({ tap_opens: h.opens, reminder_overview: () => [ROW] }));
+  h.more = false;
+  const overview = () => ({ reminders: [ROW], more: h.more });
+  installHost(hostThat({ tap_opens: h.opens, reminder_overview: overview }));
+});
+
+describe('the reminders overview counts', () => {
+  it.each([
+    [false, '1 Erinnerung.'],
+    [true, '1 Erinnerungen. Danach folgen weitere.'],
+  ])('and says whether more follow: %s', async (more, said) => {
+    h.more = more;
+    render(<RemindersDialog isOpen onClose={() => {}} />);
+    expect(await screen.findByText(said)).toBeTruthy();
+  });
 });
 
 describe('the reminders overview opens a row', () => {

@@ -439,7 +439,8 @@ async fn what_is_still_to_ring_comes_in_its_order() {
     let listed = |with_past| {
         let clock = &clock;
         async move {
-            let listed = clock.overview(with_past).await;
+            let (listed, more) = clock.overview(with_past).await;
+            assert!(!more);
             let ids: Vec<_> = listed.iter().map(|t| t.item_id.clone()).collect();
             ids.join(", ")
         }
@@ -455,7 +456,8 @@ async fn the_overview_ends_after_a_hundred_to_come() {
     let account = Arc::new(Counting::default());
     let event = |n: i64| in_minutes(n, of(&n.to_string(), ItemKind::Event, "cal-2"));
     let clock = clock(&account, (-5..200).map(event).collect(), JUST_NOW);
-    let listed = clock.overview(true).await;
+    let (listed, more) = clock.overview(true).await;
+    assert!(more);
     assert_eq!(
         listed.iter().filter(|t| t.trigger_at > Utc::now()).count(),
         100
