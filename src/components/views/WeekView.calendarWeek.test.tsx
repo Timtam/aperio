@@ -91,7 +91,7 @@ vi.mock('../../state/viewStateContext', async () => {
     const state = vs.get();
     if (vs.snapshotOf !== state) {
       vs.snapshotOf = state;
-      vs.snapshot = { ...state, dayStartMin: 0, dayEndMin: 1440, ...vs.actions };
+      vs.snapshot = { ...state, ...vs.actions };
     }
     return vs.snapshot;
   };
@@ -107,6 +107,8 @@ vi.mock('../../state/taskCascadeContext', () => ({
     visualEffortSizing: false,
     priorityScale: 'three',
     dayViewMode: 'list',
+    dayStartMin: 0,
+    dayEndMin: 1440,
   }),
 }));
 vi.mock('../../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));

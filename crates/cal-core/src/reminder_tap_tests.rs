@@ -28,7 +28,7 @@ fn standup(change: impl FnOnce(&mut Value)) -> Event {
 }
 
 fn calendar(change: impl FnOnce(&mut Value)) -> Calendar {
-    let mut calendar = json!({ "id": "work", "name": "Work" });
+    let mut calendar = json!({ "id": "work", "name": "Work", "read_only": false });
     change(&mut calendar);
     serde_json::from_value(calendar).unwrap()
 }
