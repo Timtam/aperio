@@ -10,6 +10,7 @@ import type { CalendarEvent } from './generated/CalendarEvent';
 import type { CalendarWindow } from './generated/CalendarWindow';
 import type { DayOfEvent } from './generated/DayOfEvent';
 import type { EventDays } from './generated/EventDays';
+import type { EventOffers } from './generated/EventOffers';
 import type { ShownOccurrence } from './generated/ShownOccurrence';
 import type { CollapsedRow } from './groupedRow';
 import { occurrenceRow } from './recurrence';
@@ -38,6 +39,8 @@ export interface CalendarView {
   groups: readonly EventGroup[];
   /** Two of a day that look like one appointment, by its key: an offer to group them. */
   lookAlikes: ReadonlyMap<string, LookAlike>;
+  /** What each event offers ({@link offersOf}). */
+  offers: ReadonlyMap<string, EventOffers>;
 }
 
 export type LookAlike = readonly [CalendarEvent, CalendarEvent];
@@ -49,6 +52,7 @@ export const EMPTY_VIEW: CalendarView = {
   allDay: [],
   groups: [],
   lookAlikes: new Map(),
+  offers: new Map(),
 };
 
 /** An event as it is shown, or one occurrence of it as a row of its own. */
@@ -60,7 +64,8 @@ export function shownRow(
   return occurrenceRow(event, new Date(occurrence.start), new Date(occurrence.end));
 }
 
-export function calendarView({ events, shown, groups, days }: CalendarWindow): CalendarView {
+export function calendarView(window: CalendarWindow): CalendarView {
+  const { events, shown, groups, days, offers } = window;
   const drawnAs = shown.map(({ event, occurrence }) => shownRow(events[event], occurrence));
   const groupById = new Map(groups.map((group) => [group.id, group]));
   const drawn = new Set<number>();
@@ -97,6 +102,7 @@ export function calendarView({ events, shown, groups, days }: CalendarWindow): C
         pair === null ? [] : [[day, [drawnAs[pair[0]], drawnAs[pair[1]]]]],
       ),
     ),
+    offers: new Map(shown.map((one, at) => [eventInstanceKey(drawnAs[at]), offers[one.event]])),
   };
 }
 
@@ -118,6 +124,13 @@ export function rowOf(
   dayKey: string,
 ): WindowRow | undefined {
   return view.rows.get(rowKey(event, dayKey));
+}
+
+const NO_OFFERS: EventOffers = { join: null, can: [] };
+
+/** What the row of an event in view offers. */
+export function offersOf(view: CalendarView, event: CalendarEvent): EventOffers {
+  return view.offers.get(eventInstanceKey(event)) ?? NO_OFFERS;
 }
 
 /** One entry of a list of appointments. */

@@ -37,7 +37,6 @@ import {
   getEventById,
   getWholeSeries,
   updateEvent as apiUpdateEvent,
-  updateTask,
 } from '../api/client';
 import type { CalendarEvent, Task } from '../api/types';
 
@@ -83,114 +82,6 @@ export function readEventDrag(dt: DataTransfer): CalendarEvent | null {
   } catch {
     return null;
   }
-}
-
-/**
- * Schedule a task on a specific day (sets `scheduled_date`, keeps the
- * time-of-day). Used by the week/month planner day-drop. Bumps
- * `updated_at` so sync engines pick up the change.
- */
-export async function scheduleTaskOnDay(
-  task: Task,
-  dayKey: string,
-  /** Its time of day goes too: a drop on an hour of a list that keeps whole
-   *  days, which says that the time was not kept. */
-  { withoutTime = false }: { withoutTime?: boolean } = {},
-): Promise<Task> {
-  return updateTask(
-    {
-      ...task,
-      ...(withoutTime ? { scheduled_time: null, scheduled_end_time: null } : {}),
-      scheduled_date: dayKey,
-      updated_at: new Date().toISOString(),
-    },
-    { before: task },
-  );
-}
-
-/**
- * Schedule a task on a specific day AND wall-clock minute (drag onto the
- * hour grid in the day/week grid views). Sets `scheduled_date` plus
- * `scheduled_time` in the editor's `HH:MM:00` wire shape, so the task
- * turns into a timed chip positioned at the drop time.
- */
-export async function scheduleTaskAtTime(
-  task: Task,
-  dayKey: string,
-  minuteOfDay: number,
-): Promise<Task> {
-  const hh = String(Math.floor(minuteOfDay / 60)).padStart(2, '0');
-  const mm = String(minuteOfDay % 60).padStart(2, '0');
-  return updateTask(
-    {
-      ...task,
-      scheduled_date: dayKey,
-      scheduled_time: `${hh}:${mm}:00`,
-      // A planned BLOCK moves as a block, the way a dragged event keeps its
-      // duration. Spreading the old end unchanged made the same gesture do two
-      // different things: dropped later, the end fell behind the start and the
-      // store dropped it, so the length vanished with no announcement; dropped
-      // earlier, the block silently grew to a plan the user never made.
-      scheduled_end_time: shiftedEnd(task, minuteOfDay),
-      updated_at: new Date().toISOString(),
-    },
-    { before: task },
-  );
-}
-
-/** The block's end after a drag to `minuteOfDay`, keeping its LENGTH. `null`
- *  when the task has no block, or when keeping the length would run the end
- *  past midnight — a block belongs to one day, and half of one is not what the
- *  user dropped. */
-function shiftedEnd(task: Task, minuteOfDay: number): string | null {
-  const toMinutes = (hhmmss: string): number | null => {
-    const [h, m] = hhmmss.split(':').map(Number);
-    return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null;
-  };
-  if (!task.scheduled_time || !task.scheduled_end_time) return null;
-  const start = toMinutes(task.scheduled_time);
-  const end = toMinutes(task.scheduled_end_time);
-  if (start == null || end == null || end <= start) return null;
-  const shifted = minuteOfDay + (end - start);
-  if (shifted >= 24 * 60) return null;
-  const hh = String(Math.floor(shifted / 60)).padStart(2, '0');
-  const mm = String(shifted % 60).padStart(2, '0');
-  return `${hh}:${mm}:00`;
-}
-
-/**
- * Pull a deferred task into the active backlog now by clearing its
- * `resurface_date` (DESIGN §9.12). The "Zukünftig" group's context-menu
- * action — the user decides they want the task back before its scheduled
- * resurface day.
- */
-export async function surfaceTaskNow(task: Task): Promise<Task> {
-  return updateTask(
-    { ...task, resurface_date: null, updated_at: new Date().toISOString() },
-    { before: task },
-  );
-}
-
-/**
- * Send a task back to the **backlog**: clears the scheduled date/time so it's
- * unscheduled, but KEEPS the deadline. A deadline is independent data (when the
- * task is *due*, not when you planned to work on it), so unscheduling must not
- * silently drop it — that was a data-loss bug. A backlog task with a deadline
- * still surfaces on its deadline day in the calendar + the backlog's deadline
- * rail, and the day-start review still flags it as the deadline nears. Mirrors
- * the plan dialog's "back to backlog" — a completed task reopens to `open`.
- */
-export async function moveTaskToBacklog(task: Task): Promise<Task> {
-  return updateTask(
-    {
-      ...task,
-      scheduled_date: null,
-      scheduled_time: null,
-      ...(task.status === 'completed' ? { status: 'open', completed_at: null } : {}),
-      updated_at: new Date().toISOString(),
-    },
-    { before: task },
-  );
 }
 
 /** Moving, copying and duplicating an event (`eventAnew`): the Move/Copy dialog, a drop on

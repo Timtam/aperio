@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Task, TaskList } from '../api/types';
-import { deletionAsked } from '../testing/taskStatus';
+import { SURE, asksFirst, isDone, wentOut } from '../testing/taskActions';
 
 /**
  * Delete on the backlog's last task (review round 2 of #310): the list
@@ -39,9 +39,7 @@ const EMPTY = () => ({ tasks: [] as Task[], taskListById: new Map([[LIST.id, LIS
 
 const h = vi.hoisted(() => ({
   tasks: { tasks: [] as Task[], taskListById: new Map() },
-  invoke: vi.fn(async (command: string, _args?: unknown): Promise<unknown> =>
-    command === 'delete_task' ? (await import('../testing/taskStatus')).TASK_GONE : null,
-  ),
+  invoke: vi.fn<[string, unknown?], Promise<unknown>>(),
   invalidateData: vi.fn(),
 }));
 
@@ -79,6 +77,12 @@ vi.mock('../state/dialogStateContext', () => ({
 }));
 vi.mock('../hooks/useCurrentDayKey', () => ({ useCurrentDayKey: () => '2026-12-16' }));
 
+const DELETES = asksFirst(SURE, isDone('„Steuer“ gelöscht.'));
+beforeEach(() => {
+  h.invoke.mockImplementation(async (command, args) =>
+    command === 'delete_task' ? DELETES(args) : null,
+  );
+});
 afterEach(() => {
   document.body.innerHTML = '';
   vi.clearAllMocks();
@@ -92,10 +96,10 @@ describe('Delete on the backlog rail’s last task', () => {
     const list = screen.getByRole('listbox');
     act(() => list.focus());
     fireEvent.keyDown(list, { key: 'Delete' });
-    fireEvent.click(await screen.findByRole('button', { name: /^löschen$|^bestätigen$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Bestätigen' }));
     await waitFor(() => expect(h.invalidateData).toHaveBeenCalledTimes(1));
-    const asked = h.invoke.mock.calls.filter(([command]) => command === 'delete_task');
-    expect(asked.map(([, args]) => deletionAsked(args).task.id)).toEqual(['t-1']);
+    const gone = wentOut(h.invoke.mock.calls, 'delete_task');
+    expect(gone.map(({ deletion }) => deletion.task.id)).toEqual(['t-1']);
     // The data reads again: the task is gone.
     h.tasks = { tasks: [], taskListById: new Map([[LIST.id, LIST]]) };
     act(() => view.rerender(<BacklogRail />));
@@ -146,7 +150,7 @@ describe('Delete on the backlog rail’s last task', () => {
     const list = screen.getByRole('listbox');
     act(() => list.focus());
     fireEvent.keyDown(list, { key: 'Delete' });
-    await screen.findByRole('button', { name: /^löschen$|^bestätigen$/i });
+    await screen.findByRole('button', { name: 'Bestätigen' });
     expect(list.contains(document.activeElement)).toBe(false);
     // Before the answer, another device completes the task.
     h.tasks = EMPTY();
@@ -154,7 +158,7 @@ describe('Delete on the backlog rail’s last task', () => {
     // The question's own restore (a microtask, to the list that is gone)
     // has run too.
     await act(async () => {});
-    expect(screen.queryByRole('button', { name: /^löschen$|^bestätigen$/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Bestätigen' })).toBeNull();
     expect(document.activeElement?.textContent).toBe('Keine Aufgaben im Backlog.');
   });
 });

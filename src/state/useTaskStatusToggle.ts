@@ -1,12 +1,9 @@
 import { useCallback, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
-import { statusPressed } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import { changeTaskStatus } from '../api/client';
-import { todayIsoKey } from '../intl/taskDay';
-import { useDialogState } from './dialogStateContext';
 import type { Task, TaskStatus } from '../api/types';
+import { useDialogState } from './dialogStateContext';
+import { useTaskActions } from './useTaskActions';
 
 /**
  * A task's status, changed from any surface that shows tasks: the check box and
@@ -14,9 +11,7 @@ import type { Task, TaskStatus } from '../api/types';
  * "Status" submenu of a task's menu).
  *
  * What it means for the task's family, for its day and for who does it is the
- * core's (`host_core::task_status`). What is said names how many other tasks
- * went along ("X erledigt. 4 weitere Aufgaben wurden mit aktualisiert."), so
- * nobody thinks one row changed where several did.
+ * core's (`host_core::task_status`), and so is what is said of it.
  */
 
 export interface TaskStatusActions {
@@ -36,25 +31,20 @@ interface SayStatus {
 
 export function useTaskStatusActions(): TaskStatusActions {
   const announce = useAnnouncer();
-  const { t } = useTranslation();
+  const { press } = useTaskActions();
   const { invalidateData } = useDialogState();
 
   const change = useCallback(
     async (task: Task, status?: TaskStatus, say?: SayStatus): Promise<boolean> => {
-      const press = await statusPressed(
-        changeTaskStatus({ task, status, today: todayIsoKey() }),
-        task.title,
-        (became) => announceFor(t, became, task.title),
-        t,
-      );
+      const { said, stands } = await press(task, status);
       // Even on a failure: what landed before it is real, and what lost its
       // answer may be.
       invalidateData();
       const { done, failed } = say ?? { done: announce, failed: announce };
-      (press.failed ? failed : done)(await press.sentence());
-      return press.stands;
+      (stands === 'whole' ? done : failed)(said);
+      return stands !== 'nothing';
     },
-    [announce, t, invalidateData],
+    [announce, press, invalidateData],
   );
 
   const set = useCallback(
@@ -77,21 +67,4 @@ export function useTaskStatusActions(): TaskStatusActions {
 export function useTaskStatusToggle(): (task: Task) => Promise<void> {
   const { toggle } = useTaskStatusActions();
   return toggle;
-}
-
-function announceFor(
-  t: (key: string, values?: Record<string, unknown>) => string,
-  status: TaskStatus,
-  title: string,
-): string {
-  switch (status) {
-    case 'completed':
-      return t('views.tasks.completedAnnounce', { title });
-    case 'open':
-      return t('views.tasks.reopenedAnnounce', { title });
-    case 'in_progress':
-      return t('views.tasks.inProgressAnnounce', { title });
-    case 'cancelled':
-      return t('views.tasks.cancelledAnnounce', { title });
-  }
 }

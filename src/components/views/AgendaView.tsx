@@ -19,6 +19,7 @@ import {
   groupBadge,
   labelsLookup,
   localDateKey,
+  offersOf,
   pendingSuffix,
   resolveEventColor,
   weekOpenings,
@@ -66,6 +67,7 @@ export function AgendaView() {
   const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest();
   const { openForEvent: openEventMenu } = useChipContextMenu({
     requestDelete,
+    requestDuplicate: duplicate,
   });
   const { colorLabels } = useCalendarStore();
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
@@ -200,7 +202,7 @@ export function AgendaView() {
             const pos = rect
               ? { x: rect.left, y: rect.bottom }
               : undefined;
-            void openEventMenu(ev, pos);
+            void openEventMenu(ev, offersOf(view, ev), pos);
           }
           return;
         }
@@ -217,6 +219,7 @@ export function AgendaView() {
       requestDelete,
       openEventMenu,
       itemId,
+      view,
     ],
   );
 
@@ -287,7 +290,7 @@ export function AgendaView() {
               openEventDialog(event);
             },
             onContextMenu: (event) => {
-              void openEventMenu(event);
+              void openEventMenu(event, offersOf(view, event));
             },
           })
         )}

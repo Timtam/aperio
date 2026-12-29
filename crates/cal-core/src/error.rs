@@ -1348,9 +1348,7 @@ mod tests {
         assert!(rows.iter().any(|row| row["others"] == true));
     }
 
-    /// Whether a failed task save completed its status anyway, as both shells
-    /// read the same rows through the core's door (`writeOutcome.json`;
-    /// `writeStatusLanded` in `shared/eventWriteError.ts`).
+    /// Whether a failed task save completed its status anyway (`writeOutcome.json`).
     #[test]
     fn the_shared_rows_say_when_a_status_landed() {
         let rows = shared_rows("status_landed");
@@ -1359,11 +1357,6 @@ mod tests {
             let log = row["log"].as_str().unwrap();
             let landed = row["status_landed"].as_bool().unwrap();
             assert_eq!(row_error(row).status_landed(), landed, "{log}");
-            assert_eq!(
-                crate::read_shell_error(&handed(row)).status_landed,
-                landed,
-                "{log}"
-            );
         }
         assert!(rows
             .iter()

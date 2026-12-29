@@ -1,25 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   canAssignSection,
-  canSetTaskTime,
   eventMoveQuestion,
   eventWriteErrorMessage,
   eventWriteLeftover,
-  familyCopiedSentence,
-  familyMovedSentence,
-  familyTimeLossQuestion,
   intoCalendarFailureText,
   intoCalendarRefusalText,
   invitationMoveQuestion,
   type MoveCopyMode,
   type MoveCopyScope,
-  movedSentence,
+  originalKeptSentence,
   type PreparedAnew,
   readErrorMessage,
   sectionAtFirst,
   sectionsUnread,
   SeriesNotLoadedError,
-  tasksThere,
   withWaiting,
   writeErrorMessage,
 } from '@aperio/shared';
@@ -38,10 +33,8 @@ import { isSeriesOccurrence, selectableTaskLists } from '@aperio/shared';
 
 import { Calendar, listCalendars, type CalendarEvent } from '../api/calendar';
 import {
-  copyTask,
   createSection,
   getTaskById,
-  moveFamily,
   taskFamily,
 } from '../api/client';
 import { CloseOnlyNotice } from '../components/CloseOnlyNotice';
@@ -63,6 +56,7 @@ import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
 import { useListedSections } from '../state/useSections';
 import { useSettings } from '../state/useSettings';
+import { useTaskActions } from '../state/useTaskActions';
 
 // Move / copy a task to another list or an event to another calendar — the RN
 // port of the desktop MoveCopyDialog. Subtasks always travel with their parent
@@ -126,107 +120,6 @@ export default function MoveCopyModal({
   const isRecurringOccurrence =
     params.kind === 'event' && isSeriesOccurrence(params.event);
 
-  // Load: a task is re-fetched by id (+ how many subtasks it has); event surfaces just
-  // need the calendar list (the event itself rode in via params).
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        if (params.kind === 'task') {
-          const loaded = await getTaskById(params.taskId, params.listId);
-          if (cancelled) return;
-          if (loaded == null) {
-            setError(t('mobile.taskMissing'));
-            AccessibilityInfo.announceForAccessibility(t('mobile.taskMissing'));
-            return;
-          }
-          setTask(loaded);
-          // The move reads them itself, and says what fails.
-          const family = await taskFamily(loaded).catch(() => []);
-          if (!cancelled) setSubtasks(family.length);
-        } else {
-          const cals = await listCalendars();
-          if (!cancelled) setCalendars(cals);
-        }
-      } catch (err) {
-        if (!cancelled) showSaid(setError, readErrorMessage(err, t));
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [params, t]);
-
-  // Sections belong to the TARGET list: what is being chosen is where the
-  // task lands, not where it came from.
-  const targetList = useMemo(
-    () => taskLists.find((l) => l.id === pickedContainerId),
-    [taskLists, pickedContainerId],
-  );
-  const sectionsEnabled =
-    params.kind === 'task' && canAssignSection(targetList);
-  // Creating one needs the adapter to say it can; a provider that exposes
-  // sections read-only still gets the picker.
-  const sectionsManageable =
-    sectionsEnabled && !!targetList?.task_capabilities?.manageable_sections;
-
-  // A section id means something only inside its own list, so switching the
-  // target drops the choice rather than carrying a stale one across.
-  const ownSectionId = sectionAtFirst(task, pickedContainerId);
-  useEffect(() => setTargetSectionId(ownSectionId), [pickedContainerId, ownSectionId]);
-  useEffect(() => {
-    setSectionDraft(null);
-    setSectionError(null);
-  }, [pickedContainerId]);
-  const listed = useListedSections(sectionsEnabled ? pickedContainerId : null).value;
-  const unread = sectionsUnread(listed, t);
-
-  /**
-   * Make a section in the target list and select it.
-   *
-   * Immediate, like the editor's: the section is a real row the moment it is
-   * named, and the move that follows files into it. Position 0 puts one made
-   * in passing at the top, where the thing being filed is about to be.
-   */
-  const createTargetSection = useCallback(async () => {
-    // One at a time: a second press while the first is on its way would make
-    // the section twice.
-    if (sectionBusy.current) return;
-    const name = (sectionDraft ?? '').trim();
-    if (!name) {
-      setSectionDraft(null);
-      return;
-    }
-    sectionBusy.current = true;
-    setSectionError(null);
-    try {
-      const created = await createSection({
-        list_id: pickedContainerId,
-        name,
-        position: 0,
-      });
-      setTargetSectionId(created.id);
-      setSectionDraft(null);
-      AccessibilityInfo.announceForAccessibility(
-        t('dialogs.task.section.created', { name: created.name }),
-      );
-    } catch (err) {
-      const message = writeErrorMessage(err, t);
-      setSectionError(message);
-      AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
-    } finally {
-      sectionBusy.current = false;
-    }
-  }, [sectionDraft, pickedContainerId, t]);
-
-  const sectionOptions = useMemo(
-    () => [
-      { value: '', label: t('dialogs.task.noSection') },
-      ...(listed?.sections ?? []).map(({ id, name }) => ({ value: id, label: name })),
-    ],
-    [listed, t],
-  );
-
   const containerOptions = useMemo(() => {
     // Targets must accept writes AND still be checked in the catalog — the
     // same set the editors' pickers offer (shared `selectableTaskLists` for
@@ -263,19 +156,122 @@ export default function MoveCopyModal({
     t,
   ]);
 
-  // From a calendar Aperio cannot write to, a copy only, into a calendar that
-  // takes it: the first such stands chosen until the user picks another (as
-  // on the desktop).
+  // From where Aperio cannot write to, a copy only, into where it can: the
+  // first such stands chosen until the user picks another (as on the desktop).
+  const sources = params.kind === 'event' ? calendars : taskLists;
   const sourceReadOnly =
-    params.kind === 'event' &&
-    calendars.find((c) => c.id === params.event.calendar_id)?.read_only === true;
+    sources.find((source) => source.id === initialContainerId)?.read_only === true;
   const mode: MoveCopyMode = sourceReadOnly ? 'copy' : chosenMode;
   const targetContainerId =
     sourceReadOnly && !containerOptions.some((o) => o.value === pickedContainerId)
       ? (containerOptions[0]?.value ?? '')
       : pickedContainerId;
-  // Nowhere to put the copy: no calendar Aperio can write to is offered.
+  // Nowhere to put the copy: nothing Aperio can write to is offered.
   const noTarget = sourceReadOnly && containerOptions.length === 0;
+
+  // Load: a task is re-fetched by id (+ how many subtasks it has); event surfaces just
+  // need the calendar list (the event itself rode in via params).
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        if (params.kind === 'task') {
+          const loaded = await getTaskById(params.taskId, params.listId);
+          if (cancelled) return;
+          if (loaded == null) {
+            setError(t('mobile.taskMissing'));
+            AccessibilityInfo.announceForAccessibility(t('mobile.taskMissing'));
+            return;
+          }
+          setTask(loaded);
+          // The move reads them itself, and says what fails.
+          const family = await taskFamily(loaded).catch(() => []);
+          if (!cancelled) setSubtasks(family.length);
+        } else {
+          const cals = await listCalendars();
+          if (!cancelled) setCalendars(cals);
+        }
+      } catch (err) {
+        if (!cancelled) showSaid(setError, readErrorMessage(err, t));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [params, t]);
+
+  // Sections belong to the TARGET list: what is being chosen is where the
+  // task lands, not where it came from.
+  const targetList = useMemo(
+    () => taskLists.find((l) => l.id === targetContainerId),
+    [taskLists, targetContainerId],
+  );
+  const sectionsEnabled =
+    params.kind === 'task' && canAssignSection(targetList);
+  // Creating one needs the adapter to say it can; a provider that exposes
+  // sections read-only still gets the picker.
+  const sectionsManageable =
+    sectionsEnabled && !!targetList?.task_capabilities?.manageable_sections;
+
+  // A section id means something only inside its own list, so switching the
+  // target drops the choice rather than carrying a stale one across.
+  const ownSectionId = sectionAtFirst(task, targetContainerId);
+  useEffect(() => setTargetSectionId(ownSectionId), [targetContainerId, ownSectionId]);
+  useEffect(() => {
+    setSectionDraft(null);
+    setSectionError(null);
+  }, [targetContainerId]);
+  const listed = useListedSections(sectionsEnabled ? targetContainerId : null).value;
+  const unread = sectionsUnread(listed, t);
+
+  /**
+   * Make a section in the target list and select it.
+   *
+   * Immediate, like the editor's: the section is a real row the moment it is
+   * named, and the move that follows files into it. Position 0 puts one made
+   * in passing at the top, where the thing being filed is about to be.
+   */
+  const createTargetSection = useCallback(async () => {
+    // One at a time: a second press while the first is on its way would make
+    // the section twice.
+    if (sectionBusy.current) return;
+    const name = (sectionDraft ?? '').trim();
+    if (!name) {
+      setSectionDraft(null);
+      return;
+    }
+    sectionBusy.current = true;
+    setSectionError(null);
+    try {
+      const created = await createSection({
+        list_id: targetContainerId,
+        name,
+        position: 0,
+      });
+      setTargetSectionId(created.id);
+      setSectionDraft(null);
+      AccessibilityInfo.announceForAccessibility(
+        t('dialogs.task.section.created', { name: created.name }),
+      );
+    } catch (err) {
+      const message = writeErrorMessage(err, t);
+      setSectionError(message);
+      AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
+    } finally {
+      sectionBusy.current = false;
+    }
+  }, [sectionDraft, targetContainerId, t]);
+
+  const sectionOptions = useMemo(
+    () => [
+      { value: '', label: t('dialogs.task.noSection') },
+      ...(listed?.sections ?? []).map(({ id, name }) => ({ value: id, label: name })),
+    ],
+    [listed, t],
+  );
+
+  const noTargetWords =
+    params.kind === 'event' ? 'dialogs.moveCopy.noTarget' : 'dialogs.moveCopy.noTargetList';
 
   const itemTitle = params.kind === 'task' ? (task?.title ?? '') : params.event.title;
 
@@ -294,18 +290,16 @@ export default function MoveCopyModal({
     [t],
   );
 
+  const { begin, copy, move } = useTaskActions();
   // A question open: a second press asks nothing more.
   const asking = useRef(false);
-  const submit = useCallback(async (
-    asked: PreparedAnew<CalendarEvent> | null = null,
-    withoutTimes = false,
-  ) => {
+  const submit = useCallback(async (asked: PreparedAnew<CalendarEvent> | null = null) => {
     // One write at a time: a second press while a copy is on its way would
     // write it twice.
     if (submitting || asking.current) return;
     setError(null);
     if (!targetContainerId) {
-      const message = t(noTarget ? 'dialogs.moveCopy.noTarget' : 'dialogs.moveCopy.targetRequired');
+      const message = t(noTarget ? noTargetWords : 'dialogs.moveCopy.targetRequired');
       setError(message);
       AccessibilityInfo.announceForAccessibility(message);
       return;
@@ -384,81 +378,53 @@ export default function MoveCopyModal({
         return;
       }
     }
-    // A task with a time moved or copied into a list that keeps whole days
-    // loses it: asked first in a native alert, as the editor does (review
-    // round 3). The answer writes it, and its subtasks, without times.
-    // Mirrors the desktop.
-    if (!withoutTimes && params.kind === 'task' && task != null) {
-      const list = taskLists.find((l) => l.id === targetContainerId);
-      asking.current = true;
-      try {
-        const ask = await familyTimeLossQuestion(
-          {
-            storable: canSetTaskTime(list),
-            listName: list?.name ?? '',
-            task,
-            action: mode,
-          },
-          () => taskFamily(task),
-          t,
-        );
-        if (ask) {
-          const yes = await askNative(ask, t('dialogs.confirm.cancel'));
-          asking.current = false;
-          if (yes) await submit(null, true);
-          return;
-        }
-      } catch (err) {
-        const message = writeErrorMessage(err, t);
-        setError(message);
-        AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
+    if (task !== null) {
+      const asker = begin();
+      if (asker === null) return;
+      setSubmitting(true);
+      const family = {
+        task,
+        target: {
+          list_id: targetContainerId,
+          section_id: sectionsEnabled ? targetSectionId || null : null,
+        },
+      };
+      const told = await (mode === 'move' ? move(family, asker) : copy(family, asker));
+      setSubmitting(false);
+      // Not without its times: the screen stays, for another list.
+      if (told === null) return;
+      invalidateData();
+      if (told.stands === 'partly') {
+        showNotice(told.said);
         return;
-      } finally {
-        asking.current = false;
       }
+      AccessibilityInfo.announceForAccessibility(told.said);
+      if (told.stands === 'nothing') setError(told.said);
+      else navigation.goBack();
+      return;
     }
+    if (params.kind !== 'event' || prepared === null) return;
     setSubmitting(true);
     try {
-      const nameOf = (id: string) =>
-        (params.kind === 'event' ? calendars : taskLists).find((c) => c.id === id)?.name;
-      // As on the desktop: some of them may wait in the place they went to.
-      let moved: (Task | CalendarEvent)[] = [];
-      // What must be read: an original that is still there (277), a copy that
-      // stands without a part, a stop at a subtask. Said, and only closed —
-      // moving it again would make a second copy.
-      let more: string | null = null;
-      if (params.kind === 'event' && prepared) {
-        const row = await moveOrCopyEvent(params.event, targetContainerId, mode, scope, {
-          wait: stepWriteWait,
-          target: into,
-          source: from,
-          prepared,
-        });
-        moved = [row];
-        more = movedSentence(moved, nameOf, t);
-      } else if (task != null) {
-        const family = {
-          task,
-          target: {
-            list_id: targetContainerId,
-            section_id: sectionsEnabled ? targetSectionId || null : null,
-            without_times: withoutTimes,
-          },
-        };
-        const moves = mode === 'move';
-        const there = moves ? await moveFamily(family) : await copyTask(family);
-        moved = tasksThere(there);
-        more = moves ? familyMovedSentence(there, nameOf, t) : familyCopiedSentence(there, t);
-      }
+      const nameOf = (id: string) => calendars.find((c) => c.id === id)?.name;
+      const moved = await moveOrCopyEvent(params.event, targetContainerId, mode, scope, {
+        wait: stepWriteWait,
+        target: into,
+        source: from,
+        prepared,
+      });
+      // An original that is still there (277): said, and only closed — moving it
+      // again would make a second copy.
+      const more = originalKeptSentence(moved, nameOf, t);
       invalidateData();
       if (more != null) {
-        showNotice(await withWaiting(more, moved, t));
+        showNotice(await withWaiting(more, [moved], t));
         return;
       }
       const said = t(mode === 'move' ? 'dialogs.moveCopy.moved' : 'dialogs.moveCopy.copied', {
         title: itemTitle,
       });
-      AccessibilityInfo.announceForAccessibility(await withWaiting(said, moved, t));
+      AccessibilityInfo.announceForAccessibility(await withWaiting(said, [moved], t));
       navigation.goBack();
     } catch (err) {
       // A failed move or copy may still have written at the target: it shows
@@ -475,11 +441,8 @@ export default function MoveCopyModal({
         err instanceof SeriesNotLoadedError
           ? t('dialogs.event.seriesLoadFailed', { title: itemTitle })
           : // In words, a provider's refusal included, as on the desktop.
-            params.kind === 'event'
-            ? eventWriteErrorMessage(err, t)
-            : writeErrorMessage(err, t);
-      // Something stands — a new series (210), a task without one of its
-      // steps (273): said in place of the form and only closed.
+            eventWriteErrorMessage(err, t);
+      // A new series stands (210): said in place of the form and only closed.
       if (eventWriteLeftover(err)) {
         showNotice(message);
         return;
@@ -492,6 +455,7 @@ export default function MoveCopyModal({
   }, [
     targetContainerId,
     noTarget,
+    noTargetWords,
     mode,
     scope,
     initialContainerId,
@@ -505,8 +469,10 @@ export default function MoveCopyModal({
     targetSectionId,
     ownSectionId,
     submitting,
+    begin,
+    move,
+    copy,
     calendars,
-    taskLists,
     showNotice,
   ]);
 
@@ -540,7 +506,7 @@ export default function MoveCopyModal({
 
       {sourceReadOnly ? (
         <Text style={styles.hint} accessibilityRole="text">
-          {t('dialogs.moveCopy.copyOnly')}
+          {t(params.kind === 'event' ? 'dialogs.moveCopy.copyOnly' : 'dialogs.moveCopy.copyOnlyList')}
         </Text>
       ) : (
         <SegmentedSelect<MoveCopyMode>
@@ -562,7 +528,7 @@ export default function MoveCopyModal({
 
       {noTarget ? (
         <Text style={styles.hint} accessibilityRole="text">
-          {t('dialogs.moveCopy.noTarget')}
+          {t(noTargetWords)}
         </Text>
       ) : containerOptions.length > 0 ? (
         <SelectFieldButton<string>

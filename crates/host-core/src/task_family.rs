@@ -27,8 +27,7 @@ pub struct FamilyTarget {
     #[serde(default)]
     pub section_id: Option<String>,
     /// Written without times, as the person agreed to for a list that keeps whole days.
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
+    #[serde(skip)]
     pub without_times: bool,
 }
 

@@ -2360,7 +2360,7 @@ Original ist harmloser als gelöschte Unteraufgaben.
 Bricht das Verschieben bei den Unteraufgaben ab, weil der Anbieter ausgelastet
 ist (zum Teil gespeichert beim Schritt `subtasks`, mit Auslastung oder ohne
 Ursache), sagt ein eigener Satz das einmal
-(`moveStoppedSentence`, Toni 2026-12-17: „Anleitung im Satz“): welche
+(`cal_core::moved_words`, Toni 2026-12-17: „Anleitung im Satz“): welche
 Unteraufgaben fehlen (`FamilyStopped.missing` trägt ihre Titel), welche Originale
 „deshalb“ blieben (weiter nie „Lösche es dort selbst“), dass die fehlenden
 noch unter dem Original der Aufgabe stehen, wenn es blieb, und was zu tun ist:
@@ -2441,7 +2441,7 @@ Ohne Rückfrage festgelegt:
   eigene Aufgabe in der Liste“. Trifft auch ein behaltenes Original zu (277),
   folgt der Satz dessen Satz als „Die Kopie steht außerdem ohne …“ bzw.
   „Außerdem nicht vollständig: …“, und eine Auslastung, die jener schon
-  nannte, sagt er nicht noch einmal (`movedSentence`). So sagen es alle
+  nannte, sagt er nicht noch einmal (`moved_words`). So sagen es alle
   Stellen, die Aufgaben verschieben: beide Editoren, Verschieben/Kopieren auf
   beiden Oberflächen, Ziehen in der Seitenleiste und in der Aufgaben-Ansicht.
 - Google, CalDAV, Exchange und der Gerätekalender legen eine Aufgabe in einem
@@ -2495,13 +2495,13 @@ Ohne Rückfrage festgelegt:
   `afterLanded` und `failureOfWrites` sagen es darum unter dem eigenen
   Schritt, mit der Ursache, auch wenn sonst nichts sicher ankam
   (Prüfrunde 3). Beim Abhaken steht der eigene Fehler der Aufgabe vorn und
-  wird mit umbenannt; ob ihr Status ankam (`writeStatusLanded`), lesen beide
-  Wege darum vorher an ihrem eigenen Fehler. Der Kern umhüllt nie das
+  wird mit umbenannt; ob ihr Status ankam (`Error::status_landed`), liest
+  `host_core::task_actions` darum vorher an ihrem eigenen Fehler. Der Kern umhüllt nie das
   Speichern eines anderen Elements und behält den Schritt.
   Ein Netzwerkfehler, der angekommen sein kann, zählt jetzt auch als zum
   Teil gespeichert: Auch dann steht das Element schon. Schreibt eine Aktion
-  mehrere Elemente nacheinander (`failureOfWrites`, über `writeAll` beim
-  Tagesstart, direkt beim Abhaken einer Familie), gilt das nur, wenn eines davon sicher ankam; kam keines sicher
+  mehrere Elemente nacheinander (`failure_of_writes`, beim Tagesstart über
+  `writeAll`), gilt das nur, wenn eines davon sicher ankam; kam keines sicher
   an, sagt sich der Fehler selbst, und zwar der erste, der angekommen sein
   kann (`failureOfWrites`, Prüfrunde 1 von #309): Ein einzelnes Abhaken,
   dessen Antwort verloren ging, ist nicht „zum Teil gespeichert“. Nur ein
@@ -2522,9 +2522,8 @@ Ohne Rückfrage festgelegt:
   angekommen sein“, und der Satz nennt ihn nicht als Ablehnung mit.
 - Der Schritt ist das erste Wort des Protokolltextes, im Kern seit Stufe
   2-2d eine Tatsache (`Error::partly_saved_step`); daran liest
-  `status_landed`, ob der Status mit den Feldern ankam, seit Stufe 2-3d
-  auch für die Oberflächen (`writeStatusLanded` fragt den Kern). Ein Abhaken, dessen Personen danach aus anderem Grund
-  scheitern, zählt damit jetzt auch als erledigt, wie bisher nur bei
+  `status_landed`, ob der Status mit den Feldern ankam. Ein
+  Abhaken, dessen Personen danach aus anderem Grund scheitern, zählt damit jetzt auch als erledigt, wie bisher nur bei
   Auslastung.
 - Benannt werden die Schritte `assignees` („Sie brach beim Speichern der
   Personen ab“), `section` (bei der Zuordnung zum Abschnitt), `parent` (bei
@@ -3503,12 +3502,14 @@ Rechtsklick (oder `Shift+F10` / `Kontextmenü-Taste`) öffnet ein kontextsensiti
 
 | Kontext | Menüeinträge |
 |---|---|
-| **Klick auf Termin** | Öffnen, Bearbeiten, Duplizieren, In Kalender verschieben, In Kalender kopieren, Löschen |
-| **Klick auf Aufgabe** | Öffnen, Bearbeiten, Als erledigt markieren, Datum ändern, In Liste verschieben, In Liste kopieren, In Backlog zurück, Löschen |
+| **Klick auf Termin** | Bearbeiten oder Ansehen, Verschieben, Kopieren, Duplizieren, Gruppieren, Einladung schicken, Farbe, Absagen oder Löschen |
+| **Klick auf Aufgabe** | Bearbeiten, Einplanen, Duplizieren, Status, Priorität, Zurück ins Backlog, Verschieben, Kopieren, Löschen |
 | **Klick auf leeren Zeitslot** | Neuer Termin um diese Zeit, Neue Aufgabe für diesen Tag |
 | **Klick auf Kalender (Sidebar)** | Kalender bearbeiten, Farbe ändern, Ein-/Ausblenden, Abonnement aktualisieren |
 | **Klick auf Aufgabenliste (Sidebar)** | Liste bearbeiten, Farbe ändern, Ein-/Ausblenden, Sync aktualisieren |
 | **Klick auf Titelleiste** | Minimieren, Maximieren, Schließen |
+
+Was ein Termin oder eine Aufgabe gerade anbietet, und in welcher Reihenfolge, sagt der Kern für beide Apps (`cal_core::row_offers`, `DESIGN-core-frontends.md` 3.20).
 
 ### 15.6 Drag & Drop
 

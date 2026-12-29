@@ -12,8 +12,16 @@ import { QuestionDialog } from '../components/QuestionDialog';
  * question stays up after its answer until the next one comes or nothing more is asked:
  * between two of them the focus would be in the view behind, which would be read out and
  * take the next key.
+ *
+ * `inTurn` starts a run once those before it are through, and resolves with it: a drop during
+ * a slow write would otherwise be lost without a word. `onUnasked` is called where the view
+ * has gone by the time there is something to ask.
  */
-export function useQuestions(): { begin: () => Asker | null; questionDialog: ReactNode } {
+export function useQuestions(): {
+  begin: () => Asker | null;
+  inTurn: (run: (asker: Asker) => Promise<unknown>, onUnasked: () => void) => Promise<void>;
+  questionDialog: ReactNode;
+} {
   const [question, setQuestion] = useState<Question | null>(null);
   const [takeTurn] = useState(oneRunAtATime);
   const answerRef = useRef<((choice: string | null) => void) | null>(null);
@@ -50,6 +58,25 @@ export function useQuestions(): { begin: () => Asker | null; questionDialog: Rea
     });
   }, [takeTurn]);
 
+  const last = useRef(Promise.resolve());
+  const inTurn = useCallback(
+    (run: (asker: Asker) => Promise<unknown>, onUnasked: () => void) => {
+      const next = async () => {
+        const asker = begin();
+        if (asker === null) return;
+        const ask = (question: Question) => {
+          if (isShown.current) return asker.ask(question);
+          onUnasked();
+          return Promise.resolve(null);
+        };
+        await run({ ...asker, ask });
+      };
+      last.current = last.current.then(next, next);
+      return last.current;
+    },
+    [begin],
+  );
+
   // A question whose view goes is left without an answer.
   useEffect(() => {
     isShown.current = true;
@@ -61,6 +88,7 @@ export function useQuestions(): { begin: () => Asker | null; questionDialog: Rea
 
   return {
     begin,
+    inTurn,
     questionDialog: question && (
       <QuestionDialog
         key={question.id}

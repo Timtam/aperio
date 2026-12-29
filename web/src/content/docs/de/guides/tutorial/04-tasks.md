@@ -70,7 +70,13 @@ deinen Tag oder deine Woche ein und arbeitest sie ab.
 > die Menü-Taste (`Umschalt+F10`) – öffnet ein Kontextmenü mit den
 > Untermenüs **Status** und **Priorität**. Beides lässt sich per Klick
 > ändern, ohne den Editor zu öffnen; der aktuelle Wert ist mit einem Häkchen
-> markiert.
+> markiert. Am Handy stehen **Status** und **Priorität** unter den Aktionen der
+> Aufgabe und öffnen je ein zweites Menü.
+
+> **Aufgaben, die du nur lesen kannst:** Liegt eine Aufgabe in einer Liste,
+> die Aperio nicht bearbeiten kann, bietet ihr Menü nur **Bearbeiten** und
+> **Kopieren nach …** an. Eine Unteraufgabe geht mit ihrer Hauptaufgabe um,
+> deshalb hat ihr Menü kein Verschieben.
 
 > **Zwei Stufen statt drei:** Unter *Einstellungen → Aufgaben* lässt sich die
 > ganze App auf ein **zweistufiges** Prioritätssystem umstellen: Eine Aufgabe

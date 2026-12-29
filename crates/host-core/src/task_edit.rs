@@ -36,15 +36,32 @@ pub struct TaskEdit {
     pub status_chosen: bool,
     /// Its subtasks go without their times, as the person agreed to for a list that keeps
     /// whole days.
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
+    #[serde(skip)]
     pub without_times: bool,
+    /// Its days were not chosen for this turn and those after it: it was only put elsewhere.
+    #[serde(skip)]
+    pub days_only_moved: bool,
     /// The titles of the subtasks to create under it.
     #[serde(default)]
     #[cfg_attr(feature = "ts-export", ts(as = "Option<Vec<String>>", optional))]
     pub subtasks: Vec<String>,
     /// The day it is where it was saved.
     pub today: NaiveDate,
+}
+
+impl TaskEdit {
+    /// `task` as `edited`, saved for you outside an editor.
+    pub(crate) fn of(task: Task, edited: Task, today: NaiveDate) -> Self {
+        Self {
+            task,
+            edited,
+            status_chosen: true,
+            without_times: false,
+            days_only_moved: true,
+            subtasks: Vec::new(),
+            today,
+        }
+    }
 }
 
 /// A new task of an editor, as both shells hand it in.
@@ -95,6 +112,7 @@ pub async fn save_task(host: &TaskWriteHost<'_>, edit: TaskEdit) -> cal_core::Re
         mut edited,
         status_chosen,
         without_times,
+        days_only_moved,
         subtasks,
         today,
     } = edit;
@@ -127,7 +145,9 @@ pub async fn save_task(host: &TaskWriteHost<'_>, edit: TaskEdit) -> cal_core::Re
     let mut person_found = false;
     let target = host.account_of(&list_id);
     // The days chosen in the editor are those its repeat goes by.
-    choose_days(&mut task, &edited);
+    if !days_only_moved {
+        choose_days(&mut task, &edited);
+    }
     if edited.status != task.status {
         family.is_for(&target);
         let options = family.options(&list_id);

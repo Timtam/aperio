@@ -69,7 +69,7 @@ export function contactOriginalSentence(
   if (left == null) return null;
   const title = moved.display_name;
   if (left.deletion !== 'kept') {
-    return originalKeptSentence([{ title, original_left_in: left }], bookName, t);
+    return originalKeptSentence({ title, original_left_in: left }, bookName, t);
   }
   // Only the original has the picture, or all of its members.
   const source = bookName(left.container) ?? left.container;

@@ -429,11 +429,10 @@ fn a_colour_reaches_a_calendar_that_stores_it() {
     }))
     .unwrap();
     host.cache.replace_calendars("acc-x", &[calendar]).unwrap();
-    let label = |name: &str, hex: &str| {
-        let label = json!({ "name": name, "hex": hex });
-        id_of(&host.ask("create_color_label", label).unwrap())
-    };
-    let (red, blue) = (label("Red", "#ff0000"), label("Blue", "#0000ff"));
+    let (red, blue) = (
+        label(&host, "Red", "#ff0000"),
+        label(&host, "Blue", "#0000ff"),
+    );
 
     let mut event = an_event("ev-1", "cal-x", "2026-08-03T08:00:00Z");
     event["color_label"] = json!(red);
@@ -451,6 +450,99 @@ fn a_colour_reaches_a_calendar_that_stores_it() {
     let updated = adapter.updated.lock().unwrap()[0].color_hex.clone();
     assert_eq!(updated.as_deref(), Some("#0000ff"));
     assert!(given.list_event_color_overrides().unwrap().is_empty());
+}
+
+/// A label called `name`, and the colour `hex` for an event as its row gives it.
+fn label(host: &Opened, name: &str, hex: &str) -> String {
+    let label = json!({ "name": name, "hex": hex });
+    id_of(&host.ask("create_color_label", label).unwrap())
+}
+
+fn colour(host: &Opened, event: &Value, label: Option<&str>) -> Value {
+    let colouring = json!({ "event": event, "label": label });
+    host.ask("colour_event", json!({ "colouring": colouring }))
+        .unwrap()
+}
+
+/// A colour given to an occurrence is that of its series, which stays where it is.
+#[test]
+fn a_local_series_gets_its_colour_and_keeps_its_time() {
+    let (_dir, host) = open_host();
+    let red = label(&host, "Red", "#ff0000");
+    let mut series = new_event(&make_calendar(&host), "Standup");
+    series["recurrence"] = json!({ "rrule": "FREQ=DAILY", "exceptions": [] });
+    let series = create(&host, series);
+    let mut occurrence = series.clone();
+    occurrence["start"] = json!("2026-06-22T09:00:00Z");
+    occurrence["end"] = json!("2026-06-22T09:30:00Z");
+    let done = colour(&host, &occurrence, Some(&red));
+    assert_eq!(done["stands"], "whole", "{done}");
+    assert_eq!(done["said"][0]["key"], "chipMenu.colorSet");
+    let stored = by_id(&host, &id_of(&series));
+    assert_eq!(stored["color_label"], json!(red));
+    assert_eq!(stored["start"], series["start"]);
+    colour(&host, &occurrence, None);
+    assert_eq!(by_id(&host, &id_of(&series))["color_label"], Value::Null);
+}
+
+/// A changed occurrence wears a colour of its own: it gets the new one with its series,
+/// at the provider where that keeps colours, else on this device.
+#[test]
+fn a_changed_occurrence_and_its_series_get_the_colour_wherever_it_is_kept() {
+    let apart = "series-1::rid::2026-06-20T08:00:00Z";
+    for keeps in [true, false] {
+        let (_dir, host) = open_host();
+        let red = label(&host, "Red", "#ff0000");
+        let adapter = Arc::new(MovesThrough::default());
+        let served = Arc::clone(&adapter);
+        serve(&host, "acc-x", "caldav", &["cal-x"], served);
+        let calendar: Calendar = serde_json::from_value(json!({
+            "id": "cal-x", "name": "Work", "color": null, "read_only": false,
+            "default_sound": null, "supports_event_color": keeps
+        }))
+        .unwrap();
+        host.cache.replace_calendars("acc-x", &[calendar]).unwrap();
+        let mut rows = ["series-1", apart].map(|id| {
+            let mut event = an_event(id, "cal-x", "2026-06-20T08:00:00Z");
+            event["etag"] = json!("v1");
+            event
+        });
+        rows[0]["recurrence"] = json!({ "rrule": "FREQ=DAILY", "exceptions": [] });
+        let cached = rows.clone().map(|row| serde_json::from_value(row).unwrap());
+        host.cache
+            .replace_calendar_events("acc-x", "cal-x", unbounded_window(), &cached)
+            .unwrap();
+
+        let done = colour(&host, &rows[1], Some(&red));
+        assert_eq!(done["stands"], "whole", "{done}");
+        let given = OverridesRepo::new(&host.db.shared())
+            .list_event_color_overrides()
+            .unwrap();
+        let sent: Vec<_> = std::mem::take(&mut *adapter.updated.lock().unwrap())
+            .into_iter()
+            .map(|event| (event.id, event.color_hex, event.etag))
+            .collect();
+        if keeps {
+            let hex = Some("#ff0000".to_owned());
+            let version = Some("v1".to_owned());
+            let row = |id: &str, version| (id.to_owned(), hex.clone(), version);
+            assert_eq!(sent, [row("series-1", version), row(apart, None)]);
+            assert!(given.is_empty());
+        } else {
+            assert_eq!((sent.len(), given.len()), (0, 2));
+        }
+    }
+}
+
+/// A colour that was turned away is said as any other write of an event.
+#[test]
+fn a_colour_that_is_not_taken_says_why() {
+    let (_dir, host) = open_host();
+    let red = label(&host, "Red", "#ff0000");
+    let gone = an_event("nowhere", &make_calendar(&host), "2026-06-20T08:00:00Z");
+    let done = colour(&host, &gone, Some(&red));
+    assert_eq!(done["stands"], "nothing", "{done}");
+    assert!(!done["said"].as_array().unwrap().is_empty());
 }
 
 /// Cancelled events are there until they are switched off, and the row of a

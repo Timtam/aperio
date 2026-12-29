@@ -8,7 +8,6 @@ import { invoke } from '@tauri-apps/api/core';
 import {
   hostCall,
   localizeBirthdayCalendarName,
-  notePersonFound,
   noteSavedEvent,
   type Account,
   type AdapterKind,
@@ -22,7 +21,6 @@ import {
   type Detach,
   type EventCreate,
   type EventSaveOptions,
-  type FamilyMove,
   type FeedbackDraft,
   type GroupedEvent,
   type HostCalls,
@@ -31,7 +29,6 @@ import {
   type MailPlan,
   type Meeting,
   type MemberRight,
-  type NewTask,
   type Reminder,
   type ResolutionChoice,
   type SearchFilters,
@@ -39,15 +36,9 @@ import {
   type SeriesSplit,
   type SeriesSplitOutcome,
   type SoundConfig,
-  type StatusChange,
-  type SubtaskToCreate,
   type Tap,
   type Task,
-  type TaskEdit,
   type TaskSave,
-  type TaskToCopy,
-  type TaskToCreate,
-  type TaskToDelete,
   visibilityStored,
 } from '@aperio/shared';
 import i18n from '../i18n';
@@ -367,77 +358,17 @@ export const taskSetMemberRight = (
 // What is written of a section shows wherever its list's are (`shared/sections.ts`).
 export { createSection, updateSection, deleteSection, setSectionColor } from '@aperio/shared';
 
-export interface CreateTaskRequest extends NewTask {
-  list_id: string;
-}
-
-/** Create a task. One its provider cannot take now is kept on this device, and
- *  comes back with `pending`. */
-export const createTask = (
-  { list_id, ...task }: CreateTaskRequest,
-  { by = 'you' }: Pick<TaskSave, 'by'> = {},
-) => hostCall('create_task', { list_id, task, asked: { by } });
-
 /** Save an edited task. The one way in: it says what the edit was made from,
- *  and who makes it. A task goes to another list with {@link moveFamily}. */
+ *  and who makes it. */
 export const updateTask = (
   task: Task,
   { before, by = 'you' }: TaskSave,
 ) => hostCall('update_task', { task, before, by });
 
-/** Change the status of a task, and of its family with it. Fails only where the
- *  task is not there; what its writes came to is in the answer. */
-export const changeTaskStatus = async (change: StatusChange) => {
-  const changed = await hostCall('change_task_status', { change });
-  notePersonFound(changed.written);
-  return changed;
-};
-
-/** Save what an editor made of a task, with all it brings along: its family into
- *  another list, their statuses, its new subtasks. Fails only where the task
- *  itself was not saved, or may not have been. */
-export const saveTask = async (edit: TaskEdit) => {
-  const saved = await hostCall('save_task', { edit });
-  notePersonFound(saved.followed);
-  return saved;
-};
-
-/** Create a task and the subtasks staged with it. Fails as {@link saveTask}. */
-export const createTaskWithSubtasks = async (task: TaskToCreate) => {
-  const saved = await hostCall('create_task_with_subtasks', { new: task });
-  notePersonFound(saved.followed);
-  return saved;
-};
-
-/** Create a subtask, and have the tasks above it follow. */
-export const createSubtask = async (subtask: SubtaskToCreate) => {
-  const created = await hostCall('create_subtask', { subtask });
-  notePersonFound(created.above);
-  return created;
-};
-
-/** Delete a task, and have those above it follow. The answer has the task as it
- *  is shown until then where the deletion waits. */
-export const deleteTask = async (deletion: TaskToDelete) => {
-  const deleted = await hostCall('delete_task', { deletion });
-  notePersonFound(deleted.above);
-  return deleted;
-};
-
 /** Every subtask that goes along when this task goes to another list, whichever
  *  list of its account it is in: each after its parent. */
 export const taskFamily = ({ id, list_id: listId }: Pick<Task, 'id' | 'list_id'>) =>
   hostCall('task_family', { id, list_id: listId });
-
-/** Move a task to another list, with every subtask below it. Fails only where
- *  the task itself did not go; a stop at a subtask comes with the answer. */
-export const moveFamily = (family: FamilyMove) =>
-  hostCall('move_family', { family });
-
-/** Copy a task, into a list with every subtask below it or beside itself on
- *  its own. Fails only where the task itself was not copied. */
-export const copyTask = (copy: TaskToCopy) =>
-  hostCall('copy_task', { copy });
 
 // ── Day markers ────────────────────────────────────────────────────────────
 //

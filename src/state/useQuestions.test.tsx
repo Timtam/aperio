@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { describe, expect, it } from 'vitest';
 
@@ -10,9 +10,10 @@ import { useQuestions } from './useQuestions';
  *  `AgendaView.delete.test.tsx`. */
 
 let begin: () => Asker | null;
+let inTurn: ReturnType<typeof useQuestions>['inTurn'];
 function View() {
   const questions = useQuestions();
-  begin = questions.begin;
+  ({ begin, inTurn } = questions);
   return <main>{questions.questionDialog}</main>;
 }
 const SURE = asks('sure', 'Löschen?', { yes: '!Löschen' });
@@ -56,6 +57,43 @@ describe('the questions of a view', () => {
     act(() => void first?.ask(SURE));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(begin()).toBeNull();
+  });
+
+  it('wait for the run before them where nobody would start it again', async () => {
+    show();
+    const started: string[] = [];
+    let end = () => {};
+    const run = (item: string, until: () => Promise<void>) =>
+      inTurn(
+        (asker) => {
+          started.push(item);
+          return until().finally(() => asker.done());
+        },
+        () => {},
+      );
+    void run('first', () => new Promise((resolve) => (end = resolve)));
+    const second = run('second', () => Promise.reject(new Error('lost')));
+    const third = run('third', () => Promise.resolve());
+    await act(async () => {});
+    expect(started).toEqual(['first']);
+    await act(async () => end());
+    await expect(second).rejects.toThrow('lost');
+    await third;
+    expect(started).toEqual(['first', 'second', 'third']);
+  });
+
+  it('say so where one waited for its turn until the view was gone', async () => {
+    const { unmount } = show();
+    let end = () => {};
+    const unasked: string[] = [];
+    const run = (item: string, until: (asker: Asker) => Promise<unknown>) =>
+      inTurn((asker) => until(asker).finally(() => asker.done()), () => unasked.push(item));
+    void run('first', () => new Promise<void>((resolve) => (end = resolve)));
+    void run('second', (asker) => asker.ask(SURE));
+    await act(async () => {});
+    unmount();
+    await act(async () => end());
+    await waitFor(() => expect(unasked).toEqual(['second']));
   });
 
   it('are left without an answer where the view goes', async () => {

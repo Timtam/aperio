@@ -35,15 +35,16 @@ use crate::day_start::{self, DayStartListSettings};
 #[cfg(feature = "zones")]
 use crate::expansion::{GivenRow, GivenSeries};
 use crate::failure_words::{
-    event_write_failed, failure_words, loss_words, partly_saved_reason, read_failed,
-    read_failed_in, read_refused, write_failed, write_failed_in, write_failure_reason, Failure,
-    Frame, LossWords,
+    event_write_failed, failure_words, loss_words, read_failed, read_failed_in, read_refused,
+    write_failed, write_failed_in, write_failure_reason, Failure, Frame, LossWords,
 };
 use crate::group_carry::{CarryRowInput, PlanCarryInput};
 use crate::message::Message;
+use crate::moved_words::{detached_words, moved_words, ContainerNames, MovedRow};
 #[cfg(feature = "zones")]
 use crate::reminder_tap::{Carried, Tap};
 use crate::reminder_words::reminder_phrase;
+use crate::row_offers::{sends_by_file, task_offers, TaskOffer, TaskRowFacts};
 #[cfg(feature = "zones")]
 use crate::rule_before::{rule_before, RuleFacts};
 use crate::settings::{
@@ -161,6 +162,12 @@ rules! {
     });
     /// Whether a text is one mail address, and nothing else.
     is_mail_address(text: String) -> bool = Ok(attendee::is_mail_address(&text));
+    /// Whether an event can be sent to its guests as a file. `calendar` is the one it is
+    /// in, `null` where that is not listed.
+    sends_by_file(event: NoticeEvent, calendar: Option<NoticeCalendar>) -> bool =
+        Ok(sends_by_file(&event, calendar.as_ref()));
+    /// What the row of a task offers, in the order of a menu.
+    task_offers(row: TaskRowFacts) -> Vec<TaskOffer> = Ok(task_offers(row));
     /// Who tells the guests of a save with these attendees. `original` is the
     /// event as it was opened, `null` for a new one.
     attendee_notice(
@@ -236,6 +243,12 @@ rules! {
     /// What an event, a task, a calendar or a list is drawn in.
     shown_color(sources: ColorSources, labels: Vec<ColorLabel>) -> ShownColor =
         Ok(shown_color(&sources, &labels));
+    /// What a move says beyond that it was done, `names` by the ids of the places.
+    moved_words(rows: Vec<MovedRow>, names: ContainerNames) -> Message =
+        Ok(moved_words(&rows, &names));
+    /// What is said where an occurrence made an event of its own is in its series still.
+    detached_words(detached: MovedRow, names: ContainerNames) -> Message =
+        Ok(detached_words(&detached, &names));
     /// The one day of a task that matters today.
     task_day_words(task: DatedTask, today: NaiveDate) -> Message = Ok(task_day_words(&task, today));
     /// The translation keys of every task word.
@@ -492,10 +505,6 @@ rules! {
         Ok(write_failed_in(frame, &failure));
     /// Why a write failed, for a sentence of the caller's.
     write_failure_reason(failure: Failure) -> Message = Ok(write_failure_reason(&failure));
-    /// Why a save stands only in part; `null` where the provider was busy or
-    /// it does not.
-    partly_saved_reason(failure: Failure) -> Option<Message> =
-        Ok(partly_saved_reason(&failure));
     /// What to say of a read that failed.
     read_failed(failure: Failure) -> Message = Ok(read_failed(&failure));
     /// The same in the caller's own sentence.

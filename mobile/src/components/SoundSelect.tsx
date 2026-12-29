@@ -110,7 +110,7 @@ export function SoundSelect({
         // announced by the RadioGroup, so announce it here).
         onChange({ source: { type: 'custom', sha256: imported.sha256 }, volume });
         AccessibilityInfo.announceForAccessibility(
-          t('mobile.added', {
+          t('actions.added', {
             title: t('reminders.sound.customItem', {
               ext: imported.ext.toUpperCase(),
               short: imported.sha256.slice(0, 8),
@@ -153,7 +153,7 @@ export function SoundSelect({
       // The selection just disappeared → fall back to inherit (container) or
       // System (global root).
       onChange(allowInherit ? null : { source: { type: 'system' }, volume });
-      AccessibilityInfo.announceForAccessibility(t('mobile.deleted', { title: name }));
+      AccessibilityInfo.announceForAccessibility(t('actions.deleted', { title: name }));
     } catch {
       showSaid(setError, t('reminders.sound.importError'));
     } finally {

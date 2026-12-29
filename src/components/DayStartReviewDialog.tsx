@@ -26,17 +26,18 @@ import {
   writeAfterLanded,
   writeAll,
   writeErrorMessage,
-  taskDeleted,
   withWaiting,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import { deleteTask as apiDeleteTask, updateTask } from '../api/client';
+import { updateTask } from '../api/client';
 import type { Task } from '../api/types';
 import { todayIsoKey } from '../intl/taskDay';
 import { useCurrentUserByList } from '../state/currentUser';
 import { useDialogState } from '../state/dialogStateContext';
+import { useQuestions } from '../state/useQuestions';
 import { useSettings } from '../state/useSettings';
+import { useTaskActions } from '../state/useTaskActions';
 import { useTaskStatusActions } from '../state/useTaskStatusToggle';
 import { useTasks } from '../state/useTasks';
 import { snoozeDayStartReview } from './dayStartReview';
@@ -147,6 +148,10 @@ export function DayStartReviewDialog({
     [settings],
   );
   const { set: setTaskStatus } = useTaskStatusActions();
+  const { remove } = useTaskActions();
+  const { begin, questionDialog } = useQuestions();
+  const isAsking = questionDialog !== null;
+  const wasAsking = useRef(false);
 
   // Only my own / unassigned tasks are offered; a task owned by a concrete other
   // user is someone else's to handle (DESIGN §9.7). `meFor` resolves the
@@ -433,17 +438,29 @@ export function DayStartReviewDialog({
   // carries the reminders-only hint, so the screen reader describes the state
   // the dialog just switched into.
   useLayoutEffect(() => {
-    if (!isOpen) return;
+    const askedBefore = wasAsking.current;
+    wasAsking.current = isAsking;
+    // While a question is up the focus belongs there.
+    if (!isOpen || isAsking) return;
     if (resolvedIds.size === 0 && !acted.current) return;
-    const body = introRef.current?.closest('.modal__body') ?? null;
-    const active = document.activeElement;
-    if (active instanceof HTMLElement && body?.contains(active)) return;
-    const next =
-      (totalRemaining > 0
-        ? body?.querySelector<HTMLElement>('.missed-tasks__actions button')
-        : null) ?? introRef.current;
-    next?.focus({ preventScroll: true });
-  }, [isOpen, totalRemaining, resolvedIds]);
+    const repark = () => {
+      const body = introRef.current?.closest('.modal__body') ?? null;
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && body?.contains(active)) return;
+      const next =
+        (totalRemaining > 0
+          ? body?.querySelector<HTMLElement>('.missed-tasks__actions button')
+          : null) ?? introRef.current;
+      next?.focus({ preventScroll: true });
+    };
+    if (!askedBefore) {
+      repark();
+      return;
+    }
+    // It gives the focus back by itself, unless that row has gone meanwhile.
+    const frame = requestAnimationFrame(repark);
+    return () => cancelAnimationFrame(frame);
+  }, [isOpen, isAsking, totalRemaining, resolvedIds]);
 
   // ── Deadline-section actions ────────────────────────────────────────
 
@@ -471,42 +488,23 @@ export function DayStartReviewDialog({
     [setTaskStatus, sayDone, sayFailure],
   );
 
-  // Delete a task that's no longer relevant. The ONLY irreversible action in
-  // this dialog (done / backlog / today / tomorrow are all reversible), so it
-  // confirms first — matching how task deletion is gated elsewhere in the app.
   const deleteTask = useCallback(
     async (task: Task): Promise<void> => {
-      if (
-        !window.confirm(
-          t('dialogs.dayStartReview.confirmDelete', { title: task.title }),
-        )
-      ) {
-        return;
-      }
+      const asker = begin();
+      if (asker === null) return;
       lastSaid.current = null;
       setBusy(true);
-      try {
-        const deleted = await apiDeleteTask({ task, today: todayIsoKey() });
-        // Ready before the row goes, which may announce that all is handled:
-        // of two in a frame the last one is heard.
-        const said = await taskDeleted(
-          deleted,
-          t('dialogs.dayStartReview.announceDeleted', { title: task.title }),
-          t,
-        );
-        setResolvedIds((s) => new Set(s).add(task.id));
-        sayDone(said);
-        invalidateData();
-      } catch (err) {
-        // The person pressed it: said, never only logged (decision 273). A
-        // failed write may still have landed, so the rows read again.
-        invalidateData();
-        sayFailure(writeErrorMessage(err, t));
-      } finally {
-        setBusy(false);
-      }
+      const told = await remove(task, asker);
+      setBusy(false);
+      if (told === null) return;
+      const gone = told.stands !== 'nothing';
+      if (gone) setResolvedIds((s) => new Set(s).add(task.id));
+      // The rows read again after a failure too: it may still have landed.
+      invalidateData();
+      if (gone) sayDone(told.said);
+      else sayFailure(told.said);
     },
-    [t, sayDone, invalidateData, sayFailure],
+    [begin, remove, sayDone, invalidateData, sayFailure],
   );
 
   // The row title + date were plain <span>s inside the role="application" Modal,
@@ -734,11 +732,8 @@ export function DayStartReviewDialog({
         const base = advanced
           ? t('dialogs.dayStartReview.carryOver.announceAdvancedSeries')
           : t(announcementKey, { title: root.title });
-        // The cascadeSuffix translation key lives under `views.tasks`
-        // because useTaskStatusToggle owns the canonical announcement
-        // ("Aufgabe X erledigt. N weitere Aufgaben wurden mit
-        // aktualisiert."). We piggy-back on it here so a coupled
-        // carry-over move sounds identical to a coupled status flip.
+        // As the core says it of a status that others followed
+        // (`host_core::task_actions`).
         const said =
           followers.length > 0
             ? `${base} ${t('views.tasks.cascadeSuffix', {
@@ -956,6 +951,7 @@ export function DayStartReviewDialog({
   );
 
   return (
+    <>
     <Modal
       isOpen={isOpen}
       // Escape / the × snooze a real review, but merely acknowledge a
@@ -1240,6 +1236,8 @@ export function DayStartReviewDialog({
         )}
       </div>
     </Modal>
+    {questionDialog}
+    </>
   );
 }
 

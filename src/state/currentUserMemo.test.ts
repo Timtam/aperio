@@ -9,7 +9,6 @@ import {
   sameCurrentUsers,
 } from '@aperio/shared';
 import { Facts, coreError } from '../testing/coreErrors';
-import { written } from '../testing/taskStatus';
 
 /**
  * The shared memo of your own person per task list (stage 1b-1b-5a, review
@@ -334,12 +333,12 @@ describe('a person the core found on the way (notePersonFound)', () => {
     const told = vi.fn();
     memo.subscribe(told);
     expect(await memo.forList('L1')).toBeNull();
-    notePersonFound(written());
+    notePersonFound({ person_found: false });
     expect(told).not.toHaveBeenCalled();
     expect(await memo.forList('L1')).toBeNull();
     expect(ask).toHaveBeenCalledTimes(1);
 
-    notePersonFound(written({ person_found: true }));
+    notePersonFound({ person_found: true });
     expect(told.mock.calls).toEqual([['L1']]);
     expect(await memo.forList('L1')).toEqual(ME);
     // As Aperio's own read: the core has asked in the user's name already.

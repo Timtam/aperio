@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 
-import type { Calendar, Task } from '../api/types';
+import type { Task } from '../api/types';
 import { storedSettings } from '../testing/settings';
 
 /**
@@ -40,7 +40,7 @@ vi.mock('./dialogStateContext', () => ({
     invalidateData,
   }),
 }));
-const STORE = { colorLabels: [], calendars: [] as Calendar[] };
+const STORE = { colorLabels: [], taskLists: [] };
 vi.mock('./calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 vi.mock('./useTaskStatusToggle', () => ({ useTaskStatusActions: () => ({ set: vi.fn() }) }));
 vi.mock('./useTaskPriority', () => ({ useTaskPriorityAction: () => vi.fn() }));

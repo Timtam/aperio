@@ -4299,7 +4299,7 @@ export function EventDialog({
           // same way.
           const kept = saved
             ? originalKeptSentence(
-                [saved],
+                saved,
                 (id) => calendars.find((c) => c.id === id)?.name,
                 t,
               )

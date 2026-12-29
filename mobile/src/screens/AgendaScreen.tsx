@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { readErrorMessage, sendsByFile } from '@aperio/shared';
+import { readErrorMessage } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -19,6 +19,7 @@ import {
   eventInstanceKey,
   labelsLookup,
   localTimeZone,
+  offersOf,
   pendingSuffix,
   resolveEventColor,
   rowTimes,
@@ -32,12 +33,11 @@ import {
 
 import {
   Calendar,
-  CalendarEvent,
   calendarWindow,
   listCalendars,
 } from '../api/calendar';
 import { listColorLabels } from '../api/colorLabels';
-import { ActionsMenu, type MenuAction } from '../components/ActionsMenu';
+import { ActionsMenu, type ActionsMenuContent, type MenuAction } from '../components/ActionsMenu';
 import { CalendarActions } from '../components/CalendarActions';
 import { useNewEventOnDay } from '../components/useNewEventOnDay';
 import { useNewTaskOnDay } from '../components/useNewTaskOnDay';
@@ -48,15 +48,12 @@ import { JumpToDateButton } from '../components/JumpToDateButton';
 import { PendingGlyph } from '../components/PendingGlyph';
 import { CALENDAR_VIEW_ROUTE } from '../components/calendarViews';
 import { useDeferredLoading } from '../hooks/useDeferredLoading';
-import { joinAction, openConference } from '../intl/conferencing';
 import { formatFullDay } from '../intl/dateFormat';
 import { useCacheReload } from '../state/cacheObserver';
 import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
 import { useHiddenCalendars } from '../state/visibility';
-import { editEventWithScope } from '../state/eventEditScope';
 import { useAfterWrite } from '../state/afterWrite';
-import { askAndDeleteEvent } from '../state/eventRemoval';
-import { useDuplicateEvent } from '../state/useDuplicateEvent';
+import { useEventActions } from '../state/useEventActions';
 import type { RootStackScreenProps } from '../navigation/types';
 import { MagicTapView } from '../components/MagicTapView';
 import { useThemedStyles, type ThemeColors } from '../theme';
@@ -107,11 +104,7 @@ export default function AgendaScreen({
   const hasLoadedRef = useRef(false);
   // Long-press action menu — the sighted twin of the rows'/headers' SR custom
   // actions (one shared action list feeds both).
-  const [menu, setMenu] = useState<{
-    title: string;
-    actions: MenuAction[];
-    onAction: (name: string) => void;
-  } | null>(null);
+  const [menu, setMenu] = useState<ActionsMenuContent | null>(null);
   // Request epoch — focus, a cache-refresh push and an anchor change can each
   // fire load() while another is in flight; a slower OLDER load must not
   // overwrite a newer window's results (mirrors CalendarDayList). With
@@ -231,10 +224,6 @@ export default function AgendaScreen({
     );
   }, [dayCounts, t, weekNumbers, weekStart]);
 
-  const readOnlyIds = useMemo(
-    () => new Set(calendars.filter((c) => c.read_only).map((c) => c.id)),
-    [calendars],
-  );
 
   // First writable calendar — the seed target for the per-day "+ new event"
   // affordance (the day-anchored create, mirroring the desktop calendar views).
@@ -295,37 +284,6 @@ export default function AgendaScreen({
     announce(rangeLabel);
   }, [rangeLabel, announce, pagerOwnsHeading]);
 
-  const editEvent = useCallback(
-    (ev: CalendarEvent) =>
-      // A recurring occurrence pops the "this occurrence vs whole series" prompt
-      // first, then opens the editor locked to the choice (shared helper).
-      editEventWithScope(
-        ev,
-        t,
-        (params) => navigation.navigate('EventEditor', params),
-        // Someone else's meeting opens read-only, with no scope to choose.
-        { calendar: calendars.find((c) => c.id === ev.calendar_id) },
-      ),
-    [navigation, t, calendars],
-  );
-
-  // Move / copy to another calendar — pass the full (possibly expanded) row so
-  // the modal can offer the occurrence-vs-series scope.
-  const moveCopyEvent = useCallback(
-    (ev: CalendarEvent) => navigation.navigate('MoveCopy', { kind: 'event', event: ev }),
-    [navigation],
-  );
-
-  const groupEvent = useCallback(
-    (ev: CalendarEvent) => navigation.navigate('EventGroup', { event: ev }),
-    [navigation],
-  );
-
-  const sendInvitationFor = useCallback(
-    (ev: CalendarEvent) => navigation.navigate('SendInvitation', { event: ev, offer: 'menu' }),
-    [navigation],
-  );
-
   // What a write out of this list says, once it has landed or failed. The
   // failure's line is a write's: neither the re-read nor a refresh it starts
   // clears it.
@@ -345,20 +303,13 @@ export default function AgendaScreen({
   );
   const after = useAfterWrite({ reload: load, written, failed });
 
-  // What is asked before, and what is said after, comes from the core.
-  const removeEvent = useCallback(
-    async (ev: CalendarEvent) => {
-      const removal = await askAndDeleteEvent(ev, t, i18n.language);
-      if (removal == null) return;
-      (removal.removed ? after.written : after.failed)(removal.said);
-      // One that failed may have landed in part — a series cut short — so the
-      // list reads again either way, as the desktop grid does (277).
-      after.reload();
-    },
-    [after, t, i18n],
-  );
-
-  const duplicateEvent = useDuplicateEvent(calendars, after);
+  const { open: openEvent, ofRow } = useEventActions({
+    navigation,
+    calendars,
+    colorLabels,
+    after,
+    openMenu: setMenu,
+  });
 
   const rowLabel = useCallback(
     (entry: AgendaRow): string => {
@@ -600,131 +551,23 @@ export default function AgendaScreen({
     // was audible and invisible, and a group that had drifted apart looked
     // like two unrelated rows.
     const group = groupBadge(row);
-    // A read-only calendar's row opens the appointment to be read (Toni,
-    // 2026-11-23: a tap did nothing at all), and keeps the join affordance
-    // when the event carries a meeting. Everything else about the row stays
-    // read-only: no move, no delete; a copy into one of the user's own
-    // calendars is offered, as on the desktop.
-    const readOnlyJoin = readOnlyIds.has(ev.calendar_id) ? joinAction(ev, t) : null;
-    if (readOnlyIds.has(ev.calendar_id)) {
-      const readOnlyActions: MenuAction[] = [
-        ...(readOnlyJoin ? [readOnlyJoin.action] : []),
-        { name: 'activate', label: t('mobile.viewEvent') },
-        { name: 'copy', label: t('chipMenu.copyTo') },
-        {
-          name: 'group',
-          // // "Belongs together with…" reads like nothing has been grouped yet. On an
-          // event that IS grouped, that hid the fact that this is also where the
-          // group is read, added to and taken apart — so the entry says which of
-          // the two it does. The groups are already in hand for the folding, so
-          // this costs no lookup.
-          label: t(row.group ? 'chipMenu.manageGroup' : 'chipMenu.groupWith'),
-        },
-      ];
-      const runReadOnlyAction = (name: string) => {
-        if (name === 'group') groupEvent(ev);
-        else if (name === 'copy') moveCopyEvent(ev);
-        else if (name === 'join' && readOnlyJoin) void openConference(readOnlyJoin.conference, t);
-        else editEvent(ev);
-      };
-      return (
-        <View
-          key={rowKey}
-          accessible
-          accessibilityRole="button"
-          accessibilityLabel={rowLabel(entry)}
-          accessibilityHint={t('mobile.viewEventHint')}
-          accessibilityActions={readOnlyActions}
-          onAccessibilityAction={(e) => runReadOnlyAction(e.nativeEvent.actionName)}
-          style={[styles.row, tint, cancelledTile]}
-        >
-          <Pressable
-            accessible={false}
-            onPress={() => editEvent(ev)}
-            onLongPress={() =>
-              setMenu({
-                title: ev.title,
-                actions: readOnlyActions,
-                onAction: runReadOnlyAction,
-              })
-            }
-            style={styles.rowText}
-          >
-            <Text style={titleStyle} importantForAccessibility="no">
-              <PendingGlyph item={ev} />
-              {ev.title}
-              {badge}
-              {group != null && (
-                <Text
-                  style={
-                    row.diverged ? styles.groupBadgeDiverged : styles.groupBadge
-                  }
-                  importantForAccessibility="no"
-                >
-                  {` ${group}`}
-                </Text>
-              )}
-            </Text>
-            <Text style={styles.eventTime} importantForAccessibility="no">
-              {timeLabel(entry)}
-            </Text>
-          </Pressable>
-        </View>
-      );
-    }
-    // ONE action list feeds the SR custom actions AND the sighted long-press
-    // menu; the per-row delete button is gone (delete lives in the editor, the
-    // menu and the SR action). Mirrors CalendarDayList.
-    // A meeting link, if the event carries one, leads the list: a row with a
-    // meeting on it is far more often opened to JOIN than to edit, and this
-    // way joining costs one rotor step from the calendar instead of opening
-    // the editor. Provider- and language-independent, so an invitation from
-    // Outlook or eM Client offers it just the same.
-    const join = joinAction(ev, t);
-    const actions: MenuAction[] = [
-      ...(join ? [join.action] : []),
-      { name: 'activate', label: t('dialogs.event.editTitle') },
-      { name: 'moveCopy', label: t('mobile.moveCopy') },
-      { name: 'duplicate', label: t('mobile.duplicate') },
-      // The agenda is the screen where the same appointment showing up four
-      // times is most obvious, so leaving the entry point out of it would be
-      // leaving it out of the view that needs it most. Named by state — see
-      // the read-only list above.
-      {
-        name: 'group',
-        label: t(row.group ? 'chipMenu.manageGroup' : 'chipMenu.groupWith'),
-      },
-      // A meeting invited by file is sent from here as from the desktop's
-      // context menu (E11, stage 5).
-      ...(sendsByFile(ev, calendars.find((c) => c.id === ev.calendar_id))
-        ? [{ name: 'sendInvitation', label: t('dialogs.sendInvitation.menu') }]
-        : []),
-      { name: 'delete', label: t('dialogs.event.delete'), destructive: true },
-    ];
-    const runAction = (name: string) => {
-      if (name === 'join' && join) void openConference(join.conference, t);
-      else if (name === 'delete') void removeEvent(ev);
-      else if (name === 'moveCopy') moveCopyEvent(ev);
-      else if (name === 'duplicate') duplicateEvent(ev);
-      else if (name === 'group') groupEvent(ev);
-      else if (name === 'sendInvitation') sendInvitationFor(ev);
-      else editEvent(ev);
-    };
+    const offers = offersOf(view, ev);
+    const { actions, run } = ofRow(ev, offers);
     return (
       <View
         key={rowKey}
         accessible
         accessibilityRole="button"
         accessibilityLabel={rowLabel(entry)}
-        accessibilityHint={t('mobile.eventHint')}
+        accessibilityHint={t(offers.can.includes('view') ? 'mobile.viewEventHint' : 'mobile.eventHint')}
         accessibilityActions={actions}
-        onAccessibilityAction={(e) => runAction(e.nativeEvent.actionName)}
-        style={[styles.row, tint]}
+        onAccessibilityAction={(e) => run(e.nativeEvent.actionName)}
+        style={[styles.row, tint, cancelledTile]}
       >
         <Pressable
           accessible={false}
-          onPress={() => editEvent(ev)}
-          onLongPress={() => setMenu({ title: ev.title, actions, onAction: runAction })}
+          onPress={() => openEvent(ev)}
+          onLongPress={() => setMenu({ title: ev.title, actions, onAction: run })}
           style={styles.rowText}
         >
           <Text style={titleStyle} importantForAccessibility="no">

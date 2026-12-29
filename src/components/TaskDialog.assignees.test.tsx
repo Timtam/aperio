@@ -11,8 +11,7 @@ import type { Task, TaskList } from '../api/types';
 // while loading went on to render into the next one.
 import { TaskDialog } from './TaskDialog';
 import { Facts, coreError } from '../testing/coreErrors';
-import { editAsked, editSaved, taskStands } from '../testing/taskEdit';
-import { familyStopped } from '../testing/taskFamily';
+import { isDone, wentOut } from '../testing/taskActions';
 import { storedSettings } from '../testing/settings';
 import { stored } from '../testing/settingsHost';
 
@@ -27,20 +26,12 @@ import { stored } from '../testing/settingsHost';
  * people are loading, could not be read — and why — or are nobody.
  */
 
-/** The rows `useTasks` answers and the list's read finds: the family a moved
- *  task takes along. */
-const TASKS = vi.hoisted(() => ({ rows: [] as unknown[] }));
-
-const { invokeMock, members, saved } = vi.hoisted(() => {
+const { invokeMock, members } = vi.hoisted(() => {
   /** What `task_list_members` answers, one entry per call; the last repeats. */
   const members: { answers: Array<() => Promise<unknown>> } = { answers: [] };
-  /** What the host answers to a save; without one, that all of it stands. */
-  const saved: { answer: ((args: unknown) => unknown) | null } = { answer: null };
   let calls = 0;
-  const invokeMock = vi.fn((command: string, args?: unknown) => {
-    if (command === 'get_tasks') return Promise.resolve(TASKS.rows);
-    if (command === 'task_family') return Promise.resolve(TASKS.rows.slice(1));
-    if (command === 'save_task') return Promise.resolve(saved.answer?.(args) ?? editSaved(args));
+  const invokeMock = vi.fn((command: string, _args?: unknown) => {
+    if (command === 'save_task') return Promise.resolve(isDone('Gespeichert.'));
     if (command === 'task_list_members') {
       const answer = members.answers[Math.min(calls, members.answers.length - 1)];
       calls += 1;
@@ -52,7 +43,7 @@ const { invokeMock, members, saved } = vi.hoisted(() => {
   const reset = () => {
     calls = 0;
   };
-  return { invokeMock, members: Object.assign(members, { reset }), saved };
+  return { invokeMock, members: Object.assign(members, { reset }) };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -88,7 +79,7 @@ vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({ invalidateData: () => {} }),
 }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
-vi.mock('../state/useTasks', () => ({ useTasks: () => ({ tasks: TASKS.rows }) }));
+vi.mock('../state/useTasks', () => ({ useTasks: () => ({ tasks: [] }) }));
 vi.mock('../state/useTaskStatusToggle', () => ({
   useTaskStatusActions: () => ({ toggle: () => {}, set: () => {} }),
 }));
@@ -111,9 +102,7 @@ afterEach(() => {
   invokeMock.mockClear();
   members.answers = [];
   members.reset();
-  TASKS.rows = [];
   STORE.taskLists = [SHARED, OTHER, LOCAL];
-  saved.answer = null;
 });
 
 async function open(listId: string) {
@@ -122,8 +111,7 @@ async function open(listId: string) {
 
 const poolReads = () =>
   invokeMock.mock.calls.filter((call) => call[0] === 'task_list_members').length;
-const saves = () =>
-  invokeMock.mock.calls.filter((call) => call[0] === 'save_task').map((call) => editAsked(call[1]));
+const saves = () => wentOut(invokeMock.mock.calls, 'save_task').map(({ edit }) => edit);
 
 describe('TaskDialog → "Assigned to"', () => {
   it('names the permission a refused token lacks, and reads again on request', async () => {
@@ -200,8 +188,6 @@ describe('TaskDialog → "Assigned to"', () => {
       parent_id: null,
       section_id: null,
     } as unknown as Task;
-    const child = { ...task, id: 't2', title: 'Milch', parent_id: 't1' } as Task;
-    TASKS.rows = [task, child];
     render(<TaskDialog isOpen onClose={() => {}} task={task} />);
     await screen.findByRole('button', { name: /bob entfernen|remove bob/i });
 
@@ -408,19 +394,6 @@ describe('TaskDialog → "Assigned to"', () => {
   });
 });
 
-/** The task went as "n1", with `more` on it, and its subtask "Milch" was turned
- *  away for `cause`; `others` tasks were to take its new status. */
-const stoppedAtMilk =
-  (cause: Parameters<typeof Facts.partlySaved>[1], more: Partial<Task> = {}, others = 0) =>
-  (args: unknown) => {
-    const { there } = editSaved(args);
-    const stopped = Facts.partlySaved('subtasks', cause);
-    return editSaved(args, {
-      there: familyStopped(there, stopped, ['Milch'], { id: 'n1', ...more }),
-      others,
-    });
-  };
-
 describe('TaskDialog → moving to another list', () => {
   /** Haushalt and Arbeit, both with sections. */
   const withSections = (list: TaskList) =>
@@ -429,19 +402,11 @@ describe('TaskDialog → moving to another list', () => {
       task_capabilities: { ...list.task_capabilities, sections: true },
     }) as unknown as TaskList;
 
-  it('sends the section picked there with the move, and says what the copy is without', async () => {
-    // Toni, 2026-12-16: a move dropped the section picked in the new list,
-    // and a copy that stood without its people kept the original. Now the
-    // picked section goes with the whole family, and a copy short of a part
-    // finishes the move and says so.
+  it('sends the section picked there with the move (Toni, 2026-12-16)', async () => {
     STORE.taskLists = [withSections(SHARED), withSections(OTHER), LOCAL];
     stored.sections = {
       'list-shared': [{ id: 's1', list_id: 'list-shared', name: 'Wochenende' }],
       'list-other': [{ id: 's9', list_id: 'list-other', name: 'Diese Woche' }],
-    };
-    saved.answer = (args) => {
-      const left_out = [{ part: 'assignees', cause: Facts.busy() }];
-      return taskStands({ ...editAsked(args).edited, id: 'n1', left_out } as unknown as Task);
     };
     const task = {
       id: 't1',
@@ -455,7 +420,6 @@ describe('TaskDialog → moving to another list', () => {
       parent_id: null,
       section_id: 's1',
     } as unknown as Task;
-    TASKS.rows = [task];
     render(<TaskDialog isOpen onClose={() => {}} task={task} />);
 
     const list = screen.getByRole('combobox', { name: /^liste$|^list$/i });
@@ -468,117 +432,5 @@ describe('TaskDialog → moving to another list', () => {
     await waitFor(() => expect(saves()).toHaveLength(1));
     const [{ edited }] = saves();
     expect([edited.list_id, edited.section_id]).toEqual(['list-other', 's9']);
-    await screen.findByText(/„Einkaufen“ wurde verschoben, aber ohne die zugewiesenen Personen|"Einkaufen" was moved, but without the people assigned to it/);
-  });
-
-  it('says the kept original and what the copy lacks when a subtask fails after it', async () => {
-    // B14 (round 5 of #128, round 1 of #308): the task moved, a busy provider
-    // kept its original and turned its people away, and then a subtask
-    // failed. The rows that came back used to be lost with the failure.
-    saved.answer = stoppedAtMilk(Facts.busy(), {
-      original_left_in: { container: 'list-shared', deletion: 'kept' },
-      left_out: [{ part: 'assignees', cause: Facts.busy() }],
-    });
-    const task = {
-      id: 't1',
-      list_id: 'list-shared',
-      title: 'Einkaufen',
-      status: 'open',
-      priority: 'medium',
-      effort: 'medium',
-      assignees: [],
-      reminders: [],
-      parent_id: null,
-      section_id: null,
-    } as unknown as Task;
-    const child = { ...task, id: 't2', title: 'Milch', parent_id: 't1' } as Task;
-    TASKS.rows = [task, child];
-    render(<TaskDialog isOpen onClose={() => {}} task={task} />);
-
-    const list = screen.getByRole('combobox', { name: /^liste$|^list$/i });
-    fireEvent.change(list, { target: { value: 'list-other' } });
-    fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
-
-    const notice = await screen.findByText(/außerdem ohne die zugewiesenen Personen|also without the people assigned to it/);
-    const said = notice.textContent ?? '';
-    // The original still holds the subtask that did not go: not to be deleted yet.
-    expect(said).toMatch(/Verschiebe es nicht noch einmal|Do not move it again/);
-    expect(said).not.toMatch(/Lösche es dort selbst|Delete it there yourself/);
-    expect(said).toMatch(/Die Kopie steht außerdem ohne die zugewiesenen Personen|The copy is also without the people assigned to it/);
-    // The busy provider is said once, with the subtask that did not go and
-    // what to do about it, not as a second "only partly saved" (TODO B14).
-    expect(said).toMatch(/ohne die Unteraufgabe „Milch“|without its subtask "Milch"/);
-    expect(said.match(/ausgelastet|busy/g)).toHaveLength(1);
-    expect(said).not.toMatch(/nur zum Teil gespeichert|only partly saved/);
-    expect(said).toMatch(/Öffne später „Einkaufen“ in „Arbeit“|Later, open "Einkaufen" in "Arbeit"/);
-  });
-
-  it.each([0, 2])(
-    'says the subtasks missed the new status only when they had one to take (%s of them)',
-    async (others) => {
-      saved.answer = stoppedAtMilk(Facts.busy(), {}, others);
-      const task = {
-        id: 't1',
-        list_id: 'list-shared',
-        title: 'Einkaufen',
-        status: 'open',
-        priority: 'medium',
-        effort: 'medium',
-        assignees: [],
-        reminders: [],
-        parent_id: null,
-        section_id: null,
-      } as unknown as Task;
-      render(<TaskDialog isOpen onClose={() => {}} task={task} />);
-
-      fireEvent.change(screen.getByRole('combobox', { name: /^status$/i }), {
-        target: { value: 'completed' },
-      });
-      const list = screen.getByRole('combobox', { name: /^liste$|^list$/i });
-      fireEvent.change(list, { target: { value: 'list-other' } });
-      fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
-
-      const notice = await screen.findByText(
-        /ohne die Unteraufgabe „Milch“|without its subtask "Milch"/,
-      );
-      expect(/neuen Status|new status/.test(notice.textContent ?? '')).toBe(others > 0);
-    },
-  );
-
-  it('closes when a subtask fails for another reason after the task moved, saying why', async () => {
-    // Toni, 2026-12-16: the task moved, then a subtask was turned away for
-    // another reason than a busy provider. The editor used to stay open,
-    // and saving again made a second copy. Now it closes into a sentence
-    // that says what is missing and why, in words.
-    saved.answer = stoppedAtMilk(Facts.plain('auth', 'Vikunja HTTP 403'));
-    const task = {
-      id: 't1',
-      list_id: 'list-shared',
-      title: 'Einkaufen',
-      status: 'open',
-      priority: 'medium',
-      effort: 'medium',
-      assignees: [],
-      reminders: [],
-      parent_id: null,
-      section_id: null,
-    } as unknown as Task;
-    const child = { ...task, id: 't2', title: 'Milch', parent_id: 't1' } as Task;
-    TASKS.rows = [task, child];
-    render(<TaskDialog isOpen onClose={() => {}} task={task} />);
-
-    const list = screen.getByRole('combobox', { name: /^liste$|^list$/i });
-    fireEvent.change(list, { target: { value: 'list-other' } });
-    fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
-
-    const notice = await screen.findByText(
-      /ohne die Unteraufgabe „Milch“|without its subtask "Milch"/,
-    );
-    expect(notice.textContent).toMatch(
-      /denn der Anbieter hat den Zugang abgelehnt \(Vikunja HTTP 403\)|because the provider refused access \(Vikunja HTTP 403\)/,
-    );
-    expect(notice.textContent).not.toMatch(/auth:/);
-    // The form is gone: nothing offers to save the move a second time.
-    expect(screen.queryByRole('button', { name: /^speichern$|^save$/i })).toBeNull();
   });
 });

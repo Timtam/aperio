@@ -58,10 +58,9 @@
     "reopen": "Wieder öffnen",
     "rename": "Umbenennen",
     "delete": "Löschen",
-    "taskHint": "Doppeltippen zum Bearbeiten. Nach oben oder unten wischen für Erledigen, Umbenennen oder Löschen.",
-    "eventHint": "Doppeltippen zum Bearbeiten. Nach oben oder unten wischen für Verschieben, Gruppieren oder Löschen.",
-    "viewEvent": "Termin ansehen",
-    "viewEventHint": "Öffnet den Termin zum Ansehen.",
+    "taskHint": "Doppeltippen zum Bearbeiten. Nach oben oder unten wischen für weitere Aktionen.",
+    "eventHint": "Doppeltippen zum Bearbeiten. Nach oben oder unten wischen für weitere Aktionen.",
+    "viewEventHint": "Doppeltippen zum Ansehen. Nach oben oder unten wischen für weitere Aktionen.",
     "openHint": "Doppeltippen zum Öffnen.",
     "selectFieldHint": "Doppeltippen zum Auswählen.",
     "taskProjectionHint": "Zukünftiges Vorkommen einer wiederholten Aufgabe. Doppeltippen bearbeitet die Aufgabe selbst.",
@@ -69,15 +68,10 @@
     "loading": "Lädt…",
     "loadingLabel": "Lädt Aufgaben",
     "empty": "Noch keine Aufgaben. Füge oben eine hinzu.",
-    "added": "{{title}} hinzugefügt.",
-    "completed": "{{title}} erledigt.",
-    "reopened": "{{title}} wieder geöffnet.",
-    "deleted": "{{title}} gelöscht.",
     "error": "Fehler: {{message}}",
     "listsButtonLabel": "Aufgabenlisten",
     "editTaskLabel": "Aufgabe bearbeiten",
     "taskMissing": "Diese Aufgabe existiert nicht mehr.",
-    "saved": "{{title}} gespeichert.",
     "newListLabel": "Neue Liste",
     "newListPlaceholder": "Listenname",
     "noLists": "Noch keine Aufgabenlisten. Füge oben eine hinzu.",
@@ -118,11 +112,11 @@
     "duplicate": "Duplizieren",
     "addSubtask": "Unteraufgabe hinzufügen",
     "plan": "Einplanen",
+    "markImportant": "Als wichtig markieren",
+    "markNotImportant": "Nicht mehr wichtig",
     "moveCopy": "Verschieben/Kopieren",
     "cyclePriority": "Priorität ändern",
-    "priorityCycled": "Priorität auf {{priority}} gesetzt.",
     "toggleImportant": "Wichtig ein/aus",
-    "subtaskStatusSet": "{{title}} auf {{status}} gesetzt.",
     "subtaskRowHint": "Zum Umschalten doppeltippen. Weitere Aktionen verfügbar.",
     "noContacts": "Noch keine Kontakte.",
     "contactHint": "Doppeltippen zum Bearbeiten. Nach oben oder unten wischen zum Löschen.",
@@ -260,6 +254,13 @@
     "removeSeriesMeetingQuestionNamed": "Das Meeting gehört zur ganzen Serie. Aperio nimmt es aus allen Terminen der Serie und löscht es bei {{service}}; ein persönlicher Raum bleibt bestehen. Meeting für die ganze Serie entfernen?"
   },
   "actions": {
+    "added": "{{title}} hinzugefügt.",
+    "saved": "{{title}} gespeichert.",
+    "deleted": "{{title}} gelöscht.",
+    "completed": "{{title}} erledigt.",
+    "reopened": "{{title}} wieder geöffnet.",
+    "begun": "{{title}} in Arbeit.",
+    "cancelled": "{{title}} abgebrochen.",
     "duplicated": "„{{title}}\" wurde dupliziert.",
     "duplicatedSeries": "Die ganze Serie „{{title}}“ wurde dupliziert.",
     "copyMayStand": "„{{title}}“ steht möglicherweise doppelt im Kalender, ganz oder mit einzelnen Terminen: Die neue Kopie ließ sich weder fertigstellen noch ganz wieder entfernen. Bitte prüfe den Kalender und wiederhole es nicht.",
@@ -311,9 +312,13 @@
       "status": "den Status „erledigt“"
     },
     "quotedTitle": "„{{title}}“",
-    "moveDropped": "„{{title}}“ wurde nicht verschoben: Aperio wollte vorher etwas fragen, die Kalenderliste war aber schon verändert.",
+    "moveDropped": "„{{title}}“ wurde nicht verschoben: Aperio wollte vorher etwas fragen, die Ansicht war aber schon verändert.",
     "duplicateDropped": "„{{title}}“ wurde nicht dupliziert: Aperio wollte vorher etwas fragen, die Ansicht war aber schon gewechselt.",
-    "duplicateFailed": "„{{title}}“ konnte nicht dupliziert werden: {{reason}}."
+    "duplicateFailed": "„{{title}}“ konnte nicht dupliziert werden: {{reason}}.",
+    "taskPlanned": "„{{title}}“ für {{date}} eingeplant.",
+    "taskPlannedAt": "„{{title}}“ für {{date}} um {{time}} eingeplant.",
+    "taskPlannedDayOnly": "„{{title}}“ für {{date}} eingeplant. Diese Liste speichert nur ganze Tage, die Uhrzeit wurde daher nicht übernommen.",
+    "taskToBacklog": "„{{title}}“ in den Backlog verschoben."
   },
   "toast": {
     "regionLabel": "Benachrichtigungen",
@@ -327,6 +332,7 @@
   },
   "chipMenu": {
     "edit": "Bearbeiten …",
+    "view": "Termin ansehen",
     "goToCurrentTask": "Zur aktuellen Aufgabe",
     "duplicate": "Duplizieren",
     "delete": "Löschen",
@@ -2035,9 +2041,7 @@
       "applyCustom": "Übernehmen",
       "customDateRequired": "Bitte erst ein Datum auswählen.",
       "backToBacklog": "Zurück in den Backlog",
-      "cancel": "Abbrechen",
-      "plannedAnnouncement": "„{{title}}\" auf {{date}} gelegt.",
-      "backloggedAnnouncement": "„{{title}}\" zurück in den Backlog verschoben."
+      "cancel": "Abbrechen"
     },
     "dayStartReview": {
       "title": "Tageswechsel-Übersicht",
@@ -2050,8 +2054,6 @@
       "snoozed": "Erinnerung für 4 Stunden verschoben.",
       "allHandled": "Alle Einträge bearbeitet.",
       "delete": "Löschen",
-      "confirmDelete": "„{{title}}“ löschen? Das lässt sich nicht rückgängig machen.",
-      "announceDeleted": "„{{title}}“ gelöscht.",
       "deadlines": {
         "heading_one": "Verpasste Deadline (1)",
         "heading_other": "Verpasste Deadlines ({{count}})",
@@ -2883,9 +2885,6 @@
         "retry": "Erneut versuchen"
       },
       "delete": "Löschen",
-      "created": "Aufgabe „{{title}}\" wurde angelegt.",
-      "updated": "Aufgabe „{{title}}\" wurde aktualisiert.",
-      "deleted": "Aufgabe „{{title}}\" wurde gelöscht.",
       "fields": {
         "title": "Titel",
         "list": "Liste",
@@ -2939,7 +2938,6 @@
         "placeholder": "Unteraufgabe hinzufügen …",
         "newAria": "Titel der neuen Unteraufgabe",
         "addButton": "Hinzufügen",
-        "added": "Unteraufgabe „{{title}}\" hinzugefügt.",
         "listAria": "Unteraufgaben. Pfeiltasten zur Navigation, Leertaste zum Umschalten, Umschalt+F10 für Aktionen.",
         "rowLabel": "{{title}}, {{state}}{{priority}}",
         "removeAria": "Unteraufgabe „{{title}}\" entfernen",
@@ -3124,7 +3122,9 @@
       "subtasksIncluded_one": "Die Unteraufgabe wird mit übernommen.",
       "subtasksIncluded_other": "Die {{count}} Unteraufgaben werden mit übernommen.",
       "copyOnly": "Aus diesem Kalender lässt sich nur kopieren: Aperio kann ihn nicht bearbeiten.",
+      "copyOnlyList": "Aus dieser Liste lässt sich nur kopieren: Aperio kann sie nicht bearbeiten.",
       "noTarget": "Es gibt keinen Kalender, in den Aperio diesen Termin kopieren kann.",
+      "noTargetList": "Es gibt keine Liste, in die Aperio diese Aufgabe kopieren kann.",
       "invitationMoveTitle": "Einladung verschieben?",
       "invitationMoveQuestion": "„{{title}}“ organisiert jemand anderes. Beim Verschieben wird deine Kopie gelöscht: Der Organisator bekommt eine Absage, und die verschobene Kopie hat keine Teilnehmer. Trotzdem verschieben?",
       "invitationMoveQuestionSilent": "„{{title}}“ organisiert jemand anderes. Beim Verschieben wird deine Kopie gelöscht, ohne dass der Organisator davon erfährt, und die verschobene Kopie hat keine Teilnehmer. Trotzdem verschieben?",
@@ -3436,7 +3436,6 @@
   "sidebar": {
     "label": "Seitenleiste",
     "dnd": {
-      "taskMoved": "„{{title}}\" in die Liste verschoben.",
       "eventMoved": "„{{title}}\" in den Kalender verschoben.",
       "seriesMoved": "Die ganze Serie „{{title}}\" ist in den Kalender verschoben."
     },
@@ -3536,8 +3535,6 @@
     "eventMovedToDayNowAt": "„{{title}}“ auf {{date}} verschoben, auf deinem Gerät jetzt um {{time}}.",
     "eventNowAt": "„{{title}}“ beginnt auf deinem Gerät jetzt am {{date}} um {{time}}.",
     "eventMovedToTime": "„{{title}}“ auf {{date}} um {{time}} verschoben.",
-    "taskScheduledAtTime": "Aufgabe „{{title}}“ am {{date}} um {{time}} eingeplant.",
-    "taskScheduledDayOnly": "{{title}} für {{date}} geplant. Diese Liste speichert nur ganze Tage, die Uhrzeit wurde daher nicht übernommen.",
     "timeRange": "{{start}} bis {{end}}",
     "backlog": {
       "heading": "Backlog ({{count}})",
@@ -3555,8 +3552,6 @@
       "chipLabel": "{{title}}, Liste {{list}}{{priority}}{{assignee}}",
       "deadlineChipLabel": "{{title}}, Liste {{list}}, fällig {{deadline}}{{overdue}}{{priority}}{{assignee}}",
       "overdueSuffix": ", überfällig",
-      "movedToBacklog": "„{{title}}“ in den Backlog verschoben.",
-      "scheduled": "„{{title}}“ auf {{date}} geplant.",
       "listsButton": "Welche Listen der Backlog zeigt",
       "listsButtonFiltered": "Welche Listen der Backlog zeigt. {{count}} ausgeblendet.",
       "listsButtonShort": "Listen",
@@ -3588,8 +3583,7 @@
       "taskChip": "Aufgabe: {{title}}, {{state}}{{priority}}{{progress}}{{assignee}}",
       "taskChipBy": "Aufgabe: {{title}}, fällig bis {{deadline}}, {{state}}{{priority}}{{progress}}{{assignee}}",
       "taskChipDeadlineBadge": "bis {{deadline}}",
-      "taskChipTimed": "Aufgabe: {{title}}, {{time}}, {{state}}{{priority}}{{progress}}{{assignee}}",
-      "taskRescheduled": "Aufgabe „{{title}}“ auf {{date}} verschoben."
+      "taskChipTimed": "Aufgabe: {{title}}, {{time}}, {{state}}{{priority}}{{progress}}{{assignee}}"
     },
     "day": {
       "eventList": "Termine und Aufgaben des Tages",
@@ -3656,7 +3650,6 @@
       "sectionActions": "Aktionen für Abschnitt „{{name}}\"",
       "sectionColorSet": "Abschnitt „{{name}}\" auf {{color}} gesetzt.",
       "sectionColorCleared": "Farbe für Abschnitt „{{name}}\" entfernt.",
-      "movedToSection": "„{{title}}\" in den Abschnitt verschoben.",
       "stateDone": "erledigt",
       "stateOpen": "offen",
       "stateInProgress": "in Arbeit",
@@ -3682,15 +3675,11 @@
       "dueNone": "Ohne Datum",
       "resurfacesOn": "Taucht auf: {{date}}",
       "completedAt": "Erledigt: {{date}}",
-      "completedAnnounce": "Aufgabe „{{title}}\" als erledigt markiert.",
-      "reopenedAnnounce": "Aufgabe „{{title}}\" wieder geöffnet.",
-      "inProgressAnnounce": "Aufgabe „{{title}}\" als in Arbeit markiert.",
-      "cancelledAnnounce": "Aufgabe „{{title}}\" abgebrochen.",
       "cascadeSuffix_one": "Eine weitere Aufgabe wurde mit aktualisiert.",
       "cascadeSuffix_other": "{{count}} weitere Aufgaben wurden mit aktualisiert.",
       "statusChangeFailed": "„{{title}}\" konnte nicht geändert werden: {{message}}",
       "cascadePartial_one": "{{applied}} von {{total}} weiteren Aufgaben mit aktualisiert, eine fehlgeschlagen.",
-      "cascadePartial_other": "{{applied}} von {{total}} weiteren Aufgaben mit aktualisiert, {{failed}} fehlgeschlagen."
+      "cascadePartial_other": "{{applied}} von {{total}} weiteren Aufgaben mit aktualisiert, {{count}} fehlgeschlagen."
     },
     "contacts": {
       "heading": "Kontakte",
@@ -3732,7 +3721,8 @@
       "dropRefused": "„{{title}}“ wurde nicht verschoben: Aperio kann „{{calendar}}“ nicht bearbeiten."
     },
     "readOnlyTaskList": {
-      "deleteRefused": "„{{title}}“ steht in einer Liste, die Aperio nicht bearbeiten kann. Es wurde nichts gelöscht."
+      "deleteRefused": "„{{title}}“ steht in einer Liste, die Aperio nicht bearbeiten kann. Es wurde nichts gelöscht.",
+      "changeRefused": "„{{title}}“ steht in einer Liste, die Aperio nicht bearbeiten kann. Es wurde nichts geändert."
     },
     "taskProjection": {
       "deleteRefused": "„{{title}}“ ist hier nur ein künftiges Vorkommen. Die Aufgabe selbst löschst du in ihrem Editor (Eingabe) oder nach „Zur aktuellen Aufgabe“ im Kontextmenü. Es wurde nichts gelöscht."

@@ -43,8 +43,9 @@ Im Termin-Dialog kannst du außerdem festlegen:
 > Seitenleiste das Kontextmenü **Farbe → Andere…** an Kalendern und Listen.
 
 > **Einzelnen Termin umfärben:** Neben dem Dialog kannst du einen Termin
-> direkt über sein **Rechtsklick-Menü** (Untermenü **Farbe**) umfärben –
-> praktisch für eine schnelle Anpassung ohne das volle Formular. Bei einem
+> direkt über sein **Rechtsklick-Menü** (Untermenü **Farbe**) umfärben, am
+> Handy über **Farbe** unter seinen Aktionen – praktisch für eine schnelle
+> Anpassung ohne das volle Formular. Bei einem
 > Serientermin gilt die Farbe der ganzen Serie; ein einzeln geändertes
 > Vorkommen bekommt sie zusätzlich selbst, damit auch der Termin, den du
 > angeklickt hast, sie zeigt. Wo der
@@ -96,8 +97,9 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
 > kannst du gezielt eine einzelne Wiederholung absagen (die Teilnehmer bekommen
 > genau für dieses Datum eine Absage), die Serie ab einem Datum beenden oder
 > alles absagen, und entscheidest jeweils, ob eine E-Mail rausgeht. Im
-> Kontextmenü am Desktop beantworten die zwei Einträge einer einzelnen
-> Besprechung das schon. Bei iCloud und Microsoft 365 verschickt das Löschen die
+> Kontextmenü und am Handy unter den Aktionen stehen dafür zwei Einträge:
+> **Absagen & Teilnehmer benachrichtigen** und **Ohne Benachrichtigung
+> entfernen**. Wählst du dort, ist diese Frage schon beantwortet. Bei iCloud und Microsoft 365 verschickt das Löschen die
 > Absage immer. Dort gibt es nichts zu wählen: Die Frage sagt, wer die
 > Teilnehmer informiert. Hat der Termin ein Online-Meeting, das mit weg kann,
 > fragt Aperio danach zuletzt.
@@ -160,9 +162,9 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
 > einem deiner Kalender an; **Verschieben oder kopieren** bietet hier nur das
 > Kopieren an.
 >
-> Am Handy gilt dasselbe: Die Zeile bietet Ansehen, Gruppieren und
-> **Kopieren nach …** an, aber weder Löschen noch Verschieben. An Termine aus einem schreibgeschützten Kalender
-> des Telefons selbst (Feiertage, Geburtstage, ein im System abonnierter
+> Am Handy gilt dasselbe: Die Zeile bietet Ansehen, **Kopieren nach …**,
+> Gruppieren und **Farbe** an, aber weder Löschen noch Verschieben. An Termine
+> aus einem schreibgeschützten Kalender des Telefons selbst (Feiertage, Geburtstage, ein im System abonnierter
 > Kalender) erinnert Aperio nicht, deshalb bietet es dort keine Erinnerungen
 > an; die stellst du in der Kalender-App des Telefons ein. Die Farbe lässt
 > sich ändern.

@@ -26,6 +26,7 @@ import {
   localDateKey,
   pendingSuffix,
   priorityMarker,
+  offersOf,
   prioritySuffix,
   resolveEventColor,
   resolveTaskColor,
@@ -35,8 +36,6 @@ import {
   statusMarker,
   subtaskParentSuffix,
   subtaskProgressSuffix,
-  withWaiting,
-  writeErrorMessage,
   rangeOf,
   viewDays,
 } from '@aperio/shared';
@@ -57,7 +56,9 @@ import { useCalendarStore } from '../../state/calendarStoreContext';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useDialogState } from '../../state/dialogStateContext';
 import { useCalendarView } from '../../state/useCalendarView';
+import { useDuplicateEvent } from '../useDuplicateEvent';
 import { useEventDeleteRequest } from '../../state/useEventDeleteRequest';
+import { useTaskActions, useTellTask } from '../../state/useTaskActions';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTasks } from '../../state/useTasks';
 import { useTaskListShowCompleted } from '../../state/useTaskListShowCompleted';
@@ -72,7 +73,6 @@ import {
   EVENT_DND_TYPE,
   readEventDrag,
   readTaskDrag,
-  scheduleTaskOnDay,
   setEventDrag,
   setTaskDrag,
   TASK_DND_TYPE,
@@ -107,8 +107,7 @@ export function MonthView() {
   const announce = useAnnouncer();
   const { anchor, setAnchor, goPrev, goNext } = useViewState();
   const { weekStartsOn, weekNumbers } = useSettings();
-  const { openEventDialog, openTaskDialog, openCreateChooser, invalidateData } =
-    useDialogState();
+  const { openEventDialog, openTaskDialog, openCreateChooser } = useDialogState();
 
   const cells = useMemo(
     () => viewDays('month_grid', anchor, weekStartsOn),
@@ -128,11 +127,19 @@ export function MonthView() {
   const range = useMemo(() => rangeOf(cells), [cells]);
   const { view, calendarById, loading } = useCalendarView(range);
   const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest();
+  const { duplicate, duplicateDialog } = useDuplicateEvent();
+  const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
+  const { change } = useTaskActions();
+  const tell = useTellTask();
   const {
     openForEvent: openEventMenu,
     openForTask: openTaskMenu,
     openForTaskProjection: openTaskProjectionMenu,
-  } = useChipContextMenu({ requestDelete });
+  } = useChipContextMenu({
+    requestDelete,
+    requestDuplicate: duplicate,
+    requestTaskDelete,
+  });
   const { tasks, taskListById } = useTasks();
   const { visualEffortSizing, priorityScale } = useSettings();
   const currentUserByList = useCurrentUserByList(tasks);
@@ -348,7 +355,6 @@ export function MonthView() {
   // backlog rail which unschedules it). Drives the dimming class on the chip.
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null);
 
-  const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
   const { dropEvent, eventDropDialogs } = useEventDrop(calendarById);
 
   // Drag-and-drop: a task dropped on a day cell is scheduled on that day
@@ -365,23 +371,9 @@ export function MonthView() {
         if (dropped) dropEvent(dropped, dayKey, null);
         return;
       }
-      if (task.scheduled_date === dayKey) return;
-      try {
-        const saved = await scheduleTaskOnDay(task, dayKey);
-        invalidateData();
-        const said = t('views.backlog.scheduled', {
-          title: task.title,
-          date: fmt.format(day, 'PPP'),
-        });
-        announce(await withWaiting(said, [saved], t));
-      } catch (err) {
-        // A failed save may have landed in part: the rows read again, as the
-        // week and day drops do (decision 277).
-        invalidateData();
-        announce(writeErrorMessage(err, t));
-      }
+      await tell(change(task, { change: 'put_on_day', day: dayKey }));
     },
-    [invalidateData, announce, t, fmt, dropEvent],
+    [change, tell, dropEvent],
   );
 
   // Deferred indicator — see DayView for the rationale.
@@ -443,8 +435,11 @@ export function MonthView() {
             const pos = rect
               ? { x: rect.left, y: rect.bottom }
               : undefined;
-            if (item.kind === 'event') void openEventMenu(item.event, pos);
-            else void openAnyTaskMenu(item.task, pos);
+            if (item.kind === 'event') {
+              void openEventMenu(item.event, offersOf(view, item.event), pos);
+            } else {
+              void openAnyTaskMenu(item.task, pos);
+            }
           }
           return;
         }
@@ -528,6 +523,7 @@ export function MonthView() {
       openEventMenu,
       openAnyTaskMenu,
       eventOptionId,
+      view,
     ],
   );
 
@@ -1136,7 +1132,7 @@ export function MonthView() {
                             onContextMenu={(cmev) => {
                               cmev.preventDefault();
                               cmev.stopPropagation();
-                              void openEventMenu(ev);
+                              void openEventMenu(ev, offersOf(view, ev));
                             }}
                             style={
                               color.hex
@@ -1197,6 +1193,7 @@ export function MonthView() {
       </div>
 
       {eventDeleteDialogs}
+      {duplicateDialog}
       {taskDeleteDialog}
       {eventDropDialogs}
     </section>

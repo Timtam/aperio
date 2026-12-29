@@ -9,7 +9,6 @@
 // stands.
 
 import { isProviderBusy } from './eventWriteError';
-import type { StatusesWritten } from './generated/StatusesWritten';
 import type { TaskUser } from './generated/TaskUser';
 
 /** How long a first busy answer stands before the views ask again: a
@@ -72,7 +71,7 @@ const memos = new Set<() => void>();
 /** Tells the memos what a request to the core found out on the way: it asks
  *  who you are itself, and an account it had to ask is known since. What they
  *  had no answer for is asked again. */
-export function notePersonFound({ person_found: found }: StatusesWritten): void {
+export function notePersonFound({ person_found: found }: { person_found: boolean }): void {
   if (found) for (const askAgain of [...memos]) askAgain();
 }
 

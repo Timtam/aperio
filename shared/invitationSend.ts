@@ -6,9 +6,11 @@
  */
 
 import { coreRule } from './core';
+import type { CalendarEvent } from './generated/CalendarEvent';
 import type { MailOccurrence } from './generated/MailOccurrence';
 import type { MailPlan } from './generated/MailPlan';
 import type { MailRecipient } from './generated/MailRecipient';
+import type { NoticeCalendar } from './generated/NoticeCalendar';
 import { joinNames } from './listWords';
 import { canonicalZone, seriesClockZone } from './seriesClock';
 
@@ -373,22 +375,11 @@ export function sendsAfterSave<E extends OfferEvent>(
   return { event: saved, offer: 'cancel', to: removed, then: next };
 }
 
-/** Whether an event can be sent as a file now: invited by file, with guests,
- *  the account's own, on a calendar that offers that way and can be
- *  written (a feed's attendees without an ORGANIZER are somebody else's
- *  data: review round 1, finding 6). */
-export function sendsByFile(
-  event: (OfferEvent & { organized_elsewhere?: boolean }) | null | undefined,
-  calendar: { invites_by_file?: boolean; read_only?: boolean } | null | undefined,
-): boolean {
-  return (
-    event?.invites_by_file === true &&
-    (event.attendees?.length ?? 0) > 0 &&
-    event.organized_elsewhere !== true &&
-    calendar?.invites_by_file === true &&
-    calendar.read_only !== true
-  );
-}
+/** Whether an event can be sent to its guests as a file, from the calendar it is in. */
+export const sendsByFile = (
+  event: CalendarEvent,
+  calendar: NoticeCalendar | undefined,
+): boolean => coreRule('sends_by_file', event, calendar ?? null);
 
 /** Whether `text` reads as one mail address. */
 export function isMailAddress(text: string): boolean {

@@ -10,6 +10,7 @@ import { readFailureSentence } from './errors';
 import type { HostCalls } from './generated/HostCalls';
 import type { ListedSections } from './generated/ListedSections';
 import type { Section } from './generated/Section';
+import type { Task } from './generated/Task';
 import { hostCall } from './hostCall';
 import { onHostEvent } from './hostEvents';
 import { kept, type Look } from './kept';
@@ -116,3 +117,12 @@ export const setSectionColor = (
   written(list_id, () =>
     hostCall('set_section_color', { section_id, list_id, color_label_id }),
   );
+
+/** The section the picker of "Move or copy" starts at for the list `listId`, `''` for
+ *  none: in its own list the one `task` is in. A section means nothing in another. */
+export function sectionAtFirst(
+  task: Pick<Task, 'list_id' | 'section_id'> | null,
+  listId: string,
+): string {
+  return (task?.list_id === listId ? task.section_id : null) ?? '';
+}

@@ -4,6 +4,7 @@ import {
   eventWriteFailureReason,
   localDateKey,
   newEventZones,
+  taskActions,
   writeNeverLanded,
 } from '@aperio/shared';
 import type { Task } from '@aperio/shared';
@@ -13,10 +14,11 @@ import CalFfi from '../../modules/cal-ffi';
 import { createEvent, listCalendars } from '../api/calendar';
 import { createTask, getTasks, listTaskLists } from '../api/client';
 import { logLine } from '../api/logs';
+import { scheduleBackgroundPush } from '../api/syncTriggers';
 import { readLastUsedCalendar } from './lastUsedCalendar';
 import { readLastUsedTaskList } from './lastUsedTaskList';
 import { noteRequest, tellOfRequest } from './requestNotice';
-import { applyTaskToggle } from './taskToggle';
+import { checkOff } from './taskToggle';
 
 // The app's end of the action queue — requests other processes leave for it.
 //
@@ -30,11 +32,13 @@ import { applyTaskToggle } from './taskToggle';
 // of megabytes and no bridge.
 //
 // So the widget records the REQUEST and this drains it, through
-// `applyTaskToggle` — the one shared check-off path every other surface uses.
+// `checkOff` — the one shared check-off path every other surface uses.
 // That matters beyond tidiness: the check-off MODE is a synced setting, and
 // under "cycle" one tap moves open → in progress → done rather than straight to
 // done. Sending the widget's taps anywhere else would make it the one surface
 // that ignores the user's own setting.
+
+const actions = () => taskActions(i18n.t, i18n.language, scheduleBackgroundPush);
 
 /** One queued request, as `WidgetActionStore` hands it over. */
 interface QueuedAction {
@@ -219,7 +223,7 @@ export async function drainQueuedActions(): Promise<boolean> {
             appliedUnseen = true;
             // The next tap may be on the same family, which stands otherwise now.
             catalogue = null;
-            await applyTaskToggle(task, { by: 'widget' });
+            await checkOff(task, actions(), 'widget');
           }
         } else if (action.version === SUPPORTED_VERSION && action.action === 'createEvent') {
           if (await createSpokenEvent(action)) {

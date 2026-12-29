@@ -44,8 +44,8 @@ import type { EventMeetingInspection } from "./EventMeetingInspection";
 import type { EventRef } from "./EventRef";
 import type { EventRemoval } from "./EventRemoval";
 import type { EventRemoved } from "./EventRemoved";
+import type { EventToColour } from "./EventToColour";
 import type { FamilyMove } from "./FamilyMove";
-import type { FamilyThere } from "./FamilyThere";
 import type { FeedbackDraft } from "./FeedbackDraft";
 import type { FeedbackFailure } from "./FeedbackFailure";
 import type { FeedbackInfo } from "./FeedbackInfo";
@@ -75,6 +75,7 @@ import type { NewContact } from "./NewContact";
 import type { NewTask } from "./NewTask";
 import type { OnboardingReport } from "./OnboardingReport";
 import type { OsAccessReport } from "./OsAccessReport";
+import type { Outcome } from "./Outcome";
 import type { PendingLeft } from "./PendingLeft";
 import type { PendingList } from "./PendingList";
 import type { PhotoChange } from "./PhotoChange";
@@ -89,6 +90,7 @@ import type { RequestedItem } from "./RequestedItem";
 import type { ResolutionChoice } from "./ResolutionChoice";
 import type { RetriedChange } from "./RetriedChange";
 import type { Rewritten } from "./Rewritten";
+import type { Said } from "./Said";
 import type { SavedBy } from "./SavedBy";
 import type { SavedItem } from "./SavedItem";
 import type { SearchFilters } from "./SearchFilters";
@@ -107,9 +109,7 @@ import type { SoundConfig } from "./SoundConfig";
 import type { SoundOf } from "./SoundOf";
 import type { SourceKind } from "./SourceKind";
 import type { StatusChange } from "./StatusChange";
-import type { StatusChanged } from "./StatusChanged";
 import type { Step } from "./Step";
-import type { SubtaskCreated } from "./SubtaskCreated";
 import type { SubtaskToCreate } from "./SubtaskToCreate";
 import type { SyncLogEntry } from "./SyncLogEntry";
 import type { SyncPreview } from "./SyncPreview";
@@ -120,11 +120,11 @@ import type { SyncTrigger } from "./SyncTrigger";
 import type { Tap } from "./Tap";
 import type { TapOpens } from "./TapOpens";
 import type { Task } from "./Task";
-import type { TaskDeleted } from "./TaskDeleted";
+import type { TaskDone } from "./TaskDone";
 import type { TaskEdit } from "./TaskEdit";
 import type { TaskListRow } from "./TaskListRow";
 import type { TaskListShare } from "./TaskListShare";
-import type { TaskSaved } from "./TaskSaved";
+import type { TaskToChange } from "./TaskToChange";
 import type { TaskToCopy } from "./TaskToCopy";
 import type { TaskToCreate } from "./TaskToCreate";
 import type { TaskToDelete } from "./TaskToDelete";
@@ -386,6 +386,10 @@ detach_occurrence: CallShape<{ detach: Detach, }, CalendarEvent>,
  * new one goes on from there.
  */
 split_series: CallShape<{ split: SeriesSplit, }, SeriesSplitOutcome>, 
+/**
+ * Give an event another colour, wherever it is kept, or take it away.
+ */
+colour_event: CallShape<{ colouring: EventToColour, }, Outcome>, 
 /**
  * Give an event of a provider a colour on this device, or take it away.
  */
@@ -937,31 +941,35 @@ update_task: CallShape<{ task: Task, before: Task, by: SavedBy, }, Task>,
 /**
  * Save a task as its editor has it, with everything that goes along.
  */
-save_task: CallShape<{ edit: TaskEdit, }, TaskSaved>, 
+save_task: CallShape<{ edit: TaskEdit, said: Said, }, Step<TaskDone>>, 
 /**
  * Create a task as its editor has it, with the subtasks entered there.
  */
-create_task_with_subtasks: CallShape<{ new: TaskToCreate, }, TaskSaved>, 
+create_task_with_subtasks: CallShape<{ new: TaskToCreate, said: Said, }, Step<TaskDone>>, 
 /**
  * Create a subtask, and have the tasks above it follow.
  */
-create_subtask: CallShape<{ subtask: SubtaskToCreate, }, SubtaskCreated>, 
+create_subtask: CallShape<{ subtask: SubtaskToCreate, }, TaskDone>, 
 /**
  * Change the status of a task, and its family's with it.
  */
-change_task_status: CallShape<{ change: StatusChange, }, StatusChanged>, 
+change_task_status: CallShape<{ change: StatusChange, }, TaskDone>, 
+/**
+ * Plan a task, send it back to the backlog, or give it another priority.
+ */
+change_task: CallShape<{ change: TaskToChange, }, TaskDone>, 
 /**
  * Delete a task, and have those above it follow.
  */
-delete_task: CallShape<{ deletion: TaskToDelete, }, TaskDeleted>, 
+delete_task: CallShape<{ deletion: TaskToDelete, said: Said, }, Step<TaskDone>>, 
 /**
  * Move a task to another list, with its subtasks.
  */
-move_family: CallShape<{ family: FamilyMove, }, FamilyThere>, 
+move_family: CallShape<{ family: FamilyMove, said: Said, }, Step<TaskDone>>, 
 /**
  * Copy a task: into another list with its subtasks, or beside itself.
  */
-copy_task: CallShape<{ copy: TaskToCopy, }, FamilyThere>, 
+copy_task: CallShape<{ copy: TaskToCopy, said: Said, }, Step<TaskDone>>, 
 /**
  * The sections of one list, by name, as they are stored on this device. The
  * provider is asked only for a list that was never read.

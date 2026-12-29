@@ -148,7 +148,7 @@ export function useEventDrop(calendarById: ReadonlyMap<string, Calendar>): {
           const nameOf = (id: string) => calendars.find((c) => c.id === id)?.name;
           announce(
             alsoLanded(
-              originalKeptSentence([err.detached], nameOf, t) ?? eventWriteErrorMessage(err, t),
+              originalKeptSentence(err.detached, nameOf, t) ?? eventWriteErrorMessage(err, t),
             ),
           );
           return;

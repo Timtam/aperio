@@ -226,8 +226,8 @@ export function eventWriteLeftover(err: unknown): {
   /** A save made in part: the step that failed (`cal_core::Error::partly_saved_step`). */
   step: string;
   /** A save made in part: why that step failed, as its own error object
-   *  (`Error::after_landed`); a busy provider's too ({@link reasonCause}). A
-   *  meeting that may stand: why nobody knows (`Error::meeting_may_stand`). */
+   *  (`Error::after_landed`); a busy provider's too. A meeting that may stand:
+   *  why nobody knows (`Error::meeting_may_stand`). */
   cause: WriteError | null;
 } | null {
   const facts = writeErrorOf(err);
@@ -242,27 +242,6 @@ export function eventWriteLeftover(err: unknown): {
     step: partly ? (facts.step ?? '') : '',
     cause: series ? null : (facts.cause ?? null),
   };
-}
-
-/**
- * The cause a leftover is said with, in words: any but a busy
- * provider, whose sentences say "try the rest later" themselves — and a save
- * whose cause is missing reads the same way, as the core's log text does.
- */
-function reasonCause(leftover: { cause: WriteError | null }): WriteError | null {
-  const { cause } = leftover;
-  return cause != null && cause.refusal !== 'provider-busy' ? cause : null;
-}
-
-/**
- * Whether a task save that failed still completed its status change: it
- * stands in part at a step other than the status request
- * (`cal_core::Error::status_landed`, decision 277) — Vikunja's assignees or
- * move, or Google's move, after the fields went. Pinned to the `status_landed`
- * rows of `writeOutcome.json`.
- */
-export function writeStatusLanded(err: unknown): boolean {
-  return read(err).status_landed;
 }
 
 /**
@@ -318,8 +297,7 @@ export function writeNeverLanded(err: unknown): boolean {
  * would write it twice. Whatever the cause, the change stands in part, with
  * the step that did not land and the error it met as its cause: a busy
  * provider, which the sentences say as "try the rest later", or any other,
- * which they say in words (Toni 2026-12-16). A task's status request is
- * `status`, which `writeStatusLanded` reads; the surfaces name the part of the
+ * which they say in words (Toni 2026-12-16). The surfaces name the part of the
  * steps `cal_core::failure_words` has a word for. What already says something stands (a
  * leftover) stays as it is, under `network` — except a save made in part
  * under a step that carries OTHER items' writes ({@link OTHER_ITEMS_STEPS}),
@@ -346,11 +324,8 @@ export function afterLanded(err: unknown, step: string): CodedError {
  * a subtask's people, say — which would read as where the whole action
  * stopped (review rounds 2 and 3 of #309); {@link afterLanded} and
  * {@link failureOfWrites} say it under this step instead, keeping its cause.
- * A `cascade` carries the checked task's own failure too, first: wrapped, it
- * names this step as well, so `writeStatusLanded` is read on an item's own
- * error before it is wrapped, as both check-off paths do. The core says it so
- * where it is told the step carries other items' writes (`others`,
- * `Error::after_others_landed`).
+ * The core says it so where it is told the step carries other items' writes
+ * (`others`, `Error::after_others_landed`).
  */
 const OTHER_ITEMS_STEPS = new Set(['cascade', 'subtasks', 'batch', 'undo']);
 
@@ -389,7 +364,7 @@ export function refusedBesideMayStand(err: unknown): RefusedBesideMayStand | nul
 /**
  * Both, as one error: its code and message are those of the write that may
  * have landed, as the host sent it, so every reader that knows only those
- * (`writeNeverLanded`, `writeStatusLanded`, `isProviderBusy`) reads
+ * (`writeNeverLanded`, `isProviderBusy`) reads
  * "something may stand", never "nothing was changed"; the sentences read both
  * (TODO B14, from review round 2 of #309).
  */
@@ -454,18 +429,6 @@ export function failureOfWrites(
 }
 
 /**
- * Whether a write met a busy provider: turned away because it is busy
- * ({@link saysBusy}), or saved in part because it turned a later request of
- * the save away (a save made in part whose cause is a busy provider, or
- * names none, decision 277).
- */
-export function metBusyProvider(err: unknown): boolean {
-  if (saysBusy(err)) return true;
-  const leftover = eventWriteLeftover(err);
-  return leftover?.leftover === 'partly-saved' && reasonCause(leftover) == null;
-}
-
-/**
  * What a {@link writeAll} write gives back when it left its item alone: it
  * wrote nothing, so the item counts neither as landed nor as failed, and a
  * failure beside it never reads as "partly saved" on its account.
@@ -524,30 +487,4 @@ export function eventWriteErrorMessage(err: unknown, t: Translate): string {
  */
 export function eventWriteFailureReason(err: unknown, t: Translate): string {
   return say(coreRule('write_failure_reason', failureOf(err)), t);
-}
-
-/**
- * Why a save stands only in part, in words, where another cause than a busy
- * provider left it so (Toni, 2026-12-16); `null` for a busy provider, whose
- * sentences say so themselves, and for anything else.
- */
-export function partlySavedCauseReason(err: unknown, t: Translate): string | null {
-  const reason = coreRule('partly_saved_reason', failureOf(err));
-  return reason && say(reason, t);
-}
-
-/**
- * What a family's status writes failed with say behind the sentence of a
- * task whose own save stood in part with its status (review rounds 17-21 of
- * #128): that not every task above or below took the new status, with the
- * first reason — the root's sentence says already that part landed. A write
- * that stood in part with its status took it and is left out; empty when
- * every one took it.
- */
-export function familyNotAllSentence(failures: readonly unknown[], t: Translate): string {
-  const missed = failures.filter((err) => !writeStatusLanded(err));
-  if (missed.length === 0) return '';
-  return t('dialogs.task.subtasks.familyNotAll', {
-    reason: eventWriteFailureReason(missed[0], t),
-  });
 }

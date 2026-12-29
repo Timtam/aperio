@@ -24,6 +24,7 @@ use host_core::reads::ReadHost;
 use host_core::registry::{AdapterRegistry, LOCAL_ID};
 use host_core::startup::Opened;
 use host_core::sync_target::SyncHost;
+use host_core::task_actions::TaskActions;
 use host_core::task_write::TaskWriteHost;
 use host_core::user_prefs::UserPrefsRepo;
 use host_core::waiting_words::WaitingFacts;
@@ -350,6 +351,14 @@ impl Host {
     /// What is known of the changes that wait, to say it.
     pub(crate) fn waiting(&self) -> WaitingFacts {
         WaitingFacts::read(&self.operations, &self.db.shared())
+    }
+
+    /// What you do with tasks.
+    pub(crate) fn task_actions(&self) -> TaskActions<'_> {
+        TaskActions {
+            reads: self.reads(),
+            writes: self.task_writes(),
+        }
     }
 
     pub(crate) fn meetings(&self) -> EventMeetings<'_> {

@@ -40,8 +40,9 @@ In the event dialog you can also set:
 > menu on calendars and lists.
 
 > **Recoloring a single event:** Besides the dialog, you can recolor an event
-> directly from its **right-click menu** (the **Color** submenu) — handy for a
-> quick tweak without opening the full form. On a recurring appointment the
+> directly from its **right-click menu** (the **Color** submenu), on the phone
+> with **Color** among its actions — handy for a quick tweak without opening
+> the full form. On a recurring appointment the
 > color goes to the whole series; a single changed occurrence gets it as
 > well, so the appointment you clicked shows it too. Where the calendar's provider can
 > store a per-event color (local calendars and color-capable CalDAV servers),
@@ -89,8 +90,9 @@ In the event dialog you can also set:
 > notified or it is removed without notifying them. So you can cancel a single
 > occurrence (attendees get a cancellation for exactly that date), end the
 > series from a chosen date onward, or cancel all of it, and you decide in each
-> case whether an email goes out. In the desktop's context menu the two entries
-> for a single meeting already answer that. On iCloud and Microsoft 365
+> case whether an email goes out. The context menu, and on the phone the
+> actions, have two entries for it: **Cancel & notify attendees** and **Remove without notifying**.
+> Choose one of them, and that question is already answered. On iCloud and Microsoft 365
 > deleting always sends the cancellation, so there is nothing to choose: the
 > question says who informs the attendees. If the event has an online meeting
 > that can go too, Aperio asks about that last.
@@ -148,8 +150,8 @@ In the event dialog you can also set:
 > the calendar cannot be edited. **Copy to …** in the context menu makes a
 > copy in one of your calendars; **Move or copy** offers copying only here.
 >
-> The same holds on the phone: the row offers viewing, grouping and
-> **Copy to …**, but no deleting or moving. Aperio does not remind you of appointments in
+> The same holds on the phone: the row offers viewing, **Copy to …**, grouping
+> and **Color**, but no deleting or moving. Aperio does not remind you of appointments in
 > a read-only calendar of the phone itself (holidays, birthdays, a calendar
 > subscribed in the system), so it offers no reminders there; set them in the
 > phone's Calendar app. The color can be changed.

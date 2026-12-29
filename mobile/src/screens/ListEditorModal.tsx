@@ -418,7 +418,7 @@ export default function ListEditorModal({
                 await deleteTaskList(listId);
                 await refreshTaskLists();
                 invalidateData();
-                announce(t('mobile.deleted', { title: list.name }));
+                announce(t('actions.deleted', { title: list.name }));
                 navigation.goBack();
               } catch (err) {
                 const message = writeErrorMessage(err, t);

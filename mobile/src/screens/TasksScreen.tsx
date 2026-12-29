@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
   ActivityIndicator,
-  Alert,
   FlatList,
   findNodeHandle,
   Pressable,
@@ -15,7 +14,7 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { Entry, Task } from '@aperio/shared';
+import type { Entry, Task, TaskTold } from '@aperio/shared';
 import {
   idsNow,
   labelsLookup,
@@ -36,10 +35,6 @@ import {
   statusMarker,
   subtaskProgressSuffix,
   type TaskGroupBy,
-  todayIsoKey,
-  writeErrorMessage,
-  taskDeleted,
-  withWaiting,
 } from '@aperio/shared';
 
 import {
@@ -47,22 +42,22 @@ import {
   selectableCheckState,
   selectableRole,
 } from '../a11y/roles';
-import { ActionsMenu, type MenuAction } from '../components/ActionsMenu';
-import { deleteTask, duplicateTask } from '../api/client';
-import { confirmDeleteTask } from '../state/taskDeleteScope';
+import { ActionsMenu, type ActionsMenuContent } from '../components/ActionsMenu';
 import { usePullRefresh } from '../state/usePullRefresh';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
 import { useCacheReload } from '../state/cacheObserver';
 import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
 import { useCurrentUserByList } from '../state/currentUser';
 import { useTaskStore } from '../state/taskStoreContext';
-import { surfaceTaskNow } from '../state/moveActions';
 import {
   FAILED_FOCUS_WATCH_MS,
   focusAfterFailedAction,
   type FailedAction,
 } from '../state/reviewFocus';
 import { checkOff } from '../state/taskToggle';
+import { taskRowActions } from '../state/taskRowActions';
+import type { RowActions } from '../state/useEventActions';
+import { useTaskActions } from '../state/useTaskActions';
 import { useSectionColors, useSectionsOfTasks } from '../state/useSections';
 import { useTasks } from '../state/useTasks';
 import { MagicTapView } from '../components/MagicTapView';
@@ -91,6 +86,7 @@ export default function TasksScreen({
   navigation,
 }: RootStackScreenProps<'Tasks'>) {
   const { t, i18n } = useTranslation();
+  const { begin, change, duplicate: duplicateTask, press, remove } = useTaskActions();
   const styles = useThemedStyles(makeStyles);
   const { tasks, loading, taskListById, fetchedVersion } = useTasks();
   const {
@@ -236,11 +232,7 @@ export default function TasksScreen({
 
   // Long-press action menu — the sighted twin of the rows' SR custom actions
   // (one shared action list feeds both).
-  const [menu, setMenu] = useState<{
-    title: string;
-    actions: MenuAction[];
-    onAction: (name: string) => void;
-  } | null>(null);
+  const [menu, setMenu] = useState<ActionsMenuContent | null>(null);
 
   const sectionsByList = useSectionsOfTasks(tasks);
   const currentUserByList = useCurrentUserByList(tasks);
@@ -374,26 +366,6 @@ export default function TasksScreen({
     [navigation],
   );
 
-  // Bring a deferred task back into the active backlog now (clears its future
-  // resurface date) — the desktop's "Ins Backlog holen" chip action.
-  const surfaceNow = useCallback(
-    async (task: Task) => {
-      failedFocus.current = null;
-      try {
-        const saved = await surfaceTaskNow(task);
-        invalidateData();
-        const said = t('chipMenu.broughtToBacklog', { title: task.title });
-        announce(await withWaiting(said, [saved], t));
-      } catch (err) {
-        // A save whose answer was lost may have landed: the list reads again,
-        // as the desktop's menu does (277).
-        invalidateData();
-        announce(t('mobile.error', { message: writeErrorMessage(err, t) }));
-      }
-    },
-    [announce, invalidateData, t],
-  );
-
   const newTask = useCallback(() => {
     // No list at all → send the user to create one first. Otherwise open the
     // quick-add (it resolves its own default list — last-used, else first
@@ -420,15 +392,18 @@ export default function TasksScreen({
     [navigation],
   );
 
-  const toggleDone = useCallback(
-    async (task: Task) => {
-      // What the press means — the check-off mode, the family, the day — is the
-      // core's; `null` where one on this task is under way.
+  // Once a change to a task out of its row is through: read again, keep the focus where it
+  // makes sense, and say what became of it.
+  const settle = useCallback(
+    async (task: Task, acting: Promise<TaskTold | null>) => {
       failedFocus.current = null;
-      const pressed = await checkOff(task, t);
-      if (pressed == null) return;
-      const next = focusTargetAfterRemoving(entries, lastingKey(task)) ?? DONE_GROUP_ID;
-      if (pressed.failed) {
+      const told = await acting;
+      if (told === null) return;
+      const status = told.task?.status;
+      const next =
+        focusTargetAfterRemoving(entries, lastingKey(task)) ??
+        (status === 'cancelled' ? CANCELLED_GROUP_ID : DONE_GROUP_ID);
+      if (told.stands !== 'whole') {
         // A check-off that landed in part — the task, not its parent — is
         // real: the rows read again, as on the desktop (decision 277). Focus
         // stays on the row while it shows — never set on it again, which on
@@ -443,101 +418,60 @@ export default function TasksScreen({
         };
       } else {
         // Keep SR focus sensible after the refetch remounts the list: a task
-        // that became completed slips into the (collapsed) Done group, so land
-        // focus on a surviving sibling — or the Done header when it was the
-        // only visible task; otherwise the row stays visible, so keep focus on
-        // it. Set just before the refetch so the pending-focus effect picks it.
-        pendingFocusId.current = pressed.status === 'completed' ? next : lastingKey(task);
+        // that became completed or cancelled slips into the (collapsed) group of
+        // those, so land focus on a surviving sibling — or that group's header when
+        // it was the only visible task; otherwise the row stays visible, so keep
+        // focus on it. Set just before the refetch so the pending-focus effect picks
+        // it.
+        const leaves =
+          status !== task.status && (status === 'completed' || status === 'cancelled');
+        pendingFocusId.current = leaves ? next : lastingKey(task);
       }
       invalidateData();
-      announce(await pressed.sentence());
+      announce(told.said);
     },
-    [announce, entries, invalidateData, t],
+    [announce, entries, invalidateData],
+  );
+  // `null` where a press on this task is under way.
+  const toggleDone = useCallback(
+    (task: Task) => settle(task, checkOff(task, { press })),
+    [press, settle],
   );
 
   const removeTask = useCallback(
-    (task: Task) => {
-      const performDelete = async () => {
-        // Land focus on a surviving sibling (excluding the deleted task's own
-        // subtree, which cascades away with it), or the empty-state message.
-        const siblingId = focusTargetAfterRemoving(entries, lastingKey(task));
-        failedFocus.current = null;
-        if (siblingId) {
-          pendingFocusId.current = siblingId;
-        } else {
-          pendingEmptyFocus.current = true;
-        }
-        try {
-          const deleted = await deleteTask({ task, today: todayIsoKey() });
-          if (deleted.waits != null) {
-            // Its row stays until the deletion goes: so does focus.
-            pendingEmptyFocus.current = false;
-            pendingFocusId.current = lastingKey(task);
-          }
-          invalidateData();
-          announce(await taskDeleted(deleted, t('mobile.deleted', { title: task.title }), t));
-        } catch (err) {
-          // What landed shows (decision 277). A task whose delete failed keeps
-          // focus while its row shows, and hands it on if a read in the next
-          // moments takes the row away after all.
-          pendingFocusId.current = null;
-          pendingEmptyFocus.current = false;
-          failedFocusBy.current = 'data';
-          failedFocus.current = {
-            acted: [lastingKey(task)],
-            fallback: siblingId ?? EMPTY_FOCUS,
-            version: versionShown.current + 1,
-            until: Date.now() + FAILED_FOCUS_WATCH_MS,
-          };
-          invalidateData();
-          announce(t('mobile.error', { message: writeErrorMessage(err, t) }));
-        }
-      };
-      // Confirm the irreversible delete — matches the desktop ConfirmDialog.
-      // Alert is screen-reader-accessible and moves focus to itself.
-      const plainConfirm = () =>
-        Alert.alert(
-          t('dialogs.confirm.deleteTaskTitle'),
-          t('dialogs.confirm.deleteTaskMessage', { title: task.title }),
-          [
-            { text: t('dialogs.confirm.cancel'), style: 'cancel' },
-            {
-              text: t('mobile.delete'),
-              style: 'destructive',
-              onPress: () => void performDelete(),
-            },
-          ],
-        );
-      // A recurring DEVICE reminder gets the "only this / this and all following"
-      // scope choice (iOS-Reminders parity); everything else takes the plain
-      // confirm above.
-      confirmDeleteTask(
-        task,
-        taskLists,
-        t,
-        (message, outcome) => {
-          // Restore SR focus like the plain delete does: a removed task lands on
-          // a surviving sibling / the empty state; a skipped one still exists
-          // (moved to the next date) so re-focus it directly.
-          failedFocus.current = null;
-          if (outcome === 'skipped') {
-            pendingFocusId.current = lastingKey(task);
-          } else {
-            const siblingId = focusTargetAfterRemoving(entries, lastingKey(task));
-            if (siblingId) {
-              pendingFocusId.current = siblingId;
-            } else {
-              pendingEmptyFocus.current = true;
-            }
-          }
-          invalidateData();
-          announce(message);
-        },
-        (message) => announce(t('mobile.error', { message })),
-        plainConfirm,
-      );
+    async (task: Task) => {
+      const asker = begin();
+      if (asker === null) return;
+      failedFocus.current = null;
+      const told = await remove(task, asker);
+      if (told === null) return;
+      // A surviving sibling, not one of the task's own subtree, which goes with
+      // it; `null` where none is left.
+      const siblingId = focusTargetAfterRemoving(entries, lastingKey(task));
+      if (told.stands === 'nothing') {
+        // A task whose delete failed keeps focus while its row shows, and hands
+        // it on if a read in the next moments takes the row away after all.
+        failedFocusBy.current = 'data';
+        failedFocus.current = {
+          acted: [lastingKey(task)],
+          fallback: siblingId ?? EMPTY_FOCUS,
+          version: versionShown.current + 1,
+          until: Date.now() + FAILED_FOCUS_WATCH_MS,
+        };
+      } else if (told.task !== null) {
+        // Its row stays, until the deletion goes or for its next turn: so does
+        // focus.
+        pendingFocusId.current = lastingKey(task);
+      } else if (siblingId) {
+        pendingFocusId.current = siblingId;
+      } else {
+        pendingEmptyFocus.current = true;
+      }
+      // What landed shows, after a failure too (decision 277).
+      invalidateData();
+      announce(told.said);
     },
-    [announce, entries, invalidateData, t, taskLists],
+    [announce, begin, entries, invalidateData, remove],
   );
 
   // Duplicate a task (flat copy in the same list); land SR focus on the copy
@@ -545,22 +479,17 @@ export default function TasksScreen({
   const duplicate = useCallback(
     async (task: Task) => {
       failedFocus.current = null;
-      try {
-        const created = await duplicateTask(task);
-        pendingFocusId.current = lastingKey(created);
-        invalidateData();
-        const said = t('actions.duplicated', { title: task.title });
-        announce(await withWaiting(said, [created], t));
-      } catch (err) {
-        // A copy that stands in part — without its assignees, say — shows,
-        // as on the desktop (decision 277); focus stays on the original,
-        // which does not move: it is not set again, which on iOS would speak
-        // the row over the failure.
-        invalidateData();
-        announce(t('mobile.error', { message: writeErrorMessage(err, t) }));
+      const told = await duplicateTask(task);
+      if (told === null) return;
+      // Where it failed, focus stays on the original, which does not move: it is
+      // not set again, which on iOS would speak the row over the failure.
+      if (told.stands === 'whole' && told.task !== null) {
+        pendingFocusId.current = lastingKey(told.task);
       }
+      invalidateData();
+      announce(told.said);
     },
-    [announce, invalidateData, t],
+    [announce, duplicateTask, invalidateData],
   );
 
   // Toggle a group header (sentinel/synthetic id) or a subtask parent (task id).
@@ -595,52 +524,42 @@ export default function TasksScreen({
     [announce, collapsed, t],
   );
 
-  // ONE dispatcher feeds the SR custom actions AND the sighted long-press menu.
-  const runAction = useCallback(
-    (entry: Entry, name: string) => {
-      const task = entry.task;
-      switch (name) {
-        case 'toggle':
-          void toggleDone(task);
-          break;
-        case 'edit':
-          openEditor(task);
-          break;
-        case 'delete':
-          void removeTask(task);
-          break;
-        case 'duplicate':
-          void duplicate(task);
-          break;
-        case 'plan':
-          openPlan(task);
-          break;
-        case 'moveCopy':
-          openMoveCopy(task);
-          break;
-        case 'surface':
-          void surfaceNow(task);
-          break;
-        case 'addSubtask':
-          addSubtask(task);
-          break;
-        case 'toggleCollapse':
-          toggleCollapsed(task.id, task.title);
-          break;
-      }
-    },
-    [
-      addSubtask,
-      duplicate,
-      openEditor,
-      openPlan,
-      openMoveCopy,
-      surfaceNow,
-      removeTask,
-      toggleCollapsed,
-      toggleDone,
-    ],
-  );
+  const actionsOf = (entry: Entry): RowActions => {
+    const { task } = entry;
+    const list = taskListById.get(task.list_id);
+    const isOnlyToRead = list?.read_only === true;
+    const row = taskRowActions(task, {
+      t,
+      isOnlyToRead,
+      priorityScale,
+      openMenu: setMenu,
+      does: {
+        toggle: () => void toggleDone(task),
+        edit: () => openEditor(task),
+        plan: () => openPlan(task),
+        duplicate: () => void duplicate(task),
+        moveCopy: () => openMoveCopy(task),
+        remove: () => void removeTask(task),
+        setStatus: (status) => void settle(task, press(task, status)),
+        change: (to) => void settle(task, change(task, to)),
+      },
+    });
+    const actions = [...row.actions];
+    if (!isOnlyToRead && (list?.task_capabilities?.subtasks ?? true)) {
+      actions.push({ name: 'addSubtask', label: t('mobile.addSubtask') });
+    }
+    if (entry.hasChildren) {
+      const { title } = task;
+      const words = collapsed.has(task.id) ? 'views.tasks.expand' : 'views.tasks.collapse';
+      actions.push({ name: 'toggleCollapse', label: t(words, { title }) });
+    }
+    const run = (name: string) => {
+      if (name === 'addSubtask') addSubtask(task);
+      else if (name === 'toggleCollapse') toggleCollapsed(task.id, task.title);
+      else row.run(name);
+    };
+    return { actions, run };
+  };
 
   const taskLabel = (task: Task, colourName: string | null): string => {
     // The shared label interpolates the priority suffix; effort is appended
@@ -725,34 +644,7 @@ export default function TasksScreen({
     // for sighted users; SR users get the OWN label's name in taskLabel().
     const resolved = resolveTaskColor(task, taskListById, labelsById, sectionColorById);
     const taskHex = resolved.hex ?? undefined;
-    const actions = [
-      { name: 'toggle', label: done ? t('mobile.reopen') : t('mobile.complete') },
-      { name: 'edit', label: t('mobile.rename') },
-      { name: 'delete', label: t('mobile.delete') },
-      { name: 'duplicate', label: t('mobile.duplicate') },
-      { name: 'plan', label: t('mobile.plan') },
-      { name: 'moveCopy', label: t('mobile.moveCopy') },
-    ];
-    // "Bring to backlog" — only for a deferred task (a future resurface date);
-    // clearing it pulls the task back into the active backlog now.
-    if (task.resurface_date != null) {
-      actions.push({ name: 'surface', label: t('chipMenu.bringToBacklog') });
-    }
-    // Offer "Add subtask" wherever the list's adapter supports subtasks —
-    // the same capability gate the desktop TaskDialog uses (absent
-    // capabilities default to the cal-core-native subtasks: true; EWS
-    // declares false). Vikunja links them via task relations now.
-    if (taskListById.get(task.list_id)?.task_capabilities?.subtasks ?? true) {
-      actions.push({ name: 'addSubtask', label: t('mobile.addSubtask') });
-    }
-    if (entry.hasChildren) {
-      actions.push({
-        name: 'toggleCollapse',
-        label: collapsed.has(task.id)
-          ? t('views.tasks.expand', { title: task.title })
-          : t('views.tasks.collapse', { title: task.title }),
-      });
-    }
+    const { actions, run } = actionsOf(entry);
     return (
       <Pressable
         key={lastingKey(task)}
@@ -770,19 +662,11 @@ export default function TasksScreen({
             )
           : {})}
         accessibilityActions={actions}
-        onAccessibilityAction={(event) => runAction(entry, event.nativeEvent.actionName)}
+        onAccessibilityAction={(event) => run(event.nativeEvent.actionName)}
         onPress={() => openEditor(task)}
         // Long-press = the sighted twin of the SR custom actions ("wie Rotor"):
         // the same action list opens as a menu.
-        onLongPress={() =>
-          setMenu({
-            title: task.title,
-            actions: actions.map((a) =>
-              a.name === 'delete' ? { ...a, destructive: true } : a,
-            ),
-            onAction: (name) => runAction(entry, name),
-          })
-        }
+        onLongPress={() => setMenu({ title: task.title, actions, onAction: run })}
         style={({ pressed }) => [
           styles.task,
           effortStyle,

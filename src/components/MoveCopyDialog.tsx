@@ -11,26 +11,21 @@ import { useTranslation } from 'react-i18next';
 
 import {
   canAssignSection,
-  canSetTaskTime,
   eventMoveQuestion,
   eventWriteErrorMessage,
   eventWriteLeftover,
-  familyCopiedSentence,
-  familyMovedSentence,
-  familyTimeLossQuestion,
   intoCalendarFailureText,
   intoCalendarRefusalText,
   invitationMoveQuestion,
   isSeriesOccurrence,
   type MoveCopyScope,
-  movedSentence,
+  originalKeptSentence,
   type PreparedAnew,
   sectionAtFirst,
   sectionsUnread,
   selectableEventCalendars,
   selectableTaskLists,
   SeriesNotLoadedError,
-  tasksThere,
   withWaiting,
   writeErrorMessage,
 } from '@aperio/shared';
@@ -38,11 +33,9 @@ import {
 import { useAnnouncer } from '../a11y/announcerContext';
 import {
   createSection as apiCreateSection,
-  copyTask,
-  moveFamily,
   taskFamily,
 } from '../api/client';
-import type { CalendarEvent, Task } from '../api/types';
+import type { CalendarEvent } from '../api/types';
 import {
   moveOrCopyEvent,
   prepareWrite,
@@ -53,7 +46,9 @@ import { ConfirmDialog } from './ConfirmDialog';
 import type { MoveCopyTarget } from '../state/DialogState';
 import { useDialogState } from '../state/dialogStateContext';
 import { useListedSections } from '../state/useSections';
+import { useQuestions } from '../state/useQuestions';
 import { useSettings } from '../state/useSettings';
+import { useTaskActions } from '../state/useTaskActions';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import { Modal } from './Modal';
@@ -102,6 +97,8 @@ export function MoveCopyDialog({
   // series that may stand (210), an item without one of its follow-up steps
   // (273), an original that is still there (277).
   const { notice, showNotice } = useCloseOnlyNotice();
+  const { move, copy } = useTaskActions();
+  const { begin, questionDialog } = useQuestions();
   const {
     calendars,
     taskLists,
@@ -116,11 +113,11 @@ export function MoveCopyDialog({
   // Callers (esp. the chip context menu's "Kopieren nach …" entry)
   // can pre-select either mode. Default stays `move` to match the
   // long-standing Shift+M behaviour.
-  // From a calendar Aperio cannot write to, only a copy: a move would have to
+  // From where Aperio cannot write to, only a copy: a move would have to
   // delete the original there.
+  const sources = target.kind === 'event' ? calendars : taskLists;
   const sourceReadOnly =
-    target.kind === 'event' &&
-    calendars.find((c) => c.id === target.event.calendar_id)?.read_only === true;
+    sources.find((source) => source.id === initialContainerId)?.read_only === true;
   const [mode, setMode] = useState<Mode>(
     sourceReadOnly ? 'copy' : (target.defaultMode ?? 'move'),
   );
@@ -183,7 +180,7 @@ export function MoveCopyDialog({
     }
     return selectableTaskLists(taskLists, {
       selectedIds: selectedTaskListIds,
-      currentId: initialContainerId,
+      currentId: sourceReadOnly ? undefined : initialContainerId,
       includeHidden: showHiddenTaskListTargets,
     }).map((l) => ({ id: l.id, name: l.name }));
   }, [
@@ -197,11 +194,13 @@ export function MoveCopyDialog({
     showHiddenCalendarTargets,
     showHiddenTaskListTargets,
   ]);
-  // Nowhere to put it: only a copy from a calendar Aperio cannot write to has
+  // Nowhere to put it: only a copy from where Aperio cannot write to has
   // no target at all (any other keeps its own container in the list).
   const noTarget = containers.length === 0;
-  // From a calendar Aperio cannot write to, a copy into a calendar that takes
-  // it: the first such stands chosen until the user picks another.
+  const noTargetWords =
+    target.kind === 'event' ? 'dialogs.moveCopy.noTarget' : 'dialogs.moveCopy.noTargetList';
+  // From where Aperio cannot write to, a copy into where it can: the first
+  // such stands chosen until the user picks another.
   const targetContainerId =
     sourceReadOnly && !containers.some((c) => c.id === pickedContainerId)
       ? (containers[0]?.id ?? '')
@@ -286,25 +285,12 @@ export function MoveCopyDialog({
     /** The move as asked: this press's own, never a later render's. */
     run: () => Promise<void>;
   } | null>(null);
-  // A task with a time moved or copied into a list that keeps whole days
-  // loses it: asked first, as the editor does (review round 3, Toni:
-  // "gleich mit ins Paket"). The answer writes it, and its subtasks,
-  // without times.
-  const [timeAsk, setTimeAsk] = useState<{
-    title: string;
-    message: string;
-    confirm: string;
-    /** The move as asked: this press's target and subtasks, never a later
-     *  render's (review round 4). */
-    run: () => Promise<void>;
-  } | null>(null);
   // What is written being read for the question: a second press waits for it.
   const preparing = useRef(false);
   const onSubmit = useCallback(
     async (
       e: FormEvent,
       asked: PreparedAnew<CalendarEvent> | null = null,
-      withoutTimes = false,
     ) => {
       e.preventDefault();
       // One write at a time: a second Enter while a copy is on its way would
@@ -314,7 +300,7 @@ export function MoveCopyDialog({
 
       if (!targetContainerId) {
         setError(
-          t(noTarget ? 'dialogs.moveCopy.noTarget' : 'dialogs.moveCopy.targetRequired'),
+          t(noTarget ? noTargetWords : 'dialogs.moveCopy.targetRequired'),
         );
         return;
       }
@@ -381,60 +367,47 @@ export function MoveCopyDialog({
         }
       }
 
+      if (target.kind === 'task') {
+        const asker = begin();
+        if (asker === null) return;
+        setSubmitting(true);
+        const family = {
+          task: target.task,
+          target: {
+            list_id: targetContainerId,
+            section_id: sectionsEnabled ? targetSectionId || null : null,
+          },
+        };
+        const told = await (mode === 'move' ? move(family, asker) : copy(family, asker));
+        setSubmitting(false);
+        // Not without its times: the dialog stays, for another list.
+        if (told === null) return;
+        if (told.stands === 'whole') {
+          announce(told.said);
+          onClose();
+          return;
+        }
+        invalidateData();
+        if (told.stands === 'partly') showNotice(told.said);
+        else setError(told.said);
+        return;
+      }
+      if (prepared === null) return;
+
       setSubmitting(true);
       try {
-        if (!withoutTimes && target.kind === 'task') {
-          const { task } = target;
-          const ask = await familyTimeLossQuestion(
-            {
-              storable: canSetTaskTime(targetList),
-              listName: targetList?.name ?? '',
-              task,
-              action: mode,
-            },
-            () => taskFamily(task),
-            t,
-          );
-          if (ask) {
-            setTimeAsk({ ...ask, run: () => onSubmit(e, null, true) });
-            return;
-          }
-        }
-        const nameOf = (id: string) =>
-          (target.kind === 'event' ? calendars : taskLists).find((c) => c.id === id)?.name;
-        // Some of them may wait in the place they went to.
-        let moved: (Task | CalendarEvent)[] = [];
-        // What must be read: an original that stayed, a copy that stands without
-        // a part, a stop at a subtask.
-        let more: string | null = null;
-        if (target.kind === 'event' && prepared) {
-          const row = await moveOrCopyEvent(target.event, targetContainerId, mode, scope, {
-            wait,
-            target: into,
-            source: from,
-            prepared,
-          });
-          moved = [row];
-          more = movedSentence(moved, nameOf, t);
-        } else if (target.kind === 'task') {
-          const family = {
-            task: target.task,
-            target: {
-              list_id: targetContainerId,
-              section_id: sectionsEnabled ? targetSectionId || null : null,
-              without_times: withoutTimes,
-            },
-          };
-          const moves = mode === 'move';
-          const there = moves ? await moveFamily(family) : await copyTask(family);
-          moved = tasksThere(there);
-          more = moves
-            ? familyMovedSentence(there, nameOf, t)
-            : familyCopiedSentence(there, t);
-        }
+        const nameOf = (id: string) => calendars.find((c) => c.id === id)?.name;
+        const moved = await moveOrCopyEvent(target.event, targetContainerId, mode, scope, {
+          wait,
+          target: into,
+          source: from,
+          prepared,
+        });
+        // An original that stayed must be read.
+        const more = originalKeptSentence(moved, nameOf, t);
         if (more) {
           invalidateData();
-          showNotice(await withWaiting(more, moved, t));
+          showNotice(await withWaiting(more, [moved], t));
           return;
         }
         const said = t(
@@ -443,15 +416,14 @@ export function MoveCopyDialog({
             : 'dialogs.moveCopy.copied',
           { title: itemTitle },
         );
-        announce(await withWaiting(said, moved, t));
+        announce(await withWaiting(said, [moved], t));
         onClose();
       } catch (err) {
         // A failed move or copy may still have written at the target: it
         // shows on the next read.
         invalidateData();
         // In words, a provider's refusal included.
-        const say = target.kind === 'event' ? eventWriteErrorMessage : writeErrorMessage;
-        const failed = say(err, t);
+        const failed = eventWriteErrorMessage(err, t);
         const refused = intoCalendarFailureText(err, 'copy', t);
         if (err instanceof SeriesNotLoadedError) {
           setError(t('dialogs.event.seriesLoadFailed', { title: itemTitle }));
@@ -459,9 +431,8 @@ export function MoveCopyDialog({
           // Refused before anything was written (K2): the dialog stays open.
           setError(refused);
         } else if (eventWriteLeftover(err)) {
-          // Something stands — a new series (210), a task without one of its
-          // steps (273): said on screen, focused, and only closed. Doing it
-          // again would create another.
+          // A new series stands (210): said on screen, focused, and only
+          // closed. Doing it again would create another.
           showNotice(failed);
         } else {
           setError(failed);
@@ -476,6 +447,7 @@ export function MoveCopyDialog({
       scope,
       targetContainerId,
       noTarget,
+      noTargetWords,
       initialContainerId,
       announce,
       onClose,
@@ -484,12 +456,13 @@ export function MoveCopyDialog({
       sectionsEnabled,
       targetSectionId,
       ownSectionId,
-      targetList,
       submitting,
+      begin,
+      move,
+      copy,
       wait,
       readWait,
       calendars,
-      taskLists,
       invalidateData,
       showNotice,
     ],
@@ -530,7 +503,7 @@ export function MoveCopyDialog({
     >
       <form onSubmit={onSubmit} className="form">
         {sourceReadOnly ? (
-          <FocusableNote className="form__hint">{t('dialogs.moveCopy.copyOnly')}</FocusableNote>
+          <FocusableNote className="form__hint">{t(target.kind === 'event' ? 'dialogs.moveCopy.copyOnly' : 'dialogs.moveCopy.copyOnlyList')}</FocusableNote>
         ) : (
         <fieldset className="form__field">
           <legend className="form__label">
@@ -588,7 +561,7 @@ export function MoveCopyDialog({
         )}
 
         {noTarget ? (
-          <FocusableNote className="form__hint">{t('dialogs.moveCopy.noTarget')}</FocusableNote>
+          <FocusableNote className="form__hint">{t(noTargetWords)}</FocusableNote>
         ) : (
           <label className="form__field">
             <span className="form__label">
@@ -769,20 +742,7 @@ export function MoveCopyDialog({
         confirmLabel={moveAsk.confirm}
       />
     )}
-    {timeAsk && (
-      <ConfirmDialog
-        isOpen
-        onClose={() => setTimeAsk(null)}
-        onConfirm={() => {
-          const { run } = timeAsk;
-          setTimeAsk(null);
-          requestAnimationFrame(() => requestAnimationFrame(() => void run()));
-        }}
-        title={timeAsk.title}
-        message={timeAsk.message}
-        confirmLabel={timeAsk.confirm}
-      />
-    )}
+    {questionDialog}
     </>
   );
 }

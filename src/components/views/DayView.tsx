@@ -13,8 +13,6 @@ import {
   EVENT_DND_TYPE,
   readEventDrag,
   readTaskDrag,
-  scheduleTaskAtTime,
-  scheduleTaskOnDay,
   setEventDrag,
   setTaskDrag,
   TASK_DND_TYPE,
@@ -24,6 +22,7 @@ import { useCalendarView } from '../../state/useCalendarView';
 import { useEventDeleteRequest } from '../../state/useEventDeleteRequest';
 import { useTaskListShowCompleted } from '../../state/useTaskListShowCompleted';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
+import { useTaskActions, useTellTask } from '../../state/useTaskActions';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useTasks } from '../../state/useTasks';
@@ -54,7 +53,6 @@ import {
   assigneeSuffix,
   calendarWeekName,
   calendarWeekOf,
-  canSetTaskTime,
   dropMinute,
   effortSizeModifier,
   effortSuffix,
@@ -70,6 +68,7 @@ import {
   type GridSlot,
   priorityMarker,
   type PriorityScale,
+  offersOf,
   prioritySuffix,
   resolveEventColor,
   resolveTaskColor,
@@ -79,8 +78,6 @@ import {
   statusMarker,
   subtaskParentSuffix,
   subtaskProgressSuffix,
-  withWaiting,
-  writeErrorMessage,
   gridSlots,
   rangeOf,
   viewDays,
@@ -212,7 +209,7 @@ export function DayView() {
   const announce = useAnnouncer();
   const { anchor, setAnchor, pageTurn } = useViewState();
   const { weekStartsOn, weekNumbers } = useSettings();
-  const { openEventDialog, openTaskDialog, openMoveCopy, invalidateData } = useDialogState();
+  const { openEventDialog, openTaskDialog, openMoveCopy } = useDialogState();
   const { duplicate, duplicateDialog } = useDuplicateEvent();
 
   const range = useMemo(() => rangeOf(viewDays('day', anchor, weekStartsOn)), [anchor, weekStartsOn]);
@@ -280,12 +277,19 @@ export function DayView() {
   const { shouldShow: shouldShowCompletedForList } =
     useTaskListShowCompleted();
   const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest();
+  const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
+  const { change } = useTaskActions();
+  const tell = useTellTask();
   const {
     openForEvent: openEventMenu,
     openForTask: openTaskMenu,
     openForTaskProjection: openTaskProjectionMenu,
-  } = useChipContextMenu({ requestDelete });
-  const { colorLabels, taskLists } = useCalendarStore();
+  } = useChipContextMenu({
+    requestDelete,
+    requestDuplicate: duplicate,
+    requestTaskDelete,
+  });
+  const { colorLabels } = useCalendarStore();
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
   // A coloured section colours its tasks here too.
   const sectionColorById = useSectionColors(tasks, labelById);
@@ -744,54 +748,14 @@ export function DayView() {
       return;
     }
     const minute = dropMinuteFrom(e);
-    const clock = `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}:00`;
     // Write the CURRENT row, not the dragstart snapshot — a sync refresh can
     // land mid-drag, and re-sending the stale snapshot with a fresh
     // updated_at would silently revert another device's edit.
     const current =
       tasks.find((row) => goesBy(row, dragged.id)) ?? dragged;
-    void (async () => {
-      try {
-        // Google Tasks and Exchange keep whole days. Writing
-        // the minute there succeeds and the value is gone by the next refresh,
-        // so the drop takes the DAY — which those sources can hold — and says
-        // that is what happened rather than announcing a time that will not
-        // survive the trip.
-        const keepsTime = canSetTaskTime(
-          taskLists.find((l) => l.id === current.list_id),
-        );
-        let saved: Task;
-        if (keepsTime) {
-          saved = await scheduleTaskAtTime(current, dayKey, minute);
-        } else {
-          // The time goes with it. `scheduleTaskOnDay` keeps a time-of-day by
-          // design — that is right for the week planner's day drop — but here
-          // the announcement says the time was not kept, and an announcement
-          // is the only feedback a screen-reader user gets. Leaving a stale
-          // time behind would send the chip back to an hour nowhere near where
-          // it was dropped while claiming otherwise. It is also the only way
-          // left to clear a time the editor no longer offers on this list.
-          saved = await scheduleTaskOnDay(current, dayKey, { withoutTime: true });
-        }
-        const said = t(
-          keepsTime ? 'views.taskScheduledAtTime' : 'views.taskScheduledDayOnly',
-          {
-            title: current.title,
-            date: fmt.format(new Date(`${dayKey}T00:00:00`), 'PPP'),
-            time: fmt.format(new Date(`${dayKey}T${clock}`), 'p'),
-          },
-        );
-        invalidateData();
-        announce(await withWaiting(said, [saved], t));
-      } catch (err) {
-        // The person dropped it: said, never only logged (decision 273).
-        invalidateData();
-        announce(writeErrorMessage(err, t));
-      }
-    })();
+    void tell(change(current, { change: 'put_on_time', day: dayKey, minute }));
   };
 
-  const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       const focusedItem = listItems[focusIndex];
@@ -891,7 +855,7 @@ export function DayView() {
               ? { x: rect.left, y: rect.bottom }
               : undefined;
             if (focusedItem.kind === 'event') {
-              void openEventMenu(focusedItem.event, pos);
+              void openEventMenu(focusedItem.event, offersOf(view, focusedItem.event), pos);
             } else {
               void openAnyTaskMenu(focusedItem.task, pos);
             }
@@ -917,6 +881,7 @@ export function DayView() {
       openEventMenu,
       openAnyTaskMenu,
       itemId,
+      view,
     ],
   );
 
@@ -1360,7 +1325,7 @@ export function DayView() {
                   cmev.preventDefault();
                   cmev.stopPropagation();
                   moveFocus(i);
-                  void openEventMenu(ev);
+                  void openEventMenu(ev, offersOf(view, ev));
                 }}
               >
                 {/* GRID mode: time is read off the hour-ruler, so the option is

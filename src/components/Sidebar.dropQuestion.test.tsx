@@ -13,7 +13,7 @@ import { DEFAULT_TASK_CAPABILITIES, markShownInNotice } from '@aperio/shared';
 
 import type { AccountRow, Calendar, CalendarEvent, Task, TaskList } from '../api/types';
 import { stored } from '../testing/settingsHost';
-import { familyMoved, moveAsked } from '../testing/taskFamily';
+import { WITHOUT_TIME, asksFirst, isDone, wentOut } from '../testing/taskActions';
 
 /**
  * Someone else's meeting dropped on another calendar in the sidebar asks
@@ -338,14 +338,11 @@ describe('Sidebar → dropping someone else’s meeting on another calendar', ()
   });
 });
 
-describe('Sidebar → dropping a task with a time on a list that keeps whole days', () => {
+describe('Sidebar → dropping a task on another list', () => {
   async function dropOnExchangeList() {
+    const answer = asksFirst(WITHOUT_TIME, isDone('Verschoben.'));
     invokeMock.mockImplementation((command: string, payload?: unknown) =>
-      command === 'move_family'
-        ? Promise.resolve(familyMoved(payload))
-        : command === 'task_family'
-          ? Promise.resolve([])
-          : new Promise(() => {}),
+      command === 'move_family' ? Promise.resolve(answer(payload)) : new Promise(() => {}),
     );
     const { Sidebar } = await import('./Sidebar');
     render(<Sidebar collapsed={false} />);
@@ -361,28 +358,24 @@ describe('Sidebar → dropping a task with a time on a list that keeps whole day
     await act(async () => {
       fireEvent.drop(row!, { dataTransfer });
     });
-    return screen.findByRole('dialog', { name: 'Ohne Uhrzeit verschieben?' });
+    return screen.findByRole('dialog', { name: 'Ohne Uhrzeit?' });
   }
-  const moves = () => invokeMock.mock.calls.filter(([command]) => command === 'move_family');
+  const moves = () => wentOut(invokeMock.mock.calls, 'move_family');
 
-  it('asks before moving it, and moves nothing on Abbrechen', async () => {
+  it('asks what the core asks first, and moves nothing on Abbrechen', async () => {
     const question = await dropOnExchangeList();
-    expect(question.textContent).toMatch(/„Exchange-Aufgaben“ speichert nur ganze Tage/);
-    expect(moves()).toHaveLength(0);
     fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
-    await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Ohne Uhrzeit verschieben?' })).toBeNull(),
-    );
-    expect(moves()).toHaveLength(0);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ohne Uhrzeit?' })).toBeNull());
+    expect(moves()).toEqual([]);
   });
 
-  it('moves it without its time once the answer is yes', async () => {
+  it('moves it once the answer is yes, and says what became of it', async () => {
     const question = await dropOnExchangeList();
-    fireEvent.click(within(question).getByRole('button', { name: 'Ohne Uhrzeit verschieben' }));
-    await waitFor(() => expect(moves()).toHaveLength(1));
-    const { task, target } = moveAsked(moves()[0][1]);
-    expect(task.id).toBe(TIMED_TASK.id);
-    expect(target).toEqual({ list_id: 'L2', section_id: null, without_times: true });
+    fireEvent.click(within(question).getByRole('button', { name: 'Bestätigen' }));
+    await waitFor(() => expect(announced).toContain('Verschoben.'));
+    const [{ family }] = moves();
+    const target = { list_id: 'L2', section_id: null };
+    expect([family.task.id, family.target]).toEqual([TIMED_TASK.id, target]);
   });
 });
 

@@ -64,7 +64,12 @@ your day or week, and work through them.
 > **Quick status & priority:** Right-click a task — or press the Menu key
 > (`Shift+F10`) — for a context menu with **Status** and **Priority**
 > submenus. Change either in a single click without opening the editor; the
-> current value carries a check-mark.
+> current value carries a check-mark. On the phone **Status** and **Priority**
+> are among the task's actions, and each opens a second menu.
+
+> **Tasks you can only read:** If a task is in a list Aperio cannot edit, its
+> menu offers only **Edit** and **Copy to …**. A subtask moves with its parent
+> task, so its menu has no entry for moving.
 
 > **Two levels instead of three:** Under *Settings → Tasks* you can switch
 > the whole app to a **two-level** priority system: a task is either

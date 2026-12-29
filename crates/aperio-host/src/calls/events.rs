@@ -1,13 +1,16 @@
 //! Calendars, their events, and what belongs to an event: its answer, its
 //! meeting, its group and its private reminders.
 
+use cal_core::outcome::Outcome;
 use cal_core::question::Step;
+use cal_core::row_offers::ListedCalendar;
 use cal_core::{
     device_zone, AttendeeStatus, CalendarWindow, ColorLabelId, DateRange, Event,
     EventLocalReminders, EventsInView, FileImport, Reminder,
 };
 use chrono::{DateTime, Utc};
 use host_core::cache::{series_rows, SeriesRows};
+use host_core::event_actions::{colour_event, EventToColour};
 use host_core::event_groups::EventGroupsRepo;
 use host_core::event_meetings::{
     AdoptMeetingRequest, AttachMeetingRequest, AttachedMeeting, EventMeetingInspection,
@@ -117,6 +120,9 @@ host_calls! { EventCalls, host;
     /// new one goes on from there.
     Send split_series(split: SeriesSplit) -> SeriesSplitOutcome =
         event_save::split_series(&host.event_writes(), split).await;
+    /// Give an event another colour, wherever it is kept, or take it away.
+    Send colour_event(colouring: EventToColour) -> Outcome =
+        Ok::<_, HostError>(colour_event(&host.reads(), &host.event_writes(), colouring).await);
     /// Give an event of a provider a colour on this device, or take it away.
     Write set_event_color(
         event_id: String,
@@ -215,7 +221,19 @@ impl Host {
         if let Err(err) = &declines {
             tracing::warn!(%err, "nothing is offered to be grouped");
         }
-        Ok(view.with_groups(groups, declines.ok().as_deref()))
+        let window = view.with_groups(groups, declines.ok().as_deref());
+        let reads = self.reads();
+        let calendars = reads.calendars(&self.plugin_manager, FALLBACK_LANG).await;
+        let calendars = calendars.unwrap_or_else(|err| {
+            tracing::warn!(%err, "the rows offer what they would in any calendar");
+            Vec::new()
+        });
+        Ok(
+            window.with_offers(calendars.iter().map(|row| ListedCalendar {
+                calendar: &row.inner,
+                is_birthdays: row.birthdays.is_some(),
+            })),
+        )
     }
 
     /// One calendar that cannot be read does not keep the others from being

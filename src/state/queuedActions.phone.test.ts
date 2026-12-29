@@ -2,7 +2,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { coreError, Facts } from '../testing/coreErrors';
-import { written } from '../testing/taskStatus';
 
 /**
  * What becomes of a request made elsewhere — a check-off on the home screen's
@@ -33,7 +32,7 @@ const phone = vi.hoisted(() => ({
   getTasks: vi.fn(),
   listCalendars: vi.fn(),
   listTaskLists: vi.fn(),
-  applyTaskToggle: vi.fn(),
+  checkOff: vi.fn(),
 }));
 vi.mock('react-native', () => ({
   Alert: { alert: (title: string, text: string) => phone.alerts.push(`${title} | ${text}`) },
@@ -73,9 +72,8 @@ vi.mock('../../mobile/src/state/lastUsedTaskList', () => ({
 vi.mock('../../mobile/src/state/whenAlertCanShow', () => ({
   whenAlertCanShow: async () => phone.canShow ?? undefined,
 }));
-vi.mock('../../mobile/src/state/taskToggle', () => ({
-  applyTaskToggle: phone.applyTaskToggle,
-}));
+vi.mock('../../mobile/src/state/taskToggle', () => ({ checkOff: phone.checkOff }));
+vi.mock('../../mobile/src/api/syncTriggers', () => ({ scheduleBackgroundPush: () => {} }));
 
 interface Queue {
   drainQueuedActions(): Promise<boolean>;
@@ -109,7 +107,7 @@ beforeEach(() => {
   phone.getTasks.mockResolvedValue([{ id: 'task-1', list_id: 'list-1', status: 'open' }]);
   phone.createEvent.mockResolvedValue({});
   phone.createTask.mockResolvedValue({});
-  phone.applyTaskToggle.mockResolvedValue({ status: 'completed', others: 0, written: written() });
+  phone.checkOff.mockResolvedValue({ said: '', stands: 'whole', task: null, toCreate: [] });
 });
 afterEach(() => {
   phone.pending = [];
@@ -196,12 +194,10 @@ describe('a spoken request that cannot be carried out', () => {
 describe('a check-off on the widget', () => {
   it('says where it was made, so a refusal stays in the list', async () => {
     phone.pending = [tap];
-    phone.applyTaskToggle.mockRejectedValue(coreError(Facts.plain('forbidden', 'read only')));
+    phone.checkOff.mockResolvedValue({ said: 'Nein.', stands: 'nothing', task: null, toCreate: [] });
     expect(await drain()).toBe(true);
-    expect(phone.applyTaskToggle).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'task-1' }),
-      { by: 'widget' },
-    );
+    const [[task, , by]] = phone.checkOff.mock.calls;
+    expect([task.id, by]).toEqual(['task-1', 'widget']);
     expect(phone.cleared).toEqual(['w']);
     expect(await told()).toEqual([]);
   });
@@ -215,7 +211,7 @@ describe('a check-off on the widget', () => {
     phone.pending = [tap, other];
     phone.getTasks.mockResolvedValueOnce(rows('open')).mockResolvedValue(rows('in_progress'));
     await drain();
-    expect(phone.applyTaskToggle.mock.calls.map(([task]) => [task.id, task.status])).toEqual([
+    expect(phone.checkOff.mock.calls.map(([task]) => [task.id, task.status])).toEqual([
       ['task-1', 'open'],
       ['task-2', 'in_progress'],
     ]);
@@ -230,6 +226,6 @@ describe('a check-off on the widget', () => {
     phone.getTasks.mockResolvedValue([]);
     await drain();
     expect(phone.cleared).toEqual(['w']);
-    expect(phone.applyTaskToggle).not.toHaveBeenCalled();
+    expect(phone.checkOff).not.toHaveBeenCalled();
   });
 });

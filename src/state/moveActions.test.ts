@@ -12,11 +12,9 @@ import {
   SeriesShiftRefusedError,
   moveEventToSlot,
   moveOrCopyEvent as writeMoveOrCopy,
-  moveTaskToBacklog,
   prepareWrite,
   readEventDrag,
   readTaskDrag,
-  scheduleTaskOnDay,
   setEventDrag,
   setTaskDrag,
   TASK_DND_TYPE,
@@ -181,49 +179,6 @@ describe('moveActions drag payloads', () => {
 
   it('returns null for a missing event payload', () => {
     expect(readEventDrag(fakeDataTransfer())).toBeNull();
-  });
-});
-
-describe('moveActions time-axis moves', () => {
-  beforeEach(() => {
-    invokeMock.mockReset();
-    invokeMock.mockImplementation(
-      (_cmd: string, args: { task: Task }) => args.task,
-    );
-  });
-
-  it('scheduleTaskOnDay sets scheduled_date on the day', async () => {
-    await scheduleTaskOnDay({ id: 't', scheduled_date: null } as Task, '2026-06-15');
-    const [cmd, args] = invokeMock.mock.calls[0];
-    expect(cmd).toBe('update_task');
-    expect(args.task.scheduled_date).toBe('2026-06-15');
-  });
-
-  it('moveTaskToBacklog unschedules + reopens a completed task but KEEPS the deadline', async () => {
-    await moveTaskToBacklog({
-      id: 't',
-      scheduled_date: '2026-06-15',
-      scheduled_time: '09:00',
-      deadline_date: '2026-06-20',
-      deadline_time: '17:00',
-      status: 'completed',
-    } as Task);
-    const { task } = invokeMock.mock.calls[0][1];
-    expect(task.scheduled_date).toBeNull();
-    expect(task.scheduled_time).toBeNull();
-    // The deadline is independent data — unscheduling must not drop it.
-    expect(task.deadline_date).toBe('2026-06-20');
-    expect(task.deadline_time).toBe('17:00');
-    expect(task.status).toBe('open');
-  });
-
-  it('moveTaskToBacklog preserves a non-completed status', async () => {
-    await moveTaskToBacklog({
-      id: 't',
-      status: 'in_progress',
-      scheduled_date: '2026-06-15',
-    } as Task);
-    expect(invokeMock.mock.calls[0][1].task.status).toBe('in_progress');
   });
 });
 

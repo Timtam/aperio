@@ -19,11 +19,11 @@ import {
 
 import type {
   PriorityScale,
-  StatusPress,
   Task,
   TaskList,
   TaskPriority,
   TaskStatus,
+  TaskTold,
 } from '@aperio/shared';
 import {
   effortSuffix,
@@ -36,19 +36,14 @@ import {
   lastingKey,
   statusI18nKey,
   statusMarker,
-  eventWriteLeftover,
-  todayIsoKey,
-  writeErrorMessage,
-  subtaskAdded,
-  taskDeleted,
-  withWaiting,
 } from '@aperio/shared';
 
-import { createSubtask, deleteTask, getTasks, updateTask } from '../api/client';
+import { getTasks } from '../api/client';
 import { useListFocusManager } from '../a11y/useListFocusManager';
 import { useCacheReload } from '../state/cacheObserver';
 import { FAILED_FOCUS_WATCH_MS } from '../state/reviewFocus';
-import { checkOff, setTaskStatusTo } from '../state/taskToggle';
+import { checkOff } from '../state/taskToggle';
+import { useTaskActions } from '../state/useTaskActions';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
 import { PendingGlyph } from './PendingGlyph';
@@ -70,15 +65,6 @@ function nextPriority(p: TaskPriority): TaskPriority {
   const i = PRIORITY_CYCLE.indexOf(p);
   return PRIORITY_CYCLE[(i + 1) % PRIORITY_CYCLE.length];
 }
-
-/** dialogs.task.status.* key for a status (camelCased where the value isn't). */
-const STATUS_LABEL_KEY: Record<TaskStatus, string> = {
-  open: 'open',
-  in_progress: 'inProgress',
-  completed: 'completed',
-  cancelled: 'cancelled',
-};
-
 
 export function SubtaskSection({
   parentTask,
@@ -106,6 +92,7 @@ export function SubtaskSection({
   endWatchRef?: RefObject<(() => void) | null>;
 }) {
   const { t } = useTranslation();
+  const { addSubtask, begin, change, press, remove } = useTaskActions();
   const styles = useThemedStyles(makeStyles);
 
   // Full owning-list snapshot — the cascade planners walk it for ancestors, and
@@ -191,117 +178,72 @@ export function SubtaskSection({
     goneWatch.current = null;
     setBusy(true);
     setError(null);
-    try {
-      const added = await createSubtask({ parent: parentTask, title, today: todayIsoKey() });
-      setNewTitle('');
-      onAdd();
-      await reload();
-      onChanged();
-      announce(await subtaskAdded(added, t));
-    } catch (err) {
-      // One that stands in part (a leftover) leaves the field too, so adding
-      // again does not make it twice, and the list reads again (decision 277).
-      // Mirrors the desktop.
-      if (eventWriteLeftover(err)) setNewTitle('');
-      void reload();
-      onChanged();
-      setError(writeErrorMessage(err, t));
-      announce(writeErrorMessage(err, t));
-    } finally {
-      setBusy(false);
-    }
-  }, [newTitle, busy, parentTask, onAdd, reload, onChanged, t]);
+    const { said, stands } = await addSubtask(parentTask, title);
+    // One that stands in part leaves the field too, so adding again does not
+    // make it twice (decision 277).
+    if (stands !== 'nothing') setNewTitle('');
+    // Focus on its row would be read over what is missing.
+    if (stands === 'whole') onAdd();
+    await reload();
+    onChanged();
+    if (stands !== 'whole') setError(said);
+    announce(said);
+    setBusy(false);
+  }, [newTitle, busy, parentTask, addSubtask, onAdd, reload, onChanged]);
 
-  /** After a press on a subtask's status, also one that failed: the list reads
-   *  again, as one that landed in part is real (decision 277). */
-  const pressed = useCallback(
-    async (press: StatusPress) => {
+  /** After a write to a subtask, also one that failed: the list reads again, as
+   *  one that landed in part is real (decision 277). */
+  const tell = useCallback(
+    async (writing: Promise<TaskTold | null>) => {
+      goneWatch.current = null;
+      const told = await writing;
+      if (told === null) return;
       await reload();
       onChanged();
-      announce(await press.sentence());
+      if (told.said !== '') announce(told.said);
     },
     [reload, onChanged],
   );
 
-  const toggle = useCallback(
-    async (sub: Task) => {
-      goneWatch.current = null;
-      const press = await checkOff(sub, t);
-      if (press != null) await pressed(press);
-    },
-    [pressed, t],
-  );
+  const toggle = useCallback((sub: Task) => tell(checkOff(sub, { press })), [press, tell]);
 
   const setStatus = useCallback(
-    async (sub: Task, status: TaskStatus) => {
-      goneWatch.current = null;
-      const said = t('mobile.subtaskStatusSet', {
-        title: sub.title,
-        status: t(`dialogs.task.status.${STATUS_LABEL_KEY[status]}`),
-      });
-      await pressed(await setTaskStatusTo(sub, status, t, said));
-    },
-    [pressed, t],
+    (sub: Task, status: TaskStatus) => tell(press(sub, status)),
+    [press, tell],
   );
 
   // One rotor action, two behaviours. With three levels it walks the scale;
   // with two there is no scale to walk, so it flips the mark — and clearing
   // lands on `medium`, because what the task was before is not recorded.
   const cyclePriority = useCallback(
-    async (sub: Task) => {
-      goneWatch.current = null;
-      const twoLevel = priorityScale === 'two';
-      const next = twoLevel
-        ? isImportantPriority(sub.priority)
-          ? normalPriority()
-          : 'high'
-        : nextPriority(sub.priority);
-      try {
-        const saved = await updateTask(
-          { ...sub, priority: next },
-          { before: sub },
-        );
-        await reload();
-        onChanged();
-        const said = twoLevel
-          ? t(
-              isImportantPriority(next) ? 'chipMenu.importantSet' : 'chipMenu.importantCleared',
-              { title: sub.title },
-            )
-          : t('mobile.priorityCycled', {
-              priority: t(`dialogs.task.priority.${next}`),
-            });
-        announce(await withWaiting(said, [saved], t));
-      } catch (err) {
-        // A save whose answer was lost may have landed: the subtasks read
-        // again, as on the desktop (277).
-        void reload();
-        announce(writeErrorMessage(err, t));
-      }
+    (sub: Task) => {
+      const flipped = isImportantPriority(sub.priority) ? normalPriority() : 'high';
+      const to = priorityScale === 'two' ? flipped : nextPriority(sub.priority);
+      return tell(change(sub, { change: 'priority', to }));
     },
-    [reload, onChanged, t, priorityScale],
+    [change, tell, priorityScale],
   );
 
-  const remove = useCallback(
+  const removeSub = useCallback(
     async (sub: Task, index: number) => {
+      const asker = begin();
+      if (asker === null) return;
       goneWatch.current = null;
-      try {
-        const deleted = await deleteTask({ task: sub, today: todayIsoKey() });
-        // Its row stays until a deletion that waits goes: so does focus.
-        if (deleted.waits == null) onRemove(index);
-        await reload();
-        onChanged();
-        announce(await taskDeleted(deleted, t('dialogs.task.deleted', { title: sub.title }), t));
-      } catch (err) {
-        // What landed shows (decision 277). A read in the next moments that no
-        // longer holds the subtask moves focus on, as a delete that worked does.
+      const told = await remove(sub, asker);
+      if (told === null) return;
+      if (told.stands === 'nothing') {
+        // A read in the next moments that no longer holds the subtask moves
+        // focus on, as a delete that worked does.
         goneWatch.current = { id: sub.id, index, until: Date.now() + FAILED_FOCUS_WATCH_MS };
-        await reload();
-        onChanged();
-        announce(writeErrorMessage(err, t));
+      } else if (told.task === null) {
+        // Its row stays until a deletion that waits goes: so does focus.
+        onRemove(index);
       }
+      await reload();
+      onChanged();
+      announce(told.said);
     },
-    [onRemove, reload, onChanged, t],
+    [begin, remove, onRemove, reload, onChanged],
   );
 
   const onAction = (sub: Task, index: number, event: AccessibilityActionEvent) => {
@@ -319,7 +261,7 @@ export function SubtaskSection({
         void cyclePriority(sub);
         break;
       case 'delete':
-        void remove(sub, index);
+        void removeSub(sub, index);
         break;
     }
   };

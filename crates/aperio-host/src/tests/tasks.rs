@@ -141,6 +141,87 @@ pub(super) fn serve(
     }
 }
 
+/// Task lists that take everything and note what they were sent.
+struct Lists {
+    lists: Vec<TaskList>,
+    sent: Mutex<Vec<(&'static str, Task)>>,
+}
+
+impl Lists {
+    /// Served by the account `kind`; `read_only` where nothing may be written.
+    fn at(host: &Opened, kind: &str, lists: &[&str], read_only: bool) -> Arc<Self> {
+        let list = |id: &&str| json!({ "id": id, "name": id, "read_only": read_only });
+        let named: Vec<Value> = lists.iter().map(list).collect();
+        let adapter = Arc::new(Self {
+            lists: serde_json::from_value(json!(named)).unwrap(),
+            sent: Mutex::default(),
+        });
+        serve(host, kind, kind, lists, Arc::clone(&adapter) as _);
+        host.cache.replace_task_lists(kind, &adapter.lists).unwrap();
+        adapter
+    }
+
+    /// What was sent since the last look: which call, the title and the planned time.
+    fn sent(&self) -> Vec<(&'static str, String, Option<String>)> {
+        let sent = std::mem::take(&mut *self.sent.lock().unwrap());
+        let time = |task: &Task| task.scheduled_time.map(|at| at.format("%H:%M").to_string());
+        sent.into_iter()
+            .map(|(call, task)| (call, task.title.clone(), time(&task)))
+            .collect()
+    }
+}
+
+#[async_trait::async_trait]
+impl TasksFeature for Lists {
+    async fn list_task_lists(&self) -> cal_core::Result<Vec<TaskList>> {
+        Ok(self.lists.clone())
+    }
+    async fn get_tasks(&self, _: &str) -> cal_core::Result<Vec<Task>> {
+        Ok(Vec::new())
+    }
+    async fn create_task(&self, list_id: &str, new: NewTask) -> cal_core::Result<Task> {
+        let mut task = created_there(list_id, new.clone());
+        task.scheduled_date = new.scheduled_date;
+        task.scheduled_time = new.scheduled_time;
+        self.sent.lock().unwrap().push(("create", task.clone()));
+        Ok(task)
+    }
+    async fn update_task(&self, task: Task) -> cal_core::Result<Task> {
+        self.sent.lock().unwrap().push(("update", task.clone()));
+        Ok(task)
+    }
+    async fn delete_task(&self, item: &cal_core::ItemRef) -> cal_core::Result<()> {
+        let gone = serde_json::from_value(a_task(&item.id, "")).unwrap();
+        self.sent.lock().unwrap().push(("delete", gone));
+        Ok(())
+    }
+}
+
+/// The answer to "are you sure".
+const SURE: &[(&str, &str)] = &[("sure", "yes")];
+
+/// What a call that may ask first answers to `answers`; with `go` it is to be done.
+fn answer(
+    host: &Opened,
+    call: &str,
+    what: &str,
+    payload: &Value,
+    answers: &[(&str, &str)],
+    go: bool,
+) -> Value {
+    let answers: std::collections::BTreeMap<_, _> = answers.iter().copied().collect();
+    let said = json!({ "answers": answers, "go": go });
+    host.ask(call, json!({ what: payload, "said": said }))
+        .unwrap()
+}
+
+/// What became of it, once nothing was left to ask.
+fn go(host: &Opened, call: &str, what: &str, payload: Value, answers: &[(&str, &str)]) -> Value {
+    let done = answer(host, call, what, &payload, answers, true);
+    assert_eq!(done["step"], "done", "{call}: {done}");
+    done
+}
+
 fn make_list(host: &Opened, name: &str) -> String {
     let list = json!({ "name": name });
     id_of(&host.ask("create_task_list", list).unwrap())
@@ -270,8 +351,8 @@ fn a_write_that_may_have_landed_has_its_list_read_again() {
         assert!(save(&host, &task, &task).is_err());
     });
     read_again("a deletion", &|| {
-        let deletion = json!({ "deletion": deletion_of(&task) });
-        assert!(host.ask("delete_task", deletion).is_err());
+        let left = go(&host, "delete_task", "deletion", deletion_of(&task), SURE);
+        assert_eq!(left["stands"], "nothing", "{left}");
     });
 }
 
@@ -285,14 +366,15 @@ fn a_list_no_adapter_serves_is_not_found() {
     host.registry.note_task_list_route("L9", "acc-gone");
     host.registry.note_contact_list_route("C9", "acc-gone");
     let rename = |id: &str, kind: &str| json!({ "container_id": id, "kind": kind, "name": "X" });
-    let deletion = json!({ "deletion": deletion_of(&a_task("t-1", "L9")) });
+    let task = a_task("t-1", "L9");
+    let task = json!({ "task": task, "before": task, "by": "you" });
     for (call, arguments, words) in [
         (
             "get_events",
             covering_range("K9"),
             "calendar 'K9' is not routable",
         ),
-        ("delete_task", deletion, "task list 'L9' is not routable"),
+        ("update_task", task, "task list 'L9' is not routable"),
         (
             "get_contacts",
             json!({ "list_id": "C9" }),
@@ -405,4 +487,192 @@ fn a_task_that_starts_to_repeat_gets_a_series() {
         .ask("get_task_by_id", json!({ "id": before["id"] }))
         .unwrap();
     assert!(read["series_id"].is_string(), "{read}");
+}
+
+/// Deleting asks first, and only the answer together with the word to go deletes.
+#[test]
+fn a_task_is_deleted_once_you_said_so() {
+    let (_dir, host) = open_host();
+    let list = make_list(&host, "Inbox");
+    let deletion = deletion_of(&make_task(&host, &list, "Milch"));
+    let step = |answers, go| answer(&host, "delete_task", "deletion", &deletion, answers, go);
+
+    let asked = step(&[], false);
+    assert_eq!(asked["step"], "ask", "{asked}");
+    assert_eq!(asked["id"], "sure");
+    // Without the answer it is asked again, whatever else is said.
+    assert_eq!(step(&[], true)["step"], "ask");
+    assert_eq!(step(SURE, false)["step"], "ready");
+    assert_eq!(tasks_in(&host, &list).as_array().unwrap().len(), 1);
+
+    let done = step(SURE, true);
+    assert_eq!(
+        (&done["step"], &done["stands"], &done["task"]),
+        (&json!("done"), &json!("whole"), &Value::Null)
+    );
+    assert_eq!(done["said"][0]["key"], "actions.deleted");
+    assert_eq!(tasks_in(&host, &list), json!([]));
+}
+
+/// A task of a list that only shows is not deleted, and nothing is asked about it.
+#[test]
+fn a_task_of_a_list_only_to_read_stays() {
+    let (_dir, host) = open_host();
+    let shared = Lists::at(&host, "todoist", &["T1"], true);
+    let deletion = deletion_of(&a_task("t-1", "T1"));
+    for (answers, go) in [(&[][..], false), (SURE, true)] {
+        let refused = answer(&host, "delete_task", "deletion", &deletion, answers, go);
+        assert_eq!(refused["step"], "refused", "{refused}");
+        let why = &refused["why"][0]["key"];
+        assert_eq!(why, "views.readOnlyTaskList.deleteRefused");
+    }
+    assert_eq!(shared.sent(), []);
+}
+
+/// Nor is it changed, or taken away by its editor. A copy of it can be made elsewhere.
+#[test]
+fn a_task_of_a_list_only_to_read_takes_no_change() {
+    let (_dir, host) = open_host();
+    let shared = Lists::at(&host, "todoist", &["T1"], true);
+    let inbox = make_list(&host, "Inbox");
+    let (task, today) = (a_task("t-1", "T1"), "2026-06-01");
+    let target = json!({ "list_id": inbox, "section_id": null });
+    for (call, what, payload) in [
+        (
+            "change_task_status",
+            "change",
+            json!({ "task": task, "status": "completed", "today": today }),
+        ),
+        (
+            "change_task",
+            "change",
+            json!({ "task": task, "today": today, "change": "priority", "to": "high" }),
+        ),
+        (
+            "create_subtask",
+            "subtask",
+            json!({ "parent": task, "title": "Milch", "today": today }),
+        ),
+    ] {
+        let done = host.ask(call, json!({ what: payload })).unwrap();
+        assert_eq!(done["stands"], "nothing", "{call}: {done}");
+        assert_eq!(
+            done["said"][0]["key"],
+            "views.readOnlyTaskList.changeRefused"
+        );
+    }
+    let family = json!({ "task": task, "target": target });
+    let mut elsewhere = task.clone();
+    elsewhere["list_id"] = json!(inbox);
+    let edit = |edited: &Value| json!({ "task": task, "edited": edited, "status_chosen": false, "today": today });
+    for (call, what, payload) in [
+        ("move_family", "family", family.clone()),
+        ("copy_task", "copy", json!({ "task": task })),
+        ("save_task", "edit", edit(&task)),
+        ("save_task", "edit", edit(&elsewhere)),
+    ] {
+        let refused = answer(&host, call, what, &payload, &[], true);
+        assert_eq!(refused["stands"], "nothing", "{call}: {refused}");
+        assert_eq!(
+            refused["said"][0]["key"],
+            "views.readOnlyTaskList.changeRefused"
+        );
+    }
+    assert_eq!(shared.sent(), []);
+    assert_eq!(tasks_in(&host, &inbox), json!([]));
+    let copied = go(&host, "copy_task", "copy", family, &[]);
+    assert_eq!(copied["stands"], "whole", "{copied}");
+    assert_eq!(tasks_in(&host, &inbox).as_array().unwrap().len(), 1);
+}
+
+/// A list that keeps whole days would drop a time and say nothing: you are asked before,
+/// however the task comes there, and it goes without its times only then.
+#[test]
+fn a_time_goes_nowhere_it_would_be_lost_without_a_question() {
+    const WITHOUT: &[(&str, &str)] = &[("times", "without")];
+    let (_dir, host) = open_host();
+    let days = Lists::at(&host, "google", &["G1"], false);
+    let inbox = make_list(&host, "Inbox");
+    let mut timed = new_task("Zahnarzt");
+    timed["scheduled_date"] = json!("2026-06-15");
+    timed["scheduled_time"] = json!("09:00:00");
+    let made = json!({ "list_id": inbox, "task": timed, "asked": { "by": "you" } });
+    let made = host.ask("create_task", made).unwrap();
+    let mut there = made.clone();
+    there["list_id"] = json!("G1");
+    let today = "2026-06-01";
+    let target = json!({ "list_id": "G1", "section_id": null });
+    for (call, what, payload) in [
+        (
+            "create_task_with_subtasks",
+            "new",
+            json!({ "list_id": "G1", "task": timed, "today": today }),
+        ),
+        (
+            "copy_task",
+            "copy",
+            json!({ "task": made, "target": target }),
+        ),
+        (
+            "save_task",
+            "edit",
+            json!({ "task": made, "edited": there, "status_chosen": false, "today": today }),
+        ),
+    ] {
+        let asked = answer(&host, call, what, &payload, &[], false);
+        assert_eq!(
+            (&asked["step"], &asked["id"]),
+            (&json!("ask"), &json!("times"))
+        );
+        assert_eq!(days.sent(), [], "{call}");
+        let done = go(&host, call, what, payload, WITHOUT);
+        assert_eq!(done["stands"], "whole", "{call}: {done}");
+        let sent = days.sent();
+        assert_eq!(sent, [("create", "Zahnarzt".into(), None)], "{call}");
+    }
+    // Without a time there is nothing to ask.
+    let plain = json!({ "list_id": "G1", "task": new_task("Milch"), "today": today });
+    go(&host, "create_task_with_subtasks", "new", plain, &[]);
+    // Dropped on an hour it takes the day, and that is said.
+    let mut task = a_task("t-1", "G1");
+    task["scheduled_date"] = json!("2026-06-14");
+    let change = json!({
+        "task": task, "today": today,
+        "change": "put_on_time", "day": "2026-06-15", "minute": 600
+    });
+    days.sent();
+    let done = host
+        .ask("change_task", json!({ "change": change }))
+        .unwrap();
+    assert_eq!(done["said"][0]["key"], "actions.taskPlannedDayOnly");
+    assert_eq!(days.sent(), [("update", "Einkaufen".into(), None)]);
+}
+
+/// The device repeats its reminders itself: deleting one asks whether it is this turn or
+/// all of them, and this turn alone moves it on to the next.
+#[test]
+fn a_reminder_the_device_repeats_is_asked_about_by_its_turns() {
+    let (_dir, host) = open_host();
+    let kind = host_core::builtin_adapters::device_calendar_kind();
+    let device = Lists::at(&host, kind, &["R1"], false);
+    let mut task = a_task("r-1", "R1");
+    task["scheduled_date"] = json!("2026-06-15");
+    task["recurrence"] = json!({
+        "frequency": "daily", "interval": 1, "day_of_week": null, "day_of_month": null,
+        "end": null
+    });
+    let deletion = deletion_of(&task);
+    let asked = answer(&host, "delete_task", "deletion", &deletion, &[], false);
+    assert_eq!(asked["id"], "turns", "{asked}");
+
+    let this = [("turns", "this")];
+    let done = go(&host, "delete_task", "deletion", deletion.clone(), &this);
+    assert_eq!(done["said"][0]["key"], "dialogs.taskDeleteScope.skipped");
+    assert_eq!(done["task"]["scheduled_date"], "2026-06-16");
+    assert_eq!(device.sent(), [("update", "Einkaufen".into(), None)]);
+
+    let all = [("turns", "all")];
+    let done = go(&host, "delete_task", "deletion", deletion, &all);
+    assert_eq!(done["said"][0]["key"], "dialogs.taskDeleteScope.deleted");
+    assert_eq!(device.sent(), [("delete", "Einkaufen".into(), None)]);
 }

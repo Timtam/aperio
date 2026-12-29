@@ -12,9 +12,7 @@ import {
   eventWriteRefusal,
   exceptionsLossOf,
   failureOfWrites,
-  familyNotAllSentence,
   landedOf,
-  metBusyProvider,
   readFailureSentence,
   LEFT_ALONE,
   writeAll,
@@ -23,7 +21,6 @@ import {
   writeNeverLanded,
   writeFailureSentence,
   writeErrorOf,
-  writeStatusLanded,
   type WriteError,
 } from '@aperio/shared';
 import outcome from '../../crates/cal-core/tests/fixtures/writeOutcome.json';
@@ -608,15 +605,6 @@ describe('the shared rows, through both hosts and the core (stage 2-3d)', () => 
     }
   });
 
-  it('reads when a task save completed its status as the core does (277)', () => {
-    expect(outcome.status_landed.length).toBeGreaterThanOrEqual(10);
-    for (const row of outcome.status_landed) {
-      for (const err of carriers(row.code, row.wire)) {
-        expect(writeStatusLanded(err), row.log).toBe(row.status_landed);
-      }
-    }
-  });
-
   it('reads what a later request of a landed save leaves as the core does (277)', () => {
     expect(outcome.after_landed.length).toBeGreaterThanOrEqual(27);
     for (const row of outcome.after_landed) {
@@ -660,8 +648,6 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
 
   it('says the same with and without the wait the provider named', () => {
     const waiting = coreError(Facts.deletionsNotKept('busy', { waitSecs: 30 }));
-    expect(metBusyProvider(waiting)).toBe(true);
-    expect(metBusyProvider(coreError(Facts.busy({ waitSecs: 600 })))).toBe(true);
     for (const t of [de, en]) {
       expect(eventWriteErrorMessage(waiting, t)).toBe(
         eventWriteErrorMessage(coreError(Facts.deletionsNotKept('busy')), t),
@@ -734,7 +720,6 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
       step: 'status',
       cause: { class: 'auth', detail: 'token refused' },
     });
-    expect(writeStatusLanded(phone)).toBe(false);
     // The status step names no part: Todoist files a failed section move
     // under it while the status is still due (review round 2 of #309).
     expect(writeErrorMessage(phone, t)).toBe(
@@ -1138,14 +1123,6 @@ describe('the writes of one action (decision 277)', () => {
     expect(eventWriteErrorMessage(failure, t)).not.toMatch(/Es wurde nichts geändert/);
   });
 
-  it('knows a save a busy provider left in part', () => {
-    const partly = coreError(Facts.partlySaved('status', Facts.busy()));
-    expect(metBusyProvider(partly)).toBe(true);
-    expect(
-      metBusyProvider(coreError(Facts.partlySaved('status', Facts.plain('not_found', 'gone')))),
-    ).toBe(false);
-  });
-
   it('keeps the first failure first', async () => {
     const refused = coreError(Facts.plain('forbidden', 'no access'));
     const { failure } = await run([refused, busy]);
@@ -1260,23 +1237,5 @@ describe('the reasons a frame about anything embeds (decision 273)', () => {
         expect(sentence, `${frame} ${key}`).toContain(reason);
       }
     }
-  });
-});
-
-describe('familyNotAllSentence', () => {
-  const landedWithStatus = coreError(Facts.partlySaved('assignees', Facts.busy()));
-  const statusMissed = coreError(Facts.partlySaved('status', Facts.busy()));
-  const busy = coreError(Facts.busy());
-
-  it('says the first write that kept its old status, with its reason', () => {
-    expect(familyNotAllSentence([landedWithStatus, busy, statusMissed], t)).toBe(
-      'Nicht jede Aufgabe darüber oder darunter hat den neuen Status übernommen: der Anbieter ist gerade ausgelastet.',
-    );
-    expect(familyNotAllSentence([statusMissed], t)).toMatch(/^Nicht jede Aufgabe/);
-  });
-
-  it('says nothing where every write took the new status (review round 21 of #128)', () => {
-    expect(familyNotAllSentence([], t)).toBe('');
-    expect(familyNotAllSentence([landedWithStatus, landedWithStatus], t)).toBe('');
   });
 });

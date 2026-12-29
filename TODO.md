@@ -258,6 +258,8 @@ Siehe DESIGN §4.2.
         nur zum Lesen dastehen, mit dem Grund dabei.
     - [x] 2-14: die Uhr der Erinnerungen im Host.
     - [x] 2-15: Abschnitte einer Liste (`list_sections`) und der Kontaktabgleich.
+    - [x] 2-16: was die Zeile eines Termins oder einer Aufgabe anbietet, und
+      alles, was du mit einer Aufgabe ohne ihren Editor tust.
   - [ ] Stufe 3: Schreiben.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.
@@ -1143,10 +1145,10 @@ Vorschläge sind nicht aufgenommen.
       Liste als veraltet markiert, liest `bring` sie vorher neu
       (`reread_tasks`); klappt das nicht, geht es wie heute weiter. Aus den
       Prüfrunden von 11-4 und 11-7 (2026-12-28).
-- [ ] **Unteraufgabe einzeln verschieben: Desktop und Handy uneins.** Das
-      Kontextmenü am Desktop verbirgt „Verschieben“ für Unteraufgaben,
-      Umschalt+M und Ziehen in der Aufgaben-Ansicht nicht; das Handy bietet es
-      an jeder Zeile. Am Ziel kommt sie mit der Kennung ihrer alten Mutter
+- [ ] **Unteraufgabe einzeln verschieben: Menü und Tasten uneins.** Die Menüs
+      beider Apps bieten „Verschieben“ für Unteraufgaben nicht an
+      (`cal_core::row_offers`); Umschalt+M und Ziehen in der Aufgaben-Ansicht
+      am Desktop tun es doch. Am Ziel kommt sie mit der Kennung ihrer alten Mutter
       an. Einheitlich entscheiden. Aus dem Bau von `moveStoppedSentence`
       (2026-12-17).
 - [ ] **Zwei Vikunja-Server: Aufgaben mit derselben Nummer.** Vikunja

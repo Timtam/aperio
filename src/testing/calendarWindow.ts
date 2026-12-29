@@ -6,11 +6,18 @@ import {
   calendarView,
   type CalendarView,
   type CalendarWindow,
+  type EventOffers,
   MINUTES_PER_DAY,
   localDateKey,
 } from '@aperio/shared';
 
 import type { CalendarEvent } from '../api/types';
+
+/** What the row of a plain event offers. */
+const OFFERS: EventOffers = {
+  join: null,
+  can: ['edit', 'move', 'copy', 'duplicate', 'group', 'colour', 'delete'],
+};
 
 /** What the host answers for calendars that hold `events`. */
 export function windowOf(events: readonly CalendarEvent[]): CalendarWindow {
@@ -24,6 +31,7 @@ export function windowOf(events: readonly CalendarEvent[]): CalendarWindow {
     events: [...events],
     shown,
     groups: [],
+    offers: events.map(() => OFFERS),
     days: keys.map((day) => ({
       day,
       look_alike: null,

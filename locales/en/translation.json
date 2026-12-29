@@ -58,10 +58,9 @@
     "reopen": "Reopen",
     "rename": "Rename",
     "delete": "Delete",
-    "taskHint": "Double-tap to edit. Swipe up or down for complete, rename, or delete actions.",
-    "eventHint": "Double-tap to edit. Swipe up or down for move, group, or delete actions.",
-    "viewEvent": "View event",
-    "viewEventHint": "Opens the event to view it.",
+    "taskHint": "Double-tap to edit. Swipe up or down for more actions.",
+    "eventHint": "Double-tap to edit. Swipe up or down for more actions.",
+    "viewEventHint": "Double-tap to view. Swipe up or down for more actions.",
     "openHint": "Double-tap to open.",
     "selectFieldHint": "Double-tap to choose.",
     "taskProjectionHint": "Future occurrence of a repeating task. Double-tap to edit the task itself.",
@@ -69,15 +68,10 @@
     "loading": "Loading…",
     "loadingLabel": "Loading tasks",
     "empty": "No tasks yet. Add one above.",
-    "added": "{{title}} added.",
-    "completed": "{{title}} completed.",
-    "reopened": "{{title}} reopened.",
-    "deleted": "{{title}} deleted.",
     "error": "Error: {{message}}",
     "listsButtonLabel": "Task lists",
     "editTaskLabel": "Edit task",
     "taskMissing": "This task no longer exists.",
-    "saved": "{{title}} saved.",
     "newListLabel": "New list",
     "newListPlaceholder": "List name",
     "noLists": "No task lists yet. Add one above.",
@@ -118,11 +112,11 @@
     "duplicate": "Duplicate",
     "addSubtask": "Add subtask",
     "plan": "Plan",
+    "markImportant": "Mark as important",
+    "markNotImportant": "No longer important",
     "moveCopy": "Move / copy",
     "cyclePriority": "Change priority",
-    "priorityCycled": "Priority set to {{priority}}.",
     "toggleImportant": "Important on/off",
-    "subtaskStatusSet": "{{title}} set to {{status}}.",
     "subtaskRowHint": "Double tap to toggle done. More actions available.",
     "noContacts": "No contacts yet.",
     "contactHint": "Double-tap to edit. Swipe up or down to delete.",
@@ -260,6 +254,13 @@
     "removeSeriesMeetingQuestionNamed": "The meeting belongs to the whole series. Aperio takes it out of all events of the series and deletes it at {{service}}; a personal room stays. Remove the meeting for the whole series?"
   },
   "actions": {
+    "added": "{{title}} added.",
+    "saved": "{{title}} saved.",
+    "deleted": "{{title}} deleted.",
+    "completed": "{{title}} completed.",
+    "reopened": "{{title}} reopened.",
+    "begun": "{{title}} in progress.",
+    "cancelled": "{{title}} cancelled.",
     "duplicated": "\"{{title}}\" duplicated.",
     "duplicatedSeries": "The whole series \"{{title}}\" was duplicated.",
     "copyMayStand": "\"{{title}}\" may now be in the calendar twice, as a whole or with single events: its new copy could neither be completed nor fully removed again. Please check the calendar and do not repeat this.",
@@ -311,9 +312,13 @@
       "status": "its done status"
     },
     "quotedTitle": "\"{{title}}\"",
-    "moveDropped": "“{{title}}” was not moved: Aperio had a question first, but the calendar list had already changed.",
+    "moveDropped": "“{{title}}” was not moved: Aperio had a question first, but the view had already changed.",
     "duplicateDropped": "“{{title}}” was not duplicated: Aperio had a question first, but the view had already changed.",
-    "duplicateFailed": "\"{{title}}\" could not be duplicated: {{reason}}."
+    "duplicateFailed": "\"{{title}}\" could not be duplicated: {{reason}}.",
+    "taskPlanned": "\"{{title}}\" scheduled for {{date}}.",
+    "taskPlannedAt": "\"{{title}}\" scheduled for {{date}} at {{time}}.",
+    "taskPlannedDayOnly": "\"{{title}}\" scheduled for {{date}}. This list stores whole days only, so the time was not kept.",
+    "taskToBacklog": "\"{{title}}\" moved to the backlog."
   },
   "toast": {
     "regionLabel": "Notifications",
@@ -327,6 +332,7 @@
   },
   "chipMenu": {
     "edit": "Edit …",
+    "view": "View event",
     "goToCurrentTask": "Go to the current task",
     "duplicate": "Duplicate",
     "delete": "Delete",
@@ -2038,9 +2044,7 @@
       "applyCustom": "Apply",
       "customDateRequired": "Please pick a date first.",
       "backToBacklog": "Move back to backlog",
-      "cancel": "Cancel",
-      "plannedAnnouncement": "Scheduled \"{{title}}\" for {{date}}.",
-      "backloggedAnnouncement": "Moved \"{{title}}\" back to the backlog."
+      "cancel": "Cancel"
     },
     "dayStartReview": {
       "title": "Day-start review",
@@ -2053,8 +2057,6 @@
       "snoozed": "Reminder snoozed for 4 hours.",
       "allHandled": "All review items handled.",
       "delete": "Delete",
-      "confirmDelete": "Delete \"{{title}}\"? This can't be undone.",
-      "announceDeleted": "\"{{title}}\" deleted.",
       "deadlines": {
         "heading_one": "Past deadline (1)",
         "heading_other": "Past deadline ({{count}})",
@@ -2883,9 +2885,6 @@
         "retry": "Try again"
       },
       "delete": "Delete",
-      "created": "Task \"{{title}}\" created.",
-      "updated": "Task \"{{title}}\" updated.",
-      "deleted": "Task \"{{title}}\" deleted.",
       "fields": {
         "title": "Title",
         "list": "List",
@@ -2939,7 +2938,6 @@
         "placeholder": "Add subtask …",
         "newAria": "New subtask title",
         "addButton": "Add",
-        "added": "Subtask \"{{title}}\" added.",
         "listAria": "Subtasks. Arrow keys to navigate, Space to toggle done, Shift+F10 for actions.",
         "rowLabel": "{{title}}, {{state}}{{priority}}",
         "removeAria": "Remove subtask \"{{title}}\"",
@@ -3124,7 +3122,9 @@
       "subtasksIncluded_one": "The subtask will be moved or copied along with the parent.",
       "subtasksIncluded_other": "The {{count}} subtasks will be moved or copied along with the parent.",
       "copyOnly": "From this calendar you can only copy: Aperio cannot edit it.",
+      "copyOnlyList": "You can only copy from this list: Aperio cannot edit it.",
       "noTarget": "There is no calendar Aperio can copy this appointment into.",
+      "noTargetList": "There is no list Aperio can copy this task into.",
       "invitationMoveTitle": "Move the invitation?",
       "invitationMoveQuestion": "Someone else organizes “{{title}}”. Moving it deletes your copy: the organizer gets a decline, and the moved copy has no attendees. Move it anyway?",
       "invitationMoveQuestionSilent": "Someone else organizes “{{title}}”. Moving it deletes your copy without the organizer hearing of it, and the moved copy has no attendees. Move it anyway?",
@@ -3436,7 +3436,6 @@
   "sidebar": {
     "label": "Sidebar",
     "dnd": {
-      "taskMoved": "\"{{title}}\" moved to the list.",
       "eventMoved": "\"{{title}}\" moved to the calendar.",
       "seriesMoved": "The whole series \"{{title}}\" moved to the calendar."
     },
@@ -3536,8 +3535,6 @@
     "eventMovedToDayNowAt": "Moved \"{{title}}\" to {{date}}, now at {{time}} on this device.",
     "eventNowAt": "\"{{title}}\" now starts on {{date}} at {{time}} on this device.",
     "eventMovedToTime": "Moved \"{{title}}\" to {{date}} at {{time}}.",
-    "taskScheduledAtTime": "Task \"{{title}}\" scheduled for {{date}} at {{time}}.",
-    "taskScheduledDayOnly": "{{title}} planned for {{date}}. This list stores whole days only, so the time was not kept.",
     "timeRange": "{{start}} to {{end}}",
     "backlog": {
       "heading": "Backlog ({{count}})",
@@ -3555,8 +3552,6 @@
       "chipLabel": "{{title}}, list {{list}}{{priority}}{{assignee}}",
       "deadlineChipLabel": "{{title}}, list {{list}}, due {{deadline}}{{overdue}}{{priority}}{{assignee}}",
       "overdueSuffix": ", overdue",
-      "movedToBacklog": "\"{{title}}\" moved to the backlog.",
-      "scheduled": "\"{{title}}\" scheduled for {{date}}.",
       "listsButton": "Which lists show in the backlog",
       "listsButtonFiltered": "Which lists show in the backlog. {{count}} hidden.",
       "listsButtonShort": "Lists",
@@ -3588,8 +3583,7 @@
       "taskChip": "Task: {{title}}, {{state}}{{priority}}{{progress}}{{assignee}}",
       "taskChipBy": "Task: {{title}}, due by {{deadline}}, {{state}}{{priority}}{{progress}}{{assignee}}",
       "taskChipDeadlineBadge": "by {{deadline}}",
-      "taskChipTimed": "Task: {{title}}, {{time}}, {{state}}{{priority}}{{progress}}{{assignee}}",
-      "taskRescheduled": "Task \"{{title}}\" moved to {{date}}."
+      "taskChipTimed": "Task: {{title}}, {{time}}, {{state}}{{priority}}{{progress}}{{assignee}}"
     },
     "day": {
       "eventList": "Events and tasks on this day",
@@ -3656,7 +3650,6 @@
       "sectionActions": "Actions for section \"{{name}}\"",
       "sectionColorSet": "Section \"{{name}}\" set to {{color}}.",
       "sectionColorCleared": "Color cleared for section \"{{name}}\".",
-      "movedToSection": "\"{{title}}\" moved to a section.",
       "stateDone": "done",
       "stateOpen": "open",
       "stateInProgress": "in progress",
@@ -3682,15 +3675,11 @@
       "dueNone": "No date",
       "resurfacesOn": "Resurfaces: {{date}}",
       "completedAt": "Completed: {{date}}",
-      "completedAnnounce": "Task \"{{title}}\" marked complete.",
-      "reopenedAnnounce": "Task \"{{title}}\" reopened.",
-      "inProgressAnnounce": "Task \"{{title}}\" marked in progress.",
-      "cancelledAnnounce": "Task \"{{title}}\" cancelled.",
       "cascadeSuffix_one": "1 related task also updated.",
       "cascadeSuffix_other": "{{count}} related tasks also updated.",
       "statusChangeFailed": "Could not change \"{{title}}\": {{message}}",
       "cascadePartial_one": "{{applied}} of {{total}} related tasks also updated, 1 failed.",
-      "cascadePartial_other": "{{applied}} of {{total}} related tasks also updated, {{failed}} failed."
+      "cascadePartial_other": "{{applied}} of {{total}} related tasks also updated, {{count}} failed."
     },
     "contacts": {
       "heading": "Contacts",
@@ -3732,7 +3721,8 @@
       "dropRefused": "“{{title}}” was not moved: Aperio cannot edit “{{calendar}}”."
     },
     "readOnlyTaskList": {
-      "deleteRefused": "“{{title}}” is in a list Aperio cannot edit. Nothing was deleted."
+      "deleteRefused": "“{{title}}” is in a list Aperio cannot edit. Nothing was deleted.",
+      "changeRefused": "“{{title}}” is in a list Aperio cannot edit. Nothing was changed."
     },
     "taskProjection": {
       "deleteRefused": "“{{title}}” is only a future occurrence here. Delete the task itself in its editor (Enter), or after “Go to the current task” in the context menu. Nothing was deleted."

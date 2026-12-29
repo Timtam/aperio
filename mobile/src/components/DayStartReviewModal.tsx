@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
   ActivityIndicator,
-  Alert,
   findNodeHandle,
   Modal,
   Platform,
@@ -31,7 +30,6 @@ import {
   prioritySuffix,
   reminderCount,
   settingsOfList,
-  taskDeleted,
   todayIsoKey,
   withWaiting,
   writeAfterLanded,
@@ -40,7 +38,7 @@ import {
 } from '@aperio/shared';
 import type { Task } from '@aperio/shared';
 
-import { deleteTask as apiDeleteTask, updateTask } from '../api/client';
+import { updateTask } from '../api/client';
 import { FOCUS_SAY_DELAY_MS, sayAfterFocusMoveEverywhere } from '../a11y/said';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { PendingGlyph } from './PendingGlyph';
@@ -48,18 +46,17 @@ import { newTapToken } from '../navigation/importRouteId';
 import { navigateNested } from '../navigation/navigationRef';
 import { refreshRemindersSoon } from '../reminders/scheduler';
 import { snoozeDayStartReview } from '../state/dayStartSnooze';
-import { confirmDeleteTask } from '../state/taskDeleteScope';
 import {
   FAILED_FOCUS_WATCH_MS,
   focusAfterFailedAction,
   type FailedAction,
 } from '../state/reviewFocus';
-import { setTaskStatusTo } from '../state/taskToggle';
 import { useCurrentUserByList } from '../state/currentUser';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useTasks } from '../state/useTasks';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { useSettings, useSettingsKnown } from '../state/useSettings';
+import { useTaskActions } from '../state/useTaskActions';
 
 // The day-start review — the screen-reader-first twin of the desktop
 // DayStartReviewDialog (DESIGN.md § 9.5). Two sections: missed deadlines
@@ -104,6 +101,7 @@ export default function DayStartReviewModal({
   lead = null,
 }: DayStartReviewModalProps) {
   const { t, i18n } = useTranslation();
+  const { begin, press, remove } = useTaskActions();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { tasks, loading, taskListById, fetchedVersion } = useTasks();
@@ -586,17 +584,16 @@ export default function DayStartReviewModal({
       setBusy(true);
       queueFocusAfter([task]);
       try {
-        const pressed = await setTaskStatusTo(task, 'completed', t);
-        const sentence = await pressed.sentence();
+        const { said, stands } = await press(task, 'completed');
         // Done although a task above or below did not follow: it is answered.
-        if (pressed.stands) setResolvedIds((s) => new Set(s).add(task.id));
-        (pressed.failed ? sayFailed : sayDone)(sentence);
+        if (stands !== 'nothing') setResolvedIds((s) => new Set(s).add(task.id));
+        (stands === 'whole' ? sayDone : sayFailed)(said);
         invalidateData();
       } finally {
         setBusy(false);
       }
     },
-    [sayDone, sayFailed, invalidateData, queueFocusAfter, t],
+    [press, sayDone, sayFailed, invalidateData, queueFocusAfter],
   );
 
   /**
@@ -888,73 +885,23 @@ export default function DayStartReviewModal({
   );
 
   // ── Delete ───────────────────────────────────────────────────────────────────
-  // The only irreversible row action (done / backlog / today / tomorrow all
-  // undo), so it confirms first — same as the calendar list's task delete.
-  // A recurring DEVICE reminder gets the "only this / this and all following"
-  // scope choice instead of the plain confirm (the overdue turn of a repeating
-  // iOS reminder lands EXACTLY here, so this surface skipping the scope made
-  // the choice look unimplemented).
   const deleteTaskAction = useCallback(
-    (task: Task) => {
-      const plainConfirm = () =>
-        Alert.alert(
-          t('dialogs.dayStartReview.delete'),
-          t('dialogs.dayStartReview.confirmDelete', { title: task.title }),
-          [
-            { text: t('dialogs.confirm.cancel'), style: 'cancel' },
-            {
-              text: t('dialogs.dayStartReview.delete'),
-              style: 'destructive',
-              onPress: () => {
-                void (async () => {
-                  setBusy(true);
-                  queueFocusAfter([task]);
-                  try {
-                    const deleted = await apiDeleteTask({ task, today: todayIsoKey() });
-                    const sentence = await taskDeleted(
-                      deleted,
-                      t('dialogs.dayStartReview.announceDeleted', { title: task.title }),
-                      t,
-                    );
-                    setResolvedIds((s) => new Set(s).add(task.id));
-                    sayDone(sentence);
-                    invalidateData();
-                  } catch (err) {
-                    failed(err);
-                  } finally {
-                    setBusy(false);
-                  }
-                })();
-              },
-            },
-          ],
-        );
-      confirmDeleteTask(
-        task,
-        [...taskListById.values()],
-        t,
-        (message) => {
-          // Removed or skipped, the row leaves TODAY's review either way (a
-          // skipped occurrence now lives on its next turn), so it counts as
-          // resolved and focus moves on like after the plain delete.
-          setBusy(false);
-          queueFocusAfter([task]);
-          setResolvedIds((s) => new Set(s).add(task.id));
-          sayDone(message);
-          invalidateData();
-        },
-        (message) => {
-          setBusy(false);
-          announce(t('mobile.error', { message }));
-        },
-        plainConfirm,
-        // Raise busy the moment a scope option starts (the plain path does the
-        // same inside its Alert) — otherwise the still-visible row's other
-        // buttons could act on the reminder mid-delete.
-        () => setBusy(true),
-      );
+    async (task: Task) => {
+      const asker = begin();
+      if (asker === null) return;
+      setBusy(true);
+      const told = await remove(task, asker);
+      if (told !== null) {
+        queueFocusAfter([task]);
+        // Gone, or on to its next turn: either way it leaves today's review.
+        const gone = told.stands !== 'nothing';
+        if (gone) setResolvedIds((s) => new Set(s).add(task.id));
+        (gone ? sayDone : sayFailed)(told.said);
+        invalidateData();
+      }
+      setBusy(false);
     },
-    [announce, sayDone, failed, invalidateData, queueFocusAfter, t, taskListById],
+    [begin, remove, sayDone, sayFailed, invalidateData, queueFocusAfter],
   );
 
   // ── Snooze ───────────────────────────────────────────────────────────────────
@@ -1191,7 +1138,7 @@ export default function DayStartReviewModal({
                     {
                       label: t('dialogs.dayStartReview.delete'),
                       destructive: true,
-                      onPress: () => deleteTaskAction(task),
+                      onPress: () => void deleteTaskAction(task),
                     },
                   ]),
                 )}
@@ -1243,7 +1190,7 @@ export default function DayStartReviewModal({
                     {
                       label: t('dialogs.dayStartReview.delete'),
                       destructive: true,
-                      onPress: () => deleteTaskAction(task),
+                      onPress: () => void deleteTaskAction(task),
                     },
                   ]),
                 )}

@@ -5,6 +5,7 @@ import { writeErrorMessage } from '@aperio/shared';
 
 import type { Task, TaskList } from '../../api/types';
 import i18n from '../../i18n';
+import { SURE, askedFor, asksFirst, isDone } from '../../testing/taskActions';
 
 /**
  * The Tasks view's own Delete key, after a delete that failed, reads the list
@@ -14,11 +15,7 @@ import i18n from '../../i18n';
  */
 
 const { invokeMock, invalidateData, announced } = vi.hoisted(() => ({
-  invokeMock: vi.fn((command: string) =>
-    command === 'delete_task'
-      ? Promise.reject({ code: 'network', message: 'connection reset' })
-      : Promise.resolve(null),
-  ),
+  invokeMock: vi.fn<[string, unknown?], Promise<unknown>>(() => Promise.resolve(null)),
   invalidateData: vi.fn(),
   announced: [] as string[],
 }));
@@ -122,15 +119,21 @@ describe('TaskView → F6', () => {
 
 describe('TaskView → the Delete key after a delete that failed (277)', () => {
   it('says the failure and reads the list again', async () => {
+    const asks = asksFirst(SURE, isDone('Gelöscht.'));
+    invokeMock.mockImplementation((command, args) => {
+      if (command !== 'delete_task') return Promise.resolve(null);
+      return askedFor(args).said.go
+        ? Promise.reject({ code: 'network', message: 'connection reset' })
+        : Promise.resolve(asks(args));
+    });
     const { TaskView } = await import('./TaskView');
     render(<TaskView />);
     const tree = await screen.findByRole('tree');
     // Past the group headings onto the task, the last row.
     fireEvent.keyDown(tree, { key: 'End' });
     fireEvent.keyDown(tree, { key: 'Delete' });
-    fireEvent.click(await screen.findByRole('button', { name: /^löschen$|^delete$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Bestätigen' }));
     await waitFor(() => expect(invalidateData).toHaveBeenCalledTimes(1));
-    expect(invokeMock.mock.calls.filter((call) => call[0] === 'delete_task')).toHaveLength(1);
     const t = (key: string, values?: Record<string, unknown>): string =>
       i18n.t(key, values as never) as unknown as string;
     expect(announced).toEqual([
