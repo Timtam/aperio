@@ -57,11 +57,13 @@ fn removal(day: Option<u32>) -> EventRemoval {
     EventRemoval {
         event_id: "ev-1".into(),
         calendar_id: "cal-a".into(),
+        title: "Standup".into(),
         occurrence: day.map(|day| august(day, 8)),
         reach: None,
         tells_guests: None,
         language: "de".into(),
         answers: Answers::new(),
+        go: false,
     }
 }
 
@@ -106,11 +108,18 @@ impl Office {
         let mut asked = Vec::new();
         loop {
             let step = self.meetings().remove(&removal).await;
-            let Step::Ask(question) = &step else {
+            if removal.go {
                 return (asked, step);
-            };
+            }
             // Nothing happens before the last answer.
             assert!(self.provider.asked().is_empty());
+            let Step::Ask(question) = &step else {
+                if step != Step::Ready {
+                    return (asked, step);
+                }
+                removal.go = true;
+                continue;
+            };
             assert!(!say("de", &question.text).is_empty());
             asked.push(question.id.clone());
             let taken = take.iter().find(|(id, _)| *id == question.id);
@@ -121,6 +130,27 @@ impl Office {
             removal.answers.insert((*id).into(), (*choice).into());
         }
     }
+}
+
+/// A frontend takes the last question off the screen before the deletion, which may wait
+/// for its provider.
+#[tokio::test]
+async fn it_says_that_nothing_is_left_to_ask() {
+    let office = Office::holding(&[event("ev-1", "cal-a")], Provider::default());
+    let sure = EventRemoval {
+        answers: Answers::from([("sure".into(), "yes".into())]),
+        ..removal(None)
+    };
+    assert_eq!(office.meetings().remove(&sure).await, Step::Ready);
+    assert!(office.provider.asked().is_empty());
+    // Who goes ahead without an answer is asked all the same.
+    let unasked = EventRemoval {
+        go: true,
+        ..removal(None)
+    };
+    let step = office.meetings().remove(&unasked).await;
+    assert!(matches!(step, Step::Ask(_)));
+    assert!(office.provider.asked().is_empty());
 }
 
 #[tokio::test]
@@ -284,19 +314,25 @@ async fn what_cannot_be_deleted_is_not_asked_about() {
         read_only: true,
         ..calendar(id)
     }));
-    let gone = EventRemoval {
+    // A birthday is in such a calendar, and kept nowhere.
+    let unkept = || EventRemoval {
         event_id: "ev-9".into(),
         ..removal(None)
     };
-    for removal in [removal(None), gone] {
+    let writable = Office::holding(&[], Provider::default());
+    for (office, removal, is_named) in [
+        (&office, removal(None), true),
+        (&office, unkept(), true),
+        (&writable, unkept(), false),
+    ] {
         let (asked, step) = office.remove(removal, &[]).await;
         assert!(asked.is_empty());
         let Step::Refused { why } = step else {
             panic!("it is refused");
         };
-        assert!(!say("de", &why).is_empty());
+        assert_eq!(say("de", &why).contains("Standup"), is_named);
+        assert!(office.provider.asked().is_empty());
     }
-    assert!(office.provider.asked().is_empty());
 }
 
 #[tokio::test]

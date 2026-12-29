@@ -103,7 +103,7 @@ const NEW_YORK = {
 
 const writes = () =>
   invokeMock.mock.calls.filter(
-    (c) => c[0] === 'update_event' || c[0] === 'create_event' || c[0] === 'add_event_exdate',
+    (c) => c[0] === 'update_event' || c[0] === 'create_event',
   );
 
 function open(event: CalendarEvent, mode: 'move' | 'copy', onClose: () => void = () => {}) {

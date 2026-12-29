@@ -80,10 +80,14 @@ fn own_end(rule: &str, series: &RuleFacts) -> Option<(DateTime<Utc>, String)> {
 /// that would be the day itself west of Greenwich, and the occurrence would stand in
 /// both parts of the series.
 fn last_day(next: DateTime<Utc>, series: &RuleFacts) -> NaiveDate {
-    let before = next - Duration::seconds(1);
     match series.device_zone.as_deref().and_then(zone_of) {
-        Some(zone) => before.with_timezone(&zone).date_naive(),
-        None => before.date_naive(),
+        Some(zone) => {
+            let before = next - Duration::seconds(1);
+            before.with_timezone(&zone).date_naive()
+        }
+        // A day begins at midnight: without a zone it is the day whose midnight in UTC
+        // is nearest.
+        None => (next - Duration::hours(12)).date_naive(),
     }
 }
 
@@ -188,6 +192,19 @@ mod tests {
         ] {
             let cut = rule_before("FREQ=WEEKLY;BYDAY=MO", at(next), &days(start, zone));
             assert_eq!(cut, "FREQ=WEEKLY;BYDAY=MO;UNTIL=20260614", "{zone}");
+        }
+        // Without a zone, the midnight in UTC that is nearest names the day.
+        for next in [
+            "2026-06-14T22:00:00Z",
+            "2026-06-15T04:00:00Z",
+            "2026-06-15T00:00:00Z",
+        ] {
+            let nowhere = RuleFacts {
+                device_zone: None,
+                ..days("2026-06-01T04:00:00Z", "")
+            };
+            let cut = rule_before("FREQ=DAILY", at(next), &nowhere);
+            assert_eq!(cut, "FREQ=DAILY;UNTIL=20260614", "{next}");
         }
         let october = days("2026-09-30T22:00:00Z", "Europe/Berlin");
         let ends = "FREQ=DAILY;UNTIL=20261031T235959Z";

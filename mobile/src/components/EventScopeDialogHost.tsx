@@ -29,11 +29,15 @@ export function EventScopeDialogHost() {
   // or goes back, or asks a native question, which must not race the close.
   // A native Alert closes before firing its handler; this keeps that order.
   const pending = useRef<(() => void) | null>(null);
+  const open = useRef<EventScopeDialogConfig | null>(null);
 
   useEffect(
     () =>
       registerEventScopeDialog((cfg) => {
         pending.current = null;
+        // One that is still up is left without an answer.
+        open.current?.onCancel?.();
+        open.current = cfg;
         setConfig(cfg);
         setVisible(true);
       }),
@@ -58,10 +62,12 @@ export function EventScopeDialogHost() {
   };
   const cancel = () => {
     pending.current = config.onCancel ?? null;
+    open.current = null;
     dismiss();
   };
   const select = (opt: EventScopeOption) => {
     pending.current = opt.run;
+    open.current = null;
     dismiss();
   };
 

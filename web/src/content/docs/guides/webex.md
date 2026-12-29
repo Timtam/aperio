@@ -155,12 +155,11 @@ If the calendar cannot be reached while you remove a meeting, Aperio still
 deletes the meeting at Webex at once. The link leaves the event as soon as the
 calendar answers again; until then this stands under **Pending changes**.
 
-**If you delete an event that has a meeting**, Aperio asks in the same dialog
-whether the meeting should go too: **Also delete the Webex meeting**. The box is
-checked where Aperio created the meeting, and not where you only took it over.
-On the phone this is a question of its own at the end, with **Keep the meeting**
-and **Delete the meeting too**. If Webex tells the attendees itself because your
-calendar cannot, Aperio says so there.
+**If you delete an event that has a meeting**, Aperio asks last whether the
+meeting should go too: **Keep the meeting** or **Delete the meeting too**. The
+question says whether Aperio created the meeting or you only took it over. If
+Webex tells the attendees itself because your calendar cannot, Aperio says so
+there.
 
 - The meeting goes only once the event is really gone. If the deletion of the
   event has to wait, the meeting waits too. If Webex cannot be reached, only the

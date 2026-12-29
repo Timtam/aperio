@@ -22,12 +22,15 @@ export function useEventDeleteRequest(): {
   const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
   const { invalidateData } = useDialogState();
-  const { ask, questionDialog } = useQuestions();
+  const { begin, questionDialog } = useQuestions();
 
   const requestDelete = useCallback(
     (event: CalendarEvent, tellsGuests?: boolean) => {
+      // The question about another one is still on its way, or up.
+      const asker = begin();
+      if (asker === null) return;
       const { language } = i18n;
-      void askAndRemoveEvent(event, { ask, t, language, tellsGuests }).then((removal) => {
+      void askAndRemoveEvent(event, { asker, t, language, tellsGuests }).then((removal) => {
         if (removal == null) return;
         // One that failed may have landed in part, as a series cut short: the view reads
         // again either way (decision 277).
@@ -35,7 +38,7 @@ export function useEventDeleteRequest(): {
         announce(removal.said);
       });
     },
-    [announce, ask, t, i18n, invalidateData],
+    [announce, begin, t, i18n, invalidateData],
   );
 
   return { requestDelete, eventDeleteDialogs: questionDialog };
