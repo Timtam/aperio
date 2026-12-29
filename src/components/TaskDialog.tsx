@@ -38,6 +38,7 @@ import {
   canSetTaskTime,
   clampAssignees,
   type CodedError,
+  editorSaved,
   effortSuffix,
   eventWriteLeftover,
   familyTimeLossQuestion,
@@ -60,8 +61,10 @@ import {
   selectableTaskLists,
   statusI18nKey,
   statusMarker,
+  subtaskAdded,
   TASK_RECURRENCE_DEFAULT,
   taskAssignmentMode,
+  taskDeleted,
   taskPrefillFrom,
   type TaskRecurrenceValue,
   toBackend as recurrenceToBackend,
@@ -92,7 +95,6 @@ import {
 import { useDialogState } from '../state/dialogStateContext';
 import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
 import { useTasks } from '../state/useTasks';
-import { editorSaved, subtaskAdded, taskDeleted } from '../state/waitingWords';
 import { useTaskPriorityAction } from '../state/useTaskPriority';
 import { useTaskStatusActions } from '../state/useTaskStatusToggle';
 import { readLastUsedTaskList, writeLastUsedTaskList } from './lastUsedTaskList';

@@ -1,4 +1,4 @@
-import { codeOf, eventWriteErrorMessage } from '@aperio/shared';
+import { codeOf, eventWriteErrorMessage, withWaiting } from '@aperio/shared';
 import { answerTargetId, occurrenceIsoOf, seenToAnswer } from '@aperio/shared';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,7 +10,6 @@ import {
   respondToEvent,
 } from '../api/calendar';
 import { resolveCalendarUserEmail } from '../state/currentUserEmail';
-import { withWaiting } from '../state/waitingWords';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
 

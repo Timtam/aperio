@@ -9,7 +9,6 @@ import type { MailOccurrence } from './generated/MailOccurrence';
 import type { MailPlan } from './generated/MailPlan';
 import type { MailRecipient } from './generated/MailRecipient';
 import { joinNames } from './listWords';
-import { RECURRENCE_ID_MARKER } from './recurrence';
 import { canonicalZone, seriesClockZone } from './seriesClock';
 
 export type { MailOccurrence, MailPlan, MailRecipient };
@@ -32,9 +31,9 @@ export interface InvitationSendOffer<E> {
   /** A cancellation of this one occurrence alone, the user took out of the
    *  series (Toni, 2026-11-29); `event` is then the series. */
   occurrence?: OccurrenceCancel<E>;
-  /** Changed occurrences a delete or a cut took, read before it
-   *  ({@link goneOccurrences}): their own guests, who never had the series'
-   *  file, get their cancellation in the same send. */
+  /** Changed occurrences a delete or a cut took, read before it: their own
+   *  guests, who never had the series' file, get their cancellation in the
+   *  same send. */
   gone?: E[];
   /** Those changed occurrences could not be read before the delete or the
    *  cut: the dialog says that their own guests get no cancellation. */
@@ -285,63 +284,6 @@ export function removedGuests(saved: OfferEvent, before: OfferEvent | null): str
   return (before.attendees ?? []).filter(
     (entry) => entry.includes('@') && !kept.has(addressOf(entry)),
   );
-}
-
-/**
- * The changed occurrences a delete or a cut takes from a series invited by
- * file, as `gone` for the send after it ({@link InvitationSendOffer}): the
- * provider's own rows for single occurrences, read before (`rows`), not
- * cancelled, in the slot `fromIso` or later (the cut; every one for a
- * delete), with a guest who has an address.
- */
-export function goneOccurrences<
-  E extends { id: string; cancelled?: boolean; attendees?: readonly string[] | null },
->(rows: readonly E[], fromIso?: string | null): E[] {
-  const from = fromIso != null ? Date.parse(fromIso) : null;
-  return rows.filter((row) => {
-    const at = row.id.indexOf(RECURRENCE_ID_MARKER);
-    const slot = at < 0 ? null : row.id.slice(at + RECURRENCE_ID_MARKER.length);
-    if (slot == null || row.cancelled === true) return false;
-    if (from != null && !(Date.parse(slot) >= from)) return false;
-    return (row.attendees ?? []).some((entry) => entry.includes('@'));
-  });
-}
-
-/**
- * The changed occurrences a delete or a cut of `meeting` takes, read before
- * it as a send reads the series (`read`: the host's
- * `series_for_invitation`, from the provider wherever the cache is not known
- * to be whole — a window cache, a cache right after a write; review round 1):
- * `gone` for the send after it, from the slot `fromIso` on. A read that
- * fails gives none and `unread`, for the dialog to say that their own guests
- * get no cancellation; the delete goes on.
- */
-export async function readGoneOccurrences<
-  E extends { id: string; cancelled?: boolean; attendees?: readonly string[] | null },
->(
-  meeting: { recurrence?: { rrule?: string | null } | null },
-  fromIso: string | null,
-  read: () => Promise<E[]>,
-  warn: (err: unknown) => void,
-): Promise<{ gone: E[]; unread: boolean }> {
-  if (!meeting.recurrence?.rrule) return { gone: [], unread: false };
-  try {
-    return { gone: goneOccurrences(await read(), fromIso), unread: false };
-  } catch (err) {
-    warn(err);
-    return { gone: [], unread: true };
-  }
-}
-
-/** The fields an offer carries for {@link readGoneOccurrences}' answer. */
-export function goneFields<E>(read: { gone: E[]; unread: boolean }): {
-  gone?: E[];
-  goneUnread?: boolean;
-} {
-  return {
-    ...(read.gone.length > 0 ? { gone: read.gone } : {}),
-    ...(read.unread ? { goneUnread: true } : {}),
-  };
 }
 
 /**

@@ -1,7 +1,7 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { isRecurringProjection, writeErrorMessage } from '@aperio/shared';
+import { isRecurringProjection, taskDeleted, writeErrorMessage } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { deleteTask } from '../api/client';
@@ -10,7 +10,6 @@ import { todayIsoKey } from '../intl/taskDay';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useCalendarStore } from './calendarStoreContext';
 import { useDialogState } from './dialogStateContext';
-import { taskDeleted } from './waitingWords';
 
 /**
  * The Delete key on a task, in every place that lists tasks: the tasks view

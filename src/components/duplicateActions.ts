@@ -1,8 +1,7 @@
-import { duplicateFailedSentence } from '@aperio/shared';
+import { duplicateFailedSentence, withWaiting } from '@aperio/shared';
 
 import { copyTask } from '../api/client';
 import type { Task } from '../api/types';
-import { withWaiting } from '../state/waitingWords';
 
 // ────────────────────────────────────────────────────────────────────────────
 // Duplicate a task — used by Ctrl+D, no dialog needed. An appointment:

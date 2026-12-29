@@ -6,6 +6,7 @@ import type { RemovalReach } from './generated/RemovalReach';
 import { hostCall } from './hostCall';
 import type { InvitationSendOffer } from './invitationSend';
 import { occurrenceIsoOf, seriesIdOf } from './recurrence';
+import { noteSavedEvent } from './savedEventIds';
 import { say } from './say';
 import { type Ask, through } from './steps';
 import type { CalendarEvent } from './types';
@@ -39,7 +40,7 @@ export type Removal = { removed: boolean; said: string } | null;
  * What a mail has to tell the guests is offered a moment later: whatever the caller
  * closes has closed by then, an editor for one, which would take the offer along.
  */
-export async function removeEvent(
+export async function askAndRemoveEvent(
   event: CalendarEvent,
   {
     ask,
@@ -70,7 +71,8 @@ export async function removeEvent(
     );
     if (step == null) return null;
     if (step.step === 'refused') return { removed: false, said: say(step.why, t, language) };
-    const offer = step.to_send;
+    const { to_send: offer, series_id: series } = step;
+    if (series != null) noteSavedEvent({ ...event, id: removal.event_id }, { ...event, id: series });
     if (offer) setTimeout(() => listeners.forEach((listener) => listener(offer)), 0);
     return { removed: true, said: say(step.said, t, language) };
   } catch (err) {

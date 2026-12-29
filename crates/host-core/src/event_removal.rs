@@ -58,6 +58,9 @@ pub struct EventRemoved {
     pub said: Message,
     /// What the guests of a meeting are to be told by mail, as they were invited by it.
     pub to_send: Option<InvitationToOffer>,
+    /// The id of a series that ends sooner now: some providers give it another with
+    /// every save.
+    pub series_id: Option<String>,
 }
 
 /// A mail with an invitation file that is offered after a deletion.
@@ -329,6 +332,7 @@ impl EventMeetings<'_> {
                         }),
                         ..InvitationToOffer::new(series, OfferedMail::Cancel, (Vec::new(), false))
                     }),
+                    series_id: None,
                 })
             }
             (RemovalReach::ThisAndFuture, Cut::Ends(rrule), Some(slot)) => {
@@ -345,6 +349,7 @@ impl EventMeetings<'_> {
                     said: self.said_of(reach, tells, title, shown.as_ref()),
                     to_send: to_send
                         .map(|gone| InvitationToOffer::new(event, OfferedMail::Cancel, gone)),
+                    series_id: None,
                 })
             }
         }
@@ -391,6 +396,7 @@ impl EventMeetings<'_> {
         Ok(EventRemoved {
             said,
             to_send: gone.map(|gone| InvitationToOffer::new(&saved, OfferedMail::Update, gone)),
+            series_id: Some(saved.id),
         })
     }
 

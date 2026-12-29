@@ -1,11 +1,11 @@
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { statusPressed } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { changeTaskStatus } from '../api/client';
 import { todayIsoKey } from '../intl/taskDay';
 import { useDialogState } from './dialogStateContext';
-import { statusPressed } from './waitingWords';
 import type { Task, TaskStatus } from '../api/types';
 
 /**

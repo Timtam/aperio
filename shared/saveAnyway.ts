@@ -1,5 +1,7 @@
+import type { Message } from './generated/Message';
 import { isAfterStart, isFromEnd } from './reminderKinds';
 import type { NoticeCalendar } from './notifyAttendees';
+import { say } from './say';
 import type { ReminderKind } from './types';
 import type { AnewLoss, PreparedAnew, SavedMove, WriteAnewMode } from './writtenAnew';
 import { zoneCityName } from './zoneFormText';
@@ -364,7 +366,7 @@ export function eventMoveQuestion(
     >;
     mode: WriteAnewMode;
     /** The invitation question for a move of someone else's meeting. */
-    invitation: { key: string; values: Record<string, string> } | null;
+    invitation: Message | null;
   },
   t: Translate,
 ): { title: string; message: string; confirm: string; destructive: boolean } | null {
@@ -384,7 +386,7 @@ export function eventMoveQuestion(
   if (invitation !== null) {
     return {
       title: t('dialogs.moveCopy.invitationMoveTitle'),
-      message: [...reasons, t(invitation.key, invitation.values)].join(' '),
+      message: [...reasons, say(invitation, t)].join(' '),
       confirm: t('dialogs.moveCopy.invitationMoveYes'),
       destructive: true,
     };

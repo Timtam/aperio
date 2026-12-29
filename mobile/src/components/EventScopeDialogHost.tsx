@@ -57,7 +57,7 @@ export function EventScopeDialogHost() {
     setTimeout(finish, 0);
   };
   const cancel = () => {
-    pending.current = null;
+    pending.current = config.onCancel ?? null;
     dismiss();
   };
   const select = (opt: EventScopeOption) => {

@@ -11,6 +11,7 @@ import {
   seriesIdOf,
   type MeetingPlace,
   type EventMeetingInspection,
+  withWaiting,
 } from '@aperio/shared';
 
 import { FocusableNote } from '../a11y/FocusableNote';
@@ -27,7 +28,6 @@ import {
 import type { AccountRow, CalendarEvent } from '../api/types';
 import { SUPPORTED_LANGUAGES } from '../i18n';
 import { ToastContext } from '../state/toastContext';
-import { withWaiting } from '../state/waitingWords';
 
 /**
  * Creating and removing the meeting for an event.

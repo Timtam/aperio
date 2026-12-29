@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { readErrorMessage, sendsByFile } from '@aperio/shared';
+import { askAndRemoveEvent, readErrorMessage, sendsByFile } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -64,9 +64,9 @@ import { resolveEventColor } from '../intl/eventColor';
 import { useCacheReload } from '../state/cacheObserver';
 import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
 import { useCalendarVisibility } from '../state/calendarVisibility';
-import { confirmDeleteEvent } from '../state/eventDeleteScope';
 import { editEventWithScope } from '../state/eventEditScope';
 import { useAfterWrite } from '../state/afterWrite';
+import { askAndDeleteEvent } from '../state/eventRemoval';
 import { useDuplicateEvent } from '../state/useDuplicateEvent';
 import type { RootStackScreenProps } from '../navigation/types';
 import { peekWeekNumbers, readWeekNumbers } from '../settings/weekNumbers';
@@ -501,29 +501,17 @@ export default function AgendaScreen({
   );
   const after = useAfterWrite({ reload: load, written, failed });
 
-  // Delete with recurrence scope: an occurrence offers "this occurrence" (exdate)
-  // vs "whole series"; a single event a plain delete (shared helper).
+  // What is asked before, and what is said after, comes from the core.
   const removeEvent = useCallback(
-    (ev: CalendarEvent) =>
-      confirmDeleteEvent(
-        ev,
-        t,
-        (message) => {
-          after.written(message);
-          after.reload();
-        },
-        (message) => {
-          // A delete that failed may have landed in part — a series cut
-          // short — so the list reads again, as the desktop grid does (277).
-          after.failed(message);
-          after.reload();
-        },
-        {
-          calendar: calendars.find((c) => c.id === ev.calendar_id),
-          language: i18n.language,
-        },
-      ),
-    [after, calendars, t, i18n.language],
+    async (ev: CalendarEvent) => {
+      const removal = await askAndDeleteEvent(ev, t, i18n.language);
+      if (removal == null) return;
+      (removal.removed ? after.written : after.failed)(removal.said);
+      // One that failed may have landed in part — a series cut short — so the
+      // list reads again either way, as the desktop grid does (277).
+      after.reload();
+    },
+    [after, t, i18n],
   );
 
   const duplicateEvent = useDuplicateEvent(calendars, after);
@@ -871,7 +859,7 @@ export default function AgendaScreen({
     ];
     const runAction = (name: string) => {
       if (name === 'join' && join) void openConference(join.conference, t);
-      else if (name === 'delete') removeEvent(ev);
+      else if (name === 'delete') void removeEvent(ev);
       else if (name === 'moveCopy') moveCopyEvent(ev);
       else if (name === 'duplicate') duplicateEvent(ev);
       else if (name === 'group') groupEvent(ev);

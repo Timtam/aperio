@@ -11,6 +11,7 @@ import {
   shouldFireToday,
   silentCarryBatches,
   todayIsoKey,
+  withWaiting,
   writeSilentBatch,
 } from '@aperio/shared';
 import type { SilentBatchDeps, Task } from '@aperio/shared';
@@ -33,7 +34,6 @@ import { whenDeviceAccessSettled } from './deviceAccessGate';
 import { whenStartupSettled } from './startupGate';
 import { effectiveForList, readTaskBehaviour } from './taskBehaviour';
 import { useTaskStore } from './taskStoreContext';
-import { withWaiting } from './waitingWords';
 
 // The mobile day-start checks — the screen-reader-first twin of the desktop's
 // DayStartReviewChecker (the pin, then the review). The desktop fires from a live

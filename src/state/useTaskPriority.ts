@@ -1,13 +1,12 @@
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isImportantPriority, writeErrorMessage } from '@aperio/shared';
+import { isImportantPriority, withWaiting, writeErrorMessage } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { updateTask } from '../api/client';
 import type { Task, TaskPriority } from '../api/types';
 import { useDialogState } from './dialogStateContext';
 import { useTaskCascadeEnabled } from './taskCascadeContext';
-import { withWaiting } from './waitingWords';
 
 /**
  * Set a task's priority.

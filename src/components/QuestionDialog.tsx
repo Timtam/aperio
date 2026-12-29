@@ -1,0 +1,67 @@
+import { useId, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { say, type Question } from '@aperio/shared';
+
+import { Modal } from './Modal';
+
+/**
+ * A question the core asks (`cal_core::question`), with a button for each of its choices
+ * and one that takes none: whoever cancels leaves everything as it is.
+ *
+ * The first focus is on a choice that takes nothing away, or on Cancel where there is
+ * none, so that nobody deletes by pressing Enter too often. The question itself is read
+ * as the dialog opens.
+ */
+export function QuestionDialog({
+  question,
+  onAnswer,
+}: {
+  question: Question;
+  /** The id of the choice taken, `null` where none was. */
+  onAnswer: (choice: string | null) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const textId = useId();
+  const startRef = useRef<HTMLButtonElement>(null);
+  const start = question.choices.find((choice) => !choice.destructive)?.id ?? null;
+  const isLong = question.choices.length > 2;
+  const words = (message: Question['text']) => say(message, t, i18n.language);
+
+  return (
+    <Modal
+      isOpen
+      onClose={() => onAnswer(null)}
+      title={words(question.title)}
+      className={isLong ? 'modal--confirm modal--confirm-wide' : 'modal--confirm'}
+      dismissOnBackdrop={false}
+      initialFocusRef={startRef}
+      describedById={textId}
+    >
+      <p id={textId} className="form__message">
+        {words(question.text)}
+      </p>
+      <div className={isLong ? 'form__actions form__actions--stacked' : 'form__actions'}>
+        <button
+          ref={start === null ? startRef : undefined}
+          type="button"
+          onClick={() => onAnswer(null)}
+          className="form__action"
+        >
+          {t('dialogs.confirm.cancel')}
+        </button>
+        {question.choices.map(({ id, label, destructive }) => (
+          <button
+            key={id}
+            ref={id === start ? startRef : undefined}
+            type="button"
+            onClick={() => onAnswer(id)}
+            className={`form__action${destructive ? ' form__action--danger' : ''}`}
+          >
+            {words(label)}
+          </button>
+        ))}
+      </div>
+    </Modal>
+  );
+}

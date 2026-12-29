@@ -10,6 +10,7 @@ import {
   removeMeetingQuestion,
   seriesIdOf,
   type MeetingPlace,
+  withWaiting,
 } from '@aperio/shared';
 import { AccessibilityInfo, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -23,7 +24,6 @@ import {
   type EventMeetingInspection,
 } from '../api/meetings';
 import { SUPPORTED_LANGUAGES, type SupportedLanguage } from '../../i18n';
-import { withWaiting } from '../state/waitingWords';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
 /**

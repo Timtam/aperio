@@ -27,6 +27,7 @@ import {
   type ContactLossQuestion,
   contactOriginalSentence,
   type ContactValue,
+  deletedOrWaiting,
   deriveDisplayName,
   eventWriteFailureReason,
   eventWriteLeftover,
@@ -37,6 +38,7 @@ import {
   parseDayKey,
   pendingEditorNote,
   toContactValues,
+  withWaiting,
   writeAfterLanded,
   writeErrorMessage,
 } from '@aperio/shared';
@@ -47,7 +49,6 @@ import { useDateFormat } from '../intl/dateFormat';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
-import { deletedOrWaiting, withWaiting } from '../state/waitingWords';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Modal } from './Modal';

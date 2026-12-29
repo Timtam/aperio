@@ -11,6 +11,7 @@ import {
   originalKeptSentence,
   SeriesNotLoadedError,
   type ShiftRefusal,
+  withWaiting,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../../a11y/announcerContext';
@@ -25,7 +26,6 @@ import {
   OriginalKeptError,
   SeriesShiftRefusedError,
 } from '../../state/moveActions';
-import { withWaiting } from '../../state/waitingWords';
 import { useExceptionsLossQuestion } from '../ExceptionsLossQuestion';
 import { MoveEventScopeDialog } from '../MoveEventScopeDialog';
 import { clockAt } from './clockAt';

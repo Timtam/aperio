@@ -22,6 +22,7 @@ import {
   type OccurrenceCopiesAsked,
   type ZoneCarry,
   type ZoneMove,
+  withWaiting,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
@@ -38,7 +39,6 @@ import {
   updateEvent,
 } from '../api/client';
 import { useCalendarStore } from '../state/calendarStoreContext';
-import { withWaiting } from '../state/waitingWords';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Modal } from './Modal';
 import { useStepWriteWait } from './useStepWriteWait';

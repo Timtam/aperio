@@ -29,6 +29,7 @@ import {
   rankEventSuggestions,
   selectableEventCalendars,
   timeInput,
+  withWaiting,
 } from '@aperio/shared';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
@@ -36,7 +37,6 @@ import { Modal } from './Modal';
 import { QuickDateButton } from './QuickDateButton';
 import { TitleSuggestBox } from './TitleSuggestBox';
 import { useTitleSuggestions } from '../state/useTitleSuggestions';
-import { withWaiting } from '../state/waitingWords';
 
 /**
  * Quick-add dialog (DESIGN.md section 7.4).

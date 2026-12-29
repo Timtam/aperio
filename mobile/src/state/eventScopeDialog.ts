@@ -24,6 +24,8 @@ export interface EventScopeDialogConfig {
   message?: string;
   options: EventScopeOption[];
   cancelLabel: string;
+  /** Whoever cancels, or closes it without an answer, runs this. */
+  onCancel?: () => void;
 }
 
 let emit: ((cfg: EventScopeDialogConfig) => void) | null = null;
@@ -42,7 +44,7 @@ export function showEventScopeDialog(cfg: EventScopeDialogConfig): void {
  *  Cancel at the bottom on iOS, and on Android at the left, or at the bottom
  *  where long buttons stack. For a choice that fits Android's three buttons —
  *  at most two options and Cancel; more would be cut. Cancel, a tap outside
- *  and Android's back run nothing. */
+ *  and Android's back run `onCancel` alone. */
 export function showNativeChoice(cfg: EventScopeDialogConfig): void {
   Alert.alert(
     cfg.title,
@@ -51,14 +53,14 @@ export function showNativeChoice(cfg: EventScopeDialogConfig): void {
       // Cancel first: Android lays the buttons out in this order (neutral,
       // negative, positive), so Cancel stands on its own at the left; iOS
       // puts a cancel button last whatever its place.
-      { text: cfg.cancelLabel, style: 'cancel' as const },
+      { text: cfg.cancelLabel, style: 'cancel' as const, onPress: cfg.onCancel },
       ...cfg.options.map((option) => ({
         text: option.label,
         style: option.destructive ? ('destructive' as const) : ('default' as const),
         onPress: option.run,
       })),
     ],
-    { cancelable: true },
+    { cancelable: true, onDismiss: cfg.onCancel },
   );
 }
 

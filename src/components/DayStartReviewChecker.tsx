@@ -11,6 +11,7 @@ import {
   sameTaskDay,
   type SilentBatchDeps,
   silentCarryBatches,
+  withWaiting,
   writeAll,
   writeSilentBatch,
 } from '@aperio/shared';
@@ -31,7 +32,6 @@ import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
 import type { CarryOverDefault } from '../state/TaskCascadeProvider';
 import { useToast } from '../state/toastContext';
 import { useTasks } from '../state/useTasks';
-import { withWaiting } from '../state/waitingWords';
 import { isDayStartReviewSnoozed } from './dayStartReview';
 import { todayIsoKey } from '../intl/taskDay';
 import { pinToToday } from './deadlinePin';

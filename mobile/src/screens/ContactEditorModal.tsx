@@ -41,6 +41,7 @@ import {
   readErrorMessage,
   toContactValues,
   writeErrorMessage,
+  withWaiting,
 } from '@aperio/shared';
 
 import { askNative } from '../components/askNative';
@@ -56,7 +57,6 @@ import { formatLocalDate } from '../intl/dateTimeField';
 import { useListFocusManager } from '../a11y/useListFocusManager';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
-import { withWaiting } from '../state/waitingWords';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
 

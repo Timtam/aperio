@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ChoiceField, type Choice } from './ChoiceField';
 import { Modal } from './Modal';
 
 /**
@@ -13,9 +12,7 @@ import { Modal } from './Modal';
  * guarantees the spec demands for every dialog. The initial focus
  * lands on the *Cancel* button so accidentally hammering Enter does
  * not delete the row. Users have to deliberately Tab to the danger
- * button (or use the mouse) before confirming. Where the question asks
- * something along with its own ({@link ConfirmDialogProps.choice}), the
- * focus starts there: it does no harm, and nobody confirms past it.
+ * button (or use the mouse) before confirming.
  */
 export interface ConfirmDialogProps {
   isOpen: boolean;
@@ -36,14 +33,6 @@ export interface ConfirmDialogProps {
   cancelLabel?: string;
   /** Hint passed through to assistive tech via aria-describedby. */
   describedById?: string;
-  /**
-   * Optional middle actions rendered between Cancel and the primary button —
-   * for a 3-way choice (e.g. "cancel the meeting and notify attendees" /
-   * "remove without notifying" / "keep"). Each closes the dialog after running.
-   */
-  extraActions?: Array<{ label: string; onClick: () => void; danger?: boolean }>;
-  /** A yes or no asked along with the question, as a checkbox above the buttons. */
-  choice?: Choice;
 }
 
 export function ConfirmDialog({
@@ -56,12 +45,9 @@ export function ConfirmDialog({
   confirmLabel,
   cancelLabel,
   describedById,
-  extraActions,
-  choice,
 }: ConfirmDialogProps) {
   const { t } = useTranslation();
   const cancelRef = useRef<HTMLButtonElement>(null);
-  const choiceRef = useRef<HTMLInputElement>(null);
   const messageId = useId();
 
   // The message names WHICH item is about to be deleted. It lives in Modal's
@@ -69,7 +55,7 @@ export function ConfirmDialog({
   // traversal — the user would confirm a destructive action without ever
   // hearing the target. Describe every action button with it (focus opens on
   // Cancel, so it is spoken the instant the dialog opens, and re-spoken as the
-  // user Tabs to the danger/extra buttons). Merge any caller-supplied hint.
+  // user Tabs to the danger button). Merge any caller-supplied hint.
   const describedBy =
     [messageId, describedById].filter(Boolean).join(' ') || undefined;
   const cancel = () => {
@@ -77,10 +63,10 @@ export function ConfirmDialog({
     onClose();
   };
 
-  // Focus the choice or the cancel button first — see component docstring for why.
+  // Focus the cancel button first — see component docstring for why.
   useEffect(() => {
     if (!isOpen) return;
-    queueMicrotask(() => (choiceRef.current ?? cancelRef.current)?.focus());
+    queueMicrotask(() => cancelRef.current?.focus());
   }, [isOpen]);
 
   return (
@@ -94,7 +80,6 @@ export function ConfirmDialog({
       <p id={messageId} className="form__message">
         {message}
       </p>
-      {choice && <ChoiceField choice={choice} describedBy={describedBy} inputRef={choiceRef} />}
       <div className="form__actions">
         <button
           ref={cancelRef}
@@ -105,22 +90,6 @@ export function ConfirmDialog({
         >
           {cancelLabel ?? t('dialogs.confirm.cancel')}
         </button>
-        {extraActions?.map((action) => (
-          <button
-            key={action.label}
-            type="button"
-            onClick={() => {
-              action.onClick();
-              onClose();
-            }}
-            className={`form__action${
-              action.danger ? ' form__action--danger' : ''
-            }`}
-            aria-describedby={describedBy}
-          >
-            {action.label}
-          </button>
-        ))}
         <button
           type="button"
           onClick={() => {

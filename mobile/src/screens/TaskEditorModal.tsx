@@ -7,6 +7,7 @@ import {
   type RefObject,
 } from 'react';
 import {
+  editorSaved,
   familyTimeLossQuestion,
   rankTaskSuggestions,
   readErrorMessage,
@@ -97,7 +98,6 @@ import { priorityScaleFor, readTaskBehaviour } from '../state/taskBehaviour';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import { useSoundPref } from '../state/useSoundPref';
 import { useTaskStore } from '../state/taskStoreContext';
-import { editorSaved } from '../state/waitingWords';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 

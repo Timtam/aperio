@@ -18,6 +18,7 @@ import {
   type CarriedSoFar,
   type CarryOutcome,
   type CarryTarget,
+  withWaiting,
 } from '@aperio/shared';
 
 import {
@@ -37,7 +38,6 @@ import type { RootStackScreenProps } from '../navigation/types';
 import { askNative } from '../components/askNative';
 import { carryOfferOf } from '../state/carryOffer';
 import { holdStepWriteWait, stepWriteWait } from '../state/stepWriteWait';
-import { withWaiting } from '../state/waitingWords';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
 // Carrying a change to the other copies (DESIGN-event-groups.md, Stufe 2) —

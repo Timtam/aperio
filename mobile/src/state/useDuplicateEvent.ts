@@ -2,14 +2,13 @@ import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert } from 'react-native';
 
-import { duplicateAnew } from '@aperio/shared';
+import { duplicateAnew, withWaiting } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent } from '../api/calendar';
 import { askNative } from '../components/askNative';
 import type { AfterWrite } from './afterWrite';
 import { moveOrCopyEvent, prepareWrite } from './moveActions';
 import { stepWriteWait, waitForRead } from './stepWriteWait';
-import { withWaiting } from './waitingWords';
 import { whenAlertCanShow } from './whenAlertCanShow';
 
 /** One at a time, in whichever list: a second press while the first still reads

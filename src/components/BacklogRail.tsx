@@ -26,6 +26,7 @@ import {
   splitDeadlinesByWeek,
   subtaskParentTitle,
   writeErrorMessage,
+  withWaiting,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
@@ -53,7 +54,6 @@ import { useChipContextMenu } from '../state/useChipContextMenu';
 import { useViewState } from '../state/viewStateContext';
 import { useTaskDeleteRequest } from '../state/useTaskDeleteRequest';
 import { useTasks } from '../state/useTasks';
-import { withWaiting } from '../state/waitingWords';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
 import { backlogSectionNames } from '../intl/backlogSections';
 import { PendingGlyph } from './PendingGlyph';

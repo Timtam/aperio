@@ -228,7 +228,9 @@ describe('eventMoveQuestion and remindersQuestion', () => {
         source: null,
         prepared: written([after]),
         mode: 'move',
-        invitation: { key: 'dialogs.moveCopy.invitationMoveQuestion', values: { title: 'Quartalsrunde' } },
+        invitation: [
+          { key: 'dialogs.moveCopy.invitationMoveQuestion', slots: { title: 'Quartalsrunde' } },
+        ],
       },
       de,
     );

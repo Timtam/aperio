@@ -16,6 +16,7 @@ import {
   type ContextMenuItemRequest,
 } from '../../api/client';
 import {
+  deletedOrWaiting,
   lastingKey,
   OpenQuestion,
   pendingSuffix,
@@ -34,7 +35,6 @@ import { useCalendarStore } from '../../state/calendarStoreContext';
 import { useContacts } from '../../state/useContacts';
 import { useContactSync } from '../../state/useContactSync';
 import { useDialogState } from '../../state/dialogStateContext';
-import { deletedOrWaiting } from '../../state/waitingWords';
 
 /**
  * Contacts view (DESIGN.md §10).

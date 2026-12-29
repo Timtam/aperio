@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { rankEventSuggestions, writeErrorMessage } from '@aperio/shared';
+import { rankEventSuggestions, withWaiting, writeErrorMessage } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -43,7 +43,6 @@ import {
   writeLastUsedCalendar,
 } from '../state/lastUsedCalendar';
 import { quickAddTimes } from '../state/quickAddZones';
-import { withWaiting } from '../state/waitingWords';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
