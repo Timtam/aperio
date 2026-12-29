@@ -110,14 +110,16 @@ export type { PriorityKeysByScale } from './generated/PriorityKeysByScale';
 export type { ProgressTask } from './generated/ProgressTask';
 export type { SubtaskProgressInput } from './generated/SubtaskProgressInput';
 export type { SubtaskProgress } from './generated/SubtaskProgress';
-// The turns of a repeating task, `cal_core::task_occurrences`. The shell in
-// `shared/taskTurns.ts` speaks these.
-export type { NextOccurrenceInput } from './generated/NextOccurrenceInput';
-// The assignment rules, `cal_core::task_assignment`. The shell in
-// `shared/taskAssignment.ts` speaks these.
-export type { AssignmentCapabilities } from './generated/AssignmentCapabilities';
-export type { AssignmentModeInput } from './generated/AssignmentModeInput';
-export type { ClampAssigneesInput } from './generated/ClampAssigneesInput';
+// A task in an editor, `cal_core::task_form`: see `taskForm.ts`.
+export type { RepeatEnds } from './generated/RepeatEnds';
+export type { RepeatShown } from './generated/RepeatShown';
+export type { TaskForm } from './generated/TaskForm';
+export type { TaskFormChange } from './generated/TaskFormChange';
+export type { TaskFormFilled } from './generated/TaskFormFilled';
+export type { TaskFormShown } from './generated/TaskFormShown';
+export type { TaskRepeat } from './generated/TaskRepeat';
+export type { TaskToAdd } from './generated/TaskToAdd';
+export type { TaskToSave } from './generated/TaskToSave';
 // The signature block, `cal_core::signatures`. The shell in
 // `shared/signatures.ts` speaks these.
 export type { SignatureTextInput } from './generated/SignatureTextInput';

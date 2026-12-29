@@ -13,10 +13,10 @@ import type {
   SubtaskToCreate,
   TaskChange,
   TaskDone,
-  TaskEdit,
   TaskToCopy,
-  TaskToCreate,
+  TaskToAdd,
   TaskToDelete,
+  TaskToSave,
 } from '@aperio/shared';
 import { words } from './removals';
 
@@ -27,8 +27,8 @@ interface Asked {
   deletion: TaskToDelete;
   family: FamilyMove;
   copy: TaskToCopy;
-  edit: TaskEdit;
-  new: TaskToCreate;
+  save: TaskToSave;
+  new: TaskToAdd;
   said: { answers: Answers; go: boolean };
 }
 export const askedFor = (payload: unknown) => payload as Asked;

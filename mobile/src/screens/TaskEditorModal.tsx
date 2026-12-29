@@ -27,29 +27,27 @@ import {
 } from 'react-native';
 
 import type {
-  Reminder,
   Task,
   TaskEffort,
+  TaskForm,
+  TaskFormChange,
   TaskPriority,
-  TaskRecurrenceValue,
   TaskStatus,
-  TaskUser,
 } from '@aperio/shared';
 import {
-  TASK_RECURRENCE_DEFAULT,
-  fromBackend,
-  isImportantPriority,
-  isToBeCreated,
-  normalPriority,
   assigneeField,
   assigneePoolErrorMessage,
-  clampAssignees,
-  taskAssignmentMode,
-  taskPrefillFrom,
+  isImportantPriority,
+  isToBeCreated,
+  newTaskForm,
   offerOptions,
   pendingEditorNote,
-  prefillTarget,
-  toBackend,
+  say,
+  taskFormFilled,
+  taskFormOf,
+  taskFormRepeating,
+  taskFormShown,
+  taskFormWith,
   type AssigneePool,
 } from '@aperio/shared';
 
@@ -92,148 +90,19 @@ import { useTaskActions } from '../state/useTaskActions';
 
 // The rich task editor — the RN port of the desktop TaskDialog, with the same
 // fields and the same states of the assignee field (`assigneeField`), plus a
-// read-only "completed on" line. Saving is pure JS: it assembles
-// a full CreateTaskRequest / Task and hands it to the host. A refused read of
+// read-only "completed on" line. What a field takes along, what the list keeps
+// of it and what is saved is the core's (`cal_core::task_form`). A refused read of
 // the assignee pool (`cal_core::ReadRefusal`) is a fact in the core error's
 // object, which the host's answer carries whole.
 // Every picker is a collapsed SelectFieldButton — one focus stop; the options
 // open in a dialog (RN has no native <select>).
-
-interface FormState {
-  title: string;
-  listId: string;
-  sectionId: string; // '' = ungrouped
-  status: TaskStatus;
-  priority: TaskPriority;
-  effort: TaskEffort;
-  scheduledDate: string;
-  scheduledTime: string;
-  scheduledEndTime: string;
-  deadlineDate: string;
-  deadlineTime: string;
-  /** Per-task override for how many days before the deadline the early
-   *  reminder fires. `null` ⇒ use the global `tasks.deadlineCountdownDays`.
-   *  Only meaningful while a deadline date is set. */
-  deadlineReminderDays: number | null;
-  description: string;
-  recurrence: TaskRecurrenceValue;
-  reminders: Reminder[];
-  colorLabel: string; // '' = no colour
-  assignees: TaskUser[]; // empty on local lists / providers without sharing
-}
-
-function buildInitialState(
-  loaded: Task | null,
-  listId: string,
-  seed?: { title?: string; scheduledDate?: string },
-): FormState {
-  if (!loaded) {
-    return {
-      title: seed?.title ?? '',
-      listId,
-      sectionId: '',
-      status: 'open',
-      priority: 'medium',
-      effort: 'medium',
-      scheduledDate: seed?.scheduledDate ?? '',
-      scheduledTime: '',
-      scheduledEndTime: '',
-      deadlineDate: '',
-      deadlineTime: '',
-      deadlineReminderDays: null,
-      description: '',
-      recurrence: { ...TASK_RECURRENCE_DEFAULT },
-      reminders: [],
-      colorLabel: '',
-      assignees: [],
-    };
-  }
-  return {
-    title: loaded.title,
-    listId: loaded.list_id,
-    sectionId: loaded.section_id ?? '',
-    status: loaded.status,
-    priority: loaded.priority,
-    effort: loaded.effort,
-    scheduledDate: loaded.scheduled_date ?? '',
-    scheduledTime: loaded.scheduled_time ? loaded.scheduled_time.slice(0, 5) : '',
-    scheduledEndTime: loaded.scheduled_end_time
-      ? loaded.scheduled_end_time.slice(0, 5)
-      : '',
-    deadlineDate: loaded.deadline_date ?? '',
-    deadlineTime: loaded.deadline_time ? loaded.deadline_time.slice(0, 5) : '',
-    deadlineReminderDays: loaded.deadline_reminder_days,
-    description: loaded.description ?? '',
-    recurrence: fromBackend(loaded.recurrence),
-    reminders: loaded.reminders ?? [],
-    colorLabel: loaded.color_label ?? '',
-    assignees: loaded.assignees ?? [],
-  };
-}
-
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const TIME_RE = /^\d{2}:\d{2}$/;
-
-/** Day presets offered for the per-task "remind me N days before the deadline"
- *  override. `null` (no override) is the implicit default and uses the global
- *  `tasks.deadlineCountdownDays`. */
-const DEADLINE_REMINDER_PRESETS = [1, 2, 3, 5, 7, 14] as const;
-/** Sentinel value for the "Default (global)" radio option; maps to/from `null`.
- *  Zero is safe — "0 days before" is never a real preset. */
-const DEADLINE_REMINDER_DEFAULT = 0;
-
-/** A day/time pair → stored shape: no date ⇒ both null (the DB CHECK forbids a
- *  time without a date); a `HH:MM` time is stored as `HH:MM:00`. */
-function toStored(date: string, time: string): {
-  date: string | null;
-  time: string | null;
-} {
-  const d = date.trim();
-  if (!d) return { date: null, time: null };
-  const t = time.trim();
-  return { date: d, time: t ? `${t}:00` : null };
-}
-
-/** True when a non-empty date is malformed in shape OR calendar value (month
- *  13, day 32, Feb 30). Empty is valid (the slot is simply unset). Shared by
- *  the scheduled/deadline slots and the recurrence UNTIL date. */
-function dateInvalid(date: string): boolean {
-  const d = date.trim();
-  if (!d) return false;
-  if (!DATE_RE.test(d)) return true;
-  const [y, m, day] = d.split('-').map(Number);
-  const probe = new Date(y, m - 1, day);
-  return (
-    probe.getFullYear() !== y ||
-    probe.getMonth() !== m - 1 ||
-    probe.getDate() !== day
-  );
-}
-
-/** True when a non-empty date/time slot is malformed — guards the bridge from a
- *  value the Rust serde / DB CHECK would reject, so the user gets the localized
- *  message instead of a raw bridge error. Like `toStored`, only judges the time
- *  when a date is present (an orphan time is dropped, not an error). */
-function slotInvalid(date: string, time: string): boolean {
-  const d = date.trim();
-  const t = time.trim();
-  if (d) {
-    if (dateInvalid(d)) return true;
-    if (t) {
-      if (!TIME_RE.test(t)) return true;
-      const [hh, mm] = t.split(':').map(Number);
-      if (hh > 23 || mm > 59) return true;
-    }
-  }
-  return false;
-}
 
 export default function TaskEditorModal({
   route,
   navigation,
 }: RootStackScreenProps<'TaskEditor'>) {
   const { t, i18n } = useTranslation();
-  const { begin, create, save: saveEdit } = useTaskActions();
+  const { begin, save: saveForm } = useTaskActions();
   const styles = useThemedStyles(makeStyles);
   const {
     taskId: taskIdParam,
@@ -253,18 +122,14 @@ export default function TaskEditorModal({
   } = useTaskStore();
   const { priorityScale } = useSettings();
 
-  const [form, setForm] = useState<FormState>(() =>
-    buildInitialState(null, listId, {
+  const [form, setForm] = useState<TaskForm>(() =>
+    newTaskForm(listId, {
       title: initialTitle,
-      scheduledDate: initialScheduledDate,
+      day: initialScheduledDate,
+      parent_id: parentId,
     }),
   );
   const [loaded, setLoaded] = useState<Task | null>(null);
-  // The people the form held on each list it left, for the task this editor
-  // holds: coming back to a list gives back whom it held there, saved or
-  // not. Mirrors the desktop, whose list select changes the list at every
-  // arrow step.
-  const assigneesLeftOn = useRef(new Map<string, TaskUser[]>());
   // The task a save created whose staged subtasks did not all follow: it
   // stands, so the editor edits it from then on — its fields go out as an
   // update, and the next Save makes the drafts still left under it (273;
@@ -298,26 +163,6 @@ export default function TaskEditorModal({
   // saving again would write twice what stands (273, 277).
   const { notice, showNotice } = useCloseOnlyNotice();
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
-  // What "not important" means for the task in front of us: the value it had
-  // while the switch was off. Turning it off again restores THAT rather than
-  // writing `medium` over a provider's `low` — a rewrite nobody would see
-  // here and everybody would see elsewhere.
-  const lastNormalPriority = useRef<TaskPriority>('medium');
-  // Re-seed on every task, because this screen is not always a fresh one.
-  // Navigating to TaskEditor while TaskEditor is already the current route
-  // updates its params instead of pushing, so the component — and this ref —
-  // survives the switch. Without the re-seed, unticking "Wichtig" on the new
-  // task would write the PREVIOUS task's priority onto it: invisible here,
-  // permanent at the provider. Declared before the tracker below so that when
-  // both fire in one commit, the live value wins.
-  useEffect(() => {
-    lastNormalPriority.current = normalPriority(loaded?.priority);
-  }, [taskId, loaded]);
-  useEffect(() => {
-    if (!isImportantPriority(form.priority)) {
-      lastNormalPriority.current = form.priority;
-    }
-  }, [form.priority]);
   // Per-task sound OVERRIDE (§14.4 item level) — set apart from the
   // task, NOT the inline Task.sound (which the reminder resolver ignores).
   // Edit-only: a new task has no id to key the pref on yet, so it inherits the
@@ -370,8 +215,7 @@ export default function TaskEditorModal({
           return;
         }
         setLoaded(task);
-        assigneesLeftOn.current.clear();
-        setForm(buildInitialState(task, listId));
+        setForm(taskFormOf(task));
       } catch (err) {
         if (cancelled) return;
         const message = readErrorMessage(err, t);
@@ -422,7 +266,7 @@ export default function TaskEditorModal({
   // in-flight result from a previous list is ignored. The two are read apart,
   // as on the desktop: "me" failing used to take the pool down with it.
   useEffect(() => {
-    const list = form.listId;
+    const list = form.list_id;
     if (!list) {
       setPool({ status: 'ready', members: [] });
       setCurrentUserId(null);
@@ -447,7 +291,7 @@ export default function TaskEditorModal({
     return () => {
       cancelled = true;
     };
-  }, [form.listId, poolRead]);
+  }, [form.list_id, poolRead]);
 
   // A subtask whose delete failed is watched for a moment (SubtaskSection);
   // every act of the person's elsewhere in the editor ends that, as on the
@@ -457,9 +301,24 @@ export default function TaskEditorModal({
   useEffect(() => navigation.addListener('blur', acted), [navigation, acted]);
 
   const update = useCallback(
-    <K extends keyof FormState>(key: K, value: FormState[K]) => {
+    <K extends keyof TaskForm>(key: K, value: TaskForm[K]) => {
       acted();
       setForm((f) => ({ ...f, [key]: value }));
+    },
+    [acted],
+  );
+  /** Set a field that takes others along. */
+  const step = useCallback(
+    (change: TaskFormChange) => {
+      acted();
+      setForm((f) => taskFormWith(f, change));
+    },
+    [acted],
+  );
+  const updateDay = useCallback(
+    (which: 'planned' | 'deadline', patch: Partial<TaskForm['planned']>) => {
+      acted();
+      setForm((f) => ({ ...f, [which]: { ...f[which], ...patch } }));
     },
     [acted],
   );
@@ -472,25 +331,11 @@ export default function TaskEditorModal({
     [update],
   );
 
-  // Whether the user has manually picked a status this session. When they
-  // haven't, the form's status FOLLOWS a subtask cascade (see syncParent) so
-  // ticking a child to completion and then saving the parent doesn't revert the
-  // derived status; once they pick a status explicitly, their choice is honoured.
-  const statusTouched = useRef(false);
-  const changeStatus = useCallback(
-    (value: TaskStatus) => {
-      acted();
-      statusTouched.current = true;
-      setForm((f) => ({ ...f, status: value }));
-    },
-    [acted],
-  );
-
   // Adopt a subtask-cascade-updated parent: `loaded` (the persisted truth) takes
   // the new status + completion stamp, and the id its provider gave a new one
-  // meanwhile, so Save's `...loaded` spread round-trips them; the form's status
-  // follows only when the user hasn't diverged. Stable (functional updates + a
-  // ref) so SubtaskSection's reload can't loop on it.
+  // meanwhile, so that Save goes from them; the form's status follows until you
+  // choose one (`status_chosen`). Stable (functional updates), so SubtaskSection's
+  // reload can't loop on it.
   const syncParent = useCallback((parent: Task) => {
     setLoaded((prev) =>
       prev == null ||
@@ -505,41 +350,14 @@ export default function TaskEditorModal({
             completed_at: parent.completed_at,
           },
     );
-    if (!statusTouched.current) {
-      setForm((f) => (f.status === parent.status ? f : { ...f, status: parent.status }));
-    }
+    setForm((f) =>
+      f.status_chosen || f.status === parent.status ? f : { ...f, status: parent.status },
+    );
   }, []);
-
-  const changeList = useCallback(
-    (nextListId: string) => {
-      acted();
-      setForm((f) => {
-        // A different list means a different member pool, so drop the assignees
-        // (the new list's picker re-offers from its own pool). The map write is
-        // the same on a repeated call of this updater, so it may run twice.
-        assigneesLeftOn.current.set(f.listId, f.assignees);
-        return {
-          ...f,
-          listId: nextListId,
-          // A section is a place in its own list only.
-          sectionId: nextListId === f.listId ? f.sectionId : '',
-          assignees: assigneesLeftOn.current.get(nextListId) ?? [],
-        };
-      });
-    },
-    [acted],
-  );
 
   const clearSlot = useCallback(
     (which: 'scheduled' | 'deadline') => {
-      acted();
-      setForm((f) =>
-        which === 'scheduled'
-          ? { ...f, scheduledDate: '', scheduledTime: '', scheduledEndTime: '' }
-          : // Drop the per-task reminder override alongside the deadline — it
-            // is meaningless without a deadline (mirrors deadlineTime).
-            { ...f, deadlineDate: '', deadlineTime: '', deadlineReminderDays: null },
-      );
+      step({ set: which === 'scheduled' ? 'not_planned' : 'no_deadline' });
       AccessibilityInfo.announceForAccessibility(
         t(`dialogs.task.fields.${which}.cleared`),
       );
@@ -547,13 +365,13 @@ export default function TaskEditorModal({
       const tag = findNodeHandle(ref.current);
       if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
     },
-    [acted, t],
+    [step, t],
   );
 
   const homes = useHomes('tasks', taskLists, selectedTaskListIds);
   const listOptions = useMemo(
-    () => homes.offered(form.listId).map((l) => ({ value: l.id, label: l.name })),
-    [homes, form.listId],
+    () => homes.offered(form.list_id).map((l) => ({ value: l.id, label: l.name })),
+    [homes, form.list_id],
   );
   /**
    * Earlier tasks with this name, offered while a NEW one is typed.
@@ -574,61 +392,15 @@ export default function TaskEditorModal({
    * filling a one-line capture form the user then has to expand anyway.
    */
   const applyTaskPrefill = useCallback(
-    (source: Task, opts: { keepList?: boolean } = {}): string | null => {
-      const fill = taskPrefillFrom(source);
-      // Where it goes: the offer's list, unless it is a subtask (glued to its
-      // parent's list), the caller pinned one, or that list takes no new
-      // tasks — which is then said, as for appointments (decision 161).
-      const target = prefillTarget(
-        fill.list_id,
-        taskLists,
-        parentId != null || opts.keepList === true,
-      );
-      setForm((prev) => {
-        const listId = target.kind === 'offer' ? target.id : prev.listId;
-        // A suggestion that moves the form to another list leaves this one:
-        // a return through the list field gives back whom the form held
-        // here then, never an older set.
-        if (listId !== prev.listId) assigneesLeftOn.current.set(prev.listId, prev.assignees);
-        return {
-          ...prev,
-          title: fill.title,
-          description: fill.description ?? '',
-          priority: fill.priority as FormState['priority'],
-          effort: fill.effort as FormState['effort'],
-          colorLabel: fill.color_label ?? '',
-          reminders: fill.reminders as Reminder[],
-          recurrence: fromBackend(fill.recurrence),
-          deadlineReminderDays: fill.deadline_reminder_days,
-          // The DAYS stay exactly as they were: what makes this a new task is
-          // when it is due, and that came from wherever the editor was opened.
-          // The list travels, though — a task called this belongs where the last
-          // one did, unless it is a subtask glued to its parent's list.
-          // …unless it is a subtask, glued to its parent's list, or the caller
-          // pinned one: the quick-add does that when its picker was left on
-          // something other than the default it showed (decision 160). A list
-          // that takes no new tasks stays behind too, and that is said.
-          listId,
-        };
-      });
-      const kept = taskLists.find((l) => l.id === form.listId)?.name;
-      const note =
-        target.kind === 'readOnly'
-          ? kept
-            ? t('dialogs.task.prefillListReadOnlyInto', {
-                list: target.name,
-                target: kept,
-              })
-            : t('dialogs.task.prefillListReadOnly', { list: target.name })
-          : target.kind === 'unknown'
-            ? kept
-              ? t('dialogs.task.prefillListUnknownInto', { target: kept })
-              : t('dialogs.task.prefillListUnknown')
-            : null;
-      setPrefillNote(note);
-      return note;
+    (source: Task, stays = false): string | null => {
+      const filled = (into: TaskForm) => taskFormFilled(into, source, stays, taskLists);
+      const { note } = filled(form);
+      setForm((f) => filled(f).form);
+      const said = note && say(note, t, i18n.language);
+      setPrefillNote(said);
+      return said;
     },
-    [parentId, taskLists, form.listId, t],
+    [form, taskLists, t, i18n.language],
   );
 
   const acceptTitleSuggestion = useCallback(
@@ -649,7 +421,7 @@ export default function TaskEditorModal({
     // keep that refusal. `applyTaskPrefill` changes with the lists.
     if (taskLists.length === 0) return;
     prefillApplied.current = true;
-    const note = applyTaskPrefill(prefillFrom, { keepList: targetPinned === true });
+    const note = applyTaskPrefill(prefillFrom, targetPinned === true);
     // Queued behind the title field VoiceOver has just been moved to, and
     // behind the quick-add's "filled in", which the phone queues too.
     if (note) {
@@ -657,32 +429,10 @@ export default function TaskEditorModal({
     }
   }, [taskId, prefillFrom, loading, taskLists.length, targetPinned, applyTaskPrefill]);
 
-  // Gate affordances on the selected list's adapter capabilities so we never
-  // offer a control whose value the backend would silently drop on save (e.g.
-  // recurrence on a backend without task recurrence, sections on a flat one).
-  // Absent caps default permissive (cal-core-native) — matches the prior
-  // always-show behaviour; the Host now stamps real caps on every list.
-  const caps = useMemo(
-    () => taskLists.find((l) => l.id === form.listId)?.task_capabilities,
-    [taskLists, form.listId],
-  );
-  const canRecur = caps?.task_recurrence ?? true;
-  // Google Tasks and Exchange keep whole days: the write is
-  // accepted, the server drops the time, and the next refresh returns a task
-  // with no time and no error. Do not offer what cannot survive the trip.
-  const canSetTime = caps?.task_time_of_day ?? true;
-  // The block's end. Only the local store, CalDAV, Vikunja and Todoist keep
-  // one, and it is meaningless without a start.
-  const canSetSpan = (caps?.task_span ?? false) && canSetTime;
-  // How many people the target list's source can hold on one task. Gates the
-  // picker entirely (`none`) and, above that, whether it offers more than one
-  // — asking for a second assignee a source cannot keep loses it silently.
-  const assignmentMode = taskAssignmentMode(
-    taskLists.find((l) => l.id === form.listId),
-  );
+  const shown = useMemo(() => taskFormShown(form, loaded, taskLists), [form, loaded, taskLists]);
   // What the "Assigned to" field shows: hidden only where the list cannot
   // hold assignees at all (decision 130).
-  const assignees = assigneeField(assignmentMode, pool);
+  const assignees = assigneeField(shown.assignment, pool);
   useEffect(() => {
     if (!poolRetried.current || pool.status === 'loading') return;
     poolRetried.current = false;
@@ -704,59 +454,26 @@ export default function TaskEditorModal({
       });
     }
   }, [pool, t]);
-  // A list that holds ONE assignee has to trim the form, not just the
-  // picker: the form would otherwise still carry both, the save would
-  // send both, and the adapter would drop one without saying so.
-  useEffect(() => {
-    if (assignmentMode !== 'single') return;
-    setForm((prev) => {
-      const trimmed = clampAssignees(assignmentMode, prev.assignees);
-      return trimmed.length === prev.assignees.length
-        ? prev
-        : { ...prev, assignees: trimmed };
-    });
-  }, [assignmentMode]);
-  // Which repeat SHAPES the source can keep, from the same capabilities block
-  // as everything else above. It used to read a `recurrence_capabilities` field
-  // the Host stamped from the plugin's TOP-LEVEL `recurrence` — which describes
-  // calendar EVENT recurrence, not task recurrence, and which the desktop never
-  // sent at all. Vikunja declares only `tasks.recurrence`, so this fell back to
-  // full RFC 5545 and offered weekday pickers, day-of-month, count and until
-  // for a source that keeps none of them: the save reported success and the
-  // server dropped the value.
-  const recurrenceCaps = caps?.recurrence;
-  // `?? false`, matching `plugin_core`'s `#[serde(default)] pub sections: bool`.
-  // It read `?? true`, so an absent
-  // capability block made the editor offer sections while every other reader
-  // said the list has none — the two halves of one screen disagreeing about
-  // the same list.
-  const canSection = caps?.sections ?? false;
-  const listed = useListedSections(canSection ? form.listId : null).value;
+  const listed = useListedSections(shown.sections ? form.list_id : null).value;
   const unread = sectionsUnread(listed, t);
   const sectionOptions = useMemo(() => {
     const known = (listed?.sections ?? []).map(({ id, name }) => ({ value: id, label: name }));
-    const own = form.sectionId;
+    const own = form.section_id;
     // Without it the picker would read "No section" while the save keeps the section.
     const missing =
       own && !known.some(({ value }) => value === own)
         ? [{ value: own, label: t('dialogs.task.section.unreadCurrent') }]
         : [];
     return [{ value: '', label: t('dialogs.task.noSection') }, ...known, ...missing];
-  }, [listed, form.sectionId, t]);
+  }, [listed, form.section_id, t]);
   // One that is not in its list any more is no place.
-  const seenSections = useSeenSections(form.listId, listed);
-  const ownSection = loaded?.list_id === form.listId ? (loaded.section_id ?? null) : null;
+  const seenSections = useSeenSections(form.list_id, listed);
+  const ownSection = loaded?.list_id === form.list_id ? (loaded.section_id ?? null) : null;
   useEffect(() => {
-    if (isSectionGone(listed, form.sectionId, { own: ownSection, seen: seenSections })) {
-      setForm((f) => ({ ...f, sectionId: '' }));
+    if (isSectionGone(listed, form.section_id ?? '', { own: ownSection, seen: seenSections })) {
+      setForm((f) => ({ ...f, section_id: null }));
     }
-  }, [form.sectionId, listed, ownSection, seenSections]);
-  // Colour binds to a LOCAL task on its own row; on an external task it would be
-  // a host-local override (a later increment), so only offer it for local lists.
-  const isLocalList = useMemo(
-    () => taskLists.find((l) => l.id === form.listId)?.account_id === 'local',
-    [taskLists, form.listId],
-  );
+  }, [form.section_id, listed, ownSection, seenSections]);
   // The loaded task's OWN list (its children live there) — for the live subtask
   // editor's `supports_in_progress` + per-list cascade resolution.
   const loadedList = useMemo(
@@ -778,7 +495,7 @@ export default function TaskEditorModal({
   // input of their own: the edit's subtask manager adds directly.
   const showDraftSubtasks =
     parentId == null &&
-    (taskId == null ? (caps?.subtasks ?? true) : draftSubtasks.length > 0);
+    (taskId == null ? shown.subtasks : draftSubtasks.length > 0);
 
   const addDraftSubtask = useCallback(() => {
     const trimmed = newSubtaskTitle.trim();
@@ -827,162 +544,22 @@ export default function TaskEditorModal({
     ],
     [t],
   );
-  // "Default (global)" plus the day presets. Modelled as a picker (not a
-  // segmented control) — seven options is too many for a segment row, and each
-  // radio is its own focus stop for a screen-reader user.
-  const deadlineReminderOptions = useMemo(() => {
-    // The day presets, plus the current value spliced in (sorted) when it's a
-    // non-null override that isn't a preset — e.g. a `10` synced from another
-    // device. Without this the picker announces NOTHING selected for such a
-    // value, even though it saves back intact.
-    const set = new Set<number>(DEADLINE_REMINDER_PRESETS);
-    if (form.deadlineReminderDays != null) {
-      set.add(form.deadlineReminderDays);
-    }
-    const days = [...set].sort((a, b) => a - b);
-    return [
-      {
-        value: DEADLINE_REMINDER_DEFAULT,
-        label: t('dialogs.task.fields.deadlineReminder.default'),
-      },
-      ...days.map((d) => ({
-        value: d,
-        label: t('dialogs.task.fields.deadlineReminder.option', {
-          count: d,
-        }),
-      })),
-    ];
-  }, [t, form.deadlineReminderDays]);
+  // A picker, not a segmented control: seven options are too many for a row of
+  // segments, and each would be a stop of its own for a screen reader.
+  const deadlineReminderOptions = useMemo(
+    () => shown.reminder_days.map(({ days, label }) => ({ value: days ?? 0, label: say(label, t) })),
+    [shown.reminder_days, t],
+  );
 
-  // A subtask must stay in its parent's list (the bridge has no list-move hint)
-  // — both when editing an existing subtask and when creating a new one.
-  const listLocked = loaded?.parent_id != null || parentId != null;
   const blocked = taskId != null && loaded == null;
-
-  const completedLine = useMemo(() => {
-    if (form.status !== 'completed' || !loaded?.completed_at) return null;
-    const fmt = new Intl.DateTimeFormat(i18n.language, {
-      dateStyle: 'long',
-      timeStyle: 'short',
-    });
-    return t('dialogs.task.fields.completedAt', {
-      date: fmt.format(new Date(loaded.completed_at)),
-    });
-  }, [form.status, loaded, i18n.language, t]);
 
   const save = useCallback(async () => {
     acted();
-    const title = form.title.trim();
-    if (!title) {
-      setError(t('dialogs.task.titleRequired'));
-      AccessibilityInfo.announceForAccessibility(t('dialogs.task.titleRequired'));
-      return;
-    }
-    if (!form.listId) {
-      setError(t('dialogs.task.listRequired'));
-      AccessibilityInfo.announceForAccessibility(t('dialogs.task.listRequired'));
-      return;
-    }
-    // Don't silently drop staged subtasks: switching the (create-mode) list
-    // to one that can't hold them hides the draft section but keeps the
-    // drafts — block the save so the user removes them or picks another
-    // list, rather than creating flat loose tasks (desktop TaskDialog parity).
-    // Also in the edit of a task this editor created, whose drafts are still
-    // staged: made on such a list, they would be loose tasks.
-    if (draftSubtasks.length > 0 && !(caps?.subtasks ?? true)) {
-      setError(t('dialogs.task.subtasks.listNoSubtasks'));
-      AccessibilityInfo.announceForAccessibility(
-        t('dialogs.task.subtasks.listNoSubtasks'),
-      );
-      return;
-    }
-    if (
-      slotInvalid(form.scheduledDate, form.scheduledTime) ||
-      slotInvalid(form.deadlineDate, form.deadlineTime) ||
-      // The recurrence UNTIL date is free-text too; a malformed one would fail
-      // serde at the bridge (RecurrenceEnd::OnDate is a NaiveDate). Skipped when
-      // the list can't store recurrence (the rule is dropped on save anyway).
-      (canRecur &&
-        form.recurrence.freq !== 'NONE' &&
-        form.recurrence.endMode === 'UNTIL' &&
-        dateInvalid(form.recurrence.until))
-    ) {
-      setError(t('mobile.invalidDateTime'));
-      AccessibilityInfo.announceForAccessibility(t('mobile.invalidDateTime'));
-      return;
-    }
-    const sched = toStored(form.scheduledDate, form.scheduledTime);
-    // A block that ends before it starts is not one; the store drops it too,
-    // but agreeing here keeps the editor and the row saying the same thing.
-    const schedEnd =
-      sched.time && form.scheduledEndTime > form.scheduledTime
-        ? `${form.scheduledEndTime}:00`
-        : null;
-    const dead = toStored(form.deadlineDate, form.deadlineTime);
-    const description = form.description.trim() || null;
-    setError(null);
-    const fields = {
-      title,
-      // The picker's value: a list change offers the new list's sections, so
-      // on a move it is one of the target's or none (Toni, 2026-12-16); a
-      // list with no sections drops it.
-      section_id: canSection ? form.sectionId || null : null,
-      status: form.status,
-      priority: form.priority,
-      effort: form.effort,
-      scheduled_date: sched.date,
-      scheduled_time: sched.time,
-      scheduled_end_time: schedEnd,
-      deadline_date: dead.date,
-      deadline_time: dead.time,
-      // Per-task reminder override only rides along with a real deadline;
-      // a deadline-less task always falls back to the global countdown.
-      deadline_reminder_days: dead.date ? form.deadlineReminderDays : null,
-      recurrence: canRecur ? toBackend(form.recurrence) : null,
-      description,
-      reminders: form.reminders,
-      // Rides through to a sharing-capable external adapter; the local store
-      // ignores it (the picker is hidden for local lists, so it's empty there).
-      assignees: form.assignees,
-    };
     if (blocked) return;
+    setError(null);
     const asker = begin();
     if (asker === null) return;
-    const told = await (loaded == null
-      ? create(
-          {
-            list_id: form.listId,
-            task: {
-              ...fields,
-              color_label: isLocalList ? form.colorLabel || null : null,
-              parent_id: parentId ?? null,
-              sound: null,
-            },
-            subtasks: draftSubtasks,
-          },
-          asker,
-        )
-      : saveEdit(
-          {
-            task: loaded,
-            // Spread ...loaded so the store-managed fields and the ones no editor
-            // offers yet (the per-task sound) stay as they are.
-            edited: {
-              ...loaded,
-              ...fields,
-              list_id: form.listId,
-              // Local task: the picker drives the colour; external: leave the
-              // (override-stamped) value untouched (external colour = later).
-              color_label: isLocalList ? form.colorLabel || null : loaded.color_label,
-            },
-            // Not the user's own choice, it follows its subtasks: one of them may
-            // have changed it while the editor was open.
-            status_chosen: statusTouched.current,
-            // Staged for a task this editor created.
-            subtasks: draftSubtasks,
-          },
-          asker,
-        ));
+    const told = await saveForm({ form, task: loaded, subtasks: draftSubtasks }, asker);
     if (told === null) {
       // Not without its times: the time controls are hidden in such a list, and
       // the way to keep the time is another list (as the desktop lands there).
@@ -996,8 +573,8 @@ export default function TaskEditorModal({
       // The editor edits what stands from here: the form takes the task as it
       // was stored, with what its create derived (a day pinned on start).
       // Mirrors the desktop.
-      setForm(buildInitialState(told.task, listId));
-      statusTouched.current = false;
+      const created = taskFormOf(told.task);
+      setForm(({ left_on }) => ({ ...created, left_on }));
       setCreatedTask(told.task);
       setLoaded(told.task);
       setDraftSubtasks(told.toCreate);
@@ -1012,18 +589,10 @@ export default function TaskEditorModal({
     acted,
     begin,
     blocked,
-    canRecur,
-    canSection,
-    caps,
-    create,
-    saveEdit,
-    isLocalList,
+    saveForm,
     form,
-    listId,
     loaded,
     navigation,
-    parentId,
-    t,
     draftSubtasks,
     showNotice,
   ]);
@@ -1091,33 +660,33 @@ export default function TaskEditorModal({
 
       <SelectFieldButton<string>
         label={t('dialogs.task.fields.list')}
-        value={form.listId}
+        value={form.list_id}
         options={listOptions}
         buttonRef={listButtonRef}
         onChange={(next) => {
           // The user has answered the question the note asked.
           setPrefillNote(null);
-          changeList(next);
+          step({ set: 'list', to: next });
         }}
-        disabled={listLocked}
+        disabled={shown.list_locked !== null}
       />
-      {listLocked && (
+      {shown.list_locked && (
         <Text style={styles.hint} accessibilityRole="text">
-          {t('dialogs.task.subtaskListLocked')}
+          {say(shown.list_locked, t)}
         </Text>
       )}
-      {!listLocked && prefillNote != null && (
+      {!shown.list_locked && prefillNote != null && (
         <Text style={styles.hint} accessibilityRole="text">
           {prefillNote}
         </Text>
       )}
 
-      {canSection && (
+      {shown.sections && (
         <SelectFieldButton<string>
           label={t('dialogs.task.fields.section')}
-          value={form.sectionId}
+          value={form.section_id ?? ''}
           options={sectionOptions}
-          onChange={(v) => update('sectionId', v)}
+          onChange={(v) => update('section_id', v || null)}
         />
       )}
       {unread != null && (
@@ -1126,13 +695,11 @@ export default function TaskEditorModal({
         </Text>
       )}
 
-      {isLocalList && (
-        <ColorLabelSelect
-          value={form.colorLabel}
-          labels={colorLabels}
-          onChange={(v) => update('colorLabel', v)}
-        />
-      )}
+      <ColorLabelSelect
+        value={form.color_label ?? ''}
+        labels={colorLabels}
+        onChange={(v) => update('color_label', v || null)}
+      />
 
       {/* Status is a full picker, not a SegmentedSelect: four options with long
           localized labels ("In Bearbeitung", "Abgebrochen") get truncated in a
@@ -1141,11 +708,11 @@ export default function TaskEditorModal({
         label={t('dialogs.task.fields.status')}
         value={form.status}
         options={statusOptions}
-        onChange={changeStatus}
+        onChange={(to) => step({ set: 'status', to })}
       />
-      {completedLine != null && (
+      {shown.completed && (
         <Text style={styles.hint} accessibilityRole="text">
-          {completedLine}
+          {say(shown.completed, t, i18n.language)}
         </Text>
       )}
 
@@ -1155,21 +722,14 @@ export default function TaskEditorModal({
         <SwitchRow
           label={t('dialogs.task.fields.important')}
           value={isImportantPriority(form.priority)}
-          onToggle={() =>
-            update(
-              'priority',
-              isImportantPriority(form.priority)
-                ? lastNormalPriority.current
-                : 'high',
-            )
-          }
+          onToggle={() => step({ set: 'important', to: !isImportantPriority(form.priority) })}
         />
       ) : (
         <SegmentedSelect<TaskPriority>
           label={t('dialogs.task.fields.priority')}
           value={form.priority}
           options={priorityOptions}
-          onChange={(v) => update('priority', v)}
+          onChange={(to) => step({ set: 'priority', to })}
         />
       )}
 
@@ -1190,18 +750,18 @@ export default function TaskEditorModal({
         addTimeLabel={t('dialogs.task.fields.scheduled.addTime')}
         clearTimeLabel={t('dialogs.task.fields.scheduled.clearTime')}
         timeClearedLabel={t('dialogs.task.fields.scheduled.timeCleared')}
-        dateValue={form.scheduledDate}
-        timeValue={form.scheduledTime}
-        onChangeDate={(v) => update('scheduledDate', v)}
-        onChangeTime={(v) => update('scheduledTime', v)}
+        dateValue={form.planned.day ?? ''}
+        timeValue={form.planned.time ?? ''}
+        onChangeDate={(day) => updateDay('planned', { day })}
+        onChangeTime={(v) => step({ set: 'time', to: v || null })}
         onClear={() => clearSlot('scheduled')}
         fieldRef={scheduledDateRef}
         editable={!loading}
-        timeStorable={canSetTime}
+        timeStorable={shown.times}
         noTimeLabel={t('dialogs.task.fields.noTimeOfDay')}
-        endLabel={canSetSpan ? t('dialogs.task.fields.scheduled.endTime') : undefined}
-        endValue={form.scheduledEndTime}
-        onChangeEnd={(v) => update('scheduledEndTime', v)}
+        endLabel={shown.until ? t('dialogs.task.fields.scheduled.endTime') : undefined}
+        endValue={form.planned.until ?? ''}
+        onChangeEnd={(v) => updateDay('planned', { until: v || null })}
       />
 
       <DateTimeField
@@ -1214,31 +774,24 @@ export default function TaskEditorModal({
         addTimeLabel={t('dialogs.task.fields.deadline.addTime')}
         clearTimeLabel={t('dialogs.task.fields.deadline.clearTime')}
         timeClearedLabel={t('dialogs.task.fields.deadline.timeCleared')}
-        dateValue={form.deadlineDate}
-        timeValue={form.deadlineTime}
-        onChangeDate={(v) => update('deadlineDate', v)}
-        onChangeTime={(v) => update('deadlineTime', v)}
+        dateValue={form.deadline.day ?? ''}
+        timeValue={form.deadline.time ?? ''}
+        onChangeDate={(day) => updateDay('deadline', { day })}
+        onChangeTime={(v) => updateDay('deadline', { time: v || null })}
         onClear={() => clearSlot('deadline')}
         fieldRef={deadlineDateRef}
         editable={!loading}
-        timeStorable={canSetTime}
+        timeStorable={shown.times}
         noTimeLabel={t('dialogs.task.fields.noTimeOfDay')}
       />
 
-      {/* The per-task reminder override only matters when a deadline is set; it
-          falls back to the global countdown otherwise, so it stays hidden. */}
-      {form.deadlineDate !== '' && (
+      {deadlineReminderOptions.length > 0 && (
         <View style={styles.field}>
           <SelectFieldButton<number>
             label={t('dialogs.task.fields.deadlineReminder.label')}
-            value={form.deadlineReminderDays ?? DEADLINE_REMINDER_DEFAULT}
+            value={form.deadline_reminder_days ?? 0}
             options={deadlineReminderOptions}
-            onChange={(v) =>
-              update(
-                'deadlineReminderDays',
-                v === DEADLINE_REMINDER_DEFAULT ? null : v,
-              )
-            }
+            onChange={(v) => update('deadline_reminder_days', v || null)}
             disabled={loading}
           />
           <Text style={styles.hint} accessibilityRole="text">
@@ -1269,11 +822,16 @@ export default function TaskEditorModal({
         <DescriptionLinks text={form.description} />
       </View>
 
-      {canRecur && (
+      {shown.repeat && (
         <TaskRecurrenceSelector
-          value={form.recurrence}
-          onChange={(recurrence) => update('recurrence', recurrence)}
-          capabilities={recurrenceCaps}
+          value={form.repeat}
+          shown={shown.repeat}
+          onChange={(repeat) => update('repeat', repeat)}
+          onFrequency={(to) => {
+            acted();
+            setForm((f) => taskFormRepeating(f, to, taskLists));
+          }}
+          onStep={step}
         />
       )}
 
@@ -1302,9 +860,9 @@ export default function TaskEditorModal({
       {assignees === 'picker' && pool.status === 'ready' && (
         <AssigneePicker
           members={pool.members}
-          value={form.assignees}
+          value={shown.assignees}
           currentUserId={currentUserId}
-          mode={assignmentMode}
+          mode={shown.assignment}
           onChange={(next) => update('assignees', next)}
           labelRef={assigneesLabelRef}
         />
@@ -1411,7 +969,7 @@ export default function TaskEditorModal({
               ))}
             </View>
           )}
-          {taskId != null && !(caps?.subtasks ?? true) && (
+          {taskId != null && !shown.subtasks && (
             <Text style={styles.hint} accessibilityRole="text">
               {t('dialogs.task.subtasks.listNoSubtasks')}
             </Text>
@@ -1521,7 +1079,7 @@ function DateTimeField({
   // Native date/time pickers (the same compact @expo/ui control the calendar
   // jump-to-date uses), mounted on demand: no day until the user adds one, no
   // time slot until they add that. The form still holds 'YYYY-MM-DD' / 'HH:MM'
-  // strings, so save()/toStored() are unchanged — only the input UI differs.
+  // strings, so only the input differs from the desktop's.
   return (
     <View style={styles.field} ref={fieldRef}>
       {/* A heading, not a duplicate: it introduces the block's day, time and
@@ -1607,10 +1165,6 @@ function DateTimeField({
                 accessibilityLabel={`${legend} – ${clearTimeLabel}`}
                 onPress={() => {
                   reparkOnAddTime.current = true;
-                  // The end goes with the start: keeping it would put it back
-                  // on the task the moment a new time is added, applied and
-                  // unannounced.
-                  onChangeEnd?.('');
                   onChangeTime('');
                   // Said out loud: the day stays, and that is the whole point
                   // of removing the time on its own.
