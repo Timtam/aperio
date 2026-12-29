@@ -193,8 +193,8 @@ impl WaitingFacts {
     /// `None` where it does not, asks already, or they are on their way.
     fn mail_note(&self, items: &[&SavedItem]) -> Option<Sentence> {
         let open = items.iter().flat_map(|item| self.open_of(item));
-        let mails = open.filter(|c| c.mails.is_some() && c.state == OperationState::Waiting);
-        let last = mails.last()?;
+        let mut mails = open.filter(|c| c.mails.is_some() && c.state == OperationState::Waiting);
+        let last = mails.next_back()?;
         match items.len() > 1 {
             true => Some(key("pendingChanges.mail.before.many")),
             false => mail_before(last.kind, last.mails),

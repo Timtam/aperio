@@ -325,7 +325,7 @@ async fn a_meeting_by_file_goes_at_once_or_not_at_all() {
         let (_, step) = office.remove(removal(None), &[("sure", "yes")]).await;
         assert_eq!(office.provider.asked(), ["delete ev-1 in cal-a"]);
         match step {
-            Step::Done(removed) => assert_eq!(removed.to_send.is_some(), sent),
+            Step::Done(removed) => assert!(sent && removed.to_send.is_some()),
             Step::Refused { .. } => assert!(!sent),
             Step::Ask(question) => panic!("nothing is left to ask: {question:?}"),
         }
