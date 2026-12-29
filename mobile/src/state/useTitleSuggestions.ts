@@ -1,67 +1,28 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
-import { findTitles, type Task } from '@aperio/shared';
+import {
+  askForEarlier,
+  NO_OFFERS,
+  offersFor,
+  type EarlierItems,
+  type Offers,
+} from '@aperio/shared';
 
-import type { CalendarEvent } from '../api/calendar';
-import { search } from '../api/search';
+/** Long enough to sit out a spoken phrase: iOS reports what it recognizes of a dictation all
+ *  the time, and a shorter wait asked, and drew anew, several times into each of them. */
+const PAUSE_MS = 500;
 
-/**
- * Earlier events (or tasks) whose TITLE matches what is being typed.
- *
- * The RN twin of the desktop hook, with the same three limits — only while
- * creating, not before two characters, and matched on the title alone — so
- * both platforms offer the same things for the same reasons.
- *
- * The history it draws on is the same on both platforms: the local tables AND
- * the external snapshot cache, so an appointment that has only ever lived in
- * iCloud, Google or Exchange is offered here as readily as a local one.
- *
- * What it cannot offer is something never cached — a calendar whose older
- * months this device has never actually looked at has no rows to match. That
- * is a property of the cache, not of the search: nothing prunes it, so it
- * deepens as the app is used.
- */
-/** How long the text must sit still before the history is searched. */
-const SEARCH_IDLE_MS = 500;
-
-export function useTitleSuggestions<K extends 'events' | 'tasks'>(
-  query: string,
+/** The earlier events or tasks to offer while a title is typed. Only for a new one
+ *  (`enabled`): an item that exists is not offered an older version of itself. */
+export function useTitleSuggestions<K extends keyof EarlierItems>(
+  title: string,
   kind: K,
   enabled: boolean,
-): (K extends 'events' ? CalendarEvent : Task)[] {
-  type Item = K extends 'events' ? CalendarEvent : Task;
-  const [matches, setMatches] = useState<Item[]>([]);
-  const round = useRef(0);
-
-  useEffect(() => {
-    const trimmed = query.trim();
-    if (!enabled || trimmed.length < 2) {
-      setMatches([]);
-      return;
-    }
-    const mine = (round.current += 1);
-    // A pause turns a burst of round trips into one; nobody reads a list that
-    // is being rebuilt under them anyway.
-    //
-    // Long enough to sit out a spoken phrase, not just a fast typist. iOS
-    // dictation reports its recognition continuously, so a 200 ms window fired
-    // a search — and a state update, and a render — several times into every
-    // utterance, while the keyboard still owned the field. Waiting for a
-    // genuine pause costs a suggestion list half a second nobody was reading
-    // yet, and keeps the app out of the way while someone is still speaking.
-    const timer = setTimeout(() => {
-      void findTitles(search, trimmed, kind)
-        .then((items) => {
-          if (round.current !== mine) return;
-          setMatches(items as Item[]);
-        })
-        .catch(() => {
-          // No offers this round. The title field is a title field first.
-          if (round.current === mine) setMatches([]);
-        });
-    }, SEARCH_IDLE_MS);
-    return () => clearTimeout(timer);
-  }, [query, kind, enabled]);
-
-  return matches;
+): Offers<K> {
+  const [found, setFound] = useState<Offers<K>>(NO_OFFERS);
+  useEffect(
+    () => askForEarlier(kind, enabled ? title : '', PAUSE_MS, setFound),
+    [title, kind, enabled],
+  );
+  return useMemo(() => offersFor(found, title), [found, title]);
 }

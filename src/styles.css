@@ -5712,10 +5712,6 @@ button[aria-disabled='true'] {
   margin: var(--space-1) 0;
   font-size: var(--font-size-sm);
 }
-.sync-conflict-field__valueLabel {
-  color: var(--color-fg-muted);
-  margin-right: var(--space-1);
-}
 .sync-conflict-field__actions {
   display: flex;
   flex-wrap: wrap;

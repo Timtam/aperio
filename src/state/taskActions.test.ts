@@ -18,8 +18,7 @@ function acting(answer: (payload: unknown) => unknown) {
     calls.push([name, taken]);
     return JSON.stringify({ ok: await answer(taken) });
   });
-  const wrote = vi.fn();
-  return { actions: taskActions(i18n.getFixedT('de'), 'de', wrote), wrote, calls };
+  return { actions: taskActions(i18n.getFixedT('de'), 'de'), calls };
 }
 const answers = (choice: string | null): Asker => ({
   ask: () => Promise.resolve(choice),
@@ -28,7 +27,7 @@ const answers = (choice: string | null): Asker => ({
 
 describe('something done with a task', () => {
   it('says what the core says, and tells what it left to do', async () => {
-    const { actions, wrote, calls } = acting(() =>
+    const { actions, calls } = acting(() =>
       done('Fertig.', { stands: 'partly', task: TASK, to_create: ['Brot'] }),
     );
     expect(await actions.press(TASK, 'completed', 'widget')).toEqual({
@@ -43,11 +42,10 @@ describe('something done with a task', () => {
         { change: { task: TASK, status: 'completed', by: 'widget', today: expect.any(String) } },
       ],
     ]);
-    expect(wrote).toHaveBeenCalledTimes(1);
   });
 
   it('is put in words where the host could not even be asked, and part of it may stand', async () => {
-    const { actions, wrote } = acting(() => Promise.reject(coreError(Facts.busy())));
+    const { actions } = acting(() => Promise.reject(coreError(Facts.busy())));
     for (const told of [
       await actions.change(TASK, { change: 'to_backlog' }),
       await actions.remove(TASK, answers('yes')),
@@ -55,15 +53,12 @@ describe('something done with a task', () => {
       expect(told).toMatchObject({ stands: 'nothing', task: null });
       expect(told?.said).toMatch(/^Der Anbieter ist gerade ausgelastet/);
     }
-    expect(wrote).toHaveBeenCalledTimes(2);
   });
 
   it('goes ahead only with the answer the core waits for', async () => {
-    const { actions, wrote, calls } = acting(asksFirst(SURE, isDone('Gelöscht.')));
+    const { actions, calls } = acting(asksFirst(SURE, isDone('Gelöscht.')));
     expect(await actions.remove(TASK, answers(null))).toBeNull();
-    expect(wrote).not.toHaveBeenCalled();
     expect(await actions.remove(TASK, answers('yes'))).toMatchObject({ said: 'Gelöscht.' });
-    expect(wrote).toHaveBeenCalledTimes(1);
     expect(calls.map(([, payload]) => askedFor(payload).said)).toEqual([
       { answers: {}, go: false },
       { answers: {}, go: false },

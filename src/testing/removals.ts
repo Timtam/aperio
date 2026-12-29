@@ -7,6 +7,9 @@ import type { EventRemoved, Message, Question, Step } from '@aperio/shared';
 /** A message that is said as it stands. */
 export const words = (text: string): Message => [{ words: text }];
 
+/** The core says what stands under `key`. */
+export const keyed = (key: string): Message => [{ key, slots: {} }];
+
 /** The core asks `text`. `choices`: each id with its label, one that takes something away
  *  behind an exclamation mark. */
 export function asks(

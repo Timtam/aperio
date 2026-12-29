@@ -7,13 +7,10 @@ import { stored } from '../testing/settingsHost';
 /** What both apps show of the calendars, task lists and address books, and what becomes of
  *  a choice. */
 
-const h = vi.hoisted(() => ({ said: [] as string[], replanned: 0 }));
+const h = vi.hoisted(() => ({ said: [] as string[] }));
 const say = vi.hoisted(() => (text: string) => void h.said.push(text));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => say }));
 vi.mock('../../mobile/src/a11y/said', () => ({ sayAfterFocusMoveEverywhere: say }));
-vi.mock('../../mobile/src/reminders/scheduler', () => ({
-  refreshRemindersSoon: () => void (h.replanned += 1),
-}));
 const translated = vi.hoisted(() => {
   const t = (key: string, slots?: object) => [key, ...Object.values(slots ?? {})].join(' ');
   return { useTranslation: () => ({ t }) };
@@ -27,14 +24,12 @@ const BOOKS = [{ id: 'friends' }, { id: 'everybody', read_only: true }];
 
 beforeEach(() => {
   h.said = [];
-  h.replanned = 0;
 });
 
 describe.each([
-  ['the desktop', './visibility', 0],
-  // What was planned there stands with the system.
-  ['the phone', PHONE, 1],
-])('what is shown on %s', (_, path, replans) => {
+  ['the desktop', './visibility'],
+  ['the phone', PHONE],
+])('what is shown on %s', (_, path) => {
   const hooks = async () =>
     (await import(/* @vite-ignore */ path)) as typeof import('./visibility');
 
@@ -56,7 +51,6 @@ describe.each([
     expect([...result.current.books.ids]).toEqual(['friends', 'everybody']);
     expect(result.current.calendars.ids).toBe(calendars);
     await waitFor(() => expect(stored.visibility.contacts).toEqual({ everybody: true }));
-    expect(h.replanned).toBe(0);
   });
 
   it('changes at once, and back where that is not stored', async () => {
@@ -69,7 +63,6 @@ describe.each([
     act(() => result.current.show('calendars', ['work', 'home'], false));
     expect([...result.current.calendars.ids]).toEqual(['holidays']);
     await expect(readHiddenCalendars()).resolves.toEqual(new Set(['work', 'home']));
-    await waitFor(() => expect(h.replanned).toBe(replans));
 
     stored.refusal = { code: 'internal', message: 'the disk is full' };
     act(() => result.current.show('calendars', ['work'], true));
@@ -78,7 +71,6 @@ describe.each([
       expect(h.said).toEqual(['dialogs.settings.notSaved the disk is full']),
     );
     expect([...result.current.calendars.ids]).toEqual(['holidays']);
-    expect(h.replanned).toBe(replans);
   });
 });
 

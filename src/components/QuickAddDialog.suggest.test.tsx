@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
 import { storedSettings } from '../testing/settings';
+import { offered } from '../testing/earlier';
 
 /**
  * Accepting an offer in the quick-add hands the editor the earlier
@@ -59,7 +60,7 @@ vi.mock('../state/useTitleSuggestions', async () => {
   const actual = await vi.importActual<
     typeof import('../state/useTitleSuggestions')
   >('../state/useTitleSuggestions');
-  return { ...actual, useTitleSuggestions: () => [SOURCE] };
+  return { ...actual, useTitleSuggestions: () => offered([SOURCE]) };
 });
 
 beforeEach(() => storedSettings());

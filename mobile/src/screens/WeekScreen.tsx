@@ -3,14 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
-  calendarWeekLabel,
   calendarWeekOf,
-  calendarWeekRange,
-  calendarWeekSentence,
   localDateKey,
   otherPeriod,
   rangeOf,
   viewDays,
+  say,
 } from '@aperio/shared';
 
 import { CalendarActions } from '../components/CalendarActions';
@@ -76,13 +74,13 @@ export default function WeekScreen({ navigation, route }: RootStackScreenProps<'
   // dash read as "minus", so the screen reader hears its own sentence.
   const weekLabel = useMemo(() => {
     const dates = `${fmtShortDate(days[0])} – ${fmtShortDate(days[6])}`;
-    return weekNumbers ? `${calendarWeekLabel(t, week)} · ${dates}` : dates;
+    return weekNumbers ? `${say(week.label, t)} · ${dates}` : dates;
   }, [days, fmtShortDate, t, week, weekNumbers]);
   const weekSpoken = useMemo(
     () =>
       weekNumbers
-        ? calendarWeekSentence(t, i18n.language, week)
-        : calendarWeekRange(t, i18n.language, week),
+        ? say(week.sentence, t, i18n.language)
+        : say(week.range, t, i18n.language),
     [i18n.language, t, week, weekNumbers],
   );
 

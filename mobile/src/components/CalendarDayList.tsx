@@ -2,12 +2,12 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   labelsLookup,
   lastingKey,
-  calendarWeekName,
   calendarWeekOf,
   readErrorMessage,
   resolveEventColor,
   resolveTaskColor,
   offersOf,
+  say,
 } from '@aperio/shared';
 import {
   useCallback,
@@ -1435,7 +1435,7 @@ export function CalendarDayList({
               otherWeek && targetWeek != null
                 ? t('views.tasks.jumpedToCurrentWeek', {
                     date,
-                    week: calendarWeekName(t, targetWeek),
+                    week: say(targetWeek.name, t),
                   })
                 : t('views.tasks.jumpedToCurrent', { date });
             // Into another period: the pager (iOS) or the screen (Android)

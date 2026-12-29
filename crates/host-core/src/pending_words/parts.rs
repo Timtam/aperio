@@ -27,7 +27,7 @@ const MEMBERS_NAMED: usize = 10;
 const DATES_NAMED: usize = 5;
 
 /// How the list tells what changed of one kind of item.
-trait Told {
+pub(super) trait Told {
     type Field: Copy + PartialEq;
 
     /// The field that stands for `field` and for those shown as one with it.
@@ -42,13 +42,13 @@ trait Told {
     fn text(&self, field: Self::Field, words: &PendingWords) -> Option<Slot>;
 }
 
-fn none() -> Slot {
+pub(super) fn none() -> Slot {
     said("value.none").into()
 }
 
 /// The user's own words, in quotes: a comma or a full stop of theirs is none of the
 /// sentence's.
-fn quoted(text: Option<&str>) -> Slot {
+pub(super) fn quoted(text: Option<&str>) -> Slot {
     match text.map(str::trim).filter(|text| !text.is_empty()) {
         Some(text) => said("value.quoted").with("text", text).into(),
         None => none(),
@@ -62,7 +62,7 @@ fn listed(all: Vec<Slot>) -> Slot {
     }
 }
 
-fn day_or_none(day: Option<NaiveDate>) -> Slot {
+pub(super) fn day_or_none(day: Option<NaiveDate>) -> Slot {
     day.map_or_else(none, |date| Slot::Date { date })
 }
 
@@ -75,7 +75,7 @@ fn day_of_a_year(day: Option<NaiveDate>) -> Slot {
 }
 
 /// A time as it is said, without its seconds: two that read the same are the same.
-fn clock(time: NaiveTime) -> Slot {
+pub(super) fn clock(time: NaiveTime) -> Slot {
     NaiveTime::from_hms_opt(time.hour(), time.minute(), 0)
         .unwrap_or(time)
         .into()

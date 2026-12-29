@@ -24,9 +24,9 @@
 //! path via the shared [`RefreshCoordinator`].
 //!
 //! Construction ([`CacheRefresher::new`]) is deliberately split from the
-//! scheduler ([`CacheRefresher::start_periodic`]): a host that wants
-//! manual-only refresh (mobile) can build the refresher without ever
-//! starting the background loop.
+//! scheduler ([`CacheRefresher::start_periodic`]): a host that does nothing
+//! by itself, as in a test, builds the refresher without ever starting the
+//! background loop.
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -49,6 +49,7 @@ use super::{
 use crate::account_traffic::for_a_refresh;
 use crate::contact_sync::{ContactSyncCore, ContactSyncObserver};
 use crate::db::SharedConn;
+use crate::front::FrontWatch;
 use crate::operations::Operations;
 use crate::registry::AdapterRegistry;
 use crate::user_prefs::UserPrefsRepo;
@@ -210,6 +211,8 @@ impl From<bool> for Forcing {
 #[derive(Debug, PartialEq, Eq)]
 enum Wake {
     Tick,
+    /// The app is back in front.
+    Back,
     Trigger,
     Retime,
 }
@@ -419,8 +422,7 @@ impl CacheRefresher {
     /// Construct the refresher WITHOUT starting any background worker.
     /// The returned `Arc` is shared with the host so a manual-refresh
     /// command can drive a pass through the same in-flight guard. Call
-    /// [`Self::start_periodic`] to enable the warm-on-boot + periodic
-    /// loop (desktop); a manual-only host can skip it.
+    /// [`Self::start_periodic`] to enable the loop that reads by itself.
     pub fn new(
         registry: Arc<AdapterRegistry>,
         cache: Arc<CacheStore>,
@@ -462,23 +464,27 @@ impl CacheRefresher {
         })
     }
 
-    /// Start the background worker: a warm pass after `APP_START_DELAY`,
-    /// then a `tokio::select!` loop that re-warms on the prefs-driven
-    /// interval or whenever [`Self::trigger_account`] fires. Spawned onto `rt` so
-    /// it never blocks a command.
-    pub fn start_periodic(self: &Arc<Self>, rt: &tokio::runtime::Handle) {
+    /// Start the background worker: a warm pass after `APP_START_DELAY`, or once
+    /// the app comes to the front, then a `tokio::select!` loop that re-warms on
+    /// the prefs-driven interval, on every return to the front, or whenever
+    /// [`Self::trigger_account`] fires. Away from the front only the last of these
+    /// does. Spawned onto `rt` so it never blocks a command.
+    pub fn start_periodic(self: &Arc<Self>, rt: &tokio::runtime::Handle, mut front: FrontWatch) {
         let worker = self.clone();
         rt.spawn(async move {
             // Let the UI settle before the first (network-heavy) warm pass — but a
             // trigger short-circuits the wait, so a cache-generation reset or an
             // account signed in to in these first seconds is read AT ONCE instead
-            // of after the full delay.
+            // of after the full delay. A frontend that says when it is in front
+            // has its first screen by then.
             let before = *worker
                 .last_refreshed
                 .lock()
                 .expect("cache refresher poisoned");
+            let there = front.is();
             let woken = tokio::select! {
-                _ = tokio::time::sleep(APP_START_DELAY) => false,
+                _ = tokio::time::sleep(APP_START_DELAY), if there => false,
+                () = front.until(true), if !there => false,
                 _ = worker.notify.notified() => true,
             };
             info!(target: "aperio::cache", woken, "running app-start cache warm pass");
@@ -490,10 +496,10 @@ impl CacheRefresher {
             // force an unrelated later pass. Automatic wakes
             // (`trigger_background`, the cache-generation reset at launch)
             // never set it.
-            if woken {
+            if woken || !there {
                 // Queued, like every wake below: a pass another caller runs
                 // ("sync contacts now" on the command's task) must not swallow
-                // it.
+                // it, nor one the system let a phone make hours ago.
                 worker.warm_all_queued(worker.take_trigger()).await;
             } else if *worker
                 .last_refreshed
@@ -508,10 +514,15 @@ impl CacheRefresher {
             }
 
             loop {
-                match worker.next_wake().await {
+                match worker.next_wake(&mut front).await {
                     Wake::Tick => {
                         debug!(target: "aperio::cache", "periodic cache warm tick");
                         worker.warm_periodic().await;
+                    }
+                    // Queued: a pass from before the app left may still hang.
+                    Wake::Back => {
+                        debug!(target: "aperio::cache", "cache warm on the return to the front");
+                        worker.warm_periodic_queued().await;
                     }
                     // The interval changed: measure the wait again.
                     Wake::Retime => continue,
@@ -535,12 +546,15 @@ impl CacheRefresher {
         });
     }
 
-    /// What ends the periodic loop's wait: the interval ran out, a pass was
-    /// asked for, or the interval changed and the wait is measured again.
-    async fn next_wake(&self) -> Wake {
+    /// What ends the periodic loop's wait: the interval ran out or the app is
+    /// back in front, a pass was asked for, or the interval changed (or the app
+    /// left) and the wait is measured again.
+    async fn next_wake(&self, front: &mut FrontWatch) -> Wake {
         let interval = crate::user_prefs::sync_interval(&self.db);
+        let there = front.is();
         tokio::select! {
-            _ = tokio::time::sleep(interval) => Wake::Tick,
+            _ = tokio::time::sleep(interval), if there => Wake::Tick,
+            () = front.until(!there) => if there { Wake::Retime } else { Wake::Back },
             _ = self.notify.notified() => Wake::Trigger,
             _ = self.reschedule.notified() => Wake::Retime,
         }
@@ -618,16 +632,15 @@ impl CacheRefresher {
             .await;
     }
 
-    /// A pass on the refresh interval's schedule (the desktop's tick, the
-    /// phone's timer and return to the foreground): everything but the
-    /// read-only directories, unless the user asked for those too.
+    /// A pass on the refresh interval's schedule: everything but the read-only
+    /// directories, unless the user asked for those too.
     pub async fn warm_periodic(self: &Arc<Self>) {
         self.warm_scoped(PassRequest::new(Forcing::None, self.periodic_scope()))
             .await;
     }
 
-    /// [`Self::warm_periodic`] for the phone's OS background round, which
-    /// must not be lost (see [`Self::warm_all_queued`]).
+    /// [`Self::warm_periodic`] for the phone's OS background round and its return
+    /// to the front, which must not be lost (see [`Self::warm_all_queued`]).
     pub async fn warm_periodic_queued(self: &Arc<Self>) {
         self.queued(
             PassRequest::new(Forcing::None, self.periodic_scope()),
@@ -717,11 +730,11 @@ impl CacheRefresher {
     ///
     /// `warm_all` drops a request that arrives while a pass runs, which is
     /// right for a periodic tick and wrong for "the data just changed": that
-    /// request is about data the running pass may already have read past. On
-    /// the desktop the worker's `Notify` keeps such a wake; the phone has no
-    /// worker, so a manual refresh, an account reset or a fresh OS grant
-    /// that landed during the launch pass simply never happened. Here the
-    /// request waits, and the running pass runs once more when it ends.
+    /// request is about data the running pass may already have read past. A
+    /// wake of the worker is kept by its `Notify`; a manual refresh, an account
+    /// reset or a fresh OS grant that landed during the launch pass simply never
+    /// happened. Here the request waits, and the running pass runs once more
+    /// when it ends.
     ///
     /// The worker's next pass is a whole interval from now, whoever asked.
     pub async fn warm_all_queued(self: &Arc<Self>, forcing: impl Into<Forcing>) {
@@ -1486,7 +1499,6 @@ impl CacheRefresher {
                     account_id: acc.account_id.clone(),
                     name: name.clone(),
                     cause: acc.cause,
-                    rank: acc.rank,
                 })
             })
             .collect();
@@ -1511,14 +1523,17 @@ mod tests {
     use super::*;
     use crate::cache::CacheUpdatedPayload;
     use crate::db::DbHandle;
+    use crate::front::Front;
     use async_trait::async_trait;
     use cal_core::{Calendar, Event, FreeBusy, NewEvent};
     use std::sync::atomic::AtomicU32;
 
-    /// A calendar account whose FIRST listing waits until the test lets it
+    /// A calendar account one of whose listings waits until the test lets it
     /// go, so a second request can arrive while a pass is running.
     struct Gated {
         listings: AtomicU32,
+        /// Which of them waits for `release`, counted from none.
+        hangs: AtomicU32,
         entered: Notify,
         release: Notify,
     }
@@ -1526,7 +1541,8 @@ mod tests {
     #[async_trait]
     impl CalendarFeature for Gated {
         async fn list_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
-            if self.listings.fetch_add(1, Ordering::SeqCst) == 0 {
+            let before = self.listings.fetch_add(1, Ordering::SeqCst);
+            if before == self.hangs.load(Ordering::SeqCst) {
                 self.entered.notify_one();
                 self.release.notified().await;
             }
@@ -1581,7 +1597,10 @@ mod tests {
             .unwrap();
         let waiting = {
             let refresher = Arc::clone(&refresher);
-            tokio::spawn(async move { refresher.next_wake().await })
+            tokio::spawn(async move {
+                let mut front = Front::new(true).watch();
+                refresher.next_wake(&mut front).await
+            })
         };
         tokio::task::yield_now().await;
         refresher.interval_changed();
@@ -1599,7 +1618,9 @@ mod tests {
         let (refresher, gated, _) = refresher();
         gated.release.notify_one();
         refresher.warm_all_queued(false).await;
-        let wake = tokio::time::timeout(StdDuration::from_secs(2), refresher.next_wake())
+        let mut front = Front::new(true).watch();
+        let next = refresher.next_wake(&mut front);
+        let wake = tokio::time::timeout(StdDuration::from_secs(2), next)
             .await
             .expect("the wait begins anew");
         assert_eq!(wake, Wake::Retime);
@@ -1804,7 +1825,7 @@ mod tests {
         crate::user_prefs::UserPrefsRepo::new(&refresher.db)
             .set(cal_core::settings::REFRESH_MINUTES, "240")
             .unwrap();
-        refresher.start_periodic(&tokio::runtime::Handle::current());
+        refresher.start_periodic(&tokio::runtime::Handle::current(), Front::new(true).watch());
         // Cut the start delay short, and let the first pass through.
         refresher.trigger_background();
         gated.entered.notified().await;
@@ -1843,6 +1864,7 @@ mod tests {
         ));
         let gated = Arc::new(Gated {
             listings: AtomicU32::new(0),
+            hangs: AtomicU32::new(0),
             entered: Notify::new(),
             release: Notify::new(),
         });
@@ -2684,7 +2706,6 @@ mod tests {
                     account_id: "acc-1".into(),
                     name: "Work".into(),
                     cause: super::super::RefreshCause::Access,
-                    rank: super::super::RefreshCause::Access.rank(),
                 }],
                 // Work was the only account the pass tried.
                 all_failed: true,
@@ -2848,7 +2869,7 @@ mod tests {
             Some(Arc::new(Down) as Arc<dyn CalendarFeature>),
             None,
         );
-        refresher.start_periodic(&tokio::runtime::Handle::current());
+        refresher.start_periodic(&tokio::runtime::Handle::current(), Front::new(true).watch());
         wake(&refresher);
         loop {
             if statuses.0.lock().unwrap().iter().any(|s| !s.refreshing) {
@@ -2871,7 +2892,7 @@ mod tests {
     async fn a_refresh_in_the_first_seconds_stands_in_for_the_first_pass() {
         for ends_before in [true, false] {
             let (refresher, gated, _) = refresher();
-            refresher.start_periodic(&tokio::runtime::Handle::current());
+            refresher.start_periodic(&tokio::runtime::Handle::current(), Front::new(true).watch());
             tokio::task::yield_now().await;
             let asked = tokio::spawn({
                 let refresher = Arc::clone(&refresher);
@@ -2894,9 +2915,71 @@ mod tests {
     async fn the_first_pass_comes_by_itself() {
         let (refresher, gated, _) = refresher();
         gated.release.notify_one();
-        refresher.start_periodic(&tokio::runtime::Handle::current());
+        refresher.start_periodic(&tokio::runtime::Handle::current(), Front::new(true).watch());
         tokio::time::sleep(APP_START_DELAY + StdDuration::from_secs(1)).await;
         assert_eq!(gated.listings.load(Ordering::SeqCst), 1);
+    }
+
+    /// A phone's app: read once somebody has it in front, and at each return, but not on
+    /// the interval while it is away.
+    #[tokio::test(start_paused = true)]
+    async fn the_accounts_are_read_while_the_app_is_in_front() {
+        let (refresher, gated, _) = refresher();
+        crate::user_prefs::UserPrefsRepo::new(&refresher.db)
+            .set(cal_core::settings::REFRESH_MINUTES, "15")
+            .unwrap();
+        let front = Front::new(false);
+        refresher.start_periodic(&tokio::runtime::Handle::current(), front.watch());
+        let read = |minutes: u64| {
+            let gated = &gated;
+            async move {
+                let before = gated.listings.load(Ordering::SeqCst);
+                gated.release.notify_one();
+                tokio::time::sleep(StdDuration::from_secs(minutes * 60)).await;
+                gated.listings.load(Ordering::SeqCst) - before
+            }
+        };
+        assert_eq!(read(60).await, 0, "nobody opened it yet");
+        front.set(true);
+        assert_eq!(read(1).await, 1, "at once");
+        assert_eq!(read(15).await, 1, "and on the interval");
+        front.set(false);
+        assert_eq!(read(60).await, 0, "away again");
+        front.set(true);
+        assert_eq!(read(1).await, 1, "back");
+        front.set(false);
+        refresher.trigger_background();
+        assert_eq!(
+            read(1).await,
+            1,
+            "what is asked for is read wherever the app is"
+        );
+    }
+
+    /// What the system let the app read while nobody looked is old by the time somebody
+    /// does, and a pass that hangs since then stands in for none.
+    #[tokio::test(start_paused = true)]
+    async fn a_stay_begins_with_a_pass_whatever_runs_already() {
+        let (refresher, gated, _) = refresher();
+        let listings = || gated.listings.load(Ordering::SeqCst);
+        let front = Front::new(false);
+        refresher.start_periodic(&tokio::runtime::Handle::current(), front.watch());
+        for (hangs, stay) in [(0, "the first stay"), (2, "the second one")] {
+            gated.hangs.store(hangs, Ordering::SeqCst);
+            let running = tokio::spawn({
+                let refresher = Arc::clone(&refresher);
+                async move { refresher.warm_all(false).await }
+            });
+            gated.entered.notified().await;
+            front.set(false);
+            front.set(true);
+            tokio::time::sleep(StdDuration::from_secs(1)).await;
+            assert_eq!(listings(), hangs + 1, "{stay} waits for its turn");
+            gated.release.notify_one();
+            running.await.unwrap();
+            tokio::time::sleep(StdDuration::from_secs(1)).await;
+            assert_eq!(listings(), hangs + 2, "{stay}");
+        }
     }
 
     #[tokio::test]
@@ -3454,7 +3537,7 @@ mod tests {
         let set_up = book_refresher();
         set_up
             .refresher
-            .start_periodic(&tokio::runtime::Handle::current());
+            .start_periodic(&tokio::runtime::Handle::current(), Front::new(true).watch());
         // The app-start pass, cut short.
         set_up.refresher.trigger_background();
         while set_up.calendars.listings.load(Ordering::SeqCst) < 1 {

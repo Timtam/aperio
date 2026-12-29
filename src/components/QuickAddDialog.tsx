@@ -20,14 +20,11 @@ import {
   defaultNewEventTimes,
   eventWriteErrorMessage,
   eventWriteLeftover,
-  findOffer,
   gapMessage,
   newEventStart,
   newEventZones,
   offerOptions,
-  offerUsable,
   pickedOverOffer,
-  rankEventSuggestions,
   selectableEventCalendars,
   timeInput,
   withWaiting,
@@ -91,16 +88,7 @@ export function QuickAddDialog({
    * an offer is that all of it comes along.
    */
   const titleMatches = useTitleSuggestions(title, 'events', isOpen);
-  const titleOptions = useMemo(
-    () =>
-      offerOptions(
-        rankEventSuggestions(titleMatches, title, offerUsable(calendars)),
-        (e) => e.calendar_id,
-        calendars,
-        (name) => t('suggestions.hintReadOnly', { name }),
-      ),
-    [titleMatches, title, calendars, t],
-  );
+  const titleOptions = useMemo(() => offerOptions(titleMatches, t), [titleMatches, t]);
   const [date, setDate] = useState(initial.date);
   const [time, setTime] = useState(initial.time);
   const [calendarId, setCalendarId] = useState(initial.calendarId);
@@ -286,9 +274,7 @@ export function QuickAddDialog({
           onChange={setTitle}
           options={titleOptions}
           onAccept={(key) => {
-            // By calendar AND id: the same id can sit in two calendars, and
-            // the offer named one of them.
-            const source = findOffer(titleMatches, key, (e) => e.calendar_id);
+            const source = titleMatches.find((offer) => offer.key === key)?.item;
             if (!source) return;
             // `replace`, like "weitere Details": the editor inherits this
             // dialog's frame, so closing it returns focus where the quick-add

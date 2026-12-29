@@ -2,9 +2,11 @@
 
 use std::collections::BTreeSet;
 
-use host_core::cache::{AccountRefreshErrors, CacheRefreshStatus};
+use host_core::cache::CacheRefreshStatus;
+use host_core::refresh_failures::RefreshFailures;
 
 use crate::call::host_calls;
+use crate::failures::PassEnd;
 use crate::{Host, HostError, HostResult};
 
 host_calls! { RefreshCalls, host;
@@ -24,11 +26,8 @@ host_calls! { RefreshCalls, host;
         Ok::<_, HostError>(if !account_ids.is_empty() {
             host.refresh_accounts(account_ids.into_iter().collect());
         });
-    /// The pass at the start of the app, over every address book too.
-    Short warm_cache_on_foreground() -> () = Ok::<_, HostError>(
-        host.refresh(|refresher| async move { refresher.warm_all(false).await }));
-    /// The pass of the refresh interval, and of a return to the app. Address
-    /// books that cannot be changed only where that is set.
+    /// The pass of the refresh interval, now. Address books that cannot be changed
+    /// only where that is set.
     Short warm_cache_on_interval() -> () = Ok::<_, HostError>(
         host.refresh(|refresher| async move { refresher.warm_periodic().await }));
     /// Read an account from scratch: for one that says "nothing new" over events
@@ -37,9 +36,10 @@ host_calls! { RefreshCalls, host;
     /// Whether the accounts are being read now, and when they last were.
     Read get_cache_refresh_status() -> CacheRefreshStatus =
         Ok::<_, HostError>(host.cache_refresher.status());
-    /// What cannot be read at the moment, by account.
-    Read get_refresh_errors() -> Vec<AccountRefreshErrors> =
-        host.cache.refresh_errors().map_err(HostError::internal);
+    /// What cannot be read of the accounts, as it was told last.
+    Read refresh_failures() -> RefreshFailures = Ok::<_, HostError>(host.teller.failures.now());
+    /// What to say as a pass ends, for whoever says it then.
+    Read refresh_end(language: String) -> PassEnd = Ok::<_, HostError>(host.pass_end(&language));
 }
 
 impl Host {

@@ -86,7 +86,6 @@ import {
   type FieldEndFacts,
   fieldInstant,
   fieldsAt,
-  findOffer,
   importConfirmation,
   importEditorPeople,
   importedRule,
@@ -109,7 +108,6 @@ import {
   nextZoneAnswer,
   notedRuleStart,
   offerOptions,
-  offerUsable,
   onEdgeClocks,
   oneQuestion,
   openedZoneReference,
@@ -124,7 +122,6 @@ import {
   prefillTarget,
   prepareSavedMove,
   providerWayLabel,
-  rankEventSuggestions,
   readErrorMessage,
   readSeriesRows,
   remindersLostIn,
@@ -604,16 +601,7 @@ export default function EventEditorModal({
    * not offer to overwrite it with an older version of itself.
    */
   const titleMatches = useTitleSuggestions(title, 'events', !editing);
-  const titleOptions = useMemo(
-    () =>
-      offerOptions(
-        rankEventSuggestions(titleMatches, title, offerUsable(calendars)),
-        (e) => e.calendar_id,
-        calendars,
-        (name) => t('suggestions.hintReadOnly', { name }),
-      ),
-    [titleMatches, title, calendars, t],
-  );
+  const titleOptions = useMemo(() => offerOptions(titleMatches, t), [titleMatches, t]);
   // 77a: someone else's meeting, on a provider that takes only this account's
   // own reply and reminders. From the calendar the row came FROM — a locked
   // invitation has no calendar picker to change.
@@ -1020,8 +1008,7 @@ export default function EventEditorModal({
 
   const acceptTitleSuggestion = useCallback(
     (key: string) => {
-      // By calendar AND id: the same id can sit in two calendars.
-      const source = findOffer(titleMatches, key, (e) => e.calendar_id);
+      const source = titleMatches.find((offer) => offer.key === key)?.item;
       return source ? applyEventPrefill(source) : null;
     },
     [titleMatches, applyEventPrefill],

@@ -52,6 +52,7 @@ use crate::settings::{
 };
 #[cfg(feature = "collation")]
 use crate::sources::{source_tree, AccountSources, SourceRows};
+use crate::sync_failure::sync_failure;
 use crate::task_words::{task_day_words, DatedTask};
 use crate::view_days::{day_offers, other_period, view_days, DatedView, DayOffer, ViewDays};
 use crate::visibility::{ListedSource, SourceKind, Visibility};
@@ -160,6 +161,9 @@ rules! {
         let (name, email) = attendee::parse(&entry);
         ParsedAttendee { name, email }
     });
+    /// Which of these titles of earlier items are shown under what is typed now.
+    titles_shown(titles: Vec<String>, typed: String) -> Vec<bool> =
+        Ok(earlier::shown(&titles, &typed));
     /// Whether a text is one mail address, and nothing else.
     is_mail_address(text: String) -> bool = Ok(attendee::is_mail_address(&text));
     /// Whether an event can be sent to its guests as a file. `calendar` is the one it is
@@ -512,6 +516,9 @@ rules! {
         Ok(read_failed_in(frame, &failure));
     /// Why a read was refused; `null` where the error does not say.
     read_refused(failure: Failure) -> Option<Message> = Ok(read_refused(&failure));
+    /// Why the sync failed, or a place for it was refused: by its code, else as it came.
+    sync_failure(code: Option<String>, message: String) -> Message =
+        Ok(sync_failure(code.as_deref(), &message));
     /// Any failure, as it came.
     failure_words(failure: Failure) -> Message = Ok(failure_words(&failure));
     /// What a save would write anew, and what that loses.

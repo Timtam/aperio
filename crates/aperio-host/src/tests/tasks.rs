@@ -428,6 +428,62 @@ fn a_search_finds_events_and_tasks() {
     assert_eq!(found("zzznomatch"), (vec![], vec![]));
 }
 
+/// The titles and hints of what is offered while `title` is typed.
+fn offered(host: &Opened, call: &str, title: &str) -> Vec<(String, Value)> {
+    let offers = host.ask(call, json!({ "title": title })).unwrap();
+    let offers = offers.as_array().unwrap().iter();
+    offers
+        .map(|offer| {
+            let title = offer["item"]["title"].as_str().unwrap();
+            (title.to_owned(), offer["hint"].clone())
+        })
+        .collect()
+}
+
+#[test]
+fn what_was_written_before_is_offered_with_where_it_is() {
+    let (_dir, host) = open_host();
+    let list = make_list(&host, "Work");
+    make_task(&host, &list, "Quarterly planning");
+    let calendar = make_calendar(&host);
+    for title in ["Planning offsite", "The quarterly plan"] {
+        let event = new_event(&calendar, title);
+        host.ask("create_event", json!({ "request": event }))
+            .unwrap();
+    }
+    let events = offered(&host, "earlier_events", "planning");
+    let of_calendar = json!([{ "words": "Cal" }]);
+    assert_eq!(events, [("Planning offsite".to_owned(), of_calendar)]);
+    let tasks = offered(&host, "earlier_tasks", "planning");
+    let of_list = json!([{ "words": "Work" }]);
+    assert_eq!(tasks, [("Quarterly planning".to_owned(), of_list)]);
+    for call in ["earlier_events", "earlier_tasks"] {
+        assert!(offered(&host, call, "p").is_empty());
+    }
+}
+
+/// A search finds two hundred at most, and those that are done can be more.
+#[test]
+fn a_task_still_to_do_is_offered_however_many_are_done() {
+    let (_dir, host) = open_host();
+    serve(&host, "acc-x", "caldav", &["L1"], Arc::new(BusyDeletes));
+    let mut rows: Vec<Task> = Vec::new();
+    for at in 0..250 {
+        let mut done = a_task(&format!("t{at}"), "L1");
+        done["title"] = json!("Bericht");
+        done["status"] = json!("completed");
+        rows.push(serde_json::from_value(done).unwrap());
+    }
+    let mut live = a_task("live", "L1");
+    live["title"] = json!("Bericht für den Vorstand schreiben");
+    rows.push(serde_json::from_value(live).unwrap());
+    host.cache.replace_list_tasks("acc-x", "L1", &rows).unwrap();
+
+    let offers = offered(&host, "earlier_tasks", "bericht");
+    let titles: Vec<_> = offers.iter().map(|(title, _)| &**title).collect();
+    assert_eq!(titles, ["Bericht", "Bericht für den Vorstand schreiben"]);
+}
+
 /// A list says which account it is of and what its tasks can have, for a
 /// screen to offer no more than that.
 #[test]

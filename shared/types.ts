@@ -254,7 +254,6 @@ export type { AdoptMeetingRequest } from './generated/AdoptMeetingRequest';
 export type { AttachMeetingRequest } from './generated/AttachMeetingRequest';
 export type { AttachedMeeting } from './generated/AttachedMeeting';
 export type { CompactionReport } from './generated/CompactionReport';
-export type { ConflictRecord } from './generated/ConflictRecord';
 export type { ContactListRow } from './generated/ContactListRow';
 export type { ContactPhoto } from './generated/ContactPhoto';
 export type { ContactsSyncStatus } from './generated/ContactsSyncStatus';

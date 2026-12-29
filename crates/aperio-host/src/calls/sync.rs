@@ -1,18 +1,21 @@
 //! The sync between your devices: where it goes, its rounds, its encryption,
 //! the devices that take part, and what two of them changed at once.
 
+use cal_core::message::{key, Message};
 use host_core::cache::SyncScope;
-use host_core::conflicts::{ConflictRecord, ConflictsRepo, ResolutionChoice};
+use host_core::conflicts::{ConflictKind, ConflictsRepo, ResolutionChoice};
 use host_core::db::SharedConn;
 use host_core::device_names::{local_device_name, set_local_device_name};
 use host_core::event_log::{DeviceSummary, OnboardingReport, SyncPreview};
+use host_core::pending_words::ConflictCard;
 use host_core::sync_log::{SyncLogEntry, SyncLogRepo, SyncTrigger, MAX_LOG_ROWS};
+use host_core::sync_standing::SyncStanding;
 use host_core::sync_target::{
     self, Described, HostKeyPinInfo, HostKeyPreview, Rewritten, SyncTargetSummary,
 };
 use host_core::user_prefs::UserPrefsRepo;
 use sync_engine::whitelist::is_synced_key;
-use sync_engine::{CompactionReport, SyncRoundReport, SyncStatus};
+use sync_engine::{CompactionReport, SyncRoundReport};
 
 use super::accounts::FormValues;
 use crate::call::host_calls;
@@ -23,16 +26,20 @@ const SSH_PORT: u16 = 22;
 
 host_calls! { SyncCalls, host;
     /// How the sync stands and how its last rounds ended. Starts none.
-    Read get_sync_status() -> SyncStatus =
-        Ok::<_, HostError>(host.rounds.status());
+    Read get_sync_status() -> SyncStanding = Ok::<_, HostError>(host.sync_standing());
     /// What this device syncs through; `null` where it does not.
     Read get_sync_adapter_summary() -> Option<SyncTargetSummary> =
         Ok::<_, HostError>(host.sync_summary());
     /// One round: send what is new here, and take over what is new elsewhere.
     /// `trigger` is why, for the log.
     Slow sync_now(trigger: SyncTrigger) -> SyncRoundReport = host.round(trigger).await;
-    /// Only send what is new here. How many files that were.
-    Slow push_now(trigger: SyncTrigger) -> usize = host.push(trigger).await;
+    /// Whether somebody has the app in front, from a phone, whose app comes and goes.
+    /// Each stay begins with a round and a pass over the accounts, and more follow on the
+    /// refresh interval until it ends.
+    Short app_in_front(yes: bool) -> () = Ok::<_, HostError>(host.front.set(yes));
+    /// Send what is new here before the app leaves the front: the system may stop it at
+    /// any time from then on.
+    Send send_before_leaving() -> () = Ok::<_, HostError>(host.send_before_leaving().await);
     /// Write the whole dataset anew and delete what it makes needless, as a
     /// round does by itself once there is enough of that.
     Slow compact_now() -> CompactionReport = host.compact().await;
@@ -75,7 +82,7 @@ host_calls! { SyncCalls, host;
     Slow select_sync_account(account_id: String, passphrase: Option<String>) -> () =
         host.select_target(&account_id, passphrase.as_deref()).await;
     /// Stop syncing on this device. An account that was only for that goes.
-    Short disconnect_sync() -> () = host.sync_target(&host.db.shared()).disconnect();
+    Short disconnect_sync() -> () = host.disconnect();
     /// Bring a device up to date that was away for too long.
     Slow resume_stale_device() -> OnboardingReport = host.resume().await;
 
@@ -90,9 +97,9 @@ host_calls! { SyncCalls, host;
         host.sync_target(&host.db.shared())
             .change_passphrase(&old_passphrase, &new_passphrase)
             .await;
-    /// Go along with an encryption another device switched on.
+    /// Go along with an encryption another device switched on. A round follows by itself.
     Slow adopt_remote_encryption(passphrase: String) -> () =
-        host.sync_target(&host.db.shared()).adopt_encryption(&passphrase).await;
+        host.go_along(&passphrase).await;
 
     /// The fingerprint a server shows, beside the one confirmed here. Confirms
     /// nothing.
@@ -130,13 +137,13 @@ host_calls! { SyncCalls, host;
     Slow forget_sync_device(device_id: String) -> () =
         host.sync_target(&host.db.shared()).forget_device(&device_id).await;
 
-    /// How many changes two devices made at once are to be decided.
-    Read get_sync_conflicts_count() -> usize = host.conflicts(|repo| repo.unresolved_count());
-    /// Those changes.
-    Read list_sync_conflicts() -> Vec<ConflictRecord> =
-        host.conflicts(|repo| repo.list_unresolved());
-    Write resolve_sync_conflict(id: i64, choice: ResolutionChoice) -> () =
-        host.resolve_conflict(id, choice);
+    /// What two devices changed at once and is to be decided, by item. `device` is the
+    /// zone of the device, by whose clock its days are named.
+    Read sync_conflicts(device: Option<String>) -> Vec<ConflictCard> =
+        host.conflict_cards(device.as_deref());
+    /// Decide conflicts, all of them the same way, and say so.
+    Write resolve_sync_conflicts(ids: Vec<i64>, choice: ResolutionChoice) -> Message =
+        host.resolve_conflicts(&ids, choice);
 }
 
 impl Host {
@@ -155,10 +162,46 @@ impl Host {
         Ok(result?)
     }
 
-    fn resolve_conflict(&self, id: i64, choice: ResolutionChoice) -> HostResult<()> {
-        ConflictsRepo::new(&self.db.shared()).resolve(id, choice, &self.adapter, &self.writer)?;
+    fn conflict_cards(&self, device: Option<&str>) -> HostResult<Vec<ConflictCard>> {
+        let conflicts = self.conflicts(|repo| repo.list_unresolved())?;
+        let words = self.pending_words(device);
+        Ok(words.conflicts(&conflicts, &self.adapter)?)
+    }
+
+    fn resolve_conflicts(&self, ids: &[i64], choice: ResolutionChoice) -> HostResult<Message> {
+        let shared = self.db.shared();
+        let repo = ConflictsRepo::new(&shared);
+        let mut scopes = Vec::<SyncScope>::new();
+        // One after the other: where one fails, those before it are decided and stay so.
+        let decided = ids.iter().try_for_each(|id| {
+            let kind = repo.resolve(*id, choice, &self.adapter, &self.writer)?;
+            scopes.extend(match kind {
+                ConflictKind::Event => &[SyncScope::Events][..],
+                ConflictKind::Task => &[SyncScope::Tasks],
+                ConflictKind::TaskList => &[SyncScope::TaskLists],
+                ConflictKind::Calendar => &[SyncScope::Calendars],
+                ConflictKind::ColorLabel => &[
+                    SyncScope::Calendars,
+                    SyncScope::Events,
+                    SyncScope::TaskLists,
+                    SyncScope::Tasks,
+                ],
+            });
+            Ok::<_, HostError>(())
+        });
+        if choice == ResolutionChoice::TakeRemote && !scopes.is_empty() {
+            scopes.sort_unstable_by_key(|scope| scope.as_str());
+            scopes.dedup();
+            self.teller.all_updated(&scopes);
+            self.notice.changed();
+        }
         self.teller.tell(HostEvent::SyncConflicts);
-        Ok(())
+        self.tell_sync();
+        decided?;
+        let count = u32::try_from(ids.len()).unwrap_or(u32::MAX);
+        Ok(key("dialogs.syncConflicts.resolved")
+            .with("count", count)
+            .into())
     }
 
     async fn join(
@@ -211,10 +254,26 @@ impl Host {
         Ok(())
     }
 
+    async fn go_along(&self, passphrase: &str) -> HostResult<()> {
+        let shared = self.db.shared();
+        self.sync_target(&shared)
+            .adopt_encryption(passphrase)
+            .await?;
+        self.rounds.another_target();
+        self.tell_sync();
+        Ok(())
+    }
+
+    fn disconnect(&self) -> HostResult<()> {
+        self.sync_target(&self.db.shared()).disconnect()?;
+        self.tell_sync();
+        Ok(())
+    }
+
     async fn resume(&self) -> HostResult<OnboardingReport> {
         let shared = self.db.shared();
         let resumed = self.sync_target(&shared).resume().await?;
-        self.tell_sync(None, None);
+        self.tell_sync();
         self.dataset_came();
         Ok(resumed)
     }
@@ -247,7 +306,7 @@ impl Host {
 
     /// Read the conflicts, without those that are none any more: one that an
     /// older build noted over two spellings of the same value.
-    fn conflicts<T>(
+    pub(crate) fn conflicts<T>(
         &self,
         read: impl FnOnce(&ConflictsRepo<'_>) -> Result<T, host_core::conflicts::ConflictsError>,
     ) -> HostResult<T> {

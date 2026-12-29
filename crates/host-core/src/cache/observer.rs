@@ -72,15 +72,16 @@ pub struct CacheRefreshStatus {
     /// What the passes that just ended left undone: set only on the status
     /// that ends them (`refreshing` false), `None` on every other status and
     /// in a point-in-time query. `None` there too when it could not be read;
-    /// a surface then says that the refresh ended, claiming neither that
-    /// everything was updated nor that something failed.
+    /// then is said that the refresh ended, claiming neither that everything
+    /// was updated nor that something failed
+    /// ([`crate::refresh_failures::pass_ended`]). No frontend is handed it.
+    #[serde(skip)]
     pub outcome: Option<PassOutcome>,
 }
 
 /// The accounts a pass could not update, for the sentence that ends it
 /// ("updated, except: …", decision 180).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PassOutcome {
     /// The same set the error surface shows (`CacheStore::refresh_errors`):
     /// confirmed failures only, so what is said is what is shown. Includes
@@ -95,13 +96,10 @@ pub struct PassOutcome {
 }
 
 /// One account a pass could not update.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FailingAccount {
     pub account_id: String,
     /// Its display name, as every surface shows it.
     pub name: String,
     pub cause: RefreshCause,
-    /// `cause`'s severity, for comparing (see `AccountRefreshErrors::rank`).
-    pub rank: u8,
 }

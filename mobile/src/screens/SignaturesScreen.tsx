@@ -19,7 +19,7 @@ import {
 import { sayAfterFocusMoveEverywhere } from '../a11y/said';
 import { useListFocusManager } from '../a11y/useListFocusManager';
 import { FormScrollView } from '../components/FormScrollView';
-import { sent, useSignatures } from '../state/useCalendarSettings';
+import { useSignatures } from '../state/useCalendarSettings';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
 // Signature blocks, managed on the phone. Twin of the desktop SignaturesPanel —
@@ -107,7 +107,7 @@ export default function SignaturesScreen() {
     setError(null);
     setBusy(true);
     try {
-      const written = await sent(addSignature(name, newBody));
+      const written = await addSignature(name, newBody);
       setNewName('');
       setNewBody('');
       setMoveTo({ row: written.length - 1 });
@@ -132,7 +132,7 @@ export default function SignaturesScreen() {
     setError(null);
     setBusy(true);
     try {
-      await sent(changeSignature({ id: editingId, name, body: editBody }));
+      await changeSignature({ id: editingId, name, body: editBody });
       setEditingId(null);
       sayAfterFocusMoveEverywhere(t('dialogs.settings.signatures.updated', { name }));
     } catch (err) {
@@ -150,7 +150,7 @@ export default function SignaturesScreen() {
       setError(null);
       setBusy(true);
       try {
-        const written = await sent(removeSignature(sig.id));
+        const written = await removeSignature(sig.id);
         // The calendars that pointed at it keep their binding: it simply
         // offers nothing now, and rewriting other calendars' settings to tidy
         // up would be a bigger action than the one asked for.

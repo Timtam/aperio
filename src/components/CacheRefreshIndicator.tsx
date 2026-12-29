@@ -1,13 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { passEndSentence, say, withPending } from '@aperio/shared';
+import { onHostEvent, refreshEnd, say, withPending, type Message } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import { refreshErrorAnnounceKey } from '../intl/refreshErrorKeys';
+import { speakChosenLanguage } from '../intl/useChosenLanguage';
 import { useCacheRefresh } from '../state/useCacheRefresh';
 import { usePendingList } from '../state/usePendingList';
-import { notePassEndSpoken } from '../state/useRefreshErrors';
 
 /**
  * Compact toolbar control for the external-adapter snapshot cache
@@ -16,7 +15,8 @@ import { notePassEndSpoken } from '../state/useRefreshErrors';
  * surfaces when external data was last refreshed, so the user knows the
  * snapshot they see may be slightly behind the provider. It also names what
  * has not reached its provider yet, and when that goes next (E4); the list
- * itself is in the settings. F5 does the same from anywhere.
+ * itself is in the settings. F5 does the same from anywhere. It also says when an
+ * account cannot be read any more.
  *
  * Distinct from `SyncStatusIndicator` (cross-device event-log sync) —
  * this is about how fresh the *external provider* mirror is.
@@ -24,8 +24,23 @@ import { notePassEndSpoken } from '../state/useRefreshErrors';
 export function CacheRefreshIndicator() {
   const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
-  const { refreshing, lastRefreshedAt, fetchedTargets, totalTargets, outcome, refreshNow } =
+  const { refreshing, lastRefreshedAt, fetchedTargets, totalTargets, refreshNow } =
     useCacheRefresh();
+
+  // A warning about the accounts, and where to read more.
+  const inWords = useRef((_: Message): string => '');
+  inWords.current = (warning) =>
+    warning.length === 0
+      ? ''
+      : `${say(warning, t, i18n.language)} ${t('dialogs.accounts.refreshErrors.details')}`;
+  useEffect(
+    () =>
+      onHostEvent('refresh_failures', (warning) => {
+        if (warning.length === 0) return;
+        void speakChosenLanguage().then(() => announce(inWords.current(warning)));
+      }),
+    [announce],
+  );
 
   // Whether the running pass is one the USER started. Background warm passes
   // run on their own all the time; announcing those would be chatter about
@@ -37,18 +52,14 @@ export function CacheRefreshIndicator() {
     // Focus stayed on the button (see below), but a changed accessible name
     // under a focused element is not re-read — so without this the pass ends
     // in silence and the user has no way to know it is done. The sentence
-    // names the accounts left not current (decision 180); the outcome rides
-    // the same status that turned `refreshing` off. A warning still owed
-    // rides in the same announcement, so neither replaces the other.
-    const sentence = passEndSentence(outcome, t);
-    if (outcome == null) {
-      announce(sentence);
-      return;
-    }
-    void notePassEndSpoken(outcome).then((cause) => {
-      announce(cause == null ? sentence : `${sentence} ${t(refreshErrorAnnounceKey(cause))}`);
-    });
-  }, [refreshing, outcome, announce, t]);
+    // names the accounts left not current (decision 180), and a warning still
+    // owed rides in the same announcement, so neither replaces the other.
+    refreshEnd().then(
+      ({ ended, warning }) =>
+        announce(`${say(ended, t, i18n.language)} ${inWords.current(warning)}`.trimEnd()),
+      () => announce(t('cacheRefresh.ended')),
+    );
+  }, [refreshing, announce, t, i18n]);
 
   const lastLabel = lastRefreshedAt
     ? t('cacheRefresh.lastUpdated', {

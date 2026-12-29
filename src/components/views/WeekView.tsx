@@ -51,11 +51,7 @@ import { useEventDrop } from './useEventDrop';
 import { PendingGlyph } from '../PendingGlyph';
 import {
   assigneeSuffix,
-  calendarWeekLabel,
-  calendarWeekName,
   calendarWeekOf,
-  calendarWeekRange,
-  calendarWeekSentence,
   dropMinute,
   effortSizeModifier,
   effortSuffix,
@@ -84,6 +80,7 @@ import {
   gridSlots,
   rangeOf,
   viewDays,
+  say,
 } from '@aperio/shared';
 
 /** Base block height (rem) a LIST-mode event chip gets at `eventBlockFactor === 1`
@@ -947,9 +944,9 @@ export function WeekView() {
   );
   // Seen and spoken apart: "KW 45" is spelled out letter by letter, so the
   // heading's text is for the eye and a hidden sentence for the ear.
-  const weekName = calendarWeekName(t, week);
-  const weekRange = calendarWeekRange(t, i18n.language, week);
-  const weekSentence = calendarWeekSentence(t, i18n.language, week);
+  const weekName = say(week.name, t);
+  const weekRange = say(week.range, t, i18n.language);
+  const weekSentence = say(week.sentence, t, i18n.language);
   // Wait for the first fetch before focusing so the screen reader
   // announces the real day-event count, not the initial empty one.
   const gridRef = useAutoFocus<HTMLDivElement>(!loading);
@@ -976,7 +973,7 @@ export function WeekView() {
       <header className="view__header">
         <h2>
           <span aria-hidden="true">
-            {weekNumbers && <>{calendarWeekLabel(t, week)} · </>}
+            {weekNumbers && <>{say(week.label, t)} · </>}
             {fmt.format(days[0], 'PPP')} – {fmt.format(days[6], 'PPP')}
           </span>
           <span className="sr-only">

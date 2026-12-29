@@ -179,6 +179,14 @@ impl Bell for Heard {
     }
 }
 
+/// Hears what is told.
+impl HostObserver for Heard {
+    fn told(&self, event: HostEvent) {
+        let told = serde_json::to_value(event).unwrap();
+        self.0.lock().unwrap().push(told["kind"].to_string());
+    }
+}
+
 /// A clock that holds `held`, read `age` ago, over an account that answers through
 /// `account`.
 fn clock(account: &Arc<Counting>, held: Vec<Trigger>, age: Duration) -> ReminderClock {
@@ -190,7 +198,9 @@ fn clock(account: &Arc<Counting>, held: Vec<Trigger>, age: Duration) -> Reminder
     registry.register_host_adapter("acc-1", Some(account.clone()), Some(account.clone()));
     registry.note_calendar_route("cal-1", "acc-1");
     registry.note_task_list_route("list-1", "acc-1");
-    let clock = ReminderClock::new(db.shared(), registry, Arc::new(CacheStore::new(db)));
+    let cache = Arc::new(CacheStore::new(db.clone()));
+    let nobody = Arc::new(Heard::default());
+    let clock = ReminderClock::new(db.shared(), registry, cache, nobody);
     assert!(clock.bell.set(Arc::new(Heard::default())).is_ok());
     let read_at = Instant::now().checked_sub(age);
     *lock(&clock.snapshot) = Some(Snapshot {
@@ -463,6 +473,33 @@ async fn the_overview_ends_after_a_hundred_to_come() {
         100
     );
     assert!(ids(&listed).contains(&"-5"));
+}
+
+/// Where the system rings, or a widget shows what is next, the frontend makes it anew.
+#[tokio::test]
+async fn whatever_wakes_the_clock_is_told() {
+    let heard = Arc::new(Heard::default());
+    let clock = ReminderClock {
+        observer: heard.clone(),
+        ..clock(&Arc::default(), Vec::new(), JUST_NOW)
+    };
+    let wakes: [&dyn Fn(); 5] = [
+        &|| clock.changed(),
+        &|| clock.contacts_changed(),
+        &|| clock.accounts_changed(),
+        &|| clock.reminders_changed(),
+        &|| clock.container_updated("events", "cal-1"),
+    ];
+    for wake in wakes {
+        wake();
+        assert_eq!(
+            std::mem::take(&mut *heard.0.lock().unwrap()),
+            [r#""upcoming""#]
+        );
+    }
+    clock.container_updated("sections", "list-1");
+    clock.external_calendar_written("cal-1");
+    assert!(heard.0.lock().unwrap().is_empty());
 }
 
 /// Where the system rings there is nothing to keep: every look reads the accounts, and

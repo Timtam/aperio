@@ -8,7 +8,6 @@ import {
 } from 'react';
 import {
   isSectionGone,
-  rankTaskSuggestions,
   readErrorMessage,
   sectionsUnread,
 } from '@aperio/shared';
@@ -48,9 +47,7 @@ import {
   clampAssignees,
   taskAssignmentMode,
   taskPrefillFrom,
-  findOffer,
   offerOptions,
-  offerUsable,
   pendingEditorNote,
   prefillTarget,
   toBackend,
@@ -575,16 +572,7 @@ export default function TaskEditorModal({
    * not offer to overwrite it with an older version of itself.
    */
   const titleMatches = useTitleSuggestions(form.title, 'tasks', taskId == null);
-  const titleOptions = useMemo(
-    () =>
-      offerOptions(
-        rankTaskSuggestions(titleMatches, form.title, offerUsable(taskLists)),
-        (task) => task.list_id,
-        taskLists,
-        (name) => t('suggestions.hintReadOnly', { name }),
-      ),
-    [titleMatches, form.title, taskLists, t],
-  );
+  const titleOptions = useMemo(() => offerOptions(titleMatches, t), [titleMatches, t]);
   /** Said under the list picker when an accepted offer's list could not be
    *  used — the same note the desktop shows (decision 161). */
   const [prefillNote, setPrefillNote] = useState<string | null>(null);
@@ -655,8 +643,7 @@ export default function TaskEditorModal({
 
   const acceptTitleSuggestion = useCallback(
     (key: string) => {
-      // By list AND id: two task servers count from the same 1.
-      const source = findOffer(titleMatches, key, (task) => task.list_id);
+      const source = titleMatches.find((offer) => offer.key === key)?.item;
       return source ? applyTaskPrefill(source) : null;
     },
     [titleMatches, applyTaskPrefill],

@@ -13,7 +13,7 @@ import {
   type WayEvent,
 } from '@aperio/shared';
 
-import { sent, useSettingsOfCalendars } from './useCalendarSettings';
+import { useSettingsOfCalendars } from './useCalendarSettings';
 
 /**
  * The editor's choice of who sends a meeting's invitations — the provider,
@@ -108,7 +108,7 @@ export function useInvitationWay(input: {
   const remember = useCallback(async () => {
     if (!asks || !chosenByUser || way == null || calendarId === '' || remembered === way) return;
     try {
-      await sent(setForCalendar(calendarId, { set: 'invitation_way', to: way }));
+      await setForCalendar(calendarId, { set: 'invitation_way', to: way });
     } catch {
       // A preference: the next new meeting opens with the provider's way.
     }

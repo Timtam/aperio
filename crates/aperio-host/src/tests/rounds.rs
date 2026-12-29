@@ -11,12 +11,13 @@ fn a_round_tells_how_it_went() {
     device.told("");
     device.round().unwrap();
     let events = device.told("sync_status");
-    let [ended] = events.as_slice() else {
+    let [begun, ended] = events.as_slice() else {
         panic!("told {events:?}");
     };
-    assert_eq!(ended["configured"], true);
+    assert_eq!(begun["tone"], "uploading");
+    assert!(begun["report"].is_null(), "{begun}");
+    assert_eq!(ended["tone"], "synced");
     assert_eq!(ended["report"]["conflicts"], 0, "{ended}");
-    assert!(ended["error"].is_null());
 
     // What says who syncs here cannot be read any more.
     std::fs::write(folder.path().join("meta.json"), "no JSON").unwrap();
@@ -26,9 +27,67 @@ fn a_round_tells_how_it_went() {
     let failed = events.last().unwrap();
     assert!(failed["report"].is_null(), "{failed}");
     assert_eq!(failed["last_error_code"], refused.code, "{failed}");
-    assert!(failed["error"].is_string());
+    assert_eq!(failed["tone"], "error");
+    let why = json!([{ "words": refused.message }]);
+    assert_eq!(failed["failure"], why, "{failed}");
     device.round().unwrap_err();
     assert_eq!(device.told("sync_log").len(), 1);
+}
+
+/// Said is what somebody asked for, and what is another now; a round of its own that goes
+/// like the last one says nothing.
+#[test]
+fn a_round_is_said_where_that_is_news() {
+    let folder = tempfile::tempdir().unwrap();
+    let device = Device::into_folder(&folder);
+    let in_front = |yes: bool| {
+        device.ask("app_in_front", json!({ "yes": yes })).unwrap();
+    };
+    in_front(true);
+    let said = |trigger: &str| -> Vec<String> {
+        device.told("");
+        let _ = device.ask("sync_now", json!({ "trigger": trigger }));
+        let told = device.told("sync_status").into_iter();
+        let said = told.flat_map(|news| news["said"].as_array().unwrap().clone());
+        said.map(|sentence| sentence["key"].as_str().unwrap().replace("syncStatus.", ""))
+            .collect()
+    };
+    let nothing = [] as [&str; 0];
+    assert_eq!(said("app_start"), ["announceSynced"]);
+    assert_eq!(said("periodic"), nothing);
+    assert_eq!(said("manual"), ["announceUploading", "announceSynced"]);
+
+    let meta = folder.path().join("meta.json");
+    let whole = std::fs::read(&meta).unwrap();
+    std::fs::write(&meta, "no JSON").unwrap();
+    assert_eq!(said("periodic"), ["announceFailure"]);
+    assert_eq!(said("periodic"), nothing);
+    assert_eq!(said("manual"), ["announceUploading", "announceFailure"]);
+    std::fs::write(&meta, &whole).unwrap();
+    assert_eq!(said("periodic"), ["announceSynced"]);
+
+    // What is met while nobody looks is said once somebody does, but not by a round that
+    // still ran as the app was left.
+    let ends_in_the_next_stay = |is_asked_for: bool| {
+        let stay_before = device.front.watch();
+        in_front(false);
+        std::fs::write(&meta, "no JSON").unwrap();
+        assert_eq!(said("periodic"), nothing);
+        in_front(true);
+        device.told("");
+        device.tell_end(&stay_before, is_asked_for, None);
+        let told = device.told("sync_status");
+        assert_eq!(told[0]["tone"], "error");
+        told[0]["said"] != json!([])
+    };
+    assert!(!ends_in_the_next_stay(false));
+    assert_eq!(said("periodic"), ["announceFailure"]);
+
+    // One that was asked for is said all the same, and then is no news to the next.
+    std::fs::write(&meta, &whole).unwrap();
+    assert_eq!(said("periodic"), ["announceSynced"]);
+    assert!(ends_in_the_next_stay(true));
+    assert_eq!(said("periodic"), nothing);
 }
 
 /// Another device's settings and days are told, and so is what the interval
@@ -99,20 +158,70 @@ fn the_interval_set_here_is_measured_anew() {
     assert!(set("view.showCancelledEvents", json!("false")).is_empty());
 }
 
-/// Where the frontend leaves it to the host: a round after the start, and one
-/// after each change, which has the other device's changes too.
+/// Why its rounds ran, the first of them first.
+fn triggers(device: &Device) -> Vec<String> {
+    let log = device.log();
+    let rows = log.as_array().unwrap().iter().rev();
+    rows.map(|row| row["trigger"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// A phone's app comes and goes: each stay begins with a round, and what is changed is
+/// sent as it ends, or meanwhile where the system let it be changed.
+#[test]
+fn a_phone_syncs_while_somebody_has_it_in_front() {
+    let folder = tempfile::tempdir().unwrap();
+    let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
+    // The place was chosen before: it asks for a round of its own.
+    a.round().unwrap();
+    a.ask("clear_sync_log", json!({})).unwrap();
+    a.host.host.run_by_itself(false);
+    let after = |wanted: &[&str]| {
+        within(Duration::from_secs(30), || {
+            triggers(&a).len() >= wanted.len()
+        });
+        assert_eq!(triggers(&a), wanted);
+    };
+    let in_front = |yes: bool| a.ask("app_in_front", json!({ "yes": yes })).unwrap();
+    let sent = |list: &str| {
+        b.round().unwrap();
+        let lists = b.ask("list_task_lists", json!({})).unwrap();
+        lists.as_array().unwrap().iter().any(|l| l["id"] == list)
+    };
+    // Nobody looks: nothing is fetched, and nothing new is there to send.
+    std::thread::sleep(Duration::from_secs(4));
+    after(&[]);
+    in_front(true);
+    after(&["app_start"]);
+    let first = a.make_list();
+    after(&["app_start", "kick"]);
+    assert!(sent(&first));
+
+    // Left right after a change, before that has a round of its own.
+    let second = a.make_list();
+    in_front(false);
+    a.ask("send_before_leaving", json!({})).unwrap();
+    after(&["app_start", "kick", "app_exit"]);
+    assert!(sent(&second));
+    // Left again without one.
+    a.ask("send_before_leaving", json!({})).unwrap();
+    after(&["app_start", "kick", "app_exit"]);
+
+    let third = a.make_list();
+    after(&["app_start", "kick", "app_exit", "kick"]);
+    assert!(sent(&third));
+    in_front(true);
+    after(&["app_start", "kick", "app_exit", "kick", "periodic"]);
+}
+
+/// On a desktop: a round after the start, and one after each change, which has the other
+/// device's changes too.
 #[test]
 fn the_host_syncs_by_itself_once_it_is_told_to() {
     let folder = tempfile::tempdir().unwrap();
     let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
-    let triggers = |device: &Device| -> Vec<String> {
-        let log = device.log();
-        let rows = log.as_array().unwrap().iter().rev();
-        rows.map(|row| row["trigger"].as_str().unwrap().to_string())
-            .collect()
-    };
     let rounds = |n: usize| within(Duration::from_secs(30), || triggers(&a).len() == n);
-    a.host.host.start_rounds();
+    a.host.host.run_by_itself(true);
     // One after the start, and one for the place that was chosen before it.
     assert!(rounds(2), "{:?}", triggers(&a));
     assert_eq!(triggers(&a), ["app_start", "kick"]);
@@ -139,8 +248,7 @@ fn an_account_that_changed_is_read_at_once() {
     };
     let id = with_tasks(&host, "Tasks");
     assert!(read(), "added, and not read");
-    let errors = host.ask("get_refresh_errors", json!({})).unwrap();
-    assert!(errors.to_string().contains(&id), "{errors}");
+    assert_eq!(failing(&host), std::slice::from_ref(&id));
     let secret = json!({ "account_id": id, "secret": "tok_456" });
     for (call, arguments) in [
         ("set_account_secret", secret),

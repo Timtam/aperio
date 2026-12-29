@@ -14,6 +14,7 @@ mod call;
 mod calls;
 mod error;
 mod event;
+mod failures;
 mod host;
 mod reminder_clock;
 mod rounds;

@@ -2,7 +2,6 @@ import { useCallback, useContext } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
-  calendarWeekName,
   calendarWeekOf,
   colourEvent,
   type EventOffer,
@@ -14,6 +13,7 @@ import {
   parseDefaultDate,
   type TaskOffer,
   taskOffers,
+  say,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
@@ -390,7 +390,7 @@ export function useChipContextMenu(
           otherWeek && targetWeek
             ? t('views.tasks.jumpedToCurrentWeek', {
                 date,
-                week: calendarWeekName(t, targetWeek),
+                week: say(targetWeek.name, t),
               })
             : t('views.tasks.jumpedToCurrent', { date }),
         );

@@ -1,32 +1,94 @@
-import { renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-/**
- * The task offers run two search passes and join them. Two task servers
- * count from the same 1, so the join has to tell rows apart by list AND id:
- * by id alone, a task from the second server vanished behind the first.
- */
+import '../api/host';
+import type { Task } from '../api/types';
+import { offered } from '../testing/earlier';
+import { aTask } from '../testing/items';
+import { useTitleSuggestions } from './useTitleSuggestions';
 
-const invokeMock = vi.hoisted(() =>
-  vi.fn((_command: string, args?: { filters?: { task_statuses?: string[] } | null }) => {
-    const row = (list_id: string) => ({ id: '1', list_id, title: 'Einkaufen' });
-    const live = args?.filters?.task_statuses != null;
-    return Promise.resolve({
-      events: [],
-      tasks: live ? [row('vikunja-a')] : [row('vikunja-a'), row('vikunja-b')],
-    });
-  }),
-);
-vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
+/** The answers of the host, for a test to give in its own order. */
+const HOST = vi.hoisted(() => ({
+  invoke: vi.fn<[string, unknown?], Promise<unknown>>(),
+  answers: [] as { taken: unknown; resolve: (offers: unknown) => void; reject: () => void }[],
+}));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: HOST.invoke }));
 
-describe('useTitleSuggestions for tasks', () => {
-  it('keeps two tasks with one id from two lists', async () => {
-    const { useTitleSuggestions } = await import('./useTitleSuggestions');
-    const { result } = renderHook(() => useTitleSuggestions('einkaufen', 'tasks', true));
-    await waitFor(() => expect(result.current).toHaveLength(2));
-    expect(result.current.map((t) => (t as { list_id: string }).list_id)).toEqual([
-      'vikunja-a',
-      'vikunja-b',
-    ]);
+beforeEach(() => {
+  vi.useFakeTimers();
+  HOST.answers = [];
+  HOST.invoke.mockImplementation((command, taken) => {
+    if (command !== 'earlier_tasks') return Promise.resolve(null);
+    return new Promise((resolve, reject) => HOST.answers.push({ taken, resolve, reject }));
+  });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const pause = () => act(() => vi.advanceTimersByTimeAsync(200));
+const answer = (at: number, tasks: Task[]) =>
+  act(async () => HOST.answers[at].resolve(offered(tasks)));
+
+function typing(first: string, isNew = true) {
+  const view = renderHook(
+    ({ title, isNew }) => useTitleSuggestions(title, 'tasks', isNew).map(({ item }) => item.id),
+    { initialProps: { title: first, isNew } },
+  );
+  return { view, type: (title: string) => view.rerender({ title, isNew }) };
+}
+
+describe('the offers under a title', () => {
+  it('asks once for a burst of letters', async () => {
+    const { view, type } = typing('e');
+    type('ei');
+    type('ein');
+    expect(HOST.answers).toHaveLength(0);
+    await pause();
+    expect(HOST.answers.map(({ taken }) => taken)).toEqual([{ title: 'ein' }]);
+    await answer(0, [aTask({ id: 't1', title: 'Einkaufen' })]);
+    expect(view.result.current).toEqual(['t1']);
+  });
+
+  it('never shows the answer to an older question', async () => {
+    const { view, type } = typing('ein');
+    await pause();
+    type('einl');
+    await pause();
+    await answer(1, [aTask({ id: 'new', title: 'Einladung' })]);
+    await answer(0, [aTask({ id: 'old', title: 'Einladung' })]);
+    expect(view.result.current).toEqual(['new']);
+  });
+
+  it('lets go at once of what no longer fits, and others take its place', async () => {
+    const { view, type } = typing('ein');
+    await pause();
+    const titles = [1, 2, 3, 4, 5, 6].map((n) => `Einkauf ${n}`);
+    const found = [...titles, 'Freunde einladen', 'Einladung'];
+    await answer(0, found.map((title) => aTask({ id: title, title })));
+    expect(view.result.current).toEqual(titles);
+    type('einl');
+    expect(view.result.current).toEqual(['Freunde einladen', 'Einladung']);
+    type('eins');
+    expect(view.result.current).toEqual([]);
+  });
+
+  it('shows none for an empty title, after a search that failed, and for an item that exists', async () => {
+    const { view, type } = typing('ein');
+    await pause();
+    await answer(0, [aTask({ id: 't1', title: 'Einkaufen' })]);
+    type(' ');
+    expect(view.result.current).toEqual([]);
+    type('ein');
+    await pause();
+    await answer(1, [aTask({ id: 't1', title: 'Einkaufen' })]);
+    type('eink');
+    await pause();
+    await act(async () => HOST.answers[2].reject());
+    expect(view.result.current).toEqual([]);
+
+    typing('ein', false);
+    await pause();
+    expect(HOST.answers).toHaveLength(3);
   });
 });

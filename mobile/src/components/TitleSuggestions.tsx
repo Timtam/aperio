@@ -22,7 +22,7 @@ import { useThemedStyles, type ThemeColors } from '../theme';
 const ANNOUNCE_IDLE_MS = 800;
 
 export interface TitleSuggestionOption {
-  /** Which earlier item this is (`offerKey`: its container and its id). */
+  /** Which earlier item this is. */
   id: string;
   title: string;
   /** Where it comes from — the calendar or the list. */

@@ -1161,6 +1161,25 @@ impl SyncOrchestrator {
         self.push_gated(true).await
     }
 
+    /// Whether something was changed here that no push of this session took along. Where
+    /// that cannot be read it may be.
+    pub async fn has_unsent(&self) -> bool {
+        // What was changed a moment ago is written by now.
+        if let Some(writer) = self.compactor.writer() {
+            writer.flush().await;
+        }
+        let Ok(files) = self.read_pending().await else {
+            return true;
+        };
+        let pushed = self
+            .pushed_lengths
+            .lock()
+            .expect("pushed_lengths mutex poison");
+        files.iter().any(|PendingFile { name, log, .. }| {
+            !log.bytes.is_empty() && pushed.get(name) != Some(&(log.bytes.len() as u64))
+        })
+    }
+
     /// [`Self::push_now`] for the end-to-end downgrade, the one caller that
     /// has cleared the local E2E flag while this orchestrator's adapter
     /// still encrypts: what is pending goes up encrypted, to be rewritten

@@ -32,8 +32,6 @@ import {
 
 import CalFfi from '../../modules/cal-ffi';
 import i18n from '../../i18n';
-import { notifyCalendarChanged } from '../state/calendarMutations';
-import { scheduleBackgroundPush } from './syncTriggers';
 
 export type {
   AttendeeResponse,
@@ -55,16 +53,10 @@ export const listCalendars = async (): Promise<Calendar[]> =>
   );
 
 /** Create a calendar on this device. */
-export const createCalendar = async (name: string): Promise<Calendar> => {
-  const created = await hostCall('create_calendar', { name });
-  scheduleBackgroundPush();
-  return created;
-};
+export const createCalendar = (name: string): Promise<Calendar> =>
+  hostCall('create_calendar', { name });
 
-export const deleteCalendar = async (id: string): Promise<void> => {
-  await hostCall('delete_calendar', { id });
-  scheduleBackgroundPush();
-};
+export const deleteCalendar = (id: string): Promise<void> => hostCall('delete_calendar', { id });
 
 // ── Events ───────────────────────────────────────────────────────────────────
 
@@ -115,9 +107,7 @@ export const getEventById = async (
  *  writes them into the new appointment. Leave it off when `reminders` IS the
  *  choice — including an emptied list. With `may_wait` an event its provider
  *  cannot take now comes back as it is shown until it stands there (`pending`). */
-export const createEvent = async (
-  request: EventCreate,
-): Promise<CalendarEvent> => {
+export const createEvent = (request: EventCreate): Promise<CalendarEvent> =>
   // The zones go as `request` names them: every caller names its own (the
   // editors, quick add and a series' tail the core's: E1 for a new event;
   // for a tail its series' while it keeps its kind, a new event's where an
@@ -125,20 +115,7 @@ export const createEvent = async (
   // calendar stores none; a carved-out occurrence the ones it stood on, E6,
   // T9; a copy and an import the source's, decisions 262 and 136a), so
   // nothing stamps one here. Mirrors the desktop.
-  let created: CalendarEvent;
-  try {
-    created = await hostCall('create_event', { request });
-  } catch (err) {
-    // A create that failed may still have written: a new series taken back
-    // again, or one that may stand (decisions 203, 210). The host invalidated
-    // its calendar; the views read it again. Mirrors the desktop.
-    notifyCalendarChanged();
-    throw err;
-  }
-  scheduleBackgroundPush();
-  notifyCalendarChanged();
-  return created;
-};
+  hostCall('create_event', { request });
 
 /**
  * Full-overwrite update; the event's `calendar_id` selects the route.
@@ -160,29 +137,17 @@ export const updateEvent = async (
   previousCalendarId: string | null = null,
   { changed = [], before, kept }: EventSaveOptions<CalendarEvent> = {},
 ): Promise<CalendarEvent> => {
-  let updated: CalendarEvent;
-  try {
-    updated = await hostCall('update_event', {
-      event,
-      previous_calendar_id: previousCalendarId,
-      before,
-      changed_occurrences: changed,
-      kept,
-    });
-  } catch (err) {
-    // A move is a create at the target first, and one that failed may still
-    // have written there (decisions 203, 210), as in `createEvent`.
-    if (previousCalendarId !== null && previousCalendarId !== event.calendar_id) {
-      notifyCalendarChanged();
-    }
-    throw err;
-  }
+  const updated = await hostCall('update_event', {
+    event,
+    previous_calendar_id: previousCalendarId,
+    before,
+    changed_occurrences: changed,
+    kept,
+  });
   // A provider may hand the event back under a new id (Exchange folds its
   // ChangeKey into it), a move under a new calendar: whoever holds it by id
   // follows. Mirrors the desktop.
   noteSavedEvent(event, updated, previousCalendarId);
-  scheduleBackgroundPush();
-  notifyCalendarChanged();
   return updated;
 };
 
@@ -190,29 +155,17 @@ export const updateEvent = async (
  *  leaves the series. Resolves once the event stands; `original_left_in` says that the
  *  slot is still there (`detachedOccurrenceKeptSentence`), `pending` that the event waits
  *  and its slot with it. Mirrors the desktop. */
-export const detachOccurrence = async (detach: Detach): Promise<CalendarEvent> => {
-  try {
-    return await hostCall('detach_occurrence', { detach });
-  } finally {
-    // One that failed may still stand.
-    scheduleBackgroundPush();
-    notifyCalendarChanged();
-  }
-};
+export const detachOccurrence = (detach: Detach): Promise<CalendarEvent> =>
+  hostCall('detach_occurrence', { detach });
 
 /** "This and all following": the new series is created, then the old one ends ahead of it.
  *  Resolves also where that failed halfway (`splitSaid`); it rejects where nothing was
  *  written. Mirrors the desktop. */
 export const splitSeries = async (split: SeriesSplit): Promise<SeriesSplitOutcome> => {
-  try {
-    const outcome = await hostCall('split_series', { split });
-    // The cut may give the old series a new id, as any save of it.
-    if (outcome.cut === 'done') noteSavedEvent(split.opened, outcome.head);
-    return outcome;
-  } finally {
-    scheduleBackgroundPush();
-    notifyCalendarChanged();
-  }
+  const outcome = await hostCall('split_series', { split });
+  // The cut may give the old series a new id, as any save of it.
+  if (outcome.cut === 'done') noteSavedEvent(split.opened, outcome.head);
+  return outcome;
 };
 
 /** Parse a free-form attendee entry ("Name <email>" or a bare email) into its
@@ -274,8 +227,8 @@ export const invitationMailPlan = async (mail: InvitationToSend): Promise<MailPl
 /** Answer an invitation, or one occurrence of a series of them, with `status`; its
  *  organizer is told. Only valid on external meetings somebody else organizes. `seen`
  *  is what you had before you (`seenToAnswer`): it is refused as a conflict where that
- *  takes place at another time by now, or not at all. External-only, so no local
- *  sync push is triggered. Mirrors the desktop's `respondToEvent`. */
+ *  takes place at another time by now, or not at all. Mirrors the desktop's
+ *  `respondToEvent`. */
 export const respondToEvent = async (
   calendarId: string,
   eventId: string,

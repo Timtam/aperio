@@ -35,7 +35,6 @@ import {
   clampAssignees,
   type CodedError,
   effortSuffix,
-  findOffer,
   fromBackend as recurrenceFromBackend,
   idNow,
   isImportantPriority,
@@ -43,13 +42,11 @@ import {
   lastingKey,
   normalPriority,
   offerOptions,
-  offerUsable,
   pendingEditorNote,
   pendingSuffix,
   prefillTarget,
   priorityMarker,
   prioritySuffix,
-  rankTaskSuggestions,
   sectionsUnread,
   selectableTaskLists,
   statusI18nKey,
@@ -349,16 +346,7 @@ export function TaskDialog({
    * not offer to overwrite it with an older version of itself.
    */
   const titleMatches = useTitleSuggestions(form.title, 'tasks', !isEdit && isOpen);
-  const titleOptions = useMemo(
-    () =>
-      offerOptions(
-        rankTaskSuggestions(titleMatches, form.title, offerUsable(taskLists)),
-        (task) => task.list_id,
-        taskLists,
-        (name) => t('suggestions.hintReadOnly', { name }),
-      ),
-    [titleMatches, form.title, taskLists, t],
-  );
+  const titleOptions = useMemo(() => offerOptions(titleMatches, t), [titleMatches, t]);
   /**
    * Fill the editor from an earlier task.
    *
@@ -426,8 +414,7 @@ export function TaskDialog({
 
   const acceptTitleSuggestion = useCallback(
     (key: string) => {
-      // By list AND id: two task servers count from the same 1.
-      const source = findOffer(titleMatches, key, (task) => task.list_id);
+      const source = titleMatches.find((offer) => offer.key === key)?.item;
       return source ? applyTaskPrefill(source) : null;
     },
     [titleMatches, applyTaskPrefill],

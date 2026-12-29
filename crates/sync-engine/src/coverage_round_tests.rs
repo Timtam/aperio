@@ -924,14 +924,18 @@ async fn another_remote_gets_every_pending_file_once_more() {
     // per-session lengths say nothing about the new remote.
     let (tmp, orchestrator, _hooks, _adapter) = device(fresh_meta(), false).await;
     let live = own_file(&[Utc::now().timestamp() + 3_600]);
+    assert!(!orchestrator.has_unsent().await);
     stage(&tmp, &live);
+    assert!(orchestrator.has_unsent().await);
     orchestrator.push_now().await.expect("first push");
+    assert!(!orchestrator.has_unsent().await);
     let other_dir = tmp.path().join("other");
     std::fs::create_dir_all(&other_dir).unwrap();
     let other: Arc<dyn SyncAdapter> = Arc::new(LocalFsSyncAdapter::new(&other_dir));
     other.push_meta(&fresh_meta()).await.unwrap();
 
     orchestrator.configure(Arc::clone(&other));
+    assert!(orchestrator.has_unsent().await);
     orchestrator.push_now().await.expect("push to the other");
 
     assert_eq!(remote_logs(&other).await.len(), 1);

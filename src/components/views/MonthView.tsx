@@ -14,7 +14,6 @@ import { useDeferredLoading } from '../../hooks/useDeferredLoading';
 import { useEventTabNavigation } from '../../hooks/useEventTabNavigation';
 import {
   assigneeSuffix,
-  calendarWeekName,
   calendarWeeks,
   effortSizeModifier,
   effortSuffix,
@@ -38,6 +37,7 @@ import {
   subtaskProgressSuffix,
   rangeOf,
   viewDays,
+  say,
 } from '@aperio/shared';
 import { useDateFormat } from '../../intl/dateFormat';
 import { buildAllDayBars } from '../../intl/allDayBars';
@@ -291,7 +291,7 @@ export function MonthView() {
         crossed
           ? t('views.month.tabAnnounceWeek', {
               day: fmt.format(cells[newDayIdx], 'PPPP'),
-              week: calendarWeekName(t, newWeek),
+              week: say(newWeek.name, t),
               title: item.title,
             })
           : t('views.month.tabAnnounce', {
@@ -816,7 +816,7 @@ export function MonthView() {
                             : 'views.month.dayAnnounce',
                           {
                             day: fmt.format(day, 'PPPP'),
-                            week: activeWeek ? calendarWeekName(t, activeWeek) : '',
+                            week: activeWeek ? say(activeWeek.name, t) : '',
                             count: dayItems.length,
                           },
                         ),

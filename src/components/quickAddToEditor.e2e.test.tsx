@@ -11,6 +11,7 @@ import type { Calendar, CalendarEvent } from '../api/types';
 import { DialogStateProvider } from '../state/DialogState';
 import { useDialogState } from '../state/dialogStateContext';
 import { DialogHost } from './DialogHost';
+import { offered } from '../testing/earlier';
 
 /**
  * The whole hand-off, end to end: quick-add → accept an offer → the editor.
@@ -65,7 +66,7 @@ vi.mock('../state/useTitleSuggestions', async () => {
   const actual = await vi.importActual<
     typeof import('../state/useTitleSuggestions')
   >('../state/useTitleSuggestions');
-  return { ...actual, useTitleSuggestions: () => [SOURCE] };
+  return { ...actual, useTitleSuggestions: () => offered([SOURCE]) };
 });
 
 afterEach(() => {

@@ -2210,7 +2210,9 @@ Handy im selben PR.
     Die Aufräumrunde 2026-12 (Paket H) hat den Zweig für die Wiederholung
     entfernt: Seit 0.3.0 schreibt kein Build die Zone mehr in die Regel, und
     ein Konflikt, den ein älterer Build so gespeichert hat, zeigt seine Werte
-    roh wie jeder andere.
+    roh wie jeder andere. Seit dem 2026-12-29 macht der Host daraus Worte
+    (`host_core::pending_words::conflicts`): Eine Zone steht dort mit ihrer
+    Stadt, die beiden Module in `shared/` gibt es nicht mehr.
 
 ## Risiken
 

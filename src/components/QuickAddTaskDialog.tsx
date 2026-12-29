@@ -9,11 +9,8 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import {
-  findOffer,
   offerOptions,
-  offerUsable,
   pickedOverOffer,
-  rankTaskSuggestions,
   selectableTaskLists,
 } from '@aperio/shared';
 
@@ -75,16 +72,7 @@ export function QuickAddTaskDialog({
    * an offer is that all of it comes along.
    */
   const titleMatches = useTitleSuggestions(title, 'tasks', isOpen);
-  const titleOptions = useMemo(
-    () =>
-      offerOptions(
-        rankTaskSuggestions(titleMatches, title, offerUsable(taskLists)),
-        (task) => task.list_id,
-        taskLists,
-        (name) => t('suggestions.hintReadOnly', { name }),
-      ),
-    [titleMatches, title, taskLists, t],
-  );
+  const titleOptions = useMemo(() => offerOptions(titleMatches, t), [titleMatches, t]);
   const [date, setDate] = useState(initial.date);
   const [listId, setListId] = useState(initial.listId);
   const [error, setError] = useState<string | null>(null);
@@ -230,8 +218,7 @@ export function QuickAddTaskDialog({
           onChange={setTitle}
           options={titleOptions}
           onAccept={(key) => {
-            // By list AND id: two task servers count from the same 1.
-            const source = findOffer(titleMatches, key, (task) => task.list_id);
+            const source = titleMatches.find((offer) => offer.key === key)?.item;
             if (!source) return;
             // `replace`, like "weitere Details": the editor inherits this
             // dialog's frame, so closing it returns focus where the quick-add

@@ -128,11 +128,11 @@ impl Host {
             .set_device_provider(Arc::new(BridgeDeviceProvider { bridge }));
     }
 
-    /// Send the changes that wait for their provider, for as long as the app
-    /// runs. Once, on the host the app keeps: one that is only opened to look at
-    /// a database must send nothing.
-    pub fn start_pending_changes(&self) {
-        self.host.start_pending_changes();
+    /// Do what nobody asks for, for as long as the app runs
+    /// ([`aperio_host::Host::run_by_itself`]). Once, on the host the app keeps: one
+    /// that is only opened to look at a database must send nothing.
+    pub fn run_by_itself(&self) {
+        self.host.run_by_itself(false);
     }
 
     /// Send the changes that wait, for at most `within_ms`. The milliseconds

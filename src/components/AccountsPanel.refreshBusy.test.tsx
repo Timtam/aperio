@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 
+import { keyed } from '../testing/removals';
+
 const CALDAV_SPEC = {
   plugin_id: 'aperio.caldav',
   fields: [
@@ -92,34 +94,28 @@ vi.mock('../state/dialogStateContext', () => ({
     dataVersion: 0,
   }),
 }));
-vi.mock('../state/useRefreshErrors', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../state/useRefreshErrors')>();
-  return {
-    ...actual,
-    useRefreshErrors: () => ({
-      errorsByAccount: new Map([
-        [
-          'acc-1',
-          {
-            account_id: 'acc-1',
-            cause: 'busy',
-            rank: 1,
-            errors: [
-              {
-                scope: 'events',
-                container_id: 'cal-1',
-                container_name: 'Arbeit',
-                error: 'access denied: provider-busy: http-429',
-                last_success_at: null,
-                cause: 'busy',
-              },
-            ],
-          },
-        ],
-      ]),
-    }),
-  };
-});
+const busy = {
+  account_id: 'acc-1',
+  cause: 'busy',
+  row: keyed('refreshErrors.rowBusy'),
+  heading: [{ key: 'refreshErrors.heading', slots: { name: 'Arbeit' } }],
+  note: keyed('refreshErrors.busyHint'),
+  entries: [
+    {
+      key: 'events cal-familie',
+      said: [
+        {
+          key: 'refreshErrors.entry',
+          slots: { container: 'Familie', error: keyed('refreshErrors.busyEntry') },
+        },
+        ...keyed('refreshErrors.neverSucceeded'),
+      ],
+    },
+  ],
+};
+vi.mock('../state/useRefreshFailures', () => ({
+  useRefreshFailures: () => new Map([['acc-1', busy]]),
+}));
 
 import { AccountsPanel } from './AccountsPanel';
 
@@ -127,12 +123,8 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-/**
- * A busy provider on the accounts panel (decisions 271, 272): the account
- * says there is nothing to do and that Aperio tries again by itself, offers
- * no sign-in, and its rows say the provider is busy in words — never the
- * recorded token.
- */
+/** A busy provider asks nothing of anybody (decision 272): the account says so, and offers
+ *  no sign-in. */
 describe('AccountsPanel with a busy provider', () => {
   it('says to wait, offers no reconnect, and words the row', async () => {
     await act(async () => {
@@ -140,7 +132,9 @@ describe('AccountsPanel with a busy provider', () => {
     });
     await screen.findByText(/Aperio versucht es von selbst erneut/);
     expect(screen.queryByRole('button', { name: /Passwort|anmelden/i })).toBeNull();
-    const row = await screen.findByText(/^Arbeit: Der Anbieter ist ausgelastet\./);
-    expect(row.textContent).not.toMatch(/provider-busy|access denied/);
+    // The settings are an application: what cannot be focused is not read there.
+    const entry = screen.getByText(/^Familie: Der Anbieter ist ausgelastet\./);
+    expect(entry).toHaveAttribute('tabindex', '0');
+    screen.getByRole('option', { name: /weil der Anbieter gerade ausgelastet ist/ });
   });
 });

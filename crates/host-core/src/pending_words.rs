@@ -19,10 +19,12 @@ use serde::Serialize;
 use crate::operations::{Left, PendingChange, PendingChanges, PendingWhat};
 
 mod change;
+mod conflicts;
 mod news;
 mod parts;
 
 pub use change::find;
+pub use conflicts::{ConflictCard, ConflictField};
 pub use news::{RefusedRequest, RequestedItem, ToldNews};
 
 /// The changes as a frontend shows them.

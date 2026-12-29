@@ -17,7 +17,6 @@ import {
 
 import CalFfi from '../../modules/cal-ffi';
 
-import { scheduleBackgroundPush } from './syncTriggers';
 
 export type { Account, AccountRow, AdapterKind, AdapterKindInfo } from '@aperio/shared';
 
@@ -66,21 +65,12 @@ export const resetAccountSync = async (accountId: string): Promise<void> => {
 
 /** Delete an account (unregister adapter + clear secrets + drop row). Rejects
  *  when deleting the implicit local account. */
-export const deleteAccount = async (id: string): Promise<void> => {
-  await hostCall('delete_account', { id });
-  scheduleBackgroundPush();
-};
+export const deleteAccount = (id: string): Promise<void> => hostCall('delete_account', { id });
 
 /** Rename an account's display name (syncs the change). Rejects on an empty
  *  name / unknown id; returns the updated `Account`. */
-export const renameAccount = async (
-  id: string,
-  newName: string,
-): Promise<Account> => {
-  const updated = await hostCall('rename_account', { id, new_name: newName });
-  scheduleBackgroundPush();
-  return updated;
-};
+export const renameAccount = (id: string, newName: string): Promise<Account> =>
+  hostCall('rename_account', { id, new_name: newName });
 
 // ── Credential repair ────────────────────────────────────────────────────────
 
@@ -97,13 +87,8 @@ export const listAccountsMissingCredentials = async (
  *  the Vikunja/Todoist API token — then re-register its adapter so it's live
  *  again without an app restart. Rejects the local account, OAuth accounts
  *  (Google/Microsoft must reconnect via the OAuth flow), and an unknown id. */
-export const setAccountSecret = async (
-  accountId: string,
-  secret: string,
-): Promise<void> => {
-  await hostCall('set_account_secret', { account_id: accountId, secret });
-  scheduleBackgroundPush();
-};
+export const setAccountSecret = (accountId: string, secret: string): Promise<void> =>
+  hostCall('set_account_secret', { account_id: accountId, secret });
 
 // ── Schema-driven accounts ──────────────────────────────────────────────────
 //
@@ -176,23 +161,16 @@ export const beginAccountOauth = async (
 
 /** Create an account from its form's values; `redirect` finishes the sign-in
  *  of an adapter that has one. */
-export const connectAccount = async (request: NewAccount): Promise<Account> => {
-  const created = await hostCall('connect_account', { request });
-  scheduleBackgroundPush();
-  return created;
-};
+export const connectAccount = (request: NewAccount): Promise<Account> =>
+  hostCall('connect_account', { request });
 
 /** Save the form of an account that is there. A secret field left blank keeps
  *  what is stored. */
-export const updateAccount = async (
+export const updateAccount = (
   account_id: string,
   display_name: string,
   values: FormValues,
-): Promise<Account> => {
-  const updated = await hostCall('update_account', { account_id, display_name, values });
-  scheduleBackgroundPush();
-  return updated;
-};
+): Promise<Account> => hostCall('update_account', { account_id, display_name, values });
 
 /** Begin a re-sign-in for an EXISTING account.
  *

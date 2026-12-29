@@ -100,8 +100,9 @@ public class CalFfiModule: Module {
     // any persisted device-calendar account against it now. Android installs its
     // own (events only). Mirrors the keychain/observer injection above.
     opened.setDeviceEventStore(bridge: IosDeviceEventStore())
-    // The changes that wait for their provider go from now on.
-    opened.startPendingChanges()
+    // From here on it sends what waits by itself, and reads and syncs once JavaScript
+    // says the app is in front.
+    opened.runByItself()
     return opened
   }
 

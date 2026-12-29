@@ -11,11 +11,8 @@ import {
 } from 'react-native';
 
 import {
-  findOffer,
   offerOptions,
-  offerUsable,
   pickedOverOffer,
-  rankTaskSuggestions,
   selectableTaskLists,
 } from '@aperio/shared';
 
@@ -93,20 +90,10 @@ export default function QuickAddTaskModal({
    * offer is that all of it comes along.
    */
   const titleMatches = useTitleSuggestions(title, 'tasks', true);
-  const titleOptions = useMemo(
-    () =>
-      offerOptions(
-        rankTaskSuggestions(titleMatches, title, offerUsable(taskLists)),
-        (task) => task.list_id,
-        taskLists,
-        (name) => t('suggestions.hintReadOnly', { name }),
-      ),
-    [titleMatches, title, taskLists, t],
-  );
+  const titleOptions = useMemo(() => offerOptions(titleMatches, t), [titleMatches, t]);
   const acceptSuggestion = useCallback(
     (key: string) => {
-      // By list AND id: two task servers count from the same 1.
-      const source = findOffer(titleMatches, key, (task) => task.list_id);
+      const source = titleMatches.find((offer) => offer.key === key)?.item;
       if (!source) return;
       // `replace`, not push: the quick-add must not linger behind the editor.
       navigation.replace('TaskEditor', {

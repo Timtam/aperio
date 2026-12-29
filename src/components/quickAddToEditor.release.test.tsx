@@ -13,6 +13,7 @@ import { stored } from '../testing/settingsHost';
 import { DialogStateProvider } from '../state/DialogState';
 import { useDialogState } from '../state/dialogStateContext';
 import { DialogHost } from './DialogHost';
+import { offered } from '../testing/earlier';
 
 /**
  * The same hand-off as `quickAddToEditor.e2e.test.tsx`, but in a RELEASE
@@ -75,7 +76,7 @@ vi.mock('../state/useTitleSuggestions', async () => {
   const actual = await vi.importActual<
     typeof import('../state/useTitleSuggestions')
   >('../state/useTitleSuggestions');
-  return { ...actual, useTitleSuggestions: () => [SOURCE] };
+  return { ...actual, useTitleSuggestions: () => offered([SOURCE]) };
 });
 
 // Both calendars carry an ATTACHED default, which is what makes the editor's

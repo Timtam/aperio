@@ -68,7 +68,7 @@ host_calls! { PendingCalls, host;
 }
 
 impl Host {
-    fn pending_words(&self, device: Option<&str>) -> PendingWords {
+    pub(super) fn pending_words(&self, device: Option<&str>) -> PendingWords {
         PendingWords {
             device: device_zone(device),
             now: Utc::now(),

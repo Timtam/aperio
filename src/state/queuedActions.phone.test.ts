@@ -73,7 +73,6 @@ vi.mock('../../mobile/src/state/whenAlertCanShow', () => ({
   whenAlertCanShow: async () => phone.canShow ?? undefined,
 }));
 vi.mock('../../mobile/src/state/taskToggle', () => ({ checkOff: phone.checkOff }));
-vi.mock('../../mobile/src/api/syncTriggers', () => ({ scheduleBackgroundPush: () => {} }));
 
 interface Queue {
   drainQueuedActions(): Promise<boolean>;

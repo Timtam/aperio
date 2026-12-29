@@ -3241,7 +3241,6 @@ fn a_withheld_os_grant_is_one_fact_per_family_and_never_a_login_problem() {
     assert_eq!(errors.len(), 1);
     let acc = &errors[0];
     assert_eq!(acc.cause, RefreshCause::Access);
-    assert_eq!(acc.rank, RefreshCause::Access.rank());
     let shown: Vec<(&str, &str)> = acc
         .errors
         .iter()
@@ -3476,20 +3475,13 @@ fn an_account_ranks_busy_between_other_and_auth() {
                 .unwrap();
         }
         let errors = store.refresh_errors().unwrap();
-        (errors[0].cause, errors[0].rank)
+        errors[0].cause
     };
     let other = || cal_core::Error::Network("down".into());
     let auth = || cal_core::Error::Authentication("refused".into());
-    assert_eq!(
-        lead(&[("a", other()), ("b", busy())]),
-        (RefreshCause::Busy, 1)
-    );
-    assert_eq!(
-        lead(&[("a", busy()), ("b", auth())]),
-        (RefreshCause::Auth, 2)
-    );
-    assert_eq!(lead(&[("a", other())]), (RefreshCause::Other, 0));
-    assert_eq!(RefreshCause::Access.rank(), 3);
+    assert_eq!(lead(&[("a", other()), ("b", busy())]), RefreshCause::Busy);
+    assert_eq!(lead(&[("a", busy()), ("b", auth())]), RefreshCause::Auth);
+    assert_eq!(lead(&[("a", other())]), RefreshCause::Other);
 }
 
 /// A busy row never reads as a login problem, even when its text holds
@@ -3546,7 +3538,6 @@ fn an_account_leads_with_its_most_severe_row() {
     let errors = store.refresh_errors().unwrap();
     let acc = &errors[0];
     assert_eq!(acc.cause, RefreshCause::Access);
-    assert_eq!(acc.rank, RefreshCause::Access.rank());
     let causes: Vec<(&str, RefreshCause)> = acc
         .errors
         .iter()

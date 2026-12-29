@@ -33,18 +33,6 @@ export function weekdayName(language: string, day: Weekday): string {
   }
 }
 
-/** The name of a month, 1 to 12, in `language`. */
-export function monthName(language: string, month: number): string {
-  const index = Math.min(11, Math.max(0, Math.round(month) - 1));
-  try {
-    return new Intl.DateTimeFormat(language, { month: 'long' }).format(
-      new Date(2024, index, 1),
-    );
-  } catch {
-    return String(index + 1);
-  }
-}
-
 /**
  * A day (`YYYY-MM-DD`) written out in `language`: "15 March 2027", „15. März
  * 2027". Read in UTC, because a day key names a day and not an instant — the

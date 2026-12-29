@@ -30,7 +30,6 @@ import {
   type Meeting,
   type MemberRight,
   type Reminder,
-  type ResolutionChoice,
   type SearchFilters,
   type SeriesRowsRequest,
   type SeriesSplit,
@@ -1074,10 +1073,6 @@ export const refreshExternalCache = () =>
 export const getCacheRefreshStatus = () =>
   hostCall('get_cache_refresh_status');
 
-/** Every account's currently-failing containers (the silent-staleness
- *  warning surface). Empty when all refreshes are healthy. */
-export const getRefreshErrors = () =>
-  hostCall('get_refresh_errors');
 
 /** Force a FULL cold re-sync of one external account: clear its delta tokens +
  *  cached window across every container, then kick a warm pass so each
@@ -1122,9 +1117,6 @@ export const forgetSyncDevice = (deviceId: string) =>
   hostCall('forget_sync_device', { device_id: deviceId });
 
 // ── Steady-state sync commands ──
-
-export const getSyncStatus = () =>
-  hostCall('get_sync_status');
 
 export const getSyncAdapterSummary = () =>
   hostCall('get_sync_adapter_summary');
@@ -1299,19 +1291,6 @@ export const adoptRemoteEncryption = (passphrase: string) =>
  *  shape so the dialog can show "12 events applied". */
 export const resumeStaleDevice = () =>
   hostCall('resume_stale_device');
-
-// ── Conflict resolution (§19.3) ──
-
-export const listSyncConflicts = () =>
-  hostCall('list_sync_conflicts');
-
-export const getSyncConflictsCount = () =>
-  hostCall('get_sync_conflicts_count');
-
-export const resolveSyncConflict = (
-  id: number,
-  choice: ResolutionChoice,
-) => hostCall('resolve_sync_conflict', { id, choice });
 
 // ── Sync protocol (§19.9 detailed history) ──
 

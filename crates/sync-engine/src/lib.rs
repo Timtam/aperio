@@ -390,7 +390,6 @@ pub trait SyncStore: Send + Sync {
 /// [`ConflictKind::as_str`] / [`ConflictKind::from_str`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum ConflictKind {
     Event,
     Task,

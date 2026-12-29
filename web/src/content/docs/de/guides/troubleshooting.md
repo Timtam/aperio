@@ -82,9 +82,8 @@ Ursache schwerer wird.
 
 Ist der Anbieter ausgelastet — er weist Anfragen ab, weil in kurzer Zeit
 viele kamen —, sagt die Warnung das, und dass du nichts tun musst: Aperio
-versucht es von selbst erneut, am Handy beim nächsten Aktualisieren, zum
-Beispiel wenn du die App wieder öffnest. Seine Zeilen sagen „Der Anbieter
-ist ausgelastet.“ Solange er ausgelastet ist, fragen die Ansichten ihn nicht
+versucht es von selbst erneut, am Handy, solange die App im Vordergrund ist.
+Seine Zeilen sagen „Der Anbieter ist ausgelastet.“ Solange er ausgelastet ist, fragen die Ansichten ihn nicht
 nach dem, was sie schon zeigen; eine Woche oder ein Monat, die noch nie
 geladen wurden, oder eine Liste, die noch nie geladen wurde, werden trotzdem
 einmal angefragt.

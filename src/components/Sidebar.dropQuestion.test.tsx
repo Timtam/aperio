@@ -130,7 +130,7 @@ const hooks = vi.hoisted(() => ({
   expansion: { isExpanded: () => true, setExpanded: () => {} },
   showCompleted: { shouldShow: () => false, toggle: () => {} },
   view: { focusedCalendarId: null, enterFocus: () => {}, exitFocus: () => {} },
-  errors: { errorsByAccount: new Map() },
+  failures: new Map(),
   /** The read fails before its "please wait" is up. */
   atOnce: false,
 }));
@@ -181,7 +181,7 @@ vi.mock('../state/useTaskListShowCompleted', () => ({
   useTaskListShowCompleted: () => hooks.showCompleted,
 }));
 vi.mock('../state/viewStateContext', () => ({ useViewState: () => hooks.view }));
-vi.mock('../state/useRefreshErrors', () => ({ useRefreshErrors: () => hooks.errors }));
+vi.mock('../state/useRefreshFailures', () => ({ useRefreshFailures: () => hooks.failures }));
 vi.mock('./accountsNeedingConnect', () => ({
   fetchAccountsNeedingConnect: () => Promise.resolve([]),
 }));

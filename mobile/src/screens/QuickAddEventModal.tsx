@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { rankEventSuggestions, withWaiting, writeErrorMessage } from '@aperio/shared';
+import { withWaiting, writeErrorMessage } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -16,10 +16,8 @@ import {
   defaultNewEventTimes,
   eventWriteErrorMessage,
   eventWriteLeftover,
-  findOffer,
   gapMessage,
   offerOptions,
-  offerUsable,
   pickedOverOffer,
   selectableEventCalendars,
   timeInput,
@@ -90,21 +88,10 @@ export default function QuickAddEventModal({
    * offer is that all of it comes along.
    */
   const titleMatches = useTitleSuggestions(title, 'events', true);
-  const titleOptions = useMemo(
-    () =>
-      offerOptions(
-        rankEventSuggestions(titleMatches, title, offerUsable(calendars)),
-        (e) => e.calendar_id,
-        calendars,
-        (name) => t('suggestions.hintReadOnly', { name }),
-      ),
-    [titleMatches, title, calendars, t],
-  );
+  const titleOptions = useMemo(() => offerOptions(titleMatches, t), [titleMatches, t]);
   const acceptSuggestion = useCallback(
     (key: string) => {
-      // By calendar AND id: the same id can sit in two calendars, and the
-      // offer named one of them.
-      const source = findOffer(titleMatches, key, (e) => e.calendar_id);
+      const source = titleMatches.find((offer) => offer.key === key)?.item;
       if (!source) return;
       // `replace`, not push: the quick-add must not linger behind the editor.
       navigation.replace('EventEditor', {

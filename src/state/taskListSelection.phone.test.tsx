@@ -20,7 +20,6 @@ vi.mock('../../mobile/src/api/colorLabels', () => ({ listColorLabels: async () =
 vi.mock('../../mobile/src/state/cacheObserver', () => ({ useCacheReload: () => {} }));
 vi.mock('../../mobile/src/state/handOverVisibility', () => ({ handOverVisibility: async () => {} }));
 vi.mock('../../mobile/src/a11y/said', () => ({ sayAfterFocusMoveEverywhere: () => {} }));
-vi.mock('../../mobile/src/reminders/scheduler', () => ({ refreshRemindersSoon: () => {} }));
 
 interface Store {
   selectedTaskListIds: ReadonlySet<string>;

@@ -1,3 +1,4 @@
+use cal_core::message::{spoken, Message};
 use host_core::conflicts::{ConflictKind, ConflictsRepo, NewConflict};
 use host_core::sftp_host_keys::UserPrefsHostKeyVerifier;
 use host_core::sync_target::select_account;
@@ -132,8 +133,8 @@ fn a_round_is_in_the_log_until_that_is_cleared() {
     assert_eq!(device.log(), json!([]));
 }
 
-/// While a round runs, another one and a push say so and do nothing: no
-/// failure to report, and no row in the log.
+/// While a round runs, another one says so and does nothing: no failure to
+/// report, and no row in the log.
 #[test]
 fn a_round_beside_a_running_one_is_no_failure() {
     let folder = tempfile::tempdir().unwrap();
@@ -142,10 +143,13 @@ fn a_round_beside_a_running_one_is_no_failure() {
         .runtime
         .block_on(device.rounds.orchestrator.hold_rounds())
         .expect("held");
-    for call in ["sync_now", "push_now"] {
-        let refused = device.ask(call, json!({ "trigger": "manual" }));
-        assert_eq!(refused.unwrap_err().code, "already_running", "{call}");
-    }
+    device.told("");
+    assert_eq!(device.round().unwrap_err().code, "already_running");
+    let told = device.told("sync_status");
+    let refused = told.last().unwrap();
+    let why = "dialogs.settings.sync.errorAlreadyRunning";
+    assert_eq!(refused["said"][0]["key"], why, "{refused}");
+    assert_eq!(refused["urgent"], true);
     drop(running);
     assert_eq!(device.log(), json!([]));
     assert!(device.status()["last_error_code"].is_null());
@@ -181,8 +185,7 @@ fn an_account_arrived_through_sync_is_warmed_in_an_automatic_round() {
         read_through(&host, &[&account_id]),
         "the account that arrived was not read"
     );
-    let errors = host.ask("get_refresh_errors", json!({})).unwrap();
-    assert!(!errors.to_string().contains(&account_id), "{errors}");
+    assert!(!failing(&host).contains(&account_id));
 }
 
 /// The built-in store as the place: the folder is what is chosen, and no second
@@ -469,6 +472,8 @@ fn a_device_goes_along_with_an_encryption_another_switched_on() {
 
     let passphrase = json!({ "passphrase": PASSPHRASE });
     b.ask("adopt_remote_encryption", passphrase).unwrap();
+    // It is asked for no more, also before the round that follows.
+    assert!(b.status()["last_error_code"].is_null());
     b.round().unwrap();
     let status = b.status();
     assert_eq!(status["e2e_enabled"], true);
@@ -493,17 +498,26 @@ fn a_conflict_decided_for_the_other_device_changes_the_task() {
             remote_moved: None,
         })
         .unwrap();
-    let count = || device.ask("get_sync_conflicts_count", json!({})).unwrap();
-    assert_eq!(count(), 1);
-    let conflicts = device.ask("list_sync_conflicts", json!({})).unwrap();
-    assert_eq!(conflicts[0]["field"], "title");
-    let decided = json!({ "id": conflicts[0]["id"], "choice": "take_remote" });
+    assert_eq!(device.status()["conflicts"], 1);
+    assert_eq!(device.status()["tone"], "conflict");
+    let cards = device.ask("sync_conflicts", json!({})).unwrap();
+    assert_eq!(cards[0]["key"], format!("task:{task}"));
+    assert_eq!(cards[0]["name"], json!([{ "words": "Local" }]));
+    let decided = json!({ "ids": [cards[0]["fields"][0]["id"]], "choice": "take_remote" });
     device.told("");
-    device.ask("resolve_sync_conflict", decided).unwrap();
-    assert_eq!(device.told("sync_conflicts").len(), 1);
+    let said = device.ask("resolve_sync_conflicts", decided).unwrap();
+    let said: Message = serde_json::from_value(said).unwrap();
+    assert_eq!(spoken::say("de", &said), "Konflikt gelöst.");
+    let told: Vec<_> = std::mem::take(&mut *device.heard.events.lock().unwrap());
+    let of = |kind: &str| told.iter().filter(|event| event["kind"] == kind).count();
+    assert_eq!((of("sync_conflicts"), of("sync_status")), (1, 1));
+    // The task is another one now, for a list that shows it and for what rings.
+    let changed = told.iter().find(|event| event["kind"] == "cache_updated");
+    assert_eq!(changed.unwrap()["of"]["scope"], "tasks");
+    assert_eq!(of("upcoming"), 1);
     let tasks = device.ask("get_tasks", json!({ "list_id": list })).unwrap();
     assert_eq!(row(&tasks, &task)["title"], "Remote");
-    assert_eq!(count(), 0);
+    assert_eq!(device.status()["conflicts"], 0);
 }
 
 /// A setting that is one of yours goes to the other device; one of how this

@@ -19,6 +19,7 @@ use host_core::event_links::EventLinks;
 use host_core::event_log::OnboardingService;
 use host_core::event_meetings::EventMeetings;
 use host_core::event_save::EventWriteHost;
+use host_core::front::Front;
 use host_core::operations::{Left, Operations};
 use host_core::reads::ReadHost;
 use host_core::registry::{AdapterRegistry, LOCAL_ID};
@@ -34,6 +35,7 @@ use plugin_core::PluginManager;
 use sync_engine::{EventLogWriter, SecretStore};
 
 use crate::event::Teller;
+use crate::failures::Failures;
 use crate::reminder_clock::{Bell, ReminderClock};
 use crate::rounds::Rounds;
 use crate::{HostError, HostObserver, HostResult};
@@ -72,6 +74,8 @@ pub struct Host {
     /// an account goes to its provider and is not written here.
     pub(crate) writer: Arc<EventLogWriter>,
     pub(crate) rounds: Rounds,
+    /// Whether somebody has the app in front.
+    pub(crate) front: Front,
     onboarding: Arc<OnboardingService>,
     pub(crate) plugin_manager: Arc<PluginManager>,
     pub(crate) cache: Arc<CacheStore>,
@@ -135,10 +139,12 @@ impl Host {
             db.shared(),
             Arc::clone(&registry),
             Arc::clone(&cache),
+            Arc::clone(&observer),
         ));
         let teller = Teller {
             observer,
             clock: Arc::clone(&clock),
+            failures: Failures::new(),
         };
         let cache_refresher = CacheRefresher::new(
             Arc::clone(&registry),
@@ -158,7 +164,7 @@ impl Host {
         let contact_sync = ContactSyncCore::new(db.shared());
         cache_refresher.set_contact_sync(Arc::clone(&contact_sync), Arc::new(teller.clone()));
         if cache_reset {
-            // The next pass of [`Host::start_refreshing`] does not wait then.
+            // The next pass of [`Host::run_by_itself`] does not wait then.
             cache_refresher.trigger_background();
         }
 
@@ -170,6 +176,7 @@ impl Host {
             runtime: tokio::runtime::Handle::current(),
             writer: graph.writer,
             rounds: Rounds::new(graph.orchestrator, graph.kick),
+            front: Front::new(false),
             onboarding: graph.onboarding,
             plugin_manager: plugins,
             cache,
@@ -186,18 +193,23 @@ impl Host {
         }))
     }
 
-    /// Have the changes that wait for their provider go out, now and whenever
-    /// one can. Called once, when the host is opened to be used.
-    pub fn start_pending_changes(&self) {
+    /// Do from now on, for as long as the app runs, what nobody asks for: send the
+    /// changes that wait for their provider, read the accounts again, and sync
+    /// ([`crate::rounds`]). Called once, when the host is opened to be used.
+    ///
+    /// `in_front`: a desktop's app is there for as long as it runs. A phone says when
+    /// it is (`app_in_front`), and until then nothing is read or fetched.
+    pub fn run_by_itself(self: &Arc<Self>, in_front: bool) {
+        self.front.set(in_front);
         let operations = Arc::clone(&self.operations);
         self.runtime.spawn(operations.keep_running());
-    }
-
-    /// Read the accounts again shortly from now, and whenever the refresh
-    /// interval is over, for as long as the app runs. Once. A phone starts these
-    /// passes itself, with the rounds of the sync ([`crate::rounds`]).
-    pub fn start_refreshing(&self) {
-        self.cache_refresher.start_periodic(&self.runtime);
+        self.cache_refresher
+            .start_periodic(&self.runtime, self.front.watch());
+        let host = Arc::clone(self);
+        self.runtime.spawn(async move { host.keep_syncing().await });
+        let host = Arc::clone(self);
+        self.runtime
+            .spawn(async move { host.keep_telling_failures().await });
     }
 
     /// Ring from now on what is due, and what waited for this start. Once. A frontend whose

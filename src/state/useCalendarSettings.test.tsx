@@ -6,13 +6,10 @@ import { stored } from '../testing/settingsHost';
 /** What both apps show of a calendar's settings, the signatures and the sounds, and what
  *  they say where a change is not stored. */
 
-const h = vi.hoisted(() => ({ said: [] as string[], pushed: 0 }));
+const h = vi.hoisted(() => ({ said: [] as string[] }));
 const say = vi.hoisted(() => (text: string) => void h.said.push(text));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => say }));
 vi.mock('../../mobile/src/a11y/said', () => ({ sayAfterFocusMoveEverywhere: say }));
-vi.mock('../../mobile/src/api/syncTriggers', () => ({
-  scheduleBackgroundPush: () => void (h.pushed += 1),
-}));
 const translated = vi.hoisted(() => {
   const t = (key: string, slots?: object) => [key, ...Object.values(slots ?? {})].join(' ');
   return { useTranslation: () => ({ t }) };
@@ -24,13 +21,12 @@ const PHONE = '../../mobile/src/state/useCalendarSettings';
 
 beforeEach(() => {
   h.said = [];
-  h.pushed = 0;
 });
 
 describe.each([
-  ['the desktop', './useCalendarSettings', 0],
-  ['the phone', PHONE, 1],
-])('the settings of a calendar on %s', (_, path, pushes) => {
+  ['the desktop', './useCalendarSettings'],
+  ['the phone', PHONE],
+])('the settings of a calendar on %s', (_, path) => {
   const hooks = async () =>
     (await import(/* @vite-ignore */ path)) as typeof import('./useCalendarSettings');
 
@@ -52,7 +48,6 @@ describe.each([
     expect(result.current.one.value?.signature).toBe('s1');
     expect(result.current.of('a').value?.signature).toBe('s1');
     await waitFor(() => expect(stored.calendars.a.signature).toBe('s1'));
-    await waitFor(() => expect(h.pushed).toBe(pushes));
     expect(h.said).toEqual([]);
 
     stored.refusal = { code: 'internal', message: 'the disk is full' };
@@ -62,7 +57,6 @@ describe.each([
       expect(h.said).toEqual(['dialogs.settings.notSaved the disk is full']),
     );
     expect(result.current.one.value?.signature).toBe('s1');
-    expect(h.pushed).toBe(pushes);
   });
 
   it('stay on screen while another calendar joins them', async () => {

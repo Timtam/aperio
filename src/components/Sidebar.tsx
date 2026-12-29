@@ -59,9 +59,9 @@ import { useTaskListShowCompleted } from '../state/useTaskListShowCompleted';
 import { useViewState } from '../state/viewStateContext';
 import { useShow } from '../state/visibility';
 import { fetchAccountsNeedingConnect } from './accountsNeedingConnect';
-import { refreshErrorRowKey } from '../intl/refreshErrorKeys';
-import { useRefreshErrors } from '../state/useRefreshErrors';
+import { useRefreshFailures } from '../state/useRefreshFailures';
 import {
+  type AccountFailure,
   containerDeleteKeys,
   eventMoveQuestion,
   eventWriteErrorMessage,
@@ -72,6 +72,7 @@ import {
   isBirthdayCalendarId,
   isSeriesOccurrence,
   originalKeptSentence,
+  say,
   type PreparedAnew,
   SeriesNotLoadedError,
   type HowMuchShown,
@@ -80,7 +81,6 @@ import {
   type ContainerKind,
   withWaiting,
 } from '@aperio/shared';
-import type { AccountRefreshErrors } from '../api/types';
 
 /** Pointer drag-and-drop reparent state, threaded to the task-list
  *  leaf rows. Keyboard users get the same outcome via the
@@ -147,10 +147,8 @@ export function Sidebar({
 }) {
   const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
-  // Per-account refresh-error surface (silent-staleness warning). The
-  // sidebar is the app's one always-mounted consumer, so it owns the
-  // announce-on-growth duty (polite, once per newly failing account).
-  const { errorsByAccount } = useRefreshErrors({ announceOnGrowth: true });
+  // Which accounts cannot be read, so that what stands under them may be old.
+  const failures = useRefreshFailures();
   const {
     accounts,
     refreshAccounts,
@@ -1299,7 +1297,7 @@ export function Sidebar({
             key={account.key}
             account={account}
             kindName={account.kindName}
-            refreshError={errorsByAccount.get(account.accountId)}
+            failure={failures.get(account.accountId)}
             needsConnect={needsConnect.has(account.accountId)}
             expansion={expansion}
             focusedKey={focusedKey}
@@ -1524,7 +1522,7 @@ interface AccountSubtreeProps {
   reparentDrag: ReparentDrag;
   /** Present when this account has failing container refreshes — drives
    *  the warning glyph + the appended screen-reader description. */
-  refreshError?: AccountRefreshErrors;
+  failure?: AccountFailure;
   /** This device holds no credentials for the account — it is not signed in
    *  here, so nothing is even attempted against the provider. */
   needsConnect?: boolean;
@@ -1533,7 +1531,7 @@ interface AccountSubtreeProps {
 function AccountSubtree({
   account,
   kindName,
-  refreshError,
+  failure,
   needsConnect,
   expansion,
   focusedKey,
@@ -1551,7 +1549,7 @@ function AccountSubtree({
   focusedContainerId,
   reparentDrag,
 }: AccountSubtreeProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const isOpen = expansion.isExpanded(account.key);
   // Reparent is a local-store gesture — only local accounts' task
   // lists are draggable / droppable.
@@ -1579,8 +1577,8 @@ function AccountSubtree({
           }) +
           (needsConnect
             ? ' ' + t('sidebar.tree.needsConnect')
-            : refreshError
-              ? ' ' + t(refreshErrorRowKey(refreshError.cause))
+            : failure
+              ? ' ' + say(failure.row, t, i18n.language)
               : '')
         }
         className="sidebar__row sidebar__row--account"
@@ -1603,14 +1601,14 @@ function AccountSubtree({
               {account.children.length === 0 ? '·' : isOpen ? '▾' : '▸'}
             </span>
             <span className="sidebar__name">{account.displayName}</span>
-            {(needsConnect || refreshError) && (
+            {(needsConnect || failure) && (
               <span
                 className="sidebar__refresh-error"
                 aria-hidden="true"
                 title={
                   needsConnect
                     ? t('sidebar.tree.needsConnect')
-                    : t(refreshErrorRowKey(refreshError?.cause ?? 'other'))
+                    : say(failure?.row ?? [], t, i18n.language)
                 }
               >
                 ⚠️

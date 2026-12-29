@@ -4,19 +4,14 @@ import { AccessibilityInfo, Pressable, StyleSheet, Text } from 'react-native';
 
 import { say, withPending } from '@aperio/shared';
 
-import { refreshExternalCache, syncNow } from '../api/sync';
+import { updateNow } from '../api/sync';
 import {
   getCacheRefreshProgress,
   subscribeCacheRefreshProgress,
 } from '../state/cacheRefreshProgress';
 import { usePendingValue } from '../state/pendingChanges';
-import { isSyncing, subscribeSyncActivity } from '../state/syncActivity';
-import { useSyncStatusInfo } from '../state/syncStatusContext';
-import {
-  getRefreshErrorsSnapshot,
-  refreshBannerKey,
-  subscribeRefreshErrors,
-} from '../state/useRefreshErrors';
+import { useRefreshBanner } from '../state/useRefreshFailures';
+import { useSyncFlag, useSyncStanding } from '../state/useSyncStanding';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
 // Header sync indicator — the desktop's status pill, surfaced on each main
@@ -24,36 +19,30 @@ import { useThemedStyles, type ThemeColors } from '../theme';
 // control (its tabs announce their own titles, but nothing else fits). Shows the
 // current sync state (spoken via the label) and, on press, kicks a manual
 // update: a peer sync round (if a target is configured) plus an external-cache
-// warm. While a round runs it flips to "uploading" via the syncActivity
-// subscription — the root status poll (30s) is too coarse to catch the
-// seconds-long in-flight window. Subscribing HERE (not at the root) keeps the
-// re-render to this leaf, so the nav shell — and the VoiceOver cursor — stays put.
+// warm. How the sync stands is watched HERE, not at the root: that keeps the
+// re-render of every round to this leaf, so the nav shell — and the VoiceOver
+// cursor — stays put.
 
 export function SyncStatusButton() {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const info = useSyncStatusInfo();
-  const [syncing, setSyncing] = useState(isSyncing());
-  useEffect(() => subscribeSyncActivity(setSyncing), []);
+  const standing = useSyncStanding();
+  const flag = useSyncFlag();
   const [progress, setProgress] = useState(getCacheRefreshProgress());
   useEffect(() => subscribeCacheRefreshProgress(setProgress), []);
   // Per-account refresh errors: this header button sits on every landing
   // screen, so it is the persistent visible+focusable cue that some account
   // is silently serving stale data (the detail rows live on the Sync screen).
-  const [refreshErrs, setRefreshErrs] = useState(getRefreshErrorsSnapshot());
-  useEffect(() => subscribeRefreshErrors(setRefreshErrs), []);
+  const banner = useRefreshBanner();
   // What has not reached its provider yet, and when it goes next (E4). The list
   // itself is in the settings.
   const pending = usePendingValue((list) => say(list?.status ?? [], t, i18n.language));
-  if (info == null) return null;
+  if (standing == null) return null;
 
-  const attention =
-    info.tone === 'error' || info.tone === 'conflict' || info.tone === 'schema_too_old';
-  // A conflict/error/schema badge outranks a transient upload (matching the
-  // desktop tone priority), so only override the otherwise-benign synced/off state.
-  const refreshErrorAttention = refreshErrs.length > 0 && !attention;
+  const attention = standing.needs_you;
+  const refreshErrorAttention = banner !== null && !attention;
   const externalRefreshing = progress.refreshing && !attention;
-  const showSyncing = syncing && !attention;
+  const showSyncing = standing.tone === 'uploading';
   // While a warm pass runs, the external-refresh progress (fetched X of N) takes
   // the label, so focusing the indicator speaks the LIVE progress — no chatter.
   const externalLabel =
@@ -65,20 +54,15 @@ export function SyncStatusButton() {
       : externalRefreshing
         ? t('cacheRefresh.refreshing')
         : null;
-  const baseLabel = attention
-    ? info.label
-    : (externalLabel ?? (showSyncing ? t('syncStatus.uploading') : info.label));
+  const baseLabel = externalLabel ?? say(standing.label, t, i18n.language);
   // Refresh errors ride along as a label suffix (they describe a persistent
   // state, so they must not displace the live progress/engine label).
-  const bannerKey = refreshBannerKey(refreshErrs);
-  const state =
-    refreshErrorAttention && bannerKey != null ? `${baseLabel}. ${t(bannerKey)}` : baseLabel;
+  const state = refreshErrorAttention ? `${baseLabel}. ${banner}` : baseLabel;
   const label = withPending(state, pending);
 
   const onPress = () => {
     AccessibilityInfo.announceForAccessibility(t('cacheRefresh.refreshing'));
-    void syncNow('manual').catch(() => undefined);
-    void refreshExternalCache().catch(() => undefined);
+    void updateNow();
   };
 
   return (
@@ -101,7 +85,7 @@ export function SyncStatusButton() {
         ]}
         importantForAccessibility="no"
       >
-        {info.badge != null ? String(info.badge) : '↻'}
+        {flag != null ? String(flag) : '↻'}
       </Text>
     </Pressable>
   );

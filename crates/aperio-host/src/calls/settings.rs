@@ -75,10 +75,7 @@ host_calls! { SettingCalls, host;
     Short custom_sound_path(sha256: String) -> Option<String> =
         Ok::<_, HostError>(host.sound_file(&sha256).map(|p| p.to_string_lossy().into_owned()));
     /// Delete an imported sound. What still asks for it plays the system's.
-    Short delete_custom_sound(sha256: String) -> () = match host.sound_file(&sha256) {
-        Some(file) => std::fs::remove_file(&file).map_err(HostError::internal),
-        None => Ok(()),
-    };
+    Short delete_custom_sound(sha256: String) -> () = host.delete_sound(&sha256);
 
     /// How much is written to the log on this device.
     Short get_log_level() -> String = host.log_level();
@@ -267,7 +264,17 @@ impl Host {
 
     fn import_sound(&self, path: &str) -> HostResult<CustomSound> {
         let imported = import_sound(&self.sounds_dir, std::path::Path::new(path))?;
+        self.notice.changed();
         Ok(self.sound(imported.sha256, imported.ext))
+    }
+
+    /// Whoever handed the reminders to the system named their sounds with them.
+    fn delete_sound(&self, sha256: &str) -> HostResult<()> {
+        if let Some(file) = self.sound_file(sha256) {
+            std::fs::remove_file(&file).map_err(HostError::internal)?;
+            self.notice.changed();
+        }
+        Ok(())
     }
 
     fn sounds(&self) -> HostResult<Vec<CustomSound>> {

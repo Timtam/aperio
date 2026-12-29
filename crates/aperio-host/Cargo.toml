@@ -38,6 +38,8 @@ host-plugins = { workspace = true, features = ["static"] }
 # `FakeSecrets`: credentials in memory.
 sync-engine = { workspace = true, features = ["test-support"] }
 tempfile = "3"
+# What is told after a while is tested on tokio's own clock, stopped.
+tokio = { workspace = true, features = ["test-util"] }
 
 [features]
 ts-export = [

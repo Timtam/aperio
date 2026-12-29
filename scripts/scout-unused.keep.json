@@ -82,6 +82,13 @@
   "locale-keys|locales/de/translation.json|pendingChanges.waiting.takenBack",
   "locale-keys|locales/de/translation.json|pendingChanges.waiting.unsure_meeting",
   "locale-keys|locales/de/translation.json|recurrenceSummary.set.weekendDay",
+  "locale-keys|locales/de/translation.json|refreshErrors.announceAccess",
+  "locale-keys|locales/de/translation.json|refreshErrors.announceBusy",
+  "locale-keys|locales/de/translation.json|refreshErrors.bannerAccess",
+  "locale-keys|locales/de/translation.json|refreshErrors.bannerAuth",
+  "locale-keys|locales/de/translation.json|refreshErrors.bannerBusy",
+  "locale-keys|locales/de/translation.json|refreshErrors.rowAccess",
+  "locale-keys|locales/de/translation.json|refreshErrors.rowAuth",
   "npm-deps|mobile/package.json|dependencies:expo-dev-client",
   "npm-deps|mobile/package.json|dependencies:react-native-screens",
   "npm-deps|mobile/package.json|devDependencies:@types/react",
@@ -126,7 +133,6 @@
   "rust-pub-items|crates/rrule/src/core/rruleset.rs|set_rdates",
   "rust-pub-items|crates/rrule/src/core/rruleset.rs|set_rrules",
   "ts-exports|src/state/useCalendarView.ts|__resetCalendarViewsForTests",
-  "ts-exports|src/state/useRefreshErrors.ts|resetAnnouncedAccountsForTest",
   "ts-exports|src/state/useTasks.ts|__resetTasksCacheForTests",
   "ts-exports|src/wasm/coreRules.ts|markCoreRulesReady"
 ]

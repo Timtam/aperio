@@ -29,7 +29,7 @@ import type { RootStackScreenProps } from '../navigation/types';
 import { useCacheReload } from '../state/cacheObserver';
 import { useShow, useShown } from '../state/visibility';
 import { useFileImport } from '../state/useFileImport';
-import { refreshBannerKey, useRefreshErrors } from '../state/useRefreshErrors';
+import { useRefreshBanner } from '../state/useRefreshFailures';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
 
@@ -64,8 +64,7 @@ export default function CalendarsScreen({
   // (UIKit answers `accessibilityPerformEscape` on a navigation
   // controller), so there is a way out with or without a button.
   // Per-account refresh-error surface (silent-staleness warning banner).
-  const { errorsByAccount } = useRefreshErrors();
-  const bannerKey = refreshBannerKey([...errorsByAccount.values()]);
+  const banner = useRefreshBanner();
   const styles = useThemedStyles(makeStyles);
   const { colors } = useTheme();
   // A calendar file from the document picker (DESIGN-file-import.md, I5),
@@ -191,9 +190,9 @@ export default function CalendarsScreen({
         </Pressable>
       </View>
 
-      {bannerKey != null && (
+      {banner !== null && (
         <Text style={styles.refreshWarning} accessibilityRole="text">
-          {t(bannerKey)}
+          {banner}
         </Text>
       )}
       {error != null && (

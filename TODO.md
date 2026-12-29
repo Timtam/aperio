@@ -260,6 +260,11 @@ Siehe DESIGN §4.2.
     - [x] 2-15: Abschnitte einer Liste (`list_sections`) und der Kontaktabgleich.
     - [x] 2-16: was die Zeile eines Termins oder einer Aufgabe anbietet, und
       alles, was du mit einer Aufgabe ohne ihren Editor tust.
+    - [x] 2-17: Vorschläge unter einem Titel.
+    - [x] 2-18: wann das Handy abgleicht, und wie die Synchronisation steht.
+    - [x] 2-19: was zwei Geräte zugleich geändert haben, in Worten.
+    - [x] 2-20: was sich bei den Konten nicht lesen lässt, und wann davor
+      gewarnt wird.
   - [ ] Stufe 3: Schreiben.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.
@@ -698,7 +703,7 @@ Siehe DESIGN §4.2.
   🚩 **Wenn der EWS-Adapter das Repository verlässt,** müssen `cldr/`, die
   erzeugte Tabelle und `cargo xtask windows-zones` mitgehen. Sonst fällt die
   Prüfung still weg.
-- [ ] Schritt 3: Darstellung (`titleSuggestions`, `eventDateTime`,
+- [ ] Schritt 3: Darstellung (`eventDateTime`,
   `taskRecurrence`, `eventKey`) bleibt pro Oberfläche und darf
   auseinanderlaufen.
 
@@ -1270,11 +1275,10 @@ Vorschläge sind nicht aufgenommen.
       Konflikt-Bildschirm auf dem Handy
       (mobile/src/screens/ConflictsScreen.tsx) hat keinen Knopf 'Konflikte in
       die Zwischenablage kopieren'. Der Desktop hat ihn
-      (src/components/SyncConflictsDialog.tsx, conflictsToText über die
-      gruppierten Konflikte). Zu tun: expo-clipboard aufnehmen (braucht einen
-      neuen EAS-/Dev-Client-Build), den Knopf mit accessibilityRole=button
-      einbauen, denselben Text wie conflictsToText erzeugen (über
-      groupSyncConflicts) und Erfolg oder Fehler mit
+      (src/components/SyncConflictsDialog.tsx, conflictsToText über die Karten
+      des Hosts). Zu tun: expo-clipboard aufnehmen (braucht einen neuen
+      EAS-/Dev-Client-Build), den Knopf mit accessibilityRole=button einbauen,
+      conflictsToText nach shared/ holen und Erfolg oder Fehler mit
       dialogs.syncConflicts.copied/copyFailed ansagen. Vorschlag vom
       2026-06-30, aus der Vorschlagsliste gefallen.
 - [ ] **YYYY-MM-DD-Schlüssel aus Daten über parseDayKey** (niedrig). Etliche
@@ -3396,7 +3400,8 @@ Vorteil.
   `eventGroups` (drei Helfer sind JavaScript-Kleber um erzeugte Typen —
   Map-Schlüssel als JSON, Map-Index, Wire-Objekt aus dem Termin; dieselbe
   Begründung wie `eventKey.ts`), `planTaskDates` (liest die Uhr, formatiert)
-  und `syncConflictGroups` (Listen-Gruppierung; wenn, dann im Host).
+  und `syncConflictGroups` (Listen-Gruppierung; wenn, dann im Host — dort
+  steht sie inzwischen: `crates/host-core/src/pending_words/conflicts.rs`).
   `birthdays` braucht einen Entwurf: der Host liefert den Namen eines
   Geburtstagskalenders als Schlüssel plus Listenname statt „Birthdays – "
   (DESIGN §4.5 a), dann fallen die Schere und die Präfix-Zwillinge.

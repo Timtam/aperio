@@ -1,9 +1,10 @@
 //! Task lists, their sections and tasks, and the search over everything.
 
 use adapter_local::{SearchFilters, SearchResults};
+use cal_core::earlier::Earlier;
 use cal_core::operation::{Asked, SavedBy};
 use cal_core::question::Step;
-use cal_core::{CollationLanguage, ColorLabelId, NewTask, Section, Task};
+use cal_core::{CollationLanguage, ColorLabelId, Event, NewTask, Section, Task};
 use host_core::builtin_adapters::task_capabilities_for_account;
 use host_core::containers::NewTaskList;
 use host_core::overrides::{ContainerKind, OverridesRepo};
@@ -144,6 +145,13 @@ host_calls! { TaskCalls, host;
     /// The events and tasks of every account that match.
     Read search(query: String, filters: Option<SearchFilters>) -> SearchResults =
         host.reads().search(&query, &filters.unwrap_or_default());
+    /// The earlier events to offer while `title` is typed, the best first. One of them
+    /// fills the editor.
+    Read earlier_events(title: String) -> Vec<Earlier<Event>> =
+        host.reads().earlier_events(&title).await;
+    /// The same of tasks.
+    Read earlier_tasks(title: String) -> Vec<Earlier<Task>> =
+        host.reads().earlier_tasks(&title).await;
 }
 
 /// What became of a new name.
