@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import type { Task } from '../api/types';
 import {
   assigneeSuffix,
-  coreRule,
   normalPriority,
   priorityMarker,
   prioritySuffix,
