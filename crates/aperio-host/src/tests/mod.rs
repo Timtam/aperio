@@ -3,8 +3,10 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use host_core::accounts::AccountsRepo;
+use host_core::cache::SyncScope;
 use host_core::sync_target::LoadedPlugins;
 use host_core::user_prefs::UserPrefsRepo;
 use host_core::write_notice::WriteNotice;
@@ -215,6 +217,39 @@ fn with_tasks(host: &Opened, name: &str) -> String {
             .ask("connect_account", json!({ "request": request }))
             .unwrap(),
     )
+}
+
+/// Asks until `over`, but not for ever: a stall fails loudly.
+fn within(limit: Duration, mut over: impl FnMut() -> bool) -> bool {
+    let began = Instant::now();
+    while began.elapsed() < limit {
+        if over() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    false
+}
+
+/// Waits until the task lists of `accounts` were asked for, in vain, and the
+/// pass that did it is over.
+fn read_through(host: &Opened, accounts: &[&String]) -> bool {
+    let failed = |account: &&String| {
+        host.cache
+            .get_sync_state(account, SyncScope::TaskLists, "")
+            .unwrap()
+            .is_some_and(|state| state.last_error.is_some())
+    };
+    within(Duration::from_secs(30), || {
+        let status = host.ask("get_cache_refresh_status", json!({})).unwrap();
+        accounts.iter().all(failed) && status["refreshing"] == false
+    })
+}
+
+/// Forgets every read there was: the next failure is the first one again.
+fn never_read(host: &Opened) {
+    let forget = "DELETE FROM cache_sync_state";
+    host.db.with_conn(|c| c.execute(forget, [])).unwrap();
 }
 
 fn id_of(row: &Value) -> String {

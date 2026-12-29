@@ -1,6 +1,3 @@
-use std::time::Duration;
-
-use host_core::cache::SyncScope;
 use host_core::conflicts::{ConflictKind, ConflictsRepo, NewConflict};
 use host_core::sftp_host_keys::UserPrefsHostKeyVerifier;
 use host_core::sync_target::select_account;
@@ -143,7 +140,7 @@ fn a_round_beside_a_running_one_is_no_failure() {
     let device = Device::into_folder(&folder);
     let running = device
         .runtime
-        .block_on(device.orchestrator.hold_rounds())
+        .block_on(device.rounds.orchestrator.hold_rounds())
         .expect("held");
     for call in ["sync_now", "push_now"] {
         let refused = device.ask(call, json!({ "trigger": "manual" }));
@@ -175,22 +172,15 @@ fn an_account_arrived_through_sync_is_warmed_in_an_automatic_round() {
     let (_dir, host) = open_host();
     let account_id = with_tasks(&host, "Tasks");
     // Its row arrived, and no adapter yet.
+    assert!(read_through(&host, &[&account_id]));
     host.registry.unregister(&account_id);
+    never_read(&host);
     host.register_synced_accounts();
     assert!(host.registry.has_adapter(&account_id));
-    let read = || {
-        let state = host
-            .cache
-            .get_sync_state(&account_id, SyncScope::TaskLists, "")
-            .unwrap();
-        let status = host.ask("get_cache_refresh_status", json!({})).unwrap();
-        state.is_some_and(|state| state.last_error.is_some()) && status["refreshing"] == false
-    };
-    let waited = (0..600).any(|_| {
-        std::thread::sleep(Duration::from_millis(50));
-        read()
-    });
-    assert!(waited, "the account that arrived was not read");
+    assert!(
+        read_through(&host, &[&account_id]),
+        "the account that arrived was not read"
+    );
     let errors = host.ask("get_refresh_errors", json!({})).unwrap();
     assert!(!errors.to_string().contains(&account_id), "{errors}");
 }

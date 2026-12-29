@@ -57,10 +57,10 @@ pub use ffi::{
     PLUGIN_CALL_ERR_PROTOCOL, PLUGIN_CALL_ERR_UNSUPPORTED, PLUGIN_CALL_OK,
 };
 pub use manager::{
-    DiscoverError, DiscoverFn, FailedLoadReason, FailedPluginLoad, InFlightGuard,
-    InteractiveAuthError, InteractiveAuthFn, LoadedInstance, LoadedPlugin, PluginManager,
-    ProbeHostKeyError, ProbeHostKeyFn, UnloadError, BUNDLED_PLUGINS_DIR, SYMBOL_DISCOVER,
-    SYMBOL_INTERACTIVE_AUTH, SYMBOL_PROBE_HOST_KEY, USER_PLUGINS_DIR,
+    DiscoverError, DiscoverFn, FailedLoadReason, FailedPluginLoad, InteractiveAuthError,
+    InteractiveAuthFn, LoadedInstance, LoadedPlugin, PluginManager, ProbeHostKeyError,
+    ProbeHostKeyFn, UnloadError, BUNDLED_PLUGINS_DIR, SYMBOL_DISCOVER, SYMBOL_INTERACTIVE_AUTH,
+    SYMBOL_PROBE_HOST_KEY, USER_PLUGINS_DIR,
 };
 pub use manifest::{
     resolve_kind_name, AdapterKindInfo, KindName, PluginManifest, RecurrenceCapabilities,

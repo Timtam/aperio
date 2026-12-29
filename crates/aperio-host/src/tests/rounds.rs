@@ -1,22 +1,8 @@
 //! What the host tells and does by itself: the rounds of the sync, and what
 //! they bring.
 
-use std::time::{Duration, Instant};
-
 use super::sync::Device;
 use super::*;
-
-/// Asks until `over`, but not for ever: a stall fails loudly.
-fn within(limit: Duration, mut over: impl FnMut() -> bool) -> bool {
-    let began = Instant::now();
-    while began.elapsed() < limit {
-        if over() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    false
-}
 
 #[test]
 fn a_round_tells_how_it_went() {
@@ -32,10 +18,8 @@ fn a_round_tells_how_it_went() {
     assert_eq!(ended["report"]["conflicts"], 0, "{ended}");
     assert!(ended["error"].is_null());
 
-    // Where the folder was, there is a file now.
-    let path = folder.path().join("gone");
-    std::fs::write(&path, "").unwrap();
-    sync_into_folder(&device, &path);
+    // What says who syncs here cannot be read any more.
+    std::fs::write(folder.path().join("meta.json"), "no JSON").unwrap();
     device.told("");
     let refused = device.round().unwrap_err();
     let events = device.told("sync_status");
@@ -54,6 +38,7 @@ fn what_a_round_brings_is_told() {
     let folder = tempfile::tempdir().unwrap();
     let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
     b.round().unwrap();
+    a.round().unwrap();
     let set = |key: &str, value: &str| {
         a.ask("set_user_pref", json!({ "key": key, "value": value }))
             .unwrap();
@@ -106,7 +91,7 @@ fn the_host_syncs_by_itself_once_it_is_told_to() {
         rows.map(|row| row["trigger"].as_str().unwrap().to_string())
             .collect()
     };
-    a.host.start_rounds();
+    a.host.host.start_rounds();
     assert!(
         within(Duration::from_secs(30), || !triggers(&a).is_empty()),
         "no round after the start"
