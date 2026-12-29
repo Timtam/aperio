@@ -209,18 +209,14 @@ fn a_chosen_kind_starts_anew_and_the_one_it_has_stays() {
 #[test]
 fn a_distance_stays_on_its_side() {
     let of = local_event(false);
-    let count = |to: u32| json!({ "set": "count", "to": to });
-    let unit = |to: &str| json!({ "set": "unit", "to": to });
-    let far =
-        |reminder: PlacedReminder, changes: &[Value]| minutes(&after(&reminder, &of, changes));
-    assert_eq!(far(before(15), &[count(20)]), 20);
-    assert_eq!(far(before(-15), &[count(20)]), -20);
-    assert_eq!(far(from_end(-120), &[count(3)]), -180);
-    assert_eq!(far(before(15), &[unit("hours")]), 900);
-    assert_eq!(far(before(-120), &[unit("days")]), -2880);
+    let to = |count: u32, unit: &str| json!({ "set": "distance", "to": { "count": count, "unit": unit } });
+    let far = |reminder: PlacedReminder, change: Value| minutes(&after(&reminder, &of, &[change]));
+    assert_eq!(far(before(15), to(20, "minutes")), 20);
+    assert_eq!(far(before(-15), to(20, "hours")), -1200);
+    assert_eq!(far(from_end(-120), to(3, "days")), -4320);
     // None is another kind, which nobody chose.
-    assert_eq!(far(before(15), &[count(0)]), 1);
-    assert_eq!(far(before(0), &[count(5), unit("days")]), 0);
+    assert_eq!(far(before(15), to(0, "minutes")), 1);
+    assert_eq!(far(before(0), to(5, "days")), 0);
 }
 
 #[test]
@@ -244,7 +240,11 @@ fn days_and_a_time_of_day_are_set_apart() {
     assert_eq!(far(900, &[time("00:00")]), 1440);
     assert_eq!(far(900, &[time("")]), 900);
     // Minutes are not asked for here.
-    assert_eq!(far(900, &[json!({ "set": "count", "to": 5 })]), 900);
+    let minutes = json!({ "count": 5, "unit": "minutes" });
+    assert_eq!(
+        far(900, &[json!({ "set": "distance", "to": minutes })]),
+        900
+    );
 }
 
 #[test]
@@ -294,12 +294,21 @@ fn where_it_is_kept_is_asked_where_others_read_the_calendar() {
         Some((true, "An diesem Termin".into()))
     );
     let google = json!({ "account_id": "acc-g", "read_only": false });
-    let of_calendar = defaults(google);
-    let attached = "Neuen Terminen angehängt".to_owned();
-    assert_eq!(place(&of_calendar), Some((true, attached)));
+    let own = json!({ "account_id": "local", "read_only": false });
+    for calendar in [google, own] {
+        let of = defaults(calendar);
+        let attached = "Neuen Terminen angehängt".to_owned();
+        assert_eq!(place(&of), Some((true, attached)));
+        let hint = reminders_shown(&[], &of, BERLIN).hint.unwrap();
+        assert!(say("de", &hint).starts_with("„Gilt“ wählt"));
+    }
+    // Its events are Aperio's own anyway.
     assert_eq!(place(&local_event(false)), None);
-    let ics = json!({ "account_id": "acc-i", "read_only": true });
-    assert_eq!(place(&defaults(ics)), None);
+    let ics = defaults(json!({ "account_id": "acc-i", "read_only": true }));
+    assert_eq!(place(&ics), None);
+    for of in [ics, event(false)] {
+        assert_eq!(reminders_shown(&[], &of, BERLIN).hint, None);
+    }
 
     let to = json!({ "set": "attached", "to": false });
     let here = after(&before(-15), &event(false), &[to]);
@@ -356,7 +365,7 @@ fn aperio_never_reminds_of_what_the_device_keeps() {
     });
     for of in [of(event), defaults(device)] {
         let shown = reminders_shown(&[before(15)], &of, BERLIN);
-        assert_eq!((shown.rows, shown.brought), (Vec::new(), Vec::new()));
+        assert!(shown.rows.is_empty() && shown.hint.is_none());
         let never = say("de", &shown.never.unwrap());
         assert!(never.starts_with("Aperio erinnert nicht"), "{never}");
     }

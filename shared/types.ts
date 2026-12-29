@@ -14,7 +14,7 @@
 // One path does not go through serde at all: a stored user pref that the
 // frontend `JSON.parse`s itself. There a value written before a field existed
 // really has no key, and the Rust declaration says so with `#[ts(optional)]` —
-// `DefaultReminder.attach` is the only one today.
+// `PlacedReminder.attach` is the only one today.
 
 // Colors
 export type { ContainerColor } from './generated/ContainerColor';
@@ -77,7 +77,16 @@ export type { Reminder } from './generated/Reminder';
 export type { ReminderKind } from './generated/ReminderKind';
 export type { SoundConfig } from './generated/SoundConfig';
 export type { SoundSource } from './generated/SoundSource';
-export type { DefaultReminder } from './generated/DefaultReminder';
+export type { PlacedReminder } from './generated/PlacedReminder';
+export type { ReminderDistance } from './generated/ReminderDistance';
+export type { ReminderRow } from './generated/ReminderRow';
+export type { ReminderRowChange } from './generated/ReminderRowChange';
+export type { ReminderRowKind } from './generated/ReminderRowKind';
+export type { ReminderTime } from './generated/ReminderTime';
+export type { ReminderUnit } from './generated/ReminderUnit';
+export type { RemindersChange } from './generated/RemindersChange';
+export type { RemindersOf } from './generated/RemindersOf';
+export type { RemindersShown } from './generated/RemindersShown';
 
 // Tasks
 export type { Task } from './generated/Task';

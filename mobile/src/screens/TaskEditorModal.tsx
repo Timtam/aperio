@@ -836,9 +836,9 @@ export default function TaskEditorModal({
       )}
 
       <RemindersEditor
-        mode="task"
         value={form.reminders}
         onChange={(reminders) => update('reminders', reminders)}
+        of={{ of: 'task' }}
       />
 
       {/* Per-task sound override (§14.4 item level) — edit-only (a new task, or

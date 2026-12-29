@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import type { DefaultReminder } from '@aperio/shared';
+import type { PlacedReminder } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent } from '../api/types';
 import { stored } from '../testing/settingsHost';
@@ -82,7 +82,7 @@ vi.mock('../state/useTitleSuggestions', async () => {
 // Both calendars carry an ATTACHED default, which is what makes the editor's
 // create-time offer fire and re-derive its baseline.
 beforeEach(() => {
-  const before: DefaultReminder = {
+  const before: PlacedReminder = {
     kind: { type: 'relative', minutes_before: 15 },
     sound: null,
     attach: true,

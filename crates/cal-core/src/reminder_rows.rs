@@ -113,6 +113,8 @@ pub struct RemindersShown {
     /// What the calendar brought and keeps as it is.
     pub brought: Vec<Message>,
     pub rows: Vec<ReminderRow>,
+    /// What the choice of a place means, where it needs saying.
+    pub hint: Option<Message>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -145,7 +147,7 @@ pub struct OfferedReminderKind {
     pub label: Message,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct ReminderDistance {
     pub count: u32,
@@ -191,11 +193,8 @@ pub enum ReminderRowChange {
     Kind {
         to: ReminderRowKind,
     },
-    Count {
-        to: u32,
-    },
-    Unit {
-        to: ReminderUnit,
+    Distance {
+        to: ReminderDistance,
     },
     Days {
         to: u32,
@@ -278,12 +277,16 @@ impl<'a> Rows<'a> {
         }
     }
 
-    /// Whether it makes a difference where a reminder is kept: others see what goes with an
-    /// event, but not in a calendar of Aperio's own.
+    /// Whether it makes a difference where a reminder is kept. Others see what goes with an
+    /// event, but not in a calendar of Aperio's own. What a calendar does either goes into
+    /// each new event or is added to all of them, in any calendar.
     fn has_place(&self) -> bool {
-        let is_shared = self
-            .calendar
-            .is_some_and(|calendar| calendar.account_id != OWN);
+        let is_shared = match self.of {
+            RemindersOf::Calendar { .. } => true,
+            _ => self
+                .calendar
+                .is_some_and(|calendar| calendar.account_id != OWN),
+        };
         is_shared && !self.is_to_read
     }
 
@@ -536,9 +539,9 @@ fn distance(minutes: i64) -> ReminderDistance {
     }
 }
 
-/// As far as `count` of `unit`, on the side of the start or the end it is on.
-fn as_far(minutes: i64, count: u32, unit: ReminderUnit) -> i64 {
-    let far = i64::from(count.max(1)) * unit.minutes();
+/// As far as `to`, on the side of the start or the end it is on.
+fn as_far(minutes: i64, to: ReminderDistance) -> i64 {
+    let far = i64::from(to.count.max(1)) * to.unit.minutes();
     if minutes < 0 {
         -far
     } else {
@@ -566,6 +569,7 @@ pub fn reminders_shown(
             never: Some(key("reminders.deviceCalendarNoReminders").into()),
             brought: Vec::new(),
             rows: Vec::new(),
+            hint: None,
         };
     }
     let device = device_zone(device);
@@ -576,6 +580,8 @@ pub fn reminders_shown(
         never: None,
         brought: brought.map(|row| form.phrase(row)).collect(),
         rows: own.map(|(at, row)| form.row(at, row, &device)).collect(),
+        hint: (matches!(of, RemindersOf::Calendar { .. }) && form.has_place())
+            .then(|| key("dialogs.settings.calendars.hintPlacement").into()),
     }
 }
 
@@ -646,14 +652,10 @@ fn set(row: &mut PlacedReminder, form: &Rows, change: ReminderRowChange, at: &Re
         (
             ReminderKind::Relative { minutes_before }
             | ReminderKind::RelativeToEnd { minutes_before },
-            change,
+            Set::Distance { to },
         ) => {
-            let Some(from) = from else { return };
-            let ReminderDistance { count, unit } = distance(from);
-            match change {
-                Set::Count { to } => *minutes_before = as_far(from, to, unit),
-                Set::Unit { to } => *minutes_before = as_far(from, count, to),
-                _ => {}
+            if let Some(from) = from {
+                *minutes_before = as_far(from, to);
             }
         }
         _ => {}

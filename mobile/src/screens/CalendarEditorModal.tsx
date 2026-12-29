@@ -13,29 +13,28 @@ import {
   type Became,
   type ColorLabel,
   containerOffers,
-  type DefaultReminder,
-  defaultsQuestion,
   isBirthdayCalendarId,
   readErrorMessage,
 } from '@aperio/shared';
 
-import { ADAPTER_KIND_DEVICE_CALENDAR, listAccounts, type Account } from '../api/accounts';
 import { Calendar, listCalendars } from '../api/calendar';
 import { listColorLabels } from '../api/colorLabels';
 import { CalendarReplyToField } from '../components/CalendarReplyToField';
 import { ColorLabelSelect } from '../components/ColorLabelSelect';
 import { FormScrollView } from '../components/FormScrollView';
 import { RemindersEditor } from '../components/RemindersEditor';
-import { afterModalClosed, askNative } from '../components/askNative';
+import { afterModalClosed } from '../components/askNative';
 import { SoundSelect } from '../components/SoundSelect';
 import type { RootStackScreenProps } from '../navigation/types';
 import { SelectFieldButton } from '../components/SelectFieldButton';
 import {
   useCalendarSettings,
+  useSetDefaultReminders,
   useSetForCalendar,
   useSignatures,
   useSound,
 } from '../state/useCalendarSettings';
+import { beginQuestions } from '../state/askQuestion';
 import { useActing } from '../state/useContainerActions';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
@@ -49,14 +48,13 @@ export default function CalendarEditorModal({
   navigation,
 }: RootStackScreenProps<'CalendarEditor'>) {
   const { calendarId } = route.params;
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
 
   const [calendar, setCalendar] = useState<Calendar | null>(null);
   const [colorLabels, setColorLabels] = useState<ColorLabel[]>([]);
   // What is typed for its name; none while the field shows the one it has.
   const [typedName, setTypedName] = useState<string | null>(null);
-  const [accountKind, setAccountKind] = useState<Account['adapter_kind'] | null>(null);
   const [loading, setLoading] = useState(true);
   const { actions, busy, error, act, ask } = useActing();
   const [unread, setUnread] = useState<string | null>(null);
@@ -70,6 +68,21 @@ export default function CalendarEditorModal({
   // fires. Offered for every calendar (the iCloud display-fill is its use case).
   const { value: settings } = useCalendarSettings(calendarId);
   const setForCalendar = useSetForCalendar();
+  const setDefaultReminders = useSetDefaultReminders(
+    useCallback(() => {
+      const asker = beginQuestions(t, i18n.language);
+      return (
+        asker && {
+          ...asker,
+          // The picker that made the change is still closing.
+          ask: async (question) => {
+            await new Promise<void>(afterModalClosed);
+            return asker.ask(question);
+          },
+        }
+      );
+    }, [t, i18n.language]),
+  );
   const { signatures } = useSignatures();
   // One that was deleted counts as none.
   const boundId = signatures.find((sig) => sig.id === settings?.signature)?.id ?? '';
@@ -80,17 +93,12 @@ export default function CalendarEditorModal({
   );
 
   const reload = useCallback(async () => {
-    const [cals, labels, accounts] = await Promise.all([
+    const [cals, labels] = await Promise.all([
       listCalendars(),
       listColorLabels().catch(() => [] as ColorLabel[]),
-      listAccounts().catch(() => [] as Account[]),
     ]);
     setColorLabels(labels);
-    const cal = cals.find((c) => c.id === calendarId) ?? null;
-    setCalendar(cal);
-    // The owning account's kind decides whether a new appointment here can
-    // carry reminders at all (the device calendar never writes them).
-    setAccountKind(accounts.find((a) => a.id === cal?.account_id)?.adapter_kind ?? null);
+    setCalendar(cals.find((c) => c.id === calendarId) ?? null);
   }, [calendarId]);
 
   useEffect(() => {
@@ -107,54 +115,12 @@ export default function CalendarEditorModal({
 
   const isOwn = calendar?.account_id === 'local';
   const offers = calendar ? containerOffers('calendars', calendar) : [];
-  // The defaults save as they change: a change that makes an attached default
-  // one the calendar does not keep asks first, in a native alert once the
-  // picker that made it has closed (Toni, 2026-11-30). Mirrors the desktop.
-  const changeDefaults = useCallback(
-    (next: DefaultReminder[]) => {
-      const save = () => setForCalendar(calendarId, { set: 'default_reminders', to: next });
-      const keptAnyway =
-        calendar?.read_only === true && accountKind !== ADAPTER_KIND_DEVICE_CALENDAR;
-      const question = defaultsQuestion(
-        {
-          calendar: calendar?.name ?? '',
-          prev: settings?.default_reminders ?? [],
-          next,
-          kept: {
-            afterStart: (calendar?.reminder_capabilities?.after_start ?? false) || keptAnyway,
-            beforeEnd: (calendar?.reminder_capabilities?.before_end ?? false) || keptAnyway,
-            oneBeforeStart: calendar?.reminder_capabilities?.one_before_start ?? false,
-          },
-        },
-        t,
-      );
-      if (question === null) {
-        save();
-        return;
-      }
-      afterModalClosed(() => {
-        void askNative(question, t('dialogs.confirm.cancel')).then((yes) => {
-          if (yes) save();
-        });
-      });
-    },
-    [accountKind, calendar, calendarId, setForCalendar, settings, t],
-  );
   // Synthetic birthday calendars have no backing row: rename/colour/delete
   // don't apply, so the editor reduces to just their default reminders (+ the
   // container sound). Those DO fire — the Host's reminder scan reads this
   // calendar's `defaultReminders` and, being all-day, anchors them to the
   // day-carryover time (e.g. "one week before" → 7 days earlier at day-start).
   const isBirthday = isBirthdayCalendarId(calendarId);
-  // Whether a default reminder here can be ATTACHED to new appointments, and
-  // therefore whether the per-row "Applies" choice is offered: not a read-only
-  // calendar (an iCal subscription), not a synthesized birthday calendar, and
-  // not the device calendar, whose alarms are the OS's and are never written.
-  const placementOffered =
-    !isBirthday &&
-    calendar != null &&
-    !calendar.read_only &&
-    accountKind !== ADAPTER_KIND_DEVICE_CALENDAR;
 
   const at = { kind: 'calendars' as const, id: calendarId, name: calendar?.name ?? '' };
   /** Shows the calendar as it is now and says what became of it. Answers whether it
@@ -307,41 +273,12 @@ export default function CalendarEditorModal({
           <Text style={styles.hint} accessibilityRole="text">
             {t('dialogs.settings.calendars.hint')}
           </Text>
-          {/* Each entry also says where it lives (only in Aperio, or
-              attached to new events) — only where a new appointment can
-              carry reminders at all: not a read-only calendar (an iCal
-              subscription), not a synthesized birthday calendar, not the
-              device calendar (its alarms are the OS's, never written). */}
           <RemindersEditor
-            mode="event"
-            // A birthday calendar holds nothing but all-day events: its rows
-            // are a day and a clock time.
-            allDay={isBirthday}
-            // A read-only calendar has no placement choice: every default stays
-            // in Aperio and rings there. Not a device calendar: the planner
-            // rings nothing of it.
-            afterStartKept={
-              (calendar?.reminder_capabilities?.after_start ?? false) ||
-              (calendar?.read_only === true && accountKind !== ADAPTER_KIND_DEVICE_CALENDAR)
-            }
-            beforeEndKept={
-              (calendar?.reminder_capabilities?.before_end ?? false) ||
-              (calendar?.read_only === true && accountKind !== ADAPTER_KIND_DEVICE_CALENDAR)
-            }
             value={settings.default_reminders}
-            onChange={changeDefaults}
-            placement={placementOffered}
-            // "On next app start" is host-local by construction and could
-            // never ring as a calendar default — see the editor's prop.
-            allowAppStart={false}
+            // They are stored as they change.
+            onChange={(next) => setDefaultReminders(calendarId, next)}
+            of={{ of: 'calendar', calendar }}
           />
-          {/* What the per-row choice means — only where the control exists,
-              so it never describes something the screen reader can't find. */}
-          {placementOffered && (
-            <Text style={styles.hint} accessibilityRole="text">
-              {t('dialogs.settings.calendars.hintPlacement')}
-            </Text>
-          )}
         </View>
       )}
 

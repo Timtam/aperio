@@ -373,6 +373,7 @@
     "add": "Add reminder",
     "remove": "Remove",
     "removeAria": "Remove reminder {{n}}",
+    "removed": "Reminder {{n}} removed.",
     "rowLabel": "Reminder {{n}}",
     "kindLabel": "Type",
     "placement": {

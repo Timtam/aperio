@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo } from 'react';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { useTranslation } from 'react-i18next';
 
@@ -9,13 +9,11 @@ import {
   DAY_WINDOW_ENDS,
   DAY_WINDOW_STARTS,
   type DayViewMode,
-  defaultsQuestion,
-  isBirthdayCalendarId,
+  type PlacedReminder,
 } from '@aperio/shared';
-import { useSetForCalendar, useSettingsOfCalendars } from '../state/useCalendarSettings';
+import { useSetDefaultReminders, useSettingsOfCalendars } from '../state/useCalendarSettings';
+import { useQuestions } from '../state/useQuestions';
 import { RemindersEditor } from './RemindersEditor';
-import { ConfirmDialog } from './ConfirmDialog';
-import type { EditableReminder } from './RemindersEditor';
 import { SettingsSelectorDetail } from './SettingsSelectorDetail';
 import { SoundPrefField } from './SoundPrefField';
 import { CalendarSignatureField } from './CalendarSignatureField';
@@ -26,16 +24,6 @@ const DAY_VIEW_MODE_OPTIONS: readonly DayViewMode[] = ['grid', 'list'];
 
 /** Stable id accessor for the selector (module scope so its identity holds). */
 const calendarItemId = (c: { id: string }) => c.id;
-
-/**
- * Whether a calendar's default reminders can be ATTACHED to new appointments,
- * and therefore whether the per-row "Applies" choice is offered at all: a
- * read-only calendar (an iCal subscription) never gets an appointment created
- * in it, and a birthday calendar is synthesized here rather than stored.
- */
-function placementFor(cal: { id: string; read_only: boolean }): boolean {
-  return !cal.read_only && !isBirthdayCalendarId(cal.id);
-}
 
 /**
  * Calendars settings panel — per-calendar default reminders + sounds.
@@ -76,19 +64,11 @@ export function CalendarsPanel() {
 
   const calendarIds = useMemo(() => calendars.map((c) => c.id), [calendars]);
   const settingsOf = useSettingsOfCalendars(calendarIds);
-  const setForCalendar = useSetForCalendar();
-  const getDefaultsFor = (id: string): EditableReminder[] =>
+  const { begin, questionDialog } = useQuestions();
+  const setDefaultReminders = useSetDefaultReminders(begin);
+  const defaultsFor = (id: string): PlacedReminder[] =>
     settingsOf(id).value?.default_reminders ?? [];
-  const setDefaultsFor = (id: string, to: EditableReminder[]) =>
-    setForCalendar(id, { set: 'default_reminders', to });
   const hydrating = calendarIds.some((id) => settingsOf(id).loading);
-  // A change of a calendar's defaults that makes an attached default one the
-  // calendar does not keep, waiting for its answer (`defaultsQuestion`).
-  const [defaultsAsk, setDefaultsAsk] = useState<{
-    calendarId: string;
-    next: EditableReminder[];
-    question: { title: string; message: string; confirm: string };
-  } | null>(null);
 
   // Group calendars by their owning account so the selector reads as
   // "iCloud > Privat | Arbeit" rather than a flat alphabetical list.
@@ -127,7 +107,7 @@ export function CalendarsPanel() {
   // the user having to read the detail pane. Singular/plural picked in code to
   // stay independent of the i18next plural-suffix convention.
   const summaryFor = (id: string): string => {
-    const n = getDefaultsFor(id).length;
+    const n = defaultsFor(id).length;
     if (n === 0) return t('dialogs.settings.calendars.reminderSummaryNone');
     if (n === 1) return t('dialogs.settings.calendars.reminderSummaryOne');
     return t('dialogs.settings.calendars.reminderSummaryOther', { count: n });
@@ -284,56 +264,12 @@ export function CalendarsPanel() {
             // The selector re-keys this subtree per selection, so the editor
             // already resets to the newly-selected calendar's values.
             <>
-              {/* Each entry also says where it lives (only in Aperio, or
-                  attached to new events) — but only where a new appointment
-                  can carry reminders at all: a read-only calendar (an iCal
-                  subscription) never gets one created, and a birthday
-                  calendar is synthesized here. */}
               <RemindersEditor
-                value={getDefaultsFor(cal.id)}
-                onChange={(next) => {
-                  // The defaults save as they change: a change that makes an
-                  // attached default one the calendar does not keep is asked
-                  // about first (Toni, 2026-11-30).
-                  const question = defaultsQuestion(
-                    {
-                      calendar: cal.name,
-                      prev: getDefaultsFor(cal.id),
-                      next,
-                      kept: {
-                        afterStart: (cal.reminder_capabilities?.after_start ?? false) || cal.read_only,
-                        beforeEnd: (cal.reminder_capabilities?.before_end ?? false) || cal.read_only,
-                        oneBeforeStart: cal.reminder_capabilities?.one_before_start ?? false,
-                      },
-                    },
-                    t,
-                  );
-                  if (question) setDefaultsAsk({ calendarId: cal.id, next, question });
-                  else setDefaultsFor(cal.id, next);
-                }}
-                mode="event"
-                // A birthday calendar holds nothing but all-day events: its
-                // rows are a day and a clock time.
-                allDay={isBirthdayCalendarId(cal.id)}
-                // A row from before the field existed (a cached snapshot) keeps
-                // nothing more. A read-only calendar has no placement choice:
-                // every default stays in Aperio and rings there, so "after the
-                // start" arrives whatever its adapter keeps.
-                afterStartKept={(cal.reminder_capabilities?.after_start ?? false) || cal.read_only}
-                beforeEndKept={(cal.reminder_capabilities?.before_end ?? false) || cal.read_only}
-                placement={placementFor(cal)}
-                // "On next app start" is host-local by construction and could
-                // never ring as a calendar default — see the editor's prop.
-                allowAppStart={false}
+                value={defaultsFor(cal.id)}
+                // They are stored as they change.
+                onChange={(next) => setDefaultReminders(cal.id, next)}
+                of={{ of: 'calendar', calendar: cal }}
               />
-              {/* What the per-row choice means — next to the control, and only
-                  where the control exists, so it never describes something the
-                  screen reader can't find. */}
-              {placementFor(cal) && (
-                <p className="form__hint">
-                  {t('dialogs.settings.calendars.hintPlacement')}
-                </p>
-              )}
               {/* §14.4 per-calendar default sound — inherits the global
                   default unless overridden. */}
               <SoundPrefField of={{ of: 'calendar', id: cal.id }} />
@@ -348,19 +284,7 @@ export function CalendarsPanel() {
           )}
         />
       )}
-      {defaultsAsk && (
-        <ConfirmDialog
-          isOpen
-          onClose={() => setDefaultsAsk(null)}
-          onConfirm={() => {
-            setDefaultsFor(defaultsAsk.calendarId, defaultsAsk.next);
-            setDefaultsAsk(null);
-          }}
-          title={defaultsAsk.question.title}
-          message={defaultsAsk.question.message}
-          confirmLabel={defaultsAsk.question.confirm}
-        />
-      )}
+      {questionDialog}
     </div>
   );
 }

@@ -373,6 +373,7 @@
     "add": "Erinnerung hinzufügen",
     "remove": "Entfernen",
     "removeAria": "Erinnerung {{n}} entfernen",
+    "removed": "Erinnerung {{n}} entfernt.",
     "rowLabel": "Erinnerung {{n}}",
     "kindLabel": "Typ",
     "placement": {
