@@ -1769,8 +1769,8 @@ impl CacheStore {
         generation: u64,
     ) -> DbResult<bool> {
         let listing = Listing::of(ContainerKind::Calendar);
-        let id_of = |c: &Calendar| c.id.as_str();
-        self.replace_listing(&listing, account, calendars, id_of, Some(generation))
+        let is_for = Some(generation);
+        self.replace_listing(&listing, account, calendars, |c| c.id.as_str(), is_for)
     }
 
     pub(crate) fn read_task_lists(&self, account: &str) -> DbResult<Vec<TaskList>> {
@@ -1790,8 +1790,8 @@ impl CacheStore {
         generation: u64,
     ) -> DbResult<bool> {
         let listing = Listing::of(ContainerKind::TaskList);
-        let id_of = |l: &TaskList| l.id.as_str();
-        self.replace_listing(&listing, account, lists, id_of, Some(generation))
+        let is_for = Some(generation);
+        self.replace_listing(&listing, account, lists, |l| l.id.as_str(), is_for)
     }
 
     pub(crate) fn read_contact_lists(&self, account: &str) -> DbResult<Vec<ContactList>> {
@@ -1811,8 +1811,8 @@ impl CacheStore {
         generation: u64,
     ) -> DbResult<bool> {
         let listing = Listing::of(ContainerKind::ContactList);
-        let id_of = |l: &ContactList| l.id.as_str();
-        self.replace_listing(&listing, account, lists, id_of, Some(generation))
+        let is_for = Some(generation);
+        self.replace_listing(&listing, account, lists, |l| l.id.as_str(), is_for)
     }
 
     // What this app wrote about a container itself at its provider shows at once, also
