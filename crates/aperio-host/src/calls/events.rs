@@ -43,9 +43,14 @@ host_calls! { EventCalls, host;
 
     /// The events of one calendar in a range. A series comes once, with its
     /// rule; the view works out its days. Without the cancelled ones where they
-    /// are not to be shown.
-    Read get_events(calendar_id: String, start: DateTime<Utc>, end: DateTime<Utc>) -> Vec<Event> =
-        host.events(&calendar_id, DateRange::new(start, end)).await;
+    /// are not to be shown, unless they are asked for.
+    Read get_events(
+        calendar_id: String,
+        start: DateTime<Utc>,
+        end: DateTime<Utc>,
+        with_cancelled: Option<bool>,
+    ) -> Vec<Event> =
+        host.events(&calendar_id, DateRange::new(start, end), with_cancelled).await;
     /// What is known of the changed occurrences of a series, whatever their
     /// dates and cancelled ones too, and how far that reaches (decisions 135
     /// and 139).
@@ -258,8 +263,16 @@ fn removal(bookkeeping: Option<bool>) -> Removal {
 const PREF_SHOW_CANCELLED: &str = "view.showCancelledEvents";
 
 impl Host {
-    async fn events(&self, calendar_id: &str, range: DateRange) -> HostResult<Vec<Event>> {
+    async fn events(
+        &self,
+        calendar_id: &str,
+        range: DateRange,
+        with_cancelled: Option<bool>,
+    ) -> HostResult<Vec<Event>> {
         let mut events = self.reads().events(calendar_id, range).await?;
+        if with_cancelled.unwrap_or(false) {
+            return Ok(events);
+        }
         let shared = self.db.shared();
         let shown = UserPrefsRepo::new(&shared).get(PREF_SHOW_CANCELLED);
         if matches!(shown, Ok(Some(value)) if value == "false") {

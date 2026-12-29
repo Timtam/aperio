@@ -487,6 +487,11 @@ fn hiding_cancelled_events_keeps_the_rows_of_deleted_occurrences() {
     let hide = json!({ "key": "view.showCancelledEvents", "value": "false" });
     host.ask("set_user_pref", hide).unwrap();
     assert_eq!(shown(), ["plain", deleted]);
+    // Whoever asks what the calendar holds is told of them all the same.
+    let mut all = covering_range("cal-x");
+    all["with_cancelled"] = json!(true);
+    let held = host.ask("get_events", all).unwrap();
+    assert_eq!(held.as_array().unwrap().len(), 3);
 }
 
 /// A calendar nobody knows is taken for one of this device, which is empty.
