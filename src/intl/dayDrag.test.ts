@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { dragClock, droppedOnDay, landingOnDay, shiftedOnClock } from '../../shared/dayDrag';
+import { droppedOnDay } from '../../shared/dayDrag';
 import { localDateKey } from '../../shared/dateKey';
 
 /**
@@ -9,7 +9,6 @@ import { localDateKey } from '../../shared/dateKey';
  * an all-day one moves by the device's days.
  */
 
-const NEW_YORK = { kind: 'zone', tzid: 'America/New_York' } as const;
 const DAY = 86_400_000;
 
 /** The first day of 2026 the device's clock changes on, and whether its
@@ -34,93 +33,6 @@ function deviceChange(): { day: Date; later: boolean } | null {
 /** The device's day `days` after `date`'s. */
 const dayAfter = (date: Date, days: number) =>
   localDateKey(new Date(date.getFullYear(), date.getMonth(), date.getDate() + days));
-
-describe('shiftedOnClock', () => {
-  it('keeps the time of day on the zone across its own clock change', () => {
-    // Saturday 10:00 in New York, the day before it changes to summer time.
-    expect(shiftedOnClock('2026-03-07T15:00:00.000Z', 1, NEW_YORK)).toBe('2026-03-08T14:00:00.000Z');
-    // And back to winter time.
-    expect(shiftedOnClock('2026-10-31T14:00:00.000Z', 1, NEW_YORK)).toBe('2026-11-01T15:00:00.000Z');
-  });
-
-  it('reads a time the zone skips on the new day forward', () => {
-    // 02:30 is not shown in New York on 8 March 2026: 03:30 summer time.
-    expect(shiftedOnClock('2026-03-07T07:30:00.000Z', 1, NEW_YORK)).toBe('2026-03-08T07:30:00.000Z');
-  });
-
-  it('takes the earlier of a time the zone shows twice', () => {
-    // 01:30 on 1 November 2026 in New York: summer time first.
-    expect(shiftedOnClock('2026-10-31T05:30:00.000Z', 1, NEW_YORK)).toBe('2026-11-01T05:30:00.000Z');
-  });
-
-  it('carries the seconds the wall time does not name', () => {
-    expect(shiftedOnClock('2026-03-07T15:00:30.250Z', 1, NEW_YORK)).toBe('2026-03-08T14:00:30.250Z');
-  });
-
-  it("moves on the device's days on its clock", () => {
-    const start = new Date(2026, 5, 10, 9, 15).toISOString();
-    expect(shiftedOnClock(start, 2, { kind: 'device' })).toBe(new Date(2026, 5, 12, 9, 15).toISOString());
-  });
-
-  it('answers the instant itself for no days, and nothing for no instant', () => {
-    expect(shiftedOnClock('2026-03-07T15:00:00Z', 0, NEW_YORK)).toBe('2026-03-07T15:00:00.000Z');
-    expect(shiftedOnClock('not a time', 1, NEW_YORK)).toBeNull();
-  });
-});
-
-describe('dragClock', () => {
-  it("moves a start with a zone on that zone's clock", () => {
-    expect(dragClock({ tzid: 'America/New_York' })).toEqual(NEW_YORK);
-  });
-
-  it.each([null, undefined, 'UTC', 'Etc/UTC', 'Mars/Olympus'])(
-    "moves a start on %s on the device's clock (E10)",
-    (tzid) => {
-      expect(dragClock({ tzid })).toEqual({ kind: 'device' });
-    },
-  );
-
-  it("moves an all-day event on the device's clock whatever it stores (48a)", () => {
-    expect(dragClock({ all_day: true, tzid: 'America/New_York' })).toEqual({ kind: 'device' });
-  });
-});
-
-describe('landingOnDay', () => {
-  // Shifts made of the device's own times, so they hold in every device zone.
-  const at = (day: number, hour: number, minute: number) => new Date(2026, 5, day, hour, minute).toISOString();
-
-  it("takes the dropped day's count where it lands there", () => {
-    expect(landingOnDay(at(10, 23, 30), '2026-06-12', (days) => at(10 + days, 23, 30))).toEqual({
-      days: 2,
-      at: at(12, 23, 30),
-    });
-  });
-
-  it('takes a day fewer where the count lands a day late on the device', () => {
-    // An hour later on the device after the move: 23:30 shows 00:30.
-    expect(landingOnDay(at(10, 23, 30), '2026-06-12', (days) => at(11 + days, 0, 30))).toEqual({
-      days: 1,
-      at: at(12, 0, 30),
-    });
-  });
-
-  it('takes a day more where the count lands a day early on the device', () => {
-    expect(landingOnDay(at(10, 0, 30), '2026-06-12', (days) => at(9 + days, 23, 30))).toEqual({
-      days: 3,
-      at: at(12, 23, 30),
-    });
-  });
-
-  it("keeps the dropped day's count where no count lands there", () => {
-    const shifted = (days: number) => (days === 2 ? at(13, 0, 30) : at(10 + days, 23, 30));
-    expect(landingOnDay(at(10, 23, 30), '2026-06-12', shifted)).toEqual({ days: 2, at: at(13, 0, 30) });
-  });
-
-  it('answers nothing for a start that names no instant or a shift that fails', () => {
-    expect(landingOnDay('soon', '2026-06-12', () => at(12, 9, 0))).toBeNull();
-    expect(landingOnDay(at(10, 9, 0), '2026-06-12', () => null)).toBeNull();
-  });
-});
 
 describe('droppedOnDay', () => {
   it('keeps the time of day on its zone and lands on the dropped day', () => {

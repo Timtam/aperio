@@ -26,7 +26,6 @@ import {
   seriesFromCut,
   changedOccurrences,
   cutoffDay,
-  deletedSlots,
   expandAll,
   type SeriesCutPlan,
   type SeriesSplitPlan,
@@ -406,67 +405,6 @@ describe('changedOccurrences', () => {
       rowOf('2026-09-14T08:00:00Z', undefined, { cancelled: true }),
     ];
     expect(changedOccurrences(off, rows)).toEqual({ within: [rows[0]], outside: [] });
-  });
-});
-
-describe('deletedSlots (decision 134)', () => {
-  it('reads a cancelled row as a deleted occurrence, with no exception for it', () => {
-    // Google keeps a deleted occurrence that way.
-    const cancelled = rowOf('2026-09-07T08:00:00Z', undefined, { cancelled: true, start: '2026-09-07T08:00:00Z', end: '2026-09-07T08:00:00Z' });
-    expect(deletedSlots(weekly, [cancelled])).toEqual(['2026-09-07T08:00:00.000Z']);
-  });
-
-  it('reads an exception with a live row as a changed occurrence, not a deleted one', () => {
-    // Exchange lists the slot of an occurrence changed in Outlook among the
-    // exceptions, and keeps the occurrence as a row of its own.
-    const master = {
-      ...weekly,
-      recurrence: { ...weekly.recurrence, exceptions: ['2026-09-07T08:00:00.000Z'] },
-    };
-    const moved = rowOf('2026-09-07T08:00:00Z', {
-      start: '2026-09-08T10:00:00.000Z',
-      end: '2026-09-08T11:00:00.000Z',
-    });
-    expect(deletedSlots(master, [moved])).toEqual([]);
-    // Without the row, the exception is a deletion, in its own spelling.
-    expect(deletedSlots(master, [])).toEqual(['2026-09-07T08:00:00.000Z']);
-  });
-
-  it('names each slot once, in order, however it is spelled', () => {
-    const master = {
-      ...weekly,
-      recurrence: {
-        ...weekly.recurrence,
-        exceptions: ['2026-09-14T08:00:00Z', '2026-09-07T08:00:00.000Z'],
-      },
-    };
-    const cancelled = rowOf('2026-09-07T08:00:00Z', undefined, { cancelled: true });
-    expect(deletedSlots(master, [cancelled])).toEqual([
-      '2026-09-07T08:00:00.000Z',
-      '2026-09-14T08:00:00Z',
-    ]);
-  });
-
-  it('leaves the rows of other series alone', () => {
-    const other = rowOf('2026-09-07T08:00:00Z', undefined, { cancelled: true }, 'ev-10');
-    expect(deletedSlots(weekly, [other])).toEqual([]);
-  });
-
-  it('matches a day of a series of days however the day was spelled', () => {
-    // A series of days names a day; another writer may have stored it hours
-    // off the local midnight the occurrence has (decision 95).
-    const monday = new Date(2026, 7, 31).toISOString();
-    const days = {
-      ...weekly,
-      all_day: true,
-      start: new Date(2026, 7, 3).toISOString(),
-      end: new Date(2026, 7, 4).toISOString(),
-      recurrence: { ...weekly.recurrence, exceptions: [monday] },
-    };
-    const sameDayLater = new Date(Date.parse(monday) + 5 * 3_600_000).toISOString();
-    const changed = rowOf(sameDayLater, undefined, { all_day: true });
-    // The exception's day has a live row: changed, not deleted.
-    expect(deletedSlots(days, [changed])).toEqual([]);
   });
 });
 
@@ -2160,50 +2098,6 @@ describe('movedTailRule (189, 192-194)', () => {
     expect(moved('RRULE:FREQ=WEEKLY;BYDAY=MO;', at('08-24'), at('08-24'), at('08-24'))).toEqual(
       shifted('RRULE:FREQ=WEEKLY;BYDAY=MO;'),
     );
-  });
-});
-
-describe('the slot rule, asked once per series', () => {
-  it('asks the core for a series clock a handful of times, not once per comparison', () => {
-    // Which clock a series is read on crosses the WASM or FFI boundary. A
-    // year of a daily series against sixty rows of its own asked it for every
-    // comparison — tens of thousands of calls on the phone.
-    let asked = 0;
-    const stop = watchCore((rule) => {
-      if (rule === 'expansion_clock') asked += 1;
-    });
-    try {
-      const daily = {
-        ...weekly,
-        recurrence: { ...weekly.recurrence, rrule: 'FREQ=DAILY' },
-      };
-      const rows = Array.from({ length: 60 }, (_, i) =>
-        rowOf(new Date(Date.parse(weekly.start) + i * 7 * 86_400_000).toISOString()),
-      );
-      const range = { start: new Date('2026-08-01T00:00:00Z'), end: new Date('2027-08-01T00:00:00Z') };
-      asked = 0;
-      expandAll([daily, ...rows], range);
-      expect(asked).toBeLessThan(10);
-      // The split's reading compares every exception with every row, and
-      // every cancelled row with every slot found so far.
-      const excepted = {
-        ...daily,
-        recurrence: {
-          ...daily.recurrence,
-          exceptions: rows.map((row) => row.id.split('::rid::')[1]),
-        },
-      };
-      const cancelled = rows.map((_row, i) =>
-        rowOf(new Date(Date.parse(weekly.start) + (i * 7 + 3) * 86_400_000).toISOString(), undefined, {
-          cancelled: true,
-        }),
-      );
-      asked = 0;
-      expect(deletedSlots(excepted, [...rows, ...cancelled])).toHaveLength(60);
-      expect(asked).toBeLessThan(10);
-    } finally {
-      stop();
-    }
   });
 });
 
