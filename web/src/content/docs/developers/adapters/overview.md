@@ -404,8 +404,8 @@ Three rules follow from that asymmetry:
   without that, renaming a contact deleted every custom date on it.
 - **A bare string is still a legal channel.** Everything stored before
   labels existed is a plain `"max@example.com"` on the wire and in the
-  cache, so `ContactValue` deserialises both shapes and the frontends
-  normalise via `toContactValues` from `@aperio/shared`.
+  cache, so `ContactValue` deserialises both shapes, and the core's contact form
+  (`cal_core::contact_form`) hands the frontends one.
 
 Alongside the channels, a contact carries `anniversary`, `job_title` and
 `department`. Every provider has all three except **Microsoft Graph, which
