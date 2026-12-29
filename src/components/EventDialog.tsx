@@ -4626,13 +4626,15 @@ export function EventDialog({
   // What is asked before, and what is said after, comes from the core
   // (`host_core::event_removal`). The scope this dialog was opened for is not asked
   // again.
-  const { ask, questionDialog } = useQuestions();
+  const { begin, questionDialog } = useQuestions();
   const onDelete = useCallback(async () => {
     if (!event || submitting) return;
+    const asker = begin();
+    if (asker === null) return;
     setError(null);
     setSubmitting(true);
     const removal = await askAndRemoveEvent(event, {
-      ask,
+      asker,
       t,
       language: i18n.language,
       reach: isOccurrence ? editScope : undefined,
@@ -4645,7 +4647,7 @@ export function EventDialog({
     }
     announce(removal.said);
     onClose();
-  }, [event, submitting, ask, t, i18n.language, isOccurrence, editScope, announce, onClose]);
+  }, [event, submitting, begin, t, i18n.language, isOccurrence, editScope, announce, onClose]);
 
   // The scope chosen in the up-front prompt is part of WHAT this dialog edits,
   // so the title says it, and a screen reader reads it out on open. The form

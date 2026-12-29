@@ -75,9 +75,6 @@ const { invokeMock, onFile, announced, announce, openEventGroupCarry } = vi.hois
     if (command === 'get_event_by_id') {
       return Promise.resolve(onFile.series);
     }
-    if (command === 'delete_event') {
-      return Promise.resolve(null);
-    }
     if (command === 'get_series_rows') {
       return Promise.resolve({ rows: [], reach: { kind: 'complete' } });
     }

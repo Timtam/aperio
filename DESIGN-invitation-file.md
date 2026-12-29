@@ -734,10 +734,10 @@ Toni: „Zweite Mail im selben Versand“ und „Absage nur dieses Vorkommens“
 
 ## Restlücken (2026-11-30)
 
-- **Gelöschte Serie:** Vor dem Löschen liest die Oberfläche die geänderten
+- **Gelöschte Serie:** Vor dem Löschen liest der Kern die geänderten
   Vorkommen der Serie und gibt sie der Absage als `gone` mit; nach dem
   Löschen ist die Serie nicht mehr lesbar. Gelesen wird wie beim Versand
-  (`series_for_invitation` über `invitation_series_rows`): beim Anbieter, wo der
+  (`series_for_invitation`): beim Anbieter, wo der
   Zwischenspeicher nicht nachweislich ganz ist (Googles Fenster, gleich nach
   einem Schreiben; Prüfrunde 1). Scheitert das Lesen, geht die Absage
   trotzdem hinaus, und der Dialog sagt, dass Gäste nur einzelner Vorkommen
