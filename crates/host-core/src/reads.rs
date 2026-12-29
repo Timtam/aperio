@@ -230,6 +230,9 @@ impl ReadHost<'_> {
     /// them on this device. The tables that hang on their ids — colours, meetings, groups — are anchored
     /// again here, where the rows and the window they were read for are at
     /// hand.
+    ///
+    /// Where the account does not run at the moment, the rows are those it had
+    /// last; a calendar that was never read is an error then, not an empty one.
     pub async fn events(&self, calendar: &str, range: DateRange) -> cal_core::Result<Vec<Event>> {
         if is_birthday_calendar_id(calendar) {
             let events =
@@ -240,15 +243,18 @@ impl ReadHost<'_> {
         if account == LOCAL_ID {
             return self.local.get_events(calendar, range).await;
         }
-        let Some(adapter) = self.registry.calendar_adapter(&account) else {
+        let adapter = self.registry.calendar_adapter(&account);
+        let state = self.state(&account, SyncScope::Events, calendar);
+        if adapter.is_none() {
             tracing::warn!(
                 calendar_id = %calendar,
                 account_id = %account,
                 "the calendar's account has no adapter running",
             );
-            return Err(crate::registry::calendar_not_routable(calendar));
-        };
-        let state = self.state(&account, SyncScope::Events, calendar);
+            if state.as_ref().is_none_or(|s| s.last_refreshed_at.is_none()) {
+                return Err(crate::registry::calendar_not_routable(calendar));
+            }
+        }
         let events = rows_or_logged_empty(
             self.cache.read_events(&account, calendar, range),
             "events",
@@ -285,7 +291,7 @@ impl ReadHost<'_> {
             ?refresh,
             "events served from the cache",
         );
-        if let Some(why) = refresh {
+        if let (Some(why), Some(adapter)) = (refresh, adapter) {
             let (cache, acc, cal) = (Arc::clone(self.cache), account.clone(), calendar.to_owned());
             spawn_read_refresh(
                 &self.runtime,

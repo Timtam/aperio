@@ -494,6 +494,95 @@ fn hiding_cancelled_events_keeps_the_rows_of_deleted_occurrences() {
     assert_eq!(held.as_array().unwrap().len(), 3);
 }
 
+/// What `calendars` show in June 2026, on Berlin's clock.
+fn window_in_june(host: &Opened, calendars: &[&str]) -> Result<Value, Refused> {
+    let mut asked = covering_range("");
+    asked["calendar_ids"] = json!(calendars);
+    asked["device"] = json!("Europe/Berlin");
+    host.ask("calendar_window", asked)
+}
+
+/// The rows of the external calendar `id`, as they were read last.
+fn cached(host: &Opened, id: &str, rows: &[Value]) {
+    host.registry.note_calendar_route(id, "acc-x");
+    let rows: Vec<Event> = rows
+        .iter()
+        .map(|row| serde_json::from_value(row.clone()).unwrap())
+        .collect();
+    host.cache
+        .replace_calendar_events("acc-x", id, unbounded_window(), &rows)
+        .unwrap();
+}
+
+#[test]
+fn a_view_gets_its_days_from_all_its_calendars() {
+    let (_dir, host) = open_host();
+    let calendar = make_calendar(&host);
+    let mut series = new_event(&calendar, "Standup");
+    series["recurrence"] = json!({ "rrule": "FREQ=DAILY;COUNT=2", "exceptions": [] });
+    create(&host, series);
+    cached(
+        &host,
+        "cal-x",
+        &[an_event("e-1", "cal-x", "2026-06-20T08:00:00Z")],
+    );
+
+    let window = window_in_june(&host, &[&calendar, "cal-x"]).unwrap();
+    let rows: Vec<_> = window["days"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|day| {
+            let rows = day["rows"].as_array().unwrap();
+            (day["day"].as_str().unwrap(), rows.len())
+        })
+        .collect();
+    assert_eq!(rows, [("2026-06-20", 2), ("2026-06-21", 1)]);
+    assert_eq!(window["events"].as_array().unwrap().len(), 2);
+    // 09:00 in UTC is 11:00 in Berlin.
+    assert_eq!(window["days"][1]["rows"][0]["from_minute"], 11 * 60);
+}
+
+#[test]
+fn a_calendar_that_cannot_be_read_does_not_hide_the_others() {
+    let (_dir, host) = open_host();
+    let calendar = make_calendar(&host);
+    create(&host, new_event(&calendar, "Standup"));
+    // Its account does not run, and nothing of it was ever read.
+    host.registry.note_calendar_route("cal-gone", "acc-gone");
+    let window = window_in_june(&host, &["cal-gone", &calendar]).unwrap();
+    assert_eq!(window["events"].as_array().unwrap().len(), 1);
+    assert!(window_in_june(&host, &["cal-gone"]).is_err());
+}
+
+#[test]
+fn a_meeting_is_grouped_with_its_appointment_as_soon_as_both_are_shown() {
+    let (_dir, host) = open_host();
+    let meetings = "acc-x::meetings";
+    let at_room = |id: &str, calendar: &str| {
+        let mut event = an_event(id, calendar, "2026-06-20T08:00:00Z");
+        event["location"] = json!("https://example.webex.com/meet/j.doe");
+        event
+    };
+    cached(&host, "cal-x", &[at_room("e-1", "cal-x")]);
+    cached(&host, meetings, &[at_room("m-1", meetings)]);
+
+    let one_row = |window: &Value| {
+        let rows = &window["days"][0]["rows"];
+        assert_eq!(rows.as_array().unwrap().len(), 1, "{rows}");
+        rows[0].clone()
+    };
+    let row = one_row(&window_in_june(&host, &["cal-x", meetings]).unwrap());
+    assert_eq!(row["other_members"], 1);
+    let group = row["group_id"].as_str().unwrap().to_owned();
+
+    // Taken apart by hand, the two stay apart.
+    let dissolve = json!({ "group_id": group });
+    host.ask("dissolve_event_group", dissolve).unwrap();
+    let row = one_row(&window_in_june(&host, &["cal-x", meetings]).unwrap());
+    assert_eq!(row["group_id"], Value::Null);
+}
+
 /// A calendar nobody knows is taken for one of this device, which is empty.
 #[test]
 fn an_unknown_calendar_has_no_events() {

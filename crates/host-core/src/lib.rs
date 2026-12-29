@@ -48,6 +48,7 @@ pub mod gate_observer;
 pub mod invitation_mail;
 pub mod invitation_reply;
 pub mod logging;
+pub mod meeting_groups;
 mod meeting_plan;
 mod meeting_successors;
 pub mod meetings;

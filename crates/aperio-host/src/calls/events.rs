@@ -3,8 +3,8 @@
 
 use cal_core::question::Step;
 use cal_core::{
-    AttendeeStatus, ColorLabelId, DateRange, Event, EventGroup, EventLocalReminders, FileImport,
-    FreeBusy, Reminder, SuggestionDecline,
+    device_zone, AttendeeStatus, CalendarWindow, ColorLabelId, DateRange, Event, EventGroup,
+    EventLocalReminders, EventsInView, FileImport, FreeBusy, Reminder, SuggestionDecline,
 };
 use chrono::{DateTime, Utc};
 use host_core::cache::{series_rows, SeriesRows};
@@ -19,6 +19,7 @@ use host_core::event_save::{
     self, Answered, Detach, EventCreate, EventSave, SeriesSplit, SeriesSplitOutcome,
 };
 use host_core::file_import::{import_base64, import_file, import_formats, ImportFormat};
+use host_core::meeting_groups::groups_in_view;
 use host_core::meetings::EventMeeting;
 use host_core::series_read::{KeptSeries, WholeSeries};
 use host_core::user_prefs::UserPrefsRepo;
@@ -41,6 +42,17 @@ host_calls! { EventCalls, host;
     /// Delete a calendar of this device, and its events with it.
     Send delete_calendar(id: String) -> () = host.containers().delete_calendar(&id);
 
+    /// What the calendars show between two moments, day by day on the clock of
+    /// `device`: series laid out, the copies of an appointment in one row, a
+    /// meeting left out where its appointment stands. Every view is drawn from
+    /// it. Without the cancelled events where they are not to be shown.
+    Read calendar_window(
+        calendar_ids: Vec<String>,
+        start: DateTime<Utc>,
+        end: DateTime<Utc>,
+        device: Option<String>,
+    ) -> CalendarWindow =
+        host.calendar_window(&calendar_ids, DateRange::new(start, end), device.as_deref()).await;
     /// The events of one calendar in a range. A series comes once, with its
     /// rule; the view works out its days. Without the cancelled ones where they
     /// are not to be shown, unless they are asked for.
@@ -263,6 +275,37 @@ fn removal(bookkeeping: Option<bool>) -> Removal {
 const PREF_SHOW_CANCELLED: &str = "view.showCancelledEvents";
 
 impl Host {
+    /// One calendar that cannot be read does not keep the others from being
+    /// shown. An error where none of them can.
+    async fn calendar_window(
+        &self,
+        calendar_ids: &[String],
+        range: DateRange,
+        device: Option<&str>,
+    ) -> HostResult<CalendarWindow> {
+        let mut events = Vec::new();
+        let mut failed = None;
+        let mut read = false;
+        for id in calendar_ids {
+            match self.events(id, range, None).await {
+                Ok(found) => {
+                    events.extend(found);
+                    read = true;
+                }
+                Err(err) => {
+                    tracing::warn!(calendar_id = %id, %err, "a calendar is left out of the view");
+                    failed = Some(err);
+                }
+            }
+        }
+        if let Some(err) = failed.filter(|_| !read) {
+            return Err(err);
+        }
+        let view = EventsInView::of(events, device_zone(device), range.start, range.end);
+        let groups = groups_in_view(&self.db, &self.writer, &view);
+        Ok(view.with_groups(groups))
+    }
+
     async fn events(
         &self,
         calendar_id: &str,

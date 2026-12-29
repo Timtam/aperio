@@ -1,0 +1,235 @@
+use super::*;
+
+use serde_json::json;
+
+use crate::EventGroupMember;
+
+const ROOM: &str = "https://example.webex.com/meet/j.doe";
+
+fn at(text: &str) -> DateTime<Utc> {
+    text.parse().expect("an instant")
+}
+
+/// An event of an hour.
+fn event(id: &str, calendar: &str, start: &str) -> Event {
+    let start = at(start);
+    serde_json::from_value(json!({
+        "id": id,
+        "calendar_id": calendar,
+        "title": id,
+        "description": null,
+        "location": null,
+        "start": start,
+        "end": start + chrono::Duration::hours(1),
+        "all_day": false,
+        "recurrence": null,
+        "reminders": [],
+        "attendees": [],
+        "color_label": null,
+        "etag": null,
+        "created_at": start,
+        "updated_at": start,
+    }))
+    .expect("an event")
+}
+
+fn repeating(mut event: Event, rrule: &str) -> Event {
+    event.recurrence = Some(crate::EventRecurrence {
+        rrule: rrule.to_owned(),
+        exceptions: Vec::new(),
+    });
+    event
+}
+
+fn at_link(mut event: Event, link: &str) -> Event {
+    event.location = Some(link.to_owned());
+    event
+}
+
+fn group(id: &str, members: &[(&str, &str)]) -> EventGroup {
+    let member = |(calendar, event): &(&str, &str)| EventGroupMember {
+        calendar_id: (*calendar).to_owned(),
+        event_id: (*event).to_owned(),
+        title: String::new(),
+        starts_at: String::new(),
+        added_at: String::new(),
+    };
+    EventGroup {
+        id: id.to_owned(),
+        created_at: String::new(),
+        updated_at: String::new(),
+        members: members.iter().map(member).collect(),
+    }
+}
+
+/// The week from Monday 8 June 2026 in Berlin.
+fn week(events: Vec<Event>) -> EventsInView {
+    EventsInView::of(
+        events,
+        Zone::named("Europe/Berlin").expect("tzdata knows it"),
+        at("2026-06-07T22:00:00Z"),
+        at("2026-06-14T21:59:59.999Z"),
+    )
+}
+
+/// Each day with the ids of its rows.
+fn days(window: &CalendarWindow) -> Vec<(String, Vec<&str>)> {
+    let id = |row: &DayRow| window.events[window.shown[row.shown].row].id.as_str();
+    window
+        .days
+        .iter()
+        .map(|day| (day.day.to_string(), day.rows.iter().map(id).collect()))
+        .collect()
+}
+
+fn day<'a>(text: &str, ids: &[&'a str]) -> (String, Vec<&'a str>) {
+    (text.to_owned(), ids.to_vec())
+}
+
+#[test]
+fn a_series_stands_on_each_of_its_days_and_crosses_once() {
+    let daily = repeating(
+        event("daily", "work", "2026-06-01T07:00:00Z"),
+        "FREQ=DAILY;COUNT=9",
+    );
+    let window =
+        week(vec![event("lunch", "home", "2026-06-08T10:00:00Z"), daily]).with_groups(Vec::new());
+    assert_eq!(
+        days(&window),
+        [
+            day("2026-06-08", &["daily", "lunch"]),
+            day("2026-06-09", &["daily"]),
+        ],
+    );
+    assert_eq!(window.events.len(), 2);
+    let row = &window.days[0].rows[0];
+    assert_eq!((row.from_minute, row.to_minute), (9 * 60, 10 * 60));
+    assert_eq!(row.day_of_event, None);
+}
+
+#[test]
+fn an_event_of_several_days_stands_on_those_in_view() {
+    let mut vacation = event("vacation", "home", "2026-06-05T22:00:00Z");
+    vacation.end = at("2026-06-09T22:00:00Z");
+    vacation.all_day = true;
+    let window = week(vec![vacation]).with_groups(Vec::new());
+    assert_eq!(
+        days(&window),
+        [
+            day("2026-06-08", &["vacation"]),
+            day("2026-06-09", &["vacation"]),
+        ],
+    );
+    let which = window.days[0].rows[0].day_of_event;
+    assert_eq!(which, Some(DayOfEvent { day: 3, of: 4 }));
+}
+
+/// A read may hand over more than was asked for: a series without an
+/// occurrence here, an event of the week before.
+#[test]
+fn what_shows_nothing_here_does_not_cross() {
+    let over = repeating(
+        event("over", "work", "2026-05-01T07:00:00Z"),
+        "FREQ=DAILY;COUNT=2",
+    );
+    let before = event("before", "work", "2026-06-05T07:00:00Z");
+    let here = event("here", "work", "2026-06-10T07:00:00Z");
+    let view = week(vec![over, before, here]);
+    assert_eq!(view.members(), [("work".to_owned(), "here".to_owned())]);
+    let window = view.with_groups(Vec::new());
+    assert_eq!(days(&window), [day("2026-06-10", &["here"])]);
+    assert_eq!((window.events.len(), window.shown.len()), (1, 1));
+}
+
+#[test]
+fn the_copies_of_an_appointment_are_one_row_a_day() {
+    let rule = "FREQ=DAILY;COUNT=2";
+    let window = week(vec![
+        repeating(event("a", "work", "2026-06-08T07:00:00Z"), rule),
+        repeating(event("b", "home", "2026-06-08T07:00:00Z"), rule),
+    ])
+    .with_groups(vec![group(
+        "g",
+        &[("work", "a"), ("home", "b"), ("off", "c")],
+    )]);
+    assert_eq!(
+        days(&window),
+        [day("2026-06-08", &["a"]), day("2026-06-09", &["a"])],
+    );
+    let row = &window.days[1].rows[0];
+    assert_eq!(row.group_id.as_deref(), Some("g"));
+    assert_eq!(row.other_members, 2);
+    assert_eq!(row.calendar_ids, ["work", "home", "off"]);
+    assert!(!row.diverged);
+}
+
+#[test]
+fn copies_that_disagree_keep_a_row_each() {
+    let window = week(vec![
+        event("a", "work", "2026-06-08T07:00:00Z"),
+        event("b", "home", "2026-06-08T08:00:00Z"),
+    ])
+    .with_groups(vec![group("g", &[("work", "a"), ("home", "b")])]);
+    assert_eq!(days(&window), [day("2026-06-08", &["a", "b"])]);
+    assert!(window.days[0].rows.iter().all(|row| row.diverged));
+}
+
+/// The appointment on Thursday uses the same room; Tuesday's meeting has no
+/// entry of its own there.
+#[test]
+fn a_meeting_leaves_only_the_day_its_appointment_stands_on() {
+    let window = week(vec![
+        at_link(event("tue", "acc::meetings", "2026-06-09T07:00:00Z"), ROOM),
+        at_link(event("thu", "acc::meetings", "2026-06-11T07:00:00Z"), ROOM),
+        at_link(event("entry", "work", "2026-06-11T07:00:00Z"), ROOM),
+    ])
+    .with_groups(Vec::new());
+    assert_eq!(
+        days(&window),
+        [day("2026-06-09", &["tue"]), day("2026-06-11", &["entry"])],
+    );
+}
+
+#[test]
+fn a_grouped_meeting_is_counted_by_the_row_of_its_appointment() {
+    let events = || {
+        vec![
+            at_link(event("m", "acc::meetings", "2026-06-11T07:00:00Z"), ROOM),
+            at_link(event("entry", "work", "2026-06-11T07:00:00Z"), ROOM),
+        ]
+    };
+    let ids = |pairs: Vec<(&Event, &Event)>| {
+        pairs
+            .iter()
+            .map(|(meeting, event)| (meeting.id.clone(), event.id.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ids(week(events()).meetings_to_group(&[], &[])),
+        [("m".to_owned(), "entry".to_owned())],
+    );
+    let groups = vec![group("g", &[("acc::meetings", "m"), ("work", "entry")])];
+    assert!(week(events()).meetings_to_group(&groups, &[]).is_empty());
+    let window = week(events()).with_groups(groups);
+    assert_eq!(days(&window), [day("2026-06-11", &["entry"])]);
+    assert_eq!(window.days[0].rows[0].other_members, 1);
+}
+
+/// A group is made of whole series, so the meeting of one of its days is not
+/// grouped with it, whichever row is read first.
+#[test]
+fn a_changed_occurrence_is_no_appointment_of_its_own() {
+    let slot = "2026-06-11T07:00:00Z";
+    let id = crate::override_id("series", at(slot));
+    let changed = at_link(event(&id, "work", slot), ROOM);
+    let series = repeating(
+        event("series", "work", "2026-06-10T07:00:00Z"),
+        "FREQ=DAILY",
+    );
+    let view = week(vec![
+        changed,
+        at_link(series, ROOM),
+        at_link(event("m", "acc::meetings", slot), ROOM),
+    ]);
+    assert!(view.meetings_to_group(&[], &[]).is_empty());
+}

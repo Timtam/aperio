@@ -9,6 +9,9 @@ pub mod attendee;
 pub mod attendee_notice;
 pub mod booked_meeting;
 pub mod calendar_week;
+// What the days of a view show. It lays series out, so it needs tzdata too.
+#[cfg(feature = "zones")]
+pub mod calendar_window;
 mod calendar_zones;
 pub mod change;
 // Behind the `collation` feature: it carries about a megabyte of baked ICU
@@ -28,6 +31,8 @@ pub mod event_anchor;
 // Which end a waiting cut gives a series is read on that series' clock.
 #[cfg(feature = "zones")]
 pub mod event_change;
+#[cfg(feature = "zones")]
+pub mod event_days;
 pub mod event_diff;
 pub mod event_group;
 pub mod event_group_fold;
@@ -155,6 +160,8 @@ pub use calendar_week::{
     calendar_week, calendar_weeks, first_day_of_week, CalendarWeek, CalendarWeeksInput,
     DayCalendarWeek,
 };
+#[cfg(feature = "zones")]
+pub use calendar_window::{CalendarWindow, DayRow, EventsInView, WindowDay};
 #[cfg(feature = "collation")]
 pub use collation::{compare_names, compare_titles, CollationLanguage};
 pub use color::{ColorLabel, ColorLabelId, ColorSource, ContainerColor};

@@ -86,40 +86,42 @@ pub fn join_url_of(location: Option<&str>, description: Option<&str>) -> Option<
 /// synthesized ones, and only when something else in view already shows that
 /// exact meeting.
 pub fn without_duplicate_meetings(events: &[MeetingFilterEvent]) -> Vec<usize> {
-    // The links carried by REAL events first — a second synthesized event for
-    // the same meeting (two accounts on one site, say) must not suppress the
-    // first.
-    let mut claimed: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let mut links: Vec<Option<String>> = Vec::with_capacity(events.len());
-    for event in events {
-        let url = meeting_join_url(event);
-        if !is_meeting_calendar(&event.calendar_id) {
-            if let Some(url) = &url {
-                claimed.insert(url.clone());
-            }
-        }
-        links.push(url);
-    }
-    if claimed.is_empty() {
-        return (0..events.len()).collect();
-    }
-    events
+    let links: Vec<_> = events.iter().map(meeting_join_url).collect();
+    let rows: Vec<_> = events
         .iter()
-        .enumerate()
-        .filter(|(i, event)| {
-            if !is_meeting_calendar(&event.calendar_id) {
-                return true;
-            }
-            if event.grouped {
-                return true;
-            }
-            match &links[*i] {
-                None => true,
-                Some(url) => !claimed.contains(url),
-            }
+        .zip(&links)
+        .map(|(event, link)| MeetingRow {
+            calendar_id: &event.calendar_id,
+            link: link.as_deref(),
+            grouped: event.grouped,
         })
-        .map(|(i, _)| i)
-        .collect()
+        .collect();
+    without_duplicates(&rows)
+}
+
+/// What the filter decides by, with the link already read.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct MeetingRow<'a> {
+    pub calendar_id: &'a str,
+    pub link: Option<&'a str>,
+    pub grouped: bool,
+}
+
+/// [`without_duplicate_meetings`], over rows whose links are known.
+pub(crate) fn without_duplicates(rows: &[MeetingRow<'_>]) -> Vec<usize> {
+    // The links REAL events carry: a second synthesized event for the same
+    // meeting (two accounts on one site, say) must not suppress the first.
+    let claimed: std::collections::HashSet<&str> = rows
+        .iter()
+        .filter(|row| !is_meeting_calendar(row.calendar_id))
+        .filter_map(|row| row.link)
+        .collect();
+    let stays = |row: &MeetingRow<'_>| {
+        !is_meeting_calendar(row.calendar_id)
+            || row.grouped
+            || row.link.is_none_or(|link| !claimed.contains(link))
+    };
+    (0..rows.len()).filter(|at| stays(&rows[*at])).collect()
 }
 
 #[cfg(test)]

@@ -1002,6 +1002,18 @@ async fn what_hangs_on_an_event_follows_it_to_its_new_id() {
 }
 
 #[tokio::test]
+async fn a_calendar_whose_adapter_does_not_run_shows_what_it_had_last() {
+    let f = Fixture::new("caldav", Provider::default());
+    f.registry.note_calendar_route(CAL, "acc-2");
+    let kept = f
+        .cache
+        .replace_calendar_events("acc-2", CAL, day(30), &[event("e-1", CAL)]);
+    assert!(kept.unwrap());
+    let shown = f.reads().events(CAL, day(30)).await.unwrap();
+    assert_eq!(ids(&shown, |event| &event.id), ["e-1"]);
+}
+
+#[tokio::test]
 async fn a_container_whose_adapter_does_not_run_is_an_error_not_an_empty_one() {
     let f = Fixture::new("caldav", Provider::default());
     f.registry.note_calendar_route(CAL, "acc-2");
