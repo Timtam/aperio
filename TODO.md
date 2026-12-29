@@ -273,6 +273,8 @@ Siehe DESIGN §4.2.
       Termins.
     - [x] 3-3: eine Serie teilen, und wo ein gezogener Termin landet.
     - [x] 3-4: einen Termin verschieben, kopieren und duplizieren.
+    - [x] 3-5: einen Termin auf einen anderen Tag oder eine andere Uhrzeit
+      ziehen.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
@@ -1299,7 +1301,8 @@ Vorschläge sind nicht aufgenommen.
 - [ ] **Ziehen fragt nie „Teilnehmer benachrichtigen“.** Ein gezogener
       Termin mit Gästen geht ohne die Fragen des Editors hinaus: Gäste bei
       Google und Exchange hören nichts, bei iCloud und Microsoft 365 bekommen
-      sie Post (`src/state/moveActions.ts`). Fund der Kartierung zu Stufe 3.
+      sie Post (`crates/host-core/src/event_drop.rs`). Fund der Kartierung zu
+      Stufe 3.
 - [ ] **`DESIGN.md` beschreibt „Unterkante ziehen“** (das Ende eines Termins
       in der Ansicht ziehen), das nicht gebaut ist: bauen oder aus DESIGN
       streichen. Fund der Kartierung zu Stufe 3.
@@ -1455,7 +1458,7 @@ Vorschläge sind nicht aufgenommen.
       (~323-404, ~944-967). Geänderte Vorkommen erscheinen dann doppelt,
       abgesagte verbergen ihren Platz nicht mehr. Die RECURRENCE-ID jedes
       Overrides um dieselbe Verschiebung neu setzen, die der Host auf EXDATEs
-      anwendet (moveSeriesInstant / cal_core::tail_exceptions). Fremde
+      anwendet (cal_core::series_times / cal_core::tail_exceptions). Fremde
       iCal-Teile bleiben ganz. Ob auch DTSTART/DTEND mitwandern, mit Toni
       klären.
 - [ ] **Eine nie gesetzte Aufgabenpriorität bleibt ungesetzt.** Zwei Adapter
@@ -1529,7 +1532,8 @@ Vorschläge sind nicht aufgenommen.
       gemerkten Beginn gegen ein Formular mit Uhrzeit: in `ruleFramesOf`
       (`shared/ruleSetAt.ts`) den Tag des Formulars vergleichen, also den
       Beginn des Rahmens (`written`) um die Tage zurückschieben, um die sich
-      das Datum seither bewegt hat (`moveSeriesInstant`); `cutRuleSetAt`
+      das Datum seither bewegt hat (`SeriesClock::moved` in
+      `cal_core::series_times`); `cutRuleSetAt`
       liest diesen Beginn dann in der Art des Formulars, nicht in der
       gemerkten, sonst rechnet es ihn ein zweites Mal um. Nicht für einen mit
       Uhrzeit gemerkten Beginn bei ganztägigem Formular: Ihn als
@@ -1754,7 +1758,7 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
   ändern“ teilt die Serie, der neue Teil ist ein neuer Termin mit neuer UID
   (braucht eine Einladung, der alte Teil eine Aktualisierung); ein Vorkommen,
   das Exchange als eigenen Termin herauslöst; Verschieben eines Vorkommens
-  per Ziehen (`moveActions`). Heute bietet Aperio dort nichts an.
+  per Ziehen (`host_core::event_drop`). Heute bietet Aperio dort nichts an.
 - [ ] Antwort auf eine Einladung per Datei findet ihren Termin nur im Cache
   und in lokalen Kalendern (Stufe 6): Ein Termin außerhalb jedes geladenen
   Zeitraums (Google hält nur ein Fenster) bleibt „kein Termin“. Lösung wäre

@@ -16,7 +16,7 @@ import {
   setEventDrag,
   setTaskDrag,
   TASK_DND_TYPE,
-} from '../../state/moveActions';
+} from '../../state/dragged';
 import { useDialogState } from '../../state/dialogStateContext';
 import { useCalendarView } from '../../state/useCalendarView';
 import { useEventDeleteRequest } from '../../state/useEventDeleteRequest';
@@ -658,7 +658,7 @@ export function DayView() {
     }
     setGridDragOver(false);
   };
-  const { dropEvent, eventDropDialogs } = useEventDrop(calendarById);
+  const { dropEvent, questionDialog: eventQuestion } = useEventDrop();
 
   /** Minute of day the pointer let go on, from the canvas geometry. */
   const dropMinuteFrom = (e: React.DragEvent<HTMLElement>): number => {
@@ -1362,7 +1362,7 @@ export function DayView() {
       {eventDeleteDialogs}
       {taskDeleteDialog}
 
-      {eventDropDialogs}
+      {eventQuestion}
       {duplicateDialog}
 
       <DayLogDialog

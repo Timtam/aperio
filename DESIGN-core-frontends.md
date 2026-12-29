@@ -265,7 +265,16 @@ Ein Termin geht in einen anderen Kalender, als Kopie dorthin oder als Kopie nebe
 - Nach „nichts steht“ bleibt der Dialog offen, nach „ein Teil steht“ lässt er sich nur schließen: Noch einmal verschieben ergäbe einen zweiten Termin.
 - Wird ein Termin woandershin gezogen, solange er noch unterwegs ist, geht er danach von dort weiter (`src/state/onTheirWay.ts`). Bei Aufgaben ist es dasselbe.
 
-Einen Termin im Raster auf einen anderen Tag oder eine andere Uhrzeit zu ziehen, gehört nicht dazu, und auch nicht der Kalenderwechsel beim Speichern im Editor.
+Der Kalenderwechsel beim Speichern im Editor gehört nicht dazu.
+
+### 3.30 Einen Termin auf einen Tag oder eine Uhrzeit ziehen
+
+Die Oberfläche sagt nur, was losgelassen wurde und wo: der Tag und, im Stundenraster, die Minute (`drop_event`, `host_core::event_drop`). Wo der Termin damit steht, rechnet `cal_core::event_drop`.
+
+- Bei einem Serientermin kommt die Frage nach „nur diesen“ oder „ganze Serie“. Ob die ganze Serie überhaupt dorthin kann, steht vorher fest: Kann sie es nicht, nennt schon diese Frage den Grund und bietet nur den einen Termin an.
+- Verlöre der Anbieter dabei geänderte Termine der Serie, weiß das nur er. Darum kommt diese Frage erst, nachdem er abgelehnt hat (Entscheidung 250), und danach geht derselbe Aufruf noch einmal los.
+- Gesagt wird erst, wo der Termin jetzt steht, dann, was sonst daraus wurde: gelöschte Termine, die wieder da sind, ein Original, das stehen blieb, eine Änderung, die wartet.
+- Wo er schon war, wird nichts geschrieben und nichts gesagt.
 
 ## 4. Stufen
 

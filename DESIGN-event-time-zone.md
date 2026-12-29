@@ -3421,7 +3421,8 @@ kleine Reste“). Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Kein eigener Vergleichstest Desktop gegen Handy:** Beide rufen
     dieselbe Funktion, und ihre Tests erwarten dieselben Zonen.
 
-**3.2 gebaut, Ziehen auf der Uhr des Termins:** `shared/dayDrag.ts`
+**3.2 gebaut, Ziehen auf der Uhr des Termins** (seit 2026-12-29 im Kern,
+`cal_core::event_drop`)**:** `shared/dayDrag.ts`
 verschiebt den Beginn eines Einzeltermins oder eines Vorkommens um ganze
 Tage auf seiner Uhr (`droppedOnDay`): auf der Zone seines Beginns über den
 Kern (`wallOf`, `instantOf`), auf der Uhr des Geräts, wo er keine Zone, eine
@@ -5008,13 +5009,13 @@ fertig geprüft.
   zurückkommen und dann auch den Beginn leeren (L-c). Exchange gibt es als
   `UTC` zurück (F7); bei Microsoft 365 ist es ungemessen.
 - Das Ziehen auf einen Tag rechnet seit 3.2 auf der Uhr des Termins
-  (`droppedOnDay`, `moveSeries`); `setDate` in Gerätezeit gilt nur noch für
+  (seit 2026-12-29 `cal_core::event_drop`); die Gerätezeit gilt nur noch für
   das Stundenraster (T13), ganztägige Termine und Einzeltermine oder
   Vorkommen ohne Zone. Eine ganze Serie ohne Zone wandert auf UTC (K6). Ein
   neuer Weg, der einen Einzeltermin oder ein Vorkommen um Tage verschiebt,
-  nimmt `droppedOnDay`; einer, der eine ganze Serie verschiebt, zählt wie
-  `moveSeries` die gezogenen Tage auf der Uhr der Serie (K6), nie den Tag,
-  auf dem eine Zeile landet.
+  nimmt `DropPlace::times_of`; einer, der eine ganze Serie verschiebt, zählt
+  wie `DropPlace::moved_series` die gezogenen Tage auf der Uhr der Serie (K6),
+  nie den Tag, auf dem eine Zeile landet.
 - Die heutigen Tests halten das alte Verhalten fest (Einzeltermin ohne Zone,
   Zone nach der Wiederholung, Einzeltermin → Serie nimmt die Gerätezone); sie
   werden bewusst geändert, nie still.

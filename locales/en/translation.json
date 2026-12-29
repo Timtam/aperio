@@ -2295,9 +2295,7 @@
       "message": "\"{{title}}\" is part of a series. Move just this occurrence, or the whole series?",
       "occurrence": "This occurrence only",
       "series": "Whole series",
-      "cancel": "Cancel",
       "refusedMessage": "\"{{title}}\" cannot move there as a whole series: {{reason}}. Move just this occurrence?",
-      "seriesLoadFailed": "Could not load the series \"{{title}}\"; nothing was moved.",
       "refusedAnnouncement": "\"{{title}}\" cannot move there as a whole series: {{reason}}. Nothing was moved.",
       "refusal": {
         "unreadable": "its repeat rule cannot be read",
@@ -3524,7 +3522,6 @@
     "eventCancelledSuffix": ", cancelled",
     "eventMovedToDay": "Moved \"{{title}}\" to {{date}}.",
     "eventMovedToDayNowAt": "Moved \"{{title}}\" to {{date}}, now at {{time}} on this device.",
-    "eventNowAt": "\"{{title}}\" now starts on {{date}} at {{time}} on this device.",
     "eventMovedToTime": "Moved \"{{title}}\" to {{date}} at {{time}}.",
     "timeRange": "{{start}} to {{end}}",
     "backlog": {

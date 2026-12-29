@@ -139,7 +139,6 @@ export type { DayViewMode } from './generated/DayViewMode';
 export type { LanguageChoice } from './generated/LanguageChoice';
 export type { TaskListOverride } from './generated/TaskListOverride';
 export type { SeriesShift } from './generated/SeriesShift';
-export type { SeriesShiftQuestion } from './generated/SeriesShiftQuestion';
 export type { ShiftRefusal } from './generated/ShiftRefusal';
 export type { NameKind } from './generated/NameKind';
 export type { ListedZone } from './generated/ListedZone';

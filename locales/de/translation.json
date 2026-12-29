@@ -2292,9 +2292,7 @@
       "message": "„{{title}}\" ist Teil einer Serie. Nur diesen Termin oder die ganze Serie verschieben?",
       "occurrence": "Nur diesen Termin",
       "series": "Ganze Serie",
-      "cancel": "Abbrechen",
       "refusedMessage": "„{{title}}\" lässt sich als ganze Serie nicht dorthin verschieben: {{reason}}. Nur diesen Termin verschieben?",
-      "seriesLoadFailed": "Die Serie „{{title}}\" konnte nicht geladen werden; es wurde nichts verschoben.",
       "refusedAnnouncement": "„{{title}}\" lässt sich als ganze Serie nicht dorthin verschieben: {{reason}}. Es wurde nichts verschoben.",
       "refusal": {
         "unreadable": "ihre Wiederholungsregel lässt sich nicht lesen",
@@ -3524,7 +3522,6 @@
     "eventCancelledSuffix": ", abgesagt",
     "eventMovedToDay": "„{{title}}“ auf {{date}} verschoben.",
     "eventMovedToDayNowAt": "„{{title}}“ auf {{date}} verschoben, auf deinem Gerät jetzt um {{time}}.",
-    "eventNowAt": "„{{title}}“ beginnt auf deinem Gerät jetzt am {{date}} um {{time}}.",
     "eventMovedToTime": "„{{title}}“ auf {{date}} um {{time}} verschoben.",
     "timeRange": "{{start}} bis {{end}}",
     "backlog": {

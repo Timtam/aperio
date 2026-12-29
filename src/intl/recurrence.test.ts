@@ -14,16 +14,13 @@ import {
   isProviderOverride,
   isSeriesOccurrence,
   localTimeZone,
-  movedSeriesUntil,
   movedTailRule,
-  moveSeriesInstant,
   nthOccurrence,
   occurrenceIsoOf,
   seriesDayKey,
   seriesEndOf,
   seriesIdOf,
   settledEnd,
-  shiftSeriesRule,
 } from '@aperio/shared';
 
 function mkEvent(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
@@ -573,20 +570,13 @@ describe('which stored zones a series repeats on (cal_core::series_clock)', () =
     expect(starts('+05:30')[0]).toBe('2026-10-19T23:30:00.000Z');
   });
 
-  it('reads days, moves and UNTIL on UTC for a UTC name and for an unknown name', () => {
+  it('reads days on UTC for a UTC name and for an unknown name', () => {
     const at = '2026-10-18T23:30:00.000Z';
-    const rule = 'FREQ=WEEKLY;UNTIL=20261231T233000Z';
     // GMT gives UTC's answers on the zoned path too (offset 0), so the path is
     // what separates the old rule from this one: no zone read at all.
     const zoneReads = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
     for (const tzid of ['GMT', '+05:30']) {
       expect(seriesDayKey(at, tzid, false)).toBe(seriesDayKey(at, null, false));
-      expect(moveSeriesInstant(at, tzid, false, 1)).toBe(
-        moveSeriesInstant(at, null, false, 1),
-      );
-      expect(movedSeriesUntil(rule, tzid, false, at, '2026-10-19T01:30:00.000Z')).toBe(
-        movedSeriesUntil(rule, null, false, at, '2026-10-19T01:30:00.000Z'),
-      );
     }
     expect(zoneReads).not.toHaveBeenCalled();
     expect(seriesDayKey(at, '+05:30', false)).toBe('2026-10-18');
@@ -943,81 +933,6 @@ describe('an all-day series ends on the day its UNTIL names (201)', () => {
       spy.mockRestore();
     }
   });
-
-  // Five days, Monday to Friday, moved a week on across the autumn clock
-  // change: the bound's digits move by the same seven days. Moved as an
-  // instant, they landed an hour into the next Saturday, and the series
-  // gained a day.
-  const autumn: Record<string, { from: string; to: string; until: string; moved: string }> = {
-    'Europe/Berlin': {
-      from: '2026-10-18T22:00:00.000Z',
-      to: '2026-10-25T23:00:00.000Z',
-      until: '20261023T235959Z',
-      moved: '20261030T235959Z',
-    },
-    'America/New_York': {
-      from: '2026-10-26T04:00:00.000Z',
-      to: '2026-11-02T05:00:00.000Z',
-      until: '20261030T235959Z',
-      moved: '20261106T235959Z',
-    },
-  };
-  for (const [zone, { from, to, until, moved }] of Object.entries(autumn)) {
-    it(`a series moved across a clock change keeps its days, on a device in ${zone}`, () => {
-      const spy = deviceIn(zone);
-      try {
-        const rrule = `FREQ=DAILY;UNTIL=${until}`;
-        expect(movedSeriesUntil(rrule, null, true, from, to)).toBe(moved);
-        const series = {
-          id: 'week',
-          start: to,
-          end: new Date(Date.parse(to) + 86_400_000).toISOString(),
-          all_day: true,
-          recurrence: { rrule: `FREQ=DAILY;UNTIL=${moved}`, exceptions: [] as string[] },
-          tzid: null,
-        };
-        const shown = expandAll([series], {
-          start: new Date('2026-10-01T00:00:00Z'),
-          end: new Date('2026-12-01T00:00:00Z'),
-        });
-        expect(shown).toHaveLength(5);
-      } finally {
-        spy.mockRestore();
-      }
-    });
-  }
-});
-
-// DESIGN-series-time-zone.md, decision 101b: `…T235959Z` on a zone's clock is
-// "through that date" there, unless a cut wrote it (105a). A move reads an
-// existing end the way the views and the reminders do.
-describe("a series' end on its own clock (101b)", () => {
-  it('leaves an end through a day to the core when the series moves by days', () => {
-    // The core moves the digits and keeps the spelling.
-    expect(
-      movedSeriesUntil(
-        'FREQ=DAILY;UNTIL=20261105T235959Z',
-        'America/New_York',
-        false,
-        '2026-11-02T01:00:00.000Z',
-        '2026-11-09T01:00:00.000Z',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('writes the end of the day as an instant where the moved time would read it as a cut', () => {
-    // Moved from 20:00 to 19:00 New York, "through November 5" spelled
-    // `…T235959Z` would read as a cut: the second after it is 19:00 there.
-    expect(
-      movedSeriesUntil(
-        'FREQ=DAILY;UNTIL=20261105T235959Z',
-        'America/New_York',
-        false,
-        '2026-11-02T01:00:00.000Z',
-        '2026-11-02T00:00:00.000Z',
-      ),
-    ).toBe('20261106T045959Z');
-  });
 });
 
 // A cut at an occurrence the spring change pushes past its gap: daily 02:30
@@ -1039,24 +954,6 @@ describe('a series cut in the spring gap (101b)', () => {
     expect(nthOccurrence({ start: master.start, recurrence: { rrule }, tzid }, 9)).toBe('2026-03-28T01:30:00.000Z');
     expect(nthOccurrence({ start: master.start, recurrence: { rrule }, tzid }, 10)).toBeNull();
   });
-
-  for (const days of [1, -1, 7]) {
-    it(`keeps its nine occurrences when moved by ${days} days`, () => {
-      const start = moveSeriesInstant(master.start, tzid, false, days);
-      const until = movedSeriesUntil(rrule, tzid, false, master.start, start);
-      const shifted = shiftSeriesRule(rrule, seriesDayKey(master.start, tzid, false), days, false, until);
-      expect(shifted.outcome).toBe('shifted');
-      if (shifted.outcome !== 'shifted') return;
-      const moved = {
-        ...master,
-        start,
-        end: new Date(Date.parse(start) + 3_600_000).toISOString(),
-        recurrence: { rrule: shifted.rrule, exceptions: [] },
-        tzid,
-      };
-      expect(expandAll([moved], window)).toHaveLength(9);
-    });
-  }
 
   it('keeps the tail of "this and all following" moved by a day to its four', () => {
     const from = '2026-03-25T01:30:00.000Z';
@@ -1089,67 +986,6 @@ describe("an end on the series' clock (140a-142a)", () => {
   const NY = 'America/New_York';
   const at1900 = { start: '2026-11-03T00:00:00Z', allDay: false, tzid: NY };
   const at1800 = { start: '2026-11-02T23:00:00Z', allDay: false, tzid: NY };
-
-  describe('movedSeriesUntil', () => {
-    it('never moves a cut onto the end of a UTC day (D5)', () => {
-      // 18:00 cut before 7 November, moved to 19:00: one second before 00:00
-      // UTC would spell `…T235959Z`.
-      const moved = movedSeriesUntil(
-        'FREQ=DAILY;UNTIL=20261107T225959Z',
-        NY,
-        false,
-        '2026-11-02T23:00:00.000Z',
-        '2026-11-03T00:00:00.000Z',
-      );
-      expect(moved).toBe('20261107T235958Z');
-      expect(seriesEndOf(`FREQ=DAILY;UNTIL=${moved}`, at1900, null)?.endDay).toBe('2026-11-06');
-    });
-
-    it('spells the end of a day the core reads through as its instant at 19:00', () => {
-      expect(
-        movedSeriesUntil(
-          'FREQ=DAILY;UNTIL=20261110T235959Z',
-          NY,
-          false,
-          '2026-11-02T23:00:00.000Z',
-          '2026-11-03T00:00:00.000Z',
-        ),
-      ).toBe('20261111T045959Z');
-    });
-
-    it('moves a canonical end with the time of day and keeps its day', () => {
-      const back = movedSeriesUntil(
-        'FREQ=DAILY;UNTIL=20261111T045959Z',
-        NY,
-        false,
-        '2026-11-03T00:00:00.000Z',
-        '2026-11-02T23:00:00.000Z',
-      );
-      expect(back).toBe('20261111T035959Z');
-      expect(seriesEndOf(`FREQ=DAILY;UNTIL=${back}`, at1800, null)?.endDay).toBe('2026-11-10');
-      expect(
-        movedSeriesUntil(
-          'FREQ=DAILY;UNTIL=20261111T045959Z',
-          NY,
-          false,
-          '2026-11-03T00:00:00.000Z',
-          '2026-11-04T00:00:00.000Z',
-        ),
-      ).toBe('20261112T045959Z');
-    });
-
-    it('still moves an hourly end as an instant', () => {
-      expect(
-        movedSeriesUntil(
-          'FREQ=HOURLY;UNTIL=20261110T235959Z',
-          NY,
-          false,
-          '2026-11-03T00:00:00.000Z',
-          '2026-11-03T02:00:00.000Z',
-        ),
-      ).toBe('20261111T015959Z');
-    });
-  });
 
   describe('carriedEnd (D1, D4)', () => {
     const legacy = 'FREQ=DAILY;UNTIL=20261110T235959Z';

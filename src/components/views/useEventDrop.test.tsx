@@ -1,54 +1,57 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import i18n from '../../i18n';
-import type { Calendar, CalendarEvent } from '../../api/types';
+import type { Step } from '@aperio/shared';
+
+import '../../api/host';
+import { asksFirst, brought, droppedBy } from '../../testing/bringing';
+import { anEvent } from '../../testing/items';
+import { question } from '../../testing/taskActions';
 
 const h = vi.hoisted(() => ({
   announce: vi.fn(),
-  move: vi.fn(),
-  dialogs: { invalidateData: () => undefined },
-  store: { calendars: [] },
+  invoke: vi.fn<[string, unknown?], Promise<unknown>>(),
+  dialogs: { invalidateData: vi.fn() },
 }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: () => Promise.resolve([]) }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: h.invoke }));
 vi.mock('../../a11y/announcerContext', () => ({ useAnnouncer: () => h.announce }));
 vi.mock('../../state/dialogStateContext', () => ({ useDialogState: () => h.dialogs }));
-vi.mock('../../state/calendarStoreContext', () => ({ useCalendarStore: () => h.store }));
-vi.mock('../../state/moveActions', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../state/moveActions')>()),
-  moveEventToSlot: h.move,
-}));
 
 import { useEventDrop } from './useEventDrop';
 
-const CALENDARS = new Map([
-  ['work', { id: 'work' } as Calendar],
-  ['feed', { id: 'feed', read_only: true } as Calendar],
-]);
-const call = {
-  id: 'p1',
-  calendar_id: 'work',
-  title: 'Call',
-  start: new Date(2026, 4, 12, 9, 15).toISOString(),
-  end: new Date(2026, 4, 12, 10, 0).toISOString(),
-  all_day: false,
-  recurrence: null,
-} as unknown as CalendarEvent;
+const CALL = anEvent({ id: 'p1', calendar_id: 'work', title: 'Call' });
+const TUESDAY = {
+  ...CALL,
+  id: 'p1@2026-05-12T07:15:00.000Z',
+  series_id: 'p1',
+  occurrence_start: '2026-05-12T07:15:00.000Z',
+};
+/** How much of the series goes along. */
+const ALONG = {
+  ...question('along', 'Serientermin verschieben', 'series', 'Nur diesen Termin?'),
+  then: { in_steps: false },
+};
 
 let drop: ReturnType<typeof useEventDrop>['dropEvent'];
 function View() {
-  const { dropEvent, eventDropDialogs } = useEventDrop(CALENDARS);
+  const { dropEvent, questionDialog } = useEventDrop();
   drop = dropEvent;
-  return <>{eventDropDialogs}</>;
+  return <>{questionDialog}</>;
 }
 
-/** What is said once `event` was let go on 14 May. */
-async function dropped(event: Partial<CalendarEvent>, minute: number | null) {
-  h.move.mockResolvedValue(true);
-  render(<View />);
-  await act(async () => drop({ ...call, ...event }, '2026-05-14', minute));
-  return h.announce.mock.calls.at(-1)?.[0] as string | undefined;
-}
+/** The host answers a drop with `answer`. */
+const answers = (answer: (payload: unknown) => Step<unknown> | Promise<Step<unknown>>) =>
+  h.invoke.mockImplementation(async (name, payload) =>
+    name === 'drop_event' ? answer(payload) : null,
+  );
+const settled = (doing: () => void) =>
+  act(async () => {
+    doing();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+const said = () => h.announce.mock.calls.map(([words]) => words as string);
+
+beforeEach(() => answers(() => brought('Verschoben.')));
 
 afterEach(() => {
   cleanup();
@@ -56,33 +59,61 @@ afterEach(() => {
 });
 
 describe('an event dropped in the planners', () => {
-  it('names the time of the grid it was dropped at', async () => {
-    const said = await dropped({}, 10 * 60 + 30);
-    expect(said).toContain('14. Mai 2026');
-    expect(said).toContain('10:30');
-    expect(h.move.mock.calls[0].slice(1, 4)).toEqual(['2026-05-14', 630, 'series']);
+  it('goes to where it was let go, and what became of it is said', async () => {
+    render(<View />);
+    await settled(() => drop(CALL, '2026-05-14', 630));
+    expect(droppedBy(h.invoke.mock.calls)).toMatchObject([
+      {
+        event_id: 'p1',
+        calendar_id: 'work',
+        title: 'Call',
+        occurrence: null,
+        to: { day: '2026-05-14', minute: 630 },
+      },
+    ]);
+    expect(said()).toEqual(['Verschoben.']);
+    expect(h.dialogs.invalidateData).toHaveBeenCalled();
   });
 
-  it('names no time for an all-day event, which has none', async () => {
-    const said = await dropped({ all_day: true }, 10 * 60 + 30);
-    expect(said).toContain('14. Mai 2026');
-    expect(said).not.toContain('10:30');
+  it('goes as the occurrence it is, once you said how much goes along', async () => {
+    answers(asksFirst(ALONG, brought('Verschoben.')));
+    render(<View />);
+    await settled(() => drop(TUESDAY, '2026-05-14', null));
+    expect(said()).toEqual([]);
+    await settled(() => fireEvent.click(screen.getByRole('button', { name: 'Bestätigen' })));
+    expect(droppedBy(h.invoke.mock.calls)).toMatchObject([
+      { event_id: 'p1', occurrence: TUESDAY.occurrence_start, to: { minute: null } },
+    ]);
+    expect(said()).toEqual(['Verschoben.']);
   });
 
-  it('asks for a series first, and moves it to where it was dropped', async () => {
-    const series = { recurrence: { rrule: 'FREQ=DAILY', exceptions: [] } };
-    expect(await dropped(series, 630)).toBeUndefined();
-    expect(h.move).not.toHaveBeenCalled();
-    const whole = i18n.t('dialogs.moveScope.series');
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: whole }));
+  it('stays without a word where it was let go where it is, or you changed your mind', async () => {
+    answers(() => brought(''));
+    render(<View />);
+    await settled(() => drop(CALL, '2026-05-12', null));
+    answers(asksFirst(ALONG, brought('Verschoben.')));
+    await settled(() => drop(TUESDAY, '2026-05-14', null));
+    await settled(() => fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' })));
+    expect(said()).toEqual([]);
+    expect(h.dialogs.invalidateData).not.toHaveBeenCalled();
+  });
+
+  it('waits for the one before it', async () => {
+    let arrive = (): void => undefined;
+    const slow = new Promise<void>((resolve) => {
+      arrive = resolve;
     });
-    expect(h.move.mock.calls[0].slice(1, 4)).toEqual(['2026-05-14', 630, 'series']);
-  });
-
-  it('says that one of a calendar Aperio cannot write to stays', async () => {
-    const refused = i18n.t('views.readOnlyCalendar.moveRefused', { title: 'Call' });
-    expect(await dropped({ calendar_id: 'feed' }, 630)).toBe(refused);
-    expect(h.move).not.toHaveBeenCalled();
+    answers(async () => {
+      await slow;
+      return brought('Verschoben.');
+    });
+    render(<View />);
+    await settled(() => {
+      drop(CALL, '2026-05-14', null);
+      drop({ ...CALL, id: 'p2' }, '2026-05-15', null);
+    });
+    expect(droppedBy(h.invoke.mock.calls)).toHaveLength(1);
+    await settled(arrive);
+    expect(droppedBy(h.invoke.mock.calls).map((event) => event.event_id)).toEqual(['p1', 'p2']);
   });
 });

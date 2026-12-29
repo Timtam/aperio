@@ -109,9 +109,6 @@ vi.mock('../../state/useDayLogSummaries', () => ({
 vi.mock('../../a11y/announcerContext', () => ({ useAnnouncer: () => h.announce }));
 vi.mock('../DayCheckInButton', () => ({ DayCheckInButton: () => null }));
 vi.mock('../BacklogRail', () => ({ BacklogRail: () => null }));
-vi.mock('../ExceptionsLossQuestion', () => ({
-  useExceptionsLossQuestion: () => ({ ask: async () => true, dialog: null }),
-}));
 
 const LISTED = { dayViewMode: 'list', dayStartMin: 0, dayEndMin: 1440 } as const;
 beforeEach(() => storedSettings(LISTED));

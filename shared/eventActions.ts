@@ -1,12 +1,14 @@
-// What you do with an event outside its editor (`host_core::event_actions`, and
-// `host_core::event_anew` for moving, copying and duplicating it). Deleting one is
-// in `eventRemoval.ts`.
+// What you do with an event outside its editor (`host_core::event_actions`,
+// `host_core::event_anew` for moving, copying and duplicating it, `host_core::event_drop`
+// for dragging it to another time). Deleting one is in `eventRemoval.ts`.
 
 import { acting, type Became } from './acting';
 import type { AnewWay } from './generated/AnewWay';
+import type { DropPlace } from './generated/DropPlace';
 import type { EventBrought } from './generated/EventBrought';
 import type { EventToAdd } from './generated/EventToAdd';
 import type { EventToBring } from './generated/EventToBring';
+import type { EventToDrop } from './generated/EventToDrop';
 import { noteUsed } from './homes';
 import { hostCall } from './hostCall';
 import {
@@ -47,7 +49,7 @@ export function colourEvent(
   return acting(t, language).done(hostCall('colour_event', { colouring }));
 }
 
-export type { AnewWay, EventBrought, EventToBring };
+export type { AnewWay, DropPlace, EventBrought, EventToBring, EventToDrop };
 
 /** Where an event goes, and what of it. */
 export interface Bringing {
@@ -98,5 +100,36 @@ export async function bringEvent(
     return readsSeries ? waits.read(call) : call();
   }, asker);
   if (way === 'move' && !leaves) noteSavedEvent({ id, calendar_id }, told?.answer?.event);
+  return told;
+}
+
+/** Take an event to where it was let go; `null` where you did not say how much of its series
+ *  goes along, or did not agree to what that loses. */
+export async function dropEvent(
+  event: CalendarEvent,
+  to: DropPlace,
+  t: Translate,
+  language: string,
+  asker: Asker,
+): Promise<Became<EventBrought> | null> {
+  const id = seriesIdOf(event);
+  const { calendar_id, title } = event;
+  const isOccurrence = isSeriesOccurrence(event);
+  const dropping: EventToDrop = {
+    event_id: id,
+    calendar_id,
+    title,
+    occurrence: isOccurrence ? occurrenceIsoOf(event) : null,
+    to,
+    device: localTimeZone(),
+    language,
+  };
+  const told = await acting(t, language).asked(
+    (said) => hostCall('drop_event', { event: dropping, said }),
+    asker,
+  );
+  const there = told?.answer?.event;
+  // An occurrence that went alone is another event than its series.
+  if (!isOccurrence || there?.recurrence != null) noteSavedEvent({ id, calendar_id }, there);
   return told;
 }

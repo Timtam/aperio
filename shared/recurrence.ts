@@ -479,31 +479,6 @@ export function seriesDayKey(
   return coreRule('series_day', iso, givenClock(tzid, allDay));
 }
 
-/** `iso` moved by `days` whole days on the clock a series recurs in, and placed at
- *  `timeOf`'s time of day on that clock when given. */
-export function moveSeriesInstant(
-  iso: string,
-  tzid: string | null | undefined,
-  allDay: boolean,
-  days: number,
-  timeOf?: string,
-): string {
-  const clock = givenClock(tzid, allDay);
-  return instant(coreRule('moved_instant', iso, clock, days, timeOf ?? null));
-}
-
-/** A rule's UTC `UNTIL`, moved on the series' clock the way its start moved from `from` to
- *  `to`; `undefined` when the rule has none, or moving it by days gives the same. */
-export function movedSeriesUntil(
-  rrule: string,
-  tzid: string | null | undefined,
-  allDay: boolean,
-  from: string,
-  to: string,
-): string | undefined {
-  return coreRule('moved_until', rrule, givenClock(tzid, allDay), from, to) ?? undefined;
-}
-
 /**
  * The host's current IANA time zone as the runtime spells it (e.g.
  * `America/New_York`, or `Asia/Calcutta` from V8), or `null` when it reports

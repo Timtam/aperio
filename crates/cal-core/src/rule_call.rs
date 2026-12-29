@@ -392,8 +392,6 @@ rules! {
     apply_signature(input: ApplySignatureInput) -> String =
         Ok(apply_signature(&input.description, &input.body));
 
-    /// A series' rule moved by whole days.
-    series_shift(question: SeriesShiftQuestion) -> SeriesShift = Ok(series_shift(&question));
     /// What ending a series before one of its occurrences does, and what repeats from there
     /// on; `null` for an event that does not repeat. `rows` are the ones its provider keeps
     /// beside it.
@@ -494,24 +492,6 @@ rules! {
     /// The day an instant falls on, on the clock of a series.
     #[cfg(feature = "zones")]
     series_day(at: DateTime<Utc>, clock: GivenClock) -> NaiveDate = Ok(clock.read().day(at));
-    /// An instant of a series moved by days on its clock, to the time of day of `time_of`
-    /// where that is given.
-    #[cfg(feature = "zones")]
-    moved_instant(
-        at: DateTime<Utc>,
-        clock: GivenClock,
-        days: i32,
-        time_of: Option<DateTime<Utc>>,
-    ) -> DateTime<Utc> = Ok(clock.read().moved(at, days.into(), time_of));
-    /// The `UNTIL` of a rule moved as the start of the series moved; `null` where it names
-    /// no moment, or moving it by days gives the same.
-    #[cfg(feature = "zones")]
-    moved_until(
-        rrule: String,
-        clock: GivenClock,
-        from: DateTime<Utc>,
-        to: DateTime<Utc>,
-    ) -> Option<String> = Ok(clock.read().moved_until(&rrule, from, to));
     /// A stored rule with its end settled on the calendar it is read from.
     #[cfg(feature = "zones")]
     carried_end(

@@ -22,7 +22,7 @@ import {
   readEventDrag,
   readTaskDrag,
   TASK_DND_TYPE,
-} from '../state/moveActions';
+} from '../state/dragged';
 import {
   buildSidebarTree,
   flattenLeaves,

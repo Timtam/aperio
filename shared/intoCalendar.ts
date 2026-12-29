@@ -1,7 +1,7 @@
 // A row going into another calendar outside an editor (DESIGN-event-time-zone.md,
 // Stufe 3, 3.4: K2, K7).
 //
-// A copy, a move or a duplicate writes a row into a calendar: a series' head
+// A move in an editor writes a row into a calendar: a series' head
 // (the loaded master), a single, or one occurrence as the single it becomes
 // there. Before anything is written the core judges that row against the
 // calendar (`zonesIntoCalendar`, the editor's rule for a move to another

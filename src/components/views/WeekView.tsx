@@ -20,7 +20,7 @@ import {
   setEventDrag,
   setTaskDrag,
   TASK_DND_TYPE,
-} from '../../state/moveActions';
+} from '../../state/dragged';
 import { useDialogState } from '../../state/dialogStateContext';
 import { useCalendarView } from '../../state/useCalendarView';
 import { useDuplicateEvent } from '../useDuplicateEvent';
@@ -645,7 +645,7 @@ export function WeekView() {
     [asItIsNow, dayStartMin, dayEndMin, change, tell],
   );
 
-  const { dropEvent, eventDropDialogs } = useEventDrop(calendarById);
+  const { dropEvent, questionDialog: eventQuestion } = useEventDrop();
 
   // Map a drop's horizontal position to the day column under the cursor by
   // testing the hour-grid day cells (which share the lane's column grid, so no
@@ -1784,7 +1784,7 @@ export function WeekView() {
       {eventDeleteDialogs}
       {duplicateDialog}
       {taskDeleteDialog}
-      {eventDropDialogs}
+      {eventQuestion}
     </section>
   );
 }

@@ -72,7 +72,7 @@ import {
   setEventDrag,
   setTaskDrag,
   TASK_DND_TYPE,
-} from '../../state/moveActions';
+} from '../../state/dragged';
 
 /**
  * Month view — six-week calendar grid (DESIGN.md section 3.3,
@@ -292,7 +292,7 @@ export function MonthView() {
   // backlog rail which unschedules it). Drives the dimming class on the chip.
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null);
 
-  const { dropEvent, eventDropDialogs } = useEventDrop(calendarById);
+  const { dropEvent, questionDialog: eventQuestion } = useEventDrop();
 
   // Drag-and-drop: a task dropped on a day cell is scheduled on that day
   // (e.g. dragged out of the backlog rail); an event dropped on a day
@@ -1128,7 +1128,7 @@ export function MonthView() {
       {eventDeleteDialogs}
       {duplicateDialog}
       {taskDeleteDialog}
-      {eventDropDialogs}
+      {eventQuestion}
     </section>
   );
 }

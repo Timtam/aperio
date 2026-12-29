@@ -61,9 +61,6 @@ vi.mock('../../a11y/announcerContext', () => ({ useAnnouncer: () => h.announce }
 vi.mock('../DayCheckInButton', () => ({ DayCheckInButton: () => null }));
 vi.mock('../BacklogRail', () => ({ BacklogRail: () => null }));
 vi.mock('../GroupSuggestionNotice', () => ({ GroupSuggestionNotice: () => null }));
-vi.mock('../ExceptionsLossQuestion', () => ({
-  useExceptionsLossQuestion: () => ({ ask: async () => true, dialog: null }),
-}));
 
 const CALENDAR = { id: 'cal-1', name: 'Privat', read_only: false } as Calendar;
 const EVENT = anEvent();

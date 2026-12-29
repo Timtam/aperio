@@ -303,9 +303,7 @@ pub use series_end::{
     cut_before, last_day_through, read_series_end, utc_until, written_end_day, EndReading,
     SeriesEnd,
 };
-pub use series_shift::{
-    series_shift, shift_series, SeriesShift, SeriesShiftQuestion, ShiftRefusal,
-};
+pub use series_shift::{shift_series, SeriesShift, ShiftRefusal};
 pub use shell_error::{read_shell_error, AfterLandedQuestion, HandedError, ShellError};
 pub use signatures::{
     apply_signature, signature_in, strip_signature, ApplySignatureInput, SignatureTextInput,

@@ -196,6 +196,23 @@ fn its_end_moves_with_it() {
     assert_eq!(rule, "FREQ=WEEKLY;BYDAY=MO;UNTIL=20261019T065959Z");
 }
 
+/// Daily at 02:30 in Berlin, cut at 29 March, which the clock pushed to 03:30 (101b).
+#[test]
+fn a_series_cut_in_the_spring_gap_keeps_its_nine() {
+    let cut = "FREQ=DAILY;UNTIL=20260329T012959Z";
+    let nights = series("2026-03-20 01:30", cut, &[], Some(BERLIN));
+    let count = |series: &Event| {
+        let series = crate::expansion::Series::of(series).unwrap();
+        crate::expansion::occurrence_count(&series, zone(BERLIN), 40)
+    };
+    assert_eq!(count(&nights), Some(9));
+    for day in ["2026-03-21", "2026-03-19", "2026-03-27"] {
+        let place = place(day, None);
+        let moved = place.moved_series(&nights, &nights, false, zone(BERLIN));
+        assert_eq!(count(&moved.unwrap().0), Some(9), "{day}");
+    }
+}
+
 /// An end written as the end of a day of UTC, where that is an instant of the last evening
 /// (140a, D1, D4).
 #[test]

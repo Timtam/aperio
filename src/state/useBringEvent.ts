@@ -53,7 +53,8 @@ export function useBringEvent(): (
       };
       const read = readWait(failure);
       const write = stepWriteWait(failure);
-      const answered = async (wait: (call: () => Promise<Answer>) => Promise<Answer>, call: () => Promise<Answer>) => {
+      type Call = () => Promise<Answer>;
+      const answered = async (wait: (call: Call) => Promise<Answer>, call: Call) => {
         try {
           return await wait(async () => {
             const answer = await call();

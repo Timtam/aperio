@@ -30,7 +30,7 @@ import type { EventZoneCalendar } from './generated/EventZoneCalendar';
 import type { PickedZone } from './generated/PickedZone';
 import { movedSlots, type SlotMove } from './seriesClock';
 import { zoneMoveOf, type SeriesLike, type ZoneAnswer, type ZoneMove } from './seriesZoneForm';
-import type { SeriesShift, ShiftRefusal } from './seriesShift';
+import type { SeriesShift, ShiftRefusal } from './types';
 
 export type { SeriesSplitPlan } from './generated/SeriesSplitPlan';
 export type { TailRecurrence } from './generated/TailRecurrence';
