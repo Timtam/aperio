@@ -465,7 +465,6 @@ function ImportList({
           {
             calendar: calendars.find((c) => c.id === calendarId),
             appointments: toImport.map(({ index }) => events[index]),
-            action: 'import',
           },
           t,
         ),

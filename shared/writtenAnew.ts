@@ -1,17 +1,11 @@
-// An appointment written anew: moved to another calendar, copied or
-// duplicated.
+// An event an editor's save writes anew: into another calendar, or as the new part of a
+// series it cuts. Moving, copying and duplicating outside an editor are the host's
+// (`host_core::event_anew`).
 //
-// All three create a new appointment from one that stands, and a new one does
-// not carry everything the old one had. So the row that will be written is made
-// ready first, with what it loses, and the surface asks before anything is
-// written ("Trotzdem verschieben?"). The write then sends exactly the row that
-// was counted: read again after the yes, the series could be another one.
-//
-// Both frontends go through here with their own reads, so a drop on the
-// desktop and a move on the phone lose, ask and refuse alike.
+// A new event does not carry everything the old one had. So the row that will be written is
+// made ready first, with what it loses, and the editor asks before anything is written.
 
 import { isProviderBusy } from './eventWriteError';
-import type { ZoneSaveRefusal } from './generated/ZoneSaveRefusal';
 import type { RecurrenceCapabilities } from './generated/RecurrenceCapabilities';
 import {
   type CalendarIntoWhich,
@@ -23,21 +17,16 @@ import { cancellationNotice, type NoticeCalendar, type NoticeEvent } from './not
 import {
   dayNamedBy,
   type EndsByDateCalendar,
-  endsByDateOf,
-  isSeriesOccurrence,
   overrideIdFor,
   overrideRecurrenceIso,
   ruleFromCut,
   seriesIdOf,
   slotWrittenAnew,
-  takesNoSeries,
 } from './recurrence';
 import {
   changedOccurrences,
-  newSeriesRecurrence,
   planSeriesSplit,
   seriesFromCut,
-  type KeptSeries,
   type SeriesSplitPlan,
   type SplittableEvent,
   type WholeSeries,
@@ -47,8 +36,6 @@ import {
   type StepWriteRecurrence,
   type StepWriteTarget,
 } from './stepWrite';
-
-export type WriteAnewMode = 'move' | 'copy' | 'duplicate';
 
 /** An event as far as writing it anew asks. */
 export type AnewEvent = SplittableEvent & NoticeEvent & RowIntoCalendar & { calendar_id: string };
@@ -101,35 +88,6 @@ export const NOTHING_LOST: AnewLoss = {
   outside: 0,
   guests: false,
 };
-
-/** The row a move, a copy or a duplicate writes, and what is said before. */
-export interface PreparedAnew<E> {
-  /** The series as the new one it becomes, one occurrence as it stands, or
-   *  the single appointment. */
-  row: E;
-  /** The occurrences of that series changed on their own, as the target takes
-   *  them with it (`carriedOccurrences`). */
-  changed: E[];
-  loss: AnewLoss;
-  /** The series as Aperio last read it, where its provider cannot be asked
-   *  (`WholeSeries.kept`). The write brings it along, for the series is read
-   *  again before it goes out. */
-  kept?: KeptSeries<E> | null;
-  /** Why the target cannot take its zones (K2). Nothing is written then. */
-  refusal?: ZoneSaveRefusal;
-  /** It is a series, and the target takes none (decision 138): the phone's own
-   *  calendars are the only such ones. Nothing is written then. */
-  seriesRefused?: boolean;
-}
-
-/** The write that is made ready. */
-export interface AnewWrite {
-  mode: WriteAnewMode;
-  /** 'occurrence' takes only that one out of its series. */
-  scope?: 'occurrence' | 'series';
-  source?: AnewSource | null;
-  target?: AnewTarget | null;
-}
 
 /** The reads of the frontend that writes. */
 export interface AnewReads<E> {
@@ -318,7 +276,6 @@ export function changedOccurrencesOf<E>(changed: readonly E[]): { changed_occurr
 export function anewLoss(
   row: AnewEvent,
   rows: readonly AnewEvent[],
-  mode: WriteAnewMode,
   source: NoticeCalendar | null | undefined,
   left: readonly AnewEvent[] = rows,
 ): AnewLoss {
@@ -333,7 +290,6 @@ export function anewLoss(
     changed: within.length,
     outside: outside.length,
     guests:
-      mode === 'move' &&
       !cancelled &&
       told.some((meeting) => cancellationNotice(source, meeting) === 'always'),
   };
@@ -347,62 +303,6 @@ async function seriesRowOf<E extends AnewEvent>(event: E, reads: AnewReads<E>): 
   const master = await reads.getEventById(seriesId, event.calendar_id);
   if (!master) throw new SeriesNotLoadedError(seriesId);
   return master;
-}
-
-/**
- * Make ready what a move, a copy or a duplicate of `event` writes.
- *
- * `scope` 'occurrence' takes one occurrence out of its series, as the single
- * appointment it becomes; it reads nothing. Otherwise the whole series goes,
- * from whichever of its rows the surface holds: its master with exactly its
- * real deletions as exceptions (`newSeriesRecurrence`, decisions 224, 259) and
- * its end settled on the calendar it comes from (140a), and with its changed
- * occurrences where the target takes them (`carriedOccurrences`).
- *
- * The series is read whole, a move's from the provider: its original is deleted
- * afterwards. Where the provider cannot be asked and the move can wait, it is
- * written from what Aperio last read (`kept`), and read before it goes out. A
- * read that fails throws `SeriesNotLoadedError`, or the provider's own refusal
- * where it is busy, before anything is asked. What the target refuses anyway is
- * said without that read, and where the account moves the event itself
- * (`movesWithProvider`) the row goes as it is stored and nothing is lost.
- */
-export async function prepareAnew<E extends AnewEvent>(
-  event: E,
-  as: AnewWrite,
-  reads: AnewReads<E>,
-): Promise<PreparedAnew<E>> {
-  const { mode, source, target } = as;
-  if (as.scope === 'occurrence' && isSeriesOccurrence(event)) {
-    return {
-      row: event,
-      changed: [],
-      // Out of its series: a single appointment, whatever its row carries.
-      loss: anewLoss({ ...event, recurrence: null }, [], mode, source),
-      refusal: intoCalendarRefusalOf(event, target, true),
-    };
-  }
-  const stored = await seriesRowOf(event, reads);
-  const refusal = intoCalendarRefusalOf(stored, target);
-  const seriesRefused = Boolean(stored.recurrence?.rrule) && takesNoSeries(target);
-  const asStored = { row: stored, changed: [] };
-  if (refusal || seriesRefused) return { ...asStored, loss: NOTHING_LOST, refusal, seriesRefused };
-  if (mode === 'move' && movesWithProvider(stored.invites_by_file === true, source, target)) {
-    return { ...asStored, loss: NOTHING_LOST };
-  }
-  if (!stored.recurrence?.rrule) return { ...asStored, loss: anewLoss(stored, [], mode, source) };
-  const isMove = mode === 'move';
-  const whole = await readWhole(stored, isMove, reads, isMove ? target?.id : undefined);
-  const { series, rows } = whole;
-  const { changed, left } = carriedOccurrences(series, rows, target);
-  return {
-    row: { ...series, recurrence: newSeriesRecurrence(series, rows, endsByDateOf(source)) },
-    changed,
-    loss: anewLoss(series, rows, mode, source, left),
-    // As the provider has it now, its zones may be others.
-    refusal: intoCalendarRefusalOf(series, target),
-    ...(whole.kept ? { kept: whole.kept } : {}),
-  };
 }
 
 /** The series read whole, to be moved to the calendar `movesTo` where one is
@@ -578,7 +478,7 @@ export async function prepareSavedMove<E extends AnewEvent>(
       stands && !moved
         ? carriedOccurrences(row, standing, target)
         : { changed: [], left: standing };
-    const loss = anewLoss(row, rows, 'move', source, [...left, ...ended]);
+    const loss = anewLoss(row, rows, source, [...left, ...ended]);
     return { changed, loss: { ...loss, guests: loss.guests && !invitesAnew } };
   };
   const none = { key, split: false, whole: null };

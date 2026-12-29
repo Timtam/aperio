@@ -135,7 +135,7 @@ export const createEvent = (request: EventCreate): Promise<CalendarEvent> =>
  * the freshly-created event at the target, with a new id).
  *
  * `changed` are the changed occurrences a series brings into a calendar that
- * takes them with it (`PreparedAnew.changed`, `SavedMove.changed`). `before` is
+ * takes them with it (`SavedMove.changed`). `before` is
  * the event as an editor opened it: where somebody else has changed it since,
  * the core keeps both changes unless they are of the same thing. Mirrors the
  * desktop.

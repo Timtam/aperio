@@ -151,7 +151,7 @@ export const createEvent = (request: EventCreate) =>
  *  place, where there is no other calendar the event could come from.
  *
  *  `changed` are the changed occurrences a series brings into a calendar that
- *  takes them with it (`PreparedAnew.changed`, `SavedMove.changed`). `before` is
+ *  takes them with it (`SavedMove.changed`). `before` is
  *  the event as an editor opened it: where somebody else has changed it since,
  *  the core keeps both changes unless they are of the same thing. */
 export const updateEvent = async (

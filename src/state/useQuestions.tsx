@@ -11,14 +11,14 @@ import { QuestionDialog } from '../components/QuestionDialog';
  * `begin` gives the way to ask, for one run of questions; `null` while another is on. A
  * question stays up after its answer until the next one comes or nothing more is asked:
  * between two of them the focus would be in the view behind, which would be read out and
- * take the next key.
+ * take the next key. `onUnasked` is called where the view has gone by the time there is
+ * something to ask.
  *
  * `inTurn` starts a run once those before it are through, and resolves with it: a drop during
- * a slow write would otherwise be lost without a word. `onUnasked` is called where the view
- * has gone by the time there is something to ask.
+ * a slow write would otherwise be lost without a word.
  */
 export function useQuestions(): {
-  begin: () => Asker | null;
+  begin: (onUnasked?: () => void) => Asker | null;
   inTurn: (run: (asker: Asker) => Promise<unknown>, onUnasked: () => void) => Promise<void>;
   questionDialog: ReactNode;
 } {
@@ -36,13 +36,14 @@ export function useQuestions(): {
     resolve?.(choice);
   }, []);
 
-  const begin = useCallback(() => {
+  const begin = useCallback((onUnasked?: () => void) => {
     let isFirst = true;
     return takeTurn({
       ask: (question) =>
         new Promise((resolve) => {
           // The view is gone, and nobody would see it.
           if (!isShown.current) {
+            onUnasked?.();
             resolve(null);
             return;
           }
@@ -62,14 +63,8 @@ export function useQuestions(): {
   const inTurn = useCallback(
     (run: (asker: Asker) => Promise<unknown>, onUnasked: () => void) => {
       const next = async () => {
-        const asker = begin();
-        if (asker === null) return;
-        const ask = (question: Question) => {
-          if (isShown.current) return asker.ask(question);
-          onUnasked();
-          return Promise.resolve(null);
-        };
-        await run({ ...asker, ask });
+        const asker = begin(onUnasked);
+        if (asker !== null) await run(asker);
       };
       last.current = last.current.then(next, next);
       return last.current;

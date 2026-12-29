@@ -248,7 +248,6 @@ describe('eventMoveQuestion and remindersQuestion', () => {
         {
           calendar: google,
           appointments: [{ reminders: [after] }, { reminders: [after] }, { reminders: [] }],
-          action: 'import',
         },
         de,
       )?.message,

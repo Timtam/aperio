@@ -487,7 +487,7 @@ export function importRowLabel(
     event.title,
     when,
     held ? t(chosen ? 'fileImport.held.rowCopy' : 'fileImport.held.row', { calendar }) : null,
-    intoCalendarRefusalText(refusal, 'import', t),
+    intoCalendarRefusalText(refusal, t),
   ]
     .filter(Boolean)
     .join(', ');
@@ -594,7 +594,7 @@ export function partlyImportedSentence(
           title: f.title,
           // A row the calendar refused for its zones as it was written (K3):
           // the row's own reason.
-          reason: intoCalendarFailureText(f.err, 'import', t) ?? eventWriteFailureReason(f.err, t),
+          reason: intoCalendarFailureText(f.err, t) ?? eventWriteFailureReason(f.err, t),
         }),
       ),
       t,

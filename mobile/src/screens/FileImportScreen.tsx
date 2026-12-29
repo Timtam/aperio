@@ -358,7 +358,7 @@ export default function FileImportScreen({
           t,
         ),
         remindersQuestion(
-          { calendar, appointments: toImport.map(({ index }) => events[index]), action: 'import' },
+          { calendar, appointments: toImport.map(({ index }) => events[index]) },
           t,
         ),
       );

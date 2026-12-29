@@ -24,8 +24,8 @@ use serde::{de::DeserializeOwned, Serialize};
 
 use crate::attendee::{self, ParsedAttendee};
 use crate::attendee_notice::{
-    attendee_notice, change_notice_words, invitation_locked, invitation_move_question,
-    AttendeeNotice, NoticeCalendar, NoticeEvent,
+    attendee_notice, change_notice_words, invitation_locked, AttendeeNotice, NoticeCalendar,
+    NoticeEvent,
 };
 use crate::backlog::{backlog, BacklogSection, BacklogTask};
 use crate::color::hex_typed;
@@ -207,12 +207,6 @@ rules! {
     /// Whether the provider keeps the event as somebody else's.
     invitation_locked(calendar: Option<NoticeCalendar>, event: NoticeEvent) -> bool =
         Ok(invitation_locked(calendar.as_ref(), &event));
-    /// The question before somebody else's meeting is moved out of the calendar.
-    invitation_move_question(
-        calendar: Option<NoticeCalendar>,
-        event: NoticeEvent,
-    ) -> Option<Message> =
-        Ok(invitation_move_question(calendar.as_ref(), &event));
     /// The online meeting in an event, `null` when there is none.
     detect_conference(sources: ConferenceSourcesInput) -> Option<ConferenceLink> =
         Ok(sources.detect());

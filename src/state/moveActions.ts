@@ -1,6 +1,5 @@
-// Shared "move an item to another container" primitives, used by both the
-// Move/Copy dialog and the drag-and-drop handlers so the two paths stay in
-// lock-step. Pure async functions over the Tauri commands — no React.
+// What is dragged, and moving an event to another day or time by dragging it. Pure
+// functions over the host's calls — no React.
 
 import { differenceInCalendarDays } from 'date-fns';
 
@@ -10,12 +9,10 @@ import {
   droppedOnDay,
   type EndsByDateCalendar,
   endsByDateOf,
-  eventAnew,
   type ExceptionCalendar,
   invitationLocked,
   inviteWayOf,
   isSeriesOccurrence,
-  type MoveCopyScope,
   movedSeriesUntil,
   moveSeriesInstant,
   type NoticeCalendar,
@@ -32,10 +29,8 @@ import {
 } from '@aperio/shared';
 
 import {
-  createEvent as apiCreateEvent,
   detachOccurrence,
   getEventById,
-  getWholeSeries,
   updateEvent as apiUpdateEvent,
 } from '../api/client';
 import type { CalendarEvent, Task } from '../api/types';
@@ -81,15 +76,8 @@ export function readEventDrag(dt: DataTransfer): CalendarEvent | null {
   }
 }
 
-/** Moving, copying and duplicating an event (`eventAnew`): the Move/Copy dialog, a drop on
- *  a calendar and "Duplicate". */
-export const { prepareWrite, moveOrCopyEvent } = eventAnew({
-  getEventById,
-  getWholeSeries,
-  create: apiCreateEvent,
-  update: apiUpdateEvent,
-  detach: detachOccurrence,
-});
+/** How much of a series a drag moves. */
+export type MoveScope = 'occurrence' | 'series';
 
 /** How a move of a whole series goes out, and what the caller hears back. */
 export interface MoveOptions {
@@ -150,7 +138,7 @@ export async function moveEventToSlot(
   event: CalendarEvent,
   targetDayKey: string,
   minuteOfDay: number | null,
-  scope: MoveCopyScope = 'series',
+  scope: MoveScope = 'series',
   sourceCalendar?: (NoticeCalendar & ExceptionCalendar & { read_only?: boolean }) | null,
   options: MoveOptions = {},
 ): Promise<boolean> {

@@ -12,7 +12,7 @@
 import { zonesIntoCalendar, calendarZoneFacts } from './eventZoneForm';
 import type { ZoneSaveRefusal } from './generated/ZoneSaveRefusal';
 import { occurrenceZonesToSave } from './seriesZoneForm';
-import { intoCalendarRefusalText, type IntoCalendarWay } from './zoneEdgeText';
+import { intoCalendarRefusalText } from './zoneEdgeText';
 
 type Translate = (key: string, vars?: Record<string, unknown>) => string;
 
@@ -45,12 +45,11 @@ export class IntoCalendarRefusedError extends Error {
 }
 
 /**
- * What a surface says for a failed copy, move or duplicate that the calendar
- * refused for its zones (`IntoCalendarRefusedError`), worded for `way`;
- * `null` for any other failure.
+ * What is said of a row of the import list that the calendar refused for its
+ * zones (`IntoCalendarRefusedError`); `null` for any other failure.
  */
-export function intoCalendarFailureText(err: unknown, way: IntoCalendarWay, t: Translate): string | null {
-  return err instanceof IntoCalendarRefusedError ? intoCalendarRefusalText(err.refusal, way, t) : null;
+export function intoCalendarFailureText(err: unknown, t: Translate): string | null {
+  return err instanceof IntoCalendarRefusedError ? intoCalendarRefusalText(err.refusal, t) : null;
 }
 
 /**

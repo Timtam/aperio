@@ -1,38 +1,20 @@
-import type { Message } from './generated/Message';
 import { isAfterStart, isFromEnd } from './reminderKinds';
 import type { NoticeCalendar } from './notifyAttendees';
-import { say } from './say';
 import type { ReminderKind } from './types';
-import type { AnewLoss, PreparedAnew, SavedMove, WriteAnewMode } from './writtenAnew';
+import type { AnewLoss, SavedMove } from './writtenAnew';
 import { zoneCityName } from './zoneFormText';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
-/** How the appointment reaches the calendar: saved by an editor, moved or
- *  copied there (dialog, menu, drag), or imported from a file's list. Each
- *  asks in its own words (review round 5; Toni: "gleich mit ins Paket"). */
-export type LossAction = 'save' | 'move' | 'copy' | 'duplicate' | 'import';
+/** How the appointment reaches the calendar: saved by an editor, or imported from a
+ *  file's list. Each asks in its own words (review round 5). */
+type LossAction = 'save' | 'import';
 
 const FRAME: Record<LossAction, { title: string; ask: string; yes: string }> = {
   save: {
     title: 'dialogs.event.saveAnyway.title',
     ask: 'dialogs.event.saveAnyway.ask',
     yes: 'dialogs.event.saveAnyway.yes',
-  },
-  move: {
-    title: 'dialogs.event.saveAnyway.titleMove',
-    ask: 'dialogs.event.saveAnyway.askMove',
-    yes: 'dialogs.event.saveAnyway.yesMove',
-  },
-  copy: {
-    title: 'dialogs.event.saveAnyway.titleCopy',
-    ask: 'dialogs.event.saveAnyway.askCopy',
-    yes: 'dialogs.event.saveAnyway.yesCopy',
-  },
-  duplicate: {
-    title: 'dialogs.event.saveAnyway.titleDuplicate',
-    ask: 'dialogs.event.saveAnyway.askDuplicate',
-    yes: 'dialogs.event.saveAnyway.yesDuplicate',
   },
   import: {
     title: 'dialogs.event.saveAnyway.titleImport',
@@ -167,9 +149,8 @@ export function defaultsQuestion(
  * there. Both in one question, so a save never chains two dialogs. `placement`
  * says whether the editor offers "Nur in Aperio", which keeps such a
  * reminder; not one of a changed occurrence a move brings (`ofChanged`),
- * which has no row there. `action` words the question for a move, a copy or an import
- * list, which write the appointment's reminders as they are (review round
- * 5). `zone` is true where the zone is a reason and can be chosen now, so
+ * which has no row there. `action` words the question for an import list, which writes
+ * the appointment's reminders as they are (review round 5). `zone` is true where the zone is a reason and can be chosen now, so
  * "Nein" lands on its button; where that picker waits (`zoneWaits`), the
  * question says what helps instead and "Nein" leaves the focus where it was
  * (R3).
@@ -251,16 +232,14 @@ type ReminderCalendar =
   | undefined;
 
 /**
- * The question about reminders that appointments written to `calendar` as
- * they are would lose there, summed over all of them, or `null` (review
- * round 5): a move, a copy, an import list. No "Nur in Aperio" sentence:
- * these ways have no row to set it on.
+ * The question about reminders that the appointments of an import list would
+ * lose in `calendar`, summed over all of them, or `null` (review round 5). No
+ * "Nur in Aperio" sentence: there is no row to set it on.
  */
 export function remindersQuestion(
   input: {
     calendar: ReminderCalendar;
     appointments: readonly { reminders?: readonly { kind: ReminderKind }[] | null }[];
-    action: Exclude<LossAction, 'save'>;
   },
   t: Translate,
 ): (SaveQuestion & { zone: boolean }) | null {
@@ -271,7 +250,7 @@ export function remindersQuestion(
       utcClock: null,
       lost,
       placement: false,
-      action: input.action,
+      action: 'import',
     },
     t,
   );
@@ -280,22 +259,20 @@ export function remindersQuestion(
 /**
  * Why writing an appointment anew loses something (`anewLoss`), one sentence
  * each: it was cancelled, occurrences of it were changed on their own, its
- * guests are told it is cancelled. For a copy and a duplicate the sentences
- * speak of the copy, which may lie in the same calendar; for a move, and an
- * editor's save into another calendar, of that calendar; for a series an
- * editor's save cuts, of its new part.
+ * guests are told it is cancelled. The sentences speak of the calendar it is
+ * saved into, and of its new part for a series the save cuts (`isSplit`).
  */
 function anewReasons(
   loss: AnewLoss,
   into: {
     calendar: string;
     source: NoticeCalendar | null | undefined;
-    mode: WriteAnewMode | 'split';
+    isSplit: boolean;
   },
   t: Translate,
 ): string[] {
-  const { calendar, source, mode } = into;
-  const way = mode === 'move' ? 'Move' : mode === 'split' ? 'Split' : 'Copy';
+  const { calendar, source, isSplit } = into;
+  const way = isSplit ? 'Split' : 'Move';
   const sentences: string[] = [];
   if (loss.cancelled) {
     const what = loss.series ? 'cancelledSeries' : 'cancelled';
@@ -328,7 +305,7 @@ export function savedMoveQuestion(
   into: { calendar: string; source: NoticeCalendar | null | undefined },
   t: Translate,
 ): SaveQuestion | null {
-  const reasons = anewReasons(loss, { ...into, mode: split ? 'split' : 'move' }, t);
+  const reasons = anewReasons(loss, { ...into, isSplit: split }, t);
   if (reasons.length === 0) return null;
   const ask = t(FRAME.save.ask);
   return {
@@ -337,67 +314,6 @@ export function savedMoveQuestion(
     confirm: t(FRAME.save.yes),
     reasons,
     ask,
-  };
-}
-
-/**
- * The one question before an appointment is moved, copied or duplicated
- * (dialog, menu, sidebar drag, Ctrl+D), or `null`: what the new one loses of
- * the old (`anewLoss`), reminders the target does not keep (review round 5),
- * and for a move of someone else's meeting the invitation question
- * (`invitationMoveQuestion`, Toni: "Einladung verschieben"). All in one dialog:
- * the reasons first, then the invitation's own text, which ends with its
- * question, under its title and button. `destructive` where the yes takes
- * something away for good: the original goes with changed occurrences, or
- * somebody is told the meeting is off.
- */
-export function eventMoveQuestion(
-  input: {
-    /** The target calendar, by its row. */
-    target: ReminderCalendar;
-    /** The calendar it comes from, by its row. */
-    source: NoticeCalendar | null | undefined;
-    /** What is written: the appointment, and the changed occurrences its
-     *  series brings, each with its reminders. A duplicate stays in its
-     *  calendar, which keeps them as it did. */
-    prepared: Pick<
-      PreparedAnew<{ reminders?: readonly { kind: ReminderKind }[] | null }>,
-      'row' | 'changed' | 'loss'
-    >;
-    mode: WriteAnewMode;
-    /** The invitation question for a move of someone else's meeting. */
-    invitation: Message | null;
-  },
-  t: Translate,
-): { title: string; message: string; confirm: string; destructive: boolean } | null {
-  const { target, source, mode, invitation } = input;
-  const { row, changed, loss } = input.prepared;
-  const reminders =
-    mode === 'duplicate'
-      ? null
-      : remindersQuestion(
-          { calendar: target, appointments: [row, ...changed], action: mode },
-          t,
-        );
-  const reasons = [
-    ...anewReasons(loss, { calendar: target?.name ?? '', source, mode }, t),
-    ...(reminders?.reasons ?? []),
-  ];
-  if (invitation !== null) {
-    return {
-      title: t('dialogs.moveCopy.invitationMoveTitle'),
-      message: [...reasons, say(invitation, t)].join(' '),
-      confirm: t('dialogs.moveCopy.invitationMoveYes'),
-      destructive: true,
-    };
-  }
-  if (reasons.length === 0) return null;
-  const frame = FRAME[mode];
-  return {
-    title: t(frame.title),
-    message: [...reasons, t(frame.ask)].join(' '),
-    confirm: t(frame.yes),
-    destructive: loss.guests || (mode === 'move' && loss.changed + loss.outside > 0),
   };
 }
 

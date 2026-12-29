@@ -7,7 +7,6 @@ import {
   exceptionsLossOf,
   invitationLocked,
   isSeriesOccurrence,
-  type MoveCopyScope,
   originalKeptSentence,
   SeriesNotLoadedError,
   type ShiftRefusal,
@@ -23,6 +22,7 @@ import {
   CalendarReadOnlyError,
   InvitationLockedError,
   moveEventToSlot,
+  type MoveScope,
   OriginalKeptError,
   SeriesShiftRefusedError,
 } from '../../state/moveActions';
@@ -73,7 +73,7 @@ export function useEventDrop(calendarById: ReadonlyMap<string, Calendar>): {
   const perform = useCallback(
     async (
       drop: EventDrop,
-      scope: MoveCopyScope,
+      scope: MoveScope,
       /** The yes to the question a refused move asked (decision 250). */
       acceptsLoss = false,
     ) => {

@@ -1,11 +1,22 @@
-// What you do with an event outside its editor (`host_core::event_actions`). Deleting one is
+// What you do with an event outside its editor (`host_core::event_actions`, and
+// `host_core::event_anew` for moving, copying and duplicating it). Deleting one is
 // in `eventRemoval.ts`.
 
 import { acting, type Became } from './acting';
+import type { AnewWay } from './generated/AnewWay';
+import type { EventBrought } from './generated/EventBrought';
 import type { EventToAdd } from './generated/EventToAdd';
 import { noteUsed } from './homes';
 import { hostCall } from './hostCall';
-import { isProviderOverride, localTimeZone, seriesIdOf } from './recurrence';
+import {
+  isProviderOverride,
+  isSeriesOccurrence,
+  localTimeZone,
+  occurrenceIsoOf,
+  seriesIdOf,
+} from './recurrence';
+import { noteSavedEvent } from './savedEventIds';
+import type { Asker, Step } from './steps';
 import type { CalendarEvent } from './types';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
@@ -33,4 +44,58 @@ export function colourEvent(
   const id = isProviderOverride(event) ? event.id : seriesIdOf(event);
   const colouring = { event: { ...event, id }, label };
   return acting(t, language).done(hostCall('colour_event', { colouring }));
+}
+
+export type { AnewWay, EventBrought };
+
+/** Where an event goes, and what of it. */
+export interface Bringing {
+  way: AnewWay;
+  /** The calendar it goes to; a duplicate stays in its own. */
+  into?: string;
+  /** The occurrence alone, where it is one, as an event of its own; otherwise the whole
+   *  series. */
+  onlyThis?: boolean;
+}
+
+type BringCall = () => Promise<Step<EventBrought>>;
+
+/** How a frontend shows that it waits, around a call. */
+export interface BringWaits {
+  /** While a series is read before it may ask. */
+  read(call: BringCall): ReturnType<BringCall>;
+  /** While it is written, `inSteps` where that can take up to a minute. */
+  write(inSteps: boolean, call: BringCall): ReturnType<BringCall>;
+}
+
+/** Move, copy or duplicate an event; `null` where you did not agree to what that loses. */
+export async function bringEvent(
+  event: CalendarEvent,
+  { way, into, onlyThis }: Bringing,
+  t: Translate,
+  language: string,
+  asker: Asker,
+  waits: BringWaits,
+): Promise<Became<EventBrought> | null> {
+  const id = seriesIdOf(event);
+  const { calendar_id, title } = event;
+  const leaves = onlyThis && isSeriesOccurrence(event);
+  const bringing = {
+    event_id: id,
+    calendar_id,
+    title,
+    occurrence: leaves ? occurrenceIsoOf(event) : null,
+    only_this: leaves,
+    way,
+    into,
+    language,
+  };
+  const readsSeries = !leaves && (event.recurrence != null || isSeriesOccurrence(event));
+  const told = await acting(t, language).asked((said, inSteps) => {
+    const call = () => hostCall('bring_event', { event: bringing, said });
+    if (said.go) return waits.write(inSteps, call);
+    return readsSeries ? waits.read(call) : call();
+  }, asker);
+  if (way === 'move' && !leaves) noteSavedEvent({ id, calendar_id }, told?.answer?.event);
+  return told;
 }

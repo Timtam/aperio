@@ -82,14 +82,3 @@ export const changeNoticeWords = (
  *  read-only apart from the answer and the reminders. */
 export const invitationLocked = (calendar: Of<NoticeCalendar>, event: Of<NoticeEvent>): boolean =>
   event != null && coreRule('invitation_locked', calendarFacts(calendar), eventFacts(event));
-
-/** The question before somebody else's meeting leaves `calendar`; `null` where nothing
- *  needs asking, as before a copy. */
-export const invitationMoveQuestion = (
-  calendar: Of<NoticeCalendar>,
-  event: NoticeEvent,
-  mode: 'move' | 'copy' = 'move',
-): Message | null =>
-  mode === 'move'
-    ? coreRule('invitation_move_question', calendarFacts(calendar), eventFacts(event))
-    : null;

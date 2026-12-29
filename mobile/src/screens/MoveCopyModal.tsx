@@ -2,21 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   canAssignSection,
   canEditSections,
-  eventMoveQuestion,
-  eventWriteErrorMessage,
-  eventWriteLeftover,
-  intoCalendarFailureText,
-  intoCalendarRefusalText,
-  invitationMoveQuestion,
-  type MoveCopyMode,
-  type MoveCopyScope,
-  originalKeptSentence,
-  type PreparedAnew,
   readErrorMessage,
   sectionAtFirst,
   sectionsUnread,
-  SeriesNotLoadedError,
-  withWaiting,
 } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
@@ -31,7 +19,7 @@ import {
 import type { Task } from '@aperio/shared';
 import { isSeriesOccurrence } from '@aperio/shared';
 
-import { Calendar, listCalendars, type CalendarEvent } from '../api/calendar';
+import { Calendar, listCalendars } from '../api/calendar';
 import {
   getTaskById,
   taskFamily,
@@ -41,13 +29,8 @@ import { FormScrollView } from '../components/FormScrollView';
 import { SelectFieldButton } from '../components/SelectFieldButton';
 import { SegmentedSelect } from '../components/SegmentedSelect';
 import { useCancelHeader } from '../components/useCancelHeader';
-import {
-  moveOrCopyEvent,
-  prepareWrite,
-} from '../state/moveActions';
+import { useBringEvent } from '../state/useBringEvent';
 import { useShown } from '../state/visibility';
-import { stepWriteWait, waitForRead } from '../state/stepWriteWait';
-import { askNative } from '../components/askNative';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import type { RootStackScreenProps } from '../navigation/types';
@@ -80,8 +63,8 @@ export default function MoveCopyModal({
   /** How many go along, for the line that says so. */
   const [subtasks, setSubtasks] = useState(0);
   const [calendars, setCalendars] = useState<Calendar[]>([]);
-  const [chosenMode, setMode] = useState<MoveCopyMode>('move');
-  const [scope, setScope] = useState<MoveCopyScope>('occurrence');
+  const [chosenMode, setMode] = useState<'move' | 'copy'>('move');
+  const [scope, setScope] = useState<'occurrence' | 'series'>('occurrence');
   // What a move or a copy left that doing it again would write twice: a new
   // series that may stand (210), a task without one of its follow-up steps
   // (273), an original that is still there (277). Said in
@@ -134,7 +117,7 @@ export default function MoveCopyModal({
       label: id === initialContainerId ? `${name} ${t('dialogs.moveCopy.currentSuffix')}` : name,
     }));
   }, [homes, sourceReadOnly, initialContainerId, t]);
-  const mode: MoveCopyMode = sourceReadOnly ? 'copy' : chosenMode;
+  const mode = sourceReadOnly ? 'copy' : chosenMode;
   const targetContainerId =
     sourceReadOnly && !containerOptions.some((o) => o.value === pickedContainerId)
       ? (containerOptions[0]?.value ?? '')
@@ -252,12 +235,11 @@ export default function MoveCopyModal({
   );
 
   const { begin, copy, move } = useTaskActions();
-  // A question open: a second press asks nothing more.
-  const asking = useRef(false);
-  const submit = useCallback(async (asked: PreparedAnew<CalendarEvent> | null = null) => {
+  const bringEvent = useBringEvent();
+  const submit = useCallback(async () => {
     // One write at a time: a second press while a copy is on its way would
     // write it twice.
-    if (submitting || asking.current) return;
+    if (submitting) return;
     setError(null);
     if (!targetContainerId) {
       const message = t(noTarget ? noTargetWords : 'dialogs.moveCopy.targetRequired');
@@ -272,147 +254,30 @@ export default function MoveCopyModal({
       navigation.goBack(); // same container and section — a confirmable no-op
       return;
     }
-    // Moving someone else's meeting declines it for the organizer, a new
-    // appointment does not carry everything the old one has, and reminders the
-    // target calendar does not keep would not arrive there: one question in a
-    // native alert, before anything is written (Toni, 2026-11-30 and
-    // 2026-12-22; review round 5). The move it asks about is this press's.
-    // Mirrors the desktop.
-    const into = calendars.find((c) => c.id === targetContainerId);
-    const from = calendars.find((c) => c.id === initialContainerId);
-    let prepared = asked;
-    if (prepared === null && params.kind === 'event') {
-      const { event } = params;
-      // The row the write sends, with what it loses: the whole series' from a
-      // changed occurrence, not its own (review round 6). Held like a write:
-      // the screen is not left under a press still on its way (review round 7;
-      // decision 210). Mirrors the desktop.
-      asking.current = true;
-      setSubmitting(true);
-      try {
-        prepared = await waitForRead(
-          { title: t('dialogs.stepWrite.title'), body: t('dialogs.stepWrite.reading') },
-          () => prepareWrite(event, { mode, scope, source: from, target: into }),
-        );
-      } catch (err) {
-        // Nothing was written: the screen stays.
-        const message =
-          err instanceof SeriesNotLoadedError
-            ? t('dialogs.event.seriesLoadFailed', { title: itemTitle })
-            : eventWriteErrorMessage(err, t);
-        setError(message);
-        AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
-        return;
-      } finally {
-        asking.current = false;
-        setSubmitting(false);
+    const bring = async () => {
+      if (params.kind === 'event') {
+        const onlyThis = scope === 'occurrence';
+        return bringEvent(params.event, { way: mode, into: targetContainerId, onlyThis });
       }
-      // A zone the target cannot store, or a series where it takes none, is
-      // said before anything is asked: an error line with an announcement, no
-      // native question, as it asks for no decision; the screen stays for
-      // another calendar (K2). Mirrors the desktop, whose calendars all take a
-      // series.
-      const refused = prepared.seriesRefused
-        ? t('dialogs.event.writeError.seriesNotStorable')
-        : intoCalendarRefusalText(prepared.refusal, 'copy', t);
-      if (refused) {
-        setError(refused);
-        AccessibilityInfo.announceForAccessibility(refused);
-        return;
-      }
-      const ask = eventMoveQuestion(
-        {
-          target: into,
-          source: from,
-          prepared,
-          mode,
-          invitation: invitationMoveQuestion(from, event, mode),
-        },
-        t,
-      );
-      if (ask) {
-        asking.current = true;
-        const yes = await askNative(ask, t('dialogs.confirm.cancel'), ask.destructive);
-        asking.current = false;
-        // What was asked about is what is written.
-        if (yes) await submit(prepared);
-        return;
-      }
-    }
-    if (task !== null) {
-      const asker = begin();
-      if (asker === null) return;
-      setSubmitting(true);
-      const family = {
-        task,
-        target: {
-          list_id: targetContainerId,
-          section_id: sectionsEnabled ? targetSectionId || null : null,
-        },
-      };
-      const told = await (mode === 'move' ? move(family, asker) : copy(family, asker));
-      setSubmitting(false);
-      // Not without its times: the screen stays, for another list.
-      if (told === null) return;
-      invalidateData();
-      if (told.stands === 'partly') {
-        showNotice(told.said);
-        return;
-      }
-      AccessibilityInfo.announceForAccessibility(told.said);
-      if (told.stands === 'nothing') setError(told.said);
-      else navigation.goBack();
+      const asker = task && begin();
+      if (!asker) return null;
+      const section_id = sectionsEnabled ? targetSectionId || null : null;
+      const family = { task, target: { list_id: targetContainerId, section_id } };
+      return mode === 'move' ? move(family, asker) : copy(family, asker);
+    };
+    setSubmitting(true);
+    const told = await bring();
+    setSubmitting(false);
+    // Not as it was asked: the screen stays, for another place.
+    if (told === null) return;
+    invalidateData();
+    if (told.stands === 'partly') {
+      showNotice(told.said);
       return;
     }
-    if (params.kind !== 'event' || prepared === null) return;
-    setSubmitting(true);
-    try {
-      const nameOf = (id: string) => calendars.find((c) => c.id === id)?.name;
-      const moved = await moveOrCopyEvent(params.event, targetContainerId, mode, scope, {
-        wait: stepWriteWait,
-        target: into,
-        source: from,
-        prepared,
-      });
-      // An original that is still there (277): said, and only closed — moving it
-      // again would make a second copy.
-      const more = originalKeptSentence(moved, nameOf, t);
-      invalidateData();
-      if (more != null) {
-        showNotice(await withWaiting(more, [moved], t));
-        return;
-      }
-      const said = t(mode === 'move' ? 'dialogs.moveCopy.moved' : 'dialogs.moveCopy.copied', {
-        title: itemTitle,
-      });
-      AccessibilityInfo.announceForAccessibility(await withWaiting(said, [moved], t));
-      navigation.goBack();
-    } catch (err) {
-      // A failed move or copy may still have written at the target: it shows
-      // on the next read.
-      invalidateData();
-      // Refused before anything was written (K2): the screen stays.
-      const refused = intoCalendarFailureText(err, 'copy', t);
-      if (refused) {
-        setError(refused);
-        AccessibilityInfo.announceForAccessibility(refused);
-        return;
-      }
-      const message =
-        err instanceof SeriesNotLoadedError
-          ? t('dialogs.event.seriesLoadFailed', { title: itemTitle })
-          : // In words, a provider's refusal included, as on the desktop.
-            eventWriteErrorMessage(err, t);
-      // A new series stands (210): said in place of the form and only closed.
-      if (eventWriteLeftover(err)) {
-        showNotice(message);
-        return;
-      }
-      setError(message);
-      AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
-    } finally {
-      setSubmitting(false);
-    }
+    AccessibilityInfo.announceForAccessibility(told.said);
+    if (told.stands === 'nothing') setError(told.said);
+    else navigation.goBack();
   }, [
     targetContainerId,
     noTarget,
@@ -422,7 +287,6 @@ export default function MoveCopyModal({
     initialContainerId,
     params,
     task,
-    itemTitle,
     invalidateData,
     navigation,
     t,
@@ -433,7 +297,7 @@ export default function MoveCopyModal({
     begin,
     move,
     copy,
-    calendars,
+    bringEvent,
     showNotice,
   ]);
 
@@ -470,7 +334,7 @@ export default function MoveCopyModal({
           {t(params.kind === 'event' ? 'dialogs.moveCopy.copyOnly' : 'dialogs.moveCopy.copyOnlyList')}
         </Text>
       ) : (
-        <SegmentedSelect<MoveCopyMode>
+        <SegmentedSelect<'move' | 'copy'>
           label={t('dialogs.moveCopy.modeLabel')}
           value={mode}
           options={modeOptions}
@@ -479,7 +343,7 @@ export default function MoveCopyModal({
       )}
 
       {isRecurringOccurrence && (
-        <SegmentedSelect<MoveCopyScope>
+        <SegmentedSelect<'occurrence' | 'series'>
           label={t('dialogs.moveCopy.scopeLabel')}
           value={scope}
           options={scopeOptions}

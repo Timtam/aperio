@@ -10,36 +10,22 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import {
+  bringEvent,
   canAssignSection,
   canEditSections,
-  eventMoveQuestion,
-  eventWriteErrorMessage,
-  eventWriteLeftover,
-  intoCalendarFailureText,
-  intoCalendarRefusalText,
-  invitationMoveQuestion,
+  type EventBrought,
   isSeriesOccurrence,
-  type MoveCopyScope,
-  originalKeptSentence,
-  type PreparedAnew,
   sectionAtFirst,
   sectionsUnread,
-  SeriesNotLoadedError,
-  withWaiting,
-  writeErrorMessage,
+  type Step,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { taskFamily } from '../api/client';
-import type { CalendarEvent } from '../api/types';
-import {
-  moveOrCopyEvent,
-  prepareWrite,
-} from '../state/moveActions';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useContainerActions } from '../state/useContainerActions';
 import { FocusableNote } from '../a11y/FocusableNote';
-import { ConfirmDialog } from './ConfirmDialog';
+import { focusReturned } from '../a11y/focusReturned';
 import type { MoveCopyTarget } from '../state/DialogState';
 import { useDialogState } from '../state/dialogStateContext';
 import { useListedSections } from '../state/useSections';
@@ -84,7 +70,8 @@ export function MoveCopyDialog({
   onClose,
   target,
 }: MoveCopyDialogProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const { language } = i18n;
   const announce = useAnnouncer();
   const { invalidateData } = useDialogState();
   // The "please wait" dialog while a series is created in steps (decisions
@@ -121,7 +108,7 @@ export function MoveCopyDialog({
   // the "this occurrence vs the whole series" choice meaningful (§7.5).
   const isRecurringOccurrence =
     target.kind === 'event' && isSeriesOccurrence(target.event);
-  const [scope, setScope] = useState<MoveCopyScope>('occurrence');
+  const [scope, setScope] = useState<'occurrence' | 'series'>('occurrence');
   const [pickedContainerId, setTargetContainerId] = useState(initialContainerId);
   /** The section inside the target list; `''` is "no section". */
   const [targetSectionId, setTargetSectionId] = useState('');
@@ -239,25 +226,19 @@ export function MoveCopyDialog({
   const itemTitle =
     target.kind === 'event' ? target.event.title : target.task.title;
 
-  // Moving someone else's meeting declines it for the organizer, a new
-  // appointment does not carry everything the old one has, and reminders the
-  // target calendar does not keep would not arrive there: one question on
-  // submit, before anything is written (Toni, 2026-11-30 and 2026-12-22; review
-  // round 5: "gleich mit ins Paket").
-  const [moveAsk, setMoveAsk] = useState<{
-    title: string;
-    message: string;
-    confirm: string;
-    /** The move as asked: this press's own, never a later render's. */
-    run: () => Promise<void>;
-  } | null>(null);
-  // What is written being read for the question: a second press waits for it.
-  const preparing = useRef(false);
+  const waits = useMemo(
+    () => ({
+      read: readWait,
+      write: async (inSteps: boolean, call: () => Promise<Step<EventBrought>>) => {
+        // The question before it goes first.
+        if (inSteps) await focusReturned();
+        return wait(inSteps, call);
+      },
+    }),
+    [readWait, wait],
+  );
   const onSubmit = useCallback(
-    async (
-      e: FormEvent,
-      asked: PreparedAnew<CalendarEvent> | null = null,
-    ) => {
+    async (e: FormEvent) => {
       e.preventDefault();
       // One write at a time: a second Enter while a copy is on its way would
       // write it twice.
@@ -281,131 +262,34 @@ export function MoveCopyDialog({
         return;
       }
 
-      const into = calendars.find((c) => c.id === targetContainerId);
-      const from = calendars.find((c) => c.id === initialContainerId);
-      let prepared = asked;
-      if (prepared === null && target.kind === 'event') {
-        // The row the write sends, with what it loses: the whole series' from a
-        // changed occurrence, not its own (review round 6). Read once at a
-        // time, and held like a write: the dialog is not closed under a press
-        // that is still on its way (review round 7; decision 210).
-        if (preparing.current) return;
-        preparing.current = true;
-        setSubmitting(true);
-        const { event } = target;
-        try {
-          prepared = await readWait(() =>
-            prepareWrite(event, { mode, scope, source: from, target: into }),
-          );
-        } catch (err) {
-          // Nothing was written: the dialog stays open.
-          setError(
-            err instanceof SeriesNotLoadedError
-              ? t('dialogs.event.seriesLoadFailed', { title: itemTitle })
-              : eventWriteErrorMessage(err, t),
-          );
-          return;
-        } finally {
-          preparing.current = false;
-          setSubmitting(false);
+      const asker = begin();
+      if (asker === null) return;
+      setSubmitting(true);
+      const bring = () => {
+        if (target.kind === 'event') {
+          const bringing = {
+            way: mode,
+            into: targetContainerId,
+            onlyThis: scope === 'occurrence',
+          };
+          return bringEvent(target.event, bringing, t, language, asker, waits);
         }
-        // A zone the target cannot store is said before anything is asked,
-        // and the dialog stays open for another calendar (K2).
-        const refused = intoCalendarRefusalText(prepared.refusal, 'copy', t);
-        if (refused) {
-          setError(refused);
-          return;
-        }
-        const ask = eventMoveQuestion(
-          {
-            target: into,
-            source: from,
-            prepared,
-            mode,
-            invitation: invitationMoveQuestion(from, event, mode),
-          },
-          t,
-        );
-        if (ask) {
-          const counted = prepared;
-          setMoveAsk({ ...ask, run: () => onSubmit(e, counted) });
-          return;
-        }
-      }
-
-      if (target.kind === 'task') {
-        const asker = begin();
-        if (asker === null) return;
-        setSubmitting(true);
-        const family = {
-          task: target.task,
-          target: {
-            list_id: targetContainerId,
-            section_id: sectionsEnabled ? targetSectionId || null : null,
-          },
-        };
-        const told = await (mode === 'move' ? move(family, asker) : copy(family, asker));
-        setSubmitting(false);
-        // Not without its times: the dialog stays, for another list.
-        if (told === null) return;
-        if (told.stands === 'whole') {
-          announce(told.said);
-          onClose();
-          return;
-        }
-        invalidateData();
-        if (told.stands === 'partly') showNotice(told.said);
-        else setError(told.said);
+        const section_id = sectionsEnabled ? targetSectionId || null : null;
+        const family = { task: target.task, target: { list_id: targetContainerId, section_id } };
+        return mode === 'move' ? move(family, asker) : copy(family, asker);
+      };
+      const told = await bring();
+      setSubmitting(false);
+      // Not as it was asked: the dialog stays, for another place.
+      if (told === null) return;
+      if (told.stands === 'whole') {
+        announce(told.said);
+        onClose();
         return;
       }
-      if (prepared === null) return;
-
-      setSubmitting(true);
-      try {
-        const nameOf = (id: string) => calendars.find((c) => c.id === id)?.name;
-        const moved = await moveOrCopyEvent(target.event, targetContainerId, mode, scope, {
-          wait,
-          target: into,
-          source: from,
-          prepared,
-        });
-        // An original that stayed must be read.
-        const more = originalKeptSentence(moved, nameOf, t);
-        if (more) {
-          invalidateData();
-          showNotice(await withWaiting(more, [moved], t));
-          return;
-        }
-        const said = t(
-          mode === 'move'
-            ? 'dialogs.moveCopy.moved'
-            : 'dialogs.moveCopy.copied',
-          { title: itemTitle },
-        );
-        announce(await withWaiting(said, [moved], t));
-        onClose();
-      } catch (err) {
-        // A failed move or copy may still have written at the target: it
-        // shows on the next read.
-        invalidateData();
-        // In words, a provider's refusal included.
-        const failed = eventWriteErrorMessage(err, t);
-        const refused = intoCalendarFailureText(err, 'copy', t);
-        if (err instanceof SeriesNotLoadedError) {
-          setError(t('dialogs.event.seriesLoadFailed', { title: itemTitle }));
-        } else if (refused) {
-          // Refused before anything was written (K2): the dialog stays open.
-          setError(refused);
-        } else if (eventWriteLeftover(err)) {
-          // A new series stands (210): said on screen, focused, and only
-          // closed. Doing it again would create another.
-          showNotice(failed);
-        } else {
-          setError(failed);
-        }
-      } finally {
-        setSubmitting(false);
-      }
+      invalidateData();
+      if (told.stands === 'partly') showNotice(told.said);
+      else setError(told.said);
     },
     [
       target,
@@ -417,8 +301,8 @@ export function MoveCopyDialog({
       initialContainerId,
       announce,
       onClose,
-      itemTitle,
       t,
+      language,
       sectionsEnabled,
       targetSectionId,
       ownSectionId,
@@ -426,9 +310,7 @@ export function MoveCopyDialog({
       begin,
       move,
       copy,
-      wait,
-      readWait,
-      calendars,
+      waits,
       invalidateData,
       showNotice,
     ],
@@ -691,23 +573,6 @@ export function MoveCopyDialog({
       </form>
     </Modal>
     {waitDialog}
-    {moveAsk && (
-      <ConfirmDialog
-        isOpen
-        onClose={() => setMoveAsk(null)}
-        onConfirm={() => {
-          // The move as it was asked about: this press's mode, scope and
-          // target. Once the question has handed the focus back: a move may
-          // open "please wait".
-          const { run } = moveAsk;
-          setMoveAsk(null);
-          requestAnimationFrame(() => requestAnimationFrame(() => void run()));
-        }}
-        title={moveAsk.title}
-        message={moveAsk.message}
-        confirmLabel={moveAsk.confirm}
-      />
-    )}
     {questionDialog}
     </>
   );
