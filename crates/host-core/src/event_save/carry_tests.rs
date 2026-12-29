@@ -465,8 +465,12 @@ async fn the_cut_of_a_copy_nobody_can_reach_waits() {
     let done = "Eine Kopie aktualisiert.";
     assert!(said.starts_with(done) && said.len() > done.len(), "{said}");
     assert_eq!(carried.next, None);
-    let waits = [OperationKind::CreateEvent, OperationKind::EditEvent];
-    assert_eq!(waits.map(|kind| office.listed(kind).len()), [1, 1]);
+    // The new part says both.
+    let waits = office.listed(OperationKind::CreateEvent);
+    assert_eq!(
+        waits.iter().map(|it| it.of_split).collect::<Vec<_>>(),
+        [true]
+    );
 }
 
 /// The old parts stay one appointment, and the new ones are another.
