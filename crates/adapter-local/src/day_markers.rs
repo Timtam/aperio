@@ -367,6 +367,22 @@ mod tests {
         assert_eq!(names, ["Sport", "Gelesen", "Meditiert"]);
     }
 
+    /// Two devices can put two markers at one place.
+    #[test]
+    fn markers_at_one_place_are_listed_by_name() {
+        let a = adapter();
+        for name in ["Sport", "gelesen"] {
+            a.create_day_marker(name, None, None).unwrap();
+        }
+        let conn = a.db().lock().unwrap();
+        conn.execute("UPDATE day_markers SET position = 0", [])
+            .unwrap();
+        drop(conn);
+        let listed = a.list_day_markers().unwrap();
+        let names: Vec<_> = listed.iter().map(|m| m.name.as_str()).collect();
+        assert_eq!(names, ["gelesen", "Sport"]);
+    }
+
     #[test]
     fn an_untouched_day_reads_as_an_empty_log() {
         // Callers must never have to branch on "was there a row".

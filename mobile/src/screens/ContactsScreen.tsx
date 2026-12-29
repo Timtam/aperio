@@ -499,7 +499,7 @@ export default function ContactsScreen({
             );
           }}
           renderSectionFooter={({ section }) =>
-            !section.collapsed && section.data.length === 0 ? (
+            !section.collapsed && section.book.contacts.length === 0 ? (
               <Text style={styles.muted}>{t('mobile.noContacts')}</Text>
             ) : null
           }
