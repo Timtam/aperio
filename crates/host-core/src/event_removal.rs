@@ -206,7 +206,8 @@ impl EventMeetings<'_> {
 
     async fn read_doomed(&self, removal: &EventRemoval) -> Result<Doomed, Halt> {
         let (id, calendar_id) = (&removal.event_id, &removal.calendar_id);
-        let calendars = self.reads.calendars(self.writes.plugins).await?;
+        let (plugins, language) = (self.writes.plugins, &removal.language);
+        let calendars = self.reads.calendars(plugins, language).await?;
         let calendar = calendars.into_iter().map(|row| row.inner);
         let calendar = { calendar }.find(|calendar| calendar.id == *calendar_id);
         if calendar.as_ref().is_some_and(|calendar| calendar.read_only) {

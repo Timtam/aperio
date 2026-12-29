@@ -597,6 +597,73 @@ async fn a_contact_search_asks_every_account_and_outlives_one_that_fails() {
     }
 }
 
+/// What a view lists: the books that are not hidden, those somebody keeps before a
+/// directory, each one's people by name.
+#[tokio::test]
+async fn contacts_are_listed_by_book_and_name() {
+    use crate::contact_books::BookView;
+
+    let person = |id: &str, name: &str, book: &str| Contact {
+        display_name: name.into(),
+        list_id: book.into(),
+        ..contact(id)
+    };
+    let f = Fixture::new(
+        "caldav",
+        Provider {
+            contacts: vec![
+                person("a", "Person of nobody's", "gone"),
+                person("b", "Person hidden", "hidden"),
+                person("c", "Person in the directory", "directory"),
+            ],
+            ..Provider::default()
+        },
+    );
+    let directory = ContactList {
+        read_only: true,
+        ..contact_list("directory")
+    };
+    let books = [directory, contact_list("hidden"), contact_list(LIST)];
+    f.cache.replace_contact_lists(ACC, &books).unwrap();
+    let stored = ["zoe", "Ärger", "Bob"].map(|name| person(name, name, LIST));
+    f.cache.replace_list_contacts(ACC, LIST, &stored).unwrap();
+    let home = f.local.create_contact_list("Home", None, None).unwrap();
+
+    let view = BookView {
+        plugins: &f.plugins,
+        hidden: &["hidden".into()],
+        language: "de",
+    };
+    let names = |books: &[crate::contact_books::ShownBook]| {
+        let of = |book: &crate::contact_books::ShownBook| {
+            let people = ids(&book.contacts, |contact| &contact.display_name);
+            (book.id.clone(), people.join(", "))
+        };
+        books.iter().map(of).collect::<Vec<_>>()
+    };
+    let line = |id: &str, people: &str| (id.to_owned(), people.to_owned());
+
+    let all = view.all(&f.reads()).await.unwrap();
+    let expected = [
+        line(&home.id, ""),
+        line(LIST, "Ärger, Bob, zoe"),
+        line("directory", ""),
+    ];
+    assert_eq!(names(&all), expected);
+    let said = |book: usize| cal_core::message::spoken::say("de", &all[book].heading);
+    assert!(said(0).ends_with("(0 Kontakte)"), "{}", said(0));
+    assert!(said(1).ends_with("(3 Kontakte)"), "{}", said(1));
+
+    // A book without a hit is left out, and nobody found is.
+    let found = view.found(&f.reads(), "Person").await.unwrap();
+    let expected = [
+        line("directory", "Person in the directory"),
+        line("", "Person of nobody's"),
+    ];
+    assert_eq!(names(&found), expected);
+    assert!(found[1].read_only && found[1].name.is_none());
+}
+
 /// What is stored of the address books is searched here. One that was never read is asked
 /// for, unless it is a directory nobody can write to. A contact its provider finds as well
 /// is there once, in the provider's version.
@@ -615,7 +682,6 @@ async fn a_contact_search_reads_what_is_stored_of_the_books() {
             },
         );
         let directory = ContactList {
-            name_key: None,
             read_only: true,
             ..contact_list("directory")
         };
