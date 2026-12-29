@@ -5,12 +5,11 @@ import {
   isRecurringProjection,
   nextTaskOccurrence,
   recurringSeriesTaskId,
-  toBackend,
   turnToCome,
   type TaskRecurrenceValue,
 } from '@aperio/shared';
 
-import type { Task, TaskRecurrence } from '../api/types';
+import type { Task } from '../api/types';
 
 const baseTask: Task = {
   id: 't1',
@@ -40,11 +39,6 @@ const baseTask: Task = {
   completed_at: null,
   etag: null,
 };
-
-/** Backend recurrence JSON (what `Task.recurrence` holds) from a value patch. */
-function rule(patch: Partial<TaskRecurrenceValue>): TaskRecurrence | null {
-  return toBackend({ ...TASK_RECURRENCE_DEFAULT, ...patch });
-}
 
 describe('turnToCome / isRecurringProjection / recurringSeriesTaskId', () => {
   it('makes a turn that leads back to its task and waits for nothing', () => {
