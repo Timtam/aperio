@@ -30,6 +30,7 @@
 use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 
+use crate::message::{key, Sentence};
 // The rule is read once, for every module that asks (`rrule_parts`).
 use crate::rrule_parts::{
     is_utc_date_time, parse_freq, parse_interval, parse_parts, part, Part, WEEKDAY_TOKENS,
@@ -65,6 +66,26 @@ pub enum ShiftRefusal {
     LeapDay,
     /// A part this module does not know.
     UnknownPart,
+}
+
+impl ShiftRefusal {
+    /// It as the reason in a sentence.
+    pub fn reason(self) -> Sentence {
+        let word = match self {
+            Self::Unreadable => "unreadable",
+            Self::OrdinalWeekday => "ordinal_weekday",
+            Self::SetPosition => "set_position",
+            Self::YearDay => "year_day",
+            Self::WeekNumber => "week_number",
+            Self::TimeOfDay => "time_of_day",
+            Self::NegativeMonthDay => "negative_month_day",
+            Self::MonthEnd => "month_end",
+            Self::LimitedMonths => "limited_months",
+            Self::LeapDay => "leap_day",
+            Self::UnknownPart => "unknown_part",
+        };
+        key(format!("dialogs.moveScope.refusal.{word}"))
+    }
 }
 
 /// What shifting a series by whole days writes.

@@ -43,11 +43,11 @@ export function exceptionsLossQuestion(
   title: string,
   t: Translate,
 ): { title: string; message: string; confirm: string } {
-  const { what, lost } = exceptionsLossSentences(loss, t);
+  const asked = coreRule('ask_loss', loss, title);
   return {
-    title: t('dialogs.event.exceptionsLoss.title'),
-    message: t('dialogs.event.exceptionsLoss.message', { title, what, lost }),
-    confirm: t('dialogs.event.exceptionsLoss.confirm'),
+    title: say(asked.title, t),
+    message: say(asked.text, t),
+    confirm: say(asked.choices[0].label, t),
   };
 }
 

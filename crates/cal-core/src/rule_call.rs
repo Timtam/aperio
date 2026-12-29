@@ -39,8 +39,8 @@ use crate::day_start::{self, DayStartListSettings};
 #[cfg(feature = "zones")]
 use crate::expansion::{GivenRow, GivenSeries};
 use crate::failure_words::{
-    event_write_failed, failure_words, loss_words, read_failed, read_failed_in, read_refused,
-    write_failed, write_failed_in, write_failure_reason, Failure, Frame, LossWords,
+    ask_loss, event_write_failed, failure_words, loss_words, read_failed, read_failed_in,
+    read_refused, write_failed, write_failed_in, write_failure_reason, Failure, Frame, LossWords,
 };
 #[cfg(feature = "zones")]
 use crate::given_series::{
@@ -55,6 +55,7 @@ use crate::occurrence_pairs::{
     first_occurrence_from, kind_changed_onto, paired_occurrence, PairedOccurrence, Placed,
     TimesOnClock,
 };
+use crate::question::Question;
 #[cfg(feature = "zones")]
 use crate::reminder_tap::{Carried, Tap};
 use crate::reminder_words::reminder_phrase;
@@ -490,13 +491,6 @@ rules! {
         after: TimesOnClock,
         device: Option<String>,
     ) -> EventTimes = Ok(kind_changed_onto(cut, before, &after, device_zone(device.as_deref())));
-    /// An appointment put on another day of this device.
-    #[cfg(feature = "zones")]
-    dropped_on_day(own: TimesOnClock, target: NaiveDate, device: Option<String>) -> EventTimes = {
-        let device = device_zone(device.as_deref());
-        let tzid = own.tzid.as_deref();
-        Ok(day_drag::dropped_on_day(own.times, own.all_day, tzid, target, device))
-    };
     /// The day an instant falls on, on the clock of a series.
     #[cfg(feature = "zones")]
     series_day(at: DateTime<Utc>, clock: GivenClock) -> NaiveDate = Ok(clock.read().day(at));
@@ -691,6 +685,8 @@ rules! {
     failure_words(failure: Failure) -> Message = Ok(failure_words(&failure));
     /// What a save would write anew, and what that loses.
     loss_words(loss: SeriesLoss) -> LossWords = Ok(loss_words(loss));
+    /// Whether to write a series all the same that would lose occurrences by it.
+    ask_loss(loss: SeriesLoss, title: String) -> Question = Ok(ask_loss(loss, &title));
 }
 
 /// One rule with one argument, for the contract tests.

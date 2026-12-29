@@ -12,6 +12,7 @@ use chrono::{DateTime, Utc};
 use host_core::cache::{series_rows, SeriesRows};
 use host_core::event_actions::{add_event, colour_event, EventToAdd, EventToColour};
 use host_core::event_anew::{EventBrought, EventToBring};
+use host_core::event_drop::EventToDrop;
 use host_core::event_groups::EventGroupsRepo;
 use host_core::event_meetings::{
     AdoptMeetingRequest, AttachMeetingRequest, AttachedMeeting, EventMeetingInspection,
@@ -133,7 +134,11 @@ host_calls! { EventCalls, host;
     /// Move an event to another calendar, copy it there, or duplicate it beside itself: what
     /// comes back is the question before it, or what became of it.
     Send bring_event(event: EventToBring, said: Said) -> Step<EventBrought> =
-        Ok::<_, HostError>(host.events_anew().bring(&event, &said).await);
+        Ok::<_, HostError>(host.event_moves().bring(&event, &said).await);
+    /// Let an event go on another day, or on a time of it: what comes back is the question
+    /// before it, or what became of it.
+    Send drop_event(event: EventToDrop, said: Said) -> Step<EventBrought> =
+        Ok::<_, HostError>(host.event_moves().drop(&event, &said).await);
     /// Give an event another colour, wherever it is kept, or take it away.
     Send colour_event(colouring: EventToColour) -> Outcome =
         Ok::<_, HostError>(colour_event(&host.reads(), &host.event_writes(), colouring).await);

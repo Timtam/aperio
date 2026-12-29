@@ -8,7 +8,7 @@ use cal_core::written_anew::Way;
 
 use super::removal::{august, done, mondays, row_of};
 use super::*;
-use crate::event_anew::{EventBrought, EventToBring, EventsAnew};
+use crate::event_anew::{EventBrought, EventMoves, EventToBring};
 
 /// "ev-1" of "cal-a", into "cal-b".
 fn bring(way: Way) -> EventToBring {
@@ -36,7 +36,7 @@ impl Office {
             false => Answers::new(),
         };
         let said = Said { answers, go };
-        EventsAnew { reads, writes }.bring(bring, &said).await
+        EventMoves { reads, writes }.bring(bring, &said).await
     }
 
     /// It is through without a question. What was said, and whether something stands.

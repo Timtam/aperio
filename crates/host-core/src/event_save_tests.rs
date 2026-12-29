@@ -6,7 +6,8 @@ use std::sync::{Mutex, OnceLock};
 use async_trait::async_trait;
 use cal_core::operation::OperationState;
 use cal_core::{
-    BusyDetail, BusyReach, Calendar, DateRange, EventRecurrence, FreeBusy, MovedEvent, NewEvent,
+    BusyDetail, BusyReach, Calendar, DateRange, ErrorClass, EventRecurrence, FreeBusy, MovedEvent,
+    NewEvent, SeriesLoss, SeriesRewrite,
 };
 use chrono::TimeZone as _;
 
@@ -52,6 +53,8 @@ struct Provider {
     leaves_back: Vec<DateTime<Utc>>,
     /// A save makes an event of its own, and the one it was made from stays beside it.
     leaves_original: bool,
+    /// A save of a series would lose two of its occurrences, unless that is agreed to.
+    loses: bool,
 }
 
 impl Provider {
@@ -129,6 +132,10 @@ impl CalendarFeature for Provider {
             id, calendar_id, ..
         } = &event;
         self.answer("update", format!("{id} in {calendar_id}"))?;
+        if self.loses && !event.accepts_exception_loss {
+            let loss = SeriesLoss::new(SeriesRewrite::Slot, 2, 0);
+            return Err(Error::exceptions_would_be_lost(ErrorClass::Forbidden, loss));
+        }
         self.changed.lock().unwrap().push(event.clone());
         let id = match self.mints {
             true => format!("{id}+"),

@@ -15,7 +15,7 @@ use crate::Zone;
 /// - It lands on `target` as this device shows it, also in a week in which the two clocks
 ///   change on different days: a day more or fewer is taken where only that does (K1).
 /// - An all-day one moves by the days of this device (48a).
-pub fn dropped_on_day(
+pub(crate) fn dropped_on_day(
     times: EventTimes,
     all_day: bool,
     tzid: Option<&str>,

@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::message::{key, words, Message, Sentence, Slot};
+use crate::question::{Ahead, Choices, Question};
 use crate::shell_error::{after_landed, read_shell_error, HandedError};
 use crate::step_write::{INVITATION, OUT_OF_TIME, PROVIDER_BUSY};
 use crate::zone_list::zone_city;
@@ -648,6 +649,32 @@ pub fn loss_words(loss: SeriesLoss) -> LossWords {
     LossWords {
         what: what.into(),
         lost: lost.into(),
+    }
+}
+
+/// You agree to what a write of a series loses, whatever its provider finds by then.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LossAccepted;
+
+impl Choices for LossAccepted {
+    const QUESTION: &'static str = "loss";
+    const ALL: &'static [Self] = &[Self];
+
+    fn id(self) -> &'static str {
+        "yes"
+    }
+}
+
+/// Whether to write the series `title` all the same (250): its provider was asked, turned it
+/// away, and nothing is written yet.
+pub fn ask_loss(loss: SeriesLoss, title: &str) -> Question {
+    let of = |word: &str| key(format!("dialogs.event.exceptionsLoss.{word}"));
+    let LossWords { what, lost } = loss_words(loss);
+    let text = of("message").with("title", title);
+    let text = text.with("what", what).with("lost", lost);
+    Question {
+        then: Some(Ahead::default()),
+        ..LossAccepted::ask(of("title"), text).or(LossAccepted.taking(of("confirm")))
     }
 }
 

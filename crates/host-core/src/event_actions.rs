@@ -76,7 +76,7 @@ pub(crate) fn refused(err: Error) -> Halt {
     Halt::Refused(event_write_failed(&Failure::from(&err)))
 }
 
-fn event_failed(err: &Error) -> Outcome {
+pub(crate) fn event_failed(err: &Error) -> Outcome {
     Outcome {
         said: event_write_failed(&Failure::from(err)),
         ..Outcome::failed(err)

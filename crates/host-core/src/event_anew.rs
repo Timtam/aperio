@@ -63,8 +63,9 @@ pub struct EventBrought {
     pub event: Option<Event>,
 }
 
-/// Moves, copies and duplicates events.
-pub struct EventsAnew<'a> {
+/// Takes an event elsewhere: to another calendar, beside itself, or to another time
+/// ([`crate::event_drop`]).
+pub struct EventMoves<'a> {
     pub reads: ReadHost<'a>,
     pub writes: EventWriteHost<'a>,
 }
@@ -129,7 +130,7 @@ fn told(why: Sentence) -> Halt {
     Halt::Refused(why.into())
 }
 
-impl EventsAnew<'_> {
+impl EventMoves<'_> {
     /// Move, copy or duplicate an event, once you agreed to what that loses.
     ///
     /// Nothing is kept from one call to the next: the event is read again to be written, and

@@ -1,0 +1,253 @@
+//! An event let go on another day, or on a time of it ([`crate::event_drop`]): what is asked
+//! before, what is written then, and what is said after. This device is in Berlin.
+
+use cal_core::event_drop::DropPlace;
+use cal_core::message::spoken::say;
+use cal_core::outcome::Stands;
+use cal_core::question::{Answers, Question, Said, Step};
+
+use super::removal::{august, done, mondays, row_of};
+use super::*;
+use crate::event_anew::{EventBrought, EventMoves};
+use crate::event_drop::EventToDrop;
+
+/// "ev-1" of "cal-a" on that day of August, or its occurrence of the day `picked`.
+fn onto(day: u32, picked: Option<u32>) -> EventToDrop {
+    EventToDrop {
+        event_id: "ev-1".into(),
+        calendar_id: "cal-a".into(),
+        title: "Standup".into(),
+        occurrence: picked.map(|day| august(day, 8)),
+        to: DropPlace {
+            day: august(day, 0).date_naive(),
+            minute: None,
+        },
+        device: Some("Europe/Berlin".into()),
+        language: "de".into(),
+    }
+}
+
+impl Office {
+    async fn drop(&self, drop: &EventToDrop, answers: &[(&str, &str)]) -> Step<EventBrought> {
+        let EventMeetings { reads, writes } = self.meetings();
+        let answers = answers
+            .iter()
+            .map(|(id, one)| ((*id).into(), (*one).into()));
+        let said = Said {
+            answers: Answers::from_iter(answers),
+            // Its questions say themselves that they are the last.
+            go: true,
+        };
+        EventMoves { reads, writes }.drop(drop, &said).await
+    }
+
+    /// What is said once it went there, and whether all of it stands.
+    async fn dropped(&self, drop: &EventToDrop, answers: &[(&str, &str)]) -> (String, Stands) {
+        let EventBrought { outcome, .. } = done(self.drop(drop, answers).await);
+        (say("de", &outcome.said), outcome.stands)
+    }
+
+    /// The question before it. Nothing is written yet.
+    async fn asks(&self, drop: &EventToDrop, answers: &[(&str, &str)]) -> Question {
+        match self.drop(drop, answers).await {
+            Step::Ask(question) => question,
+            step => panic!("it asks nothing: {step:?}"),
+        }
+    }
+
+    fn changed(&self) -> Event {
+        self.provider.changed.lock().unwrap().remove(0)
+    }
+}
+
+const ONE: &[(&str, &str)] = &[("along", "occurrence")];
+const ALL: &[(&str, &str)] = &[("along", "series")];
+
+#[tokio::test]
+async fn an_event_goes_to_the_day_it_was_let_go_on() {
+    let office = Office::holding(&[event("ev-1", "cal-a")], Provider::default());
+    let (words, stands) = office.dropped(&onto(5, None), &[]).await;
+    assert_eq!(words, "„Standup“ auf 5. August 2026 verschoben.");
+    assert_eq!(stands, Stands::Whole);
+    assert_eq!(office.provider.asked(), ["update ev-1 in cal-a"]);
+    let there = office.changed();
+    assert_eq!((there.start, there.end), (august(5, 8), august(5, 9)));
+
+    // In the grid, on a time.
+    let mut to_noon = onto(6, None);
+    to_noon.to.minute = Some(12 * 60);
+    let (words, _) = office.dropped(&to_noon, &[]).await;
+    assert_eq!(words, "„Standup“ auf 6. August 2026 um 12:00 verschoben.");
+    assert_eq!(office.changed().start, august(6, 10));
+}
+
+#[tokio::test]
+async fn where_it_is_already_nothing_is_written_or_said() {
+    let office = Office::holding(&[event("ev-1", "cal-a")], Provider::default());
+    let said = office.dropped(&onto(3, None), &[]).await;
+    assert_eq!(said, (String::new(), Stands::Whole));
+    assert!(office.provider.asked().is_empty());
+}
+
+#[tokio::test]
+async fn a_series_asks_how_much_of_it_goes_along() {
+    let office = || Office::holding(&[mondays()], Provider::default());
+    let asked = office();
+    let question = asked.asks(&onto(18, Some(17)), &[]).await;
+    assert_eq!(question.choices.len(), 2);
+    assert!(question.then.is_some());
+    assert!(asked.provider.asked().is_empty());
+
+    // Its series cannot hold it changed: it becomes an event of its own.
+    let office_of_one = office();
+    let (words, _) = office_of_one.dropped(&onto(18, Some(17)), ONE).await;
+    assert_eq!(words, "„Standup“ auf 18. August 2026 verschoben.");
+    let asked = office_of_one.provider.asked();
+    assert_eq!(
+        asked,
+        [
+            "create Standup in cal-a, 0 rows",
+            "skip ev-1 in cal-a on 2026-08-17"
+        ]
+    );
+
+    let office = office();
+    let (words, _) = office.dropped(&onto(18, Some(17)), ALL).await;
+    assert_eq!(words, "„Standup“ auf 18. August 2026 verschoben.");
+    assert_eq!(office.provider.asked(), ["update ev-1 in cal-a"]);
+    let there = office.changed();
+    assert_eq!(there.start, august(4, 8));
+    assert_eq!(there.recurrence.unwrap().rrule, "FREQ=WEEKLY;BYDAY=TU");
+}
+
+/// By the calendar's word, or because it stands there changed already (79b).
+#[tokio::test]
+async fn an_occurrence_stays_in_its_series_where_that_holds_it() {
+    let holds = Office::holding(&[mondays()], Provider::default());
+    holds.list(["cal-a", "cal-b"].map(|id| Calendar {
+        stores_occurrence_exceptions: true,
+        ..calendar(id)
+    }));
+    let changed = Office::holding(&[mondays(), row_of(17)], Provider::default());
+    for office in [holds, changed] {
+        office.dropped(&onto(19, Some(17)), ONE).await;
+        let id = override_id("ev-1", august(17, 8));
+        assert_eq!(office.provider.asked(), [format!("update {id} in cal-a")]);
+        let there = office.changed();
+        assert_eq!(there.start.date_naive(), august(19, 0).date_naive());
+        assert_eq!(there.recurrence, None);
+    }
+}
+
+#[tokio::test]
+async fn a_rule_that_cannot_move_leaves_the_occurrence_alone() {
+    let mut second = mondays();
+    second.recurrence.as_mut().unwrap().rrule = "FREQ=MONTHLY;BYDAY=1MO".into();
+    let office = Office::holding(&[second], Provider::default());
+    // Also where somebody still says "all of it".
+    for answers in [&[], ALL] {
+        let question = office.asks(&onto(4, Some(3)), answers).await;
+        assert_eq!(question.choices.len(), 1);
+        assert!(say("de", &question.text).contains("gezählten Wochentag"));
+    }
+    // The series by its own row has none to move instead.
+    let Step::Refused { why } = office.drop(&onto(4, None), &[]).await else {
+        panic!("it goes")
+    };
+    assert!(say("de", &why).ends_with("Es wurde nichts verschoben."));
+    assert!(office.provider.asked().is_empty());
+}
+
+#[tokio::test]
+async fn what_you_cannot_change_stays() {
+    let read_only = Calendar {
+        read_only: true,
+        ..calendar("cal-a")
+    };
+    let answers_only = Calendar {
+        invitations_reply_only: true,
+        ..calendar("cal-a")
+    };
+    let theirs = Event {
+        organized_elsewhere: true,
+        ..mondays()
+    };
+    for (source, event, why) in [
+        (read_only, mondays(), "nicht bearbeiten kann"),
+        (answers_only, theirs, "organisiert jemand anderes"),
+    ] {
+        let office = Office::holding(&[event], Provider::default());
+        office.list([source, calendar("cal-b")]);
+        // It is not asked how much of it goes first.
+        let Step::Refused { why: said } = office.drop(&onto(18, Some(17)), &[]).await else {
+            panic!("it goes: {why}")
+        };
+        assert!(say("de", &said).contains(why), "{said:?}");
+        assert!(office.provider.asked().is_empty());
+    }
+}
+
+/// Its provider alone knows, from its own copy (250).
+#[tokio::test]
+async fn a_series_that_would_lose_occurrences_asks_once_more() {
+    let loses = Provider {
+        loses: true,
+        ..Provider::default()
+    };
+    let office = Office::holding(&[mondays()], loses);
+    let question = office.asks(&onto(18, Some(17)), ALL).await;
+    assert_eq!(question.id, "loss");
+    assert!(say("de", &question.text).ends_with("Trotzdem speichern?"));
+    let yes = [ALL[0], ("loss", "yes")];
+    let (_, stands) = office.dropped(&onto(18, Some(17)), &yes).await;
+    assert_eq!(stands, Stands::Whole);
+    assert_eq!(office.provider.asked(), ["update ev-1 in cal-a"; 2]);
+}
+
+#[tokio::test]
+async fn what_came_of_it_beside_is_said_after_the_move() {
+    let back = Provider {
+        leaves_back: vec![august(24, 8)],
+        ..Provider::default()
+    };
+    let office = Office::holding(&[mondays()], back);
+    let (words, stands) = office.dropped(&onto(18, Some(17)), ALL).await;
+    assert!(words.starts_with("„Standup“ auf 18. August 2026 verschoben. Ein gelöschtes"));
+    assert_eq!(stands, Stands::Whole);
+
+    // Its place in the series is still taken: once more would make a second one.
+    let busy = Provider {
+        busy: &["skip"],
+        ..Provider::default()
+    };
+    let office = Office::holding(&[mondays()], busy);
+    let (words, stands) = office.dropped(&onto(18, Some(17)), ONE).await;
+    assert!(words.starts_with("„Standup“ auf 18. August 2026 verschoben. "));
+    assert!(words.contains("als eigener Termin gespeichert"), "{words}");
+    assert_eq!(stands, Stands::Partly);
+}
+
+#[tokio::test]
+async fn a_drop_that_fails_says_why() {
+    let refused = Provider {
+        refused: &["update"],
+        ..Provider::default()
+    };
+    let office = Office::holding(&[event("ev-1", "cal-a")], refused);
+    let (words, stands) = office.dropped(&onto(5, None), &[]).await;
+    assert!(words.contains("read only"), "{words}");
+    assert_eq!(stands, Stands::Nothing);
+    // Without a connection it waits.
+    let unreached = Provider {
+        unreached: &["update"],
+        ..Provider::default()
+    };
+    let versioned = Event {
+        etag: Some("1".into()),
+        ..event("ev-1", "cal-a")
+    };
+    let office = Office::holding(&[versioned], unreached);
+    let (words, stands) = office.dropped(&onto(5, None), &[]).await;
+    assert_eq!(words, "„Standup“ auf 5. August 2026 verschoben. Wartet.");
+    assert_eq!(stands, Stands::Whole);
+}

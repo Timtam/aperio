@@ -32,7 +32,7 @@ pub mod contact_label;
 pub mod contact_limits;
 pub mod container;
 #[cfg(feature = "zones")]
-pub mod day_drag;
+mod day_drag;
 pub mod day_grid;
 pub mod day_marker;
 pub mod day_parts;
@@ -46,6 +46,8 @@ pub mod event_change;
 #[cfg(feature = "zones")]
 pub mod event_days;
 pub mod event_diff;
+#[cfg(feature = "zones")]
+pub mod event_drop;
 pub mod event_group;
 pub mod event_group_fold;
 pub mod event_local_reminders;
