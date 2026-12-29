@@ -38,7 +38,7 @@ struct Provider {
     lost: &'static [&'static str],
     /// And these it turns down.
     refused: &'static [&'static str],
-    /// And for these there is no connection.
+    /// And for these, and for "read", there is no connection.
     unreached: &'static [&'static str],
     /// Whether it moves an event itself, and whether it can read it back there.
     moves: bool,
@@ -89,6 +89,9 @@ impl CalendarFeature for Provider {
         Ok(Vec::new())
     }
     async fn get_events(&self, calendar: &str, _: DateRange) -> cal_core::Result<Vec<Event>> {
+        if self.unreached.contains(&"read") {
+            return Err(Error::unreached("offline"));
+        }
         let there = self.stands.iter().filter(|row| row.calendar_id == calendar);
         Ok(there.cloned().collect())
     }

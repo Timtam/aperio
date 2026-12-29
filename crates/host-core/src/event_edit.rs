@@ -11,12 +11,13 @@ use cal_core::failure_words::{
     ask_loss, event_write_failed, write_failure_reason, Failure, LossAccepted,
 };
 use cal_core::file_import::ImportedEvent;
+use cal_core::import_into::FromFile;
 use cal_core::message::{key, Message, Sentence};
 use cal_core::moved_words::{detached_words, moved_words, ContainerNames, MovedRow};
 use cal_core::operation::Asked;
 use cal_core::outcome::{Outcome, Stands};
 use cal_core::question::{Ahead, Choices, Halt, Said, Step};
-use cal_core::save_question::{ask_save, import_reasons, Held, ImportedAs, OnUtc, SaveLoses};
+use cal_core::save_question::{ask_save, import_reasons, OnUtc, SaveLoses};
 use cal_core::series_split::{plan_series_split, rule_from_cut, SeriesSplitPlan, SplitKind};
 use cal_core::written_anew::{
     moves_itself, reasons, reminders_lost, Brought, Here, Part, RemindersLost, Way,
@@ -88,15 +89,6 @@ pub struct OpenedEvent {
     #[serde(default)]
     #[cfg_attr(feature = "ts-export", ts(as = "Option<EditScope>", optional))]
     pub scope: EditScope,
-}
-
-/// An event from a file, as it goes into the calendar chosen for it.
-#[derive(Clone, Debug, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct FromFile {
-    pub event: ImportedEvent,
-    pub into: ImportedAs,
-    pub held: Held,
 }
 
 /// What became of it.
@@ -405,7 +397,7 @@ impl EventMoves<'_> {
     fn a_new(&self, save: &EventToSave, between: &Between) -> Ready {
         let edited = &save.edited;
         let file = save.from_file.as_ref();
-        let is_theirs = file.is_some_and(|file| file.into == ImportedAs::Invitation);
+        let is_theirs = file.is_some_and(FromFile::is_theirs);
         let original = NoticeEvent {
             organized_elsewhere: true,
             ..NoticeEvent::default()
@@ -422,20 +414,8 @@ impl EventMoves<'_> {
             send_invitations: invites,
             ..edited.as_new(gone.unwrap_or_default())
         };
-        if let Some(FromFile { event: from, .. }) = file {
-            if is_theirs {
-                event.attendees.clone_from(&from.attendees);
-                event.organized_elsewhere = true;
-                event.keeps_invitation = true;
-            }
-            // Your own meeting names you, so that you are none of its guests (72a).
-            if file.is_some_and(|file| file.into != ImportedAs::SetAside) {
-                event.organizer.clone_from(&from.organizer);
-            }
-            // One the calendar has already is a copy, under a UID of its own (I4).
-            if file.is_some_and(|file| file.held != Held::Yes) {
-                event.uid_to_keep.clone_from(&from.uid);
-            }
+        if let Some(file) = file {
+            file.settle(&mut event);
         }
         let has_apart = has_apart(event.recurrence.as_ref(), 0);
         let now = Utc::now();

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use cal_core::{MemberRight, TaskListShare, TaskUser, TasksFeature};
 use futures::future::join_all;
-use host_core::cache::{own_address, own_person, Lookup};
+use host_core::cache::{own_person, Lookup};
 use host_core::calendar_settings::{
     each_once, used_address_write, used_addresses, CalendarSettings,
 };
@@ -103,10 +103,7 @@ impl Host {
     }
 
     async fn own_address(&self, calendar_id: &str, lookup: Lookup) -> Option<String> {
-        let adapter = self.route(calendar_id).ok().flatten()?;
-        let account = self.registry.account_for_calendar(calendar_id)?;
-        let address = own_address(&self.cache, adapter.as_ref(), &account, lookup).await;
-        address.unwrap_or(None)
+        self.reads().own_address(calendar_id, lookup).await
     }
 
     async fn members(&self, list_id: &str) -> HostResult<Vec<TaskUser>> {

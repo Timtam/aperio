@@ -28,6 +28,8 @@ mod drop;
 mod editor;
 #[path = "meeting_follows_tests.rs"]
 mod follows;
+#[path = "import_tests.rs"]
+mod import;
 #[path = "removal_tests.rs"]
 mod removal;
 

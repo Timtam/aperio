@@ -25,6 +25,7 @@ mod device;
 mod error;
 mod event_groups;
 mod events;
+mod files;
 mod invitations;
 mod labels;
 mod overview;

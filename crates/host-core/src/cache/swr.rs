@@ -41,6 +41,14 @@ pub fn is_stale(state: &Option<SyncState>, ttl_secs: i64) -> bool {
 /// calendar refreshed this recently — see [`event_self_warm`].
 const COVERAGE_REFRESH_COOLDOWN_SECS: i64 = 5;
 
+/// Whether the events of a calendar were read for all of `range`.
+pub fn covers(state: &Option<SyncState>, range: DateRange) -> bool {
+    matches!(
+        state.as_ref().map(|s| (s.window_start, s.window_end)),
+        Some((Some(ws), Some(we))) if ws <= range.start && we >= range.end
+    )
+}
+
 /// Whether a cached event read ([`crate::reads::ReadHost::events`], the one
 /// both hosts use) should kick a background self-warm.
 ///
@@ -57,11 +65,7 @@ const COVERAGE_REFRESH_COOLDOWN_SECS: i64 = 5;
 /// briefly. `stale` still refreshes on its own cadence, and a genuine range
 /// navigation refreshes once the cooldown lapses.
 pub fn event_self_warm(state: &Option<SyncState>, range: DateRange) -> Option<ReadRefresh> {
-    let covers = matches!(
-        state.as_ref().map(|s| (s.window_start, s.window_end)),
-        Some((Some(ws), Some(we))) if ws <= range.start && we >= range.end
-    );
-    if covers {
+    if covers(state, range) {
         return is_stale(state, SWR_TTL_SECS).then_some(ReadRefresh::Stale);
     }
     let recently_refreshed = state
@@ -294,10 +298,7 @@ pub async fn refresh_events(
     // case the adapter re-emits the whole folder and we widen the window
     // to unbounded; an incremental delta against a partial window would
     // silently miss everything that didn't change since the cookie.
-    let covered = matches!(
-        state.as_ref().map(|s| (s.window_start, s.window_end)),
-        Some((Some(ws), Some(we))) if ws <= range.start && we >= range.end
-    );
+    let covered = covers(&state, range);
     let effective_token = if covered { token.as_deref() } else { None };
     // A full resync ends in `replace_calendar_events`, which clobbers the
     // calendar's ENTIRE cached set and records only the fetched window.

@@ -2827,9 +2827,6 @@
         "cancelledSeriesCopy": "This series is cancelled. The copy is a normal series, as if it took place.",
         "guests": "The calendar server informs the attendees of a cancellation, and nobody is invited anew in “{{calendar}}”.",
         "guestsNamed": "{{service}} informs the attendees of a cancellation, and nobody is invited anew in “{{calendar}}”.",
-        "titleImport": "Import anyway?",
-        "askImport": "Import like this anyway?",
-        "yesImport": "Import anyway",
         "beyondFirst_one": "“{{calendar}}” keeps only one reminder before or at the start per appointment: only the first one on the appointment would arrive, one more would not.",
         "beyondFirst_other": "“{{calendar}}” keeps only one reminder before or at the start per appointment: only the first one on the appointment would arrive, {{count}} more would not."
       }
@@ -3842,17 +3839,14 @@
       "providerInvites": "The calendar server sends the invitations to “{{title}}”. It enters the reply from {{guest}} itself; nothing changed here.",
       "older": "{{guest}} has already sent a newer reply to “{{title}}”. This older one was not entered.",
       "olderOccurrence": "{{guest}} has already sent a newer reply for {{when}} to “{{title}}”. This older one was not entered.",
-      "failed": "The reply from {{guest}} to “{{title}}” could not be entered: {{message}}",
-      "applyFailed": "The replies in “{{file}}” could not be entered. Try again later."
+      "failed": "The reply from {{guest}} to “{{title}}” could not be entered: {{message}}."
     },
     "invitation": {
       "kept": "An invitation from {{organizer}}: the organizer and the attendees stay, and nobody is notified.",
       "keptTentative": "An invitation from {{organizer}}: the organizer and the attendees stay, and nobody is notified. Your answer then reads “tentative”; you can accept or decline as with any invitation.",
       "setAside": "An invitation from {{organizer}}: “{{calendar}}” cannot take the organizer and the attendees without notifying someone. The appointment becomes your own, without attendees.",
-      "stillChecking": "Aperio is still checking whether you organize this appointment yourself. Try again in a moment.",
       "listKept": "Invitations from others keep their organizer and attendees in “{{calendar}}”, and nobody is notified.",
-      "listKeptTentative": "Invitations from others keep their organizer and attendees in “{{calendar}}”, and nobody is notified. Your answer then reads “tentative”.",
-      "listStillChecking": "Aperio is still checking which of these appointments you organize yourself. Try again in a moment."
+      "listKeptTentative": "Invitations from others keep their organizer and attendees in “{{calendar}}”, and nobody is notified. Your answer then reads “tentative”."
     },
     "skipped": {
       "sentence": "Not taken over: {{parts}}.",
@@ -3885,9 +3879,10 @@
       "summary": "“{{file}}” holds {{count}} appointments.",
       "calendar": "Into calendar",
       "listLabel": "Appointments from the file",
-      "series": "Series",
+      "row": "{{title}}, {{when}}",
+      "series": "{{when}}, series",
       "allDay": "{{date}}, all day",
-      "timed": "{{date}}, {{time}}",
+      "timed": "{{date}}, {{start}}–{{end}}",
       "edit": "Edit …",
       "editLabel": "Open “{{title}}” in the editor",
       "imported": "imported",

@@ -31,10 +31,6 @@ host_calls! { InvitationCalls, host;
         dir: String,
     ) -> Vec<InvitationFile> =
         host.write_invitations(mail, &reply_to, &dir).await;
-    /// Enter the answers a file brought, each at its meeting, and say what
-    /// became of each, in order.
-    Slow apply_invitation_replies(replies: Vec<InvitationReply>) -> Vec<ReplyOutcome> =
-        Ok::<_, HostError>(host.apply_replies(replies).await);
     /// How the guests of a meeting answered that was sent out as a file; nothing
     /// for any other. `occurrence` is the slot of an occurrence of its series.
     Short invitation_guest_answers(
@@ -182,7 +178,8 @@ impl Host {
         mails.into_iter().map(write).collect()
     }
 
-    async fn apply_replies(&self, replies: Vec<InvitationReply>) -> Vec<ReplyOutcome> {
+    /// Enter the answers a file brought, each at its meeting; what became of each, in order.
+    pub(super) async fn apply_replies(&self, replies: Vec<InvitationReply>) -> Vec<ReplyOutcome> {
         let shared = self.db.shared();
         let store = PrefAnswerStore {
             db: &shared,

@@ -56,7 +56,7 @@ fn write(host: &Opened, event: Value, from: Option<&str>, changed: Value) -> Hos
 /// A calendar account that takes what it is given, and keeps it here: a copy
 /// at the target of a move is created under a new id, the original deleted.
 #[derive(Default)]
-struct MovesThrough {
+pub(super) struct MovesThrough {
     created: Mutex<Vec<NewEvent>>,
     updated: Mutex<Vec<Event>>,
 }
@@ -141,7 +141,7 @@ fn by_id(host: &Opened, id: &str) -> Value {
     host.ask("get_event_by_id", json!({ "id": id })).unwrap()
 }
 
-fn in_june(host: &Opened, calendar: &str) -> Value {
+pub(super) fn in_june(host: &Opened, calendar: &str) -> Value {
     host.ask("get_events", covering_range(calendar)).unwrap()
 }
 
@@ -767,34 +767,4 @@ fn an_unknown_calendar_has_no_events() {
     assert_eq!(in_june(&host, "does-not-exist"), json!([]));
     let without_range = host.ask("get_events", json!({ "calendar_id": "x" }));
     assert_eq!(without_range.unwrap_err().code, "invalid_input");
-}
-
-/// The calendar a guest's answer was written to is read again, and its
-/// reminders with it.
-#[test]
-fn a_guests_answer_has_the_calendar_it_was_written_to_read_again() {
-    let (_dir, host) = open_host();
-    serve(
-        &host,
-        "acc-x",
-        "google",
-        &["cal-x"],
-        Arc::new(MovesThrough::default()),
-    );
-    let mut meeting = an_event("ev-1", "cal-x", "2026-06-15T08:00:00Z");
-    meeting["ical_uid"] = json!("meeting@example.org");
-    meeting["invites_by_file"] = json!(true);
-    meeting["attendees"] = json!(["Ana <ana@example.org>"]);
-    let meeting: Event = serde_json::from_value(meeting).unwrap();
-    host.cache
-        .replace_calendar_events("acc-x", "cal-x", unbounded_window(), &[meeting])
-        .unwrap();
-    let answer = json!({
-        "uid": "meeting@example.org", "address": "ana@example.org", "status": "accepted",
-        "sequence": 0
-    });
-    let outcomes = host
-        .ask("apply_invitation_replies", json!({ "replies": [answer] }))
-        .unwrap();
-    assert_eq!(host.noticed(), ["calendar", "changed"], "{outcomes}");
 }

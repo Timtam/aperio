@@ -138,6 +138,20 @@ impl From<&Event> for EventZoneOpened {
     }
 }
 
+impl From<&ImportedEvent> for EventZoneOpened {
+    fn from(event: &ImportedEvent) -> Self {
+        Self {
+            tzid: event.tzid.clone(),
+            end_tzid: event.end_tzid.clone(),
+            all_day: event.all_day,
+            recurrence: event.recurrence.as_ref().map(|repeats| OpenedRule {
+                rrule: repeats.rrule.clone(),
+            }),
+            zones_read_only: false,
+        }
+    }
+}
+
 /// The target calendar's facts about zones (T8), under
 /// [`crate::Calendar`]'s own names and defaults, so the shell passes the
 /// calendar row itself.
