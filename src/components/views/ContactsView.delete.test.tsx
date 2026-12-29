@@ -5,6 +5,7 @@ import { writeErrorMessage } from '@aperio/shared';
 
 import type { Contact, ContactListRow } from '../../api/types';
 import i18n from '../../i18n';
+import { aBook } from '../../testing/contactBooks';
 
 /**
  * The Contacts view's Delete key, after a delete that failed, reads the list
@@ -14,11 +15,12 @@ import i18n from '../../i18n';
  */
 
 const { invokeMock, invalidateData, announced } = vi.hoisted(() => ({
-  invokeMock: vi.fn((command: string) =>
-    command === 'delete_contact'
+  invokeMock: vi.fn((command: string): Promise<unknown> => {
+    if (command === 'contact_books') return Promise.resolve([aBook([ANNA])]);
+    return command === 'delete_contact'
       ? Promise.reject({ code: 'network', message: 'connection reset' })
-      : Promise.resolve(null),
-  ),
+      : Promise.resolve(null);
+  }),
   invalidateData: vi.fn(),
   announced: [] as string[],
 }));
@@ -48,13 +50,8 @@ const ANNA = {
   has_photo: false,
   addresses: [],
 } as unknown as Contact;
-const CONTACTS = [ANNA];
-const BOOKS = new Map([[BOOK.id, BOOK]]);
 const STORE = { contactLists: [BOOK], selectedContactListIds: new Set([BOOK.id]) };
 vi.mock('../../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
-vi.mock('../../state/useContacts', () => ({
-  useContacts: () => ({ contacts: CONTACTS, loading: false, contactListById: BOOKS }),
-}));
 vi.mock('../../state/useContactSync', () => ({
   useContactSync: () => ({ status: null, triggering: false, triggerSync: () => {} }),
 }));

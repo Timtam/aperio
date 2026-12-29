@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { Contact, ContactListRow } from '../api/types';
+import { aBook } from '../testing/contactBooks';
 import { aContact } from '../testing/pendingChanges';
 
 /** A contact whose change has not reached its provider: what its row and its
@@ -13,6 +14,7 @@ const h = vi.hoisted(() => ({
   left: null as unknown,
   invoke: vi.fn(),
   announced: [] as string[],
+  dataVersion: 1,
 }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: h.invoke }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -23,18 +25,18 @@ vi.mock('../a11y/announcerContext', () => ({
   useAnnouncer: () => (message: string) => void h.announced.push(message),
 }));
 const BOOK = { id: 'book-1', name: 'Freunde', read_only: false } as ContactListRow;
-const BOOKS = new Map([[BOOK.id, BOOK]]);
 const STORE = { contactLists: [BOOK], selectedContactListIds: new Set([BOOK.id]) };
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
-vi.mock('../state/useContacts', () => ({
-  useContacts: () => ({ contacts: h.contacts, loading: false, contactListById: BOOKS }),
-}));
 vi.mock('../state/useContactSync', () => ({
   useContactSync: () => ({ status: null, triggering: false, triggerSync: () => {} }),
 }));
 const invalidateData = vi.fn();
 vi.mock('../state/dialogStateContext', () => ({
-  useDialogState: () => ({ openContactDialog: () => {}, invalidateData }),
+  useDialogState: () => ({
+    openContactDialog: () => {},
+    invalidateData,
+    dataVersion: h.dataVersion,
+  }),
 }));
 
 import { ContactDialog } from './ContactDialog';
@@ -42,13 +44,15 @@ import { ContactsView } from './views/ContactsView';
 
 beforeEach(() => {
   h.left = null;
+  h.dataVersion += 1;
   h.announced = [];
   invalidateData.mockClear();
   h.invoke
     .mockReset()
-    .mockImplementation((command: string) =>
-      Promise.resolve(command.endsWith('_contact') ? h.left : null),
-    );
+    .mockImplementation((command: string) => {
+      if (command === 'contact_books') return Promise.resolve([aBook(h.contacts as Contact[])]);
+      return Promise.resolve(command.endsWith('_contact') ? h.left : null);
+    });
 });
 afterEach(() => {
   document.body.innerHTML = '';
@@ -63,7 +67,7 @@ describe('a contact with a pending change', () => {
   it('says so at the end of its row, and shows a mark', async () => {
     h.contacts = [aContact({ pending: 'not_sent', organization: 'Engines' }), aContact({ id: 'b' })];
     render(<ContactsView />);
-    const rows = within(await screen.findByRole('listbox')).getAllByRole('option');
+    const rows = await within(await screen.findByRole('listbox')).findAllByRole('option');
     expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
       'Ada Lovelace, Engines, Liste Freunde, noch nicht gesendet',
       'Ada Lovelace, Liste Freunde',
@@ -99,7 +103,8 @@ describe('a contact with a pending change', () => {
       fireEvent.click(buttons[buttons.length - 1]);
     };
     const view = render(<ContactsView />);
-    fireEvent.keyDown(await screen.findByRole('listbox'), { key: 'Delete' });
+    await screen.findByRole('option');
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Delete' });
     await confirm();
     await waitFor(() => expect(h.announced).toEqual([said]));
     expect(invalidateData).toHaveBeenCalledTimes(1);
