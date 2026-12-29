@@ -418,6 +418,35 @@ async fn a_copy_that_moved_unheard_is_not_moved_again() {
     assert!(office.provider.asked().is_empty());
 }
 
+/// All of it moved to an earlier time, unheard. Where the changed one stood before, only the
+/// next date is not over yet by now: it is no new part that starts there.
+#[tokio::test]
+async fn a_copy_that_moved_back_unheard_is_not_cut() {
+    let series = mondays();
+    let mut copy = copy_of(series.clone(), "copy");
+    copy.recurrence.as_mut().unwrap().exceptions = vec![august(24, 8)];
+    let mut office = Office::grouped(&series, std::slice::from_ref(&copy));
+    let lost = Provider {
+        lost: &["update"],
+        ..Provider::default()
+    };
+    let earlier = |edited: &mut EditedEvent| {
+        (edited.start, edited.end) = (august(3, 7), august(3, 8));
+    };
+    let from_first = of_date(3, EditScope::ThisAndFuture, earlier);
+    let change = office.saves_what_changes(from_first, lost).await.unwrap();
+    let (_, carried) = office.carried(&change).await;
+    assert!(carried.next.is_some(), "{}", say("de", &carried.said));
+
+    (copy.start, copy.end) = (august(3, 7), august(3, 8));
+    copy.recurrence.as_mut().unwrap().exceptions = vec![august(24, 7)];
+    fill(&office.store.cache, "cal-b", std::slice::from_ref(&copy));
+    office.answers(has(copy));
+    let through = office.goes_on(&carried, true).await;
+    assert_eq!(say("de", &through.said), "Eine Kopie aktualisiert.");
+    assert!(office.provider.asked().is_empty());
+}
+
 /// The answer was lost, and the change with it: the occurrence stands where it did.
 #[tokio::test]
 async fn an_occurrence_that_did_not_move_unheard_is_written_again() {
@@ -465,8 +494,12 @@ async fn the_cut_of_a_copy_nobody_can_reach_waits() {
     let done = "Eine Kopie aktualisiert.";
     assert!(said.starts_with(done) && said.len() > done.len(), "{said}");
     assert_eq!(carried.next, None);
-    let waits = [OperationKind::CreateEvent, OperationKind::EditEvent];
-    assert_eq!(waits.map(|kind| office.listed(kind).len()), [1, 1]);
+    // The new part says both.
+    let waits = office.listed(OperationKind::CreateEvent);
+    assert_eq!(
+        waits.iter().map(|it| it.of_split).collect::<Vec<_>>(),
+        [true]
+    );
 }
 
 /// The old parts stay one appointment, and the new ones are another.
