@@ -38,7 +38,7 @@ import { useContainerActions, useTellContainer } from '../state/useContainerActi
 import { useQuestions } from '../state/useQuestions';
 import { useSetSetting, useSettings } from '../state/useSettings';
 import { useSidebarExpansion } from '../state/useSidebarExpansion';
-import { useTaskActions, useTellTask } from '../state/useTaskActions';
+import { useTaskDrop } from '../state/useTaskDrop';
 import { useViewState } from '../state/viewStateContext';
 import { useShow } from '../state/visibility';
 import { fetchAccountsNeedingConnect } from './accountsNeedingConnect';
@@ -1318,18 +1318,14 @@ function LeafRow({
   // Move a dropped task into this list / a dropped event onto this
   // calendar (mouse affordance; the keyboard/SR path is the Move/Copy
   // dialog). The backend decides whether a cross-provider move is allowed.
-  const { move } = useTaskActions();
-  const tell = useTellTask();
-  const { inTurn, questionDialog } = useQuestions();
+  const { drop, questionDialog } = useTaskDrop();
   const handleTaskDrop = useCallback(
     (task: Task, listId: string) => {
-      if (task.list_id === listId) return; // already in this list
       // No section: a drop onto a LIST names no place inside it, and
       // the section the task came from belongs to the list it left.
-      const target = { list_id: listId, section_id: null };
-      inTurn((asker) => tell(move({ task, target }, asker)));
+      drop(task, { list_id: listId, section_id: null });
     },
-    [inTurn, move, tell],
+    [drop],
   );
   // Someone else's meeting dropped here declines it for the organizer, a new
   // appointment does not carry everything the old one has, and reminders this

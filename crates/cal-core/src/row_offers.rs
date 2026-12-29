@@ -28,7 +28,8 @@ pub enum EventOffer {
     ManageGroup,
     /// Send its guests the invitation as a file.
     SendInvitation,
-    /// Kept on this device where the calendar stores none, so any event can have one.
+    /// Kept on this device where the calendar stores none, so any event but a birthday can
+    /// have one.
     Colour,
     Delete,
     /// Delete it, and its guests are told.
