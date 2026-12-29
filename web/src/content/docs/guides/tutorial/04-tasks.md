@@ -127,7 +127,9 @@ your day or week, and work through them.
 > in the task dialog. The change is made at the provider. A section's
 > **color** always stays local: you can set it for any section (including
 > Todoist/Vikunja, which have no section-color of their own) and it's never
-> sent to the provider.
+> sent to the provider. Before a section is deleted, Aperio asks and says what
+> happens to its tasks: Todoist deletes them with it, elsewhere they stay in the
+> list.
 
 > **Moving tasks between sections:** Use the **Section** field in the task
 > dialog to file a task under a different section, or pick **No section**

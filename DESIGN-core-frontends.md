@@ -225,6 +225,26 @@ Der Host führt die Runden der Synchronisation und die Durchgänge über die Kon
 - `refresh_end` antwortet den Satz zum Ende eines Durchgangs und die Warnung, die noch aussteht. Wer das Ende ansagt, sagt beides in einem Atemzug: Die Ansagefläche des Desktops behält von zwei Sätzen nur den letzten.
 - Wo es weitere Einzelheiten gibt, hängt jede Oberfläche selbst an.
 
+### 3.26 Was man mit Kalendern, Listen und Abschnitten tut
+
+Anlegen, umbenennen, einfärben, verschieben, löschen: Der Host fragt, schreibt und sagt, was daraus wurde (`host_core::container_actions`), für Kalender, Aufgabenlisten, Adressbücher und Abschnitte, dazu für Farb-Labels, Check-in-Punkte, Signaturen und den Namen eines Kontos. Eine Oberfläche ruft `shared/containerActions.ts`.
+
+- Was eine Zeile anbietet, sagt `cal_core::container` (`container_offers`), auch wohin eine Liste ziehen kann (`places_for`). Das Kontextmenü am Desktop und die Bearbeiten-Seite am Handy zeigen dasselbe.
+- Vor jedem Löschen wird gefragt, und die Frage sagt, was mitgeht: die Termine einer Liste, die beim Anbieter auch ein Kalender ist, die Listen darunter, die ein Anbieter mit löscht, oder die Aufgaben eines Abschnitts, wo der Anbieter sie mit löscht.
+- Was der Anbieter angenommen hat, steht gleich da: Der Host ändert auch, was er von den Listen des Kontos aufgehoben hat, und liest sie danach neu. Eine CalDAV-Sammlung, die Kalender und Aufgabenliste zugleich ist, heißt danach an beiden Stellen so.
+- Ein leerer Name gibt einem Kalender oder einer Liste eines Kontos den Namen beim Anbieter zurück. Alles andere braucht einen Namen.
+- Ein Abschnitt und seine Farbe sind ein Schreiben. Steht danach nur der Abschnitt, sagt das Ergebnis es, und das Formular bietet nicht an, ihn noch einmal anzulegen.
+- `shared/acting.ts` ist das Gemeinsame daran: Ein Aufruf wird zu einem Satz und dazu, ob etwas steht. Er wirft nie. Aufgaben laufen über dasselbe.
+
+### 3.27 Wohin etwas Neues kommt
+
+Ein neuer Termin kommt in einen Kalender, eine neue Aufgabe in eine Liste, ein neuer Kontakt in ein Adressbuch. Welches das ist, solange du nichts wählst, sagt eine Regel für alle Wege (`cal_core::home`): beide Editoren, das schnelle Hinzufügen, der Import, Siri.
+
+- Die Reihenfolge: das, was der Weg verlangt (etwa der Kalender, auf dem du stehst), dann das zuletzt benutzte, dann das erste gezeigte, dann das erste überhaupt. Nie eines, das nur zu lesen ist.
+- Das zuletzt benutzte zählt nur, wo die Auswahl es auch anbietet: Ausgeblendete bietet sie an, wenn du das eingestellt hast. Der Ort, an dem etwas schon steht, ist immer dabei.
+- Jedes Gerät merkt sich sein zuletzt benutztes selbst (`device.lastUsed`), wie auch, was es zeigt. Der Sync trägt es nicht weiter.
+- Das schnelle Hinzufügen eines Termins ist ein Aufruf (`add_event`): Titel, Tag und Uhrzeit. Der Host macht daraus einen Termin von einer Stunde in der Zeitzone dieses Geräts, mit den Standard-Erinnerungen des Kalenders, und sagt, was fehlt oder daraus wurde.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |

@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import {
-  createSection,
-  deleteSection,
+  containerActions,
   hostTold,
   installHost,
-  setSectionColor,
+  UNASKED,
   type ColorLabel,
   type HostDoor,
   type ListedSections,
@@ -115,30 +114,37 @@ describe('the sections of a list', () => {
   it('show what was written before the write is done', async () => {
     const { result } = renderHook(() => useListedSections('L1'));
     await waitFor(() => expect(result.current.loading).toBe(false));
+    const { saveSection, removeSection } = containerActions((key) => key, 'de');
     write = (name) => {
-      if (name === 'delete_section') return holds('L1');
+      if (name === 'delete_section') {
+        holds('L1');
+        return { step: 'done', said: [], stands: 'whole' };
+      }
       const made = section('new');
       holds('L1', made);
-      return made;
+      return { said: [], stands: 'whole', section: made };
     };
     await act(async () => {
-      const made = await createSection({ list_id: 'L1', name: 'new', position: 0 });
-      expect(made.id).toBe('new');
+      const made = await saveSection({ list_id: 'L1', name: 'new' });
+      expect(made.answer?.section?.id).toBe('new');
     });
     expect(result.current.value?.sections).toHaveLength(1);
-    await act(() => deleteSection('new', 'L1'));
+    await act(async () => void (await removeSection(section('new'), UNASKED)));
     expect(result.current.value?.sections).toHaveLength(0);
   });
 
-  it('stay as they are where the write fails, and that is said', async () => {
+  it('are not read again for a write that failed', async () => {
     holds('L1', section('a'));
     const { result } = renderHook(() => useListedSections('L1'));
     await waitFor(() => expect(result.current.value?.sections).toHaveLength(1));
     write = () => {
       throw new Error('busy');
     };
-    await act(() => expect(setSectionColor('a', 'L1', 'red')).rejects.toMatchObject(BUSY));
-    expect(result.current.value?.sections).toEqual([section('a')]);
+    const { saveSection } = containerActions((key) => key, 'de');
+    const told = await saveSection({ list_id: 'L1', before: section('a'), name: 'b' });
+    expect(told.stands).toBe('nothing');
+    expect(told.said).not.toBe('');
+    expect(asked).toHaveLength(1);
   });
 });
 

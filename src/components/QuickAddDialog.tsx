@@ -9,25 +9,19 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import { createEvent as apiCreateEvent } from '../api/client';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
+import { useHomes } from '../state/useHomes';
 import { useSettings } from '../state/useSettings';
 import { useViewState } from '../state/viewStateContext';
 import { timeInputStep } from '../state/timeStep';
 import {
+  addEvent,
   dateInput,
   defaultNewEventTimes,
-  eventWriteErrorMessage,
-  eventWriteLeftover,
-  gapMessage,
-  newEventStart,
-  newEventZones,
   offerOptions,
   pickedOverOffer,
-  selectableEventCalendars,
   timeInput,
-  withWaiting,
 } from '@aperio/shared';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
@@ -59,23 +53,15 @@ export function QuickAddDialog({
   const announce = useAnnouncer();
   const { calendars, selectedCalendarIds } = useCalendarStore();
   const { anchor } = useViewState();
-  const { showHiddenCalendarTargets, timeStepMinutes } = useSettings();
+  const { timeStepMinutes } = useSettings();
   const { openEventDialog, invalidateData } = useDialogState();
   const { notice, showNotice } = useCloseOnlyNotice();
 
-  // Writable calendars that can host a new event: the sidebar-visible ones, plus
-  // hidden ones when the "show hidden as targets" pref is on.
-  const selectable = useMemo(
-    () =>
-      selectableEventCalendars(calendars, {
-        selectedIds: selectedCalendarIds,
-        includeHidden: showHiddenCalendarTargets,
-      }),
-    [calendars, selectedCalendarIds, showHiddenCalendarTargets],
-  );
+  const homes = useHomes('calendars', calendars, selectedCalendarIds);
+  const home = homes.forNew() ?? '';
   const initial = useMemo(
-    () => buildInitial(selectable, anchor, defaultDate),
-    [selectable, anchor, defaultDate],
+    () => buildInitial(home, anchor, defaultDate),
+    [home, anchor, defaultDate],
   );
 
   const [title, setTitle] = useState(initial.title);
@@ -119,10 +105,9 @@ export function QuickAddDialog({
    */
   const calendarPickedRef = useRef(false);
 
-  // `initial` is a useMemo over `selectable` (calendars + selection), so it
-  // re-derives identity on every background catalog refresh while the dialog is
-  // open. Re-applying it then wiped the title the user was typing. The guard is
-  // PER FIELD: adopt a re-derived value only for a field the user hasn't touched
+  // `initial` follows the catalog and what was used last, so it may be another
+  // while the dialog is open. Re-applying it then wiped the title the user was
+  // typing. The guard is PER FIELD: adopt a re-derived value only for a field the user hasn't touched
   // (its live value still equals the last one we applied). This lets a
   // late-arriving default calendar populate an untouched picker on a cold open
   // even after the user has typed a title — an all-or-nothing guard would leave
@@ -166,71 +151,38 @@ export function QuickAddDialog({
   const onSubmit = useCallback(
     async (e: FormEvent) => {
       e.preventDefault();
-      const trimmed = title.trim();
-      if (!trimmed) {
-        setError(t('dialogs.event.titleRequired'));
-        return;
-      }
-      if (!calendarId) {
-        setError(t('dialogs.event.calendarRequired'));
-        return;
-      }
-      // The device's zone as the core gives it for this calendar, at both
-      // edges, or none (E1, T10); the editor asks the same.
-      const zones = newEventZones(calendars.find((c) => c.id === calendarId));
-      // Read on the clock the event gets, as the editor reads it: a time that
-      // clock skips is refused with the editor's words (H5).
-      const typed = newEventStart(date, time, zones.tzid);
-      if (typed.kind === 'gap') {
-        setError(gapMessage(typed, i18n.language, t));
-        return;
-      }
-      if (typed.kind !== 'at') {
-        setError(t('dialogs.event.dateInvalid'));
-        return;
-      }
-      const start = new Date(typed.at).toISOString();
-      const end = new Date(new Date(start).getTime() + 60 * 60 * 1000).toISOString();
-
+      if (submitting) return;
+      setError(null);
       setSubmitting(true);
-      try {
-        const created = await apiCreateEvent({
-          calendar_id: calendarId,
-          title: trimmed,
-          description: null,
-          location: null,
-          start,
-          end,
-          all_day: false,
-          recurrence: null,
-          ...zones,
-          color_label: null,
-          reminders: [],
-          sound: null,
-          attendees: [],
-          // No reminder field here, so the calendar's default-reminder mode
-          // decides whether the new appointment carries the defaults.
-          use_calendar_defaults: true,
-          may_wait: true,
-        });
-        const said = t('dialogs.event.created', { title: trimmed });
-        announce(await withWaiting(said, [created], t));
-        onClose();
-      } catch (err) {
-        // Something stands that saving again would write twice: an item saved
-        // without one of its follow-up steps (273). Said in place of the
-        // form, which only closes, and the data reloads.
-        if (eventWriteLeftover(err)) {
-          invalidateData();
-          showNotice(eventWriteErrorMessage(err, t));
-          return;
-        }
-        setError(eventWriteErrorMessage(err, t));
-      } finally {
-        setSubmitting(false);
+      const asked = { calendar_id: calendarId, title, day: date, time };
+      const { said, stands } = await addEvent(asked, t, i18n.language);
+      setSubmitting(false);
+      if (stands === 'nothing') {
+        setError(said);
+        return;
       }
+      if (stands === 'whole') {
+        announce(said);
+        onClose();
+        return;
+      }
+      // Adding it again would make two: said in place of the form, which only closes (273).
+      invalidateData();
+      showNotice(said);
     },
-    [title, calendarId, calendars, date, time, announce, onClose, t, i18n, invalidateData, showNotice],
+    [
+      submitting,
+      title,
+      calendarId,
+      date,
+      time,
+      announce,
+      onClose,
+      t,
+      i18n,
+      invalidateData,
+      showNotice,
+    ],
   );
 
   const openFullDialog = useCallback(() => {
@@ -345,7 +297,7 @@ export function QuickAddDialog({
             <option value="" disabled>
               {t('dialogs.event.pickCalendar')}
             </option>
-            {selectable.map((cal) => (
+            {homes.offered(calendarId || undefined).map((cal) => (
               <option key={cal.id} value={cal.id}>
                 {cal.name}
               </option>
@@ -397,7 +349,7 @@ interface Initial {
 }
 
 function buildInitial(
-  calendars: { id: string }[],
+  calendarId: string,
   anchor: Date,
   defaultDate?: string,
 ): Initial {
@@ -412,6 +364,6 @@ function buildInitial(
     title: '',
     date: dateInput(start),
     time: timeInput(start),
-    calendarId: calendars[0]?.id ?? '',
+    calendarId,
   };
 }

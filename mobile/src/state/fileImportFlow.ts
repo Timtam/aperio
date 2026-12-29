@@ -11,7 +11,6 @@ import {
   errorWireText,
   importFailureSentence,
   replyOutcomesSentence,
-  selectableEventCalendars,
   skippedSentence,
   type FileImport,
   type ImportedEvent,
@@ -105,21 +104,4 @@ export function incomingFileOfUrl(url: string): { path: string; name: string } |
   const path = pathOfPicked(url);
   const name = path.split('/').filter(Boolean).pop() ?? '';
   return name ? { path, name } : null;
-}
-
-/** The calendar an import goes to first: the one last created on, where it
- *  still takes new appointments and is offered, else the first offered — the
- *  writable, shown ones (`selectableEventCalendars`), as the editor's picker
- *  offers them. `null` for none. */
-export function importTarget(
-  calendars: readonly { id: string; read_only: boolean }[],
-  lastUsed: string | null,
-  hidden: ReadonlySet<string>,
-  includeHidden: boolean,
-): string | null {
-  const targets = selectableEventCalendars(calendars, {
-    selectedIds: new Set(calendars.filter((c) => !hidden.has(c.id)).map((c) => c.id)),
-    includeHidden,
-  });
-  return targets.find((c) => c.id === lastUsed)?.id ?? targets[0]?.id ?? null;
 }

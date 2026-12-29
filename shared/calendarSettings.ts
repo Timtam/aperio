@@ -48,30 +48,6 @@ export const setSound = (
     () => hostCall('set_sound', { sound_of: of, sound }),
   );
 
-/** Your signatures, under one key. */
+/** Your signatures, under one key; `containerActions` writes them. */
 export const signatures = kept(() => hostCall('list_signatures'));
 export const ALL_SIGNATURES = 'all';
-
-/** Make one; its id is known once it is stored. */
-export const addSignature = (name: string, body: string): Promise<Signature[]> =>
-  signatures.change(
-    ALL_SIGNATURES,
-    (now) => now,
-    () => hostCall('add_signature', { name, body }),
-  );
-
-export const changeSignature = (signature: Signature): Promise<Signature[]> =>
-  signatures.change(
-    ALL_SIGNATURES,
-    (now) => now.map((one) => (one.id === signature.id ? signature : one)),
-    () => hostCall('change_signature', { signature }),
-  );
-
-/** Delete one, which shows until it is gone: focus is on it. The calendars that had it
- *  start with none. */
-export const removeSignature = (id: string): Promise<Signature[]> =>
-  signatures.change(
-    ALL_SIGNATURES,
-    (now) => now,
-    () => hostCall('remove_signature', { id }),
-  );

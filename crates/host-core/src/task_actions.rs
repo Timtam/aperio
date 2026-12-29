@@ -17,11 +17,11 @@ use cal_core::moved_words::{
 };
 use cal_core::operation::SavedBy;
 use cal_core::outcome::{Outcome, Stands};
-use cal_core::question::{Answers, Choices, Question, Step};
+use cal_core::question::{Choices, Halt, Said, Step, Sure};
 use cal_core::task_change::{ChangedIn, TaskChange};
 use cal_core::task_occurrences::next_task_occurrence;
 use cal_core::task_questions::{
-    ask_deletion, ask_times, ask_turns, Comes, Sure, Times, TurnsGo, WithoutTimes,
+    ask_deletion, ask_times, ask_turns, Comes, Times, TurnsGo, WithoutTimes,
 };
 use cal_core::{Error, Landed, Task, TaskStatus, WriteError};
 use chrono::NaiveDate;
@@ -55,15 +55,6 @@ pub struct TaskToChange {
     pub today: NaiveDate,
 }
 
-/// What you said so far of something the core asks about.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct Said {
-    pub answers: Answers,
-    /// Nothing was left to ask ([`Step::Ready`]): do it.
-    pub go: bool,
-}
-
 /// What became of what you did with a task.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
@@ -86,13 +77,6 @@ pub struct TaskActions<'a> {
     pub writes: TaskWriteHost<'a>,
 }
 
-/// Why it stops for now.
-enum Halt {
-    Ask(Question),
-    Ready,
-    Refused(Message),
-}
-
 impl TaskDone {
     fn of(outcome: Outcome, task: Option<Task>) -> Self {
         Self {
@@ -105,26 +89,6 @@ impl TaskDone {
 
     fn failed(err: &Error) -> Self {
         Self::of(Outcome::failed(err), None)
-    }
-}
-
-impl From<Halt> for Step<TaskDone> {
-    fn from(halt: Halt) -> Self {
-        match halt {
-            Halt::Ask(question) => Self::Ask(question),
-            Halt::Ready => Self::Ready,
-            Halt::Refused(why) => Self::Refused { why },
-        }
-    }
-}
-
-impl Said {
-    /// Go ahead, where nothing is left to ask. A last question is put away first.
-    fn goes(&self) -> Result<(), Halt> {
-        match self.go || self.answers.is_empty() {
-            true => Ok(()),
-            false => Err(Halt::Ready),
-        }
     }
 }
 

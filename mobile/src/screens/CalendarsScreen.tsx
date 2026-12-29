@@ -18,27 +18,24 @@ import {
   isBirthdayCalendarId,
   labelsLookup,
   readErrorMessage,
-  writeErrorMessage,
 } from '@aperio/shared';
 import type { ColorLabel } from '@aperio/shared';
 
 import { listAccounts } from '../api/accounts';
-import { Calendar, createCalendar, listCalendars } from '../api/calendar';
+import { Calendar, listCalendars } from '../api/calendar';
 import { listColorLabels } from '../api/colorLabels';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useCacheReload } from '../state/cacheObserver';
 import { useShow, useShown } from '../state/visibility';
+import { useActing } from '../state/useContainerActions';
 import { useFileImport } from '../state/useFileImport';
 import { useRefreshBanner } from '../state/useRefreshFailures';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
-import { showSaid } from '../a11y/said';
+import { sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
 
-// Calendar catalog: read the calendars (local + external), create a local one,
-// and open the editor to rename / recolour / delete a LOCAL calendar. External
-// calendars are provider-managed (rename/colour are host-local overrides,
-// deferred), so they're listed read-only — no Manage entry. Each row shows the
-// calendar's bound colour as a real swatch for sighted users + the name on the
-// accessible label.
+// Calendar catalog: read the calendars, create one on this device, and open the editor of
+// any. Each row shows the calendar's bound colour as a real swatch for sighted users + the
+// name on the accessible label.
 //
 // A row is ONE accessible element: a switch carrying the calendar's identity,
 // with Manage as a rotor action. It used to be three — a switch, a text
@@ -77,19 +74,14 @@ export default function CalendarsScreen({
   const show = useShow();
   const [colorLabels, setColorLabels] = useState<ColorLabel[]>([]);
   const [newName, setNewName] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { actions, busy, error, act } = useActing();
+  const [unread, setUnread] = useState<string | null>(null);
   // Resolve external calendars' owning account to its display name (not the raw
   // account id); local calendars read as "On this device".
   const [accountNames, setAccountNames] = useState<Map<string, string>>(new Map());
 
   const rowTags = useRef<Record<string, number | null>>({});
   const pendingFocusId = useRef<string | null>(null);
-
-  const announce = useCallback(
-    (message: string) => AccessibilityInfo.announceForAccessibility(message),
-    [],
-  );
 
   const labelsById = useMemo(
     () => labelsLookup(colorLabels),
@@ -106,8 +98,9 @@ export default function CalendarsScreen({
       setCalendars(inSourceOrder(accounts, cals));
       setColorLabels(labels);
       setAccountNames(new Map(accounts.map((a) => [a.id, a.display_name])));
+      setUnread(null);
     } catch (err) {
-      showSaid(setError, readErrorMessage(err, t));
+      showSaid(setUnread, readErrorMessage(err, t));
     }
   }, [t]);
 
@@ -133,25 +126,13 @@ export default function CalendarsScreen({
   }, [calendars]);
 
   const addCalendar = useCallback(async () => {
-    if (busy) return;
-    const name = newName.trim();
-    if (name.length === 0) return;
-    setError(null);
-    setBusy(true);
-    try {
-      const created = await createCalendar(name);
-      setNewName('');
-      await load();
-      pendingFocusId.current = created.id;
-      announce(t('sidebar.calendarCreated', { name }));
-    } catch (err) {
-      const message = writeErrorMessage(err, t);
-      setError(message);
-      announce(t('mobile.error', { message }));
-    } finally {
-      setBusy(false);
-    }
-  }, [announce, busy, load, newName, t]);
+    const told = await act(() => actions.create({ kind: 'calendars', name: newName }));
+    if (told === null) return;
+    setNewName('');
+    pendingFocusId.current = told.answer?.id ?? null;
+    await load();
+    sayAfterFocusMoveEverywhere(told.said);
+  }, [act, actions, load, newName]);
 
   return (
     <View style={styles.screen}>
@@ -195,9 +176,9 @@ export default function CalendarsScreen({
           {banner}
         </Text>
       )}
-      {error != null && (
+      {(error ?? unread) != null && (
         <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="assertive">
-          {error}
+          {error ?? unread}
         </Text>
       )}
 
@@ -219,12 +200,7 @@ export default function CalendarsScreen({
             const label =
               `${cal.name}, ${accountLabel}` +
               (colourName ? t('mobile.colorLabelSuffix', { name: colourName }) : '');
-            // Manageable calendars: a local one carries its colour/name on its
-            // row; an external one stores a host-local colour/name override
-            // (delete stays local-only). Synthetic birthday calendars are
-            // read-only with no backing row, so rename/colour/delete wouldn't
-            // apply — but the editor still hosts their default reminders (e.g.
-            // "one week before"), so it opens for them too, reduced to just that.
+            // A birthday calendar has no name or colour of its own here, but reminders.
             const manageLabel = isBirthdayCalendarId(cal.id)
               ? t('mobile.birthdayCalendarReminders')
               : t('mobile.manageCalendar');

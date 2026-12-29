@@ -5,12 +5,12 @@ use cal_core::outcome::Outcome;
 use cal_core::question::Step;
 use cal_core::row_offers::ListedCalendar;
 use cal_core::{
-    device_zone, AttendeeStatus, CalendarWindow, ColorLabelId, DateRange, Event,
-    EventLocalReminders, EventsInView, FileImport, Reminder,
+    device_zone, AttendeeStatus, CalendarWindow, DateRange, Event, EventLocalReminders,
+    EventsInView, FileImport, Reminder,
 };
 use chrono::{DateTime, Utc};
 use host_core::cache::{series_rows, SeriesRows};
-use host_core::event_actions::{colour_event, EventToColour};
+use host_core::event_actions::{add_event, colour_event, EventToAdd, EventToColour};
 use host_core::event_groups::EventGroupsRepo;
 use host_core::event_meetings::{
     AdoptMeetingRequest, AttachMeetingRequest, AttachedMeeting, EventMeetingInspection,
@@ -41,13 +41,6 @@ host_calls! { EventCalls, host;
         host.reads()
             .calendars(&host.plugin_manager, lang.as_deref().unwrap_or(FALLBACK_LANG))
             .await;
-    /// Create a calendar on this device.
-    Send create_calendar(name: String, color_label: Option<String>) -> CalendarRow =
-        host.containers()
-            .create_calendar(&name, color_label.map(ColorLabelId))
-            .map(CalendarRow::local);
-    /// Delete a calendar of this device, and its events with it.
-    Send delete_calendar(id: String) -> () = host.containers().delete_calendar(&id);
 
     /// What the calendars show between two moments, day by day on the clock of
     /// `device`: series laid out, the copies of an appointment in one row, a
@@ -133,6 +126,9 @@ host_calls! { EventCalls, host;
     /// new one goes on from there.
     Send split_series(split: SeriesSplit) -> SeriesSplitOutcome =
         event_save::split_series(&host.event_writes(), split).await;
+    /// Create an event of a title, a day and a time, and say what became of it.
+    Send add_event(event: EventToAdd) -> Outcome =
+        Ok::<_, HostError>(add_event(&host.event_writes(), event).await);
     /// Give an event another colour, wherever it is kept, or take it away.
     Send colour_event(colouring: EventToColour) -> Outcome =
         Ok::<_, HostError>(colour_event(&host.reads(), &host.event_writes(), colouring).await);

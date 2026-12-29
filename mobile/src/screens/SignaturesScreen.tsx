@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  addSignature,
-  changeSignature,
-  removeSignature,
-  writeErrorMessage,
-  type Signature,
-} from '@aperio/shared';
+import { type Signature } from '@aperio/shared';
 import {
   AccessibilityInfo,
   Pressable,
@@ -20,6 +14,7 @@ import { sayAfterFocusMoveEverywhere } from '../a11y/said';
 import { useListFocusManager } from '../a11y/useListFocusManager';
 import { FormScrollView } from '../components/FormScrollView';
 import { useSignatures } from '../state/useCalendarSettings';
+import { useActing } from '../state/useContainerActions';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
 // Signature blocks, managed on the phone. Twin of the desktop SignaturesPanel —
@@ -50,21 +45,16 @@ export default function SignaturesScreen() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editBody, setEditBody] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { actions, busy, error, act, ask } = useActing();
 
   const announce = useCallback(
     (m: string) => AccessibilityInfo.announceForAccessibility(m),
     [],
   );
 
-  const { registerRow, registerAdd, focusRow } = useListFocusManager(signatures.length);
-  // The row the cursor goes to once a change is on screen, from the list as it
-  // was written: a round of the sync may have changed that one meanwhile.
-  const [moveTo, setMoveTo] = useState<{ row: number } | null>(null);
-  useEffect(() => {
-    if (moveTo != null) focusRow(moveTo.row);
-  }, [focusRow, moveTo]);
+  const { registerRow, registerAdd, focusRow, focusRowSoon } = useListFocusManager(
+    signatures.length,
+  );
   const emptySummary = useMemo(() => t('dialogs.settings.signatures.summaryEmpty'), [t]);
 
   // Where the screen-reader cursor goes when the inline editor closes: back
@@ -97,76 +87,32 @@ export default function SignaturesScreen() {
   }, []);
 
   const onAdd = useCallback(async () => {
-    if (busy) return;
-    const name = newName.trim();
-    if (!name) {
-      setError(t('dialogs.settings.signatures.nameRequired'));
-      announce(t('dialogs.settings.signatures.nameRequired'));
-      return;
-    }
-    setError(null);
-    setBusy(true);
-    try {
-      const written = await addSignature(name, newBody);
-      setNewName('');
-      setNewBody('');
-      setMoveTo({ row: written.length - 1 });
-      sayAfterFocusMoveEverywhere(t('dialogs.settings.signatures.added', { name }));
-    } catch (err) {
-      const message = writeErrorMessage(err, t);
-      setError(message);
-      announce(t('mobile.error', { message }));
-    } finally {
-      setBusy(false);
-    }
-  }, [announce, busy, newBody, newName, t]);
+    const told = await act(() => actions.addSignature(newName, newBody));
+    if (told === null) return;
+    setNewName('');
+    setNewBody('');
+    // A new one stands at the end.
+    focusRowSoon(signatures.length);
+    sayAfterFocusMoveEverywhere(told.said);
+  }, [act, actions, focusRowSoon, newBody, newName, signatures.length]);
 
   const saveEdit = useCallback(async () => {
-    if (busy || editingId == null) return;
-    const name = editName.trim();
-    if (!name) {
-      setError(t('dialogs.settings.signatures.nameRequired'));
-      announce(t('dialogs.settings.signatures.nameRequired'));
-      return;
-    }
-    setError(null);
-    setBusy(true);
-    try {
-      await changeSignature({ id: editingId, name, body: editBody });
-      setEditingId(null);
-      sayAfterFocusMoveEverywhere(t('dialogs.settings.signatures.updated', { name }));
-    } catch (err) {
-      const message = writeErrorMessage(err, t);
-      setError(message);
-      announce(t('mobile.error', { message }));
-    } finally {
-      setBusy(false);
-    }
-  }, [announce, busy, editBody, editName, editingId, t]);
+    if (editingId == null) return;
+    const signature = { id: editingId, name: editName, body: editBody };
+    const told = await act(() => actions.changeSignature(signature));
+    if (told === null) return;
+    setEditingId(null);
+    sayAfterFocusMoveEverywhere(told.said);
+  }, [act, actions, editBody, editName, editingId]);
 
   const onDelete = useCallback(
     async (sig: Signature, index: number) => {
-      if (busy) return;
-      setError(null);
-      setBusy(true);
-      try {
-        const written = await removeSignature(sig.id);
-        // The calendars that pointed at it keep their binding: it simply
-        // offers nothing now, and rewriting other calendars' settings to tidy
-        // up would be a bigger action than the one asked for.
-        setMoveTo({ row: Math.max(0, Math.min(index, written.length) - 1) });
-        sayAfterFocusMoveEverywhere(
-          t('dialogs.settings.signatures.deleted', { name: sig.name }),
-        );
-      } catch (err) {
-        const message = writeErrorMessage(err, t);
-        setError(message);
-        announce(t('mobile.error', { message }));
-      } finally {
-        setBusy(false);
-      }
+      const told = await ask((asker) => actions.removeSignature(sig, asker));
+      if (told === null) return;
+      focusRowSoon(Math.max(0, index - 1));
+      sayAfterFocusMoveEverywhere(told.said);
     },
-    [announce, busy, t],
+    [actions, ask, focusRowSoon],
   );
 
   return (

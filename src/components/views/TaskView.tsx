@@ -31,7 +31,7 @@ import {
   subtaskProgress,
   subtaskProgressSuffix,
   type TaskGroupBy,
-  writeErrorMessage,
+  canEditSections,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../../a11y/announcerContext';
@@ -44,6 +44,9 @@ import { useSettings } from '../../state/useSettings';
 import { useCurrentUserByList } from '../../state/currentUser';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useDialogState } from '../../state/dialogStateContext';
+import { colourMenu, colourTaken, OTHER_COLOUR } from '../../state/colourMenu';
+import { useContainerActions } from '../../state/useContainerActions';
+import { useQuestions } from '../../state/useQuestions';
 import { useTaskActions, useTellTask } from '../../state/useTaskActions';
 import { useTaskDrop } from '../../state/useTaskDrop';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
@@ -53,12 +56,7 @@ import type { Section, Task } from '../../api/types';
 import { suppressGroupHeaderKey } from './taskTreeKeys';
 import { ColorPickerModal } from '../ColorPickerModal';
 import { PendingGlyph } from '../PendingGlyph';
-import {
-  deleteSection,
-  setSectionColor as setSectionColorCmd,
-  showContextMenu,
-  type ContextMenuItemRequest,
-} from '../../api/client';
+import { showContextMenu, type ContextMenuItemRequest } from '../../api/client';
 import {
   readTaskDrag,
   setTaskDrag,
@@ -225,85 +223,44 @@ export function TaskView() {
   const { duplicate } = useTaskActions();
   const tell = useTellTask();
   const { drop, questionDialog } = useTaskDrop();
+  const { begin, questionDialog: sectionQuestion } = useQuestions();
   // Section whose custom ("other…") color is being composed in the
   // ColorPickerModal, opened from the section-header context menu.
   const [sectionColorTarget, setSectionColorTarget] = useState<Section | null>(
     null,
   );
 
-  // Bind / clear / compose a section's color from its header context menu.
-  // Mirrors the sidebar container color submenu. Persists via
-  // `set_section_color`, which routes host-side: local sections store the
-  // binding on their (synced) row; external sections store a local color
-  // override. Relies on the live cascade to re-tint the section's
-  // colorless tasks.
-  const setSectionColor = useCallback(
-    async (section: Section, labelId: string | null, colorName?: string) => {
-      try {
-        await setSectionColorCmd(section.id, section.list_id, labelId);
-        announce(
-          colorName
-            ? t('views.tasks.sectionColorSet', {
-                name: section.name,
-                color: colorName,
-              })
-            : t('views.tasks.sectionColorCleared', { name: section.name }),
-        );
-      } catch (err) {
-        // The person chose it: said, never only logged (decision 273).
-        announce(writeErrorMessage(err, t));
-      }
+  const containers = useContainerActions();
+  // Its tasks without a colour of their own take the section's.
+  const colourSection = useCallback(
+    async (section: Section, colour: string | null) => {
+      const { list_id, name } = section;
+      const saving = containers.saveSection({ list_id, before: section, name, colour });
+      const { said } = await saving;
+      announce(said);
+      return true;
     },
-    [announce, t],
+    [containers, announce],
   );
 
   // Full section-header menu (right-click + the ⋮ button): create /
-  // rename / recolor / delete. Create + rename + delete show only where the
-  // list's provider can manage sections (local, Todoist, Vikunja); the
-  // colour submenu shows wherever colour labels exist (a section's colour is
-  // a local concept even for external lists). Create/rename route to the
+  // rename / recolor / delete. Its colour is this device's, so it can be given
+  // where the section itself cannot be changed. Create/rename route to the
   // shared SectionDialog so a screen-reader user has a discoverable path
   // right where sections live — not only buried in the task editor.
   const openSectionMenu = useCallback(
     async (section: Section, position?: { x: number; y: number }) => {
-      const manageable =
-        taskListById.get(section.list_id)?.task_capabilities
-          ?.manageable_sections ?? false;
-      const colorable = colorLabels.length > 0;
-      if (!manageable && !colorable) return;
-      const items: ContextMenuItemRequest[] = [];
-      if (manageable) {
-        items.push({ id: 'add', label: t('dialogs.task.section.addAction') });
-        items.push({ id: 'rename', label: t('dialogs.task.section.rename') });
-      }
-      if (colorable) {
-        items.push({
-          kind: 'submenu',
-          label: t('sidebar.menu.color'),
-          items: [
-            {
-              kind: 'check',
-              id: 'color:__none__',
-              label: t('sidebar.menu.colorNone'),
-              checked: !section.color_label,
-            },
-            // Named palette labels only — hidden ad-hoc one-offs never appear.
-            ...colorLabels
-              .filter((cl) => !cl.ad_hoc)
-              .map((cl) => ({
-                kind: 'check' as const,
-                id: `color:${cl.id}`,
-                label: cl.name,
-                checked: section.color_label === cl.id,
-              })),
-            { id: 'color:__other__', label: t('sidebar.menu.colorOther') },
-          ],
-        });
-      }
-      if (manageable) {
-        items.push({ kind: 'separator' });
-        items.push({ id: 'delete', label: t('dialogs.task.section.delete') });
-      }
+      const canEdit = canEditSections(taskListById.get(section.list_id));
+      const colour = colourMenu(t, colorLabels, section.color_label);
+      const items: ContextMenuItemRequest[] = canEdit
+        ? [
+            { id: 'add', label: t('dialogs.task.section.addAction') },
+            { id: 'rename', label: t('dialogs.task.section.rename') },
+            colour,
+            { kind: 'separator' },
+            { id: 'delete', label: t('dialogs.task.section.delete') },
+          ]
+        : [colour];
       let selected: string | null = null;
       try {
         selected = await showContextMenu(items, position);
@@ -316,32 +273,25 @@ export function TaskView() {
       } else if (selected === 'rename') {
         openSectionDialog(section.list_id, section);
       } else if (selected === 'delete') {
-        // Deleting a section only ungroups its tasks (ON DELETE SET NULL),
-        // so there's no destructive confirm — the announce spells out that
-        // the tasks survive.
-        try {
-          await deleteSection(section.id, section.list_id);
-          announce(t('dialogs.task.section.deleted', { name: section.name }));
-          invalidateData();
-        } catch (err) {
-          announce(writeErrorMessage(err, t));
-        }
-      } else if (selected === 'color:__other__') {
+        const asker = begin();
+        const told = asker && (await containers.removeSection(section, asker));
+        if (!told) return;
+        invalidateData();
+        announce(told.said);
+      } else if (selected === OTHER_COLOUR) {
         setSectionColorTarget(section);
-      } else if (selected?.startsWith('color:')) {
-        const raw = selected.slice('color:'.length);
-        const labelId = raw === '__none__' ? null : raw;
-        const labelName = labelId
-          ? colorLabels.find((cl) => cl.id === labelId)?.name
-          : undefined;
-        await setSectionColor(section, labelId, labelName);
+      } else {
+        const label = colourTaken(selected);
+        if (label !== undefined) await colourSection(section, label);
       }
     },
     [
       colorLabels,
       taskListById,
       t,
-      setSectionColor,
+      begin,
+      containers,
+      colourSection,
       openSectionDialog,
       announce,
       invalidateData,
@@ -785,6 +735,7 @@ export function TaskView() {
       </ul>
 
       {questionDialog}
+      {sectionQuestion}
       {taskDeleteDialog}
       <ColorPickerModal
         isOpen={sectionColorTarget !== null}
@@ -794,11 +745,9 @@ export function TaskView() {
             ? sectionColorById.get(sectionColorTarget.id)
             : undefined
         }
-        onResolve={(label) => {
-          if (sectionColorTarget) {
-            void setSectionColor(sectionColorTarget, label.id, label.name);
-          }
-        }}
+        onResolve={async (label) =>
+          sectionColorTarget !== null && colourSection(sectionColorTarget, label.id)
+        }
       />
     </section>
   );

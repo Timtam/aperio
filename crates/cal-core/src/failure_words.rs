@@ -253,8 +253,8 @@ const fn leftover_word(leftover: WriteLeftover) -> &'static str {
 }
 
 /// Where a save made in part stopped, where the step writes something the reader
-/// knows: [`crate::PARTLY_SAVED_PARTS`], and the two steps a frontend sends
-/// itself, the subtasks after a parent and the colour after a section. Any other
+/// knows: [`crate::PARTLY_SAVED_PARTS`], and the two steps of the host itself, the
+/// subtasks after a parent and the colour after a section. Any other
 /// is said without its place: a provider's own steps have no word a reader
 /// knows, and a task's status stands for more than the status.
 fn part_word(step: &str) -> Option<&'static str> {
@@ -265,7 +265,7 @@ fn part_word(step: &str) -> Option<&'static str> {
         crate::MEMBERS_STEP => "members",
         crate::PHOTO_STEP => "photo",
         "subtasks" => "subtasks",
-        "section-color" => "sectionColor",
+        crate::SECTION_COLOUR_STEP => "sectionColor",
         _ => return None,
     })
 }
@@ -433,15 +433,19 @@ pub fn write_failed(failure: &Failure) -> Message {
 }
 
 /// [`write_failed`] where it is said on its own: what only came as somebody's words, or as a
-/// code, has a sentence around it.
+/// code, has a sentence around it, which says what that means where it is known.
 pub fn write_failed_said(failure: &Failure) -> Message {
     let said = write_failed(failure);
-    match said.0.as_slice() {
-        [Sentence::Words { words }] => sentence("failed")
-            .with("reason", words.trim_end_matches('.'))
-            .into(),
-        _ => said,
+    if !matches!(said.0.as_slice(), [Sentence::Words { .. }]) {
+        return said;
     }
+    let reason = write_failure_reason(failure);
+    let failed = sentence("failed");
+    match reason.0.as_slice() {
+        [Sentence::Words { words }] => failed.with("reason", words.trim_end_matches('.')),
+        _ => failed.with("reason", reason),
+    }
+    .into()
 }
 
 /// Why a write failed.
@@ -899,7 +903,10 @@ mod tests {
         }
         let steps = crate::PARTLY_SAVED_PARTS;
         for leftover in WriteLeftover::ALL {
-            for step in steps.into_iter().chain(["subtasks", "section-color", "?"]) {
+            for step in steps
+                .into_iter()
+                .chain(["subtasks", crate::SECTION_COLOUR_STEP, "?"])
+            {
                 for cause in [None, Some(ErrorClass::Auth)] {
                     said.push(WriteError {
                         leftover: Some(leftover),

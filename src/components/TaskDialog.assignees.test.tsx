@@ -54,6 +54,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 /** A shared Vikunja list: it holds any number of assignees. */
 const SHARED: TaskList = {
   id: 'list-shared',
+  account_id: 'cloud',
   name: 'Haushalt',
   read_only: false,
   task_capabilities: { ...DEFAULT_TASK_CAPABILITIES, task_assignment: 'multiple' },
@@ -63,6 +64,7 @@ const OTHER: TaskList = { ...SHARED, id: 'list-other', name: 'Arbeit' } as unkno
 /** A local list: nobody to assign, ever. */
 const LOCAL: TaskList = {
   id: 'list-local',
+  account_id: 'local',
   name: 'Lokal',
   read_only: false,
   task_capabilities: DEFAULT_TASK_CAPABILITIES,
@@ -84,10 +86,6 @@ vi.mock('../state/useTaskStatusToggle', () => ({
   useTaskStatusActions: () => ({ toggle: () => {}, set: () => {} }),
 }));
 vi.mock('../state/useTaskPriority', () => ({ useTaskPriorityAction: () => () => {} }));
-vi.mock('./lastUsedTaskList', () => ({
-  readLastUsedTaskList: () => null,
-  writeLastUsedTaskList: () => {},
-}));
 vi.mock('../state/useTitleSuggestions', async () => {
   const actual = await vi.importActual<typeof import('../state/useTitleSuggestions')>(
     '../state/useTitleSuggestions',

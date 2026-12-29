@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
-  Alert,
   Pressable,
   StyleSheet,
   Text,
@@ -11,19 +10,18 @@ import {
 } from 'react-native';
 
 import {
+  type Became,
   type ColorLabel,
-  containerDeleteKeys,
+  containerOffers,
   type DefaultReminder,
   defaultsQuestion,
   isBirthdayCalendarId,
   readErrorMessage,
-  writeErrorMessage,
 } from '@aperio/shared';
 
 import { ADAPTER_KIND_DEVICE_CALENDAR, listAccounts, type Account } from '../api/accounts';
-import { Calendar, deleteCalendar, listCalendars } from '../api/calendar';
+import { Calendar, listCalendars } from '../api/calendar';
 import { listColorLabels } from '../api/colorLabels';
-import { renameContainer, setContainerColorLabel } from '../api/containerColor';
 import { CalendarReplyToField } from '../components/CalendarReplyToField';
 import { ColorLabelSelect } from '../components/ColorLabelSelect';
 import { FormScrollView } from '../components/FormScrollView';
@@ -38,17 +36,13 @@ import {
   useSignatures,
   useSound,
 } from '../state/useCalendarSettings';
+import { useActing } from '../state/useContainerActions';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
 
-// Manage a single calendar: rename it, bind a colour label, or (local only)
-// delete it. Mirrors ListEditorModal's interaction patterns (rename field +
-// immediate-effect colour picker + confirmed delete), trimmed — calendars have
-// no sections or parent. A LOCAL calendar carries its name/colour on its own
-// synced row; an EXTERNAL calendar's rename is pushed to its provider (falling
-// back to a host-local name override) and its colour is a host-local override —
-// both handled Rust-side, so this screen opens for every calendar (delete stays
-// local-only, since an external calendar is provider-owned).
+// Manage a single calendar: its name, its colour, what appointments in it start with, and
+// deleting it. The core says what this calendar offers of it (`containerOffers`), asks,
+// writes, and says what became of it. Mirrors ListEditorModal.
 
 export default function CalendarEditorModal({
   route,
@@ -60,12 +54,12 @@ export default function CalendarEditorModal({
 
   const [calendar, setCalendar] = useState<Calendar | null>(null);
   const [colorLabels, setColorLabels] = useState<ColorLabel[]>([]);
-  const [renameText, setRenameText] = useState('');
-  const [colorLabel, setColorLabel] = useState('');
+  // What is typed for its name; none while the field shows the one it has.
+  const [typedName, setTypedName] = useState<string | null>(null);
   const [accountKind, setAccountKind] = useState<Account['adapter_kind'] | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { actions, busy, error, act, ask } = useActing();
+  const [unread, setUnread] = useState<string | null>(null);
   // This calendar's default reminder sound (§14.4 container level), host-local +
   // inheritable. Offered for every calendar (local + external) since the sound
   // pref applies to any container's reminders.
@@ -97,11 +91,6 @@ export default function CalendarEditorModal({
     // The owning account's kind decides whether a new appointment here can
     // carry reminders at all (the device calendar never writes them).
     setAccountKind(accounts.find((a) => a.id === cal?.account_id)?.adapter_kind ?? null);
-    if (cal) {
-      setRenameText(cal.name);
-      setColorLabel(cal.color_label ?? '');
-    }
-    return cal;
   }, [calendarId]);
 
   useEffect(() => {
@@ -109,14 +98,15 @@ export default function CalendarEditorModal({
       try {
         await reload();
       } catch (err) {
-        showSaid(setError, readErrorMessage(err, t));
+        showSaid(setUnread, readErrorMessage(err, t));
       } finally {
         setLoading(false);
       }
     })();
   }, [reload, t]);
 
-  const isLocal = calendar?.account_id === 'local';
+  const isOwn = calendar?.account_id === 'local';
+  const offers = calendar ? containerOffers('calendars', calendar) : [];
   // The defaults save as they change: a change that makes an attached default
   // one the calendar does not keep asks first, in a native alert once the
   // picker that made it has closed (Toni, 2026-11-30). Mirrors the desktop.
@@ -166,89 +156,28 @@ export default function CalendarEditorModal({
     !calendar.read_only &&
     accountKind !== ADAPTER_KIND_DEVICE_CALENDAR;
 
-  const renameCalendar = useCallback(async () => {
-    if (busy || calendar == null) return;
-    const name = renameText.trim();
-    if (name.length === 0 || name === calendar.name) return;
-    setError(null);
-    setBusy(true);
-    try {
-      const { synced_to_source } = await renameContainer(calendarId, 'calendar', name);
-      await reload();
-      announce(
-        t(synced_to_source ? 'mobile.calendarRenamed' : 'sidebar.renamedLocalOnly', { name }),
-      );
-    } catch (err) {
-      const message = writeErrorMessage(err, t);
-      setError(message);
-      announce(t('mobile.error', { message }));
-    } finally {
-      setBusy(false);
-    }
-  }, [announce, busy, calendar, calendarId, reload, renameText, t]);
-
-  const setColour = useCallback(
-    async (colorLabelId: string) => {
-      if (busy) return;
-      setError(null);
-      setBusy(true);
-      try {
-        await setContainerColorLabel(calendarId, 'calendar', colorLabelId || null);
-        await reload();
-        const name = calendar?.name ?? '';
-        const colour = colorLabelId
-          ? colorLabels.find((l) => l.id === colorLabelId)?.name
-          : undefined;
-        announce(
-          colour != null
-            ? t('sidebar.menu.colorSetAnnouncement', { name, color: colour })
-            : t('sidebar.menu.colorClearedAnnouncement', { name }),
-        );
-      } catch (err) {
-        const message = writeErrorMessage(err, t);
-        setError(message);
-        announce(t('mobile.error', { message }));
-      } finally {
-        setBusy(false);
-      }
-    },
-    [announce, busy, calendar, calendarId, colorLabels, reload, t],
-  );
-
-  const removeCalendar = useCallback(() => {
-    if (calendar == null || busy) return;
-    const name = calendar.name;
-    // The desktop's question (containerDeleteKeys); only a local calendar
-    // offers it, as on the desktop. Mirrors the desktop.
-    const keys = containerDeleteKeys('calendars');
-    Alert.alert(
-      t(keys.title),
-      t(keys.local, { name }),
-      [
-        { text: t('mobile.cancel'), style: 'cancel' },
-        {
-          text: t('mobile.delete'),
-          style: 'destructive',
-          onPress: () => {
-            void (async () => {
-              setError(null);
-              setBusy(true);
-              try {
-                await deleteCalendar(calendarId);
-                announce(t('sidebar.calendarDeleted', { name }));
-                navigation.goBack();
-              } catch (err) {
-                const message = writeErrorMessage(err, t);
-                setError(message);
-                announce(t('mobile.error', { message }));
-                setBusy(false);
-              }
-            })();
-          },
-        },
-      ],
-    );
-  }, [announce, busy, calendar, calendarId, navigation, t]);
+  const at = { kind: 'calendars' as const, id: calendarId, name: calendar?.name ?? '' };
+  /** Shows the calendar as it is now and says what became of it. Answers whether it
+   *  stands. */
+  const finish = async (acting: Promise<Became | null>) => {
+    const told = await acting;
+    if (told === null) return false;
+    // It stands, whatever becomes of the look at it.
+    await reload().catch(() => {});
+    if (told.said !== '') announce(told.said);
+    return true;
+  };
+  const renameCalendar = async () => {
+    if (typedName === null) return;
+    if (await finish(act(() => actions.rename(at, typedName)))) setTypedName(null);
+  };
+  const setColour = (label: string) => finish(act(() => actions.colour(at, label || null)));
+  const removeCalendar = async () => {
+    const told = await ask((asker) => actions.remove(at, asker));
+    if (told === null) return;
+    announce(told.said);
+    navigation.goBack();
+  };
 
   if (loading) {
     return (
@@ -277,9 +206,9 @@ export default function CalendarEditorModal({
         {calendar.name}
       </Text>
 
-      {error != null && (
+      {(error ?? unread) != null && (
         <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="assertive">
-          {error}
+          {error ?? unread}
         </Text>
       )}
 
@@ -292,8 +221,9 @@ export default function CalendarEditorModal({
         </Text>
       )}
 
-      {/* Rename */}
-      {!isBirthday && (
+      {/* The name of an account's calendar goes to its provider, or stands on this device
+          only; an empty one gives it back the one it has there. */}
+      {offers.includes('rename') && (
         <>
           <Text style={styles.heading} accessibilityRole="header">
             {t('mobile.renameCalendarLabel')}
@@ -301,9 +231,10 @@ export default function CalendarEditorModal({
           <View style={styles.addRow}>
             <TextInput
               style={styles.input}
-              value={renameText}
-              onChangeText={setRenameText}
+              value={typedName ?? calendar.name}
+              onChangeText={setTypedName}
               accessibilityLabel={t('mobile.renameCalendarLabel')}
+              accessibilityHint={isOwn ? undefined : t('mobile.emptyNameHint')}
               editable={!busy}
               returnKeyType="done"
               onSubmitEditing={() => void renameCalendar()}
@@ -319,15 +250,20 @@ export default function CalendarEditorModal({
               <Text style={styles.addButtonText}>{t('mobile.rename')}</Text>
             </Pressable>
           </View>
-
-          {/* Colour */}
-          <ColorLabelSelect
-            value={colorLabel}
-            labels={colorLabels}
-            onChange={(id) => void setColour(id)}
-            disabled={busy}
-          />
+          {!isOwn && (
+            <Text style={styles.hint} importantForAccessibility="no" accessibilityElementsHidden>
+              {t('mobile.emptyNameHint')}
+            </Text>
+          )}
         </>
+      )}
+      {offers.includes('colour') && (
+        <ColorLabelSelect
+          value={calendar.color_label ?? ''}
+          labels={colorLabels}
+          onChange={(id) => void setColour(id)}
+          disabled={busy}
+        />
       )}
 
       {/* Default reminder sound (§14.4 container level) — System / Silent / use
@@ -409,17 +345,13 @@ export default function CalendarEditorModal({
         </View>
       )}
 
-      {/* Delete (its events cascade away) — local calendars only; an external
-          calendar is provider-owned, so it can't be deleted from here. A local
-          contact list's birthday calendar reports account_id 'local' too but is
-          synthetic (no backing row), so exclude it — there's nothing to delete. */}
-      {isLocal && !isBirthday && (
+      {offers.includes('delete') && (
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ disabled: busy }}
           accessibilityLabel={t('sidebar.deleteCalendar', { name: calendar.name })}
           disabled={busy}
-          onPress={removeCalendar}
+          onPress={() => void removeCalendar()}
           style={({ pressed }) => [styles.deleteButton, pressed && styles.pressed]}
         >
           <Text style={styles.deleteButtonText}>

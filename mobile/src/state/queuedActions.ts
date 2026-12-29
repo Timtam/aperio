@@ -4,6 +4,7 @@ import {
   eventWriteFailureReason,
   localDateKey,
   newEventZones,
+  readHomeForNew,
   taskActions,
   writeNeverLanded,
 } from '@aperio/shared';
@@ -14,8 +15,6 @@ import CalFfi from '../../modules/cal-ffi';
 import { createEvent, listCalendars } from '../api/calendar';
 import { createTask, getTasks, listTaskLists } from '../api/client';
 import { logLine } from '../api/logs';
-import { readLastUsedCalendar } from './lastUsedCalendar';
-import { readLastUsedTaskList } from './lastUsedTaskList';
 import { noteRequest, tellOfRequest } from './requestNotice';
 import { checkOff } from './taskToggle';
 
@@ -260,7 +259,7 @@ const SPOKEN_EVENT_MINUTES = 60;
  * Create the event a voice request asked for.
  *
  * The calendar is the one the speaker NAMED. Falling back only when they did
- * not: to the last-used calendar, then to the first writable one, because "no
+ * not: to where something new goes (`readHomeForNew`), because "no
  * calendar chosen yet" must not swallow the request.
  *
  * That fallback used to be the whole story, and it was the wrong story. The
@@ -279,11 +278,9 @@ async function createSpokenEvent(action: QueuedAction): Promise<boolean> {
   if (!title || start == null || Number.isNaN(start.getTime())) return false;
 
   const calendars = await listCalendars().catch(unread);
-  const writable = calendars.filter((c) => !c.read_only);
-  if (writable.length === 0) throw new NoHome();
-  const spoken = action.calendarId ? writable.find((c) => c.id === action.calendarId) : undefined;
-  const preferred = spoken ? null : await readLastUsedCalendar().catch(() => null);
-  const target = spoken ?? writable.find((c) => c.id === preferred) ?? writable[0]!;
+  const home = await readHomeForNew('calendars', calendars, action.calendarId).catch(unread);
+  const target = calendars.find((c) => c.id === home);
+  if (target === undefined) throw new NoHome();
 
   const made = await createEvent({
     calendar_id: target.id,
@@ -328,11 +325,10 @@ async function createSpokenTask(action: QueuedAction): Promise<boolean> {
   const title = action.title?.trim();
   if (!title) return false;
 
-  const lists = (await listTaskLists().catch(unread)).filter((l) => !l.read_only);
-  if (lists.length === 0) throw new NoHome();
-  const spoken = action.listId ? lists.find((l) => l.id === action.listId) : undefined;
-  const preferred = spoken ? null : await readLastUsedTaskList().catch(() => null);
-  const target = spoken ?? lists.find((l) => l.id === preferred) ?? lists[0]!;
+  const lists = await listTaskLists().catch(unread);
+  const home = await readHomeForNew('tasks', lists, action.listId).catch(unread);
+  const target = lists.find((l) => l.id === home);
+  if (target === undefined) throw new NoHome();
 
   const asked = action.scheduledAt ? new Date(action.scheduledAt) : null;
   const day = asked != null && !Number.isNaN(asked.getTime()) ? asked : null;

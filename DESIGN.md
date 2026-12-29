@@ -1114,7 +1114,7 @@ Zwei Speicherorte, an der Auflösungsschicht vereinheitlicht:
 - **Lokale Container:** die Bindung liegt auf der Zeile (`calendars`/`task_lists`/`contact_lists.color_label_id`, Migration 0022) und **synchronisiert** mit den übrigen Container-Feldern über das Event-Log.
 - **Externe Container** (Google/CalDAV/…): der Provider kennt nur Hex; die Bindung ist ein **host-lokales Override** in `container_color_overrides` (gleiche Form wie `container_name_overrides`), das der Lese-Pfad oben drauf stempelt. Die Provider-Farbe bleibt Fallback, solange der Nutzer nichts bindet.
 
-Gesetzt wird über den Command `set_container_color_label(container_id, kind, color_label_id)` (lokal → Zeile + Sync-Event; extern → Override) bzw. den Farb-Picker im „Neu"-Dialog. Ein gelöschtes Label räumt die Bindung per FK (`ON DELETE SET NULL` / `CASCADE`) ab; das Frontend fällt ohnehin sanft auf die Native-Farbe zurück. Das ältere Zurückschreiben zum Provider (oben) bleibt für reine Hex-Quellen bestehen, ist aber für die Label-Bindung nicht nötig.
+Gesetzt wird über den Host-Aufruf `colour_container` (lokal → Zeile + Sync-Event; extern → Override) bzw. den Farb-Picker im „Neu"-Dialog. Ein gelöschtes Label räumt die Bindung per FK (`ON DELETE SET NULL` / `CASCADE`) ab; das Frontend fällt ohnehin sanft auf die Native-Farbe zurück. Das ältere Zurückschreiben zum Provider (oben) bleibt für reine Hex-Quellen bestehen, ist aber für die Label-Bindung nicht nötig.
 
 #### Barrierefreiheit & Farbe
 
@@ -1899,14 +1899,14 @@ Effektive Kette einer Aufgabe: `Aufgaben-Label → Abschnitts-Label → Aufgaben
 
 Die Abschnittsfarbe wird an zwei Stellen gesetzt — im Abschnitt-Anlegen/Bearbeiten-Dialog **und** über ein Kontextmenü am Abschnitts-Kopf in der Aufgaben-Ansicht (Rechtsklick bzw. die „⋮"-Schaltfläche; analog zu den Sidebar-Containern), inkl. „Andere Farbe…" für Ad-hoc-Farben.
 
-**Lokal vs. extern (Farbquelle).** Die Abschnittsfarbe ist **immer ein lokales Konzept** — kein Anbieter (Todoist/Vikunja) hat ein Section-Farbfeld. Sie wird über `set_section_color` gesetzt, das host-seitig verzweigt, exakt wie `set_container_color_label` (Container-Farben, §6.5):
+**Lokal vs. extern (Farbquelle).** Die Abschnittsfarbe ist **immer ein lokales Konzept** — kein Anbieter (Todoist/Vikunja) hat ein Section-Farbfeld. Sie wird mit dem Abschnitt gespeichert (`save_section`), und der Host verzweigt dabei wie bei den Container-Farben (`colour_container`, §6.5):
 
 - **Lokale Abschnitte:** Bindung direkt am `sections.color_label_id` (Migration 0024) + `SectionUpdated`-Event (cross-device-synchronisiert).
 - **Externe Abschnitte:** lokales Override in `section_color_overrides` (Migration 0025; gespiegelt von `container_color_overrides`, nur `section_id`, kein `kind`). Der Host stempelt das Override beim Lesen auf `Section.color_label`, sodass die Kaskade einheitlich auflöst. Kein Event-Log (host-lokal).
 
 Ein Abschnitt ist sein Leben lang lokal **oder** extern (das Konto seiner Liste ändert sich nie), also kollidieren die beiden Farbquellen für eine `section_id` nie.
 
-**Zwei Capability-Achsen.** Farbe (Override) ist immer lokal und wird überall angeboten, wo Abschnitte existieren (`sections`). Das **Anlegen/Umbenennen/Löschen** von Abschnitten am Anbieter wird separat über `manageable_sections` (Manifest) gegated — lokal, Todoist und Vikunja deklarieren es; flache Anbieter nicht. Die Mutations-Commands routen nach Konto: lokal → Store + `section.*`-Event; extern → Provider-Adapter (kein Event-Log). Endpunkte: Todoist `POST/DELETE /sections[/{id}]`; Vikunja `PUT/POST/DELETE /projects/{p}/views/{v}/buckets[/{id}]` (Kanban-View wie beim Verschieben).
+**Zwei Capability-Achsen.** Farbe (Override) ist immer lokal und wird überall angeboten, wo Abschnitte existieren (`sections`). Das **Anlegen/Umbenennen/Löschen** von Abschnitten am Anbieter wird separat über `manageable_sections` (Manifest) gegated — lokal, Todoist und Vikunja deklarieren es; flache Anbieter nicht. Löscht der Anbieter mit einem Abschnitt auch seine Aufgaben, sagt das Manifest es mit `deletes_tasks_with_section` (Todoist), und die Rückfrage vor dem Löschen sagt es auch. Die Mutations-Commands routen nach Konto: lokal → Store + `section.*`-Event; extern → Provider-Adapter (kein Event-Log). Endpunkte: Todoist `POST/DELETE /sections[/{id}]`; Vikunja `PUT/POST/DELETE /projects/{p}/views/{v}/buckets[/{id}]` (Kanban-View wie beim Verschieben).
 
 **Abschnitts-Zuordnung (Schreiben):** Eine Aufgabe lässt sich zwischen Abschnitten verschieben oder aus einem Abschnitt herausnehmen (`section_id → null`), soweit der Adapter es zulässt:
 

@@ -6,6 +6,8 @@ import type {
   Answers,
   FamilyMove,
   Question,
+  Section,
+  Stands,
   StatusChange,
   Step,
   SubtaskToCreate,
@@ -82,3 +84,10 @@ export const wentOut = (calls: readonly unknown[][], command: string): Asked[] =
     .filter(([name, payload]) => name === command && !wroteNothing.has(payload as object))
     .map(([, payload]) => askedFor(payload));
 
+
+/** A section is saved, said with `text`. */
+export const sectionSaved = (section: Section | null, text: string, stands: Stands = 'whole') => ({
+  said: words(text),
+  stands,
+  section,
+});

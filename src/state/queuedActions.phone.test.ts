@@ -63,12 +63,6 @@ vi.mock('../../mobile/src/api/client', () => ({
   getTasks: phone.getTasks,
   listTaskLists: phone.listTaskLists,
 }));
-vi.mock('../../mobile/src/state/lastUsedCalendar', () => ({
-  readLastUsedCalendar: async () => null,
-}));
-vi.mock('../../mobile/src/state/lastUsedTaskList', () => ({
-  readLastUsedTaskList: async () => null,
-}));
 vi.mock('../../mobile/src/state/whenAlertCanShow', () => ({
   whenAlertCanShow: async () => phone.canShow ?? undefined,
 }));
@@ -102,7 +96,7 @@ beforeEach(() => {
   phone.listCalendars.mockResolvedValue([
     { id: 'cal', name: 'cal', read_only: false, time_zones: 'all' },
   ]);
-  phone.listTaskLists.mockResolvedValue([{ id: 'list-1', name: 'list' }]);
+  phone.listTaskLists.mockResolvedValue([{ id: 'list-1', name: 'list', read_only: false }]);
   phone.getTasks.mockResolvedValue([{ id: 'task-1', list_id: 'list-1', status: 'open' }]);
   phone.createEvent.mockResolvedValue({});
   phone.createTask.mockResolvedValue({});

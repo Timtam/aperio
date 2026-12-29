@@ -30,6 +30,7 @@ pub mod conferencing;
 pub mod contact_diff;
 pub mod contact_label;
 pub mod contact_limits;
+pub mod container;
 pub mod day_grid;
 pub mod day_marker;
 pub mod day_parts;
@@ -69,10 +70,13 @@ pub mod group_suggestion;
 pub mod group_zone_carry;
 #[cfg(feature = "zones")]
 pub mod grouping;
+pub mod home;
 pub mod invitation;
 pub mod live_activity;
 pub mod meeting_events;
 pub mod meeting_link_grouping;
+#[cfg(feature = "zones")]
+pub mod new_event;
 // What becomes of a change that waits for its provider (stage 4 of the pending
 // changes).
 pub mod operation;
@@ -215,7 +219,7 @@ pub use day_start::{
 };
 pub use error::{
     is_auth_shaped, Carried, Error, Result, ASSIGNEES_STEP, MEMBERS_STEP, PARENT_STEP,
-    PARTLY_SAVED_PARTS, PHOTO_STEP, SECTION_STEP, STATUS_STEP,
+    PARTLY_SAVED_PARTS, PHOTO_STEP, SECTION_COLOUR_STEP, SECTION_STEP, STATUS_STEP,
 };
 pub use event_anchor::{
     all_day_slot_day, occurrence_of, override_id, plan_repairs, plan_repairs_with,

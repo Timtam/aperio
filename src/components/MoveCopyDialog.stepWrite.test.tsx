@@ -128,13 +128,11 @@ describe('MoveCopyDialog → from a calendar Aperio cannot write to', () => {
     try {
       const { MoveCopyDialog } = await import('./MoveCopyDialog');
       render(
-        <div id="app-root">
-          <MoveCopyDialog
-            isOpen
-            onClose={() => {}}
-            target={{ kind: 'event', event: SERIES, defaultMode: 'move' }}
-          />
-        </div>,
+        <MoveCopyDialog
+          isOpen
+          onClose={() => {}}
+          target={{ kind: 'event', event: SERIES, defaultMode: 'move' }}
+        />,
       );
       await screen.findByText(
         'Aus diesem Kalender lässt sich nur kopieren: Aperio kann ihn nicht bearbeiten.',
@@ -151,13 +149,11 @@ describe('MoveCopyDialog → from a calendar Aperio cannot write to', () => {
     try {
       const { MoveCopyDialog } = await import('./MoveCopyDialog');
       render(
-        <div id="app-root">
-          <MoveCopyDialog
-            isOpen
-            onClose={() => {}}
-            target={{ kind: 'event', event: SERIES, defaultMode: 'move' }}
-          />
-        </div>,
+        <MoveCopyDialog
+          isOpen
+          onClose={() => {}}
+          target={{ kind: 'event', event: SERIES, defaultMode: 'move' }}
+        />,
       );
       const picker = (await screen.findByRole('combobox')) as HTMLSelectElement;
       expect(screen.queryByRole('option', { name: /Privat/ })).toBeNull();
@@ -183,13 +179,11 @@ describe('MoveCopyDialog → from a calendar Aperio cannot write to', () => {
     try {
       const { MoveCopyDialog } = await import('./MoveCopyDialog');
       render(
-        <div id="app-root">
-          <MoveCopyDialog
-            isOpen
-            onClose={() => {}}
-            target={{ kind: 'event', event: SERIES, defaultMode: 'copy' }}
-          />
-        </div>,
+        <MoveCopyDialog
+          isOpen
+          onClose={() => {}}
+          target={{ kind: 'event', event: SERIES, defaultMode: 'copy' }}
+        />,
       );
       const sentence = 'Es gibt keinen Kalender, in den Aperio diesen Termin kopieren kann.';
       await screen.findByText(sentence);
@@ -210,13 +204,11 @@ async function copyTo(
 ) {
   const { MoveCopyDialog } = await import('./MoveCopyDialog');
   render(
-    <div id="app-root">
-      <MoveCopyDialog
-        isOpen
-        onClose={onClose}
-        target={{ kind: 'event', event: SERIES, defaultMode }}
-      />
-    </div>,
+    <MoveCopyDialog
+      isOpen
+      onClose={onClose}
+      target={{ kind: 'event', event: SERIES, defaultMode }}
+    />,
   );
   const picker = await screen.findByRole('combobox');
   const option = screen.getByRole('option', { name: calendarName }) as HTMLOptionElement;

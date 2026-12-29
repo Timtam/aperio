@@ -22,6 +22,7 @@ reads it to discover the plugin before loading any code.
     "nested_projects": true,
     "sections": true,
     "manageable_sections": true,
+    "deletes_tasks_with_section": true,
     "subtasks": true,
     "move_between_projects": false,
     "create_lists": true,
@@ -68,6 +69,7 @@ wrongly costs more than missing them.
 | `nested_projects` | Task lists nest into a tree (`TaskList.parent_id`). |
 | `sections` | Tasks group into sections within a list. |
 | `manageable_sections` | The adapter can create/rename/delete sections at the source (`create_section`/`update_section`/`delete_section`). Section *color* is a separate, always-local override, so it doesn't need this. |
+| `deletes_tasks_with_section` | Deleting a section at the source deletes the tasks in it too (Todoist). Default `false`: they stay in the list. The host asks before it deletes a section, and says which of the two will happen. |
 | `subtasks` | Tasks can carry subtasks. |
 | `move_between_projects` | A task can move to a different list. |
 | `task_span` | The source can store the END of a task's planned block, so a task can occupy a span in the calendar. Default `false` — opted into, because only the local store, CalDAV (`DURATION`), Vikunja (`end_date`) and Todoist (`duration`) have anywhere to put one. |

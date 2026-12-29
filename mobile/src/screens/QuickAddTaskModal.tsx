@@ -13,7 +13,6 @@ import {
 import {
   offerOptions,
   pickedOverOffer,
-  selectableTaskLists,
 } from '@aperio/shared';
 
 import { DateTimeFieldButton } from '../components/DateTimeFieldButton';
@@ -26,12 +25,11 @@ import { SelectFieldButton } from '../components/SelectFieldButton';
 import { CloseOnlyNotice } from '../components/CloseOnlyNotice';
 import { useCancelHeader } from '../components/useCancelHeader';
 import { formatLocalDate } from '../intl/dateTimeField';
-import { readLastUsedTaskList, writeLastUsedTaskList } from '../state/lastUsedTaskList';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
-import { useSettings } from '../state/useSettings';
+import { useHomes } from '../state/useHomes';
 import { useTaskActions } from '../state/useTaskActions';
 
 // One-tap task capture — the RN twin of the desktop QuickAddTaskDialog. Minimal
@@ -61,23 +59,16 @@ export default function QuickAddTaskModal({
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const { taskLists, selectedTaskListIds, invalidateData } = useTaskStore();
-  const { showHiddenTaskListTargets } = useSettings();
   const { add } = useTaskActions();
 
-  // Lists eligible as a create target: writable + checked in the Lists catalog
-  // (shared `selectableTaskLists`, mirroring the event quick-add's calendar
-  // filter). Degenerate fallback to any list matches the desktop quick-add.
-  const selectable = useMemo(
-    () => selectableTaskLists(taskLists, { selectedIds: selectedTaskListIds }),
-    [taskLists, selectedTaskListIds],
-  );
+  const homes = useHomes('tasks', taskLists, selectedTaskListIds);
 
   const [title, setTitle] = useState('');
   // A tapped calendar day pre-schedules the task; otherwise dateless (backlog).
   const [date, setDate] = useState(route.params?.initialScheduledDate ?? '');
-  const [listId, setListId] = useState<string>(
-    () => selectable[0]?.id ?? taskLists[0]?.id ?? '',
-  );
+  // Where something new goes, until the user picks another.
+  const [picked, setPicked] = useState<string | null>(null);
+  const listId = picked ?? homes.forNew() ?? '';
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -106,33 +97,18 @@ export default function QuickAddTaskModal({
         // than the default it showed, outranks the one the earlier task lived
         // on (decision 160). Picking the shown one again is no choice.
         targetPinned: pickedOverOffer(
-          userPicked.current,
+          picked !== null,
           listId,
           shownDefaultRef.current,
         ),
       });
     },
-    [titleMatches, navigation, listId, date],
+    [titleMatches, navigation, picked, listId, date],
   );
 
   const titleRef = useRef<TextInputInstance | null>(null);
-  // Don't let the async last-used read clobber a list the user already picked.
-  const userPicked = useRef(false);
   /** The list the picker showed when the user first touched it. */
   const shownDefaultRef = useRef<string | null>(null);
-
-  // Default to the last-used list (if still selectable). Async read, so it
-  // lands a tick after first paint — guarded against a manual pick.
-  useEffect(() => {
-    let cancelled = false;
-    void readLastUsedTaskList().then((id) => {
-      if (cancelled || userPicked.current) return;
-      if (id && selectable.some((l) => l.id === id)) setListId(id);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectable]);
 
   // Cancel button in the header (first element) so the user can back out fast.
   // What the screen says in place of the form once a save landed in part:
@@ -157,23 +133,15 @@ export default function QuickAddTaskModal({
 
   const pickList = useCallback(
     (id: string) => {
-      if (!userPicked.current) shownDefaultRef.current = listId;
-      userPicked.current = true;
-      setListId(id);
+      if (picked === null) shownDefaultRef.current = listId;
+      setPicked(id);
     },
-    [listId],
+    [picked, listId],
   );
 
-  // The current pick is kept via `currentId` so a pre-seeded (or degenerate-
-  // fallback) list never vanishes from its own picker.
   const listOptions = useMemo(
-    () =>
-      selectableTaskLists(taskLists, {
-        selectedIds: selectedTaskListIds,
-        currentId: listId,
-        includeHidden: showHiddenTaskListTargets,
-      }).map((l) => ({ value: l.id, label: l.name })),
-    [taskLists, selectedTaskListIds, listId, showHiddenTaskListTargets],
+    () => homes.offered(listId).map((l) => ({ value: l.id, label: l.name })),
+    [homes, listId],
   );
 
   const fail = useCallback((message: string) => {
@@ -207,7 +175,6 @@ export default function QuickAddTaskModal({
       fail(said);
       return;
     }
-    await writeLastUsedTaskList(listId);
     // Adding it again would make two: said in place of the form, which only closes (273).
     if (stands === 'partly') {
       showNotice(said);

@@ -74,17 +74,17 @@
     "taskMissing": "Diese Aufgabe existiert nicht mehr.",
     "newListLabel": "Neue Liste",
     "newListPlaceholder": "Listenname",
+    "newListAccount": "Konto für die neue Liste",
+    "emptyNameHint": "Leer lassen, dann gilt wieder der Name beim Anbieter.",
     "noLists": "Noch keine Aufgabenlisten. Füge oben eine hinzu.",
     "manageList": "Liste verwalten",
     "manageMembersLabel": "Mitglieder verwalten",
     "manageContactLists": "Kontaktbücher",
     "sectionsHeading": "Abschnitte",
     "edit": "Bearbeiten",
-    "colorHexInvalid": "Gib eine Farbe als #RRGGBB ein.",
     "colorLabelSuffix": ", Farbe {{name}}",
     "visibilityRowHint": "Doppeltippen zum Ein- oder Ausblenden. Nach oben oder unten wischen für weitere Aktionen.",
     "accountSuffix": ", Konto {{name}}",
-    "listAdded": "{{name}} hinzugefügt.",
     "groupExpanded": "{{name}} ausgeklappt.",
     "groupCollapsed": "{{name}} eingeklappt.",
     "groupHeaderHint": "Doppeltippen zum Aus- oder Einklappen.",
@@ -101,11 +101,9 @@
     "jumpToDateNative": "Zu Datum springen",
     "applyAction": "Übernehmen",
     "renameListLabel": "Liste umbenennen",
-    "listRenamed": "Liste umbenannt in „{{name}}“.",
     "calendarsButtonLabel": "Kalender",
     "noCalendars": "Noch keine Kalender. Lege oben einen an.",
     "renameCalendarLabel": "Kalender umbenennen",
-    "calendarRenamed": "Kalender umbenannt in „{{name}}“.",
     "manageCalendar": "Verwalten",
     "birthdayCalendarReminders": "Erinnerungen",
     "birthdayCalendarRemindersHint": "Standard-Erinnerungen für diesen Geburtstagskalender – zum Beispiel eine Woche vorher um 9 Uhr. Geburtstage sind ganztägig: Jede Erinnerung ist ein Tag (der Geburtstag selbst, Tage vorher oder danach) und eine Uhrzeit. Ohne eigene Uhrzeit gilt die des Tagesstarts.",
@@ -170,7 +168,8 @@
     "providerBusy": "Der Anbieter ist gerade ausgelastet. Versuche es später noch einmal.",
     "tryAgainLater": "Versuche es später noch einmal.",
     "changedOnServer": "Das wurde inzwischen auf dem Server geändert. Aperio hat nichts geändert. Sieh dir den aktuellen Stand an und versuche es dann noch einmal.",
-    "accessNotGranted": "Aperio hat keinen Zugriff auf die Kalender und Erinnerungen dieses Geräts. Erlaube ihn in der App „Einstellungen“ bei Aperio."
+    "accessNotGranted": "Aperio hat keinen Zugriff auf die Kalender und Erinnerungen dieses Geräts. Erlaube ihn in der App „Einstellungen“ bei Aperio.",
+    "nameRequired": "Bitte gib einen Namen ein."
   },
   "dates": {
     "dayMonth": "{{day}}. {{month}}",
@@ -1832,7 +1831,6 @@
         "addHeading": "Punkt hinzufügen",
         "add": "Punkt hinzufügen",
         "nameLabel": "Name",
-        "nameRequired": "Bitte gib einen Namen ein.",
         "symbolLabel": "Kurzzeichen",
         "symbolHint": "Optional — meist ein Emoji. Erscheint in den kompakten Tagesübersichten; vorgelesen wird der Name.",
         "colorLabel": "Farbe",
@@ -1842,13 +1840,14 @@
         "edit": "Punkt bearbeiten",
         "cancel": "Abbrechen",
         "delete": "Punkt löschen",
-        "deleteHint": "Einen Punkt zu löschen lässt deine bisherigen Check-ins unberührt — er taucht dort einfach nicht mehr auf.",
         "moveUp": "Nach oben",
         "moveDown": "Nach unten",
         "added": "Check-in-Punkt {{name}} hinzugefügt.",
         "saved": "Check-in-Punkt {{name}} gespeichert.",
         "deleted": "Check-in-Punkt {{name}} gelöscht. Deine bisherigen Check-ins bleiben unberührt.",
-        "moved": "{{name}} ist jetzt {{position}} von {{count}}."
+        "moved": "{{name}} ist jetzt {{position}} von {{count}}.",
+        "deleteTitle": "Check-in-Punkt löschen",
+        "deleteMessage": "Check-in-Punkt „{{name}}“ löschen? Deine bisherigen Check-ins bleiben unberührt, er taucht dort nur nicht mehr auf."
       },
       "signatures": {
         "heading": "Signaturen",
@@ -1858,7 +1857,6 @@
         "addHeading": "Signatur hinzufügen",
         "add": "Signatur hinzufügen",
         "nameLabel": "Name",
-        "nameRequired": "Bitte gib einen Namen ein.",
         "bodyLabel": "Text",
         "bodyHint": "Nur Klartext: Eine Einladung reist als iCalendar, und das trägt keine Formatierung. Setze einen Link in eine eigene Zeile, dann macht ihn fast jedes Programm anklickbar.",
         "delete": "Signatur löschen",
@@ -1872,7 +1870,9 @@
         "editGone": "Diese Signatur wurde auf einem anderen Gerät gelöscht.",
         "editHeading": "Signatur {{name}} bearbeiten",
         "updated": "Signatur {{name}} gespeichert.",
-        "bindingNone": "Keine"
+        "bindingNone": "Keine",
+        "deleteTitle": "Signatur löschen",
+        "deleteMessage": "Signatur „{{name}}“ mit ihrem Text löschen? Das kann nicht rückgängig gemacht werden."
       },
       "openGeneral": "Allgemeine Einstellungen öffnen"
     },
@@ -2044,7 +2044,9 @@
       "deleteContactListTitle": "Kontaktbuch löschen",
       "deleteContactListMessage": "„{{name}}“ und alle enthaltenen Kontakte löschen? Dies kann nicht rückgängig gemacht werden.",
       "deleteCalendarTitle": "Kalender löschen",
-      "deleteCalendarMessage": "„{{name}}“ und alle enthaltenen Termine wirklich löschen? Das kann nicht rückgängig gemacht werden."
+      "deleteCalendarMessage": "„{{name}}“ und alle enthaltenen Termine wirklich löschen? Das kann nicht rückgängig gemacht werden.",
+      "deleteTaskListMessageWithEvents": "„{{name}}“ ist bei {{account}} zugleich ein Kalender. Die Liste mit allen Aufgaben und den Kalender mit allen Terminen löschen? Beides wird an der Quelle für alle Geräte entfernt und kann nicht wiederhergestellt werden.",
+      "deleteListsBelow": "Auch die Listen darunter werden mit ihren Aufgaben gelöscht: {{names}}."
     },
     "plan": {
       "title": "„{{title}}\" einplanen",
@@ -2336,7 +2338,6 @@
       "colorLabel": "Farbe",
       "saveToPalette": "Als benanntes Label in der Palette speichern",
       "nameLabel": "Name",
-      "nameRequired": "Bitte einen Namen eingeben.",
       "openAction": "Andere Farbe…",
       "applyAction": "Übernehmen",
       "applied": "Farbe übernommen.",
@@ -2351,7 +2352,6 @@
       "editHeading": "Label „{{name}}\" bearbeiten",
       "rowHint": "Doppeltippen zum Bearbeiten. Nach oben oder unten wischen für weitere Aktionen.",
       "emptyHint": "Noch keine Farb-Labels — lege unten dein erstes an.",
-      "nameRequired": "Bitte gib einen Namen ein.",
       "create": "Anlegen",
       "created": "Label „{{name}}\" wurde angelegt.",
       "updated": "Label „{{name}}\" wurde aktualisiert.",
@@ -2364,7 +2364,10 @@
       "fields": {
         "name": "Name",
         "color": "Farbe"
-      }
+      },
+      "hexInvalid": "Gib eine Farbe als #RRGGBB ein.",
+      "deleteTitle": "Farb-Label löschen",
+      "deleteMessage": "Farb-Label „{{name}}“ löschen? Alles, was diese Farbe hat, ist danach ohne Farbe."
     },
     "event": {
       "newTitle": "Neuer Termin",
@@ -2878,9 +2881,13 @@
         "renameLabel": "Abschnitt umbenennen",
         "created": "Abschnitt „{{name}}\" wurde angelegt.",
         "renamed": "Abschnitt in „{{name}}\" umbenannt.",
-        "deleted": "Abschnitt „{{name}}\" gelöscht; seine Aufgaben sind jetzt ohne Abschnitt.",
+        "deleted": "Abschnitt „{{name}}“ gelöscht, seine Aufgaben sind noch in der Liste.",
         "unread": "Die Abschnitte dieser Liste konnten nicht geladen werden: {{reason}}",
-        "unreadCurrent": "Bisheriger Abschnitt (nicht geladen)"
+        "unreadCurrent": "Bisheriger Abschnitt (nicht geladen)",
+        "deleteTitle": "Abschnitt löschen",
+        "deleteAlone": "Abschnitt „{{name}}“ löschen? Seine Aufgaben bleiben in der Liste.",
+        "deleteWithTasks": "„{{name}}“ und alle Aufgaben darin löschen? Der Anbieter dieser Liste löscht sie zusammen mit dem Abschnitt, und sie können nicht wiederhergestellt werden.",
+        "deletedWithTasks": "Abschnitt „{{name}}“ und seine Aufgaben wurden gelöscht."
       },
       "assignees": {
         "nobody": "Niemand",
@@ -3454,16 +3461,14 @@
     "taskListCreated": "Aufgabenliste „{{name}}\" wurde angelegt.",
     "contactListCreated": "Kontaktbuch „{{name}}\" wurde angelegt.",
     "contactListDeleted": "Kontaktbuch „{{name}}\" wurde gelöscht.",
-    "contactListRenamed": "Kontaktbuch in „{{name}}\" umbenannt.",
-    "contactListNameRequired": "Kontaktbuch-Namen darf nicht leer sein — Umbenennen verworfen.",
     "deleteCalendar": "Kalender „{{name}}\" löschen",
-    "renameInputLabel": "Neuer Name für „{{name}}\". Enter zum Speichern, Escape verwirft, leer macht das Umbenennen rückgängig.",
-    "renameHint": "Enter speichert · Esc verwirft · leer = Standardname",
+    "renameInputLabel": "Neuer Name für „{{name}}“. Enter speichert, Escape verwirft, leer gibt den Namen beim Anbieter zurück.",
+    "renameOwnInputLabel": "Neuer Name für „{{name}}“. Enter speichert, Escape verwirft.",
+    "renameHint": "Enter speichert · Esc verwirft · leer = Name beim Anbieter",
+    "renameOwnHint": "Enter speichert · Esc verwirft",
     "renamedSynced": "Umbenannt zu „{{name}}\" — auch beim Anbieter.",
     "renamedLocalOnly": "Umbenannt zu „{{name}}\" — nur in Aperio (Quelle ist schreibgeschützt).",
     "renameCleared": "Standardname wiederhergestellt.",
-    "accountRenamed": "Konto in „{{name}}“ umbenannt.",
-    "accountNameRequired": "Kontoname darf nicht leer sein — Umbenennen verworfen.",
     "openSettings": "Einstellungen",
     "containersHeading": "Kalender & Aufgabenlisten",
     "show": "Seitenleiste einblenden",
@@ -3502,7 +3507,8 @@
       "exitHint": "Escape zum Verlassen",
       "enteredAnnouncement": "Fokus auf „{{name}}\". Andere Kalender sind ausgeblendet, bis du den Fokus verlässt.",
       "exitedAnnouncement": "Fokus-Modus verlassen."
-    }
+    },
+    "renamed": "Umbenannt zu „{{name}}“."
   },
   "views": {
     "loading": "Lädt …",

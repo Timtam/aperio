@@ -6,13 +6,19 @@
 import type {
   CalendarSettings,
   HostCalls,
+  LastUsed,
   ListedSections,
+  Outcome,
+  Question,
   Section,
   Signature,
   SoundConfig,
   SoundOf,
+  Step,
   Visibility,
 } from '@aperio/shared';
+
+import { words } from './removals';
 
 const NOTHING_SET: CalendarSettings = {
   default_reminders: [],
@@ -32,6 +38,7 @@ export const stored = {
   own: null as string | null,
   usedAddresses: [] as string[],
   visibility: nothingChosen(),
+  lastUsed: {} as LastUsed,
   /** By list. */
   sections: {} as Record<string, Partial<Section>[]>,
   /** Why a list was never read. */
@@ -48,6 +55,7 @@ export function nothingStored(): void {
     own: null,
     usedAddresses: [],
     visibility: nothingChosen(),
+    lastUsed: {},
     sections: {},
     unread: {},
     refusal: null,
@@ -63,6 +71,19 @@ function storing(): void {
 const settingsOf = (id: string): CalendarSettings => ({ ...NOTHING_SET, ...stored.calendars[id] });
 
 const soundOf = (of: SoundOf): string => JSON.stringify(of);
+
+const signed = ({ name }: Signature, done: string): Outcome => ({
+  said: [{ key: `dialogs.settings.signatures.${done}`, slots: { name } }],
+  stands: 'whole',
+});
+
+/** Before a signature is deleted. */
+const SURE: Question = {
+  id: 'sure',
+  title: words('Signatur löschen'),
+  text: words('Wirklich löschen?'),
+  choices: [{ id: 'delete', label: words('Bestätigen'), destructive: true }],
+};
 
 type Taken<Call extends keyof HostCalls> = HostCalls[Call]['arguments'];
 
@@ -81,9 +102,9 @@ export const settingsHost = {
   list_signatures: () => stored.signatures,
   add_signature: ({ name, body }: Taken<'add_signature'>) => {
     storing();
-    const id = `new-${stored.signatures.length}`;
-    stored.signatures = [...stored.signatures, { id, name, body }];
-    return stored.signatures;
+    const signature = { id: `new-${stored.signatures.length}`, name, body };
+    stored.signatures = [...stored.signatures, signature];
+    return signed(signature, 'added');
   },
   change_signature: ({ signature }: Taken<'change_signature'>) => {
     storing();
@@ -91,12 +112,15 @@ export const settingsHost = {
     const at = stored.signatures.findIndex((one) => one.id === signature.id);
     others.splice(at < 0 ? others.length : at, 0, signature);
     stored.signatures = others;
-    return stored.signatures;
+    return signed(signature, 'updated');
   },
-  remove_signature: ({ id }: Taken<'remove_signature'>) => {
+  remove_signature: ({ signature, said }: Taken<'remove_signature'>): Step<Outcome> => {
+    if (!said.go) {
+      return said.answers.sure === undefined ? { step: 'ask', ...SURE } : { step: 'ready' };
+    }
     storing();
-    stored.signatures = stored.signatures.filter((one) => one.id !== id);
-    return stored.signatures;
+    stored.signatures = stored.signatures.filter((one) => one.id !== signature.id);
+    return { step: 'done', ...signed(signature, 'deleted') };
   },
   visibility: () => stored.visibility,
   list_sections: ({ list_id }: Taken<'list_sections'>) => ({
@@ -107,6 +131,11 @@ export const settingsHost = {
     storing();
     for (const id of ids) stored.visibility[kind][id] = shown;
     return stored.visibility;
+  },
+  last_used: () => stored.lastUsed,
+  used: ({ kind, id }: Taken<'used'>) => {
+    storing();
+    return (stored.lastUsed = { ...stored.lastUsed, [kind]: id });
   },
   reply_address: ({ calendar_id }: Taken<'reply_address'>) => {
     const { reply_to } = settingsOf(calendar_id);

@@ -141,7 +141,7 @@ import {
   savesInvitesByFile,
   say,
   scopeSwitchAnnouncement,
-  selectableEventCalendars,
+  noteUsed,
   sendsAfterSave,
   sendsByFile,
   sendsInvitations as sendsInvitationsFor,
@@ -233,9 +233,9 @@ import {
   listCalendars,
   splitSeries,
   updateEvent,
+  setEventColor,
 } from '../api/calendar';
 import { listColorLabels } from '../api/colorLabels';
-import { setEventColor } from '../api/containerColor';
 import {
   isProviderOverride,
   linkedSince,
@@ -291,11 +291,10 @@ import {
 } from '@aperio/shared';
 import { eventGroupsForEvents } from '../api/eventGroups';
 import type { InvitationFollowUp, RootStackScreenProps } from '../navigation/types';
-import { useHiddenCalendars } from '../state/visibility';
+import { useShown } from '../state/visibility';
 import { carryOfferOf, carryQuestion } from '../state/carryOffer';
 import { askAndDeleteEvent } from '../state/eventRemoval';
 import { stepWriteWait, waitForRead } from '../state/stepWriteWait';
-import { writeLastUsedCalendar } from '../state/lastUsedCalendar';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
 import { useKeptCaret } from '../a11y/useKeptCaret';
@@ -323,7 +322,7 @@ import {
   type EditScope,
   type EditorZoneSetting,
 } from '../state/eventEditorZones';
-import { useSettings } from '../state/useSettings';
+import { useHomes } from '../state/useHomes';
 
 // Create / edit a calendar event. Screen-reader-first: every control is an
 // addressable element with an explicit label; the calendar picker is a
@@ -440,8 +439,6 @@ export default function EventEditorModal({
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const { colors } = useTheme();
-  const hiddenCalendars = useHiddenCalendars();
-  const { showHiddenCalendarTargets } = useSettings();
   const {
     eventId,
     calendarId,
@@ -555,6 +552,7 @@ export default function EventEditorModal({
   });
 
   const [calendars, setCalendars] = useState<Calendar[]>([]);
+  const homes = useHomes('calendars', calendars, useShown('calendars', calendars).ids);
   // Accounts whose calendars never store a reminder Aperio writes: the device
   // calendar's alarms belong to the OS and the adapter drops what it is given.
   // "Attached" there would be a promise nothing keeps, so no choice is offered.
@@ -3621,7 +3619,7 @@ export default function EventEditorModal({
         // Remember the calendar for the next new-event open. CREATES only:
         // an edit shouldn't bias future picks, since the user might have just
         // touched a series in a calendar they never write to.
-        void writeLastUsedCalendar(calId);
+        noteUsed('calendars', calId);
         // The import list this came from marks its row.
         if (importToken != null && importIndex != null) {
           markImportedFromEditor(importToken, importIndex);
@@ -3800,7 +3798,7 @@ export default function EventEditorModal({
     setSaving(false);
     if (removal == null) return;
     setError(removal.said);
-    AccessibilityInfo.announceForAccessibility(t('mobile.error', { message: removal.said }));
+    AccessibilityInfo.announceForAccessibility(removal.said);
   }, [editScope, isOccurrence, navigation, occurrence, original, t, i18n]);
 
   // "Notify attendees", or the sentence that says who informs them: the rule
@@ -4363,15 +4361,7 @@ export default function EventEditorModal({
           // Offer only calendars the user can write to AND hasn't hidden (the
           // Calendars-screen toggles), plus the event's own calendar so editing
           // one on a read-only / hidden source still shows it.
-          options={selectableEventCalendars(calendars, {
-            selectedIds: new Set(
-              calendars
-                .filter((c) => !hiddenCalendars.has(c.id))
-                .map((c) => c.id),
-            ),
-            currentId: calId,
-            includeHidden: showHiddenCalendarTargets,
-          }).map((c) => ({ value: c.id, label: c.name }))}
+          options={homes.offered(calId).map((c) => ({ value: c.id, label: c.name }))}
           onChange={chooseCalendar}
         />
       )

@@ -18,15 +18,13 @@ import { describe, expect, it } from 'vitest';
  * `eventWriteError.test.ts`.
  */
 const SITES: [file: string, reader: RegExp, places: number][] = [
-  ['src/components/ColorLabelsPanel.tsx', /writeErrorMessage\(err, t\)/g, 1],
   ['src/components/ColorPickerModal.tsx', /writeErrorMessage\(err, t\)/g, 1],
   ['src/components/DayLogDialog.tsx', /(?<![A-Za-z])errorMessage\(err\)/g, 2],
   ['src/components/DayMarkersPanel.tsx', /(?<![A-Za-z])errorMessage\(err\)/g, 1],
   ['src/state/useDayMarkers.ts', /(?<![A-Za-z])errorMessage\(err\)/g, 1],
-  ['src/components/SignaturesPanel.tsx', /writeErrorMessage\(err, t\)/g, 3],
   ['src/components/SendInvitationDialog.tsx', /writeFailureSentence\(/g, 1],
   ['src/components/CalendarReplyToField.tsx', /(?<![A-Za-z])errorMessage\(err\)/g, 1],
-  ['mobile/src/screens/DayMarkersScreen.tsx', /(?<![A-Za-z])errorMessage\(err\)/g, 5],
+  ['mobile/src/screens/DayMarkersScreen.tsx', /(?<![A-Za-z])errorMessage\(err\)/g, 2],
   ['mobile/src/components/DayLogDialog.tsx', /(?<![A-Za-z])errorMessage\(err\)/g, 2],
   ['mobile/src/screens/SendInvitationModal.tsx', /writeFailureSentence\(/g, 1],
   ['mobile/src/components/CalendarReplyToField.tsx', /(?<![A-Za-z])errorMessage\(err\)/g, 1],

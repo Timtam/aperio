@@ -21,6 +21,7 @@ import type { CalendarSettings } from "./CalendarSettings";
 import type { CalendarWindow } from "./CalendarWindow";
 import type { CallShape } from "./CallShape";
 import type { ColorLabel } from "./ColorLabel";
+import type { ColorLabelId } from "./ColorLabelId";
 import type { CompactionReport } from "./CompactionReport";
 import type { ConflictCard } from "./ConflictCard";
 import type { Contact } from "./Contact";
@@ -28,7 +29,8 @@ import type { ContactListRow } from "./ContactListRow";
 import type { ContactLoss } from "./ContactLoss";
 import type { ContactPhoto } from "./ContactPhoto";
 import type { ContactsSyncStatus } from "./ContactsSyncStatus";
-import type { ContainerKind } from "./ContainerKind";
+import type { ContainerAt } from "./ContainerAt";
+import type { ContainerMade } from "./ContainerMade";
 import type { CustomSound } from "./CustomSound";
 import type { DayLog } from "./DayLog";
 import type { DayMarker } from "./DayMarker";
@@ -44,6 +46,7 @@ import type { EventMeetingInspection } from "./EventMeetingInspection";
 import type { EventRef } from "./EventRef";
 import type { EventRemoval } from "./EventRemoval";
 import type { EventRemoved } from "./EventRemoved";
+import type { EventToAdd } from "./EventToAdd";
 import type { EventToColour } from "./EventToColour";
 import type { FamilyMove } from "./FamilyMove";
 import type { FeedbackDraft } from "./FeedbackDraft";
@@ -64,6 +67,8 @@ import type { InvitationFile } from "./InvitationFile";
 import type { InvitationReply } from "./InvitationReply";
 import type { InvitationToSend } from "./InvitationToSend";
 import type { KeptSeries } from "./KeptSeries";
+import type { LabelSaved } from "./LabelSaved";
+import type { LastUsed } from "./LastUsed";
 import type { ListedSections } from "./ListedSections";
 import type { LiveActivityAnswer } from "./LiveActivityAnswer";
 import type { MailPlan } from "./MailPlan";
@@ -72,6 +77,7 @@ import type { MemberRight } from "./MemberRight";
 import type { Message } from "./Message";
 import type { NewAccount } from "./NewAccount";
 import type { NewContact } from "./NewContact";
+import type { NewContainer } from "./NewContainer";
 import type { NewTask } from "./NewTask";
 import type { OnboardingReport } from "./OnboardingReport";
 import type { OsAccessReport } from "./OsAccessReport";
@@ -85,7 +91,6 @@ import type { RefreshFailures } from "./RefreshFailures";
 import type { Regrouped } from "./Regrouped";
 import type { Reminder } from "./Reminder";
 import type { ReminderOverview } from "./ReminderOverview";
-import type { RenameOutcome } from "./RenameOutcome";
 import type { ReplyAddress } from "./ReplyAddress";
 import type { ReplyOutcome } from "./ReplyOutcome";
 import type { RequestedItem } from "./RequestedItem";
@@ -98,6 +103,8 @@ import type { SavedItem } from "./SavedItem";
 import type { SearchFilters } from "./SearchFilters";
 import type { SearchResults } from "./SearchResults";
 import type { Section } from "./Section";
+import type { SectionSaved } from "./SectionSaved";
+import type { SectionToSave } from "./SectionToSave";
 import type { SeriesRows } from "./SeriesRows";
 import type { SeriesSplit } from "./SeriesSplit";
 import type { SeriesSplitOutcome } from "./SeriesSplitOutcome";
@@ -183,7 +190,7 @@ connect_account: CallShape<{ request: NewAccount, }, Account>,
 /**
  * Save an account's form. A password field left empty keeps the one there is.
  */
-update_account: CallShape<{ account_id: string, display_name: string, values: FormValues, }, Account>, rename_account: CallShape<{ id: string, new_name: string, }, Account>, 
+update_account: CallShape<{ account_id: string, display_name: string, values: FormValues, }, Account>, rename_account: CallShape<{ id: string, new_name: string, }, Outcome>, 
 /**
  * Close an account and forget its password. The local one cannot go, nor
  * the one this device syncs through.
@@ -247,10 +254,6 @@ delete_contact: CallShape<{ id: string, list_id?: string | null, }, Contact | nu
  */
 get_contact_photo: CallShape<{ id: string, list_id?: string | null, }, ContactPhoto | null>, set_contact_photo: CallShape<{ id: string, list_id?: string | null, photo: ContactPhoto, }, null>, delete_contact_photo: CallShape<{ id: string, list_id?: string | null, }, null>, 
 /**
- * Create an address book on this device.
- */
-create_contact_list: CallShape<{ name: string, color_label?: string | null, }, ContactListRow>, delete_contact_list: CallShape<{ id: string, }, null>, 
-/**
  * Read the contacts of every account again, those that cannot be changed
  * too where that is set or asked for here. `false` where a pass was under
  * way already.
@@ -271,6 +274,36 @@ set_contacts_include_read_only_on_sync: CallShape<{ enabled: boolean, }, null>,
  * something was forgotten.
  */
 clear_contacts_cache: CallShape<Record<symbol, never>, number>, 
+/**
+ * Create a calendar or an address book on this device, or a task list at an account.
+ */
+create_container: CallShape<{ new: NewContainer, }, ContainerMade>, 
+/**
+ * Call it `name`. One whose provider takes no name is called so on this device; an
+ * empty name gives it back the one it has there.
+ */
+rename_container: CallShape<{ container: ContainerAt, name: string, }, Outcome>, 
+/**
+ * Give it the colour of a label, or take it away.
+ */
+colour_container: CallShape<{ container: ContainerAt, colour?: ColorLabelId | null, }, Outcome>, 
+/**
+ * Put the task list `id` of this device, called `name`, below another one, or on the
+ * top level.
+ */
+move_task_list: CallShape<{ id: string, name: string, below?: string | null, }, Outcome>, 
+/**
+ * Delete it with all it holds.
+ */
+delete_container: CallShape<{ container: ContainerAt, said: Said, }, Step<Outcome>>, 
+/**
+ * Create a section, or give one another name and colour.
+ */
+save_section: CallShape<{ section: SectionToSave, }, SectionSaved>, 
+/**
+ * Delete a section. Its tasks stay, except where its provider deletes them too.
+ */
+delete_section: CallShape<{ section: Section, said: Said, }, Step<Outcome>>, 
 /**
  * Add the device's own calendars as an account. The permission is asked for
  * before.
@@ -328,14 +361,6 @@ event_groups_for_events: CallShape<{ events: Array<EventRef>, }, Array<EventGrou
  */
 list_calendars: CallShape<{ lang?: string | null, }, Array<CalendarRow>>, 
 /**
- * Create a calendar on this device.
- */
-create_calendar: CallShape<{ name: string, color_label?: string | null, }, CalendarRow>, 
-/**
- * Delete a calendar of this device, and its events with it.
- */
-delete_calendar: CallShape<{ id: string, }, null>, 
-/**
  * What the calendars show between two moments, day by day on the clock of
  * `device`: series laid out, the copies of an appointment in one row, a
  * meeting left out where its appointment stands. Every view is drawn from
@@ -389,6 +414,10 @@ detach_occurrence: CallShape<{ detach: Detach, }, CalendarEvent>,
  * new one goes on from there.
  */
 split_series: CallShape<{ split: SeriesSplit, }, SeriesSplitOutcome>, 
+/**
+ * Create an event of a title, a day and a time, and say what became of it.
+ */
+add_event: CallShape<{ event: EventToAdd, }, Outcome>, 
 /**
  * Give an event another colour, wherever it is kept, or take it away.
  */
@@ -471,24 +500,28 @@ invitation_guest_answers: CallShape<{ event: CalendarEvent, occurrence?: string 
 /**
  * Every colour label, those made for a single colour too.
  */
-list_color_labels: CallShape<Record<symbol, never>, Array<ColorLabel>>, create_color_label: CallShape<{ name: string, hex: string, }, ColorLabel>, 
+list_color_labels: CallShape<Record<symbol, never>, Array<ColorLabel>>, create_color_label: CallShape<{ name: string, hex: string, }, LabelSaved>, 
 /**
  * The label of a colour picked freely: the one there is, or a new one
  * without a name.
  */
-get_or_create_ad_hoc_color_label: CallShape<{ hex: string, }, ColorLabel>, update_color_label: CallShape<{ label: ColorLabel, }, ColorLabel>, 
+get_or_create_ad_hoc_color_label: CallShape<{ hex: string, }, ColorLabel>, update_color_label: CallShape<{ label: ColorLabel, }, LabelSaved>, 
 /**
  * Delete a colour label. What had it has no colour then.
  */
-delete_color_label: CallShape<{ id: string, }, null>, 
+delete_color_label: CallShape<{ label: ColorLabel, said: Said, }, Step<Outcome>>, 
 /**
  * The day markers you have, in your order.
  */
-list_day_markers: CallShape<Record<symbol, never>, Array<DayMarker>>, create_day_marker: CallShape<{ name: string, symbol?: string | null, color_label?: string | null, }, DayMarker>, 
+list_day_markers: CallShape<Record<symbol, never>, Array<DayMarker>>, create_day_marker: CallShape<{ name: string, symbol?: string | null, color_label?: ColorLabelId | null, }, Outcome>, 
 /**
  * Save the name, symbol and colour of a marker; its place is moved.
  */
-update_day_marker: CallShape<{ marker: DayMarker, }, DayMarker>, delete_day_marker: CallShape<{ id: string, }, null>, 
+update_day_marker: CallShape<{ marker: DayMarker, }, Outcome>, 
+/**
+ * Delete a marker. The days that have it keep it, unseen.
+ */
+delete_day_marker: CallShape<{ marker: DayMarker, said: Said, }, Step<Outcome>>, 
 /**
  * Bring a marker to a place in your order, 0 being the first. Answers the
  * markers as they stand then.
@@ -702,19 +735,15 @@ sound_of: CallShape<{ sound_of: SoundOf, }, SoundConfig | null>, set_sound: Call
 /**
  * The blocks of text you made for descriptions.
  */
-list_signatures: CallShape<Record<symbol, never>, Array<Signature>>, 
+list_signatures: CallShape<Record<symbol, never>, Array<Signature>>, add_signature: CallShape<{ name: string, body: string, }, Outcome>, 
 /**
- * Make one. Answers all of them.
+ * Keep one as it is now.
  */
-add_signature: CallShape<{ name: string, body: string, }, Array<Signature>>, 
-/**
- * Keep one as it is now. Answers all of them.
- */
-change_signature: CallShape<{ signature: Signature, }, Array<Signature>>, 
+change_signature: CallShape<{ signature: Signature, }, Outcome>, 
 /**
  * Delete one. A calendar that had it starts with none.
  */
-remove_signature: CallShape<{ id: string, }, Array<Signature>>, 
+remove_signature: CallShape<{ signature: Signature, said: Said, }, Step<Outcome>>, 
 /**
  * What a frontend keeps under a key of its own, as it was stored, or `null`.
  */
@@ -913,20 +942,6 @@ resolve_sync_conflicts: CallShape<{ ids: Array<number>, choice: ResolutionChoice
  */
 list_task_lists: CallShape<Record<symbol, never>, Array<TaskListRow>>, 
 /**
- * Create a task list, on this device where no account is named. `parent_id`
- * counts at an account whose lists nest; one of this device is put below
- * another with `reparent_task_list`.
- */
-create_task_list: CallShape<{ name: string, account_id?: string | null, parent_id?: string | null, embedded_in_calendar?: string | null, color_label?: string | null, }, TaskListRow>, 
-/**
- * Put a list of this device below another one, or on the top level.
- */
-reparent_task_list: CallShape<{ id: string, parent_id?: string | null, }, null>, 
-/**
- * Delete a task list, and its tasks with it.
- */
-delete_task_list: CallShape<{ id: string, }, null>, 
-/**
  * The tasks of one list.
  */
 get_tasks: CallShape<{ list_id: string, }, Array<Task>>, 
@@ -987,33 +1002,6 @@ copy_task: CallShape<{ copy: TaskToCopy, said: Said, }, Step<TaskDone>>,
  */
 list_sections: CallShape<{ list_id: string, language: string, }, ListedSections>, 
 /**
- * Create a section. `position` and `color_label` count in a list of this
- * device; a provider is told the name alone.
- */
-create_section: CallShape<{ list_id: string, name: string, position: number, color_label?: string | null, }, Section>, update_section: CallShape<{ section: Section, }, Section>, 
-/**
- * Delete a section; its tasks stay, in none.
- */
-delete_section: CallShape<{ id: string, list_id: string, }, null>, 
-/**
- * Give a section a colour, or take it away.
- */
-set_section_color: CallShape<{ section_id: string, list_id: string, color_label_id?: string | null, }, null>, 
-/**
- * Rename a calendar, a task list or an address book. One whose provider
- * takes no name is called so on this device.
- */
-rename_container: CallShape<{ container_id: string, kind: ContainerKind, name: string, }, RenameOutcome>, 
-/**
- * Forget the name this device gave it: from then on it is called as its
- * provider calls it.
- */
-clear_container_name_override: CallShape<{ container_id: string, kind: ContainerKind, }, null>, 
-/**
- * Give a calendar, a task list or an address book a colour, or take it away.
- */
-set_container_color_label: CallShape<{ container_id: string, kind: ContainerKind, color_label_id?: string | null, }, null>, 
-/**
  * The events and tasks of every account that match.
  */
 search: CallShape<{ query: string, filters?: SearchFilters | null, }, SearchResults>, 
@@ -1033,4 +1021,12 @@ visibility: CallShape<Record<symbol, never>, Visibility>,
 /**
  * Show or hide these. A hidden calendar rings no more either.
  */
-show: CallShape<{ kind: SourceKind, ids: Array<string>, shown: boolean, }, Visibility>, };
+show: CallShape<{ kind: SourceKind, ids: Array<string>, shown: boolean, }, Visibility>, 
+/**
+ * Where you put something new last, of each kind.
+ */
+last_used: CallShape<Record<symbol, never>, LastUsed>, 
+/**
+ * Something new was put there.
+ */
+used: CallShape<{ kind: SourceKind, id: string, }, LastUsed>, };

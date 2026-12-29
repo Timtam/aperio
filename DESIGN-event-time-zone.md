@@ -4772,11 +4772,11 @@ Ohne Rückfrage festgelegt:
   Fehler zeigt: am Desktop unter dem Formular, am Handy über den Feldern und
   angesagt. Nicht schon beim Tippen am Feld wie im Editor: Der
   Schnell-Dialog prüft erst beim Anlegen.
-- Am Handy rechnet `quickAddTimes` (mobile/src/state/quickAddZones.ts) Zonen,
-  Beginn und Ende zusammen aus, damit der Desktop-Testlauf auch den Weg des
-  Handys prüft (`quickAddZones.phone.test.ts`).
-- Ohne Zone (ein Kalender ohne Zonen, ein Gerät auf UTC) bleibt es bei der
-  Uhr des Geräts und ihrem Vorwärtslesen, wie im Editor.
+- Zonen, Beginn und Ende rechnet der Kern zusammen aus
+  (`cal_core::new_event`), für beide Oberflächen gleich.
+- Ohne Zone (ein Kalender ohne Zonen, ein Gerät auf UTC) gilt die Uhr des
+  Geräts, und eine Uhrzeit, die es dort an dem Tag nicht gibt, wird genauso
+  abgelehnt.
 - Siri bekommt einen Zeitpunkt vom System, keine getippte Uhrzeit; dort gibt
   es nichts abzulehnen.
 

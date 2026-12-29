@@ -44,6 +44,14 @@ impl Outcome {
         }
     }
 
+    /// Nothing was done, and `why` says what is missing for it.
+    pub fn refused(why: impl Into<Message>) -> Self {
+        Self {
+            said: why.into(),
+            stands: Stands::Nothing,
+        }
+    }
+
     pub fn failed(err: &Error) -> Self {
         Self::of_failure(&err.to_write_error())
     }
@@ -71,7 +79,7 @@ mod tests {
         assert_eq!(failed.stands, Stands::Nothing);
         assert_eq!(
             say("de", &failed.said),
-            "Das hat nicht geklappt: connection reset."
+            "Das hat nicht geklappt: die Verbindung zum Anbieter ist gescheitert (connection reset)."
         );
         let partly = Outcome::failed(&lost.after_landed(crate::ASSIGNEES_STEP));
         assert_eq!(partly.stands, Stands::Partly);

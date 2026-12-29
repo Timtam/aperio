@@ -1,10 +1,7 @@
-// Capability-gating for task / project moves (TASKS-11).
+// What a list's adapter can do with its tasks (TASKS-11).
 //
-// Pure predicates the UI consults before offering a move affordance —
-// dragging a task to another section/project, or nesting one project
-// under another. They centralise the rules so the sidebar, the task
-// dialog and the task view all gate identically, and so the logic is
-// unit-testable without a DOM.
+// Pure predicates the UI consults before offering a move or a field, so the
+// task dialog and the task view gate identically.
 //
 // All predicates read the backend-stamped `TaskList.task_capabilities`.
 // An absent capabilities block falls back to the cal-core-native
@@ -46,106 +43,4 @@ export function canRecur(list: TaskList | undefined): boolean {
  */
 export function canSetTaskSpan(list: TaskList | undefined): boolean {
   return (capabilitiesOf(list).task_span ?? false) && canSetTaskTime(list);
-}
-
-/** Can `list` host nested child projects / be reparented at all?
- *  Gated on its account's `nested_projects` capability. */
-export function supportsNestedProjects(list: TaskList | undefined): boolean {
-  return capabilitiesOf(list).nested_projects;
-}
-
-/**
- * Can `listId` be reparented under `newParentId` within `allLists`?
- *
- * Rules:
- *   - the moved list's adapter must support `nested_projects`;
- *   - parent and child must belong to the same account (you can't nest
- *     a Vikunja project under a Todoist one);
- *   - a list can't be its own parent;
- *   - the new parent must not be the list itself or any of its
- *     descendants — that would create a cycle.
- *
- * `newParentId === null` means "promote to top level" and is allowed
- * whenever the adapter supports nesting.
- */
-export function canReparentList(
-  listId: string,
-  newParentId: string | null,
-  allLists: TaskList[],
-): boolean {
-  const byId = new Map(allLists.map((l) => [l.id, l]));
-  const list = byId.get(listId);
-  if (!list) return false;
-  if (!supportsNestedProjects(list)) return false;
-  if (newParentId === null) return true;
-  if (newParentId === listId) return false;
-
-  const parent = byId.get(newParentId);
-  if (!parent) return false;
-  if (parent.account_id !== list.account_id) return false;
-
-  // Walk up from the prospective parent; if we reach `listId` the move
-  // would form a cycle. Bounded by a visited set against corrupt data.
-  const seen = new Set<string>();
-  let cursor: string | null = newParentId;
-  while (cursor) {
-    if (cursor === listId) return false;
-    if (seen.has(cursor)) break;
-    seen.add(cursor);
-    cursor = byId.get(cursor)?.parent_id ?? null;
-  }
-  return true;
-}
-
-/**
- * The lists `listId` can be reparented under — every valid target for a
- * "move under…" menu / drop. Excludes itself, its current parent (a
- * no-op) and anything `canReparentList` rejects (cross-account, cycle,
- * non-nesting adapter). Returns [] when the adapter doesn't nest.
- */
-export function reparentCandidates(
-  listId: string,
-  allLists: TaskList[],
-): TaskList[] {
-  const self = allLists.find((l) => l.id === listId);
-  if (!self || !supportsNestedProjects(self)) return [];
-  return allLists.filter(
-    (l) =>
-      l.id !== listId &&
-      l.id !== self.parent_id &&
-      canReparentList(listId, l.id, allLists),
-  );
-}
-
-/**
- * Accounts a new task list can be created in: the local store (always,
- * first) plus every external account whose lists declare `create_lists`.
- * Task capabilities are uniform per account, so any one of its lists
- * answers for the whole account. The local row's name comes from the
- * accounts table when present, else the supplied fallback.
- */
-export function createCapableAccounts(
-  taskLists: TaskList[],
-  accounts: { id: string; display_name: string }[],
-  localId: string,
-  localFallbackName: string,
-): { id: string; name: string }[] {
-  const capable = new Set<string>();
-  for (const list of taskLists) {
-    if (list.task_capabilities?.create_lists) capable.add(list.account_id);
-  }
-  const out: { id: string; name: string }[] = [
-    {
-      id: localId,
-      name:
-        accounts.find((a) => a.id === localId)?.display_name ??
-        localFallbackName,
-    },
-  ];
-  for (const acc of accounts) {
-    if (acc.id !== localId && capable.has(acc.id)) {
-      out.push({ id: acc.id, name: acc.display_name });
-    }
-  }
-  return out;
 }

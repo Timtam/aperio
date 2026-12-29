@@ -67,8 +67,8 @@ impl Device {
     }
 
     pub fn make_list(&self) -> String {
-        let list = json!({ "name": "Shared" });
-        id_of(&self.ask("create_task_list", list).unwrap())
+        let list = a_new("tasks", "Shared");
+        id_of(&self.ask("create_container", list).unwrap())
     }
 
     fn make_task(&self, list: &str, title: &str) -> String {

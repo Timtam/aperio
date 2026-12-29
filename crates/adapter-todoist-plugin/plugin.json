@@ -21,6 +21,7 @@
     "nested_projects": true,
     "sections": true,
     "manageable_sections": true,
+    "deletes_tasks_with_section": true,
     "subtasks": true,
     "task_recurrence": false,
     "supports_in_progress": false,

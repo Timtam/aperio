@@ -227,26 +227,13 @@ export default function AgendaScreen({
   }, [dayCounts, t, weekNumbers, weekStart]);
 
 
-  // First writable calendar — the seed target for the per-day "+ new event"
-  // affordance (the day-anchored create, mirroring the desktop calendar views).
-  const firstWritableCalendarId = useMemo(
-    () =>
-      calendars.find((c) => !c.read_only && !hidden.has(c.id))?.id ??
-      calendars.find((c) => !c.read_only)?.id ??
-      null,
-    [calendars, hidden],
-  );
-  const addEventOnDay = useCallback(
-    (dayKey: string) => {
-      if (firstWritableCalendarId == null) return;
-      // → the event quick-add (expands to the full editor via "More details …").
-      navigation.navigate('QuickAddEvent', {
-        calendarId: firstWritableCalendarId,
-        anchor: dayKey,
-      });
-    },
-    [firstWritableCalendarId, navigation],
-  );
+  // Also the VoiceOver MAGIC TAP (two-finger double-tap), on the window's
+  // anchor day — the same flow as the toolbar's New Event.
+  const {
+    addEvent: magicTapCreate,
+    addEventOnDay,
+    enabled: eventCreateEnabled,
+  } = useNewEventOnDay(navigation, anchor);
   // The task twin, so the agenda's day headers offer BOTH creates like the
   // Week/Month headers do — the agenda shows no tasks, but a day someone is
   // looking at is still a day they may want to plan one on.
@@ -261,10 +248,6 @@ export default function AgendaScreen({
     (delta: number) => setAnchor((a) => otherPeriod('agenda', a, delta < 0)),
     [],
   );
-
-  // VoiceOver MAGIC TAP (two-finger double-tap) creates a new event on the
-  // window's anchor day — the same flow as the toolbar's New Event.
-  const { addEvent: magicTapCreate } = useNewEventOnDay(navigation, anchor);
 
   const rangeLabel = useMemo(
     () =>
@@ -463,7 +446,7 @@ export default function AgendaScreen({
                 // buttons were toolbar duplicates under every day (tester
                 // feedback; same treatment as Week/Month).
                 const headerActions: MenuAction[] = [
-                  ...(firstWritableCalendarId != null
+                  ...(eventCreateEnabled
                     ? [{ name: 'newEvent', label: t('toolbar.newEvent') }]
                     : []),
                   ...(taskCreateEnabled

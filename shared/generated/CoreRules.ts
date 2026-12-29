@@ -18,6 +18,8 @@ import type { ColorSources } from "./ColorSources";
 import type { ConferenceLink } from "./ConferenceLink";
 import type { ConferenceSourcesInput } from "./ConferenceSourcesInput";
 import type { ContactLabel } from "./ContactLabel";
+import type { ContainerFacts } from "./ContainerFacts";
+import type { ContainerOffer } from "./ContainerOffer";
 import type { DatedTask } from "./DatedTask";
 import type { DatedView } from "./DatedView";
 import type { DayCalendarWeek } from "./DayCalendarWeek";
@@ -43,7 +45,10 @@ import type { GridSlot } from "./GridSlot";
 import type { GroupingInput } from "./GroupingInput";
 import type { GroupingRow } from "./GroupingRow";
 import type { HandedError } from "./HandedError";
+import type { Home } from "./Home";
 import type { ItemKind } from "./ItemKind";
+import type { ListPlace } from "./ListPlace";
+import type { ListPlaces } from "./ListPlaces";
 import type { ListedSource } from "./ListedSource";
 import type { ListedZone } from "./ListedZone";
 import type { LossWords } from "./LossWords";
@@ -141,6 +146,18 @@ sends_by_file: RuleShape<[NoticeEvent, NoticeCalendar | null], boolean>,
  */
 task_offers: RuleShape<[TaskRowFacts], Array<TaskOffer>>, 
 /**
+ * What the menu of a calendar, a task list or an address book offers, in its order.
+ */
+container_offers: RuleShape<[ContainerFacts], Array<ContainerOffer>>, 
+/**
+ * The colour `text` stands for, as `#rrggbb`; none where it is not one.
+ */
+hex_typed: RuleShape<[string], string | null>, 
+/**
+ * Where the task list `id` can go among `lists`, all of them.
+ */
+places_for: RuleShape<[string, Array<ListPlace>], ListPlaces>, 
+/**
  * Who tells the guests of a save with these attendees. `original` is the
  * event as it was opened, `null` for a new one.
  */
@@ -190,6 +207,14 @@ source_tree: RuleShape<[SourceRows], Array<AccountSources>>,
  * The ids of those that this device shows.
  */
 shown_ids: RuleShape<[Visibility, SourceKind, Array<ListedSource>], Array<string>>, 
+/**
+ * The ids of those a form offers for its item, which is in `current` now.
+ */
+homes_offered: RuleShape<[Array<Home>, boolean, string | null], Array<string>>, 
+/**
+ * Where something new goes unless you choose.
+ */
+home_for_new: RuleShape<[Array<Home>, boolean, string | null, string | null], string | null>, 
 /**
  * The task list as it is shown: headers and rows in order.
  */
@@ -456,6 +481,10 @@ event_write_failed: RuleShape<[Failure], Message>,
  * What to say of any other write that failed.
  */
 write_failed: RuleShape<[Failure], Message>, 
+/**
+ * The same where it is said on its own.
+ */
+write_failed_said: RuleShape<[Failure], Message>, 
 /**
  * The same in the caller's own sentence, or what stands where part landed.
  */

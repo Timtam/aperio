@@ -1,7 +1,7 @@
 import { useNavigation } from '@react-navigation/native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { containerColor, inSourceOrder, labelsLookup, writeErrorMessage } from '@aperio/shared';
+import { containerColor, inSourceOrder, labelsLookup } from '@aperio/shared';
 import {
   AccessibilityInfo,
   findNodeHandle,
@@ -17,22 +17,21 @@ import {
 import type { TaskList } from '@aperio/shared';
 
 import { listAccounts, type AccountRow } from '../api/accounts';
-import { createTaskList } from '../api/client';
+import { sayAfterFocusMoveEverywhere } from '../a11y/said';
+import { SelectFieldButton } from '../components/SelectFieldButton';
 import { useCacheReload } from '../state/cacheObserver';
 import { useTaskStore } from '../state/taskStoreContext';
+import { useActing } from '../state/useContainerActions';
 import { useRefreshBanner } from '../state/useRefreshFailures';
 import { useShow } from '../state/visibility';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 
-// Task-list catalog: read the lists, toggle which are shown (the selection Set +
-// reconciler), and create a top-level local list. A "Manage" entry opens the
-// ListEditor modal: local lists can be reparented / have their sections managed
-// / recoloured / be deleted; external lists are provider-managed, so on mobile
-// only their SECTION management routes through (reparent + delete + recolour a
-// LIST are local-only) — hence external lists get "Manage" only when their
-// adapter reports manageable_sections. Each row shows the list's colour
-// as a real swatch for sighted users (name rides the accessible label). List
-// rename is a container name-override (deferred with the overrides system).
+// Task-list catalog: read the lists, toggle which are shown, and create one: on this
+// device, or at an account that takes new ones. A "Manage" entry opens the ListEditor
+// modal, for every list; the core says what it offers there. Each row shows the list's
+// colour as a real swatch for sighted users (its name rides the accessible label).
+
+const LOCAL = 'local';
 
 export default function ListsScreen() {
   const { t } = useTranslation();
@@ -56,7 +55,7 @@ export default function ListsScreen() {
   const { colors } = useTheme();
 
   const [newName, setNewName] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const { actions, busy, error, act } = useActing();
 
   const rowTags = useRef<Record<string, number | null>>({});
   const pendingFocusId = useRef<string | null>(null);
@@ -80,21 +79,31 @@ export default function ListsScreen() {
     () => new Map(accounts.map((account) => [account.id, account.display_name])),
     [accounts],
   );
-  const ordered = useMemo(() => inSourceOrder(accounts, taskLists), [accounts, taskLists]);
-
-  const announce = useCallback(
-    (message: string) => AccessibilityInfo.announceForAccessibility(message),
-    [],
+  // Where a new list goes: here, or to an account that takes one.
+  const [chosenAccount, setChosenAccount] = useState(LOCAL);
+  const accountOptions = useMemo(
+    () =>
+      accounts
+        .filter((account) => account.takes_new_task_lists)
+        .map(({ id, display_name }) => ({
+          value: id,
+          label: id === LOCAL ? t('sidebar.localAccount') : display_name,
+        })),
+    [accounts, t],
   );
+  const newAccount = accountOptions.some(({ value }) => value === chosenAccount)
+    ? chosenAccount
+    : LOCAL;
+  const ordered = useMemo(() => inSourceOrder(accounts, taskLists), [accounts, taskLists]);
 
   // After a create, move screen-reader focus to the new row once the refreshed
   // catalog re-renders.
   useEffect(() => {
     if (pendingFocusId.current == null) return;
-    const id = pendingFocusId.current;
+    const tag = rowTags.current[pendingFocusId.current];
+    if (tag == null) return;
     pendingFocusId.current = null;
-    const tag = rowTags.current[id];
-    if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
+    AccessibilityInfo.setAccessibilityFocus(tag);
   }, [taskLists]);
 
   // Live-update the list catalog when an external task-cache refresh lands (the
@@ -106,21 +115,15 @@ export default function ListsScreen() {
   useCacheReload('tasks', reloadLists);
 
   const addList = useCallback(async () => {
-    const name = newName.trim();
-    if (name.length === 0) return;
-    setError(null);
-    try {
-      const created = await createTaskList(name);
-      setNewName('');
-      await refreshTaskLists();
-      pendingFocusId.current = created.id;
-      announce(t('mobile.listAdded', { name }));
-    } catch (err) {
-      const message = writeErrorMessage(err, t);
-      setError(message);
-      announce(t('mobile.error', { message }));
-    }
-  }, [announce, newName, refreshTaskLists, t]);
+    const list = { kind: 'tasks' as const, name: newName, account_id: newAccount };
+    const told = await act(() => actions.create(list));
+    if (told === null) return;
+    setNewName('');
+    pendingFocusId.current = told.answer?.id ?? null;
+    // It stands, whatever becomes of the look at it.
+    await refreshTaskLists().catch(() => {});
+    sayAfterFocusMoveEverywhere(told.said);
+  }, [act, actions, newAccount, newName, refreshTaskLists]);
 
   // A native `switch`-role control (below): VoiceOver/TalkBack announce the new
   // on/off state as part of the toggle itself — reliably, unlike the
@@ -140,18 +143,32 @@ export default function ListsScreen() {
           onChangeText={setNewName}
           placeholder={t('mobile.newListPlaceholder')}
           accessibilityLabel={t('mobile.newListLabel')}
+          editable={!busy}
           returnKeyType="done"
           onSubmitEditing={() => void addList()}
         />
         <Pressable
           accessibilityRole="button"
+          accessibilityState={{ disabled: busy }}
           accessibilityLabel={t('mobile.newListLabel')}
+          disabled={busy}
           onPress={() => void addList()}
           style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
         >
           <Text style={styles.buttonText}>{t('mobile.newListLabel')}</Text>
         </Pressable>
       </View>
+      {accountOptions.length > 1 && (
+        <View style={styles.accountRow}>
+          <SelectFieldButton
+            label={t('mobile.newListAccount')}
+            value={newAccount}
+            options={accountOptions}
+            onChange={setChosenAccount}
+            disabled={busy}
+          />
+        </View>
+      )}
 
       {banner !== null && (
         <Text style={styles.refreshWarning} accessibilityRole="text">
@@ -159,7 +176,7 @@ export default function ListsScreen() {
         </Text>
       )}
       {error != null && (
-        <Text style={styles.error} accessibilityRole="text">
+        <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="assertive">
           {error}
         </Text>
       )}
@@ -185,7 +202,7 @@ export default function ListsScreen() {
               ? `${list.name}${t('mobile.colorLabelSuffix', { name: labelName })}`
               : list.name;
             const accountName =
-              list.account_id === 'local'
+              list.account_id === LOCAL
                 ? t('sidebar.localAccount')
                 : (accountNames.get(list.account_id) ?? list.account_id);
             const fullLabel = `${label}${t('mobile.accountSuffix', { name: accountName })}`;
@@ -261,6 +278,7 @@ const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.background },
     form: { flexDirection: 'row', gap: 10, padding: 16, alignItems: 'center' },
+    accountRow: { paddingHorizontal: 16, paddingBottom: 16 },
     input: {
       flex: 1,
       fontSize: 17,

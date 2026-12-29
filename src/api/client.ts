@@ -13,11 +13,8 @@ import {
   type AdapterKind,
   type AttendeeStatus,
   type CalendarEvent,
-  type ColorLabel,
   type Contact,
   type ContactPhoto,
-  type ContainerKind,
-  type DayMarker,
   type Detach,
   type EventCreate,
   type EventSaveOptions,
@@ -95,12 +92,6 @@ export const listCalendars = async (lang = i18n.language) =>
   (await hostCall('list_calendars', { lang })).map((cal) =>
     localizeBirthdayCalendarName(cal, (key, vars) => i18n.t(key, vars)),
   );
-
-export const createCalendar = (request: HostCalls['create_calendar']['arguments']) =>
-  hostCall('create_calendar', request);
-
-export const deleteCalendar = (id: string) =>
-  hostCall('delete_calendar', { id });
 
 // ── Events ─────────────────────────────────────────────────────────────────
 
@@ -279,22 +270,6 @@ export const splitSeries = async (split: SeriesSplit): Promise<SeriesSplitOutcom
 
 export const listTaskLists = () => hostCall('list_task_lists');
 
-export const createTaskList = (request: HostCalls['create_task_list']['arguments']) =>
-  hostCall('create_task_list', request);
-
-export const deleteTaskList = (id: string) =>
-  hostCall('delete_task_list', { id });
-
-/** Reparent a local task list under `parentId` (or to the top level
- *  when `null`). Local-store only — see the backend command.
- *
- *  Answers with nothing: the row it used to return was a bare
- *  `cal_core::TaskList`, without the `account_id` and capabilities every other
- *  list carries, and no caller read it. Ask `listTaskLists` for a list that
- *  says the whole truth. */
-export const reparentTaskList = (id: string, parentId: string | null) =>
-  hostCall('reparent_task_list', { id, parent_id: parentId });
-
 export const getTasks = (list_id: string) =>
   hostCall('get_tasks', { list_id });
 
@@ -354,9 +329,6 @@ export const taskSetMemberRight = (
     right,
   });
 
-// What is written of a section shows wherever its list's are (`shared/sections.ts`).
-export { createSection, updateSection, deleteSection, setSectionColor } from '@aperio/shared';
-
 /** Save an edited task. The one way in: it says what the edit was made from,
  *  and who makes it. */
 export const updateTask = (
@@ -377,27 +349,15 @@ export const taskFamily = ({ id, list_id: listId }: Pick<Task, 'id' | 'list_id'>
 
 export const listDayMarkers = () => hostCall('list_day_markers');
 
-export const createDayMarker = (request: HostCalls['create_day_marker']['arguments']) =>
-  hostCall('create_day_marker', request);
-
-/** Save a marker's name, symbol and colour. */
-export const updateDayMarker = (marker: DayMarker) =>
-  hostCall('update_day_marker', { marker });
-
 /** Bring a marker to a place in the list, 0 being the first. Answers the list as it is
  *  then. */
 export const moveDayMarker = (id: string, to: number) =>
   hostCall('move_day_marker', { id, to });
 
-export const deleteDayMarker = (id: string) => hostCall('delete_day_marker', { id });
-
 // ── Color labels ───────────────────────────────────────────────────────────
 
 export const listColorLabels = () =>
   hostCall('list_color_labels');
-
-export const createColorLabel = (request: HostCalls['create_color_label']['arguments']) =>
-  hostCall('create_color_label', request);
 
 /** Resolve a custom one-off color (hex) to a hidden, hex-deduplicated
  *  "ad-hoc" color label and return it. Re-picking the same hex reuses the
@@ -405,12 +365,6 @@ export const createColorLabel = (request: HostCalls['create_color_label']['argum
  *  named colors go through `createColorLabel`. */
 export const getOrCreateAdHocColorLabel = (hex: string) =>
   hostCall('get_or_create_ad_hoc_color_label', { hex });
-
-export const updateColorLabel = (label: ColorLabel) =>
-  hostCall('update_color_label', { label });
-
-export const deleteColorLabel = (id: string) =>
-  hostCall('delete_color_label', { id });
 
 // ── Search ─────────────────────────────────────────────────────────────────
 
@@ -454,15 +408,8 @@ export const reconnectAccount = (accountId: string, clientSecret?: string) =>
     clientSecret: clientSecret ?? null,
   });
 
-
 export const deleteAccount = (id: string) =>
   hostCall('delete_account', { id });
-
-/** Rename an account (change its user-visible `display_name`). The new
- *  name syncs to other devices via the event log. Returns the updated
- *  row. The local account can be renamed too. */
-export const renameAccount = (id: string, newName: string) =>
-  hostCall('rename_account', { id, new_name: newName });
 
 /**
  * Run one action the adapter declared on its connect form. Returns the values
@@ -707,27 +654,6 @@ export const adoptMeeting = (request: {
   join_url: string;
 }) => hostCall('adopt_meeting', { request });
 
-/** Drop the override and revert to the source name on the next read. */
-export const clearContainerNameOverride = (
-  container_id: string,
-  kind: ContainerKind,
-) =>
-  hostCall('clear_container_name_override', { container_id, kind });
-
-/** Bind (or, with `color_label_id = null`, unbind) a container's color to
- *  a color-label (DESIGN §6.5/§8.2). Local calendars/lists store it on
- *  the synced row; external containers via a host-local override. */
-export const setContainerColorLabel = (
-  container_id: string,
-  kind: ContainerKind,
-  color_label_id: string | null,
-) =>
-  hostCall('set_container_color_label', {
-    container_id,
-    kind,
-    color_label_id,
-  });
-
 /** Set / clear the host-local color override for an EXTERNAL event whose
  *  calendar can't store a per-event color (iCloud etc.). No-op for local
  *  events (those keep their color on the row via `update_event`). The
@@ -741,21 +667,6 @@ export const setEventColor = (
     event_id,
     calendar_id,
     color_label_id,
-  });
-
-/** Canonical rename entry point. The backend tries to push the new
- *  name to the source server (CalDAV PROPPATCH, local SQLite UPDATE,
- *  future Google PATCH) and falls back to a local override only when
- *  the adapter doesn't support remote rename. */
-export const renameContainer = (
-  container_id: string,
-  kind: ContainerKind,
-  name: string,
-) =>
-  hostCall('rename_container', {
-    container_id,
-    kind,
-    name,
   });
 
 // ── User preferences (key/value) ─────────────────────────────────────────
@@ -924,19 +835,6 @@ export const showContextMenu = (
 export const listContactLists = (lang = i18n.language) =>
   hostCall('list_contact_lists', { lang });
 
-export const createContactList = (request: HostCalls['create_contact_list']['arguments']) =>
-  hostCall('create_contact_list', request);
-
-export const deleteContactList = (id: string) =>
-  hostCall('delete_contact_list', { id });
-
-export const renameContactList = (id: string, newName: string) =>
-  hostCall('rename_container', {
-    container_id: id,
-    kind: 'contact_list',
-    name: newName,
-  });
-
 /** The contacts by address book, of the books this device shows. */
 export const contactBooks = async () => {
   await visibilityStored();
@@ -1072,7 +970,6 @@ export const refreshExternalCache = () =>
 /** Current refresher status — seeds the toolbar indicator on mount. */
 export const getCacheRefreshStatus = () =>
   hostCall('get_cache_refresh_status');
-
 
 /** Force a FULL cold re-sync of one external account: clear its delta tokens +
  *  cached window across every container, then kick a warm pass so each

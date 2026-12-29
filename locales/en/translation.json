@@ -74,17 +74,17 @@
     "taskMissing": "This task no longer exists.",
     "newListLabel": "New list",
     "newListPlaceholder": "List name",
+    "newListAccount": "Account for the new list",
+    "emptyNameHint": "Leave it empty to go back to the name at the provider.",
     "noLists": "No task lists yet. Add one above.",
     "manageList": "Manage list",
     "manageMembersLabel": "Manage members",
     "manageContactLists": "Address books",
     "sectionsHeading": "Sections",
     "edit": "Edit",
-    "colorHexInvalid": "Enter a colour as #RRGGBB.",
     "colorLabelSuffix": ", colour {{name}}",
     "visibilityRowHint": "Double-tap to show or hide. Swipe up or down for more actions.",
     "accountSuffix": ", account {{name}}",
-    "listAdded": "{{name}} added.",
     "groupExpanded": "{{name}} expanded.",
     "groupCollapsed": "{{name}} collapsed.",
     "groupHeaderHint": "Double-tap to expand or collapse.",
@@ -101,11 +101,9 @@
     "jumpToDateNative": "Jump to date",
     "applyAction": "Apply",
     "renameListLabel": "Rename list",
-    "listRenamed": "List renamed to \"{{name}}\".",
     "calendarsButtonLabel": "Calendars",
     "noCalendars": "No calendars yet. Add one above.",
     "renameCalendarLabel": "Rename calendar",
-    "calendarRenamed": "Calendar renamed to \"{{name}}\".",
     "manageCalendar": "Manage",
     "birthdayCalendarReminders": "Reminders",
     "birthdayCalendarRemindersHint": "Default reminders for this birthday calendar — for example one week before at 9 AM. Birthdays are all-day: each reminder is a day (the birthday itself, days before or after) and a time. Without a time of its own, it rings at the day-start time.",
@@ -170,7 +168,8 @@
     "providerBusy": "The provider is busy right now. Try again later.",
     "tryAgainLater": "Try again later.",
     "changedOnServer": "This was changed on the server in the meantime. Aperio changed nothing. Look at the current version, then try again.",
-    "accessNotGranted": "Aperio has no access to this device's calendars and reminders. Allow it for Aperio in the Settings app."
+    "accessNotGranted": "Aperio has no access to this device's calendars and reminders. Allow it for Aperio in the Settings app.",
+    "nameRequired": "Please enter a name."
   },
   "dates": {
     "dayMonth": "{{month}} {{day}}",
@@ -1835,7 +1834,6 @@
         "addHeading": "Add an item",
         "add": "Add item",
         "nameLabel": "Name",
-        "nameRequired": "Please enter a name.",
         "symbolLabel": "Short symbol",
         "symbolHint": "Optional — usually one emoji. Shown in the compact day summaries; the name is what gets read aloud.",
         "colorLabel": "Colour",
@@ -1845,13 +1843,14 @@
         "edit": "Edit item",
         "cancel": "Cancel",
         "delete": "Delete item",
-        "deleteHint": "Deleting an item leaves your past check-ins untouched — it simply stops appearing in them.",
         "moveUp": "Move up",
         "moveDown": "Move down",
         "added": "Check-in item {{name}} added.",
         "saved": "Check-in item {{name}} saved.",
         "deleted": "Check-in item {{name}} deleted. Your past check-ins are untouched.",
-        "moved": "{{name}} is now {{position}} of {{count}}."
+        "moved": "{{name}} is now {{position}} of {{count}}.",
+        "deleteTitle": "Delete check-in item",
+        "deleteMessage": "Delete the check-in item “{{name}}”? Your past check-ins stay as they are, it just no longer appears there."
       },
       "signatures": {
         "heading": "Signatures",
@@ -1861,7 +1860,6 @@
         "addHeading": "Add a signature",
         "add": "Add signature",
         "nameLabel": "Name",
-        "nameRequired": "Please enter a name.",
         "bodyLabel": "Text",
         "bodyHint": "Plain text only: an invitation travels as iCalendar, which carries no formatting. Put a link on a line of its own and almost every client will make it clickable.",
         "delete": "Delete signature",
@@ -1875,7 +1873,9 @@
         "editGone": "This signature was deleted on another device.",
         "editHeading": "Edit signature {{name}}",
         "updated": "Signature {{name}} saved.",
-        "bindingNone": "None"
+        "bindingNone": "None",
+        "deleteTitle": "Delete signature",
+        "deleteMessage": "Delete the signature “{{name}}” with its text? This cannot be undone."
       },
       "openGeneral": "Open General settings"
     },
@@ -2047,7 +2047,9 @@
       "deleteContactListTitle": "Delete address book",
       "deleteContactListMessage": "Delete \"{{name}}\" and all of its contacts? This cannot be undone.",
       "deleteCalendarTitle": "Delete calendar",
-      "deleteCalendarMessage": "Really delete “{{name}}” and all its appointments? This cannot be undone."
+      "deleteCalendarMessage": "Really delete “{{name}}” and all its appointments? This cannot be undone.",
+      "deleteTaskListMessageWithEvents": "“{{name}}” is a calendar in {{account}} as well. Delete the list with all its tasks and the calendar with all its events? Both are removed at the source for all devices and cannot be restored.",
+      "deleteListsBelow": "The lists below it are deleted with their tasks too: {{names}}."
     },
     "plan": {
       "title": "Schedule \"{{title}}\"",
@@ -2336,7 +2338,6 @@
       "colorLabel": "Color",
       "saveToPalette": "Save as a named label in the palette",
       "nameLabel": "Name",
-      "nameRequired": "Please enter a name.",
       "openAction": "Custom color…",
       "applyAction": "Apply",
       "applied": "Color applied.",
@@ -2351,7 +2352,6 @@
       "editHeading": "Edit \"{{name}}\"",
       "rowHint": "Double-tap to edit. Swipe up or down for more actions.",
       "emptyHint": "No color labels yet — add your first below.",
-      "nameRequired": "Please enter a name.",
       "create": "Create",
       "created": "Label \"{{name}}\" created.",
       "updated": "Label \"{{name}}\" updated.",
@@ -2364,7 +2364,10 @@
       "fields": {
         "name": "Name",
         "color": "Color"
-      }
+      },
+      "hexInvalid": "Enter a colour as #RRGGBB.",
+      "deleteTitle": "Delete color label",
+      "deleteMessage": "Delete the color label “{{name}}”? Everything that has this color has none afterwards."
     },
     "event": {
       "newTitle": "New event",
@@ -2878,9 +2881,13 @@
         "renameLabel": "Rename section",
         "created": "Section \"{{name}}\" created.",
         "renamed": "Section renamed to \"{{name}}\".",
-        "deleted": "Section \"{{name}}\" deleted; its tasks are now ungrouped.",
+        "deleted": "Section “{{name}}” deleted; its tasks are still in the list.",
         "unread": "The sections of this list could not be loaded: {{reason}}",
-        "unreadCurrent": "Current section (not loaded)"
+        "unreadCurrent": "Current section (not loaded)",
+        "deleteTitle": "Delete section",
+        "deleteAlone": "Delete the section “{{name}}”? Its tasks stay in the list.",
+        "deleteWithTasks": "Delete “{{name}}” and all the tasks in it? The provider of this list deletes them together with the section, and they cannot be restored.",
+        "deletedWithTasks": "Section “{{name}}” and its tasks were deleted."
       },
       "assignees": {
         "nobody": "Nobody",
@@ -3454,16 +3461,14 @@
     "taskListCreated": "Task list \"{{name}}\" created.",
     "contactListCreated": "Address book \"{{name}}\" created.",
     "contactListDeleted": "Address book \"{{name}}\" deleted.",
-    "contactListRenamed": "Address book renamed to \"{{name}}\".",
-    "contactListNameRequired": "Address book name must not be empty — rename cancelled.",
     "deleteCalendar": "Delete calendar \"{{name}}\"",
-    "renameInputLabel": "New name for \"{{name}}\". Enter to save, Escape to cancel, empty value reverts to the source name.",
-    "renameHint": "Enter to save · Esc to cancel · empty = source name",
+    "renameInputLabel": "New name for “{{name}}”. Enter saves, Escape cancels, empty gives back the name at the provider.",
+    "renameOwnInputLabel": "New name for “{{name}}”. Enter saves, Escape cancels.",
+    "renameHint": "Enter saves · Esc cancels · empty = name at the provider",
+    "renameOwnHint": "Enter saves · Esc cancels",
     "renamedSynced": "Renamed to \"{{name}}\" — also at the source.",
     "renamedLocalOnly": "Renamed to \"{{name}}\" — locally only (source is read-only).",
     "renameCleared": "Reverted to source name.",
-    "accountRenamed": "Account renamed to \"{{name}}\".",
-    "accountNameRequired": "Account name must not be empty — rename cancelled.",
     "openSettings": "Settings",
     "containersHeading": "Containers",
     "show": "Show sidebar",
@@ -3502,7 +3507,8 @@
       "exitHint": "Press Escape to exit",
       "enteredAnnouncement": "Focused on \"{{name}}\". Other calendars are hidden until you exit.",
       "exitedAnnouncement": "Focus mode exited."
-    }
+    },
+    "renamed": "Renamed to “{{name}}”."
   },
   "views": {
     "loading": "Loading …",

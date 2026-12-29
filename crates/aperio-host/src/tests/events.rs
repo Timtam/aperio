@@ -8,6 +8,7 @@ use host_core::cache::{unbounded_window, SyncScope};
 use host_core::event_groups::{EventGroupsRepo, NewMember};
 use host_core::overrides::OverridesRepo;
 
+use super::pending::spoken;
 use super::*;
 
 /// A calendar account whose every write fails with the error `0` makes.
@@ -131,21 +132,19 @@ fn in_june(host: &Opened, calendar: &str) -> Value {
 #[test]
 fn a_calendar_is_made_listed_and_deleted() {
     let (_dir, host) = open_host();
-    let made = host
-        .ask("create_calendar", json!({ "name": "Trips" }))
-        .unwrap();
-    let id = id_of(&made);
+    let id = make(&host, "calendars", "Trips");
+    let route = || host.registry.account_for_calendar(&id);
+    assert_eq!(route().as_deref(), Some("local"));
+
+    let listed = || host.ask("list_calendars", json!({})).unwrap();
+    let made = row(&listed(), &id).clone();
     assert_eq!(
         (&made["name"], &made["account_id"]),
         (&json!("Trips"), &json!("local"))
     );
     assert_eq!(made.get("color_label"), Some(&Value::Null));
-    let route = || host.registry.account_for_calendar(&id);
-    assert_eq!(route().as_deref(), Some("local"));
-
-    let listed = || host.ask("list_calendars", json!({})).unwrap();
-    assert_eq!(row(&listed(), &id)["account_id"], "local");
-    host.ask("delete_calendar", json!({ "id": id })).unwrap();
+    let trips = json!({ "kind": "calendars", "id": id, "name": "Trips" });
+    delete(&host, "delete_container", "container", &trips);
     assert!(row(&listed(), &id).is_null());
 }
 
@@ -211,10 +210,18 @@ fn a_new_event_takes_the_reminders_of_its_calendar_where_nobody_chose() {
     event["use_calendar_defaults"] = json!(true);
     let reminders = create(&host, event)["reminders"].take();
     assert_eq!(reminders.as_array().map(Vec::len), Some(1), "{reminders}");
-    assert_eq!(
-        reminders[0]["kind"],
-        json!({ "type": "relative", "minutes_before": 60 })
-    );
+    let of_the_calendar = json!({ "type": "relative", "minutes_before": 60 });
+    assert_eq!(reminders[0]["kind"], of_the_calendar);
+
+    // In a quick add nobody chooses.
+    let quick = json!({
+        "calendar_id": calendar, "title": "Friseur", "day": "2026-06-21", "time": "10:30",
+    });
+    host.ask("add_event", json!({ "event": quick })).unwrap();
+    let there = in_june(&host, &calendar);
+    let mut there = there.as_array().unwrap().iter();
+    let quick = there.find(|event| event["title"] == "Friseur").unwrap();
+    assert_eq!(quick["reminders"][0]["kind"], of_the_calendar);
 }
 
 #[test]
@@ -455,7 +462,7 @@ fn a_colour_reaches_a_calendar_that_stores_it() {
 /// A label called `name`, and the colour `hex` for an event as its row gives it.
 fn label(host: &Opened, name: &str, hex: &str) -> String {
     let label = json!({ "name": name, "hex": hex });
-    id_of(&host.ask("create_color_label", label).unwrap())
+    id_of(&host.ask("create_color_label", label).unwrap()["label"])
 }
 
 fn colour(host: &Opened, event: &Value, label: Option<&str>) -> Value {
@@ -531,6 +538,78 @@ fn a_changed_occurrence_and_its_series_get_the_colour_wherever_it_is_kept() {
         } else {
             assert_eq!((sent.len(), given.len()), (0, 2));
         }
+    }
+}
+
+/// What a quick add typed becomes an event of an hour, or says what is missing.
+#[test]
+fn an_event_is_added_from_a_title_a_day_and_a_time() {
+    let (_dir, host) = open_host();
+    let calendar = make_calendar(&host);
+    let add = |calendar: &str, title: &str, time: &str| {
+        let event = json!({
+            "calendar_id": calendar, "title": title, "day": "2026-06-20", "time": time,
+            "device": "Europe/Berlin",
+        });
+        let done = host.ask("add_event", json!({ "event": event })).unwrap();
+        (spoken(&done["said"]), done["stands"].clone())
+    };
+    let done = add(&calendar, " Zahnarzt ", "10:30");
+    assert_eq!(done, ("Zahnarzt hinzugefügt.".into(), json!("whole")));
+    let made = in_june(&host, &calendar)[0].clone();
+    assert_eq!(made["title"], "Zahnarzt");
+    assert_eq!(made["start"], "2026-06-20T08:30:00Z");
+    assert_eq!(made["end"], "2026-06-20T09:30:00Z");
+    assert_eq!(made["tzid"], "Europe/Berlin");
+
+    for (calendar, title, time, why) in [
+        (
+            calendar.as_str(),
+            " ",
+            "10:30",
+            "Bitte gib einen Titel ein.",
+        ),
+        ("", "Zahnarzt", "10:30", "Bitte wähle einen Kalender."),
+        (
+            &calendar,
+            "Zahnarzt",
+            "",
+            "Das angegebene Datum ist ungültig.",
+        ),
+    ] {
+        assert_eq!(add(calendar, title, time), (why.into(), json!("nothing")));
+    }
+    assert_eq!(in_june(&host, &calendar).as_array().unwrap().len(), 1);
+}
+
+/// One the provider has no time for waits, and is said to; one it refuses is not there.
+#[test]
+fn an_event_that_does_not_go_out_says_so() {
+    for (fails, stands) in [
+        ((|| busy()) as fn() -> Error, "whole"),
+        (|| Error::Forbidden("not here".into()), "nothing"),
+    ] {
+        let (_dir, host) = open_host();
+        an_account(&host, "acc", "caldav");
+        serve(
+            &host,
+            "acc",
+            "caldav",
+            &["work"],
+            Arc::new(FailingWrites(fails)),
+        );
+        let event = json!({
+            "calendar_id": "work", "title": "Zahnarzt", "day": "2026-06-20", "time": "10:30",
+        });
+        let done = host.ask("add_event", json!({ "event": event })).unwrap();
+        assert_eq!(done["stands"], stands, "{done}");
+        let said = spoken(&done["said"]);
+        assert_eq!(
+            said.starts_with("Zahnarzt hinzugefügt."),
+            stands == "whole",
+            "{said}"
+        );
+        assert!(said.len() > "Zahnarzt hinzugefügt.".len(), "{said}");
     }
 }
 

@@ -1,8 +1,14 @@
 //! Colour labels and day markers: your own words and colours, which no
 //! provider knows. They live on this device and travel through the sync.
 
+use cal_core::color::hex_typed;
+use cal_core::container::{ask_label_deletion, ask_marker_deletion};
+use cal_core::message::key;
+use cal_core::outcome::Outcome;
+use cal_core::question::{Said, Step};
 use cal_core::{ColorLabel, ColorLabelId, DayLog, DayMarker, DayNote};
 use chrono::{NaiveDate, Utc};
+use host_core::container_actions::named;
 use serde::Serialize;
 use sync_core::{EventPayload, IdPayload, SyncEvent};
 
@@ -12,26 +18,29 @@ use crate::{Host, HostError, HostEvent, HostResult};
 host_calls! { LabelCalls, host;
     /// Every colour label, those made for a single colour too.
     Read list_color_labels() -> Vec<ColorLabel> = host.adapter.list_color_labels();
-    Write create_color_label(name: String, hex: String) -> ColorLabel =
+    Write create_color_label(name: String, hex: String) -> LabelSaved =
         host.create_label(&name, &hex);
     /// The label of a colour picked freely: the one there is, or a new one
     /// without a name.
     Write get_or_create_ad_hoc_color_label(hex: String) -> ColorLabel = host.ad_hoc_label(&hex);
-    Write update_color_label(label: ColorLabel) -> ColorLabel = host.update_label(label);
+    Write update_color_label(label: ColorLabel) -> LabelSaved = host.update_label(label);
     /// Delete a colour label. What had it has no colour then.
-    Write delete_color_label(id: String) -> () = host.delete_label(id);
+    Write delete_color_label(label: ColorLabel, said: Said) -> Step<Outcome> =
+        host.delete_label(label, &said);
 
     /// The day markers you have, in your order.
     Read list_day_markers() -> Vec<DayMarker> = host.adapter.list_day_markers();
     Write create_day_marker(
         name: String,
         symbol: Option<String>,
-        color_label: Option<String>,
-    ) -> DayMarker =
-        host.create_marker(&name, symbol.as_deref(), color_label);
+        color_label: Option<ColorLabelId>,
+    ) -> Outcome =
+        host.create_marker(&name, symbol.as_deref(), color_label.as_ref());
     /// Save the name, symbol and colour of a marker; its place is moved.
-    Write update_day_marker(marker: DayMarker) -> DayMarker = host.update_marker(marker);
-    Write delete_day_marker(id: String) -> () = host.delete_marker(id);
+    Write update_day_marker(marker: DayMarker) -> Outcome = host.update_marker(marker);
+    /// Delete a marker. The days that have it keep it, unseen.
+    Write delete_day_marker(marker: DayMarker, said: Said) -> Step<Outcome> =
+        host.delete_marker(marker, &said);
     /// Bring a marker to a place in your order, 0 being the first. Answers the
     /// markers as they stand then.
     Write move_day_marker(id: String, to: usize) -> Vec<DayMarker> = host.move_marker(&id, to);
@@ -46,11 +55,25 @@ host_calls! { LabelCalls, host;
         host.mark_day(day_of(&day)?, &marker, marked);
 }
 
+/// What became of a colour label you saved.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct LabelSaved {
+    #[serde(flatten)]
+    pub outcome: Outcome,
+    /// As it stands, where it was saved.
+    pub label: Option<ColorLabel>,
+}
+
 /// A day as the frontends write it (`shared/dateKey.ts`).
 fn day_of(day: &str) -> HostResult<NaiveDate> {
     NaiveDate::parse_from_str(day, "%Y-%m-%d")
         .map_err(|_| HostError::invalid(format!("not a YYYY-MM-DD day: {day:?}")))
 }
+
+/// A label as it was written, how the other devices hear of it, and what it is called to
+/// have been.
+type WrittenLabel = (ColorLabel, fn(EventPayload) -> SyncEvent, &'static str);
 
 impl Host {
     /// Hand what was written to the next sync round.
@@ -60,11 +83,38 @@ impl Host {
         }
     }
 
-    fn create_label(&self, name: &str, hex: &str) -> HostResult<ColorLabel> {
-        let label = self.adapter.create_color_label(name, hex)?;
-        let id = label.id.as_str().to_string();
-        self.tell(SyncEvent::ColorLabelCreated, id, &label);
-        Ok(label)
+    fn create_label(&self, name: &str, hex: &str) -> HostResult<LabelSaved> {
+        self.save_label(name, hex, |name, hex| {
+            let label = self.adapter.create_color_label(name, hex)?;
+            Ok((label, SyncEvent::ColorLabelCreated, "created"))
+        })
+    }
+
+    /// Write a label with `name` and `hex` as they are kept, once both are there.
+    fn save_label(
+        &self,
+        name: &str,
+        hex: &str,
+        write: impl FnOnce(&str, &str) -> HostResult<WrittenLabel>,
+    ) -> HostResult<LabelSaved> {
+        let missing = |outcome| {
+            let label = None;
+            Ok(LabelSaved { outcome, label })
+        };
+        let name = match named(name) {
+            Ok(name) => name,
+            Err(outcome) => return missing(outcome),
+        };
+        let Some(hex) = hex_typed(hex) else {
+            return missing(Outcome::refused(key("dialogs.colorLabels.hexInvalid")));
+        };
+        let (label, event, word) = write(name, &hex)?;
+        self.tell(event, label.id.as_str().to_string(), &label);
+        let said = key(format!("dialogs.colorLabels.{word}")).with("name", name);
+        Ok(LabelSaved {
+            outcome: Outcome::whole(said),
+            label: Some(label),
+        })
     }
 
     fn ad_hoc_label(&self, hex: &str) -> HostResult<ColorLabel> {
@@ -76,32 +126,46 @@ impl Host {
         Ok(label)
     }
 
-    fn update_label(&self, label: ColorLabel) -> HostResult<ColorLabel> {
-        let label = self.adapter.update_color_label(label)?;
-        let id = label.id.as_str().to_string();
-        self.tell(SyncEvent::ColorLabelUpdated, id, &label);
-        Ok(label)
+    fn update_label(&self, label: ColorLabel) -> HostResult<LabelSaved> {
+        let (name, hex) = (label.name.clone(), label.hex.clone());
+        self.save_label(&name, &hex, |name, hex| {
+            let label = self.adapter.update_color_label(ColorLabel {
+                name: name.to_owned(),
+                hex: hex.to_owned(),
+                ..label
+            })?;
+            Ok((label, SyncEvent::ColorLabelUpdated, "updated"))
+        })
     }
 
-    fn delete_label(&self, id: String) -> HostResult<()> {
-        self.adapter.delete_color_label(&id)?;
-        self.writer
-            .append(SyncEvent::ColorLabelDeleted(IdPayload { id }));
-        Ok(())
+    fn delete_label(&self, label: ColorLabel, said: &Said) -> HostResult<Step<Outcome>> {
+        let ColorLabel { id, name, .. } = label;
+        if let Err(halt) = said.before_deletion(|| ask_label_deletion(&name)) {
+            return Ok(halt.into());
+        }
+        self.adapter.delete_color_label(id.as_str())?;
+        let gone = IdPayload {
+            id: id.as_str().to_owned(),
+        };
+        self.writer.append(SyncEvent::ColorLabelDeleted(gone));
+        let said = key("dialogs.colorLabels.deleted").with("name", name);
+        Ok(Step::Done(Outcome::whole(said)))
     }
 
     fn create_marker(
         &self,
         name: &str,
         symbol: Option<&str>,
-        color_label: Option<String>,
-    ) -> HostResult<DayMarker> {
-        let colour = color_label.map(ColorLabelId::new);
-        let marker = self
-            .adapter
-            .create_day_marker(name, symbol, colour.as_ref())?;
+        colour: Option<&ColorLabelId>,
+    ) -> HostResult<Outcome> {
+        let name = match named(name) {
+            Ok(name) => name,
+            Err(missing) => return Ok(missing),
+        };
+        let marker = self.adapter.create_day_marker(name, symbol, colour)?;
         self.marker_written(&marker);
-        Ok(marker)
+        let said = key("dialogs.settings.dayMarkers.added").with("name", name);
+        Ok(Outcome::whole(said))
     }
 
     fn marker_written(&self, marker: &DayMarker) {
@@ -109,18 +173,26 @@ impl Host {
         self.teller.tell(HostEvent::DayMarkers);
     }
 
-    fn update_marker(&self, marker: DayMarker) -> HostResult<DayMarker> {
+    fn update_marker(&self, marker: DayMarker) -> HostResult<Outcome> {
+        let name = match named(&marker.name) {
+            Ok(name) => name.to_owned(),
+            Err(missing) => return Ok(missing),
+        };
         let own = self.adapter.list_day_markers()?;
         let own = own.iter().find(|own| own.id == marker.id);
+        let symbol = marker.symbol.as_deref().map(str::trim);
         let marker = DayMarker {
+            symbol: symbol.filter(|s| !s.is_empty()).map(str::to_owned),
             // The caller may have read it before it was moved.
             position: own.map_or(marker.position, |own| own.position),
             updated_at: Utc::now(),
+            name,
             ..marker
         };
         self.adapter.write_day_marker(&marker)?;
         self.marker_written(&marker);
-        Ok(marker)
+        let said = key("dialogs.settings.dayMarkers.saved").with("name", marker.name);
+        Ok(Outcome::whole(said))
     }
 
     fn move_marker(&self, id: &str, to: usize) -> HostResult<Vec<DayMarker>> {
@@ -146,12 +218,17 @@ impl Host {
         Ok(after)
     }
 
-    fn delete_marker(&self, id: String) -> HostResult<()> {
+    fn delete_marker(&self, marker: DayMarker, said: &Said) -> HostResult<Step<Outcome>> {
+        let DayMarker { id, name, .. } = marker;
+        if let Err(halt) = said.before_deletion(|| ask_marker_deletion(&name)) {
+            return Ok(halt.into());
+        }
         self.adapter.delete_day_marker(&id)?;
         self.writer
             .append(SyncEvent::DayMarkerDeleted(IdPayload { id }));
         self.teller.tell(HostEvent::DayMarkers);
-        Ok(())
+        let said = key("dialogs.settings.dayMarkers.deleted").with("name", name);
+        Ok(Step::Done(Outcome::whole(said)))
     }
 
     fn day_notes(&self, from: NaiveDate, to: NaiveDate) -> HostResult<Vec<DayNote>> {

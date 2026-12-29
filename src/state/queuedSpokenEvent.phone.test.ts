@@ -39,8 +39,6 @@ vi.mock('../../mobile/src/api/client', () => ({
   getTasks: async () => [],
   listTaskLists: async () => [],
 }));
-vi.mock('../../mobile/src/state/lastUsedCalendar', () => ({ readLastUsedCalendar: async () => null }));
-vi.mock('../../mobile/src/state/lastUsedTaskList', () => ({ readLastUsedTaskList: async () => null }));
 vi.mock('../../mobile/i18n', () => ({ default: { t: (key: string) => key } }));
 vi.mock('../../mobile/src/api/logs', () => ({ logLine: async () => undefined }));
 vi.mock('../../mobile/src/state/requestNotice', () => ({

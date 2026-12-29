@@ -1,6 +1,7 @@
 use host_core::account_setup::{has_builtin_client, OauthClient};
 use host_core::accounts::AdapterKind;
 
+use super::pending::spoken;
 use super::*;
 use crate::calls::accounts::{auth_args, SignInPage};
 
@@ -34,6 +35,25 @@ fn an_account_goes_with_its_credentials() {
         .unwrap();
     assert!(!accounts_of(&host).to_string().contains("Tasks"));
     assert!(token().is_err());
+}
+
+#[test]
+fn an_account_is_renamed_where_the_name_is_another() {
+    let (_dir, host) = open_host();
+    let id = with_tasks(&host, "Tasks");
+    let rename = |name: &str| {
+        let done = json!({ "id": id, "new_name": name });
+        let done = host.ask("rename_account", done).unwrap();
+        (spoken(&done["said"]), done["stands"].clone())
+    };
+    let was = accounts_of(&host);
+    assert_eq!(rename(" Tasks "), (String::new(), json!("whole")));
+    assert_eq!(accounts_of(&host), was);
+    let (said, stands) = rename("Haus");
+    assert!(said.contains("Haus"), "{said}");
+    assert_eq!(stands, "whole");
+    assert!(accounts_of(&host).to_string().contains("Haus"));
+    assert_eq!(rename(" ").1, "nothing");
 }
 
 #[test]

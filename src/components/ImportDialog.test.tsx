@@ -466,8 +466,7 @@ describe('ImportDialog → several appointments', () => {
   });
 
   it('says there is no calendar to write to, and writes nothing', async () => {
-    await storedSettings({ showHiddenCalendarTargets: false });
-    STORE.selectedCalendarIds = new Set();
+    STORE.calendars = CALENDARS.map((calendar) => ({ ...calendar, read_only: true }));
     await open({ read: READ });
     expect(screen.queryByText(/„“/)).toBeNull();
     pressImport('2 Termine importieren');

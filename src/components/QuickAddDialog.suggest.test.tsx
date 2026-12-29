@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
 import { storedSettings } from '../testing/settings';
+import { stored } from '../testing/settingsHost';
 import { offered } from '../testing/earlier';
 
 /**
@@ -170,5 +171,12 @@ describe('QuickAddDialog → accepting a title offer', () => {
     await waitFor(() => expect(openEventDialog).toHaveBeenCalled());
     const opts = openEventDialog.mock.calls[0][1] as { targetPinned?: boolean };
     expect(opts.targetPinned).toBe(false);
+  });
+  it('opens on the calendar used last', async () => {
+    stored.lastUsed = { calendars: 'cal-work' };
+    const { QuickAddDialog } = await import('./QuickAddDialog');
+    render(<QuickAddDialog isOpen onClose={() => {}} />);
+    const select = screen.getByRole<HTMLSelectElement>('combobox', { name: /kalender/i });
+    await waitFor(() => expect(select.value).toBe('cal-work'));
   });
 });

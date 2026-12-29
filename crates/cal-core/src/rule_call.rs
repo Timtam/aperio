@@ -28,17 +28,23 @@ use crate::attendee_notice::{
     AttendeeNotice, NoticeCalendar, NoticeEvent,
 };
 use crate::backlog::{backlog, BacklogSection, BacklogTask};
+use crate::color::hex_typed;
 use crate::conferencing::{ConferenceLink, ConferenceSourcesInput};
 use crate::contact_label::ContactLabel;
+use crate::container::{
+    container_offers, places_for, ContainerFacts, ContainerOffer, ListPlace, ListPlaces,
+};
 use crate::day_grid::{day_grid, drop_minute, DayWindow, GridItem, GridSlot};
 use crate::day_start::{self, DayStartListSettings};
 #[cfg(feature = "zones")]
 use crate::expansion::{GivenRow, GivenSeries};
 use crate::failure_words::{
     event_write_failed, failure_words, loss_words, read_failed, read_failed_in, read_refused,
-    write_failed, write_failed_in, write_failure_reason, Failure, Frame, LossWords,
+    write_failed, write_failed_in, write_failed_said, write_failure_reason, Failure, Frame,
+    LossWords,
 };
 use crate::group_carry::{CarryRowInput, PlanCarryInput};
+use crate::home::{home_for_new, homes_offered, Home};
 use crate::message::Message;
 use crate::moved_words::{detached_words, moved_words, ContainerNames, MovedRow};
 #[cfg(feature = "zones")]
@@ -172,6 +178,12 @@ rules! {
         Ok(sends_by_file(&event, calendar.as_ref()));
     /// What the row of a task offers, in the order of a menu.
     task_offers(row: TaskRowFacts) -> Vec<TaskOffer> = Ok(task_offers(row));
+    /// What the menu of a calendar, a task list or an address book offers, in its order.
+    container_offers(row: ContainerFacts) -> Vec<ContainerOffer> = Ok(container_offers(row));
+    /// The colour `text` stands for, as `#rrggbb`; none where it is not one.
+    hex_typed(text: String) -> Option<String> = Ok(hex_typed(&text));
+    /// Where the task list `id` can go among `lists`, all of them.
+    places_for(id: String, lists: Vec<ListPlace>) -> ListPlaces = Ok(places_for(&id, &lists));
     /// Who tells the guests of a save with these attendees. `original` is the
     /// event as it was opened, `null` for a new one.
     attendee_notice(
@@ -230,6 +242,17 @@ rules! {
     /// The ids of those that this device shows.
     shown_ids(visibility: Visibility, kind: SourceKind, listed: Vec<ListedSource>) -> Vec<String> =
         Ok(visibility.shown(kind, listed));
+    /// The ids of those a form offers for its item, which is in `current` now.
+    homes_offered(listed: Vec<Home>, hidden_too: bool, current: Option<String>) -> Vec<String> =
+        Ok(homes_offered(&listed, hidden_too, current.as_deref()));
+    /// Where something new goes unless you choose.
+    home_for_new(
+        listed: Vec<Home>,
+        hidden_too: bool,
+        asked: Option<String>,
+        last_used: Option<String>,
+    ) -> Option<String> =
+        Ok(home_for_new(&listed, hidden_too, asked.as_deref(), last_used.as_deref()));
     /// The task list as it is shown: headers and rows in order.
     #[cfg(feature = "collation")]
     group_tasks(input: GroupingInput) -> Vec<GroupingRow> = Ok(group_tasks(&input));
@@ -498,6 +521,8 @@ rules! {
     event_write_failed(failure: Failure) -> Message = Ok(event_write_failed(&failure));
     /// What to say of any other write that failed.
     write_failed(failure: Failure) -> Message = Ok(write_failed(&failure));
+    /// The same where it is said on its own.
+    write_failed_said(failure: Failure) -> Message = Ok(write_failed_said(&failure));
     /// The same in the caller's own sentence, or what stands where part landed.
     write_failed_in(frame: Frame, failure: Failure) -> Message =
         Ok(write_failed_in(frame, &failure));

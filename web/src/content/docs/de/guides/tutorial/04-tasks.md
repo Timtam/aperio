@@ -142,7 +142,9 @@ deinen Tag oder deine Woche ein und arbeitest sie ab.
 > Anbieter. Die **Farbe** eines Abschnitts bleibt dabei immer lokal: Sie
 > lässt sich für jeden Abschnitt setzen (auch bei Todoist/Vikunja, die
 > selbst keine Abschnittsfarbe kennen) und wird nicht zum Anbieter
-> übertragen.
+> übertragen. Bevor ein Abschnitt gelöscht wird, fragt Aperio nach und sagt,
+> was mit seinen Aufgaben geschieht: Bei Todoist werden sie mit gelöscht, sonst
+> bleiben sie in der Liste.
 
 > **Aufgaben zwischen Abschnitten verschieben:** Über das **Abschnitt**-Feld
 > im Aufgaben-Dialog ordnest du eine Aufgabe einem anderen Abschnitt zu

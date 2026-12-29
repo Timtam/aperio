@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { writeErrorMessage } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import { createSection, updateSection } from '../api/client';
 import type { Section } from '../api/types';
 import { useCalendarStore } from '../state/calendarStoreContext';
-import { sectionColorAfterLanded } from '../state/sectionColor';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
-import { useListedSections } from '../state/useSections';
+import { useContainerActions } from '../state/useContainerActions';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { ColorLabelSelect } from './ColorLabelSelect';
 import { Modal } from './Modal';
@@ -22,10 +19,7 @@ import { Modal } from './Modal';
  * accessible name editor — previously section management lived only behind
  * the task editor's Section field, which wasn't discoverable.
  *
- * The colour is written separately via `set_section_color` (host-routed:
- * local sections store it on their synced row, external ones as a local
- * override) so it works for Todoist / Vikunja sections too, mirroring the
- * task editor's inline section editor.
+ * Its colour is this device's where the list is an account's.
  */
 export interface SectionDialogProps {
   isOpen: boolean;
@@ -43,9 +37,7 @@ export function SectionDialog({
   const { t } = useTranslation();
   const announce = useAnnouncer();
   const { colorLabels } = useCalendarStore();
-  const listed = useListedSections(isOpen ? listId : null).value;
-  // The new section comes after the others.
-  const position = listed?.sections.length ?? 0;
+  const { saveSection } = useContainerActions();
   const nameId = useId();
 
   const isRename = section !== null;
@@ -66,61 +58,28 @@ export function SectionDialog({
   }, [isOpen, section]);
 
   const submit = useCallback(async () => {
-    const trimmed = name.trim();
-    if (!trimmed || busy) return;
+    if (busy) return;
     setBusy(true);
     setError(null);
-    try {
-      if (section) {
-        await updateSection({ ...section, name: trimmed });
-        const colorFailure =
-          colorDraft !== (section.color_label ?? null)
-            ? await sectionColorAfterLanded(section.id, listId, colorDraft)
-            : null;
-        if (colorFailure) {
-          showNotice(writeErrorMessage(colorFailure, t));
-          return;
-        }
-        announce(t('dialogs.task.section.renamed', { name: trimmed }));
-      } else {
-        const created = await createSection({
-          list_id: listId,
-          name: trimmed,
-          position,
-        });
-        const colorFailure = colorDraft
-          ? await sectionColorAfterLanded(created.id, listId, colorDraft)
-          : null;
-        // The section stands, and the dialog closes: creating it again would make two.
-        if (colorFailure) {
-          showNotice(writeErrorMessage(colorFailure, t));
-          return;
-        }
-        announce(t('dialogs.task.section.created', { name: trimmed }));
-      }
-      // Reset the draft before closing so a reused dialog instance never
-      // flashes stale input (matches TaskDialog's submitSection); harmless
-      // even though the modal unmounts on close.
-      setName(section?.name ?? '');
-      setColorDraft(section?.color_label ?? null);
-      onClose();
-    } catch (err) {
-      setError(writeErrorMessage(err, t));
-    } finally {
-      setBusy(false);
+    const { said, stands } = await saveSection({
+      list_id: listId,
+      before: section,
+      name,
+      colour: colorDraft,
+    });
+    setBusy(false);
+    if (stands === 'nothing') {
+      setError(said);
+      return;
     }
-  }, [
-    name,
-    busy,
-    section,
-    colorDraft,
-    listId,
-    position,
-    announce,
-    t,
-    onClose,
-    showNotice,
-  ]);
+    // The section stands: creating it again would make two.
+    if (stands === 'partly') {
+      showNotice(said);
+      return;
+    }
+    if (said !== '') announce(said);
+    onClose();
+  }, [name, busy, section, colorDraft, listId, saveSection, announce, onClose, showNotice]);
 
   const title = isRename
     ? t('dialogs.task.section.renameTitle')
@@ -163,7 +122,7 @@ export function SectionDialog({
             // Intentionally NOT disabled while busy: this input is autofocused,
             // so disabling it mid-save would blur focus to <body> for the whole
             // round-trip (and strand it there on the error path). The submit
-            // guard (`if (!trimmed || busy) return`) already blocks re-entry.
+            // guard already blocks re-entry.
           />
         </label>
         <ColorLabelSelect
@@ -188,8 +147,8 @@ export function SectionDialog({
             type="submit"
             className="form__action"
             // aria-disabled keeps focus in the dialog through the round-trip;
-            // the onSubmit guard blocks a double write and an empty name.
-            aria-disabled={busy || !name.trim() || undefined}
+            // the onSubmit guard blocks a double write.
+            aria-disabled={busy || undefined}
           >
             {isRename
               ? t('dialogs.task.section.save')

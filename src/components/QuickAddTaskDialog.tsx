@@ -11,15 +11,13 @@ import { useTranslation } from 'react-i18next';
 import {
   offerOptions,
   pickedOverOffer,
-  selectableTaskLists,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
-import { useSettings } from '../state/useSettings';
+import { useHomes } from '../state/useHomes';
 import { useTaskActions } from '../state/useTaskActions';
-import { readLastUsedTaskList, writeLastUsedTaskList } from './lastUsedTaskList';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import { Modal } from './Modal';
@@ -52,14 +50,15 @@ export function QuickAddTaskDialog({
   const { t } = useTranslation();
   const announce = useAnnouncer();
   const { taskLists, selectedTaskListIds } = useCalendarStore();
-  const { showHiddenTaskListTargets } = useSettings();
+  const homes = useHomes('tasks', taskLists, selectedTaskListIds);
+  const home = homes.forNew() ?? '';
   const { openTaskDialog, invalidateData } = useDialogState();
   const { notice, showNotice } = useCloseOnlyNotice();
   const { add } = useTaskActions();
 
   const initial = useMemo(
-    () => buildInitial(taskLists, selectedTaskListIds, defaultDate),
-    [taskLists, selectedTaskListIds, defaultDate],
+    () => ({ title: '', date: defaultDate ?? '', listId: home }),
+    [home, defaultDate],
   );
 
   const [title, setTitle] = useState(initial.title);
@@ -158,7 +157,6 @@ export function QuickAddTaskDialog({
         setError(said);
         return;
       }
-      writeLastUsedTaskList(listId);
       if (stands === 'whole') {
         announce(said);
         onClose();
@@ -183,14 +181,6 @@ export function QuickAddTaskDialog({
       replace: true,
     });
   }, [openTaskDialog, listId, date, title]);
-
-  // Writable + checked in the sidebar — the same set TaskDialog offers, plus
-  // the current pick so a pre-seeded list never vanishes from its own picker.
-  const selectableLists = selectableTaskLists(taskLists, {
-    selectedIds: selectedTaskListIds,
-    currentId: listId,
-    includeHidden: showHiddenTaskListTargets,
-  });
 
   if (notice) {
     return (
@@ -274,7 +264,7 @@ export function QuickAddTaskDialog({
             <option value="" disabled>
               {t('dialogs.task.pickList')}
             </option>
-            {selectableLists.map((list) => (
+            {homes.offered(listId || undefined).map((list) => (
               <option key={list.id} value={list.id}>
                 {list.name}
               </option>
@@ -322,25 +312,4 @@ interface Initial {
   title: string;
   date: string;
   listId: string;
-}
-
-function buildInitial(
-  taskLists: { id: string; read_only: boolean }[],
-  selectedTaskListIds: ReadonlySet<string>,
-  defaultDate?: string,
-): Initial {
-  // Default list mirrors TaskDialog: last-used (if still selectable), else the
-  // first selectable (writable + checked) list, else any list (degenerate).
-  const selectable = selectableTaskLists(taskLists, {
-    selectedIds: selectedTaskListIds,
-  });
-  const lastUsed = readLastUsedTaskList();
-  const lastUsedValid =
-    lastUsed && selectable.some((l) => l.id === lastUsed) ? lastUsed : null;
-  return {
-    title: '',
-    // Dateless by default → backlog; an activated calendar day schedules it.
-    date: defaultDate ?? '',
-    listId: lastUsedValid ?? selectable[0]?.id ?? taskLists[0]?.id ?? '',
-  };
 }

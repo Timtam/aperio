@@ -18,7 +18,7 @@ import {
   importedNotice,
   rechosenForHeld,
   replyOutcomesSentence,
-  selectableEventCalendars,
+  noteUsed,
   skippedSentence,
   writeNeverLanded,
   zoneRefusedRows,
@@ -36,8 +36,7 @@ import type { FileImportOutcome } from '../state/DialogState';
 import { useDialogState } from '../state/dialogStateContext';
 import { useCalendarOwnAddress } from '../state/useCalendarOwnAddress';
 import { useHeldOnImport } from '../state/useHeldOnImport';
-import { useSettings } from '../state/useSettings';
-import { readLastUsedCalendar, writeLastUsedCalendar } from './lastUsedCalendar';
+import { useHomes } from '../state/useHomes';
 import { Modal } from './Modal';
 import { useStepWriteWait } from './useStepWriteWait';
 
@@ -191,23 +190,15 @@ function ImportList({
   const announce = useAnnouncer();
   const { openEventDialog, invalidateData } = useDialogState();
   const { calendars, selectedCalendarIds } = useCalendarStore();
-  const { showHiddenCalendarTargets } = useSettings();
   const calendarFieldId = useId();
   const noticeRef = useRef<HTMLParagraphElement>(null);
   const progress = progressOf(read);
 
-  const targets = useMemo(
-    () =>
-      selectableEventCalendars(calendars, {
-        selectedIds: selectedCalendarIds,
-        includeHidden: showHiddenCalendarTargets,
-      }),
-    [calendars, selectedCalendarIds, showHiddenCalendarTargets],
+  const homes = useHomes('calendars', calendars, selectedCalendarIds);
+  const [calendarId, setCalendarIdState] = useState<string>(
+    () => homes.forNew(progress.calendarId) ?? '',
   );
-  const [calendarId, setCalendarIdState] = useState<string>(() => {
-    const kept = progress.calendarId ?? readLastUsedCalendar();
-    return targets.some((c) => c.id === kept) ? (kept as string) : (targets[0]?.id ?? '');
-  });
+  const targets = useMemo(() => homes.offered(calendarId), [homes, calendarId]);
   const setCalendarId = useCallback(
     (id: string) => {
       progress.calendarId = id;
@@ -217,10 +208,10 @@ function ImportList({
   );
   // The catalog may arrive after the dialog: keep a target that exists.
   useEffect(() => {
-    if (!targets.some((c) => c.id === calendarId) && targets[0]) {
-      setCalendarId(targets[0].id);
-    }
-  }, [targets, calendarId, setCalendarId]);
+    if (targets.some((c) => c.id === calendarId)) return;
+    const home = homes.forNew();
+    if (home !== null && home !== calendarId) setCalendarId(home);
+  }, [homes, targets, calendarId, setCalendarId]);
   const calendarName = targets.find((c) => c.id === calendarId)?.name ?? '';
 
   const events = read.events;
@@ -519,7 +510,7 @@ function ImportList({
     await releaseWait();
     setBusy(false);
     if (done > 0 || standing.length > 0) {
-      writeLastUsedCalendar(calendarId);
+      noteUsed('calendars', calendarId);
       invalidateData();
     }
     // Chosen rows the calendar cannot take keep the list open, named, with

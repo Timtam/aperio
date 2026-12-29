@@ -7,17 +7,14 @@ import {
   type FormEvent,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { writeErrorMessage } from '@aperio/shared';
+import type { Became } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import {
-  createColorLabel,
-  deleteColorLabel,
-  updateColorLabel,
-} from '../api/client';
 import type { ColorLabel } from '../api/types';
 import { useAutoFocus } from '../hooks/useAutoFocus';
 import { useCalendarStore } from '../state/calendarStoreContext';
+import { useContainerActions } from '../state/useContainerActions';
+import { useQuestions } from '../state/useQuestions';
 import { ColorComposer } from './ColorComposer';
 
 /**
@@ -64,66 +61,56 @@ export function ColorLabelsPanel() {
     setEditingId(null);
   }, []);
 
-  const reportError = useCallback(
-    (err: unknown) => {
-      setError(writeErrorMessage(err, t));
+  const { createLabel, updateLabel, removeLabel } = useContainerActions();
+  const { begin, questionDialog } = useQuestions();
+  /** Says what became of it. Answers whether it stands. */
+  const finish = useCallback(
+    async (acting: Promise<Became | null>) => {
+      // So that the same sentence is read again.
+      setError(null);
+      const told = await acting;
+      if (told === null) return false;
+      if (told.stands === 'nothing') {
+        setError(told.said);
+        return false;
+      }
+      // It stands, whatever becomes of the look at it.
+      await refreshColorLabels().catch((err: unknown) =>
+        console.error('the colour labels are not read', err),
+      );
+      announce(told.said);
+      return true;
     },
-    [t],
+    [refreshColorLabels, announce],
   );
 
   const onCreate = useCallback(
     async (e: FormEvent) => {
       e.preventDefault();
-      setError(null);
-      const trimmed = newName.trim();
-      if (!trimmed) {
-        setError(t('dialogs.colorLabels.nameRequired'));
-        return;
-      }
+      if (submitting) return;
       setSubmitting(true);
-      try {
-        await createColorLabel({ name: trimmed, hex: newHex });
-        await refreshColorLabels();
-        announce(t('dialogs.colorLabels.created', { name: trimmed }));
+      if (await finish(createLabel(newName, newHex))) {
         setNewName('');
         setNewHex(DEFAULT_NEW_HEX);
-      } catch (err) {
-        reportError(err);
-      } finally {
-        setSubmitting(false);
       }
+      setSubmitting(false);
     },
-    [newName, newHex, refreshColorLabels, announce, reportError, t],
+    [submitting, newName, newHex, finish, createLabel],
   );
 
   const onUpdate = useCallback(
     async (label: ColorLabel) => {
-      setError(null);
-      try {
-        await updateColorLabel(label);
-        await refreshColorLabels();
-        announce(t('dialogs.colorLabels.updated', { name: label.name }));
-        exitEditMode();
-      } catch (err) {
-        reportError(err);
-      }
+      if (await finish(updateLabel(label))) exitEditMode();
     },
-    [refreshColorLabels, announce, reportError, t, exitEditMode],
+    [finish, updateLabel, exitEditMode],
   );
 
   const onDelete = useCallback(
     async (label: ColorLabel) => {
-      setError(null);
-      try {
-        await deleteColorLabel(label.id);
-        await refreshColorLabels();
-        announce(t('dialogs.colorLabels.deleted', { name: label.name }));
-        exitEditMode();
-      } catch (err) {
-        reportError(err);
-      }
+      const asker = begin();
+      if (asker && (await finish(removeLabel(label, asker)))) exitEditMode();
     },
-    [refreshColorLabels, announce, reportError, t, exitEditMode],
+    [begin, finish, removeLabel, exitEditMode],
   );
 
   const editingLabel =
@@ -167,7 +154,7 @@ export function ColorLabelsPanel() {
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               autoComplete="off"
-              required
+              aria-required="true"
             />
           </label>
           <div className="form__field">
@@ -195,6 +182,7 @@ export function ColorLabelsPanel() {
           {error}
         </p>
       )}
+      {questionDialog}
     </div>
   );
 }
@@ -399,7 +387,7 @@ function EditLabelSection({
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    onSave({ ...label, name: name.trim(), hex });
+    onSave({ ...label, name, hex });
   };
 
   return (
@@ -422,7 +410,7 @@ function EditLabelSection({
             value={name}
             onChange={(e) => setName(e.target.value)}
             autoComplete="off"
-            required
+            aria-required="true"
           />
         </label>
         <div className="form__field">

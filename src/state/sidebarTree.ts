@@ -21,6 +21,8 @@ export interface LeafNode {
   /** The calendar, the task list or the address book. */
   containerId: string;
   name: string;
+  /** Aperio keeps it itself: it has no other name at a provider. */
+  isOwn: boolean;
   colorHex: string | null;
   selected: boolean;
   /** The task lists below this one. */
@@ -83,6 +85,7 @@ export function buildSidebarTree(input: {
       kind,
       containerId: source.id,
       name: row?.name ?? '',
+      isOwn: row?.account_id === LOCAL_ACCOUNT_ID,
       colorHex: row?.color?.hex ?? null,
       selected: source.shown,
       children: source.sources.map((below) => leaf(account, kind, below)),

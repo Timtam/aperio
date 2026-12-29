@@ -279,6 +279,11 @@ pub struct TaskCapabilities {
     /// offered wherever `sections` is true.
     #[serde(default)]
     pub manageable_sections: bool,
+    /// Deleting a section at the source deletes the tasks in it (Todoist). Elsewhere they
+    /// stay, in none. Asked about before, so an adapter that says nothing where this is so
+    /// has its user lose tasks unwarned.
+    #[serde(default)]
+    pub deletes_tasks_with_section: bool,
     /// Tasks support a recurrence rule.
     #[serde(default = "yes")]
     pub task_recurrence: bool,
@@ -403,6 +408,7 @@ impl Default for TaskCapabilities {
             max_subtask_depth: None,
             sections: false,
             manageable_sections: false,
+            deletes_tasks_with_section: false,
             task_recurrence: true,
             supports_in_progress: true,
             move_between_projects: true,

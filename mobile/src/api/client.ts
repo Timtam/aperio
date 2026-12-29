@@ -14,9 +14,6 @@ import {
   type TaskUser,
 } from '@aperio/shared';
 
-// What is written of a section shows wherever its list's are (`shared/sections.ts`).
-export { createSection, deleteSection, setSectionColor, updateSection } from '@aperio/shared';
-
 export interface CreateTaskRequest extends NewTask {
   list_id: string;
 }
@@ -25,15 +22,6 @@ export interface CreateTaskRequest extends NewTask {
 
 export const listTaskLists = async (): Promise<TaskList[]> =>
   hostCall('list_task_lists');
-
-/** Create a top-level list on this device. */
-export const createTaskList = (name: string): Promise<TaskList> =>
-  hostCall('create_task_list', { name });
-
-export const reparentTaskList = (id: string, parentId: string | null): Promise<void> =>
-  hostCall('reparent_task_list', { id, parent_id: parentId });
-
-export const deleteTaskList = (id: string): Promise<void> => hostCall('delete_task_list', { id });
 
 // ── Tasks ────────────────────────────────────────────────────────────────────
 

@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, AppState, Platform } from 'react-native';
 import * as Linking from 'expo-linking';
-import { errorMessageText, errorWireText, importFailureSentence } from '@aperio/shared';
+import { errorMessageText, errorWireText, importFailureSentence, readHomeForNew } from '@aperio/shared';
 
 import CalFfi from '../../modules/cal-ffi';
 import i18n from '../../i18n';
@@ -10,12 +10,9 @@ import { applyInvitationReplies, listCalendars } from '../api/calendar';
 import { readImportFile } from '../api/fileImport';
 import { logLine } from '../api/logs';
 import { navigateNested, whenNavigationReady } from '../navigation/navigationRef';
-import { useHiddenCalendars } from './visibility';
-import { importTarget, incomingFileOfUrl, readAndPresent } from './fileImportFlow';
+import { incomingFileOfUrl, readAndPresent } from './fileImportFlow';
 import { newImportToken } from './importProgress';
 import { formatLongDateTime } from '../intl/dateFormat';
-import { readLastUsedCalendar } from './lastUsedCalendar';
-import { useSettings } from './useSettings';
 
 /**
  * A calendar file shared into Aperio or opened in it from another app
@@ -33,12 +30,10 @@ import { useSettings } from './useSettings';
  */
 export function IncomingFileImport() {
   const { t } = useTranslation();
-  const hidden = useHiddenCalendars();
-  const { showHiddenCalendarTargets: includeHidden } = useSettings();
   // Read when a file arrives, as they are then: the listeners below are set
-  // up once and outlive a change of language or of the hidden calendars.
-  const latest = useRef({ t, hidden, includeHidden });
-  latest.current = { t, hidden, includeHidden };
+  // up once and outlive a change of language.
+  const latest = useRef({ t });
+  latest.current = { t };
 
   useEffect(() => {
     const say = (sentence: string) => {
@@ -53,14 +48,8 @@ export function IncomingFileImport() {
       await readAndPresent(file.name, file.path, {
         t: translate,
         read: readImportFile,
-        target: async () => {
-          const [calendars, lastUsed] = await Promise.all([
-            listCalendars().catch(() => []),
-            readLastUsedCalendar().catch(() => null),
-          ]);
-          const { hidden: shown, includeHidden: offerHidden } = latest.current;
-          return importTarget(calendars, lastUsed, shown, offerHidden);
-        },
+        target: async () =>
+          readHomeForNew('calendars', await listCalendars().catch(() => [])),
         openEditor: (calendarId, event, note) =>
           navigateNested('CalendarTab', 'EventEditor', {
             eventId: null,

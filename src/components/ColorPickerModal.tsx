@@ -1,25 +1,26 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { writeErrorMessage } from '@aperio/shared';
+import { hexTyped, writeErrorMessage } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
-import { createColorLabel, getOrCreateAdHocColorLabel } from '../api/client';
+import { getOrCreateAdHocColorLabel } from '../api/client';
 import type { ColorLabel } from '../api/types';
 import { useCalendarStore } from '../state/calendarStoreContext';
+import { useContainerActions } from '../state/useContainerActions';
 import { ColorComposer } from './ColorComposer';
 import { Modal } from './Modal';
 
 const DEFAULT_HEX = '#e53935';
-const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 
 export interface ColorPickerModalProps {
   isOpen: boolean;
   onClose: () => void;
   /** Seed color for the composer (e.g. the item/container's current color). */
   initialHex?: string | null;
-  /** Called with the chosen/created color label once the user applies. */
-  onResolve: (label: ColorLabel) => void | Promise<void>;
+  /** Called with the chosen/created color label once the user applies. Answers true where
+   *  it said by itself what came of it. */
+  onResolve: (label: ColorLabel) => void | Promise<boolean>;
 }
 
 /**
@@ -44,6 +45,7 @@ export function ColorPickerModal({
   const { t } = useTranslation();
   const announce = useAnnouncer();
   const { refreshColorLabels } = useCalendarStore();
+  const { createLabel } = useContainerActions();
 
   const [hex, setHex] = useState(initialHex || DEFAULT_HEX);
   const [saveToPalette, setSaveToPalette] = useState(false);
@@ -64,25 +66,27 @@ export function ColorPickerModal({
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!HEX_RE.test(hex)) {
+    if (hexTyped(hex) === null) {
       setError(t('common.colorComposer.invalidHex'));
-      return;
-    }
-    const trimmedName = name.trim();
-    if (saveToPalette && !trimmedName) {
-      setError(t('dialogs.colorPicker.nameRequired'));
       return;
     }
     setSubmitting(true);
     try {
-      const label = saveToPalette
-        ? await createColorLabel({ name: trimmedName, hex })
-        : await getOrCreateAdHocColorLabel(hex);
+      let label: ColorLabel;
+      if (saveToPalette) {
+        const { said, answer } = await createLabel(name, hex);
+        if (!answer?.label) {
+          setError(said);
+          return;
+        }
+        label = answer.label;
+      } else {
+        label = await getOrCreateAdHocColorLabel(hex);
+      }
       // Make the new/used label resolvable for the live swatch before the
       // caller binds it.
       await refreshColorLabels();
-      await onResolve(label);
-      announce(t('dialogs.colorPicker.applied'));
+      if (!(await onResolve(label))) announce(t('dialogs.colorPicker.applied'));
       onClose();
     } catch (err) {
       setError(writeErrorMessage(err, t));

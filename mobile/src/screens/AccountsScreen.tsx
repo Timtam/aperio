@@ -26,7 +26,6 @@ import {
   deleteAccount,
   listAccounts,
   listAccountsMissingCredentials,
-  renameAccount,
   requestDeviceCalendarAccess,
   resetAccountSync,
   runAccountAction,
@@ -49,6 +48,7 @@ import {
   storesPhrase,
   useDeviceAccessReport,
 } from '../state/deviceAccessGate';
+import { useContainerActions } from '../state/useContainerActions';
 import { useRefreshFailures } from '../state/useRefreshFailures';
 import {
   type AccountFormSpec,
@@ -72,7 +72,7 @@ import { AppDialog } from '../components/AppDialog';
 import { askNative } from '../components/askNative';
 import ContactsPrivacyNoticeModal from '../components/ContactsPrivacyNoticeModal';
 import { FormScrollView } from '../components/FormScrollView';
-import { showSaid } from '../a11y/said';
+import { sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
 
 // Accounts management — list + add (credential kinds) + connect (OAuth kinds via
 // the browser sign-in flow) + delete, over the Rust Host (statically-embedded
@@ -279,6 +279,7 @@ export default function AccountsScreen() {
   const rowTags = useRef<Record<string, number | null>>({});
   const pendingFocusId = useRef<string | null>(null);
 
+  const { renameAccount } = useContainerActions();
   const announce = useCallback(
     (message: string) => AccessibilityInfo.announceForAccessibility(message),
     [],
@@ -874,26 +875,18 @@ export default function AccountsScreen() {
 
   const saveRename = useCallback(
     async (account: Account) => {
-      const name = editName.trim();
-      if (name.length === 0) {
-        setError(t('dialogs.accounts.nameRequired'));
-        announce(t('dialogs.accounts.nameRequired'));
+      setError(null);
+      const { said, stands } = await renameAccount(account.id, editName);
+      if (stands === 'nothing') {
+        showSaid(setError, said);
         return;
       }
-      setError(null);
-      try {
-        await renameAccount(account.id, name);
-        setEditingId(null);
-        pendingFocusId.current = account.id;
-        await load();
-        announce(t('dialogs.accounts.renamed', { name }));
-      } catch (err) {
-        const message = readErrorMessage(err, t);
-        setError(message);
-        announce(t('mobile.error', { message }));
-      }
+      setEditingId(null);
+      pendingFocusId.current = account.id;
+      await load();
+      sayAfterFocusMoveEverywhere(said);
     },
-    [announce, editName, load, t],
+    [editName, load, renameAccount],
   );
 
   const startRepair = useCallback((account: Account) => {

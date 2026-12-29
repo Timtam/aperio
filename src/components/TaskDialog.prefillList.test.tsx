@@ -63,10 +63,6 @@ vi.mock('../state/useTaskStatusToggle', () => ({
   useTaskStatusActions: () => ({ toggle: () => {}, set: () => {} }),
 }));
 vi.mock('../state/useTaskPriority', () => ({ useTaskPriorityAction: () => () => {} }));
-vi.mock('./lastUsedTaskList', () => ({
-  readLastUsedTaskList: () => null,
-  writeLastUsedTaskList: () => {},
-}));
 vi.mock('../state/useTitleSuggestions', async () => {
   const actual = await vi.importActual<typeof import('../state/useTitleSuggestions')>(
     '../state/useTitleSuggestions',

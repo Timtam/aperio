@@ -3,14 +3,78 @@
 
 use cal_core::failure_words::{event_write_failed, Failure};
 use cal_core::message::{key, Message};
+use cal_core::new_event::{an_hour, Typed};
+use cal_core::operation::Asked;
 use cal_core::outcome::Outcome;
 use cal_core::{series_master_id, ColorLabelId, Error, Event, OVERRIDE_ID_MARKER};
 use serde::Deserialize;
 
-use crate::calendar_facts::{give_colour, keeps_colours_here};
-use crate::event_save::{update_event, EventSave, EventWriteHost};
+use crate::calendar_facts::{give_colour, keeps_colours_here, zones_kept};
+use crate::event_save::{create_event, update_event, EventCreate, EventSave, EventWriteHost};
 use crate::reads::ReadHost;
 use crate::waiting_words::{SavedItem, WaitingFacts};
+
+/// An event of an hour, as it was typed into a quick add.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct EventToAdd {
+    pub calendar_id: String,
+    pub title: String,
+    /// `YYYY-MM-DD`.
+    pub day: String,
+    /// `HH:MM`.
+    pub time: String,
+    /// The zone of this device.
+    pub device: Option<String>,
+}
+
+/// Create an event of a title, a day and a time. It gets the default reminders of its
+/// calendar, where those are written into its events.
+pub async fn add_event(writes: &EventWriteHost<'_>, asked: EventToAdd) -> Outcome {
+    let EventToAdd {
+        calendar_id,
+        title,
+        day,
+        time,
+        device,
+    } = asked;
+    let typed = Typed {
+        title: &title,
+        day: &day,
+        time: &time,
+    };
+    let zones = zones_kept(writes.registry, writes.cache, &calendar_id);
+    let event = match an_hour(&typed, zones.as_ref(), device.as_deref()) {
+        Ok(event) => event,
+        Err(why) => return Outcome::refused(why),
+    };
+    if calendar_id.is_empty() {
+        return Outcome::refused(key("dialogs.event.calendarRequired"));
+    }
+    let create = EventCreate {
+        calendar_id,
+        event,
+        use_calendar_defaults: true,
+        may_wait: true,
+        asked: Asked::default(),
+    };
+    match create_event(writes, create).await {
+        Ok(event) => {
+            let waits = WaitingFacts::read(writes.operations, &writes.db.shared());
+            let said = key("actions.added").with("title", event.title.as_str());
+            let waits = waits.of_saved(&[SavedItem::from(&event)], false);
+            Outcome::whole(Message::from(said).then(waits))
+        }
+        Err(err) => event_failed(&err),
+    }
+}
+
+fn event_failed(err: &Error) -> Outcome {
+    Outcome {
+        said: event_write_failed(&Failure::from(err)),
+        ..Outcome::failed(err)
+    }
+}
 
 /// Another colour for an event.
 #[derive(Debug, Deserialize)]
@@ -36,10 +100,7 @@ pub async fn colour_event(
             let said = key("chipMenu.colorSet").with("title", title);
             Outcome::whole(Message::from(said).then(waits.of_saved(&saved, false)))
         }
-        Err(err) => Outcome {
-            said: event_write_failed(&Failure::from(&err)),
-            ..Outcome::failed(&err)
-        },
+        Err(err) => event_failed(&err),
     }
 }
 

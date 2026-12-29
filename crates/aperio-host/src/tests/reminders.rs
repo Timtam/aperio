@@ -140,8 +140,7 @@ fn the_plan_names_reminders_of_its_own_list() {
 
 /// A task for `days` from today at noon, which no change of the clocks is near.
 fn task_with(host: &Opened, days: i64, reminder: Value) -> Value {
-    let list = json!({ "name": "R" });
-    let list = id_of(&host.ask("create_task_list", list).unwrap());
+    let list = make(host, "tasks", "R");
     let day = (Local::now() + Duration::days(days)).format("%Y-%m-%d");
     let task = json!({
         "title": "Ring me", "description": null, "status": "open", "priority": "medium",
@@ -241,8 +240,7 @@ fn opens(host: &Opened, tap: Value) -> Value {
 #[test]
 fn a_reminder_opens_its_date_of_the_series() {
     let (_dir, host) = open_host();
-    let calendar = json!({ "name": "Work" });
-    let calendar = id_of(&host.ask("create_calendar", calendar).unwrap());
+    let calendar = make(&host, "calendars", "Work");
     let start = (Utc::now() + Duration::days(1)).trunc_subsecs(0);
     let mut event = new_event(&calendar, "Standup");
     event["start"] = json!(start);
@@ -265,11 +263,7 @@ fn a_reminder_opens_its_date_of_the_series() {
 #[test]
 fn a_task_opens_from_its_list_and_what_is_gone_says_so() {
     let (_dir, host) = open_host();
-    let list = id_of(
-        &host
-            .ask("create_task_list", json!({ "name": "List" }))
-            .unwrap(),
-    );
+    let list = make(&host, "tasks", "List");
     let task =
         json!({ "list_id": list, "task": tasks::new_task("Report"), "asked": { "by": "you" } });
     host.ask("create_task", task).unwrap();

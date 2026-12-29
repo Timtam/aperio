@@ -12,14 +12,12 @@
 import { coreRule } from './core';
 import {
   clocksOf,
-  DEVICE_CLOCK,
   fieldInstant,
   keepingInstants,
   onEdgeClocks,
   keepingWallTimes,
   type ClockFields,
   type EdgeClocks,
-  type FieldInstant,
 } from './clockFields';
 import type { CarriedZone } from './generated/CarriedZone';
 import type { CarryField } from './generated/CarryField';
@@ -61,7 +59,6 @@ import {
 import {
   movedSlots,
   seriesClockChange,
-  seriesClockZone,
   type ClockChangeAnswer,
   type ClockChangeRefusal,
   type SeriesClockChange,
@@ -146,8 +143,7 @@ export function deviceDefaultZone(calendar: EventZoneCalendar | null, device: Ev
 
 /**
  * The zones a new event with a time of day gets where no editor asks the core
- * (E1, DESIGN-event-time-zone.md, 3.1): quick add on both devices (Magic Tap
- * and "+ new event" on the phone land there) and Siri. The core's default for
+ * (E1, DESIGN-event-time-zone.md, 3.1): one that Siri was asked for. The core's default for
  * this device and `calendar`, the same zone at both edges; none where it gives
  * none (a device on UTC or on a name tzdata does not know, 26a; a calendar
  * without zones or without this one, T10), and never a question. `calendar`
@@ -161,19 +157,6 @@ export function newEventZones(
 ): { tzid: string | null; end_tzid: string | null } {
   const zone = deviceDefaultZone(calendarZoneFacts(calendar), deviceZoneFacts(deviceZone, [])).zone;
   return { tzid: zone, end_tzid: zone };
-}
-
-/**
- * What a quick add's typed date and time name for a new event with the zone
- * `tzid` (`newEventZones`), read as the editor reads a single's start: on that
- * zone's clock, or on the device's where it has none (E10, H5;
- * `cal_core::event_zone_form`, `clock`). A time that zone skips is a `gap`,
- * which both quick adds refuse with the editor's words (`gapMessage`), as the
- * editor does, instead of reading it an hour on.
- */
-export function newEventStart(date: string, time: string, tzid: string | null): FieldInstant {
-  const clock = seriesClockZone(tzid) === null ? DEVICE_CLOCK : { kind: 'zone' as const, tzid };
-  return fieldInstant({ date, time, at: null }, clock);
 }
 
 /**

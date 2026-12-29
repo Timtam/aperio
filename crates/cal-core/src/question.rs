@@ -7,9 +7,9 @@
 
 use std::collections::BTreeMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-use crate::message::{Message, Sentence};
+use crate::message::{key, Message, Sentence};
 
 /// How far it has come.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -28,8 +28,59 @@ pub enum Step<T> {
     Done(T),
 }
 
+/// Why it stops for now.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Halt {
+    Ask(Question),
+    Ready,
+    Refused(Message),
+}
+
+impl<T> From<Halt> for Step<T> {
+    fn from(halt: Halt) -> Self {
+        match halt {
+            Halt::Ask(question) => Self::Ask(question),
+            Halt::Ready => Self::Ready,
+            Halt::Refused(why) => Self::Refused { why },
+        }
+    }
+}
+
+impl<T> From<Result<T, Halt>> for Step<T> {
+    fn from(come: Result<T, Halt>) -> Self {
+        come.map_or_else(Self::from, Self::Done)
+    }
+}
+
 /// The answers given so far: the choice taken, by the question's id.
 pub type Answers = BTreeMap<String, String>;
+
+/// What you said so far of something that asks.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct Said {
+    pub answers: Answers,
+    /// Nothing was left to ask ([`Step::Ready`]): do it.
+    pub go: bool,
+}
+
+impl Said {
+    /// Goes ahead where nothing is left to ask. A last question is put away first.
+    pub fn goes(&self) -> Result<(), Halt> {
+        match self.go || self.answers.is_empty() {
+            true => Ok(()),
+            false => Err(Halt::Ready),
+        }
+    }
+
+    /// Before something is deleted: goes ahead once you are [`Sure`], as `question` asks.
+    pub fn before_deletion(&self, question: impl FnOnce() -> Question) -> Result<(), Halt> {
+        match Sure::answered(&self.answers) {
+            Some(Sure) => self.goes(),
+            None => Err(Halt::Ask(question())),
+        }
+    }
+}
 
 /// A question with at least one choice. Whoever takes none leaves everything as it is.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -99,10 +150,29 @@ impl Question {
     }
 }
 
+/// Whether something is to go at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sure;
+
+impl Choices for Sure {
+    const QUESTION: &'static str = "sure";
+    const ALL: &'static [Self] = &[Self];
+
+    fn id(self) -> &'static str {
+        "yes"
+    }
+}
+
+impl Sure {
+    /// Before something is deleted.
+    pub fn to_delete(title: Sentence, text: Sentence) -> Question {
+        Self::ask(title, text).or(Self.taking(key("dialogs.confirm.confirm")))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::message::key;
 
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Colour {

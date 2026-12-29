@@ -22,7 +22,7 @@ fn news(host: &Opened) -> Value {
 }
 
 /// A message, as a German reads it.
-fn spoken(message: &Value) -> String {
+pub(super) fn spoken(message: &Value) -> String {
     say("de", &serde_json::from_value(message.clone()).unwrap())
 }
 

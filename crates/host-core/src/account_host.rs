@@ -22,7 +22,7 @@ use crate::accounts::{
     create_account, kind_taken, travels_between_devices, Account, AccountsError, AccountsRepo,
     AdapterKind,
 };
-use crate::builtin_adapters::{holds_data, kind_name_for};
+use crate::builtin_adapters::{holds_data, kind_name_for, takes_new_task_lists};
 use crate::credential_sync::emit_credential_set;
 use crate::db::SharedConn;
 use crate::operations::Operations;
@@ -100,6 +100,8 @@ pub struct AccountRow {
     /// Whether it holds calendars, task lists, contacts or meetings; an account that is
     /// only a place for the dataset does not.
     pub holds_data: bool,
+    /// Whether a task list can be created there.
+    pub takes_new_task_lists: bool,
 }
 
 /// What a provider's sign-in brought.
@@ -274,12 +276,14 @@ impl AccountHost<'_> {
         let lang = lang.unwrap_or(plugin_core::FALLBACK_LANG);
         let (kind_name, kind_short_name) = kind_name_for(self.plugins, kind, lang);
         let meets = &plugin_core::Capability::Videoconference;
+        let plugin_loaded = account.adapter_kind.is_host_internal() || plugin.is_some();
         AccountRow {
             kind_name,
             kind_short_name,
-            plugin_loaded: account.adapter_kind.is_host_internal() || plugin.is_some(),
+            plugin_loaded,
             is_videoconference: plugin.is_some_and(|p| p.manifest.has_capability(meets)),
             holds_data: holds_data(self.plugins, kind),
+            takes_new_task_lists: plugin_loaded && takes_new_task_lists(self.plugins, kind),
             account,
         }
     }

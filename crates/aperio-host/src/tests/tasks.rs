@@ -142,14 +142,14 @@ pub(super) fn serve(
 }
 
 /// Task lists that take everything and note what they were sent.
-struct Lists {
+pub(super) struct Lists {
     lists: Vec<TaskList>,
     sent: Mutex<Vec<(&'static str, Task)>>,
 }
 
 impl Lists {
     /// Served by the account `kind`; `read_only` where nothing may be written.
-    fn at(host: &Opened, kind: &str, lists: &[&str], read_only: bool) -> Arc<Self> {
+    pub(super) fn at(host: &Opened, kind: &str, lists: &[&str], read_only: bool) -> Arc<Self> {
         let list = |id: &&str| json!({ "id": id, "name": id, "read_only": read_only });
         let named: Vec<Value> = lists.iter().map(list).collect();
         let adapter = Arc::new(Self {
@@ -195,6 +195,9 @@ impl TasksFeature for Lists {
         self.sent.lock().unwrap().push(("delete", gone));
         Ok(())
     }
+    async fn delete_section(&self, _: &str, _: &str) -> cal_core::Result<()> {
+        Ok(())
+    }
 }
 
 /// The answer to "are you sure".
@@ -223,8 +226,7 @@ fn go(host: &Opened, call: &str, what: &str, payload: Value, answers: &[(&str, &
 }
 
 fn make_list(host: &Opened, name: &str) -> String {
-    let list = json!({ "name": name });
-    id_of(&host.ask("create_task_list", list).unwrap())
+    make(host, "tasks", name)
 }
 
 pub(super) fn new_task(title: &str) -> Value {
@@ -365,7 +367,6 @@ fn a_list_no_adapter_serves_is_not_found() {
     host.registry.note_calendar_route("K9", "acc-gone");
     host.registry.note_task_list_route("L9", "acc-gone");
     host.registry.note_contact_list_route("C9", "acc-gone");
-    let rename = |id: &str, kind: &str| json!({ "container_id": id, "kind": kind, "name": "X" });
     let task = a_task("t-1", "L9");
     let task = json!({ "task": task, "before": task, "by": "you" });
     for (call, arguments, words) in [
@@ -379,16 +380,6 @@ fn a_list_no_adapter_serves_is_not_found() {
             "get_contacts",
             json!({ "list_id": "C9" }),
             "contact list 'C9' is not routable",
-        ),
-        (
-            "rename_container",
-            rename("K9", "calendar"),
-            "calendar 'K9' is not routable",
-        ),
-        (
-            "rename_container",
-            rename("L9", "task_list"),
-            "task list 'L9' is not routable",
         ),
     ] {
         let refused = host.ask(call, arguments).unwrap_err();
