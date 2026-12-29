@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FamilyTarget, Task } from '@aperio/shared';
 
+import '../api/host';
 import { aTask } from '../testing/items';
 import { askedFor, isDone } from '../testing/taskActions';
 import { useTaskDrop } from './useTaskDrop';
@@ -38,6 +39,13 @@ const at = (list_id: string, section_id: string | null = null): FamilyTarget => 
   section_id,
 });
 
+/** Does it, and waits until nothing comes of it any more. */
+const settled = (doing: () => void) =>
+  act(async () => {
+    doing();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
 /** The moves that were asked for, each with the way to end it. */
 let moves: { task: Task; target: FamilyTarget; end: (answer: unknown) => Promise<void> }[];
 beforeEach(() => {
@@ -46,11 +54,10 @@ beforeEach(() => {
   invoke.mockImplementation((_, payload) => {
     const { task, target } = askedFor(payload).family;
     return new Promise((resolve) => {
-      moves.push({ task, target, end: (answer) => act(async () => resolve(answer)) });
+      moves.push({ task, target, end: (answer) => settled(() => resolve(answer)) });
     });
   });
 });
-const dropped = (drop: () => void) => act(async () => drop());
 /** The task as a move leaves it: another list gives it another id. */
 const there = (id: string, target: FamilyTarget) =>
   isDone('Verschoben.', { task: { ...MILK, id, ...target } });
@@ -58,9 +65,9 @@ const there = (id: string, target: FamilyTarget) =>
 describe('a dropped task', () => {
   it('goes where it was dropped last, from where the move before has left it', async () => {
     const [here, elsewhere] = twoViews();
-    await dropped(() => here(MILK, at('work', 'first')));
-    await dropped(() => here(MILK, at('work', 'second')));
-    await dropped(() => elsewhere(MILK, at('home')));
+    await settled(() => here(MILK, at('work', 'first')));
+    await settled(() => here(MILK, at('work', 'second')));
+    await settled(() => elsewhere(MILK, at('home')));
     expect(moves).toHaveLength(1);
     await moves[0]!.end(there('7', at('work', 'first')));
     expect(moves).toHaveLength(2);
@@ -77,20 +84,20 @@ describe('a dropped task', () => {
 
   it('is moved once where it is dropped on the same place again', async () => {
     const [here] = twoViews();
-    await dropped(() => here(MILK, at('work')));
-    await dropped(() => here(MILK, at('work')));
+    await settled(() => here(MILK, at('work')));
+    await settled(() => here(MILK, at('work')));
     await moves[0]!.end(there('7', at('work')));
     expect(moves).toHaveLength(1);
     // Once that is over, a drop is a drop.
-    await dropped(() => here(MILK, at('work')));
+    await settled(() => here(MILK, at('work')));
     expect(moves).toHaveLength(2);
     await moves[1]!.end(there('8', at('work')));
   });
 
   it('stays where it is after a move that failed, and there is nothing to bring back', async () => {
     const [here, elsewhere] = twoViews();
-    await dropped(() => here(MILK, at('work')));
-    await dropped(() => elsewhere(MILK, at('home')));
+    await settled(() => here(MILK, at('work')));
+    await settled(() => elsewhere(MILK, at('home')));
     await moves[0]!.end(isDone('Das hat nicht geklappt.', { stands: 'nothing' }));
     expect(moves).toHaveLength(1);
     expect(announced.mock.calls).toEqual([['Das hat nicht geklappt.']]);
@@ -98,8 +105,8 @@ describe('a dropped task', () => {
 
   it('is not mixed up with one of another server that has the same number', async () => {
     const [here] = twoViews();
-    await dropped(() => here(MILK, at('work')));
-    await dropped(() => here({ ...MILK, list_id: 'club' }, at('work')));
+    await settled(() => here(MILK, at('work')));
+    await settled(() => here({ ...MILK, list_id: 'club' }, at('work')));
     await moves[0]!.end(there('7', at('work')));
     expect(moves[1]).toMatchObject({ task: { id: '42', list_id: 'club' } });
     await moves[1]!.end(there('8', at('work')));
