@@ -420,6 +420,45 @@ async fn a_deletion_that_waits_says_so() {
     assert!(!waits.is_empty() && waits != gone, "{waits}");
 }
 
+/// So does a series that is to end sooner, and it does not claim that the guests know.
+#[tokio::test]
+async fn a_shortened_series_that_waits_says_so() {
+    let shortened = |guests, paused| async move {
+        let office = Office::holding(&[with_guests(mondays())], Provider::default()).telling();
+        office.store.operations.pause(ACC, paused).unwrap();
+        let take = [("reach", "this_and_future"), ("guests", guests)];
+        let (_, step) = office.remove(removal(Some(17)), &take).await;
+        assert_eq!(office.provider.asked().is_empty(), paused);
+        say("de", &done(step).said)
+    };
+    let told = shortened("tell", false).await;
+    let quiet = shortened("leave", false).await;
+    let waits = shortened("tell", true).await;
+    assert_ne!(told, quiet);
+    assert!(waits.starts_with(&quiet) && waits != quiet, "{waits}");
+}
+
+/// A deleted date that stands again once the series is written is named.
+#[tokio::test]
+async fn a_shortened_series_names_what_came_back() {
+    let mut series = mondays();
+    let skipped = &mut series.recurrence.as_mut().unwrap().exceptions;
+    skipped.push(august(10, 8));
+    let mut words = Vec::new();
+    for leaves_back in [Vec::new(), vec![august(10, 8)]] {
+        let provider = Provider {
+            leaves_back,
+            ..Provider::default()
+        };
+        let office = Office::holding(&[series.clone()], provider);
+        let take = [("reach", "this_and_future")];
+        let (_, step) = office.remove(removal(Some(17)), &take).await;
+        words.push(say("de", &done(step).said));
+    }
+    let rest = words[1].strip_prefix(&*words[0]);
+    assert!(rest.is_some_and(|rest| rest.contains("10")), "{words:?}");
+}
+
 /// The guests of a meeting invited by file: the cancellation of what went, of one date
 /// alone with the guests it had, or the series as it ends now.
 #[tokio::test]
