@@ -30,14 +30,6 @@ impl CalendarFeature for FailingWrites {
     async fn delete_event(&self, _: &ItemRef, _: bool) -> cal_core::Result<()> {
         Err((self.0)())
     }
-    async fn add_event_exdate(
-        &self,
-        _: &ItemRef,
-        _: chrono::DateTime<chrono::Utc>,
-        _: bool,
-    ) -> cal_core::Result<()> {
-        Err((self.0)())
-    }
     async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
         Ok(Vec::new())
     }
