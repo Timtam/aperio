@@ -10,7 +10,7 @@ import { applyInvitationReplies, listCalendars } from '../api/calendar';
 import { readImportFile } from '../api/fileImport';
 import { logLine } from '../api/logs';
 import { navigateNested, whenNavigationReady } from '../navigation/navigationRef';
-import { useCalendarVisibility } from './calendarVisibility';
+import { useHiddenCalendars } from './visibility';
 import { importTarget, incomingFileOfUrl, readAndPresent } from './fileImportFlow';
 import { newImportToken } from './importProgress';
 import { formatLongDateTime } from '../intl/dateFormat';
@@ -33,7 +33,7 @@ import { useSettings } from './useSettings';
  */
 export function IncomingFileImport() {
   const { t } = useTranslation();
-  const { hidden } = useCalendarVisibility();
+  const hidden = useHiddenCalendars();
   const { showHiddenCalendarTargets: includeHidden } = useSettings();
   // Read when a file arrives, as they are then: the listeners below are set
   // up once and outlive a change of language or of the hidden calendars.

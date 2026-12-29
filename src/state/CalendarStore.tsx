@@ -9,13 +9,13 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { CalendarStoreContext } from './calendarStoreContext';
+import { handOverVisibility } from './handOverVisibility';
+import { useShown } from './visibility';
 
 import {
   containerColor,
   labelsLookup,
-  reconcileSelectionTracked,
   sectionColorMap,
-  type SelectionSlice,
   sortSections,
 } from '@aperio/shared';
 import {
@@ -63,38 +63,8 @@ function withResolvedColors<
  * (`useCalendarView`, `useTasks`) live next door and consume the selection
  * from here.
  *
- * The selection is persisted to `localStorage` so it survives reloads; it
- * belongs to this device and is not synced.
+ * What is shown belongs to this device, and the host keeps it (`useShown`).
  */
-
-const STORAGE_KEY = 'aperio.selection.v1';
-
-interface PersistedSelection {
-  calendars?: string[];
-  taskLists?: string[];
-  contactLists?: string[];
-  /** Mirror sets for the three container types: every id the
-   *  reconciler has ever seen for this user. Needed to tell
-   *  "user actively unticked this" (in known, not in selection)
-   *  apart from "freshly appeared, never seen before" (not in
-   *  known) — the latter gets auto-selected so a newly-added
-   *  calendar shows up in the sidebar without a ticking step.
-   *  Absent on persisted blobs minted before this field landed;
-   *  the reconciler handles that migration in one shot. */
-  knownCalendarIds?: string[];
-  knownTaskListIds?: string[];
-  knownContactListIds?: string[];
-  /** id → owning account, learned from every listing the id appeared
-   *  in. Lets the reconciler tell a GENUINE removal (the owning
-   *  account answered with content, this id is gone from it) apart
-   *  from a COLD/FAILED listing (the account is absent from the
-   *  listing entirely — snapshot not warmed yet, or a transient
-   *  backend failure emptied it). Absent on older blobs; ids without
-   *  an origin are treated conservatively (retained). */
-  calendarOrigins?: Record<string, string>;
-  taskListOrigins?: Record<string, string>;
-  contactListOrigins?: Record<string, string>;
-}
 
 /** A section write that landed, for the read after it
  *  (`loadSections`' `afterWrite`): the section as written, or the one
@@ -109,13 +79,11 @@ export interface SectionWrite {
 
 export interface CalendarStoreState {
   calendars: Calendar[];
-  selectedCalendarIds: Set<string>;
-  toggleCalendar: (id: string) => void;
+  selectedCalendarIds: ReadonlySet<string>;
   refreshCalendars: () => Promise<void>;
 
   taskLists: TaskList[];
-  selectedTaskListIds: Set<string>;
-  toggleTaskList: (id: string) => void;
+  selectedTaskListIds: ReadonlySet<string>;
   refreshTaskLists: () => Promise<void>;
 
   /** Cached sections per list id (Vikunja buckets / Todoist sections /
@@ -159,8 +127,7 @@ export interface CalendarStoreState {
    *  Global Address List from the contacts panel listing without
    *  hiding their personal books. */
   contactLists: ContactListRow[];
-  selectedContactListIds: Set<string>;
-  toggleContactList: (id: string) => void;
+  selectedContactListIds: ReadonlySet<string>;
   refreshContactLists: () => Promise<void>;
 
   colorLabels: ColorLabel[];
@@ -186,36 +153,6 @@ export interface CalendarStoreState {
 }
 
 
-/** Read the stored selection.
- *
- *  An EMPTY `known` array reads as "never reconciled" rather than as "nothing
- *  has ever existed". It is the residue of the bug `reconcileSelectionTracked`
- *  now refuses to create: a cold startup listing that froze `known` on
- *  nothing. Left as an empty SET it takes the steady-state path, where every
- *  container is one nobody has seen before — and gets switched on. Read as
- *  null it takes the upgrade path instead, which keeps the user's selection
- *  exactly as it stands and learns what exists from the first real listing.
- *
- *  A user who genuinely owns no containers is unharmed: their selection is
- *  empty too, so the first real listing is a first run, which is what it is. */
-function readPersisted(): PersistedSelection {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return {};
-    return JSON.parse(raw);
-  } catch {
-    return {};
-  }
-}
-
-function writePersisted(value: PersistedSelection) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
-  } catch {
-    // Storage may be unavailable (private mode, quota); we can live without.
-  }
-}
-
 export function CalendarStoreProvider({ children }: { children: ReactNode }) {
   const { i18n } = useTranslation();
   const [calendars, setCalendars] = useState<Calendar[]>([]);
@@ -232,97 +169,31 @@ export function CalendarStoreProvider({ children }: { children: ReactNode }) {
   const [sectionsReadFailure, setSectionsReadFailure] = useState<
     Record<string, unknown>
   >({});
-  const [calendarSel, setCalendarSel] = useState<SelectionSlice>(() => {
-    const persisted = readPersisted();
-    return {
-      selected: new Set(persisted.calendars ?? []),
-      known: persisted.knownCalendarIds?.length
-        ? new Set(persisted.knownCalendarIds)
-        : null,
-      origin: persisted.calendarOrigins ?? {},
-    };
-  });
-  const [taskListSel, setTaskListSel] = useState<SelectionSlice>(() => {
-    const persisted = readPersisted();
-    return {
-      selected: new Set(persisted.taskLists ?? []),
-      known: persisted.knownTaskListIds?.length
-        ? new Set(persisted.knownTaskListIds)
-        : null,
-      origin: persisted.taskListOrigins ?? {},
-    };
-  });
-  const [contactListSel, setContactListSel] = useState<SelectionSlice>(() => {
-    const persisted = readPersisted();
-    return {
-      selected: new Set(persisted.contactLists ?? []),
-      known: persisted.knownContactListIds?.length
-        ? new Set(persisted.knownContactListIds)
-        : null,
-      origin: persisted.contactListOrigins ?? {},
-    };
-  });
   // Per-source initial-load flags (see CalendarStoreState). Each flips
   // independently the moment its own catalog read returns, so a slow
   // provider on one container type can't gate another type's first paint.
   const [calendarsLoading, setCalendarsLoading] = useState(true);
   const [taskListsLoading, setTaskListsLoading] = useState(true);
   const [contactListsLoading, setContactListsLoading] = useState(true);
-  const loading = calendarsLoading || taskListsLoading || contactListsLoading;
-
-  // The account-id set rides along into the reconciler so containers of a
-  // DELETED account are pruned from the persisted selection (a cold/failed
-  // listing alone can't distinguish "account gone" from "account not warmed
-  // yet"). Best-effort: on failure the reconciler just skips that pruning.
-  const accountIdSet = useCallback(async () => {
-    try {
-      return new Set((await listAccounts()).map((a) => a.id));
-    } catch {
-      return null;
-    }
-  }, []);
+  useEffect(() => void handOverVisibility(), []);
+  const shownCalendars = useShown('calendars', calendars);
+  const shownTaskLists = useShown('tasks', taskLists);
+  const shownContactLists = useShown('contacts', contactLists);
+  // Until it is known what is hidden, nothing is drawn: it would show for a moment.
+  const isUnknown = !shownCalendars.known;
+  const loading = isUnknown || calendarsLoading || taskListsLoading || contactListsLoading;
 
   const refreshCalendars = useCallback(async () => {
-    const [list, accountIds] = await Promise.all([
-      listCalendars(i18n.language),
-      accountIdSet(),
-    ]);
-    setCalendars(list);
-    setCalendarSel((prev) =>
-      reconcileSelectionTracked(prev, list, undefined, accountIds),
-    );
-  }, [accountIdSet, i18n.language]);
+    setCalendars(await listCalendars(i18n.language));
+  }, [i18n.language]);
 
   const refreshTaskLists = useCallback(async () => {
-    const [list, accountIds] = await Promise.all([
-      listTaskLists(),
-      accountIdSet(),
-    ]);
-    setTaskLists(list);
-    setTaskListSel((prev) =>
-      reconcileSelectionTracked(prev, list, undefined, accountIds),
-    );
-  }, [accountIdSet]);
+    setTaskLists(await listTaskLists());
+  }, []);
 
   const refreshContactLists = useCallback(async () => {
-    const [list, accountIds] = await Promise.all([
-      listContactLists(i18n.language),
-      accountIdSet(),
-    ]);
-    setContactLists(list);
-    // Contact lists have a `read_only` flag; on first run AND for
-    // newly-discovered lists the reconciler defaults to "writable
-    // gets selected, read-only stays opt-in" so a fresh user sees
-    // their personal address books without having to tick anything,
-    // and a newly-added writable list pops in automatically. The
-    // EWS Global Address List (a big read-only list — 1000+
-    // entries via a slow ResolveNames walk) is the reason
-    // read-only is opt-in: enabling it should be a deliberate
-    // act, not a silent default.
-    setContactListSel((prev) =>
-      reconcileSelectionTracked(prev, list, (l) => !l.read_only, accountIds),
-    );
-  }, [accountIdSet, i18n.language]);
+    setContactLists(await listContactLists(i18n.language));
+  }, [i18n.language]);
 
   const refreshColorLabels = useCallback(async () => {
     const labels = await listColorLabels();
@@ -455,51 +326,6 @@ export function CalendarStoreProvider({ children }: { children: ReactNode }) {
     refreshAccounts,
   ]);
 
-  // Persist selection + known sets together. Known only gets
-  // written once it's no longer null (i.e. after the first
-  // reconcile has happened) so we don't accidentally freeze a
-  // half-loaded snapshot from a midflight initial fetch.
-  useEffect(() => {
-    writePersisted({
-      calendars: [...calendarSel.selected],
-      taskLists: [...taskListSel.selected],
-      contactLists: [...contactListSel.selected],
-      knownCalendarIds: calendarSel.known
-        ? [...calendarSel.known]
-        : undefined,
-      knownTaskListIds: taskListSel.known
-        ? [...taskListSel.known]
-        : undefined,
-      knownContactListIds: contactListSel.known
-        ? [...contactListSel.known]
-        : undefined,
-      calendarOrigins: calendarSel.origin,
-      taskListOrigins: taskListSel.origin,
-      contactListOrigins: contactListSel.origin,
-    });
-  }, [calendarSel, taskListSel, contactListSel]);
-
-  const toggleCalendar = useCallback((id: string) => {
-    setCalendarSel((prev) => ({
-      ...prev,
-      selected: toggleSet(prev.selected, id),
-    }));
-  }, []);
-
-  const toggleTaskList = useCallback((id: string) => {
-    setTaskListSel((prev) => ({
-      ...prev,
-      selected: toggleSet(prev.selected, id),
-    }));
-  }, []);
-
-  const toggleContactList = useCallback((id: string) => {
-    setContactListSel((prev) => ({
-      ...prev,
-      selected: toggleSet(prev.selected, id),
-    }));
-  }, []);
-
   // Containers carry a color-label BINDING (`color_label`); resolve it to
   // the label's live hex once, here, so every consumer sees the bound
   // color via the usual `container.color`. Recoloring a label re-derives.
@@ -528,12 +354,10 @@ export function CalendarStoreProvider({ children }: { children: ReactNode }) {
   const value = useMemo<CalendarStoreState>(
     () => ({
       calendars: resolvedCalendars,
-      selectedCalendarIds: calendarSel.selected,
-      toggleCalendar,
+      selectedCalendarIds: shownCalendars.ids,
       refreshCalendars,
       taskLists: resolvedTaskLists,
-      selectedTaskListIds: taskListSel.selected,
-      toggleTaskList,
+      selectedTaskListIds: shownTaskLists.ids,
       refreshTaskLists,
       sectionsByList,
       sectionsWritten,
@@ -542,26 +366,23 @@ export function CalendarStoreProvider({ children }: { children: ReactNode }) {
       needSections,
       sectionColorById,
       contactLists: resolvedContactLists,
-      selectedContactListIds: contactListSel.selected,
-      toggleContactList,
+      selectedContactListIds: shownContactLists.ids,
       refreshContactLists,
       colorLabels,
       refreshColorLabels,
       accounts,
       refreshAccounts,
       loading,
-      calendarsLoading,
-      taskListsLoading,
-      contactListsLoading,
+      calendarsLoading: isUnknown || calendarsLoading,
+      taskListsLoading: isUnknown || taskListsLoading,
+      contactListsLoading: isUnknown || contactListsLoading,
     }),
     [
       resolvedCalendars,
-      calendarSel.selected,
-      toggleCalendar,
+      shownCalendars.ids,
       refreshCalendars,
       resolvedTaskLists,
-      taskListSel.selected,
-      toggleTaskList,
+      shownTaskLists.ids,
       refreshTaskLists,
       sectionsByList,
       sectionsWritten,
@@ -570,14 +391,14 @@ export function CalendarStoreProvider({ children }: { children: ReactNode }) {
       needSections,
       sectionColorById,
       resolvedContactLists,
-      contactListSel.selected,
-      toggleContactList,
+      shownContactLists.ids,
       refreshContactLists,
       colorLabels,
       refreshColorLabels,
       accounts,
       refreshAccounts,
       loading,
+      isUnknown,
       calendarsLoading,
       taskListsLoading,
       contactListsLoading,
@@ -589,15 +410,4 @@ export function CalendarStoreProvider({ children }: { children: ReactNode }) {
       {children}
     </CalendarStoreContext.Provider>
   );
-}
-
-
-function toggleSet(prev: Set<string>, id: string): Set<string> {
-  const next = new Set(prev);
-  if (next.has(id)) {
-    next.delete(id);
-  } else {
-    next.add(id);
-  }
-  return next;
 }

@@ -9,7 +9,6 @@ import type { Source } from './generated/Source';
 
 export type { AccountSources, Source };
 export type { Shown } from './generated/Shown';
-export type { SourceKind } from './generated/SourceKind';
 export type { SourceSection } from './generated/SourceSection';
 
 /** What is asked of a calendar, a task list or an address book. */

@@ -26,9 +26,8 @@ import { listAccounts } from '../api/accounts';
 import { Calendar, createCalendar, listCalendars } from '../api/calendar';
 import { listColorLabels } from '../api/colorLabels';
 import type { RootStackScreenProps } from '../navigation/types';
-import { refreshRemindersSoon } from '../reminders/scheduler';
 import { useCacheReload } from '../state/cacheObserver';
-import { useCalendarVisibility } from '../state/calendarVisibility';
+import { useShow, useShown } from '../state/visibility';
 import { useFileImport } from '../state/useFileImport';
 import { refreshBannerKey, useRefreshErrors } from '../state/useRefreshErrors';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
@@ -69,14 +68,14 @@ export default function CalendarsScreen({
   const bannerKey = refreshBannerKey([...errorsByAccount.values()]);
   const styles = useThemedStyles(makeStyles);
   const { colors } = useTheme();
-  // Per-device calendar visibility (hide a calendar from every calendar view +
-  // the event-target pickers).
-  const { hidden, toggle: toggleVisibility } = useCalendarVisibility();
   // A calendar file from the document picker (DESIGN-file-import.md, I5),
   // next to "New calendar", as the design places it.
   const fileImport = useFileImport(navigation);
 
   const [calendars, setCalendars] = useState<Calendar[]>([]);
+  // A hidden calendar is left out of every view and of the pickers, and rings no more.
+  const { ids: shown } = useShown('calendars', calendars);
+  const show = useShow();
   const [colorLabels, setColorLabels] = useState<ColorLabel[]>([]);
   const [newName, setNewName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -240,18 +239,14 @@ export default function CalendarsScreen({
                   }}
                   accessible
                   accessibilityRole="switch"
-                  accessibilityState={{ checked: !hidden.has(cal.id) }}
+                  accessibilityState={{ checked: shown.has(cal.id) }}
                   accessibilityLabel={label}
                   accessibilityHint={t('mobile.visibilityRowHint')}
                   accessibilityActions={[{ name: 'manage', label: manageLabel }]}
                   onAccessibilityAction={(e) => {
                     if (e.nativeEvent.actionName === 'manage') openEditor();
                   }}
-                  onPress={() => {
-                    toggleVisibility(cal.id);
-                    // Re-filter scheduled OS notifications for the new visibility.
-                    refreshRemindersSoon();
-                  }}
+                  onPress={() => show('calendars', [cal.id], !shown.has(cal.id))}
                   style={({ pressed }) => [styles.rowToggle, pressed && styles.rowPressed]}
                 >
                   {hex != null && (
@@ -273,7 +268,7 @@ export default function CalendarsScreen({
                       a11y trait (announced on toggle). */}
                   <View pointerEvents="none">
                     <Switch
-                      value={!hidden.has(cal.id)}
+                      value={shown.has(cal.id)}
                       trackColor={{ false: colors.border, true: colors.accent }}
                       importantForAccessibility="no"
                       accessibilityElementsHidden

@@ -36,6 +36,7 @@ mod settings;
 mod sync;
 mod tables;
 mod tasks;
+mod visibility;
 
 /// Why a call was refused, as a frontend reads it.
 #[derive(Debug, PartialEq, serde::Deserialize)]
@@ -230,6 +231,17 @@ fn with_tasks(host: &Opened, name: &str) -> String {
             .ask("connect_account", json!({ "request": request }))
             .unwrap(),
     )
+}
+
+/// Hide a calendar, a task list or an address book on this device.
+fn hide(host: &Opened, kind: &str, id: &str) -> Value {
+    host.ask("show", json!({ "kind": kind, "ids": [id], "shown": false }))
+        .unwrap()
+}
+
+fn show(host: &Opened, kind: &str, id: &str) -> Value {
+    host.ask("show", json!({ "kind": kind, "ids": [id], "shown": true }))
+        .unwrap()
 }
 
 /// Asks until `over`, but not for ever: a stall fails loudly.

@@ -1,14 +1,13 @@
 import { useCallback, useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 
-import { hostCall, localTimeZone, type Calendar } from '@aperio/shared';
+import { hostCall, localTimeZone, readHiddenCalendars } from '@aperio/shared';
 
 import CalFfi from '../../modules/cal-ffi';
 import i18n from '../../i18n';
 import { listCalendars } from '../api/calendar';
 import { listTaskLists } from '../api/client';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
-import { getHiddenCalendars } from './calendarVisibility';
 import { consumeQueuedActionsApplied, drainQueuedActions } from './queuedActions';
 import { useCacheReload, useWhenPassSettled } from './cacheObserver';
 import { subscribeCalendarChanged } from './calendarMutations';
@@ -38,8 +37,12 @@ const HORIZON_DAYS = 7;
 const MAX_ITEMS = 25;
 
 /** The calendars and lists a Siri intent may offer. */
-async function voicePickers(calendars: Calendar[], hidden: ReadonlySet<string>) {
-  const lists = await listTaskLists();
+async function voicePickers() {
+  const [calendars, lists, hidden] = await Promise.all([
+    listCalendars(),
+    listTaskLists(),
+    readHiddenCalendars(),
+  ]);
   const named = ({ id, name }: { id: string; name: string }) => ({ id, name });
   return {
     // Writable only — offering a read-only calendar as an answer to "which
@@ -78,9 +81,7 @@ export async function refreshWidgetSnapshot(): Promise<void> {
       rerun = false;
       try {
         await drainQueuedActions();
-        const hidden = await getHiddenCalendars();
         const upcoming = await hostCall('upcoming_items', {
-          hidden_calendars: [...hidden],
           days: HORIZON_DAYS,
           limit: MAX_ITEMS,
           device: localTimeZone(),
@@ -91,7 +92,7 @@ export async function refreshWidgetSnapshot(): Promise<void> {
         // counterpart to call. Kept after the widget write and in its own
         // guard so a failure here cannot cost the widgets their update.
         if (Platform.OS === 'ios') {
-          const pickers = await voicePickers(await listCalendars(), hidden);
+          const pickers = await voicePickers();
           await CalFfi.writeVoicePickers(JSON.stringify(pickers)).catch(() => undefined);
         }
       } catch {

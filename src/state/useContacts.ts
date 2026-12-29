@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { readErrorMessage, type ShownBook } from '@aperio/shared';
@@ -17,8 +17,8 @@ const kept = (key: string, version: number): ShownBook[] | null =>
 const NOTHING: ShownBook[] = [];
 
 /**
- * The contacts of the address books that are ticked, by book. `hidden` are the
- * others, for a search; `error` says why there are none.
+ * The contacts of the address books that are ticked, by book. `hidden` tells one choice
+ * of books from another, for a search; `error` says why there are none.
  *
  * A directory can hold some 2000 people. The listbox takes them as long as its
  * options carry neither `aria-setsize` nor `content-visibility: auto`: those
@@ -30,12 +30,10 @@ export function useContacts() {
     useCalendarStore();
   const { dataVersion } = useDialogState();
 
-  // A new array only where what is hidden changed.
-  const hiddenKey = JSON.stringify(
+  const hidden = JSON.stringify(
     contactLists.map((list) => list.id).filter((id) => !selectedContactListIds.has(id)),
   );
-  const hidden = useMemo(() => JSON.parse(hiddenKey) as string[], [hiddenKey]);
-  const key = `${i18n.language} ${hiddenKey}`;
+  const key = `${i18n.language} ${hidden}`;
 
   const [books, setBooks] = useState<ShownBook[]>(() => kept(key, dataVersion) ?? NOTHING);
   const [loading, setLoading] = useState(() => kept(key, dataVersion) === null);
@@ -51,7 +49,7 @@ export function useContacts() {
     if (contactListsLoading) return;
     let cancelled = false;
     if (!known) setLoading(true);
-    contactBooks(hidden)
+    contactBooks()
       .then((read) => {
         if (cancelled) return;
         last = { key, version: dataVersion, books: read };
@@ -67,7 +65,7 @@ export function useContacts() {
     return () => {
       cancelled = true;
     };
-  }, [contactListsLoading, key, hidden, dataVersion, t]);
+  }, [contactListsLoading, key, dataVersion, t]);
 
   return { books, loading, error, hidden };
 }

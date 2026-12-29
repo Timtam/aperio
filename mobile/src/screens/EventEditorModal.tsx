@@ -294,7 +294,7 @@ import {
 } from '@aperio/shared';
 import { eventGroupsForEvents } from '../api/eventGroups';
 import type { InvitationFollowUp, RootStackScreenProps } from '../navigation/types';
-import { useCalendarVisibility } from '../state/calendarVisibility';
+import { useHiddenCalendars } from '../state/visibility';
 import { carryOfferOf, carryQuestion } from '../state/carryOffer';
 import { askAndDeleteEvent } from '../state/eventRemoval';
 import { stepWriteWait, waitForRead } from '../state/stepWriteWait';
@@ -443,7 +443,7 @@ export default function EventEditorModal({
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const { colors } = useTheme();
-  const { hidden: hiddenCalendars } = useCalendarVisibility();
+  const hiddenCalendars = useHiddenCalendars();
   const { showHiddenCalendarTargets } = useSettings();
   const {
     eventId,

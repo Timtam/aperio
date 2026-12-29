@@ -129,7 +129,7 @@ export function ContactsView() {
     }
     const counts = question.ask();
     if (answeredQuery.current !== searchQuery) setSearching(true);
-    foundContacts(searchQuery, hidden)
+    foundContacts(searchQuery)
       .then((found) => {
         if (!counts()) return;
         answeredQuery.current = searchQuery;

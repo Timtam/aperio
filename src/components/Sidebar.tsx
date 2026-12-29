@@ -58,6 +58,7 @@ import {
 import { useSidebarExpansion } from '../state/useSidebarExpansion';
 import { useTaskListShowCompleted } from '../state/useTaskListShowCompleted';
 import { useViewState } from '../state/viewStateContext';
+import { useShow } from '../state/visibility';
 import { fetchAccountsNeedingConnect } from './accountsNeedingConnect';
 import { refreshErrorRowKey } from '../intl/refreshErrorKeys';
 import { useRefreshErrors } from '../state/useRefreshErrors';
@@ -79,7 +80,6 @@ import {
   SeriesNotLoadedError,
   type Shown,
   shownInNotice,
-  type SourceKind,
   tasksThere,
   writeErrorMessage,
   type ContainerKind,
@@ -161,15 +161,12 @@ export function Sidebar({
     refreshAccounts,
     calendars,
     selectedCalendarIds,
-    toggleCalendar,
     refreshCalendars,
     taskLists,
     selectedTaskListIds,
-    toggleTaskList,
     refreshTaskLists,
     contactLists,
     selectedContactListIds,
-    toggleContactList,
     refreshContactLists,
     colorLabels,
   } = useCalendarStore();
@@ -1020,28 +1017,21 @@ export function Sidebar({
     [t, startEdit],
   );
 
+  const show = useShow();
   const toggleLeaf = useCallback(
-    (kind: SourceKind, id: string) => {
-      const toggle = {
-        calendars: toggleCalendar,
-        tasks: toggleTaskList,
-        contacts: toggleContactList,
-      }[kind];
-      toggle(id);
-    },
-    [toggleCalendar, toggleTaskList, toggleContactList],
+    ({ kind, containerId, selected }: LeafNode) => show(kind, [containerId], !selected),
+    [show],
   );
   // A parent shows everything below it where nothing is shown yet, and hides
   // it all otherwise.
   const toggleBranch = useCallback(
     ({ shown, sections }: { shown: Shown; sections: SectionNode[] }) => {
-      const next = shown === 'none';
-      const leaves = sections.flatMap((section) => flattenLeaves(section.children));
-      for (const leaf of leaves) {
-        if (leaf.selected !== next) toggleLeaf(leaf.kind, leaf.containerId);
+      for (const { kind, children } of sections) {
+        const ids = flattenLeaves(children).map((leaf) => leaf.containerId);
+        show(kind, ids, shown === 'none');
       }
     },
-    [toggleLeaf],
+    [show],
   );
 
   // ── Keyboard handler on the tree container ───────────────────────
@@ -1226,7 +1216,8 @@ export function Sidebar({
   const toggleItem = useCallback(
     (item: VisibleItem) => {
       if (item.kind === 'leaf') {
-        toggleLeaf(item.sectionKind, item.containerId);
+        const found = findLeafByKey(item.key);
+        if (found) toggleLeaf(found.leaf);
         return;
       }
       for (const account of tree) {
@@ -1237,7 +1228,7 @@ export function Sidebar({
         if (section) toggleBranch({ shown: section.shown, sections: [section] });
       }
     },
-    [tree, toggleLeaf, toggleBranch],
+    [tree, findLeafByKey, toggleLeaf, toggleBranch],
   );
 
   // ── Render ───────────────────────────────────────────────────────
@@ -1325,7 +1316,7 @@ export function Sidebar({
             onCancelEdit={cancelEdit}
             onCommitEdit={commitEdit}
             onEditKey={onEditKey}
-            onToggleLeaf={(leaf) => toggleLeaf(leaf.kind, leaf.containerId)}
+            onToggleLeaf={toggleLeaf}
             onToggleSection={(section) =>
               toggleBranch({ shown: section.shown, sections: [section] })
             }
@@ -1456,8 +1447,6 @@ type VisibleItem =
       label: string;
       parentKey: string | null;
       level: 1 | 2;
-      sectionKind?: undefined;
-      containerId?: undefined;
     }
   | {
       kind: 'leaf';
@@ -1466,8 +1455,6 @@ type VisibleItem =
       parentKey: string;
       /** 3 for a section's direct child; +1 per nesting level. */
       level: number;
-      sectionKind: SourceKind;
-      containerId: string;
       /** True when this leaf nests child projects (Vikunja / Todoist) —
        *  drives the twisty + ArrowLeft/Right expand semantics. */
       hasChildren: boolean;
@@ -1485,8 +1472,6 @@ function flattenTree(
       label: leaf.name,
       parentKey,
       level,
-      sectionKind: leaf.kind,
-      containerId: leaf.containerId,
       hasChildren: leaf.children.length > 0,
     });
     if (leaf.children.length > 0 && isExpanded(leaf.key)) {

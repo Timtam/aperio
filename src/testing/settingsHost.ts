@@ -1,8 +1,16 @@
-// What the host keeps of calendars, sounds and signatures, for every test of who shows it
-// and changes it. Which keys it stands under, and what is not stored at all, is tested
-// where it is kept (`host_core::calendar_settings`).
+// What the host keeps of calendars, sounds and signatures, and what this device shows,
+// for every test of who shows it and changes it. Which keys it stands under, and what is
+// not stored at all, is tested where it is kept (`host_core::calendar_settings`,
+// `aperio_host::calls::visibility`).
 
-import type { CalendarSettings, HostCalls, Signature, SoundConfig, SoundOf } from '@aperio/shared';
+import type {
+  CalendarSettings,
+  HostCalls,
+  Signature,
+  SoundConfig,
+  SoundOf,
+  Visibility,
+} from '@aperio/shared';
 
 const NOTHING_SET: CalendarSettings = {
   default_reminders: [],
@@ -10,6 +18,8 @@ const NOTHING_SET: CalendarSettings = {
   reply_to: null,
   invitation_way: null,
 };
+
+const nothingChosen = (): Visibility => ({ calendars: {}, tasks: {}, contacts: {} });
 
 /** What is stored now. A test sets it, and reads what became of it. */
 export const stored = {
@@ -19,6 +29,7 @@ export const stored = {
   /** Your address at every account. */
   own: null as string | null,
   usedAddresses: [] as string[],
+  visibility: nothingChosen(),
   /** Why the next change cannot be stored. */
   refusal: null as unknown,
 };
@@ -30,6 +41,7 @@ export function nothingStored(): void {
     signatures: [],
     own: null,
     usedAddresses: [],
+    visibility: nothingChosen(),
     refusal: null,
   });
 }
@@ -78,6 +90,12 @@ export const settingsHost = {
     storing();
     stored.signatures = stored.signatures.filter((one) => one.id !== id);
     return stored.signatures;
+  },
+  visibility: () => stored.visibility,
+  show: ({ kind, ids, shown }: Taken<'show'>) => {
+    storing();
+    for (const id of ids) stored.visibility[kind][id] = shown;
+    return stored.visibility;
   },
   reply_address: ({ calendar_id }: Taken<'reply_address'>) => {
     const { reply_to } = settingsOf(calendar_id);

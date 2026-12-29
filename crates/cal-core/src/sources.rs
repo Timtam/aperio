@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::collation::{compare_names, CollationLanguage};
+use crate::visibility::SourceKind;
 
 const LOCAL: &str = "local";
 
@@ -56,15 +57,6 @@ pub enum Shown {
     Some,
     /// Also where nothing stands below.
     None,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub enum SourceKind {
-    Calendars,
-    Tasks,
-    Contacts,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

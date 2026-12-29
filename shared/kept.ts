@@ -25,6 +25,8 @@ export interface Kept<T> {
   /** Show `guess` of what is kept, and have it stored; `store` answers what is kept
    *  then. Changes of one key are stored in the order they were made. */
   change(key: string, guess: (now: T) => T, store: () => Promise<T>): Promise<T>;
+  /** Once what was changed so far is stored, or was refused. */
+  settled(key: string): Promise<void>;
 }
 
 interface Entry<T> {
@@ -95,6 +97,7 @@ export function kept<T>(read: (key: string) => Promise<T>): Kept<T> {
   return {
     look: (key) => entries.get(key)?.look ?? LOADING,
     version: () => version,
+    settled: async (key) => void (await entries.get(key)?.turn),
     watch(keys, listener) {
       const watched = keys.map((key) => [key, entryOf(key)] as const);
       for (const [key, entry] of watched) {

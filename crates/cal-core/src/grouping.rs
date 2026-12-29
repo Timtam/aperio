@@ -5,7 +5,7 @@
 //! whole, the calendars that are switched off included: one is switched off because its rows
 //! are noise on the day, and that is where the copy is that nobody finds.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -63,7 +63,7 @@ pub struct GroupingRow {
 /// What the calendars are called, by their ids, and which of them are switched off.
 pub struct CalendarNames<'a> {
     pub names: HashMap<String, Message>,
-    pub hidden: &'a [String],
+    pub hidden: &'a BTreeSet<String>,
 }
 
 impl CalendarNames<'_> {

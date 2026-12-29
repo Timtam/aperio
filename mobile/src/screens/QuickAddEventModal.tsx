@@ -36,7 +36,7 @@ import { useTitleSuggestions } from '../state/useTitleSuggestions';
 import { SelectFieldButton } from '../components/SelectFieldButton';
 import { useCancelHeader } from '../components/useCancelHeader';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
-import { useCalendarVisibility } from '../state/calendarVisibility';
+import { useHiddenCalendars } from '../state/visibility';
 import {
   readLastUsedCalendar,
   writeLastUsedCalendar,
@@ -59,7 +59,7 @@ export default function QuickAddEventModal({
 }: RootStackScreenProps<'QuickAddEvent'>) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const { hidden } = useCalendarVisibility();
+  const hidden = useHiddenCalendars();
   const { showHiddenCalendarTargets: includeHidden } = useSettings();
 
   const [calendars, setCalendars] = useState<Calendar[]>([]);

@@ -13,12 +13,6 @@ import type { CalendarEvent } from '../api/types';
 import { hostThat } from '../testing/host';
 
 const h = vi.hoisted(() => ({ announce: vi.fn(), openEventDialog: vi.fn(), dataVersion: 0 }));
-vi.mock('../state/calendarStoreContext', () => ({
-  useCalendarStore: () => ({
-    calendars: [{ id: 'work' }, { id: 'home' }],
-    selectedCalendarIds: new Set(['work']),
-  }),
-}));
 vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({ openEventDialog: h.openEventDialog, dataVersion: h.dataVersion }),
 }));
@@ -109,11 +103,10 @@ afterEach(() => {
 });
 
 describe('EventGroupDialog', () => {
-  it('asks for the event with the calendars that are switched off', async () => {
+  it('asks for the event', async () => {
     const { read } = await open([alone]);
     expect(read.mock.calls[0][0]).toMatchObject({
       event: { calendar_id: 'work', event_id: 'ev-1', title: 'Teamrunde', start: opened.start },
-      hidden_calendars: ['home'],
       language: 'de',
     });
     expect(screen.getByText('Sieht gleich aus.')).toBeTruthy();

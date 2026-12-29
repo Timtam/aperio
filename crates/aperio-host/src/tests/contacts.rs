@@ -40,10 +40,11 @@ fn a_contact_is_made_found_changed_and_deleted() {
         .unwrap();
     assert_eq!(row(&found, &id)["display_name"], "Ada Lovelace");
 
-    let view = json!({ "query": "Lovelace", "hidden": [], "language": "de" });
+    let view = json!({ "query": "Lovelace", "language": "de" });
     let books = host.ask("found_contacts", view).unwrap();
     assert_eq!(books[0]["contacts"][0]["id"], json!(id));
-    let view = json!({ "hidden": [book], "language": "de" });
+    hide(&host, "contacts", &book);
+    let view = json!({ "language": "de" });
     assert_eq!(host.ask("contact_books", view).unwrap(), json!([]));
 
     contact["display_name"] = json!("Augusta Ada King");

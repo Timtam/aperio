@@ -34,9 +34,8 @@ fn a_day(host: &Opened) -> [String; 2] {
 fn what_comes_next_leaves_out_the_calendars_hidden_here() {
     let (_dir, host) = open_host();
     let [_, hidden] = a_day(&host);
-    let titles = |hidden: Value, limit: usize| {
+    let titles = |limit: usize| {
         let asked = json!({
-            "hidden_calendars": hidden,
             "days": 7,
             "limit": limit,
             "device": "UTC",
@@ -47,9 +46,10 @@ fn what_comes_next_leaves_out_the_calendars_hidden_here() {
         let title = |item: &Value| item["title"].as_str().unwrap().to_owned();
         items.iter().map(title).collect::<Vec<_>>()
     };
-    assert_eq!(titles(json!([]), 9), ["Hidden", "Shown", "Task"]);
-    assert_eq!(titles(json!([hidden]), 9), ["Shown", "Task"]);
-    assert_eq!(titles(json!([hidden]), 1), ["Shown"]);
+    assert_eq!(titles(9), ["Hidden", "Shown", "Task"]);
+    hide(&host, "calendars", &hidden);
+    assert_eq!(titles(9), ["Shown", "Task"]);
+    assert_eq!(titles(1), ["Shown"]);
 }
 
 #[test]

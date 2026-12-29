@@ -17,11 +17,10 @@ host_calls! {
     /// The group of an event, and what else its day shows, of every calendar.
     Lookup grouping(
         event: GroupingOf,
-        hidden_calendars: Vec<String>,
         language: String,
         device: Option<String>,
     ) -> Grouping =
-        host.grouping(event, &hidden_calendars, &language, device.as_deref()).await;
+        host.grouping(event, &language, device.as_deref()).await;
     /// Say that two events mean the same appointment.
     Write group_with(event: GroupingOf, other: GroupingOf) -> Step<Regrouped> =
         host.group_with(&event, &other);
@@ -102,7 +101,6 @@ impl Host {
     async fn grouping(
         &self,
         of: GroupingOf,
-        hidden: &[String],
         language: &str,
         device: Option<&str>,
     ) -> HostResult<Grouping> {
@@ -118,7 +116,7 @@ impl Host {
         });
         let calendars = CalendarNames {
             names: names.collect(),
-            hidden,
+            hidden: &self.visibility()?.hidden_calendars(),
         };
         // The day before the group: a group finds a member that got a new id as its day is
         // read. The day on which the clock goes back is the longest.

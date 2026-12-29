@@ -31,7 +31,6 @@ import { SelectFieldButton } from '../components/SelectFieldButton';
 import { useCancelHeader } from '../components/useCancelHeader';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useCacheReload } from '../state/cacheObserver';
-import { useCalendarVisibility } from '../state/calendarVisibility';
 import { editEventWithScope } from '../state/eventEditScope';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
@@ -84,7 +83,6 @@ export default function EventGroupModal({
   useCacheReload('calendar', readAgain);
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const { hidden: hiddenCalendars } = useCalendarVisibility();
   useCancelHeader(navigation);
 
   /** `null` until the host has answered: the screen says nothing about the event
@@ -119,7 +117,7 @@ export default function EventGroupModal({
   const load = useCallback(async () => {
     const turn = ++loadTurn.current;
     try {
-      const read = await readGrouping(event, [...hiddenCalendars], i18n.language);
+      const read = await readGrouping(event, i18n.language);
       // A later load answers for the event as it is now.
       if (turn !== loadTurn.current) return;
       setGrouping(read);
@@ -130,7 +128,7 @@ export default function EventGroupModal({
     } catch (err) {
       if (turn === loadTurn.current) showSaid(setError, readErrorMessage(err, t));
     }
-  }, [event, hiddenCalendars, i18n.language, t]);
+  }, [event, i18n.language, t]);
   useEffect(() => {
     void load();
   }, [load, reread]);

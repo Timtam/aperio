@@ -12,6 +12,7 @@ import { localTimeZone, seriesIdOf } from './recurrence';
 import { noteSavedEvent } from './savedEventIds';
 import type { Step } from './steps';
 import type { CalendarEvent } from './types';
+import { visibilityStored } from './visibility';
 
 export type { Grouping, GroupingRow };
 
@@ -37,13 +38,12 @@ export const shownOf = ({ event, occurrence }: GroupingRow): CalendarEvent | nul
  */
 export async function readGrouping(
   event: CalendarEvent,
-  hiddenCalendars: string[],
   language: string,
 ): Promise<Grouping> {
   const of = asked(event);
+  await visibilityStored();
   const grouping = await hostCall('grouping', {
     event: of,
-    hidden_calendars: hiddenCalendars,
     language,
     device: localTimeZone(),
   });

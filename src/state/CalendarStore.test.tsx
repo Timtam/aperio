@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { useEffect } from 'react';
 
@@ -13,6 +13,7 @@ import { CalendarStoreProvider } from './CalendarStore';
 import { useCalendarStore } from './calendarStoreContext';
 import type { Section } from '../api/types';
 import { Facts, coreError } from '../testing/coreErrors';
+import { stored } from '../testing/settingsHost';
 
 const invokeMock = invoke as unknown as ReturnType<typeof vi.fn>;
 
@@ -37,20 +38,12 @@ function Probe() {
       <span data-testid="list-selected">
         {[...store.selectedTaskListIds].sort().join(',')}
       </span>
-      <button type="button" onClick={() => store.toggleCalendar('a')}>
-        toggle-a
-      </button>
     </div>
   );
 }
 
 beforeEach(() => {
   invokeMock.mockReset();
-  localStorage.clear();
-});
-
-afterEach(() => {
-  localStorage.clear();
 });
 
 describe('CalendarStoreProvider', () => {
@@ -84,178 +77,38 @@ describe('CalendarStoreProvider', () => {
     });
   });
 
-  it('selects everything on first run', async () => {
+  it('shows what this device does not hide, and nothing until that is known', async () => {
+    stored.visibility.calendars = { b: false };
     setupInvoke({
       list_calendars: [
-        { id: 'a', name: 'A', color: null, read_only: false, default_sound: null },
+        { id: 'a', name: 'A', color: null, read_only: true, default_sound: null },
         { id: 'b', name: 'B', color: null, read_only: false, default_sound: null },
       ],
-    });
-
-    render(
-      <CalendarStoreProvider>
-        <Probe />
-      </CalendarStoreProvider>,
-    );
-
-    await waitFor(() =>
-      expect(screen.getByTestId('cal-selected').textContent).toBe('a,b'),
-    );
-  });
-
-  it('preserves persisted selection across reloads', async () => {
-    localStorage.setItem(
-      'aperio.selection.v1',
-      JSON.stringify({ calendars: ['a'], taskLists: [] }),
-    );
-    setupInvoke({
-      list_calendars: [
-        { id: 'a', name: 'A', color: null, read_only: false, default_sound: null },
-        { id: 'b', name: 'B', color: null, read_only: false, default_sound: null },
+      list_contact_lists: [
+        { id: 'friends', name: 'Friends', read_only: false },
+        { id: 'everybody', name: 'Everybody', read_only: true },
       ],
     });
-
+    const seen: { selected: string[]; loading: boolean }[] = [];
+    function Look() {
+      const { selectedCalendarIds, selectedContactListIds, calendarsLoading } =
+        useCalendarStore();
+      seen.push({
+        selected: [...selectedCalendarIds, ...selectedContactListIds],
+        loading: calendarsLoading,
+      });
+      return null;
+    }
     render(
       <CalendarStoreProvider>
-        <Probe />
+        <Look />
       </CalendarStoreProvider>,
     );
-
     await waitFor(() =>
-      expect(screen.getByTestId('cal-selected').textContent).toBe('a'),
+      expect(seen.at(-1)).toEqual({ selected: ['a', 'friends'], loading: false }),
     );
-  });
-
-  it('reconciles selection when a calendar disappears', async () => {
-    // Genuine removal: known + origin tracking present, and the owning
-    // account still answers with content — only then is a missing id
-    // dropped. (A missing id whose account is absent from the listing is
-    // retained — cold listings are not removals; see selectionReconcile
-    // unit tests.)
-    localStorage.setItem(
-      'aperio.selection.v1',
-      JSON.stringify({
-        calendars: ['a', 'gone'],
-        taskLists: [],
-        knownCalendarIds: ['a', 'gone'],
-        calendarOrigins: { a: 'acc1', gone: 'acc1' },
-      }),
-    );
-    setupInvoke({
-      list_calendars: [
-        {
-          id: 'a',
-          name: 'A',
-          color: null,
-          read_only: false,
-          default_sound: null,
-          account_id: 'acc1',
-        },
-      ],
-    });
-
-    render(
-      <CalendarStoreProvider>
-        <Probe />
-      </CalendarStoreProvider>,
-    );
-
-    await waitFor(() =>
-      expect(screen.getByTestId('cal-selected').textContent).toBe('a'),
-    );
-  });
-
-  it('auto-selects a newly-added calendar on the next refresh', async () => {
-    // Seeded with one calendar already known + selected. A second
-    // calendar appearing on a later refresh must auto-tick — that's
-    // the "I added a new account and nothing showed up in the
-    // sidebar" bug the known-tracking solves.
-    localStorage.setItem(
-      'aperio.selection.v1',
-      JSON.stringify({
-        calendars: ['a'],
-        taskLists: [],
-        knownCalendarIds: ['a'],
-      }),
-    );
-    setupInvoke({
-      list_calendars: [
-        { id: 'a', name: 'A', color: null, read_only: false, default_sound: null },
-        { id: 'b', name: 'B', color: null, read_only: false, default_sound: null },
-      ],
-    });
-
-    render(
-      <CalendarStoreProvider>
-        <Probe />
-      </CalendarStoreProvider>,
-    );
-
-    await waitFor(() =>
-      expect(screen.getByTestId('cal-selected').textContent).toBe('a,b'),
-    );
-  });
-
-  it('respects an explicit untick: previously-known and unticked stays unticked', async () => {
-    // The flip side of the previous test: 'b' is in known (the user
-    // has seen it before) but NOT in calendars (user unticked it).
-    // It must stay unticked on the next refresh even though it's
-    // still present in the list — otherwise every refresh would
-    // overrule the user's explicit choice.
-    localStorage.setItem(
-      'aperio.selection.v1',
-      JSON.stringify({
-        calendars: ['a'],
-        taskLists: [],
-        knownCalendarIds: ['a', 'b'],
-      }),
-    );
-    setupInvoke({
-      list_calendars: [
-        { id: 'a', name: 'A', color: null, read_only: false, default_sound: null },
-        { id: 'b', name: 'B', color: null, read_only: false, default_sound: null },
-      ],
-    });
-
-    render(
-      <CalendarStoreProvider>
-        <Probe />
-      </CalendarStoreProvider>,
-    );
-
-    await waitFor(() =>
-      expect(screen.getByTestId('cal-selected').textContent).toBe('a'),
-    );
-  });
-
-  it('migrates pre-known-tracking localStorage without surprise-selecting', async () => {
-    // Persisted blob is shaped the way the old reconciler wrote it:
-    // a `calendars` selection list, but no `knownCalendarIds` field.
-    // The upgrade path must freeze known to (selection ∪ list-ids)
-    // so any currently-visible-but-unselected calendar stays
-    // unselected — would otherwise look like a regression to
-    // long-time users who had silently unticked some calendars
-    // under the old "empty means select-everything" behaviour.
-    localStorage.setItem(
-      'aperio.selection.v1',
-      JSON.stringify({ calendars: ['a'], taskLists: [] }),
-    );
-    setupInvoke({
-      list_calendars: [
-        { id: 'a', name: 'A', color: null, read_only: false, default_sound: null },
-        { id: 'b', name: 'B', color: null, read_only: false, default_sound: null },
-      ],
-    });
-
-    render(
-      <CalendarStoreProvider>
-        <Probe />
-      </CalendarStoreProvider>,
-    );
-
-    await waitFor(() =>
-      expect(screen.getByTestId('cal-selected').textContent).toBe('a'),
-    );
+    expect(seen.some(({ selected }) => selected.includes('b'))).toBe(false);
+    expect(seen.some(({ selected, loading }) => !loading && selected.length === 0)).toBe(false);
   });
 });
 

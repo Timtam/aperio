@@ -37,7 +37,7 @@ import {
 import { expandedA11y } from '../a11y/roles';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useCacheReload } from '../state/cacheObserver';
-import { useContactVisibility } from '../state/contactVisibility';
+import { useVisibility } from '../state/visibility';
 import { usePullRefresh } from '../state/usePullRefresh';
 import { MagicTapView } from '../components/MagicTapView';
 import { PendingGlyph } from '../components/PendingGlyph';
@@ -102,10 +102,8 @@ export default function ContactsScreen({
     [],
   );
 
-  // Per-device address-book visibility — the user can hide books from browse +
-  // search (toggled on the Manage-address-books screen).
-  const { hidden: hiddenBooks, known: hiddenKnown } = useContactVisibility();
-  const hidden = useMemo(() => [...hiddenBooks], [hiddenBooks]);
+  // Which books are shown changes on the Manage-address-books screen.
+  const visibility = useVisibility();
 
   // Debounced cross-account Host search. Empty query → clear results + browse
   // the loaded books.
@@ -120,7 +118,7 @@ export default function ContactsScreen({
       const counts = question.ask();
       void (async () => {
         try {
-          const hits = await foundContacts(trimmedQuery, hidden);
+          const hits = await foundContacts(trimmedQuery);
           if (counts()) setFound({ query: trimmedQuery, books: hits, error: null });
         } catch (err) {
           if (!counts()) return;
@@ -131,13 +129,13 @@ export default function ContactsScreen({
       })();
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(handle);
-  }, [announce, hidden, trimmedQuery, refreshNonce, question, t]);
+  }, [announce, visibility, trimmedQuery, refreshNonce, question, t]);
 
   const [browsing] = useState(() => new OpenQuestion());
   const load = useCallback(async () => {
     // A hidden directory may be large, and is nothing to read.
-    if (!hiddenKnown) return;
-    browsing.about(JSON.stringify(hidden));
+    if (visibility === undefined) return;
+    browsing.about(JSON.stringify(visibility.contacts));
     // A read that took longer must not bring back what was hidden since.
     const counts = browsing.ask();
     // Only the first load blanks the list, as in the agenda: a later one — a
@@ -146,7 +144,7 @@ export default function ContactsScreen({
     if (!hasLoadedRef.current) setLoading(true);
     setError(null);
     try {
-      const [shown, all] = await Promise.all([contactBooks(hidden), listContactLists()]);
+      const [shown, all] = await Promise.all([contactBooks(), listContactLists()]);
       if (!counts()) return;
       setBooks(shown);
       setHasSyncable(all.some((book) => book.account_id !== 'local'));
@@ -158,7 +156,7 @@ export default function ContactsScreen({
       announce(t('mobile.error', { message }));
     }
     setLoading(false);
-  }, [announce, browsing, hidden, hiddenKnown, t]);
+  }, [announce, browsing, visibility, t]);
 
   // Reload on mount + whenever the screen regains focus (after the editor). On
   // focus also re-run any active search so an edit made in the editor is

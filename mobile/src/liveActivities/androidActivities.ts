@@ -60,14 +60,13 @@ async function stop(horizonMinutes: number) {
 
 export async function androidRemindersAndActivities(
   horizonMinutes: number,
-  hidden: ReadonlySet<string>,
   channels: { channelFor: (r: UpcomingReminder) => Promise<string>; defaultChannel: string },
 ): Promise<{ items: UpcomingReminder[]; covered: Set<string> }> {
   // Switched off: nothing shows, every reminder is Expo's again.
   if (!(await readLiveActivitiesEnabled())) return stop(horizonMinutes);
   let answer: Awaited<ReturnType<typeof liveActivityPlan>>;
   try {
-    answer = await liveActivityPlan(horizonMinutes, [...hidden]);
+    answer = await liveActivityPlan(horizonMinutes);
   } catch (err) {
     void logLine(
       'warn',

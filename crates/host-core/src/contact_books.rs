@@ -1,6 +1,7 @@
 //! The contacts as a view lists them: under their address books, each book's by name.
 
 use cal_core::message::{key, Message};
+use cal_core::visibility::{SourceKind, Visibility};
 use cal_core::{compare_names, CollationLanguage, Contact};
 use plugin_core::PluginManager;
 use serde::Serialize;
@@ -27,8 +28,8 @@ pub struct ShownBook {
 /// Whose books, and how they are listed.
 pub struct BookView<'a> {
     pub plugins: &'a PluginManager,
-    /// The books this device hides.
-    pub hidden: &'a [String],
+    /// Which books this device shows.
+    pub visibility: &'a Visibility,
     pub language: &'a str,
 }
 
@@ -36,7 +37,9 @@ impl BookView<'_> {
     /// Every book with all its contacts, an empty one too.
     pub async fn all(&self, reads: &ReadHost<'_>) -> cal_core::Result<Vec<ShownBook>> {
         let mut books = Vec::new();
-        for book in self.listed(reads).await? {
+        let mut listed = self.in_order(reads).await?;
+        listed.retain(|row| self.shows(&row.inner.id, row.inner.read_only));
+        for book in listed {
             // One book that cannot be read takes no other with it.
             let contacts = reads.contacts(&book.inner.id).await.unwrap_or_else(|err| {
                 warn!(book = %book.inner.id, ?err, "the contacts of a book are missing");
@@ -53,9 +56,14 @@ impl BookView<'_> {
         reads: &ReadHost<'_>,
         query: &str,
     ) -> cal_core::Result<Vec<ShownBook>> {
-        let listed = self.listed(reads).await?;
+        let mut listed = self.in_order(reads).await?;
         let mut found = reads.search_contacts(query).await?;
-        found.retain(|contact| !self.hidden.contains(&contact.list_id));
+        let is_hidden = |book: &str| {
+            let known = listed.iter().find(|row| row.inner.id == book);
+            !self.shows(book, known.is_some_and(|row| row.inner.read_only))
+        };
+        found.retain(|contact| !is_hidden(&contact.list_id));
+        listed.retain(|row| self.shows(&row.inner.id, row.inner.read_only));
         let mut books = Vec::new();
         for book in listed {
             let (its_own, others) = found
@@ -69,12 +77,15 @@ impl BookView<'_> {
         Ok(books)
     }
 
+    fn shows(&self, book: &str, read_only: bool) -> bool {
+        self.visibility.shows(SourceKind::Contacts, book, read_only)
+    }
+
     /// Those of this device first, then those that can be written to. A directory with
     /// thousands of people comes last: the books somebody keeps would be hard to reach
     /// below it.
-    async fn listed(&self, reads: &ReadHost<'_>) -> cal_core::Result<Vec<ContactListRow>> {
+    async fn in_order(&self, reads: &ReadHost<'_>) -> cal_core::Result<Vec<ContactListRow>> {
         let mut listed = reads.contact_lists(self.plugins, self.language).await?;
-        listed.retain(|book| !self.hidden.contains(&book.inner.id));
         listed.sort_by_key(|book| (book.inner.read_only, book.account_id != LOCAL_ID));
         Ok(listed)
     }

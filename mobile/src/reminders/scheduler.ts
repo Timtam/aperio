@@ -9,7 +9,6 @@ import { logLine } from '../api/logs';
 import { appStartReminders, markAppStartRung, UpcomingReminder } from '../api/reminders';
 import { reminderKeyId, remindersAndActivities, startFromLastPlan } from '../liveActivities';
 import { customSoundPath } from '../api/sounds';
-import { getHiddenCalendars } from '../state/calendarVisibility';
 import { setRemindersRefreshHook, whenPassSettled } from '../state/cacheReloadBus';
 import { settleExternalCaches } from '../state/cacheSettle';
 import { withFollowUp } from '../state/followUpRun';
@@ -194,12 +193,11 @@ async function rescheduleOnce(): Promise<void> {
     if (!permitted && Platform.OS !== 'ios') return;
     await ensureLaunchSettle();
     await ensureAndroidChannel();
-    const hidden = await getHiddenCalendars();
     // The same scan keeps the Live Activities in step and says which
     // reminders they stand for (DESIGN-live-activities.md, one signal): those
     // are not scheduled again here. On Android the ongoing notification IS
     // the reminder, on the reminder's own channel.
-    const { items, covered } = await remindersAndActivities(HORIZON_MINUTES, hidden, {
+    const { items, covered } = await remindersAndActivities(HORIZON_MINUTES, {
       channelFor: async (r) => (await resolveDelivery(r)).channelId,
       defaultChannel: CHANNEL_ID,
     });
@@ -359,7 +357,7 @@ async function fireAppStartRemindersOnce(): Promise<void> {
       permitted: ensurePermission,
       due: async () => {
         await ensureAndroidChannel();
-        return appStartReminders(await getHiddenCalendars());
+        return appStartReminders();
       },
       show: async (r) => {
         const { channelId, sound } = await resolveDelivery(r);

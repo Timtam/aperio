@@ -45,7 +45,7 @@ import { askNative } from '../components/askNative';
 import { useCancelHeader } from '../components/useCancelHeader';
 import { formatLongDate } from '../intl/dateFormat';
 import type { RootStackScreenProps } from '../navigation/types';
-import { useCalendarVisibility } from '../state/calendarVisibility';
+import { useHiddenCalendars } from '../state/visibility';
 import { importTarget } from '../state/fileImportFlow';
 import { onImportedFromEditor } from '../state/importProgress';
 import { readLastUsedCalendar, writeLastUsedCalendar } from '../state/lastUsedCalendar';
@@ -74,7 +74,7 @@ export default function FileImportScreen({
   const { fileName, read, token } = route.params;
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const { hidden } = useCalendarVisibility();
+  const hidden = useHiddenCalendars();
   const { showHiddenCalendarTargets: includeHidden } = useSettings();
 
   const [busy, setBusyState] = useState(false);

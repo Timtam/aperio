@@ -56,6 +56,7 @@ use crate::settings::{
 use crate::sources::{source_tree, AccountSources, SourceRows};
 use crate::task_words::{task_day_words, DatedTask};
 use crate::view_days::{day_offers, other_period, view_days, DatedView, DayOffer, ViewDays};
+use crate::visibility::{ListedSource, SourceKind, Visibility};
 use crate::*;
 
 /// A call that names no rule, or whose arguments the rule cannot read. Always
@@ -221,6 +222,9 @@ rules! {
     /// The accounts with their calendars, task lists and address books, in order.
     #[cfg(feature = "collation")]
     source_tree(rows: SourceRows) -> Vec<AccountSources> = Ok(source_tree(&rows));
+    /// The ids of those that this device shows.
+    shown_ids(visibility: Visibility, kind: SourceKind, listed: Vec<ListedSource>) -> Vec<String> =
+        Ok(visibility.shown(kind, listed));
     /// The task list as it is shown: headers and rows in order.
     #[cfg(feature = "collation")]
     group_tasks(input: GroupingInput) -> Vec<GroupingRow> = Ok(group_tasks(&input));

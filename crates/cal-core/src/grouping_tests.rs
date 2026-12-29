@@ -31,7 +31,7 @@ fn asked(others: Vec<Event>, group: Option<EventGroup>) -> Grouping {
         "2026-06-09T08:00:00Z",
     )];
     events.extend(others);
-    let hidden = ["old".to_owned()];
+    let hidden = BTreeSet::from(["old".to_owned()]);
     let calendars = CalendarNames {
         names: [("work", "Arbeit"), ("home", "Privat"), ("old", "Früher")]
             .map(|(id, name)| (id.to_owned(), words(name).into()))
@@ -158,7 +158,7 @@ fn an_event_is_no_candidate_for_itself_under_its_new_id() {
     ];
     let calendars = CalendarNames {
         names: HashMap::new(),
-        hidden: &[],
+        hidden: &BTreeSet::new(),
     };
     let answer = grouping(&dentist(), "renewed", None, &week(events), &calendars);
     assert_eq!(answer.event_id, "renewed");

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { localDateKey } from '@aperio/shared';
 
 import { listCalendars, type Calendar } from '../api/calendar';
-import { useCalendarVisibility } from '../state/calendarVisibility';
+import { useHiddenCalendars } from '../state/visibility';
 import type { RootStackParamList } from '../navigation/types';
 
 // "New event on this day" — the create flow shared by the CalendarActions
@@ -20,7 +20,7 @@ export function useNewEventOnDay(
   navigation: NativeStackNavigationProp<RootStackParamList>,
   anchorDay: Date,
 ): { addEvent: () => void; enabled: boolean } {
-  const { hidden } = useCalendarVisibility();
+  const hidden = useHiddenCalendars();
   const [calendars, setCalendars] = useState<Calendar[]>([]);
 
   // Refresh the calendar list on focus (calendars can be added/removed on the

@@ -8,7 +8,7 @@ import { applyInvitationReplies, listCalendars } from '../api/calendar';
 import { fileImportFormats, readImportFile } from '../api/fileImport';
 import { logLine } from '../api/logs';
 import type { RootStackScreenProps } from '../navigation/types';
-import { useCalendarVisibility } from './calendarVisibility';
+import { useHiddenCalendars } from './visibility';
 import { importTarget, pathOfPicked, readAndPresent } from './fileImportFlow';
 import { newImportToken } from './importProgress';
 import { formatLongDateTime } from '../intl/dateFormat';
@@ -30,7 +30,7 @@ export function useFileImport(navigation: Navigation): {
   busy: boolean;
 } {
   const { t, i18n } = useTranslation();
-  const { hidden } = useCalendarVisibility();
+  const hidden = useHiddenCalendars();
   const { showHiddenCalendarTargets: includeHidden } = useSettings();
   const [busy, setBusy] = useState(false);
   // A second tap before the render that disables the button opens no second

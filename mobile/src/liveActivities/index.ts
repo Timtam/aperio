@@ -15,10 +15,9 @@ export { endFromLastPlan, startFromLastPlan } from './iosActivities';
 
 export function remindersAndActivities(
   horizonMinutes: number,
-  hidden: ReadonlySet<string>,
   channels: { channelFor: (r: UpcomingReminder) => Promise<string>; defaultChannel: string },
 ): Promise<{ items: UpcomingReminder[]; covered: Set<string> }> {
   return Platform.OS === 'android'
-    ? androidRemindersAndActivities(horizonMinutes, hidden, channels)
-    : iosRemindersAndActivities(horizonMinutes, hidden);
+    ? androidRemindersAndActivities(horizonMinutes, channels)
+    : iosRemindersAndActivities(horizonMinutes);
 }

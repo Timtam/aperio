@@ -19,7 +19,6 @@ fn of(event: &Value) -> Value {
 fn grouping(host: &Opened, event: &Value) -> Value {
     let asked = json!({
         "event": of(event),
-        "hidden_calendars": [],
         "language": "de",
         "device": "Europe/Berlin",
     });

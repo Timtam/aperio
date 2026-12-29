@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -17,7 +17,6 @@ import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { dissolveEventGroup } from '../api/client';
 import type { CalendarEvent } from '../api/types';
-import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
 import { Modal } from './Modal';
 
@@ -54,12 +53,7 @@ export function EventGroupDialog({
 }: EventGroupDialogProps) {
   const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
-  const { calendars, selectedCalendarIds } = useCalendarStore();
   const { openEventDialog, dataVersion } = useDialogState();
-  const hidden = useMemo(
-    () => calendars.map((c) => c.id).filter((id) => !selectedCalendarIds.has(id)),
-    [calendars, selectedCalendarIds],
-  );
 
   /** `null` until the host has answered: the dialog says nothing about the
    *  event before. */
@@ -77,7 +71,7 @@ export function EventGroupDialog({
   const load = useCallback(async () => {
     const turn = ++loadTurn.current;
     try {
-      const read = await readGrouping(event, hidden, i18n.language);
+      const read = await readGrouping(event, i18n.language);
       // A later load answers for the event as it is now.
       if (turn !== loadTurn.current) return;
       setGrouping(read);
@@ -88,7 +82,7 @@ export function EventGroupDialog({
     } catch (err) {
       if (turn === loadTurn.current) setError(readErrorMessage(err, t));
     }
-  }, [event, hidden, i18n.language, t]);
+  }, [event, i18n.language, t]);
 
   // What the user is doing here goes only as the dialog opens: the event may
   // follow a new id while it is open, and a save elsewhere is read again.

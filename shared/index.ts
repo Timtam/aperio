@@ -79,7 +79,7 @@ export * from './reminderKinds';
 export * from './contactChannels';
 export * from './dayMarkers';
 export * from './viewDays';
-export * from './selectionReconcile';
+export * from './visibility';
 export * from './signatures';
 export * from './showCompletedStore';
 export * from './silentTaskBatch';

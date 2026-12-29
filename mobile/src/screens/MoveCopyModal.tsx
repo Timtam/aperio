@@ -52,7 +52,7 @@ import {
   moveOrCopyEvent,
   prepareWrite,
 } from '../state/moveActions';
-import { useCalendarVisibility } from '../state/calendarVisibility';
+import { useHiddenCalendars } from '../state/visibility';
 import { stepWriteWait, waitForRead } from '../state/stepWriteWait';
 import { askNative } from '../components/askNative';
 import { useTaskStore } from '../state/taskStoreContext';
@@ -79,7 +79,7 @@ export default function MoveCopyModal({
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const { taskLists, selectedTaskListIds, invalidateData, loadSections } = useTaskStore();
-  const { hidden: hiddenCalendars } = useCalendarVisibility();
+  const hiddenCalendars = useHiddenCalendars();
   const { showHiddenCalendarTargets, showHiddenTaskListTargets } = useSettings();
 
   const [task, setTask] = useState<Task | null>(null);

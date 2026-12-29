@@ -18,6 +18,7 @@ pub(crate) mod reminders;
 mod settings;
 mod sync;
 mod tasks;
+pub(crate) mod visibility;
 
 pub(crate) const TABLES: &[&[Call]] = &[
     accounts::CALLS,
@@ -35,6 +36,7 @@ pub(crate) const TABLES: &[&[Call]] = &[
     settings::CALLS,
     sync::CALLS,
     tasks::CALLS,
+    visibility::CALLS,
 ];
 
 /// Every call a frontend can make, with what it takes and answers.
@@ -73,4 +75,6 @@ pub struct HostCalls {
     sync: sync::SyncCalls,
     #[ts(flatten)]
     tasks: tasks::TaskCalls,
+    #[ts(flatten)]
+    visibility: visibility::VisibilityCalls,
 }

@@ -21,6 +21,7 @@ import { createTaskList } from '../api/client';
 import { useCacheReload } from '../state/cacheObserver';
 import { useTaskStore } from '../state/taskStoreContext';
 import { refreshBannerKey, useRefreshErrors } from '../state/useRefreshErrors';
+import { useShow } from '../state/visibility';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 
 // Task-list catalog: read the lists, toggle which are shown (the selection Set +
@@ -49,8 +50,8 @@ export default function ListsScreen() {
   // Safe to try: VoiceOver's two-finger scrub already leaves this screen
   // (UIKit answers `accessibilityPerformEscape` on a navigation
   // controller), so there is a way out with or without a button.
-  const { taskLists, selectedTaskListIds, toggleTaskList, refreshTaskLists, colorLabels } =
-    useTaskStore();
+  const { taskLists, selectedTaskListIds, refreshTaskLists, colorLabels } = useTaskStore();
+  const show = useShow();
   const labelsById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
   const styles = useThemedStyles(makeStyles);
   const { colors } = useTheme();
@@ -127,8 +128,8 @@ export default function ListsScreen() {
   // announceForAccessibility that used to sit here and was being dropped (the
   // user heard no feedback). So no manual announce is needed.
   const onToggle = useCallback(
-    (list: TaskList) => toggleTaskList(list.id),
-    [toggleTaskList],
+    ({ id }: TaskList) => show('tasks', [id], !selectedTaskListIds.has(id)),
+    [selectedTaskListIds, show],
   );
 
   return (

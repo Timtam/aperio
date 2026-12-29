@@ -73,6 +73,8 @@ import {
   MINUTES_PER_DAY,
   parseDayKey,
   parseDefaultDate,
+  readHiddenCalendars,
+  sameIds,
   pendingSuffix,
   prioritySuffix,
   recurringSeriesTaskId,
@@ -110,11 +112,7 @@ import { PendingGlyph } from './PendingGlyph';
 import { useCacheReload } from '../state/cacheObserver';
 import { useDayLogSummaries } from '../state/useDayLogSummaries';
 import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
-import {
-  getHiddenCalendars,
-  sameCalendars,
-  useCalendarVisibility,
-} from '../state/calendarVisibility';
+import { useHiddenCalendars } from '../state/visibility';
 import { useCurrentUserByList } from '../state/currentUser';
 import { confirmDeleteTask } from '../state/taskDeleteScope';
 import { usePullRefresh } from '../state/usePullRefresh';
@@ -244,14 +242,14 @@ function lastRead(
   hidden: ReadonlySet<string>,
 ): WindowSnapshot | null {
   const exact = windowSnapshotCache.get(rangeKey(range));
-  if (exact && sameCalendars(exact.hidden, hidden)) return exact;
+  if (exact && sameIds(hidden, exact.hidden) === hidden) return exact;
   const covering = [...windowSnapshotCache.values()]
     .reverse()
     .find(
       (snap) =>
         snap.start <= range.start &&
         snap.end >= range.end &&
-        sameCalendars(snap.hidden, hidden),
+        sameIds(hidden, snap.hidden) === hidden,
     );
   return covering ?? null;
 }
@@ -418,7 +416,7 @@ export function CalendarDayList({
 }: CalendarDayListProps) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const { hidden: hiddenCalendars } = useCalendarVisibility();
+  const hiddenCalendars = useHiddenCalendars();
 
   // Seed the mount from the window's last loaded snapshot (see
   // windowSnapshotCache): a view switch re-mounts this component, and without
@@ -748,7 +746,7 @@ export function CalendarDayList({
         lastKnownColorLabels = labels;
         lastKnownTaskLists = lists;
       }
-      const hidden = await getHiddenCalendars();
+      const hidden = await readHiddenCalendars();
       // Per-list retention: a list whose read FAILS keeps its last successful
       // batch, so one hiccuping backend can't shrink the day. A successful
       // read replaces the list's slice verbatim, so genuine deletions still

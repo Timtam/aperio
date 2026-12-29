@@ -20,7 +20,7 @@ import { CalendarViewSwitcher } from '../components/CalendarViewSwitcher';
 import { CALENDAR_VIEW_ROUTE } from '../components/calendarViews';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useCacheReload } from '../state/cacheObserver';
-import { useCalendarVisibility } from '../state/calendarVisibility';
+import { useHiddenCalendars } from '../state/visibility';
 import { MagicTapView } from '../components/MagicTapView';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { chrome } from '../theme/uiScale';
@@ -37,7 +37,7 @@ import { chrome } from '../theme/uiScale';
 export default function YearScreen({ navigation, route }: RootStackScreenProps<'Year'>) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const { hidden } = useCalendarVisibility();
+  const hidden = useHiddenCalendars();
 
   const [year, setYear] = useState(() => {
     const seed = route.params?.anchor ? new Date(route.params.anchor) : new Date();

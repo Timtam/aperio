@@ -147,6 +147,7 @@ pub mod types;
 #[cfg(all(feature = "collation", feature = "zones"))]
 pub mod upcoming;
 pub mod view_days;
+pub mod visibility;
 pub mod windows_zone;
 // Dates and times on a series' clock (stage 8): reads tzdata, so behind
 // `zones` with cal-zone.

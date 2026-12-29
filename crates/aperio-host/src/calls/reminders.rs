@@ -19,6 +19,7 @@ use host_core::reminders::{
 };
 use serde::Serialize;
 
+use super::visibility::hidden_calendars;
 use crate::call::host_calls;
 use crate::{Host, HostError, HostResult};
 
@@ -29,21 +30,18 @@ const LOOKBACK_HOURS: i64 = 24;
 
 host_calls! { ReminderCalls, host;
     /// The reminders within the next `horizon_minutes`, in the order they ring,
-    /// each once.
+    /// each once. A calendar this device hides does not ring.
     Reminders upcoming_reminders(horizon_minutes: u32) -> Vec<UpcomingReminder> =
         Ok::<_, HostError>(host.upcoming(horizon_minutes).await);
     /// The same list and the plan of the Live Activities, from one look at the
     /// accounts: two could see different states, and a reminder would ring twice
-    /// or not at all. `hidden_calendars` are those hidden on this device.
-    Reminders live_activity_plan(
-        horizon_minutes: u32,
-        hidden_calendars: Vec<String>,
-    ) -> LiveActivityAnswer =
-        Ok::<_, HostError>(host.live_activities(horizon_minutes, hidden_calendars).await);
+    /// or not at all.
+    Reminders live_activity_plan(horizon_minutes: u32) -> LiveActivityAnswer =
+        Ok::<_, HostError>(host.live_activities(horizon_minutes).await);
     /// The reminders "at the next start of the app" that are due now, each once
     /// per device. One of a hidden calendar waits until that is shown again.
-    Read app_start_reminders(hidden_calendars: Vec<String>) -> Vec<UpcomingReminder> =
-        Ok::<_, HostError>(app_start(&host.db.shared(), &hidden_calendars));
+    Read app_start_reminders() -> Vec<UpcomingReminder> =
+        Ok::<_, HostError>(app_start(&host.db.shared()));
     /// What a tap on the notification of a reminder, or its row in the list, opens.
     /// `device` is the zone of this device, for the days of a series.
     Read tap_opens(tap: Tap, device: Option<String>) -> TapOpens =
@@ -220,15 +218,12 @@ impl Host {
         let now = Utc::now();
         let latest = now + Duration::minutes(horizon_minutes.into());
         let shared = self.db.shared();
-        let found = self.scanned(&shared, now, now, latest, None).await;
+        let mut found = self.scanned(&shared, now, now, latest, None).await;
+        without_hidden(&mut found, &hidden_calendars(&shared));
         ringing(found, now).map(UpcomingReminder::from).collect()
     }
 
-    async fn live_activities(
-        &self,
-        horizon_minutes: u32,
-        hidden_calendars: Vec<String>,
-    ) -> LiveActivityAnswer {
+    async fn live_activities(&self, horizon_minutes: u32) -> LiveActivityAnswer {
         let now = Utc::now();
         let latest = now + Duration::minutes(horizon_minutes.into());
         let earliest = now - Duration::hours(LOOKBACK_HOURS);
@@ -236,7 +231,7 @@ impl Host {
         // What follows the last appointment of the horizon may be later that
         // day, so the occurrences reach a day further than the reminders.
         let mut sink = OccurrenceSink::new(earliest, latest + Duration::days(1));
-        let found = self
+        let mut found = self
             .scanned(&shared, earliest, now, latest, Some(&mut sink))
             .await;
         let occurrences = sink.into_occurrences();
@@ -256,6 +251,7 @@ impl Host {
                 Vec::new()
             });
         let of_events = found.iter().filter(|t| t.item_kind == ItemKind::Event);
+        let hidden = hidden_calendars(&shared);
         let plan = live_activity_plan(&LiveActivityInput {
             now,
             horizon_end: latest,
@@ -270,8 +266,9 @@ impl Host {
                 })
                 .collect(),
             groups,
-            hidden_calendars,
+            hidden_calendars: hidden.iter().cloned().collect(),
         });
+        without_hidden(&mut found, &hidden);
         LiveActivityAnswer {
             reminders: planned(found, now, &plan.absorbed()),
             plan,
@@ -315,10 +312,14 @@ pub(crate) fn planned(
         .collect()
 }
 
-fn app_start(shared: &SharedConn, hidden_calendars: &[String]) -> Vec<UpcomingReminder> {
-    enumerate_app_start_triggers(shared)
-        .into_iter()
-        .filter(|t| t.item_kind != ItemKind::Event || !hidden_calendars.contains(&t.container_id))
-        .map(UpcomingReminder::from)
-        .collect()
+/// An appointment of a calendar this device hides does not ring. A task does: hiding its
+/// list tidies the view, and the task is still to be done.
+pub(crate) fn without_hidden(found: &mut Vec<Trigger>, hidden: &BTreeSet<String>) {
+    found.retain(|t| t.item_kind != ItemKind::Event || !hidden.contains(&t.container_id));
+}
+
+fn app_start(shared: &SharedConn) -> Vec<UpcomingReminder> {
+    let mut due = enumerate_app_start_triggers(shared);
+    without_hidden(&mut due, &hidden_calendars(shared));
+    due.into_iter().map(UpcomingReminder::from).collect()
 }

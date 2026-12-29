@@ -603,6 +603,7 @@ async fn a_contact_search_asks_every_account_and_outlives_one_that_fails() {
 #[tokio::test]
 async fn contacts_are_listed_by_book_and_name() {
     use crate::contact_books::BookView;
+    use cal_core::visibility::{SourceKind, Visibility};
 
     let person = |id: &str, name: &str, book: &str| Contact {
         display_name: name.into(),
@@ -630,9 +631,12 @@ async fn contacts_are_listed_by_book_and_name() {
     f.cache.replace_list_contacts(ACC, LIST, &stored).unwrap();
     let home = f.local.create_contact_list("Home", None, None).unwrap();
 
+    let mut visibility = Visibility::default();
+    visibility.set(SourceKind::Contacts, vec!["hidden".into()], false);
+    visibility.set(SourceKind::Contacts, vec!["directory".into()], true);
     let view = BookView {
         plugins: &f.plugins,
-        hidden: &["hidden".into()],
+        visibility: &visibility,
         language: "de",
     };
     let names = |books: &[crate::contact_books::ShownBook]| {

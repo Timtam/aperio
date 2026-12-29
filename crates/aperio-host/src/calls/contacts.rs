@@ -1,6 +1,7 @@
 //! Address books and the people in them.
 
 use cal_core::contact_limits::ContactLoss;
+use cal_core::visibility::Visibility;
 use cal_core::{ColorLabelId, Contact, ContactPhoto, NewContact};
 use host_core::contact_books::{BookView, ShownBook};
 use host_core::contact_save::{self, PhotoChange};
@@ -20,17 +21,12 @@ host_calls! { ContactCalls, host;
         host.reads()
             .contact_lists(&host.plugin_manager, lang.as_deref().unwrap_or(FALLBACK_LANG))
             .await;
-    /// The contacts of this device and of the accounts by address book, without
-    /// the books in `hidden`.
-    Read contact_books(hidden: Vec<String>, language: String) -> Vec<ShownBook> =
-        host.book_view(&hidden, &language).all(&host.reads()).await;
+    /// The contacts of this device and of the accounts by address book, of the
+    /// books this device shows.
+    Read contact_books(language: String) -> Vec<ShownBook> = host.contact_books(&language).await;
     /// Those of them that match, asked of every account that has some.
-    Lookup found_contacts(
-        query: String,
-        hidden: Vec<String>,
-        language: String,
-    ) -> Vec<ShownBook> =
-        host.book_view(&hidden, &language).found(&host.reads(), &query).await;
+    Lookup found_contacts(query: String, language: String) -> Vec<ShownBook> =
+        host.found_contacts(&query, &language).await;
     /// The contacts of one address book.
     Read get_contacts(list_id: String) -> Vec<Contact> = host.reads().contacts(&list_id).await;
     /// The contacts that match, asked of every account that has some.
@@ -88,10 +84,22 @@ host_calls! { ContactCalls, host;
 }
 
 impl Host {
-    fn book_view<'a>(&'a self, hidden: &'a [String], language: &'a str) -> BookView<'a> {
+    async fn contact_books(&self, language: &str) -> HostResult<Vec<ShownBook>> {
+        let visibility = self.visibility()?;
+        let view = self.book_view(&visibility, language);
+        Ok(view.all(&self.reads()).await?)
+    }
+
+    async fn found_contacts(&self, query: &str, language: &str) -> HostResult<Vec<ShownBook>> {
+        let visibility = self.visibility()?;
+        let view = self.book_view(&visibility, language);
+        Ok(view.found(&self.reads(), query).await?)
+    }
+
+    fn book_view<'a>(&'a self, visibility: &'a Visibility, language: &'a str) -> BookView<'a> {
         BookView {
             plugins: &self.plugin_manager,
-            hidden,
+            visibility,
             language,
         }
     }

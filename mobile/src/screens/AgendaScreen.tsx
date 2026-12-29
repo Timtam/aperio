@@ -52,7 +52,7 @@ import { joinAction, openConference } from '../intl/conferencing';
 import { formatFullDay } from '../intl/dateFormat';
 import { useCacheReload } from '../state/cacheObserver';
 import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
-import { useCalendarVisibility } from '../state/calendarVisibility';
+import { useHiddenCalendars } from '../state/visibility';
 import { editEventWithScope } from '../state/eventEditScope';
 import { useAfterWrite } from '../state/afterWrite';
 import { askAndDeleteEvent } from '../state/eventRemoval';
@@ -81,7 +81,7 @@ export default function AgendaScreen({
 }: RootStackScreenProps<'Agenda'>) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const { hidden } = useCalendarVisibility();
+  const hidden = useHiddenCalendars();
 
   // Window anchor (local midnight); seeded from the switcher's `anchor` param so
   // switching Day⇄Agenda keeps the selected date, else today.

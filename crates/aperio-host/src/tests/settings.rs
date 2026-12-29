@@ -26,7 +26,7 @@ fn a_setting_is_read_back_and_what_moved_with_it_is_said() {
 }
 
 /// How often the host noted `key` for the other devices.
-fn gone_out(dir: &tempfile::TempDir, host: &Opened, key: &str) -> usize {
+pub(super) fn gone_out(dir: &tempfile::TempDir, host: &Opened, key: &str) -> usize {
     host.runtime.block_on(host.writer.flush());
     let noted = std::fs::read_dir(dir.path().join("sync/log/pending"));
     let files = noted.into_iter().flatten().flatten();

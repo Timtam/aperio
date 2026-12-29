@@ -50,6 +50,7 @@ import {
   type TaskToCreate,
   type TaskToDelete,
   type UpcomingReminder,
+  visibilityStored,
 } from '@aperio/shared';
 import i18n from '../i18n';
 import './host';
@@ -988,16 +989,6 @@ export const previewSound = (config: SoundConfig) =>
 export const deleteCustomSound = (sha256: string) =>
   hostCall('delete_custom_sound', { sha256 });
 
-/**
- * Push the set of HIDDEN (sidebar-unchecked) calendar ids to the reminder
- * scheduler so event reminders on those calendars are suppressed — hiding a
- * calendar silences its reminders too. The visibility lives in localStorage
- * (frontend-only), so the Rust scheduler can't read it; this bridges it. Called
- * on startup + whenever the sidebar selection changes.
- */
-export const setReminderHiddenCalendars = (hiddenCalendarIds: string[]) =>
-  invoke<void>('set_reminder_hidden_calendars', { hiddenCalendarIds });
-
 // ── Native context menu ──────────────────────────────────────────────────
 
 /** One entry in the native context menu. The shape supports four
@@ -1055,13 +1046,17 @@ export const renameContactList = (id: string, newName: string) =>
     name: newName,
   });
 
-/** The contacts by address book, without the books in `hidden`. */
-export const contactBooks = (hidden: string[]) =>
-  hostCall('contact_books', { hidden, language: i18n.language });
+/** The contacts by address book, of the books this device shows. */
+export const contactBooks = async () => {
+  await visibilityStored();
+  return hostCall('contact_books', { language: i18n.language });
+};
 
 /** Those of them that match, asked of every account that has some. */
-export const foundContacts = (query: string, hidden: string[]) =>
-  hostCall('found_contacts', { query, hidden, language: i18n.language });
+export const foundContacts = async (query: string) => {
+  await visibilityStored();
+  return hostCall('found_contacts', { query, language: i18n.language });
+};
 
 export const getContacts = (listId: string) =>
   hostCall('get_contacts', { list_id: listId });

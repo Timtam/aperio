@@ -30,7 +30,6 @@ import { useHostLanguage } from './intl/useHostLanguage';
 import { useChosenLanguage } from './intl/useChosenLanguage';
 import { CacheSyncListener } from './state/CacheSyncListener';
 import { CalendarStoreProvider } from './state/CalendarStore';
-import { ReminderVisibilitySync } from './state/ReminderVisibilitySync';
 import { DialogStateProvider } from './state/DialogState';
 import { useDialogState } from './state/dialogStateContext';
 import { ToastProvider } from './state/ToastProvider';
@@ -97,9 +96,6 @@ export function App() {
                     invalidation so external views refresh when a
                     background snapshot refresh lands. Renders nothing. */}
                 <CacheSyncListener />
-                {/* Mirrors the sidebar's calendar visibility to the reminder
-                    scheduler so a hidden calendar fires no reminders. */}
-                <ReminderVisibilitySync />
                 {/* Says once what became of the changes that waited for their
                     provider. */}
                 <PendingNewsListener />
