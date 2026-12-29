@@ -2,7 +2,10 @@
 
 use std::path::PathBuf;
 
-use cal_core::message::Message;
+use cal_core::container::ask_signature_deletion;
+use cal_core::message::{key, Message};
+use cal_core::outcome::Outcome;
+use cal_core::question::{Said, Step};
 use cal_core::settings::{writes, SettingChange, Settings, Stored};
 use cal_core::{CalendarFeature, SoundConfig};
 use host_core::accounts::AccountsRepo;
@@ -58,7 +61,8 @@ host_calls! { SettingCalls, host;
     Short change_signature(signature: Signature) -> Vec<Signature> =
         host.keep_signature(signature);
     /// Delete one. A calendar that had it starts with none.
-    Short remove_signature(id: String) -> Vec<Signature> = host.remove_signature(&id);
+    Short remove_signature(signature: Signature, said: Said) -> Step<Outcome> =
+        host.remove_signature(&signature, &said);
 
     /// What a frontend keeps under a key of its own, as it was stored, or `null`.
     Short get_user_pref(key: String) -> Option<String> =
@@ -166,11 +170,16 @@ impl Host {
         self.set_signatures(|listed| with_signature(listed, signature))
     }
 
-    fn remove_signature(&self, id: &str) -> HostResult<Vec<Signature>> {
+    fn remove_signature(&self, gone: &Signature, said: &Said) -> HostResult<Step<Outcome>> {
+        if let Some(step) = said.before_deletion(|| ask_signature_deletion(&gone.name)) {
+            return Ok(step);
+        }
         self.set_signatures(|mut listed| {
-            listed.retain(|one| one.id != id);
+            listed.retain(|one| one.id != gone.id);
             listed
-        })
+        })?;
+        let said = key("dialogs.settings.signatures.deleted").with("name", &*gone.name);
+        Ok(Step::Done(Outcome::whole(said)))
     }
 
     /// They are one stored text, so all of them are written: from what is stored now.

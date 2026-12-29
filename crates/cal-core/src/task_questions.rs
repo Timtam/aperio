@@ -2,7 +2,7 @@
 //! before it comes into a list that keeps whole days only, where its times would be lost.
 
 use crate::message::{key, Message, Sentence};
-use crate::question::{Choices, Question};
+use crate::question::{Choices, Question, Sure};
 use crate::{NewTask, Task};
 
 /// How much of a reminder the device itself repeats is deleted.
@@ -26,24 +26,10 @@ impl Choices for TurnsGo {
     }
 }
 
-/// Whether a task is to be deleted at all.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Sure;
-
-impl Choices for Sure {
-    const QUESTION: &'static str = "sure";
-    const ALL: &'static [Self] = &[Self];
-
-    fn id(self) -> &'static str {
-        "yes"
-    }
-}
-
 /// Before `title` is deleted.
 pub fn ask_deletion(title: &str) -> Question {
     let text = key("dialogs.confirm.deleteTaskMessage").with("title", title);
-    Sure::ask(key("dialogs.confirm.deleteTaskTitle"), text)
-        .or(Sure.taking(key("dialogs.confirm.confirm")))
+    Sure::to_delete(key("dialogs.confirm.deleteTaskTitle"), text)
 }
 
 /// Before a reminder called `title` is deleted that the device repeats.

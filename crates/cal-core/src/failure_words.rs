@@ -253,8 +253,8 @@ const fn leftover_word(leftover: WriteLeftover) -> &'static str {
 }
 
 /// Where a save made in part stopped, where the step writes something the reader
-/// knows: [`crate::PARTLY_SAVED_PARTS`], and the two steps a frontend sends
-/// itself, the subtasks after a parent and the colour after a section. Any other
+/// knows: [`crate::PARTLY_SAVED_PARTS`], and the two steps of the host itself, the
+/// subtasks after a parent and the colour after a section. Any other
 /// is said without its place: a provider's own steps have no word a reader
 /// knows, and a task's status stands for more than the status.
 fn part_word(step: &str) -> Option<&'static str> {
@@ -265,7 +265,7 @@ fn part_word(step: &str) -> Option<&'static str> {
         crate::MEMBERS_STEP => "members",
         crate::PHOTO_STEP => "photo",
         "subtasks" => "subtasks",
-        "section-color" => "sectionColor",
+        crate::SECTION_COLOUR_STEP => "sectionColor",
         _ => return None,
     })
 }
@@ -887,7 +887,10 @@ mod tests {
         }
         let steps = crate::PARTLY_SAVED_PARTS;
         for leftover in WriteLeftover::ALL {
-            for step in steps.into_iter().chain(["subtasks", "section-color", "?"]) {
+            for step in steps
+                .into_iter()
+                .chain(["subtasks", crate::SECTION_COLOUR_STEP, "?"])
+            {
                 for cause in [None, Some(ErrorClass::Auth)] {
                     said.push(WriteError {
                         leftover: Some(leftover),

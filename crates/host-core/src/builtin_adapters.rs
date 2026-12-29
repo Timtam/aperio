@@ -441,6 +441,16 @@ pub fn holds_data(manager: &plugin_core::PluginManager, adapter_kind: &str) -> b
     answer.unwrap_or(false)
 }
 
+/// Whether a task list can be created at an account of `adapter_kind`, while its adapter is
+/// there.
+pub fn takes_new_task_lists(manager: &plugin_core::PluginManager, adapter_kind: &str) -> bool {
+    let fallback = plugin_core::FALLBACK_LANG;
+    let answer = of_manifest(manager, adapter_kind, fallback, |manifest, _| {
+        manifest.has_capability(&plugin_core::Capability::Tasks) && manifest.tasks.create_lists
+    });
+    answer.unwrap_or(false)
+}
+
 /// What the manifest of the adapter behind `adapter_kind` says for `key` in `lang`, where it
 /// says something.
 pub fn adapter_text(

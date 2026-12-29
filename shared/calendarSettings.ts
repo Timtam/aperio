@@ -66,12 +66,3 @@ export const changeSignature = (signature: Signature): Promise<Signature[]> =>
     (now) => now.map((one) => (one.id === signature.id ? signature : one)),
     () => hostCall('change_signature', { signature }),
   );
-
-/** Delete one, which shows until it is gone: focus is on it. The calendars that had it
- *  start with none. */
-export const removeSignature = (id: string): Promise<Signature[]> =>
-  signatures.change(
-    ALL_SIGNATURES,
-    (now) => now,
-    () => hostCall('remove_signature', { id }),
-  );

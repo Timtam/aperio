@@ -136,8 +136,9 @@ fn signatures_are_made_changed_and_deleted_one_by_one() {
     first["name"] = json!("Labor");
     let changed = host.ask("change_signature", json!({ "signature": first }));
     assert_eq!(names(&changed.unwrap()), ["Labor", "Zuhause"]);
-    let left = host.ask("remove_signature", json!({ "id": both[1]["id"] }));
-    assert_eq!(names(&left.unwrap()), ["Labor"]);
+    delete(&host, "remove_signature", "signature", &both[1]);
+    let left = host.ask("list_signatures", json!({})).unwrap();
+    assert_eq!(names(&left), ["Labor"]);
     // Changed here while another device deleted it: what was typed stays.
     let second = json!({ "signature": both[1] });
     host.ask("change_signature", second).unwrap();

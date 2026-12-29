@@ -653,6 +653,9 @@ pub const ASSIGNEES_STEP: &str = "assignees";
 /// The step that files a task under its section after its fields, or takes
 /// it out of one.
 pub const SECTION_STEP: &str = "section";
+/// The step that gives a section its colour once it stands. A provider's is coloured on this
+/// device alone.
+pub const SECTION_COLOUR_STEP: &str = "section-color";
 /// The step that hangs a task under its parent after its fields, or takes it
 /// from one.
 pub const PARENT_STEP: &str = "parent";

@@ -131,21 +131,19 @@ fn in_june(host: &Opened, calendar: &str) -> Value {
 #[test]
 fn a_calendar_is_made_listed_and_deleted() {
     let (_dir, host) = open_host();
-    let made = host
-        .ask("create_calendar", json!({ "name": "Trips" }))
-        .unwrap();
-    let id = id_of(&made);
+    let id = make(&host, "calendars", "Trips");
+    let route = || host.registry.account_for_calendar(&id);
+    assert_eq!(route().as_deref(), Some("local"));
+
+    let listed = || host.ask("list_calendars", json!({})).unwrap();
+    let made = row(&listed(), &id).clone();
     assert_eq!(
         (&made["name"], &made["account_id"]),
         (&json!("Trips"), &json!("local"))
     );
     assert_eq!(made.get("color_label"), Some(&Value::Null));
-    let route = || host.registry.account_for_calendar(&id);
-    assert_eq!(route().as_deref(), Some("local"));
-
-    let listed = || host.ask("list_calendars", json!({})).unwrap();
-    assert_eq!(row(&listed(), &id)["account_id"], "local");
-    host.ask("delete_calendar", json!({ "id": id })).unwrap();
+    let trips = json!({ "kind": "calendars", "id": id, "name": "Trips" });
+    delete(&host, "delete_container", "container", &trips);
     assert!(row(&listed(), &id).is_null());
 }
 
@@ -455,7 +453,7 @@ fn a_colour_reaches_a_calendar_that_stores_it() {
 /// A label called `name`, and the colour `hex` for an event as its row gives it.
 fn label(host: &Opened, name: &str, hex: &str) -> String {
     let label = json!({ "name": name, "hex": hex });
-    id_of(&host.ask("create_color_label", label).unwrap())
+    id_of(&host.ask("create_color_label", label).unwrap()["label"])
 }
 
 fn colour(host: &Opened, event: &Value, label: Option<&str>) -> Value {

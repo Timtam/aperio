@@ -20,6 +20,7 @@ use crate::{Host, HostEvent, HostObserver, LogSink, Setup};
 
 mod accounts;
 mod contacts;
+mod containers;
 mod device;
 mod error;
 mod event_groups;
@@ -313,12 +314,32 @@ fn partly_saved(step: &str) -> cal_core::Error {
     busy().after_landed(step)
 }
 
+/// What a calendar, a list or an address book of this device is created with.
+fn a_new(kind: &str, name: &str) -> Value {
+    let mut new = json!({ "kind": kind, "name": name });
+    if kind == "tasks" {
+        new["account_id"] = json!("local");
+    }
+    json!({ "new": new })
+}
+
+/// Create one; its id.
+fn make(host: &Opened, kind: &str, name: &str) -> String {
+    id_of(&host.ask("create_container", a_new(kind, name)).unwrap())
+}
+
 fn make_calendar(host: &Opened) -> String {
-    id_of(
-        &host
-            .ask("create_calendar", json!({ "name": "Cal" }))
-            .unwrap(),
-    )
+    make(host, "calendars", "Cal")
+}
+
+/// Delete `what` by `call`, once that you are sure is said; what became of it.
+fn delete(host: &Opened, call: &str, what: &str, thing: &Value) -> Value {
+    let said = json!({ "answers": { "sure": "yes" }, "go": true });
+    let done = host
+        .ask(call, json!({ what: thing, "said": said }))
+        .unwrap();
+    assert_eq!(done["step"], "done", "{call}: {done}");
+    done
 }
 
 /// The least an event is made of.

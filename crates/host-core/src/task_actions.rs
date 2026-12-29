@@ -17,11 +17,11 @@ use cal_core::moved_words::{
 };
 use cal_core::operation::SavedBy;
 use cal_core::outcome::{Outcome, Stands};
-use cal_core::question::{Answers, Choices, Question, Step};
+use cal_core::question::{Answers, Choices, Question, Said, Step, Sure};
 use cal_core::task_change::{ChangedIn, TaskChange};
 use cal_core::task_occurrences::next_task_occurrence;
 use cal_core::task_questions::{
-    ask_deletion, ask_times, ask_turns, Comes, Sure, Times, TurnsGo, WithoutTimes,
+    ask_deletion, ask_times, ask_turns, Comes, Times, TurnsGo, WithoutTimes,
 };
 use cal_core::{Error, Landed, Task, TaskStatus, WriteError};
 use chrono::NaiveDate;
@@ -53,15 +53,6 @@ pub struct TaskToChange {
     pub change: TaskChange,
     /// The day it is where it was changed.
     pub today: NaiveDate,
-}
-
-/// What you said so far of something the core asks about.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct Said {
-    pub answers: Answers,
-    /// Nothing was left to ask ([`Step::Ready`]): do it.
-    pub go: bool,
 }
 
 /// What became of what you did with a task.
@@ -118,13 +109,11 @@ impl From<Halt> for Step<TaskDone> {
     }
 }
 
-impl Said {
-    /// Go ahead, where nothing is left to ask. A last question is put away first.
-    fn goes(&self) -> Result<(), Halt> {
-        match self.go || self.answers.is_empty() {
-            true => Ok(()),
-            false => Err(Halt::Ready),
-        }
+/// Go ahead, where nothing is left to ask.
+fn goes(said: &Said) -> Result<(), Halt> {
+    match said.goes() {
+        true => Ok(()),
+        false => Err(Halt::Ready),
     }
 }
 
@@ -226,7 +215,7 @@ impl TaskActions<'_> {
                 None
             }
         };
-        said.goes()?;
+        goes(said)?;
         let next = turn.and_then(|day| next_task_occurrence(day, task.recurrence.as_ref()));
         if let (Some(TurnsGo::This), Some(next)) = (goes, next) {
             let save = TaskSave {

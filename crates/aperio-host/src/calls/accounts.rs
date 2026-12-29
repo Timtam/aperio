@@ -5,11 +5,14 @@
 
 use std::collections::BTreeSet;
 
+use cal_core::message::key;
+use cal_core::outcome::Outcome;
 use host_core::account_form::{account_form_spec, AccountFormSpec};
 use host_core::account_host::{chosen_client, AccountError, AccountRow, SignedIn};
 use host_core::account_setup::{OauthClient, OauthClientChoice};
 use host_core::accounts::{Account, AccountsRepo, AdapterKind};
 use host_core::builtin_adapters::{all_adapter_kinds, device_adapter_kind_info};
+use host_core::container_actions::named;
 use plugin_core::account_schema::AccountOauth;
 use plugin_core::{AdapterKindInfo, FALLBACK_LANG};
 use serde::{Deserialize, Serialize};
@@ -57,8 +60,8 @@ host_calls! { AccountCalls, host;
     /// Save an account's form. A password field left empty keeps the one there is.
     Slow update_account(account_id: String, display_name: String, values: FormValues) -> Account =
         host.update_account(&account_id, &display_name, &values);
-    Short rename_account(id: String, new_name: String) -> Account =
-        host.accounts(&host.db.shared()).rename(&id, &new_name);
+    Short rename_account(id: String, new_name: String) -> Outcome =
+        host.rename_account(&id, &new_name);
     /// Close an account and forget its password. The local one cannot go, nor
     /// the one this device syncs through.
     Short delete_account(id: String) -> () =
@@ -156,6 +159,16 @@ impl Host {
             kinds.sort_by(|a, b| a.kind.cmp(&b.kind));
         }
         kinds
+    }
+
+    fn rename_account(&self, id: &str, name: &str) -> HostResult<Outcome> {
+        let name = match named(name) {
+            Ok(name) => name,
+            Err(missing) => return Ok(missing),
+        };
+        self.accounts(&self.db.shared()).rename(id, name)?;
+        let said = key("dialogs.accounts.renamed").with("name", name);
+        Ok(Outcome::whole(said))
     }
 
     fn update_account(&self, id: &str, name: &str, values: &FormValues) -> HostResult<Account> {

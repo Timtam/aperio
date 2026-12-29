@@ -80,7 +80,6 @@
     "manageContactLists": "Address books",
     "sectionsHeading": "Sections",
     "edit": "Edit",
-    "colorHexInvalid": "Enter a colour as #RRGGBB.",
     "colorLabelSuffix": ", colour {{name}}",
     "visibilityRowHint": "Double-tap to show or hide. Swipe up or down for more actions.",
     "accountSuffix": ", account {{name}}",
@@ -170,7 +169,8 @@
     "providerBusy": "The provider is busy right now. Try again later.",
     "tryAgainLater": "Try again later.",
     "changedOnServer": "This was changed on the server in the meantime. Aperio changed nothing. Look at the current version, then try again.",
-    "accessNotGranted": "Aperio has no access to this device's calendars and reminders. Allow it for Aperio in the Settings app."
+    "accessNotGranted": "Aperio has no access to this device's calendars and reminders. Allow it for Aperio in the Settings app.",
+    "nameRequired": "Please enter a name."
   },
   "dates": {
     "dayMonth": "{{month}} {{day}}",
@@ -1851,7 +1851,9 @@
         "added": "Check-in item {{name}} added.",
         "saved": "Check-in item {{name}} saved.",
         "deleted": "Check-in item {{name}} deleted. Your past check-ins are untouched.",
-        "moved": "{{name}} is now {{position}} of {{count}}."
+        "moved": "{{name}} is now {{position}} of {{count}}.",
+        "deleteTitle": "Delete check-in item",
+        "deleteMessage": "Delete the check-in item “{{name}}”? Your past check-ins stay as they are, it just no longer appears there."
       },
       "signatures": {
         "heading": "Signatures",
@@ -1875,7 +1877,9 @@
         "editGone": "This signature was deleted on another device.",
         "editHeading": "Edit signature {{name}}",
         "updated": "Signature {{name}} saved.",
-        "bindingNone": "None"
+        "bindingNone": "None",
+        "deleteTitle": "Delete signature",
+        "deleteMessage": "Delete the signature “{{name}}” with its text? This cannot be undone."
       },
       "openGeneral": "Open General settings"
     },
@@ -2047,7 +2051,8 @@
       "deleteContactListTitle": "Delete address book",
       "deleteContactListMessage": "Delete \"{{name}}\" and all of its contacts? This cannot be undone.",
       "deleteCalendarTitle": "Delete calendar",
-      "deleteCalendarMessage": "Really delete “{{name}}” and all its appointments? This cannot be undone."
+      "deleteCalendarMessage": "Really delete “{{name}}” and all its appointments? This cannot be undone.",
+      "deleteTaskListMessageWithEvents": "“{{name}}” is a calendar in {{account}} as well. Delete the list with all its tasks and the calendar with all its events? Both are removed at the source for all devices and cannot be restored."
     },
     "plan": {
       "title": "Schedule \"{{title}}\"",
@@ -2364,7 +2369,10 @@
       "fields": {
         "name": "Name",
         "color": "Color"
-      }
+      },
+      "hexInvalid": "Enter a colour as #RRGGBB.",
+      "deleteTitle": "Delete color label",
+      "deleteMessage": "Delete the color label “{{name}}”? Everything that has this color has none afterwards."
     },
     "event": {
       "newTitle": "New event",
@@ -2880,7 +2888,11 @@
         "renamed": "Section renamed to \"{{name}}\".",
         "deleted": "Section \"{{name}}\" deleted; its tasks are now ungrouped.",
         "unread": "The sections of this list could not be loaded: {{reason}}",
-        "unreadCurrent": "Current section (not loaded)"
+        "unreadCurrent": "Current section (not loaded)",
+        "deleteTitle": "Delete section",
+        "deleteAlone": "Delete the section “{{name}}”? Its tasks stay and are then in no section.",
+        "deleteWithTasks": "Delete “{{name}}” and all the tasks in it? The provider of this list deletes them together with the section, and they cannot be restored.",
+        "deletedWithTasks": "Section “{{name}}” and its tasks were deleted."
       },
       "assignees": {
         "nobody": "Nobody",
@@ -3500,7 +3512,8 @@
       "exitHint": "Press Escape to exit",
       "enteredAnnouncement": "Focused on \"{{name}}\". Other calendars are hidden until you exit.",
       "exitedAnnouncement": "Focus mode exited."
-    }
+    },
+    "renamed": "Renamed to “{{name}}”."
   },
   "views": {
     "loading": "Loading …",

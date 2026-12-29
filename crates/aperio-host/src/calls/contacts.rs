@@ -2,11 +2,10 @@
 
 use cal_core::contact_limits::ContactLoss;
 use cal_core::visibility::Visibility;
-use cal_core::{ColorLabelId, Contact, ContactPhoto, NewContact};
+use cal_core::{Contact, ContactPhoto, NewContact};
 use host_core::contact_books::{BookView, ShownBook};
 use host_core::contact_save::{self, PhotoChange};
 use host_core::contact_sync::{ContactsSyncStatus, PREF_INCLUDE_READ_ONLY_ON_SYNC};
-use host_core::registry::LOCAL_ID;
 use host_core::user_prefs::UserPrefsRepo;
 use host_core::wire::ContactListRow;
 use plugin_core::FALLBACK_LANG;
@@ -59,10 +58,6 @@ host_calls! { ContactCalls, host;
             .await;
     Send delete_contact_photo(id: String, list_id: Option<String>) -> () =
         contact_save::delete_contact_photo(&host.contact_writes(), &id, list_id.as_deref()).await;
-    /// Create an address book on this device.
-    Send create_contact_list(name: String, color_label: Option<String>) -> ContactListRow =
-        host.create_contact_list(&name, color_label);
-    Send delete_contact_list(id: String) -> () = host.containers().delete_contact_list(&id);
 
     /// Read the contacts of every account again, those that cannot be changed
     /// too where that is set or asked for here. `false` where a pass was under
@@ -103,18 +98,6 @@ impl Host {
             visibility,
             language,
         }
-    }
-
-    fn create_contact_list(
-        &self,
-        name: &str,
-        color_label: Option<String>,
-    ) -> HostResult<ContactListRow> {
-        let colour = color_label.map(ColorLabelId);
-        Ok(ContactListRow {
-            inner: self.containers().create_contact_list(name, colour)?,
-            account_id: LOCAL_ID.to_string(),
-        })
     }
 
     async fn sync_contacts(&self, include_read_only: Option<bool>) -> bool {

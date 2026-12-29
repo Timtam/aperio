@@ -13,7 +13,7 @@ use crate::attendee_notice::{
     NoticeEvent,
 };
 use crate::message::{key, Message, Sentence};
-use crate::question::{Answers, Choices, Question};
+use crate::question::{Answers, Choices, Question, Sure};
 use crate::Event;
 
 /// How much of a series goes.
@@ -71,18 +71,6 @@ impl Choices for Guests {
             Self::Leave => "leave",
             Self::Tell => "tell",
         }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq)]
-struct Sure;
-
-impl Choices for Sure {
-    const QUESTION: &'static str = "sure";
-    const ALL: &'static [Self] = &[Self];
-
-    fn id(self) -> &'static str {
-        "yes"
     }
 }
 

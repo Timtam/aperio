@@ -4297,7 +4297,7 @@ fn a_section_write_marks_the_list_stale_before_it_waits_for_the_writer() {
             let store = Arc::clone(&store);
             std::thread::spawn(move || {
                 if removal {
-                    store.write_through_section_removal(ACC, LIST, "s1")
+                    store.write_through_section_removal(ACC, LIST, "s1", false)
                 } else {
                     let mut renamed = section("s1", 0);
                     renamed.name = "Renamed".into();
@@ -4357,7 +4357,7 @@ fn a_section_write_is_kept_through() {
     );
     let generation = store.refresh_generation(ACC, SyncScope::Sections, LIST);
     store
-        .write_through_section_removal(ACC, LIST, "s2")
+        .write_through_section_removal(ACC, LIST, "s2", false)
         .unwrap();
     assert_eq!(
         ids(&store, LIST),

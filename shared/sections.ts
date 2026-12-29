@@ -2,12 +2,11 @@
 //
 // The host answers them by name from what it keeps, and asks a provider only for a list
 // that was never read. Whoever shows some hears when they are others: the host read them
-// anew, another device changed them, or they were written here, which goes through the
-// functions below.
+// anew, another device changed them, or they were written here, which
+// `sectionsWritten` tells.
 
 import { coreDoor } from './core';
 import { readFailureSentence } from './errors';
-import type { HostCalls } from './generated/HostCalls';
 import type { ListedSections } from './generated/ListedSections';
 import type { Section } from './generated/Section';
 import type { Task } from './generated/Task';
@@ -79,43 +78,12 @@ export const sectionsUnread = (
     ? readFailureSentence('dialogs.task.section.unread', listed.unread, t)
     : null;
 
-/** Write a section of the list: once that is done, what is shown is what stands then. */
-async function written<T>(list_id: string, write: () => Promise<T>): Promise<T> {
-  let answer!: T;
-  await listedSections.change(
+/** Read the sections of the list again: some were written here (`containerActions`). */
+export const sectionsWritten = (list_id: string): Promise<ListedSections> =>
+  listedSections.change(
     list_id,
     (now) => now,
-    async () => {
-      answer = await write();
-      return read(list_id);
-    },
-  );
-  return answer;
-}
-
-/** Create a section, on this device or at the provider of its list. Its colour is
- *  set apart ([`setSectionColor`]). */
-export const createSection = (
-  request: HostCalls['create_section']['arguments'],
-): Promise<Section> =>
-  written(request.list_id, () => hostCall('create_section', request));
-
-/** Rename it. */
-export const updateSection = (section: Section): Promise<Section> =>
-  written(section.list_id, () => hostCall('update_section', { section }));
-
-/** Delete it; its tasks stay, in no section. */
-export const deleteSection = (id: string, list_id: string): Promise<void> =>
-  written(list_id, () => hostCall('delete_section', { id, list_id }));
-
-/** Give it a colour label, or none. One of a provider is coloured on this device alone. */
-export const setSectionColor = (
-  section_id: string,
-  list_id: string,
-  color_label_id: string | null,
-): Promise<void> =>
-  written(list_id, () =>
-    hostCall('set_section_color', { section_id, list_id, color_label_id }),
+    () => read(list_id),
   );
 
 /** The section the picker of "Move or copy" starts at for the list `listId`, `''` for

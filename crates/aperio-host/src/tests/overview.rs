@@ -9,22 +9,14 @@ use super::*;
 fn a_day(host: &Opened) -> [String; 2] {
     let now = Utc::now();
     let calendars = ["Shown", "Hidden"].map(|name| {
-        let calendar = id_of(
-            &host
-                .ask("create_calendar", json!({ "name": name }))
-                .unwrap(),
-        );
+        let calendar = make(host, "calendars", name);
         let mut event = new_event(&calendar, name);
         event["start"] = json!(now - Duration::minutes(30));
         event["end"] = json!(now + Duration::minutes(30));
         events::create(host, event);
         calendar
     });
-    let list = id_of(
-        &host
-            .ask("create_task_list", json!({ "name": "List" }))
-            .unwrap(),
-    );
+    let list = make(host, "tasks", "List");
     let mut task = tasks::new_task("Task");
     task["scheduled_date"] = json!(now.date_naive());
     let task = json!({ "list_id": list, "task": task, "asked": { "by": "you" } });
@@ -86,22 +78,18 @@ fn titles_of(host: &Opened, lists: &[&str]) -> Vec<String> {
 #[test]
 fn the_days_hold_the_tasks_of_the_lists_asked_for() {
     let (_dir, host) = open_host();
-    let list = |name: &str| {
-        let list = host.ask("create_task_list", json!({ "name": name }));
-        id_of(&list.unwrap())
-    };
-    let [home, work] = ["Home", "Work"].map(list);
-    let make = |list: &str, title: &str, priority: &str| {
+    let [home, work] = ["Home", "Work"].map(|name| make(&host, "tasks", name));
+    let create = |list: &str, title: &str, priority: &str| {
         let mut task = tasks::new_task(title);
         task["scheduled_date"] = json!("2026-06-15");
         task["priority"] = json!(priority);
         let task = json!({ "list_id": list, "task": task, "asked": { "by": "you" } });
         host.ask("create_task", task).unwrap()
     };
-    make(&work, "Bericht", "medium");
-    make(&home, "Post", "medium");
-    make(&home, "Wäsche", "high");
-    let before = make(&home, "Müll", "medium");
+    create(&work, "Bericht", "medium");
+    create(&home, "Post", "medium");
+    create(&home, "Wäsche", "high");
+    let before = create(&home, "Müll", "medium");
     let mut done = before.clone();
     done["status"] = json!("completed");
     let done = json!({ "task": done, "before": before, "by": "you" });

@@ -30,6 +30,7 @@ pub mod contact_books;
 pub mod contact_save;
 pub mod contact_sync;
 mod contact_versions;
+pub mod container_actions;
 pub mod containers;
 pub mod credential_sync;
 pub mod db;

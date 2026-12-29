@@ -43,6 +43,14 @@ impl ContainerColor {
     }
 }
 
+/// The colour somebody typed, as it is kept: `#rrggbb`. The `#` may be left out.
+pub fn hex_typed(text: &str) -> Option<String> {
+    let digits = text.trim();
+    let digits = digits.strip_prefix('#').unwrap_or(digits);
+    let is_colour = digits.len() == 6 && digits.bytes().all(|digit| digit.is_ascii_hexdigit());
+    is_colour.then(|| format!("#{}", digits.to_ascii_lowercase()))
+}
+
 /// Stable reference to a global color label (section 8).
 ///
 /// ts-rs prints "failed to parse serde attribute" for the `transparent`
@@ -136,6 +144,17 @@ pub fn shown_color(sources: &ColorSources, labels: &[ColorLabel]) -> ShownColor 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_typed_colour_is_kept_with_its_mark_and_in_small_letters() {
+        assert_eq!(hex_typed(" #A1b2C3 ").as_deref(), Some("#a1b2c3"));
+        assert_eq!(hex_typed("a1b2c3").as_deref(), Some("#a1b2c3"));
+        for no_colour in [
+            "", "#", "#a1b2c", "#a1b2c3d", "##a1b2c", "#a1b2cg", "#ä1b2c",
+        ] {
+            assert_eq!(hex_typed(no_colour), None, "{no_colour}");
+        }
+    }
 
     #[test]
     fn the_first_colour_there_is_counts_and_only_the_own_label_is_named() {

@@ -6,11 +6,7 @@ use super::*;
 
 /// A local address book: a device has none before its user makes one.
 pub(super) fn make_book(host: &Opened) -> String {
-    id_of(
-        &host
-            .ask("create_contact_list", json!({ "name": "Contacts" }))
-            .unwrap(),
-    )
+    make(host, "contacts", "Contacts")
 }
 
 pub(super) fn new_contact(name: &str, birthday: Option<&str>) -> Value {

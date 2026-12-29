@@ -4,8 +4,8 @@
 use cal_core::outcome::Outcome;
 use cal_core::question::Step;
 use cal_core::{
-    device_zone, AttendeeStatus, CalendarWindow, ColorLabelId, DateRange, Event,
-    EventLocalReminders, EventsInView, FileImport, Reminder,
+    device_zone, AttendeeStatus, CalendarWindow, DateRange, Event, EventLocalReminders,
+    EventsInView, FileImport, Reminder,
 };
 use chrono::{DateTime, Utc};
 use host_core::cache::{series_rows, SeriesRows};
@@ -40,13 +40,6 @@ host_calls! { EventCalls, host;
         host.reads()
             .calendars(&host.plugin_manager, lang.as_deref().unwrap_or(FALLBACK_LANG))
             .await;
-    /// Create a calendar on this device.
-    Send create_calendar(name: String, color_label: Option<String>) -> CalendarRow =
-        host.containers()
-            .create_calendar(&name, color_label.map(ColorLabelId))
-            .map(CalendarRow::local);
-    /// Delete a calendar of this device, and its events with it.
-    Send delete_calendar(id: String) -> () = host.containers().delete_calendar(&id);
 
     /// What the calendars show between two moments, day by day on the clock of
     /// `device`: series laid out, the copies of an appointment in one row, a

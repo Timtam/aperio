@@ -30,6 +30,7 @@ pub mod conferencing;
 pub mod contact_diff;
 pub mod contact_label;
 pub mod contact_limits;
+pub mod container;
 pub mod day_grid;
 pub mod day_marker;
 pub mod day_parts;
@@ -215,7 +216,7 @@ pub use day_start::{
 };
 pub use error::{
     is_auth_shaped, Carried, Error, Result, ASSIGNEES_STEP, MEMBERS_STEP, PARENT_STEP,
-    PARTLY_SAVED_PARTS, PHOTO_STEP, SECTION_STEP, STATUS_STEP,
+    PARTLY_SAVED_PARTS, PHOTO_STEP, SECTION_COLOUR_STEP, SECTION_STEP, STATUS_STEP,
 };
 pub use event_anchor::{
     all_day_slot_day, occurrence_of, override_id, plan_repairs, plan_repairs_with,

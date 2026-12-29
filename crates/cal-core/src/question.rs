@@ -7,9 +7,9 @@
 
 use std::collections::BTreeMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-use crate::message::{Message, Sentence};
+use crate::message::{key, Message, Sentence};
 
 /// How far it has come.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -30,6 +30,32 @@ pub enum Step<T> {
 
 /// The answers given so far: the choice taken, by the question's id.
 pub type Answers = BTreeMap<String, String>;
+
+/// What you said so far of something that asks.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct Said {
+    pub answers: Answers,
+    /// Nothing was left to ask ([`Step::Ready`]): do it.
+    pub go: bool,
+}
+
+impl Said {
+    /// Whether it goes ahead, where nothing is left to ask. A last question is put away
+    /// first.
+    pub fn goes(&self) -> bool {
+        self.go || self.answers.is_empty()
+    }
+
+    /// What comes before something is deleted, until you are [`Sure`]: `question`, and that
+    /// it is put away.
+    pub fn before_deletion<T>(&self, question: impl FnOnce() -> Question) -> Option<Step<T>> {
+        if Sure::answered(&self.answers).is_none() {
+            return Some(Step::Ask(question()));
+        }
+        (!self.goes()).then_some(Step::Ready)
+    }
+}
 
 /// A question with at least one choice. Whoever takes none leaves everything as it is.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -99,10 +125,29 @@ impl Question {
     }
 }
 
+/// Whether something is to go at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sure;
+
+impl Choices for Sure {
+    const QUESTION: &'static str = "sure";
+    const ALL: &'static [Self] = &[Self];
+
+    fn id(self) -> &'static str {
+        "yes"
+    }
+}
+
+impl Sure {
+    /// Before something is deleted.
+    pub fn to_delete(title: Sentence, text: Sentence) -> Question {
+        Self::ask(title, text).or(Self.taking(key("dialogs.confirm.confirm")))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::message::key;
 
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Colour {

@@ -30,6 +30,9 @@ use crate::attendee_notice::{
 use crate::backlog::{backlog, BacklogSection, BacklogTask};
 use crate::conferencing::{ConferenceLink, ConferenceSourcesInput};
 use crate::contact_label::ContactLabel;
+use crate::container::{
+    container_offers, places_for, ContainerFacts, ContainerOffer, ListPlace, ListPlaces,
+};
 use crate::day_grid::{day_grid, drop_minute, DayWindow, GridItem, GridSlot};
 use crate::day_start::{self, DayStartListSettings};
 #[cfg(feature = "zones")]
@@ -169,6 +172,10 @@ rules! {
         Ok(sends_by_file(&event, calendar.as_ref()));
     /// What the row of a task offers, in the order of a menu.
     task_offers(row: TaskRowFacts) -> Vec<TaskOffer> = Ok(task_offers(row));
+    /// What the menu of a calendar, a task list or an address book offers, in its order.
+    container_offers(row: ContainerFacts) -> Vec<ContainerOffer> = Ok(container_offers(row));
+    /// Where the task list `id` can go among `lists`, all of them.
+    places_for(id: String, lists: Vec<ListPlace>) -> ListPlaces = Ok(places_for(&id, &lists));
     /// Who tells the guests of a save with these attendees. `original` is the
     /// event as it was opened, `null` for a new one.
     attendee_notice(

@@ -41,18 +41,15 @@ pub struct ContainerHost<'a> {
     pub notice: &'a dyn WriteNotice,
 }
 
-/// A task list to create.
-#[derive(Debug, Default)]
-pub struct NewTaskList {
-    pub name: String,
-    /// The account it goes to; `None` is the local store.
-    pub account: Option<String>,
-    /// The list it goes below, where the provider nests lists.
-    pub parent: Option<String>,
-    /// The calendar a local list belongs to.
-    pub embedded_in_calendar: Option<String>,
-    /// Kept by a local list alone; another gets its colour afterwards, on this device.
-    pub colour: Option<ColorLabelId>,
+/// Where a new name of a container counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Renamed {
+    /// It is Aperio's own.
+    Own,
+    /// Its provider has it, and everybody sees it there.
+    AtTheProvider,
+    /// Its provider takes none, so it is called that on this device.
+    OnThisDevice,
 }
 
 /// `row` as the other devices are told of it.
@@ -85,22 +82,17 @@ impl ContainerHost<'_> {
         Ok(())
     }
 
-    pub async fn create_task_list(&self, new: NewTaskList) -> Result<TaskList> {
-        let account = new.account.as_deref().unwrap_or(LOCAL_ID);
+    /// Create a task list, on the top level of its account.
+    pub async fn create_task_list(&self, name: &str, account: &str) -> Result<TaskList> {
         if account == LOCAL_ID {
-            let calendar = new.embedded_in_calendar;
-            let made = self
-                .local
-                .create_task_list(&new.name, None, new.colour, None, calendar)?;
+            let made = self.local.create_task_list(name, None, None, None, None)?;
             let event = SyncEvent::TaskListCreated(told(&made.id, &made));
             self.event_log.append(event);
             return Ok(made);
         }
         let ext = self.registry.task_adapter(account);
         let ext = ext.ok_or_else(|| account_not_routable(account))?;
-        let made = ext
-            .create_task_list(&new.name, new.parent.as_deref())
-            .await?;
+        let made = ext.create_task_list(name, None).await?;
         // What is written there next finds its account without a read of the listing.
         self.registry.note_task_list_route(&made.id, account);
         self.stale(account, SyncScope::TaskLists, "");
@@ -146,9 +138,7 @@ impl ContainerHost<'_> {
             self.notice.changed();
             return Ok(());
         }
-        // A CalDAV collection can be a calendar as well, and its events go too.
-        let calendar_too =
-            self.registry.account_for_calendar(id).as_deref() == Some(account.as_str());
+        let calendar_too = self.is_calendar_too(&account, id);
         self.tasks_of(&account, id)?.delete_task_list(id).await?;
         self.stale(&account, SyncScope::TaskLists, "");
         self.stale(&account, SyncScope::Tasks, id);
@@ -161,6 +151,12 @@ impl ContainerHost<'_> {
         }
         self.notice.changed();
         Ok(())
+    }
+
+    /// Whether the list `id` of `account` is a calendar there as well, as a CalDAV collection
+    /// can be. Its events go with it.
+    pub fn is_calendar_too(&self, account: &str, id: &str) -> bool {
+        self.registry.account_for_calendar(id).as_deref() == Some(account)
     }
 
     /// Create an address book of the local store.
@@ -182,14 +178,9 @@ impl ContainerHost<'_> {
         Ok(())
     }
 
-    /// Rename a calendar, a task list or an address book. Whether the name is the
-    /// container's own now: a calendar or list whose provider takes no names is called so
-    /// on this device alone.
-    pub async fn rename(&self, id: &str, kind: ContainerKind, name: &str) -> Result<bool> {
-        let name = name.trim();
-        if name.is_empty() {
-            return Err(Error::InvalidInput("name must not be empty".into()));
-        }
+    /// Rename a calendar, a task list or an address book. A calendar or list whose provider
+    /// takes no names is called so on this device alone.
+    pub async fn rename(&self, id: &str, kind: ContainerKind, name: &str) -> Result<Renamed> {
         let account = self.account_of(kind, id);
         if account == LOCAL_ID {
             if kind == ContainerKind::ContactList {
@@ -200,6 +191,7 @@ impl ContainerHost<'_> {
                     Container::TaskList(list) => list.name = name.to_owned(),
                 })?;
             }
+            Ok(Renamed::Own)
         } else {
             let renamed = self.rename_at_the_provider(&account, id, kind, name).await;
             let shared = self.db.shared();
@@ -208,7 +200,7 @@ impl ContainerHost<'_> {
                 Ok(()) => {}
                 Err(Error::Unsupported(_)) if kind != ContainerKind::ContactList => {
                     overrides.set(id, kind, name)?;
-                    return Ok(false);
+                    return Ok(Renamed::OnThisDevice);
                 }
                 Err(err) => return Err(err),
             }
@@ -222,8 +214,14 @@ impl ContainerHost<'_> {
                 ContainerKind::ContactList => SyncScope::ContactLists,
             };
             self.stale(&account, listing, "");
+            Ok(Renamed::AtTheProvider)
         }
-        Ok(true)
+    }
+
+    /// Forget the name this device gave a calendar or a list: it is called as its provider
+    /// calls it.
+    pub fn forget_name(&self, id: &str, kind: ContainerKind) -> Result<()> {
+        Ok(OverridesRepo::new(&self.db.shared()).clear(id, kind)?)
     }
 
     async fn rename_at_the_provider(
@@ -272,18 +270,15 @@ impl ContainerHost<'_> {
         Ok(())
     }
 
-    /// Create a section of a list, at `position` with `colour` where the list is local; a
-    /// provider orders its own, and its colour is given afterwards.
-    pub async fn create_section(
-        &self,
-        list_id: &str,
-        name: &str,
-        position: u32,
-        colour: Option<ColorLabelId>,
-    ) -> Result<Section> {
+    /// Create a section of a list, behind the others where the list is local; a provider
+    /// orders its own. Its colour is given afterwards ([`Self::set_section_colour`]).
+    pub async fn create_section(&self, list_id: &str, name: &str) -> Result<Section> {
         let account = self.account_of(ContainerKind::TaskList, list_id);
         if account == LOCAL_ID {
-            let made = self.local.create_section(list_id, name, position, colour)?;
+            let there = self.local.list_sections_sync(list_id)?;
+            let last = there.iter().map(|section| section.position).max();
+            let position = last.map_or(0, |last| last + 1);
+            let made = self.local.create_section(list_id, name, position, None)?;
             let event = SyncEvent::SectionCreated(told(&made.id, &made));
             self.event_log.append(event);
             return Ok(made);
@@ -312,6 +307,17 @@ impl ContainerHost<'_> {
         Ok(saved)
     }
 
+    /// Whether the provider of a list deletes the tasks of a section with it. Elsewhere they
+    /// stay, in none.
+    pub fn section_takes_its_tasks(&self, list_id: &str) -> bool {
+        let account = self.account_of(ContainerKind::TaskList, list_id);
+        account != LOCAL_ID
+            && self
+                .operations
+                .task_capabilities(&account)
+                .deletes_tasks_with_section
+    }
+
     pub async fn delete_section(&self, list_id: &str, id: &str) -> Result<()> {
         let account = self.account_of(ContainerKind::TaskList, list_id);
         if account == LOCAL_ID {
@@ -324,9 +330,15 @@ impl ContainerHost<'_> {
         ext.delete_section(list_id, id).await?;
         // Out of what the cache keeps too, so that a read the account gate holds cannot
         // bring it back.
+        let takes_tasks = self.section_takes_its_tasks(list_id);
         let _ = self
             .cache
-            .write_through_section_removal(&account, list_id, id);
+            .write_through_section_removal(&account, list_id, id, takes_tasks);
+        if takes_tasks {
+            // None of their reminders rings any more.
+            self.notice.external_list_written(list_id);
+            self.notice.changed();
+        }
         Ok(())
     }
 
@@ -357,7 +369,7 @@ impl ContainerHost<'_> {
     }
 
     /// The account a container belongs to; one the registry does not know is local.
-    fn account_of(&self, kind: ContainerKind, id: &str) -> String {
+    pub fn account_of(&self, kind: ContainerKind, id: &str) -> String {
         match kind {
             ContainerKind::Calendar => self.registry.account_for_calendar(id),
             ContainerKind::TaskList => self.registry.account_for_task_list(id),
@@ -415,4 +427,4 @@ enum Container<'a> {
 
 #[cfg(test)]
 #[path = "containers_tests.rs"]
-mod tests;
+pub(crate) mod tests;

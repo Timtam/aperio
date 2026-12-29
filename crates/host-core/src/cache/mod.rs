@@ -1640,9 +1640,35 @@ impl CacheStore {
         account: &str,
         list: &str,
         id: &str,
+        takes_tasks: bool,
     ) -> DbResult<()> {
         self.invalidate(account, SyncScope::Sections, list)?;
-        self.remove_by_list("cache_sections", account, list, id)
+        self.invalidate(account, SyncScope::Tasks, list)?;
+        self.remove_by_list("cache_sections", account, list, id)?;
+        if !takes_tasks {
+            return Ok(());
+        }
+        let tasks: Vec<Task> = self.read_by_list("cache_tasks", account, list)?;
+        let mut going: HashSet<&str> = HashSet::new();
+        loop {
+            let goes = |task: &&Task| {
+                let is_below = task
+                    .parent_id
+                    .as_deref()
+                    .is_some_and(|above| going.contains(above));
+                let is_in_it = task.section_id.as_deref() == Some(id);
+                (is_in_it || is_below) && !going.contains(&*task.id)
+            };
+            let more: Vec<&str> = tasks.iter().filter(goes).map(|task| &*task.id).collect();
+            if more.is_empty() {
+                break;
+            }
+            going.extend(more);
+        }
+        for task in going {
+            self.remove_by_list("cache_tasks", account, list, task)?;
+        }
+        Ok(())
     }
 
     // ── Contacts ─────────────────────────────────────────────────────

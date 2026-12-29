@@ -1,10 +1,11 @@
 // What you do with tasks. The core asks what there is to ask, writes, and says what
 // became of it (`host_core::task_actions`); a frontend shows its questions and tells you.
 
-import { writeErrorMessage } from './errors';
+import { acting, type Became, UNASKED } from './acting';
 import { notePersonFound } from './currentUserMemo';
 import type { FamilyMove } from './generated/FamilyMove';
 import type { NewTask } from './generated/NewTask';
+import type { Said } from './generated/Said';
 import type { SavedBy } from './generated/SavedBy';
 import type { Stands } from './generated/Stands';
 import type { TaskChange } from './generated/TaskChange';
@@ -13,8 +14,7 @@ import type { TaskEdit } from './generated/TaskEdit';
 import type { TaskToCopy } from './generated/TaskToCopy';
 import type { TaskToCreate } from './generated/TaskToCreate';
 import { hostCall } from './hostCall';
-import { say } from './say';
-import { type Answers, type Asker, type Step, through } from './steps';
+import type { Asker, Step } from './steps';
 import { todayIsoKey } from './taskDay';
 import type { Task, TaskStatus } from './types';
 
@@ -24,7 +24,6 @@ export type { TaskToDelete } from './generated/TaskToDelete';
 export type {
   FamilyMove,
   NewTask,
-  Stands,
   TaskChange,
   TaskDone,
   TaskEdit,
@@ -72,34 +71,20 @@ export interface TaskActions {
   add(listId: string, title: string, day: string | null): Promise<TaskTold | null>;
 }
 
-const UNASKED: Asker = { ask: () => Promise.resolve(null), done: () => {} };
-
 /** What you do with tasks, said in `language`. */
 export function taskActions(t: Translate, language: string): TaskActions {
-  const told = (done: TaskDone): TaskTold => {
-    notePersonFound(done);
-    const { said, stands, task, to_create: toCreate } = done;
-    return { said: say(said, t, language), stands, task, toCreate };
+  const { done: did, asked: ask } = acting(t, language);
+  const told = ({ said, stands, answer }: Became<TaskDone>): TaskTold => {
+    if (answer) notePersonFound(answer);
+    return { said, stands, task: answer?.task ?? null, toCreate: answer?.to_create ?? [] };
   };
-  const failed = (said: string): TaskTold => ({ said, stands: 'nothing', task: null, toCreate: [] });
-  const done = async (writing: Promise<TaskDone>): Promise<TaskTold> => {
-    try {
-      return told(await writing);
-    } catch (err) {
-      return failed(writeErrorMessage(err, t));
-    }
-  };
+  const done = async (writing: Promise<TaskDone>): Promise<TaskTold> => told(await did(writing));
   const asked = async (
-    start: (said: { answers: Answers; go: boolean }) => Promise<Step<TaskDone>>,
+    start: (said: Said) => Promise<Step<TaskDone>>,
     asker: Asker,
   ): Promise<TaskTold | null> => {
-    try {
-      const step = await through((answers, go) => start({ answers, go }), asker);
-      if (step === null) return null;
-      return step.step === 'done' ? told(step) : failed(say(step.why, t, language));
-    } catch (err) {
-      return failed(writeErrorMessage(err, t));
-    }
+    const became = await ask(start, asker);
+    return became && told(became);
   };
   const copy = (copy: TaskToCopy, asker: Asker) =>
     asked((said) => hostCall('copy_task', { copy, said }), asker);

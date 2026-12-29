@@ -44,6 +44,14 @@ impl Outcome {
         }
     }
 
+    /// Nothing was done, and `why` says what is missing for it.
+    pub fn refused(why: impl Into<Message>) -> Self {
+        Self {
+            said: why.into(),
+            stands: Stands::Nothing,
+        }
+    }
+
     pub fn failed(err: &Error) -> Self {
         Self::of_failure(&err.to_write_error())
     }
