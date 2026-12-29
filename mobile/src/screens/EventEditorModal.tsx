@@ -65,7 +65,6 @@ import {
   cutRuleSetAt,
   defaultNewEventTimes,
   deletionsBackSentence,
-  describeRecurrence,
   DEVICE_CLOCK,
   deviceDefaultZone,
   deviceZoneName,
@@ -128,7 +127,7 @@ import {
   rankEventSuggestions,
   readErrorMessage,
   readSeriesRows,
-  recurrenceSummaryText,
+  repeatText,
   remindersLostIn,
   repeatClockSentence,
   rowsWithMovedSlots,
@@ -2071,12 +2070,12 @@ export default function EventEditorModal({
             recurrence: original.recurrence && { ...original.recurrence, rrule: rule },
           }
         : original;
-    return recurrenceSummaryText(
-      describeRecurrence({
+    return repeatText(
+      {
         rrule: rule,
         start: seriesDayKey(series.start, seriesZone, original.all_day),
         last_day: lastOccurrenceDayKey(series),
-      }),
+      },
       { t, language: i18n.language },
     );
   })();
@@ -2086,8 +2085,8 @@ export default function EventEditorModal({
     if (!imported) return '';
     const rrule = imported.recurrence?.rrule?.trim();
     if (!rrule) return t('dialogs.event.recurrence.none');
-    return recurrenceSummaryText(
-      describeRecurrence({
+    return repeatText(
+      {
         rrule,
         start: seriesDayKey(imported.start, seriesZoneOf(imported), imported.all_day),
         // The series from the file, under no id of any calendar's.
@@ -2096,7 +2095,7 @@ export default function EventEditorModal({
           id: '',
           recurrence: imported.recurrence ?? null,
         }),
-      }),
+      },
       { t, language: i18n.language },
     );
   }, [imported, t, i18n.language]);

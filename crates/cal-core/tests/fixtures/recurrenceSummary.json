@@ -1,5 +1,5 @@
 {
-  "note": "Decision 84a: a repeat rule in words. Each row is one rule as a provider writes it. `expected` is what cal_core::recurrence_summary answers, checked by the core and by the desktop through the WASM door; `en` and `de` are the sentence shared/recurrenceSummary.ts renders from it against the real locale files. The phone runs the same door and the same renderer.",
+  "note": "A repeat rule in words. Each row is one rule as a provider writes it. `expected` is what cal_core::recurrence_summary makes of it; `en` and `de` are the sentence it says for that (`repeat_words`), checked by the core and, through the WASM door and `shared/say.ts`, by the desktop.",
   "rows": [
     {
       "name": "none_for_empty_rule",

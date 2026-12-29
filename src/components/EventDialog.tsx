@@ -68,7 +68,6 @@ import {
   answeredTail,
   asNewSeries,
   newSeriesRecurrence,
-  describeRecurrence,
   eventPrefillFrom,
   findOffer,
   offerOptions,
@@ -88,7 +87,7 @@ import {
   onSavedEventIdChange,
   savedSeriesKeys,
   type SavedEventIdChange,
-  recurrenceSummaryText,
+  repeatText,
   privateReminderWrites,
   readFailureSentence,
   seriesDayKey,
@@ -1954,12 +1953,12 @@ export function EventDialog({
             tzid: seriesZone,
           }
         : stored;
-    return recurrenceSummaryText(
-      describeRecurrence({
+    return repeatText(
+      {
         rrule,
         start: seriesDayKey(series.start, seriesZone, stored.all_day),
         last_day: lastOccurrenceDayKey(series),
-      }),
+      },
       { t, language: i18n.language },
     );
   }, [
@@ -1981,8 +1980,8 @@ export function EventDialog({
     if (!imported) return '';
     const rrule = imported.recurrence?.rrule?.trim();
     if (!rrule) return t('dialogs.event.recurrence.none');
-    return recurrenceSummaryText(
-      describeRecurrence({
+    return repeatText(
+      {
         rrule,
         start: seriesDayKey(imported.start, seriesZoneOf(imported), imported.all_day),
         // The series from the file, under no id of any calendar's.
@@ -1991,7 +1990,7 @@ export function EventDialog({
           id: '',
           recurrence: imported.recurrence ?? null,
         }),
-      }),
+      },
       { t, language: i18n.language },
     );
   }, [imported, t, i18n.language]);

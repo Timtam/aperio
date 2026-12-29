@@ -2,15 +2,13 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   onHostEvent,
-  parseDayKey,
-  pendingForYou,
+  pendingLeft,
   type PendingLeft,
-  pendingNewsSentence,
+  pendingNews,
+  say as inWords,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import { pendingLeft, pendingNews } from '../api/client';
-import { useDateFormat } from '../intl/dateFormat';
 import { applyStoredLanguage } from '../intl/language';
 import { notify } from '../state/notify';
 import { useToast } from '../state/toastContext';
@@ -34,7 +32,6 @@ const needing = ({ questions, failed, signIn }: PendingLeft): string[] =>
  */
 export function PendingNewsListener() {
   const { t, i18n } = useTranslation();
-  const fmt = useDateFormat();
   const announce = useAnnouncer();
   const { showToast } = useToast();
   // The listeners stay for the life of the window; what they say with is read
@@ -42,14 +39,11 @@ export function PendingNewsListener() {
   const say = useRef<() => Promise<void>>(async () => {});
   say.current = async () => {
     await applyStoredLanguage().catch(() => undefined);
-    const day = (key: string) => {
-      const at = parseDayKey(key);
-      return at ? fmt.format(at, 'PPP') : key;
-    };
-    const said = pendingNewsSentence(await pendingNews(), { t, language: i18n.language, day });
-    if (said == null) return;
-    announce(said.text, said.urgent ? 'assertive' : 'polite');
-    showToast({ message: said.text, announced: true });
+    const news = await pendingNews();
+    const message = inWords(news.said, t, i18n.language);
+    if (message === '') return;
+    announce(message, news.urgent ? 'assertive' : 'polite');
+    showToast({ message, announced: true });
   };
 
   /** What needed you when that was last said, here or in a notification. */
@@ -67,7 +61,7 @@ export function PendingNewsListener() {
     await applyStoredLanguage().catch(() => undefined);
     await notify(
       t('pendingChanges.title'),
-      pendingForYou(left, t),
+      inWords(left.forYou, t, i18n.language),
       'pending changes notification',
       { kind: 'pending_changes' },
     );

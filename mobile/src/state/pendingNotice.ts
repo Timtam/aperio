@@ -6,8 +6,9 @@ import * as Notifications from 'expo-notifications';
 import {
   hostCall,
   onHostEvent,
-  pendingForYou,
+  pendingLeft,
   type PendingLeft,
+  say,
   type Tap,
 } from '@aperio/shared';
 
@@ -109,7 +110,7 @@ async function notice(left: PendingLeft, leaving: boolean): Promise<void> {
     content: {
       title: i18n.t('pendingChanges.title'),
       body: [
-        pendingForYou(left, i18n.t.bind(i18n)),
+        say(left.forYou, i18n.t.bind(i18n), i18n.language),
         waiting.length === 0 ? '' : i18n.t('pendingChanges.left', { count: waiting.length }),
       ]
         .filter((said) => said !== '')
@@ -131,7 +132,7 @@ async function clear(): Promise<void> {
  *  is left, where one planned before gives way. */
 async function leftFor({ anew }: { anew: boolean }): Promise<PendingLeft> {
   if (Platform.OS === 'android') await CalFfi.planPendingSend(anew);
-  return hostCall('pending_left');
+  return pendingLeft();
 }
 
 /** The app was left: send what waits, and say what is left of it. */

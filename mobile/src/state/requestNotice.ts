@@ -1,7 +1,7 @@
 import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { pendingReason, type PendingNews } from '@aperio/shared';
+import { say, type Message, type RequestedItem, type ToldNews } from '@aperio/shared';
 
 import i18n from '../../i18n';
 import { whenNothingHeld } from '../a11y/speechHold';
@@ -53,43 +53,36 @@ export async function tellOfRequest(id: string, sentence: string): Promise<void>
   void showRequestNotices();
 }
 
-/** What a request asks for. */
-type Asked = 'event' | 'task';
-
 /** What was asked for since the app was started and has not arrived, by the id it has
  *  until then. */
-const underWay = new Map<string, Asked>();
+const underWay = new Map<string, RequestedItem['of']>();
 
 /** `made` was asked for, and may not have arrived. */
-export function noteRequest(asked: Asked, made: { id: string; pending?: unknown }): void {
-  if (made.pending != null) underWay.set(made.id, asked);
+export function noteRequest(
+  of: RequestedItem['of'],
+  made: { id: string; pending?: unknown },
+): void {
+  if (made.pending != null) underWay.set(made.id, of);
 }
 
+/** What was asked for and may still be turned away. */
+export const requestsUnderWay = (): RequestedItem[] =>
+  [...underWay].map(([item, of]) => ({ item, of }));
+
 /** Of `news`, keep for an alert which requests a provider turned away, and why
- *  (`showRequestNotices` shows it). Gives back what is still to be said. */
-export async function keepRefusedRequests(news: PendingNews[]): Promise<PendingNews[]> {
-  const rest: PendingNews[] = [];
-  for (const change of news) {
-    const asked = underWay.get(change.item);
-    // One that asks you something may still be turned away.
-    if (change.state !== 'question') underWay.delete(change.item);
-    if (asked == null || change.state !== 'refused' || change.reason == null) {
-      rest.push(change);
-      continue;
-    }
-    const { title, reason } = change;
-    // Not the new item is what the provider does not find.
-    const sentence =
-      reason.class === 'not_found'
-        ? i18n.t('pendingChanges.news.refused.gone.create', { title })
-        : i18n.t(`mobile.spoken.${asked}.failed`, { title, reason: pendingReason(reason, i18n.t) });
+ *  (`showRequestNotices` shows it). Gives back what could not be kept, which is to be
+ *  said. */
+export async function keepRefusedRequests(news: ToldNews): Promise<Message> {
+  for (const item of news.requests_over) underWay.delete(item);
+  const untold: Message = [];
+  for (const { item, said } of news.refused_requests) {
     try {
-      await keep(change.item, `${sentence} ${i18n.t('pendingChanges.news.where')}`);
+      await keep(item, say(said, i18n.t, i18n.language));
     } catch {
-      rest.push(change);
+      untold.push(...said);
     }
   }
-  return rest;
+  return untold;
 }
 
 /** Show what was not said yet, in one alert. Also called at the start: the app may

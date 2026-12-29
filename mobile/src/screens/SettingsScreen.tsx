@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { pendingButtonName } from '@aperio/shared';
+import { say } from '@aperio/shared';
 
 import type { RootStackScreenProps } from '../navigation/types';
 import { usePendingChanges } from '../state/pendingChanges';
@@ -23,7 +23,8 @@ export default function SettingsScreen({
 }: RootStackScreenProps<'Settings'>) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const pending = pendingButtonName(usePendingChanges().list, t);
+  const { list } = usePendingChanges();
+  const pending = list ? say(list.button, t) : t('pendingChanges.title');
   return (
     <ScrollView
       style={styles.screen}

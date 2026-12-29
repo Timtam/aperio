@@ -522,35 +522,6 @@ export type ListedReminder = Pick<
 
 export const listUpcomingReminders = () => invoke<ListedReminder[]>('list_upcoming_reminders');
 
-// ── Pending changes ────────────────────────────────────────────────────────
-
-/** What has not reached its provider yet, what needs you, and the last changes
- *  that are over. That it changed arrives as the `pending-changes` event. */
-export const pendingChanges = () => hostCall('pending_changes');
-
-/** What is over, or needs you, since this was last asked: each change once. */
-export const pendingNews = () => hostCall('pending_news');
-
-/** What is left of the changes, and what of it needs you and was not said yet. */
-export const pendingLeft = () => hostCall('pending_left');
-
-/** Send a change now, whatever holds it. The change as it stands then; `null`
- *  where it is not there any more. */
-export const retryPendingChange = (id: string) =>
-  hostCall('retry_pending_change', { id });
-
-/** Drop a change. `false` where it is on its way or not there any more. */
-export const discardPendingChange = (id: string) =>
-  hostCall('discard_pending_change', { id });
-
-/** Decide about a change that needs you: yours, or what the provider has. */
-export const decidePendingChange = (id: string, keepMine: boolean) =>
-  hostCall('decide_pending_change', { id, keep_mine: keepMine });
-
-/** Stop sending the changes of an account, or go on. */
-export const pausePendingChanges = (accountId: string, paused: boolean) =>
-  hostCall('pause_pending_changes', { account_id: accountId, paused });
-
 // ── Accounts ───────────────────────────────────────────────────────────────
 
 export const listAccounts = (lang?: string) =>

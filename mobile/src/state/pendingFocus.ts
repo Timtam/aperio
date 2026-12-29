@@ -1,4 +1,4 @@
-import { pendingActions, type PendingActions, type PendingChange } from '@aperio/shared';
+import type { PendingActions, PendingEntry } from '@aperio/shared';
 
 /** Where the screen reader goes after something was done with an entry. */
 export type PendingFocus =
@@ -26,16 +26,16 @@ export function isReordered(before: readonly string[], now: readonly string[]): 
  */
 export function pendingFocusAfter(
   before: readonly string[],
-  after: readonly PendingChange[],
+  after: readonly PendingEntry[],
   id: string,
   done: keyof PendingActions,
   moved: boolean,
 ): PendingFocus {
-  const still = after.find((change) => change.id === id);
-  if (still) return pendingActions(still)[done] && !moved ? { to: 'stay' } : { to: 'entry', id };
+  const still = after.find((entry) => entry.id === id);
+  if (still) return still.can[done] && !moved ? { to: 'stay' } : { to: 'entry', id };
   const at = before.indexOf(id);
   const beside = [...before.slice(at + 1), ...before.slice(0, Math.max(at, 0)).reverse()];
-  const next = beside.find((other) => after.some((change) => change.id === other));
+  const next = beside.find((other) => after.some((entry) => entry.id === other));
   if (next) return { to: 'entry', id: next };
   return after.length > 0 ? { to: 'entry', id: after[0].id } : { to: 'start' };
 }

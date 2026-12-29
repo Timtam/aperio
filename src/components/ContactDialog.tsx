@@ -33,7 +33,7 @@ import {
   eventWriteLeftover,
   fromContactValues,
   isToBeCreated,
-  type KnownContactLabel,
+  type ContactLabel,
   knownLabel,
   parseDayKey,
   pendingEditorNote,
@@ -1320,7 +1320,7 @@ const CHANNEL_KINDS = {
 type ChannelKind = keyof typeof CHANNEL_KINDS;
 
 /** i18n key for one of the offered labels. */
-function labelKey(label: KnownContactLabel): string {
+function labelKey(label: ContactLabel): string {
   return `dialogs.contact.channelLabel.${label}`;
 }
 

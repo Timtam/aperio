@@ -9,7 +9,7 @@
 // two answers, and why one is refused. This file only words them.
 
 import { seriesDayKey } from './recurrence';
-import { describeRecurrence, recurrenceDaysText } from './recurrenceSummary';
+import { repeatDaysText } from './recurrenceSummary';
 import type { ClockChangeRefusal, SeriesClockChange } from './seriesClock';
 import type { ZoneFormKind } from './generated/ZoneFormKind';
 import type { ZoneSaveRefusal } from './generated/ZoneSaveRefusal';
@@ -84,8 +84,7 @@ function onClock(at: string, zone: string | null, language: string, withYear = f
  *  rule's own clock): „jeden Montag“; the rule's own days where it has no
  *  words for them. */
 export function daysOn(rrule: string, day: string, language: string, t: Translate): string {
-  const summary = describeRecurrence({ rrule, start: day, last_day: null });
-  return recurrenceDaysText(summary, { t, language }) ?? t('dialogs.seriesTimeZone.question.ownDays');
+  return repeatDaysText(rrule, day, { t, language }) ?? t('dialogs.seriesTimeZone.question.ownDays');
 }
 
 /** The days a rule repeats on, starting at `start` on the clock of `zone`. */

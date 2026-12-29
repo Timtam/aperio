@@ -13,7 +13,11 @@
  *
  *  That is why {@link WireContactValue} is either of the two. */
 
+import { coreRule } from './core';
+import type { ContactLabel } from './generated/ContactLabel';
 import type { WireContactValue } from './types';
+
+export type { ContactLabel };
 
 type Translate = (key: string) => string;
 
@@ -31,23 +35,13 @@ export interface ContactValue {
  *  Kept lower-case ASCII on the wire and translated for display, so the same
  *  contact reads "privat" in German and "home" in English without the stored
  *  value changing under the user. */
-export const CONTACT_LABELS = ['home', 'work', 'mobile', 'fax', 'other'] as const;
-
-export type KnownContactLabel = (typeof CONTACT_LABELS)[number];
-
-/** Aliases the providers use for the labels above, so a contact that arrives
- *  from Exchange as `cell` or from a German vCard as `privat` lands on the
- *  same picker entry rather than looking like a custom label. */
-const LABEL_ALIASES: Record<string, KnownContactLabel> = {
-  cell: 'mobile',
-  business: 'work',
-  privat: 'home',
-  dienstlich: 'work',
-  homefax: 'fax',
-  workfax: 'fax',
-  businessfax: 'fax',
-  otherfax: 'fax',
-};
+export const CONTACT_LABELS = [
+  'home',
+  'work',
+  'mobile',
+  'fax',
+  'other',
+] as const satisfies readonly ContactLabel[];
 
 /** Normalise one wire channel into the editor shape. Blank labels become
  *  `null` — "no label" and "a label that is the empty string" are the same
@@ -90,13 +84,8 @@ export function primaryChannelValue(
 
 /** The picker entry a stored label belongs to, or `null` when it is the
  *  user's own word and belongs in the free-text field. */
-export function knownLabel(label: string | null | undefined): KnownContactLabel | null {
-  if (!label) return null;
-  const key = label.trim().toLowerCase();
-  if ((CONTACT_LABELS as readonly string[]).includes(key)) {
-    return key as KnownContactLabel;
-  }
-  return LABEL_ALIASES[key] ?? null;
+export function knownLabel(label: string | null | undefined): ContactLabel | null {
+  return label ? coreRule('known_contact_label', label) : null;
 }
 
 /** The word shown for a stored label: the translated one where Aperio knows it,

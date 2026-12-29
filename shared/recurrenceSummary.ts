@@ -1,129 +1,26 @@
-// A repeat rule in words — the shell around
-// `cal_core::recurrence_summary`, and the renderer that puts the answer into
-// the reader's language (decision 84a).
-//
-// The core decides WHAT the sentence says: which parts it names, in which
-// order, and which shapes have no sentence at all. It answers with i18n keys
-// and values. This file looks the words up and joins the lists, and has no
-// rule of its own — a second rule here would be the rule the core exists to
-// replace.
+// How a rule repeats, in words: the core says it (`cal_core::recurrence_summary`).
 
 import { coreRule } from './core';
-import { joinNames } from './listWords';
-import { formatLongDay, monthName, weekdayName } from './intlNames';
-import type { Phrase } from './generated/Phrase';
-import type { RecurrenceSummary } from './generated/RecurrenceSummary';
 import type { RecurrenceSummaryQuestion } from './generated/RecurrenceSummaryQuestion';
-import type { RepeatUnit } from './generated/RepeatUnit';
+import { say } from './say';
 
-export type { Phrase, RecurrenceSummary, RecurrenceSummaryQuestion };
+export type { RecurrenceSummaryQuestion };
 
-/**
- * The rule in words, as keys and values.
- *
- * `start` is the day the series starts, `YYYY-MM-DD` on its own clock;
- * `lastDay` the day its last occurrence falls on, when the surface worked it
- * out (see `lastOccurrenceDayKey`). A rule with an end and no `lastDay` says
- * only that it ends.
- */
-export function describeRecurrence(question: RecurrenceSummaryQuestion): RecurrenceSummary {
-  return coreRule('describe_recurrence', question);
-}
-
-type Translate = (key: string, values?: Record<string, unknown>) => string;
-
-/** What the renderer needs: the translator and the reader's language. */
-export interface SummaryRenderContext {
-  t: Translate;
+/** Whom it is said to. */
+export interface Reader {
+  t: (key: string, values?: Record<string, unknown>) => string;
   language: string;
 }
 
-const KEY = 'recurrenceSummary';
+/** How a series repeats: „jeden Montag, bis zum 31. Dezember 2026“. '' where it does not.
+ *  `start` is the day it starts, `last_day` the day its last occurrence falls on
+ *  (`lastOccurrenceDayKey`); without that an end is only said to be there. */
+export const repeatText = (of: RecurrenceSummaryQuestion, { t, language }: Reader): string =>
+  say(coreRule('repeat_words', of), t, language);
 
-
-function ordinalWord(ordinal: number, { t }: SummaryRenderContext): string {
-  return ordinal === -1
-    ? t(`${KEY}.ordinal.last`)
-    : t(`${KEY}.ordinal.${ordinal}`);
-}
-
-/** One part of the sentence, in words. */
-function renderPhrase(phrase: Phrase, context: SummaryRenderContext): string {
-  const { t, language } = context;
-  const values: Record<string, unknown> = {};
-  if (phrase.count !== undefined) values.count = phrase.count;
-  if (phrase.weekdays !== undefined && phrase.weekdays.length > 0) {
-    values.weekdays = joinNames(
-      phrase.weekdays.map((day) => weekdayName(language, day)),
-      t,
-    );
-  }
-  if (phrase.weekday !== undefined) values.weekday = weekdayName(language, phrase.weekday);
-  if (phrase.ordinal !== undefined) values.ordinal = ordinalWord(phrase.ordinal, context);
-  if (phrase.month_days !== undefined && phrase.month_days.length > 0) {
-    const days = phrase.month_days.map((day) => t(`${KEY}.day.number`, { day }));
-    values.days = joinNames(days, t);
-    // A date in the year names one day, not a list.
-    values.day = days[0];
-  }
-  if (phrase.month !== undefined) values.month = monthName(language, phrase.month);
-  if (phrase.date !== undefined) values.date = formatLongDay(phrase.date, language);
-  if (phrase.set !== undefined) {
-    values.set = t(
-      `${KEY}.set.${phrase.set === 'weekend_day' ? 'weekendDay' : 'weekday'}`,
-    );
-  }
-  return t(phrase.key, values);
-}
-
-/** How often a rule that has no sentence repeats, as an adverb. */
-function unitAdverb(unit: RepeatUnit | undefined, { t }: SummaryRenderContext): string | null {
-  return unit === undefined || unit === null ? null : t(`${KEY}.unitAdverb.${unit}`);
-}
-
-/**
- * The summary as one sentence. An event that does not repeat gives the empty
- * string, so a caller can leave its field out; a rule with no sentence says
- * so, naming how often it repeats when the core could read that much.
- */
-export function recurrenceSummaryText(
-  summary: RecurrenceSummary,
-  context: SummaryRenderContext,
-): string {
-  const { t } = context;
-  switch (summary.outcome) {
-    case 'none':
-      return '';
-    case 'described': {
-      const values: Record<string, unknown> = {
-        every: renderPhrase(summary.every, context),
-      };
-      if (summary.on) values.on = renderPhrase(summary.on, context);
-      if (summary.end) values.end = renderPhrase(summary.end, context);
-      return t(summary.key, values);
-    }
-    case 'undescribed': {
-      const unit = unitAdverb(summary.unit ?? undefined, context);
-      return unit === null
-        ? t(`${KEY}.undescribed.unknown`)
-        : t(`${KEY}.undescribed.known`, { unit });
-    }
-  }
-}
-
-/**
- * Which days a rule repeats on, without its end: „jeden Montag“, „jeden Monat
- * am 15.“ — the summary's own words for how often and on which days, for a
- * sentence that names the days alone (the weekday question of
- * DESIGN-series-time-zone.md). `null` where the rule has no such words.
- */
-export function recurrenceDaysText(
-  summary: RecurrenceSummary,
-  context: SummaryRenderContext,
-): string | null {
-  if (summary.outcome !== 'described') return null;
-  const every = renderPhrase(summary.every, context);
-  return summary.on
-    ? context.t(`${KEY}.sentence.everyOn`, { every, on: renderPhrase(summary.on, context) })
-    : context.t(`${KEY}.sentence.every`, { every });
+/** The days alone that a rule repeats on, without its end; `null` where it has no words for
+ *  them. */
+export function repeatDaysText(rrule: string, start: string, reader: Reader): string | null {
+  const days = coreRule('repeat_days', rrule, start);
+  return days && say(days, reader.t, reader.language);
 }

@@ -13,7 +13,7 @@ import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { SFSymbol } from 'sf-symbols-typescript';
 
-import { pendingNeedsYou, settingsBadge } from '@aperio/shared';
+import { settingsBadge } from '@aperio/shared';
 
 import calendarIcon from '../assets/tabs/calendar.png';
 import contactsIcon from '../assets/tabs/contacts.png';
@@ -673,7 +673,7 @@ function AppContent() {
   useEffect(() => void showRequestNotices(), []);
   // Sends them on as the app is left, and says what is left then.
   usePendingInBackground();
-  const pending = usePendingValue(pendingNeedsYou);
+  const pending = usePendingValue((list) => list?.needs_you ?? 0);
   // App-wide sync status: a Settings-tab badge for sighted users + spoken
   // announcements of attention-class transitions (conflict / failure /
   // schema-too-old) for screen-reader users. The data is already bridged.

@@ -77,6 +77,13 @@ export function formatClock(instant: string, language: string): string {
   return new Intl.DateTimeFormat(language, { timeStyle: 'short' }).format(new Date(instant));
 }
 
+/** A time of day, `HH:MM[:SS]`, on nobody's clock in particular. */
+export function formatTimeOfDay(time: string, language: string): string {
+  return new Intl.DateTimeFormat(language, { timeStyle: 'short', timeZone: 'UTC' }).format(
+    new Date(`1970-01-01T${time}Z`),
+  );
+}
+
 /** The day and the time of an instant on this device. */
 export function formatDayAndTime(instant: string, language: string): string {
   return new Intl.DateTimeFormat(language, { dateStyle: 'long', timeStyle: 'short' }).format(
