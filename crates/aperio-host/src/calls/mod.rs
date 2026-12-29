@@ -6,7 +6,7 @@ use crate::call::Call;
 pub(crate) mod accounts;
 mod contacts;
 mod containers;
-mod day_start;
+pub(crate) mod day_start;
 mod device;
 mod event_groups;
 mod events;

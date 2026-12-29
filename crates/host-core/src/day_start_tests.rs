@@ -13,16 +13,25 @@ use crate::reads::ReadHost;
 use crate::task_family::tests::{Fixture, ACC};
 use crate::task_status::tests::{open, person, today};
 
-const BOTH: DayStartDue = DayStartDue {
+const WHOLE: DayStartDue = DayStartDue {
     pin: true,
+    carry: true,
     review: true,
 };
 const REVIEW: DayStartDue = DayStartDue {
     pin: false,
+    carry: true,
+    review: true,
+};
+/// It was put off.
+const AGAIN: DayStartDue = DayStartDue {
+    pin: false,
+    carry: false,
     review: true,
 };
 const NONE: DayStartDue = DayStartDue {
     pin: false,
+    carry: false,
     review: false,
 };
 
@@ -132,12 +141,12 @@ fn went(title: &str, day: Option<NaiveDate>) -> (String, Option<NaiveDate>) {
 async fn what_is_due_today_is_planned_for_today() {
     let f = Morning::new();
     f.read(&[due("pay", 25), due("later", 31)]);
-    let (begun, over) = f.begins(BOTH).await;
+    let (begun, over) = f.begins(WHOLE).await;
     assert_eq!(f.went(), [went("pay", Some(today()))]);
     let said = say("de", &begun.said);
     let pinned = "1 Aufgabe hat heute ihre Deadline und wurde auf heute eingeplant.";
     assert_eq!(said, format!("{pinned} 1 Aufgabe ist heute fällig"));
-    assert_eq!((over, begun.opens), (BOTH, true));
+    assert_eq!((over, begun.opens), (WHOLE, true));
     let notice = begun.notice.unwrap();
     assert_eq!(
         say("de", &notice.body),
@@ -190,6 +199,10 @@ async fn a_task_left_over_goes_to_the_backlog_and_back() {
     assert_eq!(said, "Übernahme für 1 Aufgabe rückgängig gemacht.");
     assert_eq!(how, Stands::Whole);
     assert_eq!(stands(), (Some(day(24)), hour(10), hour(11)));
+    // A review that was put off does not take it again.
+    let (begun, over) = f.begins(AGAIN).await;
+    assert_eq!((begun.said, over), (Message::default(), AGAIN));
+    assert_eq!(stands().0, Some(day(24)));
     // By now it stands elsewhere than where the start of the day put it.
     let (said, _) = take_back().await;
     assert!(said.starts_with("Nichts rückgängig zu machen"), "{said}");
@@ -216,6 +229,12 @@ async fn a_family_left_over_goes_to_today_together() {
         said.starts_with("1 Aufgabe automatisch auf heute übernommen."),
         "{said}"
     );
+    let [offer] = <[CarryOffer; 1]>::try_from(begun.offers).unwrap();
+    let taken = f.starts().take_back(offer.back.unwrap()).await;
+    let said = say("de", &taken.said);
+    assert_eq!(said, "Übernahme für 1 Aufgabe rückgängig gemacht.");
+    let back = [went("trip", Some(day(24))), went("pack", None)];
+    assert_eq!(f.went()[2..], back);
     // Hidden, its list is none of the day's.
     f.shown.set(SourceKind::Tasks, vec!["L1".into()], false);
     assert_eq!(f.starts().comes_up(&[today()]).await.unwrap(), [0]);
@@ -245,16 +264,35 @@ async fn one_due_today_is_not_taken_back() {
 async fn a_day_with_nothing_is_over_once_everything_was_read() {
     let mut f = Morning::new();
     f.read(&[planned("walk", 28)]);
-    for (is_settled, over) in [(false, NONE), (true, BOTH)] {
-        let (begun, was_over) = f.starts().begin(BOTH, is_settled).await.unwrap();
+    for (is_settled, over) in [(false, NONE), (true, WHOLE)] {
+        let (begun, was_over) = f.starts().begin(WHOLE, is_settled).await.unwrap();
         assert_eq!(was_over, over);
         assert_eq!(begun.said, Message::default());
         assert!(!begun.opens && begun.notice.is_none());
     }
-    // Nor of lists nobody chose.
+    // Nor is there anything where no list is shown: that is no reason to look again.
     let lists = ["L1", "L2"].map(str::to_owned).to_vec();
     f.shown.set(SourceKind::Tasks, lists, false);
-    assert_eq!(f.begins(BOTH).await.1, NONE);
+    assert_eq!(f.begins(WHOLE).await.1, WHOLE);
+}
+
+/// The review is read after each decision: none of them waits for a slow account.
+#[tokio::test]
+async fn who_you_are_is_asked_once() {
+    let f = Morning::new();
+    f.you_are("1");
+    let theirs = Task {
+        assignees: vec![person("2")],
+        ..planned("theirs", 24)
+    };
+    f.read(&[planned("walk", 24), theirs]);
+    let asked = || f.provider.me.lock().unwrap().1;
+    for _ in 0..2 {
+        let review = f.starts().review().await.unwrap();
+        let shown = review.slipped.iter().map(|row| &*row.task.title);
+        assert_eq!(shown.collect::<Vec<_>>(), ["walk"]);
+        assert_eq!(asked(), 1);
+    }
 }
 
 #[tokio::test]

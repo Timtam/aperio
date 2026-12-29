@@ -74,6 +74,8 @@ export interface DayStartActions {
   done(task: Task): Promise<ReviewTold>;
   /** Later: the answer says when. */
   putOff(): Promise<string>;
+  /** It was gone through: one that was put off does not come again. */
+  end(): void;
   /** Take back what the start of the day carried by itself. */
   takeBack(back: CarryBack): Promise<Became>;
 }
@@ -108,6 +110,11 @@ export function dayStartActions(
       } catch (err) {
         return writeFailedSaid(err, t);
       }
+    },
+    end() {
+      hostCall('end_review').catch((err: unknown) =>
+        console.warn('that the review was gone through was not told', err),
+      );
     },
     takeBack: (back) => done(hostCall('take_back_carry', { ...here(), back })),
   };
@@ -246,7 +253,8 @@ export interface OpenReview {
  * What an action did is said together with what the review shows after it: of two sentences in
  * a row a screen reader keeps the last. Once nothing is left the review says so and closes. A
  * failure would go with it and stays on screen instead (Toni, 2026-10-24). Reminders keep the
- * review open: it does not come again today, and they may be unread.
+ * review open: it does not come again today, and they may be unread. While an action runs, what
+ * is read may be half of what it does: the review is read again once it is over.
  *
  * `lead` is what the start of the day did. `opensOnHint`: the focus goes to the hint on
  * opening, which reads it.
@@ -262,6 +270,8 @@ export function openReview(
   /** One that failed, while what it did may still turn up. */
   let failed: { said: string; until: number } | null = null;
   let reads = 0;
+  /** What was read while an action ran is not shown. */
+  let isStale = false;
   let isClosing = false;
   let hasLeft = false;
   const gone = new Set<string>();
@@ -304,6 +314,7 @@ export function openReview(
       const isFailed = failed !== null && Date.now() < failed.until;
       if (isFailed && last === null) said.push(failed?.said ?? '');
       said.push(t('dialogs.dayStartReview.allHandled'));
+      surface().actions.end();
       if (isFailed) show({ notice: withLead(...said), isBusy: false });
       else finish(...said);
       return;
@@ -315,27 +326,31 @@ export function openReview(
         said.push(t('dialogs.dayStartReview.hintRemindersOnly'));
       }
     }
-    show({ left, isBusy: shown.isBusy && last === null });
+    show({ left, isBusy: false });
     tell(...said);
   };
 
+  const read = async () => {
+    hasLeft = false;
+    reads += 1;
+    const its = reads;
+    let next = shown.left as DayStartReview | null;
+    let why = '';
+    try {
+      next = await readDayStartReview();
+    } catch (err) {
+      why = writeFailedSaid(err, surface().t);
+    }
+    if (hasLeft || isClosing || its !== reads || shown.notice !== null) return;
+    isStale = shown.isBusy && told === null;
+    if (isStale) return;
+    if (next === null) show({ notice: withLead(why) });
+    // What was read before stands in for a read that failed.
+    else if (why === '' || told !== null) arrive(next);
+  };
+
   return {
-    async read() {
-      hasLeft = false;
-      reads += 1;
-      const read = reads;
-      let next = shown.left as DayStartReview | null;
-      let why = '';
-      try {
-        next = await readDayStartReview();
-      } catch (err) {
-        why = writeFailedSaid(err, surface().t);
-      }
-      if (hasLeft || isClosing || read !== reads || shown.notice !== null) return;
-      if (next === null) show({ notice: withLead(why) });
-      // What was read before stands in for a read that failed.
-      else if (why === '' || told !== null) arrive(next);
-    },
+    read,
     async act(acts) {
       if (shown.isBusy) return;
       failed = null;
@@ -343,6 +358,7 @@ export function openReview(
       const became = await acts();
       if (became === null) {
         show({ isBusy: false });
+        if (isStale && !hasLeft) await read();
         return;
       }
       if (hasLeft) surface().say(became.said);
@@ -357,7 +373,9 @@ export function openReview(
       finish(takeTold()?.said ?? '', later);
     },
     acknowledge() {
-      if (!isClosing) finish(takeTold()?.said ?? '');
+      if (isClosing) return;
+      if (shown.left !== null) surface().actions.end();
+      finish(takeTold()?.said ?? '');
     },
     leave() {
       hasLeft = true;

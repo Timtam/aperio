@@ -63,8 +63,16 @@ pub struct CarryOffer {
 pub struct CarryBack {
     /// Where they went; `null` for the backlog.
     day: Option<NaiveDate>,
-    /// On the day and at the time they were before.
-    tasks: Vec<Task>,
+    tasks: Vec<WentElsewhere>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+struct WentElsewhere {
+    /// On the day and at the time it was before.
+    was: Task,
+    /// Its own day had passed. Else it went along with one above it.
+    is_own: bool,
 }
 
 /// What you decide in the review of a day, about the tasks as it shows them.
@@ -106,7 +114,7 @@ struct OfAccount {
 struct Morning {
     accounts: Vec<OfAccount>,
     settings: Settings,
-    /// There are lists, and each could be read.
+    /// Each list could be read.
     is_whole: bool,
 }
 
@@ -186,19 +194,21 @@ impl DayStarts<'_> {
             let comes_up = morning.come_up(self.today);
             begun.opens = comes_up > 0;
             begun.notice = begun.opens.then(|| DayStartNotice::of(comes_up));
-            let (reminders, carried) = self.found(&morning);
+            let (reminders, mut carried) = self.found(&morning);
             begun.said = begun.said.then(reminders);
+            if !due.carry {
+                carried = Default::default();
+            }
             over.review = begun.opens
                 || carried.iter().any(|(_, tasks)| !tasks.is_empty())
                 || (is_settled && morning.is_whole);
+            over.carry = over.review && due.carry;
             for (to, tasks) in carried {
                 let put = self.put(tasks, to.day(self.today)).await;
                 if put.is_empty() {
                     continue;
                 }
-                // What went along is not counted, unless nothing else went.
-                let own = put.iter().filter(|put| put.is_own).count();
-                let count = if own > 0 { own } else { put.len() };
+                let count = counted(put.iter().map(|put| put.is_own));
                 begun.said = begun.said.then(to.by_itself(count));
                 saved.extend(put.iter().map(|put| put.saved.clone()));
                 begun.offers.push(CarryOffer {
@@ -219,7 +229,7 @@ impl DayStarts<'_> {
     }
 
     /// What you are reminded of, in words, and the tasks that go somewhere by themselves.
-    fn found(&self, morning: &Morning) -> (Message, [(CarryTo, Vec<(Task, bool)>); 2]) {
+    fn found(&self, morning: &Morning) -> (Message, Vec<(CarryTo, Vec<(Task, bool)>)>) {
         let days = morning.on(self.today);
         let review = DayStartReview::of(&days, &morning.settings);
         let groups = review.reminders.into_iter();
@@ -233,7 +243,7 @@ impl DayStarts<'_> {
         let to_backlog = carried
             .iter()
             .flat_map(|carried| named(&carried.to_backlog));
-        let carried = [
+        let carried = vec![
             (CarryTo::Today, to_today.collect()),
             (CarryTo::Backlog, to_backlog.collect()),
         ];
@@ -246,7 +256,7 @@ impl DayStarts<'_> {
         let tasks: Vec<_> = put
             .into_iter()
             .filter(|put| !stays(put))
-            .map(|put| put.was)
+            .map(|Put { was, is_own, .. }| WentElsewhere { was, is_own })
             .collect();
         (!tasks.is_empty()).then(|| CarryBack {
             day: to.day(self.today),
@@ -273,7 +283,8 @@ impl DayStarts<'_> {
     pub async fn take_back(&self, back: CarryBack) -> Outcome {
         let writes = &self.tasks.writes;
         let mut wrote = Wrote::default();
-        for was in back.tasks {
+        let mut own = Vec::new();
+        for WentElsewhere { was, is_own } in back.tasks {
             let Some(now) = task_by_now(writes, &was).await else {
                 continue;
             };
@@ -287,6 +298,9 @@ impl DayStarts<'_> {
                 ..now.clone()
             };
             let saved = self.save(task, now, SavedBy::You).await;
+            if saved.is_ok() {
+                own.push(is_own);
+            }
             wrote.note(&was.id, saved);
         }
         let Wrote {
@@ -295,7 +309,7 @@ impl DayStarts<'_> {
             failures,
         } = wrote;
         let done = match failures.is_empty() || !gone.is_empty() {
-            true => taken_back_words(gone.len()).into(),
+            true => taken_back_words(counted(own.into_iter())).into(),
             false => Message::default(),
         };
         self.outcome(done, &saved, &failures, WritesStep::Undo)
@@ -427,9 +441,9 @@ impl DayStarts<'_> {
         let can = writes
             .operations
             .task_capabilities(&writes.account_of(&task.list_id));
-        let day = to
-            .day(self.today)
-            .map(|day| day_for(task, day, can.reschedule_single_occurrence));
+        // Behind the last turn of its series it goes where you said.
+        let turn = |day| day_for(task, day, can.reschedule_single_occurrence).unwrap_or(day);
+        let day = to.day(self.today).map(turn);
         let put = put_on(day).made(task, self.tasks.changed_in(&task.list_id));
         (put, day)
     }
@@ -636,16 +650,16 @@ impl DayStarts<'_> {
         Ok(Morning {
             accounts: accounts.into_iter().map(|(_, of)| of).collect(),
             settings,
-            is_whole: is_whole && !seen.is_empty(),
+            is_whole,
         })
     }
 
-    /// Your id at an account, `None` where that is not known.
+    /// Your id at an account, `None` where that is not known. As it was noted: the review is
+    /// read again after each decision, and must not wait for the account each time.
     async fn me(&self, account: &str) -> Option<String> {
         let writes = &self.tasks.writes;
         let ext = writes.registry.task_adapter(account)?;
-        let lookup = Lookup::for_task_user(false);
-        match own_person(writes.cache, ext.as_ref(), account, lookup).await {
+        match own_person(writes.cache, ext.as_ref(), account, Lookup::OnlyUnknown).await {
             Ok(me) => me.map(|me| me.id),
             Err(err) => {
                 tracing::warn!(%account, %err, "who you are is unknown: every task counts as yours");
@@ -676,6 +690,15 @@ impl Wrote {
             }
             Err(err) => self.failures.push(err.to_write_error()),
         }
+    }
+}
+
+/// As how many tasks these count: what went along does not, unless nothing else went.
+fn counted(own: impl ExactSizeIterator<Item = bool>) -> usize {
+    let all = own.len();
+    match own.filter(|is_own| *is_own).count() {
+        0 => all,
+        own => own,
     }
 }
 
