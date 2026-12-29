@@ -36,6 +36,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::file_import::ImportedEvent;
 use crate::rrule_parts::at_most_once_a_day;
 use crate::{
     canonical_zone, named_clock, one_clock, read_zone, series_clock_zone, CalendarZones, Event,

@@ -5,7 +5,7 @@ use cal_core::file_import::ImportedEvent;
 use cal_core::import_into::{FileIntoCalendar, FromFile};
 use cal_core::message::spoken::say;
 use cal_core::outcome::Stands;
-use cal_core::question::{Answers, Said, Step};
+use cal_core::question::{Said, Step};
 use cal_core::save_question::{Held, ImportedAs};
 use cal_core::CalendarZones;
 
@@ -20,6 +20,16 @@ fn from_file(title: &str) -> ImportedEvent {
         "all_day": false,
     });
     serde_json::from_value(event).unwrap()
+}
+
+/// The one of that title, as it lies in "cal-b".
+fn there(title: &str) -> Event {
+    Event {
+        ical_uid: Some(title.into()),
+        start: august(5, 18),
+        end: august(5, 20),
+        ..event(title, "cal-b")
+    }
 }
 
 fn in_new_york(title: &str) -> ImportedEvent {
@@ -85,17 +95,24 @@ impl Office {
 /// for the answer.
 #[tokio::test]
 async fn a_time_never_read_is_read_first() {
-    let there = Event {
-        ical_uid: Some("Chor".into()),
-        start: august(5, 18),
-        end: august(5, 20),
-        ..event("there", "cal-b")
-    };
-    let office = office(standing(&there), cal_b());
+    let office = office(standing(&there("Chor")), cal_b());
+    office.store.views.take();
     let look = office.looks(&[from_file("Chor"), from_file("Probe")]).await;
     let held: Vec<_> = look.rows.iter().map(|row| row.held).collect();
     assert_eq!(held, [Held::Yes, Held::No]);
     assert!(say("de", &look.said).starts_with("Schon in „Cal cal-b“: „Chor“."));
+    // Whoever shows the calendar hears of what the read brought.
+    assert_eq!(office.store.views.take(), ["cal-b"]);
+}
+
+#[tokio::test]
+async fn it_is_read_again_where_something_was_written_meanwhile() {
+    let office = office(standing(&there("Chor")), cal_b());
+    let cache = Arc::clone(&office.store.cache);
+    let written = move || cache.invalidate(ACC, SyncScope::Events, "cal-b").unwrap();
+    *office.provider.meanwhile.lock().unwrap() = Some(Box::new(written));
+    let look = office.looks(&[from_file("Chor")]).await;
+    assert_eq!(look.rows[0].held, Held::Yes);
 }
 
 #[tokio::test]
@@ -108,6 +125,38 @@ async fn a_calendar_that_cannot_be_read_says_so() {
     let look = office.looks(&[from_file("Chor")]).await;
     assert_eq!(look.rows[0].held, Held::Failed);
     assert!(say("de", &look.said).contains("nicht prüfen"));
+
+    // What was there when it was read last still is, as far as anybody knows.
+    let cache = &office.store.cache;
+    fill(cache, "cal-b", &[there("Chor")]);
+    cache.invalidate(ACC, SyncScope::Events, "cal-b").unwrap();
+    let look = office.looks(&[from_file("Chor"), from_file("Probe")]).await;
+    let held: Vec<_> = look.rows.iter().map(|row| row.held).collect();
+    assert_eq!(held, [Held::Yes, Held::Failed]);
+}
+
+/// A meeting is taken for somebody else's until it is known who you are there. It may be
+/// yours, and written step by step.
+#[tokio::test]
+async fn a_meeting_may_be_yours_until_you_are_known() {
+    let office = office(Provider::default(), cal_b());
+    let is_yours = |into| {
+        let EventMeetings { reads, writes } = office.meetings();
+        let file = FromFile {
+            event: from_file("Chor"),
+            into,
+            held: Held::No,
+        };
+        EventMoves { reads, writes }.may_be_yours(&file, "cal-b")
+    };
+    assert!(is_yours(ImportedAs::Invitation));
+    // Nor by an account that named no address: Google says so where it was not reached.
+    office.store.cache.note_address(ACC, None).unwrap();
+    assert!(is_yours(ImportedAs::Invitation));
+    let me = Some("me@example.org");
+    office.store.cache.note_address(ACC, me).unwrap();
+    assert!(!is_yours(ImportedAs::Invitation));
+    assert!(is_yours(ImportedAs::New));
 }
 
 #[tokio::test]
@@ -144,7 +193,7 @@ async fn a_copy_is_agreed_to_first() {
         "{text}"
     );
     let yes = |go| Said {
-        answers: Answers::from([("import".into(), "yes".into())]),
+        answers: super::removal::yes(&question),
         go,
     };
     assert!(matches!(

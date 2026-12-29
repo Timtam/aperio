@@ -138,7 +138,9 @@ describe('a review on opening', () => {
     held = new Error('kaputt');
     const { review, said, seen } = aReview({ lead: 'Zwei verschoben.' });
     await review.read();
-    expect(seen.shown?.notice).toBe('Zwei verschoben. Das hat nicht geklappt: kaputt.');
+    expect(seen.shown?.notice).toBe(
+      'Zwei verschoben. Das hat nicht geklappt: in Aperio ist ein Fehler aufgetreten (kaputt).',
+    );
     expect(said).toEqual([]);
     expect(seen.closed).toBe(0);
   });
@@ -433,7 +435,7 @@ describe('the buttons of a review', () => {
       throw new Error('kaputt');
     });
     expect(await sections.carryOver?.each[0].act(muell)).toEqual({
-      said: 'Das hat nicht geklappt: kaputt.',
+      said: 'Das hat nicht geklappt: in Aperio ist ein Fehler aufgetreten (kaputt).',
       stands: 'nothing',
       gone: [],
     });

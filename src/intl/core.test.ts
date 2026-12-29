@@ -17,14 +17,14 @@ describe('the door to the core', () => {
     const asked: [string, readonly unknown[]][] = [];
     const stop = watchCore((rule, args) => asked.push([rule, args]));
     try {
-      coreRule('days_until_deadline', '2026-05-21', '2026-05-20');
+      coreRule('day_offers', '2026-05-21', 1);
       coreRule('listed_zone_labels');
     } finally {
       stop();
     }
     coreRule('is_important', 'low');
     expect(asked).toEqual([
-      ['days_until_deadline', ['2026-05-21', '2026-05-20']],
+      ['day_offers', ['2026-05-21', 1]],
       ['listed_zone_labels', []],
     ]);
   });

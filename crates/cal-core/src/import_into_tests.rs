@@ -142,7 +142,7 @@ fn nothing_there_is_no_news() {
     assert_eq!(look.said, Message::default());
     // Nobody could find it by anything.
     let without = [event("A", json!({"uid": " "}))];
-    for holds in [Holds::These(&[]), Holds::Unknowable, Holds::Failed] {
+    for holds in [Holds::These(&[]), Holds::Unknowable, Holds::AtLeast(&[])] {
         let look = plain(&without, &arbeit(), holds);
         assert!(look.notes.is_empty());
         assert_eq!(look.rows[0].held, Held::No);
@@ -154,7 +154,7 @@ fn where_nobody_knows_what_is_there_it_is_said() {
     let events = [event("A", json!({}))];
     for (holds, held, words) in [
         (Holds::Unknowable, Held::Unknowable, "nicht erkennen"),
-        (Holds::Failed, Held::Failed, "nicht prüfen"),
+        (Holds::AtLeast(&[]), Held::Failed, "nicht prüfen"),
     ] {
         let look = plain(&events, &arbeit(), holds);
         assert_eq!(look.rows[0].held, held);
@@ -163,6 +163,21 @@ fn where_nobody_knows_what_is_there_it_is_said() {
         assert_eq!(all_said(&look.notes), [said]);
         say("en", &look.said);
     }
+}
+
+#[test]
+fn what_is_known_to_be_there_is_named_where_the_rest_is_not_known() {
+    let events = [event("A", json!({})), event("B", json!({}))];
+    let rows = [there("A")];
+    let look = plain(&events, &arbeit(), Holds::AtLeast(&rows));
+    let held: Vec<_> = look.rows.iter().map(|row| row.held).collect();
+    assert_eq!(held, [Held::Yes, Held::Failed]);
+    assert_eq!(
+        say("de", &look.said),
+        "Schon in „Arbeit“: „A“. Abgewählt; wer einen anwählt, importiert ihn als Kopie. \
+         Ob noch mehr davon dort steht, konnte Aperio nicht prüfen."
+    );
+    assert_eq!(all_said(&look.notes), [say("de", &look.said)]);
 }
 
 #[test]
@@ -341,6 +356,34 @@ fn one_question_has_every_reason() {
 }
 
 #[test]
+fn one_known_to_be_there_is_no_question_where_the_rest_is() {
+    let events = [
+        chosen(event("A", json!({})), ImportedAs::New, Held::Yes),
+        chosen(event("B", json!({})), ImportedAs::New, Held::Failed),
+    ];
+    let events: Vec<_> = events.iter().collect();
+    let question = ask_import(&events, &arbeit(), Ahead::default()).unwrap();
+    assert_eq!(
+        say("de", &question.text),
+        "„A“ steht schon in „Arbeit“ und wird als Kopie importiert. Ob noch mehr davon dort \
+         steht, konnte Aperio nicht prüfen. Was schon dort steht, käme womöglich doppelt. \
+         Trotzdem importieren?"
+    );
+}
+
+#[test]
+fn one_without_a_title_is_named_by_its_time() {
+    let look = plain(
+        &[event(" ", json!({"uid": "x"}))],
+        &arbeit(),
+        Holds::These(&[there("x")]),
+    );
+    let said = say("de", &look.said);
+    assert!(said.starts_with("Schon in „Arbeit“: „"), "{said}");
+    assert!(!said.contains("„ “") && said.contains(':'), "{said}");
+}
+
+#[test]
 fn a_kept_invitation_comes_nowhere_twice() {
     let ask = |into, held| {
         let event = chosen(invitation(), into, held);
@@ -373,8 +416,12 @@ fn failure(err: Error) -> Failure {
 #[test]
 fn what_arrived_is_counted_and_what_did_not_is_named() {
     let said = |came: &[(&str, Arrived)]| {
-        say("en", &arrived_words("Arbeit", came));
-        say("de", &arrived_words("Arbeit", came))
+        let came: Vec<_> = came
+            .iter()
+            .map(|(title, it)| (Slot::from(*title), it.clone()))
+            .collect();
+        say("en", &arrived_words("Arbeit", &came));
+        say("de", &arrived_words("Arbeit", &came))
     };
     let whole = || Arrived::Whole;
     assert_eq!(
@@ -385,7 +432,7 @@ fn what_arrived_is_counted_and_what_did_not_is_named() {
     assert_eq!(
         said(&[("A", whole()), ("B", Arrived::Not(lost()))]),
         "1 von 2 Terminen in „Arbeit“ importiert. Nicht importiert: „B“ – Aperio hat den \
-         Anbieter nicht erreicht."
+         Anbieter nicht erreicht (no route)."
     );
     let half = failure(Error::Network("reset".into()));
     let text = said(&[("A", whole()), ("B", Arrived::InPart(half))]);
@@ -406,8 +453,8 @@ fn a_busy_provider_is_to_be_tried_again_later() {
     );
     let first = failure(Error::Forbidden("no".into()));
     let came = [
-        ("A", Arrived::Not(first)),
-        ("B", Arrived::Not(failure(busy))),
+        ("A".into(), Arrived::Not(first)),
+        ("B".into(), Arrived::Not(failure(busy))),
     ];
     let text = say("de", &arrived_words("Arbeit", &came));
     assert!(text.ends_with("Versuche es später noch einmal."), "{text}");
@@ -418,7 +465,10 @@ fn one_left_out_for_its_zone_is_named_after_the_rest() {
     let refusal = new(on("Flug", NEW_YORK, NEW_YORK))
         .as_new(&only_berlin())
         .unwrap_err();
-    let came = [("A", Arrived::Whole), ("Flug", Arrived::Refused(refusal))];
+    let came = [
+        ("A".into(), Arrived::Whole),
+        ("Flug".into(), Arrived::Refused(refusal)),
+    ];
     assert_eq!(
         say("de", &arrived_words("Arbeit", &came)),
         "1 Termin in „Arbeit“ importiert. Nicht importiert, weil „Arbeit“ das nicht speichern \

@@ -4,12 +4,14 @@
 
 import { acting, type Became } from './acting';
 import { coreDoor } from './core';
-import { writeFailedSaid } from './errors';
+import { errorMessage, writeFailedSaid } from './errors';
 import type { Waits } from './eventActions';
 import type { CalendarFile } from './generated/CalendarFile';
 import type { CameIn } from './generated/CameIn';
 import type { EventInFile } from './generated/EventInFile';
 import type { EventsImported } from './generated/EventsImported';
+import type { FileIntoCalendar } from './generated/FileIntoCalendar';
+import type { FileOpened } from './generated/FileOpened';
 import type { FromFile } from './generated/FromFile';
 import type { GoesInto } from './generated/GoesInto';
 import type { ImportFormat } from './generated/ImportFormat';
@@ -23,7 +25,7 @@ import type { Asker } from './steps';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
-export type { CameIn, EventInFile };
+export type { CameIn, EventInFile, EventsImported, FileIntoCalendar, FileOpened, GoesInto };
 
 /** The most an import reads, in bytes (`host_core::file_import::
  *  MAX_IMPORT_BYTES`). A surface that hands the host a file's bytes hands at
@@ -58,10 +60,13 @@ export async function openCalendarFile(
   }
 }
 
-/** No file came of it, for the reason thrown. */
-export const notOpened = (err: unknown, t: Translate): OpenedFile => ({
+/** No file came of it, for the reason thrown; `file` where its name is known. */
+export const notOpened = (err: unknown, t: Translate, file?: string): OpenedFile => ({
   events: [],
-  said: writeFailedSaid(err, t),
+  said:
+    file === undefined
+      ? writeFailedSaid(err, t)
+      : t('fileImport.failed', { file, reason: errorMessage(err) }),
   inVain: true,
 });
 
@@ -186,6 +191,15 @@ function isChosen({ rows, came, copies, leftOut }: ImportState, index: number): 
 export function goesIn(state: ImportState, index: number): boolean {
   return isChosen(state, index) && !state.rows?.get(index)?.refused;
 }
+
+/** What opens an event of a file in the editor: by its title, or when it is where it has
+ *  none. */
+export const importEditLabel = (
+  { event, label }: EventInFile,
+  t: Translate,
+  language: string,
+): string =>
+  t('fileImport.list.editLabel', { title: event.title.trim() || say(label, t, language) });
 
 /** How a list names an event of a file. */
 export function importRowText(

@@ -33,8 +33,8 @@ pub enum CallLane {
     /// by side, so a caller awaits one before it sends another that builds on
     /// it. It has to be seen through, also where the app is left meanwhile.
     Send,
-    /// Reads that ask a provider live and take seconds on a slow network. One
-    /// after another.
+    /// Reads that ask a provider live and take seconds on a slow network. Side
+    /// by side: nobody waits for one that is not looked at any more.
     Lookup,
     /// Sync rounds, sign-ins and everything else that may take long. One after
     /// another: two sync rounds exclude each other anyway.

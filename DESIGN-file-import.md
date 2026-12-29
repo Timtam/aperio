@@ -298,7 +298,7 @@ Zielkalender über den Zeitraum der Termine.
     ist eine Kennung, kein Name. Eine Datei, die sich nicht öffnen oder
     kopieren lässt, ist ein Fehler mit ihrem Namen (`internal`), also ein
     Satz. Gefragt wird beim Start und bei jeder Rückkehr in den Vordergrund.
-    Beides öffnet über `readAndPresent` Editor oder Liste im Kalender-Tab
+    Beides öffnet über `showFile` Editor oder Liste im Kalender-Tab
     (`IncomingFileImport`, neben den anderen App-weiten Hosts), jeder Import
     eine eigene Route (`getId` am Token), damit eine Datei nie einen
     offenen Editor oder eine offene Liste übernimmt. Ein Satz ist eine
