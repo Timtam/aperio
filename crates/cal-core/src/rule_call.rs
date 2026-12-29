@@ -39,8 +39,8 @@ use crate::day_start::{self, DayStartListSettings};
 #[cfg(feature = "zones")]
 use crate::expansion::{GivenRow, GivenSeries};
 use crate::failure_words::{
-    ask_loss, event_write_failed, failure_words, loss_words, read_failed, read_failed_in,
-    read_refused, write_failed, write_failed_in, write_failure_reason, Failure, Frame, LossWords,
+    event_write_failed, failure_words, loss_words, read_failed, read_failed_in, read_refused,
+    write_failed, write_failed_in, write_failure_reason, Failure, Frame, LossWords,
 };
 #[cfg(feature = "zones")]
 use crate::given_series::{
@@ -55,20 +55,14 @@ use crate::occurrence_pairs::{
     first_occurrence_from, kind_changed_onto, paired_occurrence, PairedOccurrence, Placed,
     TimesOnClock,
 };
-use crate::question::Question;
 #[cfg(feature = "zones")]
 use crate::reminder_tap::{Carried, Tap};
 use crate::reminder_words::reminder_phrase;
 use crate::row_offers::{sends_by_file, task_offers, TaskOffer, TaskRowFacts};
 #[cfg(feature = "zones")]
+use crate::series_split::{AnsweredTail, ChangedOccurrences, SeriesFromCut, SeriesSplitPlan};
 #[cfg(feature = "zones")]
-use crate::series_split::{
-    rule_from_cut, AnsweredTail, ChangedOccurrences, SeriesFromCut, SeriesSplitPlan,
-};
-#[cfg(feature = "zones")]
-use crate::series_tail::new_series_recurrence;
-#[cfg(feature = "zones")]
-use crate::series_times::{carried_end, exceptions_at_new_time, times_from_occurrence, EventTimes};
+use crate::series_times::{carried_end, times_from_occurrence, EventTimes};
 use crate::settings::{
     setting_choices, SettingChange, SettingChoices, Settings, TaskListEffective,
 };
@@ -424,17 +418,6 @@ rules! {
             Ok(rrule) => SeriesShift::Shifted { rrule },
             Err(reason) => SeriesShift::Refused { reason },
         });
-    /// What a whole series is written with as a new one; `null` where it does not repeat.
-    #[cfg(feature = "zones")]
-    new_series_recurrence(
-        master: GivenRow,
-        rows: Vec<GivenRow>,
-        ends_by_date: bool,
-        device: Option<String>,
-    ) -> Option<EventRecurrence> = {
-        let device = device_zone(device.as_deref());
-        Ok(new_series_recurrence(&master.read(), &read_rows(&rows), ends_by_date, device))
-    };
     /// The occurrences of a series that were changed on their own, as which rows they are.
     #[cfg(feature = "zones")]
     changed_occurrences(
@@ -445,9 +428,6 @@ rules! {
         let device = device_zone(device.as_deref());
         Ok(series_split::changed_occurrences(&master.read(), &read_rows(&rows), device))
     };
-    /// A rule read from a cut on, `before` occurrences later.
-    #[cfg(feature = "zones")]
-    rule_from_cut(rrule: String, before: u32) -> String = Ok(rule_from_cut(&rrule, before));
     /// When the first occurrence of an event starts that is not over at `from`; `null` where
     /// nothing is left of it.
     #[cfg(feature = "zones")]
@@ -513,17 +493,6 @@ rules! {
         let clock = clock.read();
         let fields = fields.map_or(clock.device, |zone| device_zone(Some(&zone)));
         Ok(times_from_occurrence(series, occurrence, edited, &clock, fields))
-    };
-    /// The exceptions of a series whose start moved from `was` to `now`.
-    #[cfg(feature = "zones")]
-    exceptions_at_new_time(
-        recurrence: EventRecurrence,
-        was: DateTime<Utc>,
-        now: DateTime<Utc>,
-        clock: GivenClock,
-    ) -> Vec<DateTime<Utc>> = {
-        let EventRecurrence { rrule, exceptions } = &recurrence;
-        Ok(exceptions_at_new_time(rrule, exceptions, was, now, &clock.read()))
     };
     /// How a series repeats, in words; empty where it does not.
     repeat_words(question: RecurrenceSummaryQuestion) -> Message = Ok(repeat_words(&question));
@@ -665,8 +634,6 @@ rules! {
     failure_words(failure: Failure) -> Message = Ok(failure_words(&failure));
     /// What a save would write anew, and what that loses.
     loss_words(loss: SeriesLoss) -> LossWords = Ok(loss_words(loss));
-    /// Whether to write a series all the same that would lose occurrences by it.
-    ask_loss(loss: SeriesLoss, title: String) -> Question = Ok(ask_loss(loss, &title));
 }
 
 /// One rule with one argument, for the contract tests.

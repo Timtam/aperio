@@ -6,7 +6,8 @@ import {
   carryTargetKey,
   futureCopiesBeforeOffer,
   planSeriesSplit,
-  tailZoneMove,
+  seriesFromCut,
+  zoneMoveOf,
   type CarryableFields,
   type EventGroup,
   type ExceptionsLoss,
@@ -1115,7 +1116,7 @@ describe('EventGroupCarryDialog → a zone picked for "this and all following" (
       tzid: NEW_YORK,
       end_tzid: NEW_YORK,
     };
-    const move = tailZoneMove({ master: SERIES, plan, cutoffIso: CUT, saved, answer });
+    const move = zoneMoveOf(seriesFromCut(SERIES, plan, CUT), saved, answer);
     if (move === null) throw new Error('move');
     const before: CarryableFields = {
       ...STOOD,

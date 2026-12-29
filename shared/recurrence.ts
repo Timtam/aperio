@@ -806,12 +806,6 @@ export function occurrenceIsoOf<E extends RecurringEventLike>(
   return overrideRecurrenceIso(event);
 }
 
-/** A rule read from a cut on, without a prefix: its COUNT, which counts from the series'
- *  first occurrence, less the occurrences before the cut (decision 121). */
-export function ruleFromCut(rrule: string, occurrencesBeforeCutoff: number): string {
-  return coreRule('rule_from_cut', rrule, occurrencesBeforeCutoff);
-}
-
 /**
  * The occurrence of `master` at `slotIso`, shaped as the views expand it.
  *

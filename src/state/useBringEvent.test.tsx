@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   type Asker,
   type EventBrought,
-  markShownInNotice,
   type Step,
   UNASKED,
 } from '@aperio/shared';
@@ -41,7 +40,7 @@ vi.mock('./dialogStateContext', () => {
         return await run();
       } catch (err) {
         h.told.push(`${name}: ${failure(err)}`);
-        throw markShownInNotice(err);
+        throw err;
       }
     };
   const readWait = waiting('Liest');

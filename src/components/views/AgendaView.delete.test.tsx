@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { markShownInNotice } from '@aperio/shared';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../../api/types';
@@ -77,7 +76,7 @@ const DIALOG_STATE = {
       } catch (err) {
         if (!waitSaysFailures) throw err;
         noticed.push(failure(err));
-        throw markShownInNotice(err);
+        throw err;
       }
     },
 };

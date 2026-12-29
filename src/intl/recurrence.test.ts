@@ -7,7 +7,6 @@ import {
   carriedEnd,
   endIsADay,
   endsByDateOf,
-  exceptionsAtSeriesTime,
   expandAll,
   importedRule,
   isExpandedOccurrence,
@@ -18,9 +17,7 @@ import {
   nthOccurrence,
   occurrenceIsoOf,
   seriesDayKey,
-  seriesEndOf,
   seriesIdOf,
-  settledEnd,
 } from '@aperio/shared';
 
 function mkEvent(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
@@ -582,21 +579,6 @@ describe('which stored zones a series repeats on (cal_core::series_clock)', () =
     expect(seriesDayKey(at, '+05:30', false)).toBe('2026-10-18');
   });
 
-  it('moves exceptions on UTC for a series stored under a UTC name or an unknown one', () => {
-    const recurrence = {
-      rrule: 'FREQ=WEEKLY',
-      exceptions: ['2026-10-25T23:30:00.000Z'],
-    };
-    const from = '2026-10-18T23:30:00.000Z';
-    const to = '2026-10-19T00:30:00.000Z';
-    const onUtc = exceptionsAtSeriesTime(recurrence, null, from, to, false)?.exceptions;
-    const zoneReads = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
-    for (const tzid of ['Etc/UTC', '+05:30']) {
-      expect(exceptionsAtSeriesTime(recurrence, tzid, from, to, false)?.exceptions).toEqual(onUtc);
-    }
-    expect(zoneReads).not.toHaveBeenCalled();
-  });
-
   it.each(['UTC', 'Etc/UTC', 'GMT', 'Zulu', 'Etc/Unknown', '+00:00'])(
     'reads a device reporting %s as having no zone',
     (zone) => {
@@ -1011,37 +993,6 @@ describe("an end on the series' clock (140a-142a)", () => {
     });
   });
 
-  describe('settledEnd (D3)', () => {
-    it('spells a typed day on the facts being saved', () => {
-      expect(settledEnd('FREQ=DAILY;UNTIL=20261110T235959Z', at1900)).toBe('FREQ=DAILY;UNTIL=20261111T045959Z');
-    });
-
-    it('leaves what already reads through the day as it is', () => {
-      expect(settledEnd('FREQ=DAILY;UNTIL=20261110T235959Z', at1800)).toBe('FREQ=DAILY;UNTIL=20261110T235959Z');
-      expect(settledEnd('FREQ=DAILY;UNTIL=20261111T045959Z', at1900)).toBe('FREQ=DAILY;UNTIL=20261111T045959Z');
-      expect(settledEnd('FREQ=DAILY;UNTIL=20261110T235959Z', { ...at1900, allDay: true })).toBe(
-        'FREQ=DAILY;UNTIL=20261110T235959Z',
-      );
-      expect(
-        settledEnd('FREQ=DAILY;UNTIL=20261110T235959Z', {
-          start: '2026-11-03T05:00:00Z',
-          allDay: false,
-          tzid: 'Pacific/Honolulu',
-        }),
-      ).toBe('FREQ=DAILY;UNTIL=20261110T235959Z');
-      // East of UTC, 05:00 Berlin: the end of the UTC day is 00:59:59 there,
-      // the next second no occurrence.
-      expect(
-        settledEnd('FREQ=DAILY;UNTIL=20261110T235959Z', {
-          start: '2026-11-03T04:00:00Z',
-          allDay: false,
-          tzid: 'Europe/Berlin',
-        }),
-      ).toBe('FREQ=DAILY;UNTIL=20261110T235959Z');
-      expect(settledEnd(null, at1900)).toBeNull();
-    });
-  });
-
   describe('asTypedEnd', () => {
     it("turns a stored end into the day it reaches on its source's clock", () => {
       expect(asTypedEnd('FREQ=DAILY;UNTIL=20261111T045959Z', at1900, false)).toBe(
@@ -1122,8 +1073,6 @@ describe("an end on the series' clock (140a-142a)", () => {
         'FREQ=HOURLY;UNTIL=20261110T235959Z',
       ]) {
         expect(importedRule(tzFile(rrule)), rrule).toBe(rrule);
-        // And a save leaves it so.
-        expect(settledEnd(rrule, { start: '2026-11-03T15:00:00Z', allDay: false, tzid: NY }), rrule).toBe(rrule);
       }
       expect(endIsADay('FREQ=DAILY;UNTIL=20261110T235959Z')).toBe(true);
       expect(endIsADay('FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9;UNTIL=20261110T235959Z')).toBe(true);

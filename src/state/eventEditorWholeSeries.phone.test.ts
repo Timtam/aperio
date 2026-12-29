@@ -111,15 +111,6 @@ type ZonesModule = {
   editorZoneFormOf: (setting: Setting, values: Values) => EventZoneForm;
   editorZoneView: (asked: EventZoneForm) => EventZoneView;
   openedFields: (ev: CalendarEvent, seedFrom: string | null) => ClockFields;
-  occurrenceEditTimes: (args: {
-    series: CalendarEvent;
-    original: CalendarEvent;
-    slot: string;
-    baseline: string | null;
-    edited: { start: string; end: string };
-    allDay: boolean;
-    startClock: FieldClock;
-  }) => { start: string; end: string };
   seriesFromSlot: (args: {
     series: CalendarEvent;
     original: CalendarEvent;

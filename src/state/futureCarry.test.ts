@@ -6,7 +6,8 @@ import {
   futureCarryRow,
   onDayNamedBy,
   planSeriesSplit,
-  tailZoneMove,
+  seriesFromCut,
+  zoneMoveOf,
   type CarryableFields,
   type CarryField,
   type ZoneAnswer,
@@ -92,7 +93,7 @@ function tailMoved(
     end: new Date(Date.parse(answered.series.end) + shift + longer * 60 * 1000).toISOString(),
     end_tzid: endTzid,
   };
-  const move = tailZoneMove({ master: anchor, plan, cutoffIso: cut, saved, answer });
+  const move = zoneMoveOf(seriesFromCut(anchor, plan, cut), saved, answer);
   if (move === null) throw new Error('move');
   const before: CarryableFields = { ...anchor, start: cut, end: new Date(Date.parse(cut) + HOUR).toISOString() };
   const after: CarryableFields = {
@@ -111,29 +112,6 @@ function tailMoved(
 }
 
 const device = { zone: BERLIN, unusable: [] };
-
-describe('tailZoneMove', () => {
-  it('is the tail as stored and as saved, from the cut', () => {
-    const { move } = tailMoved();
-    expect(move).toMatchObject({
-      anchorBefore: { rrule: 'FREQ=WEEKLY;COUNT=8', tzid: BERLIN },
-      anchorAfter: { rrule: 'FREQ=WEEKLY;COUNT=8', tzid: NEW_YORK },
-      appliedStart: CUT,
-      movedMinutes: -360,
-    });
-    expect(at(move.anchorBefore.start)).toBe(at(CUT));
-  });
-
-  it('is null where the clock did not change or nothing was answered', () => {
-    const plan = planSeriesSplit(anchor, CUT, []);
-    if (plan === null) throw new Error('plan');
-    const answer: ZoneAnswer = { start: CUT, rrule: 'FREQ=WEEKLY;COUNT=10', exceptions: [], movedMinutes: 0 };
-    const stays = { ...anchor, start: CUT, end: '2026-11-16T10:00:00.000Z' };
-    expect(tailZoneMove({ master: anchor, plan, cutoffIso: CUT, saved: stays, answer })).toBeNull();
-    const moved = { ...stays, tzid: NEW_YORK, end_tzid: NEW_YORK };
-    expect(tailZoneMove({ master: anchor, plan, cutoffIso: CUT, saved: moved, answer: null })).toBeNull();
-  });
-});
 
 describe('futureCarryFor, where the tail moved onto another clock (K5, K8)', () => {
   it("writes a true copy's tail on the new clock, its COUNT cut once", () => {

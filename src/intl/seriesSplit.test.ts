@@ -2,19 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   answeredTail,
-  asNewSeries,
   firstOccurrenceFrom,
-  newSeriesRecurrence,
   futureCarryRow,
   occurrenceOfSeries,
   pairedOccurrence,
   planSeriesSplit,
   readSeriesRows,
-  rowsWithMovedSlots,
   seriesClockChange,
-  zoneAppliedSeries,
-  zoneSlotMoves,
-  ruleFromCut,
   deviceDefaultZone,
   deviceZoneFacts,
   deviceZoneName,
@@ -460,133 +454,6 @@ describe('planSeriesSplit: what the new series leaves out', () => {
   });
 });
 
-describe('newSeriesRecurrence: a whole series written as a new one (224, 259)', () => {
-  /** Mondays at 08:00 UTC from 3 August, ten times: the 10 August deleted, the
-   *  17 August changed in Outlook (Exchange lists its slot and keeps its row),
-   *  the 7 September deleted. */
-  const exchange = {
-    ...weekly,
-    recurrence: {
-      ...weekly.recurrence,
-      exceptions: ['2026-08-10T08:00:00Z', '2026-08-17T08:00:00Z', '2026-09-07T08:00:00Z'],
-    },
-  };
-  const changed = rowOf('2026-08-17T08:00:00Z', {
-    start: '2026-08-17T10:00:00.000Z',
-    end: '2026-08-17T11:00:00.000Z',
-  });
-
-  it('carries the deleted occurrences as spelled, and brings a changed one back at its time', () => {
-    expect(newSeriesRecurrence(exchange, [changed], false)).toEqual({
-      ...exchange.recurrence,
-      exceptions: ['2026-08-10T08:00:00Z', '2026-09-07T08:00:00Z'],
-    });
-  });
-
-  it("carries an occurrence Google keeps deleted as a cancelled row, and no other series' rows", () => {
-    const cancelled = rowOf('2026-08-24T08:00:00Z', undefined, { cancelled: true });
-    const elsewhere = rowOf('2026-08-31T08:00:00Z', undefined, { cancelled: true }, 'ev-2');
-    expect(newSeriesRecurrence(weekly, [cancelled, elsewhere], false)?.exceptions).toEqual([
-      '2026-08-24T08:00:00.000Z',
-    ]);
-  });
-
-  it('keeps an exception that names no occurrence of the rule, as before: it deletes nothing', () => {
-    const stray = {
-      ...weekly,
-      recurrence: { ...weekly.recurrence, exceptions: ['2026-08-12T08:00:00Z'] },
-    };
-    expect(newSeriesRecurrence(stray, [], false)?.exceptions).toEqual(['2026-08-12T08:00:00Z']);
-  });
-
-  it('keeps every deletion of a rule the expander cannot read', () => {
-    // RFC 7529's RSCALE, kept verbatim from a CalDAV calendar.
-    const unread = {
-      ...weekly,
-      recurrence: {
-        ...weekly.recurrence,
-        rrule: 'RSCALE=GREGORIAN;FREQ=WEEKLY;BYDAY=MO',
-        exceptions: ['2026-08-10T08:00:00Z', '2026-08-17T08:00:00Z'],
-      },
-    };
-    expect(newSeriesRecurrence(unread, [], false)?.exceptions).toEqual([
-      '2026-08-10T08:00:00Z',
-      '2026-08-17T08:00:00Z',
-    ]);
-  });
-
-  it("keeps a deleted first occurrence beside a row of the series' before its start", () => {
-    // Another client moved the series' start later and left a row behind.
-    const deletedFirst = {
-      ...weekly,
-      recurrence: {
-        ...weekly.recurrence,
-        exceptions: ['2026-08-03T08:00:00Z', '2026-08-10T08:00:00Z'],
-      },
-    };
-    const before = rowOf('2026-07-27T08:00:00Z');
-    expect(newSeriesRecurrence(deletedFirst, [before], false)?.exceptions).toEqual([
-      '2026-08-03T08:00:00Z',
-      '2026-08-10T08:00:00Z',
-    ]);
-  });
-
-  it('keeps the deleted first occurrence of a series that starts off its own rule', () => {
-    // Made on a Monday, repeating on Wednesdays: providers show the Monday too.
-    const offRule = {
-      ...weekly,
-      recurrence: {
-        ...weekly.recurrence,
-        rrule: 'FREQ=WEEKLY;BYDAY=WE;COUNT=5',
-        exceptions: ['2026-08-03T08:00:00Z', '2026-08-12T08:00:00Z'],
-      },
-    };
-    expect(newSeriesRecurrence(offRule, [], false)?.exceptions).toEqual([
-      '2026-08-03T08:00:00Z',
-      '2026-08-12T08:00:00Z',
-    ]);
-  });
-
-  it('keeps the rule as written and the zone as stored', () => {
-    const zoned = {
-      ...exchange,
-      recurrence: {
-        ...exchange.recurrence,
-        rrule: 'RRULE:FREQ=WEEKLY;COUNT=10',
-      },
-      tzid: 'Europe/Berlin',
-    };
-    const written = newSeriesRecurrence(zoned, [changed], false);
-    expect(written?.rrule).toBe('RRULE:FREQ=WEEKLY;COUNT=10');
-    // The zone stays the event's (T1): the repeat carries none of its own.
-    expect(written).not.toHaveProperty('tzid');
-  });
-
-  it('leaves an appointment without a rule as it is', () => {
-    const single = { ...weekly, recurrence: null };
-    expect(newSeriesRecurrence(single, [], false)).toBeNull();
-  });
-
-  it('refuses an occurrence in place of the series, before anything is written', () => {
-    const occurrence = {
-      ...exchange,
-      id: 'ev-1@2026-08-24T08:00:00.000Z',
-      series_id: 'ev-1',
-      occurrence_start: '2026-08-24T08:00:00.000Z',
-    };
-    expect(() => newSeriesRecurrence(occurrence, [changed], false)).toThrow();
-    const override = { ...exchange, id: 'ev-1::rid::2026-08-17T08:00:00Z' };
-    expect(() => newSeriesRecurrence(override, [changed], false)).toThrow();
-  });
-
-  it('asNewSeries keeps no exception for a row: the new series owns none', () => {
-    const plan = wholeOf(planSeriesSplit(exchange, exchange.start, [changed]));
-    expect(plan.standing).toEqual(['2026-08-17T08:00:00Z']);
-    expect(asNewSeries(plan).standing).toEqual([]);
-    expect(asNewSeries(plan).deleted).toEqual(plan.deleted);
-  });
-});
-
 describe('firstOccurrenceFrom with the series\' rows (decision 141)', () => {
   it('finds an occurrence changed in Outlook on the cut day, by its slot', () => {
     // Exchange lists its slot among the exceptions; it is there all the same.
@@ -827,18 +694,6 @@ describe('seriesFromCut', () => {
       exceptions: [],
     });
     expect(series.tzid).toBe(null);
-  });
-});
-
-describe('ruleFromCut', () => {
-  it('leaves what is left of a COUNT counted from the first occurrence', () => {
-    expect(ruleFromCut('FREQ=WEEKLY;INTERVAL=2;COUNT=10', 4)).toBe(
-      'FREQ=WEEKLY;INTERVAL=2;COUNT=6',
-    );
-    expect(ruleFromCut('RRULE:FREQ=DAILY;COUNT=3', 5)).toBe('FREQ=DAILY;COUNT=1');
-    expect(ruleFromCut('FREQ=WEEKLY;UNTIL=20261231T235959Z', 4)).toBe(
-      'FREQ=WEEKLY;UNTIL=20261231T235959Z',
-    );
   });
 });
 
@@ -2198,97 +2053,6 @@ describe('a legacy end at the blind spot is settled on its calendar first', () =
     // Kept in its own calendar, an end nobody changed goes back as it was.
     expect(tail(true, false)).toBe(touched);
     expect(tail(false, false)).toBe(touched);
-  });
-
-  it('settles a whole series carried as a new one on the calendar it comes from', () => {
-    expect(newSeriesRecurrence(legacyRow, [], true)).toEqual({
-      ...legacyRow.recurrence,
-      rrule: 'FREQ=DAILY;UNTIL=20261111T045959Z',
-      exceptions: ['2026-11-05T00:00:00Z'],
-    });
-    expect(newSeriesRecurrence(legacyRow, [], false)).toEqual({
-      ...legacyRow.recurrence,
-      rrule: 'FREQ=DAILY;UNTIL=20261110T235958Z',
-      exceptions: ['2026-11-05T00:00:00Z'],
-    });
-  });
-});
-
-// Stage 13, 95a: a whole-series save that changed the zone and then the date
-// ("Zone, dann Datum") reads the series' rows at the slots their occurrences
-// have on the new clock before it plans.
-describe('rowsWithMovedSlots (95a)', () => {
-  it('names a moved row at its new slot, compared as an instant, and leaves the others', () => {
-    const moved = rowOf('2026-11-09T23:30:00Z', undefined, { title: 'Moved' } as Partial<RecurringRow>);
-    const kept = rowOf('2026-11-16T23:30:00Z');
-    const master = { ...weekly, id: 'ev-1' };
-    const out = rowsWithMovedSlots([moved, kept, master], [
-      { from: '2026-11-10T00:30:00+01:00', to: '2026-11-08T23:30:00Z' },
-    ]);
-    expect(out[0]).toEqual({ ...moved, id: 'ev-1::rid::2026-11-08T23:30:00Z' });
-    expect(out[1]).toBe(kept);
-    expect(out[2]).toBe(master);
-    // Nothing moves without a move.
-    expect(rowsWithMovedSlots([moved], [])).toEqual([moved]);
-  });
-
-  /** A series that lost its Berlin zone: Mondays 23:30 UTC from 2 November.
-   *  The 16 November occurrence was changed, and Exchange lists its slot
-   *  among the exceptions; the 23 November one was deleted, kept as a
-   *  cancelled row as Google keeps it. */
-  const lost = {
-    id: 'ev-1',
-    start: '2026-11-02T23:30:00.000Z',
-    end: '2026-11-03T00:00:00.000Z',
-    all_day: false,
-    recurrence: {
-      rrule: 'FREQ=WEEKLY;BYDAY=MO',
-      exceptions: ['2026-11-16T23:30:00.000Z'],
-    },
-    tzid: null as string | null,
-  };
-  const rows = [
-    rowOf('2026-11-16T23:30:00Z', {
-      start: '2026-11-17T08:00:00.000Z',
-      end: '2026-11-17T08:30:00.000Z',
-    }),
-    rowOf('2026-11-23T23:30:00Z', undefined, { cancelled: true }),
-  ];
-
-  it('keeps a changed occurrence from being read as a deletion on the new clock', () => {
-    // Berlin as the rule says: every occurrence 1380 wall minutes back, onto
-    // Monday 00:30 Berlin.
-    const answer = seriesClockChange({
-      rrule: lost.recurrence.rrule,
-      start: lost.start,
-      exceptions: lost.recurrence.exceptions,
-      fromTzid: null,
-      toTzid: 'Europe/Berlin',
-      endsByDate: false,
-    })?.asRule;
-    if (answer?.outcome !== 'changed') throw new Error('the core gave no answer');
-    expect(answer.movedMinutes).toBe(-1380);
-    expect(answer.exceptions).toEqual(['2026-11-15T23:30:00Z']);
-    const series = zoneAppliedSeries(lost, answer, { tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
-    const moves = zoneSlotMoves(lost, rows, 'Europe/Berlin', answer.movedMinutes, false);
-    expect(moves).toEqual([
-      { from: '2026-11-16T23:30:00Z', to: '2026-11-15T23:30:00Z' },
-      { from: '2026-11-23T23:30:00Z', to: '2026-11-22T23:30:00Z' },
-    ]);
-    const plan = wholeOf(planSeriesSplit(series, series.start, rowsWithMovedSlots(rows, moves)));
-    // The changed occurrence's slot is no deletion; the cancelled one is, at
-    // its occurrence's new slot.
-    expect(plan.deleted).toEqual(['2026-11-22T23:30:00.000Z']);
-    expect(plan.standing).toEqual(['2026-11-15T23:30:00Z']);
-    // Read at the slots they had, the changed occurrence was a deletion and
-    // the cancelled one named no occurrence of the series.
-    const unmoved = wholeOf(planSeriesSplit(series, series.start, rows));
-    expect(unmoved.deleted).toContain('2026-11-15T23:30:00Z');
-  });
-
-  it('moves nothing for a master without a rule, or rows that name no slot', () => {
-    expect(zoneSlotMoves({ ...lost, recurrence: null }, rows, 'Europe/Berlin', -1380, false)).toEqual([]);
-    expect(zoneSlotMoves(lost, [{ ...lost, recurrence: null }], 'Europe/Berlin', -1380, false)).toEqual([]);
   });
 });
 
