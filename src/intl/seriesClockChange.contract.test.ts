@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { rrulestr } from 'rrule';
 
 import contract from '../../crates/cal-core/tests/fixtures/seriesClockChange.json';
-import { seriesClockChange, type ClockChangeQuestion } from '@aperio/shared';
+import { expandAll, seriesClockChange, type ClockChangeQuestion } from '@aperio/shared';
 
 /**
  * Changing the clock a series repeats on (stage 9 of
@@ -60,9 +59,17 @@ describe('the days a rule names, against rrule.js', () => {
   for (const rule of rules) {
     it(`agrees for ${rule}`, () => {
       const named = new Set(
-        rrulestr(`DTSTART:20260101T120000Z\nRRULE:${rule}`)
-          .between(new Date(from), new Date(from + days * 86_400_000), true)
-          .map((d) => d.toISOString().slice(0, 10)),
+        expandAll(
+          [
+            {
+              id: 'series',
+              start: '2026-01-01T12:00:00Z',
+              end: '2026-01-01T13:00:00Z',
+              recurrence: { rrule: rule, exceptions: [] },
+            },
+          ],
+          { start: new Date(from), end: new Date(from + days * 86_400_000) },
+        ).map((shown) => shown.start.slice(0, 10)),
       );
       const disagree: string[] = [];
       for (let i = 0; i < days; i += 1) {

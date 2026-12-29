@@ -36,6 +36,9 @@ pub mod event_removal;
 // The zone part of an event's form (stage 2, H7). It reads no tzdata: a save
 // judges the instants the shell's fields name, so it is in every build.
 pub mod event_zone_form;
+// Which occurrences a series has: walks its rule on tzdata's clocks.
+#[cfg(feature = "zones")]
+pub mod expansion;
 pub mod extras;
 /// What to say of a failure.
 pub mod failure_words;
@@ -181,6 +184,11 @@ pub use event_zone_form::{
     EventZoneView, KeepMode, OpenedRule, PickedZone, RepeatClock, SavedZones, ZoneAsk, ZoneChanges,
     ZoneChosen, ZoneClockChange, ZoneEdge, ZoneFormKind, ZoneSaveRefusal, ZoneSwitched, ZoneWait,
 };
+#[cfg(feature = "zones")]
+pub use expansion::{
+    device_zone, expand, last_occurrence_day, nth_occurrence, occurrence_count, occurrence_named,
+    occurrences_between, Row, Series, Shown, ShownOccurrence, MOST_OCCURRENCES,
+};
 pub use extras::{
     apply_task_extras, decode_payload, encode_payload, extras_for_task, keep_moved,
     recurrence_needs_extras, AperioExtras,
@@ -218,8 +226,8 @@ pub use rrule_parts::{at_most_once_a_day, rule_until_text, with_until};
 pub use rule_call::{call_rule, RuleCallError};
 pub use series_clock::{
     canonical_zone, expansion_clock, listed_zones, named_clock, one_clock, read_edge_zones,
-    read_zone, series_clock_zone, tzdata_spelling, written_zone, ExpansionClock, NameKind,
-    TZDATA_VERSION,
+    read_zone, same_slot, series_clock_zone, tzdata_spelling, written_zone, ExpansionClock,
+    NameKind, TZDATA_VERSION,
 };
 #[cfg(feature = "zones")]
 pub use series_clock_change::{

@@ -9,7 +9,7 @@
 use std::collections::{HashMap, HashSet};
 
 use cal_core::operation::{is_leaving, PendingMark};
-use cal_core::{DateRange, Event};
+use cal_core::{same_slot, DateRange, Event};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection};
 
@@ -19,7 +19,7 @@ use super::{
 };
 use crate::db::DbResult;
 use crate::operations::{WaitingChanges, Waits};
-use crate::reminders::{occurrence_at, same_slot};
+use crate::reminders::occurrence_at;
 
 /// The key of one event of one native resource, whatever version of it and whatever
 /// kind (Exchange: a single that became a series) its id was minted from. A key is its

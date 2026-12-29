@@ -1,7 +1,5 @@
-import { RRule, rrulestr } from 'rrule';
-
 import { coreRule } from './core';
-import { compareMachineStrings } from './ordering';
+import type { GivenSeries } from './generated/GivenSeries';
 import {
   expansionClock,
   seriesClockZone,
@@ -12,11 +10,9 @@ import {
 import { cutBefore, seriesEnd, untilThrough, wallOf, type SeriesEnd } from './wallClock';
 import type { FieldClock } from './clockFields';
 
-// Event recurrence expansion, shared by desktop + mobile. Generic over a
-// minimal `RecurringEventLike` so it needs neither side's full `CalendarEvent`
-// type (those still live per-app for now); any event with id/start/end + the
-// `{rrule, exceptions}` recurrence shape works. Both apps import it from
-// here.
+// The rows of the core's expander (`cal_core::expansion`), and what the forms
+// ask about a series. Generic over a minimal `RecurringEventLike`: any event
+// with id/start/end and the `{rrule, exceptions}` recurrence shape works.
 
 /** The minimal event shape the expander needs. Both the desktop and mobile
  *  `CalendarEvent` satisfy it. */
@@ -76,82 +72,28 @@ export type ExpandedOccurrence<E extends RecurringEventLike> = E & {
   occurrence_start: string;
 };
 
-/**
- * Expand a recurring event into all of its occurrences inside `range`.
- *
- * Returns the original event unchanged when there is no recurrence rule.
- * Otherwise produces one copy per occurrence whose `start`/`end` match the
- * occurrence time and whose `id` is suffixed with the occurrence start (ISO) so
- * list keys stay unique; the master `id` is preserved as `series_id`. `EXDATE`
- * entries are honoured (rrule.js filters them out).
- *
- * Time-zone caveat: `start` is RFC-3339 (UTC). rrule.js works in `Date`
- * instants taken from `dtstart`; the result instants are re-serialised via
- * `toISOString()`.
- */
-export function expandEvent<E extends RecurringEventLike>(
-  event: E,
-  range: { start: Date; end: Date },
-): (E | ExpandedOccurrence<E>)[] {
-  if (!event.recurrence?.rrule) {
-    return [event];
-  }
+/** What a series repeats by. */
+type SeriesFacts = {
+  start: string;
+  all_day?: boolean;
+  recurrence: { rrule: string; exceptions?: string[] };
+  tzid?: string | null;
+};
 
-  const dtstart = new Date(event.start);
-  const dtend = new Date(event.end);
-  const duration = dtend.getTime() - dtstart.getTime();
-  // WHICH clock the rule is read on is the core's rule (`expansion_clock`,
-  // decision 48a); WHICH zone this device is in is ours to supply, because the
-  // core reads no clock. An all-day series therefore steps on the days its
-  // reader sees — read on UTC, as it was until now, a named weekday landed a
-  // day late east of Greenwich.
-  const seriesZone = seriesZoneOf(event);
-  const clock = expansionClock(event.all_day === true, seriesZone);
-  const byDay = clock === 'device-days';
-  const tzid = zoneOfClock(clock, seriesZone);
-  const facts = endFacts(event);
+/** Whether `event` repeats by a rule. */
+function repeats<E extends RecurringEventLike>(event: E): event is E & SeriesFacts {
+  return !!event.recurrence?.rrule;
+}
 
-  let occurrences: Date[];
-  try {
-    occurrences = tzid
-      ? zonedOccurrences(event.recurrence.rrule, dtstart, tzid, range, facts)
-      : utcOccurrences(untilOnClock(event.recurrence.rrule, facts, null), dtstart, range);
-  } catch (err) {
-    // Bad rule string — fall back to showing the master at its stored start so
-    // the user can still see and edit it.
-    console.warn('failed to expand RRULE', event.recurrence.rrule, err);
-    return [event];
-  }
-  // The views iterate in the clock's wall time; the end's own instant is the
-  // last one an occurrence may start at. They differ around a clock change:
-  // a cut at an occurrence the spring change pushes past its gap ends one
-  // second before it, a wall time after the occurrence's nominal one, and the
-  // cut occurrence stood in the old series as well as in the new. The
-  // reminders cap at the same instant.
-  const cap = endCap(event.recurrence.rrule, facts, byDay ? tzid : null);
-  if (cap !== null) occurrences = occurrences.filter((d) => d.getTime() <= cap);
-  if (occurrences.length === 0) {
-    return [];
-  }
-
-  // An exception cancels an occurrence. A timed series names an instant, and
-  // an instant is compared exactly. A series of DAYS names a day, and the
-  // instant it was stored as is only one spelling of it: one written before
-  // 48a, or by a provider that anchors a date elsewhere, sits hours off the
-  // local midnight the occurrence has (decision 95).
-  const exceptions = event.recurrence.exceptions
-    .map((iso) => new Date(iso).getTime())
-    .filter((at) => !Number.isNaN(at));
-  const cancelled = byDay
-    ? (d: Date) => exceptions.some((at) => namesTheSameDay(at, d.getTime()))
-    : namesExactly(exceptions);
-
-  return occurrences
-    .filter((d) => !cancelled(d))
-    .map<ExpandedOccurrence<E>>((occStart) => {
-      const occEnd = new Date(occStart.getTime() + duration);
-      return occurrenceRow(event, occStart, occEnd);
-    });
+/** A series as the core reads it. */
+function given(series: SeriesFacts): GivenSeries {
+  return {
+    start: series.start,
+    rrule: series.recurrence.rrule,
+    exceptions: series.recurrence.exceptions ?? [],
+    all_day: series.all_day === true,
+    tzid: series.tzid ?? null,
+  };
 }
 
 /** The row of the occurrence of `series` at `start`, named after both. A series that
@@ -209,143 +151,25 @@ function zoneOfClock(
   }
 }
 
-/** The zone this series' rule is read on, or `null` for UTC. */
-function expansionZoneFor(event: ZonedSeriesLike): string | null {
-  const tzid = seriesZoneOf(event);
-  return zoneOfClock(expansionClock(event.all_day === true, tzid), tzid);
+/**
+ * How many occurrences a series' rule has, those it skips included: counted up
+ * to `limit`, and `limit + 1` where there are more. `null` when the rule cannot
+ * be read.
+ */
+export function occurrenceCount(series: SeriesFacts, limit: number): number | null {
+  return coreRule('occurrence_count', given(series), localTimeZone(), limit);
 }
 
 /**
- * A series' rule as `expandEvent` iterates it — on the clock the core chose, in
- * that clock's wall time — with the zone to turn a wall time back into an
- * instant, `null` for UTC. `null` when the rule cannot be read.
+ * The `nth` occurrence (counted from 1) of a series' rule, as an instant;
+ * `null` when it has fewer, or the rule cannot be read.
  */
-function wallRule(series: {
-  start: string;
-  all_day?: boolean;
-  recurrence: { rrule: string };
-  tzid?: string | null;
-}): { rule: RRule; zone: string | null } | null {
-  const dtstart = new Date(series.start);
-  if (Number.isNaN(dtstart.getTime())) return null;
-  const zone = expansionZoneFor(series);
-  try {
-    if (zone) {
-      try {
-        return {
-          rule: buildRule(
-            untilOnClock(series.recurrence.rrule, endFacts(series), zone),
-            realToWall(dtstart, zone),
-          ),
-          zone,
-        };
-      } catch {
-        // A zone `Intl` cannot load reads on UTC, as `zonedOccurrences` does.
-      }
-    }
-    const body = untilOnClock(series.recurrence.rrule, endFacts(series), null);
-    return { rule: buildRule(body, dtstart), zone: null };
-  } catch {
-    return null;
-  }
+export function nthOccurrence(series: SeriesFacts, nth: number): string | null {
+  const at = coreRule('nth_occurrence', given(series), localTimeZone(), nth);
+  return at === null ? null : new Date(at).toISOString();
 }
 
-/**
- * How many occurrences a series' rule generates from its start, its own bound
- * ending them — counted up to `limit`, past which it answers `limit + 1`. The
- * same occurrences `expandEvent` gives, without an exception, and without
- * turning each into an instant: an editor asks on every change of a date, and
- * thousands of zoned occurrences through `Intl` froze the field. `null` when
- * the rule cannot be read.
- */
-export function occurrenceCount(
-  series: {
-    start: string;
-    all_day?: boolean;
-    recurrence: { rrule: string };
-    tzid?: string | null;
-  },
-  limit: number,
-): number | null {
-  const built = wallRule(series);
-  if (!built) return null;
-  const cap = capOf(series, built.zone);
-  let count = 0;
-  // For a rule that repeats daily or slower, only the last few can start past
-  // the end's own instant (an occurrence a spring change pushes past its gap),
-  // so only they become instants. A rule that repeats by the hour or minute
-  // can have such occurrences before its last ones; it is counted as before
-  // (TODO.md).
-  const tail: Date[] = [];
-  built.rule.all((at) => {
-    count += 1;
-    if (cap !== null) {
-      tail.push(at);
-      if (tail.length > 3) tail.shift();
-    }
-    return count <= limit;
-  });
-  if (cap !== null && count <= limit) {
-    for (let i = tail.length - 1; i >= 0 && realOf(tail[i], built.zone) > cap; i -= 1) {
-      count -= 1;
-    }
-  }
-  return count;
-}
-
-/**
- * The `nth` occurrence (counted from 1) of a series' rule from its start, as an
- * instant; `null` when it has fewer, or the rule cannot be read. Like
- * {@link occurrenceCount}, only the one asked for is turned into an instant.
- */
-export function nthOccurrence(
-  series: {
-    start: string;
-    all_day?: boolean;
-    recurrence: { rrule: string };
-    tzid?: string | null;
-  },
-  nth: number,
-): string | null {
-  const built = wallRule(series);
-  if (!built || nth < 1) return null;
-  let seen = 0;
-  let found: Date | null = null;
-  built.rule.all((at) => {
-    seen += 1;
-    if (seen === nth) {
-      found = at;
-      return false;
-    }
-    return true;
-  });
-  if (found === null) return null;
-  const at: Date = found;
-  const cap = capOf(series, built.zone);
-  if (cap !== null && realOf(at, built.zone) > cap) return null;
-  return (built.zone ? wallToReal(at, built.zone) : at).toISOString();
-}
-
-/** A wall-clock occurrence of `wallRule` as the instant it is, in ms. */
-function realOf(wall: Date, zone: string | null): number {
-  return (zone ? wallToReal(wall, zone) : wall).getTime();
-}
-
-/** The end's own instant for a series `wallRule` read on `zone`, in ms, the
- *  cap `expandEvent` applies; `null` without one. */
-function capOf(
-  series: {
-    start: string;
-    all_day?: boolean;
-    recurrence: { rrule: string };
-    tzid?: string | null;
-  },
-  zone: string | null,
-): number | null {
-  return endCap(series.recurrence.rrule, endFacts(series), readsCalendarDays(series) ? zone : null);
-}
-
-/** {@link expansionZoneFor} for a series named by its two facts. */
+/** The zone the rule of a series with these two facts is read on, or `null` for UTC. */
 function clockZone(allDay: boolean, tzid: string | null | undefined): string | null {
   return zoneOfClock(expansionClock(allDay, tzid), tzid);
 }
@@ -373,7 +197,7 @@ function namesTheSameDay(stored: number, occurrence: number): boolean {
 /**
  * Whether two instants name the same occurrence of `series`: exactly for a
  * timed series, the same day for a series of days (decision 95). It is the
- * reading the views make of a series' exceptions (`expandEvent`) and of the
+ * reading the views make of a series' exceptions (`expandAll`) and of the
  * rows that stand in for its occurrences (`expandAll`), and a split reads them
  * the same way (`deletedSlots`), so the two cannot drift apart. Asked once per
  * series: which clock a series is read on is the core's answer
@@ -404,74 +228,9 @@ export function dayNamedBy(instant: number): number {
   return day.getTime();
 }
 
-/** The timed reading: an instant is an instant, compared exactly. */
-function namesExactly(instants: readonly number[]): (d: Date) => boolean {
-  const set = new Set(instants);
-  return (d) => set.has(d.getTime());
-}
-
-function buildRule(rruleBody: string, dtstart: Date): RRule {
-  // rrulestr accepts a full RFC-5545 "RRULE:..." block; if the stored string is
-  // just the body (FREQ=...;BYDAY=...) prepend the marker.
-  const body = rruleBody.trim();
-  const text = body.toUpperCase().startsWith('RRULE:') ? body : `RRULE:${body}`;
-  return rrulestr(text, { dtstart }) as RRule;
-}
-
-/** Occurrences of a zone-less rule: rrule.js iterates the UTC instant directly
- *  (floating times read as UTC) — the historical behaviour, unchanged. */
-function utcOccurrences(
-  rruleBody: string,
-  dtstart: Date,
-  range: { start: Date; end: Date },
-): Date[] {
-  // `inc = true` makes the boundaries inclusive so an event starting exactly on
-  // a boundary appears.
-  return buildRule(rruleBody, dtstart).between(range.start, range.end, true);
-}
-
-/**
- * Occurrences of a zoned rule — DST-correct AND independent of the process's own
- * time zone. rrule.js's built-in `tzid` mode is neither (its output is offset by
- * the host's zone), so we iterate the rule purely in the event's WALL-CLOCK space
- * — rrule.js with no tzid treats the dtstart's UTC fields as the recurrence
- * anchor — then convert each wall-clock occurrence back to a real UTC instant in
- * `tzid` ourselves via `Intl`. Every emitted instant is real UTC, so day
- * bucketing and EXDATE / RECURRENCE-ID matching keep comparing real instants.
- */
-function zonedOccurrences(
-  rruleBody: string,
-  dtstart: Date,
-  tzid: string,
-  range: { start: Date; end: Date },
-  facts: SeriesEndFacts,
-): Date[] {
-  let dtstartWall: Date;
-  try {
-    dtstartWall = realToWall(dtstart, tzid); // probes the zone (throws if bad)
-  } catch {
-    // Unresolvable IANA zone (a typo, a Windows zone name, or a custom VTIMEZONE
-    // id `Intl` can't load) — degrade to UTC expansion rather than dropping the
-    // series. Worst case is the pre-fix behaviour, never worse.
-    return utcOccurrences(untilOnClock(rruleBody, facts, null), dtstart, range);
-  }
-  // Iterate UNTIL in wall-clock space too, else a bounded series' final cutoff is
-  // off by the zone offset.
-  const rule = buildRule(untilOnClock(rruleBody, facts, tzid), dtstartWall);
-  // Pad the wall-clock window a day each side (any zone offset is < 24h) so no
-  // occurrence near a real-range edge is missed; the precise real filter trims.
-  const lo = new Date(realToWall(range.start, tzid).getTime() - DAY_MS);
-  const hi = new Date(realToWall(range.end, tzid).getTime() + DAY_MS);
-  return rule
-    .between(lo, hi, true)
-    .map((wall) => wallToReal(wall, tzid))
-    .filter((real) => real >= range.start && real <= range.end);
-}
-
-// `Intl.DateTimeFormat` construction is comparatively costly and we call it once
-// per occurrence; memoise one formatter per zone. Constructing it throws
-// `RangeError` for a zone Intl can't resolve, which is how `zonedOccurrences`
-// detects a bad zone.
+// `Intl.DateTimeFormat` construction is comparatively costly; memoise one
+// formatter per zone. Constructing it throws `RangeError` for a zone Intl can't
+// resolve, which is how `usableZone` detects one.
 const zoneFormatters = new Map<string, Intl.DateTimeFormat>();
 function zoneFormatter(tzid: string): Intl.DateTimeFormat {
   let f = zoneFormatters.get(tzid);
@@ -577,16 +336,6 @@ function readEnd(rruleBody: string, facts: SeriesEndFacts, deviceZone: string | 
   if (endReadings.size >= 2000) endReadings.clear();
   endReadings.set(key, reading);
   return reading;
-}
-
-/** The last instant a series' end lets an occurrence start at, in ms: the
- *  core's `at` (`cal_core::read_series_end`). `null` without one. */
-function endCap(rruleBody: string, facts: SeriesEndFacts, deviceZone: string | null): number | null {
-  if (!/UNTIL=/i.test(rruleBody)) return null;
-  const at = readEnd(rruleBody, facts, deviceZone)?.at;
-  if (at === null || at === undefined) return null;
-  const ms = Date.parse(at);
-  return Number.isNaN(ms) ? null : ms;
 }
 
 /** `YYYY-MM-DDTHH:MM:SS`, with or without `Z`, as an RRULE's UTC date-time. */
@@ -818,46 +567,6 @@ export function importedRule(file: {
   return asTypedEnd(file.recurrence?.rrule ?? null, endFacts(file), false);
 }
 
-/**
- * The rule with its UNTIL as the bound the views iterate it against, on the
- * clock they expand the series on: `zoneInUse`, or UTC for `null`.
- *
- * How an end reads is the core's rule (`cal_core::read_series_end`,
- * DESIGN-series-time-zone.md, decisions 101b and 105a to 116a), read on the
- * clock the series repeats on: its zone, UTC, or for a series of days the
- * device's days, by its digits (201).
- * - Through a date (`…T235959Z` on a zone's clock that no cut wrote, a date)
- *   and a wall time (a date-time without `Z`, a series of days' digits) go
- *   in as that wall time: the views iterate in the clock's wall time. "Until
- *   3 May" on a Berlin series at 00:30 no longer reaches 4 May 00:30, and one
- *   in New York at 20:00 keeps its 3 May.
- * - An instant goes in as its wall time on this device's reading of the zone,
- *   the reading every occurrence gets, as before.
- * - Where this device's `Intl` cannot use a zone the core reads, the series
- *   expands on UTC, and the bound goes in as the instant the core names.
- * An end the core cannot read stays as written, for rrule.js to judge. The
- * reminders read the same answer (host-core `expand_occurrences`); both are
- * pinned by `shared/contracts/eventOccurrences.json`.
- */
-function untilOnClock(rruleBody: string, facts: SeriesEndFacts, zoneInUse: string | null): string {
-  if (!/UNTIL=/i.test(rruleBody)) return rruleBody;
-  const clock = expansionClock(facts.allDay, facts.tzid);
-  // A series of days reads its digits on the days the views expand it on.
-  const end = readEnd(rruleBody, facts, clock === 'device-days' ? zoneInUse : null);
-  if (end === null) return rruleBody;
-  let bound: string | null;
-  if (end.reading === 'instant' && end.at !== null) {
-    bound =
-      zoneInUse === null ? ruleDateTime(end.at) : ruleDateTime(realToWall(new Date(end.at), zoneInUse).toISOString());
-  } else if (clock === 'zone' && zoneInUse === null) {
-    bound = end.at === null ? null : ruleDateTime(end.at);
-  } else {
-    bound = ruleDateTime(end.wall);
-  }
-  if (bound === null) return rruleBody;
-  return rruleBody.replace(/UNTIL=[^;]*/i, `UNTIL=${bound}`);
-}
-
 /** A zone the core accepted, if THIS device's `Intl` can also use it; `null`
  *  otherwise, which expands in UTC rather than dropping the series. The
  *  formatter it probes with is the memoised one every occurrence then uses. */
@@ -871,9 +580,8 @@ function usableZone(zone: string | null): string | null {
   }
 }
 
-/** Whether this device's `Intl` can use `zone`: the check the views make
- *  before they expand a series on it. A series on a zone that fails it expands
- *  on UTC, so a form shows its fields on UTC too: the editors tell the core
+/** Whether this device's `Intl` can use `zone`. A form shows the fields of a
+ *  series on a zone that fails it on UTC: the editors tell the core
  *  which zones fail it (`deviceZoneFacts`), and its view names the series'
  *  (`EdgeView.unusable`). */
 export function zoneUsableHere(zone: string): boolean {
@@ -894,7 +602,7 @@ function seriesWall(
 /**
  * The `YYYY-MM-DD` day `iso` falls on in the clock a series recurs in: its
  * zone, the DEVICE's days for an all-day series (48a), or UTC (see
- * {@link expandEvent}). A rule's weekdays and days of the month are read
+ * {@link expandAll}). A rule's weekdays and days of the month are read
  * against this day, which for a zoned series can differ from the day the
  * device shows.
  *
@@ -1379,64 +1087,33 @@ export function overrideSeriesId<E extends RecurringEventLike>(
 }
 
 /**
- * Walk events through {@link expandEvent}, flatten, and sort chronologically.
- * The result is `E[]` (occurrences are assignment-compatible with `E`); callers
- * that need the underlying series read `series_id` via {@link seriesIdOf}.
+ * What `events` show inside `range`, both ends included, in the order it starts:
+ * the core's answer (`cal_core::expand`), as rows.
  *
- * RECURRENCE-ID overrides (a recurring series' modified single instances) arrive
- * as separate non-recurring events whose id carries both the master id and the
- * occurrence they replace. We drop the master's own copy of each overridden
- * occurrence so the override stands in for it (at its possibly-moved time) —
- * otherwise the day shows the instance twice, or (before the adapter fix that
- * stopped them colliding in the cache) not at all.
+ * The result is `E[]` (occurrences are assignment-compatible with `E`); callers
+ * that need the underlying series read `series_id` via {@link seriesIdOf}. A row
+ * that does not repeat, or whose rule cannot be read, comes back as it is. A
+ * changed occurrence arrives as a row of its own whose id names the series and
+ * the slot it stands in for (`::rid::`); the series leaves that slot out, and a
+ * cancelled one leaves it empty.
  */
 export function expandAll<E extends RecurringEventLike>(
   events: E[],
   range: { start: Date; end: Date },
 ): E[] {
-  // Per series, the instants of the occurrences an override supersedes. A
-  // timed series matches its slot exactly, as it always did; a series of DAYS
-  // matches the occurrence the slot NAMES (within half a day, 48a and decision
-  // 95), because the instant a slot was minted at is only one spelling of that
-  // day and a provider — or a build before 48a — may have written another.
-  let overridden: Map<string, number[]> | null = null;
-  for (const ev of events) {
-    const iso = overrideRecurrenceIso(ev);
-    const seriesId = overrideSeriesId(ev);
-    if (iso == null || seriesId == null) continue;
-    const at = new Date(iso).getTime();
-    if (Number.isNaN(at)) continue;
-    (overridden ??= new Map());
-    const slots = overridden.get(seriesId);
-    if (slots) slots.push(at);
-    else overridden.set(seriesId, [at]);
-  }
-
-  const out = events.flatMap((ev) => {
-    // A CANCELLED RECURRENCE-ID override is a deletion tombstone: it exists only to
-    // suppress the master's occurrence (already recorded in `overridden` above) and
-    // carries no content of its own, so never emit it as a visible event — the
-    // deleted occurrence must VANISH, not linger as an empty cancelled row. This is
-    // independent of the show-cancelled-events toggle, which governs whole cancelled
-    // events (those keep a normal id, no `::rid::`). A MODIFIED (non-cancelled)
-    // override still renders at its moved time.
-    if (ev.cancelled && overrideRecurrenceIso(ev) != null) return [];
-    const occs = expandEvent(ev, range);
-    const replaced = ev.recurrence?.rrule ? overridden?.get(ev.id) : undefined;
-    if (!replaced || replaced.length === 0) return occs;
-    // Drop the master occurrences an override stands in for (matched on the
-    // original occurrence instant). Keep anything we can't place — never hide.
-    const same = slotMatcher(ev);
-    return occs.filter((o) => {
-      const iso = occurrenceIsoOf(o);
-      if (iso == null) return true;
-      const at = new Date(iso).getTime();
-      return !replaced.some((slot) => same(slot, at));
-    });
-  });
-  // `start` is an ISO instant — a machine string, not text.
-  out.sort((a, b) => compareMachineStrings(a.start, b.start));
-  return out;
+  const rows = events.map((event) => ({
+    id: event.id,
+    start: event.start,
+    end: event.end,
+    cancelled: event.cancelled === true,
+    series: repeats(event) ? given(event) : null,
+  }));
+  const [from, to] = [range.start.toISOString(), range.end.toISOString()];
+  return coreRule('expand', rows, localTimeZone(), from, to).map(({ row, occurrence }) =>
+    occurrence === null
+      ? events[row]
+      : occurrenceRow(events[row], new Date(occurrence.start), new Date(occurrence.end)),
+  );
 }
 
 /** Type guard: a synthetic occurrence vs a regular/master event. */
@@ -1615,18 +1292,9 @@ export function occurrenceOfSeries<E extends RecurringEventLike>(
   // opens on the series' own occurrence that day names, as the views show it.
   // With none that close, the slot stays as written — nothing is guessed.
   let at = new Date(slotIso).getTime();
-  if (master.all_day === true && master.recurrence?.rrule && Number.isFinite(at)) {
-    const named = expandEvent(
-      { ...master, recurrence: { ...master.recurrence, exceptions: [] } },
-      { start: new Date(at - SAME_DAY_MS), end: new Date(at + SAME_DAY_MS) },
-    ).find(
-      (occ) =>
-        isExpandedOccurrence(occ) &&
-        namesTheSameDay(at, new Date(occ.occurrence_start).getTime()),
-    );
-    if (named && isExpandedOccurrence(named)) {
-      at = new Date(named.occurrence_start).getTime();
-    }
+  if (master.all_day === true && repeats(master) && Number.isFinite(at)) {
+    const named = occurrenceNamed({ ...given(master), exceptions: [] }, at);
+    if (named !== null) at = named;
   }
   const slot = new Date(at);
   // A length that cannot be read is none: the occurrence still opens, where
@@ -1650,67 +1318,27 @@ export function seriesHasOccurrence<E extends RecurringEventLike>(
   slotIso: string,
 ): boolean {
   const at = new Date(slotIso).getTime();
-  if (!Number.isFinite(at) || !master.recurrence?.rrule) return false;
-  const same = slotMatcher(master);
-  return expandEvent(master, {
-    start: new Date(at - 2 * SAME_DAY_MS),
-    end: new Date(at + 2 * SAME_DAY_MS),
-  }).some(
-    (occ) => isExpandedOccurrence(occ) && same(at, new Date(occ.occurrence_start).getTime()),
-  );
+  if (!Number.isFinite(at) || !repeats(master)) return false;
+  return occurrenceNamed(given(master), at) !== null;
 }
 
 /**
- * The day the last occurrence of a bounded series falls on, `YYYY-MM-DD` on
- * the series' own clock, or `null`.
+ * The day the last occurrence of a bounded series falls on, `YYYY-MM-DD` on the
+ * series' own clock, or `null` (`cal_core::last_occurrence_day`).
  *
  * `UNTIL` is a BOUND, not an occurrence, and three providers write it three
  * ways: Aperio and Exchange as the end of the day in UTC, Apple as the local
  * end of day expressed in UTC, and a truncation as one second before the cut.
- * Reading the digits would name a day the series does not meet, one day out
- * for an invitation from west of Greenwich. So the day is asked of the same
- * expander that decides which occurrences the user sees on screen (decision
- * 85a), and the repeat sentence then agrees with the calendar.
- *
- * `null` for a rule without `UNTIL`, for a `COUNT` rule (whose sentence says
- * how often instead), for a sub-daily rule (whose bound would iterate by the
- * minute) and when nothing falls before the bound.
+ * Reading the digits would name a day the series does not meet, so the repeat
+ * sentence asks what the calendar asks (decision 85a).
  */
 export function lastOccurrenceDayKey(event: RecurringEventLike): string | null {
-  const body = event.recurrence?.rrule?.trim();
-  if (!body) return null;
-  const upper = body.toUpperCase();
-  if (!upper.includes('UNTIL=') || upper.includes('COUNT=')) return null;
-  if (/FREQ=(SECONDLY|MINUTELY|HOURLY)/.test(upper)) return null;
-  // The rule exactly as the views iterate it (`wallRule`): on the clock they
-  // expand this series on, an all-day series' days included (48a), in that
-  // clock's wall-clock time, with its bound on that clock — a timed series'
-  // instant shifted into it, a series of days' digits as written (201). Built
-  // from the stored bound instead, a date ended a series of days a day early
-  // where its days begin after this device's midnight, and an evening
-  // occurrence on a timed bound's own day fell out by the zone's offset, while
-  // the calendar showed both. Outside the `try`, as for `occurrenceCount`: an
-  // unreadable rule comes back `null`, and a missing core throws.
-  const built = wallRule({ ...event, recurrence: { ...event.recurrence, rrule: body } });
-  if (!built) return null;
-  const { rule, zone } = built;
-  const facts = endFacts(event);
-  const cap = endCap(body, facts, readsCalendarDays(event) ? zone : null);
-  try {
-    const until = rule.options.until;
-    if (!until) return null;
-    let last = rule.before(until, true);
-    // Capped at the end's own instant, as `expandEvent` caps (a cut at an
-    // occurrence pushed past a spring gap).
-    while (last && cap !== null && (zone ? wallToReal(last, zone) : last).getTime() > cap) {
-      last = rule.before(last, false);
-    }
-    if (!last) return null;
-    // Both readings land on the same digits: a zoned rule answers in wall
-    // clock, which already IS the series' clock, and a rule without a zone
-    // answers in UTC, which is the clock `expandEvent` reads it on.
-    return last.toISOString().slice(0, 10);
-  } catch {
-    return null;
-  }
+  return repeats(event) ? coreRule('last_occurrence_day', given(event), localTimeZone()) : null;
+}
+
+/** When the occurrence of `series` starts that the instant `slot` names, in ms;
+ *  `null` where the series does not take place there. */
+function occurrenceNamed(series: GivenSeries, slot: number): number | null {
+  const at = coreRule('occurrence_named', series, localTimeZone(), new Date(slot).toISOString());
+  return at === null ? null : new Date(at).getTime();
 }

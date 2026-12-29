@@ -22,13 +22,12 @@ use cal_core::operation::is_leaving;
 use cal_core::spawn::moved_turn;
 use cal_core::{
     is_mine_or_unassigned, series_master_id, ContactsFeature, DateRange, Event, EventRecurrence,
-    MovedFrom, NewEvent, RecurrenceEnd, RecurrenceFrequency, Reminder, ReminderKind, SoundConfig,
-    Task, TaskRecurrence, TaskStatus, TaskUser,
+    MovedFrom, NewEvent, RecurrenceEnd, RecurrenceFrequency, Reminder, ReminderKind, Series,
+    SoundConfig, Task, TaskRecurrence, TaskStatus, TaskUser, Zone,
 };
 use chrono::{
     DateTime, Duration as ChronoDuration, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc,
 };
-use rrule::{RRule, RRuleSet, Tz as RruleTz};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use tracing::{debug, warn};
@@ -977,7 +976,7 @@ pub async fn enumerate_scan(
 pub struct OccurrenceSink {
     from: DateTime<Utc>,
     to: DateTime<Utc>,
-    device: RruleTz,
+    device: Zone,
     occurrences: Vec<LiveOccurrence>,
 }
 
@@ -1004,7 +1003,7 @@ impl OccurrenceSink {
     }
 
     /// On a given clock, so a test does not depend on the machine's zone.
-    fn on_clock(from: DateTime<Utc>, to: DateTime<Utc>, device: RruleTz) -> Self {
+    fn on_clock(from: DateTime<Utc>, to: DateTime<Utc>, device: Zone) -> Self {
         Self {
             from,
             to,
@@ -1055,12 +1054,8 @@ impl OccurrenceSink {
         let starts = match recurrence {
             // An occurrence that began before `from` and still runs counts, so
             // the expansion starts a duration earlier.
-            Some(rec) => expand_occurrences(
-                event.start,
-                &rec.rrule,
-                &rec.exceptions,
-                zone,
-                event.all_day,
+            Some(rec) => occurrences(
+                &repeating(event.start, rec, event.all_day, zone),
                 self.device,
                 self.from - duration,
                 self.to,
@@ -1308,12 +1303,8 @@ fn latest_past_moment(
         return (first <= now).then_some(first);
     };
     for days in [2, 31, APP_START_LOOKBACK_DAYS] {
-        let latest = expand_occurrences(
-            first,
-            &rec.rrule,
-            &rec.exceptions,
-            zone,
-            all_day,
+        let latest = occurrences(
+            &repeating(first, rec, all_day, zone),
             device_clock(),
             now - ChronoDuration::days(days),
             now + ChronoDuration::seconds(1),
@@ -1998,15 +1989,8 @@ fn occurrence_triggers(
     let expand_from = window_start - ChronoDuration::minutes(lag) - slack;
     let expand_to = window_end + ChronoDuration::minutes(lead) + slack;
     let starts: Vec<DateTime<Utc>> = match recurrence {
-        Some(rec) => expand_occurrences(
-            master_start,
-            &rec.rrule,
-            &rec.exceptions,
-            zone,
-            // An all-day item repeats on the DEVICE's calendar days, and the
-            // views read it the same way (48a): a reminder that fired on
-            // another day than the one on screen would be a second reading.
-            all_day_anchor.is_some(),
+        Some(rec) => occurrences(
+            &repeating(master_start, rec, all_day_anchor.is_some(), zone),
             device_clock(),
             expand_from,
             expand_to,
@@ -2066,18 +2050,28 @@ fn occurrence_triggers(
     out
 }
 
-/// The clock this device is on, NAMED: its IANA zone, read through the core's
-/// own name rule (`canonical_zone`) so the device's zone is judged exactly as a
-/// stored one is. A device whose zone cannot be named falls back to chrono's
-/// `Local`, which is the same clock read another way — the rule engine judges a
-/// rule's parts slightly differently on the two, so the named one is preferred
-/// and is what the tests pin.
-pub(crate) fn device_clock() -> RruleTz {
-    iana_time_zone::get_timezone()
-        .ok()
+/// The zone this device is in, which a series of days repeats on (48a), read by
+/// the core's own rule for names ([`cal_core::zone_of`]). Where the system names
+/// none the core knows, it is a zone that runs the same clock.
+pub(crate) fn device_clock() -> Zone {
+    let named = iana_time_zone::get_timezone().ok();
+    named
         .and_then(|name| cal_core::zone_of(&name))
-        .map(RruleTz::Tz)
-        .unwrap_or(RruleTz::Local(Local))
+        .unwrap_or_else(|| {
+            let here = |at: DateTime<Utc>| {
+                let offset = Local.offset_from_utc_datetime(&at.naive_utc());
+                Some(offset.local_minus_utc())
+            };
+            zone_that_runs(&here, Utc::now())
+        })
+}
+
+/// The zone that runs `clock` from `now` on; UTC where none does.
+fn zone_that_runs(clock: &impl cal_core::Clock, now: DateTime<Utc>) -> Zone {
+    match cal_core::zone_with_clock(clock, now, None) {
+        cal_core::ClockMatch::Zone(name) => Zone::named(name).unwrap_or(Zone::UTC),
+        cal_core::ClockMatch::Utc | cal_core::ClockMatch::NoZone => Zone::UTC,
+    }
 }
 
 /// The occurrence `slot` of `series` as the series has it
@@ -2085,335 +2079,40 @@ pub(crate) fn device_clock() -> RruleTz {
 /// slot is skipped, or off its rule. A series of days answers for the day the slot
 /// names, as its exceptions do.
 pub(crate) fn occurrence_at(series: &Event, slot: DateTime<Utc>) -> Option<Event> {
-    let repeat = series.recurrence.as_ref()?;
-    let half_a_day = ChronoDuration::hours(12);
-    let near = expand_occurrences(
-        series.start,
-        &repeat.rrule,
-        &repeat.exceptions,
-        series.tzid.as_deref(),
-        series.all_day,
-        device_clock(),
-        slot - half_a_day,
-        slot + half_a_day,
-    );
-    let stands = near.iter().any(|at| same_slot(*at, slot, series.all_day));
-    stands.then(|| cal_core::occurrence_of(series, slot))
+    cal_core::occurrence_named(&Series::of(series)?, device_clock(), slot)?;
+    Some(cal_core::occurrence_of(series, slot))
 }
 
-/// Expand an RRULE into the occurrence list within `[start_bound,
-/// end_bound]`. EXDATEs from the master are honoured. Robustness
-/// notes:
-///
-///   - `start_bound`/`end_bound` here are the OCCURRENCE-start
-///     bounds, not the reminder-fire bounds. `occurrence_triggers`
-///     widens the reminder window by the item's own longest lead and
-///     lag (plus a day), so an occurrence whose reminder rings in the
-///     window is expanded wherever it starts.
-///   - A bad / unparseable RRULE degrades to the single master
-///     start so the user still gets a reminder for the first
-///     occurrence — same fall-through the JS expansion uses.
-///   - `RRULESET_LIMIT` caps unbounded series (e.g. "weekly
-///     forever") so a runaway rule can't allocate gigabytes.
-///   - `tzid` is the zone the series was AUTHORED in, and it decides the
-///     wall-clock the rule repeats at. Expanding in UTC instead is right only
-///     for a floating or UTC series; for a zoned one the occurrences drift by
-///     the DST offset the moment the series crosses a transition — an hour,
-///     and near midnight a whole day. `cal_core::EventRecurrence::tzid`
-///     documents exactly that, and this function used to ignore it.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn expand_occurrences(
-    dt_start_utc: DateTime<Utc>,
-    rrule_body: &str,
-    exceptions: &[DateTime<Utc>],
-    tzid: Option<&str>,
+/// What an item that starts at `start` repeats by.
+fn repeating<'a>(
+    start: DateTime<Utc>,
+    repeat: &'a EventRecurrence,
     all_day: bool,
-    // The clock THIS device is on, which a series of days repeats on (48a).
-    // A parameter, not `Local` read in here, so an answer that depends on it
-    // can be tested on any machine — `all_day_fire_instant` takes its zone the
-    // same way, for the same reason.
-    device: RruleTz,
-    start_bound: DateTime<Utc>,
-    end_bound: DateTime<Utc>,
+    tzid: Option<&'a str>,
+) -> Series<'a> {
+    Series {
+        start,
+        rrule: &repeat.rrule,
+        exceptions: &repeat.exceptions,
+        all_day,
+        tzid,
+    }
+}
+
+/// When the occurrences of `series` start that start between `from` and `to`
+/// ([`cal_core::occurrences_between`]). One whose rule cannot be read has its
+/// first, wherever that lies: that is what the calendar shows of it.
+pub(crate) fn occurrences(
+    series: &Series<'_>,
+    device: Zone,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
 ) -> Vec<DateTime<Utc>> {
-    let trimmed = rrule_body.trim();
-    let body = trimmed.strip_prefix("RRULE:").unwrap_or(trimmed);
-    let by_days = matches!(
-        cal_core::expansion_clock(all_day, tzid),
-        cal_core::ExpansionClock::DeviceDays
-    );
-    // How the series' end reads is the core's rule, the answer the views get
-    // (`cal_core::read_series_end`, DESIGN-series-time-zone.md 101b and 105a
-    // to 116a): through a date, an instant, or a wall time on the clock the
-    // series repeats on, a series of days by its digits on this device's days
-    // (201). The rrule crate wants a UTC instant against a zoned start, so the
-    // bound goes in as the last instant at or before it. A device whose zone
-    // cannot be named reads a series of days' digits on chrono's `Local`
-    // instead, which the core cannot know.
-    let device_zone = match &device {
-        RruleTz::Tz(zone) => Some(zone.name()),
-        RruleTz::Local(_) => None,
-    };
-    let rewritten;
-    let body = if by_days && device_zone.is_none() {
-        rewritten = until_on_day_clock(body, &device);
-        rewritten.as_str()
-    } else {
-        let end = cal_core::series_end_on_clock(body, dt_start_utc, all_day, tzid, device_zone)
-            .end
-            .and_then(|end| end.at)
-            .and_then(|at| at.parse::<DateTime<Utc>>().ok());
-        match end {
-            // An end before the start leaves no occurrence at all, as in the
-            // views (112a). The rrule crate refused such a rule, and the
-            // series reminded at a first occurrence no view showed.
-            Some(at) if at < dt_start_utc => return Vec::new(),
-            Some(at) => {
-                rewritten = with_until(body, &at.format("%Y%m%dT%H%M%SZ").to_string());
-                rewritten.as_str()
-            }
-            None => body,
-        }
-    };
-
-    let unvalidated: RRule<rrule::Unvalidated> = match body.parse() {
-        Ok(r) => r,
-        Err(err) => {
-            warn!(
-                rrule = %body,
-                ?err,
-                "failed to parse RRULE during reminder expansion; falling back to master start",
-            );
-            return vec![dt_start_utc];
-        }
-    };
-
-    // WHICH clock the rule repeats on is the core's rule (`expansion_clock`),
-    // the same answer the views get. An ALL-DAY series repeats on the device's
-    // calendar days (48a): it carries no zone of its own, and read on UTC a
-    // named weekday lands a day late east of Greenwich — on the day the views
-    // no longer show it.
-    if by_days {
-        return expand_on(
-            dt_start_utc,
-            unvalidated,
-            exceptions,
-            device,
-            true,
-            start_bound,
-            end_bound,
-            body,
-        );
-    }
-    // The zone the rule repeats in, by the core's rule — the answer the views
-    // get (`cal_core::series_clock`): a name tzdata knows, in any ASCII case and
-    // untrimmed, that is not a UTC name. Anything else repeats in UTC rather
-    // than dropping the series.
-    let zone = match cal_core::named_clock(tzid) {
-        Some(canonical) => match RruleTz::named(canonical) {
-            Some(tz) => tz,
-            None => {
-                warn!(
-                    tzid = %canonical,
-                    "a zone the core resolves has no bundled tzdata; expanding reminders in UTC",
-                );
-                RruleTz::UTC
-            }
-        },
-        None => {
-            if let Some(z) = tzid.filter(|z| !z.is_empty() && cal_core::canonical_zone(z).is_none())
-            {
-                warn!(tzid = %z, "unknown TZID on a recurring event; expanding reminders in UTC");
-            }
-            RruleTz::UTC
-        }
-    };
-    expand_on(
-        dt_start_utc,
-        unvalidated,
-        exceptions,
-        zone,
-        false,
-        start_bound,
-        end_bound,
-        body,
-    )
+    cal_core::occurrences_between(series, device, from, to).unwrap_or_else(|| {
+        warn!(rrule = %series.rrule, "a rule that cannot be read: only its first occurrence counts");
+        vec![series.start]
+    })
 }
-
-/// `body` with its UNTIL set to `value`, the key spelled as it was.
-fn with_until(body: &str, value: &str) -> String {
-    body.split(';')
-        .map(|part| match part.split_once('=') {
-            Some((key, _)) if key.trim().eq_ignore_ascii_case("UNTIL") => {
-                format!("{}={value}", key.trim())
-            }
-            _ => part.to_string(),
-        })
-        .collect::<Vec<_>>()
-        .join(";")
-}
-
-/// A series of days' rule with its UNTIL read on the device's day clock, by
-/// its digits as written (decision 201): a date covers that whole day, a
-/// date-time — with or without `Z` — is that wall time. "Until 31 December"
-/// ends with the 31st however it is spelled: the repeat field writes
-/// `…1231T235959Z`, which read as an instant reached 1 January's midnight east
-/// of Greenwich and reminded on a day the series no longer shows. The rrule
-/// crate wants a UTC instant against a zoned start — a date there it refused
-/// outright, and the series reminded only at its first occurrence — so the
-/// bound goes in as the UTC instant of that wall time on the device's clock.
-fn until_on_day_clock(body: &str, device: &RruleTz) -> String {
-    body.split(';')
-        .map(|part| {
-            let Some((key, value)) = part.split_once('=') else {
-                return part.to_string();
-            };
-            if !key.trim().eq_ignore_ascii_case("UNTIL") {
-                return part.to_string();
-            }
-            let digits = value.trim().trim_end_matches(['Z', 'z']);
-            let wall = NaiveDateTime::parse_from_str(digits, "%Y%m%dT%H%M%S")
-                .ok()
-                .or_else(|| {
-                    NaiveDate::parse_from_str(digits, "%Y%m%d")
-                        .ok()
-                        .and_then(|day| day.and_hms_opt(23, 59, 59))
-                });
-            match wall.and_then(|wall| last_at_or_before(device, wall)) {
-                Some(at) => format!(
-                    "{}={}",
-                    key.trim(),
-                    at.with_timezone(&Utc).format("%Y%m%dT%H%M%SZ")
-                ),
-                None => part.to_string(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(";")
-}
-
-/// The last instant whose wall time on `device` is `wall` or earlier, as the
-/// views compare a wall-clock bound: `wall` itself, at its later reading when
-/// the clock shows it twice — or, when a clock change skips it, the last
-/// second before the change, since every wall time after it is already later
-/// than the bound. Left unchanged there, the rrule crate refused the bound,
-/// and the series reminded only at its first occurrence; rounded forward like
-/// a start, it would have admitted the next day's midnight.
-fn last_at_or_before(device: &RruleTz, wall: NaiveDateTime) -> Option<DateTime<RruleTz>> {
-    let at = |w: NaiveDateTime| device.from_local_datetime(&w).latest();
-    // A gap is an hour or two, a whole day where a zone skipped one: back by
-    // the minute to a wall time that exists, then forward by the second to
-    // the last one before the gap.
-    let minutes = (0..=26 * 60).find(|m| at(wall - ChronoDuration::minutes(*m)).is_some())?;
-    let before = wall - ChronoDuration::minutes(minutes);
-    (0..60)
-        .rev()
-        .map(|s| before + ChronoDuration::seconds(s))
-        .filter(|w| *w <= wall)
-        .find_map(at)
-}
-
-/// Half a day: two instants this close name the same DAY of a series of days.
-///
-/// An all-day occurrence is local midnight, and the instant another writer
-/// stored for that same day — midnight UTC, noon, the local midnight of a zone
-/// an hour or two away, or the UTC-stepped instant a build before 48a wrote —
-/// sits within hours of it, while the neighbouring occurrence is a whole day
-/// away. Compared as DAYS instead, the reading is not symmetric: midnight UTC
-/// falls on the day before in every zone west of Greenwich, and an exception
-/// would then cancel a day nobody deleted. The views read it the same way
-/// (`namesTheSameDay` in `shared/recurrence.ts`).
-const SAME_DAY_MS: i64 = 12 * 60 * 60 * 1000;
-
-/// Whether two slots of a series name the same occurrence: the same instant, and in a
-/// series of days (`by_day`) the same day.
-pub(crate) fn same_slot(one: DateTime<Utc>, other: DateTime<Utc>, by_day: bool) -> bool {
-    one == other || (by_day && names_the_same_day(one.timestamp_millis(), other.timestamp_millis()))
-}
-
-/// Whether `stored` and `occurrence` name the same day of a series of days.
-fn names_the_same_day(stored: i64, occurrence: i64) -> bool {
-    (stored - occurrence).abs() < SAME_DAY_MS
-}
-
-/// The occurrences of `unvalidated` on `zone`'s clock, inside the bounds.
-///
-/// `by_day` says how an exception is matched. A timed series' exception names
-/// an INSTANT, and rrule compares it as one. A series of days names a DAY: the
-/// instant it was stored as is one spelling of that day, and a build before
-/// 48a — or a provider that anchors a date elsewhere — wrote another, so
-/// comparing instants would let a cancelled day come back (decision 95). Its
-/// exceptions are therefore kept out of the rule and filtered afterwards,
-/// against the occurrence each one NAMES ([`names_the_same_day`]).
-#[allow(clippy::too_many_arguments)]
-fn expand_on(
-    dt_start_utc: DateTime<Utc>,
-    unvalidated: RRule<rrule::Unvalidated>,
-    exceptions: &[DateTime<Utc>],
-    zone: RruleTz,
-    by_day: bool,
-    start_bound: DateTime<Utc>,
-    end_bound: DateTime<Utc>,
-    body: &str,
-) -> Vec<DateTime<Utc>> {
-    // DTSTART carries the zone: rrule repeats at ITS wall clock, so a weekly
-    // 09:00 series stays 09:00 across the DST boundary instead of sliding to
-    // 08:00 or 10:00.
-    let dt_start = dt_start_utc.with_timezone(&zone);
-    let validated = match unvalidated.validate(dt_start) {
-        Ok(v) => v,
-        Err(err) => {
-            warn!(
-                rrule = %body,
-                ?err,
-                "RRULE failed validation; falling back to master start",
-            );
-            return vec![dt_start_utc];
-        }
-    };
-
-    let mut set = RRuleSet::new(dt_start).rrule(validated);
-    if !by_day {
-        for ex in exceptions {
-            set = set.exdate(ex.with_timezone(&RruleTz::UTC));
-        }
-    }
-    set = set
-        .after(start_bound.with_timezone(&RruleTz::UTC))
-        .before(end_bound.with_timezone(&RruleTz::UTC));
-
-    let result = set.all(RRULESET_LIMIT);
-    if result.limited {
-        warn!(
-            rrule = %body,
-            limit = RRULESET_LIMIT,
-            "RRULE expansion hit the scheduler safety limit",
-        );
-    }
-    let cancelled: Vec<i64> = if by_day {
-        exceptions.iter().map(|ex| ex.timestamp_millis()).collect()
-    } else {
-        Vec::new()
-    };
-    result
-        .dates
-        .into_iter()
-        .map(|dt| dt.with_timezone(&Utc))
-        .filter(|occ| {
-            !by_day
-                || !cancelled
-                    .iter()
-                    .any(|at| names_the_same_day(*at, occ.timestamp_millis()))
-        })
-        .collect()
-}
-
-/// Hard cap on the number of occurrences we'll materialise from a
-/// single RRULE — protects against unbounded rules like "every
-/// minute forever" pinned to a stale start date. 500 covers a
-/// 10-year weekly series, well above anything a calendar UI emits
-/// in practice.
-const RRULESET_LIMIT: u16 = 500;
 
 /// Buffer added around the reminder window when FETCHING events from an
 /// adapter (and synthesising birthdays): a reminder fires `δ` before or after
@@ -2441,7 +2140,7 @@ fn occurrence_window(
 /// Recurring tasks (`task.recurrence: Some(...)`) get expanded the
 /// same way recurring events do: the master's due time is the
 /// DTSTART, the structured TaskRecurrence is translated to an RFC
-/// 5545 RRULE body, `expand_occurrences` produces every due time
+/// 5545 RRULE body, [`occurrences`] gives every due time
 /// inside the reminder window. A task without recurrence still
 /// emits exactly one set of triggers off its master due time.
 fn task_triggers(
@@ -2553,8 +2252,7 @@ fn master_due(
 }
 
 /// Translate Aperio's structured `TaskRecurrence` into an RFC 5545
-/// RRULE body that `expand_occurrences` can drive through the same
-/// rrule crate the event path uses.
+/// RRULE body, which the core walks as it walks an event's.
 ///
 /// `None` when the recurrence is incomplete enough that no
 /// occurrences would expand — e.g. a `RecurrenceEnd::After { 0 }`
@@ -2564,8 +2262,7 @@ fn master_due(
 /// Frequency / interval map 1:1. `day_of_week` becomes BYDAY,
 /// `day_of_month` becomes BYMONTHDAY. `end`:
 ///
-///   - `Never`           → no UNTIL/COUNT (rrule defaults to
-///                         RRULESET_LIMIT-bounded "infinite")
+///   - `Never`           → no UNTIL/COUNT
 ///   - `After { n }`     → `COUNT=n`
 ///   - `OnDate { date }` → `UNTIL=YYYYMMDDT235959Z`. The end-of-day
 ///                         UTC bound matches how the JS selector
@@ -4108,9 +3805,9 @@ mod tests {
     /// an instant, a trip to another zone rang it again.
     #[test]
     fn a_wall_clock_moment_is_remembered_as_the_wall_clock_reads() {
-        let berlin = RruleTz::named("Europe/Berlin").expect("bundled");
-        let london = RruleTz::named("Europe/London").expect("bundled");
-        let nine = |zone: RruleTz| {
+        let berlin = Zone::named("Europe/Berlin").expect("bundled");
+        let london = Zone::named("Europe/London").expect("bundled");
+        let nine = |zone: Zone| {
             zone.with_ymd_and_hms(2026, 11, 7, 9, 0, 0)
                 .unwrap()
                 .with_timezone(&Utc)
@@ -4121,7 +3818,7 @@ mod tests {
             app_start_key(ItemKind::Task, false, in_berlin, &berlin),
             app_start_key(ItemKind::Task, false, in_london, &london),
         );
-        let midnight = |zone: RruleTz| {
+        let midnight = |zone: Zone| {
             zone.with_ymd_and_hms(2026, 11, 7, 0, 0, 0)
                 .unwrap()
                 .with_timezone(&Utc)
@@ -4306,236 +4003,39 @@ mod tests {
         assert!(occurrence_at(&single, monday).is_none());
     }
 
-    /// A zoned weekly series keeps its WALL CLOCK across a DST boundary.
-    ///
-    /// The bug this pins down: the expansion pinned DTSTART to UTC and threw
-    /// `tzid` away, so a series authored at 09:00 Berlin in winter fired its
-    /// summer occurrences at 08:00 local — every reminder an hour early, and
-    /// near midnight a day out. `EventRecurrence::tzid` documents exactly that,
-    /// and nothing honoured it.
+    /// A device whose system names no zone still has a clock, and the days of a
+    /// series are its days.
     #[test]
-    fn a_zoned_series_keeps_its_wall_clock_across_dst() {
-        // 09:00 Europe/Berlin on a winter Monday is 08:00 UTC (UTC+1).
-        let winter = Utc.with_ymd_and_hms(2026, 1, 5, 8, 0, 0).unwrap();
-        let occurrences = expand_occurrences(
-            winter,
-            "FREQ=WEEKLY;COUNT=30",
-            &[],
-            Some("Europe/Berlin"),
-            false,
-            RruleTz::Local(Local),
-            winter,
-            Utc.with_ymd_and_hms(2026, 12, 31, 0, 0, 0).unwrap(),
+    fn a_device_without_a_name_for_its_zone_has_one_that_runs_its_clock() {
+        let now = Utc.with_ymd_and_hms(2026, 12, 29, 12, 0, 0).unwrap();
+        let berlin = cal_core::TzClock(Zone::named("Europe/Berlin").expect("bundled"));
+        let found = zone_that_runs(&berlin, now);
+        let window = (now, now + ChronoDuration::days(365));
+        let found = cal_core::TzClock(found);
+        assert_eq!(
+            cal_core::first_clock_difference(&berlin, &found, window),
+            None
         );
-        // A summer Monday: 09:00 Berlin is 07:00 UTC (UTC+2). Pinned to UTC the
-        // expansion would put it at 08:00 UTC, i.e. 10:00 local.
-        let july = occurrences
-            .iter()
-            .find(|o| o.month() == 7)
-            .expect("the series reaches July");
-        assert_eq!(july.hour(), 7, "summer occurrence should be 07:00 UTC");
-        // …and the winter ones are untouched.
-        assert_eq!(occurrences[0].hour(), 8);
+        let of_no_zone = |_: DateTime<Utc>| Some(1234);
+        assert_eq!(zone_that_runs(&of_no_zone, now), Zone::UTC);
     }
 
-    /// A series with no zone still expands, in UTC, exactly as before.
+    /// What cannot be read rings once: the calendar shows the series' first
+    /// occurrence then.
     #[test]
-    fn a_floating_series_expands_in_utc() {
+    fn a_rule_that_cannot_be_read_leaves_the_first_occurrence() {
         let start = Utc.with_ymd_and_hms(2026, 1, 5, 8, 0, 0).unwrap();
-        let occurrences = expand_occurrences(
+        let later = start + ChronoDuration::days(30);
+        let rule = |rrule| Series {
             start,
-            "FREQ=WEEKLY;COUNT=30",
-            &[],
-            None,
-            false,
-            RruleTz::Local(Local),
-            start,
-            Utc.with_ymd_and_hms(2026, 12, 31, 0, 0, 0).unwrap(),
-        );
-        let july = occurrences
-            .iter()
-            .find(|o| o.month() == 7)
-            .expect("the series reaches July");
-        assert_eq!(july.hour(), 8);
-    }
-
-    /// An unreadable zone degrades to UTC rather than dropping the series —
-    /// the behaviour everything had before the zone was honoured at all.
-    #[test]
-    fn an_unknown_zone_falls_back_to_utc() {
-        let start = Utc.with_ymd_and_hms(2026, 1, 5, 8, 0, 0).unwrap();
-        let occurrences = expand_occurrences(
-            start,
-            "FREQ=WEEKLY;COUNT=4",
-            &[],
-            Some("Mars/Olympus_Mons"),
-            false,
-            RruleTz::Local(Local),
-            start,
-            Utc.with_ymd_and_hms(2026, 3, 1, 0, 0, 0).unwrap(),
-        );
-        assert_eq!(occurrences.len(), 4);
-        assert!(occurrences.iter().all(|o| o.hour() == 8));
-    }
-
-    /// Decision 48a: an ALL-DAY series repeats on the days of the device, not
-    /// on UTC. Read on UTC, its occurrences keep the stored instant's clock
-    /// time, so after a clock change each one sits an hour into the day before
-    /// — the reminder then rings on a day the calendar does not show it.
-    #[test]
-    fn an_all_day_series_stays_on_its_weekday_across_a_clock_change() {
-        let berlin = RruleTz::named("Europe/Berlin").expect("bundled");
-        // Monday 2026-10-19 in Berlin begins at 22:00 UTC the day before
-        // (summer time); the change to winter time is on the 25th.
-        let start = Utc.with_ymd_and_hms(2026, 10, 18, 22, 0, 0).unwrap();
-        let occurrences = expand_occurrences(
-            start,
-            "FREQ=WEEKLY;COUNT=3",
-            &[],
-            None,
-            true,
-            berlin,
-            start,
-            Utc.with_ymd_and_hms(2026, 12, 31, 0, 0, 0).unwrap(),
-        );
-        let days: Vec<NaiveDate> = occurrences
-            .iter()
-            .map(|o| o.with_timezone(&berlin).date_naive())
-            .collect();
-        assert_eq!(
-            days,
-            vec![
-                NaiveDate::from_ymd_opt(2026, 10, 19).unwrap(),
-                NaiveDate::from_ymd_opt(2026, 10, 26).unwrap(),
-                NaiveDate::from_ymd_opt(2026, 11, 2).unwrap(),
-            ],
-            "every occurrence is a Monday on the device's calendar",
-        );
-        // And each one begins at that day's own midnight, not an hour into it.
-        assert!(
-            occurrences
-                .iter()
-                .all(|o| o.with_timezone(&berlin).time()
-                    == NaiveTime::from_hms_opt(0, 0, 0).unwrap()),
-            "{occurrences:?}",
-        );
-    }
-
-    /// A series of days ends on the day its UNTIL names, however spelled
-    /// (decision 201): the repeat field's `…T235959Z` reached the next day's
-    /// midnight in Berlin, and a date the rrule crate refused outright.
-    #[test]
-    fn an_all_day_series_ends_on_the_day_its_until_names() {
-        let berlin = RruleTz::named("Europe/Berlin").expect("bundled");
-        // Tuesday 29 December 2026 in Berlin begins at 23:00 UTC the day before.
-        let start = Utc.with_ymd_and_hms(2026, 12, 28, 23, 0, 0).unwrap();
-        for rule in [
-            "FREQ=DAILY;UNTIL=20261231T235959Z",
-            "FREQ=DAILY;UNTIL=20261231",
-            "FREQ=DAILY;UNTIL=20261231T120000",
-        ] {
-            let days: Vec<NaiveDate> = expand_occurrences(
-                start,
-                rule,
-                &[],
-                None,
-                true,
-                berlin,
-                start,
-                Utc.with_ymd_and_hms(2027, 1, 31, 0, 0, 0).unwrap(),
-            )
-            .iter()
-            .map(|o| o.with_timezone(&berlin).date_naive())
-            .collect();
-            assert_eq!(
-                days,
-                vec![
-                    NaiveDate::from_ymd_opt(2026, 12, 29).unwrap(),
-                    NaiveDate::from_ymd_opt(2026, 12, 30).unwrap(),
-                    NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
-                ],
-                "{rule}",
-            );
-        }
-        assert_eq!(
-            until_on_day_clock("FREQ=DAILY;UNTIL=20261231;BYHOUR=9", &berlin),
-            "FREQ=DAILY;UNTIL=20261231T225959Z;BYHOUR=9"
-        );
-        assert_eq!(
-            until_on_day_clock("FREQ=DAILY;COUNT=3", &berlin),
-            "FREQ=DAILY;COUNT=3"
-        );
-    }
-
-    /// A clock change can skip the bound's wall time: Nuuk springs from 23:00
-    /// to midnight on 28 March 2026, so 23:59:59 that day does not exist. The
-    /// series still ends with the 28th, as the views show it — not with the
-    /// first occurrence, which is all a bound the crate refused left.
-    #[test]
-    fn an_all_day_series_ends_on_its_day_when_a_clock_change_skips_the_bound() {
-        let nuuk = RruleTz::named("America/Nuuk").expect("bundled");
-        // Thursday 26 March 2026 begins at 02:00 UTC in Nuuk.
-        let start = Utc.with_ymd_and_hms(2026, 3, 26, 2, 0, 0).unwrap();
-        let days: Vec<NaiveDate> = expand_occurrences(
-            start,
-            "FREQ=DAILY;UNTIL=20260328",
-            &[],
-            None,
-            true,
-            nuuk,
-            start,
-            Utc.with_ymd_and_hms(2026, 4, 30, 0, 0, 0).unwrap(),
-        )
-        .iter()
-        .map(|o| o.with_timezone(&nuuk).date_naive())
-        .collect();
-        assert_eq!(
-            days,
-            vec![
-                NaiveDate::from_ymd_opt(2026, 3, 26).unwrap(),
-                NaiveDate::from_ymd_opt(2026, 3, 27).unwrap(),
-                NaiveDate::from_ymd_opt(2026, 3, 28).unwrap(),
-            ]
-        );
-        // The last second before the change: 22:59:59 there, while the 29th
-        // begins at 01:00 UTC.
-        assert_eq!(
-            until_on_day_clock("FREQ=DAILY;UNTIL=20260328", &nuuk),
-            "FREQ=DAILY;UNTIL=20260329T005959Z"
-        );
-    }
-
-    /// An all-day exception names a DAY (decision 95). The instant it was
-    /// stored as is one spelling of that day: a provider that anchors a date at
-    /// midnight UTC writes another than the local midnight the occurrence has,
-    /// and compared as instants the cancelled day would come back.
-    #[test]
-    fn an_all_day_exception_cancels_the_day_whatever_instant_it_names() {
-        let berlin = RruleTz::named("Europe/Berlin").expect("bundled");
-        let start = Utc.with_ymd_and_hms(2026, 6, 7, 22, 0, 0).unwrap();
-        let occurrences = expand_occurrences(
-            start,
-            "FREQ=WEEKLY;COUNT=3",
-            // Midnight UTC of the second Monday, not its local midnight.
-            &[Utc.with_ymd_and_hms(2026, 6, 15, 0, 0, 0).unwrap()],
-            None,
-            true,
-            berlin,
-            start,
-            Utc.with_ymd_and_hms(2026, 12, 31, 0, 0, 0).unwrap(),
-        );
-        let days: Vec<NaiveDate> = occurrences
-            .iter()
-            .map(|o| o.with_timezone(&berlin).date_naive())
-            .collect();
-        assert_eq!(
-            days,
-            vec![
-                NaiveDate::from_ymd_opt(2026, 6, 8).unwrap(),
-                NaiveDate::from_ymd_opt(2026, 6, 22).unwrap(),
-            ],
-            "the cancelled day stays cancelled",
-        );
+            rrule,
+            exceptions: &[],
+            all_day: false,
+            tzid: None,
+        };
+        let shown = |rrule| occurrences(&rule(rrule), Zone::UTC, later, later);
+        assert_eq!(shown("FREQ=SOMETIMES"), [start]);
+        assert_eq!(shown("FREQ=DAILY"), [later]);
     }
 
     fn user(id: &str) -> TaskUser {
@@ -4908,7 +4408,7 @@ mod tests {
             "Pacific/Auckland",
             "UTC",
         ] {
-            let tz = RruleTz::named(tz).expect("bundled");
+            let tz = Zone::named(tz).expect("bundled");
             let midnight = |d: NaiveDate| {
                 tz.from_local_datetime(&d.and_time(NaiveTime::MIN))
                     .earliest()
@@ -5968,240 +5468,10 @@ mod tests {
         assert_eq!(triggers.len(), 3, "UNTIL=06-03 should leave three triggers");
     }
 
-    /// The reminder half of `shared/contracts/eventOccurrences.json`;
-    /// the views half is `src/intl/eventOccurrences.contract.test.ts`.
-    ///
-    /// Until the rule moves into the core, the reminder path is held to the same
-    /// table: to the views' answer (`expect`), or to its own where the row records
-    /// that the two differ (`reminders`). Each such row is a decision for the port.
-    mod event_occurrence_contract {
-        use super::*;
-        use serde_json::Value;
-
-        /// A missing table stops the crate compiling rather than skipping the contract.
-        const TABLE: &str = include_str!("../../../shared/contracts/eventOccurrences.json");
-
-        /// The rows where the reminders answer differently, by name: a count would
-        /// break on exactly the change it has to survive.
-        const DIFFERING: &[&str] = &[
-            "a-start-with-milliseconds",
-            "a-trailing-semicolon",
-            "an-exception-a-millisecond-off-keeps-the-occurrence",
-            "a-daily-series-across-a-change-at-midnight",
-            "a-cancelled-series",
-            "a-long-daily-series-in-a-wide-range",
-        ];
-
-        /// The zone rows decided on 2026-09-14 (decision 26a): the views and the
-        /// reminders read a stored zone name through one rule,
-        /// `cal_core::series_clock`, so none of these may record a reminders
-        /// answer of its own again. And the rows of a series of days' UNTIL,
-        /// decided on 2026-10-05 (decision 201): both read it on the day clock
-        /// by its digits, a date as the whole day (`until_on_day_clock` here,
-        /// `untilOnClock` in the views). And the rows of a single change,
-        /// decided on 2026-10-05 (decision 214): cancelled or moved, it takes
-        /// its slot out of its series on both (`override_slots` here,
-        /// `expandAll` in the views). And the rows of a series' end, decided on
-        /// 2026-11-22 (101b, 105a to 116a): both read it through
-        /// `cal_core::read_series_end`, a date and a time without `Z` included,
-        /// and an end before the start leaves nothing on either (112a). Named,
-        /// like `DIFFERING`.
-        const AGREEING: &[&str] = &[
-            "a-date-only-until-without-a-zone",
-            "a-date-only-until-on-a-zoned-series",
-            "a-date-only-until-on-a-zoned-series-at-one-in-the-morning",
-            "an-until-without-z",
-            "an-until-without-z-on-a-zoned-series",
-            "an-until-without-z-before-the-wall-clock-time",
-            "an-until-before-the-start",
-            "the-editors-until-on-a-zoned-series-late-in-the-evening",
-            "the-editors-until-on-a-new-york-series-in-the-evening",
-            "a-cut-at-midnight-utc-stays-a-cut",
-            "a-summer-cut-at-midnight-utc-stays-a-cut",
-            "an-hourly-series-keeps-its-end-an-instant",
-            "a-cut-in-the-spring-gap",
-            "a-moved-occurrence-stands-in-for-its-slot",
-            "a-cancelled-occurrence-removes-its-slot",
-            "a-moved-occurrence-of-a-zoned-series-after-the-change",
-            "an-override-slot-in-another-spelling",
-            "an-override-listed-before-its-series",
-            "an-all-day-series-west-of-utc-until-its-local-day",
-            "a-date-only-until-on-an-all-day-series-east-of-utc",
-            "the-editors-until-on-an-all-day-series-east-of-utc",
-            "a-floating-until-on-an-all-day-series",
-            "a-zone-named-utc",
-            "an-empty-zone",
-            "an-unknown-zone",
-            "a-windows-zone-name",
-            "a-fixed-offset-zone",
-            "a-zone-with-surrounding-space",
-            "a-lowercase-zone",
-            "a-series-stored-as-etc-utc",
-            "a-series-stored-as-gmt",
-            "a-lowercase-utc-name",
-            "an-offset-for-a-zone-name",
-        ];
-
-        #[test]
-        fn the_decided_rows_agree_between_views_and_reminders() {
-            let t = table();
-            let cases = t["cases"].as_array().expect("cases");
-            for name in AGREEING {
-                let case = cases
-                    .iter()
-                    .find(|c| c["name"] == *name)
-                    .unwrap_or_else(|| panic!("the table lost {name}"));
-                assert!(
-                    case.get("reminders").is_none() && case.get("surfacesDiffer").is_none(),
-                    "{name} records a reminders answer of its own, but views and reminders \
-                     read it through one rule (decisions 26a, 201, 214, 101b)",
-                );
-            }
-        }
-
-        fn table() -> Value {
-            serde_json::from_str(TABLE).expect("the table parses")
-        }
-
-        /// The clock a row is read on: its own `deviceZone` when it names one,
-        /// else the `measuredWith.machineZone` the whole table was measured on.
-        /// A name the crate cannot resolve fails the test rather than falling
-        /// back to this machine's zone, which would make an all-day row mean
-        /// something different on every runner.
-        fn device_zone(case: &Value) -> RruleTz {
-            let name = case["deviceZone"]
-                .as_str()
-                .map(str::to_string)
-                .unwrap_or_else(|| {
-                    table()["measuredWith"]["machineZone"]
-                        .as_str()
-                        .expect("the table names the machine's zone")
-                        .to_string()
-                });
-            RruleTz::named(&name).unwrap_or_else(|| panic!("the bundled tzdata knows {name}"))
-        }
-
-        fn instant(v: &Value) -> DateTime<Utc> {
-            v.as_str()
-                .expect("an instant")
-                .parse()
-                .expect("an RFC 3339 instant")
-        }
-
-        /// Every event as `event_triggers` expands it: a cancelled event is skipped
-        /// before anything expands, and every override takes its slot out of its
-        /// series (`override_slots`, decision 214). Sorted by instant, then input
-        /// index — the order the table records.
-        fn reminder_answer(input: &Value, device: RruleTz) -> Vec<(DateTime<Utc>, usize)> {
-            let lo = instant(&input["range"]["start"]);
-            let hi = instant(&input["range"]["end"]);
-            let events = input["events"].as_array().expect("events");
-            let overridden =
-                override_slots(events.iter().map(|ev| ev["id"].as_str().expect("an id")));
-            let mut rows = Vec::new();
-            for (i, ev) in events.iter().enumerate() {
-                if ev["cancelled"].as_bool() == Some(true) {
-                    continue;
-                }
-                let start = instant(&ev["start"]);
-                let starts = match ev["recurrence"].as_object() {
-                    Some(rec) => {
-                        let mut exceptions: Vec<DateTime<Utc>> = rec["exceptions"]
-                            .as_array()
-                            .expect("exceptions")
-                            .iter()
-                            .map(instant)
-                            .collect();
-                        if let Some(slots) = overridden.get(ev["id"].as_str().expect("an id")) {
-                            exceptions.extend(slots.iter().copied());
-                        }
-                        expand_occurrences(
-                            start,
-                            rec["rrule"].as_str().expect("a rule"),
-                            &exceptions,
-                            ev.get("tzid").and_then(Value::as_str),
-                            ev["all_day"].as_bool() == Some(true),
-                            // The device this row is read on. An all-day row
-                            // only means what it says on one clock, and the
-                            // table names it — read from the machine instead,
-                            // these rows would pass in Berlin and fail on CI.
-                            device,
-                            lo,
-                            hi,
-                        )
-                    }
-                    None => vec![start],
-                };
-                rows.extend(starts.into_iter().map(|s| (s, i)));
-            }
-            rows.sort();
-            rows
-        }
-
-        fn recorded(rows: &Value) -> Vec<(DateTime<Utc>, usize)> {
-            rows.as_array()
-                .expect("occurrences")
-                .iter()
-                .map(|r| {
-                    let event = r["event"].as_u64().expect("an event index");
-                    (
-                        instant(&r["start"]),
-                        usize::try_from(event).expect("an index"),
-                    )
-                })
-                .collect()
-        }
-
-        #[test]
-        fn still_carries_the_rows_the_reminders_differ_on() {
-            let t = table();
-            let cases = t["cases"].as_array().expect("cases");
-            for name in DIFFERING {
-                let case = cases
-                    .iter()
-                    .find(|c| c["name"] == *name)
-                    .unwrap_or_else(|| panic!("the table lost {name}"));
-                assert!(
-                    case.get("reminders").is_some(),
-                    "{name} no longer records a reminder answer"
-                );
-            }
-        }
-
-        #[test]
-        fn a_row_records_the_reminders_only_where_they_differ() {
-            let t = table();
-            for case in t["cases"].as_array().expect("cases") {
-                let name = &case["name"];
-                match case.get("reminders") {
-                    Some(reminders) => {
-                        assert_eq!(case["surfacesDiffer"], true, "{name}");
-                        assert_ne!(recorded(reminders), recorded(&case["expect"]), "{name}");
-                    }
-                    None => assert!(case.get("surfacesDiffer").is_none(), "{name}"),
-                }
-            }
-        }
-
-        #[test]
-        fn every_row_holds_for_the_reminders() {
-            let t = table();
-            for case in t["cases"].as_array().expect("cases") {
-                let want = recorded(case.get("reminders").unwrap_or(&case["expect"]));
-                assert_eq!(
-                    reminder_answer(&case["input"], device_zone(case)),
-                    want,
-                    "{}",
-                    case["name"],
-                );
-            }
-        }
-    }
-
     // ── Occurrences for the Live Activity plan ────────────────────────────
 
     fn berlin_sink(from: DateTime<Utc>, to: DateTime<Utc>) -> OccurrenceSink {
-        OccurrenceSink::on_clock(from, to, RruleTz::named("Europe/Berlin").expect("bundled"))
+        OccurrenceSink::on_clock(from, to, Zone::named("Europe/Berlin").expect("bundled"))
     }
 
     #[test]

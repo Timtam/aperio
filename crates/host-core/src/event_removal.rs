@@ -12,9 +12,10 @@ use cal_core::message::{key, Message};
 use cal_core::operation::PendingMark;
 use cal_core::question::{Answers, Choices, Question, Step};
 use cal_core::rule_before::{rule_before, RuleFacts};
-use cal_core::{occurrence_of, override_id, split_override_id, Error, Event};
+use cal_core::{
+    occurrence_of, override_id, same_slot, split_override_id, Error, Event, Series, Zone,
+};
 use chrono::{DateTime, Duration, Utc};
-use rrule::Tz as RruleTz;
 use serde::{Deserialize, Serialize};
 
 use crate::accounts::AccountsRepo;
@@ -23,7 +24,7 @@ use crate::cache::series_rows;
 use crate::event_meetings::{EventMeetings, MeetingEvent, MeetingToo};
 use crate::event_save::{update_event, EventSave};
 use crate::invitation_mail::series_for_invitation;
-use crate::reminders::{device_clock, expand_occurrences, same_slot};
+use crate::reminders::{device_clock, occurrences};
 use crate::waiting_words::{SavedItem, WaitingFacts};
 
 /// An event to delete, and what you said about it so far.
@@ -246,15 +247,11 @@ impl EventMeetings<'_> {
         if !shows_before(series, &rows.rows, slot, device_clock()) {
             return Ok(Cut::Whole);
         }
-        let device_zone = match device_clock() {
-            RruleTz::Tz(zone) => Some(zone.name().to_owned()),
-            RruleTz::Local(_) => None,
-        };
         let facts = RuleFacts {
             start: series.start,
             all_day: series.all_day,
             tzid: series.tzid.clone(),
-            device_zone,
+            device_zone: Some(device_clock().name().to_owned()),
         };
         Ok(Cut::Ends(rule_before(&repeat.rrule, slot, &facts)))
     }
@@ -476,8 +473,8 @@ fn has_address(event: &Event) -> bool {
 /// Such a row counts by the place it has in the series, not by where it was moved: the
 /// cut keeps those of the places before it. A series of days names a place by its day,
 /// which another program may have spelled hours off (95).
-fn shows_before(series: &Event, rows: &[Event], slot: DateTime<Utc>, device: RruleTz) -> bool {
-    let Some(repeat) = &series.recurrence else {
+fn shows_before(series: &Event, rows: &[Event], slot: DateTime<Utc>, device: Zone) -> bool {
+    let Some(rule) = Series::of(series) else {
         return false;
     };
     let is_before = |at: DateTime<Utc>| at < slot && !same_slot(at, slot, series.all_day);
@@ -490,12 +487,8 @@ fn shows_before(series: &Event, rows: &[Event], slot: DateTime<Utc>, device: Rru
         }
         apart.push(at);
     }
-    let shown = expand_occurrences(
-        series.start,
-        &repeat.rrule,
-        &repeat.exceptions,
-        series.tzid.as_deref(),
-        series.all_day,
+    let shown = occurrences(
+        &rule,
         device,
         series.start,
         slot - Duration::milliseconds(1),

@@ -77,7 +77,7 @@ describe('the zones one occurrence keeps (occurrenceZonesToSave, T9, E6)', () =>
   const timed = { allDay: false, openedAllDay: false };
 
   it("gives an expanded occurrence its series' zones, an exception its own", () => {
-    // The expanded row carries the series' zones (`expandEvent`); written in
+    // The expanded row carries the series' zones (`expandAll`); written in
     // place or carved out, the occurrence keeps standing on them.
     expect(occurrenceZonesToSave({ row: series, ...timed })).toEqual(series);
     // An exception that carries no zone (read before its provider carried

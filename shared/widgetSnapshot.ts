@@ -399,7 +399,7 @@ export function buildWidgetSnapshot<E extends WidgetEvent>(
   // contributes each of its occurrences and not just its master — but starting
   // BEFORE `now`, and that part is load-bearing.
   //
-  // `expandEvent` selects occurrences by their START. Expanding from `now`
+  // `expandAll` selects occurrences by their START. Expanding from `now`
   // therefore skips the occurrence that is running right now, because it began
   // earlier. A daily "working hours, 10 to 16" block was invisible all day
   // while TOMORROW's occurrence — which has not begun, so its start is inside

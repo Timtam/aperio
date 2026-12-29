@@ -9,7 +9,6 @@ import {
   endsByDateOf,
   exceptionsAtSeriesTime,
   expandAll,
-  expandEvent,
   importedRule,
   isExpandedOccurrence,
   isProviderOverride,
@@ -58,10 +57,10 @@ function mkEvent(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
 
 const ONE_DAY = 24 * 60 * 60 * 1000;
 
-describe('expandEvent', () => {
+describe('expandAll', () => {
   it('returns the event unchanged when there is no recurrence', () => {
     const ev = mkEvent();
-    const out = expandEvent(ev, {
+    const out = expandAll([ev], {
       start: new Date('2026-05-01'),
       end: new Date('2026-06-01'),
     });
@@ -75,7 +74,7 @@ describe('expandEvent', () => {
         exceptions: [],
       },
     });
-    const out = expandEvent(ev, {
+    const out = expandAll([ev], {
       start: new Date('2026-05-01'),
       end: new Date('2026-06-01'),
     });
@@ -89,7 +88,7 @@ describe('expandEvent', () => {
     const ev = mkEvent({
       recurrence: { rrule: 'FREQ=DAILY;COUNT=3', exceptions: [] },
     });
-    const out = expandEvent(ev, {
+    const out = expandAll([ev], {
       start: new Date('2026-05-19'),
       end: new Date('2026-05-30'),
     });
@@ -103,7 +102,7 @@ describe('expandEvent', () => {
         exceptions: [],
       },
     });
-    const out = expandEvent(ev, {
+    const out = expandAll([ev], {
       start: new Date('2026-05-19'),
       end: new Date('2026-05-30'),
     });
@@ -118,7 +117,7 @@ describe('expandEvent', () => {
         exceptions: ['2026-05-20T09:00:00.000Z'],
       },
     });
-    const out = expandEvent(ev, {
+    const out = expandAll([ev], {
       start: new Date('2026-05-19'),
       end: new Date('2026-05-30'),
     });
@@ -130,7 +129,7 @@ describe('expandEvent', () => {
     const ev = mkEvent({
       recurrence: { rrule: 'FREQ=DAILY;COUNT=2', exceptions: [] },
     });
-    const out = expandEvent(ev, {
+    const out = expandAll([ev], {
       start: new Date('2026-05-19'),
       end: new Date('2026-05-30'),
     });
@@ -147,7 +146,7 @@ describe('expandEvent', () => {
       end: '2026-05-19T10:30:00.000Z',
       recurrence: { rrule: 'FREQ=DAILY;COUNT=3', exceptions: [] },
     });
-    const out = expandEvent(ev, {
+    const out = expandAll([ev], {
       start: new Date('2026-05-19'),
       end: new Date('2026-05-30'),
     });
@@ -161,7 +160,7 @@ describe('expandEvent', () => {
     const ev = mkEvent({
       recurrence: { rrule: 'BOGUS=NOPE', exceptions: [] },
     });
-    const out = expandEvent(ev, {
+    const out = expandAll([ev], {
       start: new Date('2026-05-01'),
       end: new Date('2026-06-01'),
     });
@@ -172,7 +171,7 @@ describe('expandEvent', () => {
     const ev = mkEvent({
       recurrence: { rrule: 'RRULE:FREQ=DAILY;COUNT=2', exceptions: [] },
     });
-    const out = expandEvent(ev, {
+    const out = expandAll([ev], {
       start: new Date('2026-05-19'),
       end: new Date('2026-05-30'),
     });
@@ -185,9 +184,9 @@ describe('the occurrences of a series its provider has named', () => {
   const rule = { rrule: 'FREQ=WEEKLY;COUNT=2', exceptions: [] };
 
   it('go by the names they had before', () => {
-    const waiting = expandEvent(mkEvent({ id: 'aperio-new-1', recurrence: rule }), range);
-    const stands = expandEvent(
-      mkEvent({ id: 'series-1', was: 'aperio-new-1', recurrence: rule }),
+    const waiting = expandAll([mkEvent({ id: 'aperio-new-1', recurrence: rule })], range);
+    const stands = expandAll(
+      [mkEvent({ id: 'series-1', was: 'aperio-new-1', recurrence: rule })],
       range,
     );
     expect(stands).toHaveLength(2);
@@ -196,7 +195,7 @@ describe('the occurrences of a series its provider has named', () => {
   });
 
   it('have no other name where the series never had one', () => {
-    const rows = expandEvent(mkEvent({ recurrence: rule }), range);
+    const rows = expandAll([mkEvent({ recurrence: rule })], range);
     expect(rows.map((row) => row.was ?? null)).toEqual([null, null]);
   });
 });
@@ -387,7 +386,7 @@ describe('expandAll', () => {
   });
 });
 
-describe('expandEvent timezone (DST-correct)', () => {
+describe('expandAll timezone (DST-correct)', () => {
   /** The local calendar day of an instant in a given IANA zone — system-TZ
    *  independent (uses Intl with an explicit timeZone). */
   const dayIn = (iso: string, tz: string) =>
@@ -406,7 +405,7 @@ describe('expandEvent timezone (DST-correct)', () => {
       },
       tzid: 'America/New_York',
     });
-    const out = expandEvent(ev, {
+    const out = expandAll([ev], {
       start: new Date('2026-07-01T00:00:00Z'),
       end: new Date('2026-08-01T00:00:00Z'),
     });
@@ -429,7 +428,7 @@ describe('expandEvent timezone (DST-correct)', () => {
       },
       tzid: 'America/New_York',
     });
-    const out = expandEvent(ev, {
+    const out = expandAll([ev], {
       start: new Date('2026-03-01T00:00:00Z'),
       end: new Date('2026-03-16T00:00:00Z'),
     });
@@ -461,7 +460,7 @@ describe('expandEvent timezone (DST-correct)', () => {
       },
       tzid: 'Not/ARealZone',
     });
-    const out = expandEvent(ev, {
+    const out = expandAll([ev], {
       start: new Date('2026-05-19'),
       end: new Date('2026-05-30'),
     });
@@ -476,7 +475,7 @@ describe('expandEvent timezone (DST-correct)', () => {
       start: '2026-05-19T09:00:00.000Z',
       recurrence: { rrule: 'FREQ=DAILY;COUNT=2', exceptions: [] },
     });
-    const out = expandEvent(zoned, {
+    const out = expandAll([zoned], {
       start: new Date('2026-05-19'),
       end: new Date('2026-05-30'),
     });
@@ -496,7 +495,7 @@ describe('expandEvent timezone (DST-correct)', () => {
       recurrence: { rrule: 'FREQ=DAILY', exceptions: [] },
       tzid: 'America/New_York',
     });
-    const out = expandEvent(ev, {
+    const out = expandAll([ev], {
       start: new Date('2026-03-07T00:00:00Z'),
       end: new Date('2026-03-10T00:00:00Z'),
     });
@@ -517,7 +516,7 @@ describe('expandEvent timezone (DST-correct)', () => {
       recurrence: { rrule: 'FREQ=DAILY', exceptions: [] },
       tzid: 'America/New_York',
     });
-    const out = expandEvent(ev, {
+    const out = expandAll([ev], {
       start: new Date('2026-10-31T00:00:00Z'),
       end: new Date('2026-11-03T00:00:00Z'),
     });
@@ -549,7 +548,7 @@ describe('which stored zones a series repeats on (cal_core::series_clock)', () =
     end: new Date('2026-11-10T00:00:00Z'),
   };
   const starts = (tzid: string | null) =>
-    expandEvent(nearMidnight(tzid), range).map((o) => o.start);
+    expandAll([nearMidnight(tzid)], range).map((o) => o.start);
 
   /** Pretend the device reports `timeZone`, whatever zone the test machine is in. */
   const deviceZone = (timeZone: string) => {
@@ -745,7 +744,7 @@ describe('truncateRRuleBefore', () => {
         rrule: truncateRRuleBefore(master.recurrence!.rrule, cutoff, master),
       },
     };
-    const starts = expandEvent(truncated, {
+    const starts = expandAll([truncated], {
       start: new Date('2026-07-01T00:00:00.000Z'),
       end: new Date('2026-09-01T00:00:00.000Z'),
     }).map((o) => o.start);
@@ -825,8 +824,8 @@ describe('splitRRuleForEdit', () => {
     const cut = new Date('2026-08-10T09:00:00.000Z'); // the 6th Monday
     // The caller counts RRULE slots with exceptions CLEARED, else the exdated
     // #3 undercounts and the tail gains a phantom 11th occurrence.
-    const before = expandEvent(
-      { ...master, recurrence: { ...master.recurrence!, exceptions: [] } },
+    const before = expandAll(
+      [{ ...master, recurrence: { ...master.recurrence!, exceptions: [] } }],
       { start: new Date(master.start), end: new Date(cut.getTime() - 1) },
     ).length;
     expect(before).toBe(5); // Mondays #1..#5, INCLUDING the exdated #3
@@ -904,7 +903,7 @@ describe('an override is an occurrence of its series', () => {
       recurrence: { rrule: 'FREQ=DAILY;COUNT=3', exceptions: [] },
       tzid: null,
     });
-    const [first] = expandEvent(master, {
+    const [first] = expandAll([master], {
       start: new Date('2026-05-18T00:00:00.000Z'),
       end: new Date('2026-05-25T00:00:00.000Z'),
     });
@@ -960,7 +959,7 @@ describe('the day an all-day series is read on', () => {
   });
 });
 
-describe('occurrenceCount and nthOccurrence read a rule as expandEvent does', () => {
+describe('occurrenceCount and nthOccurrence read a rule as expandAll does', () => {
   // Weekly Monday 09:00 Berlin across the October clock change.
   const series = {
     id: 'count',
@@ -973,7 +972,7 @@ describe('occurrenceCount and nthOccurrence read a rule as expandEvent does', ()
     },
     tzid: 'Europe/Berlin',
   };
-  const expanded = expandEvent(series, {
+  const expanded = expandAll([series], {
     start: new Date('2026-10-01T00:00:00Z'),
     end: new Date('2026-12-01T00:00:00Z'),
   }).map((occ) => occ.start);
@@ -1028,7 +1027,7 @@ describe('an all-day series ends on the day its UNTIL names (201)', () => {
             recurrence: { rrule, exceptions: [] as string[] },
             tzid: null as string | null,
           };
-          const shown = expandEvent(series, {
+          const shown = expandAll([series], {
             start: new Date('2026-12-01T00:00:00Z'),
             end: new Date('2027-01-31T00:00:00Z'),
           }).map((o) => o.start);
@@ -1047,15 +1046,15 @@ describe('an all-day series ends on the day its UNTIL names (201)', () => {
     // does not exist. The 28th is the last day here and in host-core.
     const spy = deviceIn('America/Nuuk');
     try {
-      const shown = expandEvent(
-        {
+      const shown = expandAll(
+        [{
           id: 'spring',
           start: '2026-03-26T02:00:00.000Z',
           end: '2026-03-27T02:00:00.000Z',
           all_day: true,
           recurrence: { rrule: 'FREQ=DAILY;UNTIL=20260328', exceptions: [] as string[] },
           tzid: null,
-        },
+        }],
         { start: new Date('2026-03-01T00:00:00Z'), end: new Date('2026-04-30T00:00:00Z') },
       ).map((o) => o.start);
       expect(shown).toEqual([
@@ -1100,7 +1099,7 @@ describe('an all-day series ends on the day its UNTIL names (201)', () => {
           recurrence: { rrule: `FREQ=DAILY;UNTIL=${moved}`, exceptions: [] as string[] },
           tzid: null,
         };
-        const shown = expandEvent(series, {
+        const shown = expandAll([series], {
           start: new Date('2026-10-01T00:00:00Z'),
           end: new Date('2026-12-01T00:00:00Z'),
         });
@@ -1159,7 +1158,7 @@ describe('a series cut in the spring gap (101b)', () => {
   const window = { start: new Date('2026-03-01T00:00:00.000Z'), end: new Date('2026-05-01T00:00:00.000Z') };
 
   it('counts and names occurrences as the views show them', () => {
-    expect(expandEvent(master, window)).toHaveLength(9);
+    expect(expandAll([master], window)).toHaveLength(9);
     expect(occurrenceCount({ start: master.start, recurrence: { rrule }, tzid }, 100)).toBe(9);
     expect(occurrenceCount({ start: '2026-03-25T01:30:00.000Z', recurrence: { rrule }, tzid }, 100)).toBe(4);
     expect(nthOccurrence({ start: master.start, recurrence: { rrule }, tzid }, 9)).toBe('2026-03-28T01:30:00.000Z');
@@ -1180,7 +1179,7 @@ describe('a series cut in the spring gap (101b)', () => {
         recurrence: { rrule: shifted.rrule, exceptions: [] },
         tzid,
       };
-      expect(expandEvent(moved, window)).toHaveLength(9);
+      expect(expandAll([moved], window)).toHaveLength(9);
     });
   }
 
@@ -1202,7 +1201,7 @@ describe('a series cut in the spring gap (101b)', () => {
       recurrence: { rrule: moved.rrule, exceptions: [] },
       tzid,
     };
-    expect(expandEvent(tail, window)).toHaveLength(4);
+    expect(expandAll([tail], window)).toHaveLength(4);
   });
 });
 

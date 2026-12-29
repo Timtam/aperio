@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   exceptionsAtSeriesTime,
-  expandEvent,
+  expandAll,
   seriesTimesFromOccurrenceEdit,
   wallOf,
 } from '@aperio/shared';
@@ -188,8 +188,8 @@ describe('exceptionsAtSeriesTime', () => {
     };
     const start = '2026-06-16T05:00:00.000Z';
     const moved = exceptionsAtSeriesTime(weekly, NY, '2026-06-16T01:00:00.000Z', start, false);
-    const occurrences = expandEvent(
-      { id: 's', start, end: '2026-06-16T06:00:00.000Z', recurrence: moved, tzid: NY },
+    const occurrences = expandAll(
+      [{ id: 's', start, end: '2026-06-16T06:00:00.000Z', recurrence: moved, tzid: NY }],
       { start: new Date('2026-06-01T00:00:00.000Z'), end: new Date('2026-07-10T00:00:00.000Z') },
     ).map((o) => o.start);
     expect(occurrences).not.toContain('2026-06-22T05:00:00.000Z');

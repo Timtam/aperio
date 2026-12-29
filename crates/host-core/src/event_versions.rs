@@ -18,12 +18,12 @@ use cal_core::event_diff::{
     changed_fields, changed_since, is_as_seen, laid_over, makes_another, still_the_one_to_delete,
     takes_place_alike, ChangedBy, EventField,
 };
-use cal_core::{CalendarFeature, Error, Event, ItemRef};
+use cal_core::{same_slot, CalendarFeature, Error, Event, ItemRef};
 use chrono::{DateTime, Utc};
 
 use crate::cache::{same_event, CacheStore, OwnCopy};
 use crate::event_write::tell_what_changed;
-use crate::reminders::{occurrence_at, same_slot};
+use crate::reminders::occurrence_at;
 
 /// How often a write goes out: each time but the first because somebody changed
 /// the event between the read and the write.

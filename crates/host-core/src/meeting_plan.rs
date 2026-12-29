@@ -9,17 +9,12 @@
 use cal_core::booked_meeting::{BookedMeeting, MeetingField, MeetingRepeat};
 use cal_core::booked_meeting::{OccurrenceApart, OccurrenceHeld};
 use cal_core::change::Item;
-use cal_core::{split_override_id, Event};
+use cal_core::{same_slot, split_override_id, Event, Series, Zone};
 use chrono::{DateTime, Duration, Utc};
-use rrule::Tz as RruleTz;
 use vc_core::{MeetingChange, MeetingWindow, Repeats};
 
 use crate::cache::SeriesRows;
-use crate::reminders::{device_clock, expand_occurrences, same_slot};
-
-/// How far a rule is read at once. One that has a date every day stays below what the
-/// expansion hands out in one go.
-const STRETCH: Duration = Duration::days(400);
+use crate::reminders::{device_clock, occurrences};
 
 /// When a series that begins at `start` takes place by its rule, from `from` to `to`.
 fn slots(
@@ -28,28 +23,16 @@ fn slots(
     from: DateTime<Utc>,
     to: DateTime<Utc>,
 ) -> Vec<DateTime<Utc>> {
-    let zone = Some(repeat.timezone.as_str());
-    let device = RruleTz::UTC;
-    let found = expand_occurrences(start, &repeat.rrule, &[], zone, false, device, from, to);
+    let series = Series {
+        start,
+        rrule: &repeat.rrule,
+        exceptions: &[],
+        all_day: false,
+        tzid: Some(&repeat.timezone),
+    };
     let is_inside = |at: &DateTime<Utc>| (from..=to).contains(at);
+    let found = occurrences(&series, Zone::UTC, from, to);
     found.into_iter().filter(is_inside).collect()
-}
-
-/// [`slots`] of a stretch of any length.
-fn slots_of_all(
-    start: DateTime<Utc>,
-    repeat: &MeetingRepeat,
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
-) -> Vec<DateTime<Utc>> {
-    let mut found = Vec::new();
-    let mut from = from.max(start);
-    while from <= to {
-        let end = (from + STRETCH).min(to);
-        found.extend(slots(start, repeat, from, end));
-        from = end + Duration::milliseconds(1);
-    }
-    found
 }
 
 /// The first date of a series after `at`; `None` where it is over.
@@ -70,7 +53,7 @@ fn next_slot(
 fn from_here(start: DateTime<Utc>, repeat: &MeetingRepeat, at: DateTime<Utc>) -> MeetingRepeat {
     let left = |part: &str| {
         let count: usize = part.strip_prefix("COUNT=")?.parse().ok()?;
-        let gone = slots_of_all(start, repeat, start, at).len();
+        let gone = slots(start, repeat, start, at).len();
         Some(format!("COUNT={}", count.saturating_sub(gone)))
     };
     let parts = repeat.rrule.split(';');
@@ -111,18 +94,14 @@ pub(crate) fn window_of_new(event: &Event, at: DateTime<Utc>) -> MeetingWindow {
 }
 
 fn repeat_of(event: &Event) -> Option<MeetingRepeat> {
-    let device = match device_clock() {
-        RruleTz::Tz(zone) => Some(zone.name()),
-        RruleTz::Local(_) => None,
-    };
-    MeetingRepeat::of(event, device)
+    MeetingRepeat::of(event, Some(device_clock().name()))
 }
 
 /// Whether the series `event` has a date at `slot` by its rule.
 pub(crate) fn has_date(event: &Event, slot: DateTime<Utc>) -> bool {
     let half_a_day = Duration::hours(12);
     let around = (slot - half_a_day, slot + half_a_day);
-    let dates = |repeat| slots_of_all(event.start, &repeat, around.0, around.1);
+    let dates = |repeat| slots(event.start, &repeat, around.0, around.1);
     let is_it = |at: &DateTime<Utc>| same_slot(*at, slot, event.all_day);
     repeat_of(event).is_some_and(|repeat| dates(repeat).iter().any(is_it))
 }
@@ -174,7 +153,7 @@ pub(crate) fn wanted(
         return meeting;
     };
     let half_a_day = Duration::hours(12);
-    let by_rule = slots_of_all(event.start, repeat, first - half_a_day, last + half_a_day);
+    let by_rule = slots(event.start, repeat, first - half_a_day, last + half_a_day);
     let on_rule = |slot: DateTime<Utc>, by_day: bool| {
         let after = by_rule.partition_point(|at| *at < slot);
         let near = [after.checked_sub(1), Some(after)];

@@ -11,13 +11,12 @@
 
 use cal_core::event_change::EventPart;
 use cal_core::operation::{can_wait, changed, OperationKind};
-use cal_core::{split_override_id, Event, OVERRIDE_ID_MARKER};
+use cal_core::{same_slot, split_override_id, Event, OVERRIDE_ID_MARKER};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::cache::{kept_series_rows, CacheStore, SeriesReach};
 use crate::registry::{AdapterRegistry, LOCAL_ID};
-use crate::reminders::same_slot;
 
 /// How fresh the answer has to be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

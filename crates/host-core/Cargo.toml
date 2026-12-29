@@ -51,7 +51,6 @@ sha2.workspace = true
 # on cal-zone's zones through Aperio's rrule fork; iana-time-zone names the
 # device's zone.
 iana-time-zone.workspace = true
-rrule.workspace = true
 # The event_log cluster: onboarding reads the pending dir via tokio::fs; the
 # desktop sync-round hooks are #[async_trait]. tokio cross-compiles to mobile
 # (cal-ffi already links it).

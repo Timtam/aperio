@@ -588,7 +588,7 @@ const SCOPE_TITLE_KEY = {
   series: 'dialogs.event.editTitleScope.series',
 } as const satisfies Record<EditScope, string>;
 
-/** True when the id carries the synthetic `@ISO` suffix from `expandEvent`. */
+/** True when the id carries the synthetic `@ISO` suffix from `expandAll`. */
 /**
  * One field of a locked invitation (77a): the form's own label, and the value
  * as text a screen reader reaches with Tab.

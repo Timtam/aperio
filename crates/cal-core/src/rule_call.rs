@@ -28,6 +28,8 @@ use crate::attendee_notice::{
 use crate::conferencing::{ConferenceLink, ConferenceSourcesInput};
 use crate::day_start::{self, DayStartListSettings};
 use crate::event_group_fold::FoldInput;
+#[cfg(feature = "zones")]
+use crate::expansion::{GivenRow, GivenSeries};
 use crate::failure_words::{
     event_write_failed, failure_words, loss_words, partly_saved_reason, read_failed,
     read_failed_in, read_refused, write_failed, write_failed_in, write_failure_reason, Failure,
@@ -398,6 +400,43 @@ rules! {
     /// Which clock a series is read on.
     expansion_clock(all_day: bool, tzid: Option<String>) -> ExpansionClock =
         Ok(expansion_clock(all_day, tzid.as_deref()));
+    /// What rows show between two instants, in the order it starts.
+    #[cfg(feature = "zones")]
+    expand(
+        rows: Vec<GivenRow>,
+        device: Option<String>,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Vec<Shown> = {
+        let rows: Vec<_> = rows.iter().map(GivenRow::read).collect();
+        Ok(expand(&rows, device_zone(device.as_deref()), from, to))
+    };
+    /// How many occurrences a series' rule has, one more than `limit` at most;
+    /// `null` for a rule that cannot be read.
+    #[cfg(feature = "zones")]
+    occurrence_count(series: GivenSeries, device: Option<String>, limit: usize) -> Option<usize> =
+        Ok(occurrence_count(&series.read(), device_zone(device.as_deref()), limit));
+    /// When the nth occurrence of a series' rule starts, counted from 1.
+    #[cfg(feature = "zones")]
+    nth_occurrence(
+        series: GivenSeries,
+        device: Option<String>,
+        nth: usize,
+    ) -> Option<DateTime<Utc>> =
+        Ok(nth_occurrence(&series.read(), device_zone(device.as_deref()), nth));
+    /// The day the last occurrence of a series with an end falls on.
+    #[cfg(feature = "zones")]
+    last_occurrence_day(series: GivenSeries, device: Option<String>) -> Option<NaiveDate> =
+        Ok(last_occurrence_day(&series.read(), device_zone(device.as_deref())));
+    /// The occurrence a slot names, where the series takes place there.
+    #[cfg(feature = "zones")]
+    occurrence_named(
+        series: GivenSeries,
+        device: Option<String>,
+        slot: DateTime<Utc>,
+    ) -> Option<DateTime<Utc>> =
+        Ok(occurrence_named(&series.read(), device_zone(device.as_deref()), slot));
+
     /// Changing the clock a series repeats on; `null` for a start that names no
     /// instant.
     #[cfg(feature = "zones")]
