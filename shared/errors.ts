@@ -2,7 +2,7 @@
 // core chooses the sentence (`cal_core::failure_words`).
 
 import { coreRule } from './core';
-import { failureOf, saysBusy } from './eventWriteError';
+import { failureOf, saysBusy, wellFormed } from './eventWriteError';
 import type { Frame } from './generated/Frame';
 import type { Slot } from './generated/Slot';
 import { say } from './say';
@@ -12,11 +12,13 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
 /** What else a caller's own sentence names. */
 type Values = Record<string, string | number>;
 
-const frame = (key: string, reason: string, slots: Record<string, Slot>): Frame => ({
-  key,
-  reason,
-  slots,
-});
+const frame = (key: string, reason: string, values: Values): Frame => {
+  const slots: Record<string, Slot> = {};
+  for (const [name, value] of Object.entries(values)) {
+    slots[name] = typeof value === 'string' ? wellFormed(value) : value;
+  }
+  return { key, reason, slots };
+};
 
 /**
  * The message to put in front of a person when something failed: the error's own

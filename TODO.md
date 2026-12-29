@@ -1205,16 +1205,17 @@ Vorschläge sind nicht aufgenommen.
       Exchange laden den ganzen Kalender. Besser: einen abgewiesenen
       Zeitraum merken und nach der Aktualisierung nachholen. Aus der
       Prüfrunde von Stufe 4-4 (2026-12-23).
-- [ ] **Ein Lesen sagt seinen Grund mit Code.** `readFailureReason` (shared/errors.ts)
-      füllt den Rahmen eines Lesens mit `errorMessage`: am Desktop `Code: Text`
-      mitten im Satz („Die Verfügbarkeit ließ sich nicht prüfen: network:
-      connection reset.“), am Handy der Text allein. Für das Schreiben gilt seit
-      2-3c Tonis Regel (nie ein Code im Satz, eine Art in Worten); ein Lesen
-      braucht dieselbe, mit Worten, die zu einem Lesen passen (der Anbieter
-      erlaubt es nicht, die Verbindung ist gescheitert). Betroffen: Verfügbarkeit
-      (EventDialog), Kontakte abgleichen (useContactSync), Abschnitte lesen
-      (TaskDialog), Ziele beim Verschieben (MoveCopyDialog), Personen einer Liste
-      (assigneePool). Aus Prüfrunde 1 von 2-3c (2026-12-20).
+- [ ] **Ein Lesen sagt seinen Grund nur mit den Worten des Anbieters.**
+      `read_failed` und `read_failed_in` (`cal_core::failure_words`) füllen
+      den Rahmen eines Lesens mit dem Text, wie er kam („Die Verfügbarkeit
+      ließ sich nicht prüfen: connection reset.“). Für das Schreiben gilt seit
+      2-3c Tonis Regel (eine Art in Worten, der Text dahinter in Klammern);
+      ein Lesen braucht dieselbe, mit Worten, die zu einem Lesen passen (der
+      Anbieter erlaubt es nicht, die Verbindung ist gescheitert). Betroffen:
+      Verfügbarkeit (EventDialog), Kontakte abgleichen (useContactSync),
+      Abschnitte lesen (TaskDialog), Ziele beim Verschieben (MoveCopyDialog),
+      Personen einer Liste (assigneePool). Aus Prüfrunde 1 von 2-3c
+      (2026-12-20).
 - [ ] **Einladung: ein Teil ging hinaus, dann scheiterte eine Mail.** Verschickt
       Aperio mehrere Mails einer Einladung und scheitert eine spätere, sagt es
       „Die Einladung konnte nicht verschickt werden“, obwohl die früheren schon
@@ -1557,15 +1558,14 @@ Vorschläge sind nicht aufgenommen.
       Antwort einer Person für die ganze Serie und ihre für ein Vorkommen
       beide, klingen die zwei Sätze gleich. Beides selten, beide Geräte
       gleich.
-- [ ] **`writeErrorMessage` sagt `unsupported` und `forbidden` mit Code.**
-      Die Termin-Fehlersätze (`eventWriteErrorMessage`) sagen beide Codes in
+- [ ] **`writeErrorMessage` sagt `unsupported` und `forbidden` nicht in Worten.**
+      Die Termin-Fehlersätze (`event_write_failed`) sagen beide Arten in
       Worten, mit der Erklärung des Anbieters. Die allgemeinen
-      (`writeErrorMessage`, shared/errors.ts) enden in `errorMessage` und
-      sagen „unsupported: <Englisch des Adapters>“, am Handy nur das
-      Englisch: Aufgaben speichern, löschen und abhaken (TaskDialog,
-      TaskView, am Handy TaskEditorModal und taskToggle), eine Aufgabenliste
-      anlegen (CalDAV ohne Kalender-Home), Abschnitte, am Handy auch
-      Schnell-Hinzufügen. Beide Codes dort genauso übersetzen, ohne
+      (`write_failed`, beide in `cal_core::failure_words`) sagen nur das
+      Englisch des Adapters: Aufgaben speichern, löschen und abhaken
+      (TaskDialog, TaskView, am Handy TaskEditorModal und taskToggle), eine
+      Aufgabenliste anlegen (CalDAV ohne Kalender-Home), Abschnitte, am Handy
+      auch Schnell-Hinzufügen. Beide Arten dort genauso übersetzen, ohne
       „Kalender“ zu nennen. Aus Prüfrunde 2 der schreibgeschützten Kalender
       (2026-11-30).
 

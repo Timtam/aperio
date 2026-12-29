@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use cal_core::message::{key, Message, Sentence, Slot};
+use cal_core::message::{key, Message, Sentence};
 use cal_core::operation::{is_leaving, mail_before, Hold, OperationState, PendingMark};
 use cal_core::{Event, WriteLeftover};
 use serde::Deserialize;

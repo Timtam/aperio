@@ -2574,8 +2574,9 @@ Ohne Rückfrage festgelegt:
   (`invitation_file`, eine Datei, die der Desktop nicht speichern konnte; am
   Handy der Code eines Sync-Schritts wie `invitation_no_reply_address`) hat
   keine Worte: Dort steht sein Text allein, ohne den Code davor, und nur ohne
-  Text sein Code (2-3c). Ein Lesen sagt seinen Grund noch als `Code: Text`
-  (`readFailureReason`, TODO).
+  Text sein Code (2-3c). Ein Lesen sagt als Grund die Worte des Fehlers, wie
+  sie kamen, und nur ohne Worte seinen Code; die Art in Worten fehlt ihm noch
+  (`cal_core::failure_words::read_failed`, TODO).
 - Bei Auslastung rät der Satz, den Rest später noch einmal zu versuchen;
   sonst sagt er nur „Prüfe, was angekommen ist“: Nach einer Ablehnung hilft
   Wiederholen nicht, und „sie“ hatte kein klares Bezugswort (Prüfrunde 1).
