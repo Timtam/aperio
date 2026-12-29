@@ -442,7 +442,12 @@ impl Host {
     where
         F: std::future::Future<Output = ()> + Send + 'static,
     {
-        self.runtime.spawn(pass(Arc::clone(&self.cache_refresher)));
+        let asked = self.cache_refresher.asked();
+        let pass = pass(Arc::clone(&self.cache_refresher));
+        self.runtime.spawn(async move {
+            pass.await;
+            drop(asked);
+        });
     }
 
     /// A pass forced for `accounts`, an automatic round for the others

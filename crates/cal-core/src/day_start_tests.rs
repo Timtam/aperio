@@ -614,9 +614,18 @@ fn a_review_that_was_put_off_comes_later() {
     let wall = today().and_hms_opt(9, 0, 0).unwrap();
     let until = wall.and_utc() + Duration::hours(4);
     let mut begun = DaysBegun::default();
+    let whole = begun.due("00:00", wall.and_utc(), wall, today());
+    assert!(!begun.has_rung("00:00"));
+    // The day began, and its review is open.
+    begun.over(whole, today());
     let said = begun.put_off(wall.and_utc());
     assert_eq!(say("de", &said), "Erinnerung für 4 Stunden verschoben.");
-    let due = begun.due("00:00", wall.and_utc(), wall, today());
-    assert_eq!((due.pin, due.review), (true, false));
-    assert!(begun.due("00:00", until, wall, today()).review);
+    let due = |begun: &DaysBegun, at| begun.due("00:00", at, wall, today());
+    assert!(!due(&begun, wall.and_utc()).is_any());
+    let later = due(&begun, until);
+    assert_eq!((later.pin, later.review), (false, true));
+    assert!(begun.has_rung("00:00"));
+    begun.over(later, today());
+    assert!(!due(&begun, until).is_any());
+    assert!(!begun.has_rung("00:00"));
 }

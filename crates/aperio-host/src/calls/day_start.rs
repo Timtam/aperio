@@ -44,10 +44,10 @@ host_calls! { DayStartCalls, host;
         Ok::<_, HostError>(
             host.day_starts(today(&device_zone(device.as_deref())))?.take_back(back).await,
         );
-    /// The review comes again later. The answer says when.
+    /// The review comes later, also the one that is open. The answer says when.
     Short put_off_review() -> Message = host.put_off_review();
-    /// When the system is to ring for the start of today and of the next `days` days, as the
-    /// tasks are now.
+    /// When the system is to ring for the start of today and of the next `days` days, and for
+    /// a review that was put off, as the tasks are now.
     Read day_start_rings(days: u32, device: Option<String>) -> Vec<DayStartRing> =
         host.day_start_rings(days, &device_zone(device.as_deref())).await;
 }
@@ -110,10 +110,10 @@ impl Host {
             opens = begun.opens,
             "the day began"
         );
-        if rings_ahead && rings_at(&self.trigger()).is_some() {
+        let mut days = self.days_begun()?;
+        if rings_ahead && days.has_rung(&self.trigger()) {
             begun.notice = None;
         }
-        let mut days = self.days_begun()?;
         days.over(over, today);
         self.keep(KEY, &days)?;
         Ok(begun)
@@ -123,29 +123,41 @@ impl Host {
         let mut days = self.days_begun()?;
         let said = days.put_off(Utc::now());
         self.keep(KEY, &days)?;
-        // The rings of a day that starts until then are to go.
+        // It rings then, and for no day that starts before.
         self.notice.changed();
         Ok(said)
     }
 
     async fn day_start_rings(&self, days: u32, device: &Zone) -> HostResult<Vec<DayStartRing>> {
-        let Some(time) = rings_at(&self.trigger()) else {
-            return Ok(Vec::new());
-        };
         let now = Utc::now();
         let today = device.wall(now).date();
         let begun = self.days_begun()?;
-        let is_to_come = |at: &DateTime<Utc>| *at > now && !begun.is_put_off(*at);
-        let (days, starts): (Vec<_>, Vec<_>) = today
-            .iter_days()
-            .take(days as usize + 1)
-            .filter_map(|day| {
+        let trigger = self.trigger();
+        // Put off beyond midnight it waits for the day to start.
+        let put_off = begun.put_off.filter(|until| {
+            let wall = device.wall(*until);
+            *until > now && begun.due(&trigger, *until, wall, wall.date()).review
+        });
+        let mut starts: Vec<_> = put_off
+            .map(|until| (device.wall(until).date(), until))
+            .into_iter()
+            .collect();
+        if let Some(time) = rings_at(&trigger) {
+            let to_come = today
+                .iter_days()
+                .take(days as usize + 1)
+                .filter(|day| begun.reviewed != Some(*day));
+            starts.extend(to_come.filter_map(|day| {
                 let at = device.to_utc(day.and_time(time), WallPolicy::Rfc5545)?;
-                is_to_come(&at).then_some((day, at))
-            })
-            .unzip();
+                (at > now && !begun.is_put_off(at)).then_some((day, at))
+            }));
+        }
+        if starts.is_empty() {
+            return Ok(Vec::new());
+        }
+        let days: Vec<_> = starts.iter().map(|(day, _)| *day).collect();
         let counts = self.day_starts(today)?.comes_up(&days).await?;
-        let rings = starts.into_iter().zip(counts);
+        let rings = starts.into_iter().map(|(_, at)| at).zip(counts);
         let rings = rings.filter(|(_, count)| *count > 0);
         let ring = |(at, count)| DayStartRing {
             at,

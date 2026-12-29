@@ -550,7 +550,7 @@ pub struct DaysBegun {
     pub pinned: Option<NaiveDate>,
     /// The last day that was reviewed, or had nothing to review.
     pub reviewed: Option<NaiveDate>,
-    /// Until then the review was put off.
+    /// Until then the review was put off. Nothing once it came.
     pub put_off: Option<DateTime<Utc>>,
 }
 
@@ -619,11 +619,19 @@ impl DaysBegun {
         }
         if parts.review {
             self.reviewed = Some(day);
+            self.put_off = None;
         }
     }
 
-    /// The review comes later.
+    /// Whether a phone rang for the review that is due, where it rings also while the app is
+    /// closed.
+    pub fn has_rung(&self, trigger: &str) -> bool {
+        self.put_off.is_some() || rings_at(trigger).is_some()
+    }
+
+    /// The review comes later, also the one that was open.
     pub fn put_off(&mut self, now: DateTime<Utc>) -> Message {
+        self.reviewed = None;
         self.put_off = Some(now + PUT_OFF_FOR);
         key("dialogs.dayStartReview.snoozed").into()
     }
