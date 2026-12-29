@@ -20,7 +20,7 @@ use std::fmt;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{de::DeserializeOwned, Serialize};
 
-use crate::attendee::{self, ParsedAttendee};
+use crate::attendee::{self, MailTo, ParsedAttendee};
 use crate::attendee_notice::{
     attendee_notice, change_notice_words, invitation_locked, invitation_move_question,
     AttendeeNotice, NoticeCalendar, NoticeEvent,
@@ -37,7 +37,7 @@ use crate::group_carry::{CarryRowInput, PlanCarryInput};
 use crate::group_suggestion::{MateInput, SuggestionInput};
 use crate::meeting_link_grouping::MeetingLinkInput;
 use crate::message::Message;
-use crate::operation::{mail_before, MailTo, OperationKind};
+use crate::operation::{mail_before, OperationKind};
 use crate::rule_before::{rule_before, RuleFacts};
 use crate::*;
 

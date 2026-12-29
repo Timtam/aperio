@@ -288,9 +288,13 @@ mod tests {
     /// Whatever the calendar's provider would do, and where it would do nothing.
     #[test]
     fn your_own_file_overrules_the_provider() {
-        let by_file = |calendar, guests: &[String], original: Option<&NoticeEvent>| {
+        fn by_file(
+            calendar: Option<&NoticeCalendar>,
+            guests: &[String],
+            original: Option<&NoticeEvent>,
+        ) -> AttendeeNotice {
             attendee_notice(calendar, guests, original, true)
-        };
+        }
         assert_eq!(
             by_file(Some(&always()), &guests(), None),
             AttendeeNotice::ByFile
