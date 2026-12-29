@@ -1,13 +1,16 @@
-//! What is left of the day and what comes next, for the places outside of the views: the
-//! app's icon and the widgets on the home screen.
+//! The tasks of the days, for the views, and what is left of the day and comes next, for the
+//! places outside of them: the app's icon and the widgets on the home screen.
 
 use std::collections::hash_map::{Entry, HashMap};
+use std::collections::HashSet;
 
-use cal_core::upcoming::{left_today, ListedTasks, Outlook, Upcoming};
+use cal_core::tasks_in_view::{ListedTasks, TaskDays, TasksInView};
+use cal_core::upcoming::{left_today, Outlook, Upcoming};
 use cal_core::{device_zone, CollationLanguage, DateRange, TaskUser};
 use chrono::{DateTime, Duration, SubsecRound, Utc};
 use host_core::cache::Lookup;
 use host_core::event_groups::EventGroupsRepo;
+use host_core::user_prefs::settings;
 use plugin_core::FALLBACK_LANG;
 
 use crate::call::host_calls;
@@ -58,7 +61,7 @@ impl Host {
             limit,
             labels: &self.adapter.list_color_labels()?,
         };
-        Ok(outlook.of(&shown, &calendars, self.listed_tasks().await?))
+        Ok(outlook.of(&shown, &calendars, self.listed_tasks(None).await?))
     }
 
     async fn left_today(&self, device: Option<&str>) -> HostResult<usize> {
@@ -77,7 +80,7 @@ impl Host {
             now,
             device_zone(device),
             &shown,
-            self.listed_tasks().await?,
+            self.listed_tasks(None).await?,
         ))
     }
 
@@ -117,21 +120,57 @@ impl Host {
         view.with_groups(groups, None)
     }
 
-    /// The tasks of every list, and who you are there. A list that cannot be read is left
-    /// out.
-    async fn listed_tasks(&self) -> HostResult<Vec<ListedTasks>> {
+    /// The tasks of `lists` on the days of `range`, as a view shows them.
+    pub(super) async fn tasks_in_view(
+        &self,
+        lists: &[String],
+        range: DateRange,
+        device: Option<&str>,
+        language: &str,
+    ) -> HostResult<TasksInView> {
+        let settings = settings(&self.db.shared());
+        let device = device_zone(device);
+        let asked = TaskDays {
+            first: device.wall(range.start).date(),
+            last: device.wall(range.end).date(),
+            device,
+            language,
+            scale: settings.priority_scale,
+            finished: &settings.finished_in_calendar,
+        };
+        Ok(TasksInView::of(
+            self.listed_tasks(Some(lists)).await?,
+            &asked,
+        ))
+    }
+
+    /// The tasks of the lists `in_view`, or of every list, and who you are there. Two
+    /// accounts on one server may list the same one: it is read once. A list that cannot be
+    /// read is left out. A view does not wait until an account says who you
+    /// are; what is drawn in the background is not drawn again so soon.
+    async fn listed_tasks(&self, in_view: Option<&[String]>) -> HostResult<Vec<ListedTasks>> {
         let mut listed = Vec::new();
         // One account may have many lists, and does not answer at once.
         let mut known: HashMap<Option<String>, Option<TaskUser>> = HashMap::new();
+        let mut read = HashSet::new();
         for list in self.reads().task_lists(&self.plugin_manager).await? {
             let id = &list.inner.id;
+            if in_view.is_some_and(|shown| !shown.contains(id)) || !read.insert(id.clone()) {
+                continue;
+            }
             match self.reads().tasks(id).await {
                 Ok(tasks) => {
                     let me = match known.entry(self.registry.account_for_task_list(id)) {
                         Entry::Occupied(known) => known.get().clone(),
                         Entry::Vacant(unknown) => {
-                            let me = self.own_person(id, Lookup::OnlyUnknown).await;
-                            unknown.insert(me.unwrap_or(None)).clone()
+                            let me = match in_view {
+                                Some(_) => self.reads().person_so_far(id),
+                                None => {
+                                    let asked = self.own_person(id, Lookup::OnlyUnknown).await;
+                                    asked.unwrap_or(None)
+                                }
+                            };
+                            unknown.insert(me).clone()
                         }
                     };
                     listed.push(ListedTasks { tasks, me });

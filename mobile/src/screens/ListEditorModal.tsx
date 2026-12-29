@@ -35,7 +35,6 @@ import { SoundSelect } from '../components/SoundSelect';
 import { SwitchRow } from '../components/SwitchRow';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useSound } from '../state/useCalendarSettings';
-import { useTaskListShowCompleted } from '../state/useTaskListShowCompleted';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
@@ -110,12 +109,9 @@ export default function ListEditorModal({
   // inheritable. Offered for every list since the sound pref applies to any
   // container's reminders.
   const sound = useSound({ of: 'task_list', id: listId });
-  // This list's "show completed tasks in calendar views" opt-in (host-local,
-  // default hide) — the same shared store the calendar day cells read, so a
-  // change here reflects on Day/Week/Month immediately.
-  const showCompleted = useTaskListShowCompleted();
   // What this list has of its own; what it has not, it takes from the settings.
-  const own = useSettings().listOverrides[listId] ?? {};
+  const { listOverrides, finishedInCalendar } = useSettings();
+  const own = listOverrides[listId] ?? {};
   const set = useSetSetting();
   const setOwn = (change: TaskListOverride) =>
     set({ set: 'listOverride', to: { listId, own: { ...own, ...change } } });
@@ -526,13 +522,18 @@ export default function ListEditorModal({
       )}
 
       {/* Show completed tasks from THIS list on the calendar surfaces
-          (Day/Week/Month) — host-local, default hide. Mobile twin of the
+          (Day/Week/Month), hidden by default. Mobile twin of the
           desktop's per-list "show completed in calendar" toggle. Native switch
           so VoiceOver announces the on/off change on toggle. */}
       <SwitchRow
         label={t('sidebar.menu.showCompletedInCalendar')}
-        value={showCompleted.shouldShow(listId)}
-        onToggle={() => showCompleted.toggle(listId)}
+        value={finishedInCalendar.includes(listId)}
+        onToggle={() =>
+          set({
+            set: 'finishedInCalendar',
+            to: { listId, shown: !finishedInCalendar.includes(listId) },
+          })
+        }
         disabled={busy}
       />
 

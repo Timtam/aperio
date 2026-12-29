@@ -46,17 +46,9 @@ vi.mock('@tauri-apps/api/event', () => ({
 vi.mock('../../state/viewStateContext', () => ({ useViewState: () => h.viewState }));
 vi.mock('../../state/useCalendarView', async () => {
   const { showing } = await import('../../testing/calendarWindow');
-  return { useCalendarView: () => showing(h.events) };
+  const lists = { taskListById: new Map() };
+  return { useCalendarView: () => showing({ ...h.events, ...lists }) };
 });
-vi.mock('../../state/useTasks', () => {
-  const tasks = { tasks: [], taskListById: new Map() };
-  return { useTasks: () => tasks };
-});
-
-vi.mock('../../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));
-vi.mock('../../state/useTaskListShowCompleted', () => ({
-  useTaskListShowCompleted: () => ({ shouldShow: () => false }),
-}));
 vi.mock('../../state/useTaskStatusToggle', () => ({ useTaskStatusToggle: () => () => {} }));
 vi.mock('../../state/calendarStoreContext', () => ({ useCalendarStore: () => h.store }));
 vi.mock('../../state/useChipContextMenu', () => ({ useChipContextMenu: () => ({}) }));

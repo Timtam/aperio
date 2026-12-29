@@ -10,6 +10,7 @@ import {
   settingsBrought,
   settingsKnown,
   settingsNow,
+  settingsStored,
   type SettingChange,
   type Settings,
 } from '@aperio/shared';
@@ -18,6 +19,10 @@ import { sayAfterFocusMoveEverywhere } from '../a11y/said';
 
 /** What you set, to draw by. */
 export const useSettings = (): Settings => useSyncExternalStore(onSettings, settingsNow);
+
+/** What you set, as the host reckons with it: for what is read from it. */
+export const useStoredSettings = (): Settings =>
+  useSyncExternalStore(onSettings, settingsStored);
 
 /** Whether the settings were read. */
 export const useSettingsKnown = (): boolean => useSyncExternalStore(onSettings, settingsKnown);

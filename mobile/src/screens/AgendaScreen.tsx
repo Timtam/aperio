@@ -18,6 +18,7 @@ import {
   groupBadge,
   eventInstanceKey,
   labelsLookup,
+  coreDoor,
   localTimeZone,
   offersOf,
   pendingSuffix,
@@ -161,9 +162,11 @@ export default function AgendaScreen({
       ]);
       const shown = await calendarWindow({
         calendar_ids: cals.filter((c) => !hidden.has(c.id)).map((c) => c.id),
+        list_ids: [],
         start: range.start.toISOString(),
         end: range.end.toISOString(),
         device: localTimeZone(),
+        language: coreDoor().languageTag(),
       });
       // A newer load superseded this one — drop these stale results so a slow
       // older window can't overwrite the fresh one.

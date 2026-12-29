@@ -52,14 +52,27 @@ host_calls! { EventCalls, host;
     /// What the calendars show between two moments, day by day on the clock of
     /// `device`: series laid out, the copies of an appointment in one row, a
     /// meeting left out where its appointment stands. Every view is drawn from
-    /// it. Without the cancelled events where they are not to be shown.
+    /// it. Without the cancelled events where they are not to be shown. With the tasks of
+    /// `list_ids` on the same days, their titles ordered in `language`.
     Read calendar_window(
         calendar_ids: Vec<String>,
+        list_ids: Vec<String>,
         start: DateTime<Utc>,
         end: DateTime<Utc>,
         device: Option<String>,
-    ) -> CalendarWindow =
-        host.calendar_window(&calendar_ids, DateRange::new(start, end), device.as_deref()).await;
+        language: String,
+    ) -> CalendarWindow = {
+        let range = DateRange::new(start, end);
+        let device = device.as_deref();
+        let window = host.calendar_window(&calendar_ids, range, device).await?;
+        match list_ids.is_empty() {
+            true => Ok(window),
+            false => {
+                let tasks = host.tasks_in_view(&list_ids, range, device, &language).await;
+                tasks.map(|tasks| window.with_tasks(tasks))
+            }
+        }
+    };
     /// The events of one calendar in a range. A series comes once, with its
     /// rule; the view works out its days. Without the cancelled ones where they
     /// are not to be shown, unless they are asked for.

@@ -21,7 +21,6 @@ import type { ContactLabel } from "./ContactLabel";
 import type { DatedTask } from "./DatedTask";
 import type { DatedView } from "./DatedView";
 import type { DayCalendarWeek } from "./DayCalendarWeek";
-import type { DayInput } from "./DayInput";
 import type { DayOffer } from "./DayOffer";
 import type { DayParts } from "./DayParts";
 import type { DayStartIdentity } from "./DayStartIdentity";
@@ -31,7 +30,6 @@ import type { DayStartPlan } from "./DayStartPlan";
 import type { DayStartReminderGroups } from "./DayStartReminderGroups";
 import type { DayStartReminderSettings } from "./DayStartReminderSettings";
 import type { DayStartTask } from "./DayStartTask";
-import type { DayTaskRow } from "./DayTaskRow";
 import type { DayWindow } from "./DayWindow";
 import type { EventZoneAnswer } from "./EventZoneAnswer";
 import type { EventZoneQuestion } from "./EventZoneQuestion";
@@ -56,8 +54,6 @@ import type { MovedRow } from "./MovedRow";
 import type { NextOccurrenceInput } from "./NextOccurrenceInput";
 import type { NoticeCalendar } from "./NoticeCalendar";
 import type { NoticeEvent } from "./NoticeEvent";
-import type { OccurrenceInput } from "./OccurrenceInput";
-import type { OccurrenceRow } from "./OccurrenceRow";
 import type { ParsedAttendee } from "./ParsedAttendee";
 import type { PlanCarryInput } from "./PlanCarryInput";
 import type { PriorityScale } from "./PriorityScale";
@@ -199,10 +195,6 @@ shown_ids: RuleShape<[Visibility, SourceKind, Array<ListedSource>], Array<string
  */
 group_tasks: RuleShape<[GroupingInput], Array<GroupingRow>>, 
 /**
- * The tasks of each day asked for.
- */
-tasks_on_days: RuleShape<[DayInput], { [key in string]: Array<DayTaskRow> }>, 
-/**
  * The backlog's sections, each with its tasks and its name.
  */
 backlog: RuleShape<[Array<BacklogTask>, string, number, PriorityScale, boolean], Array<BacklogSection>>, 
@@ -230,10 +222,6 @@ task_i18n_keys: RuleShape<null, TaskI18nKeys>,
  * How many subtasks of each task are done.
  */
 subtask_progress: RuleShape<[SubtaskProgressInput], { [key in string]: SubtaskProgress }>, 
-/**
- * The occurrences of repeating tasks between two days.
- */
-expand_task_occurrences: RuleShape<[OccurrenceInput], Array<OccurrenceRow>>, 
 /**
  * The day a repeating task comes back after `scheduled`.
  */

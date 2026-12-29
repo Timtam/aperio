@@ -1,44 +1,21 @@
 //! Which tasks a calendar day shows, in which order, with which time and which
-//! marker — and how the backlog rail cuts its weeks.
+//! marker.
 //!
-//! These are the rules the day, week and month views and the mobile day list
-//! render tasks from, and they used to be TypeScript in `shared/taskDay.ts`,
-//! asked inside `useMemo` on both surfaces. They moved here so that a frontend
-//! which is not JavaScript can ask the same questions and get the same
-//! answers, and so that the answers exist once.
+//! [`tasks_on_days`] answers for every day asked the tasks on it as POSITIONS in the input,
+//! in display order, each with the three facts a chip is drawn from: the time it slots
+//! into (if any), the end of its planned block (if any), and whether it sits here because
+//! of its deadline rather than its plan. What a view asks is
+//! [`crate::tasks_in_view::TasksInView`], which lays the turns of a repeating task out
+//! before and says on which day of the device a task was finished
+//! ([`DayTask::completed_day`]): this module compares days and converts no instant.
 //!
-//! # What the core answers
-//!
-//! For every day asked, the tasks on it as POSITIONS in the input, in display
-//! order, each with the three facts a chip is drawn from: the time it slots
-//! into (if any), the end of its planned block (if any), and whether it sits
-//! here because of its deadline rather than its plan. One crossing per day
-//! answers the four questions the views used to ask per chip.
-//!
-//! # What the core deliberately does not do
-//!
-//! It reads no clock and no time zone (`tests/core_contracts.rs`). Which day
-//! is "today" is the caller's to say. And the LOCAL day a task was completed
-//! on — the whole subtlety of where a finished task sits, because
-//! `completed_at` is a UTC instant and a tick at 23:30 in a positive offset is
-//! already tomorrow in UTC — is the caller's to resolve, with the zone it
-//! knows, and travels in as [`DayTask::completed_day`]. The core compares day
-//! keys; it never converts an instant.
-//!
-//! Sorting timed tasks against the caller's events is not here either: the
-//! caller has its events as epoch milliseconds and its own idea of what a
-//! local wall-clock time means on a day with a DST jump. That is rendering,
-//! and it stays where the events are.
-//!
-//! Every answer here is pinned by `tests/fixtures/taskDay.json`, measured by
-//! running the TypeScript this replaces; the `contract` module below reads it,
-//! and so does the TypeScript contract test on the other side of the boundary.
-//! Only the day rule itself, which orders by title, is behind the `collation`
-//! feature; the wire types are in every build.
+//! Every answer here is pinned by `tests/fixtures/taskDay.json`, measured by running the
+//! TypeScript this replaced. Only the day rule itself, which orders by title, is behind the
+//! `collation` feature.
 
 #[cfg(feature = "collation")]
 use std::collections::BTreeMap;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
 use chrono::{NaiveDate, NaiveTime};
 use serde::{Deserialize, Serialize};
@@ -53,10 +30,8 @@ use crate::task_priority::PriorityScale;
 use crate::types::{TaskPriority, TaskStatus, TaskUser};
 
 /// What the day rule reads of a task — by the same field names as `Task`, so
-/// a full task's JSON deserializes into it, plus the one thing only the caller
-/// can know.
+/// a full task's JSON deserializes into it, plus the day it was finished on.
 #[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct DayTask {
     pub id: String,
     pub list_id: String,
@@ -77,17 +52,14 @@ pub struct DayTask {
     pub parent_id: Option<String>,
     #[serde(default)]
     pub assignees: Vec<TaskUser>,
-    /// The LOCAL day the task was completed on, or `None` when it carries no
-    /// completion instant. Resolved by the caller from `completed_at` with the
-    /// zone the caller knows; the core reads none. A finished task with no
-    /// planned day belongs to this day.
+    /// The day of the device the task was completed on: a tick at 23:30 east of Greenwich
+    /// is already tomorrow in UTC. A finished task with no planned day belongs to it.
     #[serde(default)]
     pub completed_day: Option<NaiveDate>,
 }
 
 /// Everything the day rule needs, and nothing it does not.
 #[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct DayInput {
     pub tasks: Vec<DayTask>,
@@ -96,7 +68,7 @@ pub struct DayInput {
     /// Lists whose completed tasks are shown — the per-list opt-in. Empty
     /// means none: done is done.
     #[serde(default)]
-    pub completed_visible: HashSet<String>,
+    pub completed_visible: BTreeSet<String>,
     /// List id → the connected user, for the ownership filter: on a shared
     /// list a task assigned to a concrete OTHER user is theirs, so it is hidden
     /// from MY calendar; mine and unassigned stay. Absent or `null` means a
@@ -114,7 +86,6 @@ pub struct DayInput {
 
 /// One task on one day: where it is in the input, and what its chip carries.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct DayTaskRow {
     /// Position of the task in [`DayInput::tasks`].
@@ -251,11 +222,8 @@ pub fn tasks_on_days(input: &DayInput) -> BTreeMap<NaiveDate, Vec<DayTaskRow>> {
     out
 }
 
-/// The contract with the TypeScript this replaced.
-///
-/// Its other half is `src/intl/taskDay.contract.test.ts`, reading this same
-/// file. The fixture was written by running the TypeScript over the tables
-/// BEFORE the port, so the port is measured against what was.
+/// What the TypeScript this replaced answered: the fixture was written by running it over
+/// the tables BEFORE the port.
 #[cfg(all(test, feature = "collation"))]
 mod contract {
     use super::*;
@@ -346,35 +314,5 @@ mod contract {
                 case["note"].as_str().unwrap_or("")
             );
         }
-    }
-
-    #[test]
-    fn the_wire_accepts_a_full_task_and_defaults_the_rest() {
-        let input = r#"{
-            "tasks": [{
-                "id": "t", "list_id": "L", "title": "T", "description": null,
-                "status": "open", "priority": "medium", "effort": "large",
-                "scheduled_date": "2026-05-21", "scheduled_time": "09:00:00",
-                "scheduled_end_time": null, "deadline_date": null, "deadline_time": null,
-                "recurrence": null, "parent_id": null, "color_label": null,
-                "reminders": [], "sound": null, "created_at": "2026-01-01T00:00:00Z",
-                "updated_at": "2026-01-01T00:00:00Z", "completed_at": null, "etag": null
-            }],
-            "days": ["2026-05-21"]
-        }"#;
-        let answer: BTreeMap<NaiveDate, Vec<DayTaskRow>> = serde_json::from_str(
-            &crate::rule_call::ask("tasks_on_days", input).expect("the input is valid"),
-        )
-        .expect("rows round-trip");
-        let day = NaiveDate::from_ymd_opt(2026, 5, 21).expect("a date");
-        assert_eq!(
-            answer[&day],
-            vec![DayTaskRow {
-                task: 0,
-                time: NaiveTime::from_hms_opt(9, 0, 0),
-                end_time: None,
-                deadline_chip: false,
-            }]
-        );
     }
 }

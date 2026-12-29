@@ -2,7 +2,7 @@ use super::*;
 
 use serde_json::{json, Value};
 
-use crate::{EventGroup, EventGroupMember, EventsInView};
+use crate::{EventGroup, EventGroupMember, EventsInView, TaskUser};
 
 /// Berlin, Monday 3 August 2026, in summer time.
 fn at(clock: &str) -> DateTime<Utc> {
@@ -46,7 +46,7 @@ fn event(id: &str, start: DateTime<Utc>, end: DateTime<Utc>, fields: Value) -> E
     serde_json::from_value(with(row, fields)).expect("an event")
 }
 
-fn task(id: &str, fields: Value) -> Task {
+pub(crate) fn task(id: &str, fields: Value) -> Task {
     let row = json!({
         "id": id,
         "list_id": "list",
@@ -73,7 +73,7 @@ fn task(id: &str, fields: Value) -> Task {
     serde_json::from_value(with(row, fields)).expect("a task")
 }
 
-fn person(id: &str) -> TaskUser {
+pub(crate) fn person(id: &str) -> TaskUser {
     serde_json::from_value(json!({ "id": id, "name": id, "email": null })).expect("a person")
 }
 

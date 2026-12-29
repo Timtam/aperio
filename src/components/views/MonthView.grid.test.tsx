@@ -61,16 +61,10 @@ vi.mock('../../state/useCalendarView', async () => {
   return {
     useCalendarView: (range: { start: Date; end: Date }) => {
       h.ranges.push(range);
-      return showing(h.events);
+      return showing({ ...h.events, ...h.tasks });
     },
   };
 });
-vi.mock('../../state/useTasks', () => ({ useTasks: () => h.tasks }));
-
-vi.mock('../../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));
-vi.mock('../../state/useTaskListShowCompleted', () => ({
-  useTaskListShowCompleted: () => ({ shouldShow: () => false }),
-}));
 vi.mock('../../state/useTaskStatusToggle', () => ({ useTaskStatusToggle: () => () => {} }));
 vi.mock('../../state/calendarStoreContext', () => ({ useCalendarStore: () => h.store }));
 vi.mock('../../state/useChipContextMenu', () => ({

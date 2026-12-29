@@ -20,8 +20,8 @@ export type JumpStep = 'wait' | 'focus' | 'giveUp' | 'drop';
 /**
  * What a pending jump does on this render. `wait` while the list does not
  * show the target day yet, or the window's rows are not in yet (the row may
- * already be mounted: tasks stay across windows, but the events that arrive
- * would push it down after it was scrolled into view, review round 1);
+ * already be mounted, but the events that arrive would push it down after it
+ * was scrolled into view, review round 1);
  * `focus` once the day has settled with the row; `giveUp` when it settled
  * without it (the sentence is said alone); `drop` when the host never got
  * there, or left the day again before the jump landed (`arrived`: the list

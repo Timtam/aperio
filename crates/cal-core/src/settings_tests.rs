@@ -255,6 +255,29 @@ fn what_a_list_has_of_its_own_is_stored_in_its_place() {
     }
 }
 
+#[test]
+fn a_list_that_keeps_its_finished_tasks_in_sight_is_named_until_it_does_not() {
+    let shown = |list: &str, shown: bool| {
+        let to = json!({ "listId": list, "shown": shown });
+        change("finishedInCalendar", to)
+    };
+    let mut stored = holding(&[(FINISHED_IN_CALENDAR, r#"{"L2":true,"L1":false}"#)]);
+    let mut set = |change: &SettingChange| {
+        for (key, text) in writes(&stored, change) {
+            stored.insert(key.into(), text);
+        }
+        stored[FINISHED_IN_CALENDAR].clone()
+    };
+    // Off as it was: nothing to write.
+    assert_eq!(set(&shown("L1", false)), r#"{"L2":true,"L1":false}"#);
+    assert_eq!(set(&shown("L1", true)), r#"{"L1":true,"L2":true}"#);
+    assert_eq!(set(&shown("L2", false)), r#"{"L1":true}"#);
+    assert_eq!(set(&shown("L1", false)), "{}");
+    // No text the lists could be read from: none.
+    let odd = Settings::read(&holding(&[(FINISHED_IN_CALENDAR, "[1]")]));
+    assert!(odd.finished_in_calendar.is_empty());
+}
+
 /// One change of every setting, each to something else than what is the default.
 fn one_of_each() -> Vec<SettingChange> {
     [
@@ -273,6 +296,10 @@ fn one_of_each() -> Vec<SettingChange> {
         (
             "listOverride",
             json!({ "listId": "L1", "own": { "autoDate": true } }),
+        ),
+        (
+            "finishedInCalendar",
+            json!({ "listId": "L1", "shown": true }),
         ),
         ("dayViewMode", json!("list")),
         ("dayStartMin", json!(420)),

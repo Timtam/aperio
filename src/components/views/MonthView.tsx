@@ -33,21 +33,20 @@ import {
   rowsOn,
   statusI18nKey,
   statusMarker,
-  subtaskParentSuffix,
-  subtaskProgressSuffix,
+  parentSuffix,
+  progressSuffix,
+  taskBehind,
+  tasksOn,
   rangeOf,
   viewDays,
   say,
+  type DayTaskEntry,
 } from '@aperio/shared';
 import { useDateFormat } from '../../intl/dateFormat';
 import { buildAllDayBars } from '../../intl/allDayBars';
 import {
-  expandScheduledRecurringTasks,
-  groupTasksByDay,
   isRecurringProjection,
-  recurringSeriesTaskId,
 } from '../../intl/taskDay';
-import { useCurrentUserByList } from '../../state/currentUser';
 import { useSectionColors } from '../../state/useSections';
 import { useSettings } from '../../state/useSettings';
 import { DayCheckInButton } from '../DayCheckInButton';
@@ -60,8 +59,6 @@ import { useDuplicateEvent } from '../useDuplicateEvent';
 import { useEventDeleteRequest } from '../../state/useEventDeleteRequest';
 import { useTaskActions, useTellTask } from '../../state/useTaskActions';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
-import { useTasks } from '../../state/useTasks';
-import { useTaskListShowCompleted } from '../../state/useTaskListShowCompleted';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useViewState } from '../../state/viewStateContext';
 import type { CalendarEvent, Task } from '../../api/types';
@@ -99,7 +96,7 @@ import {
  *  mirroring WeekView's `DayItem` so Tab walks events *and* tasks. */
 type MonthDayItem =
   | { kind: 'event'; id: string; title: string; event: CalendarEvent }
-  | { kind: 'task'; id: string; title: string; task: Task; isBy: boolean };
+  | { kind: 'task'; id: string; title: string; task: Task; entry: DayTaskEntry };
 
 export function MonthView() {
   const { t } = useTranslation();
@@ -125,7 +122,7 @@ export function MonthView() {
     [cells, weekStartsOn],
   );
   const range = useMemo(() => rangeOf(cells), [cells]);
-  const { view, calendarById, loading } = useCalendarView(range);
+  const { view, calendarById, taskListById, loading } = useCalendarView(range, { tasks: true });
   const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest();
   const { duplicate, duplicateDialog } = useDuplicateEvent();
   const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
@@ -140,21 +137,12 @@ export function MonthView() {
     requestDuplicate: duplicate,
     requestTaskDelete,
   });
-  const { tasks, taskListById } = useTasks();
   const { visualEffortSizing, priorityScale } = useSettings();
-  const currentUserByList = useCurrentUserByList(tasks);
-  // Hide tasks assigned to a concrete OTHER user from MY calendar (mine +
-  // unassigned stay) — the day-start review's ownership filter (DESIGN §9.7).
-  const meFor = useCallback(
-    (listId: string) => currentUserByList[listId] ?? null,
-    [currentUserByList],
-  );
   const toggleTaskStatus = useTaskStatusToggle();
-  const { shouldShow: shouldShowCompletedForList } = useTaskListShowCompleted();
   const { colorLabels } = useCalendarStore();
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
   // A coloured section colours its tasks here too.
-  const sectionColorById = useSectionColors(tasks, labelById);
+  const sectionColorById = useSectionColors(view.tasks, labelById);
 
   // What each day in the window was marked with. ONE range read for the whole
   // window, hung on the cells' own accessible names — the overview costs no
@@ -162,57 +150,16 @@ export function MonthView() {
   const dayMarkerKeys = useMemo(() => cells.map((c) => keyOf(c)), [cells]);
   const { symbolsFor, spokenFor } = useDayLogSummaries(dayMarkerKeys);
 
-  // Expand recurring SCHEDULED tasks into one occurrence per planned day across
-  // the visible month grid — so a task recurring every day/week shows on EVERY
-  // due day (like a recurring event), not only its single current
-  // scheduled_date. The occurrence on the task's own date is the real,
-  // interactive task; the others are read-only projections (isRecurringProjection)
-  // that route to the series, offer no complete/reschedule/delete, and carry
-  // the reduced projection menu (edit + go to the current task) (the current
-  // instance advances the series on completion). Non-recurring / from-completion /
-  // backlog tasks pass through untouched. Keyed by the grid's covered range so a
-  // series recurring into an adjacent-month padding cell still shows there.
-  const expandedTasks = useMemo(() => {
-    if (cells.length === 0) return tasks;
-    let fromKey = keyOf(cells[0]);
-    let toKey = fromKey;
-    for (const c of cells) {
-      const k = keyOf(c);
-      if (k < fromKey) fromKey = k;
-      if (k > toKey) toKey = k;
-    }
-    return expandScheduledRecurringTasks(tasks, fromKey, toKey);
-  }, [tasks, cells]);
-
-  // Resolve a (possibly projected) task back to its real, interactive series
-  // task so opening/activating a projection opens the underlying task, never a
-  // non-existent occurrence id. A no-op for a real task.
-  const seriesTaskOf = useCallback(
-    (task: Task): Task => {
-      if (!isRecurringProjection(task)) return task;
-      const id = recurringSeriesTaskId(task.id);
-      return tasks.find((x) => x.id === id) ?? task;
-    },
-    [tasks],
-  );
+  /** Opening a turn to come opens the task that repeats. */
+  const seriesTaskOf = useCallback((task: Task) => taskBehind(view, task), [view]);
 
   // Per-day items for the cells + keyboard nav: the day's events followed by
-  // the tasks scheduled or due that day (a "due" task carries `isBy` for the
+  // the tasks scheduled or due that day (a "due" task carries `isDue` for the
   // deadline ring). A discriminated union so the render loop, focus index and
   // aria-activedescendant all agree on which chip is which — mirroring
   // WeekView's `DayItem` so Tab walks events *and* tasks in the month grid.
   const itemsByDay = useMemo(() => {
     const map = new Map<string, MonthDayItem[]>();
-    // The whole grid in one crossing into the core, not one per cell: the
-    // day rule is `cal_core::task_day` now, and 42 asks that each serialise
-    // every task are 41 too many.
-    const tasksByDay = groupTasksByDay(
-      expandedTasks,
-      cells.map(keyOf),
-      shouldShowCompletedForList,
-      meFor,
-      priorityScale,
-    );
     for (const cell of cells) {
       const key = keyOf(cell);
       const dayEvents = rowsOn(view, key).map((row) => row.event);
@@ -222,15 +169,13 @@ export function MonthView() {
         title: event.title,
         event,
       });
-      const taskItems: MonthDayItem[] = (tasksByDay.get(key) ?? []).map(
-        ({ task, deadlineChip }) => ({
+      const taskItems = tasksOn(view, key).map(
+        (entry): MonthDayItem => ({
           kind: 'task',
-          id: `task-${lastingKey(task)}`,
-          title: task.title,
-          task,
-          // Whether this chip is the "due here" marker is the core's answer
-          // on the day row.
-          isBy: deadlineChip,
+          id: `task-${lastingKey(entry.task)}`,
+          title: entry.task.title,
+          task: entry.task,
+          entry,
         }),
       );
       // Order: timed events, then tasks, then all-day events. All-day events
@@ -245,14 +190,7 @@ export function MonthView() {
       ]);
     }
     return map;
-  }, [
-    cells,
-    view,
-    expandedTasks,
-    shouldShowCompletedForList,
-    meFor,
-    priorityScale,
-  ]);
+  }, [cells, view]);
 
   const focusIndex = useMemo(() => {
     const i = cells.findIndex((c) => isSameDay(c, anchor));
@@ -902,10 +840,10 @@ export function MonthView() {
                             ? effortSizeModifier(task.effort)
                             : '';
                           // Visible deadline badge on the SCHEDULED chip (a
-                          // deadline-only marker, `isBy`, already sits on its
+                          // deadline-only marker, `isDue`, already sits on its
                           // own day).
                           const deadlineBadge =
-                            !item.isBy && task.deadline_date
+                            !item.entry.isDue && task.deadline_date
                               ? fmt.format(
                                   new Date(`${task.deadline_date}T00:00:00`),
                                   'P',
@@ -929,15 +867,11 @@ export function MonthView() {
                                   : '',
                                 state: t(statusI18nKey(task.status)),
                                 priority: prioritySuffix(t, task.priority, priorityScale),
-                                progress: subtaskProgressSuffix(
-                                  t,
-                                  task.id,
-                                  tasks,
-                                ),
+                                progress: progressSuffix(t, item.entry.below),
                                 assignee: assigneeSuffix(t, task.assignees),
                               },
                             ) +
-                            subtaskParentSuffix(t, task, tasks) +
+                            parentSuffix(t, item.entry.above) +
                             effortSuffix(t, task.effort) +
                             (task.recurrence
                               ? t('views.tasks.recurringOccurrence')
@@ -953,7 +887,7 @@ export function MonthView() {
                                   ? ' month-event--focused'
                                   : '') +
                                 (hidden ? ' month-event--overflow' : '') +
-                                (item.isBy ? ' month-task--by' : '') +
+                                (item.entry.isDue ? ' month-task--by' : '') +
                                 (projection
                                   ? ' month-task--projection'
                                   : '') +

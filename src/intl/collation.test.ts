@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  compareNames,
-  compareTitles,
-  filterTasksOnDay,
-  type Task,
-} from '@aperio/shared';
+import { compareNames, compareTitles } from '@aperio/shared';
 
 /**
  * The text ordering, exercised through the door the desktop actually uses.
@@ -14,8 +9,7 @@ import {
  * core, so every assertion here runs `cal_core::collation` — the
  * same code the app runs, not a stand-in. The rules themselves are pinned in
  * Rust (`crates/cal-core/src/collation.rs`); what this file pins is the CHAIN:
- * that `@aperio/shared`'s comparators reach it, and that the tasks of a day come
- * out in the order the core decided.
+ * that `@aperio/shared`'s comparators reach it.
  *
  * There is deliberately no parity test against `localeCompare` here, unlike
  * `coreRules.parity.test.ts`. `localeCompare` is what this replaced, and its
@@ -45,24 +39,5 @@ describe('text ordering comes from the core', () => {
     // Unlike names: answering equal would make their order depend on which
     // was read first, which is how a list reshuffles itself between renders.
     expect(compareTitles('Arbeit', 'arbeit')).not.toBe(0);
-  });
-
-  it('orders a task list by priority band, then naturally by title', () => {
-    // `priority` is REQUIRED on `Task`, and this fixture omitted it — the
-    // `as Task` cast hid that. It went unnoticed while the ranking was
-    // TypeScript, because a `switch` with no matching case returned
-    // `undefined`, `undefined - undefined` is NaN, and `NaN || …` fell through
-    // to the title compare. The Rust rule throws instead, which is how the
-    // gap surfaced: a comparator that silently reorders is the failure mode
-    // this whole exercise keeps finding.
-    const DAY = '2026-05-20';
-    const task = (id: string, title: string): Task =>
-      ({ id, list_id: 'L1', title, status: 'open', priority: 'medium', scheduled_date: DAY }) as Task;
-    // Through the calendar-day door: the ordering is the core's now.
-    const sorted = filterTasksOnDay(
-      [task('c', 'Übung 10'), task('a', 'Übung 2'), task('b', 'Aufgabe')],
-      DAY,
-    ).map((e) => e.task.title);
-    expect(sorted).toEqual(['Aufgabe', 'Übung 2', 'Übung 10']);
   });
 });

@@ -48,9 +48,10 @@ delete_calendar: CallShape<{ id: string, }, null>,
  * What the calendars show between two moments, day by day on the clock of
  * `device`: series laid out, the copies of an appointment in one row, a
  * meeting left out where its appointment stands. Every view is drawn from
- * it. Without the cancelled events where they are not to be shown.
+ * it. Without the cancelled events where they are not to be shown. With the tasks of
+ * `list_ids` on the same days, their titles ordered in `language`.
  */
-calendar_window: CallShape<{ calendar_ids: Array<string>, start: string, end: string, device?: string | null, }, CalendarWindow>, 
+calendar_window: CallShape<{ calendar_ids: Array<string>, list_ids: Array<string>, start: string, end: string, device?: string | null, language: string, }, CalendarWindow>, 
 /**
  * The events of one calendar in a range. A series comes once, with its
  * rule; the view works out its days. Without the cancelled ones where they

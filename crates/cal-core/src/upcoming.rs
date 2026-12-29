@@ -13,7 +13,7 @@
 //!
 //! [`Upcoming::items`] stand in that order for the moment they were made.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::BTreeSet;
 
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, SecondsFormat, SubsecRound, Utc};
 use serde::Serialize;
@@ -23,10 +23,10 @@ use cal_zone::{WallPolicy, Zone};
 use crate::calendar_window::CalendarWindow;
 use crate::collation::{compare_titles, CollationLanguage};
 use crate::task_day::{tasks_on_days, DayInput, DayTask};
-use crate::task_occurrences::{expand_task_occurrences, OccurrenceTask};
+use crate::task_occurrences::expand_task_occurrences;
+use crate::tasks_in_view::{on_day, repeat_of, together, ListedTasks, PersonByList};
 use crate::{
     shown_color, Calendar, ColorLabel, ColorSources, Event, PriorityScale, Task, TaskStatus,
-    TaskUser,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -93,12 +93,6 @@ pub struct Outlook<'a> {
     pub limit: usize,
     /// The colours by name.
     pub labels: &'a [ColorLabel],
-}
-
-/// A task list's tasks, and who you are there.
-pub struct ListedTasks {
-    pub tasks: Vec<Task>,
-    pub me: Option<TaskUser>,
 }
 
 impl Outlook<'_> {
@@ -183,7 +177,7 @@ impl Outlook<'_> {
         let turns = expand_task_occurrences(&repeats, today, last, None);
         let planned = turns
             .iter()
-            .map(|turn| on_day(&tasks[turn.task], turn.day))
+            .map(|turn| on_day(&tasks[turn.task], turn.day, self.device))
             .collect();
         let on_days = tasks_on_days(&open_and_yours(planned, days, me));
         let mut items = Vec::new();
@@ -263,24 +257,10 @@ pub fn left_today(
     let (tasks, me) = together(lists);
     let planned = tasks
         .iter()
-        .map(|task| on_day(task, task.scheduled_date))
+        .map(|task| on_day(task, task.scheduled_date, device))
         .collect();
     let on_days = tasks_on_days(&open_and_yours(planned, vec![today], me));
     events.count() + on_days.values().map(Vec::len).sum::<usize>()
-}
-
-type PersonByList = HashMap<String, Option<TaskUser>>;
-
-fn together(lists: Vec<ListedTasks>) -> (Vec<Task>, PersonByList) {
-    let mut me = HashMap::new();
-    let mut tasks = Vec::new();
-    for list in lists {
-        if let Some(task) = list.tasks.first() {
-            me.insert(task.list_id.clone(), list.me);
-        }
-        tasks.extend(list.tasks);
-    }
-    (tasks, me)
 }
 
 /// Nothing of what is done or cancelled, nor of what is somebody else's. The order within
@@ -289,42 +269,13 @@ fn open_and_yours(tasks: Vec<DayTask>, days: Vec<NaiveDate>, me: PersonByList) -
     DayInput {
         tasks,
         days,
-        completed_visible: HashSet::new(),
+        completed_visible: BTreeSet::new(),
         current_user_by_list: me,
         scale: PriorityScale::default(),
         language: String::new(),
     }
 }
 
-fn repeat_of(task: &Task) -> OccurrenceTask {
-    OccurrenceTask {
-        status: task.status,
-        scheduled_date: task.scheduled_date,
-        deadline_date: task.deadline_date,
-        moved_from: task.moved_from,
-        recurrence: task.recurrence.clone(),
-    }
-}
-
-/// `task` as the days ask for it, planned on `day`.
-fn on_day(task: &Task, day: Option<NaiveDate>) -> DayTask {
-    DayTask {
-        id: task.id.clone(),
-        list_id: task.list_id.clone(),
-        title: task.title.clone(),
-        status: task.status,
-        priority: task.priority,
-        scheduled_date: day,
-        scheduled_time: task.scheduled_time,
-        scheduled_end_time: task.scheduled_end_time,
-        deadline_date: task.deadline_date,
-        deadline_time: task.deadline_time,
-        parent_id: task.parent_id.clone(),
-        assignees: task.assignees.clone(),
-        completed_day: None,
-    }
-}
-
 #[cfg(test)]
 #[path = "upcoming_tests.rs"]
-mod tests;
+pub(crate) mod tests;

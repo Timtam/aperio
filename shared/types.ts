@@ -100,11 +100,6 @@ export type { GroupingRow } from './generated/GroupingRow';
 export type { GroupHead } from './generated/GroupHead';
 export type { GroupKind } from './generated/GroupKind';
 export type { TaskGroupBy } from './generated/TaskGroupBy';
-// The calendar-day task rules, `cal_core::task_day`. The shell in
-// `shared/taskDay.ts` speaks these; nothing else builds them by hand.
-export type { DayTask } from './generated/DayTask';
-export type { DayInput } from './generated/DayInput';
-export type { DayTaskRow } from './generated/DayTaskRow';
 // The task vocabulary's i18n keys and the subtask progress,
 // `cal_core::task_status`. The shell in `shared/taskStatus.ts` speaks these.
 export type { TaskI18nKeys } from './generated/TaskI18nKeys';
@@ -115,11 +110,8 @@ export type { PriorityKeysByScale } from './generated/PriorityKeysByScale';
 export type { ProgressTask } from './generated/ProgressTask';
 export type { SubtaskProgressInput } from './generated/SubtaskProgressInput';
 export type { SubtaskProgress } from './generated/SubtaskProgress';
-// The recurring-task projection, `cal_core::task_occurrences`. The shell in
-// `shared/expandTaskOccurrences.ts` speaks these.
-export type { OccurrenceTask } from './generated/OccurrenceTask';
-export type { OccurrenceInput } from './generated/OccurrenceInput';
-export type { OccurrenceRow } from './generated/OccurrenceRow';
+// The turns of a repeating task, `cal_core::task_occurrences`. The shell in
+// `shared/taskTurns.ts` speaks these.
 export type { NextOccurrenceInput } from './generated/NextOccurrenceInput';
 export type { MoveTargetInput } from './generated/MoveTargetInput';
 export type { MoveTarget } from './generated/MoveTarget';

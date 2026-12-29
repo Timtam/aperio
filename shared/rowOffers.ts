@@ -2,7 +2,7 @@
 // (`cal_core::row_offers`); a frontend names each and does it.
 
 import { coreRule } from './core';
-import { isRecurringProjection } from './expandTaskOccurrences';
+import { isRecurringProjection } from './taskTurns';
 import type { EventOffer } from './generated/EventOffer';
 import type { EventOffers } from './generated/EventOffers';
 import type { TaskOffer } from './generated/TaskOffer';

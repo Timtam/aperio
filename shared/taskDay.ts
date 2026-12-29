@@ -1,22 +1,8 @@
-// The calendar-day task rules — the shell around `cal_core::task_day`.
-//
-// Which tasks a day shows, in which order, what each chip carries (its time,
-// its block end, whether it is a deadline marker): that decision lives in the
-// core now, and both surfaces ask it while rendering. What stays here is the shell — building the question
-// from what a caller holds, laying the answer (positions and chip facts) back
-// over the caller's own rows as `DayTaskEntry`,
-// and the two things the core deliberately does not do: read the clock
-// (`todayIsoKey`) and resolve a UTC instant into a LOCAL day (the device zone,
-// `completionDayKey`), which travels in as `completed_day`.
-//
-// Pinned by `crates/cal-core/tests/fixtures/taskDay.json`, measured from the
-// TypeScript this replaced; `taskDay.contract.test.ts` replays it through
-// this module, and the core's own contract test reads the same file.
+// The day it is, and the tasks of a day put between its appointments. Which tasks a day
+// has, and at what time, comes with the calendar window (`calendarWindow.ts`).
 
-import { coreDoor, coreRule } from './core';
-import { localDateKey } from './dateKey';
-import type { DayInput, DayTask, Task, TaskUser } from './types';
-import type { PriorityScale } from './taskStatus';
+import type { DayTaskEntry } from './calendarWindow';
+import type { Task } from './types';
 
 /**
  * Local `YYYY-MM-DD` for today.
@@ -26,8 +12,8 @@ import type { PriorityScale } from './taskStatus';
  * wrong moment and mis-bucket the Upcoming/Deferred gate (DESIGN §9.12) and the
  * "resurfaces on" due text near midnight.
  *
- * The one clock reader of this module, and it stays on this side: the core
- * takes the day as a parameter (`tests/core_contracts.rs`).
+ * It stays on this side: the core takes the day as a parameter
+ * (`tests/core_contracts.rs`).
  */
 export function todayIsoKey(): string {
   const d = new Date();
@@ -35,163 +21,6 @@ export function todayIsoKey(): string {
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
-}
-
-/** The LOCAL day a task was completed on, or null when it carries no instant.
- *
- *  Local, not UTC, and that is the whole subtlety: `completed_at` is a UTC
- *  instant, so a task finished at 23:30 in a positive offset reads as the NEXT
- *  day if the date is taken off the raw string. The same trap already cost the
- *  recurrence resurface a day.
- *
- *  Resolved HERE, with the zone this surface knows, and handed to the core as
- *  a day key: the core reads no zone. */
-function completionDayKey(task: Task): string | null {
-  if (!task.completed_at) return null;
-  const at = new Date(task.completed_at);
-  return Number.isNaN(at.getTime()) ? null : localDateKey(at);
-}
-
-/** What the rule reads of a task, plus the one thing only this side knows.
- *
- *  An empty string is sent as `null`: the TypeScript this replaced tested these
- *  fields for truthiness, so `''` meant "none" — no day, no time, no parent —
- *  and the core, which parses dates and times, would reject it instead. No
- *  producer in this repository writes one (every row is serde output of a
- *  `Task`), but a call that turns an empty field into a thrown error inside a
- *  `useMemo` would take the whole view down for a row the old code merely
- *  filed as undated. */
-function wireTask(task: Task): DayTask {
-  return {
-    id: task.id,
-    list_id: task.list_id,
-    title: task.title,
-    status: task.status,
-    priority: task.priority,
-    scheduled_date: task.scheduled_date || null,
-    scheduled_time: task.scheduled_time || null,
-    scheduled_end_time: task.scheduled_end_time || null,
-    deadline_date: task.deadline_date || null,
-    deadline_time: task.deadline_time || null,
-    parent_id: task.parent_id || null,
-    assignees: task.assignees,
-    completed_day: completionDayKey(task),
-  };
-}
-
-/**
- * One task on one day, as the views read it: the caller's own task object
- * and the three facts a chip is drawn from — answered by the core with the
- * row (`DayTaskRow`), never re-derived on this side.
- */
-export interface DayTaskEntry<T extends Task = Task> {
-  task: T;
-  /**
-   * The time the task slots into on this day (`HH:MM[:SS]`): its scheduled
-   * time when scheduled here, else its deadline time when due here, else
-   * null — no minute to honestly point at, so it keeps its place in the
-   * untimed lane. "I plan to do it then" beats "must be done by then".
-   */
-  time: string | null;
-  /**
-   * The end of the task's planned block on this day, or null. Only the
-   * scheduled slot can carry a block: a deadline is a moment, and giving it
-   * a length would draw a bar across the hours before something is due.
-   */
-  endTime: string | null;
-  /**
-   * True when the task sits here BECAUSE of its deadline, not its plan — a
-   * "due here" marker rather than a "planned work" chip. A task scheduled
-   * and due on the same day is the scheduled chip.
-   */
-  deadlineChip: boolean;
-}
-
-/** One crossing for every day asked. The two callbacks are evaluated once
- *  per list here and travel as data, so no caller had to learn the wire. */
-function tasksOnDays<T extends Task>(
-  tasks: T[],
-  days: string[],
-  isCompletedVisible: ((listId: string) => boolean) | undefined,
-  meFor: ((listId: string) => TaskUser | null) | undefined,
-  scale: PriorityScale,
-): Map<string, DayTaskEntry<T>[]> {
-  const listIds = Array.from(new Set(tasks.map((task) => task.list_id)));
-  const input: DayInput = {
-    tasks: tasks.map(wireTask),
-    days,
-    completedVisible: isCompletedVisible ? listIds.filter((id) => isCompletedVisible(id)) : [],
-    currentUserByList: meFor ? Object.fromEntries(listIds.map((id) => [id, meFor(id)])) : {},
-    scale,
-    language: coreDoor().languageTag(),
-  };
-  const answer = coreRule('tasks_on_days', input);
-  const out = new Map<string, DayTaskEntry<T>[]>();
-  for (const day of days) {
-    out.set(
-      day,
-      (answer[day] ?? []).map((row) => ({
-        task: tasks[row.task],
-        time: row.time,
-        endTime: row.endTime,
-        deadlineChip: row.deadlineChip,
-      })),
-    );
-  }
-  return out;
-}
-
-/**
- * Tasks that should appear on `day` in a calendar view.
- *
- * A task surfaces on a day for either of two independent reasons:
- *
- *   1. `scheduled_date == day` — the user committed to working on the
- *      task that day ("Geplant für", or the legacy concrete date the
- *      old `deadline_type='on'` migrated into this slot).
- *   2. `deadline_date == day` AND the task has NO `scheduled_date` —
- *      the task is DUE that day and the user hasn't planned a work day,
- *      so the deadline day IS its calendar home (a single point marker,
- *      not a Gantt-style strip across every day until then).
- *
- * A task that has BOTH a scheduled day and a deadline surfaces ONCE — on
- * its scheduled day. A finished task with no planned day belongs to the day
- * it was finished; a finished task the user planned onto a day keeps that
- * day. Subtasks surface only with a date of their own. Cancelled tasks never
- * appear; completed ones only where the caller opts a list in via
- * `isCompletedVisible`. `meFor` gates by ownership: on a shared list a task
- * assigned to a concrete OTHER user is hidden from my calendar (DESIGN §9.7).
- *
- * The decision is the core's (`cal_core::task_day`). Each
- * entry carries the task and what its chip shows on this day (`DayTaskEntry`).
- * `dayIsoKey` is the local `YYYY-MM-DD` key, matching `localDateKey()`.
- */
-export function filterTasksOnDay<T extends Task>(
-  tasks: T[],
-  dayIsoKey: string,
-  isCompletedVisible?: (listId: string) => boolean,
-  meFor?: (listId: string) => TaskUser | null,
-  /** The user's priority system — how many bands the ordering has. */
-  scale: PriorityScale = 'three',
-): DayTaskEntry<T>[] {
-  return tasksOnDays(tasks, [dayIsoKey], isCompletedVisible, meFor, scale).get(dayIsoKey) ?? [];
-}
-
-/**
- * Bucket helper for week/day views: every day of `dayKeys` at once, one
- * crossing, a Map keyed by ISO day string so the consumer can render each day
- * independently.
- */
-export function groupTasksByDay<T extends Task>(
-  tasks: T[],
-  dayKeys: string[],
-  isCompletedVisible?: (listId: string) => boolean,
-  meFor?: (listId: string) => TaskUser | null,
-  /** The user's priority system — passed straight through to the per-day
-   *  ordering (see {@link filterTasksOnDay}). */
-  scale: PriorityScale = 'three',
-): Map<string, DayTaskEntry<T>[]> {
-  return tasksOnDays(tasks, dayKeys, isCompletedVisible, meFor, scale);
 }
 
 // ──────────────────────────── Rendering helpers ─────────────────────────────
@@ -202,9 +31,9 @@ export function groupTasksByDay<T extends Task>(
  * `kind: 'task'`, sharing the per-day time column so 09:30 events and
  * 09:45 task deadlines line up the way the user expects.
  */
-export type DayGridItem<TEvent, TTask extends Task = Task> =
+export type DayGridItem<TEvent> =
   | { kind: 'event'; event: TEvent; sortKey: number }
-  | { kind: 'task'; task: TTask; entry: DayTaskEntry<TTask>; sortKey: number };
+  | { kind: 'task'; task: Task; entry: DayTaskEntry; sortKey: number };
 
 /**
  * Merge events and timed tasks into a single chronologically sorted
@@ -218,18 +47,18 @@ export type DayGridItem<TEvent, TTask extends Task = Task> =
  * daylight-saving jump still lands at the user's perceived local time — which
  * is why this is rendering, on this side, and not a rule in the core.
  */
-export function mergeDayItems<TEvent, TTask extends Task>(
+export function mergeDayItems<TEvent>(
   events: TEvent[],
-  entries: DayTaskEntry<TTask>[],
+  entries: readonly DayTaskEntry[],
   dayIsoKey: string,
   eventTime: (e: TEvent) => number,
-): { timed: DayGridItem<TEvent, TTask>[]; untimed: DayTaskEntry<TTask>[] } {
-  const timed: DayGridItem<TEvent, TTask>[] = events.map((event) => ({
+): { timed: DayGridItem<TEvent>[]; untimed: DayTaskEntry[] } {
+  const timed: DayGridItem<TEvent>[] = events.map((event) => ({
     kind: 'event' as const,
     event,
     sortKey: eventTime(event),
   }));
-  const untimed: DayTaskEntry<TTask>[] = [];
+  const untimed: DayTaskEntry[] = [];
   for (const entry of entries) {
     const time = entry.time;
     if (time === null) {
@@ -244,4 +73,3 @@ export function mergeDayItems<TEvent, TTask extends Task>(
   timed.sort((a, b) => a.sortKey - b.sortKey);
   return { timed, untimed };
 }
-

@@ -118,9 +118,11 @@ fn a_declined_pair_is_not_offered_again() {
     let offered = || {
         let asked = json!({
             "calendar_ids": [first["calendar_id"], copy["calendar_id"]],
+            "list_ids": [],
             "start": "2026-06-20T00:00:00Z",
             "end": "2026-06-21T00:00:00Z",
             "device": "Europe/Berlin",
+            "language": "de",
         });
         let window = host.ask("calendar_window", asked).unwrap();
         window["days"][0]["look_alike"].clone()

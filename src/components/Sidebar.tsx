@@ -53,9 +53,9 @@ import {
   createCapableAccounts,
   reparentCandidates,
 } from '../state/taskMoves';
+import { useSetSetting, useSettings } from '../state/useSettings';
 import { useSidebarExpansion } from '../state/useSidebarExpansion';
 import { useTaskDrop } from '../state/useTaskDrop';
-import { useTaskListShowCompleted } from '../state/useTaskListShowCompleted';
 import { useViewState } from '../state/viewStateContext';
 import { useShow } from '../state/visibility';
 import { fetchAccountsNeedingConnect } from './accountsNeedingConnect';
@@ -183,7 +183,8 @@ export function Sidebar({
     };
   }, [accounts, i18n.language]);
   const expansion = useSidebarExpansion();
-  const showCompleted = useTaskListShowCompleted();
+  const { finishedInCalendar } = useSettings();
+  const setSetting = useSetSetting();
   const { focusedCalendarId, enterFocus, exitFocus } = useViewState();
   const isFocused = focusedCalendarId !== null;
 
@@ -690,7 +691,7 @@ export function Sidebar({
           kind: 'check',
           id: 'toggle-show-completed',
           label: t('sidebar.menu.showCompletedInCalendar'),
-          checked: showCompleted.shouldShow(leaf.containerId),
+          checked: finishedInCalendar.includes(leaf.containerId),
         });
         // "Move under …" — reparent a local project. Local-only:
         // external-provider projects are nested in their own UI.
@@ -893,22 +894,13 @@ export function Sidebar({
         exitFocus();
         announce(t('sidebar.focus.exitedAnnouncement'));
       } else if (selected === 'toggle-show-completed') {
-        // Per-list preference. The hook
-        // persists via user_prefs; WeekView and DayView observe the
-        // same store, so the calendar grids refresh on the next
-        // render once the toggle lands.
         setRestoreFocusToTree(true);
-        const wasShowing = showCompleted.shouldShow(leaf.containerId);
-        showCompleted.toggle(leaf.containerId);
-        announce(
-          wasShowing
-            ? t('sidebar.menu.hideCompletedAnnouncement', {
-                name: leaf.name,
-              })
-            : t('sidebar.menu.showCompletedAnnouncement', {
-                name: leaf.name,
-              }),
-        );
+        const { containerId: listId, name } = leaf;
+        const shown = !finishedInCalendar.includes(listId);
+        const done = shown
+          ? 'sidebar.menu.showCompletedAnnouncement'
+          : 'sidebar.menu.hideCompletedAnnouncement';
+        setSetting({ set: 'finishedInCalendar', to: { listId, shown } }, t(done, { name }));
       } else if (selected === 'delete') {
         // Confirm first — deleting a list, a calendar or a contact book
         // takes everything in it along, and for external accounts that's
@@ -960,7 +952,8 @@ export function Sidebar({
       enterFocus,
       exitFocus,
       announce,
-      showCompleted,
+      finishedInCalendar,
+      setSetting,
     ],
   );
 

@@ -1,10 +1,12 @@
 // What the calendars show between two moments, as the core lays it out
-// (`cal_core::calendar_window`): the days, and on each its rows, with every
-// rule about them applied. The host answers with positions; here a row gets
-// the event it shows, an occurrence of a series as a row of its own.
+// (`cal_core::calendar_window`): the days, and on each its rows and its tasks,
+// with every rule about them applied. The host answers with positions; here a
+// row gets the event or the task it shows, an occurrence of a series and a turn
+// of a task to come as one of its own.
 
 import { MINUTES_PER_DAY } from './dayGridLayout';
 import { eventInstanceKey } from './eventKey';
+import { recurringSeriesTaskId, turnToCome } from './taskTurns';
 import type { EventGroup } from './eventGroups';
 import type { CalendarEvent } from './generated/CalendarEvent';
 import type { CalendarWindow } from './generated/CalendarWindow';
@@ -12,6 +14,9 @@ import type { DayOfEvent } from './generated/DayOfEvent';
 import type { EventDays } from './generated/EventDays';
 import type { EventOffers } from './generated/EventOffers';
 import type { ShownOccurrence } from './generated/ShownOccurrence';
+import type { SubtaskProgress } from './generated/SubtaskProgress';
+import type { Task } from './generated/Task';
+import type { TaskRow } from './generated/TaskRow';
 import type { CollapsedRow } from './groupedRow';
 import { occurrenceRow } from './recurrence';
 
@@ -26,10 +31,31 @@ export interface WindowRow extends CollapsedRow<CalendarEvent> {
   dayOfEvent: DayOfEvent | null;
 }
 
+/** A task on one day. */
+export interface DayTaskEntry {
+  /** The task; for a turn to come one with the day and an id of its own
+   *  (`isRecurringProjection`). */
+  task: Task;
+  /** The time it has on this day (`HH:MM:SS`); without one it belongs to the whole day. */
+  time: string | null;
+  /** Until when it is planned. */
+  endTime: string | null;
+  /** It stands here because it is due and not because it is planned. */
+  isDue: boolean;
+  /** How far the tasks below it are, where it has any. */
+  below: SubtaskProgress | null;
+  /** The title of the task it is below. */
+  above: string | null;
+}
+
 /** The days of a view and what stands on them. */
 export interface CalendarView {
   /** The rows of each day something stands on, by its `YYYY-MM-DD` key. */
   days: ReadonlyMap<string, readonly WindowRow[]>;
+  /** The tasks of these days, in the order of their priority and title. */
+  dayTasks: ReadonlyMap<string, readonly DayTaskEntry[]>;
+  /** The same tasks, each once and as it is stored. */
+  tasks: readonly Task[];
   /** The same rows by the event and the day ({@link rowOf}). */
   rows: ReadonlyMap<string, WindowRow>;
   /** The all-day events that have a row on some day, each once: what a bar
@@ -48,6 +74,8 @@ export type LookAlike = readonly [CalendarEvent, CalendarEvent];
 /** A view of nothing. */
 export const EMPTY_VIEW: CalendarView = {
   days: new Map(),
+  dayTasks: new Map(),
+  tasks: [],
   rows: new Map(),
   allDay: [],
   groups: [],
@@ -65,7 +93,7 @@ export function shownRow(
 }
 
 export function calendarView(window: CalendarWindow): CalendarView {
-  const { events, shown, groups, days, offers } = window;
+  const { events, shown, groups, days, offers, tasks } = window;
   const drawnAs = shown.map(({ event, occurrence }) => shownRow(events[event], occurrence));
   const groupById = new Map(groups.map((group) => [group.id, group]));
   const drawn = new Set<number>();
@@ -88,8 +116,24 @@ export function calendarView(window: CalendarWindow): CalendarView {
       }),
     ]),
   );
+  const entry = (row: TaskRow, day: string): DayTaskEntry => {
+    const { task, below, above } = tasks[row.task];
+    return {
+      task: row.to_come ? turnToCome(task, day) : task,
+      time: row.time,
+      endTime: row.end_time,
+      isDue: row.is_due,
+      // Of the turn that stands there now, as `pending` is.
+      below: row.to_come ? null : below,
+      above,
+    };
+  };
   return {
     days: byDay,
+    dayTasks: new Map(
+      days.map(({ day, tasks: ofDay }) => [day, ofDay.map((row) => entry(row, day))]),
+    ),
+    tasks: tasks.map(({ task }) => task),
     rows: new Map(
       [...byDay].flatMap(([dayKey, rows]) => rows.map((row) => [rowKey(row.event, dayKey), row])),
     ),
@@ -111,6 +155,20 @@ const NO_ROWS: readonly WindowRow[] = [];
 /** The rows of the day `dayKey`. */
 export function rowsOn(view: CalendarView, dayKey: string): readonly WindowRow[] {
   return view.days.get(dayKey) ?? NO_ROWS;
+}
+
+const NO_TASKS: readonly DayTaskEntry[] = [];
+
+/** The tasks of the day `dayKey`. */
+export function tasksOn(view: CalendarView, dayKey: string): readonly DayTaskEntry[] {
+  return view.dayTasks.get(dayKey) ?? NO_TASKS;
+}
+
+/** The task as it is stored: for a turn to come the one that repeats, for any other
+ *  itself. */
+export function taskBehind(view: CalendarView, task: Task): Task {
+  const id = recurringSeriesTaskId(task.id);
+  return view.tasks.find((stored) => stored.id === id) ?? task;
 }
 
 function rowKey(event: CalendarEvent, dayKey: string): string {

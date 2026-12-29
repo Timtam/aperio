@@ -68,12 +68,15 @@ Manche Frage entsteht erst aus der Ablehnung eines Schreibens; dann muss die Ant
 
 ### 3.6 Das Kalenderfenster (Stufe 2-2)
 
-Eine Ansicht fragt einmal für alle ihre Kalender: `calendar_window(calendar_ids, start, end, device)`. Die Antwort nennt die gelesenen Termine, die daraus ausgerollten Vorkommen mit den Tagen, die sie belegen, die Gruppen und je Tag die fertigen Zeilen: was gezeigt wird, wofür eine Zeile steht, der wievielte Tag eines längeren Termins es ist und von welcher bis zu welcher Minute er an diesem Tag geht. In TypeScript macht `calendarView` (`shared/calendarWindow.ts`) daraus Zeilen; der Desktop liest sie über `useCalendarView`.
+Eine Ansicht fragt einmal für alle ihre Kalender: `calendar_window(calendar_ids, list_ids, start, end, device, language)`. Die Antwort nennt die gelesenen Termine, die daraus ausgerollten Vorkommen mit den Tagen, die sie belegen, die Gruppen und je Tag die fertigen Zeilen: was gezeigt wird, wofür eine Zeile steht, der wievielte Tag eines längeren Termins es ist und von welcher bis zu welcher Minute er an diesem Tag geht. In TypeScript macht `calendarView` (`shared/calendarWindow.ts`) daraus Zeilen; der Desktop liest sie über `useCalendarView`.
 
 - Gefaltet und um doppelte Meetings bereinigt wird je Tag: Ein Meeting fehlt nur an dem Tag, an dem sein Termin steht.
 - Minuten sind die der Uhr, nicht die seit Mitternacht vergangenen: Am Tag der Zeitumstellung steht ein Termin im Raster bei seiner Stunde.
 - Ein Kalender, der sich nicht lesen lässt, hält die anderen nicht auf. Läuft sein Konto gerade nicht, zeigt er, was er zuletzt hatte.
 - Ein Meeting und sein Termin werden beim Lesen gruppiert, einmal für alle Oberflächen (`host_core::meeting_groups`).
+- Dieselbe Antwort nennt auch die Aufgaben der Tage aus den gefragten Listen (Stufe 2-21, `cal_core::tasks_in_view`): je Tag in ihrer Reihenfolge, mit Uhrzeit, ob sie an diesem Tag fällig sind, ob es ein kommender Turnus ist, und dazu einmal je Aufgabe, wie viele ihrer Teilaufgaben erledigt sind und wozu sie gehört. Agenda und Jahr zeigen keine Aufgaben und nennen keine Listen.
+- Welche Listen ihre erledigten Aufgaben im Kalender behalten, ist eine Einstellung (`finishedInCalendar`), die mit abgeglichen wird.
+- Aufgaben anderer zeigt der Kalender nicht. Wer du bei einem Konto bist, weiß der Host meist schon; sonst zeigt er erst alle Aufgaben, fragt dahinter nach und erzählt, dass die Liste jetzt anders aussieht.
 
 ### 3.7 Tage und Raster (Stufe 2-3)
 

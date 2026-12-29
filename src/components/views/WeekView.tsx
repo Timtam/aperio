@@ -25,22 +25,16 @@ import { useDialogState } from '../../state/dialogStateContext';
 import { useCalendarView } from '../../state/useCalendarView';
 import { useDuplicateEvent } from '../useDuplicateEvent';
 import { useEventDeleteRequest } from '../../state/useEventDeleteRequest';
-import { useTaskListShowCompleted } from '../../state/useTaskListShowCompleted';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useTaskActions, useTellTask } from '../../state/useTaskActions';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
-import { useTasks } from '../../state/useTasks';
 import { useViewState } from '../../state/viewStateContext';
 import {
-  expandScheduledRecurringTasks,
-  groupTasksByDay,
   type DayTaskEntry,
   isRecurringProjection,
   mergeDayItems,
-  recurringSeriesTaskId,
 } from '../../intl/taskDay';
-import { useCurrentUserByList } from '../../state/currentUser';
 import { useSectionColors } from '../../state/useSections';
 import { useSettings } from '../../state/useSettings';
 import type { CalendarEvent, Task } from '../../api/types';
@@ -75,8 +69,10 @@ import {
   rowsOn,
   statusI18nKey,
   statusMarker,
-  subtaskParentSuffix,
-  subtaskProgressSuffix,
+  parentSuffix,
+  progressSuffix,
+  taskBehind,
+  tasksOn,
   gridSlots,
   rangeOf,
   viewDays,
@@ -238,8 +234,7 @@ export function WeekView() {
 
   const days = useMemo(() => viewDays('week', anchor, weekStartsOn), [anchor, weekStartsOn]);
   const range = useMemo(() => rangeOf(days), [days]);
-  const { view, calendarById, loading } = useCalendarView(range);
-  const { tasks, taskListById } = useTasks();
+  const { view, calendarById, taskListById, loading } = useCalendarView(range, { tasks: true });
   const {
     visualEffortSizing,
     dayViewMode,
@@ -293,16 +288,7 @@ export function WeekView() {
     }
     return out;
   }, [dayStartMin, dayEndMin]);
-  const currentUserByList = useCurrentUserByList(tasks);
-  // Hide tasks assigned to a concrete OTHER user from MY calendar (mine +
-  // unassigned stay) — the day-start review's ownership filter (DESIGN §9.7).
-  const meFor = useCallback(
-    (listId: string) => currentUserByList[listId] ?? null,
-    [currentUserByList],
-  );
   const toggleTaskStatus = useTaskStatusToggle();
-  const { shouldShow: shouldShowCompletedForList } =
-    useTaskListShowCompleted();
   const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest();
   const { duplicate, duplicateDialog } = useDuplicateEvent();
   const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
@@ -320,7 +306,7 @@ export function WeekView() {
   const { colorLabels } = useCalendarStore();
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
   // A coloured section colours its tasks here too.
-  const sectionColorById = useSectionColors(tasks, labelById);
+  const sectionColorById = useSectionColors(view.tasks, labelById);
 
   // What each day in the window was marked with. ONE range read for the whole
   // window, hung on the cells' own accessible names — the overview costs no
@@ -334,52 +320,8 @@ export function WeekView() {
     [view],
   );
 
-  // Bucket tasks per visible day (§9.4). A task lands on a day when it
-  // is scheduled for that day OR due (deadline) that day — the deadline
-  // shows as a point marker on its deadline day, not a span across every
-  // day until then (see `filterTasksOnDay`). A task scheduled on one day
-  // and due on another therefore appears on both; same-day collapses to
-  // a single chip.
-  const tasksByDay = useMemo(() => {
-    const dayKeys = days.map((d) => keyOf(d));
-    // Expand recurring SCHEDULED tasks into one occurrence per planned day
-    // across the visible week — so a task recurring every day/week shows on
-    // EVERY due day (like a recurring event), not only its single current
-    // scheduled_date. The occurrence on the task's own date is the real,
-    // interactive task; the others are read-only projections
-    // (isRecurringProjection) that open the series and offer no
-    // complete/reschedule/delete. Non-recurring / from-completion / backlog
-    // tasks pass through untouched.
-    let fromKey = dayKeys[0] ?? '';
-    let toKey = dayKeys[0] ?? '';
-    for (const k of dayKeys) {
-      if (k < fromKey) fromKey = k;
-      if (k > toKey) toKey = k;
-    }
-    const expanded =
-      dayKeys.length > 0
-        ? expandScheduledRecurringTasks(tasks, fromKey, toKey)
-        : tasks;
-    return groupTasksByDay(
-      expanded,
-      dayKeys,
-      shouldShowCompletedForList,
-      meFor,
-      priorityScale,
-    );
-  }, [tasks, days, shouldShowCompletedForList, meFor, priorityScale]);
-
-  // Resolve a (possibly projected) task back to its real series task so opening
-  // a projection opens the underlying task, not a non-existent occurrence id. A
-  // no-op for a real task.
-  const seriesTaskOf = useCallback(
-    (task: Task): Task => {
-      if (!isRecurringProjection(task)) return task;
-      const id = recurringSeriesTaskId(task.id);
-      return tasks.find((x) => x.id === id) ?? task;
-    },
-    [tasks],
-  );
+  /** Opening a turn to come opens the task that repeats. */
+  const seriesTaskOf = useCallback((task: Task) => taskBehind(view, task), [view]);
 
   // Pre-merge each day's events + timed tasks into a single time-sorted
   // list, then split that list back into timed and untimed buckets.
@@ -391,7 +333,7 @@ export function WeekView() {
   const dayItemsByDay = useMemo(() => {
     const map = new Map<
       string,
-      ReturnType<typeof mergeDayItems<CalendarEvent, Task>>
+      ReturnType<typeof mergeDayItems<CalendarEvent>>
     >();
     for (const day of days) {
       const dayKey = keyOf(day);
@@ -399,14 +341,14 @@ export function WeekView() {
         dayKey,
         mergeDayItems(
           eventsOn(dayKey),
-          tasksByDay.get(dayKey) ?? [],
+          tasksOn(view, dayKey),
           dayKey,
           (ev) => new Date(ev.start).getTime(),
         ),
       );
     }
     return map;
-  }, [days, eventsOn, tasksByDay]);
+  }, [days, eventsOn, view]);
 
   // Hour-grid placement per day: each non-all-day timed item gets an absolute
   // slot (top/height by start+duration, side-by-side on overlap) WITHIN the
@@ -643,11 +585,8 @@ export function WeekView() {
   // keyboard / SR users have Shift+D (the PlanTaskDialog) for the
   // same outcome.
   //
-  //   - `draggingTaskId`: which task is currently being dragged.
-  //     Used by the cell drop-handlers as a "is this an Aperio task
-  //     drag worth reacting to" check, since `dataTransfer.getData`
-  //     during `dragover` is restricted to a few MIME types in
-  //     modern browsers — we keep the id in component state instead.
+  //   - `draggingTaskId`: which task is currently being dragged; its
+  //     chip is drawn faded meanwhile.
   //   - `dragOverDayKey`: which day cell is currently the hovered
   //     drop target. Drives the highlight class on the cell.
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null);
@@ -659,13 +598,17 @@ export function WeekView() {
   // from this point are ignored (see dropTaskAtTime).
   const dragOriginRef = useRef<{ x: number; y: number } | null>(null);
 
+  /** A dragged task as the week shows it now: a sync can land in the middle of a drag, and
+   *  what was picked up is older than that. One of the backlog is on no day. */
+  const asItIsNow = useCallback(
+    (dragged: Task) => view.tasks.find((row) => goesBy(row, dragged.id)) ?? dragged,
+    [view],
+  );
+
   const rescheduleTaskByDrop = useCallback(
-    async (taskId: string, newDayKey: string) => {
-      const task = tasks.find((row) => goesBy(row, taskId));
-      if (!task) return;
-      await tell(change(task, { change: 'put_on_day', day: newDayKey }));
-    },
-    [tasks, change, tell],
+    (dragged: Task, newDayKey: string) =>
+      tell(change(asItIsNow(dragged), { change: 'put_on_day', day: newDayKey })),
+    [asItIsNow, change, tell],
   );
 
   // Drag-to-time: a task dropped onto a day's hour-grid CANVAS (not just
@@ -693,15 +636,10 @@ export function WeekView() {
         startMin: dayStartMin,
         endMin: dayEndMin,
       });
-      // Write the CURRENT row, not the dragstart snapshot — a sync refresh
-      // can land mid-drag, and re-sending the stale snapshot with a fresh
-      // updated_at would silently revert another device's edit (the sibling
-      // day-drop resolves from the store for the same reason).
-      const current =
-        tasks.find((row) => goesBy(row, dragged.id)) ?? dragged;
-      void tell(change(current, { change: 'put_on_time', day: dayKey, minute }));
+      const put = { change: 'put_on_time', day: dayKey, minute } as const;
+      void tell(change(asItIsNow(dragged), put));
     },
-    [tasks, dayStartMin, dayEndMin, change, tell],
+    [asItIsNow, dayStartMin, dayEndMin, change, tell],
   );
 
   const { dropEvent, eventDropDialogs } = useEventDrop(calendarById);
@@ -1091,10 +1029,9 @@ export function WeekView() {
                 setDragOverDayKey(null);
                 if (!key) return;
                 e.preventDefault();
-                const taskId =
-                  e.dataTransfer.getData('text/aperio-task') || draggingTaskId;
-                if (taskId) {
-                  void rescheduleTaskByDrop(taskId, key);
+                const task = readTaskDrag(e.dataTransfer);
+                if (task) {
+                  void rescheduleTaskByDrop(task, key);
                   return;
                 }
                 const dropped = readEventDrag(e.dataTransfer);
@@ -1304,11 +1241,9 @@ export function WeekView() {
                   onDrop={(e) => {
                     e.preventDefault();
                     setDragOverDayKey(null);
-                    const taskId =
-                      e.dataTransfer.getData('text/aperio-task') ||
-                      draggingTaskId;
-                    if (taskId) {
-                      void rescheduleTaskByDrop(taskId, dayKey);
+                    const task = readTaskDrag(e.dataTransfer);
+                    if (task) {
+                      void rescheduleTaskByDrop(task, dayKey);
                       return;
                     }
                     const dropped = readEventDrag(e.dataTransfer);
@@ -1486,9 +1421,8 @@ export function WeekView() {
                               aria-label={
                                 taskChipAriaLabel(
                                   t,
-                                  task,
+                                  item.entry,
                                   time,
-                                  tasks,
                                   priorityScale,
                                 ) +
                                 (task.recurrence
@@ -1812,13 +1746,12 @@ export function WeekView() {
                       Tab walks them like any other chip. */}
                   <WeekDayTasks
                     entries={untimedTasks}
-                    allTasks={tasks}
                     cellIndex={i}
                     listMode={listMode}
                     optionIdBase={timedItems.length}
                     focusedIndex={focused ? eventIndex : null}
                     eventOptionId={eventOptionId}
-                    onOpen={(task) => openTaskDialog(task)}
+                    onOpen={(task) => openTaskDialog(seriesTaskOf(task))}
                     onToggle={(task) => {
                       void toggleTaskStatus(task);
                     }}
@@ -1876,7 +1809,6 @@ function keyOf(d: Date): string {
  */
 function WeekDayTasks({
   entries,
-  allTasks,
   cellIndex,
   listMode,
   optionIdBase,
@@ -1893,9 +1825,6 @@ function WeekDayTasks({
   onDragEnd,
 }: {
   entries: DayTaskEntry[];
-  /** All tasks in the store — used to resolve subtask progress
-   *  for the parents that show up in this day's chip list. */
-  allTasks: Task[];
   /** This day's index in the week, for the activedescendant option id. */
   cellIndex: number;
   /** GRID vs compact-LIST layout. Drives ONLY a visual modifier class on the
@@ -1950,13 +1879,12 @@ function WeekDayTasks({
       }
       aria-label={t('views.week.tasksOnDay', { count: entries.length })}
     >
-      {entries.map(({ task, deadlineChip }, idx) => {
-        // `isBy` = the task is here as a pure deadline marker (a deadline-only
+      {entries.map(({ task, isDue, below, above }, idx) => {
+        // `isDue`: the task is here as a pure deadline marker (a deadline-only
         // task on its due day) — it keeps the hard-edge `--by` ring. A task
         // with a scheduled day now shows ONLY on that day and announces its
         // deadline there, so the "fällig bis …" label is used whenever the
         // task carries a deadline. The core says which, with the day row.
-        const isBy = deadlineChip;
         const hasDeadline = task.deadline_date != null;
         const labelKey = hasDeadline
           ? 'views.week.taskChipBy'
@@ -1964,7 +1892,7 @@ function WeekDayTasks({
         // Visible deadline badge on the SCHEDULED chip (the deadline-only
         // marker already sits on its own day, so it needs none).
         const deadlineBadge =
-          !isBy && task.deadline_date
+          !isDue && task.deadline_date
             ? fmt.format(new Date(`${task.deadline_date}T00:00:00`), 'P')
             : '';
         const color = resolveTaskColor(
@@ -1978,13 +1906,9 @@ function WeekDayTasks({
         const effortMod = visualEffortSizing
           ? effortSizeModifier(task.effort)
           : '';
-        // A read-only future occurrence of a recurring task — a preview only:
-        // no drag/complete (menu = the reduced projection one), and it opens its underlying series (resolved
-        // from allTasks) on activate.
+        // A turn to come is a preview only: no drag and no completion, and the menu is
+        // the reduced one.
         const projection = isRecurringProjection(task);
-        const seriesTask = projection
-          ? allTasks.find((x) => x.id === recurringSeriesTaskId(task.id)) ?? task
-          : task;
         // Bucket index of this untimed chip (after the timed lane). The
         // grid's keyboard nav focuses it via aria-activedescendant, so it's
         // a focus *target* (a span) like the timed chips — not a separate
@@ -2005,7 +1929,7 @@ function WeekDayTasks({
                 (isFocused ? ' week-task--focused' : '') +
                 (projection ? ' week-task--projection' : '') +
                 ` week-task--${task.status.replace('_', '-')}` +
-                (isBy ? ' week-task--by' : '') +
+                (isDue ? ' week-task--by' : '') +
                 (draggingTaskId === task.id
                   ? ' week-task--dragging'
                   : '') +
@@ -2019,7 +1943,7 @@ function WeekDayTasks({
               onDragEnd={projection ? undefined : onDragEnd}
               onDoubleClick={(e) => {
                 e.stopPropagation();
-                onOpen(seriesTask);
+                onOpen(task);
               }}
               onContextMenu={(ev) => {
                 ev.preventDefault();
@@ -2042,10 +1966,10 @@ function WeekDayTasks({
                     : '',
                   state,
                   priority: prioritySuffix(t, task.priority, priorityScale),
-                  progress: subtaskProgressSuffix(t, task.id, allTasks),
+                  progress: progressSuffix(t, below),
                   assignee: assigneeSuffix(t, task.assignees),
                 }) +
-                subtaskParentSuffix(t, task, allTasks) +
+                parentSuffix(t, above) +
                 effortSuffix(t, task.effort) +
                 (task.recurrence ? t('views.tasks.recurringOccurrence') : '') +
                 pendingSuffix(t, task)
@@ -2101,9 +2025,8 @@ function WeekDayTasks({
  */
 function taskChipAriaLabel(
   t: (key: string, values?: Record<string, unknown>) => string,
-  task: Task,
+  { task, below, above }: DayTaskEntry,
   time: string,
-  allTasks: Task[],
   scale: PriorityScale,
 ): string {
   const state = t(statusI18nKey(task.status));
@@ -2113,10 +2036,10 @@ function taskChipAriaLabel(
       time,
       state,
       priority: prioritySuffix(t, task.priority, scale),
-      progress: subtaskProgressSuffix(t, task.id, allTasks),
+      progress: progressSuffix(t, below),
       assignee: assigneeSuffix(t, task.assignees),
     }) +
-    subtaskParentSuffix(t, task, allTasks) +
+    parentSuffix(t, above) +
     effortSuffix(t, task.effort)
   );
 }

@@ -20,7 +20,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::Serialize;
 
 use cal_zone::Zone;
@@ -32,9 +32,10 @@ use crate::meeting_events::{
     is_meeting_calendar, join_url_of, without_duplicate_meetings, MeetingRow,
 };
 use crate::row_offers::{event_offers, EventOffers, ListedCalendar};
+use crate::task_status::SubtaskProgress;
 use crate::{
     collapse_event_groups, find_meeting_link_pairs, series_master_id, Event, EventGroup,
-    FoldableEvent, LinkableEvent, MeetingLinkPair, SuggestionDecline, OVERRIDE_ID_MARKER,
+    FoldableEvent, LinkableEvent, MeetingLinkPair, SuggestionDecline, Task, OVERRIDE_ID_MARKER,
 };
 
 /// What the calendars show between two moments.
@@ -53,6 +54,37 @@ pub struct CalendarWindow {
     /// What each of `events` offers, in their order; empty until somebody asks
     /// ([`Self::with_offers`]).
     pub offers: Vec<EventOffers>,
+    /// The tasks in view, each once; empty until somebody asks ([`Self::with_tasks`]).
+    pub tasks: Vec<ShownTask>,
+}
+
+/// A task that is shown on some day.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct ShownTask {
+    pub task: Task,
+    /// How far the tasks below it are, where it has any.
+    pub below: Option<SubtaskProgress>,
+    /// The title of the task it is below.
+    pub above: Option<String>,
+}
+
+/// A task on one day.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct TaskRow {
+    /// Which of [`CalendarWindow::tasks`].
+    pub task: usize,
+    /// A turn of a task that repeats, and not the one it stands at: it can only be looked at.
+    pub to_come: bool,
+    /// The time it has on this day; without one it belongs to the whole day.
+    #[cfg_attr(feature = "ts-export", ts(type = "string | null"))]
+    pub time: Option<NaiveTime>,
+    /// Until when it is planned.
+    #[cfg_attr(feature = "ts-export", ts(type = "string | null"))]
+    pub end_time: Option<NaiveTime>,
+    /// It stands here because it is due and not because it is planned.
+    pub is_due: bool,
 }
 
 /// An event as it is shown, or one occurrence of it.
@@ -78,6 +110,20 @@ pub struct WindowDay {
     /// ([`crate::group_suggestion`]), by their places in [`CalendarWindow::shown`]: to be
     /// offered, never to be done.
     pub look_alike: Option<(usize, usize)>,
+    /// Its tasks: by priority, then by title.
+    pub tasks: Vec<TaskRow>,
+}
+
+impl WindowDay {
+    #[cfg(feature = "collation")]
+    pub(crate) fn without_events(day: NaiveDate) -> Self {
+        Self {
+            day,
+            rows: Vec::new(),
+            look_alike: None,
+            tasks: Vec::new(),
+        }
+    }
 }
 
 /// One row of a day.
@@ -271,6 +317,7 @@ impl EventsInView {
                 day,
                 rows: self.folded(day, &here, &groups),
                 look_alike: declines.and_then(|declines| self.copies(&here, &groups, declines)),
+                tasks: Vec::new(),
             })
             .collect();
         CalendarWindow {
@@ -279,6 +326,7 @@ impl EventsInView {
             shown: self.shown,
             groups,
             offers: Vec::new(),
+            tasks: Vec::new(),
         }
     }
 

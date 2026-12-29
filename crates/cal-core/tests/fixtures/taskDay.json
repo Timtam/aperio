@@ -6,8 +6,7 @@
     "one case, an-empty-parent-id-is-no-parent, was written by hand after the port, from a divergence the review found; both sides answer it the same way."
   ],
   "readBy": [
-    "src/intl/taskDay.contract.test.ts",
-    "crates/cal-core/src/task_day.rs (once the port exists)"
+    "crates/cal-core/src/task_day.rs"
   ],
   "whereItLives": {
     "note": "Inside cal-core, like taskGrouping.json: twelve adapter repositories compile cal-core, and an include_str! reaching out of the crate would break the day it moves."
@@ -15,7 +14,7 @@
   "notInThisTable": {
     "todayIsoKey": "reads the clock; stays on the calling side, which passes the day in",
     "mergeDayItems": "sorts task times against event times the caller gives as epoch milliseconds, composed through the local Date — a rendering step, pinned by src/intl/taskDay.test.ts",
-    "localTimeZone": "the LOCAL day of completed_at is resolved by the caller (localDateKey, the device zone) and handed over as completed_day; the core reads no zone. The late-evening case lives in src/intl/taskDay.test.ts, where the machine zone is the point."
+    "localTimeZone": "the LOCAL day of completed_at is resolved before (cal_core::tasks_in_view, in the zone it is given) and handed over as completed_day. The late-evening case lives in crates/cal-core/src/tasks_in_view_tests.rs."
   },
   "shape": {
     "language": "the app language tag the answers were measured under (the ordering within a day collates titles)",
