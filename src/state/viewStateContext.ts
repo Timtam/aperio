@@ -63,6 +63,9 @@ export interface ViewStateValue {
    */
   showCancelledEvents: boolean;
   setShowCancelledEvents: (v: boolean) => void;
+  /** {@link showCancelledEvents} as the host has it stored: it leaves the
+   *  cancelled ones out by that, so the events are read again as it changes. */
+  storedShowCancelledEvents: boolean;
   /**
    * Show and announce calendar weeks: the number in the week and month views
    * and in the toolbar date, and the spoken week when the active day moves

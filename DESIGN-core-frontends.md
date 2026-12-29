@@ -48,7 +48,7 @@ Was sich ohne Frage ändert, erzählt der Host in einem Strom: `HostEvent` nennt
 
 - `cargo xtask ts-types` macht daraus `shared/generated/HostEvent.ts`. In TypeScript reicht die Oberfläche jedes Ereignis einmal weiter (`hostTold` in `shared/hostEvents.ts`), und wer etwas davon zeigt, hört mit `onHostEvent('cache_updated', …)` nur auf seine Art.
 - Die Uhr der Abgleichrunden steht im Host (`start_rounds`). Das Handy stellt seine Runden weiter selbst, weil das System ihm sagt, wann es arbeiten darf.
-- Wer Erinnerungen plant, hört nicht den Strom, sondern `WriteNotice`: Es sagt, welche Aufgabe oder welcher Kalender geschrieben wurde.
+- Wer Erinnerungen plant, bekommt dazu `WriteNotice`: Es sagt, welche Aufgabe oder welcher Kalender geschrieben wurde. Was sich beim Anbieter geändert hat, steht nur im Strom (`cache_updated`).
 
 ### 3.4 Sätze (Stufe 1-5)
 

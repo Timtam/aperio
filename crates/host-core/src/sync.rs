@@ -36,8 +36,8 @@ pub struct SyncGraph {
     /// This device's stable id (already moved into the orchestrator; a clone
     /// for the caller's logging / status surface).
     pub device_id: DeviceId,
-    /// The writer pings this on every append; a host that starts rounds by itself
-    /// waits for it.
+    /// The writer pings this on every append; whoever starts rounds by itself
+    /// awaits it, for one round after several changes.
     pub kick: Arc<Notify>,
 }
 

@@ -471,7 +471,9 @@ fn a_conflict_decided_for_the_other_device_changes_the_task() {
     let conflicts = device.ask("list_sync_conflicts", json!({})).unwrap();
     assert_eq!(conflicts[0]["field"], "title");
     let decided = json!({ "id": conflicts[0]["id"], "choice": "take_remote" });
+    device.told("");
     device.ask("resolve_sync_conflict", decided).unwrap();
+    assert_eq!(device.told("sync_conflicts").len(), 1);
     let tasks = device.ask("get_tasks", json!({ "list_id": list })).unwrap();
     assert_eq!(row(&tasks, &task)["title"], "Remote");
     assert_eq!(count(), 0);

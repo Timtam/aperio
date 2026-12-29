@@ -61,6 +61,14 @@ fn what_a_round_brings_is_told() {
     b.round().unwrap();
     assert_eq!(b.told("settings"), [] as [Value; 0]);
     assert!(b.noticed().is_empty());
+
+    let marker = json!({ "name": "Office", "symbol": "o", "color_label": null });
+    a.ask("create_day_marker", marker).unwrap();
+    a.told("");
+    a.send();
+    assert_eq!(a.told("day_markers"), [] as [Value; 0]);
+    b.round().unwrap();
+    assert_eq!(b.told("day_markers").len(), 1);
 }
 
 /// Set here, the interval counts at once; another setting paces nothing.
@@ -91,18 +99,14 @@ fn the_host_syncs_by_itself_once_it_is_told_to() {
         rows.map(|row| row["trigger"].as_str().unwrap().to_string())
             .collect()
     };
+    let rounds = |n: usize| within(Duration::from_secs(30), || triggers(&a).len() == n);
     a.host.host.start_rounds();
-    assert!(
-        within(Duration::from_secs(30), || !triggers(&a).is_empty()),
-        "no round after the start"
-    );
-    assert_eq!(triggers(&a), ["app_start"]);
+    // One after the start, and one for the place that was chosen before it.
+    assert!(rounds(2), "{:?}", triggers(&a));
+    assert_eq!(triggers(&a), ["app_start", "kick"]);
     let list = a.make_list();
-    assert!(
-        within(Duration::from_secs(30), || triggers(&a).len() > 1),
-        "no round after the change"
-    );
-    assert_eq!(triggers(&a)[1], "kick");
+    assert!(rounds(3), "no round after the change");
+    assert_eq!(triggers(&a)[2], "kick");
     b.round().unwrap();
     let lists = b.ask("list_task_lists", json!({})).unwrap();
     assert_eq!(row(&lists, &list)["name"], "Shared");
@@ -114,16 +118,17 @@ fn the_host_syncs_by_itself_once_it_is_told_to() {
 /// stores the sync holds nothing to read.
 #[test]
 fn an_account_that_changed_is_read_at_once() {
-    let (dir, host) = open_host();
-    let read = |id: &str| {
+    let (_dir, host) = open_host();
+    let read = || {
         within(Duration::from_secs(30), || {
-            let errors = host.ask("get_refresh_errors", json!({})).unwrap();
-            let status = host.ask("get_cache_refresh_status", json!({})).unwrap();
-            errors.to_string().contains(id) && status["refreshing"] == false
+            let passes = host.told("cache_refresh");
+            passes.iter().any(|pass| pass["refreshing"] == false)
         })
     };
     let id = with_tasks(&host, "Tasks");
-    assert!(read(&id), "added, and not read");
+    assert!(read(), "added, and not read");
+    let errors = host.ask("get_refresh_errors", json!({})).unwrap();
+    assert!(errors.to_string().contains(&id), "{errors}");
     let secret = json!({ "account_id": id, "secret": "tok_456" });
     for (call, arguments) in [
         ("set_account_secret", secret),
@@ -134,22 +139,18 @@ fn an_account_that_changed_is_read_at_once() {
             } }),
         ),
     ] {
-        host.told("");
         host.ask(call, arguments).unwrap();
-        let passes = || !host.told("cache_refresh").is_empty();
-        assert!(within(Duration::from_secs(30), passes), "{call}");
-        assert!(read(&id), "{call}");
+        assert!(read(), "{call}");
     }
 
-    host.told("");
     let storage = json!({
-        "adapter_kind": "local", "display_name": "Folder",
-        "values": { "remote_root": dir.path() }
+        "adapter_kind": "webdav", "display_name": "Storage",
+        "values": { "url": "https://nas.example.invalid/", "user": "u", "password": "pw" }
     });
-    // There is one such account at most, and it is there.
     host.ask("connect_account", json!({ "request": storage }))
-        .unwrap_err();
-    assert!(host.told("cache_refresh").is_empty());
+        .unwrap();
+    let passes = || !host.told("cache_refresh").is_empty();
+    assert!(!within(Duration::from_millis(300), passes));
 }
 
 /// The reminders of an account that goes, or moves to another server, do not

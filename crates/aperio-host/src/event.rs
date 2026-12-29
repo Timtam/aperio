@@ -22,7 +22,9 @@ pub enum HostEvent {
     ContactsSynced(ContactsSyncedPayload),
     /// The list of the changes that wait for their provider is another.
     PendingChanges,
-    /// A round of the sync begins or ended, or none is held any more.
+    /// A round of the sync ended, or none is held any more. That one begins is
+    /// not told: a frontend that says how the sync stands would speak up with
+    /// every round nobody asked for.
     SyncStatus(SyncNews),
     /// The log of the rounds has a new line.
     SyncLog,

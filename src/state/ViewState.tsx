@@ -128,9 +128,11 @@ export function ViewStateProvider({ children }: { children: ReactNode }) {
   // Synced view pref (cross-device), hydrated from user_prefs on mount.
   // Defaults to Monday (ISO) until the round-trip returns.
   const [weekStartsOn, setWeekStartsOnState] = useState<WeekStart>(1);
-  // Synced pref: show cancelled events (default on). Hidden events are filtered
-  // out in `useEvents`; reminders for them are always suppressed core-side.
+  // Synced pref: show cancelled events (default on). The host leaves the hidden
+  // ones out; reminders for them are always suppressed core-side.
   const [showCancelledEvents, setShowCancelledEventsState] =
+    useState<boolean>(true);
+  const [storedShowCancelledEvents, setStoredShowCancelledEvents] =
     useState<boolean>(true);
   // Synced pref: show and announce calendar weeks (default on).
   const [weekNumbers, setWeekNumbersState] = useState<boolean>(true);
@@ -160,9 +162,10 @@ export function ViewStateProvider({ children }: { children: ReactNode }) {
         const n = Number(raw);
         if (isValidWeekStart(n)) setWeekStartsOnState(n);
       });
-      read(SHOW_CANCELLED_PREF, (raw) =>
-        setShowCancelledEventsState(raw !== 'false'),
-      );
+      read(SHOW_CANCELLED_PREF, (raw) => {
+        setShowCancelledEventsState(raw !== 'false');
+        setStoredShowCancelledEvents(raw !== 'false');
+      });
       read(WEEK_NUMBERS_PREF, (raw) => setWeekNumbersState(raw !== 'false'));
       read(TIME_STEP_PREF, (raw) => {
         const n = Number(raw);
@@ -239,7 +242,9 @@ export function ViewStateProvider({ children }: { children: ReactNode }) {
   }, []);
   const setShowCancelledEvents = useCallback((v: boolean) => {
     setShowCancelledEventsState(v);
-    void setUserPref(SHOW_CANCELLED_PREF, v ? 'true' : 'false');
+    void setUserPref(SHOW_CANCELLED_PREF, v ? 'true' : 'false').then(() =>
+      setStoredShowCancelledEvents(v),
+    );
   }, []);
   const setWeekNumbers = useCallback((v: boolean) => {
     setWeekNumbersState(v);
@@ -277,6 +282,7 @@ export function ViewStateProvider({ children }: { children: ReactNode }) {
       setStartOnToday,
       showCancelledEvents,
       setShowCancelledEvents,
+      storedShowCancelledEvents,
       weekNumbers,
       setWeekNumbers,
       showHiddenCalendarTargets,
@@ -304,6 +310,7 @@ export function ViewStateProvider({ children }: { children: ReactNode }) {
       setStartOnToday,
       showCancelledEvents,
       setShowCancelledEvents,
+      storedShowCancelledEvents,
       weekNumbers,
       setWeekNumbers,
       showHiddenCalendarTargets,
