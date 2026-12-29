@@ -1694,11 +1694,11 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     (`partly-saved:`), bei Auslastung ohne, bei jeder anderen Ursache mit
     dieser Ursache hinter dem Schritt (seit 2026-12-16, „Jeder spätere
     Fehler zählt als zum Teil gespeichert“ unten) — nie eine Ablehnung, die
-    „Es wurde nichts geändert“ sagte. Die
-    Oberflächen tun dasselbe für Speichern in mehreren Aufrufen
-    (`afterLanded`, `writeAfterLanded`, `writeAll`); seit Stufe 2-3d fragen
-    sie dafür den Kern (`cal_core::shell_error::after_landed`), an denselben
-    Zeilen von `writeOutcome.json` festgemacht. Mehrere Schreibvorgänge einer Aktion
+    „Es wurde nichts geändert“ sagte. Ein
+    Speichern in mehreren Schritten schreibt der Kern selbst und liest es
+    genauso (`cal_core::shell_error::after_others_landed`, wo der Schritt
+    andere Elemente schreibt), an denselben Zeilen von `writeOutcome.json`
+    festgemacht. Mehrere Schreibvorgänge einer Aktion
     (Sammelknöpfe, Kaskaden) lesen ihren ersten Fehler so, sobald einer
     angekommen ist oder angekommen sein kann (`failureOfWrites`), wie die
     Gänge im Kern eine Antwort behalten, die angekommen sein kann. Ein
@@ -2452,8 +2452,8 @@ eine zweite Kopie.
 Ohne Rückfrage festgelegt:
 
 - Die Ursache steht hinter dem Schritt, mit ihrer Art, im Protokoll als
-  `partly-saved: assignees auth: …` (`Error::after_landed`, in
-  shared/ `afterLanded`; seit Stufe 2-2d sind Schritt und Ursache Daten des
+  `partly-saved: assignees auth: …` (`Error::after_landed`;
+  seit Stufe 2-2d sind Schritt und Ursache Daten des
   Fehlers, `WriteError::step` und `cause`, aus denen der Kern den Text
   schreibt). Bis Stufe 2-3d stand sie im Text, den die Oberflächen lasen,
   weil iOS den Code eines Fehlers auf dem Weg zu JavaScript verliert;
@@ -2500,7 +2500,7 @@ Ohne Rückfrage festgelegt:
   Aufgabe selbst (die Kaskade schreibt sie zuerst); ist ihre eigene Antwort
   die verlorene, bleibt es bei Prüfrunde 1. Beim Tagesstart (`batch`,
   `undo`), wo keine Aufgabe vorn steht, zählt jede Ablehnung. Wickelt ein
-  Speichern, dessen erster Teil ankam, das Ergebnis ein (`afterLanded`), ist
+  Speichern, dessen erster Teil ankam, das Ergebnis ein (`after_landed`), ist
   die Ablehnung der Grund. Am iPhone geht der Code verloren; seit Stufe
   2-3d liest der Kern die Art eines Fehlers des Kerns aus seinem Objekt.
   Nur ein eigener Fehler des Hosts ohne Code liest sich dort als „kann
