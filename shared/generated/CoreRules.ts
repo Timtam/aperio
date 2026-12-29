@@ -32,16 +32,20 @@ import type { DeadlineSplitInput } from "./DeadlineSplitInput";
 import type { EventZoneAnswer } from "./EventZoneAnswer";
 import type { EventZoneQuestion } from "./EventZoneQuestion";
 import type { ExpansionClock } from "./ExpansionClock";
+import type { Failure } from "./Failure";
 import type { FoldInput } from "./FoldInput";
+import type { Frame } from "./Frame";
 import type { GroupSuggestion } from "./GroupSuggestion";
 import type { GroupingInput } from "./GroupingInput";
 import type { GroupingRow } from "./GroupingRow";
 import type { HandedError } from "./HandedError";
 import type { ListedZone } from "./ListedZone";
+import type { LossWords } from "./LossWords";
 import type { MateInput } from "./MateInput";
 import type { MeetingFilterEvent } from "./MeetingFilterEvent";
 import type { MeetingLinkInput } from "./MeetingLinkInput";
 import type { MeetingLinkPair } from "./MeetingLinkPair";
+import type { Message } from "./Message";
 import type { MoveTarget } from "./MoveTarget";
 import type { MoveTargetInput } from "./MoveTargetInput";
 import type { NextOccurrenceInput } from "./NextOccurrenceInput";
@@ -54,6 +58,7 @@ import type { RecurrenceSummary } from "./RecurrenceSummary";
 import type { RecurrenceSummaryQuestion } from "./RecurrenceSummaryQuestion";
 import type { RuleShape } from "./RuleShape";
 import type { SeriesClockChange } from "./SeriesClockChange";
+import type { SeriesLoss } from "./SeriesLoss";
 import type { SeriesShift } from "./SeriesShift";
 import type { SeriesShiftQuestion } from "./SeriesShiftQuestion";
 import type { ShellError } from "./ShellError";
@@ -354,4 +359,49 @@ read_shell_error: RuleShape<[HandedError], ShellError>,
 /**
  * An error of a later write after an earlier one landed.
  */
-after_landed: RuleShape<[AfterLandedQuestion], HandedError>, };
+after_landed: RuleShape<[AfterLandedQuestion], HandedError>, 
+/**
+ * What to say of a write of an event that failed.
+ */
+event_write_failed: RuleShape<[Failure], Message>, 
+/**
+ * What to say of any other write that failed.
+ */
+write_failed: RuleShape<[Failure], Message>, 
+/**
+ * The same in the caller's own sentence, or what stands where part landed.
+ */
+write_failed_in: RuleShape<[Frame, Failure], Message>, 
+/**
+ * Why a write failed, for a sentence of the caller's.
+ */
+write_failure_reason: RuleShape<[Failure], Message>, 
+/**
+ * Why a save stands only in part; `null` where the provider was busy or
+ * it does not.
+ */
+partly_saved_reason: RuleShape<[Failure], Message | null>, 
+/**
+ * What to say of a read that failed.
+ */
+read_failed: RuleShape<[Failure], Message>, 
+/**
+ * The same in the caller's own sentence.
+ */
+read_failed_in: RuleShape<[Frame, Failure], Message>, 
+/**
+ * Why a read was refused; `null` where the error does not say.
+ */
+read_refused: RuleShape<[Failure], Message | null>, 
+/**
+ * Any failure, as it came.
+ */
+failure_words: RuleShape<[Failure], Message>, 
+/**
+ * What a save would write anew, and what that loses.
+ */
+loss_words: RuleShape<[SeriesLoss], LossWords>, 
+/**
+ * A zone as a sentence names it.
+ */
+zone_city: RuleShape<[string], string>, };
