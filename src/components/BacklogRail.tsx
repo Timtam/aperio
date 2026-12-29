@@ -235,7 +235,6 @@ export function BacklogRail() {
 
   // This week, next week and the rest, each named and in its order.
   const sections = useMemo(() => {
-    const byId = new Map(tasks.map((task) => [task.id, task]));
     const held = coreRule(
       'backlog',
       tasks,
@@ -250,7 +249,7 @@ export function BacklogRail() {
       // 3 Aufgaben".
       heading: say(section.heading, t),
       spoken: say(section.spoken, t),
-      items: section.tasks.flatMap((id) => byId.get(id) ?? []),
+      items: section.tasks.map((at) => tasks[at]),
     }));
   }, [tasks, todayKey, weekStartsOn, priorityScale, weekNumbers, t]);
   const shown = useMemo(() => sections.flatMap(({ items }) => items), [sections]);

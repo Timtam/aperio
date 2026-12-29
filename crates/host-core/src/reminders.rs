@@ -1248,9 +1248,9 @@ pub fn enumerate_app_start_triggers(db: &SharedConn) -> Vec<Trigger> {
 /// The entry's latest moment at or before `now`: `first` itself without a
 /// recurrence, else its latest occurrence. The occurrences are looked for in
 /// windows that grow back from `now`, because one expansion stops at
-/// `RRULESET_LIMIT` occurrences counted from its OLD end: over 400 days an
-/// hourly series would end a year ago, at a different stale instant at every
-/// start. The first window that holds one holds the latest.
+/// [`cal_core::MOST_OCCURRENCES`] counted from its OLD end: over 400 days a
+/// series by the minute would end a year ago, at a different stale instant at
+/// every start. The first window that holds one holds the latest.
 fn latest_past_moment(
     first: DateTime<Utc>,
     recurrence: Option<&EventRecurrence>,
@@ -1355,8 +1355,6 @@ pub fn mark_app_start_rung(db: &SharedConn, rung: &[Trigger]) {
 pub struct AppStartRung {
     pub item_kind: ItemKind,
     pub item_id: String,
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
     pub all_day: bool,
     /// The moment it rang for: the trigger's `start`.
     pub start: DateTime<Utc>,
@@ -3690,9 +3688,9 @@ mod tests {
         assert!(app_start_ids(&db).is_empty());
     }
 
-    /// Review of #156: one 400-day expansion stops at `RRULESET_LIMIT`
-    /// occurrences counted from its old end, so an hourly series picked a
-    /// stale "latest" occurrence, a different one at every start.
+    /// Review of #156: one 400-day expansion stops at
+    /// [`cal_core::MOST_OCCURRENCES`] counted from its old end, so a series by the
+    /// minute picked a stale "latest" occurrence, a different one at every start.
     #[test]
     fn a_dense_series_finds_its_true_latest_occurrence() {
         let db = prefs_db();
@@ -3700,11 +3698,11 @@ mod tests {
         let first = (now - ChronoDuration::days(300))
             .with_nanosecond(0)
             .unwrap();
-        insert_local_event(&db, "hourly", "cal", &app_start_json(), first);
+        insert_local_event(&db, "dense", "cal", &app_start_json(), first);
         db.lock()
             .unwrap()
             .execute(
-                "UPDATE events SET rrule = 'FREQ=HOURLY' WHERE id = 'hourly'",
+                "UPDATE events SET rrule = 'FREQ=MINUTELY;INTERVAL=10' WHERE id = 'dense'",
                 params![],
             )
             .unwrap();
@@ -3712,7 +3710,7 @@ mod tests {
         assert_eq!(due.len(), 1);
         let moment = due[0].start;
         assert!(
-            moment <= now && now - moment < ChronoDuration::hours(1),
+            moment <= now && now - moment < ChronoDuration::minutes(10),
             "{moment}"
         );
         mark_app_start_rung(&db, &due);

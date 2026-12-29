@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use cal_core::operation::{is_leaving, PendingMark};
 use cal_core::{same_slot, DateRange, Event};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use rusqlite::{params, Connection};
 
 use super::series::prefix_end;
@@ -378,13 +378,16 @@ impl CacheStore {
         let shown = self.db.with_read_conn(|c| -> DbResult<_> {
             let tx = c.unchecked_transaction()?;
             let waiting = WaitingChanges::of(&tx, account, calendar)?;
-            match waiting.is_empty() {
-                true => Ok(None),
-                false => shown_among(&tx, (account, calendar), range, &waiting, &rows).map(Some),
-            }
+            let mut shown = match waiting.is_empty() {
+                true => rows.clone(),
+                false => shown_among(&tx, (account, calendar), range, &waiting, &rows)?,
+            };
+            let elsewhere = taken_elsewhere(&tx, (account, calendar), range, &shown)?;
+            shown.extend(elsewhere);
+            Ok(shown)
         });
         match shown {
-            Ok(shown) => shown.unwrap_or(rows),
+            Ok(shown) => shown,
             Err(err) => {
                 tracing::warn!(account, %err, "the changes that wait could not be read");
                 rows
@@ -653,6 +656,45 @@ fn shown_among(
     Ok(shown)
 }
 
+/// What stands for the occurrences of the series among `rows` that were deleted, or take
+/// place outside of `range` now, while their old place reaches into it ([`left_empty`]):
+/// the night shift of yesterday that is off would otherwise show its end this morning.
+fn taken_elsewhere(
+    c: &Connection,
+    (account, calendar): (&str, &str),
+    range: DateRange,
+    rows: &[Event],
+) -> DbResult<Vec<Event>> {
+    let known: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+    let mut stmt = c.prepare_cached(
+        "SELECT id, payload FROM cache_events
+          WHERE account_id = ?1 AND calendar_id = ?2 AND id >= ?3 AND id < ?4",
+    )?;
+    let mut taken = Vec::new();
+    let series = |row: &&Event| row.recurrence.is_some() && series_of(&row.id).is_none();
+    for row in rows.iter().filter(series) {
+        // A slot of whole days names its day by an instant of its writer's own.
+        let reach = (row.end - row.start).max(TimeDelta::zero()) + TimeDelta::days(1);
+        let from = format!("{}{}", row.id, cal_core::OVERRIDE_ID_MARKER);
+        let until = prefix_end(&from);
+        let mut apart = stmt.query(params![account, calendar, from, until])?;
+        while let Some(found) = apart.next()? {
+            let id: String = found.get(0)?;
+            let Ok(Some((_, slot))) = cal_core::split_override_id(&id) else {
+                continue;
+            };
+            let is_near = slot < range.end + reach && slot + reach > range.start;
+            if !is_near || known.contains(id.as_str()) {
+                continue;
+            }
+            let payload: String = found.get(1)?;
+            let read = serde_json::from_str(&payload).ok();
+            taken.extend(read.as_ref().and_then(left_empty));
+        }
+    }
+    Ok(taken)
+}
+
 /// `row`, made from what the store has, as one of `rows`: an occurrence is named by the
 /// series among them, which may be a newer version of it (Exchange has that in its ids).
 /// By that name the series is known to have it apart, and its own row to be the same: its
@@ -674,9 +716,9 @@ fn beside(rows: &[Event], row: Event) -> Event {
     }
 }
 
-/// What stands for an occurrence that a change that waits takes out of the range: its
-/// series would show it in its old place there, as it does not know of the change. It is
-/// the row a deleted one has. `None` for any other event.
+/// What stands for an occurrence that takes place outside of the range: its series would
+/// show it in its old place there, as it does not know of the change. It is the row a
+/// deleted one has. `None` for any other event.
 fn left_empty(row: &Event) -> Option<Event> {
     let (_, slot) = cal_core::split_override_id(&row.id).ok()??;
     Some(Event {

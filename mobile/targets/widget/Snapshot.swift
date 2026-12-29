@@ -14,7 +14,7 @@ let snapshotFileName = "upcoming.json"
 
 /// The shape the app writes: the core's `Upcoming`
 /// (`crates/cal-core/src/upcoming.rs`) with the words around it
-/// (`mobile/src/state/widgetSnapshot.ts`).
+/// (`mobile/src/state/widgetFile.ts`).
 struct WidgetSnapshot: Decodable {
     let version: Int
     let generatedAt: String

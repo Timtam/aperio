@@ -12,6 +12,6 @@ heading: Message,
  */
 spoken: Message, 
 /**
- * The ids of its tasks, in their order.
+ * Which of the tasks handed over, in the order of the section.
  */
-tasks: Array<string>, };
+tasks: Array<number>, };

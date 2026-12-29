@@ -2041,7 +2041,7 @@ mod tests {
     #[test]
     fn map_event_carries_recurrence_timezone() {
         // Graph attaches the IANA zone to start/end; a timed recurring master
-        // must carry it so the frontend expands it DST-correctly.
+        // must carry it so the core expands it DST-correctly.
         let raw = r#"{
             "id": "ev-z",
             "subject": "OAGDU",

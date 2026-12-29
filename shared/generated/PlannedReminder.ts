@@ -26,6 +26,10 @@ body: Message, trigger_at: string,
  */
 start: string, 
 /**
+ * Whether that goes on all day, which its memory tells apart ([`AppStartRung`]).
+ */
+all_day: boolean, 
+/**
  * What a tap on it opens.
  */
 tap: Tap, 

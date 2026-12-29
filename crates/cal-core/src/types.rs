@@ -853,14 +853,12 @@ pub struct EventRecurrence {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct FreeBusy {
     pub email: String,
     pub slots: Vec<FreeBusySlot>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct FreeBusySlot {
     pub start: DateTime<Utc>,
     pub end: DateTime<Utc>,

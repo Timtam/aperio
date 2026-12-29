@@ -11,7 +11,7 @@ export type { DayNote };
  * Show what the days from `from` to `to` (`YYYY-MM-DD`, both included) were marked with,
  * by their day, now and whenever it is another. Answers how to stop.
  *
- * A read that fails shows nothing: a note on a calendar must not take the calendar along.
+ * A read that fails changes nothing: a note on a calendar must not take the calendar along.
  */
 export function watchDayNotes(
   from: string,

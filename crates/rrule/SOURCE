@@ -43,6 +43,8 @@ src/parser/datetime.rs: parse_timezone through Tz::named; the test zone is
 src/parser/mod.rs, src/tests/rrule.rs, src/iter/utils.rs,
 src/validator/validate_rrule.rs: test zones by name instead of constants.
 README.md: where the zones come from (and a first-line marker).
+src/validator/validate_rrule.rs (again): a monthly BYDAY goes from -5 on, as it
+  goes up to 5 (the fifth last Monday).
 src/lib.rs (again): the `serde` feature stops the build with a compile_error!.
 tests/aperio_zones.rs: new, Aperio's own cases for the zones (gap, fold,
   the midnight drop, BYSETPOS, UTC versus Etc/UTC).

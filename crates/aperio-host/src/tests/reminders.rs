@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use cal_core::live_activity::LiveTriggerKey;
 use cal_core::ItemKind;
 use cal_core::SoundConfig;
-use chrono::{DateTime, Duration, Local, SubsecRound, TimeZone, Timelike, Utc};
+use chrono::{DateTime, Duration, Local, NaiveTime, SubsecRound, TimeZone, Timelike, Utc};
 use host_core::reminders::Trigger;
 
 use super::*;
@@ -179,6 +179,30 @@ fn a_reminder_at_the_next_start_rings_once() {
     assert_eq!(first[0]["item_id"], task["id"]);
     assert_eq!(first[0]["item_kind"], "task");
     // What was shown goes back as it came.
+    host.ask("mark_app_start_rung", json!({ "rung": first }))
+        .unwrap();
+    assert_eq!(due(), json!([]));
+}
+
+/// Its memory knows it by the day.
+#[test]
+fn one_of_a_whole_day_rings_once_too() {
+    let (_dir, host) = open_host();
+    let mut request = new_event(&make_calendar(&host), "Anniversary");
+    let today = Local::now().date_naive().and_time(NaiveTime::MIN);
+    let start = today.and_local_timezone(Local).unwrap() - Duration::days(1);
+    request["start"] = json!(start.with_timezone(&Utc));
+    request["end"] = json!((start + Duration::days(1)).with_timezone(&Utc));
+    request["all_day"] = json!(true);
+    request["reminders"] = json!([{ "kind": { "type": "app_start" }, "sound": null }]);
+    host.ask("create_event", json!({ "request": request }))
+        .unwrap();
+    let due = || {
+        host.ask("app_start_reminders", json!({ "hidden_calendars": [] }))
+            .unwrap()
+    };
+    let first = due();
+    assert_eq!(first.as_array().unwrap().len(), 1, "{first}");
     host.ask("mark_app_start_rung", json!({ "rung": first }))
         .unwrap();
     assert_eq!(due(), json!([]));

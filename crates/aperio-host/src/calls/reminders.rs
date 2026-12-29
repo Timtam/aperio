@@ -67,6 +67,8 @@ pub struct UpcomingReminder {
     pub trigger_at: DateTime<Utc>,
     /// The start of the occurrence it is for.
     pub start: DateTime<Utc>,
+    /// Whether that goes on all day, which its memory tells apart ([`AppStartRung`]).
+    pub all_day: bool,
     /// What a tap on it opens.
     pub tap: Tap,
     /// The sound it plays, wherever that was set.
@@ -84,6 +86,7 @@ impl From<Trigger> for UpcomingReminder {
             body: trigger.body,
             trigger_at: trigger.trigger_at,
             start: trigger.start,
+            all_day: trigger.all_day,
             sound: trigger.sound,
         }
     }
