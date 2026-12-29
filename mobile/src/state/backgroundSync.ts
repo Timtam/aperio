@@ -302,7 +302,7 @@ export async function followBackgroundInterval(): Promise<void> {
 }
 
 /** Load the stored pref and reconcile the OS registration to match. Call once on
- *  app start (from the sync-triggers hook). */
+ *  app start (`useInFront`). */
 export async function initBackgroundSync(): Promise<void> {
   try {
     const v = await AsyncStorage.getItem(KEY);

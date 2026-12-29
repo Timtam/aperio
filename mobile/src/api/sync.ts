@@ -184,9 +184,9 @@ export const refreshExternalCacheInBackground = (): Promise<void> =>
 export const cacheRefreshStatus = async (): Promise<CacheRefreshStatus> =>
   hostCall('get_cache_refresh_status');
 
-/** Warm the external cache on the refresh interval's schedule (the foreground
- *  timer, a return to the foreground): the read-only contact directories only
- *  when the user asked for them (`contacts.includeReadOnlyOnSync`). */
+/** Read the accounts as the refresh interval does: the read-only contact
+ *  directories only when the user asked for them
+ *  (`contacts.includeReadOnlyOnSync`). */
 export const warmCacheOnInterval = (): Promise<void> =>
   hostCall('warm_cache_on_interval');
 

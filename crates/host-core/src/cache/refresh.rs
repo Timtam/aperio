@@ -24,9 +24,9 @@
 //! path via the shared [`RefreshCoordinator`].
 //!
 //! Construction ([`CacheRefresher::new`]) is deliberately split from the
-//! scheduler ([`CacheRefresher::start_periodic`]): a host that wants
-//! manual-only refresh (mobile) can build the refresher without ever
-//! starting the background loop.
+//! scheduler ([`CacheRefresher::start_periodic`]): a host that does nothing
+//! by itself, as in a test, builds the refresher without ever starting the
+//! background loop.
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -211,6 +211,8 @@ impl From<bool> for Forcing {
 #[derive(Debug, PartialEq, Eq)]
 enum Wake {
     Tick,
+    /// The app is back in front.
+    Back,
     Trigger,
     Retime,
 }
@@ -495,10 +497,10 @@ impl CacheRefresher {
             // force an unrelated later pass. Automatic wakes
             // (`trigger_background`, the cache-generation reset at launch)
             // never set it.
-            if woken {
+            if woken || !there {
                 // Queued, like every wake below: a pass another caller runs
                 // ("sync contacts now" on the command's task) must not swallow
-                // it.
+                // it, nor one the system let a phone make hours ago.
                 worker.warm_all_queued(worker.take_trigger()).await;
             } else if *worker
                 .last_refreshed
@@ -517,6 +519,11 @@ impl CacheRefresher {
                     Wake::Tick => {
                         debug!(target: "aperio::cache", "periodic cache warm tick");
                         worker.warm_periodic().await;
+                    }
+                    // Queued: a pass from before the app left may still hang.
+                    Wake::Back => {
+                        debug!(target: "aperio::cache", "cache warm on the return to the front");
+                        worker.warm_periodic_queued().await;
                     }
                     // The interval changed: measure the wait again.
                     Wake::Retime => continue,
@@ -548,7 +555,7 @@ impl CacheRefresher {
         let there = front.is();
         tokio::select! {
             _ = tokio::time::sleep(interval), if there => Wake::Tick,
-            () = front.until(!there) => if there { Wake::Retime } else { Wake::Tick },
+            () = front.until(!there) => if there { Wake::Retime } else { Wake::Back },
             _ = self.notify.notified() => Wake::Trigger,
             _ = self.reschedule.notified() => Wake::Retime,
         }
@@ -626,16 +633,15 @@ impl CacheRefresher {
             .await;
     }
 
-    /// A pass on the refresh interval's schedule (the desktop's tick, the
-    /// phone's timer and return to the foreground): everything but the
-    /// read-only directories, unless the user asked for those too.
+    /// A pass on the refresh interval's schedule: everything but the read-only
+    /// directories, unless the user asked for those too.
     pub async fn warm_periodic(self: &Arc<Self>) {
         self.warm_scoped(PassRequest::new(Forcing::None, self.periodic_scope()))
             .await;
     }
 
-    /// [`Self::warm_periodic`] for the phone's OS background round, which
-    /// must not be lost (see [`Self::warm_all_queued`]).
+    /// [`Self::warm_periodic`] for the phone's OS background round and its return
+    /// to the front, which must not be lost (see [`Self::warm_all_queued`]).
     pub async fn warm_periodic_queued(self: &Arc<Self>) {
         self.queued(
             PassRequest::new(Forcing::None, self.periodic_scope()),
@@ -725,11 +731,11 @@ impl CacheRefresher {
     ///
     /// `warm_all` drops a request that arrives while a pass runs, which is
     /// right for a periodic tick and wrong for "the data just changed": that
-    /// request is about data the running pass may already have read past. On
-    /// the desktop the worker's `Notify` keeps such a wake; the phone has no
-    /// worker, so a manual refresh, an account reset or a fresh OS grant
-    /// that landed during the launch pass simply never happened. Here the
-    /// request waits, and the running pass runs once more when it ends.
+    /// request is about data the running pass may already have read past. A
+    /// wake of the worker is kept by its `Notify`; a manual refresh, an account
+    /// reset or a fresh OS grant that landed during the launch pass simply never
+    /// happened. Here the request waits, and the running pass runs once more
+    /// when it ends.
     ///
     /// The worker's next pass is a whole interval from now, whoever asked.
     pub async fn warm_all_queued(self: &Arc<Self>, forcing: impl Into<Forcing>) {
@@ -2945,6 +2951,29 @@ mod tests {
             1,
             "what is asked for is read wherever the app is"
         );
+    }
+
+    /// What the system let the app read while nobody looked is old by the time somebody
+    /// does, and so is a pass that hung since then.
+    #[tokio::test(start_paused = true)]
+    async fn a_stay_begins_with_a_pass_whatever_ran_before_it() {
+        let (refresher, gated, _) = refresher();
+        let listings = || gated.listings.load(Ordering::SeqCst);
+        let front = Front::new(false);
+        refresher.start_periodic(&tokio::runtime::Handle::current(), front.watch());
+        gated.release.notify_one();
+        refresher.warm_periodic_queued().await;
+        assert_eq!(listings(), 1);
+        front.set(true);
+        tokio::time::sleep(StdDuration::from_secs(1)).await;
+        assert_eq!(listings(), 2, "the first stay");
+        // Away and back while its pass still hangs.
+        front.set(false);
+        front.set(true);
+        gated.release.notify_one();
+        tokio::time::sleep(StdDuration::from_secs(1)).await;
+        assert_eq!(listings(), 3, "the second one");
+        gated.release.notify_one();
     }
 
     #[tokio::test]

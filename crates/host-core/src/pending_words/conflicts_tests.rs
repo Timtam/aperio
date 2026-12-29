@@ -185,6 +185,10 @@ fn a_task_is_told_in_the_words_of_its_editor() {
             "24. Dezember 2026, 09:05"
         ]
     );
+    // Shown to the minute, two of the same one are told by what tells them apart.
+    let [one, other] = ["2026-12-24T09:00:05Z", "2026-12-24T09:00:40Z"];
+    let done = told("completed_at", json!(one), json!(other));
+    assert_eq!(done, ["Erledigt am", one, other]);
     let end = json!({ "type": "never" });
     let repeat = |every: &str| json!({ "frequency": every, "interval": 1, "end": end });
     let repeats = told("recurrence", repeat("daily"), repeat("weekly"));

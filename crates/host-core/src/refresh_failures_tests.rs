@@ -40,7 +40,7 @@ fn lines(errors: Vec<ContainerRefreshError>) -> Vec<String> {
     let shown = shown(&[account("a", errors)]);
     let account = &shown.accounts[0];
     std::iter::once(&account.note)
-        .chain(&account.entries)
+        .chain(account.entries.iter().map(|entry| &entry.said))
         .map(|line| say("de", line))
         .collect()
 }

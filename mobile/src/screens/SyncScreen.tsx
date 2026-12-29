@@ -1,5 +1,5 @@
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -32,7 +32,7 @@ import {
   SyncLogEntry,
 } from '../api/sync';
 import { listAccounts } from '../api/accounts';
-import { syncErrorCode, useSyncErrorMessage } from '../api/syncErrorMessage';
+import { useSyncErrorMessage } from '../api/syncErrorMessage';
 import { FormScrollView } from '../components/FormScrollView';
 import { SyncDevicesPanel } from '../components/sync/SyncDevicesPanel';
 import { SyncTargetAccountPicker } from '../components/sync/SyncTargetAccountPicker';
@@ -48,7 +48,6 @@ import { useRefreshFailures } from '../state/useRefreshFailures';
 import { useSyncStanding } from '../state/useSyncStanding';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
-import { SaidText } from '../components/SaidText';
 
 // Cross-device sync — a full desktop peer (same engine, statically-embedded
 // adapters). This screen keeps the status display, a pointer to the one
@@ -143,12 +142,21 @@ export default function SyncScreen() {
     }
   }, [errorMessage]);
 
+  // The cursor goes to the banner that asks for the passphrase where somebody opened this
+  // screen, or asked for the round that met it. A round nobody asked for leaves it alone.
+  const landOnAdoptBanner = useCallback(() => {
+    if (syncStanding()?.last_error_code !== 'encryption_required') return;
+    requestAnimationFrame(() => {
+      if (navigation.isFocused()) landOn(adoptBannerRef.current);
+    });
+  }, [navigation]);
+
   // Refresh on every focus (not just mount): what the target and the accounts are may
   // be another since.
   useFocusEffect(
     useCallback(() => {
-      void refresh();
-    }, [refresh]),
+      void refresh().then(landOnAdoptBanner);
+    }, [refresh, landOnAdoptBanner]),
   );
 
   // How a pass over the accounts goes, while this is in front.
@@ -241,6 +249,9 @@ export default function SyncScreen() {
     try {
       const report = await syncNow();
       await refresh();
+      // What somebody has to decide, or at least to know, the host says (`useSyncNews`),
+      // and this would cut it off.
+      if (syncStanding()?.needs_you) return;
       announce(
         t('mobile.syncDone', {
           applied: report.applied,
@@ -249,15 +260,14 @@ export default function SyncScreen() {
         }),
       );
     } catch (err) {
-      const message = errorMessage(err);
-      setError(message);
-      // How a round ended, the host says (`useSyncNews`). This one began none.
-      if (syncErrorCode(err) === 'already_running') announce(message);
+      // The host says it.
+      setError(errorMessage(err));
       await refresh();
+      landOnAdoptBanner();
     } finally {
       setBusy(false);
     }
-  }, [announce, refresh, t, errorMessage]);
+  }, [announce, refresh, landOnAdoptBanner, t, errorMessage]);
 
   // Switching the encryption swaps the block below, and the button that did it
   // goes with the old one. The cursor lands on the line that says how it is now,
@@ -420,10 +430,7 @@ export default function SyncScreen() {
     try {
       await adoptRemoteEncryption(adoptPp);
       setAdoptPp('');
-      // Said before the round, which may take a while.
-      announce(t('dialogs.settings.sync.adoptRemoteE2eOk'));
-      // How that went, the host says (`useSyncNews`).
-      await syncNow().catch((err: unknown) => setError(errorMessage(err)));
+      outcome = t('dialogs.settings.sync.adoptRemoteE2eOk');
     } catch (err) {
       const message = errorMessage(err);
       setError(message);
@@ -451,12 +458,7 @@ export default function SyncScreen() {
     }
   }, [announce, refresh, t, errorMessage]);
 
-  // Move SR focus onto the adopt banner when it appears.
   const adoptRequired = status?.last_error_code === 'encryption_required';
-  useEffect(() => {
-    if (adoptRequired) landOn(adoptBannerRef.current);
-  }, [adoptRequired, errorMessage]);
-
 
   const lastSynced =
     status?.last_synced_at != null
@@ -473,12 +475,8 @@ export default function SyncScreen() {
 
   return (
     <FormScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <Text
-        ref={statusLineRef}
-        style={styles.status}
-        accessibilityRole="text"
-        accessibilityLiveRegion="polite"
-      >
+      {/* No live region: the time in it is another with every round. */}
+      <Text ref={statusLineRef} style={styles.status} accessibilityRole="text">
         {status?.configured
           ? `${t('mobile.syncStatusConfigured')} ${t('mobile.syncLastSynced', { when: lastSynced })}`
           : adapterSummary != null
@@ -533,9 +531,9 @@ export default function SyncScreen() {
       )}
 
       {status?.configured && status?.sustained_failure === true && (
-        <SaidText style={styles.warning} live="assertive" sayFirst>
+        <Text style={styles.warning} accessibilityRole="text">
           {t('mobile.syncSustainedFailure')}
-        </SaidText>
+        </Text>
       )}
 
       {/* §19.9 — the dataset was written by a newer Aperio; this build can't apply it. */}
@@ -544,11 +542,12 @@ export default function SyncScreen() {
           <Text style={styles.label} accessibilityRole="header">
             {t('syncStatus.schemaTooOld')}
           </Text>
-          <SaidText style={styles.warning} live="assertive" sayFirst>
+          {/* The host says it as it is met. */}
+          <Text style={styles.warning} accessibilityRole="text">
             {status.min_app_version_required != null
               ? `${t('syncStatus.announceSchemaTooOld')} (${status.min_app_version_required})`
               : t('syncStatus.announceSchemaTooOld')}
-          </SaidText>
+          </Text>
         </View>
       )}
 
@@ -926,9 +925,9 @@ export default function SyncScreen() {
                   </Pressable>
                 </>
               )}
-              {account.entries.map((entry, index) => (
-                <Text key={index} style={styles.refreshErrorEntry} accessibilityRole="text">
-                  {say(entry, t, i18n.language)}
+              {account.entries.map((entry) => (
+                <Text key={entry.key} style={styles.refreshErrorEntry} accessibilityRole="text">
+                  {say(entry.said, t, i18n.language)}
                 </Text>
               ))}
             </View>

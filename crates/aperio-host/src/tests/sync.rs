@@ -143,7 +143,13 @@ fn a_round_beside_a_running_one_is_no_failure() {
         .runtime
         .block_on(device.rounds.orchestrator.hold_rounds())
         .expect("held");
+    device.told("");
     assert_eq!(device.round().unwrap_err().code, "already_running");
+    let told = device.told("sync_status");
+    let refused = told.last().unwrap();
+    let why = "dialogs.settings.sync.errorAlreadyRunning";
+    assert_eq!(refused["said"][0]["key"], why, "{refused}");
+    assert_eq!(refused["urgent"], true);
     drop(running);
     assert_eq!(device.log(), json!([]));
     assert!(device.status()["last_error_code"].is_null());
@@ -466,6 +472,8 @@ fn a_device_goes_along_with_an_encryption_another_switched_on() {
 
     let passphrase = json!({ "passphrase": PASSPHRASE });
     b.ask("adopt_remote_encryption", passphrase).unwrap();
+    // It is asked for no more, also before the round that follows.
+    assert!(b.status()["last_error_code"].is_null());
     b.round().unwrap();
     let status = b.status();
     assert_eq!(status["e2e_enabled"], true);
