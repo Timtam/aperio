@@ -205,7 +205,8 @@ impl Edit<'_> {
         self.goes_elsewhere() && !goes_itself
     }
 
-    /// The edit left it where it was opened.&self) -> bool {
+    /// The edit left it where it was opened.
+    fn stays(&self) -> bool {
         stands_where_it_was(&self.opened.shown, &self.editing.occurrence())
     }
 

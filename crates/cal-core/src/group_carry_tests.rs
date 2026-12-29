@@ -2,8 +2,9 @@ use chrono::Duration;
 use serde_json::{json, Value};
 
 use super::*;
+use crate::operation::PendingMark;
 use crate::series_fixture::{at, text, texts};
-use crate::{override_id, PendingMark, Zone};
+use crate::{override_id, Zone};
 
 const BERLIN: &str = "Europe/Berlin";
 const NEW_YORK: &str = "America/New_York";
