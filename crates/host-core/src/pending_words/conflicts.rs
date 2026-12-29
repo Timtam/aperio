@@ -251,8 +251,8 @@ impl PendingWords {
             "name" => value.as_str().map(|name| quoted(Some(name))),
             // An edge without a zone, or with one nobody knows, is read as UTC.
             "tzid" | "end_tzid" if value.is_null() || value.is_string() => {
-                Some(named_clock(value.as_str()).map_or_else(|| "UTC".into(), zone_city))
-                    .map(Slot::from)
+                let city = named_clock(value.as_str()).map_or_else(|| "UTC".into(), zone_city);
+                Some(city.into())
             }
             "list_id" | "calendar_id" | "color_label" | "section_id" | "parent_id"
             | "parent_list" => match value.as_str() {
