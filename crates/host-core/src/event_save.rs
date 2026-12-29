@@ -678,7 +678,7 @@ pub async fn create_event(
     host: &EventWriteHost<'_>,
     create: EventCreate,
 ) -> cal_core::Result<Event> {
-    let created = create_in_place_of(host, create, Of::Nothing).await;
+    let created = Box::pin(create_in_place_of(host, create, Of::Nothing)).await;
     created.map(|(created, _)| created)
 }
 
@@ -953,7 +953,7 @@ struct Move {
 /// A moved event stands at its target as it was shown, with all that waited for it. Once it
 /// is saved, its meeting takes its title and its time.
 pub async fn update_event(host: &EventWriteHost<'_>, save: EventSave) -> cal_core::Result<Event> {
-    let saved = save_or_move(host, save, None).await?;
+    let saved = Box::pin(save_or_move(host, save, None)).await?;
     if saved.pending.is_none() {
         host.operations.meeting_moves(&saved).await;
     }
@@ -972,7 +972,7 @@ async fn cut_series(
     };
     let calendar = save.event.calendar_id.clone();
     let account = host.account_of(&calendar);
-    let saved = match save_or_move(host, save, begun).await {
+    let saved = match Box::pin(save_or_move(host, save, begun)).await {
         Err(err) => host.failed((&account, &calendar), sent, err),
         saved => saved,
     }?;
@@ -1031,7 +1031,7 @@ async fn save_or_move(
             may_wait,
             begun,
         };
-        let saved = save_at_provider(host, save, &target).await?;
+        let saved = Box::pin(save_at_provider(host, save, &target)).await?;
         host.keep_colour((&saved.calendar_id, &saved.id), &colour);
         return Ok(saved);
     }

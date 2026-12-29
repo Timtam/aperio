@@ -87,6 +87,7 @@ impl Office {
             rows,
         );
         kept.unwrap();
+        office.list(["cal-a", "cal-b"].map(calendar));
         office
     }
 
