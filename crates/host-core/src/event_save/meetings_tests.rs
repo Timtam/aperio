@@ -18,6 +18,8 @@ use crate::write_fixture::NoViews;
 
 #[path = "anew_tests.rs"]
 mod anew;
+#[path = "carry_tests.rs"]
+mod carry;
 #[path = "meeting_deletion_tests.rs"]
 mod deletion;
 #[path = "drop_tests.rs"]

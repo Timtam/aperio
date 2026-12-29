@@ -10,8 +10,8 @@ use cal_core::group_carry::{
     Carrying, CopyChange, CopyGets, OtherCopy, Reach, Stays, Write, ZonesTaken,
 };
 use cal_core::group_carry_words::{
-    ask_again, ask_carry, ask_losses, done_words, regroup_failed_words, Again, CopySaid, Named,
-    Other,
+    ask_again, ask_carry, ask_losses, done_words, regroup_failed_words, tied_words, Again,
+    CopySaid, Named, Other,
 };
 use cal_core::message::Message;
 use cal_core::moved_words::{detached_words, ContainerNames, MovedRow};
@@ -762,8 +762,13 @@ impl EventMoves<'_> {
             lines = lines.then(regroup_failed_words());
         }
         let is_left = !left.is_empty() || !is_tied;
-        let said = done_words(written).then(lines).then(waits);
+        let mut said = done_words(written).then(lines).then(waits);
         if !is_left && !is_to_read {
+            if said == Message::default() && asked.so_far.is_some() {
+                // Only that was left to do.
+                let title = asked.made.first().map_or("", |made| made.title.as_str());
+                said = tied_words(title).into();
+            }
             return ChangeCarried {
                 said,
                 ..ChangeCarried::default()

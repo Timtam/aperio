@@ -373,6 +373,11 @@ impl CopySaid {
     }
 }
 
+/// What was made of the copies is one appointment now.
+pub fn tied_words(title: &str) -> Sentence {
+    key("dialogs.eventGroup.groupedAlike").with("title", title)
+}
+
 /// The copies are written, but what was made of them is not one appointment yet.
 pub fn regroup_failed_words() -> Sentence {
     of("regroupFailed")

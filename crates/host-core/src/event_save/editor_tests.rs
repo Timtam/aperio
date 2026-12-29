@@ -66,7 +66,7 @@ fn new() -> EventToSave {
 }
 
 /// `event` opened, and `changed` there.
-fn of(event: &Event, change: impl FnOnce(&mut EditedEvent)) -> EventToSave {
+pub(super) fn of(event: &Event, change: impl FnOnce(&mut EditedEvent)) -> EventToSave {
     let mut edited = edited(event);
     change(&mut edited);
     let opened = OpenedEvent {
@@ -79,7 +79,11 @@ fn of(event: &Event, change: impl FnOnce(&mut EditedEvent)) -> EventToSave {
 }
 
 /// The date of [`mondays`] on that day opened, meant for `scope`, and changed there.
-fn of_date(day: u32, scope: EditScope, change: impl FnOnce(&mut EditedEvent)) -> EventToSave {
+pub(super) fn of_date(
+    day: u32,
+    scope: EditScope,
+    change: impl FnOnce(&mut EditedEvent),
+) -> EventToSave {
     let shown = Event {
         start: august(day, 8),
         end: august(day, 9),
@@ -93,7 +97,7 @@ fn of_date(day: u32, scope: EditScope, change: impl FnOnce(&mut EditedEvent)) ->
     save
 }
 
-fn renamed(edited: &mut EditedEvent) {
+pub(super) fn renamed(edited: &mut EditedEvent) {
     edited.title = "Plenum".into();
 }
 
@@ -122,7 +126,11 @@ impl Office {
     }
 
     /// What became of it, and what was said.
-    async fn saved(&self, save: &EventToSave, answers: &[(&str, &str)]) -> (String, EventSaved) {
+    pub(super) async fn saved(
+        &self,
+        save: &EventToSave,
+        answers: &[(&str, &str)],
+    ) -> (String, EventSaved) {
         let saved = done(self.save(save, answers).await);
         (say("de", &saved.outcome.said), saved)
     }
@@ -142,7 +150,7 @@ impl Office {
         self.provider.made.lock().unwrap().remove(0)
     }
 
-    fn written(&self) -> Event {
+    pub(super) fn written(&self) -> Event {
         self.provider.changed.lock().unwrap().remove(0)
     }
 

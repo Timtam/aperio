@@ -47,6 +47,8 @@ struct Provider {
     mints: bool,
     /// The event as it stands there, where saves are held against its version.
     stands: Option<Event>,
+    /// Its occurrences that were changed on their own.
+    apart: Vec<Event>,
     /// Whether it says that the event is gone.
     gone: bool,
     /// The deleted occurrences a save brings back and leaves there.
@@ -120,7 +122,7 @@ impl CalendarFeature for Provider {
             return Err(Error::NotFound("the event is gone".into()));
         }
         let stands = self.stands.clone();
-        let rows = stands.map(|event| vec![event]);
+        let rows = stands.map(|event| [vec![event], self.apart.clone()].concat());
         rows.ok_or_else(|| Error::Unsupported("reads no single event".into()))
     }
     async fn update_event(&self, event: Event) -> cal_core::Result<Event> {
