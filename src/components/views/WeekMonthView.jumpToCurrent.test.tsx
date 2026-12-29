@@ -102,7 +102,7 @@ vi.mock('../../state/viewStateContext', async () => {
     const state = vs.get();
     if (vs.snapshotOf !== state) {
       vs.snapshotOf = state;
-      vs.snapshot = { ...state, ...vs.actions };
+      vs.snapshot = { ...state, dayStartMin: 0, dayEndMin: 1440, ...vs.actions };
     }
     return vs.snapshot;
   };

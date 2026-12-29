@@ -777,6 +777,17 @@ export function movedTailRule({
   };
 }
 
+/** The occurrences of `series` that begin in `range`: slots are counted by where they
+ *  begin, and a view also shows the one that began before and is not over yet. */
+function beginningIn<E extends SplittableEvent>(
+  series: E,
+  range: { start: Date; end: Date },
+): E[] {
+  return expandAll([series], range).filter(
+    (one) => !isExpandedOccurrence(one) || Date.parse(one.start) >= range.start.getTime(),
+  );
+}
+
 /**
  * The repeat and the zones of the series written from the cutoff on: the new
  * series of a split, or the series itself when "this and all following"
@@ -915,8 +926,8 @@ export function tailSeriesFor(input: {
     // A series of days names a slot within half a day of it (decision 95).
     const last = Math.max(...deletedAt);
     const oldMargin = master.all_day ? HALF_DAY_MS : 0;
-    oldSlots = expandAll(
-      [{ ...master, recurrence: { ...master.recurrence, exceptions: [] } }],
+    oldSlots = beginningIn(
+      { ...master, recurrence: { ...master.recurrence, exceptions: [] } },
       { start: new Date(cut - oldMargin), end: new Date(last + oldMargin) },
     ).map((occ) => slotOf(occ.start, masterZone, master.all_day));
     // The new series' occurrences, as many as the old slots and at least past
@@ -935,7 +946,7 @@ export function tailSeriesFor(input: {
     let span = Math.max(last, start) + Math.abs(start - cut) + 2 * DAY_MS - from.getTime();
     let found = -1;
     for (;;) {
-      const expanded = expandAll([series], { start: from, end: new Date(from.getTime() + span) });
+      const expanded = beginningIn(series, { start: from, end: new Date(from.getTime() + span) });
       tailSlots = expanded.map((occ) => slotOf(occ.start, tzid, tail.all_day));
       if (
         tailSlots.length >= oldSlots.length ||

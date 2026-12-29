@@ -30,6 +30,8 @@ const TASK = {
   color_label: null,
   reminders: [],
   assignees: [],
+  created_at: '2026-07-01T08:00:00Z',
+  updated_at: '2026-07-01T08:00:00Z',
 } as unknown as Task;
 
 const WITH_TASK = () => ({ tasks: [TASK], taskListById: new Map([[LIST.id, LIST]]) });

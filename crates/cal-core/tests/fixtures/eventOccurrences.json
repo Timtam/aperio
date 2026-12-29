@@ -12,7 +12,7 @@
     "src/intl/eventOccurrences.contract.test.ts (shared/recurrence.ts expandAll: the same answer through the frontends’ door, as rows)"
   ],
   "notInThisTable": {
-    "reminder offsets and the fire window": "which reminder fires when (relative offsets, the all-day anchor, catch-up) is host-core’s trigger logic around the expansion; the range here bounds occurrence STARTS",
+    "reminder offsets and the fire window": "which reminder fires when (relative offsets, the all-day anchor, catch-up) is host-core’s trigger logic around the expansion; the range here is what a view shows, with what began before it and still runs",
     "the local SQL read": "which columns the local reminder path reads is host-core’s (PR #66 added rrule_tzid, since migration 0053 the event’s tzid); the table starts at the recurrence the path hands on",
     "ids": "the occurrence id (`master@ISO`), `series_id`, `occurrence_start` and the `::rid::` override id are the shell’s encoding; the answer here is which input event and which instant",
     "writing rules": "parseRRule, buildRRule, truncateRRuleBefore, splitRRuleForEdit and seriesSplit write or cut rules; they get tables of their own",
@@ -924,7 +924,7 @@
     },
     {
       "name": "an-occurrence-that-began-before-the-range",
-      "note": "Two hours long, starting an hour before the range and still running inside it. Occurrences are chosen by their start, so it is not returned.",
+      "note": "Two hours long, starting an hour before the range and still running inside it: it is shown there.",
       "input": {
         "events": [
           {
@@ -942,7 +942,12 @@
           "end": "2026-05-02T12:00:00Z"
         }
       },
-      "expect": []
+      "expect": [
+        {
+          "event": 0,
+          "start": "2026-05-01T23:00:00.000Z"
+        }
+      ]
     },
     {
       "name": "a-range-before-the-series",
