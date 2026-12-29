@@ -1,9 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
-import { parseDayKey, pendingNewsSentence } from '@aperio/shared';
+import { onHostEvent, parseDayKey, pendingNewsSentence } from '@aperio/shared';
 
 import i18n from '../../i18n';
-import CalFfi from '../../modules/cal-ffi';
 import { sayWhole } from '../a11y/speechHold';
 import { pendingNews } from '../api/pendingChanges';
 import { formatLongDate } from '../intl/dateFormat';
@@ -57,10 +56,10 @@ export function usePendingNews(): void {
         say().catch((err) => console.warn('pendingNews failed', err));
       }, SETTLE_MS);
     };
-    const changes = CalFfi.addListener('onPendingChanges', () => look.current());
+    const changes = onHostEvent('pending_changes', () => look.current());
     const states = AppState.addEventListener('change', () => look.current());
     return () => {
-      changes.remove();
+      changes();
       states.remove();
       if (timer != null) clearTimeout(timer);
     };

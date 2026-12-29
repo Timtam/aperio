@@ -1,8 +1,3 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
-
-use host_core::cache::SyncScope;
-
 use super::*;
 
 /// A change its provider turned away, of which nobody was told yet.
@@ -35,25 +30,12 @@ fn what_is_left_of_the_pending_changes_is_said_at_once() {
 /// the pending changes is another one then: here and through sync.
 #[test]
 fn the_pending_changes_are_told_when_an_account_goes() {
-    #[derive(Default)]
-    struct Listens(AtomicUsize);
-    impl CacheObserver for Listens {
-        fn cache_updated(&self, _: &CacheUpdatedPayload) {}
-        fn refresh_status(&self, _: &CacheRefreshStatus) {}
-        fn pending_changed(&self) {
-            self.0.fetch_add(1, Ordering::SeqCst);
-        }
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let listens = Arc::new(Listens::default());
-    let host = open_telling(
-        &dir.path().join("aperio.sqlite"),
-        Arc::default(),
-        Arc::clone(&listens) as _,
-    );
-    let told = || listens.0.swap(0, Ordering::SeqCst);
+    let (_dir, host) = open_host();
+    let told = || host.told("pending_changes").len();
     for here in [true, false] {
         let account_id = with_tasks(&host, "Tasks");
+        // Its first read has what waits there go along.
+        assert!(read_through(&host, &[&account_id]));
         assert_eq!(told(), 0);
         turned_away(&host, &account_id, &account_id);
         // Told of before.
@@ -85,24 +67,14 @@ fn refreshing_several_accounts_says_at_once_what_failed_there() {
         .unwrap();
     let named = [with_tasks(&host, "First"), with_tasks(&host, "Second")];
     let other = with_tasks(&host, "Other");
+    let all = [&named[0], &named[1], &other];
+    // Each was read when it was added, as one asked for. From here on, a
+    // failure is the first one again.
+    assert!(read_through(&host, &all), "every account was read");
+    never_read(&host);
     host.ask("refresh_accounts_cache", json!({ "account_ids": named }))
         .unwrap();
-    // Bounded, so that a stall fails loudly.
-    let read = (0..600).any(|_| {
-        let failed = named.iter().chain([&other]).all(|account| {
-            host.cache
-                .get_sync_state(account, SyncScope::TaskLists, "")
-                .unwrap()
-                .is_some_and(|state| state.last_error.is_some())
-        });
-        let status = host.ask("get_cache_refresh_status", json!({})).unwrap();
-        let over = failed && status["refreshing"] == false;
-        if !over {
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        over
-    });
-    assert!(read, "the pass read every account");
+    assert!(read_through(&host, &all), "the pass read every account");
     let errors = host.ask("get_refresh_errors", json!({})).unwrap();
     let errors = errors.to_string();
     for account in &named {

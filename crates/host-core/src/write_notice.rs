@@ -24,6 +24,11 @@ pub trait WriteNotice: Send + Sync {
     /// the local store refused, or one to a container no adapter serves,
     /// returns without it, as the desktop always did.
     fn changed(&self);
+    /// Accounts came, went or were changed: what is known of their containers is
+    /// read again, and a reminder of an account that is gone does not ring.
+    fn accounts_changed(&self);
+    /// Settings came from another device. Any may say when something rings.
+    fn settings_changed(&self);
 }
 
 /// The notice of a host whose own scheduling follows every write by itself.
@@ -36,4 +41,6 @@ impl WriteNotice for NoNotice {
     fn external_calendar_removed(&self, _calendar_id: &str) {}
     fn contacts_changed(&self) {}
     fn changed(&self) {}
+    fn accounts_changed(&self) {}
+    fn settings_changed(&self) {}
 }

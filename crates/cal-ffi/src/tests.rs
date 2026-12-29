@@ -4,12 +4,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use adapter_device_calendar::DeviceCalendarProvider;
-use host_core::cache::{CacheObserver, CacheRefreshStatus, CacheUpdatedPayload};
+use aperio_host::{HostEvent, HostObserver};
 
 use crate::device_store::{BridgeDeviceProvider, DeviceCalError, DeviceEventStoreBridge};
 use crate::host::{host_lane, millis, Host, HostLane};
 use crate::keychain::{KeychainBridge, KeychainError};
-use crate::observers::{CacheObserverBridge, Later};
+use crate::observers::{HostObserverBridge, Later};
 use crate::BridgeError;
 
 #[test]
@@ -60,27 +60,18 @@ impl KeychainBridge for Keychain {
 }
 
 #[derive(Default)]
-struct Hears(Mutex<Vec<(&'static str, String)>>);
+struct Hears(Mutex<Vec<String>>);
 
 impl Hears {
-    fn heard(&self, what: &'static str, json: String) {
-        self.0.lock().unwrap().push((what, json));
-    }
-
-    fn has(&self, what: &str) -> bool {
-        self.0.lock().unwrap().iter().any(|(kind, _)| *kind == what)
+    fn has(&self, kind: &str) -> bool {
+        let kind = format!(r#""kind":"{kind}""#);
+        self.0.lock().unwrap().iter().any(|e| e.contains(&kind))
     }
 }
 
-impl CacheObserverBridge for Hears {
-    fn cache_updated(&self, payload_json: String) {
-        self.heard("updated", payload_json);
-    }
-    fn refresh_status(&self, status_json: String) {
-        self.heard("status", status_json);
-    }
-    fn pending_changed(&self) {
-        self.heard("pending", String::new());
+impl HostObserverBridge for Hears {
+    fn told(&self, event_json: String) {
+        self.0.lock().unwrap().push(event_json);
     }
 }
 
@@ -97,7 +88,7 @@ fn the_host_opens_over_what_the_phone_brings() {
     )
     .unwrap();
     let hears = Arc::new(Hears::default());
-    host.set_cache_observer(Arc::clone(&hears) as _);
+    host.set_observer(Arc::clone(&hears) as _);
 
     let added = host.call(
         "connect_account".into(),
@@ -117,11 +108,10 @@ fn the_host_opens_over_what_the_phone_brings() {
     let refused: serde_json::Value = serde_json::from_str(&refused).unwrap();
     assert_eq!(refused["error"]["code"], "forbidden");
 
-    assert!(!hears.has("status"));
-    host.call("refresh_external_cache".into(), "{}".into());
+    // A new account is read without being asked to.
     let heard = (0..600).any(|_| {
         std::thread::sleep(std::time::Duration::from_millis(50));
-        hears.has("status")
+        hears.has("cache_refresh")
     });
     assert!(heard, "nobody was told of the pass");
 
@@ -136,32 +126,16 @@ fn by_id(id: &str) -> String {
     serde_json::json!({ "id": id }).to_string()
 }
 
-/// What is said by itself keeps its kind on the way to JavaScript.
+/// The module sets its observer once the host is open.
 #[test]
-fn each_thing_the_host_tells_arrives_as_what_it_is() {
-    let later = Later::<dyn CacheObserverBridge>::new();
-    // Nobody is there yet.
-    later.pending_changed();
+fn what_is_told_before_anybody_listens_is_lost_and_nothing_else() {
+    let later = Later::default();
+    later.told(HostEvent::PendingChanges);
     let hears = Arc::new(Hears::default());
     later.set(Arc::clone(&hears) as _);
-    later.cache_updated(&CacheUpdatedPayload {
-        scope: "events".into(),
-        account_id: "a".into(),
-        container_id: "c".into(),
-    });
-    later.refresh_status(&CacheRefreshStatus {
-        refreshing: false,
-        last_refreshed_at: None,
-        total_targets: None,
-        fetched_targets: None,
-        outcome: None,
-    });
-    later.pending_changed();
-    let heard = hears.0.lock().unwrap();
-    let kinds: Vec<_> = heard.iter().map(|(kind, _)| *kind).collect();
-    assert_eq!(kinds, ["updated", "status", "pending"]);
-    assert!(heard[0].1.contains(r#""container_id":"c""#), "{heard:?}");
-    assert!(heard[1].1.contains(r#""refreshing":false"#), "{heard:?}");
+    assert!(!hears.has("pending_changes"));
+    later.told(HostEvent::PendingChanges);
+    assert!(hears.has("pending_changes"));
 }
 
 /// Android plans its next job with it, in milliseconds.

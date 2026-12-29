@@ -719,7 +719,10 @@ impl CacheRefresher {
     /// worker, so a manual refresh, an account reset or a fresh OS grant
     /// that landed during the launch pass simply never happened. Here the
     /// request waits, and the running pass runs once more when it ends.
+    ///
+    /// The worker's next pass is a whole interval from now, whoever asked.
     pub async fn warm_all_queued(self: &Arc<Self>, forcing: impl Into<Forcing>) {
+        self.reschedule.notify_one();
         self.queued(PassRequest::new(forcing.into(), PassScope::FULL), false)
             .await;
     }
@@ -1583,6 +1586,19 @@ mod tests {
             .await
             .expect("the wait ends at once, not after 240 minutes")
             .unwrap();
+        assert_eq!(wake, Wake::Retime);
+    }
+
+    /// And so does a pass somebody asked for beside the loop: the loop's next
+    /// one is a whole interval away.
+    #[tokio::test]
+    async fn a_pass_beside_the_loop_measures_the_wait_again() {
+        let (refresher, gated, _) = refresher();
+        gated.release.notify_one();
+        refresher.warm_all_queued(false).await;
+        let wake = tokio::time::timeout(StdDuration::from_secs(2), refresher.next_wake())
+            .await
+            .expect("the wait begins anew");
         assert_eq!(wake, Wake::Retime);
     }
 

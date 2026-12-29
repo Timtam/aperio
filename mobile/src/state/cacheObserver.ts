@@ -1,6 +1,5 @@
-// External-cache live-update wiring. The Rust Host pushes a `cache_updated`
-// callback whenever a background refresh / warm pass writes fresh external data;
-// the native module forwards it as the Expo `onCacheUpdated` event. Here we
+// External-cache live-update wiring. The host tells `cache_updated` whenever a
+// background refresh / warm pass writes fresh external data. Here we
 // coalesce those per-container events over a short window, then — per the user's
 // choice (live-update WITH a polite announcement, not a silent swap) — announce
 // the refresh and notify the focused screen to reload.
@@ -15,10 +14,9 @@ import { useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppState } from 'react-native';
 
-import { passEndSentence } from '@aperio/shared';
+import { onHostEvent, passEndSentence } from '@aperio/shared';
 
 import { announceAround } from '../a11y/speechHold';
-import type { CacheRefreshStatus } from '../api/sync';
 import {
   cancelWhenPassSettled,
   endCacheUpdates,
@@ -32,12 +30,11 @@ import type { CacheCategory, ScreenFocus } from './cacheReloadBus';
 import { setCacheRefreshProgress } from './cacheRefreshProgress';
 import { notePassEndSpoken } from './useRefreshErrors';
 import { hapticLoadBegin, hapticLoadEnd, loadHapticsPref } from './haptics';
-import CalFfi from '../../modules/cal-ffi';
 
 export { notifyDataReload, subscribeCacheReload, whenPassSettled } from './cacheReloadBus';
 
 /**
- * Mount ONCE near the app root. Subscribes to the native external-cache push,
+ * Mount ONCE near the app root. Listens for the host's fresh data,
  * coalesces the burst, announces each refreshed category politely, and notifies
  * the bus so the focused view live-reloads.
  */
@@ -68,25 +65,11 @@ export function useCacheUpdates(): void {
     // pass touching many containers seconds apart spoke once per source — the
     // chatter the user hit with 8+ calendars. The spoken cue brackets the
     // whole pass (see the refresh-status listener below).
-    const subData = CalFfi.addListener('onCacheUpdated', ({ payload }) => {
-      let scope = '';
-      try {
-        scope = (JSON.parse(payload) as { scope?: string }).scope ?? '';
-      } catch {
-        return;
-      }
-      noteCacheUpdated(scope);
-    });
+    const dataUnheard = onHostEvent('cache_updated', ({ scope }) => noteCacheUpdated(scope));
 
     // ONE polite cue at the start of an external refresh pass + ONE at the end
     // (the user-chosen model), regardless of how many sources refresh in between.
-    const subStatus = CalFfi.addListener('onCacheRefreshStatus', ({ status: json }) => {
-      let status: CacheRefreshStatus;
-      try {
-        status = JSON.parse(json) as CacheRefreshStatus;
-      } catch {
-        return;
-      }
+    const passUnheard = onHostEvent('cache_refresh', (status) => {
       // Publish progress (fetched X of N) app-wide for the sync indicator + the
       // Sync screen — separate from the start/end announcement below.
       setCacheRefreshProgress(status);
@@ -117,8 +100,8 @@ export function useCacheUpdates(): void {
       if (state !== 'active') runSettledWork();
     });
     return () => {
-      subData.remove();
-      subStatus.remove();
+      dataUnheard();
+      passUnheard();
       subApp.remove();
       endCacheUpdates();
     };

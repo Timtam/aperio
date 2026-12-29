@@ -10,12 +10,9 @@ use adapter_local::LocalAdapter;
 use cal_core::{CalendarFeature, TasksFeature};
 use host_core::account_host::AccountHost;
 use host_core::accounts::AccountsRepo;
-use host_core::cache::{
-    CacheObserver, CacheRefresher, CacheStore, CacheUpdatedPayload, Forcing, RefreshCoordinator,
-    SyncScope,
-};
+use host_core::cache::{CacheRefresher, CacheStore, Forcing, RefreshCoordinator};
 use host_core::contact_save::ContactWriteHost;
-use host_core::contact_sync::{ContactSyncCore, ContactSyncObserver};
+use host_core::contact_sync::ContactSyncCore;
 use host_core::containers::ContainerHost;
 use host_core::db::SharedConn;
 use host_core::event_links::EventLinks;
@@ -26,16 +23,17 @@ use host_core::operations::{Left, Operations};
 use host_core::reads::ReadHost;
 use host_core::registry::{AdapterRegistry, LOCAL_ID};
 use host_core::startup::Opened;
-use host_core::sync::FailureStreak;
 use host_core::sync_target::SyncHost;
 use host_core::task_write::TaskWriteHost;
 use host_core::user_prefs::UserPrefsRepo;
-use host_core::write_notice::NoNotice;
+use host_core::write_notice::WriteNotice;
 use host_core::DbHandle;
 use plugin_core::PluginManager;
-use sync_engine::{EventLogWriter, SecretStore, SyncOrchestrator};
+use sync_engine::{EventLogWriter, SecretStore};
 
-use crate::{HostError, HostResult};
+use crate::event::Teller;
+use crate::rounds::Rounds;
+use crate::{HostError, HostObserver, HostResult};
 
 /// The log of the process the host runs in, which its frontend set up: one
 /// process has one, however many hosts it opens.
@@ -57,10 +55,12 @@ pub struct Setup {
     /// The adapters this build has, already registered.
     pub plugins: Arc<PluginManager>,
     pub logs: Arc<dyn LogSink>,
-    /// Is told when a view has something new to read.
-    pub observer: Arc<dyn CacheObserver>,
-    /// Is told when a pass over the contacts ended.
-    pub contacts_observer: Arc<dyn ContactSyncObserver>,
+    /// Is told what is another now.
+    pub observer: Arc<dyn HostObserver>,
+    /// Plans the reminders, and so has to know of every write at once.
+    /// [`host_core::write_notice::NoNotice`] for a frontend that plans them
+    /// itself after what it does.
+    pub notice: Arc<dyn WriteNotice>,
 }
 
 pub struct Host {
@@ -70,18 +70,17 @@ pub struct Host {
     pub(crate) registry: Arc<AdapterRegistry>,
     pub(crate) secret_store: Arc<dyn SecretStore>,
     /// Where refreshes and the pending changes run on their own.
-    runtime: tokio::runtime::Handle,
+    pub(crate) runtime: tokio::runtime::Handle,
     /// Takes a change of this device's own data for the next sync round. One of
     /// an account goes to its provider and is not written here.
     pub(crate) writer: Arc<EventLogWriter>,
-    pub(crate) orchestrator: Arc<SyncOrchestrator>,
+    pub(crate) rounds: Rounds,
     onboarding: Arc<OnboardingService>,
     pub(crate) plugin_manager: Arc<PluginManager>,
-    /// How the last sync rounds ended, for the sync status.
-    pub(crate) streak: FailureStreak,
     pub(crate) cache: Arc<CacheStore>,
     coord: Arc<RefreshCoordinator>,
-    observer: Arc<dyn CacheObserver>,
+    pub(crate) teller: Teller,
+    pub(crate) notice: Arc<dyn WriteNotice>,
     pub(crate) cache_refresher: Arc<CacheRefresher>,
     /// The changes that wait for their provider on this device.
     pub(crate) operations: Arc<Operations>,
@@ -106,8 +105,9 @@ impl Host {
             plugins,
             logs,
             observer,
-            contacts_observer,
+            notice,
         } = setup;
+        let teller = Teller(observer);
         let db = DbHandle::open(&db_path).map_err(HostError::internal)?;
         if let Ok(Some(level)) =
             UserPrefsRepo::new(&db.shared()).get(host_core::logging::PREF_LOG_LEVEL)
@@ -124,25 +124,29 @@ impl Host {
             cache,
             coord,
             sync: graph,
-            ..
+            cache_reset,
         } = host_core::startup::open(&db, &data_dir, &secrets, &plugins, version);
         let cache_refresher = CacheRefresher::new(
             Arc::clone(&registry),
             Arc::clone(&cache),
             Arc::clone(&coord),
             db.shared(),
-            Arc::clone(&observer),
+            Arc::new(teller.clone()),
         );
         let operations = Arc::new(Operations::new(
             Arc::clone(&registry),
             Arc::clone(&cache),
             db.clone(),
             Arc::clone(&graph.writer),
-            Arc::clone(&observer),
+            Arc::new(teller.clone()),
         ));
         cache_refresher.set_operations(Arc::clone(&operations));
         let contact_sync = ContactSyncCore::new(db.shared());
-        cache_refresher.set_contact_sync(Arc::clone(&contact_sync), contacts_observer);
+        cache_refresher.set_contact_sync(Arc::clone(&contact_sync), Arc::new(teller.clone()));
+        if cache_reset {
+            // The next pass of [`Host::start_refreshing`] does not wait then.
+            cache_refresher.trigger_background();
+        }
 
         Ok(Arc::new(Self {
             db,
@@ -151,13 +155,13 @@ impl Host {
             secret_store: secrets,
             runtime: tokio::runtime::Handle::current(),
             writer: graph.writer,
-            orchestrator: graph.orchestrator,
+            rounds: Rounds::new(graph.orchestrator, graph.kick),
             onboarding: graph.onboarding,
             plugin_manager: plugins,
-            streak: FailureStreak::default(),
             cache,
             coord,
-            observer,
+            teller,
+            notice,
             cache_refresher,
             operations,
             contact_sync,
@@ -172,6 +176,13 @@ impl Host {
     pub fn start_pending_changes(&self) {
         let operations = Arc::clone(&self.operations);
         self.runtime.spawn(operations.keep_running());
+    }
+
+    /// Read the accounts again shortly from now, and whenever the refresh
+    /// interval is over, for as long as the app runs. Once. A phone starts these
+    /// passes itself, with the rounds of the sync ([`crate::rounds`]).
+    pub fn start_refreshing(&self) {
+        self.cache_refresher.start_periodic(&self.runtime);
     }
 
     /// Send what waits, for at most `within`, and say what is left: for an app
@@ -234,12 +245,9 @@ impl Host {
             db: &self.db,
             event_log: &self.writer,
             runtime: self.runtime.clone(),
-            observer: Arc::clone(&self.observer),
+            observer: Arc::new(self.teller.clone()),
         }
     }
-
-    // A frontend plans its reminders after every write itself, so the writes
-    // below tell nobody.
 
     pub(crate) fn task_writes(&self) -> TaskWriteHost<'_> {
         TaskWriteHost {
@@ -249,7 +257,7 @@ impl Host {
             cache: &self.cache,
             event_log: &self.writer,
             operations: &self.operations,
-            notice: &NoNotice,
+            notice: &*self.notice,
         }
     }
 
@@ -262,7 +270,7 @@ impl Host {
             plugins: &self.plugin_manager,
             event_log: &self.writer,
             operations: &self.operations,
-            notice: &NoNotice,
+            notice: &*self.notice,
         }
     }
 
@@ -274,8 +282,8 @@ impl Host {
             coord: &self.coord,
             operations: &self.operations,
             runtime: self.runtime.clone(),
-            observer: Arc::clone(&self.observer),
-            notice: &NoNotice,
+            observer: Arc::new(self.teller.clone()),
+            notice: &*self.notice,
         }
     }
 
@@ -288,7 +296,7 @@ impl Host {
             cache: &self.cache,
             event_log: &self.writer,
             operations: &self.operations,
-            notice: &NoNotice,
+            notice: &*self.notice,
         }
     }
 
@@ -319,7 +327,7 @@ impl Host {
             db: shared,
             secrets: self.secret_store.as_ref(),
             plugins: &self.plugin_manager,
-            orchestrator: &self.orchestrator,
+            orchestrator: &self.rounds.orchestrator,
             onboarding: &self.onboarding,
             event_log: &self.writer,
         }
@@ -401,23 +409,14 @@ impl Host {
                 refresher.warm_all_queued(false).await;
             });
         }
-        // The views read their lists again now rather than after the pass.
-        self.tell_listings_changed();
+        // Now rather than after the pass.
+        self.accounts_changed();
     }
 
-    /// Tell the frontend that calendars, lists and address books came or went.
-    /// About no account in particular, so the ids stay empty.
-    pub(crate) fn tell_listings_changed(&self) {
-        for scope in [
-            SyncScope::Calendars,
-            SyncScope::TaskLists,
-            SyncScope::ContactLists,
-        ] {
-            self.observer.cache_updated(&CacheUpdatedPayload {
-                scope: scope.as_str().to_string(),
-                account_id: String::new(),
-                container_id: String::new(),
-            });
-        }
+    /// Accounts came or went with their calendars, lists and address books: the
+    /// views read those anew, and nothing rings that belongs to one that went.
+    pub(crate) fn accounts_changed(&self) {
+        self.notice.accounts_changed();
+        self.teller.listings_changed();
     }
 }

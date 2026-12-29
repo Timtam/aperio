@@ -1,6 +1,3 @@
-use std::time::Duration;
-
-use host_core::cache::SyncScope;
 use host_core::conflicts::{ConflictKind, ConflictsRepo, NewConflict};
 use host_core::sftp_host_keys::UserPrefsHostKeyVerifier;
 use host_core::sync_target::select_account;
@@ -10,8 +7,8 @@ use super::*;
 const PASSPHRASE: &str = "correct horse battery";
 
 /// A device with a folder of its own. The folder goes last.
-struct Device {
-    host: Opened,
+pub(super) struct Device {
+    pub host: Opened,
     dir: tempfile::TempDir,
 }
 
@@ -30,7 +27,7 @@ impl Device {
     }
 
     /// One that syncs into `folder`.
-    fn into_folder(folder: &tempfile::TempDir) -> Self {
+    pub fn into_folder(folder: &tempfile::TempDir) -> Self {
         let device = Self::new();
         sync_into_folder(&device, folder.path());
         device
@@ -45,12 +42,12 @@ impl Device {
         Self { host, dir }
     }
 
-    fn round(&self) -> Result<Value, Refused> {
+    pub fn round(&self) -> Result<Value, Refused> {
         self.ask("sync_now", json!({ "trigger": "manual" }))
     }
 
     /// A round that sends what was changed here.
-    fn send(&self) {
+    pub fn send(&self) {
         wait_for_pending(&self.dir);
         self.round().unwrap();
     }
@@ -63,12 +60,12 @@ impl Device {
         self.ask("get_sync_adapter_summary", json!({})).unwrap()
     }
 
-    fn log(&self) -> Value {
+    pub fn log(&self) -> Value {
         self.ask("list_sync_log_entries", json!({ "limit": 50 }))
             .unwrap()
     }
 
-    fn make_list(&self) -> String {
+    pub fn make_list(&self) -> String {
         let list = json!({ "name": "Shared" });
         id_of(&self.ask("create_task_list", list).unwrap())
     }
@@ -143,7 +140,7 @@ fn a_round_beside_a_running_one_is_no_failure() {
     let device = Device::into_folder(&folder);
     let running = device
         .runtime
-        .block_on(device.orchestrator.hold_rounds())
+        .block_on(device.rounds.orchestrator.hold_rounds())
         .expect("held");
     for call in ["sync_now", "push_now"] {
         let refused = device.ask(call, json!({ "trigger": "manual" }));
@@ -175,22 +172,15 @@ fn an_account_arrived_through_sync_is_warmed_in_an_automatic_round() {
     let (_dir, host) = open_host();
     let account_id = with_tasks(&host, "Tasks");
     // Its row arrived, and no adapter yet.
+    assert!(read_through(&host, &[&account_id]));
     host.registry.unregister(&account_id);
+    never_read(&host);
     host.register_synced_accounts();
     assert!(host.registry.has_adapter(&account_id));
-    let read = || {
-        let state = host
-            .cache
-            .get_sync_state(&account_id, SyncScope::TaskLists, "")
-            .unwrap();
-        let status = host.ask("get_cache_refresh_status", json!({})).unwrap();
-        state.is_some_and(|state| state.last_error.is_some()) && status["refreshing"] == false
-    };
-    let waited = (0..600).any(|_| {
-        std::thread::sleep(Duration::from_millis(50));
-        read()
-    });
-    assert!(waited, "the account that arrived was not read");
+    assert!(
+        read_through(&host, &[&account_id]),
+        "the account that arrived was not read"
+    );
     let errors = host.ask("get_refresh_errors", json!({})).unwrap();
     assert!(!errors.to_string().contains(&account_id), "{errors}");
 }
@@ -481,7 +471,9 @@ fn a_conflict_decided_for_the_other_device_changes_the_task() {
     let conflicts = device.ask("list_sync_conflicts", json!({})).unwrap();
     assert_eq!(conflicts[0]["field"], "title");
     let decided = json!({ "id": conflicts[0]["id"], "choice": "take_remote" });
+    device.told("");
     device.ask("resolve_sync_conflict", decided).unwrap();
+    assert_eq!(device.told("sync_conflicts").len(), 1);
     let tasks = device.ask("get_tasks", json!({ "list_id": list })).unwrap();
     assert_eq!(row(&tasks, &task)["title"], "Remote");
     assert_eq!(count(), 0);

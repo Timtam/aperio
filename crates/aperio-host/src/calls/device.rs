@@ -4,6 +4,7 @@
 //! Their account stays on this device: neither adding nor removing it is told
 //! to the others, which could not open it.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use adapter_device_calendar::{read_device_access, DeviceAdapter, DeviceCalendarProvider};
@@ -50,6 +51,7 @@ impl Host {
             "{}",
         )?;
         self.register_device_adapter(&account.id, provider);
+        self.refresh_accounts(BTreeSet::from([account.id.clone()]));
         Ok(account)
     }
 

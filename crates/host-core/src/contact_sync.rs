@@ -13,10 +13,7 @@
 //! in-flight flag the contacts view shows, the read-only-directories pref, and
 //! the done signal. The refresher calls [`ContactSyncCore::begin_pass`] and
 //! [`ContactSyncCore::finish_pass`] around each pass once a host installed the
-//! core ([`crate::cache::CacheRefresher::set_contact_sync`]):
-//!   - **Desktop** — an observer that emits the Tauri `contacts-synced` event.
-//!   - **Mobile** (cal-ffi) — one that forwards the payload over a UniFFI
-//!     callback.
+//! core ([`crate::cache::CacheRefresher::set_contact_sync`]).
 //!
 //! ## The read-only directories
 //!
@@ -66,11 +63,7 @@ pub fn include_read_only_on_sync(db: &SharedConn) -> bool {
 }
 
 /// Host-supplied sink for the "a contact-sync pass finished" broadcast. The
-/// core calls this at the end of every pass instead of touching any UI layer:
-/// the desktop impl forwards to the Tauri `contacts-synced` event; the mobile
-/// UniFFI host JSONs the payload across the FFI bridge (exactly like
-/// [`crate::cache`]'s `CacheObserver`). `ContactsSyncedPayload` is `Serialize`,
-/// so the mobile bridge can serialise it directly.
+/// core calls this at the end of every pass instead of touching any UI layer.
 pub trait ContactSyncObserver: Send + Sync {
     fn contacts_synced(&self, payload: &ContactsSyncedPayload);
 }
@@ -80,6 +73,7 @@ pub trait ContactSyncObserver: Send + Sync {
 /// footer and to invalidate its SWR cache so a subsequent refetch picks up what
 /// the pass read. Which address book could not be read, the refresh errors say.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct ContactsSyncedPayload {
     pub last_synced_at: String,
     /// Another pass, which reads the contacts too, starts at once (a

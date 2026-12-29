@@ -2,20 +2,21 @@
 //! file per table of calls.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use host_core::accounts::AccountsRepo;
-use host_core::cache::{CacheObserver, CacheRefreshStatus, CacheUpdatedPayload};
-use host_core::contact_sync::{ContactSyncObserver, ContactsSyncedPayload};
+use host_core::cache::SyncScope;
 use host_core::sync_target::LoadedPlugins;
 use host_core::user_prefs::UserPrefsRepo;
+use host_core::write_notice::WriteNotice;
 use plugin_core::PluginManager;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use sync_engine::test_support::FakeSecrets;
 use sync_engine::{SecretSlot, SecretStore};
 
-use crate::{Host, LogSink, Setup};
+use crate::{Host, HostEvent, HostObserver, LogSink, Setup};
 
 mod accounts;
 mod contacts;
@@ -27,6 +28,7 @@ mod labels;
 mod people;
 mod refresh;
 mod reminders;
+mod rounds;
 mod settings;
 mod sync;
 mod tables;
@@ -45,6 +47,7 @@ struct Opened {
     runtime: tokio::runtime::Runtime,
     secrets: Arc<FakeSecrets>,
     logs: Arc<Log>,
+    heard: Arc<Heard>,
 }
 
 impl std::ops::Deref for Opened {
@@ -72,13 +75,25 @@ impl Opened {
         self.ask(name, arguments)
             .map(|answer| serde_json::from_value(answer).unwrap())
     }
+
+    /// What it told of `kind` since this was last asked for anything.
+    fn told(&self, kind: &str) -> Vec<Value> {
+        let events = std::mem::take(&mut *self.heard.events.lock().unwrap());
+        let of_kind = events.into_iter().filter(|event| event["kind"] == kind);
+        of_kind.map(|mut event| event["of"].take()).collect()
+    }
+
+    /// What it asked of the reminders since this was last asked.
+    fn noticed(&self) -> Vec<&'static str> {
+        std::mem::take(&mut *self.heard.notices.lock().unwrap())
+    }
 }
 
 /// The log of the tests: a folder, and the level last set.
 #[derive(Default)]
 struct Log {
     dir: PathBuf,
-    level: std::sync::Mutex<Option<String>>,
+    level: Mutex<Option<String>>,
 }
 
 impl LogSink for Log {
@@ -91,24 +106,39 @@ impl LogSink for Log {
     }
 }
 
-struct Unheard;
-
-impl CacheObserver for Unheard {
-    fn cache_updated(&self, _: &CacheUpdatedPayload) {}
-    fn refresh_status(&self, _: &CacheRefreshStatus) {}
-    fn pending_changed(&self) {}
+/// All the host told by itself, and what it asked of the reminders.
+#[derive(Default)]
+struct Heard {
+    events: Mutex<Vec<Value>>,
+    notices: Mutex<Vec<&'static str>>,
 }
 
-impl ContactSyncObserver for Unheard {
-    fn contacts_synced(&self, _: &ContactsSyncedPayload) {}
+impl HostObserver for Heard {
+    fn told(&self, event: HostEvent) {
+        let event = serde_json::to_value(event).unwrap();
+        self.events.lock().unwrap().push(event);
+    }
 }
 
-/// The host over the database at `db_path`, telling `observer`.
-fn open_telling(
-    db_path: &Path,
-    secrets: Arc<FakeSecrets>,
-    observer: Arc<dyn CacheObserver>,
-) -> Opened {
+impl WriteNotice for Heard {
+    fn external_list_written(&self, _: &str) {}
+    fn external_calendar_written(&self, _: &str) {}
+    fn external_list_removed(&self, _: &str) {}
+    fn external_calendar_removed(&self, _: &str) {}
+    fn contacts_changed(&self) {}
+    fn changed(&self) {
+        self.notices.lock().unwrap().push("changed");
+    }
+    fn accounts_changed(&self) {
+        self.notices.lock().unwrap().push("accounts");
+    }
+    fn settings_changed(&self) {
+        self.notices.lock().unwrap().push("settings");
+    }
+}
+
+/// The host over the database at `db_path`.
+fn open_at(db_path: &Path, secrets: Arc<FakeSecrets>) -> Opened {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -120,6 +150,7 @@ fn open_telling(
         dir: db_path.with_file_name("logs"),
         ..Log::default()
     });
+    let heard = Arc::new(Heard::default());
     let host = {
         let _inside = runtime.enter();
         Host::open(Setup {
@@ -128,8 +159,8 @@ fn open_telling(
             secrets: Arc::clone(&secrets) as _,
             plugins,
             logs: Arc::clone(&logs) as _,
-            observer,
-            contacts_observer: Arc::new(Unheard),
+            observer: Arc::clone(&heard) as _,
+            notice: Arc::clone(&heard) as _,
         })
         .unwrap()
     };
@@ -138,11 +169,8 @@ fn open_telling(
         runtime,
         secrets,
         logs,
+        heard,
     }
-}
-
-fn open_at(db_path: &Path, secrets: Arc<FakeSecrets>) -> Opened {
-    open_telling(db_path, secrets, Arc::new(Unheard))
 }
 
 /// The folder goes last: bind it before the host.
@@ -187,6 +215,39 @@ fn with_tasks(host: &Opened, name: &str) -> String {
             .ask("connect_account", json!({ "request": request }))
             .unwrap(),
     )
+}
+
+/// Asks until `over`, but not for ever: a stall fails loudly.
+fn within(limit: Duration, mut over: impl FnMut() -> bool) -> bool {
+    let began = Instant::now();
+    while began.elapsed() < limit {
+        if over() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    false
+}
+
+/// Waits until the task lists of `accounts` were asked for, in vain, and the
+/// pass that did it is over.
+fn read_through(host: &Opened, accounts: &[&String]) -> bool {
+    let failed = |account: &&String| {
+        host.cache
+            .get_sync_state(account, SyncScope::TaskLists, "")
+            .unwrap()
+            .is_some_and(|state| state.last_error.is_some())
+    };
+    within(Duration::from_secs(30), || {
+        let status = host.ask("get_cache_refresh_status", json!({})).unwrap();
+        accounts.iter().all(failed) && status["refreshing"] == false
+    })
+}
+
+/// Forgets every read there was: the next failure is the first one again.
+fn never_read(host: &Opened) {
+    let forget = "DELETE FROM cache_sync_state";
+    host.db.with_conn(|c| c.execute(forget, [])).unwrap();
 }
 
 fn id_of(row: &Value) -> String {

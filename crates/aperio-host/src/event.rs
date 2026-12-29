@@ -1,0 +1,103 @@
+//! What the host tells by itself, without being asked: somewhere, something is
+//! another now. A frontend gets one stream of it, and each part of it picks out
+//! what it shows (`shared/hostEvents.ts`).
+
+use std::sync::Arc;
+
+use host_core::cache::{CacheObserver, CacheRefreshStatus, CacheUpdatedPayload, SyncScope};
+use host_core::contact_sync::{ContactSyncObserver, ContactsSyncedPayload};
+use serde::Serialize;
+use sync_engine::{SyncRoundReport, SyncStatus};
+
+/// Something is another now. `of` says what, where the kind alone does not.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[serde(tag = "kind", content = "of", rename_all = "snake_case")]
+pub enum HostEvent {
+    /// A container has fresh data, or accounts came or went: read again.
+    CacheUpdated(CacheUpdatedPayload),
+    /// A pass over the accounts began, went on or ended.
+    CacheRefresh(CacheRefreshStatus),
+    /// A pass over the contacts ended.
+    ContactsSynced(ContactsSyncedPayload),
+    /// The list of the changes that wait for their provider is another.
+    PendingChanges,
+    /// A round of the sync ended, or none is held any more. That one begins is
+    /// not told: a frontend that says how the sync stands would speak up with
+    /// every round nobody asked for.
+    SyncStatus(SyncNews),
+    /// The log of the rounds has a new line.
+    SyncLog,
+    /// There is something to decide that two devices changed at once, or
+    /// something of it was decided.
+    SyncConflicts,
+    /// A round wrote these settings, by their keys.
+    Settings(Vec<String>),
+    /// A round wrote a day marker, or what happened on a day.
+    DayMarkers,
+}
+
+/// How the sync stands, and how the round went that just ended.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct SyncNews {
+    #[serde(flatten)]
+    pub status: SyncStatus,
+    /// What the round did; `None` where none just ended, or it failed.
+    pub report: Option<SyncRoundReport>,
+    /// Why the round failed.
+    pub error: Option<String>,
+}
+
+/// A frontend's ear.
+pub trait HostObserver: Send + Sync {
+    /// Called from any thread, also in the middle of a call: it hands the event
+    /// on and comes back.
+    fn told(&self, event: HostEvent);
+}
+
+/// The one observer, for the parts of `host-core` that know their own.
+#[derive(Clone)]
+pub(crate) struct Teller(pub Arc<dyn HostObserver>);
+
+impl Teller {
+    pub fn tell(&self, event: HostEvent) {
+        self.0.told(event);
+    }
+
+    /// Calendars, lists and address books came or went. About no account in
+    /// particular, so the ids stay empty.
+    pub fn listings_changed(&self) {
+        for scope in [
+            SyncScope::Calendars,
+            SyncScope::TaskLists,
+            SyncScope::ContactLists,
+        ] {
+            self.tell(HostEvent::CacheUpdated(CacheUpdatedPayload {
+                scope: scope.as_str().to_string(),
+                account_id: String::new(),
+                container_id: String::new(),
+            }));
+        }
+    }
+}
+
+impl CacheObserver for Teller {
+    fn cache_updated(&self, payload: &CacheUpdatedPayload) {
+        self.tell(HostEvent::CacheUpdated(payload.clone()));
+    }
+
+    fn refresh_status(&self, status: &CacheRefreshStatus) {
+        self.tell(HostEvent::CacheRefresh(status.clone()));
+    }
+
+    fn pending_changed(&self) {
+        self.tell(HostEvent::PendingChanges);
+    }
+}
+
+impl ContactSyncObserver for Teller {
+    fn contacts_synced(&self, payload: &ContactsSyncedPayload) {
+        self.tell(HostEvent::ContactsSynced(payload.clone()));
+    }
+}

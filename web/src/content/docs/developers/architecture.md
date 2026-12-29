@@ -124,6 +124,14 @@ await hostCall('get_tasks', { list_id: listId })
 and a wrong name or a wrong argument is a type error. A new call is a method of
 the host and one entry in a table; neither native module changes.
 
+The other way there is **one stream**: `aperio_host::HostEvent` names what can
+change by itself and what each kind carries. The app hands every event over once
+(`hostTold`), and whoever shows something of it listens for its kind:
+
+```ts
+useEffect(() => onHostEvent('sync_log', reload), [reload])
+```
+
 ### The domain types are generated, not mirrored
 
 The shapes both frontends parse are **generated from the Rust types**, not

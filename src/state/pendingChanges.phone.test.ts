@@ -10,17 +10,8 @@ import { aChange } from '../testing/pendingChanges';
 
 const native = vi.hoisted(() => ({
   answers: [] as (() => Promise<PendingChanges>)[],
-  changed: (() => {}) as () => void,
-  removed: vi.fn(),
 }));
-vi.mock('../../mobile/modules/cal-ffi', () => ({
-  default: {
-    addListener: (_name: string, tell: () => void) => {
-      native.changed = tell;
-      return { remove: native.removed };
-    },
-  },
-}));
+vi.mock('../../mobile/modules/cal-ffi', () => ({ default: {} }));
 
 // By a path the type checker does not follow: the phone's packages are not
 // installed where it runs over the desktop.
@@ -41,10 +32,13 @@ const answer = (list: PendingChanges) => () => Promise.resolve(list);
 describe('the list the app holds', () => {
   let store: PhoneStore;
   let ids: () => string[] | null;
+  /** The host tells that the list is another. */
+  let changed: () => void;
   beforeEach(async () => {
     vi.resetModules();
     native.answers = [];
-    const { installHost } = await import('@aperio/shared');
+    const { hostTold, installHost } = await import('@aperio/shared');
+    changed = () => hostTold({ kind: 'pending_changes' });
     installHost(hostThat({ pending_changes: () => native.answers.shift()?.() }));
     store = (await import(/* @vite-ignore */ PHONE)) as PhoneStore;
     const { renderHook } = await import('@testing-library/react');
@@ -65,10 +59,12 @@ describe('the list the app holds', () => {
       stop = store.watchPendingChanges();
     });
     expect(ids()).toEqual(['a']);
-    await settled(() => native.changed());
+    await settled(() => changed());
     expect(ids()).toEqual(['a', 'b']);
     stop();
-    expect(native.removed).toHaveBeenCalled();
+    native.answers = [answer(listOf('c'))];
+    await settled(() => changed());
+    expect(ids(), 'nobody listens any more').toEqual(['a', 'b']);
   });
 
   it('keeps the newer answer when an older read ends later', async () => {

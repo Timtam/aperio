@@ -4,6 +4,7 @@
 export * from './types';
 export * from './core';
 export * from './hostCall';
+export * from './hostEvents';
 export * from './errors';
 export * from './ordering';
 export * from './reminderPrefs';

@@ -152,7 +152,7 @@ export const syncNow = async (
     async () => hostCall('sync_now', { trigger }),
   );
   // A round applies a peer's changes straight to the local store — that path
-  // doesn't go through the Host's external onCacheUpdated push, so nudge the open
+  // doesn't go through the host's `cache_updated`, so nudge the open
   // screens to reload, else the data only shows after a restart.
   if (report.applied > 0) notifyDataReload();
   // Day markers ride their own signal rather than `notifyDataReload`'s three
@@ -197,14 +197,9 @@ export const compactNow = async (): Promise<CompactionReport> =>
 export const refreshExternalCache = (): Promise<void> =>
   hostCall('refresh_external_cache');
 
-/** {@link refreshExternalCache} after a change of one account (added, edited,
- *  signed in again): forced for that account only, an automatic round for the
- *  others (decision 271). */
-export const refreshAccountCache = (accountId: string): Promise<void> =>
-  hostCall('refresh_account_cache', { account_id: accountId });
-
-/** {@link refreshAccountCache} for several accounts in one pass, so the others
- *  are asked once, not once per account. */
+/** {@link refreshExternalCache} for these accounts only, in one pass; an
+ *  automatic round for the others (decision 271). The host does it itself for
+ *  an account that is added, edited or signed in to again. */
 export const refreshAccountsCache = (accountIds: readonly string[]): Promise<void> =>
   hostCall('refresh_accounts_cache', { account_ids: accountIds });
 

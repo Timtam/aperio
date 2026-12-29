@@ -12,6 +12,7 @@ use serde::Serialize;
 use sync_core::{SettingsPayload, SyncEvent};
 
 use crate::call::host_calls;
+use crate::rounds;
 use crate::{Host, HostError, HostResult};
 
 /// How much of the log a bundle to share holds at most: its newest part.
@@ -91,6 +92,9 @@ impl Host {
             None => prefs.delete(&key),
         }
         .map_err(HostError::internal)?;
+        if rounds::paces(&key) {
+            self.interval_changed();
+        }
         if sync_engine::whitelist::is_synced_key(&key) {
             // Stored as text: what is JSON travels as such, and the rest as a
             // JSON string.

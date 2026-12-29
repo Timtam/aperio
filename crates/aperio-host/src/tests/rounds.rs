@@ -1,0 +1,170 @@
+//! What the host tells and does by itself: the rounds of the sync, and what
+//! they bring.
+
+use super::sync::Device;
+use super::*;
+
+#[test]
+fn a_round_tells_how_it_went() {
+    let folder = tempfile::tempdir().unwrap();
+    let device = Device::into_folder(&folder);
+    device.told("");
+    device.round().unwrap();
+    let events = device.told("sync_status");
+    let [ended] = events.as_slice() else {
+        panic!("told {events:?}");
+    };
+    assert_eq!(ended["configured"], true);
+    assert_eq!(ended["report"]["conflicts"], 0, "{ended}");
+    assert!(ended["error"].is_null());
+
+    // What says who syncs here cannot be read any more.
+    std::fs::write(folder.path().join("meta.json"), "no JSON").unwrap();
+    device.told("");
+    let refused = device.round().unwrap_err();
+    let events = device.told("sync_status");
+    let failed = events.last().unwrap();
+    assert!(failed["report"].is_null(), "{failed}");
+    assert_eq!(failed["last_error_code"], refused.code, "{failed}");
+    assert!(failed["error"].is_string());
+    device.round().unwrap_err();
+    assert_eq!(device.told("sync_log").len(), 1);
+}
+
+/// Another device's settings and days are told, and so is what the interval
+/// paces; its own are not.
+#[test]
+fn what_a_round_brings_is_told() {
+    let folder = tempfile::tempdir().unwrap();
+    let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
+    b.round().unwrap();
+    a.round().unwrap();
+    let set = |key: &str, value: &str| {
+        a.ask("set_user_pref", json!({ "key": key, "value": value }))
+            .unwrap();
+    };
+    set("view.showCancelledEvents", "false");
+    a.told("");
+    a.send();
+    assert_eq!(a.told("settings"), [] as [Value; 0]);
+    b.told("");
+    b.noticed();
+    b.round().unwrap();
+    assert_eq!(b.told("settings"), [json!(["view.showCancelledEvents"])]);
+    assert_eq!(b.noticed(), ["settings"]);
+
+    set("sync.intervalMinutes", "25");
+    a.send();
+    b.round().unwrap();
+    assert_eq!(b.noticed(), ["settings", "changed"]);
+    b.told("");
+    b.round().unwrap();
+    assert_eq!(b.told("settings"), [] as [Value; 0]);
+    assert!(b.noticed().is_empty());
+
+    let marker = json!({ "name": "Office", "symbol": "o", "color_label": null });
+    a.ask("create_day_marker", marker).unwrap();
+    a.told("");
+    a.send();
+    assert_eq!(a.told("day_markers"), [] as [Value; 0]);
+    b.round().unwrap();
+    assert_eq!(b.told("day_markers").len(), 1);
+}
+
+/// Set here, the interval counts at once; another setting paces nothing.
+#[test]
+fn the_interval_set_here_is_measured_anew() {
+    let (_dir, host) = open_host();
+    let set = |key: &str, value: Value| {
+        host.ask("set_user_pref", json!({ "key": key, "value": value }))
+            .unwrap();
+        host.noticed()
+    };
+    assert_eq!(set("sync.intervalMinutes", json!("25")), ["changed"]);
+    assert!(set("view.showCancelledEvents", json!("false")).is_empty());
+    host.ask("delete_user_pref", json!({ "key": "sync.intervalMinutes" }))
+        .unwrap();
+    assert_eq!(host.noticed(), ["changed"]);
+}
+
+/// Where the frontend leaves it to the host: a round after the start, and one
+/// after each change, which has the other device's changes too.
+#[test]
+fn the_host_syncs_by_itself_once_it_is_told_to() {
+    let folder = tempfile::tempdir().unwrap();
+    let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
+    let triggers = |device: &Device| -> Vec<String> {
+        let log = device.log();
+        let rows = log.as_array().unwrap().iter().rev();
+        rows.map(|row| row["trigger"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let rounds = |n: usize| within(Duration::from_secs(30), || triggers(&a).len() == n);
+    a.host.host.start_rounds();
+    // One after the start, and one for the place that was chosen before it.
+    assert!(rounds(2), "{:?}", triggers(&a));
+    assert_eq!(triggers(&a), ["app_start", "kick"]);
+    let list = a.make_list();
+    assert!(rounds(3), "no round after the change");
+    assert_eq!(triggers(&a)[2], "kick");
+    b.round().unwrap();
+    let lists = b.ask("list_task_lists", json!({})).unwrap();
+    assert_eq!(row(&lists, &list)["name"], "Shared");
+    assert_eq!(triggers(&b), ["manual"], "nobody told it to");
+}
+
+/// An account that is added or signed in to again is read at once: what could
+/// not be read of it before would stay said until the next pass. One that only
+/// stores the sync holds nothing to read.
+#[test]
+fn an_account_that_changed_is_read_at_once() {
+    let (_dir, host) = open_host();
+    let read = || {
+        within(Duration::from_secs(30), || {
+            let passes = host.told("cache_refresh");
+            passes.iter().any(|pass| pass["refreshing"] == false)
+        })
+    };
+    let id = with_tasks(&host, "Tasks");
+    assert!(read(), "added, and not read");
+    let errors = host.ask("get_refresh_errors", json!({})).unwrap();
+    assert!(errors.to_string().contains(&id), "{errors}");
+    let secret = json!({ "account_id": id, "secret": "tok_456" });
+    for (call, arguments) in [
+        ("set_account_secret", secret),
+        (
+            "update_account",
+            json!({ "account_id": id, "display_name": "Renamed", "values": {
+                "server_url": "https://vikunja.example.invalid/"
+            } }),
+        ),
+    ] {
+        host.ask(call, arguments).unwrap();
+        assert!(read(), "{call}");
+    }
+
+    let storage = json!({
+        "adapter_kind": "webdav", "display_name": "Storage",
+        "values": { "url": "https://nas.example.invalid/", "user": "u", "password": "pw" }
+    });
+    host.ask("connect_account", json!({ "request": storage }))
+        .unwrap();
+    let passes = || !host.told("cache_refresh").is_empty();
+    assert!(!within(Duration::from_millis(300), passes));
+}
+
+/// The reminders of an account that goes, or moves to another server, do not
+/// wait for the next read.
+#[test]
+fn the_reminders_hear_of_an_account_that_goes_or_moves() {
+    let (_dir, host) = open_host();
+    let id = with_tasks(&host, "Tasks");
+    assert!(host.noticed().is_empty(), "nothing of it rang before");
+    let moved = json!({ "account_id": id, "display_name": "Tasks", "values": {
+        "server_url": "https://other.example.invalid/"
+    } });
+    host.ask("update_account", moved).unwrap();
+    assert_eq!(host.noticed(), ["accounts"]);
+    host.ask("delete_account", json!({ "id": id })).unwrap();
+    assert_eq!(host.noticed(), ["accounts"]);
+}

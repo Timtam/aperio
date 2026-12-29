@@ -19,12 +19,9 @@ refresh_external_cache: CallShape<Record<symbol, never>, null>,
  */
 refresh_external_cache_in_background: CallShape<Record<symbol, never>, null>, 
 /**
- * Read one account again after a change of it, and say at once what failed
- * there; the others go along as in any round (decision 271).
- */
-refresh_account_cache: CallShape<{ account_id: string, }, null>, 
-/**
- * The same for several accounts in one pass; none, no pass.
+ * Read these accounts again, and say at once what failed there; the others
+ * go along as in any round (decision 271). None, no pass. An account that
+ * was changed here is read again without it.
  */
 refresh_accounts_cache: CallShape<{ account_ids: Array<string>, }, null>, 
 /**
