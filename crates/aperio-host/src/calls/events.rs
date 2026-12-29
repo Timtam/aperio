@@ -3,6 +3,7 @@
 
 use cal_core::outcome::Outcome;
 use cal_core::question::Step;
+use cal_core::row_offers::ListedCalendar;
 use cal_core::{
     device_zone, AttendeeStatus, CalendarWindow, ColorLabelId, DateRange, Event,
     EventLocalReminders, EventsInView, FileImport, Reminder,
@@ -227,7 +228,12 @@ impl Host {
             tracing::warn!(%err, "the rows offer what they would in any calendar");
             Vec::new()
         });
-        Ok(window.with_offers(calendars.iter().map(|row| &row.inner)))
+        Ok(
+            window.with_offers(calendars.iter().map(|row| ListedCalendar {
+                calendar: &row.inner,
+                is_birthdays: row.birthdays.is_some(),
+            })),
+        )
     }
 
     /// One calendar that cannot be read does not keep the others from being

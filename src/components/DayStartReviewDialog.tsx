@@ -150,6 +150,9 @@ export function DayStartReviewDialog({
   const { set: setTaskStatus } = useTaskStatusActions();
   const { remove } = useTaskActions();
   const { begin, questionDialog } = useQuestions();
+  // The focus is in the question then, and goes back by itself.
+  const isAsking = useRef(false);
+  isAsking.current = questionDialog !== null;
 
   // Only my own / unassigned tasks are offered; a task owned by a concrete other
   // user is someone else's to handle (DESIGN §9.7). `meFor` resolves the
@@ -436,7 +439,7 @@ export function DayStartReviewDialog({
   // carries the reminders-only hint, so the screen reader describes the state
   // the dialog just switched into.
   useLayoutEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || isAsking.current) return;
     if (resolvedIds.size === 0 && !acted.current) return;
     const body = introRef.current?.closest('.modal__body') ?? null;
     const active = document.activeElement;
@@ -718,11 +721,8 @@ export function DayStartReviewDialog({
         const base = advanced
           ? t('dialogs.dayStartReview.carryOver.announceAdvancedSeries')
           : t(announcementKey, { title: root.title });
-        // The cascadeSuffix translation key lives under `views.tasks`
-        // because useTaskStatusToggle owns the canonical announcement
-        // ("Aufgabe X erledigt. N weitere Aufgaben wurden mit
-        // aktualisiert."). We piggy-back on it here so a coupled
-        // carry-over move sounds identical to a coupled status flip.
+        // As the core says it of a status that others followed
+        // (`host_core::task_actions`).
         const said =
           followers.length > 0
             ? `${base} ${t('views.tasks.cascadeSuffix', {

@@ -290,6 +290,7 @@ async fn a_task_that_was_carried_over_counts_from_its_own_day() {
             edited,
             status_chosen: false,
             without_times: false,
+            days_only_moved: false,
             subtasks: Vec::new(),
             today: on(10).unwrap(),
         };
@@ -313,6 +314,35 @@ async fn a_task_that_was_carried_over_counts_from_its_own_day() {
     }
 }
 
+/// Done by mistake and sent back to the backlog, it is as if it had been sent there before:
+/// its repeat goes on from the day it had.
+#[tokio::test]
+async fn a_done_task_sent_back_keeps_its_turn() {
+    let f = Fixture::new();
+    let home = f.local_list("Home");
+    let on = |day| chrono::NaiveDate::from_ymd_opt(2099, 8, day);
+    let new = || NewTask {
+        scheduled_date: on(7),
+        ..new_task(Some(weekly()))
+    };
+    let made = create_task(&f.host(), &home, new(), Asked::default()).await;
+    let sent_back = put_on(&f.host(), made.unwrap(), None).await;
+    assert_ne!(sent_back.moved_from, Default::default());
+
+    let made = create_task(&f.host(), &home, new(), Asked::default()).await;
+    let done = update_task(&f.host(), completed(made.unwrap()), None, false).await;
+    let done = done.unwrap();
+    let open = Task {
+        status: TaskStatus::Open,
+        completed_at: None,
+        scheduled_date: None,
+        ..done.clone()
+    };
+    let edit = crate::task_edit::TaskEdit::of(done, open, on(8).unwrap());
+    let saved = crate::task_edit::save_task(&f.host(), edit).await.unwrap();
+    assert_eq!(saved.there.rows[0].task.moved_from, sent_back.moved_from);
+}
+
 /// Taken off the planned day in its editor, it has none it was moved from.
 #[tokio::test]
 async fn a_task_without_a_day_was_moved_from_none() {
@@ -334,6 +364,7 @@ async fn a_task_without_a_day_was_moved_from_none() {
         task,
         status_chosen: false,
         without_times: false,
+        days_only_moved: false,
         subtasks: Vec::new(),
         today: on(8).unwrap(),
     };

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { describe, expect, it } from 'vitest';
 
@@ -10,9 +10,10 @@ import { useQuestions } from './useQuestions';
  *  `AgendaView.delete.test.tsx`. */
 
 let begin: () => Asker | null;
+let inTurn: (run: (asker: Asker) => Promise<unknown>) => void;
 function View() {
   const questions = useQuestions();
-  begin = questions.begin;
+  ({ begin, inTurn } = questions);
   return <main>{questions.questionDialog}</main>;
 }
 const SURE = asks('sure', 'Löschen?', { yes: '!Löschen' });
@@ -56,6 +57,23 @@ describe('the questions of a view', () => {
     act(() => void first?.ask(SURE));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(begin()).toBeNull();
+  });
+
+  it('wait for the run before them where nobody would start it again', async () => {
+    show();
+    const started: string[] = [];
+    let end = () => {};
+    const run = (name: string, until: () => Promise<void>) => (asker: Asker) => {
+      started.push(name);
+      return until().finally(() => asker.done());
+    };
+    inTurn(run('first', () => new Promise((resolve) => (end = resolve))));
+    inTurn(run('second', () => Promise.reject(new Error('lost'))));
+    inTurn(run('third', () => Promise.resolve()));
+    await act(async () => {});
+    expect(started).toEqual(['first']);
+    await act(async () => end());
+    await waitFor(() => expect(started).toEqual(['first', 'second', 'third']));
   });
 
   it('are left without an answer where the view goes', async () => {

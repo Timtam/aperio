@@ -175,7 +175,7 @@ Abhaken, ändern, verschieben, kopieren, speichern, anlegen, löschen: Der Host 
 - Die Antwort ist immer ein Ergebnis (`TaskDone`), nie ein Fehler: `said` ist der fertige Satz, `stands` sagt, ob alles, ein Teil oder nichts davon steht.
 - `change_task` nimmt eine Änderung an einer Stelle (`TaskChange`): Tag planen, auf einen Tag oder eine Uhrzeit legen, zurück ins Backlog, wieder hervorholen, Priorität.
 - Vor dem Löschen wird überall gefragt; bei einer Wiederholung, die das Gerät selbst führt, nach „nur diese“ oder „diese und alle folgenden“. Ginge am Ziel eine Uhrzeit verloren, fragt der Kern auch das.
-- Eine Liste, die nur zu lesen ist, lehnt ab und sagt warum.
+- Eine Liste, die nur zu lesen ist, lehnt jede Änderung ab und sagt warum. Nur speichern lässt sich dort: Deine eigenen Erinnerungen bleiben auf diesem Gerät.
 
 ### 3.20 Was eine Zeile anbietet
 
@@ -184,6 +184,7 @@ Abhaken, ändern, verschieben, kopieren, speichern, anlegen, löschen: Der Host 
 - Bei Terminen kommt es mit dem Kalenderfenster (`CalendarWindow::offers`), denn dafür braucht es den Kalender und die Gruppen. Bei Aufgaben ist es eine Regel (`task_offers`).
 - Steht im Termin ein Online-Meeting, führt „Beitreten“ das Menü an.
 - Ein Kalender, der nur zu lesen ist, lässt ansehen, kopieren, gruppieren und eine Farbe geben; eine solche Liste nur bearbeiten (die eigenen Erinnerungen) und kopieren.
+- Ein Geburtstag bekommt keine Farbe: Aperio macht ihn aus dem Adressbuch und speichert ihn nirgends.
 - Die Farbe gibt der Host (`colour_event`): einer Serie als Ganzes, einem geänderten Vorkommen dazu selbst, und nur auf diesem Gerät, wo der Anbieter keine Farben kennt.
 
 ### 3.21 Vorschläge unter einem Titel

@@ -54,9 +54,23 @@ pub struct EventOffers {
     pub can: Vec<EventOffer>,
 }
 
-/// What the row of `event` offers. `calendar` is the one it is in, where that is listed.
-pub fn event_offers(event: &Event, calendar: Option<&Calendar>, is_grouped: bool) -> EventOffers {
+/// The calendar an event is in, as it is listed.
+#[derive(Clone, Copy, Debug)]
+pub struct ListedCalendar<'a> {
+    pub calendar: &'a Calendar,
+    /// It is made of the birthdays of an address book. Its events are kept nowhere, so
+    /// neither is a colour of theirs.
+    pub is_birthdays: bool,
+}
+
+/// What the row of `event` offers. `listed` is the calendar it is in, where that is listed.
+pub fn event_offers(
+    event: &Event,
+    listed: Option<ListedCalendar<'_>>,
+    is_grouped: bool,
+) -> EventOffers {
     use EventOffer as O;
+    let calendar = listed.map(|listed| listed.calendar);
     let is_only_to_read = calendar.is_some_and(|calendar| calendar.read_only);
     let link = detect_conference(&ConferenceSources {
         location: event.location.as_deref(),
@@ -76,7 +90,9 @@ pub fn event_offers(event: &Event, calendar: Option<&Calendar>, is_grouped: bool
     if sends_by_file(&notice, place.as_ref()) {
         can.push(O::SendInvitation);
     }
-    can.push(O::Colour);
+    if !listed.is_some_and(|listed| listed.is_birthdays) {
+        can.push(O::Colour);
+    }
     if !is_only_to_read {
         match cancellation_notice(place.as_ref(), &notice) {
             AttendeeNotice::Offer => can.extend([O::CancelNotify, O::CancelSilent]),
@@ -198,7 +214,14 @@ mod tests {
     }
 
     fn offered(event: serde_json::Value, calendar: serde_json::Value) -> Vec<EventOffer> {
-        event_offers(&meeting(event), Some(&place(calendar)), false).can
+        event_offers(&meeting(event), Some(listed(&place(calendar))), false).can
+    }
+
+    fn listed(calendar: &Calendar) -> ListedCalendar<'_> {
+        ListedCalendar {
+            calendar,
+            is_birthdays: false,
+        }
     }
 
     #[test]
@@ -215,7 +238,7 @@ mod tests {
         ];
         // Also where nothing is known of its calendar.
         for calendar in [Some(place(json!({}))), None] {
-            let offers = event_offers(&plain, calendar.as_ref(), false);
+            let offers = event_offers(&plain, calendar.as_ref().map(listed), false);
             assert_eq!((offers.join, offers.can), (None, can.clone()));
         }
         can[4] = O::ManageGroup;
@@ -229,6 +252,13 @@ mod tests {
         });
         let can = [O::View, O::Copy, O::Group, O::Colour];
         assert_eq!(offered(json!({ "invites_by_file": true }), scheduling), can);
+        let birthdays = place(json!({ "read_only": true }));
+        let birthdays = ListedCalendar {
+            is_birthdays: true,
+            ..listed(&birthdays)
+        };
+        let of_a_birthday = event_offers(&meeting(json!({})), Some(birthdays), false);
+        assert_eq!(of_a_birthday.can, can[..3]);
     }
 
     #[test]
@@ -276,7 +306,9 @@ mod tests {
         let url = "https://example.webex.com/example/j.php?MTID=m123";
         let event = meeting(json!({ "location": url }));
         let calendar = place(json!({ "read_only": true }));
-        let join = event_offers(&event, Some(&calendar), false).join.unwrap();
+        let join = event_offers(&event, Some(listed(&calendar)), false)
+            .join
+            .unwrap();
         assert_eq!(
             (join.url.as_str(), join.provider),
             (url, ConferenceProvider::Webex)
