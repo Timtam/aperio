@@ -1,0 +1,75 @@
+// What the core answers to an event an editor saves (`save_event`), for tests of the editors.
+// What it asks, writes and says is tested where that is decided: in `cal_core::event_edit`,
+// `cal_core::written_anew`, `cal_core::save_question` and `host_core::event_edit`.
+
+import type {
+  CalendarEvent,
+  EventSaved,
+  EventToSave,
+  EventWritten,
+  Question,
+  Step,
+} from '@aperio/shared';
+
+import { anEvent } from './items';
+import { words } from './removals';
+import { question, wentOut } from './taskActions';
+
+export { asksFirst } from './taskActions';
+
+/** The event a call hands to the core. */
+export const toSave = (payload: unknown) => (payload as { event: EventToSave }).event;
+
+/** It stands, and there is nothing to ask after it. */
+export const saved = (payload: unknown, more: Partial<EventSaved> = {}): Step<EventSaved> => ({
+  step: 'done',
+  said: words(`„${toSave(payload).edited.title}“ gespeichert.`),
+  stands: 'whole',
+  notice: false,
+  may_stand: false,
+  written: null,
+  ...more,
+});
+
+/** Nothing was written, because of `why`. */
+export const notSaved = (why: string, more: Partial<EventSaved> = {}): Step<EventSaved> => ({
+  step: 'done',
+  said: words(why),
+  stands: 'nothing',
+  notice: false,
+  may_stand: false,
+  written: null,
+  ...more,
+});
+
+/** What was written: the event as it was edited, with `more` of what its provider answered. */
+export function written(
+  payload: unknown,
+  part: EventWritten['part'],
+  more: Partial<CalendarEvent> = {},
+): EventWritten {
+  const { opened, edited } = toSave(payload);
+  const { title, location, description, start, end, tzid, end_tzid, all_day } = edited;
+  const { calendar_id, attendees, by_file, repeat } = edited;
+  const stood = opened?.shown ?? null;
+  const times = { start, end, tzid, end_tzid, all_day };
+  const guests = { attendees, invites_by_file: by_file };
+  const recurrence =
+    repeat.rrule === null ? null : { rrule: repeat.rrule, exceptions: repeat.exceptions ?? [] };
+  const sent = {
+    ...(stood ?? anEvent({ id: 'made' })),
+    ...{ calendar_id, title, location, description, recurrence, ...times, ...guests },
+  };
+  const row = { ...sent, ...more };
+  return { part, sent, saved: row, stood, occurrence: opened?.occurrence ?? null };
+}
+
+/** Before a save that loses something. */
+export const SAVE_LOSES: Question = {
+  ...question('save', 'Trotzdem speichern?', 'yes', 'Etwas ginge verloren.'),
+  then: { in_steps: false },
+};
+
+/** What was saved, in order, without the calls answered with a question. */
+export const savedBy = (calls: readonly unknown[][]): EventToSave[] =>
+  wentOut(calls, 'save_event').map(toSave);

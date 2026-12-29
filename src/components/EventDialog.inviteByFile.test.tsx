@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
+import { saved, savedBy, toSave, written } from '../testing/saving';
 import { stored } from '../testing/settingsHost';
 
 /**
@@ -14,41 +15,34 @@ import { stored } from '../testing/settingsHost';
  * with guests, the way stays, and a sentence says which it is.
  */
 
-const { invokeMock, said, slot } = vi.hoisted(() => {
+const { invokeMock, said } = vi.hoisted(() => {
   const said: string[] = [];
-  /** What becomes of the slot a detached occurrence leaves; `null`: it is gone. */
-  const slot = { left: null as string | null };
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
-    if (command === 'update_event') {
-      return Promise.resolve((payload as { event: unknown }).event);
     }
-    if (command === 'create_event') {
-      const { request } = payload as { request: Record<string, unknown> };
-      return Promise.resolve({ ...request, id: 'S:NEW|CK' });
     }
-    if (command === 'detach_occurrence') {
-      const { detach } = payload as { detach: { calendar_id: string; event: object } };
-      const original_left_in = slot.left
-        ? { container: detach.calendar_id, deletion: slot.left }
-        : null;
-      return Promise.resolve({ ...detach.event, id: 'S:NEW|CK', original_left_in });
     }
+    if (command === 'save_event') return Promise.resolve(stands(payload));
     if (command === 'calendar_current_user_email') {
       return Promise.resolve('me@example.com');
     }
-    // The title field looks for earlier appointments as one types.
-    if (command === 'search') {
-      return Promise.resolve({ events: [], tasks: [] });
     }
     return Promise.resolve([]);
   });
-  return { invokeMock, said, slot };
+  return { invokeMock, said };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
   listen: () => Promise.resolve(() => {}),
   emit: () => Promise.resolve(),
 }));
+
+/** It stands as it was edited: a new one, an occurrence or a whole event. */
+function stands(payload: unknown) {
+  const { opened } = toSave(payload);
+  const part = opened === null ? 'new' : opened.scope === 'occurrence' ? 'occurrence' : 'whole';
+  return saved(payload, { written: written(payload, part) });
+}
+const sent = () => savedBy(invokeMock.mock.calls);
 
 const EXCHANGE = {
   id: 'cal-ex',
@@ -162,20 +156,14 @@ describe('EventDialog → who sends the invitations', () => {
     expect(notifyBox()).not.toBeNull();
   });
 
-  it('saves the file way silently and remembers it for the calendar', async () => {
+  it('saves the file way and remembers it for the calendar', async () => {
     const byFile = await openNew();
     fireEvent.click(byFile);
     // The provider tells nobody, so there is nothing to switch on.
     await waitFor(() => expect(notifyBox()).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: /^anlegen$|^create$/i }));
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some((call) => call[0] === 'create_event')).toBe(true),
-    );
-    const create = invokeMock.mock.calls.filter((call) => call[0] === 'create_event').pop();
-    const sent = (create?.[1] as { request: CalendarEvent }).request;
-    expect(sent.invites_by_file).toBe(true);
-    expect(sent.send_invitations).toBe(false);
-    expect(sent.attendees).toEqual(['ana@example.org']);
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].edited).toMatchObject({ by_file: true, attendees: ['ana@example.org'] });
     await waitFor(() => expect(stored.calendars['cal-ex']?.invitation_way).toBe('file'));
     // Then: "Send the invitation now?" (E11), for the meeting as saved.
     await waitFor(() => expect(openSendInvitation).toHaveBeenCalledTimes(1));
@@ -183,15 +171,13 @@ describe('EventDialog → who sends the invitations', () => {
       { event: CalendarEvent; offer: string },
     ];
     expect(offer).toBe('invite');
-    expect(offered.id).toBe('S:NEW|CK');
+    expect(offered.id).toBe('made');
   });
 
   it('offers nothing to send after a save the provider invites for', async () => {
     await openNew();
     fireEvent.click(screen.getByRole('button', { name: /^anlegen$|^create$/i }));
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some((call) => call[0] === 'create_event')).toBe(true),
-    );
+    await waitFor(() => expect(sent()).toHaveLength(1));
     // Time for a send dialog to come, and the save's last updates, inside act.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -335,9 +321,7 @@ describe('EventDialog → who sends the invitations', () => {
       target: { value: 'Planning, renamed' },
     });
     fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some((call) => call[0] === 'update_event')).toBe(true),
-    );
+    await waitFor(() => expect(sent()).toHaveLength(1));
     expect(stored.calendars).toEqual({});
   });
 
@@ -371,13 +355,8 @@ describe('EventDialog → who sends the invitations', () => {
       expect.objectContaining({ offer: 'menu' }),
     );
     fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some((call) => call[0] === 'update_event')).toBe(true),
-    );
-    const update = invokeMock.mock.calls.filter((call) => call[0] === 'update_event').pop();
-    const sent = (update?.[1] as { event: CalendarEvent }).event;
-    expect(sent.invites_by_file).toBe(true);
-    expect(sent.send_invitations).toBe(false);
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].edited.by_file).toBe(true);
   });
 });
 
@@ -410,8 +389,8 @@ describe('EventDialog → one occurrence of a meeting invited by file (E14)', ()
     invites_by_file: true,
   } as unknown as CalendarEvent;
 
-  async function openOccurrence(calendar = CALDAV) {
-    STORE.calendars.push(calendar);
+  async function openOccurrence() {
+    STORE.calendars.push(CALDAV);
     const { EventDialog } = await import('./EventDialog');
     render(
       <StrictMode>
@@ -423,29 +402,6 @@ describe('EventDialog → one occurrence of a meeting invited by file (E14)', ()
 
   afterEach(() => {
     STORE.calendars = STORE.calendars.filter((calendar) => calendar.id !== 'cal-dav');
-    slot.left = null;
-  });
-
-  // One that leaves its series is a new appointment to invite to. Its series has a gap
-  // to tell of once the slot is gone.
-  it.each([
-    [null, true],
-    ['waits', false],
-    ['refused', false],
-  ])('offers what is to send where the slot it left is %s', async (left, gap) => {
-    slot.left = left;
-    await openOccurrence({ ...CALDAV, stores_occurrence_exceptions: false } as Calendar);
-    fireEvent.click(screen.getByRole('button', { name: /^speichern$/i }));
-    if (left) {
-      await screen.findByText(/als eigener Termin gespeichert/);
-      expect(openSendInvitation).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole('button', { name: /^schließen$/i }));
-    }
-    await waitFor(() => expect(openSendInvitation).toHaveBeenCalledTimes(1));
-    const invites = { event: expect.objectContaining({ id: 'S:NEW|CK' }), offer: 'invite' };
-    expect(openSendInvitation).toHaveBeenCalledWith(
-      gap ? { event: OCCURRENCE, offer: 'update', then: invites } : invites,
-    );
   });
 
   it('offers the update where only its zone changed', async () => {
@@ -462,20 +418,15 @@ describe('EventDialog → one occurrence of a meeting invited by file (E14)', ()
     });
     fireEvent.click(screen.getByRole('button', { name: /^speichern$/i }));
     await waitFor(() => expect(openSendInvitation).toHaveBeenCalledTimes(1));
-    const update = invokeMock.mock.calls.filter((call) => call[0] === 'update_event').pop();
-    const sent = (update?.[1] as { event: CalendarEvent }).event;
     // The instants stay; the zone is the change the guests hear of.
-    expect(sent.start).toBe(OCCURRENCE.start);
-    expect(sent.tzid).toBe('Asia/Tokyo');
+    expect(sent()[0].edited).toMatchObject({ start: OCCURRENCE.start, tzid: 'Asia/Tokyo' });
     expect(openSendInvitation).toHaveBeenCalledWith({ event: OCCURRENCE, offer: 'update' });
   });
 
   it('offers nothing where nothing changed', async () => {
     await openOccurrence();
     fireEvent.click(screen.getByRole('button', { name: /^speichern$/i }));
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some((call) => call[0] === 'update_event')).toBe(true),
-    );
+    await waitFor(() => expect(sent()).toHaveLength(1));
     await act(async () => {});
     expect(openSendInvitation).not.toHaveBeenCalled();
   });

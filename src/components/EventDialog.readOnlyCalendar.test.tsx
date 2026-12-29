@@ -2,30 +2,30 @@ import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+import '../api/host';
 import type { Calendar, CalendarEvent } from '../api/types';
+import { saved, savedBy } from '../testing/saving';
 
 /**
  * An appointment on a calendar Aperio cannot write to (an iCal subscription,
  * a read-only share) opens to be read, like someone else's invitation (77a):
  * the fields as the provider has them, read-only, the reason as the first
- * stop, no Delete, and a save that writes nothing to the provider — only
- * Aperio's own reminders and colour (Toni, 2026-11-23).
+ * stop, no Delete. A save hands over what it is, and the core writes what Aperio
+ * keeps itself (Toni, 2026-11-23; `host_core::event_edit`).
  */
 
-const { invokeMock } = vi.hoisted(() => {
-  const invokeMock = vi.fn((command: string) => {
-    if (command === 'get_event_by_id') return Promise.resolve(null);
-    if (command === 'get_user_pref') return Promise.resolve(null);
-    if (command === 'calendar_current_user_email') return Promise.resolve(null);
-    return Promise.resolve([]);
-  });
-  return { invokeMock };
-});
+const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
   listen: () => Promise.resolve(() => {}),
   emit: () => Promise.resolve(),
 }));
+
+const NOTHING = ['get_event_by_id', 'get_user_pref', 'calendar_current_user_email'];
+invokeMock.mockImplementation(async (command: string, payload?: unknown) => {
+  if (command === 'save_event') return saved(payload);
+  return NOTHING.includes(command) ? null : [];
+});
 
 const FEED = {
   id: 'cal-feed',
@@ -85,7 +85,7 @@ const field = (label: RegExp): HTMLInputElement | HTMLTextAreaElement =>
   screen.getByLabelText(label) as HTMLInputElement | HTMLTextAreaElement;
 
 const save = () => fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
-const calls = (command: string) => invokeMock.mock.calls.filter((call) => call[0] === command);
+const sent = () => savedBy(invokeMock.mock.calls)[0];
 
 describe('EventDialog → a calendar Aperio cannot write to', () => {
   it('opens read-only, says why first, and offers no Delete', async () => {
@@ -105,14 +105,14 @@ describe('EventDialog → a calendar Aperio cannot write to', () => {
     expect(document.querySelectorAll('[disabled]')).toHaveLength(0);
   });
 
-  it('saves nothing to the provider', async () => {
+  it('is saved as what was opened, with the colour it has', async () => {
     const onClose = await open();
     save();
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(calls('update_event')).toHaveLength(0);
-    // Nor a colour nobody chose: a save that only added a reminder must not
-    // set, or clear, the colour (review of the read-only view, 2026-11-29).
-    expect(calls('set_event_color')).toHaveLength(0);
+    expect(sent()).toMatchObject({
+      opened: { shown: HOLIDAY, scope: 'series' },
+      edited: { start: HOLIDAY.start, end: HOLIDAY.end, tzid: null, color_label: null },
+    });
   });
 
   it('saves an appointment the calendar gave no title', async () => {
@@ -164,9 +164,9 @@ describe('EventDialog → a calendar Aperio cannot write to', () => {
     expect(screen.queryByLabelText(/^wiederholung$|^repeat$/i)).toBeNull();
   });
 
-  it('writes a colour chosen on a single change under its own id', async () => {
+  it('hands over a single change under its own id, with the colour chosen on it', async () => {
     // A moved occurrence of a feed's series: colours are looked up by exact
-    // id, so under the series' id the colour went to every other occurrence.
+    // id, so under the series' id the colour would go to every other occurrence.
     const moved = {
       ...HOLIDAY,
       // A provider's single change carries no series_id: that marks an
@@ -177,12 +177,9 @@ describe('EventDialog → a calendar Aperio cannot write to', () => {
     fireEvent.change(screen.getByLabelText(/^farb-label$|^colou?r label$/i), { target: { value: 'blue' } });
     save();
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(calls('set_event_color').map((call) => (call as unknown[])[1])).toEqual([
-      {
-        event_id: 'ev-feed::rid::2026-11-29T00:00:00Z',
-        calendar_id: 'cal-feed',
-        color_label_id: 'blue',
-      },
-    ]);
+    expect(sent()).toMatchObject({
+      opened: { shown: { id: moved.id, calendar_id: 'cal-feed' } },
+      edited: { color_label: 'blue' },
+    });
   });
 });

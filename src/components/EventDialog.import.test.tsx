@@ -1,9 +1,9 @@
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import type { Calendar, CalendarEvent, ImportedEvent } from '../api/types';
-import { Facts, coreError } from '../testing/coreErrors';
+import type { Calendar, ImportedEvent } from '../api/types';
+import { notSaved, saved, savedBy } from '../testing/saving';
 import { stored } from '../testing/settingsHost';
 
 /**
@@ -19,19 +19,15 @@ import { stored } from '../testing/settingsHost';
 const calendarRows = vi.hoisted(() => ({
   current: [] as Array<{ ical_uid?: string }> | 'pending',
 }));
-/** A create that fails, as the host answers it. */
-const createFails = vi.hoisted(() => ({ current: null as { code: string; message: string } | null }));
+/** What becomes of a save, where it does not just stand. */
+const becomes = vi.hoisted(() => ({ current: null as unknown }));
 const invokeMock = vi.hoisted(() =>
   vi.fn((command: string, payload?: unknown) => {
     if (command === 'get_events') {
       const rows = calendarRows.current;
       return rows === 'pending' ? new Promise(() => {}) : Promise.resolve(rows);
     }
-    if (command === 'create_event') {
-      const request = (payload as { request: Record<string, unknown> }).request;
-      if (createFails.current) return Promise.reject(createFails.current);
-      return Promise.resolve({ ...request, id: 'created-1' } as unknown as CalendarEvent);
-    }
+    if (command === 'save_event') return Promise.resolve(becomes.current ?? saved(payload));
     return Promise.resolve([]);
   }),
 );
@@ -92,6 +88,7 @@ afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
   calendarRows.current = [];
+  becomes.current = null;
   ownAddress.current = null;
   ownAddress.answer = null;
   CALENDARS.splice(1);
@@ -109,10 +106,8 @@ async function asked() {
   await act(async () => {});
 }
 
-function createRequest(): Record<string, unknown> {
-  const create = invokeMock.mock.calls.find(([command]) => command === 'create_event');
-  return (create?.[1] as { request: Record<string, unknown> }).request;
-}
+const sent = () => savedBy(invokeMock.mock.calls);
+const edited = () => sent()[0].edited;
 
 const SERIES: ImportedEvent = {
   uid: 'teams-series-0001@example.org',
@@ -152,15 +147,7 @@ async function openImport(onImported = () => {}, importFrom: ImportedEvent = SER
 }
 
 
-/** "Anlegen", and the one question it asks first (Toni, 2026-11-30): its
- *  text, answered yes. */
-async function createAsked(): Promise<string> {
-  fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
-  const question = await screen.findByRole('dialog', { name: 'Termin anlegen?' });
-  const text = question.querySelector('.form__message')?.textContent ?? '';
-  fireEvent.click(within(question).getByRole('button', { name: 'Anlegen' }));
-  return text;
-}
+const create = () => fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
 
 describe('EventDialog → an appointment from a file', () => {
   it('opens on the file’s day and says what was left out first', async () => {
@@ -178,24 +165,25 @@ describe('EventDialog → an appointment from a file', () => {
     expect(screen.getByDisplayValue('Raum 3.14')).toBeTruthy();
   });
 
-  it('creates the series with the file’s gaps and zone, and says so', async () => {
+  it('is saved with the file’s zone, beside the file itself, and says so', async () => {
     const onImported = vi.fn();
     await openImport(onImported);
     await asked();
-    fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some(([command]) => command === 'create_event')).toBe(true),
-    );
-    const create = invokeMock.mock.calls.find(([command]) => command === 'create_event');
-    const request = (create?.[1] as { request: Record<string, unknown> }).request;
-    expect(request.recurrence).toEqual(SERIES.recurrence);
-    expect(request.tzid ?? null).toBe(SERIES.tzid ?? null);
-    expect(request.end_tzid ?? null).toBe(SERIES.end_tzid ?? null);
-    expect(request.start).toBe('2026-11-02T09:00:00.000Z');
-    expect(request.calendar_id).toBe('cal-local');
-    expect(request.reminders).toEqual(SERIES.reminders);
-    // The file's UID, so importing it again finds it (I4).
-    expect(request.uid_to_keep).toBe('teams-series-0001@example.org');
+    create();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(edited()).toMatchObject({
+      calendar_id: 'cal-local',
+      start: '2026-11-02T09:00:00.000Z',
+      tzid: SERIES.tzid,
+      end_tzid: SERIES.end_tzid,
+      reminders: SERIES.reminders,
+      repeat: { rrule: SERIES.recurrence?.rrule },
+    });
+    // Its gaps, and its UID, by which importing it again finds it (I4).
+    expect(sent()[0]).toMatchObject({
+      opened: null,
+      from_file: { event: SERIES, into: 'new', held: 'no' },
+    });
     await waitFor(() => expect(onImported).toHaveBeenCalledTimes(1));
   });
 
@@ -209,12 +197,11 @@ describe('EventDialog → an appointment from a file', () => {
       end_tzid: 'America/New_York',
     });
     await asked();
-    fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
-    await waitFor(() => expect(createRequest()).toBeTruthy());
-    const request = createRequest();
-    expect(request.recurrence ?? null).toBeNull();
-    expect(request.tzid).toBe('Europe/Berlin');
-    expect(request.end_tzid).toBe('America/New_York');
+    create();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(edited().repeat.rrule).toBeNull();
+    expect(edited().tzid).toBe('Europe/Berlin');
+    expect(edited().end_tzid).toBe('America/New_York');
   });
 
   it('refuses a file’s zone the calendar cannot store, and says why (E4, 136a)', async () => {
@@ -227,36 +214,32 @@ describe('EventDialog → an appointment from a file', () => {
       end_tzid: 'America/New_York',
     });
     await asked();
-    fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
+    create();
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Dieser Kalender kann die Zeitzone New York nicht speichern. Wähle eine andere Zeitzone oder einen anderen Kalender.',
     );
-    expect(invokeMock.mock.calls.some(([command]) => command === 'create_event')).toBe(false);
+    expect(sent()).toHaveLength(0);
   });
 
-  it('tells the list a create that may stand, so it is not offered again', async () => {
-    // Review round 16 of #128: only a create that landed whole marked the
-    // list's row; one that stood in part stayed checked there.
-    createFails.current = coreError(Facts.partlySaved('deletions', Facts.busy()));
+  it('tells the list one that may stand, so it is not offered again', async () => {
+    // Review round 16 of #128: only one that landed whole marked the list's
+    // row; one that stood in part stayed checked there.
+    becomes.current = notSaved('Er steht möglicherweise doch.', { may_stand: true });
     const onImported = vi.fn();
     await openImport(onImported);
     await asked();
-    fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
+    create();
     await waitFor(() => expect(onImported).toHaveBeenCalledWith(true));
-    createFails.current = null;
+    expect((await screen.findByRole('alert')).textContent).toContain('möglicherweise');
   });
 
-  it('asks when the calendar cannot tell whether it holds the appointment', async () => {
+  it('says that the calendar cannot tell whether it holds the appointment', async () => {
     (CALENDARS[0] as { keeps_uid?: boolean }).keeps_uid = false;
     await openImport();
     expect(invokeMock.mock.calls.some(([command]) => command === 'get_events')).toBe(false);
-    // Not said as a note any more: asked on "Anlegen".
-    expect(screen.queryByText(/behält die Kennung einer Datei nicht/)).toBeNull();
-    expect(await createAsked()).toBe(
-      '„Kalender“ behält die Kennung einer Datei nicht: Aperio kann dort nicht erkennen, ob ' +
-        'dieser Termin schon da ist. Was schon dort steht, käme doppelt. Trotzdem anlegen?',
-    );
-    await waitFor(() => expect(createRequest()).toBeTruthy());
+    create();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].from_file?.held).toBe('unknowable');
   });
 
   it('gives a series the file keeps in UTC no zone of the device', async () => {
@@ -268,47 +251,31 @@ describe('EventDialog → an appointment from a file', () => {
     };
     render(<EventDialog isOpen onClose={() => {}} event={null} importFrom={utcSeries} />);
     await asked();
-    fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some(([command]) => command === 'create_event')).toBe(true),
-    );
-    const create = invokeMock.mock.calls.find(([command]) => command === 'create_event');
-    const request = (create?.[1] as { request: { recurrence: Record<string, unknown> } }).request;
-    expect(request.recurrence).toEqual({ rrule: 'FREQ=DAILY;COUNT=3', exceptions: [] });
+    create();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(edited()).toMatchObject({ tzid: null, repeat: { rrule: 'FREQ=DAILY;COUNT=3' } });
+    expect(sent()[0].on_utc).toBeNull();
   });
 
-  it('creates a copy when the calendar holds it already, and asks first', async () => {
+  it('says that the calendar holds it already', async () => {
     calendarRows.current = [{ ical_uid: 'teams-series-0001@example.org' }];
     await openImport();
-    // The calendar's answer is in once the question names it.
-    await waitFor(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
-      expect(screen.getByRole('dialog', { name: 'Termin anlegen?' }).textContent).toMatch(
-        /Dieser Termin steht schon in „Kalender“\. Anlegen legt eine Kopie an\./,
-      );
-    });
-    expect(invokeMock.mock.calls.some(([command]) => command === 'create_event')).toBe(false);
-    fireEvent.click(
-      within(screen.getByRole('dialog', { name: 'Termin anlegen?' })).getByRole('button', {
-        name: 'Anlegen',
-      }),
-    );
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some(([command]) => command === 'create_event')).toBe(true),
-    );
-    expect(createRequest().uid_to_keep).toBeNull();
+    await asked();
+    create();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].from_file?.held).toBe('yes');
   });
 
   it('creates nothing while it still asks', async () => {
     calendarRows.current = 'pending';
     await openImport();
-    fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
+    create();
     expect(
       await screen.findByText(
         'Aperio prüft noch, ob dieser Termin schon in „Kalender“ steht. Versuche es gleich noch einmal.',
       ),
     ).toBeTruthy();
-    expect(invokeMock.mock.calls.some(([command]) => command === 'create_event')).toBe(false);
+    expect(sent()).toHaveLength(0);
   });
 });
 
@@ -342,11 +309,9 @@ describe('EventDialog → an invitation from a file, as the calendar takes it (I
     });
     await screen.findByText(/Eine Einladung von boss@example\.org/);
     await asked();
-    fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some(([command]) => command === 'create_event')).toBe(true),
-    );
-    expect(createRequest().description).toBe('Teams-Besprechung');
+    create();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(edited().description).toBe('Teams-Besprechung');
   });
 
   it('gives the account’s own meeting from a file no signature either', async () => {
@@ -358,11 +323,9 @@ describe('EventDialog → an invitation from a file, as the calendar takes it (I
     await openImport(() => {}, INVITATION);
     await asked();
     screen.getByRole('combobox', { name: /^titel$/i });
-    fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some(([command]) => command === 'create_event')).toBe(true),
-    );
-    expect(createRequest().description).toBe('Teams-Besprechung');
+    create();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(edited().description).toBe('Teams-Besprechung');
   });
 
   it('keeps focus on the title when the fields open after the owner check', async () => {
@@ -399,20 +362,14 @@ describe('EventDialog → an invitation from a file, as the calendar takes it (I
     expect(screen.queryByRole('combobox', { name: /^titel$/i })).toBeNull();
     expect(screen.queryByRole('checkbox', { name: /benachrichtigen/i })).toBeNull();
     await asked();
-    fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some(([command]) => command === 'create_event')).toBe(true),
-    );
-    expect(createRequest()).toMatchObject({
+    create();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].from_file).toEqual({ event: INVITATION, into: 'invitation', held: 'no' });
+    expect(edited()).toMatchObject({
       title: 'Jour fixe',
-      organizer: 'boss@example.org',
-      organized_elsewhere: true,
-      keeps_invitation: true,
-      attendees: ['Toni <toni@example.org>', 'gast@example.org'],
-      send_invitations: false,
       // The file's series on its own zone, as the core saves it (H1).
       start: '2026-11-02T09:00:00.000Z',
-      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO' },
+      repeat: { rrule: 'FREQ=WEEKLY;BYDAY=MO' },
       tzid: 'Europe/Berlin',
       end_tzid: 'Europe/Berlin',
     });
@@ -441,12 +398,12 @@ describe('EventDialog → an invitation from a file, as the calendar takes it (I
     const end = screen.getByRole('textbox', { name: /^zeitzone ende$/i });
     expect((end.compareDocumentPosition(refusal) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(true);
     await asked();
-    fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
+    create();
     // No zone can be chosen in an invitation as received: only another calendar.
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Dieser Kalender kann die Zeitzone Berlin nicht speichern. Wähle einen anderen Kalender.',
     );
-    expect(invokeMock.mock.calls.some(([command]) => command === 'create_event')).toBe(false);
+    expect(sent()).toHaveLength(0);
     vi.restoreAllMocks();
   });
 
@@ -456,20 +413,10 @@ describe('EventDialog → an invitation from a file, as the calendar takes it (I
     // The account's own appointment: its content can be changed.
     expect(await screen.findByRole('combobox', { name: /^titel$/i })).toBeTruthy();
     await asked();
-    // Not said as a note any more: asked on "Anlegen" (2026-11-30).
-    expect(screen.queryByText(/lassen sich Organisator und Teilnehmer nicht übernehmen/)).toBeNull();
-    expect(await createAsked()).toMatch(
-      /In „Kalender“ lassen sich Organisator und Teilnehmer nicht übernehmen.*Trotzdem anlegen\?$/,
-    );
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some(([command]) => command === 'create_event')).toBe(true),
-    );
-    expect(createRequest()).toMatchObject({
-      attendees: [],
-      organizer: null,
-      organized_elsewhere: false,
-      keeps_invitation: false,
-    });
+    create();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].from_file?.into).toBe('set-aside');
+    expect(edited().attendees).toEqual([]);
   });
 
   it('takes the account’s own meeting as a new appointment, with its invitees', async () => {
@@ -478,28 +425,22 @@ describe('EventDialog → an invitation from a file, as the calendar takes it (I
     expect(await screen.findByRole('combobox', { name: /^titel$/i })).toBeTruthy();
     expect(screen.queryByText(/Eine Einladung von/)).toBeNull();
     await asked();
-    fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
-    await waitFor(() =>
-      expect(invokeMock.mock.calls.some(([command]) => command === 'create_event')).toBe(true),
-    );
-    expect(createRequest()).toMatchObject({
-      attendees: ['Toni <toni@example.org>', 'gast@example.org'],
-      organizer: 'boss@example.org',
-      organized_elsewhere: false,
-      keeps_invitation: false,
-    });
+    create();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].from_file?.into).toBe('new');
+    expect(edited().attendees).toEqual(['Toni <toni@example.org>', 'gast@example.org']);
   });
 
   it('creates nothing while it still asks whose it is', async () => {
     ownAddress.current = 'pending';
     await openImport(() => {}, INVITATION);
     await asked();
-    fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
+    create();
     expect(
       await screen.findByText(
         'Aperio prüft noch, ob du diesen Termin selbst organisierst. Versuche es gleich noch einmal.',
       ),
     ).toBeTruthy();
-    expect(invokeMock.mock.calls.some(([command]) => command === 'create_event')).toBe(false);
+    expect(sent()).toHaveLength(0);
   });
 });
