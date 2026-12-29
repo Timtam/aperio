@@ -559,7 +559,11 @@ mod tests {
         let part = |cause: Error, step: &str| core(&cause.after_landed(step));
         for (failure, event, why, other) in [
             (
-                core(&Error::refused(WriteRefusal::ServerRefused, " no-uid ")),
+                core(&Error::refused(
+                    ErrorClass::Forbidden,
+                    WriteRefusal::ServerRefused,
+                    " no-uid ",
+                )),
                 "Der Server hat diese Änderung abgelehnt (no-uid). Es wurde nichts geändert.",
                 "der Server hat es abgelehnt (no-uid)",
                 None,
@@ -612,7 +616,12 @@ mod tests {
                 "the disk is full",
                 None,
             ),
-            (host("invitation_file", " "), "invitation_file", "invitation_file", None),
+            (
+                host("invitation_file", " "),
+                "invitation_file",
+                "invitation_file",
+                None,
+            ),
             (
                 part(busy(), crate::ASSIGNEES_STEP),
                 "Die Änderung ist nur zum Teil gespeichert: Sie brach beim Speichern der Personen \
@@ -682,7 +691,10 @@ mod tests {
         ] {
             assert_eq!(say("de", &read_failed(&failure)), said);
         }
-        let access = say("de", &read_failed(&core(&Error::AccessNotGranted("x".into()))));
+        let access = say(
+            "de",
+            &read_failed(&core(&Error::AccessNotGranted("x".into()))),
+        );
         assert!(access.contains("keinen Zugriff") && !access.contains("geändert"));
     }
 
@@ -731,7 +743,12 @@ mod tests {
     fn every_sentence_has_its_text() {
         let mut said = Vec::new();
         for refusal in WriteRefusal::ALL {
-            for why in [None, Some(OUT_OF_TIME), Some(PROVIDER_BUSY), Some(INVITATION)] {
+            for why in [
+                None,
+                Some(OUT_OF_TIME),
+                Some(PROVIDER_BUSY),
+                Some(INVITATION),
+            ] {
                 said.push(WriteError {
                     refusal: Some(refusal),
                     why: why.map(str::to_owned),
@@ -775,13 +792,21 @@ mod tests {
             }
         }
         for refusal in ReadRefusal::ALL {
-            let refused = core(&Error::read_refused(refusal, "users"));
+            let refused = core(&Error::read_refused(
+                ErrorClass::Forbidden,
+                refusal,
+                "users",
+            ));
             assert!(read_refused(&refused).is_some());
             for language in ["de", "en"] {
                 say(language, &read_refused(&refused).unwrap());
             }
         }
-        for rewrite in [SeriesRewrite::Slot, SeriesRewrite::Zone, SeriesRewrite::Pattern] {
+        for rewrite in [
+            SeriesRewrite::Slot,
+            SeriesRewrite::Zone,
+            SeriesRewrite::Pattern,
+        ] {
             for (changed, deleted) in [(1, 0), (0, 2), (1, 2)] {
                 let words = loss_words(SeriesLoss::new(rewrite, changed, deleted));
                 for language in ["de", "en"] {

@@ -49,7 +49,6 @@ describe('a refusal on the phone', () => {
   it('is found in the error a call rejects with', () => {
     expect(eventWriteRefusal(phoneError(Facts.refused('reply-only-invitation', 'title')))).toEqual({
       refusal: 'reply-only-invitation',
-      key: 'dialogs.event.writeError.replyOnly',
       detail: 'title',
     });
   });
@@ -152,7 +151,7 @@ describe('eventWriteErrorMessage', () => {
   });
 
   it('keeps anything else it is given, without the Error prefix', () => {
-    expect(eventWriteErrorMessage(command('io', 'disk full'), t)).toBe('io: disk full');
+    expect(eventWriteErrorMessage(command('io', 'disk full'), t)).toBe('disk full');
     expect(eventWriteErrorMessage(new Error('boom'), t)).toBe('boom');
     expect(eventWriteErrorMessage('plain', t)).toBe('plain');
     // Words that only look like a refusal are no refusal: a host's own text,
@@ -287,8 +286,6 @@ describe('eventWriteFailureReason', () => {
     ).toBe('Die Einladung konnte nicht verschickt werden: could not save C:/x/Planning.ics');
     // With no text, its code: never nothing.
     expect(eventWriteFailureReason(command('invitation_file', ''), t)).toBe('invitation_file');
-    // The bare message, which stands alone, keeps it.
-    expect(eventWriteErrorMessage(command('io', 'disk full'), t)).toBe('io: disk full');
   });
 });
 
@@ -889,7 +886,6 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     const desktop = coreError(Facts.createdMayStand('create-answer-lost'));
     expect(eventWriteLeftover(phone)).toEqual({
       leftover: 'created-may-stand',
-      key: 'dialogs.event.writeError.createdMayStand',
       invited: true,
       why: 'time',
       step: '',

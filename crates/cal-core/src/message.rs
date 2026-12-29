@@ -113,30 +113,6 @@ impl From<Message> for Slot {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_message_crosses_as_keys_words_and_slots() {
-        let message = Message::from(
-            key("saved")
-                .with("title", "Lunch")
-                .with("count", 2)
-                .with("reason", words("it rained")),
-        )
-        .then(key("later"));
-        let json = serde_json::json!([
-            { "key": "saved", "slots": {
-                "title": "Lunch", "count": 2, "reason": [{ "words": "it rained" }]
-            } },
-            { "key": "later", "slots": {} }
-        ]);
-        assert_eq!(serde_json::to_value(&message).unwrap(), json);
-        assert_eq!(serde_json::from_value::<Message>(json).unwrap(), message);
-    }
-}
-
 /// What a reader hears, for tests: a frontend's own way of saying a message.
 #[cfg(test)]
 pub(crate) mod spoken {
@@ -204,5 +180,29 @@ pub(crate) mod spoken {
         }
         assert!(!text.contains("{{"), "{key} is not filled: {text}");
         text
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_crosses_as_keys_words_and_slots() {
+        let message = Message::from(
+            key("saved")
+                .with("title", "Lunch")
+                .with("count", 2)
+                .with("reason", words("it rained")),
+        )
+        .then(key("later"));
+        let json = serde_json::json!([
+            { "key": "saved", "slots": {
+                "title": "Lunch", "count": 2, "reason": [{ "words": "it rained" }]
+            } },
+            { "key": "later", "slots": {} }
+        ]);
+        assert_eq!(serde_json::to_value(&message).unwrap(), json);
+        assert_eq!(serde_json::from_value::<Message>(json).unwrap(), message);
     }
 }
