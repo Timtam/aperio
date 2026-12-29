@@ -276,7 +276,7 @@ impl ContainerHost<'_> {
         let account = self.account_of(ContainerKind::TaskList, list_id);
         if account == LOCAL_ID {
             let there = self.local.list_sections_sync(list_id)?;
-            let last = there.iter().map(|section| section.position).max();
+            let last = there.iter().map(|section| section.order).max();
             let position = last.map_or(0, |last| last + 1);
             let made = self.local.create_section(list_id, name, position, None)?;
             let event = SyncEvent::SectionCreated(told(&made.id, &made));

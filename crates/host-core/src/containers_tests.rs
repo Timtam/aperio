@@ -19,7 +19,7 @@ pub(crate) const ACC: &str = "acc-x";
 /// "book". Where it takes `no_names`, a rename is not supported.
 #[derive(Default)]
 pub(crate) struct Provider {
-    asked: Mutex<Vec<String>>,
+    pub asked: Mutex<Vec<String>>,
     pub no_names: bool,
     /// It takes no sections, being busy.
     pub is_busy: bool,
