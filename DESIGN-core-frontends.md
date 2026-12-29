@@ -336,6 +336,16 @@ Der Editor hält ein `TaskForm` und gibt es dem Kern, wo mehr geschieht, als das
 - Was jemand tippt, bleibt im Feld: Eine Zahl oder ein Datum zählt erst, wenn es ganz ist, und bis dahin gilt das vorige.
 - Das Formular merkt sich nichts im Kern. Auch wen eine Aufgabe in der Liste hatte, aus der du sie gerade nimmst, steht im Formular selbst.
 
+### 3.36 Das Formular eines Kontakts
+
+Wie bei einer Aufgabe hält der Editor ein Formular (`ContactForm`), und der Kern rechnet, wo ein Feld andere mitnimmt (`cal_core::contact_form`, `shared/contactForm.ts`).
+
+- Der Anzeigename folgt Titel, Vorname, Nachname, Zusatz und Organisation, bis du ihn selbst schreibst. Eine neue Zeile für eine Mailadresse, eine Webseite oder eine Anschrift beginnt mit der Bezeichnung „Privat“, eine für eine Telefonnummer mit „Mobil“.
+- Eine Verteilerliste behält Organisation und Notizen. Geburtstag, Nummern, Adressen und ein Foto hat sie nicht, und der Editor zeigt sie dann auch nicht. Eine neue Zeile ohne gültige Mailadresse weist das Speichern mit ihrem Namen ab, statt sie still wegzulassen; Mitglieder, die der Anbieter schon ohne Adresse führt, bleiben.
+- Speichern und Löschen sind je ein Aufruf (`save_contact`, `delete_contact`, `host_core::contact_actions`). Der Kern prüft, fragt nach, was beim Wechsel des Adressbuchs verloren ginge, schreibt den Kontakt und danach sein Foto, und sagt alles in einem Satz.
+- Das Foto geht mit dem Speichern. Bis dahin ist es nur ausgewählt, und „Abbrechen“ nimmt es zurück. Steht der Kontakt, aber das Foto hat sich nicht geändert, sagt der Kern genau das.
+- Ein Kontakt aus einem Verzeichnis lässt sich nur ansehen. Das Handy zeigt ihn als Liste seiner Angaben, je ein Halt für den Screenreader, der Desktop in gesperrten Feldern.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |

@@ -59,17 +59,19 @@ sich. Die Suche findet darin auch ohne das.
 - **E-Mail-Adressen**, **Telefonnummern** und **Webseiten** – beliebig viele,
   jede mit einer eigenen Bezeichnung (siehe unten).
 - **Postanschriften** – Straße, PLZ, Ort, Region, Land, jede mit einer
-  Bezeichnung.
+  Bezeichnung: Privat, Dienstlich, Sonstige oder ein eigenes Wort.
 - **Geburtstag** und **Jahrestag**.
 - **Notizen**.
 - Ein **Foto**, das du aus einer Datei setzen kannst (am Telefon aus der
-  Fotomediathek) und wieder entfernen.
+  Fotomediathek) und wieder entfernen. Es ändert sich erst, wenn du den Kontakt
+  speicherst; *Abbrechen* lässt das alte stehen.
 
 Ein Kontakt kann auch eine **Verteilerliste** sein: Setze den Haken bei *Dies
 ist eine Verteilerliste (Gruppe)*, und die Personenfelder weichen einem
 Mitglieder-Editor – ein Mitglied pro Zeile, entweder
-`Name <adresse@example.com>` oder eine nackte E-Mail-Adresse. Ein Foto hat
-eine Verteilerliste nicht.
+`Name <adresse@example.com>` oder eine nackte E-Mail-Adresse. Fehlt einer neuen
+Zeile die Adresse, speichert Aperio nicht und nennt sie dir. Organisation und
+Notizen hat auch eine Verteilerliste, ein Foto nicht.
 
 Hat jemand anderes den Kontakt geändert, während du ihn offen hattest, oder du
 selbst auf einem anderen Gerät, bleibt beides erhalten: deine neue Nummer und
