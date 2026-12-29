@@ -434,6 +434,17 @@ pub enum SyncScope {
     Sections,
 }
 
+/// Where the containers of a kind are listed.
+impl From<ContainerKind> for SyncScope {
+    fn from(kind: ContainerKind) -> Self {
+        match kind {
+            ContainerKind::Calendar => SyncScope::Calendars,
+            ContainerKind::TaskList => SyncScope::TaskLists,
+            ContainerKind::ContactList => SyncScope::ContactLists,
+        }
+    }
+}
+
 impl SyncScope {
     /// Stable wire string (also the `scope` of `HostEvent::CacheUpdated`).
     pub fn as_str(self) -> &'static str {
@@ -1744,7 +1755,22 @@ impl CacheStore {
 
     pub fn replace_calendars(&self, account: &str, calendars: &[Calendar]) -> DbResult<bool> {
         let listing = Listing::of(ContainerKind::Calendar);
-        self.replace_listing(&listing, account, calendars, |c| c.id.as_str())
+        self.replace_listing(&listing, account, calendars, |c| c.id.as_str(), None)
+    }
+
+    /// [`Self::replace_calendars`] for a listing asked for at refresh generation
+    /// `generation`. `false` also where this app created, renamed or deleted one since: the
+    /// read that follows brings the listing, and this one would take the change back. Asked
+    /// inside the transaction, as [`Self::replace_sections_if_current`] asks.
+    pub fn replace_calendars_if_current(
+        &self,
+        account: &str,
+        calendars: &[Calendar],
+        generation: u64,
+    ) -> DbResult<bool> {
+        let listing = Listing::of(ContainerKind::Calendar);
+        let is_for = Some(generation);
+        self.replace_listing(&listing, account, calendars, |c| c.id.as_str(), is_for)
     }
 
     pub(crate) fn read_task_lists(&self, account: &str) -> DbResult<Vec<TaskList>> {
@@ -1753,16 +1779,41 @@ impl CacheStore {
 
     pub fn replace_task_lists(&self, account: &str, lists: &[TaskList]) -> DbResult<bool> {
         let listing = Listing::of(ContainerKind::TaskList);
-        self.replace_listing(&listing, account, lists, |l| l.id.as_str())
+        self.replace_listing(&listing, account, lists, |l| l.id.as_str(), None)
+    }
+
+    /// [`Self::replace_calendars_if_current`] for the task lists.
+    pub fn replace_task_lists_if_current(
+        &self,
+        account: &str,
+        lists: &[TaskList],
+        generation: u64,
+    ) -> DbResult<bool> {
+        let listing = Listing::of(ContainerKind::TaskList);
+        let is_for = Some(generation);
+        self.replace_listing(&listing, account, lists, |l| l.id.as_str(), is_for)
     }
 
     pub(crate) fn read_contact_lists(&self, account: &str) -> DbResult<Vec<ContactList>> {
         self.read_listing("cache_contact_lists", account)
     }
 
+    #[cfg(test)]
     pub fn replace_contact_lists(&self, account: &str, lists: &[ContactList]) -> DbResult<bool> {
         let listing = Listing::of(ContainerKind::ContactList);
-        self.replace_listing(&listing, account, lists, |l| l.id.as_str())
+        self.replace_listing(&listing, account, lists, |l| l.id.as_str(), None)
+    }
+
+    /// [`Self::replace_calendars_if_current`] for the address books.
+    pub fn replace_contact_lists_if_current(
+        &self,
+        account: &str,
+        lists: &[ContactList],
+        generation: u64,
+    ) -> DbResult<bool> {
+        let listing = Listing::of(ContainerKind::ContactList);
+        let is_for = Some(generation);
+        self.replace_listing(&listing, account, lists, |l| l.id.as_str(), is_for)
     }
 
     // What this app wrote about a container itself at its provider shows at once, also
@@ -2703,6 +2754,7 @@ impl CacheStore {
         account: &str,
         items: &[T],
         id_of: impl Fn(&T) -> &str,
+        generation: Option<u64>,
     ) -> DbResult<bool> {
         let now = now_ts();
         let sel = format!("SELECT id, payload FROM {table} WHERE account_id = ?1");
@@ -2716,6 +2768,11 @@ impl CacheStore {
             incoming.insert(id_of(item), to_json(item, table)?);
         }
         self.db.with_tx(|tx| {
+            if generation
+                .is_some_and(|generation| self.refresh_generation(account, scope, "") != generation)
+            {
+                return Ok(false);
+            }
             let unchanged = rows_match(tx, &sel, params![account], &incoming)?;
             if unchanged {
                 // A listing that failed before and now lists exactly what
@@ -3457,15 +3514,13 @@ struct Listing {
 
 impl Listing {
     fn of(kind: ContainerKind) -> Self {
-        let (table, scope, children): (_, _, &'static [_]) = match kind {
+        let (table, children): (_, &'static [_]) = match kind {
             ContainerKind::Calendar => (
                 "cache_calendars",
-                SyncScope::Calendars,
                 &[("cache_events", "calendar_id", SyncScope::Events)],
             ),
             ContainerKind::TaskList => (
                 "cache_task_lists",
-                SyncScope::TaskLists,
                 &[
                     ("cache_tasks", "list_id", SyncScope::Tasks),
                     ("cache_sections", "list_id", SyncScope::Sections),
@@ -3473,13 +3528,12 @@ impl Listing {
             ),
             ContainerKind::ContactList => (
                 "cache_contact_lists",
-                SyncScope::ContactLists,
                 &[("cache_contacts", "list_id", SyncScope::Contacts)],
             ),
         };
         Self {
             table,
-            scope,
+            scope: kind.into(),
             children,
         }
     }
