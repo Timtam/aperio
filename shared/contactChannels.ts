@@ -37,6 +37,13 @@ export const CONTACT_LABELS = [
   'other',
 ] as const satisfies readonly ContactLabel[];
 
+/** Those of them a postal address may have. */
+export const ADDRESS_LABELS = [
+  'home',
+  'work',
+  'other',
+] as const satisfies readonly ContactLabel[];
+
 /** The first usable value in a channel list, as a plain string — what a list
  *  row or an attendee chip shows when there is only room for one. `null` when
  *  the contact has none. */
