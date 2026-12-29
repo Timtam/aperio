@@ -46,6 +46,8 @@ pub enum Slot {
     Days { days: Vec<DateTime<Utc>> },
     /// A day of a year nobody has to be told: "24 June".
     Day { day: NaiveDate },
+    /// A day with its year.
+    Date { date: NaiveDate },
     /// The day and the time of an instant here.
     Moment { moment: DateTime<Utc> },
 }
@@ -197,6 +199,7 @@ impl Texts {
                 self.listed(days.iter().map(|day| self.long_day(here(day).date())))
             }
             Slot::Day { day } => self.day("dates.dayMonth", *day),
+            Slot::Date { date } => self.long_day(*date),
             Slot::Moment { moment } => {
                 let moment = here(moment);
                 let day = self.long_day(moment.date());
@@ -367,6 +370,13 @@ mod tests {
                 NaiveDate::from_ymd_opt(2026, 6, 24).unwrap().into(),
                 "- 24. Juni",
                 "- June 24",
+            ),
+            (
+                Slot::Date {
+                    date: NaiveDate::from_ymd_opt(2026, 6, 24).unwrap(),
+                },
+                "- 24. Juni 2026",
+                "- June 24, 2026",
             ),
             (
                 instant(evening).into(),

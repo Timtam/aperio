@@ -1,6 +1,6 @@
 // Resolve the rendered colour of a calendar event — the mobile twin of the
 // desktop `src/intl/eventColor.ts` `resolveEventColor` (DESIGN.md §8.2), kept as
-// a small local helper (like ./describeDue) until the Calendar/CalendarEvent
+// a small local helper until the Calendar/CalendarEvent
 // composite types hoist into @aperio/shared. Priority, most specific first:
 //
 //   1. the event's own colour label (looked up in the palette) — named;

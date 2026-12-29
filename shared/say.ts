@@ -20,6 +20,7 @@ export function say(message: Message, t: Translate, language = 'en'): string {
     if (Array.isArray(slot)) return say(slot, t, language);
     if (typeof slot !== 'object') return slot;
     if ('day' in slot) return formatDayMonth(slot.day, language);
+    if ('date' in slot) return formatLongDay(slot.date, language);
     if ('moment' in slot) return formatDayAndTime(slot.moment, language);
     const days = slot.days.map((day) => formatLongDay(localDateKey(new Date(day)), language));
     return joinNames(days, t);

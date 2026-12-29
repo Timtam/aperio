@@ -52,11 +52,6 @@ impl TaskPriority {
 /// two are indistinguishable on screen there, so ranking them apart would order
 /// a list by an attribute the reader cannot perceive, and the A-to-Z tiebreak
 /// each band promises would appear to break at random.
-///
-/// This is the call that decided a synchronous core binding was needed at all.
-/// Its callers are `Array.prototype.sort` comparators, which cannot await —
-/// an async comparator returns promises, every promise compares equal, and the
-/// list comes out in arbitrary order.
 pub fn priority_rank(priority: TaskPriority, scale: PriorityScale) -> u32 {
     match scale {
         PriorityScale::Two => u32::from(!priority.is_important()),

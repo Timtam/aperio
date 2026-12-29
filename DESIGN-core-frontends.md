@@ -28,7 +28,7 @@ Vermessen am 2026-12-28 (sechs Kartierungen, jede gegengeprüft):
 
 ### 3.1 Regeln ohne Warten (Stufe 1-1)
 
-Ein Aufruf für alle Regeln: `cal_core::call_rule(name, argumente)` nimmt den Namen einer Regel und ihre Argumente als JSON-Liste und antwortet mit JSON. Die Tabelle in `cal_core::rule_call` nennt jede Regel mit Argumenten und Antwort; `cargo xtask ts-types` macht daraus `shared/generated/CoreRules.ts`. TypeScript fragt mit `coreRule('priority_rank', …)`, und ein falscher Name oder ein falsches Argument ist ein Typfehler.
+Ein Aufruf für alle Regeln: `cal_core::call_rule(name, argumente)` nimmt den Namen einer Regel und ihre Argumente als JSON-Liste und antwortet mit JSON. Die Tabelle in `cal_core::rule_call` nennt jede Regel mit Argumenten und Antwort; `cargo xtask ts-types` macht daraus `shared/generated/CoreRules.ts`. TypeScript fragt mit `coreRule('day_offers', …)`, und ein falscher Name oder ein falsches Argument ist ein Typfehler.
 
 - WebAssembly (`cal-core-wasm`) und die Handy-Brücke (`cal-ffi`, Swift, Kotlin) haben dafür je eine Funktion. Daneben stehen nur `compareNames` und `compareTitles`: Eine Sortierung fragt sie sehr oft, da lohnt kein JSON.
 - Jede Oberfläche setzt ihre Tür beim Start (`installCore` in `shared/core.ts`). Ohne Tür schlägt jede Frage laut fehl.
@@ -102,6 +102,13 @@ Für Flächen außerhalb der Ansichten antwortet der Kern fertig: `upcoming_item
 - Was unter dem Titel einer Erinnerung steht, sagt `cal_core::reminder_words` als Meldung (`Message`).
 - Eine Benachrichtigung trägt, was ein Tipp auf sie öffnet (`cal_core::reminder_tap::Tap`): einen Termin mit Beginn des Vorkommens, eine Aufgabe, den Tageswechsel oder die ausstehenden Änderungen. Jede Zeile der Erinnerungsliste trägt dasselbe.
 - `tap_opens` liest den Eintrag und sagt, wie er aufgeht: als Vorkommen einer eigenen Serie, als Einzeländerung, nur zum Ansehen mit den Zeiten des Vorkommens, oder dass er nicht mehr da ist. Die Oberfläche öffnet nur noch.
+
+### 3.11 Kleine Listen und Antworten (Stufe 2-8)
+
+- `backlog` teilt die Backlog-Spalte in ihre drei Abschnitte, ordnet sie und nennt jeden beim Namen, sichtbar und gesprochen. Abgebrochene Aufgaben gehören nicht hinein.
+- `task_day_words` nennt den einen Tag einer Aufgabe, der heute zählt: erledigt am, taucht auf, geplant, fällig oder ohne Datum.
+- `check_availability` sagt je Gast, ob er frei ist, und in einem Satz, wie es insgesamt steht. Konnte die Frage nicht beantwortet werden, ist das ein Fehler mit Grund, nie „alle frei“.
+- Eine Kalenderwoche trägt ihren Namen (`CalendarWeek::name`) und ihr Kürzel (`label`) als Meldung.
 
 ## 4. Stufen
 

@@ -159,17 +159,6 @@ describe('the two-level priority system', () => {
     expect(prioritySuffix(t, 'low', 'three')).toBe(', views.tasks.priorityLow');
   });
 
-  it('sorts low and medium into ONE band', () => {
-    // Ranking them apart would order a list by something the reader cannot
-    // see — and would break the A→Z tiebreak inside the band.
-    const rank = (priority: 'high' | 'medium' | 'low', scale: 'two' | 'three') =>
-      coreRule('priority_rank', priority, scale);
-    expect(rank('high', 'two')).toBeLessThan(rank('medium', 'two'));
-    expect(rank('medium', 'two')).toBe(rank('low', 'two'));
-    // Three levels keep their three ranks.
-    expect(rank('medium', 'three')).toBeLessThan(rank('low', 'three'));
-  });
-
   it('keeps the stored value when "important" is cleared', () => {
     // A `low` from a provider stays `low`: rewriting it to `medium` would
     // change nothing the user can see and everything another client sees.

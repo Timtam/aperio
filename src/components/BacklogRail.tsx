@@ -13,17 +13,14 @@ import { useTranslation } from 'react-i18next';
 import {
   lastingKey,
   assigneeSuffix,
-  backlogWeeks,
-  compareMachineStrings,
   coreRule,
   effortSizeModifier,
   effortSuffix,
-  isTaskDeferred,
   parseDayKey,
   pendingSuffix,
   priorityMarker,
   prioritySuffix,
-  splitDeadlinesByWeek,
+  say,
   subtaskParentTitle,
   writeErrorMessage,
   withWaiting,
@@ -55,7 +52,6 @@ import { useViewState } from '../state/viewStateContext';
 import { useTaskDeleteRequest } from '../state/useTaskDeleteRequest';
 import { useTasks } from '../state/useTasks';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
-import { backlogSectionNames } from '../intl/backlogSections';
 import { PendingGlyph } from './PendingGlyph';
 
 /**
@@ -240,100 +236,34 @@ export function BacklogRail() {
     [setWidth, width],
   );
 
-  const ids = useMemo(() => new Set(tasks.map((row) => row.id)), [tasks]);
-  // top-level (or orphaned) — subtasks travel with their parent.
-  const isTopLevel = useCallback(
-    (row: Task) => !row.parent_id || !ids.has(row.parent_id),
-    [ids],
-  );
-
-  // Deadline section: ALL open / in-progress tasks with a deadline (scheduled or
-  // not, started or not), earliest deadline first; priority then created-order
-  // break ties within one date.
-  const deadlineTasks = useMemo(
-    () =>
-      tasks
-        .filter(
-          // Include subtasks WITH their own deadline (each chip is labelled by
-          // its parent); an undated subtask still travels with its parent and
-          // stays out of the rail.
-          (row) => row.status !== 'completed' && !!row.deadline_date,
-        )
-        .sort(
-          (a, b) =>
-            // Deadline day and creation instant are machine strings; only the
-            // priority in between is a domain rule.
-            compareMachineStrings(a.deadline_date ?? '', b.deadline_date ?? '') ||
-            coreRule('priority_rank', a.priority, priorityScale) -
-              coreRule('priority_rank', b.priority, priorityScale) ||
-            compareMachineStrings(a.created_at, b.created_at),
-        ),
-    [tasks, priorityScale],
-  );
-
-  // The two calendar weeks the deadlines are split across. The user's own
-  // week-start setting decides where a week begins — see `backlogWeeks`.
-  const weeks = useMemo(
-    () => backlogWeeks(todayKey, weekStartsOn),
-    [todayKey, weekStartsOn],
-  );
-  const byWeek = useMemo(
-    () => splitDeadlinesByWeek(deadlineTasks, weeks),
-    [deadlineTasks, weeks],
-  );
-
-  // Priority backlog: the classic active backlog MINUS deadline tasks (those are
-  // in the sections above), high → low priority.
-  const priorityBacklog = useMemo(
-    () =>
-      tasks
-        .filter(
-          (row) =>
-            row.status !== 'completed' &&
-            !row.scheduled_date &&
-            // deadline tasks are placed by their horizon — keep them out of
-            // here so a task never appears in two sections.
-            !row.deadline_date &&
-            // a deferred backlog task (resurfaces on a future day) waits in the
-            // task view's "Zukünftig" group, not the active rail.
-            !isTaskDeferred(row, todayKey) &&
-            isTopLevel(row),
-        )
-        .sort(
-          (a, b) =>
-            coreRule('priority_rank', a.priority, priorityScale) -
-            coreRule('priority_rank', b.priority, priorityScale),
-        ),
-    [tasks, todayKey, isTopLevel, priorityScale],
-  );
-
-  // Everything else, as one list: the deadlines beyond next week first — still
-  // by date, so the nearest is nearest the top — and the undated backlog below
-  // them by priority. Two populations, one section, because that is what "the
-  // rest" means to someone reading down the column.
-  const everythingElse = useMemo(
-    () => [...byWeek.later, ...priorityBacklog],
-    [byWeek.later, priorityBacklog],
-  );
-  // Seen "Diese Woche (3) · KW 45", heard "Diese Woche, Kalenderwoche 45,
-  // 3 Aufgaben" (calendar-week TODO, step 5).
-  const sectionNames = backlogSectionNames(t, weeks, weekStartsOn, weekNumbers, {
-    thisWeek: byWeek.thisWeek.length,
-    nextWeek: byWeek.nextWeek.length,
-    rest: everythingElse.length,
-  });
+  // This week, next week and the rest, each named and in its order.
+  const sections = useMemo(() => {
+    const byId = new Map(tasks.map((task) => [task.id, task]));
+    const held = coreRule(
+      'backlog',
+      tasks,
+      todayKey,
+      weekStartsOn,
+      priorityScale,
+      weekNumbers,
+    );
+    return held.map((section) => ({
+      key: section.week,
+      // Seen "Diese Woche (3) · KW 45", heard "Diese Woche, Kalenderwoche 45,
+      // 3 Aufgaben".
+      heading: say(section.heading, t),
+      spoken: say(section.spoken, t),
+      items: section.tasks.flatMap((id) => byId.get(id) ?? []),
+    }));
+  }, [tasks, todayKey, weekStartsOn, priorityScale, weekNumbers, t]);
+  const shown = useMemo(() => sections.flatMap(({ items }) => items), [sections]);
 
   // Per-chip color follows the task → section → list chain. Sections load
   // lazily, so trigger a load for every list that has a rail task.
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
   const listIds = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          [...deadlineTasks, ...priorityBacklog].map((task) => task.list_id),
-        ),
-      ),
-    [deadlineTasks, priorityBacklog],
+    () => Array.from(new Set(shown.map((task) => task.list_id))),
+    [shown],
   );
   useEffect(() => needSections(listIds), [listIds, needSections]);
 
@@ -356,7 +286,7 @@ export function BacklogRail() {
     }
   };
 
-  const total = deadlineTasks.length + priorityBacklog.length;
+  const total = shown.length;
 
   return (
     <section
@@ -406,25 +336,7 @@ export function BacklogRail() {
         ) : (
           <BacklogList
             labelledBy={headingId}
-            sections={[
-              {
-                key: 'this-week',
-                ...sectionNames.thisWeek,
-                items: byWeek.thisWeek,
-              },
-              {
-                key: 'next-week',
-                ...sectionNames.nextWeek,
-                items: byWeek.nextWeek,
-              },
-              {
-                // The section mixes dated and undated rows; a chip without a
-                // deadline simply renders none.
-                key: 'rest',
-                ...sectionNames.rest,
-                items: everythingElse,
-              },
-            ]}
+            sections={sections}
             labelById={labelById}
             todayKey={todayKey}
             focusHandoff={focusHandoff}

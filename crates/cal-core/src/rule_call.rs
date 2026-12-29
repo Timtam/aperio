@@ -25,6 +25,7 @@ use crate::attendee_notice::{
     attendee_notice, change_notice_words, invitation_locked, invitation_move_question,
     AttendeeNotice, NoticeCalendar, NoticeEvent,
 };
+use crate::backlog::{backlog, BacklogSection, BacklogTask};
 use crate::conferencing::{ConferenceLink, ConferenceSourcesInput};
 use crate::day_grid::{day_grid, drop_minute, DayWindow, GridItem, GridSlot};
 use crate::day_start::{self, DayStartListSettings};
@@ -46,6 +47,7 @@ use crate::operation::{mail_before, OperationKind};
 use crate::reminder_tap::Tap;
 use crate::reminder_words::reminder_phrase;
 use crate::rule_before::{rule_before, RuleFacts};
+use crate::task_words::{task_day_words, DatedTask};
 use crate::view_days::{day_offers, other_period, view_days, DatedView, DayOffer, ViewDays};
 use crate::*;
 
@@ -141,10 +143,6 @@ rules! {
 
     /// Whether a priority is the top one, "important" in the two-level system.
     is_important(priority: TaskPriority) -> bool = Ok(priority.is_important());
-    /// The sort rank of a priority: 0 sorts first, and in the two-level scale
-    /// low and medium share one.
-    priority_rank(priority: TaskPriority, scale: PriorityScale) -> u32 =
-        Ok(priority_rank(priority, scale));
     /// What "important" clears to: what the task had, unless that was the top.
     normal_priority(previous: Option<TaskPriority>) -> TaskPriority =
         Ok(normal_priority(previous));
@@ -229,12 +227,16 @@ rules! {
     /// The tasks of each day asked for.
     #[cfg(feature = "collation")]
     tasks_on_days(input: DayInput) -> BTreeMap<NaiveDate, Vec<DayTaskRow>> = Ok(tasks_on_days(&input));
-    /// The two weeks the backlog names.
-    backlog_weeks(input: BacklogWeeksInput) -> BacklogWeeks =
-        Ok(backlog_weeks(input.today, input.week_starts_on));
-    /// Deadlines by this week, next week and later, as positions.
-    split_deadlines_by_week(input: DeadlineSplitInput) -> DeadlineSplit =
-        Ok(split_deadlines_by_week(&input.deadlines, &input.weeks));
+    /// The backlog's sections, each with its tasks and its name.
+    backlog(
+        tasks: Vec<BacklogTask>,
+        today: NaiveDate,
+        week_starts_on: u32,
+        scale: PriorityScale,
+        names_weeks: bool,
+    ) -> Vec<BacklogSection> = Ok(backlog(&tasks, today, week_starts_on, scale, names_weeks));
+    /// The one day of a task that matters today.
+    task_day_words(task: DatedTask, today: NaiveDate) -> Message = Ok(task_day_words(&task, today));
     /// The translation keys of every task word.
     task_i18n_keys() -> TaskI18nKeys = Ok(task_i18n_keys());
     /// How many subtasks of each task are done.
@@ -552,7 +554,8 @@ mod tests {
 
     #[test]
     fn a_rule_answers_by_its_name() {
-        assert_eq!(call_rule("priority_rank", r#"["low","two"]"#).unwrap(), "1");
+        const TOMORROW: &str = r#"["2026-05-21","2026-05-20"]"#;
+        assert_eq!(call_rule("days_until_deadline", TOMORROW).unwrap(), "1");
         assert_eq!(
             call_rule("normal_priority", "[null]").unwrap(),
             r#""medium""#
@@ -573,9 +576,9 @@ mod tests {
             call_rule("prioritise", "[]"),
             Err(RuleCallError::Unknown("prioritise".into()))
         );
-        for arguments in [r#"["urgent","two"]"#, r#"["low"]"#, "{", "null"] {
-            let refused = call_rule("priority_rank", arguments).unwrap_err();
-            assert!(refused.to_string().contains("priority_rank"), "{refused}");
+        for arguments in [r#"["soon",1]"#, r#"["2026-05-20"]"#, "{", "null"] {
+            let refused = call_rule("day_offers", arguments).unwrap_err();
+            assert!(refused.to_string().contains("day_offers"), "{refused}");
         }
     }
 }

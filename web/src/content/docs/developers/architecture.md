@@ -162,7 +162,7 @@ every rule with its arguments and its answer; `cargo xtask ts-types` turns it
 into `shared/generated/CoreRules.ts`, so TypeScript asks with
 
 ```ts
-coreRule('priority_rank', task.priority, scale)
+coreRule('day_offers', today, weekStartsOn)
 ```
 
 and a wrong name or a wrong argument is a type error. A new rule is a function

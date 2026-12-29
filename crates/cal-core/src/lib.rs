@@ -7,6 +7,7 @@ pub mod account_gate;
 pub mod adapter;
 pub mod attendee;
 pub mod attendee_notice;
+pub mod backlog;
 pub mod booked_meeting;
 pub mod calendar_week;
 // What the days of a view show. It lays series out, so it needs tzdata too.
@@ -128,6 +129,7 @@ pub mod task_occurrences;
 pub mod task_priority;
 pub mod task_settings;
 pub mod task_status;
+pub mod task_words;
 pub mod types;
 // What a widget shows: it lays out series and orders titles.
 #[cfg(all(feature = "collation", feature = "zones"))]
@@ -284,11 +286,7 @@ pub use task_cascade::{
 };
 #[cfg(feature = "collation")]
 pub use task_day::tasks_on_days;
-pub use task_day::{
-    backlog_weeks, end_time_on_day, is_deadline_chip, split_deadlines_by_week, time_on_day,
-    BacklogWeeks, BacklogWeeksInput, DayInput, DayTask, DayTaskRow, DeadlineSplit,
-    DeadlineSplitInput,
-};
+pub use task_day::{end_time_on_day, is_deadline_chip, time_on_day, DayInput, DayTask, DayTaskRow};
 #[cfg(feature = "collation")]
 pub use task_grouping::group_tasks;
 pub use task_grouping::{

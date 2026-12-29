@@ -1641,8 +1641,8 @@ export function CalendarDayList({
             : null
         : null;
     // Day-aware visible meta (the row's reason for being on THIS day): its time
-    // if timed here, else a "due"/"planned" marker for this day. (Task-level
-    // describeDue would show the scheduled day on a deadline-day row.)
+    // if timed here, else a "due"/"planned" marker for this day. (The rule
+    // `task_day_words` would name the scheduled day on a deadline-day row.)
     let meta = time
       ? endTime
         ? t('views.timeRange', {

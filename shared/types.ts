@@ -120,10 +120,6 @@ export type { TaskGroupBy } from './generated/TaskGroupBy';
 export type { DayTask } from './generated/DayTask';
 export type { DayInput } from './generated/DayInput';
 export type { DayTaskRow } from './generated/DayTaskRow';
-export type { BacklogWeeks } from './generated/BacklogWeeks';
-export type { BacklogWeeksInput } from './generated/BacklogWeeksInput';
-export type { DeadlineSplitInput } from './generated/DeadlineSplitInput';
-export type { DeadlineSplit } from './generated/DeadlineSplit';
 // The task vocabulary's i18n keys and the subtask progress,
 // `cal_core::task_status`. The shell in `shared/taskStatus.ts` speaks these.
 export type { TaskI18nKeys } from './generated/TaskI18nKeys';

@@ -2,22 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import contract from '../../crates/cal-core/tests/fixtures/taskDay.json';
 import type { Task } from '../api/types';
-import {
-  answerOnDay,
-  answerSplit,
-  answerWeeks,
-  type OnDayInput,
-  type SplitInput,
-  type WeeksInput,
-} from './taskDay.contractSupport';
+import { answerOnDay, type OnDayInput } from './taskDay.contractSupport';
 
 /**
  * The calendar-day task rules, through this surface's door into the core.
  *
  * `filterTasksOnDay` decides which tasks a day shows, in which order, and
  * what each chip carries (its time, its block end, whether it is a deadline
- * marker) — one entry per task and day; `backlogWeeks` and
- * `splitDeadlinesByWeek` cut the backlog rail. The answers are the core's
+ * marker) — one entry per task and day. The answers are the core's
  * (`cal_core::task_day`), asked through the door the surface installs. This
  * file replays every case in the fixture through that door and compares —
  * the core's own contract test reads the same file.
@@ -41,27 +33,11 @@ describe('taskDay contract', () => {
     ]) {
       expect(onDay, `fixture lost ${needed}`).toContain(needed);
     }
-    const weeks = new Set(contract.weeks.map((c) => c.name));
-    expect(weeks).toContain('crosses-month-and-year');
-    const split = new Set(contract.deadlineSplit.map((c) => c.name));
-    expect(split).toContain('overdue-stays-with-this-week');
   });
 
   for (const c of contract.onDay) {
     it(`on a day: ${c.name}`, () => {
       expect(answerOnDay(c.input as OnDayInput, base), c.note).toEqual(c.expect);
-    });
-  }
-
-  for (const c of contract.weeks) {
-    it(`weeks: ${c.name}`, () => {
-      expect(answerWeeks(c.input as WeeksInput), c.note).toEqual(c.expect);
-    });
-  }
-
-  for (const c of contract.deadlineSplit) {
-    it(`split: ${c.name}`, () => {
-      expect(answerSplit(c.input as SplitInput), c.note).toEqual(c.expect);
     });
   }
 });

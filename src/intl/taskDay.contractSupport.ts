@@ -3,10 +3,7 @@
 // shape, for the contract test; nothing in the app imports this.
 import type { Task, TaskUser } from '../api/types';
 import {
-  backlogWeeks,
   filterTasksOnDay,
-  splitDeadlinesByWeek,
-  type BacklogWeeks,
   type PriorityScale,
 } from '@aperio/shared';
 
@@ -74,33 +71,4 @@ export function answerOnDay(input: OnDayInput, baseTask: Task): OnDayAnswer {
     );
   }
   return out;
-}
-
-export interface WeeksInput {
-  today: string;
-  weekStartsOn: number;
-}
-
-export function answerWeeks(input: WeeksInput): BacklogWeeks {
-  return backlogWeeks(input.today, input.weekStartsOn);
-}
-
-export interface SplitInput {
-  deadlines: { id: string; deadline_date: string | null }[];
-  weeks: BacklogWeeks;
-}
-
-export interface SplitAnswer {
-  thisWeek: string[];
-  nextWeek: string[];
-  later: string[];
-}
-
-export function answerSplit(input: SplitInput): SplitAnswer {
-  const split = splitDeadlinesByWeek(input.deadlines, input.weeks);
-  return {
-    thisWeek: split.thisWeek.map((t) => t.id),
-    nextWeek: split.nextWeek.map((t) => t.id),
-    later: split.later.map((t) => t.id),
-  };
 }

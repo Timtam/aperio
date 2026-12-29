@@ -16,6 +16,8 @@
 use chrono::{Datelike, Duration, NaiveDate};
 use serde::{Deserialize, Serialize};
 
+use crate::message::{key, Message};
+
 /// A displayed week and the number it carries.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
@@ -37,6 +39,12 @@ pub struct CalendarWeek {
     /// Whether the week touches two calendar years. The texts then name the
     /// year the number counts in, `week_year`.
     pub spans_years: bool,
+    /// The week as it is spoken: "Kalenderwoche 45", or "Kalenderwoche 53 des Jahres
+    /// 2026". Never "KW 45", which a speech synthesizer spells out letter by letter, and
+    /// never with a full stop after the number, which it would read as an ordinal.
+    pub name: Message,
+    /// The week as it is seen: "KW 45", or "KW 53 (2026)".
+    pub label: Message,
 }
 
 /// The first day of the displayed week `day` falls in. `week_starts_on` is
@@ -53,13 +61,21 @@ pub fn calendar_week(day: NaiveDate, week_starts_on: u32) -> CalendarWeek {
     let first_day = first_day_of_week(day, week_starts_on);
     let last_day = first_day + Duration::days(6);
     let iso = (first_day + Duration::days(3)).iso_week();
+    let spans_years = first_day.year() != last_day.year();
+    let words = |plain, with_year| match spans_years {
+        true => key(with_year).with("year", iso.year().unsigned_abs()),
+        false => key(plain),
+    };
+    let words = |plain, with_year| Message::from(words(plain, with_year).with("week", iso.week()));
     CalendarWeek {
         week: iso.week(),
         week_year: iso.year(),
         first_day,
         last_day,
         same_month: first_day.year() == last_day.year() && first_day.month() == last_day.month(),
-        spans_years: first_day.year() != last_day.year(),
+        spans_years,
+        name: words("views.week.kwSpoken", "views.week.kwSpokenYear"),
+        label: words("views.week.kw", "views.week.kwYear"),
     }
 }
 
@@ -147,7 +163,7 @@ mod contract {
     }
 
     #[test]
-    fn a_setting_above_six_wraps_like_the_backlog_weeks() {
+    fn a_setting_above_six_wraps() {
         let day = NaiveDate::from_ymd_opt(2026, 11, 1).unwrap();
         assert_eq!(calendar_week(day, 7), calendar_week(day, 0));
     }

@@ -11,7 +11,23 @@
         "firstDay": "2026-11-02",
         "lastDay": "2026-11-08",
         "sameMonth": true,
-        "spansYears": false
+        "spansYears": false,
+        "name": [
+          {
+            "key": "views.week.kwSpoken",
+            "slots": {
+              "week": 45
+            }
+          }
+        ],
+        "label": [
+          {
+            "key": "views.week.kw",
+            "slots": {
+              "week": 45
+            }
+          }
+        ]
       }
     },
     {
@@ -24,7 +40,25 @@
         "firstDay": "2020-12-28",
         "lastDay": "2021-01-03",
         "sameMonth": false,
-        "spansYears": true
+        "spansYears": true,
+        "name": [
+          {
+            "key": "views.week.kwSpokenYear",
+            "slots": {
+              "week": 53,
+              "year": 2020
+            }
+          }
+        ],
+        "label": [
+          {
+            "key": "views.week.kwYear",
+            "slots": {
+              "week": 53,
+              "year": 2020
+            }
+          }
+        ]
       }
     },
     {
@@ -37,7 +71,25 @@
         "firstDay": "2020-12-28",
         "lastDay": "2021-01-03",
         "sameMonth": false,
-        "spansYears": true
+        "spansYears": true,
+        "name": [
+          {
+            "key": "views.week.kwSpokenYear",
+            "slots": {
+              "week": 53,
+              "year": 2020
+            }
+          }
+        ],
+        "label": [
+          {
+            "key": "views.week.kwYear",
+            "slots": {
+              "week": 53,
+              "year": 2020
+            }
+          }
+        ]
       }
     },
     {
@@ -50,7 +102,25 @@
         "firstDay": "2024-12-30",
         "lastDay": "2025-01-05",
         "sameMonth": false,
-        "spansYears": true
+        "spansYears": true,
+        "name": [
+          {
+            "key": "views.week.kwSpokenYear",
+            "slots": {
+              "week": 1,
+              "year": 2025
+            }
+          }
+        ],
+        "label": [
+          {
+            "key": "views.week.kwYear",
+            "slots": {
+              "week": 1,
+              "year": 2025
+            }
+          }
+        ]
       }
     },
     {
@@ -63,7 +133,25 @@
         "firstDay": "2025-12-29",
         "lastDay": "2026-01-04",
         "sameMonth": false,
-        "spansYears": true
+        "spansYears": true,
+        "name": [
+          {
+            "key": "views.week.kwSpokenYear",
+            "slots": {
+              "week": 1,
+              "year": 2026
+            }
+          }
+        ],
+        "label": [
+          {
+            "key": "views.week.kwYear",
+            "slots": {
+              "week": 1,
+              "year": 2026
+            }
+          }
+        ]
       }
     },
     {
@@ -76,7 +164,25 @@
         "firstDay": "2026-12-28",
         "lastDay": "2027-01-03",
         "sameMonth": false,
-        "spansYears": true
+        "spansYears": true,
+        "name": [
+          {
+            "key": "views.week.kwSpokenYear",
+            "slots": {
+              "week": 53,
+              "year": 2026
+            }
+          }
+        ],
+        "label": [
+          {
+            "key": "views.week.kwYear",
+            "slots": {
+              "week": 53,
+              "year": 2026
+            }
+          }
+        ]
       }
     },
     {
@@ -89,7 +195,25 @@
         "firstDay": "2026-12-28",
         "lastDay": "2027-01-03",
         "sameMonth": false,
-        "spansYears": true
+        "spansYears": true,
+        "name": [
+          {
+            "key": "views.week.kwSpokenYear",
+            "slots": {
+              "week": 53,
+              "year": 2026
+            }
+          }
+        ],
+        "label": [
+          {
+            "key": "views.week.kwYear",
+            "slots": {
+              "week": 53,
+              "year": 2026
+            }
+          }
+        ]
       }
     },
     {
@@ -102,7 +226,23 @@
         "firstDay": "2027-01-04",
         "lastDay": "2027-01-10",
         "sameMonth": true,
-        "spansYears": false
+        "spansYears": false,
+        "name": [
+          {
+            "key": "views.week.kwSpoken",
+            "slots": {
+              "week": 1
+            }
+          }
+        ],
+        "label": [
+          {
+            "key": "views.week.kw",
+            "slots": {
+              "week": 1
+            }
+          }
+        ]
       }
     },
     {
@@ -115,7 +255,23 @@
         "firstDay": "2026-10-26",
         "lastDay": "2026-11-01",
         "sameMonth": false,
-        "spansYears": false
+        "spansYears": false,
+        "name": [
+          {
+            "key": "views.week.kwSpoken",
+            "slots": {
+              "week": 44
+            }
+          }
+        ],
+        "label": [
+          {
+            "key": "views.week.kw",
+            "slots": {
+              "week": 44
+            }
+          }
+        ]
       }
     },
     {
@@ -128,7 +284,23 @@
         "firstDay": "2026-11-01",
         "lastDay": "2026-11-07",
         "sameMonth": true,
-        "spansYears": false
+        "spansYears": false,
+        "name": [
+          {
+            "key": "views.week.kwSpoken",
+            "slots": {
+              "week": 45
+            }
+          }
+        ],
+        "label": [
+          {
+            "key": "views.week.kw",
+            "slots": {
+              "week": 45
+            }
+          }
+        ]
       }
     },
     {
@@ -141,7 +313,23 @@
         "firstDay": "2026-10-31",
         "lastDay": "2026-11-06",
         "sameMonth": false,
-        "spansYears": false
+        "spansYears": false,
+        "name": [
+          {
+            "key": "views.week.kwSpoken",
+            "slots": {
+              "week": 45
+            }
+          }
+        ],
+        "label": [
+          {
+            "key": "views.week.kw",
+            "slots": {
+              "week": 45
+            }
+          }
+        ]
       }
     },
     {
@@ -154,7 +342,25 @@
         "firstDay": "2026-12-27",
         "lastDay": "2027-01-02",
         "sameMonth": false,
-        "spansYears": true
+        "spansYears": true,
+        "name": [
+          {
+            "key": "views.week.kwSpokenYear",
+            "slots": {
+              "week": 53,
+              "year": 2026
+            }
+          }
+        ],
+        "label": [
+          {
+            "key": "views.week.kwYear",
+            "slots": {
+              "week": 53,
+              "year": 2026
+            }
+          }
+        ]
       }
     },
     {
@@ -167,7 +373,23 @@
         "firstDay": "2027-01-03",
         "lastDay": "2027-01-09",
         "sameMonth": true,
-        "spansYears": false
+        "spansYears": false,
+        "name": [
+          {
+            "key": "views.week.kwSpoken",
+            "slots": {
+              "week": 1
+            }
+          }
+        ],
+        "label": [
+          {
+            "key": "views.week.kw",
+            "slots": {
+              "week": 1
+            }
+          }
+        ]
       }
     },
     {
@@ -180,7 +402,23 @@
         "firstDay": "2026-10-26",
         "lastDay": "2026-11-01",
         "sameMonth": false,
-        "spansYears": false
+        "spansYears": false,
+        "name": [
+          {
+            "key": "views.week.kwSpoken",
+            "slots": {
+              "week": 44
+            }
+          }
+        ],
+        "label": [
+          {
+            "key": "views.week.kw",
+            "slots": {
+              "week": 44
+            }
+          }
+        ]
       }
     }
   ],
@@ -201,7 +439,23 @@
           "firstDay": "2026-10-26",
           "lastDay": "2026-11-01",
           "sameMonth": false,
-          "spansYears": false
+          "spansYears": false,
+          "name": [
+            {
+              "key": "views.week.kwSpoken",
+              "slots": {
+                "week": 44
+              }
+            }
+          ],
+          "label": [
+            {
+              "key": "views.week.kw",
+              "slots": {
+                "week": 44
+              }
+            }
+          ]
         }
       },
       {
@@ -212,7 +466,23 @@
           "firstDay": "2026-11-02",
           "lastDay": "2026-11-08",
           "sameMonth": true,
-          "spansYears": false
+          "spansYears": false,
+          "name": [
+            {
+              "key": "views.week.kwSpoken",
+              "slots": {
+                "week": 45
+              }
+            }
+          ],
+          "label": [
+            {
+              "key": "views.week.kw",
+              "slots": {
+                "week": 45
+              }
+            }
+          ]
         }
       },
       {
@@ -223,7 +493,23 @@
           "firstDay": "2026-11-02",
           "lastDay": "2026-11-08",
           "sameMonth": true,
-          "spansYears": false
+          "spansYears": false,
+          "name": [
+            {
+              "key": "views.week.kwSpoken",
+              "slots": {
+                "week": 45
+              }
+            }
+          ],
+          "label": [
+            {
+              "key": "views.week.kw",
+              "slots": {
+                "week": 45
+              }
+            }
+          ]
         }
       },
       {
@@ -234,7 +520,23 @@
           "firstDay": "2026-11-09",
           "lastDay": "2026-11-15",
           "sameMonth": true,
-          "spansYears": false
+          "spansYears": false,
+          "name": [
+            {
+              "key": "views.week.kwSpoken",
+              "slots": {
+                "week": 46
+              }
+            }
+          ],
+          "label": [
+            {
+              "key": "views.week.kw",
+              "slots": {
+                "week": 46
+              }
+            }
+          ]
         }
       }
     ]

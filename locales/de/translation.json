@@ -3525,9 +3525,7 @@
     "timeRange": "{{start}} bis {{end}}",
     "backlog": {
       "heading": "Backlog ({{count}})",
-      "thisWeekHeading": "Diese Woche ({{count}})",
-      "nextWeekHeading": "Nächste Woche ({{count}})",
-      "restHeading": "Weiteres ({{count}})",
+      "sectionHeading": "{{name}} ({{count}})",
       "thisWeekName": "Diese Woche",
       "nextWeekName": "Nächste Woche",
       "restName": "Weiteres",

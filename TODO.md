@@ -239,8 +239,11 @@ Siehe DESIGN §4.2.
     - [x] 2-4: Check-in: Notizen, Häkchen und Plätze über den Kern.
     - [x] 2-5: was als Nächstes kommt (Widget) und was heute noch ansteht
       (Zahl am App-Symbol).
-    - [ ] Widget, Gruppendialog, Erinnerungen und ihre Uhr, Einstellungen,
-      Kontaktliste, Seitenleiste.
+    - [x] 2-6: Worte einer Erinnerung.
+    - [x] 2-7: was ein Tipp auf eine Erinnerung öffnet.
+    - [x] 2-8: Backlog-Spalte, Tag einer Aufgabe, Verfügbarkeit der Gäste.
+    - [ ] Farben, Gruppendialog, Uhr der Erinnerungen, Einstellungen,
+      Kontaktliste, Ausstehende Änderungen, Seitenleiste.
   - [ ] Stufe 3: Schreiben.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.
