@@ -37,6 +37,10 @@ pub enum HostEvent {
     Settings(Vec<String>),
     /// Another day marker, or a day has others: written here or by a round.
     DayMarkers,
+    /// What is coming up may be another: a task, an appointment or a birthday was written
+    /// here or came, or something decides otherwise when it rings. Whoever handed a list
+    /// of it to the system, for the reminders, a widget or a badge, makes it anew.
+    Upcoming,
 }
 
 /// How the sync stands, and how the round went that just ended.

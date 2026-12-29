@@ -53,8 +53,9 @@ internal object AperioHost {
     // Host registers any persisted device-calendar account against it. Mirrors
     // the iOS module's IosDeviceEventStore injection.
     host.setDeviceEventStore(AndroidDeviceCalendar(context))
-    // The changes that wait for their provider go from now on.
-    host.startPendingChanges()
+    // From here on it sends what waits by itself, and reads and syncs once JavaScript
+    // says the app is in front.
+    host.runByItself()
     return host
   }
 }

@@ -6,10 +6,9 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use aperio_host::{Host, HostEvent, HostObserver, Setup};
-use host_core::sync_log::SyncTrigger;
 use plugin_core::PluginManager;
 use tauri::{AppHandle, Emitter, State};
-use tracing::{info, warn};
+use tracing::warn;
 
 use crate::logging::LogState;
 use crate::secrets::KeyringSecretStore;
@@ -85,10 +84,9 @@ pub fn push_before_exit(host: &Host) {
         return;
     }
     tauri::async_runtime::block_on(async {
-        match tokio::time::timeout(EXIT_PATIENCE, host.push(SyncTrigger::AppExit)).await {
-            Ok(Ok(pushed)) => info!(pushed, "sent what was new before the end"),
-            Ok(Err(err)) => warn!(%err, "what was new could not be sent before the end"),
-            Err(_) => warn!("sending what is new took too long; ending without"),
+        let sent = tokio::time::timeout(EXIT_PATIENCE, host.send_before_leaving());
+        if sent.await.is_err() {
+            warn!("sending what is new took too long; ending without");
         }
     });
 }

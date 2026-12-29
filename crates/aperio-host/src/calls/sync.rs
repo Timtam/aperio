@@ -31,8 +31,13 @@ host_calls! { SyncCalls, host;
     /// One round: send what is new here, and take over what is new elsewhere.
     /// `trigger` is why, for the log.
     Slow sync_now(trigger: SyncTrigger) -> SyncRoundReport = host.round(trigger).await;
-    /// Only send what is new here. How many files that were.
-    Slow push_now(trigger: SyncTrigger) -> usize = host.push(trigger).await;
+    /// Whether somebody has the app in front, from a phone, whose app comes and goes.
+    /// Each stay begins with a round and a pass over the accounts, and more follow on the
+    /// refresh interval until it ends.
+    Short app_in_front(yes: bool) -> () = Ok::<_, HostError>(host.front.set(yes));
+    /// Send what is new here before the app leaves the front: the system may stop it at
+    /// any time from then on.
+    Send send_before_leaving() -> () = Ok::<_, HostError>(host.send_before_leaving().await);
     /// Write the whole dataset anew and delete what it makes needless, as a
     /// round does by itself once there is enough of that.
     Slow compact_now() -> CompactionReport = host.compact().await;
@@ -75,7 +80,7 @@ host_calls! { SyncCalls, host;
     Slow select_sync_account(account_id: String, passphrase: Option<String>) -> () =
         host.select_target(&account_id, passphrase.as_deref()).await;
     /// Stop syncing on this device. An account that was only for that goes.
-    Short disconnect_sync() -> () = host.sync_target(&host.db.shared()).disconnect();
+    Short disconnect_sync() -> () = host.disconnect();
     /// Bring a device up to date that was away for too long.
     Slow resume_stale_device() -> OnboardingReport = host.resume().await;
 
@@ -208,6 +213,12 @@ impl Host {
             .select(account_id, passphrase)
             .await?;
         self.rounds.another_target();
+        Ok(())
+    }
+
+    fn disconnect(&self) -> HostResult<()> {
+        self.sync_target(&self.db.shared()).disconnect()?;
+        self.tell_sync(None, None);
         Ok(())
     }
 

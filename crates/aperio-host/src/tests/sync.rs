@@ -132,8 +132,8 @@ fn a_round_is_in_the_log_until_that_is_cleared() {
     assert_eq!(device.log(), json!([]));
 }
 
-/// While a round runs, another one and a push say so and do nothing: no
-/// failure to report, and no row in the log.
+/// While a round runs, another one says so and does nothing: no failure to
+/// report, and no row in the log.
 #[test]
 fn a_round_beside_a_running_one_is_no_failure() {
     let folder = tempfile::tempdir().unwrap();
@@ -142,10 +142,7 @@ fn a_round_beside_a_running_one_is_no_failure() {
         .runtime
         .block_on(device.rounds.orchestrator.hold_rounds())
         .expect("held");
-    for call in ["sync_now", "push_now"] {
-        let refused = device.ask(call, json!({ "trigger": "manual" }));
-        assert_eq!(refused.unwrap_err().code, "already_running", "{call}");
-    }
+    assert_eq!(device.round().unwrap_err().code, "already_running");
     drop(running);
     assert_eq!(device.log(), json!([]));
     assert!(device.status()["last_error_code"].is_null());

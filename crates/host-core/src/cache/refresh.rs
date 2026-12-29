@@ -49,6 +49,7 @@ use super::{
 use crate::account_traffic::for_a_refresh;
 use crate::contact_sync::{ContactSyncCore, ContactSyncObserver};
 use crate::db::SharedConn;
+use crate::front::FrontWatch;
 use crate::operations::Operations;
 use crate::registry::AdapterRegistry;
 use crate::user_prefs::UserPrefsRepo;
@@ -1518,6 +1519,7 @@ mod tests {
     use super::*;
     use crate::cache::CacheUpdatedPayload;
     use crate::db::DbHandle;
+    use crate::front::Front;
     use async_trait::async_trait;
     use cal_core::{Calendar, Event, FreeBusy, NewEvent};
     use std::sync::atomic::AtomicU32;
@@ -1588,7 +1590,10 @@ mod tests {
             .unwrap();
         let waiting = {
             let refresher = Arc::clone(&refresher);
-            tokio::spawn(async move { refresher.next_wake().await })
+            tokio::spawn(async move {
+                let mut front = Front::new(true).watch();
+                refresher.next_wake(&mut front).await
+            })
         };
         tokio::task::yield_now().await;
         refresher.interval_changed();
@@ -1606,7 +1611,9 @@ mod tests {
         let (refresher, gated, _) = refresher();
         gated.release.notify_one();
         refresher.warm_all_queued(false).await;
-        let wake = tokio::time::timeout(StdDuration::from_secs(2), refresher.next_wake())
+        let mut front = Front::new(true).watch();
+        let next = refresher.next_wake(&mut front);
+        let wake = tokio::time::timeout(StdDuration::from_secs(2), next)
             .await
             .expect("the wait begins anew");
         assert_eq!(wake, Wake::Retime);
@@ -2904,6 +2911,42 @@ mod tests {
         refresher.start_periodic(&tokio::runtime::Handle::current(), Front::new(true).watch());
         tokio::time::sleep(APP_START_DELAY + StdDuration::from_secs(1)).await;
         assert_eq!(gated.listings.load(Ordering::SeqCst), 1);
+    }
+
+    /// A phone's app: read once somebody has it in front, and at each return, but not on
+    /// the interval while it is away.
+    #[tokio::test(start_paused = true)]
+    async fn the_accounts_are_read_while_the_app_is_in_front() {
+        let (refresher, gated, _) = refresher();
+        crate::user_prefs::UserPrefsRepo::new(&refresher.db)
+            .set(cal_core::settings::REFRESH_MINUTES, "15")
+            .unwrap();
+        let front = Front::new(false);
+        refresher.start_periodic(&tokio::runtime::Handle::current(), front.watch());
+        let read = |minutes| {
+            let gated = &gated;
+            async move {
+                let before = gated.listings.load(Ordering::SeqCst);
+                gated.release.notify_one();
+                tokio::time::sleep(StdDuration::from_secs(minutes * 60)).await;
+                gated.listings.load(Ordering::SeqCst) - before
+            }
+        };
+        assert_eq!(read(60).await, 0, "nobody opened it yet");
+        front.set(true);
+        assert_eq!(read(1).await, 1, "at once");
+        assert_eq!(read(15).await, 1, "and on the interval");
+        front.set(false);
+        assert_eq!(read(60).await, 0, "away again");
+        front.set(true);
+        assert_eq!(read(1).await, 1, "back");
+        front.set(false);
+        refresher.trigger_background();
+        assert_eq!(
+            read(1).await,
+            1,
+            "what is asked for is read wherever the app is"
+        );
     }
 
     #[tokio::test]

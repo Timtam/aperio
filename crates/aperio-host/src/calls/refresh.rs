@@ -24,11 +24,8 @@ host_calls! { RefreshCalls, host;
         Ok::<_, HostError>(if !account_ids.is_empty() {
             host.refresh_accounts(account_ids.into_iter().collect());
         });
-    /// The pass at the start of the app, over every address book too.
-    Short warm_cache_on_foreground() -> () = Ok::<_, HostError>(
-        host.refresh(|refresher| async move { refresher.warm_all(false).await }));
-    /// The pass of the refresh interval, and of a return to the app. Address
-    /// books that cannot be changed only where that is set.
+    /// The pass of the refresh interval, now. Address books that cannot be changed
+    /// only where that is set.
     Short warm_cache_on_interval() -> () = Ok::<_, HostError>(
         host.refresh(|refresher| async move { refresher.warm_periodic().await }));
     /// Read an account from scratch: for one that says "nothing new" over events

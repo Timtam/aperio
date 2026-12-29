@@ -244,9 +244,7 @@ pub fn run() {
             notification_shortcut::spawn_startup_check(app.handle().clone());
             listeners.listen(app.handle().clone());
             // From here on the host runs by itself, and what it tells is heard.
-            host_for_setup.start_pending_changes();
-            host_for_setup.start_refreshing();
-            host_for_setup.start_rounds();
+            host_for_setup.run_by_itself(true);
             host_for_setup.start_reminders(Arc::new(bell::DesktopBell {
                 app: app.handle().clone(),
                 sounds_dir: sounds_dir_for_bell,

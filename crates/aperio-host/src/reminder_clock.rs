@@ -1,5 +1,6 @@
 //! Rings what is due, for a frontend that runs while it is due ([`Host::start_reminders`]).
-//! One whose system rings by itself hands the list over instead ([`crate::calls::reminders`]).
+//! One whose system rings by itself hands the list over instead ([`crate::calls::reminders`]),
+//! and again whenever it is told that what is coming up is another ([`HostEvent::Upcoming`]).
 //!
 //! One task sleeps until the next reminder. Every write wakes it ([`WriteNotice`]), and it
 //! plans anew. What the accounts hold is kept for as long as the refresh interval says, so
@@ -33,6 +34,7 @@ use tokio::sync::Notify;
 
 use crate::calls::reminders::{due_at_start, one_each, without_hidden, UpcomingReminder};
 use crate::calls::visibility::hidden_calendars;
+use crate::{HostEvent, HostObserver};
 
 /// How far ahead the clock plans. Every change plans anew, so this only has to bridge a
 /// quiet stretch.
@@ -116,6 +118,8 @@ pub(crate) struct ReminderClock {
     registry: Arc<AdapterRegistry>,
     /// The contacts of the accounts, for the birthdays.
     cache: Arc<CacheStore>,
+    /// Hears that something else is coming up.
+    observer: Arc<dyn HostObserver>,
     /// None where the system rings: then nothing is kept here.
     bell: OnceLock<Arc<dyn Bell>>,
     /// Wakes the task. Several calls at once wake it once.
@@ -130,11 +134,17 @@ pub(crate) struct ReminderClock {
 }
 
 impl ReminderClock {
-    pub fn new(db: SharedConn, registry: Arc<AdapterRegistry>, cache: Arc<CacheStore>) -> Self {
+    pub fn new(
+        db: SharedConn,
+        registry: Arc<AdapterRegistry>,
+        cache: Arc<CacheStore>,
+        observer: Arc<dyn HostObserver>,
+    ) -> Self {
         Self {
             db,
             registry,
             cache,
+            observer,
             bell: OnceLock::new(),
             wake: Notify::new(),
             rung: Mutex::default(),
@@ -356,6 +366,12 @@ impl ReminderClock {
         }
     }
 
+    /// Something else may be coming up: plan it here, and wherever it was handed to.
+    fn plan_anew(&self) {
+        self.wake.notify_one();
+        self.observer.told(HostEvent::Upcoming);
+    }
+
     /// Note what changed, where it is of use to anybody.
     fn note<T>(&self, change: impl FnOnce(&mut Changed) -> T) {
         if self.bell.get().is_some() {
@@ -374,7 +390,7 @@ impl ReminderClock {
             "calendars" | "task_lists" => self.note(|it| it.everything = true),
             _ => return,
         }
-        self.wake.notify_one();
+        self.plan_anew();
     }
 }
 
@@ -402,17 +418,17 @@ impl WriteNotice for ReminderClock {
 
     fn contacts_changed(&self) {
         self.note(|it| it.birthdays = true);
-        self.wake.notify_one();
+        self.plan_anew();
     }
 
     fn changed(&self) {
-        self.wake.notify_one();
+        self.plan_anew();
     }
 
     fn accounts_changed(&self) {
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.note(|it| it.everything = true);
-        self.wake.notify_one();
+        self.plan_anew();
     }
 
     /// What is planned of the accounts was planned under what was set before, a default
@@ -423,7 +439,7 @@ impl WriteNotice for ReminderClock {
             self.generation.fetch_add(1, Ordering::SeqCst);
             *snapshot = None;
         }
-        self.wake.notify_one();
+        self.plan_anew();
     }
 }
 

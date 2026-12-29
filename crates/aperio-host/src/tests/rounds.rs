@@ -99,20 +99,72 @@ fn the_interval_set_here_is_measured_anew() {
     assert!(set("view.showCancelledEvents", json!("false")).is_empty());
 }
 
-/// Where the frontend leaves it to the host: a round after the start, and one
-/// after each change, which has the other device's changes too.
+/// Why its rounds ran, the first of them first.
+fn triggers(device: &Device) -> Vec<String> {
+    let log = device.log();
+    let rows = log.as_array().unwrap().iter().rev();
+    rows.map(|row| row["trigger"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// A phone's app comes and goes: each stay begins with a round, and what is changed is
+/// sent as it ends, or meanwhile where the system let it be changed.
+#[test]
+fn a_phone_syncs_while_somebody_has_it_in_front() {
+    let folder = tempfile::tempdir().unwrap();
+    let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
+    // The place was chosen before: it asks for a round of its own.
+    a.round().unwrap();
+    a.ask("clear_sync_log", json!({})).unwrap();
+    a.host.host.run_by_itself(false);
+    let after = |wanted: &[&str]| {
+        within(Duration::from_secs(30), || {
+            triggers(&a).len() >= wanted.len()
+        });
+        assert_eq!(triggers(&a), wanted);
+    };
+    let in_front = |yes: bool| a.ask("app_in_front", json!({ "yes": yes })).unwrap();
+    let sent = |list: &str| {
+        b.round().unwrap();
+        let lists = b.ask("list_task_lists", json!({})).unwrap();
+        lists.as_array().unwrap().iter().any(|l| l["id"] == list)
+    };
+    // Nobody looks: nothing is fetched, and nothing new is there to send.
+    std::thread::sleep(Duration::from_secs(4));
+    after(&[]);
+    in_front(true);
+    after(&["app_start"]);
+    let first = a.make_list();
+    after(&["app_start", "kick"]);
+    assert!(sent(&first));
+
+    // Left right after a change, before that has a round of its own.
+    let second = a.make_list();
+    let unsent = || a.runtime.block_on(a.rounds.orchestrator.has_unsent());
+    assert!(within(Duration::from_secs(10), unsent));
+    in_front(false);
+    a.ask("send_before_leaving", json!({})).unwrap();
+    after(&["app_start", "kick", "app_exit"]);
+    assert!(sent(&second));
+    // Left again without one.
+    a.ask("send_before_leaving", json!({})).unwrap();
+    after(&["app_start", "kick", "app_exit"]);
+
+    let third = a.make_list();
+    after(&["app_start", "kick", "app_exit", "kick"]);
+    assert!(sent(&third));
+    in_front(true);
+    after(&["app_start", "kick", "app_exit", "kick", "periodic"]);
+}
+
+/// On a desktop: a round after the start, and one after each change, which has the other
+/// device's changes too.
 #[test]
 fn the_host_syncs_by_itself_once_it_is_told_to() {
     let folder = tempfile::tempdir().unwrap();
     let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
-    let triggers = |device: &Device| -> Vec<String> {
-        let log = device.log();
-        let rows = log.as_array().unwrap().iter().rev();
-        rows.map(|row| row["trigger"].as_str().unwrap().to_string())
-            .collect()
-    };
     let rounds = |n: usize| within(Duration::from_secs(30), || triggers(&a).len() == n);
-    a.host.host.start_rounds();
+    a.host.host.run_by_itself(true);
     // One after the start, and one for the place that was chosen before it.
     assert!(rounds(2), "{:?}", triggers(&a));
     assert_eq!(triggers(&a), ["app_start", "kick"]);

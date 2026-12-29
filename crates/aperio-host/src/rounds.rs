@@ -1,15 +1,19 @@
 //! The rounds of the sync: the one somebody asks for, and those the host starts
-//! by itself where the frontend leaves that to it ([`Host::start_rounds`]).
+//! by itself ([`Host::run_by_itself`]).
 //!
 //! By itself it starts one shortly after it opened, one whenever the refresh
 //! interval is over (`sync.intervalMinutes`, the one interval that also paces
 //! the accounts, the contacts and the reminders), and one shortly after a change
-//! of this device's own data. A phone starts them all from JavaScript: the
-//! system decides there when an app may run at all.
+//! of this device's own data. That is so while somebody has the app in front, as
+//! a desktop's always is ([`host_core::front`]). A phone's app comes and goes: a
+//! round begins each stay, what was changed is sent as it leaves
+//! ([`Host::send_before_leaving`]), and away from the front only what is changed
+//! there goes out.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use host_core::front::FrontWatch;
 use host_core::sync::FailureStreak;
 use host_core::sync_log::{SyncLogRepo, SyncTrigger};
 use host_core::user_prefs;
@@ -64,20 +68,30 @@ impl Rounds {
 }
 
 impl Host {
-    /// Start rounds by itself, for as long as the app runs. Once.
-    pub fn start_rounds(self: &Arc<Self>) {
-        let host = Arc::clone(self);
-        self.runtime.spawn(async move { host.keep_syncing().await });
+    /// Sync by itself, for as long as the app runs.
+    pub(crate) async fn keep_syncing(&self) {
+        let mut front = self.front.watch();
+        if front.is() {
+            tokio::time::sleep(START_DELAY).await;
+        }
+        let mut trigger = SyncTrigger::AppStart;
+        loop {
+            self.send_while_away(&mut front).await;
+            self.round_by_itself(trigger).await;
+            self.sync_in_front(&mut front).await;
+            // The next stay is a return.
+            trigger = SyncTrigger::Periodic;
+        }
     }
 
-    async fn keep_syncing(&self) {
+    /// Until the app leaves the front.
+    async fn sync_in_front(&self, front: &mut FrontWatch) {
         let rounds = &self.rounds;
-        tokio::time::sleep(START_DELAY).await;
-        self.round_by_itself(SyncTrigger::AppStart).await;
         loop {
-            let interval = self.interval();
+            let interval = longer(self.interval(), rounds.streak.failures());
             tokio::select! {
-                () = tokio::time::sleep(longer(interval, rounds.streak.failures())) => {
+                () = front.until(false) => return,
+                () = tokio::time::sleep(interval) => {
                     self.round_by_itself(SyncTrigger::Periodic).await;
                 }
                 // Whoever read the status meanwhile was told of a round, and
@@ -85,25 +99,68 @@ impl Host {
                 () = rounds.orchestrator.hold_ended() => self.tell_sync(None, None),
                 () = rounds.retimed.notified() => {}
                 () = rounds.changed.notified() => {
-                    tokio::time::sleep(SETTLE).await;
+                    tokio::select! {
+                        // It is sent as the app leaves, or right after.
+                        () = front.until(false) => return rounds.changed.notify_one(),
+                        () = tokio::time::sleep(SETTLE) => {}
+                    }
                     self.round_by_itself(SyncTrigger::Kick).await;
                 }
             }
         }
     }
 
-    /// A round nobody waits for. Where one runs or they are held, it waits for
-    /// the end: what it is for may have come too late for that one.
-    async fn round_by_itself(&self, trigger: SyncTrigger) {
+    /// Until the app comes to the front: what is changed meanwhile, as the system lets it
+    /// run for a widget, is sent, and nothing is fetched.
+    async fn send_while_away(&self, front: &mut FrontWatch) {
+        let rounds = &self.rounds;
+        loop {
+            tokio::select! {
+                biased;
+                () = front.until(true) => return,
+                () = rounds.orchestrator.hold_ended() => self.tell_sync(None, None),
+                () = rounds.changed.notified() => {
+                    tokio::time::sleep(SETTLE).await;
+                    self.send_what_is_new(SyncTrigger::Kick).await;
+                }
+            }
+        }
+    }
+
+    /// Send what is new here before the app leaves the front, or ends: the others would see
+    /// this device as it was days ago. What a round would fetch, nobody sees any more.
+    pub async fn send_before_leaving(&self) {
+        self.send_what_is_new(SyncTrigger::AppExit).await;
+    }
+
+    async fn send_what_is_new(&self, trigger: SyncTrigger) {
+        if !self.may_begin(trigger).await || !self.rounds.orchestrator.has_unsent().await {
+            return;
+        }
+        match self.push(trigger).await {
+            Ok(files) => tracing::info!(files, ?trigger, "sent what was new"),
+            Err(err) => tracing::warn!(%err, ?trigger, "what was new could not be sent"),
+        }
+    }
+
+    /// Whether a round nobody waits for can begin. Where one runs or they are held, it
+    /// waits for the end: what it is for may have come too late for that one.
+    async fn may_begin(&self, trigger: SyncTrigger) -> bool {
         let orchestrator = &self.rounds.orchestrator;
-        if !orchestrator.status().configured
-            || orchestrator.round_over().await.is_err()
-            || !orchestrator.status().configured
-        {
+        let may = orchestrator.status().configured
+            && orchestrator.round_over().await.is_ok()
+            && orchestrator.status().configured;
+        if !may {
             tracing::debug!(
                 ?trigger,
                 "no sync round now: no place, or one lasts too long"
             );
+        }
+        may
+    }
+
+    async fn round_by_itself(&self, trigger: SyncTrigger) {
+        if !self.may_begin(trigger).await {
             return;
         }
         match self.round(trigger).await {
@@ -146,7 +203,7 @@ impl Host {
     }
 
     /// Only send what is new here. How many files that were.
-    pub async fn push(&self, trigger: SyncTrigger) -> HostResult<usize> {
+    async fn push(&self, trigger: SyncTrigger) -> HostResult<usize> {
         let started = Instant::now();
         let result = self.rounds.orchestrator.push_now().await;
         if matches!(result, Err(SyncError::AlreadyRunning)) {
