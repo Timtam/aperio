@@ -106,6 +106,7 @@ Für Flächen außerhalb der Ansichten antwortet der Kern fertig: `upcoming_item
 ### 3.11 Kleine Listen und Antworten (Stufe 2-8)
 
 - `backlog` teilt die Backlog-Spalte in ihre drei Abschnitte, ordnet sie und nennt jeden beim Namen, sichtbar und gesprochen. Abgebrochene Aufgaben gehören nicht hinein.
+- `shown_color` sagt, in welcher Farbe ein Termin, eine Aufgabe, ein Kalender oder eine Liste gezeichnet wird und ob ihr Name dazu gesprochen wird: eigenes Label, Farbe des Anbieters, Abschnitt, Kalender oder Liste. Das Widget fragt dieselbe Funktion. `shared/itemColor.ts` trägt nur zusammen, woraus gewählt wird.
 - `task_day_words` nennt den einen Tag einer Aufgabe, der heute zählt: erledigt am, taucht auf, geplant, fällig oder ohne Datum.
 - `check_availability` sagt je Gast, ob er frei ist, und in einem Satz, wie es insgesamt steht. Konnte die Frage nicht beantwortet werden, ist das ein Fehler mit Grund, nie „alle frei“.
 - Eine Kalenderwoche trägt ihren Namen (`CalendarWeek::name`) und ihr Kürzel (`label`) als Meldung.

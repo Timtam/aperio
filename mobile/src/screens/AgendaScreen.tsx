@@ -17,8 +17,10 @@ import {
   EMPTY_VIEW,
   groupBadge,
   eventInstanceKey,
+  labelsLookup,
   localTimeZone,
   pendingSuffix,
+  resolveEventColor,
   rowTimes,
   calendarWeekLabel,
   calendarWeekName,
@@ -47,7 +49,6 @@ import { PendingGlyph } from '../components/PendingGlyph';
 import { CALENDAR_VIEW_ROUTE } from '../components/calendarViews';
 import { useDeferredLoading } from '../hooks/useDeferredLoading';
 import { joinAction, openConference } from '../intl/conferencing';
-import { resolveEventColor } from '../intl/eventColor';
 import { useCacheReload } from '../state/cacheObserver';
 import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
 import { useCalendarVisibility } from '../state/calendarVisibility';
@@ -128,7 +129,7 @@ export default function AgendaScreen({
     [calendars],
   );
   const labelsById = useMemo(
-    () => new Map(colorLabels.map((l) => [l.id, l])),
+    () => labelsLookup(colorLabels),
     [colorLabels],
   );
 

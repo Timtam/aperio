@@ -24,7 +24,10 @@ use crate::calendar_window::CalendarWindow;
 use crate::collation::{compare_titles, CollationLanguage};
 use crate::task_day::{tasks_on_days, DayInput, DayTask};
 use crate::task_occurrences::{expand_task_occurrences, OccurrenceTask};
-use crate::{Calendar, ColorLabel, ColorLabelId, Event, PriorityScale, Task, TaskStatus, TaskUser};
+use crate::{
+    shown_color, Calendar, ColorLabel, ColorSources, Event, PriorityScale, Task, TaskStatus,
+    TaskUser,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
@@ -163,7 +166,7 @@ impl Outlook<'_> {
                     untimed: event.all_day,
                     rank: 0,
                     container_id: event.calendar_id.clone(),
-                    color: self.colour_of(event, calendar),
+                    color: self.color_of(event, calendar),
                     status: None,
                     completable: false,
                 });
@@ -211,7 +214,7 @@ impl Outlook<'_> {
                     untimed: timed.is_none(),
                     rank: 0,
                     container_id: task.list_id.clone(),
-                    color: self.hex(task.color_label.as_ref()),
+                    color: self.own_color_of(task),
                     status: Some(task.status),
                     completable: !turn.projection,
                 });
@@ -224,22 +227,25 @@ impl Outlook<'_> {
         self.device.to_utc(day.and_time(time), WallPolicy::Rfc5545)
     }
 
-    /// The colour an event is shown in: that of its own label, the one its provider gave
-    /// it, that of its calendar.
-    fn colour_of(&self, event: &Event, calendar: Option<&Calendar>) -> Option<String> {
-        let own = self.hex(event.color_label.as_ref());
-        let own = own.or_else(|| event.color_hex.clone());
-        own.or_else(|| {
-            let calendar = calendar?;
-            let bound = self.hex(calendar.color_label.as_ref());
-            bound.or_else(|| Some(calendar.color.as_ref()?.hex.clone()))
-        })
+    /// That of its own label. The colour of its section or list is no sign of the task.
+    fn own_color_of(&self, task: &Task) -> Option<String> {
+        let sources = ColorSources {
+            label: task.color_label.clone(),
+            ..ColorSources::default()
+        };
+        shown_color(&sources, self.labels).hex
     }
 
-    fn hex(&self, label: Option<&ColorLabelId>) -> Option<String> {
-        let label = label?;
-        let label = self.labels.iter().find(|it| it.id == *label)?;
-        Some(label.hex.clone())
+    fn color_of(&self, event: &Event, calendar: Option<&Calendar>) -> Option<String> {
+        let native = |it: &Calendar| Some(it.color.as_ref()?.hex.clone());
+        let sources = ColorSources {
+            label: event.color_label.clone(),
+            native: event.color_hex.clone(),
+            section: None,
+            container_label: calendar.and_then(|it| it.color_label.clone()),
+            container_native: calendar.and_then(native),
+        };
+        shown_color(&sources, self.labels).hex
     }
 }
 

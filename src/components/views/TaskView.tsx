@@ -21,11 +21,13 @@ import {
   familyMovedSentence,
   familyTimeLossQuestion,
   idsNow,
+  labelsLookup,
   lastingKey,
   pendingSuffix,
   priorityMarker,
   type PriorityScale,
   prioritySuffix,
+  resolveTaskColor,
   say,
   statusI18nKey,
   statusMarker,
@@ -41,7 +43,6 @@ import { useAnnouncer } from '../../a11y/announcerContext';
 import { useAutoFocus } from '../../hooks/useAutoFocus';
 import { useCurrentDayKey } from '../../hooks/useCurrentDayKey';
 import { useDeferredLoading } from '../../hooks/useDeferredLoading';
-import { labelsLookup, resolveTaskColor } from '../../intl/eventColor';
 import { useCalendarStore } from '../../state/calendarStoreContext';
 import { useTaskCascadeEnabled } from '../../state/taskCascadeContext';
 import { useCurrentUserByList } from '../../state/currentUser';

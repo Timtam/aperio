@@ -1,9 +1,13 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
+  labelsLookup,
   lastingKey,
   calendarWeekName,
   calendarWeekOf,
   readErrorMessage,
+  resolveEventColor,
+  resolveTaskColor,
+  sectionColorMap,
   sendsByFile,
   writeErrorMessage,
   taskDeleted,
@@ -96,8 +100,6 @@ import {
 import { listColorLabels } from '../api/colorLabels';
 import { useDeferredLoading } from '../hooks/useDeferredLoading';
 import { joinAction, openConference } from '../intl/conferencing';
-import { resolveEventColor } from '../intl/eventColor';
-import { resolveTaskColor, sectionColorMap } from '../intl/taskColor';
 import type { RootStackParamList } from '../navigation/types';
 import { ActionsMenu, type MenuAction } from './ActionsMenu';
 import { JUMP_GIVE_UP_MS, jumpRowKey, jumpStep } from './jumpFocus';
@@ -516,7 +518,7 @@ export function CalendarDayList({
     [calendars],
   );
   const labelsById = useMemo(
-    () => new Map(colorLabels.map((l) => [l.id, l])),
+    () => labelsLookup(colorLabels),
     [colorLabels],
   );
   const listsById = useMemo(

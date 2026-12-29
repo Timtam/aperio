@@ -21,11 +21,14 @@ import {
   eventInstanceKey,
   goesBy,
   groupBadge,
+  labelsLookup,
   lastingKey,
   localDateKey,
   pendingSuffix,
   priorityMarker,
   prioritySuffix,
+  resolveEventColor,
+  resolveTaskColor,
   rowOf,
   rowsOn,
   statusI18nKey,
@@ -38,11 +41,6 @@ import {
   viewDays,
 } from '@aperio/shared';
 import { useDateFormat } from '../../intl/dateFormat';
-import {
-  labelsLookup,
-  resolveEventColor,
-  resolveTaskColor,
-} from '../../intl/eventColor';
 import { buildAllDayBars } from '../../intl/allDayBars';
 import {
   expandScheduledRecurringTasks,

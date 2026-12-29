@@ -8,7 +8,6 @@ import { useDayStepCue } from '../../hooks/useDayStepCue';
 import { usePageTurnAnnouncement } from '../../hooks/usePageTurnAnnouncement';
 import { useDeferredLoading } from '../../hooks/useDeferredLoading';
 import { useDateFormat } from '../../intl/dateFormat';
-import { labelsLookup, resolveEventColor } from '../../intl/eventColor';
 import {
   type AgendaRow,
   agendaRows,
@@ -18,7 +17,9 @@ import {
   calendarWeeks,
   eventInstanceKey,
   groupBadge,
+  labelsLookup,
   pendingSuffix,
+  resolveEventColor,
   weekOpenings,
   rangeOf,
   viewDays,

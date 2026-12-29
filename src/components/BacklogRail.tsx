@@ -11,6 +11,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import {
+  labelsLookup,
   lastingKey,
   assigneeSuffix,
   coreRule,
@@ -20,6 +21,7 @@ import {
   pendingSuffix,
   priorityMarker,
   prioritySuffix,
+  resolveTaskColor,
   say,
   subtaskParentTitle,
   writeErrorMessage,
@@ -30,7 +32,6 @@ import { useAnnouncer } from '../a11y/announcerContext';
 import type { Task } from '../api/types';
 import { duplicateTaskAndSay } from './duplicateActions';
 import { useDateFormat } from '../intl/dateFormat';
-import { labelsLookup, resolveTaskColor } from '../intl/eventColor';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useBacklogLists } from '../state/useBacklogLists';
 import { BacklogListsDialog } from './BacklogListsDialog';

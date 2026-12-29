@@ -241,8 +241,9 @@ Siehe DESIGN §4.2.
       (Zahl am App-Symbol).
     - [x] 2-6: Worte einer Erinnerung.
     - [x] 2-7: was ein Tipp auf eine Erinnerung öffnet.
-    - [x] 2-8: Backlog-Spalte, Tag einer Aufgabe, Verfügbarkeit der Gäste.
-    - [ ] Farben, Gruppendialog, Uhr der Erinnerungen, Einstellungen,
+    - [x] 2-8: Backlog-Spalte, Tag einer Aufgabe, Verfügbarkeit der Gäste,
+      Farbe von Terminen, Aufgaben, Kalendern und Listen.
+    - [ ] Gruppendialog, Uhr der Erinnerungen, Einstellungen,
       Kontaktliste, Ausstehende Änderungen, Seitenleiste.
   - [ ] Stufe 3: Schreiben.
   - [ ] Stufe 4: Formulare.

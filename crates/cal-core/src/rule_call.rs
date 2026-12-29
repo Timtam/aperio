@@ -235,6 +235,9 @@ rules! {
         scale: PriorityScale,
         names_weeks: bool,
     ) -> Vec<BacklogSection> = Ok(backlog(&tasks, today, week_starts_on, scale, names_weeks));
+    /// What an event, a task, a calendar or a list is drawn in.
+    shown_color(sources: ColorSources, labels: Vec<ColorLabel>) -> ShownColor =
+        Ok(shown_color(&sources, &labels));
     /// The one day of a task that matters today.
     task_day_words(task: DatedTask, today: NaiveDate) -> Message = Ok(task_day_words(&task, today));
     /// The translation keys of every task word.

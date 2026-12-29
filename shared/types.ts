@@ -293,6 +293,8 @@ export type { EventRef } from './generated/EventRef';
 export type { EventTypeFilter } from './generated/EventTypeFilter';
 export type { FormValues } from './generated/FormValues';
 export type { Availability } from './generated/Availability';
+export type { ColorSources } from './generated/ColorSources';
+export type { ShownColor } from './generated/ShownColor';
 export type { GroupedEvent } from './generated/GroupedEvent';
 export type { HostKeyPinInfo } from './generated/HostKeyPinInfo';
 export type { HostKeyPreview } from './generated/HostKeyPreview';

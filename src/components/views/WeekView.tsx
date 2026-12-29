@@ -9,11 +9,6 @@ import { useDeferredLoading } from '../../hooks/useDeferredLoading';
 import { useEventTabNavigation } from '../../hooks/useEventTabNavigation';
 import { useDayStepCue } from '../../hooks/useDayStepCue';
 import { useDateFormat } from '../../intl/dateFormat';
-import {
-  labelsLookup,
-  resolveEventColor,
-  resolveTaskColor,
-} from '../../intl/eventColor';
 import { buildAllDayBars } from '../../intl/allDayBars';
 import { DayCheckInButton } from '../DayCheckInButton';
 import { useDayLogSummaries } from '../../state/useDayLogSummaries';
@@ -68,6 +63,7 @@ import {
   eventInstanceKey,
   goesBy,
   groupBadge,
+  labelsLookup,
   lastingKey,
   localDateKey,
   MINUTES_PER_DAY,
@@ -76,6 +72,8 @@ import {
   priorityMarker,
   type PriorityScale,
   prioritySuffix,
+  resolveEventColor,
+  resolveTaskColor,
   rowOf,
   rowsOn,
   statusI18nKey,

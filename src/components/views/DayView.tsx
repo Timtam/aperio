@@ -8,11 +8,6 @@ import { useDayStepCue } from '../../hooks/useDayStepCue';
 import { usePageTurnAnnouncement } from '../../hooks/usePageTurnAnnouncement';
 import { useDeferredLoading } from '../../hooks/useDeferredLoading';
 import { useDateFormat } from '../../intl/dateFormat';
-import {
-  labelsLookup,
-  resolveEventColor,
-  resolveTaskColor,
-} from '../../intl/eventColor';
 import { useCalendarStore } from '../../state/calendarStoreContext';
 import {
   EVENT_DND_TYPE,
@@ -66,6 +61,7 @@ import {
   eventInstanceKey,
   goesBy,
   groupBadge,
+  labelsLookup,
   lastingKey,
   localDateKey,
   MINUTES_PER_DAY,
@@ -74,6 +70,8 @@ import {
   priorityMarker,
   type PriorityScale,
   prioritySuffix,
+  resolveEventColor,
+  resolveTaskColor,
   rowOf,
   rowsOn,
   statusI18nKey,

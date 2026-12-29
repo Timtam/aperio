@@ -11,7 +11,10 @@ import { useTranslation } from 'react-i18next';
 import { CalendarStoreContext } from './calendarStoreContext';
 
 import {
+  containerColor,
+  labelsLookup,
   reconcileSelectionTracked,
+  sectionColorMap,
   type SelectionSlice,
   sortSections,
 } from '@aperio/shared';
@@ -46,10 +49,9 @@ function withResolvedColors<
   T extends { color: ContainerColor | null; color_label: string | null },
 >(containers: T[], byId: Map<string, ColorLabel>): T[] {
   return containers.map((c) => {
-    if (!c.color_label) return c;
-    const label = byId.get(c.color_label);
-    if (!label) return c;
-    return { ...c, color: { hex: label.hex, source: 'custom' as const } };
+    const { hex, labelName } = containerColor(c, byId);
+    if (labelName === null || hex === null) return c;
+    return { ...c, color: { hex, source: 'custom' as const } };
   });
 }
 
@@ -501,11 +503,7 @@ export function CalendarStoreProvider({ children }: { children: ReactNode }) {
   // Containers carry a color-label BINDING (`color_label`); resolve it to
   // the label's live hex once, here, so every consumer sees the bound
   // color via the usual `container.color`. Recoloring a label re-derives.
-  const labelsById = useMemo(() => {
-    const m = new Map<string, ColorLabel>();
-    colorLabels.forEach((l) => m.set(l.id, l));
-    return m;
-  }, [colorLabels]);
+  const labelsById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
   const resolvedCalendars = useMemo(
     () => withResolvedColors(calendars, labelsById),
     [calendars, labelsById],
@@ -522,18 +520,10 @@ export function CalendarStoreProvider({ children }: { children: ReactNode }) {
   // Section colors: each section's bound label resolved to its live hex.
   // Sections carry only a label binding (no native color), so we look the
   // label up directly. The middle step of the task-color chain.
-  const sectionColorById = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const sections of Object.values(sectionsByList)) {
-      for (const section of sections) {
-        if (section.color_label) {
-          const label = labelsById.get(section.color_label);
-          if (label) m.set(section.id, label.hex);
-        }
-      }
-    }
-    return m;
-  }, [sectionsByList, labelsById]);
+  const sectionColorById = useMemo(
+    () => sectionColorMap(Object.values(sectionsByList).flat(), labelsById),
+    [sectionsByList, labelsById],
+  );
 
   const value = useMemo<CalendarStoreState>(
     () => ({

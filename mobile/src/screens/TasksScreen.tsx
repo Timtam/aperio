@@ -18,6 +18,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Entry, PriorityScale, Task } from '@aperio/shared';
 import {
   idsNow,
+  labelsLookup,
   lastingKey,
   assigneeSuffix,
   buildEntries,
@@ -29,7 +30,9 @@ import {
   effortSuffix,
   pendingSuffix,
   prioritySuffix,
+  resolveTaskColor,
   say,
+  sectionColorMap,
   statusI18nKey,
   statusMarker,
   subtaskProgressSuffix,
@@ -50,7 +53,6 @@ import { deleteTask, duplicateTask } from '../api/client';
 import { confirmDeleteTask } from '../state/taskDeleteScope';
 import { usePullRefresh } from '../state/usePullRefresh';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
-import { resolveTaskColor, sectionColorMap } from '../intl/taskColor';
 import { useCacheReload } from '../state/cacheObserver';
 import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
 import { useCurrentUserByList } from '../state/currentUser';
@@ -310,7 +312,7 @@ export default function TasksScreen({
   // palette + every section's bound hex feed resolveTaskColor; recolouring a
   // label recolours every task that inherits it, with no per-task write.
   const labelsById = useMemo(
-    () => new Map(colorLabels.map((l) => [l.id, l])),
+    () => labelsLookup(colorLabels),
     [colorLabels],
   );
   const sectionColorById = useMemo(
