@@ -67,7 +67,9 @@ describe('the reminders overview counts', () => {
   ])('and says whether more follow: %s', async (more, said) => {
     h.more = more;
     render(<RemindersDialog isOpen onClose={() => {}} />);
-    expect(await screen.findByText(said)).toBeTruthy();
+    const line = await screen.findByText(said);
+    // Whoever sees the list sees that it goes on.
+    expect(line.classList.contains('sr-only')).toBe(!more);
   });
 });
 

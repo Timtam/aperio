@@ -686,7 +686,7 @@ export function TaskDialog({
   // The edited task's own section where its list, as it is kept, does not have it:
   // offered by id alone, since its name is not known.
   const ownSection = task?.list_id === form.listId ? (task.section_id ?? null) : null;
-  const seenSections = useSeenSections(listed);
+  const seenSections = useSeenSections(form.listId, listed);
   const ownSectionUnread =
     ownSection !== null &&
     !seenSections.has(ownSection) &&

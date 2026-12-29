@@ -774,7 +774,7 @@ export default function TaskEditorModal({
     return [{ value: '', label: t('dialogs.task.noSection') }, ...known, ...missing];
   }, [listed, form.sectionId, t]);
   // One that is not in its list any more is no place.
-  const seenSections = useSeenSections(listed);
+  const seenSections = useSeenSections(form.listId, listed);
   const ownSection = loaded?.list_id === form.listId ? (loaded.section_id ?? null) : null;
   useEffect(() => {
     if (isSectionGone(listed, form.sectionId, { own: ownSection, seen: seenSections })) {

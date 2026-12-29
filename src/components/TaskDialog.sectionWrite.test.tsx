@@ -145,6 +145,8 @@ describe('TaskDialog → a section written where none could be read', () => {
     // must not read "No section" while the save keeps the section.
     answers.list_task_lists = [() => Promise.resolve([LIST, OTHER])];
     stored.unread = { L1: BUSY };
+    // Another server gives a section of its own the same id.
+    stored.sections = { L2: [{ ...EINKAUF, list_id: 'L2', name: 'Büro' }] };
     const task = { ...aTask, section_id: 's1' } as unknown as Task;
     const { TaskDialog } = await import('./TaskDialog');
     render(
@@ -170,8 +172,12 @@ describe('TaskDialog → a section written where none could be read', () => {
     const lists = screen.getByLabelText('Liste') as HTMLSelectElement;
     await waitFor(() => expect(lists.querySelector('option[value="L2"]')).not.toBeNull());
     fireEvent.change(lists, { target: { value: 'L2' } });
-    await waitFor(() => expect(picker.querySelector('option[value="s1"]')).toBeNull());
+    expect(await screen.findByRole('option', { name: 'Büro' })).toBeTruthy();
+    expect(picker.value).toBe('');
     expect(screen.queryByText('Bisheriger Abschnitt (nicht geladen)')).toBeNull();
+    // Back in its own, which never had it as far as was seen, it is one again.
+    fireEvent.change(lists, { target: { value: 'L1' } });
+    expect(await screen.findByText('Bisheriger Abschnitt (nicht geladen)')).toBeTruthy();
   });
 
   it('keeps the section of a task that its list does not have yet, until it goes away', async () => {

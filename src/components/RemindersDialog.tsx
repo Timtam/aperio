@@ -181,7 +181,7 @@ export function RemindersDialog({ isOpen, onClose }: RemindersDialogProps) {
     >
       <div className="form">
         <p
-          className="sr-only"
+          className={hasMore ? 'form__hint' : 'sr-only'}
           aria-live="polite"
           aria-atomic="true"
         >
