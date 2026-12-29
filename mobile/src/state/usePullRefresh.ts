@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 
-import { refreshExternalCache, syncNow } from '../api/sync';
+import { updateNow } from '../api/sync';
 
 /**
  * Native pull-to-refresh for a scroll surface (calendar / tasks / contacts). On
@@ -28,10 +28,7 @@ export function usePullRefresh(): {
     if (inFlight.current) return;
     inFlight.current = true;
     setRefreshing(true);
-    void Promise.allSettled([
-      syncNow('manual'),
-      refreshExternalCache(),
-    ]).finally(() => {
+    void updateNow().finally(() => {
       inFlight.current = false;
       setRefreshing(false);
     });

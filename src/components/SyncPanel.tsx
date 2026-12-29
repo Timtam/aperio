@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { disconnectConfirmKey, type SyncTargetSummary } from '@aperio/shared';
+import {
+  disconnectConfirmKey,
+  readSyncStanding,
+  say,
+  type SyncTargetSummary,
+} from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
@@ -18,7 +23,7 @@ import {
 import { useDateFormat } from '../intl/dateFormat';
 import { useDialogState } from '../state/dialogStateContext';
 import { useGoToSettingsTab } from '../state/useGoToSettingsTab';
-import { useSync } from '../state/useSync';
+import { useSyncRound, useSyncStanding } from '../state/useSync';
 import { ConfirmDialog } from './ConfirmDialog';
 import { SyncProtocolSection } from './SyncProtocolSection';
 import { SyncDevicesPanel } from './sync/SyncDevicesPanel';
@@ -54,20 +59,14 @@ import { useSyncErrorMessage } from './sync/syncErrorMessage';
 
 
 export function SyncPanel() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
   const fmt = useDateFormat();
   const { openSyncConflicts } = useDialogState();
   const goToGeneral = useGoToSettingsTab('general');
-  const {
-    status,
-    refreshStatus,
-    lastReport,
-    lastError,
-    conflictCount,
-    triggering,
-    triggerSync,
-  } = useSync();
+  const status = useSyncStanding();
+  const { lastReport, failure, triggering, triggerSync } = useSyncRound();
+  const lastFailure = say(status?.failure ?? [], t, i18n.language);
   // Shared sync error → message mapping, used by the E2E sections below. The
   // account picker uses the same hook internally, so both render identical
   // wording for the same backend code.
@@ -175,7 +174,7 @@ export function SyncPanel() {
       // has become "this device syncs through no account". Saying it here as
       // well, and landing on a heading that reads only "Sync target", meant two
       // sentences racing and neither of them the answer.
-      await refreshStatus();
+      await readSyncStanding();
     } catch (err) {
       console.warn('disconnect_sync failed', err);
       announce(
@@ -185,7 +184,7 @@ export function SyncPanel() {
     } finally {
       setBusyDisconnect(false);
     }
-  }, [announce, messageForError, refreshStatus, t, targetGone]);
+  }, [announce, messageForError, t, targetGone]);
 
   const onCompact = useCallback(async () => {
     setBusyCompact(true);
@@ -270,7 +269,7 @@ export function SyncPanel() {
       const report = await disableSyncEncryption(oldPp);
       setOldPassphraseDraft('');
       setNewPassphraseDraft('');
-      await refreshStatus();
+      await readSyncStanding();
       announce(
         t('dialogs.settings.sync.disableE2eOkAnnouncement', {
           logs: report.logs_rewritten,
@@ -286,7 +285,7 @@ export function SyncPanel() {
     } finally {
       setBusyDisable(false);
     }
-  }, [announce, messageForError, oldPassphraseDraft, refreshStatus, t]);
+  }, [announce, messageForError, oldPassphraseDraft, t]);
 
   // §19.7 — turn ON encryption for a dataset adopted without it.
   const onEnableEncryption = useCallback(async () => {
@@ -305,7 +304,7 @@ export function SyncPanel() {
     try {
       const report = await enableSyncEncryption(newPp);
       setEnableNewPpDraft('');
-      await refreshStatus();
+      await readSyncStanding();
       announce(
         t('dialogs.settings.sync.enableE2eOkAnnouncement', {
           logs: report.logs_rewritten,
@@ -321,7 +320,7 @@ export function SyncPanel() {
     } finally {
       setBusyEnable(false);
     }
-  }, [announce, enableNewPpDraft, messageForError, refreshStatus, t]);
+  }, [announce, enableNewPpDraft, messageForError, t]);
 
   // §19.7 — adopt encryption activated on another device.
   const onAdoptRemoteEncryption = useCallback(async () => {
@@ -390,8 +389,8 @@ export function SyncPanel() {
   const onTargetChanged = useCallback(async () => {
     targetGone();
     await refreshAdapterSummary();
-    await refreshStatus();
-  }, [refreshAdapterSummary, refreshStatus, targetGone]);
+    await readSyncStanding();
+  }, [refreshAdapterSummary, targetGone]);
 
   const disableErrorLine = disableError && (
     <p className="sync-panel__error" role="alert">
@@ -443,19 +442,15 @@ export function SyncPanel() {
             })}
           </FocusableNote>
         )}
-        {lastError && (
-          <p className="sync-panel__error" role="alert">
-            {t('dialogs.settings.sync.errorPrefix')}: {lastError}
+        {/* No alert: the host says it as the round ends (`useSyncNews`). */}
+        {(failure ?? lastFailure) && (
+          <p className="sync-panel__error">
+            {t('dialogs.settings.sync.errorPrefix')}: {failure ?? lastFailure}
           </p>
         )}
         {status?.last_error_code === 'auth' && (
           <p className="sync-panel__warning" role="status">
             {t('dialogs.settings.sync.authFailureBanner')}
-          </p>
-        )}
-        {status?.last_error_code === 'host_key_changed' && !lastError && (
-          <p className="sync-panel__warning" role="status">
-            {t('dialogs.settings.sync.adapterSftpHostKeyMismatch')}
           </p>
         )}
         {status?.sustained_failure && (
@@ -502,11 +497,9 @@ export function SyncPanel() {
               </button>
             );
           })()}
-          {conflictCount > 0 && (
+          {status != null && status.conflicts > 0 && (
             <button type="button" onClick={openSyncConflicts}>
-              {conflictCount === 1
-                ? t('syncStatus.conflict_one')
-                : t('syncStatus.conflict_other', { count: conflictCount })}
+              {t('syncStatus.conflict', { count: status.conflicts })}
             </button>
           )}
         </div>

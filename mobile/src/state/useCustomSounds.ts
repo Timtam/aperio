@@ -7,12 +7,9 @@ import {
   importSound,
   listCustomSounds,
 } from '../api/sounds';
-import { refreshRemindersSoon } from '../reminders/scheduler';
 
 // The custom-sound library (§14.4 / §19.2.2): list, import (via the OS document
-// picker), and delete. Backs the SoundSelect picker. Import/delete kick a
-// reminder reschedule so already-scheduled OS notifications re-resolve their
-// sound against the new library.
+// picker), and delete. Backs the SoundSelect picker.
 
 export interface CustomSoundsBinding {
   sounds: CustomSound[];
@@ -56,7 +53,6 @@ export function useCustomSounds(): CustomSoundsBinding {
     // so the caller can announce it.
     const imported = await importSound(local);
     await reload();
-    refreshRemindersSoon();
     return imported;
   }, [reload]);
 
@@ -64,7 +60,6 @@ export function useCustomSounds(): CustomSoundsBinding {
     async (sha256: string) => {
       await deleteCustomSound(sha256);
       await reload();
-      refreshRemindersSoon();
     },
     [reload],
   );

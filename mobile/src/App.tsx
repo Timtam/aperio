@@ -24,7 +24,6 @@ import tasksIcon from '../assets/tabs/tasks.png';
 // three-finger swipe routing) from app start, independent of which screen loads
 // first.
 import './a11y/gestureHost';
-import { useSyncTriggers } from './api/syncTriggers';
 import { AppLockGate } from './components/AppLockGate';
 import DayStartReviewModal from './components/DayStartReviewModal';
 import { ReminderTapRouter } from './reminders/ReminderTapRouter';
@@ -36,7 +35,6 @@ import { SyncStatusButton } from './components/SyncStatusButton';
 import { useTabBarInset } from './hooks/useTabBarInset';
 import { useCacheUpdates } from './state/cacheObserver';
 import { armStartupGate } from './state/startupGate';
-import { SyncStatusContext } from './state/syncStatusContext';
 import { ThemeProvider, useTheme, navigationThemeFor } from './theme';
 import { loadThemeModePref } from './theme/themeMode';
 import { navigationRef } from './navigation/navigationRef';
@@ -53,7 +51,8 @@ import { showRequestNotices } from './state/requestNotice';
 import { usePendingNews } from './state/usePendingNews';
 import { startRefreshErrorsWatcher } from './state/useRefreshErrors';
 import { useChosenLanguage } from './settings/language';
-import { useSyncStatus } from './state/useSyncStatus';
+import { useInFront } from './state/useInFront';
+import { useSyncFlag, useSyncNews } from './state/useSyncStanding';
 import AccountsScreen from './screens/AccountsScreen';
 import ContactEditorModal from './screens/ContactEditorModal';
 import ColorLabelsScreen from './screens/ColorLabelsScreen';
@@ -642,10 +641,8 @@ function AppContent() {
   // What you set: read now, and again whenever another device changed something.
   useEffect(followSettings, []);
   useChosenLanguage();
-  // JS-driven sync: full round on launch + every foreground-resume, a push on
-  // background, and a debounced push after each mutation (wired in the api
-  // clients). The mobile stand-in for the desktop SyncScheduler.
-  useSyncTriggers();
+  // While somebody has the app in front, the host syncs and reads the accounts.
+  useInFront();
   // Schedule reminders as ahead-of-time OS notifications (reschedule on launch +
   // foreground + after mutations). The mobile stand-in for the desktop reminder
   // worker; triggers come from the shared core via cal-ffi.
@@ -672,10 +669,9 @@ function AppContent() {
   // Sends them on as the app is left, and says what is left then.
   usePendingInBackground();
   const pending = usePendingValue((list) => list?.needs_you ?? 0);
-  // App-wide sync status: a Settings-tab badge for sighted users + spoken
-  // announcements of attention-class transitions (conflict / failure /
-  // schema-too-old) for screen-reader users. The data is already bridged.
-  const sync = useSyncStatus();
+  // What has to be known of a round is said, and flagged on the settings tab.
+  useSyncNews();
+  const syncFlag = useSyncFlag();
   // Hide the native tab bar on every drill-down screen (it belongs only on the
   // four tab roots), so VoiceOver can't reach it from a sub-screen's content.
   const [tabBarHidden, setTabBarHidden] = useState(false);
@@ -736,12 +732,12 @@ function AppContent() {
       cancelled = true;
     };
   }, []);
-  // Memoize the navigator so an unrelated app-shell re-render (e.g. the 30s
-  // sync-status poll) doesn't reconcile the native nav/tab views — that
+  // Memoize the navigator so an unrelated app-shell re-render doesn't
+  // reconcile the native nav/tab views — that
   // reconciliation resets the VoiceOver cursor mid-navigation. It rebuilds ONLY
   // when something the tabs actually render changes (language, the sync badge,
   // tab-bar visibility).
-  const tabBadge = settingsBadge(sync.badge, pending);
+  const tabBadge = settingsBadge(syncFlag, pending);
   const tabs = useMemo(
     () => (
       <Tab.Navigator
@@ -790,8 +786,8 @@ function AppContent() {
             // Settings tab (both live under it) with a badge. The native tab bar has no per-tab slot for an EXTRA custom
             // accessibility announcement (the tab's own title is announced, but
             // there's no hook to fold the sync state into it), so the spoken
-            // sync state comes from useSyncStatus's live-region announcements of
-            // attention-class transitions plus the header indicator.
+            // sync state comes from what `useSyncNews` says plus the header
+            // indicator.
             tabBarBadge: tabBadge,
           }}
         />
@@ -853,7 +849,7 @@ function AppContent() {
           <InvitationSendOfferHost />
           {/* The root sync-status poll feeds the per-screen header indicator
               (the native tab bar has no slot for an extra custom control). */}
-          <SyncStatusContext.Provider value={sync}>{tabs}</SyncStatusContext.Provider>
+          {tabs}
         </TaskStoreProvider>
       </NavigationContainer>
     </>

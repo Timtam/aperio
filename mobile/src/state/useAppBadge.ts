@@ -2,14 +2,12 @@ import { useCallback, useEffect } from 'react';
 import { AppState } from 'react-native';
 import { setBadgeCountAsync } from 'expo-notifications';
 
-import { hostCall, localTimeZone } from '@aperio/shared';
+import { hostCall, localTimeZone, onHostEvent } from '@aperio/shared';
 
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
 import { appBadgeEnabled, loadAppBadgePref, subscribeAppBadge } from './appBadge';
-import { useCacheReload, whenPassSettled } from './cacheObserver';
-import { subscribeCalendarChanged } from './calendarMutations';
+import { whenPassSettled } from './cacheObserver';
 import { whenStartupSettled } from './startupGate';
-import { useTaskStore } from './taskStoreContext';
 
 // The app-icon badge: how much is still ahead TODAY, as the core counts it
 // (`left_today`): what today shows in the calendar and is not over, and the open
@@ -62,13 +60,12 @@ const runBadgeNow = (): void => void runBadge();
 const runBadgeWhenSettled = (): void => whenPassSettled(runBadgeNow);
 
 /**
- * Mount ONCE inside the TaskStore provider (it reads dataVersion). Keeps the
- * app-icon badge in sync with today's load: recomputes on local task mutation,
- * local event write, background-cache refresh, foreground-resume (time advanced
- * / day rolled), the local-midnight flip, and the device-local toggle.
+ * Mount ONCE. Keeps the app-icon badge in sync with today's load: recomputes
+ * when the host tells that what comes is another (whoever changed it),
+ * on foreground-resume (time advanced / day rolled), the local-midnight flip,
+ * and the device-local toggle.
  */
 export function useAppBadge(): void {
-  const { dataVersion } = useTaskStore();
   const dayKey = useCurrentDayKey();
 
   // Every trigger routes through the startup gate: during the launch
@@ -87,10 +84,10 @@ export function useAppBadge(): void {
     return subscribeAppBadge(recompute);
   }, [recompute]);
 
-  // Local task mutation (dataVersion) + midnight rollover (dayKey) re-evaluate.
+  // Launch, and the midnight rollover (dayKey).
   useEffect(() => {
     recompute();
-  }, [dataVersion, dayKey, recompute]);
+  }, [dayKey, recompute]);
 
   // Foreground-resume: time has advanced (events may have ended; the day may
   // have rolled while backgrounded). iOS suspends background JS, so this is the
@@ -102,9 +99,5 @@ export function useAppBadge(): void {
     return () => sub.remove();
   }, [recompute]);
 
-  // Local EVENT writes (the task store's dataVersion doesn't cover the event
-  // editor / delete paths) + external-cache warm passes (fresh tasks / events).
-  useEffect(() => subscribeCalendarChanged(recompute), [recompute]);
-  useCacheReload('tasks', recompute);
-  useCacheReload('calendar', recompute);
+  useEffect(() => onHostEvent('upcoming', recompute), [recompute]);
 }

@@ -7,7 +7,6 @@ import { hostThat } from '../testing/host';
 /** The addresses for the answers to an invitation sent as a file. An account that takes
  *  its time must not hold up what the field starts with, nor the other way round. */
 
-vi.mock('../../mobile/src/api/syncTriggers', () => ({ scheduleBackgroundPush: vi.fn() }));
 
 const PHONE = '../../mobile/src/state/useReplyAddress';
 

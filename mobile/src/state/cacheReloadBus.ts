@@ -30,16 +30,6 @@ function categoryForScope(scope: string): CacheCategory | null {
 type BusListener = (category: CacheCategory) => void;
 const busListeners = new Set<BusListener>();
 
-// Reminder-scheduler hook — REGISTERED by the scheduler at its module init
-// (a direct import here would close a module cycle through the api layer).
-// Invoked whenever data lands that can change what should be scheduled: a
-// peer sync round applied changes, or an external-cache refresh finished.
-// The scheduler defers its scan to the end of a running pass itself.
-let remindersRefreshHook: (() => void) | null = null;
-export function setRemindersRefreshHook(cb: () => void): void {
-  remindersRefreshHook = cb;
-}
-
 /**
  * Non-hook subscription for a MODULE-LEVEL store (a screen uses
  * `useCacheReload`). A store that hydrates once and holds its value in memory
@@ -135,10 +125,6 @@ function flushPending(): void {
   const categories = Array.from(pendingCategories);
   pendingCategories.clear();
   for (const cat of categories) busListeners.forEach((l) => l(cat));
-  // Fresh data can change reminder-relevant state (provider-side edits,
-  // peer-synced tasks) — re-plan the scheduled OS notifications. Coalesced
-  // here + debounced in the scheduler, so a warm pass costs one reschedule.
-  remindersRefreshHook?.();
 }
 
 // Collect-then-flush: the FIRST category of a window arms the timer; later

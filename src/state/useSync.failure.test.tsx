@@ -1,76 +1,156 @@
-import { act, renderHook } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { hostTold } from '@aperio/shared';
+import { hostTold, type SyncStanding } from '@aperio/shared';
 
 import type * as Client from '../api/client';
+import { aReport, aStanding, failedWith, newsOf } from '../testing/syncStanding';
 
-// A refusal of the host says what it was in its code, and "Sync now" reads that
-// like every other sync sentence.
+// What "Sync now" says of its round, and what follows from any round.
 
-const syncNow = vi.fn<[], Promise<never>>();
+const h = vi.hoisted(() => ({
+  standing: null as unknown,
+  announce: vi.fn(),
+  notify: vi.fn(() => Promise.resolve()),
+  nudge: vi.fn(),
+  mode: { kind: 'none' },
+  tooOld: vi.fn(),
+  staleResume: vi.fn(),
+}));
+const syncNow = vi.fn<[], Promise<unknown>>();
 
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: (command: string) =>
+    Promise.resolve(command === 'get_sync_status' ? h.standing : null),
+}));
 vi.mock('./dialogStateContext', () => ({
   useDialogState: () => ({
-    mode: { kind: 'none' },
-    openSyncSchemaTooOld: vi.fn(),
-    openSyncStaleResume: vi.fn(),
+    mode: h.mode,
+    openSyncSchemaTooOld: h.tooOld,
+    openSyncStaleResume: h.staleResume,
   }),
 }));
+vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => h.announce }));
+vi.mock('./notify', () => ({ notify: h.notify }));
+vi.mock('./dataReloadBus', () => ({ nudgeDataReload: h.nudge }));
 vi.mock('../api/client', async (original) => ({
   ...(await original<typeof Client>()),
-  getSyncStatus: () => Promise.resolve(null),
-  getSyncConflictsCount: () => Promise.resolve(0),
   syncNow: () => syncNow(),
 }));
 
 import i18n from '../i18n';
-import { useSync } from './useSync';
+import { useSyncNews, useSyncRound, useSyncStanding } from './useSync';
 
 const refusal = (code: string, message: string) => Object.assign(new Error(message), { code });
+const sentence = (key: string) => {
+  expect(i18n.exists(`dialogs.settings.sync.${key}`)).toBe(true);
+  return i18n.t(`dialogs.settings.sync.${key}` as never) as string;
+};
+const tell = (standing: SyncStanding, over?: Parameters<typeof newsOf>[1]) =>
+  act(async () => hostTold({ kind: 'sync_status', of: newsOf(standing, over) }));
+
+afterEach(() => {
+  vi.clearAllMocks();
+  h.mode = { kind: 'none' };
+});
+
+/** The hook, once it knows how the sync stands. */
+async function shown() {
+  h.standing = aStanding();
+  const { result } = renderHook(() => ({ round: useSyncRound(), standing: useSyncStanding() }));
+  await waitFor(() => expect(result.current.standing).not.toBeNull());
+  return result;
+}
 
 describe('a manual sync that failed', () => {
   it.each([
-    ['network', 'dialogs.settings.sync.errorNetwork'],
-    ['already_running', 'dialogs.settings.sync.errorAlreadyRunning'],
+    ['network', 'errorNetwork'],
+    ['already_running', 'errorAlreadyRunning'],
   ])('says %s in words', async (code, key) => {
     syncNow.mockRejectedValueOnce(refusal(code, 'the host said so'));
-    const { result } = renderHook(() => useSync());
-    await act(() => result.current.triggerSync());
-    expect(i18n.exists(key)).toBe(true);
-    expect(result.current.lastError).toBe(i18n.t(key as never));
-    expect(result.current.triggering).toBe(false);
-  });
-
-  it('says what ended a round of its own in words too', () => {
-    const { result } = renderHook(() => useSync());
-    const error = 'authentication failed: host key mismatch for nas:22';
-    act(() =>
-      hostTold({
-        kind: 'sync_status',
-        of: {
-          configured: true,
-          in_flight: false,
-          last_synced_at: null,
-          e2e_enabled: false,
-          schema_too_old: false,
-          min_app_version_required: null,
-          sustained_failure: false,
-          stale_device_since: null,
-          last_error_code: 'host_key_changed',
-          report: null,
-          error,
-        },
-      }),
-    );
-    const key = 'dialogs.settings.sync.adapterSftpHostKeyMismatch';
-    expect(result.current.lastError).toBe(i18n.t(key as never));
+    const result = await shown();
+    await act(() => result.current.round.triggerSync());
+    expect(result.current.round.failure).toBe(sentence(key));
+    expect(result.current.round.triggering).toBe(false);
   });
 
   it("keeps the host's own words for what has no sentence", async () => {
     syncNow.mockRejectedValueOnce(refusal('protocol', 'json: line 3'));
-    const { result } = renderHook(() => useSync());
-    await act(() => result.current.triggerSync());
-    expect(result.current.lastError).toBe('json: line 3');
+    const result = await shown();
+    await act(() => result.current.round.triggerSync());
+    expect(result.current.round.failure).toBe('json: line 3');
+  });
+
+  it('is over once a round went well', async () => {
+    syncNow.mockRejectedValueOnce(refusal('already_running', 'one runs'));
+    const result = await shown();
+    await act(() => result.current.round.triggerSync());
+    // That one begins says nothing yet.
+    await tell(aStanding({ in_flight: true, tone: 'uploading' }));
+    expect(result.current.round.failure).toBe(sentence('errorAlreadyRunning'));
+    await tell(aStanding(), { report: aReport({ applied: 3 }) });
+    expect(result.current.round.failure).toBeNull();
+    expect(result.current.round.lastReport?.applied).toBe(3);
+  });
+
+  it('is not what a round of its own failed for', async () => {
+    const result = await shown();
+    const failed = failedWith('host_key_changed', 'hostKeyChanged', 'adapterSftpHostKeyMismatch');
+    await tell(failed);
+    expect(result.current.round.failure).toBeNull();
+    expect(result.current.standing).toEqual(failed);
+  });
+});
+
+describe('what follows from a round', () => {
+  it('says what the host says, and nothing else', async () => {
+    h.standing = aStanding();
+    renderHook(() => useSyncNews());
+    await tell(aStanding(), { report: aReport() });
+    expect(h.announce).not.toHaveBeenCalled();
+    expect(h.nudge).not.toHaveBeenCalled();
+
+    const said = [{ key: 'syncStatus.announceSynced' }];
+    await tell(aStanding(), { report: aReport({ applied: 2 }), said });
+    expect(h.announce.mock.calls).toEqual([['Synchronisation abgeschlossen.', 'polite']]);
+    expect(h.nudge).toHaveBeenCalledTimes(1);
+
+    const failed = failedWith('network', 'noConnection', 'errorNetwork');
+    const why = { message: failed.failure };
+    await tell(failed, {
+      said: [{ key: 'syncStatus.announceFailure', slots: why }],
+      urgent: true,
+    });
+    expect(h.announce).toHaveBeenLastCalledWith(
+      'Sync fehlgeschlagen: Netzwerkfehler.',
+      'assertive',
+    );
+  });
+
+  it('notifies of each conflict once', async () => {
+    h.standing = aStanding();
+    renderHook(() => useSyncNews());
+    const conflicted = aStanding({ conflicts: 1, tone: 'conflict', needs_you: true });
+    await tell(conflicted, { report: aReport({ conflicts: 1 }) });
+    await tell(conflicted, { report: aReport() });
+    expect(h.notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the notice of an update once no other dialog is open', async () => {
+    h.standing = aStanding();
+    h.mode = { kind: 'event' };
+    const { rerender } = renderHook(() => useSyncNews());
+    const tooOld = aStanding({ schema_too_old: true, min_app_version_required: '9.0.0' });
+    await tell(tooOld);
+    expect(h.tooOld).not.toHaveBeenCalled();
+    h.mode = { kind: 'none' };
+    rerender();
+    expect(h.tooOld).toHaveBeenCalledWith('9.0.0', '');
+    // Closed, it stays closed.
+    h.mode = { kind: 'about' };
+    rerender();
+    h.mode = { kind: 'none' };
+    rerender();
+    expect(h.tooOld).toHaveBeenCalledTimes(1);
   });
 });

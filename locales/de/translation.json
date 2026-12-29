@@ -1009,6 +1009,7 @@
     "conflict_one": "1 Konflikt",
     "conflict_other": "{{count}} Konflikte",
     "noConnection": "Keine Verbindung",
+    "failed": "Fehlgeschlagen",
     "authFailed": "Anmeldung fehlgeschlagen",
     "hostKeyChanged": "Server-Schlüssel geändert",
     "adoptEncryptionRequired": "Verschlüsselung aktiviert — Passwort eingeben",

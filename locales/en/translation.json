@@ -1009,6 +1009,7 @@
     "conflict_one": "1 conflict",
     "conflict_other": "{{count}} conflicts",
     "noConnection": "No connection",
+    "failed": "Failed",
     "authFailed": "Sign-in failed",
     "hostKeyChanged": "Server key changed",
     "adoptEncryptionRequired": "Encryption set up — enter passphrase",

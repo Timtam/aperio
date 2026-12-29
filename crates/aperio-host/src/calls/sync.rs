@@ -7,12 +7,13 @@ use host_core::db::SharedConn;
 use host_core::device_names::{local_device_name, set_local_device_name};
 use host_core::event_log::{DeviceSummary, OnboardingReport, SyncPreview};
 use host_core::sync_log::{SyncLogEntry, SyncLogRepo, SyncTrigger, MAX_LOG_ROWS};
+use host_core::sync_standing::SyncStanding;
 use host_core::sync_target::{
     self, Described, HostKeyPinInfo, HostKeyPreview, Rewritten, SyncTargetSummary,
 };
 use host_core::user_prefs::UserPrefsRepo;
 use sync_engine::whitelist::is_synced_key;
-use sync_engine::{CompactionReport, SyncRoundReport, SyncStatus};
+use sync_engine::{CompactionReport, SyncRoundReport};
 
 use super::accounts::FormValues;
 use crate::call::host_calls;
@@ -23,8 +24,7 @@ const SSH_PORT: u16 = 22;
 
 host_calls! { SyncCalls, host;
     /// How the sync stands and how its last rounds ended. Starts none.
-    Read get_sync_status() -> SyncStatus =
-        Ok::<_, HostError>(host.rounds.status());
+    Read get_sync_status() -> SyncStanding = Ok::<_, HostError>(host.sync_standing());
     /// What this device syncs through; `null` where it does not.
     Read get_sync_adapter_summary() -> Option<SyncTargetSummary> =
         Ok::<_, HostError>(host.sync_summary());
@@ -135,9 +135,7 @@ host_calls! { SyncCalls, host;
     Slow forget_sync_device(device_id: String) -> () =
         host.sync_target(&host.db.shared()).forget_device(&device_id).await;
 
-    /// How many changes two devices made at once are to be decided.
-    Read get_sync_conflicts_count() -> usize = host.conflicts(|repo| repo.unresolved_count());
-    /// Those changes.
+    /// The changes two devices made at once that are to be decided.
     Read list_sync_conflicts() -> Vec<ConflictRecord> =
         host.conflicts(|repo| repo.list_unresolved());
     Write resolve_sync_conflict(id: i64, choice: ResolutionChoice) -> () =
@@ -163,6 +161,7 @@ impl Host {
     fn resolve_conflict(&self, id: i64, choice: ResolutionChoice) -> HostResult<()> {
         ConflictsRepo::new(&self.db.shared()).resolve(id, choice, &self.adapter, &self.writer)?;
         self.teller.tell(HostEvent::SyncConflicts);
+        self.tell_sync();
         Ok(())
     }
 
@@ -218,14 +217,14 @@ impl Host {
 
     fn disconnect(&self) -> HostResult<()> {
         self.sync_target(&self.db.shared()).disconnect()?;
-        self.tell_sync(None, None);
+        self.tell_sync();
         Ok(())
     }
 
     async fn resume(&self) -> HostResult<OnboardingReport> {
         let shared = self.db.shared();
         let resumed = self.sync_target(&shared).resume().await?;
-        self.tell_sync(None, None);
+        self.tell_sync();
         self.dataset_came();
         Ok(resumed)
     }
@@ -250,7 +249,7 @@ impl Host {
 
     /// Read the conflicts, without those that are none any more: one that an
     /// older build noted over two spellings of the same value.
-    fn conflicts<T>(
+    pub(crate) fn conflicts<T>(
         &self,
         read: impl FnOnce(&ConflictsRepo<'_>) -> Result<T, host_core::conflicts::ConflictsError>,
     ) -> HostResult<T> {

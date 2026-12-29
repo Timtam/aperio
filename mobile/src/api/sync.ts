@@ -25,13 +25,10 @@ import {
   type SyncLogEntry,
   type SyncPreview,
   type SyncRoundReport,
-  type SyncStatus,
   type SyncTargetSummary,
   type SyncTrigger,
 } from '@aperio/shared';
 
-import { notifyDataReload } from '../state/cacheObserver';
-import { withSyncActivity } from '../state/syncActivity';
 
 export type {
   AccountRefreshErrors,
@@ -47,7 +44,6 @@ export type {
   SyncLogEntry,
   SyncPreview,
   SyncRoundReport,
-  SyncStatus,
   SyncTargetSummary,
   SyncTrigger,
 } from '@aperio/shared';
@@ -136,35 +132,22 @@ export const syncAccountHostKeyPin = async (
  *  key is kept — it belongs to the dataset, not to the target. */
 export const disconnectSync = (): Promise<void> => hostCall('disconnect_sync');
 
-/** The current engine status (no round). */
-export const syncStatus = async (): Promise<SyncStatus> =>
-  hostCall('get_sync_status');
+/** One round: send what is new here, take over what is new elsewhere. `trigger` tags it in
+ *  the log. How it goes, the host tells (`sync_status`). */
+export const syncNow = (trigger: SyncTrigger = 'manual'): Promise<SyncRoundReport> =>
+  hostCall('sync_now', { trigger });
 
-/** Run one sync round (push + fetch + apply); rejects "not configured" until a
- *  target is set. `trigger` (default `'manual'`) tags the round in the log. */
-export const syncNow = async (
-  trigger: SyncTrigger = 'manual',
-): Promise<SyncRoundReport> => {
-  // withSyncActivity surfaces "uploading" on the status indicator for the
-  // round's duration (the 30s status poll can't catch the in-flight window).
-  const report = await withSyncActivity(
-    async () => hostCall('sync_now', { trigger }),
-  );
-  // A round applies a peer's changes straight to the local store — that path
-  // doesn't go through the host's `cache_updated`, so nudge the open
-  // screens to reload, else the data only shows after a restart.
-  if (report.applied > 0) notifyDataReload();
-  return report;
-};
-
-/** Push local pending logs without fetching (call on app background). `trigger`
- *  (default `'kick'`) tags the round in the log. */
-export const pushNow = (trigger: SyncTrigger = 'kick'): Promise<number> =>
-  hostCall('push_now', { trigger });
+/** What the header button and a pull ask for: what is new at the accounts, and a round
+ *  where this device syncs. Neither fails here: the host tells how they go. */
+export async function updateNow(): Promise<void> {
+  const round = async () => {
+    if ((await hostCall('get_sync_status')).configured) await syncNow();
+  };
+  await Promise.allSettled([round(), refreshExternalCache()]);
+}
 
 // ── Sync log (Protokoll) ──
-// Every sync round records a row (mobile has no scheduler, so sync_now/push_now
-// self-record). The viewer lists recent rounds; clearing scrubs the history.
+// Every sync round records a row. The viewer lists recent rounds; clearing scrubs the history.
 
 /** Recent sync-log rows (newest first), capped at `limit` (default 100). */
 export const listSyncLog = async (limit = 100): Promise<SyncLogEntry[]> =>
@@ -212,11 +195,6 @@ export const cacheRefreshStatus = async (): Promise<CacheRefreshStatus> =>
 export const refreshErrors = async (): Promise<AccountRefreshErrors[]> =>
   hostCall('get_refresh_errors');
 
-/** Warm the external cache at launch, the read-only contact directories
- *  included. Fire-and-forget. */
-export const warmCacheOnForeground = (): Promise<void> =>
-  hostCall('warm_cache_on_foreground');
-
 /** Warm the external cache on the refresh interval's schedule (the foreground
  *  timer, a return to the foreground): the read-only contact directories only
  *  when the user asked for them (`contacts.includeReadOnlyOnSync`). */
@@ -228,19 +206,11 @@ export const warmCacheOnInterval = (): Promise<void> =>
 // devices). The values are JSON-encoded scalars — decode with JSON.parse for
 // display. Resolution is per-device bookkeeping + (take_remote) a local write.
 
-/** Count of unresolved conflicts (the entry-point badge). */
-export const syncConflictCount = (): Promise<number> => hostCall('get_sync_conflicts_count');
-
 /** Resume a device flagged stale (`status.stale_device_since` set): re-onboard
  *  from the configured target + clear the stale flag. Returns the
  *  OnboardingReport; rejects when no target is configured. */
-export const resumeStaleDevice = async (): Promise<OnboardingReport> => {
-  const report = await withSyncActivity(
-    async () => hostCall('resume_stale_device'),
-  );
-  if ((report.applied ?? 0) > 0) notifyDataReload();
-  return report;
-};
+export const resumeStaleDevice = (): Promise<OnboardingReport> =>
+  hostCall('resume_stale_device');
 
 /** Every unresolved conflict. */
 export const listSyncConflicts = async (): Promise<ConflictRecord[]> =>
@@ -351,26 +321,18 @@ export const previewSyncTargetValues = async (
 /** Join the EXISTING dataset on a target described by the form's values. Pass
  *  `passphrase` when the preview said `e2e_enabled` — it is how this device
  *  derives the key, and there is no other way in. */
-export const acceptRemoteDatasetValues = async (
+export const acceptRemoteDatasetValues = (
   adapter_kind: string,
   values: FormValues,
   deviceName: string | null,
   passphrase: string | null,
-): Promise<OnboardingReport> => {
-  const report = await withSyncActivity(
-    async () =>
-      hostCall('accept_remote_dataset_values', {
-        kind: adapter_kind,
-        values,
-        device_name: deviceName,
-        passphrase,
-      }),
-  );
-  // Joining applied the peer dataset to the local store; reload the open screens
-  // so it shows without a restart.
-  if ((report.applied ?? 0) > 0) notifyDataReload();
-  return report;
-};
+): Promise<OnboardingReport> =>
+  hostCall('accept_remote_dataset_values', {
+    kind: adapter_kind,
+    values,
+    device_name: deviceName,
+    passphrase,
+  });
 
 /** Start a FRESH dataset on a target described by the form's values: overwrite
  *  its meta.json so it names only this device, minting E2E from `passphrase`
@@ -382,12 +344,9 @@ export const adoptLocalDatasetValues = async (
   deviceName: string | null,
   passphrase: string | null = null,
 ): Promise<OnboardingReport> =>
-  withSyncActivity(
-    async () =>
-      hostCall('adopt_local_dataset_values', {
-        kind: adapter_kind,
-        values,
-        device_name: deviceName,
-        passphrase,
-      }),
-  );
+  hostCall('adopt_local_dataset_values', {
+    kind: adapter_kind,
+    values,
+    device_name: deviceName,
+    passphrase,
+  });

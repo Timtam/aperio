@@ -147,10 +147,11 @@ pub fn build_orchestrator(
 /// the surfaces say so.
 const LASTING: u32 = 3;
 
-/// How the last rounds ended: how many failed in a row, and why the last one did. The
-/// engine knows one round at a time, so its status says nothing of it.
+/// How the last rounds ended: how many failed in a row, and why the last one did, by its
+/// code and in the words of the engine. The engine knows one round at a time, so its
+/// status says nothing of it.
 #[derive(Debug, Default)]
-pub struct FailureStreak(Mutex<(u32, Option<&'static str>)>);
+pub struct FailureStreak(Mutex<(u32, Option<(&'static str, String)>)>);
 
 impl FailureStreak {
     /// A round is over. One that worked ends the streak; one that found another running
@@ -160,7 +161,10 @@ impl FailureStreak {
         match result {
             Ok(_) => *streak = (0, None),
             Err(SyncError::AlreadyRunning) => {}
-            Err(err) => *streak = (streak.0.saturating_add(1), Some(err.code())),
+            Err(err) => {
+                let why = (err.code(), err.to_string());
+                *streak = (streak.0.saturating_add(1), Some(why));
+            }
         }
     }
 
@@ -173,16 +177,17 @@ impl FailureStreak {
         self.0.lock().expect("sync streak poisoned").0
     }
 
-    /// `status` with what is known of the last rounds. Where nothing is synced any more,
-    /// they say nothing.
-    pub fn told(&self, mut status: SyncStatus) -> SyncStatus {
-        let (failures, code) = match status.configured {
-            true => *self.0.lock().expect("sync streak poisoned"),
+    /// `status` with what is known of the last rounds, and what the last one said if it
+    /// failed. Where nothing is synced any more, they say nothing.
+    pub fn told(&self, mut status: SyncStatus) -> (SyncStatus, Option<String>) {
+        let (failures, why) = match status.configured {
+            true => self.0.lock().expect("sync streak poisoned").clone(),
             false => (0, None),
         };
         status.sustained_failure = failures >= LASTING;
+        let (code, words) = why.unzip();
         status.last_error_code = code.map(str::to_owned);
-        status
+        (status, words)
     }
 }
 
@@ -243,7 +248,7 @@ mod tests {
     fn three_failures_in_a_row_last() {
         let streak = FailureStreak::default();
         let told = || {
-            let status = streak.told(status());
+            let (status, _) = streak.told(status());
             (status.sustained_failure, status.last_error_code)
         };
         let lost = || Err::<(), _>(SyncError::Network("reset".into()));
@@ -257,12 +262,15 @@ mod tests {
 
         streak.heard(&Err::<(), _>(SyncError::Io("disk".into())));
         assert_eq!(told(), (true, Some("io".into())));
+        let words = streak.told(status()).1.expect("why it failed");
+        assert!(words.contains("disk"), "{words}");
 
         let gone = SyncStatus {
             configured: false,
             ..status()
         };
-        let gone = streak.told(gone);
+        let (gone, words) = streak.told(gone);
+        assert_eq!(words, None);
         assert_eq!(
             (gone.sustained_failure, gone.last_error_code),
             (false, None)

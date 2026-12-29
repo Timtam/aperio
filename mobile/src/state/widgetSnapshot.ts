@@ -1,7 +1,7 @@
 import { useCallback, useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 
-import { hostCall, localTimeZone, readHiddenCalendars } from '@aperio/shared';
+import { hostCall, localTimeZone, onHostEvent, readHiddenCalendars } from '@aperio/shared';
 
 import CalFfi from '../../modules/cal-ffi';
 import i18n from '../../i18n';
@@ -9,8 +9,7 @@ import { listCalendars } from '../api/calendar';
 import { listTaskLists } from '../api/client';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
 import { consumeQueuedActionsApplied, drainQueuedActions } from './queuedActions';
-import { useCacheReload, useWhenPassSettled } from './cacheObserver';
-import { subscribeCalendarChanged } from './calendarMutations';
+import { useWhenPassSettled } from './cacheObserver';
 import { whenStartupSettled } from './startupGate';
 import { useTaskStore } from './taskStoreContext';
 import { widgetFile } from './widgetFile';
@@ -21,9 +20,9 @@ import { widgetFile } from './widgetFile';
 // its own, long after this, and cannot ask.
 //
 // Deliberately built on the SAME triggers as the app-icon badge and the reminder
-// scheduler: local mutation, external-cache refresh, foreground-resume, the
-// midnight rollover, and the OS background-sync round. Those are exactly the
-// moments the answer can have changed, and they are already proven to fire.
+// scheduler: the host tells that what comes is another, the app comes back to the
+// front, midnight, and the OS background-sync round. Those are exactly the moments
+// the answer can have changed.
 //
 // Everything here is best-effort and silent. A widget is a convenience; a
 // failure to refresh one must never be visible in the app.
@@ -107,12 +106,12 @@ export async function refreshWidgetSnapshot(): Promise<void> {
 }
 
 /**
- * Mount ONCE inside the TaskStore provider (it reads dataVersion), next to
+ * Mount ONCE inside the TaskStore provider (a tap it carries out reloads it), next to
  * `useAppBadge`. Keeps the widgets in step with the app on every trigger that
  * can change what is next.
  */
 export function useWidgetSnapshot(): void {
-  const { dataVersion, invalidateData } = useTaskStore();
+  const { invalidateData } = useTaskStore();
   const dayKey = useCurrentDayKey();
 
   // Through the startup gate like every other app-global scan: during launch the
@@ -133,11 +132,10 @@ export function useWidgetSnapshot(): void {
     whenStartupSettled('widgetSnapshot', refreshWhenSettled);
   }, [refreshWhenSettled]);
 
-  // Local task mutation + the local-midnight flip (yesterday's rows are no
-  // longer next).
+  // Launch, and the local-midnight flip (yesterday's rows are no longer next).
   useEffect(() => {
     refresh();
-  }, [dataVersion, dayKey, refresh]);
+  }, [dayKey, refresh]);
 
   // Foreground-resume: time has moved on while iOS had the JS suspended, and
   // this is the moment before the user goes back to the home screen — the one
@@ -149,9 +147,5 @@ export function useWidgetSnapshot(): void {
     return () => sub.remove();
   }, [refresh]);
 
-  // Local EVENT writes (the task store's dataVersion does not cover the event
-  // editor / delete paths) + external-cache warm passes.
-  useEffect(() => subscribeCalendarChanged(refresh), [refresh]);
-  useCacheReload('tasks', refresh);
-  useCacheReload('calendar', refresh);
+  useEffect(() => onHostEvent('upcoming', refresh), [refresh]);
 }

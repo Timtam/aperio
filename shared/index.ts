@@ -118,6 +118,7 @@ export * from './groupCarryRun';
 export * from './deviceRegistry';
 export * from './syncDisconnect';
 export * from './syncErrors';
+export * from './syncStanding';
 export * from './syncJoin';
 export * from './movedOriginals';
 export * from './contactMove';

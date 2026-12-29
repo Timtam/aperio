@@ -27,7 +27,6 @@ interface Bus {
   noteCacheUpdated(scope: string): void;
   notePassRefreshing(refreshing: boolean): void;
   notifyDataReload(): void;
-  setRemindersRefreshHook(cb: () => void): void;
   whenPassSettled(work: () => void): void;
   cancelWhenPassSettled(work: () => void): void;
   runSettledWork(): void;
@@ -224,14 +223,11 @@ describe('the flush cadence', () => {
     expect(reload).toHaveBeenCalledTimes(2);
   });
 
-  it('a peer round reloads at once and asks for a reminder re-plan', async () => {
+  it('a peer round reloads at once', async () => {
     const bus = await freshBus();
     const reload = vi.fn();
-    const hook = vi.fn();
-    bus.setRemindersRefreshHook(hook);
     bus.subscribeScreenReload('contacts', reload, screen(true));
     bus.notifyDataReload();
     expect(reload).toHaveBeenCalledTimes(1);
-    expect(hook).toHaveBeenCalledTimes(1);
   });
 });

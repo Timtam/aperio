@@ -1,11 +1,5 @@
 // Mobile contacts api-client: what the contact screens ask of the host
 // (`hostCall`), over the local address book and the accounts'.
-//
-// Contacts are NOT on the sync event log (local contacts are device-local;
-// external ones self-sync via their provider), so — unlike tasks/events — the
-// mutations here do NOT kick a background sync push. They do re-plan the
-// reminders: a birthday that came, changed or went is a birthday reminder that
-// did (`refreshRemindersSoon`, debounced).
 
 import {
   hostCall,
@@ -20,7 +14,6 @@ import {
 } from '@aperio/shared';
 
 import i18n from '../../i18n';
-import { refreshRemindersSoon } from '../reminders/scheduler';
 
 export type {
   Contact,
@@ -31,16 +24,6 @@ export type {
   NewContact,
   ShownBook,
 } from '@aperio/shared';
-
-/** Run a contact write, then re-plan the reminders — after a failure too, as a
- *  write whose answer was lost may have landed. */
-async function replanningBirthdays<T>(write: Promise<T>): Promise<T> {
-  try {
-    return await write;
-  } finally {
-    refreshRemindersSoon();
-  }
-}
 
 // ── Address books ────────────────────────────────────────────────────────────
 
@@ -53,7 +36,7 @@ export const createContactList = async (name: string): Promise<ContactListRow> =
   hostCall('create_contact_list', { name });
 
 export const deleteContactList = (id: string): Promise<void> =>
-  replanningBirthdays(hostCall('delete_contact_list', { id }));
+  hostCall('delete_contact_list', { id });
 
 // ── Contacts ─────────────────────────────────────────────────────────────────
 
@@ -81,7 +64,7 @@ export const createContact = async (
   listId: string,
   contact: NewContact,
 ): Promise<Contact> =>
-  replanningBirthdays(hostCall('create_contact', { list_id: listId, contact }));
+  hostCall('create_contact', { list_id: listId, contact });
 
 /** What would be lost of `contact`, saved over `before`, by moving it to its book. */
 export const contactLosses = async (
@@ -100,7 +83,7 @@ export const updateContact = async (
   contact: Contact,
   before: Contact,
 ): Promise<Contact> =>
-  replanningBirthdays(hostCall('update_contact', { contact, before }));
+  hostCall('update_contact', { contact, before });
 
 /** Delete a contact. Pass the owning `listId` so the delete routes to the right
  *  account (external contacts need it; local ones ignore it). The contact as it is
@@ -109,7 +92,7 @@ export const deleteContact = async (
   id: string,
   listId: string | null = null,
 ): Promise<Contact | null> => {
-  return replanningBirthdays(hostCall('delete_contact', { id, list_id: listId }));
+  return hostCall('delete_contact', { id, list_id: listId });
 };
 
 // ── Contact photos ───────────────────────────────────────────────────────────

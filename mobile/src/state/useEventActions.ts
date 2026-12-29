@@ -10,12 +10,10 @@ import {
 } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent } from '../api/calendar';
-import { scheduleBackgroundPush } from '../api/syncTriggers';
 import type { ActionsMenuContent, MenuAction } from '../components/ActionsMenu';
 import { openConference } from '../intl/conferencing';
 import type { RootStackParamList } from '../navigation/types';
 import type { AfterWrite } from './afterWrite';
-import { notifyCalendarChanged } from './calendarMutations';
 import { editEventWithScope } from './eventEditScope';
 import { askAndDeleteEvent } from './eventRemoval';
 import { useDuplicateEvent } from './useDuplicateEvent';
@@ -95,8 +93,6 @@ export function useEventActions({
         const { said, stands } = await colourEvent(event, label, t, i18n.language);
         (stands === 'nothing' ? after.failed : after.written)(said);
         after.reload();
-        scheduleBackgroundPush();
-        notifyCalendarChanged();
       };
       openMenu({
         title: `${t('chipMenu.color')}: ${event.title}`,

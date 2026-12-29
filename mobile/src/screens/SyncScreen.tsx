@@ -24,18 +24,15 @@ import {
   resumeStaleDevice,
   clearSyncLog,
   listSyncLog,
-  syncConflictCount,
   syncNow,
-  syncStatus,
   disconnectSync,
   getSyncAdapterSummary,
   CacheRefreshStatus,
   SyncTargetSummary,
   SyncLogEntry,
-  SyncStatus,
 } from '../api/sync';
 import { listAccounts } from '../api/accounts';
-import { useSyncErrorMessage } from '../api/syncErrorMessage';
+import { syncErrorCode, useSyncErrorMessage } from '../api/syncErrorMessage';
 import { FormScrollView } from '../components/FormScrollView';
 import { SyncDevicesPanel } from '../components/sync/SyncDevicesPanel';
 import { SyncTargetAccountPicker } from '../components/sync/SyncTargetAccountPicker';
@@ -43,11 +40,15 @@ import { formatLongDateTime } from '../intl/dateFormat';
 import {
   disconnectConfirmKey,
   onHostEvent,
+  readSyncStanding,
   refreshErrorRowText,
+  say,
+  syncStanding,
   withheldPhrase,
   withheldSince,
 } from '@aperio/shared';
 import { clampErrorText, useRefreshErrors } from '../state/useRefreshErrors';
+import { useSyncStanding } from '../state/useSyncStanding';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
 import { SaidText } from '../components/SaidText';
@@ -93,8 +94,7 @@ export default function SyncScreen() {
         })
       : t('refreshErrors.neverSucceeded');
 
-  const [status, setStatus] = useState<SyncStatus | null>(null);
-  const [conflictCount, setConflictCount] = useState(0);
+  const status = useSyncStanding();
   const [syncLog, setSyncLog] = useState<SyncLogEntry[]>([]);
   const [busy, setBusy] = useState(false);
   const [busyCompact, setBusyCompact] = useState(false);
@@ -147,9 +147,8 @@ export default function SyncScreen() {
 
   const refresh = useCallback(async () => {
     try {
-      setStatus(await syncStatus());
+      await readSyncStanding();
       setAdapterSummary(await getSyncAdapterSummary().catch(() => null));
-      setConflictCount(await syncConflictCount().catch(() => 0));
       setSyncLog(await listSyncLog(100).catch(() => []));
       setCacheStatus(await cacheRefreshStatus().catch(() => null));
       const accounts = await listAccounts().catch(() => []);
@@ -160,8 +159,8 @@ export default function SyncScreen() {
     }
   }, [errorMessage]);
 
-  // Refresh on every focus (not just mount) so a background-triggered round's
-  // result shows when the user opens this screen.
+  // Refresh on every focus (not just mount): what the target and the accounts are may
+  // be another since.
   useFocusEffect(
     useCallback(() => {
       void refresh();
@@ -268,8 +267,8 @@ export default function SyncScreen() {
     } catch (err) {
       const message = errorMessage(err);
       setError(message);
-      announce(t('mobile.error', { message }));
-      // What failed may ask for something: a changed host key, a passphrase.
+      // How a round ended, the host says (`useSyncNews`). This one began none.
+      if (syncErrorCode(err) === 'already_running') announce(message);
       await refresh();
     } finally {
       setBusy(false);
@@ -285,7 +284,7 @@ export default function SyncScreen() {
   const encryptionSettled = useCallback(
     async (was: boolean, outcome: string) => {
       await refresh();
-      const now = await syncStatus().catch(() => null);
+      const now = syncStanding();
       if (now == null || now.e2e_enabled === was) {
         if (outcome) announce(outcome);
         return;
@@ -439,7 +438,8 @@ export default function SyncScreen() {
       setAdoptPp('');
       // Said before the round, which may take a while.
       announce(t('dialogs.settings.sync.adoptRemoteE2eOk'));
-      await syncNow();
+      // How that went, the host says (`useSyncNews`).
+      await syncNow().catch((err: unknown) => setError(errorMessage(err)));
     } catch (err) {
       const message = errorMessage(err);
       setError(message);
@@ -596,9 +596,10 @@ export default function SyncScreen() {
         </View>
       )}
 
-      {status?.last_error_code === 'host_key_changed' && !error && (
+      {/* Why the last round failed, whoever asked for it. */}
+      {status != null && status.failure.length > 0 && !error && (
         <Text style={styles.error} accessibilityRole="text">
-          {t('dialogs.settings.sync.adapterSftpHostKeyMismatch')}
+          {t('dialogs.settings.sync.errorPrefix')}: {say(status.failure, t, i18n.language)}
         </Text>
       )}
 
@@ -701,18 +702,18 @@ export default function SyncScreen() {
       )}
 
       {/* Unresolved sync conflicts → the resolution screen. */}
-      {conflictCount > 0 && (
+      {status != null && status.conflicts > 0 && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${t('syncStatus.openConflicts')}, ${t('syncStatus.conflict', {
-            count: conflictCount,
+            count: status.conflicts,
           })}`}
           accessibilityLiveRegion="polite"
           onPress={() => navigation.navigate('Conflicts')}
           style={({ pressed }) => [styles.conflictsButton, pressed && styles.pressed]}
         >
           <Text style={styles.conflictsButtonText}>
-            {t('syncStatus.openConflicts')} ({conflictCount})
+            {t('syncStatus.openConflicts')} ({status.conflicts})
           </Text>
         </Pressable>
       )}

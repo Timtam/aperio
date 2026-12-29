@@ -5,6 +5,7 @@ import { hostTold } from '@aperio/shared';
 
 import { AnnouncerProvider } from '../a11y/Announcer';
 import i18n from '../i18n';
+import { aStanding, newsOf } from '../testing/syncStanding';
 import { SyncPanel } from './SyncPanel';
 
 /**
@@ -15,17 +16,7 @@ import { SyncPanel } from './SyncPanel';
  * screen reader has nothing to read.
  */
 
-const status = () => ({
-  configured: true,
-  in_flight: false,
-  last_synced_at: null,
-  e2e_enabled: h.encrypted,
-  schema_too_old: false,
-  min_app_version_required: null,
-  sustained_failure: false,
-  stale_device_since: null,
-  last_error_code: null,
-});
+const status = () => aStanding({ e2e_enabled: h.encrypted });
 
 const h = vi.hoisted(() => ({
   encrypted: false,
@@ -55,8 +46,6 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'compact_now':
         h.compactions += 1;
         return Promise.resolve({ gc_waiting_for: [], deleted_logs: 0, stale_devices: 0 });
-      case 'get_sync_conflicts_count':
-        return Promise.resolve(0);
       case 'list_accounts':
       case 'list_adapter_kinds':
       case 'list_sync_devices':
@@ -135,7 +124,7 @@ describe('switching the encryption', () => {
       i18n.t('dialogs.settings.sync.disableE2eAction'),
     );
     await act(async () => 
-      hostTold({ kind: 'sync_status', of: { ...status(), report: null, error: null } }),
+      hostTold({ kind: 'sync_status', of: newsOf(status()) }),
     );
     expect(pressed.isConnected).toBe(false);
     expect(document.activeElement?.textContent).toBe(i18n.t('dialogs.settings.sync.e2eInactive'));

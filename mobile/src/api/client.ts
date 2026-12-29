@@ -1,14 +1,10 @@
 // The mobile api-client of the tasks: what a screen asks of the host
-// (`hostCall`), with the push that follows a change. Its function names are the
-// desktop's (`src/api/client.ts`), so ported logic reads the same.
+// (`hostCall`). Its function names are the desktop's (`src/api/client.ts`), so
+// ported logic reads the same.
 
 import {
-  createSection as writeNewSection,
-  deleteSection as removeSection,
   goesBy,
   hostCall,
-  setSectionColor as colorSection,
-  updateSection as writeSection,
   type MemberRight,
   type NewTask,
   type Task,
@@ -18,7 +14,8 @@ import {
   type TaskUser,
 } from '@aperio/shared';
 
-import { scheduleBackgroundPush } from './syncTriggers';
+// What is written of a section shows wherever its list's are (`shared/sections.ts`).
+export { createSection, deleteSection, setSectionColor, updateSection } from '@aperio/shared';
 
 export interface CreateTaskRequest extends NewTask {
   list_id: string;
@@ -30,24 +27,13 @@ export const listTaskLists = async (): Promise<TaskList[]> =>
   hostCall('list_task_lists');
 
 /** Create a top-level list on this device. */
-export const createTaskList = async (name: string): Promise<TaskList> => {
-  const created = await hostCall('create_task_list', { name });
-  scheduleBackgroundPush();
-  return created;
-};
+export const createTaskList = (name: string): Promise<TaskList> =>
+  hostCall('create_task_list', { name });
 
-export const reparentTaskList = async (
-  id: string,
-  parentId: string | null,
-): Promise<void> => {
-  await hostCall('reparent_task_list', { id, parent_id: parentId });
-  scheduleBackgroundPush();
-};
+export const reparentTaskList = (id: string, parentId: string | null): Promise<void> =>
+  hostCall('reparent_task_list', { id, parent_id: parentId });
 
-export const deleteTaskList = async (id: string): Promise<void> => {
-  await hostCall('delete_task_list', { id });
-  scheduleBackgroundPush();
-};
+export const deleteTaskList = (id: string): Promise<void> => hostCall('delete_task_list', { id });
 
 // ── Tasks ────────────────────────────────────────────────────────────────────
 
@@ -77,28 +63,17 @@ export const getTaskById = async (
  *  next instance — visible on the next fetch. One its provider
  *  cannot take now is kept on this device, and comes back with `pending`. `asked`
  *  is the id of a request that may come again: it creates no second task. */
-export const createTask = async (
-  request: CreateTaskRequest,
+export const createTask = (
+  { list_id, ...task }: CreateTaskRequest,
   { by = 'you', asked }: Pick<TaskSave, 'by'> & { asked?: string } = {},
-): Promise<Task> => {
-  const { list_id, ...task } = request;
-  const created = await hostCall('create_task', { list_id, task, asked: { by, request: asked } });
-  scheduleBackgroundPush();
-  return created;
-};
+): Promise<Task> => hostCall('create_task', { list_id, task, asked: { by, request: asked } });
 
 /** Full-overwrite update. Send the task exactly as read so the store-managed
  *  `series_id` / `resurface_date` round-trip. Completing a recurring task
  *  spawns its next instance (visible on the next fetch) — callers must refetch
  *  (bump dataVersion), never optimistically splice. */
-export const updateTask = async (
-  task: Task,
-  { before, by = 'you' }: TaskSave,
-): Promise<Task> => {
-  const updated = await hostCall('update_task', { task, before, by });
-  scheduleBackgroundPush();
-  return updated;
-};
+export const updateTask = (task: Task, { before, by = 'you' }: TaskSave): Promise<Task> =>
+  hostCall('update_task', { task, before, by });
 
 /** Every subtask that goes along when this task goes to another list, whichever
  *  list of its account it is in: each after its parent. */
@@ -108,31 +83,10 @@ export const taskFamily = async ({
 }: Pick<Task, 'id' | 'list_id'>): Promise<Task[]> =>
   hostCall('task_family', { id, list_id });
 
-// ── Sections ─────────────────────────────────────────────────────────────────
-
-// What is written of a section shows wherever its list's are (`shared/sections.ts`).
-
-/** `write`, sent to your other devices once it is done. */
-const alsoSent =
-  <Taken extends unknown[], T>(write: (...taken: Taken) => Promise<T>) =>
-  async (...taken: Taken): Promise<T> => {
-    const answer = await write(...taken);
-    scheduleBackgroundPush();
-    return answer;
-  };
-
-export const createSection = alsoSent(writeNewSection);
-export const updateSection = alsoSent(writeSection);
-/** Delete a section, by its id and its list's. */
-export const deleteSection = alsoSent(removeSection);
-/** Give a section (its id, its list's) a colour label, or none (`null`). */
-export const setSectionColor = alsoSent(colorSection);
-
 // ── Collaboration: assignees + members/sharing (§9.7) ──────────────────────────
 //
 // Routed Rust-side to the owning external adapter; all degrade to empty/null for
-// local lists and providers without sharing. Member mutations are external-only,
-// so they don't trigger a local sync push (the provider self-syncs).
+// local lists and providers without sharing.
 
 /** Users assignable to a task in `listId` — its collaborator pool. Empty for
  *  local lists / providers without sharing. */

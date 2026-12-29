@@ -11,12 +11,13 @@ fn a_round_tells_how_it_went() {
     device.told("");
     device.round().unwrap();
     let events = device.told("sync_status");
-    let [ended] = events.as_slice() else {
+    let [begun, ended] = events.as_slice() else {
         panic!("told {events:?}");
     };
-    assert_eq!(ended["configured"], true);
+    assert_eq!(begun["tone"], "uploading");
+    assert!(begun["report"].is_null(), "{begun}");
+    assert_eq!(ended["tone"], "synced");
     assert_eq!(ended["report"]["conflicts"], 0, "{ended}");
-    assert!(ended["error"].is_null());
 
     // What says who syncs here cannot be read any more.
     std::fs::write(folder.path().join("meta.json"), "no JSON").unwrap();
@@ -26,9 +27,40 @@ fn a_round_tells_how_it_went() {
     let failed = events.last().unwrap();
     assert!(failed["report"].is_null(), "{failed}");
     assert_eq!(failed["last_error_code"], refused.code, "{failed}");
-    assert!(failed["error"].is_string());
+    assert_eq!(failed["tone"], "error");
+    let why = json!([{ "words": refused.message }]);
+    assert_eq!(failed["failure"], why, "{failed}");
     device.round().unwrap_err();
     assert_eq!(device.told("sync_log").len(), 1);
+}
+
+/// Said is what somebody asked for, and what is another now; a round of its own that goes
+/// like the last one says nothing.
+#[test]
+fn a_round_is_said_where_that_is_news() {
+    let folder = tempfile::tempdir().unwrap();
+    let device = Device::into_folder(&folder);
+    let said = |trigger: &str| -> Vec<String> {
+        device.told("");
+        let _ = device.ask("sync_now", json!({ "trigger": trigger }));
+        let told = device.told("sync_status").into_iter();
+        let said = told.flat_map(|news| news["said"].as_array().unwrap().clone());
+        said.map(|sentence| sentence["key"].as_str().unwrap().replace("syncStatus.", ""))
+            .collect()
+    };
+    let nothing = [] as [&str; 0];
+    assert_eq!(said("app_start"), ["announceSynced"]);
+    assert_eq!(said("periodic"), nothing);
+    assert_eq!(said("manual"), ["announceUploading", "announceSynced"]);
+
+    let meta = folder.path().join("meta.json");
+    let whole = std::fs::read(&meta).unwrap();
+    std::fs::write(&meta, "no JSON").unwrap();
+    assert_eq!(said("periodic"), ["announceFailure"]);
+    assert_eq!(said("periodic"), nothing);
+    assert_eq!(said("manual"), ["announceUploading", "announceFailure"]);
+    std::fs::write(&meta, whole).unwrap();
+    assert_eq!(said("periodic"), ["announceSynced"]);
 }
 
 /// Another device's settings and days are told, and so is what the interval

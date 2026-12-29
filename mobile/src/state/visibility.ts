@@ -13,7 +13,6 @@ import {
 } from '@aperio/shared';
 
 import { sayAfterFocusMoveEverywhere } from '../a11y/said';
-import { refreshRemindersSoon } from '../reminders/scheduler';
 
 // What this phone shows of your calendars, task lists and address books
 // (`shared/visibility.ts`).
@@ -55,14 +54,9 @@ export function useShow(): (kind: SourceKind, ids: string[], shown: boolean) => 
   const { t } = useTranslation();
   return useCallback(
     (kind, ids, shown) =>
-      void show(kind, ids, shown)
-        .then(() => {
-          // A hidden calendar rings no more, and what was planned stands with the system.
-          if (kind === 'calendars') refreshRemindersSoon();
-        })
-        .catch((err: unknown) =>
-          sayAfterFocusMoveEverywhere(t('dialogs.settings.notSaved', { reason: errorMessage(err) })),
-        ),
+      void show(kind, ids, shown).catch((err: unknown) =>
+        sayAfterFocusMoveEverywhere(t('dialogs.settings.notSaved', { reason: errorMessage(err) })),
+      ),
     [t],
   );
 }

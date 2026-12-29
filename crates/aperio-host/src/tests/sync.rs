@@ -478,17 +478,19 @@ fn a_conflict_decided_for_the_other_device_changes_the_task() {
             remote_moved: None,
         })
         .unwrap();
-    let count = || device.ask("get_sync_conflicts_count", json!({})).unwrap();
-    assert_eq!(count(), 1);
+    assert_eq!(device.status()["conflicts"], 1);
+    assert_eq!(device.status()["tone"], "conflict");
     let conflicts = device.ask("list_sync_conflicts", json!({})).unwrap();
     assert_eq!(conflicts[0]["field"], "title");
     let decided = json!({ "id": conflicts[0]["id"], "choice": "take_remote" });
     device.told("");
     device.ask("resolve_sync_conflict", decided).unwrap();
-    assert_eq!(device.told("sync_conflicts").len(), 1);
+    let told: Vec<_> = std::mem::take(&mut *device.heard.events.lock().unwrap());
+    let of = |kind: &str| told.iter().filter(|event| event["kind"] == kind).count();
+    assert_eq!((of("sync_conflicts"), of("sync_status")), (1, 1));
     let tasks = device.ask("get_tasks", json!({ "list_id": list })).unwrap();
     assert_eq!(row(&tasks, &task)["title"], "Remote");
-    assert_eq!(count(), 0);
+    assert_eq!(device.status()["conflicts"], 0);
 }
 
 /// A setting that is one of yours goes to the other device; one of how this

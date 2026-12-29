@@ -61,9 +61,8 @@ export interface TaskActions {
 
 const UNASKED: Asker = { ask: () => Promise.resolve(null), done: () => {} };
 
-/** What you do with tasks, said in `language`. `wrote` hears of each once it is through,
- *  also of one that failed: part of it may have landed. */
-export function taskActions(t: Translate, language: string, wrote = () => {}): TaskActions {
+/** What you do with tasks, said in `language`. */
+export function taskActions(t: Translate, language: string): TaskActions {
   const told = (done: TaskDone): TaskTold => {
     notePersonFound(done);
     const { said, stands, task, to_create: toCreate } = done;
@@ -75,8 +74,6 @@ export function taskActions(t: Translate, language: string, wrote = () => {}): T
       return told(await writing);
     } catch (err) {
       return failed(writeErrorMessage(err, t));
-    } finally {
-      wrote();
     }
   };
   const asked = async (
@@ -86,10 +83,8 @@ export function taskActions(t: Translate, language: string, wrote = () => {}): T
     try {
       const step = await through((answers, go) => start({ answers, go }), asker);
       if (step === null) return null;
-      wrote();
       return step.step === 'done' ? told(step) : failed(say(step.why, t, language));
     } catch (err) {
-      wrote();
       return failed(writeErrorMessage(err, t));
     }
   };

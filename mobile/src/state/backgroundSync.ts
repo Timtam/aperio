@@ -9,11 +9,7 @@ import { freshSettings, hostCall, readSettings } from '@aperio/shared';
 import CalFfi from '../../modules/cal-ffi';
 
 import { speakChosenLanguage } from '../settings/language';
-import {
-  refreshExternalCacheInBackground,
-  syncNow,
-  syncStatus,
-} from '../api/sync';
+import { refreshExternalCacheInBackground, syncNow } from '../api/sync';
 import { logLine } from '../api/logs';
 import { endFromLastPlan } from '../liveActivities';
 import {
@@ -26,14 +22,14 @@ import { noticePendingAfterRound } from './pendingNotice';
 import { drainQueuedActions } from './queuedActions';
 import { refreshWidgetSnapshot } from './widgetSnapshot';
 
-// OS-scheduled background sync — the piece syncTriggers.ts explicitly deferred:
+// OS-scheduled background sync — while nobody has the app in front, the host starts
+// no round of its own (`useInFront.ts`):
 // wake the app while it's backgrounded/closed to run a sync round, so a peer's
 // changes and any new reminders land without the user reopening the app. iOS
 // uses BGTaskScheduler, Android WorkManager (both via expo-background-task). The
 // timing is the OS's call — Android enforces a >= 15-minute floor, iOS picks its
 // own windows (often overnight, battery/network permitting) — so this is a
-// best-effort catch-up, the OS-driven cousin of the foreground periodic loop in
-// syncTriggers.ts, NOT a precise scheduler.
+// best-effort catch-up, NOT a precise scheduler.
 //
 // DEVICE-LOCAL on/off (default on), stored in AsyncStorage like the haptics /
 // app-badge prefs — a per-device behaviour, not synced. The setter (un)registers
@@ -113,7 +109,7 @@ async function backgroundRound(): Promise<BackgroundTask.BackgroundTaskResult> {
     // A failed device sync (the server unreachable, a round already under
     // way) is the sync's own business: it used to throw the whole round away,
     // and with it the reminders, the Live Activities and the widget below.
-    if (await syncStatus().then((s) => s.configured, () => false)) {
+    if (await hostCall('get_sync_status').then((s) => s.configured, () => false)) {
       try {
         applied = (await syncNow('background')).applied;
       } catch (err) {

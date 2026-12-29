@@ -10,12 +10,14 @@
 //! ([`Host::send_before_leaving`]), and away from the front only what is changed
 //! there goes out.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use cal_core::message::{key, Message};
 use host_core::front::FrontWatch;
 use host_core::sync::FailureStreak;
 use host_core::sync_log::{SyncLogRepo, SyncTrigger};
+use host_core::sync_standing::{SyncStanding, SyncTone};
 use host_core::user_prefs;
 use sync_core::{SyncError, SyncResult};
 use sync_engine::{SyncOrchestrator, SyncRoundReport, SyncStatus};
@@ -42,6 +44,8 @@ pub(crate) struct Rounds {
     changed: Arc<Notify>,
     /// The interval is another: the wait is measured again, without a round.
     retimed: Notify,
+    /// How the sync stood between the rounds, as was told last.
+    settled: Mutex<Option<SyncTone>>,
 }
 
 impl Rounds {
@@ -51,12 +55,17 @@ impl Rounds {
             streak: FailureStreak::default(),
             changed,
             retimed: Notify::new(),
+            settled: Mutex::default(),
         }
     }
 
-    /// How the sync stands and how its last rounds ended.
-    pub fn status(&self) -> SyncStatus {
-        self.streak.told(self.orchestrator.status())
+    /// Whether `tone` is another than the last one that lasted.
+    fn is_news(&self, tone: SyncTone) -> bool {
+        if tone == SyncTone::Uploading {
+            return false;
+        }
+        let mut settled = self.settled.lock().expect("settled tone poisoned");
+        settled.replace(tone) != Some(tone)
     }
 
     /// This device syncs through another place from now on: a round at once, and
@@ -96,7 +105,7 @@ impl Host {
                 }
                 // Whoever read the status meanwhile was told of a round, and
                 // none ends to say otherwise.
-                () = rounds.orchestrator.hold_ended() => self.tell_sync(None, None),
+                () = rounds.orchestrator.hold_ended() => self.tell_sync(),
                 () = rounds.retimed.notified() => {}
                 () = rounds.changed.notified() => {
                     tokio::select! {
@@ -118,7 +127,7 @@ impl Host {
             tokio::select! {
                 biased;
                 () = front.until(true) => return,
-                () = rounds.orchestrator.hold_ended() => self.tell_sync(None, None),
+                () = rounds.orchestrator.hold_ended() => self.tell_sync(),
                 () = rounds.changed.notified() => {
                     tokio::time::sleep(SETTLE).await;
                     self.send_what_is_new(SyncTrigger::Kick).await;
@@ -179,6 +188,8 @@ impl Host {
     pub(crate) async fn round(&self, trigger: SyncTrigger) -> SyncResult<SyncRoundReport> {
         let started = Instant::now();
         let interval_before = self.interval();
+        let is_asked_for = trigger == SyncTrigger::Manual;
+        self.tell_begin(is_asked_for);
         let result = self.rounds.orchestrator.sync_now().await;
         if matches!(result, Err(SyncError::AlreadyRunning)) {
             return result;
@@ -188,7 +199,7 @@ impl Host {
         self.teller.tell(HostEvent::SyncLog);
         match &result {
             Ok(report) => {
-                self.tell_sync(Some(report.clone()), None);
+                self.tell_end(is_asked_for, Some(report.clone()));
                 self.tell_what_came(report);
                 // By its value, not by its key: a round that takes over a whole
                 // dataset writes settings its report does not name.
@@ -197,7 +208,7 @@ impl Host {
                 }
                 self.register_synced_accounts();
             }
-            Err(err) => self.tell_sync(None, Some(err.to_string())),
+            Err(_) => self.tell_end(is_asked_for, None),
         }
         result
     }
@@ -212,7 +223,7 @@ impl Host {
         self.rounds.streak.heard(&result);
         SyncLogRepo::new(&self.db.shared()).push(trigger, &result, started.elapsed());
         self.teller.tell(HostEvent::SyncLog);
-        self.tell_sync(None, result.as_ref().err().map(ToString::to_string));
+        self.tell_end(false, None);
         result.map_err(HostError::from)
     }
 
@@ -240,12 +251,74 @@ impl Host {
         }
     }
 
-    pub(crate) fn tell_sync(&self, report: Option<SyncRoundReport>, error: Option<String>) {
-        self.teller.tell(HostEvent::SyncStatus(SyncNews {
-            status: self.rounds.status(),
+    /// How the sync stands, and how its last rounds ended.
+    pub(crate) fn sync_standing(&self) -> SyncStanding {
+        self.standing_while(self.rounds.orchestrator.status())
+    }
+
+    fn standing_while(&self, status: SyncStatus) -> SyncStanding {
+        let (status, failure) = self.rounds.streak.told(status);
+        let conflicts = self.conflicts(|repo| repo.unresolved_count());
+        let conflicts = conflicts.unwrap_or_else(|err| {
+            tracing::warn!(%err, "how many conflicts there are cannot be read");
+            0
+        });
+        let conflicts = u32::try_from(conflicts).unwrap_or(u32::MAX);
+        SyncStanding::new(status, conflicts, failure.as_deref())
+    }
+
+    /// A round begins. Shown always, and said where somebody asked for it.
+    fn tell_begin(&self, is_asked_for: bool) {
+        let running = SyncStatus {
+            in_flight: true,
+            ..self.rounds.orchestrator.status()
+        };
+        if !running.configured {
+            return;
+        }
+        let said = match is_asked_for {
+            true => key("syncStatus.announceUploading").into(),
+            false => Message::default(),
+        };
+        self.tell_standing(self.standing_while(running), said, false, None);
+    }
+
+    /// A round is over. Said where somebody asked for it, and where it stands otherwise now
+    /// than before.
+    fn tell_end(&self, is_asked_for: bool, report: Option<SyncRoundReport>) {
+        let standing = self.sync_standing();
+        let is_news = self.rounds.is_news(standing.tone);
+        let said = match is_asked_for {
+            true if report.is_none() => standing.failure_said(),
+            true => standing.announcement(),
+            false if is_news => standing.announcement(),
+            false => Message::default(),
+        };
+        let urgent = standing.needs_you && !said.0.is_empty();
+        self.tell_standing(standing, said, urgent, report);
+    }
+
+    /// Something of it is another without a round. Nothing is said: somebody just did it.
+    pub(crate) fn tell_sync(&self) {
+        let standing = self.sync_standing();
+        self.rounds.is_news(standing.tone);
+        self.tell_standing(standing, Message::default(), false, None);
+    }
+
+    fn tell_standing(
+        &self,
+        standing: SyncStanding,
+        said: Message,
+        urgent: bool,
+        report: Option<SyncRoundReport>,
+    ) {
+        let news = SyncNews {
+            standing,
+            said,
+            urgent,
             report,
-            error,
-        }));
+        };
+        self.teller.tell(HostEvent::SyncStatus(Box::new(news)));
     }
 
     fn interval(&self) -> Duration {

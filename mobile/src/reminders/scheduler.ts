@@ -1,4 +1,4 @@
-import { say, type Tap } from '@aperio/shared';
+import { onHostEvent, say, type Tap } from '@aperio/shared';
 import * as Notifications from 'expo-notifications';
 import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
@@ -9,7 +9,7 @@ import { logLine } from '../api/logs';
 import { appStartReminders, markAppStartRung, UpcomingReminder } from '../api/reminders';
 import { reminderKeyId, remindersAndActivities, startFromLastPlan } from '../liveActivities';
 import { customSoundPath } from '../api/sounds';
-import { setRemindersRefreshHook, whenPassSettled } from '../state/cacheReloadBus';
+import { whenPassSettled } from '../state/cacheReloadBus';
 import { settleExternalCaches } from '../state/cacheSettle';
 import { withFollowUp } from '../state/followUpRun';
 import { whenStartupSettled } from '../state/startupGate';
@@ -277,8 +277,8 @@ function rescheduleWhenDue(): void {
   void rescheduleReminders();
 }
 
-/** Debounced reschedule — call after a local mutation (a burst of edits
- *  coalesces into one reschedule `DEBOUNCE_MS` after the last). While an
+/** Debounced reschedule (a burst of edits coalesces into one reschedule
+ *  `DEBOUNCE_MS` after the last). While an
  *  external refresh pass runs, the scan waits for its end: it reads every
  *  account live, the pass is about to change what it would read, and each
  *  flush of the pass would start another (decision 218). */
@@ -305,11 +305,9 @@ export async function duringBackgroundRound<T>(run: () => Promise<T>): Promise<T
   }
 }
 
-// Re-plan whenever fresh data lands outside a local mutation: a peer sync
-// round applied changes (a desktop-created task can add/remove reminders or
-// change the day-start counts) or an external-cache refresh finished.
-// Registered as a callback because cacheObserver importing this module
-// directly would close a module cycle through the api layer.
+// Re-plan whenever the host tells that what comes is another: something was
+// written here, a peer sync round applied changes, a setting decides otherwise
+// when something rings, or an external-cache refresh finished.
 // Through the startup gate: a launch warm pass can flush a cache update
 // while the gate is still closed (it rides toward its 5s cap on a busy
 // bridge) — the replan then parks and runs once at gate-open instead of
@@ -323,7 +321,7 @@ export async function duringBackgroundRound<T>(run: () => Promise<T>): Promise<T
 // the app once the round is done anyway. Once the app is open, a round still
 // under way keeps its replans like any other moment. Android's round has
 // minutes and keeps them too.
-setRemindersRefreshHook(() => {
+onHostEvent('upcoming', () => {
   if (backgroundRounds > 0 && Platform.OS === 'ios' && AppState.currentState !== 'active') return;
   whenStartupSettled('reminders', refreshRemindersSoon);
 });

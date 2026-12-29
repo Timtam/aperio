@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, StyleSheet, Text, TextInput, View } from 'react-native';
 import { errorMessage, isMailAddress, replyAddressOffers, setForCalendar } from '@aperio/shared';
 
-import { sent, useCalendarSettings } from '../state/useCalendarSettings';
+import { useCalendarSettings } from '../state/useCalendarSettings';
 import { useReplyAddress } from '../state/useReplyAddress';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { TitleSuggestions, type SuggestionSpeech } from './TitleSuggestions';
@@ -44,7 +44,7 @@ export function CalendarReplyToField({ calendarId }: { calendarId: string }) {
       }
       setError(null);
       try {
-        await sent(setForCalendar(calendarId, { set: 'reply_to', to: next || null }));
+        await setForCalendar(calendarId, { set: 'reply_to', to: next || null });
         setTyped((now) => (now === raw ? null : now));
         AccessibilityInfo.announceForAccessibility(
           t('dialogs.settings.calendars.replyToSaved', {

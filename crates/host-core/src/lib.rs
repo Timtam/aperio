@@ -76,6 +76,7 @@ pub mod sound_assets;
 pub mod startup;
 pub mod sync;
 pub mod sync_log;
+pub mod sync_standing;
 pub mod sync_target;
 pub mod task_actions;
 pub mod task_edit;

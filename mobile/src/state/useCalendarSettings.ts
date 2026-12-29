@@ -18,7 +18,6 @@ import {
 } from '@aperio/shared';
 
 import { sayAfterFocusMoveEverywhere } from '../a11y/said';
-import { scheduleBackgroundPush } from '../api/syncTriggers';
 import { useAllKept, useKept } from './useKept';
 
 // What is set for a calendar, your signatures and the sounds you chose, as the
@@ -49,19 +48,12 @@ export function useBoundSignature(calendarId: string | null): Signature | null |
   return all.find((one) => one.id === settings.value?.signature) ?? null;
 }
 
-/** What was stored goes to your other devices, and into the reminders planned already. */
-export async function sent<T>(storing: Promise<T>): Promise<T> {
-  const stored = await storing;
-  scheduleBackgroundPush();
-  return stored;
-}
-
 /** Say what could not be stored: what is shown is as it was. */
 function useStoring(): (storing: Promise<unknown>) => void {
   const { t } = useTranslation();
   return useCallback(
     (storing) =>
-      void sent(storing).catch((err: unknown) =>
+      void storing.catch((err: unknown) =>
         sayAfterFocusMoveEverywhere(t('dialogs.settings.notSaved', { reason: errorMessage(err) })),
       ),
     [t],

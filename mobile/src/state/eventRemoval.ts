@@ -1,9 +1,7 @@
 import { askAndRemoveEvent, type Removal, type RemovalReach } from '@aperio/shared';
 
 import type { CalendarEvent } from '../api/calendar';
-import { scheduleBackgroundPush } from '../api/syncTriggers';
 import { beginQuestions } from './askQuestion';
-import { notifyCalendarChanged } from './calendarMutations';
 
 /** Delete `event` with every question the core has about it. `reach` is how much of the
  *  series an editor was opened for, `tellsGuests` what the entry of a menu said of its
@@ -16,17 +14,5 @@ export async function askAndDeleteEvent(
 ): Promise<Removal> {
   const asker = beginQuestions(t, language);
   if (asker === null) return null;
-  const removal = await askAndRemoveEvent(event, {
-    asker,
-    t,
-    language,
-    reach,
-    tellsGuests,
-  });
-  // One that failed may have landed in part.
-  if (removal != null) {
-    scheduleBackgroundPush();
-    notifyCalendarChanged();
-  }
-  return removal;
+  return askAndRemoveEvent(event, { asker, t, language, reach, tellsGuests });
 }

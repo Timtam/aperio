@@ -144,6 +144,8 @@ pub mod series_shift;
 pub mod settings;
 pub mod shell_error;
 pub mod step_write;
+/// What to say of a failure of the sync.
+pub mod sync_failure;
 pub mod tail_exceptions;
 /// Changing one task without its editor.
 pub mod task_change;

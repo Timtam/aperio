@@ -1124,9 +1124,6 @@ export const forgetSyncDevice = (deviceId: string) =>
 
 // ── Steady-state sync commands ──
 
-export const getSyncStatus = () =>
-  hostCall('get_sync_status');
-
 export const getSyncAdapterSummary = () =>
   hostCall('get_sync_adapter_summary');
 
@@ -1305,9 +1302,6 @@ export const resumeStaleDevice = () =>
 
 export const listSyncConflicts = () =>
   hostCall('list_sync_conflicts');
-
-export const getSyncConflictsCount = () =>
-  hostCall('get_sync_conflicts_count');
 
 export const resolveSyncConflict = (
   id: number,

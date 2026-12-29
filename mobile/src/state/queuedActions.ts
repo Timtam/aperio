@@ -14,7 +14,6 @@ import CalFfi from '../../modules/cal-ffi';
 import { createEvent, listCalendars } from '../api/calendar';
 import { createTask, getTasks, listTaskLists } from '../api/client';
 import { logLine } from '../api/logs';
-import { scheduleBackgroundPush } from '../api/syncTriggers';
 import { readLastUsedCalendar } from './lastUsedCalendar';
 import { readLastUsedTaskList } from './lastUsedTaskList';
 import { noteRequest, tellOfRequest } from './requestNotice';
@@ -27,7 +26,7 @@ import { checkOff } from './taskToggle';
 //
 // A widget button cannot complete a task itself. Completion in Aperio cascades
 // to parents and children, self-assigns on shared lists, advances a recurring
-// series, appends to the event log and queues a sync push — the app's rules over
+// series, and appends to the event log — the app's rules over
 // the Rust core, none of it reachable from an extension process with a few tens
 // of megabytes and no bridge.
 //
@@ -38,7 +37,7 @@ import { checkOff } from './taskToggle';
 // done. Sending the widget's taps anywhere else would make it the one surface
 // that ignores the user's own setting.
 
-const actions = () => taskActions(i18n.t, i18n.language, scheduleBackgroundPush);
+const actions = () => taskActions(i18n.t, i18n.language);
 
 /** One queued request, as `WidgetActionStore` hands it over. */
 interface QueuedAction {

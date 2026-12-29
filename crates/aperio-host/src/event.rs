@@ -4,10 +4,12 @@
 
 use std::sync::Arc;
 
+use cal_core::message::Message;
 use host_core::cache::{CacheObserver, CacheRefreshStatus, CacheUpdatedPayload, SyncScope};
 use host_core::contact_sync::{ContactSyncObserver, ContactsSyncedPayload};
+use host_core::sync_standing::SyncStanding;
 use serde::Serialize;
-use sync_engine::{SyncRoundReport, SyncStatus};
+use sync_engine::SyncRoundReport;
 
 use crate::reminder_clock::ReminderClock;
 
@@ -24,10 +26,8 @@ pub enum HostEvent {
     ContactsSynced(ContactsSyncedPayload),
     /// The list of the changes that wait for their provider is another.
     PendingChanges,
-    /// A round of the sync ended, or none is held any more. That one begins is
-    /// not told: a frontend that says how the sync stands would speak up with
-    /// every round nobody asked for.
-    SyncStatus(SyncNews),
+    /// A round of the sync began or ended, or how the sync stands is another without one.
+    SyncStatus(Box<SyncNews>),
     /// The log of the rounds has a new line.
     SyncLog,
     /// There is something to decide that two devices changed at once, or
@@ -48,11 +48,14 @@ pub enum HostEvent {
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct SyncNews {
     #[serde(flatten)]
-    pub status: SyncStatus,
+    pub standing: SyncStanding,
+    /// What is worth hearing of it now, mostly nothing: rounds nobody asked for begin and
+    /// end all the time.
+    pub said: Message,
+    /// Whether it may cut other speech short: somebody has to do something.
+    pub urgent: bool,
     /// What the round did; `None` where none just ended, or it failed.
     pub report: Option<SyncRoundReport>,
-    /// Why the round failed.
-    pub error: Option<String>,
 }
 
 /// A frontend's ear.

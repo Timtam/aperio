@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { hostCall, type ReplyAddress } from '@aperio/shared';
 
-import { scheduleBackgroundPush } from '../api/syncTriggers';
-
 /** Where the answers to an invitation sent as a file go: the address the field starts
  *  with, and those to choose from. */
 export function useReplyAddress(calendarId: string): {
@@ -38,7 +36,6 @@ export function useReplyAddress(calendarId: string): {
   const rememberUsed = useCallback(async (used: string) => {
     try {
       await hostCall('used_reply_address', { address: used });
-      scheduleBackgroundPush();
     } catch {
       // A convenience: it is not offered first the next time.
     }
