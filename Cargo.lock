@@ -623,6 +623,7 @@ version = "0.3.0"
 dependencies = [
  "adapter-local",
  "aperio-host",
+ "aperio-locales",
  "async-trait",
  "cal-core",
  "chrono",
@@ -681,6 +682,10 @@ dependencies = [
  "tracing",
  "ts-rs",
 ]
+
+[[package]]
+name = "aperio-locales"
+version = "0.3.0"
 
 [[package]]
 name = "arbitrary"
