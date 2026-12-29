@@ -6,7 +6,7 @@ use cal_core::question::{Said, Step};
 use cal_core::row_offers::ListedCalendar;
 use cal_core::{
     device_zone, AttendeeStatus, CalendarWindow, DateRange, Event, EventLocalReminders,
-    EventsInView, FileImport,
+    EventsInView,
 };
 use chrono::{DateTime, Utc};
 use host_core::event_actions::{add_event, colour_event, EventToAdd, EventToColour};
