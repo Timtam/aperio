@@ -116,15 +116,17 @@ impl IntoWhich<'_> {
         let calendar = self.target.name.as_str();
         let into = self.takes(event);
         let refusal = zones_there(event, self.target).err();
-        let mut notes = Vec::new();
-        if held == Held::Yes {
-            notes.push(of("held.row").with("calendar", calendar).into());
-        }
-        let notes_chosen = match (held, &refusal) {
-            (Held::Yes, None) => vec![of("held.rowCopy").with("calendar", calendar).into()],
-            _ => notes.clone(),
+        let notes = |there: &str| -> Vec<Message> {
+            let there = (held == Held::Yes).then(|| of(there).with("calendar", calendar));
+            let sentences = there.into_iter().chain(refusal.as_ref().map(why_short));
+            sentences.map(Message::from).collect()
         };
-        notes.extend(refusal.as_ref().map(|refusal| why_short(refusal).into()));
+        // One it cannot take is no copy either.
+        let chosen = match refusal {
+            Some(_) => "held.row",
+            None => "held.rowCopy",
+        };
+        let (notes, notes_chosen) = (notes("held.row"), notes(chosen));
         let kept = (into == ImportedAs::Invitation).then(|| {
             let kept = of(match self.invitations {
                 InvitationImport::KeptTentative => "invitation.keptTentative",

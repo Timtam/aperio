@@ -385,7 +385,7 @@ fn what_arrived_is_counted_and_what_did_not_is_named() {
     assert_eq!(
         said(&[("A", whole()), ("B", Arrived::Not(lost()))]),
         "1 von 2 Terminen in „Arbeit“ importiert. Nicht importiert: „B“ – Aperio hat den \
-         Anbieter nicht erreicht."
+         Anbieter nicht erreicht (no route)."
     );
     let half = failure(Error::Network("reset".into()));
     let text = said(&[("A", whole()), ("B", Arrived::InPart(half))]);

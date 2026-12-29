@@ -5,7 +5,7 @@ use cal_core::file_import::ImportedEvent;
 use cal_core::import_into::{FileIntoCalendar, FromFile};
 use cal_core::message::spoken::say;
 use cal_core::outcome::Stands;
-use cal_core::question::{Answers, Said, Step};
+use cal_core::question::{Said, Step};
 use cal_core::save_question::{Held, ImportedAs};
 use cal_core::CalendarZones;
 
@@ -144,7 +144,7 @@ async fn a_copy_is_agreed_to_first() {
         "{text}"
     );
     let yes = |go| Said {
-        answers: Answers::from([("import".into(), "yes".into())]),
+        answers: super::removal::yes(&question),
         go,
     };
     assert!(matches!(

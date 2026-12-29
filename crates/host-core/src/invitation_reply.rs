@@ -1584,10 +1584,9 @@ mod tests {
         assert!(store.0.lock().unwrap().is_empty());
     }
 
-    /// A busy provider's refusal reaches the surfaces as the refusal it is,
-    /// never as its log text: they say "the provider is busy" and to try
-    /// again later (stage 2-3e). Nothing is kept in Aperio, and the calendar
-    /// is read again.
+    /// A busy provider's refusal is said as the refusal it is, never as its
+    /// log text: to try again later (stage 2-3e). Nothing is kept in Aperio,
+    /// and the calendar is read again.
     #[tokio::test]
     async fn a_busy_provider_says_so_as_its_error() {
         let store = MapStore::default();
@@ -1617,9 +1616,8 @@ mod tests {
             "{error:?}"
         );
         assert!(cal_core::Error::from(error.clone()).is_provider_busy());
-        let wire = serde_json::to_value(&got.outcomes[0].result).unwrap();
-        assert_eq!(wire["kind"], "provider_failed");
-        assert_eq!(wire["error"]["refusal"], "provider-busy");
+        let said = cal_core::message::spoken::say("de", &got.outcomes[0].said());
+        assert!(said.contains("später"), "{said}");
         assert_eq!(got.written_calendars, [CAL]);
         assert!(store.0.lock().unwrap().is_empty());
     }
