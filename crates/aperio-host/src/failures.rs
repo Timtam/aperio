@@ -91,16 +91,21 @@ impl Host {
             tokio::select! {
                 _ = runs.changed() => wait = SETTLE,
                 () = tokio::time::sleep(wait) => {
-                    match self.look_at_failures() {
-                        Ok((is_another, warning)) if is_another || !warning.0.is_empty() => {
-                            self.teller.tell(HostEvent::RefreshFailures(warning));
-                        }
-                        Ok(_) => {}
-                        Err(err) => warn!(%err, "what fails at the accounts cannot be read"),
-                    }
+                    self.tell_failures();
                     wait = LOOK_AGAIN;
                 }
             }
+        }
+    }
+
+    /// Tell of what fails, where that is something else than was told.
+    pub(crate) fn tell_failures(&self) {
+        match self.look_at_failures() {
+            Ok((is_another, warning)) if is_another || !warning.0.is_empty() => {
+                self.teller.tell(HostEvent::RefreshFailures(warning));
+            }
+            Ok(_) => {}
+            Err(err) => warn!(%err, "what fails at the accounts cannot be read"),
         }
     }
 

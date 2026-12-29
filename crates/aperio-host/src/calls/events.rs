@@ -59,7 +59,7 @@ host_calls! { EventCalls, host;
     ) -> CalendarWindow = {
         let range = DateRange::new(start, end);
         let device = device.as_deref();
-        let window = host.calendar_window(&calendar_ids, range.clone(), device).await?;
+        let window = host.calendar_window(&calendar_ids, range, device).await?;
         match list_ids.is_empty() {
             true => Ok(window),
             false => {
@@ -155,7 +155,8 @@ host_calls! { EventCalls, host;
             &event_id,
             &calendar_id,
             color_label_id.as_deref(),
-        );
+        )
+        .inspect(|()| host.notice.changed());
 
     /// Answer an invitation, or one occurrence of it; its organizer is told.
     /// `seen` is what was before you: the event, or the occurrence you opened.

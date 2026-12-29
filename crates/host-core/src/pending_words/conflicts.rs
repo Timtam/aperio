@@ -150,6 +150,16 @@ fn stored(value: Option<&str>) -> Value {
     serde_json::from_str(text).unwrap_or_else(|_| text.into())
 }
 
+/// Whether two values read the same: a moment is shown to the minute.
+fn reads_alike(one: &Slot, other: &Slot) -> bool {
+    match (one, other) {
+        (Slot::Moment { moment: one }, Slot::Moment { moment: other }) => {
+            one.timestamp().div_euclid(60) == other.timestamp().div_euclid(60)
+        }
+        _ => one == other,
+    }
+}
+
 /// `value` as it is, where there are no words for it.
 fn as_it_is(value: &Value) -> Slot {
     match value {
@@ -200,7 +210,7 @@ impl PendingWords {
         let in_words = |value| self.conflict_value(field, item, value, store);
         // Two that read the same would leave nothing to choose by.
         let (here, there) = match (in_words(&here)?, in_words(&there)?) {
-            (Some(a), Some(b)) if a != b => (a, b),
+            (Some(a), Some(b)) if !reads_alike(&a, &b) => (a, b),
             _ => (as_it_is(&here), as_it_is(&there)),
         };
         let side = |word: &str, value| {

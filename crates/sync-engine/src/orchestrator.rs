@@ -1164,6 +1164,10 @@ impl SyncOrchestrator {
     /// Whether something was changed here that no push of this session took along. Where
     /// that cannot be read it may be.
     pub async fn has_unsent(&self) -> bool {
+        // What was changed a moment ago is written by now.
+        if let Some(writer) = self.compactor.writer() {
+            writer.flush().await;
+        }
         let Ok(files) = self.read_pending().await else {
             return true;
         };

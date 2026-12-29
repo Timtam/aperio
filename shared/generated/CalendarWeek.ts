@@ -24,16 +24,6 @@ firstDay: string,
  */
 lastDay: string, 
 /**
- * Whether first and last day lie in one month: how a range is written
- * ("2. bis 8. November 2026", not "2. November bis 8. November 2026").
- */
-sameMonth: boolean, 
-/**
- * Whether the week touches two calendar years. The texts then name the
- * year the number counts in, `week_year`.
- */
-spansYears: boolean, 
-/**
  * The week as it is spoken: "Kalenderwoche 45", or "Kalenderwoche 53 des Jahres
  * 2026". Never "KW 45", which a speech synthesizer spells out letter by letter, and
  * never with a full stop after the number, which it would read as an ordinal.
@@ -42,4 +32,13 @@ name: Message,
 /**
  * The week as it is seen: "KW 45", or "KW 53 (2026)".
  */
-label: Message, };
+label: Message, 
+/**
+ * Its days, first to last: "2. bis 8. November 2026", "26. Oktober bis 1. November
+ * 2026". Never with a dash, which a synthesizer reads as "minus" or skips.
+ */
+range: Message, 
+/**
+ * Both in one sentence: "Kalenderwoche 45, 2. bis 8. November 2026".
+ */
+sentence: Message, };

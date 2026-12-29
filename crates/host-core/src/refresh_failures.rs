@@ -35,7 +35,16 @@ pub struct AccountFailure {
     /// not hand out. Mostly nothing.
     pub note: Message,
     /// What else cannot be read, one by one, and how old it is therefore.
-    pub entries: Vec<Message>,
+    pub entries: Vec<FailureEntry>,
+}
+
+/// One thing of an account that cannot be read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct FailureEntry {
+    /// Names it among the others of its account, as long as it fails.
+    pub key: String,
+    pub said: Message,
 }
 
 impl RefreshFailures {
@@ -182,7 +191,7 @@ fn last_success(at: Option<DateTime<Utc>>) -> Message {
     .into()
 }
 
-fn entry(error: &ContainerRefreshError) -> Message {
+fn entry(error: &ContainerRefreshError) -> FailureEntry {
     let container: Slot = match &error.container_name {
         Some(name) => name.as_str().into(),
         None => key(format!("refreshErrors.scope.{}", error.scope)).into(),
@@ -194,7 +203,10 @@ fn entry(error: &ContainerRefreshError) -> Message {
     let entry = key("refreshErrors.entry")
         .with("container", container)
         .with("error", reason);
-    Message::from(entry).then(last_success(read_at(error)))
+    FailureEntry {
+        key: format!("{}:{}", error.scope, error.container_id),
+        said: Message::from(entry).then(last_success(read_at(error))),
+    }
 }
 
 fn in_short(reason: &str) -> String {
