@@ -21,14 +21,12 @@ import {
   deleteCalendar,
   deleteContactList,
   deleteTaskList,
-  moveFamily,
   renameAccount,
   renameContactList,
   renameContainer,
   reparentTaskList,
   setContainerColorLabel,
   showContextMenu,
-  taskFamily,
   type ContextMenuItemRequest,
 } from '../api/client';
 import type { CalendarEvent, ColorLabel, Task } from '../api/types';
@@ -55,7 +53,9 @@ import {
   createCapableAccounts,
   reparentCandidates,
 } from '../state/taskMoves';
+import { useQuestions } from '../state/useQuestions';
 import { useSidebarExpansion } from '../state/useSidebarExpansion';
+import { useTaskActions, useTellTask } from '../state/useTaskActions';
 import { useTaskListShowCompleted } from '../state/useTaskListShowCompleted';
 import { useViewState } from '../state/viewStateContext';
 import { useShow } from '../state/visibility';
@@ -63,13 +63,10 @@ import { fetchAccountsNeedingConnect } from './accountsNeedingConnect';
 import { refreshErrorRowKey } from '../intl/refreshErrorKeys';
 import { useRefreshErrors } from '../state/useRefreshErrors';
 import {
-  canSetTaskTime,
   containerDeleteKeys,
   eventMoveQuestion,
   eventWriteErrorMessage,
   eventWriteLeftover,
-  familyMovedSentence,
-  familyTimeLossQuestion,
   intoCalendarFailureText,
   intoCalendarRefusalText,
   invitationMoveQuestion,
@@ -80,7 +77,6 @@ import {
   SeriesNotLoadedError,
   type Shown,
   shownInNotice,
-  tasksThere,
   writeErrorMessage,
   type ContainerKind,
   withWaiting,
@@ -1804,54 +1800,19 @@ function LeafRow({
   // Move a dropped task into this list / a dropped event onto this
   // calendar (mouse affordance; the keyboard/SR path is the Move/Copy
   // dialog). The backend decides whether a cross-provider move is allowed.
-  // A task with a time dropped on a list that keeps whole days loses it:
-  // asked first, as the editor and the move dialog do (review round 3).
-  const [dropTimeAsk, setDropTimeAsk] = useState<{
-    task: Task;
-    listId: string;
-    title: string;
-    message: string;
-    confirm: string;
-  } | null>(null);
+  const { move } = useTaskActions();
+  const tell = useTellTask();
+  const { begin, questionDialog } = useQuestions();
   const handleTaskDrop = useCallback(
-    async (task: Task, listId: string, withoutTimes = false) => {
+    (task: Task, listId: string) => {
       if (task.list_id === listId) return; // already in this list
-      try {
-        if (!withoutTimes) {
-          const list = taskLists.find((l) => l.id === listId);
-          const ask = await familyTimeLossQuestion(
-            {
-              storable: canSetTaskTime(list),
-              listName: list?.name ?? '',
-              task,
-              action: 'move',
-            },
-            () => taskFamily(task),
-            t,
-          );
-          if (ask) {
-            setDropTimeAsk({ task, listId, ...ask });
-            return;
-          }
-        }
-        // No section: a drop onto a LIST names no place inside it, and
-        // the section the task came from belongs to the list it left.
-        const target = { list_id: listId, section_id: null, without_times: withoutTimes };
-        const there = await moveFamily({ task, target });
-        invalidateData();
-        const nameOf = (id: string) => taskLists.find((l) => l.id === id)?.name;
-        const said =
-          familyMovedSentence(there, nameOf, t) ??
-          t('sidebar.dnd.taskMoved', { title: task.title });
-        announce(await withWaiting(said, tasksThere(there), t));
-      } catch (err) {
-        // A failed move may have written at the target: it shows on the next
-        // read.
-        invalidateData();
-        announce(writeErrorMessage(err, t));
-      }
+      const asker = begin();
+      if (asker === null) return;
+      // No section: a drop onto a LIST names no place inside it, and
+      // the section the task came from belongs to the list it left.
+      void tell(move({ task, target: { list_id: listId, section_id: null } }, asker));
     },
-    [invalidateData, announce, t, taskLists],
+    [begin, move, tell],
   );
   // Someone else's meeting dropped here declines it for the organizer, a new
   // appointment does not carry everything the old one has, and reminders this
@@ -2144,20 +2105,7 @@ function LeafRow({
             accountIsLocal={accountIsLocal}
           />
         ))}
-      {dropTimeAsk && (
-        <ConfirmDialog
-          isOpen
-          onClose={() => setDropTimeAsk(null)}
-          onConfirm={() => {
-            const { task, listId } = dropTimeAsk;
-            setDropTimeAsk(null);
-            void handleTaskDrop(task, listId, true);
-          }}
-          title={dropTimeAsk.title}
-          message={dropTimeAsk.message}
-          confirmLabel={dropTimeAsk.confirm}
-        />
-      )}
+      {questionDialog}
       {dropAsk && (
         <ConfirmDialog
           isOpen

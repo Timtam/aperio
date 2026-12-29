@@ -30,6 +30,7 @@ export * from './dateKey';
 export * from './birthdays';
 export * from './contactName';
 export * from './contactSearch';
+export * from './taskActions';
 export * from './taskAssignment';
 export * from './taskFamily';
 export * from './taskStatusChange';

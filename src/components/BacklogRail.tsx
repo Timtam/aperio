@@ -24,13 +24,9 @@ import {
   resolveTaskColor,
   say,
   subtaskParentTitle,
-  writeErrorMessage,
-  withWaiting,
 } from '@aperio/shared';
 
-import { useAnnouncer } from '../a11y/announcerContext';
 import type { Task } from '../api/types';
-import { duplicateTaskAndSay } from './duplicateActions';
 import { useDateFormat } from '../intl/dateFormat';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useBacklogLists } from '../state/useBacklogLists';
@@ -39,7 +35,6 @@ import { useSectionColors } from '../state/useSections';
 import { useSettings } from '../state/useSettings';
 import { useDialogState } from '../state/dialogStateContext';
 import {
-  moveTaskToBacklog,
   readTaskDrag,
   setTaskDrag,
   TASK_DND_TYPE,
@@ -50,6 +45,7 @@ import {
   useBacklogWidth,
 } from '../state/useBacklogWidth';
 import { useChipContextMenu } from '../state/useChipContextMenu';
+import { useTaskActions, useTellTask } from '../state/useTaskActions';
 import { useTaskDeleteRequest } from '../state/useTaskDeleteRequest';
 import { useTasks } from '../state/useTasks';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
@@ -161,10 +157,10 @@ function BacklogEmpty({ focusHandoff }: { focusHandoff: FocusHandoff }) {
  */
 export function BacklogRail() {
   const { t } = useTranslation();
-  const announce = useAnnouncer();
   const todayKey = useCurrentDayKey();
   const { tasks: allTasks } = useTasks();
-  const { invalidateData } = useDialogState();
+  const { change } = useTaskActions();
+  const tell = useTellTask();
   const { colorLabels, taskLists, selectedTaskListIds } = useCalendarStore();
   // The backlog's OWN list filter, on top of the sidebar's. Hiding a list in
   // the sidebar removes it from the calendar days too, which is not what
@@ -376,14 +372,15 @@ export function BacklogList({
   focusHandoff,
 }: BacklogListProps) {
   const { t } = useTranslation();
-  const announce = useAnnouncer();
+  const { duplicate } = useTaskActions();
+  const tell = useTellTask();
   const fmt = useDateFormat();
   const { tasks, taskListById } = useTasks();
-  const { openTaskDialog, openPlanTask, invalidateData } = useDialogState();
+  const { openTaskDialog, openPlanTask } = useDialogState();
   // A task without a colour of its own takes its section's.
   const sectionColorById = useSectionColors(tasks, labelById);
-  const { openForTask } = useChipContextMenu();
   const { requestTaskDelete, taskDeleteDialog, taskDeleteOpen } = useTaskDeleteRequest();
+  const { openForTask } = useChipContextMenu({ requestTaskDelete });
   const { visualEffortSizing, priorityScale } = useSettings();
   const [activeIndex, setActiveIndex] = useState(0);
   const groupId = useId();
@@ -459,7 +456,7 @@ export function BacklogList({
         } else if (e.ctrlKey || e.metaKey) {
           // Ctrl+D duplicates in place, matching TaskView.
           e.preventDefault();
-          void duplicateTaskAndSay(task, { announce, invalidateData, t });
+          void tell(duplicate(task));
         }
         return;
       case 'Delete':

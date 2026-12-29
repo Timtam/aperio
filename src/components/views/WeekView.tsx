@@ -17,8 +17,6 @@ import {
   EVENT_DND_TYPE,
   readEventDrag,
   readTaskDrag,
-  scheduleTaskAtTime,
-  scheduleTaskOnDay,
   setEventDrag,
   setTaskDrag,
   TASK_DND_TYPE,
@@ -28,6 +26,7 @@ import { useCalendarView } from '../../state/useCalendarView';
 import { useEventDeleteRequest } from '../../state/useEventDeleteRequest';
 import { useTaskListShowCompleted } from '../../state/useTaskListShowCompleted';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
+import { useTaskActions, useTellTask } from '../../state/useTaskActions';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useTasks } from '../../state/useTasks';
@@ -56,7 +55,6 @@ import {
   calendarWeekOf,
   calendarWeekRange,
   calendarWeekSentence,
-  canSetTaskTime,
   dropMinute,
   effortSizeModifier,
   effortSuffix,
@@ -81,8 +79,6 @@ import {
   statusMarker,
   subtaskParentSuffix,
   subtaskProgressSuffix,
-  withWaiting,
-  writeErrorMessage,
   gridSlots,
   rangeOf,
   viewDays,
@@ -239,8 +235,7 @@ export function WeekView() {
   const announce = useAnnouncer();
   const { anchor, setAnchor, goPrev, goNext } = useViewState();
   const { weekStartsOn, weekNumbers } = useSettings();
-  const { openEventDialog, openTaskDialog, openCreateChooser, invalidateData } =
-    useDialogState();
+  const { openEventDialog, openTaskDialog, openCreateChooser } = useDialogState();
 
   const days = useMemo(() => viewDays('week', anchor, weekStartsOn), [anchor, weekStartsOn]);
   const range = useMemo(() => rangeOf(days), [days]);
@@ -310,12 +305,15 @@ export function WeekView() {
   const { shouldShow: shouldShowCompletedForList } =
     useTaskListShowCompleted();
   const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest();
+  const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
+  const { change } = useTaskActions();
+  const tell = useTellTask();
   const {
     openForEvent: openEventMenu,
     openForTask: openTaskMenu,
     openForTaskProjection: openTaskProjectionMenu,
-  } = useChipContextMenu({ requestDelete });
-  const { colorLabels, taskLists } = useCalendarStore();
+  } = useChipContextMenu({ requestDelete, requestTaskDelete });
+  const { colorLabels } = useCalendarStore();
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
   // A coloured section colours its tasks here too.
   const sectionColorById = useSectionColors(tasks, labelById);
@@ -325,7 +323,6 @@ export function WeekView() {
   // extra focus stop, which is the entire point of putting it there.
   const dayMarkerKeys = useMemo(() => days.map((d) => keyOf(d)), [days]);
   const { symbolsFor, spokenFor } = useDayLogSummaries(dayMarkerKeys);
-
 
   /** What stands on each day, one chip for each appointment. */
   const eventsOn = useCallback(
@@ -719,7 +716,6 @@ export function WeekView() {
     return null;
   };
 
-  const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
   // Deferred indicator — see DayView for the rationale.
   // Restarted on every new range, so "Lädt …" never lands in the frame of a
   // page turn's announcement, where the later of two would be the only one.

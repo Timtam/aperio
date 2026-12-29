@@ -11,15 +11,12 @@ import {
   assigneeSuffix,
   buildEntries,
   CANCELLED_GROUP_ID,
-  canSetTaskTime,
   coreRule,
   DEFERRED_GROUP_ID,
   DONE_GROUP_ID,
   effortSizeModifier,
   effortSuffix,
   type Entry,
-  familyMovedSentence,
-  familyTimeLossQuestion,
   idsNow,
   labelsLookup,
   lastingKey,
@@ -34,8 +31,6 @@ import {
   subtaskProgress,
   subtaskProgressSuffix,
   type TaskGroupBy,
-  tasksThere,
-  withWaiting,
   writeErrorMessage,
 } from '@aperio/shared';
 
@@ -49,21 +44,19 @@ import { useSettings } from '../../state/useSettings';
 import { useCurrentUserByList } from '../../state/currentUser';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useDialogState } from '../../state/dialogStateContext';
+import { useQuestions } from '../../state/useQuestions';
+import { useTaskActions, useTellTask } from '../../state/useTaskActions';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useTasks } from '../../state/useTasks';
 import type { Section, Task } from '../../api/types';
-import { duplicateTaskAndSay } from '../duplicateActions';
 import { suppressGroupHeaderKey } from './taskTreeKeys';
-import { ConfirmDialog } from '../ConfirmDialog';
 import { ColorPickerModal } from '../ColorPickerModal';
 import { PendingGlyph } from '../PendingGlyph';
 import {
   deleteSection,
-  moveFamily,
   setSectionColor as setSectionColorCmd,
   showContextMenu,
-  taskFamily,
   type ContextMenuItemRequest,
 } from '../../api/client';
 import {
@@ -229,6 +222,9 @@ export function TaskView() {
   const listRef = useAutoFocus<HTMLUListElement>(!loading);
 
   const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
+  const { duplicate, move } = useTaskActions();
+  const tell = useTellTask();
+  const { begin, questionDialog } = useQuestions();
   // Section whose custom ("other…") color is being composed in the
   // ColorPickerModal, opened from the section-header context menu.
   const [sectionColorTarget, setSectionColorTarget] = useState<Section | null>(
@@ -359,80 +355,25 @@ export function TaskView() {
   const [dragOverSectionId, setDragOverSectionId] = useState<string | null>(
     null,
   );
-  // A task with a time dropped into another list that keeps whole days
-  // loses it: asked first, as the editor and the move dialog do (review
-  // round 3).
-  const [dropTimeAsk, setDropTimeAsk] = useState<{
-    task: Task;
-    sectionId: string;
-    sectionListId: string;
-    title: string;
-    message: string;
-    confirm: string;
-  } | null>(null);
-  const moveDroppedTask = useCallback(
-    async (
-      task: Task,
-      sectionId: string,
-      sectionListId: string,
-      withoutTimes = false,
-    ) => {
-      if (task.list_id === sectionListId && task.section_id === sectionId) {
-        return; // already there
-      }
-      try {
-        if (!withoutTimes && task.list_id !== sectionListId) {
-          const list = taskListById.get(sectionListId);
-          const ask = await familyTimeLossQuestion(
-            {
-              storable: canSetTaskTime(list),
-              listName: list?.name ?? '',
-              task,
-              action: 'move',
-            },
-            () => taskFamily(task),
-            t,
-          );
-          if (ask) {
-            setDropTimeAsk({ task, sectionId, sectionListId, ...ask });
-            return;
-          }
-        }
-        const target = {
-          list_id: sectionListId,
-          section_id: sectionId,
-          without_times: withoutTimes,
-        };
-        const there = await moveFamily({ task, target });
-        invalidateData();
-        const said =
-          familyMovedSentence(there, (id) => taskListById.get(id)?.name, t) ??
-          t('views.tasks.movedToSection', { title: task.title });
-        announce(await withWaiting(said, tasksThere(there), t));
-      } catch (err) {
-        // A failed move may have written at the target: it shows on the next
-        // read.
-        invalidateData();
-        announce(writeErrorMessage(err, t));
-      }
-    },
-    [invalidateData, announce, t, taskListById],
-  );
   const dropTaskOnSection = useCallback(
     (sectionId: string, sectionListId: string, e: React.DragEvent) => {
       e.preventDefault();
       setDragOverSectionId(null);
       const task = readTaskDrag(e.dataTransfer);
       if (!task) return;
-      void moveDroppedTask(task, sectionId, sectionListId);
+      if (task.list_id === sectionListId && task.section_id === sectionId) return;
+      const asker = begin();
+      if (asker === null) return;
+      const target = { list_id: sectionListId, section_id: sectionId };
+      void tell(move({ task, target }, asker));
     },
-    [moveDroppedTask],
+    [begin, move, tell],
   );
 
   // Shared toggle: WeekView and DayView use the same hook so the
   // Space-key contract is identical across every task surface.
   const toggleStatus = useTaskStatusToggle();
-  const { openForTask: openTaskMenu } = useChipContextMenu();
+  const { openForTask: openTaskMenu } = useChipContextMenu({ requestTaskDelete });
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -481,10 +422,7 @@ export function TaskView() {
           e.preventDefault();
           const task = flatTasks[focusIndex];
           if (task) {
-            // The duplicate lands in task.list_id — the list currently in
-            // view — so it must show without waiting for an unrelated bump.
-            // (No dialog closes here to do it for us; mobile bumps too.)
-            void duplicateTaskAndSay(task, { announce, invalidateData, t });
+            void tell(duplicate(task));
           }
         }
         return;
@@ -603,15 +541,14 @@ export function TaskView() {
       openTaskDialog,
       openMoveCopy,
       openPlanTask,
-      announce,
-      t,
       openTaskMenu,
       openSectionMenu,
       itemId,
       entries,
       collapsed,
       toggleCollapsed,
-      invalidateData,
+      duplicate,
+      tell,
       requestTaskDelete,
     ],
   );
@@ -851,20 +788,7 @@ export function TaskView() {
         })}
       </ul>
 
-      {dropTimeAsk && (
-        <ConfirmDialog
-          isOpen
-          onClose={() => setDropTimeAsk(null)}
-          onConfirm={() => {
-            const { task, sectionId, sectionListId } = dropTimeAsk;
-            setDropTimeAsk(null);
-            void moveDroppedTask(task, sectionId, sectionListId, true);
-          }}
-          title={dropTimeAsk.title}
-          message={dropTimeAsk.message}
-          confirmLabel={dropTimeAsk.confirm}
-        />
-      )}
+      {questionDialog}
       {taskDeleteDialog}
       <ColorPickerModal
         isOpen={sectionColorTarget !== null}

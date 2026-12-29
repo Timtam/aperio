@@ -9,16 +9,12 @@ import {
   isRecurringProjection,
   localDateKey,
   parseDefaultDate,
-  taskDeleted,
   withWaiting,
-  writeErrorMessage,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { useDateFormat } from '../intl/dateFormat';
-import { todayIsoKey } from '../intl/taskDay';
 import {
-  deleteTask,
   eventGroupsForEvents,
   getEventById,
   isCommandError,
@@ -42,11 +38,10 @@ import {
   sendsByFile,
   seriesIdOf,
 } from '@aperio/shared';
-import { duplicateTaskAndSay } from '../components/duplicateActions';
 import { useCalendarStore } from './calendarStoreContext';
 import { useDialogState } from './dialogStateContext';
-import { surfaceTaskNow } from './moveActions';
 import { useSettings } from './useSettings';
+import { useTaskActions, useTellTask } from './useTaskActions';
 import { useTaskPriorityAction } from './useTaskPriority';
 import { useTaskStatusActions } from './useTaskStatusToggle';
 import { ViewStateContext } from './viewStateContext';
@@ -139,9 +134,11 @@ export function useChipContextMenu(
     /** The view's own way to delete an event, which asks first. `tellsGuests` is what
      *  the entry says of them already; undefined for the plain delete. */
     requestDelete?: (event: CalendarEvent, tellsGuests?: boolean) => void;
+    /** Its own way to delete a task, which asks as well. */
+    requestTaskDelete?: (task: Task) => void;
   },
 ): ChipContextMenuActions {
-  const requestDelete = options?.requestDelete;
+  const { requestDelete, requestTaskDelete } = options ?? {};
   const { t } = useTranslation();
   const announce = useAnnouncer();
   const dateFormat = useDateFormat();
@@ -160,6 +157,8 @@ export function useChipContextMenu(
   } = useDialogState();
   const { set: setTaskStatus } = useTaskStatusActions();
   const setTaskPriority = useTaskPriorityAction();
+  const { change, duplicate } = useTaskActions();
+  const tell = useTellTask();
   const { priorityScale } = useSettings();
   const { colorLabels, calendars } = useCalendarStore();
   const calById = useMemo(
@@ -485,9 +484,7 @@ export function useChipContextMenu(
       } else if (selected === 'plan') {
         openPlanTask(task);
       } else if (selected === 'duplicate') {
-        // Same primitive as the Ctrl+D shortcut and the mobile menu — a flat,
-        // in-place copy in the same list (no subtree, parent_id reset).
-        await duplicateTaskAndSay(task, { announce, invalidateData, t });
+        await tell(duplicate(task));
       } else if (selected === 'move') {
         openMoveCopy({ kind: 'task', task, defaultMode: 'move' });
       } else if (selected === 'copy') {
@@ -506,29 +503,9 @@ export function useChipContextMenu(
         const next = selected.slice('priority:'.length) as TaskPriority;
         await setTaskPriority(task, next);
       } else if (selected === 'surface') {
-        try {
-          const saved = await surfaceTaskNow(task);
-          const said = t('chipMenu.broughtToBacklog', { title: task.title });
-          announce(await withWaiting(said, [saved], t));
-          invalidateData();
-        } catch (err) {
-          invalidateData();
-          announce(writeErrorMessage(err, t));
-        }
+        await tell(change(task, { change: 'bring_back' }));
       } else if (selected === 'delete') {
-        // A task has no deletion of one turn: it goes with its repeat.
-        try {
-          const deleted = await deleteTask({ task, today: todayIsoKey() });
-          announce(
-            await taskDeleted(deleted, t('dialogs.task.deleted', { title: task.title }), t),
-          );
-          invalidateData();
-        } catch (err) {
-          // A delete whose answer was lost may have landed: the view reads
-          // again.
-          invalidateData();
-          announce(writeErrorMessage(err, t));
-        }
+        requestTaskDelete?.(task);
       }
       onAfter?.();
     },
@@ -538,7 +515,10 @@ export function useChipContextMenu(
       openTaskDialog,
       openMoveCopy,
       openPlanTask,
-      invalidateData,
+      requestTaskDelete,
+      change,
+      duplicate,
+      tell,
       setTaskStatus,
       setTaskPriority,
       priorityScale,

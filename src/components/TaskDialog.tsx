@@ -19,15 +19,10 @@ import { FocusableNote } from '../a11y/FocusableNote';
 import { useDateFormat } from '../intl/dateFormat';
 import {
   createSection,
-  createSubtask,
-  createTaskWithSubtasks,
   deleteSection,
-  deleteTask,
-  saveTask,
   showContextMenu,
   taskListMembers,
   updateSection,
-  taskFamily,
   type ContextMenuItemRequest,
 } from '../api/client';
 import {
@@ -39,10 +34,7 @@ import {
   canSetTaskTime,
   clampAssignees,
   type CodedError,
-  editorSaved,
   effortSuffix,
-  eventWriteLeftover,
-  familyTimeLossQuestion,
   findOffer,
   fromBackend as recurrenceFromBackend,
   idNow,
@@ -62,18 +54,16 @@ import {
   selectableTaskLists,
   statusI18nKey,
   statusMarker,
-  subtaskAdded,
   TASK_RECURRENCE_DEFAULT,
   taskAssignmentMode,
-  taskDeleted,
   taskPrefillFrom,
   type TaskRecurrenceValue,
+  type TaskTold,
   toBackend as recurrenceToBackend,
   writeErrorMessage,
 } from '@aperio/shared';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
-import { todayIsoKey } from '../intl/taskDay';
 import type {
   Reminder,
   Task,
@@ -95,13 +85,15 @@ import { useDialogState } from '../state/dialogStateContext';
 import { useListedSections } from '../state/useSections';
 import { useSettings } from '../state/useSettings';
 import { useTasks } from '../state/useTasks';
+import { useQuestions } from '../state/useQuestions';
+import { useTaskActions } from '../state/useTaskActions';
+import { useTaskDeleteRequest } from '../state/useTaskDeleteRequest';
 import { useTaskPriorityAction } from '../state/useTaskPriority';
 import { useTaskStatusActions } from '../state/useTaskStatusToggle';
 import { readLastUsedTaskList, writeLastUsedTaskList } from './lastUsedTaskList';
 import { AssigneePicker } from './AssigneePicker';
 import { ColorLabelSelect } from './ColorLabelSelect';
 import { Modal } from './Modal';
-import { ConfirmDialog } from './ConfirmDialog';
 import { PendingGlyph } from './PendingGlyph';
 import { TitleSuggestBox } from './TitleSuggestBox';
 import { useTitleSuggestions } from '../state/useTitleSuggestions';
@@ -224,6 +216,9 @@ export function TaskDialog({
   const { toggle: toggleSubtaskAction, set: setSubtaskAction } =
     useTaskStatusActions();
   const setSubtaskPriority = useTaskPriorityAction();
+  const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
+  const { addSubtask: addSubtaskTo, save, create, remove } = useTaskActions();
+  const { begin, questionDialog } = useQuestions();
 
   const isEdit = task !== null;
   // Subtask = a task that has a parent. The list dropdown locks
@@ -980,23 +975,16 @@ export function TaskDialog({
     const focusAtStart = document.activeElement;
     setSubtaskBusy(true);
     try {
-      const added = await createSubtask({ parent: task, title: trimmed, today: todayIsoKey() });
+      const { said, stands } = await addSubtaskTo(task, trimmed);
       // Clear only if the field still holds what we submitted. The input stays
       // enabled during the round-trip (so the Enter path never blurs to <body>),
       // so a fast user may have started the next title — don't wipe that.
-      setNewSubtaskTitle((prev) => (prev.trim() === trimmed ? '' : prev));
-      invalidateData();
-      announce(await subtaskAdded(added, t));
-    } catch (err) {
-      // One that stands in part (a leftover: Vikunja's bucket move or parent
-      // link turned away) leaves the field too, so adding again does not make it
-      // twice, and the rows read again (decision 277).
-      if (eventWriteLeftover(err)) {
+      if (stands !== 'nothing') {
         setNewSubtaskTitle((prev) => (prev.trim() === trimmed ? '' : prev));
       }
       invalidateData();
-      // Show inline rather than steal the parent form's error slot.
-      announce(writeErrorMessage(err, t));
+      // Said rather than put in the parent form's error slot.
+      announce(said);
     } finally {
       setSubtaskBusy(false);
       // Return focus to the (cleared) input so the user keeps typing the next
@@ -1010,7 +998,7 @@ export function TaskDialog({
         subtaskInputRef.current?.focus();
       }
     }
-  }, [task, newSubtaskTitle, subtaskBusy, invalidateData, announce, t]);
+  }, [task, newSubtaskTitle, subtaskBusy, addSubtaskTo, invalidateData, announce]);
 
   // Create mode: stage a subtask title on the form. They're created right
   // after the parent on Save (the parent's id doesn't exist yet here).
@@ -1030,22 +1018,6 @@ export function TaskDialog({
       await toggleSubtaskAction(subtask);
     },
     [toggleSubtaskAction],
-  );
-
-  const deleteSubtask = useCallback(
-    async (subtask: Task) => {
-      try {
-        const deleted = await deleteTask({ task: subtask, today: todayIsoKey() });
-        invalidateData();
-        const said = t('dialogs.task.deleted', { title: subtask.title });
-        announce(await taskDeleted(deleted, said, t));
-      } catch (err) {
-        // What landed shows (decision 277).
-        invalidateData();
-        announce(writeErrorMessage(err, t));
-      }
-    },
-    [invalidateData, announce, t],
   );
 
   const setSubtaskStatus = useCallback(
@@ -1126,10 +1098,10 @@ export function TaskDialog({
           selected.slice('priority:'.length) as TaskPriority,
         );
       } else if (selected === 'delete') {
-        await deleteSubtask(subtask);
+        requestTaskDelete(subtask);
       }
     },
-    [t, setSubtaskStatus, setSubtaskPriority, deleteSubtask, priorityScale],
+    [t, setSubtaskStatus, setSubtaskPriority, requestTaskDelete, priorityScale],
   );
 
   const onSubtaskListKey = useCallback(
@@ -1193,16 +1165,24 @@ export function TaskDialog({
     ],
   );
 
-  // Saving a time into a list that keeps whole days loses it: asked first
-  // (Toni, 2026-11-30: "Uhrzeit der Aufgabe"). The answer saves without it.
-  const [timeLossAsk, setTimeLossAsk] = useState<{
-    title: string;
-    message: string;
-    confirm: string;
-  } | null>(null);
   const listSelectRef = useRef<HTMLSelectElement>(null);
+  /** Said and closed, or read first: what stands only in part, the form's way on, or why
+   *  nothing was written. */
+  const finish = useCallback(
+    ({ said, stands }: TaskTold) => {
+      if (stands === 'whole') {
+        announce(said);
+        onClose();
+        return;
+      }
+      invalidateData();
+      if (stands === 'partly') showNotice(said);
+      else setError(said);
+    },
+    [announce, onClose, invalidateData, showNotice],
+  );
   const onSubmit = useCallback(
-    async (e: FormEvent, withoutTimes = false) => {
+    async (e: FormEvent) => {
       e.preventDefault();
       if (submitting) return;
       setError(null);
@@ -1226,50 +1206,13 @@ export function TaskDialog({
         return;
       }
 
-      // A list change takes the subtasks along.
-      const movesFamily = task !== null && form.listId !== task.list_id;
-      if (!withoutTimes) {
-        setSubmitting(true);
-        try {
-          const ask = await familyTimeLossQuestion(
-            {
-              storable: timeOfDayStorable,
-              listName: taskLists.find((l) => l.id === form.listId)?.name ?? '',
-              task: {
-                scheduled_date: form.scheduledDate,
-                scheduled_time: form.scheduledTime,
-                deadline_date: form.deadlineDate,
-                deadline_time: form.deadlineTime,
-              },
-            },
-            // Their times go with them.
-            async () => (movesFamily ? taskFamily(task) : []),
-            t,
-          );
-          if (ask) {
-            setTimeLossAsk(ask);
-            return;
-          }
-        } catch (err) {
-          setError(writeErrorMessage(err, t));
-          return;
-        } finally {
-          setSubmitting(false);
-        }
-      }
-
-      const split = splitDeadline(form);
-      // Without its time, as the user answered: written as none rather than
-      // left for the server to drop, so the store and the caches agree.
       const {
         scheduled_date,
         scheduled_time,
         scheduled_end_time,
         deadline_date,
         deadline_time,
-      } = withoutTimes
-        ? { ...split, scheduled_time: null, scheduled_end_time: null, deadline_time: null }
-        : split;
+      } = splitDeadline(form);
 
       const fields = {
         title: trimmedTitle,
@@ -1294,92 +1237,76 @@ export function TaskDialog({
         reminders: form.reminders,
         assignees: form.assignees,
       };
-      const today = todayIsoKey();
       // Staged only for a task this editor creates, or created.
       const newSubtasks = task || createSupportsSubtasks ? draftSubtasks : [];
+      const asker = begin();
+      if (asker === null) return;
       setSubmitting(true);
-      try {
-        const saving = task
-          ? saveTask({
+      const told = await (task
+        ? save(
+            {
               task,
               edited: { ...task, ...fields, list_id: form.listId },
               // Not the user's own choice, it follows its subtasks: one of
               // them may have changed it while the editor was open.
               status_chosen: statusTouched.current,
-              without_times: withoutTimes,
               subtasks: newSubtasks,
-              today,
-            })
-          : createTaskWithSubtasks({
+            },
+            asker,
+          )
+        : create(
+            {
               list_id: form.listId,
               task: { ...fields, parent_id: null, sound: null },
               subtasks: newSubtasks,
-              today,
-            });
-        const saved = await editorSaved(
-          saving,
-          {
-            done: t(task ? 'dialogs.task.updated' : 'dialogs.task.created', {
-              title: trimmedTitle,
-            }),
-            subtasks: newSubtasks,
-            containerName: (id) => taskLists.find((l) => l.id === id)?.name,
-          },
-          t,
-        );
-        // Remember for next time — only on create, not edit.
-        if (!task && saved.kind !== 'failed') writeLastUsedTaskList(form.listId);
-        if (saved.kind === 'notice' || saved.kind === 'again') invalidateData();
-        const sentence = await saved.sentence();
-        switch (saved.kind) {
-          case 'done':
-            announce(sentence);
-            onClose();
-            break;
-          case 'notice':
-            showNotice(sentence);
-            break;
-          case 'again':
-            // The editor edits what stands from here: the form takes the
-            // task as it was stored, with what its create derived (a day
-            // pinned on start), so saving it changes only what the user
-            // changes.
-            setForm(
-              buildInitialState(
-                saved.task,
-                defaultListId,
-                defaultDate,
-                defaultTitle,
-                taskLists,
-                selectedTaskListIds,
-              ),
-            );
-            statusTouched.current = false;
-            setCreatedTask(saved.task);
-            setDraftSubtasks(saved.subtasks);
-            setError(sentence);
-            break;
-          case 'failed':
-            setError(sentence);
-            break;
-        }
-      } finally {
-        setSubmitting(false);
+            },
+            asker,
+          ));
+      setSubmitting(false);
+      if (told === null) {
+        // Not without its times: the way to keep them is another list. A
+        // frame later, after the question has given the focus back to Save.
+        requestAnimationFrame(() => listSelectRef.current?.focus());
+        return;
       }
+      // Remember for next time — only on create, not edit.
+      if (!task && told.stands !== 'nothing') writeLastUsedTaskList(form.listId);
+      if (told.task === null || told.toCreate.length === 0) {
+        finish(told);
+        return;
+      }
+      // The editor edits what stands from here: the form takes the task as it
+      // was stored, with what its create derived (a day pinned on start), so
+      // saving it changes only what the user changes.
+      invalidateData();
+      setForm(
+        buildInitialState(
+          told.task,
+          defaultListId,
+          defaultDate,
+          defaultTitle,
+          taskLists,
+          selectedTaskListIds,
+        ),
+      );
+      statusTouched.current = false;
+      setCreatedTask(told.task);
+      setDraftSubtasks(told.toCreate);
+      setError(told.said);
     },
     [
       form,
       submitting,
       task,
-      timeOfDayStorable,
-      announce,
-      onClose,
       t,
       draftSubtasks,
       createSupportsSubtasks,
       draftsFit,
+      begin,
+      save,
+      create,
+      finish,
       invalidateData,
-      showNotice,
       taskLists,
       defaultListId,
       defaultDate,
@@ -1389,21 +1316,15 @@ export function TaskDialog({
   );
 
   const onDelete = useCallback(async () => {
-    if (!task) return;
-    if (submitting) return;
+    if (!task || submitting) return;
+    const asker = begin();
+    if (asker === null) return;
     setError(null);
     setSubmitting(true);
-    try {
-      const deleted = await deleteTask({ task, today: todayIsoKey() });
-      const said = t('dialogs.task.deleted', { title: task.title });
-      announce(await taskDeleted(deleted, said, t));
-      onClose();
-    } catch (err) {
-      setError(writeErrorMessage(err, t));
-    } finally {
-      setSubmitting(false);
-    }
-  }, [task, submitting, announce, onClose, t]);
+    const told = await remove(task, asker);
+    setSubmitting(false);
+    if (told !== null) finish(told);
+  }, [task, submitting, begin, remove, finish]);
 
   const title = isEdit
     ? t('dialogs.task.editTitle')
@@ -2329,25 +2250,8 @@ export function TaskDialog({
         </div>
       </form>
     </Modal>
-    {timeLossAsk && (
-      <ConfirmDialog
-        isOpen
-        onClose={() => setTimeLossAsk(null)}
-        onCancel={() => {
-          // No: the time controls are hidden in such a list, and the way to
-          // keep the time is another list. A frame later, after the
-          // question's Modal has given the focus back to Save.
-          requestAnimationFrame(() => listSelectRef.current?.focus());
-        }}
-        onConfirm={() => {
-          setTimeLossAsk(null);
-          void onSubmit({ preventDefault: () => {} } as unknown as FormEvent, true);
-        }}
-        title={timeLossAsk.title}
-        message={timeLossAsk.message}
-        confirmLabel={timeLossAsk.confirm}
-      />
-    )}
+    {questionDialog}
+    {taskDeleteDialog}
     </>
   );
 }

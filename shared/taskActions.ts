@@ -51,9 +51,13 @@ export interface TaskActions {
   move(family: FamilyMove, asker: Asker): Promise<TaskTold | null>;
   /** Into a list with its subtasks, or beside itself on its own. */
   copy(copy: TaskToCopy, asker: Asker): Promise<TaskTold | null>;
+  /** A copy beside itself, on its own: nothing is asked. */
+  duplicate(task: Task): Promise<TaskTold | null>;
   save(edit: Edit, asker: Asker): Promise<TaskTold | null>;
   create(task: Creation, asker: Asker): Promise<TaskTold | null>;
 }
+
+const UNASKED: Asker = { ask: () => Promise.resolve(null), done: () => {} };
 
 /** What you do with tasks, said in `language`. `wrote` hears of each once it is through,
  *  also of one that failed: part of it may have landed. */
@@ -87,6 +91,8 @@ export function taskActions(t: Translate, language: string, wrote = () => {}): T
       return failed(writeErrorMessage(err, t));
     }
   };
+  const copy = (copy: TaskToCopy, asker: Asker) =>
+    asked((said) => hostCall('copy_task', { copy, said }), asker);
   return {
     press: (task, status, by) =>
       done(hostCall('change_task_status', { change: { task, status, by, today: todayIsoKey() } })),
@@ -100,7 +106,8 @@ export function taskActions(t: Translate, language: string, wrote = () => {}): T
         asker,
       ),
     move: (family, asker) => asked((said) => hostCall('move_family', { family, said }), asker),
-    copy: (copy, asker) => asked((said) => hostCall('copy_task', { copy, said }), asker),
+    copy,
+    duplicate: (task) => copy({ task }, UNASKED),
     save: (edit, asker) =>
       asked(
         (said) => hostCall('save_task', { edit: { ...edit, today: todayIsoKey() }, said }),

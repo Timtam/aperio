@@ -35,8 +35,6 @@ import {
   statusMarker,
   subtaskParentSuffix,
   subtaskProgressSuffix,
-  withWaiting,
-  writeErrorMessage,
   rangeOf,
   viewDays,
 } from '@aperio/shared';
@@ -58,6 +56,7 @@ import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useDialogState } from '../../state/dialogStateContext';
 import { useCalendarView } from '../../state/useCalendarView';
 import { useEventDeleteRequest } from '../../state/useEventDeleteRequest';
+import { useTaskActions, useTellTask } from '../../state/useTaskActions';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTasks } from '../../state/useTasks';
 import { useTaskListShowCompleted } from '../../state/useTaskListShowCompleted';
@@ -72,7 +71,6 @@ import {
   EVENT_DND_TYPE,
   readEventDrag,
   readTaskDrag,
-  scheduleTaskOnDay,
   setEventDrag,
   setTaskDrag,
   TASK_DND_TYPE,
@@ -107,8 +105,7 @@ export function MonthView() {
   const announce = useAnnouncer();
   const { anchor, setAnchor, goPrev, goNext } = useViewState();
   const { weekStartsOn, weekNumbers } = useSettings();
-  const { openEventDialog, openTaskDialog, openCreateChooser, invalidateData } =
-    useDialogState();
+  const { openEventDialog, openTaskDialog, openCreateChooser } = useDialogState();
 
   const cells = useMemo(
     () => viewDays('month_grid', anchor, weekStartsOn),
@@ -128,11 +125,14 @@ export function MonthView() {
   const range = useMemo(() => rangeOf(cells), [cells]);
   const { view, calendarById, loading } = useCalendarView(range);
   const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest();
+  const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
+  const { change } = useTaskActions();
+  const tell = useTellTask();
   const {
     openForEvent: openEventMenu,
     openForTask: openTaskMenu,
     openForTaskProjection: openTaskProjectionMenu,
-  } = useChipContextMenu({ requestDelete });
+  } = useChipContextMenu({ requestDelete, requestTaskDelete });
   const { tasks, taskListById } = useTasks();
   const { visualEffortSizing, priorityScale } = useSettings();
   const currentUserByList = useCurrentUserByList(tasks);
@@ -348,7 +348,6 @@ export function MonthView() {
   // backlog rail which unschedules it). Drives the dimming class on the chip.
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null);
 
-  const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
   const { dropEvent, eventDropDialogs } = useEventDrop(calendarById);
 
   // Drag-and-drop: a task dropped on a day cell is scheduled on that day
