@@ -474,7 +474,7 @@ export interface DialogStateValue {
   ) => void;
   /** Open the §19.3 conflict-resolution dialog. The dialog reads its
    *  list from `list_sync_conflicts` on mount + on every
-   *  `sync-conflicts-changed` event. */
+   *  `sync_conflicts` event. */
   openSyncConflicts: () => void;
   /** Pop the §19.13 "update required" dialog. Non-dismissible —
    *  the user picks "Update" or "Offline fortfahren". Mounted

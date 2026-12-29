@@ -83,7 +83,7 @@ describe('ContactsView → the Delete key after a delete that failed (277)', () 
     const t = (key: string, values?: Record<string, unknown>): string =>
       i18n.t(key, values as never) as unknown as string;
     expect(announced).toEqual([
-      writeErrorMessage({ code: 'network', message: 'connection reset' }, t),
+      writeErrorMessage(Object.assign(new Error('connection reset'), { code: 'network' }), t),
     ]);
   });
 });

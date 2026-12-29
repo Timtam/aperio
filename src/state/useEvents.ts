@@ -30,7 +30,7 @@ import { useViewState } from './viewStateContext';
  *
  *   `dataVersion` is the global "data may have changed" counter (bumped
  *   after every dialog close, explicit `invalidateData()`, and each
- *   background `cache-updated`). It's an effect *dependency*, so a bump
+ *   background `cache_updated`). It's an effect *dependency*, so a bump
  *   triggers a revalidation — but the cached entry is KEPT and served as
  *   stale meanwhile, so the view never blanks or shrinks to a partial
  *   set while the refetch runs. The authoritative swap below overwrites

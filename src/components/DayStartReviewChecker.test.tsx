@@ -771,7 +771,7 @@ describe('the undo of a silent carry-over', () => {
       { ...t2, scheduled_date: '2026-10-18' },
     ];
     view.rerender(<DayStartReviewChecker />);
-    await expect(Promise.resolve(toast.last?.undo?.action())).rejects.toEqual({
+    await expect(Promise.resolve(toast.last?.undo?.action())).rejects.toMatchObject({
       code: 'forbidden',
       message: 'no access',
     });

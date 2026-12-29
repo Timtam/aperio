@@ -1,7 +1,7 @@
 //! Sync round history (DESIGN.md §19.9 "Detailliertes Sync-Protokoll").
 //!
 //! Storage layer for the `sync_log` table introduced in migration
-//! 0014. The scheduler appends one row per attempted sync round;
+//! 0014. The host appends one row per attempted sync round;
 //! the Settings → Synchronisation → Protokoll list reads them
 //! back, newest first.
 //!
@@ -16,12 +16,10 @@
 //!
 //! ## Concurrency
 //!
-//! The scheduler is single-threaded by construction (one tokio
-//! task per app instance), so there's no contention between
-//! writers. Reads from the Tauri command layer race against the
-//! background writer; both go through `SharedConn`'s mutex which
-//! serialises them. No write happens inside a `.await`, so the
-//! lock window is microseconds.
+//! One round runs at a time, so there's no contention between
+//! writers. A frontend's reads race against the round; both go
+//! through `SharedConn`'s mutex which serialises them. No write
+//! happens inside a `.await`, so the lock window is microseconds.
 
 use std::time::Duration;
 

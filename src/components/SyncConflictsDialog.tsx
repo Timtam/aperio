@@ -38,7 +38,7 @@ import { Modal } from './Modal';
  * The per-field values + per-field buttons stay under each card as the escape
  * hatch for the rare mixed resolution.
  *
- * Loads on open + on every `sync-conflicts-changed` Tauri event. Resolutions
+ * Loads on open + on every `sync_conflicts` the host tells. Resolutions
  * fire optimistically (the row/group vanishes on click; the next event re-syncs
  * the canonical state).
  */
@@ -191,7 +191,7 @@ export function SyncConflictsDialog({
     });
   }, [introId]);
 
-  // A REMOTE `sync-conflicts-changed` refresh (another device resolved a
+  // A REMOTE `sync_conflicts` refresh (another device resolved a
   // conflict) can unmount the card the user is focused in, dropping focus to
   // <body>. The local resolve paths already reparkFocus, but nothing handled the
   // remote case. Repark only when focus was actually stranded — a refresh that

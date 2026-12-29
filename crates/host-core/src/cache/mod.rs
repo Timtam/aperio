@@ -262,7 +262,7 @@ pub(crate) use swr::{reread_contacts, reread_tasks};
 /// (`-262143-…`, `+262142-…`) that `parse_from_rfc3339` rejects, so the
 /// window would fail to round-trip through the cache's text timestamps —
 /// `get_sync_state` would error, `covers` would never be true, and the read
-/// would fall into the cold path forever (a refresh → `cache-updated` →
+/// would fall into the cold path forever (a refresh → `cache_updated` →
 /// re-read → refresh loop). Year 1 … 9999 spans every realistic event and
 /// is valid RFC 3339.
 pub fn unbounded_window() -> DateRange {
@@ -435,7 +435,7 @@ pub enum SyncScope {
 }
 
 impl SyncScope {
-    /// Stable wire string (also the `cache-updated` event's `scope`).
+    /// Stable wire string (also the `scope` of `HostEvent::CacheUpdated`).
     pub fn as_str(self) -> &'static str {
         match self {
             SyncScope::Calendars => "calendars",
@@ -681,8 +681,8 @@ impl RefreshCoordinator {
     }
 }
 
-/// Payload for the `cache-updated` Tauri event. A background refresh
-/// emits this after writing fresh data for one container so the
+/// What `HostEvent::CacheUpdated` carries. A background refresh
+/// tells this after writing fresh data for one container so the
 /// frontend can invalidate the matching view (stale-while-revalidate).
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
@@ -1164,7 +1164,7 @@ impl CacheStore {
     /// Returns whether the cached CONTENT actually changed. A refresh that
     /// re-fetches the identical set skips the row churn entirely (only the
     /// window/freshness bookkeeping is stamped) and reports `false`, so
-    /// callers can suppress the `cache-updated` notification — a no-op
+    /// callers can suppress the `cache_updated` notification — a no-op
     /// warm pass must not trigger frontend reload waves.
     pub fn replace_calendar_events(
         &self,

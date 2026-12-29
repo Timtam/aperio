@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { hostTold } from '@aperio/shared';
+
 import { AnnouncerProvider } from '../a11y/Announcer';
 import i18n from '../i18n';
 import { SyncPanel } from './SyncPanel';
@@ -31,7 +33,6 @@ const h = vi.hoisted(() => ({
   done: null as null | (() => void),
   refused: null as null | (() => void),
   compactions: 0,
-  told: (_: { payload: unknown }) => {},
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -63,18 +64,11 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'list_sync_log_entries':
         return Promise.resolve([]);
       case 'sync_device_name':
-        return Promise.resolve({ name: 'Rechner', default_name: 'Rechner', is_custom: false });
+        return Promise.resolve('Rechner');
       default:
         return Promise.resolve(null);
     }
   },
-}));
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: (name: string, handler: (event: { payload: unknown }) => void) => {
-    if (name === 'sync-status') h.told = handler;
-    return Promise.resolve(() => {});
-  },
-  emit: () => Promise.resolve(),
 }));
 vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({
@@ -141,7 +135,9 @@ describe('switching the encryption', () => {
       i18n.t('dialogs.settings.sync.passphraseChangeOld'),
       i18n.t('dialogs.settings.sync.disableE2eAction'),
     );
-    await act(async () => h.told({ payload: { ...status(), report: null, error: null } }));
+    await act(async () => 
+      hostTold({ kind: 'sync_status', of: { ...status(), report: null, error: null } }),
+    );
     expect(pressed.isConnected).toBe(false);
     expect(document.activeElement?.textContent).toBe(i18n.t('dialogs.settings.sync.e2eInactive'));
     const error = i18n.t('dialogs.settings.sync.errorNetwork');

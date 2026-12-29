@@ -46,9 +46,9 @@ const { invokeMock, onFile, invalidateData } = vi.hoisted(() => {
     }
     if (command === 'create_contact') {
       if (onFile.createFails != null) return Promise.reject(onFile.createFails);
-      const request = (payload as { request: Record<string, unknown> }).request;
+      const { contact } = payload as { contact: Record<string, unknown> };
       const pending = onFile.waits ? { pending: 'not_sent' } : {};
-      return Promise.resolve({ ...request, id: 'c-1', has_photo: onFile.hasPhoto, ...pending });
+      return Promise.resolve({ ...contact, id: 'c-1', has_photo: onFile.hasPhoto, ...pending });
     }
     return Promise.resolve(null);
   });
@@ -155,7 +155,7 @@ describe('ContactDialog → a create that landed in part', () => {
     });
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     const sent = invokeMock.mock.calls.find((c) => c[0] === 'create_contact');
-    expect((sent?.[1] as { request: { photo: unknown } }).request.photo).toBeNull();
+    expect((sent?.[1] as { contact: { photo: unknown } }).contact.photo).toBeNull();
   });
 
   it('writes no photo for a contact saved as a group', async () => {
@@ -249,7 +249,7 @@ describe('ContactDialog → a create that landed in part', () => {
     expect(sent('update_contact')).toMatchObject([
       { contact: { id: 'c-1', given_name: 'Hanna', etag: '1' }, before: person },
     ]);
-    expect(sent('set_contact_photo')).toMatchObject([{ id: 'c-1|2', listId: 'book-1' }]);
+    expect(sent('set_contact_photo')).toMatchObject([{ id: 'c-1|2', list_id: 'book-1' }]);
   });
 
   const photoWrites = () => {
@@ -286,7 +286,7 @@ describe('ContactDialog → a create that landed in part', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(photoWrites()).toMatchObject([
       ['update_contact', {}],
-      ['set_contact_photo', { id: 'aperio-new-1|2', listId: 'book-1' }],
+      ['set_contact_photo', { id: 'aperio-new-1|2', list_id: 'book-1' }],
     ]);
   });
 

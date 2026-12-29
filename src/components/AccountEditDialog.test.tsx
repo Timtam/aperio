@@ -100,7 +100,7 @@ describe('AccountEditDialog', () => {
     // localized.
     expect(invokeMock).toHaveBeenCalledWith(
       'account_form_spec',
-      expect.objectContaining({ adapterKind: 'caldav', lang: 'de' }),
+      expect.objectContaining({ adapter_kind: 'caldav', lang: 'de' }),
     );
   });
 

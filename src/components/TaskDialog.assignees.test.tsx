@@ -392,7 +392,7 @@ describe('TaskDialog → "Assigned to"', () => {
   it('says any other failure too, with what the host said', async () => {
     members.answers = [() => Promise.reject({ code: 'network', message: 'offline' })];
     await open('list-shared');
-    await screen.findByText(/konnten nicht geladen werden: network: offline|could not be loaded: network: offline/);
+    await screen.findByText(/konnten nicht geladen werden: offline|could not be loaded: offline/);
   });
 
   it('says so when nobody on the list can be assigned', async () => {
@@ -406,7 +406,7 @@ describe('TaskDialog → "Assigned to"', () => {
     await open('list-shared');
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith('task_current_user', {
-        listId: 'list-shared',
+        list_id: 'list-shared',
         opened: true,
       }),
     );

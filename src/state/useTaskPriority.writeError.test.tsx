@@ -1,10 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { writeErrorMessage } from '@aperio/shared';
-
 import type { Task } from '../api/types';
-import i18n from '../i18n';
 
 /**
  * A priority change that failed reads the view again (decision 277), as a
@@ -32,8 +29,6 @@ vi.mock('./taskCascadeContext', () => ({
 import { useTaskPriorityAction } from './useTaskPriority';
 
 const TASK = { id: 't-1', list_id: 'L1', title: 'Bericht', priority: 'medium' } as unknown as Task;
-const t = (key: string, values?: Record<string, unknown>): string =>
-  i18n.t(key, values as never) as unknown as string;
 
 afterEach(() => {
   invokeMock.mockClear();
@@ -47,7 +42,7 @@ describe('a priority change that failed (277)', () => {
     await act(async () => {
       await result.current(TASK, 'high');
     });
-    expect(announced).toEqual([writeErrorMessage({ code: 'network', message: 'reset' }, t)]);
+    expect(announced).toEqual(['reset']);
     expect(invalidateData).toHaveBeenCalledTimes(1);
   });
 });

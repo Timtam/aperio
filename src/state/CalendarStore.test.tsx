@@ -311,7 +311,7 @@ describe('loadSections after a section write', () => {
     // The list was read once; the read after the write meets a busy provider.
     let reads = 0;
     invokeMock.mockImplementation((cmd: string) => {
-      if (cmd !== 'get_sections') return Promise.resolve([]);
+      if (cmd !== 'read_sections') return Promise.resolve([]);
       reads += 1;
       return reads === 1 ? Promise.resolve([errands]) : Promise.reject(busy);
     });
@@ -346,7 +346,7 @@ describe('loadSections after a section write', () => {
     // The picker that wrote it still shows it, and why the list is unread.
     let reads = 0;
     invokeMock.mockImplementation((cmd: string) => {
-      if (cmd !== 'get_sections') return Promise.resolve([]);
+      if (cmd !== 'read_sections') return Promise.resolve([]);
       reads += 1;
       return reads < 3 ? Promise.reject(busy) : Promise.resolve([errands, section]);
     });
@@ -381,7 +381,7 @@ describe('loadSections after a section write', () => {
     // the sections it keeps; the read after a write asks anyway (G2).
     const fresh: unknown[] = [];
     invokeMock.mockImplementation((cmd: string, args?: { fresh?: unknown }) => {
-      if (cmd !== 'get_sections') return Promise.resolve([]);
+      if (cmd !== 'read_sections') return Promise.resolve([]);
       fresh.push(args?.fresh);
       return Promise.resolve([errands]);
     });
@@ -408,9 +408,9 @@ describe('loadSections after a section write', () => {
     // twice, as each read takes a turn at the provider (stage 4-4).
     const asked: string[] = [];
     const answers: Record<string, (rows: Section[]) => void> = {};
-    invokeMock.mockImplementation((cmd: string, args?: { listId?: string }) => {
-      if (cmd !== 'get_sections') return Promise.resolve([]);
-      const list = args?.listId ?? '';
+    invokeMock.mockImplementation((cmd: string, args?: { list_id?: string }) => {
+      if (cmd !== 'read_sections') return Promise.resolve([]);
+      const list = args?.list_id ?? '';
       asked.push(list);
       return new Promise((resolve, reject) => {
         answers[list] = (rows) => (rows.length > 0 ? resolve(rows) : reject(busy));
@@ -449,15 +449,15 @@ describe('loadSections after a section write', () => {
     // A held account would answer busy for a list it never read; there is
     // nothing to read (review round 1 of #345).
     const asked: string[] = [];
-    invokeMock.mockImplementation((cmd: string, args?: { listId?: string }) => {
+    invokeMock.mockImplementation((cmd: string, args?: { list_id?: string }) => {
       if (cmd === 'list_task_lists') {
         return Promise.resolve([
           { id: 'L1', name: 'Plain', task_capabilities: { sections: false } },
           { id: 'L2', name: 'Kanban', task_capabilities: { sections: true } },
         ]);
       }
-      if (cmd !== 'get_sections') return Promise.resolve([]);
-      asked.push(args?.listId ?? '');
+      if (cmd !== 'read_sections') return Promise.resolve([]);
+      asked.push(args?.list_id ?? '');
       return Promise.resolve([errands]);
     });
     const seen = capture();

@@ -134,7 +134,7 @@ impl WrittenContainers {
     }
 }
 
-/// What a report of the external refresh (`cache-updated`, one per container
+/// What a report of the external refresh (`cache_updated`, one per container
 /// whose content changed at the provider) means for the reminders.
 #[derive(Debug, PartialEq, Eq)]
 enum ExternalChange {

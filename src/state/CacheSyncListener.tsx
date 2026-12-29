@@ -45,7 +45,7 @@ import { useDialogState } from './dialogStateContext';
  *
  * Renders nothing.
  */
-/** Coalesce window for a burst of cache-updated events (no pass running). */
+/** Coalesce window for a burst of `cache_updated` events (no pass running). */
 const COALESCE_MS = 250;
 
 /** Max flush cadence while a backend warm pass is in flight. */

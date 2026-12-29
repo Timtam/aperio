@@ -70,8 +70,8 @@ export function ContactsView() {
   const { contacts, loading, contactListById } = useContacts();
   const { openContactDialog, dataVersion, invalidateData } = useDialogState();
   const announce = useAnnouncer();
-  // Contact sync scheduler bridge. Sets up the
-  // `contacts-synced` event listener that re-drives `useContacts`
+  // Contact sync bridge. Listens for the host's
+  // `contacts_synced`, which re-drives `useContacts`
   // after every periodic / manual / app-start pass, and exposes
   // the trigger function for the Refresh button below.
   const { status: syncStatus, triggering, triggerSync } = useContactSync();

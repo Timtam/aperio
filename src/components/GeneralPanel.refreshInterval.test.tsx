@@ -15,9 +15,9 @@ const h = vi.hoisted(() => {
     switch (cmd) {
       case 'get_sync_status':
         return Promise.resolve({ configured: backend.configured, interval_minutes: backend.interval });
-      case 'set_sync_interval':
-        backend.interval = args?.minutes as number;
-        return Promise.resolve(backend.interval);
+      case 'set_user_pref':
+        if (args?.key === 'sync.intervalMinutes') backend.interval = Number(args.value);
+        return Promise.resolve(null);
       case 'tray_available':
       case 'autostart_is_enabled':
         return Promise.resolve(false);
@@ -71,8 +71,7 @@ describe('the refresh interval under Allgemein', () => {
     await settle();
     fireEvent.change(field(), { target: { value: '1' } });
     await settle();
-    const set = h.invokeMock.mock.calls.find((c) => c[0] === 'set_sync_interval');
-    expect(set?.[1]).toEqual({ minutes: 1 });
+    expect(h.backend.interval).toBe(1);
     expect(h.announce).toHaveBeenCalledWith(expect.stringMatching(/1 Minute gesetzt|1 minute\./));
   });
 

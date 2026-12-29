@@ -1306,7 +1306,7 @@ export const deleteContactPhoto = (id: string, listId?: string) =>
  *  skips them, `undefined` (the default) reads the user's persisted
  *  `contacts.includeReadOnlyOnSync` pref so manual and periodic
  *  passes share the same behaviour. Resolves `false` when the pass
- *  waits behind a running one; `contacts-synced` follows either
+ *  waits behind a running one; `contacts_synced` follows either
  *  way. */
 export const syncContactsNow = (includeReadOnly?: boolean) =>
   hostCall('sync_contacts_now', {

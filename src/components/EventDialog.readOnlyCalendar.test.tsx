@@ -184,7 +184,11 @@ describe('EventDialog → a calendar Aperio cannot write to', () => {
     save();
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(calls('set_event_color').map((call) => (call as unknown[])[1])).toEqual([
-      { eventId: 'ev-feed::rid::2026-11-29T00:00:00Z', calendarId: 'cal-feed', colorLabelId: 'blue' },
+      {
+        event_id: 'ev-feed::rid::2026-11-29T00:00:00Z',
+        calendar_id: 'cal-feed',
+        color_label_id: 'blue',
+      },
     ]);
   });
 });

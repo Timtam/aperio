@@ -317,8 +317,14 @@ describe('duplicateAnew', () => {
     expect(did.failed[0]).toMatch(/^actions\.duplicateFailed/);
     expect(did.stands).toEqual([]);
     // The "please wait" dialog said it already (210).
-    failing(markShownInNotice(coreError(Facts.busy())));
-    expect(await duplicate(single)).toMatchObject({ landed: [], failed: [], reloads: 1 });
+    const wait: StepWriteWait = async (_inSteps, write) => {
+      try {
+        return await write();
+      } catch (err) {
+        throw markShownInNotice(err);
+      }
+    };
+    expect(await duplicate(single, null, { wait })).toMatchObject({ landed: [], failed: [], reloads: 1 });
     // A copy that may stand: said as one that did more than fail.
     failing(coreError(Facts.createdMayStand('time')));
     expect((await duplicate(single)).stands).toEqual(['actions.copyMayStand {"title":"Standup"}']);

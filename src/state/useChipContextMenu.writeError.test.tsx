@@ -137,7 +137,7 @@ afterEach(() => {
   meeting.current = null;
 });
 
-const LOST = { code: 'network', message: 'connection reset' };
+const LOST = Object.assign(new Error('connection reset'), { code: 'network' });
 const t = (key: string, values?: Record<string, unknown>): string =>
   i18n.t(key, values as never) as unknown as string;
 

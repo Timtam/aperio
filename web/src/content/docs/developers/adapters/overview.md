@@ -55,7 +55,7 @@ when caching:
 > **Reads never block the first paint.** `get_events`/`get_tasks`/
 > `get_contacts` serve whatever snapshot exists *right now* and run the
 > refresh in the background (stale-while-revalidate). When it lands the host
-> emits `cache-updated` and the view re-reads. A slow cold sync — e.g. a
+> tells `cache_updated` and the view re-reads. A slow cold sync — e.g. a
 > first iCloud full fetch — therefore fills in progressively instead of
 > freezing startup for 20 s+.
 

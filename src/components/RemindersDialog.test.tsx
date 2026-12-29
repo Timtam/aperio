@@ -82,7 +82,7 @@ describe('the reminders overview opens a row', () => {
   it('as THAT occurrence, read through its calendar', async () => {
     await enterOnFirstRow();
     const read = h.invokeMock.mock.calls.find((c) => c[0] === 'get_event_by_id');
-    expect(read?.[1]).toEqual({ id: 'series-1', calendarId: 'dav-cal' });
+    expect(read?.[1]).toEqual({ id: 'series-1', calendar_id: 'dav-cal' });
     expect(h.dialog.openTappedEvent).toHaveBeenCalledTimes(1);
     const [event, options] = h.dialog.openTappedEvent.mock.calls[0];
     expect(event.id).toBe('series-1@2026-11-16T09:00:00.000Z');

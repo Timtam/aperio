@@ -564,3 +564,33 @@ fn a_whole_series_comes_from_the_cache_only_where_nothing_is_moved() {
     assert_eq!(rows.iter().map(id_of).collect::<Vec<_>>(), [changed]);
     assert_eq!(read(true).unwrap_err().code, "unsupported");
 }
+
+/// The calendar a guest's answer was written to is read again, and its
+/// reminders with it.
+#[test]
+fn a_guests_answer_has_the_calendar_it_was_written_to_read_again() {
+    let (_dir, host) = open_host();
+    serve(
+        &host,
+        "acc-x",
+        "google",
+        &["cal-x"],
+        Arc::new(MovesThrough::default()),
+    );
+    let mut meeting = an_event("ev-1", "cal-x", "2026-06-15T08:00:00Z");
+    meeting["ical_uid"] = json!("meeting@example.org");
+    meeting["invites_by_file"] = json!(true);
+    meeting["attendees"] = json!(["Ana <ana@example.org>"]);
+    let meeting: Event = serde_json::from_value(meeting).unwrap();
+    host.cache
+        .replace_calendar_events("acc-x", "cal-x", unbounded_window(), &[meeting])
+        .unwrap();
+    let answer = json!({
+        "uid": "meeting@example.org", "address": "ana@example.org", "status": "accepted",
+        "sequence": 0
+    });
+    let outcomes = host
+        .ask("apply_invitation_replies", json!({ "replies": [answer] }))
+        .unwrap();
+    assert_eq!(host.noticed(), ["calendar", "changed"], "{outcomes}");
+}

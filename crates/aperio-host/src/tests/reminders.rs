@@ -196,3 +196,22 @@ fn upcoming_reminders_end_at_the_horizon() {
     assert_eq!(within(WEEK), [task]);
     assert_eq!(within(1), Vec::<String>::new());
 }
+
+/// Reminders its provider is not told of are Aperio's to ring: whoever plans
+/// them looks again as soon as they are set.
+#[test]
+fn private_reminders_are_planned_as_soon_as_they_are_set() {
+    let (_dir, host) = open_host();
+    let request = new_event(&make_calendar(&host), "Walk");
+    let event = host
+        .ask("create_event", json!({ "request": request }))
+        .unwrap();
+    host.noticed();
+    let reminder = json!({ "kind": { "type": "relative", "minutes_before": 60 }, "sound": null });
+    let set = json!({
+        "calendar_id": event["calendar_id"], "event_id": event["id"],
+        "reminders": [reminder], "title": "Walk", "starts_at": event["start"]
+    });
+    host.ask("set_event_local_reminders", set).unwrap();
+    assert_eq!(host.noticed(), ["reminders"]);
+}

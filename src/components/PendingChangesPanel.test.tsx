@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import type { PendingAccount, PendingChange, PendingChanges, Task } from '@aperio/shared';
+import {
+  hostTold,
+  type PendingAccount,
+  type PendingChange,
+  type PendingChanges,
+  type Task,
+} from '@aperio/shared';
 import { aChange, aContact, anEdit, anEvent, anEventEdit, aTask } from '../testing/pendingChanges';
 
 /** The page of the pending changes: what its list says, what its buttons do,
@@ -21,7 +27,6 @@ const host = vi.hoisted(() => ({
   contacts: [] as unknown[],
   event: null as unknown,
   calls: [] as unknown[][],
-  changed: (() => {}) as () => void,
 }));
 vi.mock('../api/client', () => {
   const press =
@@ -53,12 +58,6 @@ vi.mock('../api/client', () => {
       Promise.resolve(`${calendar}/${id}` === 'cal-1/event-1' ? host.event : null),
   };
 });
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: (name: string, tell: () => void) => {
-    if (name === 'pending-changes') host.changed = tell;
-    return Promise.resolve(() => {});
-  },
-}));
 const announce = vi.fn();
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => announce }));
 vi.mock('../state/calendarStoreContext', () => {
@@ -195,7 +194,7 @@ describe('PendingChangesPanel', () => {
     // Seeing people learn that something happens, too.
     expect(screen.getByLabelText('Wird gesendet …')).toBeTruthy();
     host.list = listOf(aChange({ state: 'sending' }));
-    await act(async () => host.changed());
+    await act(async () => hostTold({ kind: 'pending_changes' }));
     expect(document.activeElement).toBe(button);
     host.list = listOf(aChange({ hold: 'busy' }));
     await act(async () => end());
@@ -228,7 +227,7 @@ describe('PendingChangesPanel', () => {
       host.list = listOf(aChange({ what }));
     };
     await press('Meine Änderung senden');
-    await act(async () => host.changed());
+    await act(async () => hostTold({ kind: 'pending_changes' }));
     await act(async () => first.end());
     expect(announce).not.toHaveBeenCalled();
     await act(async () => second.end());
@@ -280,7 +279,7 @@ describe('PendingChangesPanel', () => {
     await press('Verwerfen');
     const dialog = screen.getByRole('dialog', { name: 'Änderung verwerfen' });
     host.list = listOf(aChange({ state: 'landed' }));
-    await act(async () => host.changed());
+    await act(async () => hostTold({ kind: 'pending_changes' }));
     const no = within(dialog).getByRole('button', { name: 'Abbrechen' });
     no.focus();
     await act(async () => {
@@ -425,7 +424,7 @@ describe('PendingChangesPanel', () => {
     await listbox();
     (await screen.findByRole('button', { name: 'Jetzt versuchen' })).focus();
     host.list = listOf();
-    await act(async () => host.changed());
+    await act(async () => hostTold({ kind: 'pending_changes' }));
     await screen.findByText('Nichts steht aus.');
     expect((document.activeElement as HTMLElement).textContent).toMatch(/^Änderungen, die noch/);
   });
@@ -435,7 +434,7 @@ describe('PendingChangesPanel', () => {
     render(<PendingChangesPanel />);
     await listbox();
     host.list = listOf();
-    await act(async () => host.changed());
+    await act(async () => hostTold({ kind: 'pending_changes' }));
     await screen.findByText('Nichts steht aus.');
     expect(document.activeElement).toBe(document.body);
   });

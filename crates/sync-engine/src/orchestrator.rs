@@ -544,15 +544,15 @@ impl SyncOrchestrator {
         }
     }
 
-    /// Borrow the compactor handle. Used by the `compact_now`
-    /// Tauri command so manual triggers run through the same
+    /// Borrow the compactor handle. Used by the host's
+    /// `compact_now` so manual triggers run through the same
     /// instance that the auto-trigger uses.
     pub fn compactor(&self) -> Arc<Compactor> {
         Arc::clone(&self.compactor)
     }
 
     /// Borrow the currently-configured adapter handle, if any.
-    /// Used by the `compact_now` Tauri command so manual
+    /// Used by the host's `compact_now` so manual
     /// compaction can run against the same adapter the
     /// orchestrator is using, without re-building one from prefs.
     pub fn adapter_handle(&self) -> Option<Arc<dyn SyncAdapter>> {

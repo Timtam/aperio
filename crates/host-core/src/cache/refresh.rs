@@ -80,8 +80,7 @@ pub struct CacheRefresher {
     cache: Arc<CacheStore>,
     coord: Arc<RefreshCoordinator>,
     db: SharedConn,
-    /// Where refresh progress is surfaced (Tauri events on desktop, the
-    /// FFI bridge on mobile).
+    /// Who hears of the refresh's progress.
     observer: Arc<dyn CacheObserver>,
     /// Wakes the periodic loop for a manual / settings-driven pass.
     notify: Arc<Notify>,
@@ -645,7 +644,7 @@ impl CacheRefresher {
     /// contact reads, as a user action is, and queued behind a running pass,
     /// never dropped — the user pressed a button. `true` when its pass ran
     /// within this call, `false` when it waits behind the running one; its
-    /// `contacts-synced` follows either way. A pass others queued meanwhile
+    /// `contacts_synced` follows either way. A pass others queued meanwhile
     /// runs on afterwards without holding up the caller.
     pub async fn warm_contacts(self: &Arc<Self>, include_read_only: bool) -> bool {
         let request = PassRequest {
@@ -2985,7 +2984,7 @@ mod tests {
         }
     }
 
-    /// Every contacts-synced signal, in order.
+    /// Every `contacts_synced`, in order.
     #[derive(Default)]
     struct Synced(Mutex<Vec<crate::contact_sync::ContactsSyncedPayload>>);
 

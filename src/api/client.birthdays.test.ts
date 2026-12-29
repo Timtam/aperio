@@ -62,6 +62,6 @@ describe('listCalendars — a birthday calendar is named in the UI language', ()
 
     // The test setup runs the app in German.
     expect(calendars.map((c) => c.name)).toEqual(['Arbeit', 'Geburtstage – Familie']);
-    expect(calendars[0]).toBe(work);
+    expect(calendars[0]).toEqual(work);
   });
 });

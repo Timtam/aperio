@@ -196,7 +196,7 @@ describe('AgendaView → the Delete key on a meeting the provider always cancels
       expect(invokeMock.mock.calls.some((call) => call[0] === 'delete_event')).toBe(true),
     );
     const del = invokeMock.mock.calls.find((call) => call[0] === 'delete_event');
-    expect(del?.[1]).toMatchObject({ id: 'ev-1', sendCancellations: true });
+    expect(del?.[1]).toMatchObject({ id: 'ev-1', send_cancellations: true });
   });
 
   it('takes its meeting along where you leave that checked (S5)', async () => {
@@ -220,7 +220,7 @@ describe('AgendaView → the Delete key on a meeting the provider always cancels
       expect(invokeMock.mock.calls.some((call) => call[0] === 'delete_event')).toBe(true),
     );
     const del = invokeMock.mock.calls.find((call) => call[0] === 'delete_event');
-    expect(del?.[1]).toMatchObject({ id: 'ev-1', withMeeting: true });
+    expect(del?.[1]).toMatchObject({ id: 'ev-1', with_meeting: true });
   });
 
   it('says a refused delete in words, as the editors do, not as its token', async () => {

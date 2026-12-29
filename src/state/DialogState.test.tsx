@@ -206,7 +206,7 @@ describe('DialogState recurring-edit scope prompt', () => {
     await click('choose-series');
     expect(invokeMock).toHaveBeenCalledWith('get_event_by_id', {
       id: 'evt-1',
-      calendarId: 'cal-1',
+      calendar_id: 'cal-1',
     });
     expect(screen.getByTestId('kind').textContent).toBe('event');
     expect(screen.getByTestId('event').textContent).toBe('evt-1');
@@ -304,7 +304,7 @@ describe('DialogState recurring-edit scope prompt', () => {
     await click('choose-future');
     expect(invokeMock).toHaveBeenCalledWith('get_event_by_id', {
       id: 'evt-1',
-      calendarId: 'cal-1',
+      calendar_id: 'cal-1',
     });
     expect(screen.getByTestId('kind').textContent).toBe('event');
     expect(screen.getByTestId('event').textContent).toBe('evt-1@2026-07-20T08:30:00.000Z');

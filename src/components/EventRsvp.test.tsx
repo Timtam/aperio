@@ -74,8 +74,8 @@ const OCCURRENCE = {
 const requests = () =>
   invokeMock.mock.calls
     .filter((call) => call[0] === 'respond_to_event')
-    .map((call) => call[1] as { eventId: string; seen: unknown });
-const answered = () => requests().map((request) => request.eventId);
+    .map((call) => call[1] as { event_id: string; seen: unknown });
+const answered = () => requests().map((request) => request.event_id);
 
 afterEach(() => {
   invokeMock.mockClear();

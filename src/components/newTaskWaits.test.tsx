@@ -110,8 +110,8 @@ function offline() {
   invokeMock.mockImplementation((command: string, args?: unknown) => {
     switch (command) {
       case 'create_task': {
-        const { request } = args as { request: { title: string } };
-        return Promise.resolve(kept(request.title));
+        const { task: asked } = args as { task: { title: string } };
+        return Promise.resolve(kept(asked.title));
       }
       case 'create_task_with_subtasks': {
         const asked = creationAsked(args);

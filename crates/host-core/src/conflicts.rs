@@ -166,10 +166,7 @@ impl<'a> ConflictsRepo<'a> {
         Ok(conn.last_insert_rowid())
     }
 
-    /// Read every unresolved conflict, newest first. Used by the
-    /// `list_sync_conflicts` Tauri command — typically called
-    /// once on app start + after every `sync-conflicts-changed`
-    /// event the applier emits.
+    /// Read every unresolved conflict, newest first.
     pub fn list_unresolved(&self) -> ConflictsResult<Vec<ConflictRecord>> {
         let conn = self.db.lock().expect("db mutex poisoned");
         let mut stmt = conn.prepare(

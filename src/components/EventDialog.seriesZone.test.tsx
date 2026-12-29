@@ -870,7 +870,7 @@ describe('EventDialog → who may notify the attendees', () => {
         expect(invokeMock.mock.calls.some((call) => call[0] === 'delete_event')).toBe(true),
       );
       const del = invokeMock.mock.calls.filter((call) => call[0] === 'delete_event').pop();
-      expect((del?.[1] as { sendCancellations: boolean | null }).sendCancellations).toBe(true);
+      expect((del?.[1] as { send_cancellations: boolean | null }).send_cancellations).toBe(true);
     } finally {
       restore();
     }
@@ -914,7 +914,7 @@ describe('EventDialog → who may notify the attendees', () => {
         expect(invokeMock.mock.calls.some((call) => call[0] === 'delete_event')).toBe(true),
       );
       const del = invokeMock.mock.calls.filter((call) => call[0] === 'delete_event').pop();
-      expect((del?.[1] as { sendCancellations: boolean | null }).sendCancellations).toBe(false);
+      expect((del?.[1] as { send_cancellations: boolean | null }).send_cancellations).toBe(false);
     } finally {
       restore();
     }

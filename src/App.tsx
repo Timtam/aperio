@@ -104,7 +104,7 @@ export function App() {
                   {/* A click on a reminder's notification opens its occurrence,
                       its task or the day-start review (TODO A5). */}
                   <ReminderTapListener />
-                  {/* Bridges backend `cache-updated` pushes to data
+                  {/* Bridges the host's `cache_updated` to data
                       invalidation so external views refresh when a
                       background snapshot refresh lands. Renders nothing. */}
                   <CacheSyncListener />

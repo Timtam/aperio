@@ -21,7 +21,7 @@ use crate::db::DbResult;
 /// Freshness window before a cached snapshot triggers a background
 /// refresh. Short enough to keep an open session current, long enough to
 /// spare the network on rapid reads and to break the refresh →
-/// `cache-updated` → invalidate → re-read feedback loop.
+/// `cache_updated` → invalidate → re-read feedback loop.
 pub const SWR_TTL_SECS: i64 = 60;
 
 /// True when a cached snapshot exists at all (a refresh has completed at
@@ -48,7 +48,7 @@ const COVERAGE_REFRESH_COOLDOWN_SECS: i64 = 5;
 /// Refresh when the snapshot is STALE, or when its window doesn't COVER the
 /// requested `range` — EXCEPT skip the coverage-miss case for a calendar
 /// refreshed within `COVERAGE_REFRESH_COOLDOWN_SECS`. On a COLD cache every
-/// read is a coverage miss, and a refresh's `cache-updated` makes the host
+/// read is a coverage miss, and a refresh's `cache_updated` makes the host
 /// re-read all calendars; without the cooldown the still-cold calendars
 /// re-spawn on every re-read — a sub-second feedback loop (the coverage branch
 /// is intentionally NOT TTL-gated, so `SWR_TTL_SECS` never bounds it; a warm
@@ -260,7 +260,7 @@ pub fn spawn_read_refresh<F, Fut>(
 ///
 /// Returns whether the cached content actually CHANGED (`false` for a
 /// no-op delta, a byte-identical full re-fetch, or a write dropped by the
-/// generation guard), so callers can skip the `cache-updated`
+/// generation guard), so callers can skip the `cache_updated`
 /// notification — the frontend must not reload on refreshes that changed
 /// nothing.
 pub async fn refresh_events(

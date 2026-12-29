@@ -22,8 +22,7 @@ import { useDateFormat } from '../intl/dateFormat';
  * SyncPanel embeds it inline. Refreshes on:
  *
  *   - mount
- *   - `sync-log-changed` Tauri event (emitted by the scheduler
- *     after every recorded round)
+ *   - `sync_log`, which the host tells after every recorded round
  *
  * "Verlauf leeren" button drops every row via the
  * `clear_sync_log` command. Bracketed by a `window.confirm`

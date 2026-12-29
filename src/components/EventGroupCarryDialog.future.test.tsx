@@ -70,8 +70,8 @@ const { invokeMock, groupOfAnchor, copyOnFile, updateFails, savedId, lossUnlessC
       return gate.then(() => copyOnFile.current ?? COPY);
     }
     if (command === 'get_event_by_id') {
-      const { calendarId } = payload as { calendarId: string | null };
-      if (otherCopy.current && calendarId === otherCopy.current.event.calendar_id) {
+      const { calendar_id } = payload as { calendar_id: string | null };
+      if (otherCopy.current && calendar_id === otherCopy.current.event.calendar_id) {
         return Promise.resolve(otherCopy.current.event);
       }
       return Promise.resolve(copyOnFile.current ?? COPY);
@@ -252,8 +252,8 @@ describe('EventGroupCarryDialog → "this and all following" to a copy with no h
     // The copy leaves the heads' group, and so does the anchor that is still
     // in it — as bookkeeping, recording no "not the same appointment".
     expect(calls('ungroup_event').map((call) => call[1])).toEqual([
-      { calendarId: 'private', eventId: 'ev-b', bookkeeping: true },
-      { calendarId: 'work', eventId: 'ev-a', bookkeeping: true },
+      { calendar_id: 'private', event_id: 'ev-b', bookkeeping: true },
+      { calendar_id: 'work', event_id: 'ev-a', bookkeeping: true },
     ]);
     const members = (calls('group_events')[0][1] as { members: { event_id: string }[] }).members;
     expect(members.map((m) => m.event_id)).toEqual(['ev-a', 'ev-b']);
@@ -269,8 +269,8 @@ describe('EventGroupCarryDialog → "this and all following" to a copy with no h
     try {
       await carry();
       expect(calls('ungroup_event').map((call) => call[1])).toContainEqual({
-        calendarId: 'private',
-        eventId: 'ev-b|ck2',
+        calendar_id: 'private',
+        event_id: 'ev-b|ck2',
         bookkeeping: true,
       });
       const members = (calls('group_events')[0][1] as { members: { event_id: string }[] }).members;
@@ -324,7 +324,7 @@ describe('EventGroupCarryDialog → "this and all following" to a copy with no h
     await carry();
 
     expect(calls('ungroup_event').map((call) => call[1])).toEqual([
-      { calendarId: 'private', eventId: 'ev-b', bookkeeping: true },
+      { calendar_id: 'private', event_id: 'ev-b', bookkeeping: true },
     ]);
   });
 });
@@ -822,8 +822,8 @@ describe('EventGroupCarryDialog → "this and all following" through the core (3
     // heads' group and into the tail's, which its lost pass never reached.
     await waitFor(() => expect(calls('group_events')).toHaveLength(1));
     expect(calls('ungroup_event').map((call) => call[1])).toContainEqual({
-      calendarId: 'private',
-      eventId: 'ev-b',
+      calendar_id: 'private',
+      event_id: 'ev-b',
       bookkeeping: true,
     });
     const members = (calls('group_events')[0][1] as { members: { event_id: string }[] }).members;
