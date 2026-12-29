@@ -136,27 +136,24 @@ it('asks once for all calendars that are on', async () => {
 });
 
 it('asks about two that look alike on no day read before one of them was answered for', async () => {
-  const pair: [CalendarEvent, CalendarEvent] = [
-    event('one', '2026-06-02T09:00:00.000Z'),
-    event('other', '2026-06-02T09:00:00.000Z'),
-  ];
   const day = '2026-06-02';
   calendarWindow.mockImplementation(async ({ start }: { start: string }) => {
     const window = windowOf(FIXTURES[start] ?? []);
-    return { ...window, days: window.days.map((it) => ({ ...it, look_alike: pair })) };
+    const days = window.days.map((it) => (it.day === day ? { ...it, look_alike: [0, 1] } : it));
+    return { ...window, days };
   });
   const { result, rerender } = renderHook(
     ({ range }: { range: { start: Date; end: Date } }) => useCalendarView(range),
     { initialProps: { range: WEEK_1 } },
   );
   const asked = () => result.current.view.lookAlikes.get(day)?.map(({ id }) => id);
-  await waitFor(() => expect(asked()).toEqual(['one', 'other']));
+  await waitFor(() => expect(asked()).toEqual(['w1-a1', 'w1-a2']));
   rerender({ range: WEEK_2 });
   await waitFor(() => expect(result.current.loading).toBe(false));
   // Read before, it is asked at once.
   calendarWindow.mockReturnValue(new Promise(() => {}));
   rerender({ range: WEEK_1 });
-  expect(asked()).toEqual(['one', 'other']);
+  expect(asked()).toEqual(['w1-a1', 'w1-a2']);
   rerender({ range: WEEK_2 });
   stored.version += 1;
   rerender({ range: WEEK_1 });
