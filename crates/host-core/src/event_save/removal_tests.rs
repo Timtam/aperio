@@ -429,7 +429,12 @@ async fn a_shortened_series_that_waits_says_so() {
             unreached,
             ..Provider::default()
         };
-        let office = Office::holding(&[with_guests(mondays())], provider).telling();
+        // Only what is known in one version can wait to be changed.
+        let read = Event {
+            etag: Some("v1".into()),
+            ..with_guests(mondays())
+        };
+        let office = Office::holding(&[read], provider).telling();
         let take = [("reach", "this_and_future"), ("guests", guests)];
         let (_, step) = office.remove(removal(Some(17)), &take).await;
         say("de", &done(step).said)
