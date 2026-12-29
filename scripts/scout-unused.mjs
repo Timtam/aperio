@@ -306,7 +306,7 @@ function testModules(text) {
         return v && typeof v === 'object' ? flat(v, key) : [key];
       });
     const text = files
-      .filter((f) => /^(src|shared|mobile)\/.*\.(ts|tsx)$/.test(f) || /^crates\/.*\.rs$/.test(f) || f.endsWith('plugin.json'))
+      .filter((f) => /^(src|shared|mobile)\/.*\.(ts|tsx)$/.test(f) || /^(crates|src-tauri)\/.*\.rs$/.test(f) || f.endsWith('plugin.json'))
       .map(read)
       .join('\n');
     const strings = new Set([...text.matchAll(/['"`]([A-Za-z0-9_.\-${}]+)['"`]/g)].map((m) => m[1]));

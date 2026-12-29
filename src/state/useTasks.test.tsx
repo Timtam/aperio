@@ -4,7 +4,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { Task } from '../api/types';
 
 /**
- * Mirror of useEvents.test.tsx for the task-list selection key: on a
+ * Mirror of useCalendarView.test.tsx for the task-list selection key: on a
  * selection change the first render must show the new selection's cached
  * batch (warm) or nothing (cold) — never the previous selection's tasks.
  */

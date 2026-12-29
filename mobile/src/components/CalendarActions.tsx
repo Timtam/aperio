@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text } from 'react-native';
 
 import { localDateKey } from '@aperio/shared';
+
+import { formatFullDay } from '../intl/dateFormat';
 import type { RootStackParamList } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { chrome } from '../theme/uiScale';
@@ -46,12 +48,7 @@ export function CalendarActions({ navigation, anchorDay }: Props) {
   const { addTask, enabled: taskEnabled } = useNewTaskOnDay(navigation, anchorDay);
   const [checkInOpen, setCheckInOpen] = useState(false);
   const dayKey = localDateKey(anchorDay);
-  const dayLabel = anchorDay.toLocaleDateString(i18n.language, {
-    weekday: 'long',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  });
+  const dayLabel = formatFullDay(anchorDay, i18n.language);
 
   // A Fragment (not a wrapping View) so the buttons flow with the host
   // screen's action bar (which already lays out + wraps Today / Jump-to-date).

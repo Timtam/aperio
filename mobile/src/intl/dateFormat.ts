@@ -9,6 +9,12 @@ export function formatLongDate(date: Date, locale: string): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: 'long' }).format(date);
 }
 
+/** A day with its weekday: "Dienstag, 29. Dezember 2026" / "Tuesday, December 29,
+ *  2026". */
+export function formatFullDay(day: Date, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'full' }).format(day);
+}
+
 /** Long-form date + short time: "19. Juni 2026 um 14:30" / "June 19, 2026 at
  *  2:30 PM" — for timestamps. */
 export function formatLongDateTime(date: Date, locale: string): string {

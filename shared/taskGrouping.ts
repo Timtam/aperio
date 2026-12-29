@@ -39,19 +39,6 @@ export const CANCELLED_GROUP_ID = '__aperio_cancelled_group__';
 // list) is generated from `cal_core::task_grouping::TaskGroupBy` and exported
 // by `./types`, like every other wire type of these rules.
 
-/**
- * A backlog task is **deferred** when its `resurface_date` is strictly after
- * `today` (`YYYY-MM-DD`): it's waiting to come back and must be held out of
- * the active backlog (DESIGN §9.3 / §9.12). The week/month backlog rail asks
- * this directly; the task view's grouping asks the core, whose
- * `is_task_deferred` is the same comparison. The two are pinned against each
- * other by the `deferred` rows of `taskGrouping.json`, read by both contract
- * tests.
- */
-export function isTaskDeferred(task: Task, today: string): boolean {
-  return task.resurface_date != null && task.resurface_date > today;
-}
-
 /** Metadata carried by a group-header row (Backlog / a list / a section /
  *  the synthetic Done or Deferred group). When `group` is set on an
  *  {@link Entry}, the row is a collapsible header rather than a real task. */

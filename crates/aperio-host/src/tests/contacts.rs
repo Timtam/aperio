@@ -5,7 +5,7 @@ use host_core::cache::SyncScope;
 use super::*;
 
 /// A local address book: a device has none before its user makes one.
-fn make_book(host: &Opened) -> String {
+pub(super) fn make_book(host: &Opened) -> String {
     id_of(
         &host
             .ask("create_contact_list", json!({ "name": "Contacts" }))
@@ -13,7 +13,7 @@ fn make_book(host: &Opened) -> String {
     )
 }
 
-fn new_contact(name: &str, birthday: Option<&str>) -> Value {
+pub(super) fn new_contact(name: &str, birthday: Option<&str>) -> Value {
     json!({
         "display_name": name, "given_name": null, "family_name": null, "organization": null,
         "emails": ["ada@example.com"], "phone_numbers": ["+44 20 7946 0000"],
@@ -21,7 +21,7 @@ fn new_contact(name: &str, birthday: Option<&str>) -> Value {
     })
 }
 
-fn make_contact(host: &Opened, book: &str, contact: Value) -> Value {
+pub(super) fn make_contact(host: &Opened, book: &str, contact: Value) -> Value {
     let new = json!({ "list_id": book, "contact": contact });
     host.ask("create_contact", new).unwrap()
 }
@@ -39,6 +39,12 @@ fn a_contact_is_made_found_changed_and_deleted() {
         .ask("search_contacts", json!({ "query": "Lovelace" }))
         .unwrap();
     assert_eq!(row(&found, &id)["display_name"], "Ada Lovelace");
+
+    let view = json!({ "query": "Lovelace", "hidden": [], "language": "de" });
+    let books = host.ask("found_contacts", view).unwrap();
+    assert_eq!(books[0]["contacts"][0]["id"], json!(id));
+    let view = json!({ "hidden": [book], "language": "de" });
+    assert_eq!(host.ask("contact_books", view).unwrap(), json!([]));
 
     contact["display_name"] = json!("Augusta Ada King");
     host.ask("update_contact", json!({ "contact": contact }))

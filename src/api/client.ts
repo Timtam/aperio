@@ -18,7 +18,6 @@ import {
   type Contact,
   type ContactPhoto,
   type ContainerKind,
-  type DayLog,
   type DayMarker,
   type Detach,
   type EventCreate,
@@ -43,7 +42,7 @@ import {
   type SoundConfig,
   type StatusChange,
   type SubtaskToCreate,
-  type TapData,
+  type Tap,
   type Task,
   type TaskEdit,
   type TaskSave,
@@ -53,7 +52,6 @@ import {
   type UpcomingReminder,
 } from '@aperio/shared';
 import i18n from '../i18n';
-import { notifyDayMarkersChanged } from '../state/dayMarkersChanged';
 import './host';
 import type {
   CommandError,
@@ -104,8 +102,8 @@ export const readImportContent = (fileName: string, contentBase64: string) =>
  *  HERE, at the single loading boundary, so every consumer (sidebar, pickers,
  *  chip labels) inherits it without knowing the rule. The same function the
  *  mobile wrapper calls. */
-export const listCalendars = async () =>
-  (await hostCall('list_calendars')).map((cal) =>
+export const listCalendars = async (lang = i18n.language) =>
+  (await hostCall('list_calendars', { lang })).map((cal) =>
     localizeBirthdayCalendarName(cal, (key, vars) => i18n.t(key, vars)),
   );
 
@@ -116,6 +114,10 @@ export const deleteCalendar = (id: string) =>
   hostCall('delete_calendar', { id });
 
 // ── Events ─────────────────────────────────────────────────────────────────
+
+/** What calendars show between two moments, laid out day by day. */
+export const calendarWindow = (request: HostCalls['calendar_window']['arguments']) =>
+  hostCall('calendar_window', request);
 
 export type EventRange = HostCalls['get_events']['arguments'];
 export const getEvents = (request: EventRange) => hostCall('get_events', request);
@@ -199,21 +201,14 @@ export const getEventById = (id: string, calendarId?: string) =>
   });
 
 /** Look up attendee availability through the account that owns `calendarId`.
- *  Best-effort: returns `[]` for local calendars or when the provider can't
- *  answer; a busy provider rejects (decision 270), and the editor says the
- *  check could not be made. `rangeStart`/`rangeEnd` are ISO 8601 strings. */
-export const queryFreeBusy = (
+ *  Rejects where it cannot be known (decision 270). `start`/`end` are ISO 8601
+ *  strings. */
+export const checkAvailability = (
   calendarId: string,
-  emails: string[],
-  rangeStart: string,
-  rangeEnd: string,
-) =>
-  hostCall('query_free_busy', {
-      calendar_id: calendarId,
-      emails,
-      range_start: rangeStart,
-      range_end: rangeEnd,
-  });
+  attendees: string[],
+  start: string,
+  end: string,
+) => hostCall('check_availability', { calendar_id: calendarId, attendees, start, end });
 
 /** What became of an invitation sent as a file (`send_invitation_mail`). */
 export type InvitationSent =
@@ -477,40 +472,19 @@ export const copyTask = (copy: TaskToCopy) =>
 
 export const listDayMarkers = () => hostCall('list_day_markers');
 
-export const createDayMarker = async (request: HostCalls['create_day_marker']['arguments']) =>
-  announceDayMarkerWrite(hostCall('create_day_marker', request));
+export const createDayMarker = (request: HostCalls['create_day_marker']['arguments']) =>
+  hostCall('create_day_marker', request);
 
-/** Write a marker back whole — rename, re-symbol, recolour and reorder are
- *  all this one call. */
-export const updateDayMarker = async (marker: DayMarker) =>
-  announceDayMarkerWrite(hostCall('update_day_marker', { marker }));
+/** Save a marker's name, symbol and colour. */
+export const updateDayMarker = (marker: DayMarker) =>
+  hostCall('update_day_marker', { marker });
 
-export const deleteDayMarker = async (id: string) =>
-  announceDayMarkerWrite(hostCall('delete_day_marker', { id }));
+/** Bring a marker to a place in the list, 0 being the first. Answers the list as it is
+ *  then. */
+export const moveDayMarker = (id: string, to: number) =>
+  hostCall('move_day_marker', { id, to });
 
-/** One day. An untouched day comes back as an empty log, never null. */
-export const getDayLog = (day: string) => hostCall('day_log', { day });
-
-/** Every logged day in an inclusive range — one call per view, not per day. */
-export const getDayLogsInRange = (from: string, to: string) =>
-  hostCall('day_logs_in_range', { from, to });
-
-export const setDayLog = async (log: DayLog) =>
-  announceDayMarkerWrite(hostCall('set_day_log', { log }));
-
-/** Every day-marker write goes through here so no caller can forget it.
- *
- *  Renaming a marker in settings has to reach the day view's summary, which is
- *  a different component tree holding its own copy — and the same signal is
- *  what a sync round raises, so both directions land on one path.
- *
- *  Only on SUCCESS: a failed write changed nothing, and telling everyone to
- *  re-read would make them all repaint the state they already had. */
-async function announceDayMarkerWrite<T>(call: Promise<T>): Promise<T> {
-  const result = await call;
-  notifyDayMarkersChanged();
-  return result;
-}
+export const deleteDayMarker = (id: string) => hostCall('delete_day_marker', { id });
 
 // ── Color labels ───────────────────────────────────────────────────────────
 
@@ -540,8 +514,13 @@ export const search = (query: string, filters?: SearchFilters) =>
 
 // ── Reminders ──────────────────────────────────────────────────────────────
 
-export const listUpcomingReminders = () =>
-  invoke<UpcomingReminder[]>('list_upcoming_reminders');
+/** A row of the list of reminders. */
+export type ListedReminder = Pick<
+  UpcomingReminder,
+  'item_id' | 'item_kind' | 'title' | 'trigger_at' | 'tap'
+>;
+
+export const listUpcomingReminders = () => invoke<ListedReminder[]>('list_upcoming_reminders');
 
 // ── Pending changes ────────────────────────────────────────────────────────
 
@@ -967,18 +946,17 @@ export const autostartSet = (enabled: boolean) =>
 
 /** Show an OS notification with the system sound (the day-start review,
  *  sync conflicts; reminders are sent by the backend itself). `tap` is what a
- *  click on it opens (`DAY_START_TAP_DATA`); without one a click only shows
- *  the window. */
-export const notifySystem = (title: string, body: string, tap?: TapData) =>
+ *  click on it opens; without one a click only shows the window. */
+export const notifySystem = (title: string, body: string, tap?: Tap) =>
   invoke<void>('notify_system', { title, body, tap: tap ?? null });
 
 /** Raised by the backend when a reminder's notification was clicked
  *  (TODO A5, backend `toast`); the page then takes the tap. */
 export const REMINDER_TAP_EVENT = 'reminder-tap';
 
-/** What the last click on a reminder's notification asked to open, once:
- *  `reminderTapOf` reads it. A reload of the page gets nothing again. */
-export const takeReminderTap = () => invoke<unknown>('take_reminder_tap');
+/** What the last click on a notification asked to open, once: a reload of the page gets
+ *  nothing again. */
+export const takeReminderTap = () => invoke<Tap | null>('take_reminder_tap');
 
 /** Where the Start menu shortcut stands that Windows needs before it shows
  *  Aperio's notifications (backend `notification_shortcut`). `needs_set_up`
@@ -1038,11 +1016,9 @@ export const quitApp = () => invoke<void>('quit_app');
 export const requestWindowMinimize = () =>
   invoke<void>('request_window_minimize');
 
-/** Push localized labels onto the tray menu items. The frontend calls this
- *  once i18n is ready and on every language change so the tray menu follows
- *  the app language. No-op on platforms without a tray. */
-export const setTrayLabels = (show: string, quit: string) =>
-  invoke<void>('set_tray_labels', { show, quit });
+/** Tell the Rust side the language of the window: the menu of the tray and the text of a
+ *  reminder, which rings with the window closed, are its own to say. */
+export const setLanguage = (language: string) => invoke<void>('set_language', { language });
 
 // ── Custom notification sounds (§14.4) ────────────────────────────────────
 
@@ -1091,16 +1067,6 @@ export const invalidateReminders = () =>
 export const setReminderHiddenCalendars = (hiddenCalendarIds: string[]) =>
   invoke<void>('set_reminder_hidden_calendars', { hiddenCalendarIds });
 
-/** Push the notification wording to the reminder scheduler. The host fires
- *  reminders from Rust, with the window closed if need be, and has no i18n —
- *  so the words come from here, like the tray's labels. */
-export const setReminderLabels = (labels: {
-  allDay: string;
-  allDayRange: string;
-  dayMonth: string;
-  months: string[];
-}) => invoke<void>('set_reminder_labels', labels);
-
 // ── Native context menu ──────────────────────────────────────────────────
 
 /** One entry in the native context menu. The shape supports four
@@ -1142,8 +1108,8 @@ export const showContextMenu = (
 
 // ── Contacts (DESIGN.md §10) ────────────────────────────────────────────
 
-export const listContactLists = () =>
-  hostCall('list_contact_lists');
+export const listContactLists = (lang = i18n.language) =>
+  hostCall('list_contact_lists', { lang });
 
 export const createContactList = (request: HostCalls['create_contact_list']['arguments']) =>
   hostCall('create_contact_list', request);
@@ -1157,6 +1123,14 @@ export const renameContactList = (id: string, newName: string) =>
     kind: 'contact_list',
     name: newName,
   });
+
+/** The contacts by address book, without the books in `hidden`. */
+export const contactBooks = (hidden: string[]) =>
+  hostCall('contact_books', { hidden, language: i18n.language });
+
+/** Those of them that match, asked of every account that has some. */
+export const foundContacts = (query: string, hidden: string[]) =>
+  hostCall('found_contacts', { query, hidden, language: i18n.language });
 
 export const getContacts = (listId: string) =>
   hostCall('get_contacts', { list_id: listId });

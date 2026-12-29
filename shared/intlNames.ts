@@ -62,3 +62,19 @@ export function formatLongDay(dayKey: string, language: string): string {
     return dayKey;
   }
 }
+
+/** A day (`YYYY-MM-DD`) of a year nobody has to be told: "June 24", „24. Juni“. */
+export function formatDayMonth(dayKey: string, language: string): string {
+  return new Intl.DateTimeFormat(language, {
+    day: 'numeric',
+    month: 'long',
+    timeZone: 'UTC',
+  }).format(new Date(`${dayKey}T00:00:00Z`));
+}
+
+/** The day and the time of an instant on this device. */
+export function formatDayAndTime(instant: string, language: string): string {
+  return new Intl.DateTimeFormat(language, { dateStyle: 'long', timeStyle: 'short' }).format(
+    new Date(instant),
+  );
+}

@@ -9,23 +9,13 @@ import {
 import { useTranslation } from 'react-i18next';
 import {
   readErrorMessage,
-  reminderTapData,
-  reminderTapOf,
-  type UpcomingReminder,
+  tapOpens,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import {
-  getEventById,
-  getEvents,
-  getTaskById,
-  getTasks,
-  listUpcomingReminders,
-} from '../api/client';
+import { listUpcomingReminders, type ListedReminder } from '../api/client';
 import { useDateFormat } from '../intl/dateFormat';
-import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
-import { resolveReminderTap } from '../state/reminderTapTarget';
 import { Modal } from './Modal';
 
 /**
@@ -51,9 +41,8 @@ export function RemindersDialog({ isOpen, onClose }: RemindersDialogProps) {
   const fmt = useDateFormat();
   const announce = useAnnouncer();
   const { openTappedEvent, openTaskDialog } = useDialogState();
-  const { calendars } = useCalendarStore();
 
-  const [items, setItems] = useState<UpcomingReminder[]>([]);
+  const [items, setItems] = useState<ListedReminder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [focusIndex, setFocusIndex] = useState(0);
@@ -127,43 +116,30 @@ export function RemindersDialog({ isOpen, onClose }: RemindersDialogProps) {
   );
 
   const openRow = useCallback(
-    async (r: UpcomingReminder) => {
+    async (r: ListedReminder) => {
       // The row opens what a click on its notification opens (TODO A5): THAT
       // occurrence of a series, an external item through its calendar or
       // list, a birthday as its summary. Pushed on top of this list, so
       // closing the editor comes back here; `onClose` first would empty the
       // stack and land the user in the shell.
-      const tap = reminderTapOf(reminderTapData(r));
-      const target =
-        tap == null
-          ? ({ kind: 'notFound' } as const)
-          : await resolveReminderTap(tap, {
-              calendars,
-              getEventById,
-              getEvents,
-              getTaskById,
-              getTasks,
-            });
-      switch (target.kind) {
+      const opens = await tapOpens(r.tap);
+      switch (opens.kind) {
         case 'event':
-          openTappedEvent(target.event, {
-            initialScope: target.initialScope,
-            shownOccurrence: target.shownOccurrence,
-          });
+          openTappedEvent(opens);
           return;
         case 'task':
-          openTaskDialog(target.task);
+          openTaskDialog(opens.task);
           return;
-        case 'dayStart':
-        case 'pendingChanges':
+        case 'day_start':
+        case 'pending_changes':
           return;
-        case 'notFound':
+        case 'gone':
           // Never the create editor in its place, as the list once opened.
           announce(t('dialogs.reminders.tapNotFound'), 'assertive');
           return;
       }
     },
-    [calendars, openTappedEvent, openTaskDialog, announce, t],
+    [openTappedEvent, openTaskDialog, announce, t],
   );
 
   const handleKey = (e: React.KeyboardEvent<HTMLUListElement>) => {

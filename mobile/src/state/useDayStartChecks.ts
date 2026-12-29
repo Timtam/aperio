@@ -3,7 +3,6 @@ import { AppState } from 'react-native';
 
 import {
   carriedCount,
-  DAY_START_TAP_DATA,
   errorWireText,
   filterDeadlinePinTargets,
   planDayStart,
@@ -405,7 +404,7 @@ async function runDayStartReview(
       i18n.t('dialogs.dayStartReview.reminders.notificationBody', { count: surfaced }),
       'day-start reminders notification',
       // A tap opens the review, as on the pre-scheduled one.
-      DAY_START_TAP_DATA,
+      { kind: 'day_start' },
     );
   }
 

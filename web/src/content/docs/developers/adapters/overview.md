@@ -60,10 +60,10 @@ when caching:
 > freezing startup for 20 s+.
 
 > **Recurring events.** Most adapters return the recurring **master** with
-> its `RRULE`; the frontend expands occurrences for the visible range via
-> `rrule.js`. Adapters must therefore pass a master through even when its
-> *first* occurrence falls outside the requested window (it may still
-> recur into it). Microsoft Graph is the exception — it uses
+> its `RRULE`; the core lays out the occurrences of the visible range
+> (`cal_core::expansion`), and of the reminders the same way. Adapters must
+> therefore pass a master through even when its *first* occurrence falls
+> outside the requested window (it may still recur into it). Microsoft Graph is the exception — it uses
 > `/calendarView`, which expands occurrences server-side.
 
 > **A changed occurrence has an id of its own.** CalDAV, Google and EWS keep
@@ -250,17 +250,18 @@ when caching:
 > notifying" choice the provider would not keep (decisions 76a, 80a, 82b).
 
 > **Free/busy lookup** runs through `get_free_busy(emails, range)` and the
-> host `query_free_busy` command (the dialog's "Check availability"
+> host `check_availability` command (the dialog's "Check availability"
 > button). Each provider answers in its own dialect: EWS `GetUserAvailability`
 > SOAP (`RequestedView=Detailed`, one `MailboxData` per address, results in
 > request order), CalDAV/iCloud an RFC 6638 iTIP `VFREEBUSY` POSTed to the
 > principal's `schedule-outbox-URL` (busy periods parsed out of the
 > `schedule-response`), Google `POST /freeBusy`, Graph `POST
 > /me/calendar/getSchedule`. All degrade gracefully: a mailbox the server
-> can't resolve (or a provider that can't answer) yields an empty slot list
-> — "availability unknown" — rather than failing the call. A busy provider
-> is the exception: it fails the call with `provider-busy`, because empty
-> slots read as everyone free. Local/iCal calendars return empty.
+> can't resolve yields an empty slot list rather than failing the call.
+> Everything else that keeps the provider from answering must fail the call:
+> empty slots read as everyone free. The host turns the slots into a verdict
+> per attendee (`host_core::free_busy`); a failed call is said with its
+> reason.
 
 > **RSVP** rides three pieces: read-side population of `Event.organizer` +
 > `attendee_responses` (per provider — CalDAV `ATTENDEE;PARTSTAT`, EWS

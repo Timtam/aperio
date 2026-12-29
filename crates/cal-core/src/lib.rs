@@ -12,8 +12,12 @@ pub mod account_gate;
 pub mod adapter;
 pub mod attendee;
 pub mod attendee_notice;
+pub mod backlog;
 pub mod booked_meeting;
 pub mod calendar_week;
+// What the days of a view show. It lays series out, so it needs tzdata too.
+#[cfg(feature = "zones")]
+pub mod calendar_window;
 mod calendar_zones;
 pub mod change;
 // Behind the `collation` feature: it carries about a megabyte of baked ICU
@@ -25,6 +29,7 @@ pub mod color;
 pub mod conferencing;
 pub mod contact_diff;
 pub mod contact_limits;
+pub mod day_grid;
 pub mod day_marker;
 pub mod day_parts;
 pub mod day_start;
@@ -33,6 +38,8 @@ pub mod event_anchor;
 // Which end a waiting cut gives a series is read on that series' clock.
 #[cfg(feature = "zones")]
 pub mod event_change;
+#[cfg(feature = "zones")]
+pub mod event_days;
 pub mod event_diff;
 pub mod event_group;
 pub mod event_group_fold;
@@ -41,6 +48,9 @@ pub mod event_removal;
 // The zone part of an event's form (stage 2, H7). It reads no tzdata: a save
 // judges the instants the shell's fields name, so it is in every build.
 pub mod event_zone_form;
+// Which occurrences a series has: walks its rule on tzdata's clocks.
+#[cfg(feature = "zones")]
+pub mod expansion;
 pub mod extras;
 /// What to say of a failure.
 pub mod failure_words;
@@ -67,6 +77,9 @@ pub mod pace;
 pub mod recurrence;
 pub mod recurrence_summary;
 pub mod reminder;
+#[cfg(feature = "zones")]
+pub mod reminder_tap;
+pub mod reminder_words;
 // How an `RRULE` is read, once for the modules that ask. Only the words a
 // rule uses (`Weekday`, `Freq`) are public; the reading itself is in-crate.
 pub mod rrule_parts;
@@ -122,7 +135,12 @@ pub mod task_occurrences;
 pub mod task_priority;
 pub mod task_settings;
 pub mod task_status;
+pub mod task_words;
 pub mod types;
+// What a widget shows: it lays out series and orders titles.
+#[cfg(all(feature = "collation", feature = "zones"))]
+pub mod upcoming;
+pub mod view_days;
 pub mod windows_zone;
 // Dates and times on a series' clock (stage 8): reads tzdata, so behind
 // `zones` with cal-zone.
@@ -158,10 +176,14 @@ pub use calendar_week::{
     calendar_week, calendar_weeks, first_day_of_week, CalendarWeek, CalendarWeeksInput,
     DayCalendarWeek,
 };
+#[cfg(feature = "zones")]
+pub use calendar_window::{CalendarWindow, DayRow, EventsInView, ShownEvent, WindowDay};
 #[cfg(feature = "collation")]
 pub use collation::{compare_names, compare_titles, CollationLanguage};
-pub use color::{ColorLabel, ColorLabelId, ColorSource, ContainerColor};
-pub use day_marker::{DayLog, DayMarker};
+pub use color::{
+    shown_color, ColorLabel, ColorLabelId, ColorSource, ColorSources, ContainerColor, ShownColor,
+};
+pub use day_marker::{day_note, moved as moved_day_marker, DayLog, DayMarker, DayNote};
 pub use day_parts::{day_parts, parse_day_key, DayParts, DayPartsError};
 pub use day_start::{
     CarryOverDefault, DayStartIdentity, DayStartListSettings, DayStartMoved, DayStartPlan,
@@ -186,6 +208,11 @@ pub use event_zone_form::{
     EventZoneNow, EventZoneOpened, EventZoneQuestion, EventZoneSituation, EventZoneState,
     EventZoneView, KeepMode, OpenedRule, PickedZone, RepeatClock, SavedZones, ZoneAsk, ZoneChanges,
     ZoneChosen, ZoneClockChange, ZoneEdge, ZoneFormKind, ZoneSaveRefusal, ZoneSwitched, ZoneWait,
+};
+#[cfg(feature = "zones")]
+pub use expansion::{
+    device_zone, expand, last_occurrence_day, nth_occurrence, occurrence_count, occurrence_named,
+    occurrences_between, Row, Series, Shown, ShownOccurrence, MOST_OCCURRENCES,
 };
 pub use extras::{
     apply_task_extras, decode_payload, encode_payload, extras_for_task, keep_moved,
@@ -220,12 +247,13 @@ pub use recurrence_summary::{
     UndescribedReason, SUMMARY_KEYS,
 };
 pub use reminder::{Reminder, ReminderKind, SoundConfig, SoundSource};
+pub use reminder_words::ItemKind;
 pub use rrule_parts::{at_most_once_a_day, rule_until_text, with_until};
 pub use rule_call::{call_rule, RuleCallError};
 pub use series_clock::{
     canonical_zone, expansion_clock, listed_zones, named_clock, one_clock, read_edge_zones,
-    read_zone, series_clock_zone, tzdata_spelling, written_zone, ExpansionClock, NameKind,
-    TZDATA_VERSION,
+    read_zone, same_slot, series_clock_zone, tzdata_spelling, written_zone, ExpansionClock,
+    NameKind, TZDATA_VERSION,
 };
 #[cfg(feature = "zones")]
 pub use series_clock_change::{
@@ -266,11 +294,7 @@ pub use task_cascade::{
 };
 #[cfg(feature = "collation")]
 pub use task_day::tasks_on_days;
-pub use task_day::{
-    backlog_weeks, end_time_on_day, is_deadline_chip, split_deadlines_by_week, time_on_day,
-    BacklogWeeks, BacklogWeeksInput, DayInput, DayTask, DayTaskRow, DeadlineSplit,
-    DeadlineSplitInput,
-};
+pub use task_day::{end_time_on_day, is_deadline_chip, time_on_day, DayInput, DayTask, DayTaskRow};
 #[cfg(feature = "collation")]
 pub use task_grouping::group_tasks;
 pub use task_grouping::{

@@ -176,9 +176,7 @@ impl Host {
             .accept(target, device_name, passphrase)
             .await?;
         self.rounds.another_target();
-        self.register_synced_accounts();
-        // The dataset brings settings along, the refresh interval among them.
-        self.interval_changed();
+        self.dataset_came();
         Ok(joined)
     }
 
@@ -215,9 +213,16 @@ impl Host {
         let shared = self.db.shared();
         let resumed = self.sync_target(&shared).resume().await?;
         self.tell_sync(None, None);
+        self.dataset_came();
+        Ok(resumed)
+    }
+
+    /// A whole dataset was taken over, not told by its parts: accounts, settings with
+    /// the refresh interval among them, and day markers.
+    fn dataset_came(&self) {
         self.register_synced_accounts();
         self.interval_changed();
-        Ok(resumed)
+        self.teller.tell(HostEvent::DayMarkers);
     }
 
     /// Read the conflicts, without those that are none any more: one that an

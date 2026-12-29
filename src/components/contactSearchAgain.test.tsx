@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Contact, ContactListRow } from '../api/types';
 import '../i18n';
+import { aBook } from '../testing/contactBooks';
 import { AttendeePicker } from './AttendeePicker';
 import { ContactsView } from './views/ContactsView';
 
@@ -21,9 +22,12 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (command: string) => {
-    if (command !== 'search_contacts') return Promise.resolve(null);
+    if (command === 'contact_books') return Promise.resolve([]);
+    if (command !== 'search_contacts' && command !== 'found_contacts') return Promise.resolve(null);
     h.searches += 1;
-    const { hits, slow } = h;
+    const people = h.hits as Contact[];
+    const hits = command === 'found_contacts' ? [aBook(people, { id: 'book' })] : people;
+    const { slow } = h;
     return slow ? new Promise((come) => slow.push(() => come(hits))) : Promise.resolve(hits);
   },
 }));
@@ -42,12 +46,7 @@ vi.mock('../state/dialogStateContext', () => ({
 
 const BOOK = { id: 'book', name: 'Freunde', read_only: false } as unknown as ContactListRow;
 const STORE = { contactLists: [BOOK], selectedContactListIds: new Set(['book']) };
-const NOBODY: Contact[] = [];
-const BOOKS = new Map([['book', BOOK]]);
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
-vi.mock('../state/useContacts', () => ({
-  useContacts: () => ({ contacts: NOBODY, loading: false, contactListById: BOOKS }),
-}));
 vi.mock('../state/useContactSync', () => ({
   useContactSync: () => ({ status: null, triggering: false, triggerSync: () => {} }),
 }));

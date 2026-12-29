@@ -27,26 +27,21 @@ interface Row {
    *  `measuredWith.machineZone`: an all-day row only means what it says on one
    *  clock, and one row may need another one to say what it says. */
   deviceZone?: string;
-  wasTypeScript?: boolean;
-  surfacesDiffer?: boolean;
   input: { events: Ev[]; range: { start: string; end: string } };
   expect: Occurrence[];
-  reminders?: Occurrence[];
 }
 
 /**
- * Event recurrence, pinned as a table before it moves.
+ * Event recurrence through the core's door.
  *
  * `expect` is what the calendar views and the widget get from `expandAll`. The
- * reminder half of the same rows (host-core's `expand_occurrences`) is replayed
- * by `event_occurrence_contract` in `crates/host-core/src/reminders.rs`; a row
- * that records `reminders` is one where the two answer differently, and each
- * such row is a decision for the port.
+ * core holds itself to the same rows (`crates/cal-core/src/expansion_tests.rs`);
+ * here they are asked as a surface asks them, on this device's zone.
  *
  * What stays out, and why, is written in the table's `notInThisTable`.
  */
 const table = JSON.parse(
-  readFileSync(resolve(process.cwd(), 'shared/contracts/eventOccurrences.json'), 'utf8'),
+  readFileSync(resolve(process.cwd(), 'crates/cal-core/tests/fixtures/eventOccurrences.json'), 'utf8'),
 ) as { cases: Row[] };
 
 /** The views' answer as positions and instants. */

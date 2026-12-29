@@ -374,7 +374,7 @@ fn the_dates_of_whole_days_are_known_by_their_day() {
     series.all_day = true;
     series.tzid = None;
     let clock = by_its_rule("m", &series).repeat.unwrap();
-    let dates = slots_of_all(series.start, &clock, series.start, at(LATER));
+    let dates = slots(series.start, &clock, series.start, at(LATER));
     // Written down at the midnight of another zone.
     let slot = dates[1] - Duration::hours(1);
     series.recurrence.as_mut().unwrap().exceptions = vec![slot];

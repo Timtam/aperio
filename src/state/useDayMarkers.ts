@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { errorMessage, sortDayMarkers, type DayMarker } from '@aperio/shared';
+import { errorMessage, onHostEvent, type DayMarker } from '@aperio/shared';
 
 import { listDayMarkers } from '../api/client';
-import { useDayMarkersChanged } from './dayMarkersChanged';
 
 /**
  * The day-marker vocabulary, loaded once per consumer.
@@ -23,8 +22,7 @@ export function useDayMarkers(): {
   loading: boolean;
   error: string | null;
   refresh: () => Promise<void>;
-  /** Apply a locally-known list without a round trip — what a reorder uses so
-   *  the list does not visibly jump while the writes land. */
+  /** Show the list a write answered. */
   replace: (next: DayMarker[]) => void;
 } {
   const [markers, setMarkers] = useState<DayMarker[]>([]);
@@ -33,7 +31,7 @@ export function useDayMarkers(): {
 
   const refresh = useCallback(async () => {
     try {
-      setMarkers(sortDayMarkers(await listDayMarkers()));
+      setMarkers(await listDayMarkers());
       setError(null);
     } catch (err) {
       // Keep whatever is already on screen: an empty list here would read as
@@ -52,13 +50,7 @@ export function useDayMarkers(): {
   // Any write, from this app or from another device, means re-read. The
   // vocabulary is a handful of rows, so re-reading all of it beats keeping a
   // second copy in step.
-  useDayMarkersChanged(() => {
-    void refresh();
-  });
+  useEffect(() => onHostEvent('day_markers', () => void refresh()), [refresh]);
 
-  const replace = useCallback((next: DayMarker[]) => {
-    setMarkers(sortDayMarkers(next));
-  }, []);
-
-  return { markers, loading, error, refresh, replace };
+  return { markers, loading, error, refresh, replace: setMarkers };
 }

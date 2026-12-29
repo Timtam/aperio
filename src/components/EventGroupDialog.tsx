@@ -93,9 +93,9 @@ export function EventGroupDialog({
   const range = useMemo(() => dayRangeOf(event), [event]);
 
   /**
-   * The day's events, fetched here rather than through `useEvents`.
+   * The day's events, fetched here rather than through `useCalendarView`.
    *
-   * `useEvents` honours FOCUS MODE, which collapses the whole app to one
+   * `useCalendarView` honours FOCUS MODE, which collapses the whole app to one
    * calendar — and a picker that can only offer events from the calendar the
    * anchor is already in is a picker for the one thing grouping is not for.
    * The copy this dialog exists to name lives in a DIFFERENT calendar by

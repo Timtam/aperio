@@ -12,7 +12,13 @@ import {
   View,
 } from 'react-native';
 
-import { isBirthdayCalendarId, readErrorMessage, writeErrorMessage } from '@aperio/shared';
+import {
+  containerColor,
+  isBirthdayCalendarId,
+  labelsLookup,
+  readErrorMessage,
+  writeErrorMessage,
+} from '@aperio/shared';
 import type { ColorLabel } from '@aperio/shared';
 
 import { listAccounts, type Account } from '../api/accounts';
@@ -87,7 +93,7 @@ export default function CalendarsScreen({
   );
 
   const labelsById = useMemo(
-    () => new Map(colorLabels.map((l) => [l.id, l])),
+    () => labelsLookup(colorLabels),
     [colorLabels],
   );
 
@@ -206,12 +212,7 @@ export default function CalendarsScreen({
         >
           {calendars.map((cal) => {
             const isLocal = cal.account_id === LOCAL;
-            const hex = cal.color_label
-              ? labelsById.get(cal.color_label)?.hex
-              : (cal.color?.hex ?? undefined);
-            const colourName = cal.color_label
-              ? labelsById.get(cal.color_label)?.name
-              : undefined;
+            const { hex, labelName: colourName } = containerColor(cal, labelsById);
             // name + account + (colour name) on the accessible label.
             const accountLabel = isLocal
               ? t('sidebar.localAccount')

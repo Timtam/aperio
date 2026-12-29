@@ -16,14 +16,13 @@
 
 use cal_core::event_diff::{
     changed_fields, changed_since, is_as_seen, laid_over, makes_another, still_the_one_to_delete,
-    takes_place_alike, ChangedBy, EventField,
+    ChangedBy, EventField,
 };
-use cal_core::{CalendarFeature, Error, Event, ItemRef};
-use chrono::{DateTime, Utc};
+use cal_core::{same_slot, CalendarFeature, Error, Event, ItemRef};
 
 use crate::cache::{same_event, CacheStore, OwnCopy};
 use crate::event_write::tell_what_changed;
-use crate::reminders::{occurrence_at, same_slot};
+use crate::reminders::occurrence_at;
 
 /// How often a write goes out: each time but the first because somebody changed
 /// the event between the read and the write.
@@ -48,40 +47,7 @@ pub(crate) fn cached(cache: &CacheStore, account: &str, calendar: &str, id: &str
     })
 }
 
-/// The occurrence `slot` of `series` as its provider has the series now. Where that
-/// takes place as the copy `shown` does, so does every occurrence a view shows of it.
-fn as_the_series_has_it(
-    series: &Event,
-    slot: DateTime<Utc>,
-    shown: Option<&Event>,
-) -> Option<Event> {
-    let mut skipped = series
-        .recurrence
-        .iter()
-        .flat_map(|repeat| &repeat.exceptions);
-    if skipped.any(|at| same_slot(*at, slot, series.all_day)) {
-        return None;
-    }
-    match shown.is_some_and(|shown| takes_place_alike(series, shown)) {
-        true => Some(cal_core::occurrence_of(series, slot)),
-        false => occurrence_at(series, slot),
-    }
-}
-
-/// The series of the occurrence `event` as the cache holds it, where `event` was shown
-/// from that one: a refresh may have brought another since.
-fn series_shown(cache: &CacheStore, account: &str, event: &Event) -> Option<Event> {
-    let (series, _) = cal_core::split_override_id(&event.id).ok()??;
-    let row = cached(cache, account, &event.calendar_id, series)?;
-    (row.id == series && row.etag == event.etag).then_some(row)
-}
-
-/// `shown`: for an occurrence, its series as it was shown from ([`series_shown`]).
-async fn as_it_is_now(
-    adapter: &dyn CalendarFeature,
-    event: &Event,
-    shown: Option<&Event>,
-) -> cal_core::Result<Now> {
+async fn as_it_is_now(adapter: &dyn CalendarFeature, event: &Event) -> cal_core::Result<Now> {
     let Ok(occurrence) = cal_core::split_override_id(&event.id) else {
         return Ok(Now::Unknown);
     };
@@ -113,16 +79,17 @@ async fn as_it_is_now(
             false => Now::Standing(Box::new(row.clone())),
         });
     }
-    let there = |head| as_the_series_has_it(head, slot, shown);
-    Ok(match find(series).map(there) {
-        Some(Some(as_its_series)) => Now::Standing(Box::new(Event {
-            id: event.id.clone(),
-            ..as_its_series
-        })),
-        Some(None) => Now::Gone,
-        None if rows.is_empty() => Now::Gone,
-        None => Now::Unknown,
-    })
+    Ok(
+        match find(series).map(|series| occurrence_at(series, slot)) {
+            Some(Some(as_its_series)) => Now::Standing(Box::new(Event {
+                id: event.id.clone(),
+                ..as_its_series
+            })),
+            Some(None) => Now::Gone,
+            None if rows.is_empty() => Now::Gone,
+            None => Now::Unknown,
+        },
+    )
 }
 
 /// The copies an edit was made from, as far as they are known.
@@ -132,8 +99,6 @@ struct Seen {
     opened: Option<Event>,
     /// The one the user saw.
     shown: Option<Event>,
-    /// For an occurrence, its series ([`series_shown`]).
-    series: Option<Event>,
 }
 
 fn gone(id: &str) -> Error {
@@ -157,7 +122,6 @@ pub(crate) async fn save(
     copies: impl IntoIterator<Item = Event>,
 ) -> cal_core::Result<Event> {
     let mut event = edit;
-    let series = series_shown(cache, account, &event);
     let of_it = |row: &Event| same_event(&row.id, &event.id);
     let (copies, others): (Vec<Event>, Vec<Event>) = copies.into_iter().partition(of_it);
     let version = event.etag.clone();
@@ -172,12 +136,7 @@ pub(crate) async fn save(
         // Without a version it may be shown with a change of yours that waited: from that
         // one the edit was made then.
         let as_shown = copies.into_iter().next().filter(|_| unversioned);
-        let seen = Seen {
-            opened: None,
-            shown: as_shown,
-            series,
-        };
-        return first_change(adapter, cache, account, event, others, seen).await;
+        return first_change(adapter, cache, account, event, others, as_shown).await;
     }
     let shown = opened.clone();
     // Made from a copy this app has replaced since: over what it left then.
@@ -191,11 +150,7 @@ pub(crate) async fn save(
             opened = Some(saved);
         }
     }
-    let seen = Seen {
-        opened,
-        shown,
-        series,
-    };
+    let seen = Seen { opened, shown };
     send(adapter, cache, account, event, seen).await
 }
 
@@ -203,7 +158,7 @@ pub(crate) async fn save(
 /// version `event` names is its series', and says nothing of the occurrence:
 /// somebody may have given it a row of its own since. So it is read first, and the
 /// edit is laid over what stands there, from the occurrence as the user saw it
-/// (`seen`), or as the series among `copies`, or else the cached one, had it. Where
+/// (`own`), or as the series among `copies`, or else the cached one, had it. Where
 /// none is known, or the provider reads no single event, it goes out without a version.
 async fn first_change(
     adapter: &dyn CalendarFeature,
@@ -211,13 +166,8 @@ async fn first_change(
     account: &str,
     event: Event,
     copies: Vec<Event>,
-    seen: Seen,
+    own: Option<Event>,
 ) -> cal_core::Result<Event> {
-    let Seen {
-        shown: own,
-        series: mut as_seen,
-        ..
-    } = seen;
     let mut event = Event {
         etag: None,
         ..event
@@ -243,14 +193,13 @@ async fn first_change(
         None => {
             // This app may have saved the whole series since it was shown.
             let own = cache.own_save_over(account, &calendar, series, of.as_deref());
-            if let Some((replaced, OwnCopy { saved, others })) = own {
-                as_seen.get_or_insert(replaced);
+            if let Some((_, OwnCopy { saved, others })) = own {
                 let left = cal_core::occurrence_of(&saved, slot);
                 let by = ChangedBy::ThisApp { others: &others };
                 event = laid_over(&event, &seen, &left, by).ok_or_else(changed)?;
                 seen = left;
             }
-            let now = as_it_is_now(adapter, &event, as_seen.as_ref()).await?;
+            let now = as_it_is_now(adapter, &event).await?;
             (now, None)
         }
     };
@@ -270,7 +219,6 @@ async fn first_change(
     let seen = Seen {
         opened,
         shown: Some(as_shown),
-        series: as_seen,
     };
     send(adapter, cache, account, event, seen).await
 }
@@ -312,11 +260,7 @@ async fn send(
     mut event: Event,
     seen: Seen,
 ) -> cal_core::Result<Event> {
-    let Seen {
-        mut opened,
-        shown,
-        series,
-    } = seen;
+    let Seen { mut opened, shown } = seen;
     for tries_left in (0..TRIES).rev() {
         let refused = match update(adapter, event.clone()).await {
             Ok(saved) => {
@@ -329,7 +273,7 @@ async fn send(
         let Some(seen) = opened.take() else {
             return Err(refused);
         };
-        match as_it_is_now(adapter, &event, series.as_ref()).await {
+        match as_it_is_now(adapter, &event).await {
             Ok(Now::Standing(now)) => {
                 // This app's own last save, where its answer named no version.
                 let own = cache.own_save(account, &event.calendar_id, &event.id, Some(&seen));
@@ -370,7 +314,7 @@ pub(crate) async fn is_as_opened(
     opened: &Event,
 ) -> cal_core::Result<bool> {
     let (calendar, id) = (&opened.calendar_id, &opened.id);
-    let now = match as_it_is_now(adapter, opened, None).await? {
+    let now = match as_it_is_now(adapter, opened).await? {
         Now::Standing(now) => Some(*now),
         Now::Gone => return Err(gone(id)),
         Now::Unknown => cached(cache, account, calendar, id),
@@ -442,7 +386,7 @@ pub(crate) async fn delete(
             Err(err) if matches!(err, Error::Conflict(_)) => err,
             answered => return answered,
         };
-        match as_it_is_now(adapter, &seen, None).await {
+        match as_it_is_now(adapter, &seen).await {
             Ok(Now::Standing(now)) if still_the_one_to_delete(&now, &seen) => {
                 item.version = now.etag.filter(|etag| item.version.as_ref() != Some(etag));
             }

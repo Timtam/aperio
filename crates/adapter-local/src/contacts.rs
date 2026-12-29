@@ -67,6 +67,7 @@ impl LocalAdapter {
             )
             .map_err(map_sql_err)?;
         Ok(ContactList {
+            name_key: None,
             id,
             name: name.to_string(),
             color,
@@ -601,6 +602,7 @@ fn row_to_contact_list(row: &Row<'_>) -> rusqlite::Result<CoreResult<ContactList
         let read_only = read_bool(row, 4)?;
         let color_label = opt_text(row, 5)?.map(ColorLabelId);
         Ok(ContactList {
+            name_key: None,
             color_label,
             id,
             name,

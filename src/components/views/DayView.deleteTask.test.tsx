@@ -56,15 +56,15 @@ vi.mock('@tauri-apps/api/event', () => ({
 }));
 vi.mock('../../api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/client')>()),
-  getDayLog: () => Promise.resolve(null),
 }));
 vi.mock('../../state/viewStateContext', () => ({ useViewState: () => h.viewState }));
-vi.mock('../../state/useEvents', () => ({
-  useEvents: () => ({ events: [], calendarById: new Map(), loading: false }),
-}));
-vi.mock('../../state/useEventGroups', () => ({
-  useEventGroups: (events: unknown[]) => ({ groups: [], events }),
-}));
+vi.mock('../../state/useCalendarView', async () => {
+  const { showing } = await import('../../testing/calendarWindow');
+  return {
+    useCalendarView: () =>
+      showing({ events: [], calendarById: new Map(), loading: false }),
+  };
+});
 vi.mock('../../state/useTasks', () => ({ useTasks: () => h.tasks }));
 vi.mock('../../state/taskCascadeContext', () => ({
   useTaskCascadeEnabled: () => ({
@@ -89,8 +89,9 @@ vi.mock('../../state/useChipContextMenu', () => ({
   }),
 }));
 vi.mock('../../state/dialogStateContext', () => ({ useDialogState: () => h.dialogState }));
-vi.mock('../../state/useDayMarkers', () => ({ useDayMarkers: () => ({ markers: [] }) }));
-vi.mock('../../state/dayMarkersChanged', () => ({ useDayMarkersChanged: () => {} }));
+vi.mock('../../state/useDayLogSummaries', () => ({
+  useDayLogSummaries: () => ({ symbolsFor: () => '', spokenFor: () => '' }),
+}));
 vi.mock('../../a11y/announcerContext', () => ({ useAnnouncer: () => h.announce }));
 vi.mock('../GroupSuggestionNotice', () => ({ GroupSuggestionNotice: () => null }));
 vi.mock('../DayLogDialog', () => ({ DayLogDialog: () => null }));

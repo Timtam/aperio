@@ -325,7 +325,7 @@ Kann der Anbieter den Haken gerade nicht annehmen, wartet er bei den
 ab, steht er dort als fehlgeschlagen, und Aperio sagt es dir.
 
 Kalender, die du auf diesem Gerät ausgeblendet hast, bleiben auch im Widget
-ausgeblendet. Aufgaben kommen aus **allen** Listen, nicht nur aus den gerade in
+ausgeblendet, und ein abgesagter Termin steht nicht darin. Aufgaben kommen aus **allen** Listen, nicht nur aus den gerade in
 der Aufgabenansicht ausgewählten – aber nie eine, die jemand anderem zugewiesen
 ist. Eine Aufgabe auf einer geteilten Liste, die den Namen einer anderen Person
 trägt und nicht deinen, ist deren Arbeit; das Widget lässt sie genauso weg wie

@@ -76,7 +76,7 @@
   "rust-pub-items|crates/rrule/src/core/rruleset.rs|set_from_string",
   "rust-pub-items|crates/rrule/src/core/rruleset.rs|set_rdates",
   "rust-pub-items|crates/rrule/src/core/rruleset.rs|set_rrules",
-  "ts-exports|src/state/useEvents.ts|__resetEventsCacheForTests",
+  "ts-exports|src/state/useCalendarView.ts|__resetCalendarViewsForTests",
   "ts-exports|src/state/useRefreshErrors.ts|resetAnnouncedAccountsForTest",
   "ts-exports|src/state/useTasks.ts|__resetTasksCacheForTests",
   "ts-exports|src/wasm/coreRules.ts|markCoreRulesReady"

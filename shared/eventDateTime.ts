@@ -88,7 +88,7 @@ export function toIso(
  *  input: local midnight of the day AFTER the last day, as ISO 8601.
  *
  *  The app-internal all-day convention is END-EXCLUSIVE — the views walk
- *  `[start, end)` (see `daysCoveredKeys`) and every provider adapter
+ *  `[start, end)` (`cal_core::event_days`) and every provider adapter
  *  serialises the end as the exclusive boundary RFC 5545 / the Google &
  *  Graph APIs expect. The form's "Ende" input is the last day the user
  *  means the event to cover, so the wire value is that day + 1. */

@@ -2,37 +2,19 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { readFailureSentence, type FreeBusy, type FreeBusySlot } from '@aperio/shared';
+import { readFailureSentence, say, type Availability } from '@aperio/shared';
 
-import { queryFreeBusy } from '../api/calendar';
+import { checkAvailability } from '../api/calendar';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
 
 // Attendee free/busy check for the event editor — the mobile twin of the
-// desktop EventDialog's "Check availability". On demand it queries the
-// attendees' busy slots over the currently-entered window (through the account
-// that owns the calendar) and shows a per-attendee Busy/Free verdict + a summary.
-// Best-effort: a local calendar or a provider that can't answer returns no
-// slots, which reads as "free/unknown". Screen-reader-first: a labelled button,
+// desktop EventDialog's "Check availability". On demand it asks whether the
+// attendees are free in the currently-entered window (through the account that
+// owns the calendar) and shows a per-attendee Busy/Free verdict + a summary.
+// Screen-reader-first: a labelled button,
 // a polite result summary announcement, and each attendee row an addressable
 // element labelled "{email}: {Busy|Free}".
-
-/** Bare email out of an attendee entry ("Name <email>" or a raw email) — the
- *  free/busy lookup keys on the address. Mirrors the desktop `attendeeEmail`. */
-function attendeeEmail(entry: string): string {
-  const angle = entry.match(/<([^>]+)>/);
-  return (angle ? angle[1] : entry).trim();
-}
-
-/** True when any slot overlaps `[startIso, endIso)`. Compared via epoch millis
- *  so it's robust to TZ/format differences. Mirrors the desktop `isBusyInWindow`. */
-function isBusyInWindow(slots: FreeBusySlot[], startIso: string, endIso: string): boolean {
-  const ws = new Date(startIso).getTime();
-  const we = new Date(endIso).getTime();
-  return slots.some(
-    (s) => new Date(s.start).getTime() < we && new Date(s.end).getTime() > ws,
-  );
-}
 
 export function AvailabilityChecker({
   calendarId,
@@ -50,20 +32,15 @@ export function AvailabilityChecker({
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
 
-  // The last check's result + the exact window it was run for (so each verdict
-  // is computed against what the user asked about), cleared whenever the
-  // attendees or window change so a stale verdict never shows.
-  const [availability, setAvailability] = useState<FreeBusy[] | null>(null);
-  const [checkedWindow, setCheckedWindow] = useState<{ start: string; end: string } | null>(
-    null,
-  );
+  // The last check's answer, cleared whenever the attendees or window change so
+  // a stale verdict never shows.
+  const [availability, setAvailability] = useState<Availability | null>(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const attendeesKey = JSON.stringify(attendees);
   useEffect(() => {
     setAvailability(null);
-    setCheckedWindow(null);
     setError(null);
   }, [attendeesKey, start, end, calendarId]);
 
@@ -78,36 +55,21 @@ export function AvailabilityChecker({
       fail(t('dialogs.event.dateInvalid'));
       return;
     }
-    const emails = attendees.map(attendeeEmail).filter((e) => e.length > 0);
-    if (emails.length === 0) return;
     setChecking(true);
     setError(null);
     try {
-      const result = await queryFreeBusy(calendarId, emails, start, end);
-      setAvailability(result);
-      setCheckedWindow({ start, end });
-      const busyCount = result.filter((fb) => isBusyInWindow(fb.slots, start, end)).length;
-      AccessibilityInfo.announceForAccessibility(
-        busyCount === 0
-          ? t('dialogs.event.availability.allFree')
-          : t('dialogs.event.availability.someBusy', { count: busyCount }),
-      );
+      const answer = await checkAvailability(calendarId, attendees, start, end);
+      setAvailability(answer);
+      AccessibilityInfo.announceForAccessibility(say(answer.said, t));
     } catch (err) {
       // A check that failed says why, and the previous answer goes: "All
       // attendees are free" must never stand beside it (decision 273).
       setAvailability(null);
-      setCheckedWindow(null);
       fail(readFailureSentence('dialogs.event.availability.failed', err, t));
     } finally {
       setChecking(false);
     }
   }, [attendees, calendarId, end, fail, start, t]);
-
-  const busyCount =
-    availability && checkedWindow
-      ? availability.filter((fb) => isBusyInWindow(fb.slots, checkedWindow.start, checkedWindow.end))
-          .length
-      : 0;
 
   return (
     <View style={styles.field}>
@@ -132,32 +94,29 @@ export function AvailabilityChecker({
         </Text>
       )}
 
-      {availability != null && checkedWindow != null && (
+      {availability != null && (
         <View style={styles.results}>
           {/* The result is announced once via announceForAccessibility in check()
               (the desktop announce-once pattern); this Text is the navigable
               read-back, so it must NOT also be a live region or TalkBack speaks
               the same summary twice. */}
           <Text style={styles.summary} accessibilityRole="text">
-            {busyCount === 0
-              ? t('dialogs.event.availability.allFree')
-              : t('dialogs.event.availability.someBusy', { count: busyCount })}
+            {say(availability.said, t)}
           </Text>
-          {availability.length > 0 && (
+          {availability.guests.length > 0 && (
             <View accessibilityRole="list" style={styles.list}>
-              {availability.map((fb) => {
-                const busy = isBusyInWindow(fb.slots, checkedWindow.start, checkedWindow.end);
+              {availability.guests.map(({ email, busy }) => {
                 const status = busy
                   ? t('dialogs.event.availability.busy')
                   : t('dialogs.event.availability.free');
                 return (
-                  <View key={fb.email} style={styles.row}>
+                  <View key={email} style={styles.row}>
                     <Text
                       style={styles.email}
                       accessibilityRole="text"
-                      accessibilityLabel={`${fb.email}: ${status}`}
+                      accessibilityLabel={`${email}: ${status}`}
                     >
-                      {fb.email}
+                      {email}
                     </Text>
                     <Text
                       style={[styles.status, busy ? styles.statusBusy : styles.statusFree]}

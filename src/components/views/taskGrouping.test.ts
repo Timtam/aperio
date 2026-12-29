@@ -7,7 +7,6 @@ import {
   DEFERRED_GROUP_ID,
   DONE_GROUP_ID,
   type Entry,
-  isTaskDeferred,
 } from '@aperio/shared';
 
 const t = (key: string) => key;
@@ -687,25 +686,6 @@ describe('buildEntries parent-cycle guard', () => {
     const o = rows.find((e) => e.task.id === 'o')!;
     expect(c.depth).toBe(p.depth + 1);
     expect(o.depth).toBe(p.depth);
-  });
-});
-
-describe('isTaskDeferred', () => {
-  it('is true only for a future resurface date', () => {
-    expect(
-      isTaskDeferred(baseTask({ resurface_date: '2026-10-01' }), TODAY),
-    ).toBe(true);
-    // today or past ⇒ active now, not deferred
-    expect(isTaskDeferred(baseTask({ resurface_date: TODAY }), TODAY)).toBe(
-      false,
-    );
-    expect(
-      isTaskDeferred(baseTask({ resurface_date: '2026-01-01' }), TODAY),
-    ).toBe(false);
-    // no resurface date ⇒ never deferred
-    expect(isTaskDeferred(baseTask({ resurface_date: null }), TODAY)).toBe(
-      false,
-    );
   });
 });
 

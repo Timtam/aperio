@@ -89,6 +89,16 @@ pub(super) fn an_event(id: &str, calendar: &str, at: &str) -> Value {
     event
 }
 
+/// The account `id`, where it is not there yet.
+fn an_account(host: &Opened, id: &str, kind: &str) {
+    let account = "INSERT OR IGNORE INTO accounts
+        (id, adapter_kind, display_name, config_json, created_at, updated_at)
+        VALUES (?1, ?2, 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')";
+    host.db
+        .with_conn(|c| c.execute(account, [id, kind]))
+        .unwrap();
+}
+
 /// An account of `kind` whose events `adapter` serves, in the calendars named.
 fn serve(
     host: &Opened,
@@ -97,19 +107,14 @@ fn serve(
     calendars: &[&str],
     adapter: Arc<dyn CalendarFeature>,
 ) {
-    let account = "INSERT INTO accounts
-        (id, adapter_kind, display_name, config_json, created_at, updated_at)
-        VALUES (?1, ?2, 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')";
-    host.db
-        .with_conn(|c| c.execute(account, [id, kind]))
-        .unwrap();
+    an_account(host, id, kind);
     host.registry.register_host_adapter(id, Some(adapter), None);
     for calendar in calendars {
         host.registry.note_calendar_route(calendar, id);
     }
 }
 
-fn create(host: &Opened, request: Value) -> Value {
+pub(super) fn create(host: &Opened, request: Value) -> Value {
     host.ask("create_event", json!({ "request": request }))
         .unwrap()
 }
@@ -487,6 +492,116 @@ fn hiding_cancelled_events_keeps_the_rows_of_deleted_occurrences() {
     all["with_cancelled"] = json!(true);
     let held = host.ask("get_events", all).unwrap();
     assert_eq!(held.as_array().unwrap().len(), 3);
+}
+
+/// What `calendars` show in June 2026, on Berlin's clock.
+fn window_in_june(host: &Opened, calendars: &[&str]) -> Result<Value, Refused> {
+    let asked = json!({
+        "calendar_ids": calendars, "device": "Europe/Berlin",
+        "start": "2026-06-01T00:00:00Z", "end": "2026-07-01T00:00:00Z"
+    });
+    host.ask("calendar_window", asked)
+}
+
+/// The rows of the external calendar `id`, as they were read last.
+fn cached(host: &Opened, id: &str, rows: &[Value]) {
+    an_account(host, "acc-x", "google");
+    host.registry.note_calendar_route(id, "acc-x");
+    let rows: Vec<Event> = rows
+        .iter()
+        .map(|row| serde_json::from_value(row.clone()).unwrap())
+        .collect();
+    host.cache
+        .replace_calendar_events("acc-x", id, unbounded_window(), &rows)
+        .unwrap();
+}
+
+/// The end of a night shift stands on the day after, unless that night was called off.
+#[test]
+fn a_view_begins_without_what_was_called_off_the_day_before() {
+    let (_dir, host) = open_host();
+    let mut nights = an_event("n", "cal-x", "2026-05-25T20:00:00Z");
+    nights["end"] = json!("2026-05-26T04:00:00Z");
+    nights["recurrence"] = json!({ "rrule": "FREQ=DAILY;COUNT=7", "exceptions": [] });
+    let last = "2026-05-31T20:00:00+00:00";
+    let mut off = an_event(&format!("n::rid::{last}"), "cal-x", last);
+    off["cancelled"] = json!(true);
+    let days = |rows: &[Value]| {
+        cached(&host, "cal-x", rows);
+        let window = window_in_june(&host, &["cal-x"]).unwrap();
+        window["days"].as_array().unwrap().len()
+    };
+    assert_eq!(days(std::slice::from_ref(&nights)), 1);
+    assert_eq!(days(&[nights, off]), 0);
+}
+
+#[test]
+fn a_view_gets_its_days_from_all_its_calendars() {
+    let (_dir, host) = open_host();
+    let calendar = make_calendar(&host);
+    let mut series = new_event(&calendar, "Standup");
+    series["recurrence"] = json!({ "rrule": "FREQ=DAILY;COUNT=2", "exceptions": [] });
+    create(&host, series);
+    cached(
+        &host,
+        "cal-x",
+        &[an_event("e-1", "cal-x", "2026-06-20T08:00:00Z")],
+    );
+
+    let window = window_in_june(&host, &[&calendar, "cal-x"]).unwrap();
+    let rows: Vec<_> = window["days"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|day| {
+            let rows = day["rows"].as_array().unwrap();
+            (day["day"].as_str().unwrap(), rows.len())
+        })
+        .collect();
+    assert_eq!(rows, [("2026-06-20", 2), ("2026-06-21", 1)]);
+    assert_eq!(window["events"].as_array().unwrap().len(), 2);
+    // 09:00 in UTC is 11:00 in Berlin.
+    assert_eq!(window["days"][1]["rows"][0]["from_minute"], 11 * 60);
+}
+
+#[test]
+fn a_calendar_that_cannot_be_read_does_not_hide_the_others() {
+    let (_dir, host) = open_host();
+    let calendar = make_calendar(&host);
+    create(&host, new_event(&calendar, "Standup"));
+    // Its account does not run, and nothing of it was ever read.
+    host.registry.note_calendar_route("cal-gone", "acc-gone");
+    let window = window_in_june(&host, &["cal-gone", &calendar]).unwrap();
+    assert_eq!(window["events"].as_array().unwrap().len(), 1);
+    assert!(window_in_june(&host, &["cal-gone"]).is_err());
+}
+
+#[test]
+fn a_meeting_is_grouped_with_its_appointment_as_soon_as_both_are_shown() {
+    let (_dir, host) = open_host();
+    let meetings = "acc-x::meetings";
+    let at_room = |id: &str, calendar: &str| {
+        let mut event = an_event(id, calendar, "2026-06-20T08:00:00Z");
+        event["location"] = json!("https://example.webex.com/meet/j.doe");
+        event
+    };
+    cached(&host, "cal-x", &[at_room("e-1", "cal-x")]);
+    cached(&host, meetings, &[at_room("m-1", meetings)]);
+
+    let one_row = |window: &Value| {
+        let rows = &window["days"][0]["rows"];
+        assert_eq!(rows.as_array().unwrap().len(), 1, "{rows}");
+        rows[0].clone()
+    };
+    let row = one_row(&window_in_june(&host, &["cal-x", meetings]).unwrap());
+    assert_eq!(row["other_members"], 1);
+    let group = row["group_id"].as_str().unwrap().to_owned();
+
+    // Taken apart by hand, the two stay apart.
+    let dissolve = json!({ "group_id": group });
+    host.ask("dissolve_event_group", dissolve).unwrap();
+    let row = one_row(&window_in_june(&host, &["cal-x", meetings]).unwrap());
+    assert_eq!(row["group_id"], Value::Null);
 }
 
 /// A calendar nobody knows is taken for one of this device, which is empty.

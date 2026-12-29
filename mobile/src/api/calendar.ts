@@ -15,7 +15,6 @@ import {
   type EventCreate,
   type EventRecurrence,
   type EventSaveOptions,
-  type FreeBusy,
   type GuestAnswer,
   type HostCalls,
   type InvitationFile,
@@ -51,7 +50,7 @@ export type {
  *  language — the same function the desktop wrapper calls; also primes the
  *  Host's route map, so call it before event operations. */
 export const listCalendars = async (): Promise<Calendar[]> =>
-  (await hostCall('list_calendars')).map((cal) =>
+  (await hostCall('list_calendars', { lang: i18n.language })).map((cal) =>
     localizeBirthdayCalendarName(cal, (key, vars) => i18n.t(key, vars)),
   );
 
@@ -68,6 +67,10 @@ export const deleteCalendar = async (id: string): Promise<void> => {
 };
 
 // ── Events ───────────────────────────────────────────────────────────────────
+
+/** What calendars show between two moments, laid out day by day. */
+export const calendarWindow = (request: HostCalls['calendar_window']['arguments']) =>
+  hostCall('calendar_window', request);
 
 export const getEvents = async (
   request: HostCalls['get_events']['arguments'],
@@ -288,20 +291,12 @@ export const respondToEvent = async (
 ): Promise<Answered> =>
   hostCall('respond_to_event', { calendar_id: calendarId, event_id: eventId, status, seen });
 
-/** Attendee availability for `emails` over `[rangeStart, rangeEnd]` (RFC-3339)
- *  through the account that owns `calendarId`. Best-effort: returns `[]` for a
- *  local calendar or a provider that can't answer; a busy provider rejects
- *  (decision 270), and the editor says the check could not be made, never
- *  "all free". */
-export const queryFreeBusy = async (
+/** Look up attendee availability through the account that owns `calendarId`.
+ *  Rejects where it cannot be known (decision 270). `start`/`end` are ISO 8601
+ *  strings. */
+export const checkAvailability = (
   calendarId: string,
-  emails: string[],
-  rangeStart: string,
-  rangeEnd: string,
-): Promise<FreeBusy[]> =>
-  hostCall('query_free_busy', {
-    calendar_id: calendarId,
-    emails,
-    range_start: rangeStart,
-    range_end: rangeEnd,
-  });
+  attendees: string[],
+  start: string,
+  end: string,
+) => hostCall('check_availability', { calendar_id: calendarId, attendees, start, end });

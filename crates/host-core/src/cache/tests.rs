@@ -249,6 +249,7 @@ pub(crate) fn task_list(id: &str) -> TaskList {
 
 pub(crate) fn contact_list(id: &str) -> ContactList {
     ContactList {
+        name_key: None,
         color_label: None,
         id: id.into(),
         name: format!("Book {id}"),
@@ -362,7 +363,7 @@ fn open_ended_recurring_master_survives_a_future_range_read() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].id, "weekly");
     // The payload round-trips the TRUE (past) start — only row selection
-    // changed, not the event the frontend expands.
+    // changed, not the event that is expanded.
     assert_eq!(
         rows[0].start,
         Utc.with_ymd_and_hms(2025, 1, 6, 10, 0, 0).unwrap()
@@ -4913,6 +4914,19 @@ async fn your_own_person_is_noted_and_answered_while_held() {
     // What the user opened asks anyway (G14).
     own_person(&store, &me, ACC, Lookup::Asks).await.unwrap();
     assert_eq!(me.asked(), 2);
+}
+
+/// What is drawn again and again asks an account once, and then takes what was noted.
+#[tokio::test]
+async fn only_who_you_were_never_told_is_asked_in_the_background() {
+    use super::{own_person, Lookup};
+    let store = setup();
+    let me = Me::answering();
+    for _ in 0..2 {
+        let known = own_person(&store, &me, ACC, Lookup::OnlyUnknown).await;
+        assert_eq!(known.unwrap(), Some(person("7", "Toni")));
+    }
+    assert_eq!(me.asked(), 1);
 }
 
 /// Both apps ask for every list of the account at once: that costs one call, also

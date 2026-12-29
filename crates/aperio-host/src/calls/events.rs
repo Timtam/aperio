@@ -3,8 +3,8 @@
 
 use cal_core::question::Step;
 use cal_core::{
-    AttendeeStatus, ColorLabelId, DateRange, Event, EventGroup, EventLocalReminders, FileImport,
-    FreeBusy, Reminder, SuggestionDecline,
+    device_zone, AttendeeStatus, CalendarWindow, ColorLabelId, DateRange, Event, EventGroup,
+    EventLocalReminders, EventsInView, FileImport, Reminder, SuggestionDecline,
 };
 use chrono::{DateTime, Utc};
 use host_core::cache::{series_rows, SeriesRows};
@@ -19,10 +19,13 @@ use host_core::event_save::{
     self, Answered, Detach, EventCreate, EventSave, SeriesSplit, SeriesSplitOutcome,
 };
 use host_core::file_import::{import_base64, import_file, import_formats, ImportFormat};
+use host_core::free_busy::{availability, Availability};
+use host_core::meeting_groups::groups_in_view;
 use host_core::meetings::EventMeeting;
 use host_core::series_read::{KeptSeries, WholeSeries};
 use host_core::user_prefs::UserPrefsRepo;
 use host_core::wire::CalendarRow;
+use plugin_core::FALLBACK_LANG;
 use serde::{Deserialize, Serialize};
 
 use crate::call::host_calls;
@@ -30,9 +33,12 @@ use crate::{Host, HostError, HostResult};
 
 host_calls! { EventCalls, host;
     /// Every calendar with its account and what can be done in it, those with
-    /// the birthdays of your contacts included. Asked before any event is.
-    Read list_calendars() -> Vec<CalendarRow> =
-        host.reads().calendars(&host.plugin_manager).await;
+    /// the birthdays of your contacts included. Asked before any event is. An
+    /// address book its provider has no name for is named in `lang`.
+    Read list_calendars(lang: Option<String>) -> Vec<CalendarRow> =
+        host.reads()
+            .calendars(&host.plugin_manager, lang.as_deref().unwrap_or(FALLBACK_LANG))
+            .await;
     /// Create a calendar on this device.
     Send create_calendar(name: String, color_label: Option<String>) -> CalendarRow =
         host.containers()
@@ -41,6 +47,17 @@ host_calls! { EventCalls, host;
     /// Delete a calendar of this device, and its events with it.
     Send delete_calendar(id: String) -> () = host.containers().delete_calendar(&id);
 
+    /// What the calendars show between two moments, day by day on the clock of
+    /// `device`: series laid out, the copies of an appointment in one row, a
+    /// meeting left out where its appointment stands. Every view is drawn from
+    /// it. Without the cancelled events where they are not to be shown.
+    Read calendar_window(
+        calendar_ids: Vec<String>,
+        start: DateTime<Utc>,
+        end: DateTime<Utc>,
+        device: Option<String>,
+    ) -> CalendarWindow =
+        host.calendar_window(&calendar_ids, DateRange::new(start, end), device.as_deref()).await;
     /// The events of one calendar in a range. A series comes once, with its
     /// rule; the view works out its days. Without the cancelled ones where they
     /// are not to be shown, unless they are asked for.
@@ -132,16 +149,15 @@ host_calls! { EventCalls, host;
             seen.as_ref(),
         )
         .await;
-    /// When these people are busy, as the account of the calendar knows it.
-    /// Empty where it cannot say; an error where its provider is busy, so that
-    /// nobody reads that as "free" (decision 270).
-    Slow query_free_busy(
+    /// Whether these guests are free, as the account of the calendar knows it. An error
+    /// where it cannot be known, so that nobody reads that as "free" (decision 270).
+    Slow check_availability(
         calendar_id: String,
-        emails: Vec<String>,
-        range_start: DateTime<Utc>,
-        range_end: DateTime<Utc>,
-    ) -> Vec<FreeBusy> =
-        host.free_busy(&calendar_id, &emails, DateRange::new(range_start, range_end)).await;
+        attendees: Vec<String>,
+        start: DateTime<Utc>,
+        end: DateTime<Utc>,
+    ) -> Availability =
+        host.availability(&calendar_id, &attendees, DateRange::new(start, end)).await;
 
     /// Make a meeting for an event and write its link into it.
     Slow attach_meeting(request: AttachMeetingRequest) -> AttachedMeeting =
@@ -263,6 +279,51 @@ fn removal(bookkeeping: Option<bool>) -> Removal {
 const PREF_SHOW_CANCELLED: &str = "view.showCancelledEvents";
 
 impl Host {
+    async fn calendar_window(
+        &self,
+        calendar_ids: &[String],
+        range: DateRange,
+        device: Option<&str>,
+    ) -> HostResult<CalendarWindow> {
+        let view = self.events_in_view(calendar_ids, range, device).await?;
+        Ok(self.with_groups(view))
+    }
+
+    /// One calendar that cannot be read does not keep the others from being
+    /// shown. An error where none of them can.
+    pub(super) async fn events_in_view(
+        &self,
+        calendar_ids: &[String],
+        range: DateRange,
+        device: Option<&str>,
+    ) -> HostResult<EventsInView> {
+        let mut events = Vec::new();
+        let mut failed = None;
+        let mut read = false;
+        for id in calendar_ids {
+            match self.events(id, range, None).await {
+                Ok(found) => {
+                    events.extend(found);
+                    read = true;
+                }
+                Err(err) => {
+                    tracing::warn!(calendar_id = %id, %err, "a calendar is left out of the view");
+                    failed = Some(err);
+                }
+            }
+        }
+        if let Some(err) = failed.filter(|_| !read) {
+            return Err(err);
+        }
+        let device = device_zone(device);
+        Ok(EventsInView::of(events, device, range.start, range.end))
+    }
+
+    pub(super) fn with_groups(&self, view: EventsInView) -> CalendarWindow {
+        let groups = groups_in_view(&self.db, &self.writer, &view);
+        view.with_groups(groups)
+    }
+
     async fn events(
         &self,
         calendar_id: &str,
@@ -284,15 +345,13 @@ impl Host {
         Ok(events)
     }
 
-    async fn free_busy(
+    async fn availability(
         &self,
         calendar_id: &str,
-        emails: &[String],
+        attendees: &[String],
         range: DateRange,
-    ) -> HostResult<Vec<FreeBusy>> {
-        let account = self.route(calendar_id).ok().flatten();
-        let emails: Vec<&str> = emails.iter().map(String::as_str).collect();
-        let busy = host_core::free_busy::query_free_busy(account.as_deref(), &emails, range);
-        Ok(busy.await?)
+    ) -> HostResult<Availability> {
+        let account = self.route(calendar_id)?;
+        Ok(availability(account.as_deref(), attendees, range).await?)
     }
 }

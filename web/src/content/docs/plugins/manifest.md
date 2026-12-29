@@ -174,6 +174,11 @@ If you leave `kind_names` out, your accounts fall back to the plugin's own
 `name`. That is survivable for a plugin serving one kind and wrong for one
 serving two — both rows get the same label.
 
+The same goes for an address book your provider has no name for, such as a
+company directory. Give its `ContactList` a `name_key` into your `strings`; its
+`name` is what shows without them. The key must not change with the language, and
+a book your provider does name has none.
+
 ## `file_imports` — files your plugin reads for an import
 
 Aperio imports files (a `.ics` invitation, a calendar export) without parsing

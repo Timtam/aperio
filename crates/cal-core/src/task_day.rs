@@ -40,7 +40,7 @@
 use std::collections::BTreeMap;
 use std::collections::{HashMap, HashSet};
 
-use chrono::{Duration, NaiveDate, NaiveTime};
+use chrono::{NaiveDate, NaiveTime};
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "collation")]
@@ -132,56 +132,6 @@ pub struct DayTaskRow {
     /// "due here" marker rather than a "planned work" chip. A task scheduled
     /// and due on the same day is the scheduled chip.
     pub deadline_chip: bool,
-}
-
-/// The two calendar weeks the backlog rail splits its deadlines into, as
-/// inclusive day bounds.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
-pub struct BacklogWeeks {
-    /// First day of the week `today` falls in.
-    pub this_week_start: NaiveDate,
-    /// Last day of that week, inclusive.
-    pub this_week_end: NaiveDate,
-    pub next_week_start: NaiveDate,
-    /// Last day of the following week, inclusive.
-    pub next_week_end: NaiveDate,
-}
-
-/// The question [`backlog_weeks`] answers, over the wire.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
-pub struct BacklogWeeksInput {
-    /// The caller's today. A parameter, never the clock.
-    pub today: NaiveDate,
-    /// The user's own setting: 0 = Sunday … 6 = Saturday.
-    pub week_starts_on: u32,
-}
-
-/// The question [`split_deadlines_by_week`] answers, over the wire.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
-pub struct DeadlineSplitInput {
-    /// The deadline of each item, in the caller's order; `null` for an item
-    /// without one.
-    pub deadlines: Vec<Option<NaiveDate>>,
-    pub weeks: BacklogWeeks,
-}
-
-/// Deadline-carrying items by week, as positions in the input, each bucket in
-/// input order.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
-pub struct DeadlineSplit {
-    /// Due this calendar week — or already overdue, which is the most urgent
-    /// thing the rail holds and belongs at the top, not in the tail.
-    pub this_week: Vec<usize>,
-    pub next_week: Vec<usize>,
-    pub later: Vec<usize>,
 }
 
 /// Whether `task` shows on `day`.
@@ -301,57 +251,6 @@ pub fn tasks_on_days(input: &DayInput) -> BTreeMap<NaiveDate, Vec<DayTaskRow>> {
     out
 }
 
-/// The current and following CALENDAR week around `today`, as inclusive day
-/// bounds.
-///
-/// Calendar weeks, not rolling windows: "this week" ends on the week's last
-/// day however near that is, so a Friday deadline stops being "this week" the
-/// moment the week turns — which is what a plan for the week means. Seven days
-/// from now would keep sliding and never tell the user where a week ends.
-///
-/// `week_starts_on` is the user's own setting (0 = Sunday … 6 = Saturday), so
-/// a Sunday week runs Sunday–Saturday and a Monday week Monday–Sunday.
-pub fn backlog_weeks(today: NaiveDate, week_starts_on: u32) -> BacklogWeeks {
-    // The same first day the calendar week is numbered from.
-    let start = crate::calendar_week::first_day_of_week(today, week_starts_on);
-    BacklogWeeks {
-        this_week_start: start,
-        this_week_end: start + Duration::days(6),
-        next_week_start: start + Duration::days(7),
-        next_week_end: start + Duration::days(13),
-    }
-}
-
-/// Deadline-carrying items into this week, next week and everything after,
-/// keeping the caller's order within each bucket. An item without a deadline
-/// is in no bucket. A deadline that has already passed goes with THIS week:
-/// it is the most urgent thing the rail holds, and burying last Tuesday's
-/// deadline below everything else would be the one placement that helps
-/// nobody.
-pub fn split_deadlines_by_week(
-    deadlines: &[Option<NaiveDate>],
-    weeks: &BacklogWeeks,
-) -> DeadlineSplit {
-    let mut split = DeadlineSplit {
-        this_week: Vec::new(),
-        next_week: Vec::new(),
-        later: Vec::new(),
-    };
-    for (at, due) in deadlines.iter().enumerate() {
-        let Some(due) = due else {
-            continue;
-        };
-        if *due <= weeks.this_week_end {
-            split.this_week.push(at);
-        } else if *due <= weeks.next_week_end {
-            split.next_week.push(at);
-        } else {
-            split.later.push(at);
-        }
-    }
-    split
-}
-
 /// The contract with the TypeScript this replaced.
 ///
 /// Its other half is `src/intl/taskDay.contract.test.ts`, reading this same
@@ -442,75 +341,6 @@ mod contract {
             }
             assert_eq!(
                 Value::Object(got),
-                case["expect"],
-                "{name}: {}",
-                case["note"].as_str().unwrap_or("")
-            );
-        }
-    }
-
-    #[test]
-    fn every_week_case_holds() {
-        let doc: Value = serde_json::from_str(CONTRACT).expect("the contract parses");
-        let cases = doc["weeks"].as_array().expect("weeks is an array");
-        assert!(
-            cases.iter().any(|c| c["name"] == "crosses-month-and-year"),
-            "the contract lost the year-boundary week"
-        );
-        for case in cases {
-            let name = case["name"].as_str().expect("every case has a name");
-            let input: BacklogWeeksInput =
-                serde_json::from_value(case["input"].clone()).expect("weeks input deserializes");
-            let got = serde_json::to_value(backlog_weeks(input.today, input.week_starts_on))
-                .expect("weeks serialize");
-            assert_eq!(
-                got,
-                case["expect"],
-                "{name}: {}",
-                case["note"].as_str().unwrap_or("")
-            );
-        }
-    }
-
-    #[test]
-    fn every_split_case_holds() {
-        let doc: Value = serde_json::from_str(CONTRACT).expect("the contract parses");
-        let cases = doc["deadlineSplit"]
-            .as_array()
-            .expect("deadlineSplit is an array");
-        assert!(
-            cases
-                .iter()
-                .any(|c| c["name"] == "overdue-stays-with-this-week"),
-            "the contract lost the overdue row"
-        );
-        for case in cases {
-            let name = case["name"].as_str().expect("every case has a name");
-            let items = case["input"]["deadlines"]
-                .as_array()
-                .expect("deadlines is an array");
-            let ids: Vec<&str> = items
-                .iter()
-                .map(|i| i["id"].as_str().expect("id"))
-                .collect();
-            let deadlines: Vec<Option<NaiveDate>> = items
-                .iter()
-                .map(|i| {
-                    serde_json::from_value(i["deadline_date"].clone()).expect("a date or null")
-                })
-                .collect();
-            let weeks: BacklogWeeks =
-                serde_json::from_value(case["input"]["weeks"].clone()).expect("weeks deserialize");
-            let split = split_deadlines_by_week(&deadlines, &weeks);
-            let name_them =
-                |at: &[usize]| Value::Array(at.iter().map(|&i| json!(ids[i])).collect());
-            let got = json!({
-                "thisWeek": name_them(&split.this_week),
-                "nextWeek": name_them(&split.next_week),
-                "later": name_them(&split.later),
-            });
-            assert_eq!(
-                got,
                 case["expect"],
                 "{name}: {}",
                 case["note"].as_str().unwrap_or("")

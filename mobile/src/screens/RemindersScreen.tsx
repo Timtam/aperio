@@ -10,11 +10,10 @@ import {
   View,
 } from 'react-native';
 
-import { readErrorMessage, reminderTapData, reminderTapOf } from '@aperio/shared';
+import { readErrorMessage, say, tapOpens } from '@aperio/shared';
 
-import { getEventById, listCalendars } from '../api/calendar';
 import { upcomingReminders, UpcomingReminder } from '../api/reminders';
-import { eventEditorParams } from '../reminders/tapParams';
+import { openingParams } from '../reminders/openingParams';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { SaidText } from '../components/SaidText';
@@ -87,25 +86,23 @@ export default function RemindersScreen({
     [t, whenLabel],
   );
 
-  // Open the underlying task / event editor the way a tap on the row's
-  // notification opens it (TODO A5): THAT occurrence of a series, a single
-  // change by its own id, someone else's meeting as the series showing the
-  // occurrence, a birthday by the row's title. container_id is the owning list
-  // (task) or calendar (event), so the editor can route + load the item.
+  // A row opens what a tap on its notification opens (TODO A5).
   const openReminder = useCallback(
     async (r: UpcomingReminder) => {
-      if (r.item_kind === 'task') {
-        navigation.navigate('TaskEditor', { taskId: r.item_id, listId: r.container_id });
-        return;
+      const opens = await tapOpens(r.tap);
+      switch (opens.kind) {
+        case 'event':
+          navigation.navigate('EventEditor', openingParams(opens));
+          return;
+        case 'task':
+          navigation.navigate('TaskEditor', {
+            taskId: opens.task.id,
+            listId: opens.task.list_id,
+          });
+          return;
+        case 'gone':
+          AccessibilityInfo.announceForAccessibility(t('dialogs.reminders.tapNotFound'));
       }
-      const tap = reminderTapOf(reminderTapData(r));
-      if (tap?.kind !== 'event') return;
-      const params = await eventEditorParams(tap, { listCalendars, getEventById });
-      if (params == null) {
-        AccessibilityInfo.announceForAccessibility(t('dialogs.reminders.tapNotFound'));
-        return;
-      }
-      navigation.navigate('EventEditor', params);
     },
     [navigation, t],
   );
@@ -147,9 +144,7 @@ export default function RemindersScreen({
               <Text style={styles.rowWhen}>
                 {`${r.item_kind === 'event' ? t('dialogs.reminders.kindEvent') : t('dialogs.reminders.kindTask')} · ${whenLabel(r.trigger_at)}`}
               </Text>
-              {r.body !== '' && r.body !== r.title && (
-                <Text style={styles.rowBody}>{r.body}</Text>
-              )}
+              <Text style={styles.rowBody}>{say(r.body, t, i18n.language)}</Text>
             </Pressable>
           ))}
         </View>

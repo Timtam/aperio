@@ -546,7 +546,7 @@ pub fn event_by_id(conn: &Connection, id: &str) -> cal_core::Result<Option<Event
 // RECURRING master whose series BEGINS before the range end, regardless
 // of where its first occurrence's `end_utc` falls — a weekly event
 // created a year ago has its stored `start_utc`/`end_utc` in the past but
-// still recurs into the current view, and the frontend (rrule.js) expands
+// still recurs into the current view, and `cal_core::expansion` gives
 // the in-range occurrences. Without it the master fails the overlap test
 // and silently vanishes from future months (the same class of bug the
 // host snapshot cache had for external recurring events). Bind order:

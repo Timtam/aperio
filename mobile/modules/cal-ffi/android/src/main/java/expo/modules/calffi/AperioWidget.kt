@@ -43,7 +43,7 @@ import org.json.JSONObject
 // Android has no lock-screen widgets (dropped after Android 11), so this is the
 // home screen only. The iOS lock-screen pair has no counterpart to build.
 
-private const val SUPPORTED_VERSION = 1
+private const val SUPPORTED_VERSION = 2
 
 /** Rows drawn. The rest stay in the snapshot and move up as the day advances. */
 private const val MAX_ROWS = 5

@@ -6,18 +6,21 @@ use std::collections::{BTreeSet, HashSet};
 use cal_core::live_activity::{
     live_activity_plan, LiveActivityInput, LiveActivityPlan, LiveTrigger, LiveTriggerKey,
 };
-use cal_core::SoundConfig;
+use cal_core::message::Message;
+use cal_core::reminder_tap::{event_opening, EventOpening, Tap};
+use cal_core::{device_zone, DateRange, Event, ItemKind, SoundConfig, Task};
 use chrono::{DateTime, Duration, Utc};
+use host_core::birthdays::is_birthday_calendar_id;
 use host_core::db::SharedConn;
 use host_core::event_groups::EventGroupsRepo;
 use host_core::reminders::{
     enumerate_app_start_triggers, enumerate_birthday_triggers, enumerate_scan,
-    mark_app_start_moments, AppStartRung, ItemKind, OccurrenceSink, Trigger,
+    mark_app_start_moments, AppStartRung, OccurrenceSink, Trigger,
 };
 use serde::Serialize;
 
 use crate::call::host_calls;
-use crate::{Host, HostError};
+use crate::{Host, HostError, HostResult};
 
 /// How far back a scan looks for the last reminder of an appointment that is
 /// still running. One that started longer ago than a day is not one a countdown
@@ -41,6 +44,10 @@ host_calls! { ReminderCalls, host;
     /// per device. One of a hidden calendar waits until that is shown again.
     Read app_start_reminders(hidden_calendars: Vec<String>) -> Vec<UpcomingReminder> =
         Ok::<_, HostError>(app_start(&host.db.shared(), &hidden_calendars));
+    /// What a tap on the notification of a reminder, or its row in the list, opens.
+    /// `device` is the zone of this device, for the days of a series.
+    Read tap_opens(tap: Tap, device: Option<String>) -> TapOpens =
+        Ok::<_, HostError>(host.tap_opens(tap, device.as_deref()).await);
     /// Remember which of them were shown, so that none rings again.
     Write mark_app_start_rung(rung: Vec<AppStartRung>) -> () =
         Ok::<_, HostError>(mark_app_start_moments(&host.db.shared(), &rung));
@@ -55,13 +62,15 @@ pub struct UpcomingReminder {
     /// The calendar or the task list it is in.
     pub container_id: String,
     pub title: String,
-    pub body: String,
+    /// What stands under the title.
+    pub body: Message,
     pub trigger_at: DateTime<Utc>,
-    /// The occurrence it is for, its end excluded. With `all_day` for a text
-    /// that names days instead of "00:00".
+    /// The start of the occurrence it is for.
     pub start: DateTime<Utc>,
-    pub end: DateTime<Utc>,
+    /// Whether that goes on all day, which its memory tells apart ([`AppStartRung`]).
     pub all_day: bool,
+    /// What a tap on it opens.
+    pub tap: Tap,
     /// The sound it plays, wherever that was set.
     pub sound: SoundConfig,
 }
@@ -69,6 +78,7 @@ pub struct UpcomingReminder {
 impl From<Trigger> for UpcomingReminder {
     fn from(trigger: Trigger) -> Self {
         Self {
+            tap: trigger.tap(),
             item_id: trigger.item_id,
             item_kind: trigger.item_kind,
             container_id: trigger.container_id,
@@ -76,7 +86,6 @@ impl From<Trigger> for UpcomingReminder {
             body: trigger.body,
             trigger_at: trigger.trigger_at,
             start: trigger.start,
-            end: trigger.relevant_until,
             all_day: trigger.all_day,
             sound: trigger.sound,
         }
@@ -93,6 +102,22 @@ pub struct PlannedReminder {
     /// Whether a section of the plan IS this reminder. It may be left out of
     /// the notifications only once the system has taken the plan over.
     pub absorbed: bool,
+}
+
+/// What a tap opens.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TapOpens {
+    Event(Box<EventOpening>),
+    Task {
+        task: Box<Task>,
+    },
+    DayStart,
+    PendingChanges,
+    /// The appointment or the task is gone, or cannot be read: that is said, and no empty
+    /// editor opens in its place.
+    Gone,
 }
 
 #[derive(Debug, Serialize)]
@@ -119,6 +144,76 @@ impl Host {
         let within = |t: &Trigger| t.trigger_at >= now && t.trigger_at <= latest;
         found.extend(birthdays.into_iter().filter(within));
         found
+    }
+
+    async fn tap_opens(&self, tap: Tap, device: Option<&str>) -> TapOpens {
+        let opens = match tap {
+            Tap::DayStart => return TapOpens::DayStart,
+            Tap::PendingChanges => return TapOpens::PendingChanges,
+            Tap::Event {
+                event_id,
+                calendar_id,
+                start,
+            } => {
+                let opening = self.opening(&event_id, &calendar_id, start, device).await;
+                opening.map(|it| it.map(|it| TapOpens::Event(Box::new(it))))
+            }
+            Tap::Task { task_id, list_id } => {
+                let task = self.tapped_task(&task_id, &list_id).await;
+                task.map(|it| it.map(|it| TapOpens::Task { task: Box::new(it) }))
+            }
+        };
+        opens
+            .unwrap_or_else(|err| {
+                tracing::warn!(%err, "what a reminder was for could not be read");
+                None
+            })
+            .unwrap_or(TapOpens::Gone)
+    }
+
+    async fn opening(
+        &self,
+        id: &str,
+        calendar_id: &str,
+        start: DateTime<Utc>,
+        device: Option<&str>,
+    ) -> HostResult<Option<EventOpening>> {
+        // First: as the app starts, an event is only found once its calendar is known.
+        let calendars = self.calendars().await?;
+        let event = match is_birthday_calendar_id(calendar_id) {
+            true => self.birthday(id, calendar_id, start).await?,
+            false => self.reads().event(id, Some(calendar_id))?,
+        };
+        let Some(event) = event else { return Ok(None) };
+        // By the calendar it stands in by now.
+        let calendar = calendars.iter().find(|it| it.id == event.calendar_id);
+        Ok(event_opening(event, start, calendar, device_zone(device)))
+    }
+
+    /// A birthday has no row to read by its id: it is made when its calendar is listed, one
+    /// for each contact and year.
+    async fn birthday(
+        &self,
+        id: &str,
+        calendar_id: &str,
+        start: DateTime<Utc>,
+    ) -> HostResult<Option<Event>> {
+        let around = DateRange::new(start - Duration::days(1), start + Duration::days(2));
+        let events = self.reads().events(calendar_id, around).await?;
+        let goes_by = |event: &Event| event.id == id || event.was.as_deref() == Some(id);
+        Ok(events.into_iter().find(goes_by))
+    }
+
+    /// Of Aperio's own tasks by its id, and of an account's in its list.
+    async fn tapped_task(&self, id: &str, list_id: &str) -> HostResult<Option<Task>> {
+        if let Some(task) = self.adapter.get_task_by_id(id)? {
+            return Ok(Some(task));
+        }
+        // First, as with an event.
+        self.reads().task_lists(&self.plugin_manager).await?;
+        let tasks = self.reads().tasks(list_id).await?;
+        let goes_by = |task: &Task| task.id == id || task.was.as_deref() == Some(id);
+        Ok(tasks.into_iter().find(goes_by))
     }
 
     async fn upcoming(&self, horizon_minutes: u32) -> Vec<UpcomingReminder> {

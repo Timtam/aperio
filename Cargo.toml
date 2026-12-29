@@ -9,6 +9,8 @@ members = [
     "crates/aperio-db",
     "crates/builtin-oauth",
     "crates/cal-core",
+    # The texts of the app, for a frontend in Rust. TypeScript imports the same files.
+    "locales",
     # Time zones from the IANA tzdata bundled with jiff-tzdb, as Copy chrono
     # zones. The only crate that reads zone data; cal-core re-exports it.
     "crates/cal-zone",
@@ -152,6 +154,7 @@ type_complexity = "allow"
 [workspace.dependencies]
 # Aperio internal crates
 aperio-db = { path = "crates/aperio-db" }
+aperio-locales = { path = "locales" }
 cal-core = { path = "crates/cal-core" }
 cal-zone = { path = "crates/cal-zone" }
 ical-mapping = { path = "crates/ical-mapping" }
@@ -230,10 +233,8 @@ icu_locale_core = "2"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 quick-xml = { version = "0.36", features = ["serialize"] }
 icalendar = "0.16"
-# RRULE expansion (RFC 5545) for the backend reminder scheduler so
-# recurring events fire reminders for every occurrence, not just the
-# series master. Frontend uses rrule.js in the renderer; the Rust
-# side stays self-contained.
+# RRULE expansion (RFC 5545): cal_core::expansion walks a series' rule with
+# it, for the calendar and the reminders alike.
 rrule = { path = "crates/rrule" }
 
 # Auth

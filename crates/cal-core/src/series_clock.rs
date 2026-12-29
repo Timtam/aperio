@@ -44,6 +44,7 @@ mod zone_names;
 
 use std::cmp::Ordering;
 
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 /// What kind of tzdata name an entry of the table is: a zone, or a link and
@@ -256,6 +257,23 @@ pub fn expansion_clock(all_day: bool, tzid: Option<&str>) -> ExpansionClock {
     } else {
         ExpansionClock::Utc
     }
+}
+
+/// Half a day. Two instants this close name the same day of a series of days,
+/// and two further apart never do. An occurrence of one is the device's
+/// midnight; what another writer stored for that day (midnight in UTC, noon,
+/// the midnight of a zone nearby) lies within hours of it, and the next
+/// occurrence a whole day away (decision 95).
+///
+/// Read as days instead, midnight in UTC falls on the day before everywhere
+/// west of Greenwich, and an exception would hide a day nobody deleted.
+pub(crate) const SAME_DAY_MS: i64 = 12 * 60 * 60 * 1000;
+
+/// Whether two instants name the same occurrence of a series: exactly, and in a
+/// series of days (`by_day`) by the day they name.
+pub fn same_slot(one: DateTime<Utc>, other: DateTime<Utc>, by_day: bool) -> bool {
+    let (one, other) = (one.timestamp_millis(), other.timestamp_millis());
+    one == other || (by_day && (one - other).abs() < SAME_DAY_MS)
 }
 
 /// The zones outside `Etc/` with a region part, in tzdata's spelling and in

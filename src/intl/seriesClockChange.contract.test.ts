@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { rrulestr } from 'rrule';
 
 import contract from '../../crates/cal-core/tests/fixtures/seriesClockChange.json';
-import { seriesClockChange, type ClockChangeQuestion } from '@aperio/shared';
+import { expandAll, seriesClockChange, type ClockChangeQuestion } from '@aperio/shared';
 
 /**
  * Changing the clock a series repeats on (stage 9 of
@@ -36,12 +35,12 @@ describe('seriesClockChange contract', () => {
 
 /**
  * Stage 9's check before it was built: whether the core's reading of which
- * days a rule names agrees with the views' expansion (rrule.js) for counted
+ * days a rule names agrees with the views' expansion for counted
  * weekdays and days counted from the end of the month. Asked through the
  * door with the same zone on both sides, so the start's day is the day in
  * question and `fit` says whether the rule names it.
  */
-describe('the days a rule names, against rrule.js', () => {
+describe('the days a rule names, against what the calendar shows', () => {
   const rules = [
     'FREQ=MONTHLY;BYDAY=2SU',
     'FREQ=MONTHLY;BYDAY=-1FR',
@@ -60,9 +59,17 @@ describe('the days a rule names, against rrule.js', () => {
   for (const rule of rules) {
     it(`agrees for ${rule}`, () => {
       const named = new Set(
-        rrulestr(`DTSTART:20260101T120000Z\nRRULE:${rule}`)
-          .between(new Date(from), new Date(from + days * 86_400_000), true)
-          .map((d) => d.toISOString().slice(0, 10)),
+        expandAll(
+          [
+            {
+              id: 'series',
+              start: '2026-01-01T12:00:00Z',
+              end: '2026-01-01T13:00:00Z',
+              recurrence: { rrule: rule, exceptions: [] },
+            },
+          ],
+          { start: new Date(from), end: new Date(from + days * 86_400_000) },
+        ).map((shown) => shown.start.slice(0, 10)),
       );
       const disagree: string[] = [];
       for (let i = 0; i < days; i += 1) {

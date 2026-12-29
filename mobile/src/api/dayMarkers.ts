@@ -1,65 +1,28 @@
-// Day markers — the vocabulary of what a day was like, and one record per day.
-//
-// Local-only and always synced: no external provider models "how was Tuesday",
-// and this is the most private thing in the app.
+// Day markers: your own words for what a day was like. On this device, and through the
+// sync on your others; no provider knows of them.
 
-import { hostCall, type DayLog, type DayMarker } from '@aperio/shared';
+import { hostCall, type DayMarker } from '@aperio/shared';
 
-import { notifyDayMarkersChanged } from '../state/dayMarkersChanged';
+export type { DayMarker };
 
-export type { DayLog, DayMarker };
+export const listDayMarkers = (): Promise<DayMarker[]> => hostCall('list_day_markers');
 
-// ── The vocabulary ───────────────────────────────────────────────────────────
-
-export const listDayMarkers = async (): Promise<DayMarker[]> =>
-  hostCall('list_day_markers');
-
-export const createDayMarker = async (
+export const createDayMarker = (
   name: string,
   symbol: string | null,
   colorLabel: string | null,
 ): Promise<DayMarker> =>
-  announceWrite(
-    await hostCall('create_day_marker', { name, symbol, color_label: colorLabel }),
-  );
+  hostCall('create_day_marker', { name, symbol, color_label: colorLabel });
 
-/** Write a marker back whole — rename, re-symbol, recolour and reorder are all
- *  this one call, so the screens need one code path rather than four. */
-export const updateDayMarker = async (marker: DayMarker): Promise<DayMarker> =>
-  announceWrite(
-    await hostCall('update_day_marker', { marker }),
-  );
+/** Save a marker's name, symbol and colour. */
+export const updateDayMarker = (marker: DayMarker): Promise<DayMarker> =>
+  hostCall('update_day_marker', { marker });
 
-/** Remove a marker. Logged days keep their record — it simply stops
- *  resolving, which is how it disappears from history without a rewrite. */
-export const deleteDayMarker = async (id: string): Promise<void> => {
-  await hostCall('delete_day_marker', { id });
-  announceWrite(undefined);
-};
+/** Bring a marker to a place in the list, 0 being the first. Answers the list as it is
+ *  then. */
+export const moveDayMarker = (id: string, to: number): Promise<DayMarker[]> =>
+  hostCall('move_day_marker', { id, to });
 
-// ── The per-day log ──────────────────────────────────────────────────────────
-
-/** One day. An untouched day comes back as an empty log, never null. */
-export const getDayLog = async (day: string): Promise<DayLog> =>
-  hostCall('day_log', { day });
-
-/** Every logged day in an inclusive range — one call per view, not per day. */
-export const getDayLogsInRange = async (
-  from: string,
-  to: string,
-): Promise<DayLog[]> =>
-  hostCall('day_logs_in_range', { from, to });
-
-export const setDayLog = async (log: DayLog): Promise<DayLog> =>
-  announceWrite(
-    await hostCall('set_day_log', { log }),
-  );
-
-/** Every day-marker write passes its result through here so no caller can
- *  forget to tell the other screens. Only on SUCCESS — a rejected write
- *  changed nothing, and asking everyone to re-read would make them repaint the
- *  state they already had. */
-function announceWrite<T>(result: T): T {
-  notifyDayMarkersChanged();
-  return result;
-}
+/** Remove a marker. The days keep their record; it is said and shown no more. */
+export const deleteDayMarker = (id: string): Promise<void> =>
+  hostCall('delete_day_marker', { id });

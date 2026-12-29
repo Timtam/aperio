@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import { DEFAULT_RECURRENCE_CAPABILITIES, expandEvent, occurrenceOfSeries } from '@aperio/shared';
+import { DEFAULT_RECURRENCE_CAPABILITIES, expandAll, occurrenceOfSeries } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent, ImportedEvent } from '../api/types';
 
@@ -349,15 +349,15 @@ describe("EventDialog → a file's series: its end is read once as a day (136a, 
 
   /** The last occurrence the views show of a series as it was saved. */
   const lastOccurrence = (series: Sent) => {
-    const all = expandEvent(
-      {
+    const all = expandAll(
+      [{
         id: 'x',
         start: series.start,
         end: series.end,
         all_day: false,
         recurrence: { exceptions: [], ...series.recurrence },
         tzid: series.tzid,
-      },
+      }],
       { start: new Date('2026-10-01T00:00:00Z'), end: new Date('2027-01-01T00:00:00Z') },
     );
     return new Date(all[all.length - 1].start).toISOString();
@@ -500,8 +500,8 @@ describe("EventDialog → the end field reads its day on the series' zone, which
 
   /** The last occurrence the views show of `ev`. */
   const lastOccurrence = (ev: CalendarEvent) => {
-    const all = expandEvent(
-      { id: 'x', start: ev.start, end: ev.end, all_day: ev.all_day, recurrence: ev.recurrence, tzid: ev.tzid },
+    const all = expandAll(
+      [{ id: 'x', start: ev.start, end: ev.end, all_day: ev.all_day, recurrence: ev.recurrence, tzid: ev.tzid }],
       { start: new Date('2026-10-01T00:00:00Z'), end: new Date('2027-01-01T00:00:00Z') },
     );
     return new Date(all[all.length - 1].start).toISOString();

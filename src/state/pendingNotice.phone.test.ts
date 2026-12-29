@@ -3,7 +3,7 @@
 // run here either; the hook's effects are run by hand.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { reminderTapOf, type PendingLeft } from '@aperio/shared';
+import { type PendingLeft } from '@aperio/shared';
 
 import { hostThat } from '../testing/host';
 
@@ -215,7 +215,7 @@ describe('an iPhone that is left', () => {
       body: 'status.failed 1 left 2',
       loud: true,
     });
-    expect(reminderTapOf(h.shown?.data)).toEqual({ kind: 'pendingChanges' });
+    expect(h.shown?.data).toEqual({ kind: 'pending_changes' });
 
     // Back in Aperio it is gone.
     await goes('active');

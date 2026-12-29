@@ -118,7 +118,7 @@ fn make_list(host: &Opened, name: &str) -> String {
     id_of(&host.ask("create_task_list", list).unwrap())
 }
 
-fn new_task(title: &str) -> Value {
+pub(super) fn new_task(title: &str) -> Value {
     json!({
         "title": title, "description": null, "status": "open", "priority": "medium",
         "scheduled_date": null, "scheduled_time": null, "deadline_date": null,

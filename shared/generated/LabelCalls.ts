@@ -3,6 +3,7 @@ import type { CallShape } from "./CallShape";
 import type { ColorLabel } from "./ColorLabel";
 import type { DayLog } from "./DayLog";
 import type { DayMarker } from "./DayMarker";
+import type { DayNote } from "./DayNote";
 
 export type LabelCalls = { 
 /**
@@ -23,14 +24,24 @@ delete_color_label: CallShape<{ id: string, }, null>,
  */
 list_day_markers: CallShape<Record<symbol, never>, Array<DayMarker>>, create_day_marker: CallShape<{ name: string, symbol?: string | null, color_label?: string | null, }, DayMarker>, 
 /**
- * Save a marker whole: its name, symbol, colour and place.
+ * Save the name, symbol and colour of a marker; its place is moved.
  */
 update_day_marker: CallShape<{ marker: DayMarker, }, DayMarker>, delete_day_marker: CallShape<{ id: string, }, null>, 
+/**
+ * Bring a marker to a place in your order, 0 being the first. Answers the
+ * markers as they stand then.
+ */
+move_day_marker: CallShape<{ id: string, to: number, }, Array<DayMarker>>, 
 /**
  * What you noted for a day (`YYYY-MM-DD`); an empty log where nothing is.
  */
 day_log: CallShape<{ day: string, }, DayLog>, 
 /**
- * The days from `from` to `to`, both included, for which something is noted.
+ * What the calendar says of the days from `from` to `to`, both included; a
+ * day without a marker is not among them.
  */
-day_logs_in_range: CallShape<{ from: string, to: string, }, Array<DayLog>>, set_day_log: CallShape<{ log: DayLog, }, DayLog>, };
+day_notes: CallShape<{ from: string, to: string, }, Array<DayNote>>, 
+/**
+ * Give a day a marker, or take it away.
+ */
+mark_day: CallShape<{ day: string, marker: string, marked: boolean, }, DayLog>, };

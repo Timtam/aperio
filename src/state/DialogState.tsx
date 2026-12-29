@@ -26,6 +26,7 @@ import type {
   CarryableFields,
   CarryScope,
   EventGroup,
+  EventOpening,
   InvitationOffer,
   InvitationSendOffer,
   GroupedEvent,
@@ -321,12 +322,6 @@ export interface OpenEventOptions {
   replace?: boolean;
 }
 
-/** How a reminder's event opens (`openTappedEvent`). */
-export interface OpenTappedEventOptions {
-  initialScope?: EventEditScope;
-  shownOccurrence?: string;
-}
-
 export interface OpenTaskOptions {
   listId?: string;
   defaultDate?: string;
@@ -378,11 +373,10 @@ export interface DialogStateValue {
    *  `seriesLoadFailed` for the choice that failed. No-op if the top frame
    *  isn't the scope prompt. */
   chooseEventEditScope: (scope: EventEditScope) => void;
-  /** Open an event a reminder named (TODO A5, `resolveReminderTap`), as the
-   *  tap rule decided: no scope prompt — an occurrence opens with the scope
-   *  as a field of the editor, someone else's meeting as the series showing
-   *  `shownOccurrence`'s times. Pushed on top of whatever is open. */
-  openTappedEvent: (event: CalendarEvent, options?: OpenTappedEventOptions) => void;
+  /** Open the event a reminder was for, as the core decided (`tapOpens`): nothing is
+   *  asked first, the editor offers the scope of an occurrence as a field. Pushed on top
+   *  of whatever is open. */
+  openTappedEvent: (opening: EventOpening) => void;
   openTaskDialog: (task?: Task | null, options?: OpenTaskOptions) => void;
   /** Quick-add EVENT. `defaultDate` (YYYY-MM-DD) anchors it to a chosen day
    *  (the day-activation chooser / a calendar day); omit to use the view's
@@ -505,7 +499,7 @@ export interface DialogStateValue {
   close: () => void;
   /**
    * Counter that bumps whenever data on the wire might have changed.
-   * Consumers like `useEvents` / `useTasks` watch it as a dependency
+   * Consumers like `useCalendarView` / `useTasks` watch it as a dependency
    * so they refetch after any mutation — including ones that happen
    * outside a globally-tracked dialog (e.g. the DeleteEventScope or
    * Confirm dialogs that live inside a view's local state).
@@ -714,12 +708,13 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
     [push, replaceTop, calendars],
   );
   const openTappedEvent = useCallback(
-    (event: CalendarEvent, options?: OpenTappedEventOptions) => {
+    ({ event, occurrence, shown_occurrence, scope }: EventOpening) => {
       push({
         kind: 'event',
-        event,
-        initialScope: options?.initialScope,
-        shownOccurrence: options?.shownOccurrence,
+        // One of a series is opened as the calendar shows it, a changed one by itself.
+        event: occurrence && !scope ? occurrenceOfSeries(event, occurrence) : event,
+        initialScope: scope ?? undefined,
+        shownOccurrence: shown_occurrence ?? undefined,
       });
     },
     [push],
@@ -1048,7 +1043,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
     setStack((s) => s.slice(0, -1));
     // Closing a dialog is the canonical "data may have changed" hint
     // — the user just confirmed an edit / create / delete. Bump
-    // unconditionally so useEvents / useTasks refetch on the next
+    // unconditionally so useCalendarView / useTasks refetch on the next
     // tick. Doing it here keeps every existing call site working
     // without remembering to call invalidateData() itself.
     setDataVersion((v) => v + 1);
@@ -1058,7 +1053,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
     // ancestor and silently landed on <body>. RAF guarantees the
     // DOM has been mutated; we additionally double-check on the
     // next frame and re-focus if the element is no longer the
-    // active one (e.g. because useEvents re-rendered after a
+    // active one (e.g. because useCalendarView re-rendered after a
     // mutation between the two frames).
     const region = target ? triggerRegionsRef.current.get(target) : undefined;
     const restore = () => {

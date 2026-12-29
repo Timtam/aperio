@@ -1779,7 +1779,7 @@ pub fn to_event(item: ParsedItem, calendar_id: &str) -> EwsResult<Event> {
         );
         // For an all-day master, `start`/`end` above are re-anchored to LOCAL
         // midnight, but `deleted_occurrence_starts` / `original_start` arrive as
-        // raw "some-zone midnight" instants. The frontend expander anchors the
+        // raw "some-zone midnight" instants. The core's expander anchors the
         // series on the re-anchored `start` and matches EXDATEs by exact instant,
         // so un-anchored exceptions miss on any non-UTC device → the vacated slot
         // isn't suppressed and renders alongside its override (a duplicate row).
@@ -4664,10 +4664,9 @@ impl EwsRecurrence {
                 // is a UTC date-time, and RFC 5545 requires UNTIL to
                 // share that value type — i.e. a UTC date-time too. A
                 // bare date-only UNTIL is read as floating/local, and
-                // the strict `rrule` crate used by the reminder
-                // expander rejects the whole rule with
-                // `DtStartUntilMismatchTimezone`, degrading the series
-                // to just its master start. Emit an end-of-day UTC
+                // the strict `rrule` crate rejects the whole rule with
+                // `DtStartUntilMismatchTimezone`
+                // (`nominal_occurrence_index`). Emit an end-of-day UTC
                 // instant so the rule validates AND the final day's
                 // occurrences stay included (UNTIL is inclusive).
                 // Matches the frontend's `buildRRule` (`…T235959Z`).
@@ -4728,9 +4727,8 @@ pub(crate) fn nominal_occurrence_index(
 /// monthly / yearly recurrence. Branches on the day-list size:
 ///
 ///   - **Single day** (e.g. Wednesday + Third) → `BYDAY=3WE`.
-///     The ordinal prefix is RRULE's compact form and rrule.js
-///     handles it identically to BYDAY=WE + BYSETPOS=3 but with
-///     fewer parts.
+///     The ordinal prefix is RRULE's compact form and means the
+///     same as BYDAY=WE + BYSETPOS=3 with fewer parts.
 ///   - **Multiple days** (e.g. Weekday-composite + First → all
 ///     five workdays) → `BYDAY=MO,TU,WE,TH,FR;BYSETPOS=1`. The
 ///     BYSETPOS modifier picks the chosen ordinal among the
@@ -8156,7 +8154,7 @@ mod tests {
         );
 
         // READ back: the pattern carries Sunday, and to_rrule re-emits WKST=SU so
-        // the frontend expands the straddling series on the right week grid.
+        // the core expands the straddling series on the right week grid.
         let rec = parse_ews_recurrence(&xml).unwrap();
         assert!(matches!(
             rec.pattern,
@@ -8235,9 +8233,8 @@ mod tests {
         // "Third Wednesday of every month" — single-day Relative
         // shape. The RRULE form folds the index prefix into the
         // BYDAY token (`BYDAY=3WE`) rather than emitting a
-        // separate BYSETPOS; rrule.js handles both forms
-        // identically but the single-token form is what
-        // we ship.
+        // separate BYSETPOS; both forms mean the same, and the
+        // single-token form is what we ship.
         let xml = r#"<t:Recurrence>
             <t:RelativeMonthlyRecurrence>
               <t:Interval>1</t:Interval>
@@ -8770,7 +8767,7 @@ mod tests {
             item.start.unwrap().to_rfc3339(),
             "2025-12-15T00:00:00+00:00"
         );
-        // …and it reads as tzdata's zone for the frontend expander.
+        // …and it reads as tzdata's zone for the core's expander.
         assert_eq!(
             crate::windows_tz::read_windows_zone(item.start_time_zone.as_deref().unwrap()),
             crate::windows_tz::WindowsZoneRead::Zone("America/New_York")
@@ -9731,7 +9728,7 @@ mod tests {
     fn to_event_folds_override_original_start_into_exdate_list() {
         // Modified occurrences displace the RRULE slot at their
         // OriginalStart — the master's EXDATE list must include
-        // that slot so the frontend expander doesn't render two
+        // that slot so the core's expander doesn't render two
         // events (the wrongly-placed master-expanded one + the
         // override). The deleted-occurrence list survives the
         // merge intact.
@@ -9772,7 +9769,7 @@ mod tests {
     fn to_event_anchors_allday_exdates_like_the_master_start() {
         // For an all-day master, `start` is re-anchored to LOCAL midnight; the
         // EXDATEs (deleted + displaced slots) must be anchored the SAME way, or
-        // the frontend expander — which anchors on `start` and matches EXDATEs by
+        // the core's expander — which anchors on `start` and matches EXDATEs by
         // exact instant — won't suppress the vacated slot on a non-UTC device,
         // rendering it as a duplicate. Zone-generic: asserts the exceptions equal
         // `all_day_anchor` of the raw instants (identity under UTC, shifted

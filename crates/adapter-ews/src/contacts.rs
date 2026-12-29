@@ -188,13 +188,12 @@ pub async fn get_contacts(client: &EwsClient, list_id: &str) -> EwsResult<Vec<Co
 }
 
 /// Synthetic ContactList representing the corporate GAL. The id
-/// is the `GAL_LIST_ID` sentinel; the display name is left in
-/// English here because the EWS adapter has no i18n surface —
-/// the frontend re-labels it via `i18n` keyed on the same
-/// sentinel id.
+/// is the `GAL_LIST_ID` sentinel; its translated name stands in the
+/// manifest.
 #[allow(clippy::missing_const_for_fn)]
 fn gal_contact_list() -> ContactList {
     ContactList {
+        name_key: Some("contacts.directory".to_string()),
         color_label: None,
         id: GAL_LIST_ID.to_string(),
         name: "Global Address List".to_string(),
@@ -1356,6 +1355,7 @@ pub fn to_contact_list(folder: ParsedContactFolder) -> ContactList {
     // change and orphan the host cache (see `mapping::to_calendar`).
     // Rename harvests a fresh ChangeKey at write time instead.
     ContactList {
+        name_key: None,
         color_label: None,
         id: folder.folder_id,
         name: if folder.display_name.is_empty() {

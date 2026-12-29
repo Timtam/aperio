@@ -506,8 +506,8 @@ Ergebnis, dann mit. Für einen Screenreader-Nutzer ist genau dieser
 Zwischenzustand das Problem, nicht die Millisekunden — die erste Runde sagt den
 bloßen Titel an, die zweite ändert den zugänglichen Namen unter dem Fokus.
 
-Und manche Aufrufe können prinzipiell nicht warten: `priority_rank` steckt in
-`Array.prototype.sort`-Vergleichern (`src/components/BacklogRail.tsx`). Ein
+Und manche Aufrufe können prinzipiell nicht warten: `compareTitles` steckt in
+`Array.prototype.sort`-Vergleichern (`shared/ordering.ts`). Ein
 asynchroner Vergleicher liefert Promises, und Promises sind für `<` alle
 gleich — die Liste käme in beliebiger Reihenfolge heraus.
 
@@ -833,11 +833,8 @@ einer Zeile, die zurück in den Speicher wandern kann. Der Zeitpunkt ist jetzt
 ein Parameter, und die Uhr liest die Schicht, die weiß, dass sie gerade eine
 Live-Anfrage beantwortet: der lokale Adapter.
 
-Der TypeScript-Zwilling `emptyDayLog` behält seinen Vorgabewert. Er ist heute
-Oberflächen-Code, seine vier Aufrufer sind Dialoge, die auf einem laufenden
-Bildschirm aufgehen — und der Vorgabewert fällt an dem Tag, an dem
-`shared/dayMarkers.ts` hinter die Grenze zieht. Die Abweichung steht an der
-Funktion, damit sie nicht als Versehen gelesen wird.
+Einen Zwilling in TypeScript gibt es seit Stufe 2-4 nicht mehr: Die Oberflächen
+schicken nur noch das Häkchen, und den Tag schreibt der Kern.
 
 #### (c) Ein Zwilling lehnt sich an keine eingebaute Funktion
 
@@ -895,11 +892,11 @@ in Code, den dieselbe Änderung gerade erst geschrieben hatte.
 - Die Regel liegt einmal im Kern (`cal_core::calendar_week`, Regel `calendar_weeks`); der Desktop fragt sie über WebAssembly, das Handy über UniFFI, beide über die Tür `shared/calendarWeek.ts`. Die Antwort nennt außer Nummer und Wochenjahr den ersten und letzten Tag der angezeigten Woche, ob beide im selben Monat liegen (wie der Bereich geschrieben wird) und ob die Woche zwei Kalenderjahre berührt (dann nennen die Texte das Wochenjahr), im Stapel je Tag auch, ob er eine Woche beginnt. Festgehalten in `crates/cal-core/tests/fixtures/calendarWeek.json`, unabhängig vom Code berechnet; Rust und TypeScript lesen dieselbe Datei.
 - In der Wochenansicht steht die KW im Ansichts-Header, zusammen mit dem Datumsbereich: `KW 20 · 12. Mai 2025 – 18. Mai 2025`. In der Monatsansicht steht sie am Anfang jeder Zeile, im Datum der Symbolleiste hinter dem Tag (`Sonntag, 1. November 2026 · KW 44`), am Handy im Kopf der Wochenansicht und in der Monatsliste neben dem ersten Tag jeder Woche (`Montag, 2. November 2026 · KW 45`).
 - **Monat.** Zeilen- und Spaltenköpfe des Monatsrasters sind nur fürs Auge (`aria-hidden`): NVDA liest im Raster ohnehin nur die Zelle, und der feste deutsche Name „KW“ des Spaltenkopfs ist weg. Die Zelle, auf der ein Schritt landet, nennt ihre Woche, wenn der Schritt in eine andere führte (↓ immer, ← und → am Zeilenrand, ein Seitenwechsel mit dem Fokus im Raster): „Samstag, 7. November 2026, Kalenderwoche 45, 5 Einträge“, mit derselben Regel wie die Wochenzelle (`useDayStepCue`). Tab landet auf einem Eintrag, nicht auf der Zelle; führt Tab in eine andere Woche, nennt die Tab-Ansage sie („Montag, 25. Mai 2026, Kalenderwoche 22: Planung“), und der Hinweis in der Zelle fällt weg, damit Escape ihn nicht wiederholt. Blättert man von außerhalb des Rasters, sagt der Monat seinen Namen („Juni 2026“, Schritt 3), nicht die Woche. Die Auswahl eines Eintrags fällt beim Tageswechsel schon beim Rendern weg (`useEventTabNavigation`), damit das Bild, in dem der Tag wechselt, gleich auf die Zelle zeigt. Am Handy nennt in der Monatsliste der erste Tag jeder Woche sie in seiner Überschrift, und der erste Tag der Liste die Woche, in der sie beginnt (`weekOpenings` in `shared/calendarWeek.ts`, für Listen, die Tage überspringen, ebenso).
-- **Gesehen und gesprochen getrennt.** Sichtbar `KW 45`, gesprochen „Kalenderwoche 45“: Eine Sprachausgabe buchstabiert die Abkürzung. Bereiche sagen „bis“, nie einen Strich („2. bis 8. November 2026“, „26. Oktober bis 1. November 2026“, „28. Dezember 2026 bis 3. Januar 2027“), und auf die Nummer der Woche folgt nie ein Punkt, sonst liest die Sprachausgabe eine Ordnungszahl („46.“ als „sechsundvierzigste“); die Tage eines deutschen Bereichs sind Ordnungszahlen und behalten ihren. Das Jahr kommt nur dazu, wenn die Woche zwei Kalenderjahre berührt, und ist dann das Wochenjahr: „Kalenderwoche 53 des Jahres 2026“, sichtbar `KW 53 (2026)`. Die Texte baut `shared/calendarWeek.ts` einmal für beide Geräte aus der Antwort des Kerns (`calendarWeekName`, `calendarWeekLabel`, `calendarWeekRange`, `calendarWeekSentence`).
+- **Gesehen und gesprochen getrennt.** Sichtbar `KW 45`, gesprochen „Kalenderwoche 45“: Eine Sprachausgabe buchstabiert die Abkürzung. Bereiche sagen „bis“, nie einen Strich („2. bis 8. November 2026“, „26. Oktober bis 1. November 2026“, „28. Dezember 2026 bis 3. Januar 2027“), und auf die Nummer der Woche folgt nie ein Punkt, sonst liest die Sprachausgabe eine Ordnungszahl („46.“ als „sechsundvierzigste“); die Tage eines deutschen Bereichs sind Ordnungszahlen und behalten ihren. Das Jahr kommt nur dazu, wenn die Woche zwei Kalenderjahre berührt, und ist dann das Wochenjahr: „Kalenderwoche 53 des Jahres 2026“, sichtbar `KW 53 (2026)`. Name und Kürzel kommen fertig aus dem Kern (`CalendarWeek::name`, `label`), den Bereich baut `shared/calendarWeek.ts` einmal für beide Geräte daraus (`calendarWeekRange`, `calendarWeekSentence`).
 - **Was der Screenreader hört.** Überschrift und Rastername der Wochenansicht tragen den ganzen Satz („Wochenraster, Kalenderwoche 45, 2. bis 8. November 2026“), also hört man die Woche beim Betreten. Der Name einer Tageszelle trägt sie nur, wenn ein Schritt im Raster in eine andere Woche führte (↓ springt in der Wochenansicht eine Woche weiter, Strg+→ und Strg+T mit dem Fokus im Raster ebenso): „Donnerstag, 12. November 2026, Kalenderwoche 46, 3 Einträge“. Auch von einem Termin aus: Ein Wochenschritt lässt die Auswahl des Eintrags fallen und landet auf der Tageszelle (`useEventTabNavigation` beobachtet dafür auch den Tag, nicht nur seine Spalte). Blättert man über die Knöpfe der Symbolleiste, wird die Woche angesagt (siehe Blättern), und beim Zurückkehren nennt sie der Rastername, nicht ein zweites Mal die Zelle; ebenso nach dem Verlassen des Rasters (Dialog, F6), denn dann fällt der Hinweis in der Zelle weg. Sonst bleibt der Name bis zum nächsten Schritt, damit NVDA die Zelle nach einem Neuladen der Einträge nicht noch einmal liest (`useDayStepCue`, das auch die Tagesansicht nutzt). Am Handy trägt die Überschrift der Wochenansicht den Satz als Bedienungshilfe-Namen, und der VoiceOver-Pager sagt ihn beim Blättern an.
 - **Blättern ist nie stumm.** Zurück, Heute und Vor (Symbolleiste, Strg+←/→, Strg+T, auch ↑/↓ im Wochenraster) zählen als Seitenwechsel (`pageTurn` im Ansichtszustand). Jede Kalenderansicht sagt danach ihren Zeitraum an, wenn nichts Fokussiertes es sagt (`usePageTurnAnnouncement`): die Woche als Satz, den Tag mit Datum und der KW nur beim Wochenwechsel, den Monat („Dezember 2026“), das Jahr, die Agenda mit ihrem ersten Tag („Ab Montag, 9. November 2026“). NVDA liest den Namen des Fokussierten, wenn er sich ändert; die Ansicht schweigt darum genau dann, wenn der Seitenwechsel die aktive Zelle oder den aktiven Eintrag umbenannt hat. Beurteilt wird das am Bildschirm, nicht am Anker: In der Agenda kann nach ein paar Tagen derselbe Termin vorn bleiben, eine Liste ohne Eintrag hat nichts zu lesen, Heute auf heute benennt nichts um, und in allen drei Fällen kommt die Ansage. Ein umbenannter Check-in-Knopf in Monat und Agenda nennt den Tag und damit den Zeitraum und genügt; in der Woche nennt er die Woche nicht, also kommt die Ansage auch dort. Heute auf heute sagt den Tag ohne die KW eines älteren Schritts. Der Ladehinweis „Lädt …“ beginnt seine 200 ms bei jedem neuen Zeitraum neu, damit er nie im selben Bild wie die Ansage landet, wo nur die spätere gesprochen würde. In der Tagesansicht behält der aktive Eintrag beim Tageswechsel seinen Platz, also trägt er vorn das neue Datum, beim Wochenwechsel auch die KW („Montag, 9. November 2026, Kalenderwoche 46, Termin: …“), bis man zu einem anderen Eintrag geht oder die Liste verlässt; ist der neue Tag leer, kommt die Ansage, und lud er noch, einmal, sobald seine Liste steht; eine Taste, die nichts bewegt (↑ auf dem ersten Eintrag), lässt das Datum stehen. Am Handy nennt die Tagesansicht die KW beim Blättern in eine andere Woche in ihrer Ansage; die Überschrift bleibt das Datum (`periodAnnouncement` am `CalendarPager`).
 - **Agenda.** Am Desktop ist der Schritt ein Eintrag, nicht ein Tag: Der Eintrag, auf dem ein Schritt landet, nennt seine Woche, wenn er in einer anderen liegt als der vorige, vorwärts wie rückwärts („Mittwoch, 18. November 2026, Kalenderwoche 47, Review, …“), der nächste Termin desselben Tages nicht noch einmal (`useDayStepCue`, am Eintrag festgemacht). Eine Liste, die beim Laden oder nach einem Löschen kurz leer ist oder unter dem Fokus schrumpft, ist kein Schritt: Der nächste Eintrag wird mit dem letzten verglichen, den es gab, und die Agenda klemmt ihren Index schon beim Rendern, damit kein Bild auf einen Eintrag zeigt, den es nicht mehr gibt. Die Trenner der Tage sind nur fürs Auge und zeigen die KW am ersten Tag, den die Liste in einer Woche erreicht. Am Handy trägt die Überschrift dieses Tages die Woche, gesprochen und sichtbar (`weekOpenings`, dieselbe Regel wie die Monatsliste).
-- **Backlog.** Die Abschnitte „Diese Woche“ und „Nächste Woche“ nennen ihre Woche: sichtbar „Diese Woche (3) · KW 45“, gesprochen als Name der Gruppe „Diese Woche, Kalenderwoche 45, 3 Aufgaben“ (mit Pluralformen, ohne Zahl in Klammern); „Weiteres“ umfasst keine einzelne Woche und nennt keine („Weiteres, 3 Aufgaben“). Gebaut in `src/intl/backlogSections.ts`.
+- **Backlog.** Die Abschnitte „Diese Woche“ und „Nächste Woche“ nennen ihre Woche: sichtbar „Diese Woche (3) · KW 45“, gesprochen als Name der Gruppe „Diese Woche, Kalenderwoche 45, 3 Aufgaben“ (mit Pluralformen, ohne Zahl in Klammern); „Weiteres“ umfasst keine einzelne Woche und nennt keine („Weiteres, 3 Aufgaben“). Gebaut in `cal_core::backlog`.
 - **Taste K** in Tages-, Wochen-, Monats-, Jahres- und Agendaansicht: sagt die Woche des Tages, auf dem die Ansicht steht, mit ihren Tagen („Kalenderwoche 45, 2. bis 8. November 2026“). Das ist der Anker; die Agenda bewegt ihren Fokus ohne ihn und nennt den Tag des fokussierten Eintrags darum in `data-active-day` an ihrer Liste. Eine Anfrage, darum auch bei abgeschaltetem Schalter. Nur im Ansichtsbereich selbst: In der Seitenleiste findet die Tippsuche Einträge über ihre Anfangsbuchstaben, in Textfeldern ist K ein Buchstabe, und der Backlog steht auf keinem Tag.
 - **Schalter** „Kalenderwochen anzeigen und ansagen“ unter Einstellungen → Allgemein, am Desktop im Abschnitt Ansichten, am Handy unter dem Wochenanfang; synchronisiert über `view.weekNumbers`, Standard an. Er schaltet Sichtbares und Gesprochenes gemeinsam; ausgeschaltet fällt in der Monatsansicht die KW-Spalte ganz weg. Der Desktop liest ihn und die übrigen Ansichts-Einstellungen neu, wenn eine Sync-Runde sie ändert (`useUserPrefsChanged`). Das Handy liest diesen Schalter und den Wochenanfang einmal beim Start mit, damit die Wochenansicht gleich mit der gespeicherten Wahl öffnet; und der VoiceOver-Pager sagt in der Wochenansicht nur an, wenn der Anker in eine andere Woche gewechselt ist (`announceKey`), nicht, wenn sich die Überschrift durch eine Einstellung ändert.
 
@@ -1449,13 +1446,13 @@ Besprechung sagte sie dem Gast ab. Jetzt:
   2026-11-23 und 2026-11-29):** Ein iCal-Abo oder eine Freigabe nur zum Lesen
   öffnet ihre Termine wie 77a zum Ansehen (`viewOnly`, mit 77a zusammen
   `asReceived`), auf beiden Plattformen. Ein Vorkommen öffnet die Serie mit
-  `shownOccurrence`, auch aus einer Erinnerung (`eventTapParams`) und aus der
+  `shownOccurrence`, auch aus einer Erinnerung (`event_opening`) und aus der
   Gruppe. Speichern schreibt nichts zum Anbieter, nur Aperios eigene
   Erinnerungen und die Farbe, und prüft deshalb keinen Inhalt (ein leerer
   Titel einer Frei/Belegt-Freigabe hält es nicht auf). Die Farbe geht nur bei
   einer Änderung und unter der Id der Zeile selbst: Farben werden nach
   genauer Id gefunden, ein einzeln geändertes Vorkommen trägt seine eigene.
-  Die Erinnerungen des Kalenders stehen nur lesbar da (`reminderPhrase`),
+  Die Erinnerungen des Kalenders stehen nur lesbar da (`reminder_phrase`),
   weil eine Änderung dort nie gespeichert würde; was dort neu entsteht, ist
   Aperios eigenes und darf auch „nach Beginn“ und „vor dem Ende“ sein.
   Antworten, „Teilnehmer benachrichtigen“, der Weg der Einladungen, Löschen
@@ -1764,9 +1761,10 @@ Teilnehmer im aktuell eingegebenen Zeitfenster. Pro Teilnehmer wird frei/belegt
 angezeigt plus eine Zusammenfassung; das Ergebnis wird über die Live-Region
 angekündigt. Best-Effort: Ein Anbieter, der nicht antworten darf (fehlende
 Berechtigung, kein Outbox), liefert leere Slots ⇒ „frei/unbekannt" statt Fehler;
-ein ausgelasteter Anbieter wird gesagt, nie als „alle frei“ gelesen (270).
+eine gescheiterte Abfrage wird mit ihrem Grund gesagt, nie als „alle frei“
+gelesen (270, seit Stufe 2-8 jeder Fehler).
 Die Abfrage läuft über `CalendarFeature::get_free_busy(emails, range)` und den
-Host-Befehl `query_free_busy`.
+Host-Befehl `check_availability` (Regel: `host_core::free_busy`).
 
 | Anbieter | Mechanismus |
 |---|---|
@@ -1959,7 +1957,7 @@ Ein einzelner Termin lässt sich umfärben — per Rechtsklick auf den Termin-Ch
 
 Capability-Lookup im Host: aus dem gecachten Kalender-Listing (`host_core::calendar_facts`); unbekannt → `false` (sichere Voreinstellung: Override).
 
-**Ungemappte Native-Farben (read-only).** Trägt ein Termin ein `color_hex`, das der Host **keinem** bestehenden Label zuordnen kann (kein Ad-hoc-Label beim Lesen, s. o.), bleibt der Hex am Event und wird im Frontend **direkt** gerendert — die Auflösung in `resolveEventColor` ist `color_label` (benannt) → `color_hex` (roh, namenlos) → Kalenderfarbe. Das betrifft v. a. **abonnierte iCal-Feeds** (deren Adapter sich mit CalDAV `ical_mapping::mapping` teilt und so `COLOR` mitliest) sowie **fremde** Farben auf farbfähigen CalDAV-Kalendern (ein anderer Client hat den Termin gefärbt). Reine Anzeige: ein Feed ist nicht schreibbar; eine fremde CalDAV-Farbe bleibt beim Speichern und Teilen stehen, beim Verschieben und Kopieren in einen Kalender, der Farben am Anbieter speichert, ebenso, solange niemand ein Label wählt (ein lokaler Kalender kennt nur Labels, dort geht sie verloren), und „Keine Farbe“ im Farbmenü des Desktops nimmt sie weg. Bewusst **kein** Ad-hoc-Label beim Lesen (sonst DB-Writes + `color_label.created`-Events bei jedem Refresh, geflutete Palette).
+**Ungemappte Native-Farben (read-only).** Trägt ein Termin ein `color_hex`, das der Host **keinem** bestehenden Label zuordnen kann (kein Ad-hoc-Label beim Lesen, s. o.), bleibt der Hex am Event und wird im Frontend **direkt** gerendert — die Auflösung in `cal_core::shown_color` ist `color_label` (benannt) → `color_hex` (roh, namenlos) → Kalenderfarbe. Das betrifft v. a. **abonnierte iCal-Feeds** (deren Adapter sich mit CalDAV `ical_mapping::mapping` teilt und so `COLOR` mitliest) sowie **fremde** Farben auf farbfähigen CalDAV-Kalendern (ein anderer Client hat den Termin gefärbt). Reine Anzeige: ein Feed ist nicht schreibbar; eine fremde CalDAV-Farbe bleibt beim Speichern und Teilen stehen, beim Verschieben und Kopieren in einen Kalender, der Farben am Anbieter speichert, ebenso, solange niemand ein Label wählt (ein lokaler Kalender kennt nur Labels, dort geht sie verloren), und „Keine Farbe“ im Farbmenü des Desktops nimmt sie weg. Bewusst **kein** Ad-hoc-Label beim Lesen (sonst DB-Writes + `color_label.created`-Events bei jedem Refresh, geflutete Palette).
 
 Eine Custom-Farbe wird als `ColorLabel` realisiert — dadurch greift die gesamte bestehende Mechanik (Binding über `color_label`, Auflösung im `CalendarStore`, Sync via `color_label.*`, Container-Override-Tabelle) unverändert. `ColorLabel` trägt dazu ein Flag `ad_hoc: bool`:
 
@@ -2109,7 +2107,7 @@ ebenfalls jeden Schreibvorgang und wirft den ersten Fehler erst am Ende.
 
 ### 9.3 Backlog
 
-Aufgaben ohne **geplanten Tag** (`scheduled_date`) sammeln sich im Backlog – der ungeordneten Warteschlange noch nicht auf einen Arbeitstag eingeplanter Aufgaben. Das schließt Aufgaben mit Deadline, aber ohne festen Bearbeitungstag mit ein: Sie erscheinen als Fälligkeitsmarker am Deadline-Tag **und** im Backlog, damit man sie von dort auf einen konkreten Arbeitstag ziehen kann. (Maßgeblich ist `scheduled_date`, nicht `deadline_date`.)
+Aufgaben ohne **geplanten Tag** (`scheduled_date`) sammeln sich im Backlog – der ungeordneten Warteschlange noch nicht auf einen Arbeitstag eingeplanter Aufgaben. Das schließt Aufgaben mit Deadline, aber ohne festen Bearbeitungstag mit ein: Sie erscheinen als Fälligkeitsmarker am Deadline-Tag **und** im Backlog, damit man sie von dort auf einen konkreten Arbeitstag ziehen kann. (Maßgeblich ist `scheduled_date`, nicht `deadline_date`.) Erledigte und abgebrochene Aufgaben stehen nicht darin. Was die Spalte zeigt und in welcher Reihenfolge, entscheidet `cal_core::backlog`.
 
 **Sichtbarkeit:**
 - **Sidebar im Kalender** (ein-/ausblendbar, Standard: eingeblendet in Wochen- und Tagesansicht)
@@ -3310,9 +3308,9 @@ Gemessen am 2026-10-31 mit Toni auf Windows 11 Insider 26220 (NVDA):
 
 **Handy**: Dort entscheidet die Berechtigung des Betriebssystems. `Einstellungen → Allgemein → Benachrichtigungstöne` zeigt, ob sie erteilt ist (erlaubt; noch nicht erlaubt; nicht erlaubt, nur die Systemeinstellungen können es erlauben; nicht prüfbar), mit „Benachrichtigungen erlauben“ (fragt das Betriebssystem; ein Ja plant die Erinnerungen sofort ein) oder sonst „Systemeinstellungen öffnen“. Neu gelesen, wenn der Bildschirm sichtbar wird und wenn die App in den Vordergrund zurückkehrt (`mobile/src/state/notificationPermission.ts`).
 
-**Antippen (Handy, gebaut).** Ein Tipp auf eine Erinnerung öffnet ihren Termin oder ihre Aufgabe, ein Tipp auf die Tageswechsel-Benachrichtigung die Tageswechsel-Übersicht, auch wenn sie heute schon lief. Ein Serientermin öffnet das Vorkommen der Erinnerung ohne Vorab-Frage (Toni, 2026-11-07); der Umfang bleibt im Editor wählbar. Eine Einzeländerung öffnet sich selbst, die Einladung eines anderen als Serie, wie aus dem Kalender, aber mit den Zeiten des Vorkommens (`shownOccurrence`; nur angezeigt, denn ihr Speichern schreibt nur die Erinnerungen). Jeder Tipp öffnet einen eigenen Editor, auch wenn schon einer offen ist, und schließt eine offene Tageswechsel-Übersicht vorher. Was die Benachrichtigung trägt und was ein Tipp daraus liest, steht an einer Stelle (`shared/reminderTap.ts`); geöffnet wird erst nach dem Entsperren, weil Editor und Übersicht über der Sperre lägen (`mobile/src/reminders/ReminderTapRouter.tsx`).
+**Antippen (Handy, gebaut).** Ein Tipp auf eine Erinnerung öffnet ihren Termin oder ihre Aufgabe, ein Tipp auf die Tageswechsel-Benachrichtigung die Tageswechsel-Übersicht, auch wenn sie heute schon lief. Ein Serientermin öffnet das Vorkommen der Erinnerung ohne Vorab-Frage (Toni, 2026-11-07); der Umfang bleibt im Editor wählbar. Eine Einzeländerung öffnet sich selbst, die Einladung eines anderen als Serie, wie aus dem Kalender, aber mit den Zeiten des Vorkommens (`shownOccurrence`; nur angezeigt, denn ihr Speichern schreibt nur die Erinnerungen). Jeder Tipp öffnet einen eigenen Editor, auch wenn schon einer offen ist, und schließt eine offene Tageswechsel-Übersicht vorher. Was die Benachrichtigung trägt und was ein Tipp öffnet, entscheidet der Kern (`cal_core::reminder_tap`, gelesen vom Aufruf `tap_opens`), für beide Oberflächen einmal; geöffnet wird erst nach dem Entsperren, weil Editor und Übersicht über der Sperre lägen (`mobile/src/reminders/ReminderTapRouter.tsx`).
 
-**Klicken (Desktop, Stufe 1 gebaut, 2026-11-09).** Dieselbe Regel, dieselben Daten: Unter Windows baut Aperio den Toast selbst mit `tauri-winrt-notification` (die Kiste unter dem Plugin; das Plugin 2.3.3 hat am Desktop keinen Klick-Haken) und hängt einen `Activated`-Handler an (`src-tauri/src/toast.rs`). Er zeigt das Fenster, legt die Daten ab (`ReminderTapState`, einmal abholbar, damit ein Neuladen nichts erneut öffnet) und meldet `reminder-tap`; Rust schreibt dieselben Schlüssel wie das Handy (`Trigger::tap_data`, festgehalten in `shared/contracts/reminderTap.json` für beide Sprachen). Die Seite (`ReminderTapListener.tsx`) öffnet erst, wenn das Fenster den Fokus hat und die Kalender gelistet sind, und nur, wenn nichts den Nutzer hält: Der Stapel zeigt nur seinen obersten Rahmen, ein Editor darunter verlöre seine Eingaben. Dann wartet der Klick, sagt das einmal an und öffnet nach dem Schließen; hält ihn ein Eingabefeld (das Umbenennen in der Seitenleiste speichert beim Verlassen), nennt die Ansage das Feld statt eines Dialogs, den es nicht gibt. Über der Erinnerungs-Übersicht und der Tageswechsel-Übersicht öffnet er sofort, darüber; beide kommen nach dem Schließen zurück. Anders als am Handy wird die Tageswechsel-Übersicht nicht ersetzt: Sie kann im verborgenen Fenster aufgegangen sein oder während der Klick wartete, ungehört, und wäre dann für den Tag verloren. Öffnet ein Klick die Übersicht, während der stille Übertrag noch schreibt, ist dessen eigenes Öffnen damit verbraucht (`DayStartReviewChecker`), sonst käme sie nach dem Schließen ein zweites Mal. Was öffnet, entscheidet `resolveReminderTap` (`src/state/reminderTapTarget.ts`) mit `eventTapParams`: das Vorkommen einer eigenen Serie ohne Vorab-Frage (der Umfang als Feld im Editor), eine Einzeländerung mit Umfang „dieses Vorkommen“, die Einladung eines anderen als Serie mit den Zeiten des Vorkommens (`shownOccurrence` im `EventDialog`, nur solange sie gesperrt ist), ein Geburtstag aus seinem Kalender (er hat keine Zeile, die man per Id liest), eine Aufgabe einer externen Liste aus ihrer Liste. Ein Vorkommen, das die Serie nicht mehr hat (gelöscht, abgeschnitten; `seriesHasOccurrence`, wie die Ansichten es ausdehnen), gilt als nicht gefunden: Die Erinnerung kann es überleben, und gespeichert käme es zurück. Am Handy ebenso. Was nicht gefunden wird, wird angesagt; nie öffnet an seiner Stelle ein Editor für einen neuen Eintrag, wie es die Erinnerungs-Übersicht früher tat. Eingabe in der Übersicht geht denselben Weg, am Handy ebenso (`mobile/src/reminders/tapParams.ts`). Ton, Dauer (kurz) und Id (PowerShells bei einem Entwicklungs-Build) entsprechen dem, was notify-rust vorher tat; ein stummer Toast muss `None` ausdrücklich setzen, sonst spielt Windows seinen Standardton. macOS und Linux behalten das Plugin; ein Klick dort öffnet noch nichts.
+**Klicken (Desktop, Stufe 1 gebaut, 2026-11-09).** Dieselbe Regel, dieselben Daten: Unter Windows baut Aperio den Toast selbst mit `tauri-winrt-notification` (die Kiste unter dem Plugin; das Plugin 2.3.3 hat am Desktop keinen Klick-Haken) und hängt einen `Activated`-Handler an (`src-tauri/src/toast.rs`). Er zeigt das Fenster, legt die Daten ab (`ReminderTapState`, einmal abholbar, damit ein Neuladen nichts erneut öffnet) und meldet `reminder-tap`. Die Seite (`ReminderTapListener.tsx`) öffnet erst, wenn das Fenster den Fokus hat und die Kalender gelistet sind, und nur, wenn nichts den Nutzer hält: Der Stapel zeigt nur seinen obersten Rahmen, ein Editor darunter verlöre seine Eingaben. Dann wartet der Klick, sagt das einmal an und öffnet nach dem Schließen; hält ihn ein Eingabefeld (das Umbenennen in der Seitenleiste speichert beim Verlassen), nennt die Ansage das Feld statt eines Dialogs, den es nicht gibt. Über der Erinnerungs-Übersicht und der Tageswechsel-Übersicht öffnet er sofort, darüber; beide kommen nach dem Schließen zurück. Anders als am Handy wird die Tageswechsel-Übersicht nicht ersetzt: Sie kann im verborgenen Fenster aufgegangen sein oder während der Klick wartete, ungehört, und wäre dann für den Tag verloren. Öffnet ein Klick die Übersicht, während der stille Übertrag noch schreibt, ist dessen eigenes Öffnen damit verbraucht (`DayStartReviewChecker`), sonst käme sie nach dem Schließen ein zweites Mal. Was öffnet, sagt `tap_opens`: das Vorkommen einer eigenen Serie ohne Vorab-Frage (der Umfang als Feld im Editor), eine Einzeländerung mit Umfang „dieses Vorkommen“, die Einladung eines anderen als Serie mit den Zeiten des Vorkommens (`shownOccurrence` im `EventDialog`, nur solange sie gesperrt ist), ein Geburtstag aus seinem Kalender (er hat keine Zeile, die man per Id liest), eine Aufgabe einer externen Liste aus ihrer Liste. Ein Vorkommen, das die Serie nicht mehr hat (gelöscht, abgeschnitten), gilt als nicht gefunden: Die Erinnerung kann es überleben, und gespeichert käme es zurück. Am Handy ebenso. Was nicht gefunden wird, wird angesagt, auf beiden Oberflächen; nie öffnet an seiner Stelle ein Editor für einen neuen Eintrag, wie es die Erinnerungs-Übersicht früher tat. Eingabe in der Übersicht geht denselben Weg, am Handy ebenso. Ton, Dauer (kurz) und Id (PowerShells bei einem Entwicklungs-Build) entsprechen dem, was notify-rust vorher tat; ein stummer Toast muss `None` ausdrücklich setzen, sonst spielt Windows seinen Standardton. macOS und Linux behalten das Plugin; ein Klick dort öffnet noch nichts.
 
 Stufe 1 erreicht nur Klicks auf das Banner, solange Aperio läuft. Ein Klick im Benachrichtigungscenter (Win+N), nachdem das Banner verschwunden ist, und jeder Klick nach dem Beenden kommen ohne COM-Aktivator nicht an (Stufe 2, TODO A5): `ToastActivatorCLSID` an der Verknüpfung, `HKCU\Software\Classes\CLSID\{…}\LocalServer32`, `launch`-Daten im Toast.
 
@@ -3343,40 +3341,22 @@ Stufe 1 erreicht nur Klicks auf das Banner, solange Aperio läuft. Ein Klick im 
 - **Aktionen:** "Öffnen" (springt zum Termin/zur Aufgabe in der App), "Snooze" (konfigurierbare Snooze-Dauer); bei Aufgaben zusätzlich "Erledigt" (markiert die Aufgabe direkt als abgeschlossen). **Geplant, nicht gebaut** (TODO A5): Die Mitteilungen haben noch keine Knöpfe. Gebaut ist der Klick auf die Mitteilung selbst (oben; Windows-Banner und Handy), der öffnet, worum es geht.
 - Screen Reader lesen den Benachrichtigungsinhalt vollständig vor (plattformseitig gewährleistet)
 
-#### Ganztägige Termine sagen keine Uhrzeit — und wie der Host an Wörter kommt
+#### Was unter dem Titel steht
 
-Ein ganztägiger Termin beginnt um **lokale Mitternacht**. Der Untertitel wurde
-aber für jeden Termin als `%H:%M` gebaut, also sagte der Desktop bei einem
-Geburtstag „00:00" — eine Uhrzeit, die niemand gesetzt hat und die der Termin
-nicht besitzt. Für einen Screenreader-Nutzer ist das keine Kleinigkeit: die
-Benachrichtigung ist der ganze Kanal. Mobile sagt seit jeher „Ganztägig", und
-sein `notificationBody` benennt den Desktop-Fehler im eigenen Kommentar.
+Ein ganztägiger Termin beginnt um **lokale Mitternacht**. Er sagt „Ganztägig"
+oder „Ganztägig · 24. Juni bis 26. Juni", nie „00:00": Für einen
+Screenreader-Nutzer ist die Benachrichtigung der ganze Kanal. Ein Termin mit
+Uhrzeit nennt sie. Eine Erinnerung „beim nächsten App-Start" kann Tage später
+klingeln und nennt deshalb auch den Tag.
 
-Die Daten lagen bereit: `Trigger` trägt `all_day`, `start` und
-`relevant_until`, und der Doc-Kommentar an `start` sagt wörtlich, dass sie
-existieren, damit eine Benachrichtigung „Ganztägig · 24. Juni bis 26. Juni"
-sagen kann. Es fehlten nur die **Wörter**.
-
-**Der Host hat kein i18n**, und Erinnerungen feuern aus Rust — nach Zeitplan,
-auch bei geschlossenem Fenster. Die Oberfläche kann also nicht selbst
-übersetzen. Deshalb wird nach unten geschoben, genau wie bei den
-Tray-Beschriftungen (`set_tray_labels`) und wie bei den ausgeblendeten
-Kalendern im selben Scheduler (`set_hidden_calendars`): `set_reminder_labels`
-reicht die Formulierungen hinunter, sobald i18n bereit ist, und bei jedem
-Sprachwechsel erneut.
-
-Mitgeschickt werden auch die **Monatsnamen** — aus `Intl`, derselben Quelle,
-die der mobile Scheduler benutzt, damit beide Oberflächen den Juni gleich
-buchstabieren — und die **Reihenfolge** von Tag und Monat als eigener
-Schlüssel: „24. Juni" gegen „June 24" ist dieselbe Angabe in zwei Anordnungen,
-und sie im Host abzuleiten hieße, dort eine Datums-Bibliothek und eine zweite
-Antwort auf „welche Sprache ist das" zu halten.
-
-Solange nichts heruntergeschoben wurde — die ersten Sekunden nach dem Start —
-bekommt eine ganztägige Erinnerung **gar keinen Untertitel**. Weniger sagen ist
-besser als etwas Falsches sagen. Die Uhrzeit eines **getakteten** Termins
-braucht keine Wörter und wird deshalb weiterhin im Host gebaut, ohne auf
-irgendetwas zu warten.
+Den Satz entscheidet der Kern (`cal_core::reminder_words`), als Schlüssel der
+Sprachdateien und Werte dazu. Auf dem Handy spricht ihn die Oberfläche. Auf dem
+Desktop klingelt Rust, auch bei geschlossenem Fenster: Dort spricht
+`src-tauri/src/words.rs`, mit denselben Sprachdateien (`cal_core::message::Texts`),
+und beschriftet auch das Tray-Menü. Das Fenster nennt nur seine Sprache
+(`set_language`). Solange sie nicht bekannt ist, in den ersten Sekunden nach dem
+Start, bekommt eine ganztägige Erinnerung **keinen Untertitel**: Weniger sagen ist
+besser als etwas Falsches sagen.
 
 ### 14.4 Sound-Konfiguration
 

@@ -17,6 +17,7 @@ import type { CalendarWeek } from './generated/CalendarWeek';
 import type { CalendarWeeksInput } from './generated/CalendarWeeksInput';
 import type { DayCalendarWeek } from './generated/DayCalendarWeek';
 import { monthName } from './intlNames';
+import { say } from './say';
 
 export type { CalendarWeek, CalendarWeeksInput, DayCalendarWeek };
 
@@ -75,19 +76,14 @@ function partsOf(dayKey: string): { year: number; month: number; day: number } {
   return { year, month, day };
 }
 
-/** The week as it is spoken: "Kalenderwoche 45", or "Kalenderwoche 53 des
- *  Jahres 2026" when the week touches two calendar years. */
+/** The week as it is spoken: "Kalenderwoche 45". */
 export function calendarWeekName(t: Translate, week: CalendarWeek): string {
-  return week.spansYears
-    ? t('views.week.kwSpokenYear', { week: week.week, year: week.weekYear })
-    : t('views.week.kwSpoken', { week: week.week });
+  return say(week.name, t);
 }
 
-/** The week as it is seen: "KW 45", or "KW 53 (2026)". */
+/** The week as it is seen: "KW 45". */
 export function calendarWeekLabel(t: Translate, week: CalendarWeek): string {
-  return week.spansYears
-    ? t('views.week.kwYear', { week: week.week, year: week.weekYear })
-    : t('views.week.kw', { week: week.week });
+  return say(week.label, t);
 }
 
 /** The week's days, first to last: "2. bis 8. November 2026", "26. Oktober

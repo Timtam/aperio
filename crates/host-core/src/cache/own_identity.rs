@@ -28,8 +28,11 @@ use crate::db::{DbError, DbResult};
 /// How a lookup treats an account the gate holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lookup {
-    /// Aperio's own read (the views, the badge, the widget, the day start,
-    /// the reminder scan): a held account answers what was noted, and the
+    /// Aperio's own read in the background, for something that is drawn again and
+    /// again (the badge, the widgets): what was noted is good enough, and only an
+    /// account that nothing was noted of is asked, unless it is held.
+    OnlyUnknown,
+    /// Aperio's own read (the views, the day start, the reminder scan): a held account answers what was noted, and the
     /// wait where nothing was (G1).
     Waits,
     /// What the user opened or pressed that needs the value to offer or do
@@ -254,13 +257,16 @@ pub(crate) async fn own_person_asked(
         return (Ok(None), false);
     }
     let noted = cache.noted_or_log(account, "person", cache.noted_person(account));
+    if let (Lookup::OnlyUnknown, Some(person)) = (lookup, &noted) {
+        return (Ok(person.clone()), false);
+    }
     if let Some(answer) = while_held(cache, account, SyncScope::Tasks, lookup, &noted) {
         return (answer, false);
     }
     let came = Instant::now();
     let lookups = cache.last_lookup(account);
     let mut last = match lookup {
-        Lookup::Waits => Some(lookups.lock().await),
+        Lookup::OnlyUnknown | Lookup::Waits => Some(lookups.lock().await),
         Lookup::WaitsUnlessUnknown | Lookup::Asks => None,
     };
     let row = cache.account_row(account);
@@ -331,7 +337,7 @@ async fn asked<T, A>(
     call: impl Future<Output = cal_core::Result<A>>,
 ) -> cal_core::Result<A> {
     let pressed = match lookup {
-        Lookup::Waits => false,
+        Lookup::OnlyUnknown | Lookup::Waits => false,
         Lookup::WaitsUnlessUnknown => noted.is_none(),
         Lookup::Asks => true,
     };
@@ -356,7 +362,7 @@ fn while_held<T: Clone>(
     let (gate, entry) = cache.held(account, scope)?;
     match (noted, lookup) {
         (Some(value), _) => Some(Ok(value.clone())),
-        (None, Lookup::Waits) => Some(Err(held_answer(gate, &entry))),
+        (None, Lookup::OnlyUnknown | Lookup::Waits) => Some(Err(held_answer(gate, &entry))),
         (None, _) => None,
     }
 }

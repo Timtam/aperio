@@ -727,9 +727,9 @@ pub async fn list_calendars(state: &ApiState) -> GoogleResult<Vec<Calendar>> {
 /// `GET /calendars/{id}/events?timeMin={from}&timeMax={to}&singleEvents=false`.
 ///
 /// `singleEvents=false` keeps recurring-master rows intact (with their
-/// `RRULE` / `EXDATE` in `recurrence: [...]`); the frontend expands
-/// them via rrule.js, the same model the local + CalDAV + iCal
-/// adapters already use.
+/// `RRULE` / `EXDATE` in `recurrence: [...]`); the core lays out
+/// their occurrences (`cal_core::expansion`), as for the local,
+/// CalDAV and iCal adapters.
 pub async fn get_events(
     state: &ApiState,
     calendar_id: &str,
@@ -876,7 +876,7 @@ pub async fn list_events_incremental(
 }
 
 /// Window predicate shared by the incremental sync: recurring masters
-/// always pass (the frontend expander handles the visible window);
+/// always pass (the core's expander handles the visible window);
 /// singles must overlap `[start, end)`.
 fn event_in_window(
     ev: &Event,

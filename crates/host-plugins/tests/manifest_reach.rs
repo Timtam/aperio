@@ -369,7 +369,7 @@ fn no_crate_embeds_a_file_from_outside_itself() {
 /// fix — a crate that owns the contracts and hands out their bytes — is the
 /// same move every `plugin.json` already made, and it is worth making once the
 /// mechanism is chosen rather than twice.
-const KNOWN_REACHES: [(&str, &str); 8] = [
+const KNOWN_REACHES: [(&str, &str); 6] = [
     // The app reading its own file: the near end of the chain, a stored pref
     // parsing into reminders.
     (
@@ -385,28 +385,12 @@ const KNOWN_REACHES: [(&str, &str); 8] = [
         "crates/host-core/src/reminders.rs",
         "shared/contracts/taskOwnership.json",
     ),
-    // The reminder half of the event-occurrence pin: the table the views
-    // (`expandAll`) and the reminders (`expand_occurrences`) are both held to
-    // until the rule moves into cal-core. That move ends this reach: the table
-    // then sits beside the core's own fixtures and host-core stops reading it.
-    // Same crate, same reason as the two above.
-    (
-        "crates/host-core/src/reminders.rs",
-        "shared/contracts/eventOccurrences.json",
-    ),
     // The birthday layer's id formats, which both frontends read to recognise
     // a synthesised calendar or event where only an id is at hand. Same crate,
     // same reason as above.
     (
         "crates/host-core/src/birthdays.rs",
         "shared/contracts/birthdayIds.json",
-    ),
-    // The data a click on a reminder carries (TODO A5): the desktop's toast
-    // writes it in Rust, the phone's notification in TypeScript, and one
-    // TypeScript reader reads both. Same crate, same reason as above.
-    (
-        "crates/host-core/src/reminders.rs",
-        "shared/contracts/reminderTap.json",
     ),
     // The device's access status, which the phone's two native bridges write
     // and the device adapter reads (decision 187). Read by the host, through the

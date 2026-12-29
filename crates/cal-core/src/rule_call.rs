@@ -27,9 +27,14 @@ use crate::attendee_notice::{
     attendee_notice, change_notice_words, invitation_locked, invitation_move_question,
     AttendeeNotice, NoticeCalendar, NoticeEvent,
 };
+use crate::backlog::{backlog, BacklogSection, BacklogTask};
 use crate::conferencing::{ConferenceLink, ConferenceSourcesInput};
+use crate::day_grid::{day_grid, drop_minute, DayWindow, GridItem, GridSlot};
 use crate::day_start::{self, DayStartListSettings};
-use crate::event_group_fold::FoldInput;
+#[cfg(feature = "zones")]
+use crate::event_days::EventDays;
+#[cfg(feature = "zones")]
+use crate::expansion::{GivenRow, GivenSeries};
 use crate::failure_words::{
     event_write_failed, failure_words, loss_words, partly_saved_reason, read_failed,
     read_failed_in, read_refused, write_failed, write_failed_in, write_failure_reason, Failure,
@@ -37,11 +42,15 @@ use crate::failure_words::{
 };
 use crate::group_carry::{CarryRowInput, PlanCarryInput};
 use crate::group_suggestion::{MateInput, SuggestionInput};
-use crate::meeting_link_grouping::MeetingLinkInput;
 use crate::message::Message;
 use crate::operation::{mail_before, OperationKind};
 #[cfg(feature = "zones")]
+use crate::reminder_tap::{Carried, Tap};
+use crate::reminder_words::reminder_phrase;
+#[cfg(feature = "zones")]
 use crate::rule_before::{rule_before, RuleFacts};
+use crate::task_words::{task_day_words, DatedTask};
+use crate::view_days::{day_offers, other_period, view_days, DatedView, DayOffer, ViewDays};
 use crate::*;
 
 /// A call that names no rule, or whose arguments the rule cannot read. Always
@@ -137,10 +146,6 @@ rules! {
 
     /// Whether a priority is the top one, "important" in the two-level system.
     is_important(priority: TaskPriority) -> bool = Ok(priority.is_important());
-    /// The sort rank of a priority: 0 sorts first, and in the two-level scale
-    /// low and medium share one.
-    priority_rank(priority: TaskPriority, scale: PriorityScale) -> u32 =
-        Ok(priority_rank(priority, scale));
     /// What "important" clears to: what the task had, unless that was the top.
     normal_priority(previous: Option<TaskPriority>) -> TaskPriority =
         Ok(normal_priority(previous));
@@ -186,15 +191,9 @@ rules! {
     /// The position of the row that most looks like a copy of the anchor.
     suggest_group_mate(input: MateInput) -> Option<usize> =
         Ok(suggest_group_mate(&input.anchor, &input.candidates));
-    /// The meetings and appointments that should become groups, as positions.
-    find_meeting_link_pairs(input: MeetingLinkInput) -> Vec<MeetingLinkPair> =
-        Ok(find_meeting_link_pairs(&input.events, &input.groups, &input.declines));
     /// The positions that survive the filter for meetings listed twice.
     without_duplicate_meetings(events: Vec<MeetingFilterEvent>) -> Vec<usize> =
         Ok(without_duplicate_meetings(&events));
-    /// One row per group and per event outside any.
-    collapse_event_groups(input: FoldInput) -> Vec<CollapsedRow> =
-        Ok(collapse_event_groups(&input.events, &input.groups));
 
     /// Which copies of a group an edit goes to, and what each would lose.
     plan_carry(input: PlanCarryInput) -> CarryPlan = Ok(plan_carry(
@@ -228,12 +227,19 @@ rules! {
     /// The tasks of each day asked for.
     #[cfg(feature = "collation")]
     tasks_on_days(input: DayInput) -> BTreeMap<NaiveDate, Vec<DayTaskRow>> = Ok(tasks_on_days(&input));
-    /// The two weeks the backlog names.
-    backlog_weeks(input: BacklogWeeksInput) -> BacklogWeeks =
-        Ok(backlog_weeks(input.today, input.week_starts_on));
-    /// Deadlines by this week, next week and later, as positions.
-    split_deadlines_by_week(input: DeadlineSplitInput) -> DeadlineSplit =
-        Ok(split_deadlines_by_week(&input.deadlines, &input.weeks));
+    /// The backlog's sections, each with its tasks and its name.
+    backlog(
+        tasks: Vec<BacklogTask>,
+        today: NaiveDate,
+        week_starts_on: u32,
+        scale: PriorityScale,
+        names_weeks: bool,
+    ) -> Vec<BacklogSection> = Ok(backlog(&tasks, today, week_starts_on, scale, names_weeks));
+    /// What an event, a task, a calendar or a list is drawn in.
+    shown_color(sources: ColorSources, labels: Vec<ColorLabel>) -> ShownColor =
+        Ok(shown_color(&sources, &labels));
+    /// The one day of a task that matters today.
+    task_day_words(task: DatedTask, today: NaiveDate) -> Message = Ok(task_day_words(&task, today));
     /// The translation keys of every task word.
     task_i18n_keys() -> TaskI18nKeys = Ok(task_i18n_keys());
     /// How many subtasks of each task are done.
@@ -293,6 +299,15 @@ rules! {
     /// Whole days until a deadline, `null` without one.
     days_until_deadline(deadline_date: Option<String>, from: String) -> Option<i32> =
         Ok(day_start::days_until_deadline(deadline_date.as_deref(), &from));
+    /// A reminder in words, for a row that is read and not edited.
+    reminder_phrase(kind: ReminderKind, of: ItemKind, all_day: bool) -> Message =
+        Ok(reminder_phrase(&kind, of, all_day));
+    /// What the notification a tap was on carried; `null` for one that is not Aperio's.
+    #[cfg(feature = "zones")]
+    tap_of(carried: Carried) -> Option<Tap> = Ok(Tap::read(carried));
+    /// What the address asks for that opened the app; `null` where it is no tap.
+    #[cfg(feature = "zones")]
+    tap_of_address(address: String) -> Option<Tap> = Ok(Tap::of_address(&address));
     /// The three groups of the day's task reminders.
     reminder_groups(
         tasks: Vec<DayStartTask>,
@@ -388,6 +403,22 @@ rules! {
     calendar_weeks(input: CalendarWeeksInput) -> Vec<DayCalendarWeek> =
         Ok(calendar_weeks(&input.days, input.week_starts_on));
 
+    /// The days a calendar view shows around a day.
+    view_days(view: DatedView, day: NaiveDate, week_starts_on: u32) -> ViewDays =
+        Ok(view_days(view, day, week_starts_on));
+    /// The day a view stands on after a step to the next period, or the one before.
+    other_period(view: DatedView, day: NaiveDate, back: bool) -> NaiveDate =
+        Ok(other_period(view, day, back));
+    /// The days offered by name instead of by date: today, tomorrow and so on.
+    day_offers(today: NaiveDate, week_starts_on: u32) -> Vec<DayOffer> =
+        Ok(day_offers(today, week_starts_on));
+
+    /// Where the timed items of a day stand on an hour grid, in their order.
+    day_grid(items: Vec<GridItem>, window: DayWindow) -> Vec<GridSlot> =
+        Ok(day_grid(&items, window));
+    /// The minute of the day at which something dropped on the grid begins.
+    drop_minute(fraction: f64, window: DayWindow) -> i32 = Ok(drop_minute(fraction, window));
+
     /// One question about a wall clock; `null` for text that names no instant,
     /// date or time.
     #[cfg(feature = "zones")]
@@ -402,6 +433,51 @@ rules! {
     /// Which clock a series is read on.
     expansion_clock(all_day: bool, tzid: Option<String>) -> ExpansionClock =
         Ok(expansion_clock(all_day, tzid.as_deref()));
+    /// What rows show between two instants, in the order it starts.
+    #[cfg(feature = "zones")]
+    expand(
+        rows: Vec<GivenRow>,
+        device: Option<String>,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Vec<Shown> = {
+        let rows: Vec<_> = rows.iter().map(GivenRow::read).collect();
+        Ok(expand(&rows, device_zone(device.as_deref()), from, to))
+    };
+    /// The first and the last day an event covers.
+    #[cfg(feature = "zones")]
+    event_days(
+        start: DateTime<Utc>,
+        end: DateTime<Utc>,
+        all_day: bool,
+        device: Option<String>,
+    ) -> EventDays = Ok(EventDays::of(start, end, all_day, device_zone(device.as_deref())));
+    /// How many occurrences a series' rule has, one more than `limit` at most;
+    /// `null` for a rule that cannot be read.
+    #[cfg(feature = "zones")]
+    occurrence_count(series: GivenSeries, device: Option<String>, limit: usize) -> Option<usize> =
+        Ok(occurrence_count(&series.read(), device_zone(device.as_deref()), limit));
+    /// When the nth occurrence of a series' rule starts, counted from 1.
+    #[cfg(feature = "zones")]
+    nth_occurrence(
+        series: GivenSeries,
+        device: Option<String>,
+        nth: usize,
+    ) -> Option<DateTime<Utc>> =
+        Ok(nth_occurrence(&series.read(), device_zone(device.as_deref()), nth));
+    /// The day the last occurrence of a series with an end falls on.
+    #[cfg(feature = "zones")]
+    last_occurrence_day(series: GivenSeries, device: Option<String>) -> Option<NaiveDate> =
+        Ok(last_occurrence_day(&series.read(), device_zone(device.as_deref())));
+    /// The occurrence a slot names, where the series takes place there.
+    #[cfg(feature = "zones")]
+    occurrence_named(
+        series: GivenSeries,
+        device: Option<String>,
+        slot: DateTime<Utc>,
+    ) -> Option<DateTime<Utc>> =
+        Ok(occurrence_named(&series.read(), device_zone(device.as_deref()), slot));
+
     /// Changing the clock a series repeats on; `null` for a start that names no
     /// instant.
     #[cfg(feature = "zones")]
@@ -481,7 +557,8 @@ mod tests {
 
     #[test]
     fn a_rule_answers_by_its_name() {
-        assert_eq!(call_rule("priority_rank", r#"["low","two"]"#).unwrap(), "1");
+        const TOMORROW: &str = r#"["2026-05-21","2026-05-20"]"#;
+        assert_eq!(call_rule("days_until_deadline", TOMORROW).unwrap(), "1");
         assert_eq!(
             call_rule("normal_priority", "[null]").unwrap(),
             r#""medium""#
@@ -502,9 +579,9 @@ mod tests {
             call_rule("prioritise", "[]"),
             Err(RuleCallError::Unknown("prioritise".into()))
         );
-        for arguments in [r#"["urgent","two"]"#, r#"["low"]"#, "{", "null"] {
-            let refused = call_rule("priority_rank", arguments).unwrap_err();
-            assert!(refused.to_string().contains("priority_rank"), "{refused}");
+        for arguments in [r#"["soon",1]"#, r#"["2026-05-20"]"#, "{", "null"] {
+            let refused = call_rule("day_offers", arguments).unwrap_err();
+            assert!(refused.to_string().contains("day_offers"), "{refused}");
         }
     }
 }

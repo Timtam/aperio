@@ -20,7 +20,9 @@
 
 use std::sync::Arc;
 
-use cal_core::{Calendar, ColorSource, Contact, ContactsFeature, ContainerColor, DateRange, Event};
+use cal_core::{
+    Calendar, ColorSource, Contact, ContactList, ContactsFeature, ContainerColor, DateRange, Event,
+};
 use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Utc};
 use serde::Serialize;
 
@@ -277,11 +279,13 @@ fn birthday_age(occurrence_year: i32, birthday: &NaiveDate) -> Option<i32> {
 /// Walk every contact list (local + registered external adapters) and emit a
 /// synthetic birthday calendar for each one that has at least one contact with
 /// a birthday set. Returns `(calendar, account_id)` pairs so the caller can
-/// stamp the registry's account-routing alongside the listing.
+/// stamp the registry's account-routing alongside the listing. `name` says what
+/// a list of an account is called.
 pub async fn list_birthday_calendars(
     local: &dyn ContactsFeature,
     registry: &Arc<AdapterRegistry>,
     cache: &Arc<CacheStore>,
+    name: &(dyn Fn(&str, &ContactList) -> String + Sync),
 ) -> Vec<(Calendar, String)> {
     let mut out = Vec::new();
 
@@ -290,7 +294,7 @@ pub async fn list_birthday_calendars(
         for list in lists {
             if list_has_birthdays(local, &list.id).await {
                 out.push((
-                    synthesise_calendar(&list.id, &list.name),
+                    synthesise_calendar(&list.id, &name(LOCAL_ID, &list)),
                     LOCAL_ID.to_string(),
                 ));
             }
@@ -305,7 +309,7 @@ pub async fn list_birthday_calendars(
             let contacts = rows_or_logged_empty(contacts, "contacts", &list.id);
             if contacts.iter().any(|c| c.birthday.is_some()) {
                 out.push((
-                    synthesise_calendar(&list.id, &list.name),
+                    synthesise_calendar(&list.id, &name(&account_id, &list)),
                     account_id.clone(),
                 ));
             }

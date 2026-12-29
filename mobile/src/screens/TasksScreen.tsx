@@ -18,17 +18,21 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Entry, PriorityScale, Task } from '@aperio/shared';
 import {
   idsNow,
+  labelsLookup,
   lastingKey,
   assigneeSuffix,
   buildEntries,
   CANCELLED_GROUP_ID,
+  coreRule,
   DEFERRED_GROUP_ID,
   DONE_GROUP_ID,
   effortSizeModifier,
   effortSuffix,
-  parseDayKey,
   pendingSuffix,
   prioritySuffix,
+  resolveTaskColor,
+  say,
+  sectionColorMap,
   statusI18nKey,
   statusMarker,
   subtaskProgressSuffix,
@@ -49,8 +53,6 @@ import { deleteTask, duplicateTask } from '../api/client';
 import { confirmDeleteTask } from '../state/taskDeleteScope';
 import { usePullRefresh } from '../state/usePullRefresh';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
-import { describeDue } from '../intl/describeDue';
-import { resolveTaskColor, sectionColorMap } from '../intl/taskColor';
 import { useCacheReload } from '../state/cacheObserver';
 import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
 import { useCurrentUserByList } from '../state/currentUser';
@@ -134,18 +136,6 @@ export default function TasksScreen({
     (key: string, vars?: Record<string, unknown>): string => t(key, vars) as string,
     [t],
   );
-
-  // Localized, time-free date formatter — Intl approximates the desktop's
-  // date-fns 'PP' (no date-fns dependency on mobile).
-  const formatDate = useMemo(() => {
-    const f = new Intl.DateTimeFormat(i18n.language, {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
-    // A plain day (`YYYY-MM-DD`) is the user's own, not midnight in Greenwich.
-    return (iso: string) => f.format(parseDayKey(iso) ?? new Date(iso));
-  }, [i18n.language]);
 
   const today = useCurrentDayKey();
 
@@ -322,7 +312,7 @@ export default function TasksScreen({
   // palette + every section's bound hex feed resolveTaskColor; recolouring a
   // label recolours every task that inherits it, with no per-task write.
   const labelsById = useMemo(
-    () => new Map(colorLabels.map((l) => [l.id, l])),
+    () => labelsLookup(colorLabels),
     [colorLabels],
   );
   const sectionColorById = useMemo(
@@ -692,7 +682,7 @@ export default function TasksScreen({
         state: t(statusI18nKey(task.status)),
         priority: prioritySuffix(tr, task.priority, priorityScale),
         progress: subtaskProgressSuffix(tr, task.id, tasks),
-        due: describeDue(task, tr, today, formatDate),
+        due: say(coreRule('task_day_words', task, today), tr, i18n.language),
         assignee: assigneeSuffix(tr, task.assignees),
       }) + effortSuffix(tr, task.effort);
     // A bound colour is meaningless to a screen reader as a colour, so announce
@@ -862,7 +852,7 @@ export default function TasksScreen({
             {task.title}
           </Text>
           <Text style={styles.taskMeta} importantForAccessibility="no">
-            {describeDue(task, tr, today, formatDate)}
+            {say(coreRule('task_day_words', task, today), tr, i18n.language)}
           </Text>
         </View>
       </Pressable>

@@ -171,18 +171,19 @@ struct Fixture {
     _logged: tempfile::TempDir,
 }
 
+fn account_row(db: &DbHandle, account: &str, kind: &str) {
+    let insert = "INSERT INTO accounts
+        (id, adapter_kind, display_name, config_json, created_at, updated_at)
+        VALUES (?1, ?2, 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')";
+    db.with_conn(|c| c.execute(insert, params![account, kind]))
+        .unwrap();
+}
+
 impl Fixture {
     fn new(kind: &str, provider: Provider) -> Self {
         let logged = tempfile::tempdir().unwrap();
         let db = DbHandle::open_in_memory().unwrap();
-        db.with_conn(|c| {
-            c.execute(
-                "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
-                 VALUES (?1, ?2, 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
-                params![ACC, kind],
-            )
-        })
-        .unwrap();
+        account_row(&db, ACC, kind);
         let plugins = Arc::new(PluginManager::new("0.1.0"));
         let secrets = Arc::new(sync_engine::test_support::FakeSecrets::default());
         let registry = Arc::new(AdapterRegistry::new(Arc::clone(&plugins), secrets));
@@ -267,7 +268,7 @@ async fn calendars_come_from_the_store_and_the_cache_and_ask_nobody() {
         .set(CAL, Named::Calendar, "My name for it")
         .unwrap();
 
-    let rows = f.reads().calendars(&f.plugins).await.unwrap();
+    let rows = f.reads().calendars(&f.plugins, "en").await.unwrap();
 
     let shown = rows
         .iter()
@@ -295,9 +296,9 @@ async fn containers_never_listed_are_asked_for_and_the_host_hears_of_them() {
         },
     );
     let reads = f.reads();
-    let calendars = reads.calendars(&f.plugins).await.unwrap();
+    let calendars = reads.calendars(&f.plugins, "en").await.unwrap();
     let lists = reads.task_lists(&f.plugins).await.unwrap();
-    let books = reads.contact_lists().await.unwrap();
+    let books = reads.contact_lists(&f.plugins, "en").await.unwrap();
     // The answer does not wait for the provider.
     assert!(calendars.iter().all(|r| r.account_id == LOCAL_ID));
     assert!(lists.iter().all(|r| r.account_id == LOCAL_ID));
@@ -314,12 +315,39 @@ async fn containers_never_listed_are_asked_for_and_the_host_hears_of_them() {
     assert_eq!(registry.account_for_task_list(LIST).as_deref(), Some(ACC));
     let book = registry.account_for_contact_list("book-1");
     assert_eq!(book.as_deref(), Some(ACC));
-    let calendars = reads.calendars(&f.plugins).await.unwrap();
+    let calendars = reads.calendars(&f.plugins, "en").await.unwrap();
     assert!(calendars.iter().any(|r| r.inner.id == CAL));
     let lists = reads.task_lists(&f.plugins).await.unwrap();
     assert!(lists.iter().any(|r| r.inner.id == LIST));
-    let books = reads.contact_lists().await.unwrap();
+    let books = reads.contact_lists(&f.plugins, "en").await.unwrap();
     assert!(books.iter().any(|r| r.inner.id == "book-1"));
+}
+
+/// An address book its provider has no name for: the calendar of its birthdays is called
+/// after it as well.
+#[tokio::test]
+async fn a_book_without_a_name_is_called_what_its_adapter_says() {
+    let f = Fixture::new("device_calendar", Provider::default());
+    let book = |id: &str, key: &str| {
+        let mut book = contact_list(id);
+        book.name = format!("the book {id}");
+        book.name_key = Some(key.into());
+        book
+    };
+    let books = [book(LIST, "kind.name"), book("other", "nobody says it")];
+    f.cache.replace_contact_lists(ACC, &books).unwrap();
+    let mut max = contact("max");
+    max.birthday = NaiveDate::from_ymd_opt(1985, 5, 12);
+    f.cache.replace_list_contacts(ACC, LIST, &[max]).unwrap();
+
+    let mut books = f.reads().contact_lists(&f.plugins, "de").await.unwrap();
+    books.retain(|row| row.account_id == ACC);
+    let names = ids(&books, |row| &row.inner.name);
+    assert_eq!(names, ["Dieses Gerät", "the book other"]);
+
+    let rows = f.reads().calendars(&f.plugins, "de").await.unwrap();
+    let birthdays = rows.last().unwrap().birthdays.as_ref().unwrap();
+    assert_eq!(birthdays.list_name, "Dieses Gerät");
 }
 
 #[tokio::test]
@@ -332,7 +360,7 @@ async fn an_address_book_that_knows_a_birthday_is_a_calendar_too() {
         .unwrap();
     f.cache.replace_list_contacts(ACC, LIST, &[max]).unwrap();
 
-    let rows = f.reads().calendars(&f.plugins).await.unwrap();
+    let rows = f.reads().calendars(&f.plugins, "en").await.unwrap();
 
     let id = birthday_calendar_id(LIST);
     let row = rows.last().unwrap();
@@ -375,9 +403,9 @@ async fn a_container_wears_the_colour_given_to_it_here() {
     }
     let reads = f.reads();
 
-    let calendars = reads.calendars(&f.plugins).await.unwrap();
+    let calendars = reads.calendars(&f.plugins, "en").await.unwrap();
     let lists = reads.task_lists(&f.plugins).await.unwrap();
-    let books = reads.contact_lists().await.unwrap();
+    let books = reads.contact_lists(&f.plugins, "en").await.unwrap();
 
     let calendar = calendars.iter().find(|r| r.inner.id == CAL).unwrap();
     let list = lists.iter().find(|r| r.inner.id == LIST).unwrap();
@@ -568,6 +596,73 @@ async fn a_contact_search_asks_every_account_and_outlives_one_that_fails() {
         assert_eq!(found, expected);
         assert_eq!(f.provider.asked(), ["search person"]);
     }
+}
+
+/// What a view lists: the books that are not hidden, those somebody keeps before a
+/// directory, each one's people by name.
+#[tokio::test]
+async fn contacts_are_listed_by_book_and_name() {
+    use crate::contact_books::BookView;
+
+    let person = |id: &str, name: &str, book: &str| Contact {
+        display_name: name.into(),
+        list_id: book.into(),
+        ..contact(id)
+    };
+    let f = Fixture::new(
+        "caldav",
+        Provider {
+            contacts: vec![
+                person("a", "Person of nobody's", "gone"),
+                person("b", "Person hidden", "hidden"),
+                person("c", "Person in the directory", "directory"),
+            ],
+            ..Provider::default()
+        },
+    );
+    let directory = ContactList {
+        read_only: true,
+        ..contact_list("directory")
+    };
+    let books = [directory, contact_list("hidden"), contact_list(LIST)];
+    f.cache.replace_contact_lists(ACC, &books).unwrap();
+    let stored = ["zoe", "Ärger", "Bob"].map(|name| person(name, name, LIST));
+    f.cache.replace_list_contacts(ACC, LIST, &stored).unwrap();
+    let home = f.local.create_contact_list("Home", None, None).unwrap();
+
+    let view = BookView {
+        plugins: &f.plugins,
+        hidden: &["hidden".into()],
+        language: "de",
+    };
+    let names = |books: &[crate::contact_books::ShownBook]| {
+        let of = |book: &crate::contact_books::ShownBook| {
+            let people = ids(&book.contacts, |contact| &contact.display_name);
+            (book.id.clone(), people.join(", "))
+        };
+        books.iter().map(of).collect::<Vec<_>>()
+    };
+    let line = |id: &str, people: &str| (id.to_owned(), people.to_owned());
+
+    let all = view.all(&f.reads()).await.unwrap();
+    let expected = [
+        line(&home.id, ""),
+        line(LIST, "Ärger, Bob, zoe"),
+        line("directory", ""),
+    ];
+    assert_eq!(names(&all), expected);
+    let said = |book: usize| cal_core::message::spoken::say("de", &all[book].heading);
+    assert!(said(0).ends_with("(0 Kontakte)"), "{}", said(0));
+    assert!(said(1).ends_with("(3 Kontakte)"), "{}", said(1));
+
+    // A book without a hit is left out, and nobody found is.
+    let found = view.found(&f.reads(), "Person").await.unwrap();
+    let expected = [
+        line("directory", "Person in the directory"),
+        line("", "Person of nobody's"),
+    ];
+    assert_eq!(names(&found), expected);
+    assert!(found[1].read_only && found[1].name.is_none());
 }
 
 /// What is stored of the address books is searched here. One that was never read is asked
@@ -1002,6 +1097,19 @@ async fn what_hangs_on_an_event_follows_it_to_its_new_id() {
 }
 
 #[tokio::test]
+async fn a_calendar_whose_adapter_does_not_run_shows_what_it_had_last() {
+    let f = Fixture::new("caldav", Provider::default());
+    account_row(&f.db, "acc-2", "caldav");
+    f.registry.note_calendar_route(CAL, "acc-2");
+    let kept = f
+        .cache
+        .replace_calendar_events("acc-2", CAL, day(30), &[event("e-1", 8, 9)]);
+    assert!(kept.unwrap());
+    let shown = f.reads().events(CAL, day(30)).await.unwrap();
+    assert_eq!(ids(&shown, |event| &event.id), ["e-1"]);
+}
+
+#[tokio::test]
 async fn a_container_whose_adapter_does_not_run_is_an_error_not_an_empty_one() {
     let f = Fixture::new("caldav", Provider::default());
     f.registry.note_calendar_route(CAL, "acc-2");
@@ -1136,7 +1244,7 @@ async fn a_cache_that_cannot_be_read_leaves_its_containers_empty() {
     let home = f.local.create_calendar("Home", None, None, None).unwrap();
     f.cache.replace_calendars(ACC, &[calendar(CAL)]).unwrap();
     f.break_table("cache_calendars");
-    let rows = f.reads().calendars(&f.plugins).await.unwrap();
+    let rows = f.reads().calendars(&f.plugins, "en").await.unwrap();
     assert!(rows.iter().any(|r| r.inner.id == home.id));
     assert!(rows.iter().all(|r| r.inner.id != CAL));
     let f = Fixture::new("caldav", Provider::default());

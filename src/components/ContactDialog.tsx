@@ -44,7 +44,6 @@ import {
 } from '@aperio/shared';
 
 import type { Contact, ContactAddress, ContactPhoto } from '../api/types';
-import { getContactListDisplayName } from '../intl/contactList';
 import { useDateFormat } from '../intl/dateFormat';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
@@ -333,11 +332,8 @@ export function ContactDialog({
   // Asked before a contact goes to a book that cannot keep all of it.
   const [moveAsk, setMoveAsk] = useState<ContactLossQuestion | null>(null);
   const bookName = useCallback(
-    (id: string) => {
-      const book = contactLists.find((list) => list.id === id);
-      return book && getContactListDisplayName(book, t);
-    },
-    [contactLists, t],
+    (id: string) => contactLists.find((list) => list.id === id)?.name,
+    [contactLists],
   );
   const sayDay = useCallback(
     (key: string) => {
@@ -1203,7 +1199,7 @@ export function ContactDialog({
             >
               {contactLists.map((l) => (
                 <option key={l.id} value={l.id} disabled={l.read_only}>
-                  {getContactListDisplayName(l, t)}
+                  {l.name}
                   {l.read_only ? ` (${t('dialogs.contact.readOnly')})` : ''}
                 </option>
               ))}

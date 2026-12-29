@@ -56,10 +56,10 @@ vi.mock('../../state/moveActions', async (importOriginal) => ({
   moveEventToSlot: h.moveEventToSlot,
 }));
 vi.mock('../../state/viewStateContext', () => ({ useViewState: () => h.viewState }));
-vi.mock('../../state/useEvents', () => ({ useEvents: () => h.events }));
-vi.mock('../../state/useEventGroups', () => ({
-  useEventGroups: (events: unknown[]) => ({ groups: [], events }),
-}));
+vi.mock('../../state/useCalendarView', async () => {
+  const { showing } = await import('../../testing/calendarWindow');
+  return { useCalendarView: () => showing(h.events) };
+});
 vi.mock('../../state/useTasks', () => ({ useTasks: () => h.tasks }));
 vi.mock('../../state/taskCascadeContext', () => ({
   useTaskCascadeEnabled: () => ({

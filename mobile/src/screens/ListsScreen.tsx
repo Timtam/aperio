@@ -1,7 +1,7 @@
 import { useNavigation } from '@react-navigation/native';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { writeErrorMessage } from '@aperio/shared';
+import { containerColor, labelsLookup, writeErrorMessage } from '@aperio/shared';
 import {
   AccessibilityInfo,
   findNodeHandle,
@@ -29,7 +29,7 @@ import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 // / recoloured / be deleted; external lists are provider-managed, so on mobile
 // only their SECTION management routes through (reparent + delete + recolour a
 // LIST are local-only) — hence external lists get "Manage" only when their
-// adapter reports manageable_sections. Each row shows the list's bound colour
+// adapter reports manageable_sections. Each row shows the list's colour
 // as a real swatch for sighted users (name rides the accessible label). List
 // rename is a container name-override (deferred with the overrides system).
 
@@ -51,6 +51,7 @@ export default function ListsScreen() {
   // controller), so there is a way out with or without a button.
   const { taskLists, selectedTaskListIds, toggleTaskList, refreshTaskLists, colorLabels } =
     useTaskStore();
+  const labelsById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
   const styles = useThemedStyles(makeStyles);
   const { colors } = useTheme();
 
@@ -173,13 +174,11 @@ export default function ListsScreen() {
             // local list reparents / deletes / binds colour+name on its own row;
             // an external list can be recoloured + renamed (host-local override /
             // provider rename) and its sections managed when the adapter allows.
-            // The list's bound colour: a swatch for sighted users + the name on
-            // the accessible label so colour isn't the only signal.
-            const colour = list.color_label
-              ? colorLabels.find((l) => l.id === list.color_label)
-              : undefined;
-            const label = colour
-              ? `${list.name}${t('mobile.colorLabelSuffix', { name: colour.name })}`
+            // The list's colour: a swatch for sighted users, and the name of its
+            // label on the accessible name, so colour isn't the only signal.
+            const { hex, labelName } = containerColor(list, labelsById);
+            const label = labelName
+              ? `${list.name}${t('mobile.colorLabelSuffix', { name: labelName })}`
               : list.name;
             const accountName =
               list.account_id === 'local'
@@ -208,11 +207,11 @@ export default function ListsScreen() {
                   onPress={() => onToggle(list)}
                   style={({ pressed }) => [styles.rowToggle, pressed && styles.rowPressed]}
                 >
-                  {colour != null && (
+                  {hex != null && (
                     <View
                       accessible={false}
                       importantForAccessibility="no"
-                      style={[styles.colorDot, { backgroundColor: colour.hex }]}
+                      style={[styles.colorDot, { backgroundColor: hex }]}
                     />
                   )}
                   <View style={styles.rowText} importantForAccessibility="no">
@@ -308,7 +307,7 @@ const makeStyles = (c: ThemeColors) =>
       backgroundColor: c.background,
     },
     manageButtonText: { fontSize: 15, fontWeight: '600', color: c.accent },
-    // The list's bound colour (sighted users); subtle border keeps light colours
+    // The list's colour (sighted users); subtle border keeps light colours
     // visible on the card. Matches the task/event row dot.
     colorDot: {
       width: 12,

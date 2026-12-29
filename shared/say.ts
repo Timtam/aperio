@@ -2,7 +2,7 @@
 
 import type { Message } from './generated/Message';
 import type { Slot } from './generated/Slot';
-import { formatLongDay } from './intlNames';
+import { formatDayMonth, formatLongDay, formatDayAndTime } from './intlNames';
 import { joinNames } from './listWords';
 import { localDateKey } from './dateKey';
 
@@ -13,12 +13,15 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
 /**
  * `message` (`cal_core::message`) in words: its keys looked up with `t`, a
  * space between its sentences, and a full stop where one ends without a mark
- * and another follows. `language` writes out the days it names.
+ * and another follows. `language` writes out the days and times it names.
  */
 export function say(message: Message, t: Translate, language = 'en'): string {
   const inWords = (slot: Slot) => {
     if (Array.isArray(slot)) return say(slot, t, language);
     if (typeof slot !== 'object') return slot;
+    if ('day' in slot) return formatDayMonth(slot.day, language);
+    if ('date' in slot) return formatLongDay(slot.date, language);
+    if ('moment' in slot) return formatDayAndTime(slot.moment, language);
     const days = slot.days.map((day) => formatLongDay(localDateKey(new Date(day)), language));
     return joinNames(days, t);
   };

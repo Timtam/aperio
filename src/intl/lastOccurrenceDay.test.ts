@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { expandEvent, lastOccurrenceDayKey } from '@aperio/shared';
+import { expandAll, lastOccurrenceDayKey } from '@aperio/shared';
 
 /**
  * Decision 85a: the day a bounded series really ends on, for the sentence
@@ -52,7 +52,7 @@ describe('lastOccurrenceDayKey', () => {
       'Europe/Berlin',
     );
     expect(lastOccurrenceDayKey(series)).toBe('2027-03-29');
-    const shown = expandEvent(series, {
+    const shown = expandAll([series], {
       start: new Date('2027-03-01T00:00:00Z'),
       end: new Date('2027-04-30T00:00:00Z'),
     }).map((o) => o.start);
@@ -79,7 +79,7 @@ describe('lastOccurrenceDayKey', () => {
           all_day: true,
         };
         expect(lastOccurrenceDayKey(series), rrule).toBe('2026-05-06');
-        const shown = expandEvent(series, {
+        const shown = expandAll([series], {
           start: new Date('2026-04-01T00:00:00Z'),
           end: new Date('2026-06-01T00:00:00Z'),
         }).map((o) => o.start);

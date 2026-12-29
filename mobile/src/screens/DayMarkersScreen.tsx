@@ -9,28 +9,19 @@ import {
   View,
 } from 'react-native';
 
-import {
-  errorMessage,
-  moveDayMarker,
-  sameDayMarkerOrder,
-  sortDayMarkers,
-  type DayMarker,
-} from '@aperio/shared';
+import { errorMessage, onHostEvent, type DayMarker } from '@aperio/shared';
 
 import {
   createDayMarker,
   deleteDayMarker,
   listDayMarkers,
+  moveDayMarker,
   updateDayMarker,
 } from '../api/dayMarkers';
 import { FormScrollView } from '../components/FormScrollView';
 import { useListFocusManager } from '../a11y/useListFocusManager';
-import {
-  duringDayMarkerBurst,
-  useDayMarkersChanged,
-} from '../state/dayMarkersChanged';
 import { useThemedStyles, type ThemeColors } from '../theme';
-import { showSaid } from '../a11y/said';
+import { sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
 
 // The day-marker vocabulary, managed on the phone. Twin of the desktop
 // DayMarkersPanel — same rules, same wording, the platform's own widgets.
@@ -50,6 +41,15 @@ export default function DayMarkersScreen() {
   const [newName, setNewName] = useState('');
   const [newSymbol, setNewSymbol] = useState('');
   const focus = useListFocusManager(markers.length);
+  // Moving to either end destroys the very button that was pressed — "Nach
+  // oben" disappears from row 1. RN does not move the screen reader's cursor
+  // when that happens, so it goes to the row itself, once that stands in its
+  // new place.
+  const { focusRow } = focus;
+  const [moveTo, setMoveTo] = useState<{ row: number } | null>(null);
+  useEffect(() => {
+    if (moveTo != null) focusRow(moveTo.row);
+  }, [focusRow, moveTo]);
 
   const announce = useCallback(
     (message: string) => AccessibilityInfo.announceForAccessibility(message),
@@ -58,7 +58,7 @@ export default function DayMarkersScreen() {
 
   const refresh = useCallback(async () => {
     try {
-      setMarkers(sortDayMarkers(await listDayMarkers()));
+      setMarkers(await listDayMarkers());
       setError(null);
     } catch (err) {
       // Keep what is on screen: an empty list would read as "you have none",
@@ -75,9 +75,7 @@ export default function DayMarkersScreen() {
 
   // A marker added or renamed on another device, arriving on a sync round while
   // this screen stands open.
-  useDayMarkersChanged(() => {
-    void refresh();
-  });
+  useEffect(() => onHostEvent('day_markers', () => void refresh()), [refresh]);
 
   const onAdd = useCallback(async () => {
     const name = newName.trim();
@@ -149,29 +147,19 @@ export default function DayMarkersScreen() {
 
   const onMove = useCallback(
     async (marker: DayMarker, delta: number) => {
-      const reordered = moveDayMarker(markers, marker.id, delta);
-      if (sameDayMarkerOrder(markers, reordered)) return;
-      setMarkers(reordered);
+      const from = markers.findIndex((m) => m.id === marker.id);
+      const to = from + delta;
+      if (from < 0 || to < 0 || to >= markers.length) return;
       try {
-        // Only the rows that actually shifted — a move near the top of a long
-        // list must not rewrite the whole vocabulary.
-        const before = new Map(markers.map((m) => [m.id, m.position ?? 0]));
-        // One burst — see the desktop twin.
-        await duringDayMarkerBurst(async () => {
-          for (const m of reordered) {
-            if (before.get(m.id) !== m.position) await updateDayMarker(m);
-          }
-        });
-        // Moving to either end destroys the very button that was pressed —
-        // "Nach oben" disappears from row 1. RN does not move the screen
-        // reader's cursor when that happens, so park it on the row itself.
-        const landed = reordered.findIndex((m) => m.id === marker.id);
-        focus.focusRow(landed);
-        announce(
+        const after = await moveDayMarker(marker.id, to);
+        const landed = after.findIndex((m) => m.id === marker.id);
+        setMarkers(after);
+        setMoveTo({ row: landed });
+        sayAfterFocusMoveEverywhere(
           t('dialogs.settings.dayMarkers.moved', {
             name: marker.name,
             position: landed + 1,
-            count: reordered.length,
+            count: after.length,
           }),
         );
       } catch (err) {
@@ -179,7 +167,7 @@ export default function DayMarkersScreen() {
         await refresh();
       }
     },
-    [markers, refresh, announce, t, focus],
+    [markers, refresh, t],
   );
 
   return (

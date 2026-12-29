@@ -58,7 +58,6 @@ host-plugins = { workspace = true, features = [
 # The rules, asked while a view is drawn. `collation` for the order of a list,
 # `zones` for the offsets in the list of time zones.
 cal-core = { workspace = true, features = ["collation", "zones"] }
-serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 # The runtime every call is waited for on.

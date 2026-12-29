@@ -10,7 +10,7 @@ import { todayIsoKey } from '@aperio/shared';
  * `'active'` recompute: a backgrounded RN app has its timers throttled or
  * suspended, so the common rollover case is the user foregrounding the app
  * after midnight. Keeps the Upcoming/Deferred gate (DESIGN §9.12) and
- * `describeDue`'s "Resurfaces" text fresh across midnight without a reload.
+ * a task's "Resurfaces" text fresh across midnight without a reload.
  */
 export function useCurrentDayKey(): string {
   const [key, setKey] = useState(todayIsoKey);

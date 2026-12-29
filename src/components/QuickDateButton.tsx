@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { quickDates } from '@aperio/shared';
+import { dayOffers, parseDayKey } from '@aperio/shared';
 
 import { useDateFormat } from '../intl/dateFormat';
 import { useViewState } from '../state/viewStateContext';
@@ -37,7 +37,7 @@ export function QuickDateButton({
 
   // Computed on OPEN, not on mount: a dialog left open across midnight would
   // otherwise still be offering yesterday's idea of "today".
-  const offers = open ? quickDates(new Date(), weekStartsOn) : [];
+  const offers = open ? dayOffers(weekStartsOn) : [];
 
   return (
     <>
@@ -55,19 +55,17 @@ export function QuickDateButton({
         className="modal--form modal--narrow"
       >
         <div className="quick-date__choices" role="group">
-          {offers.map((offer) => (
+          {offers.map(({ name, day }) => (
             <button
-              key={offer.id}
+              key={name}
               type="button"
               className="form__action"
               onClick={() => {
-                onPick(offer.dayKey);
+                onPick(day);
                 setOpen(false);
               }}
             >
-              {t(`dialogs.quickDate.${offer.id}`, {
-                date: fmt.format(new Date(`${offer.dayKey}T00:00:00`), 'PPPP'),
-              })}
+              {t(`dialogs.quickDate.${name}`, { date: fmt.format(parseDayKey(day)!, 'PPPP') })}
             </button>
           ))}
         </div>

@@ -63,7 +63,11 @@ impl Host {
         }
     }
 
-    async fn own_person(&self, list_id: &str, lookup: Lookup) -> HostResult<Option<TaskUser>> {
+    pub(super) async fn own_person(
+        &self,
+        list_id: &str,
+        lookup: Lookup,
+    ) -> HostResult<Option<TaskUser>> {
         let Some(adapter) = self.route_task_list(list_id).ok().flatten() else {
             return Ok(None);
         };

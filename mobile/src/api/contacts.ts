@@ -15,8 +15,10 @@ import {
   type ContactPhoto,
   type ContactsSyncStatus,
   type NewContact,
+  type ShownBook,
 } from '@aperio/shared';
 
+import i18n from '../../i18n';
 import { refreshRemindersSoon } from '../reminders/scheduler';
 
 export type {
@@ -26,6 +28,7 @@ export type {
   ContactPhoto,
   ContactsSyncStatus,
   NewContact,
+  ShownBook,
 } from '@aperio/shared';
 
 /** Run a contact write, then re-plan the reminders — after a failure too, as a
@@ -43,7 +46,7 @@ async function replanningBirthdays<T>(write: Promise<T>): Promise<T> {
 /** All address books (local + external); also primes the Host's route map, so
  *  call it before contact operations. */
 export const listContactLists = async (): Promise<ContactListRow[]> =>
-  hostCall('list_contact_lists');
+  hostCall('list_contact_lists', { lang: i18n.language });
 
 export const createContactList = async (name: string): Promise<ContactListRow> =>
   hostCall('create_contact_list', { name });
@@ -52,6 +55,14 @@ export const deleteContactList = (id: string): Promise<void> =>
   replanningBirthdays(hostCall('delete_contact_list', { id }));
 
 // ── Contacts ─────────────────────────────────────────────────────────────────
+
+/** The contacts by address book, without the books in `hidden`. */
+export const contactBooks = async (hidden: string[]): Promise<ShownBook[]> =>
+  hostCall('contact_books', { hidden, language: i18n.language });
+
+/** Those of them that match, asked of every account that has some. */
+export const foundContacts = async (query: string, hidden: string[]): Promise<ShownBook[]> =>
+  hostCall('found_contacts', { query, hidden, language: i18n.language });
 
 export const getContacts = async (listId: string): Promise<Contact[]> =>
   hostCall('get_contacts', { list_id: listId });

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import contract from '../../../crates/cal-core/tests/fixtures/taskGrouping.json';
 import type { Task } from '../../api/types';
-import { isTaskDeferred } from '@aperio/shared';
 import { answer, type WireInput } from './taskGrouping.contractSupport';
 
 /**
@@ -44,13 +43,4 @@ describe('taskGrouping contract', () => {
       expect(answer(c.input as WireInput, base), c.note).toEqual(c.expect.rows);
     });
   }
-
-  it('isTaskDeferred rows hold', () => {
-    for (const row of contract.deferred) {
-      expect(
-        isTaskDeferred({ ...base, resurface_date: row.resurface_date } as Task, row.today),
-        row.note,
-      ).toBe(row.deferred);
-    }
-  });
 });

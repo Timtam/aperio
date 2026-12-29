@@ -15,7 +15,8 @@ adapter-local.workspace = true
 # The phone's own calendars and reminders. The frontend hands over the native
 # store (`Host::set_device_provider`); without one there is no such account.
 adapter-device-calendar.workspace = true
-cal-core.workspace = true
+# `collation`: what comes next is ordered by title too (cal_core::upcoming).
+cal-core = { workspace = true, features = ["collation", "zones"] }
 chrono.workspace = true
 host-core.workspace = true
 plugin-core.workspace = true

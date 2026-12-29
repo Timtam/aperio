@@ -44,8 +44,6 @@
 //! What it does NOT fold is the query string. A meeting's id and password live
 //! there, and two links that differ in the query are two different meetings.
 
-use serde::{Deserialize, Serialize};
-
 use crate::group_suggestion::is_meeting_calendar;
 use crate::meeting_events::join_url_of;
 use crate::{EventGroup, SuggestionDecline};
@@ -89,25 +87,20 @@ pub fn normalize_join_url(url: &str) -> String {
 }
 
 /// The least a row needs for this.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkableEvent {
     pub calendar_id: String,
     /// The id this row would be GROUPED under — the series master, resolved by
     /// the caller.
     pub series_id: String,
-    #[serde(default)]
     pub location: Option<String>,
-    #[serde(default)]
     pub description: Option<String>,
     /// Whether the row belongs to a recurring series.
-    #[serde(default)]
     pub recurs: bool,
 }
 
 /// A meeting row and the appointment it belongs to, as positions in the input.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MeetingLinkPair {
     /// The row from the meetings calendar.
     pub meeting: usize,
@@ -115,17 +108,6 @@ pub struct MeetingLinkPair {
     pub event: usize,
     /// The join URL both carry — the identity this rests on.
     pub join_url: String,
-}
-
-/// Everything [`find_meeting_link_pairs`] needs, in one JSON value.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct MeetingLinkInput {
-    pub events: Vec<LinkableEvent>,
-    #[serde(default)]
-    pub groups: Vec<EventGroup>,
-    #[serde(default)]
-    pub declines: Vec<SuggestionDecline>,
 }
 
 /// One join URL's rows, in the order they arrived.
@@ -372,6 +354,10 @@ pub fn find_meeting_link_pairs(
     }
     out
 }
+
+#[cfg(test)]
+#[path = "meeting_link_grouping_tests.rs"]
+mod tests;
 
 /// The fold, against the table MEASURED from the TypeScript it replaced.
 #[cfg(test)]

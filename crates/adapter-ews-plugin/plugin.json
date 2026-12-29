@@ -124,6 +124,7 @@
       "account.password.label": "Password",
       "account.username.hint": "Usually your full email address, but some servers want DOMAIN\\username. Ask your admin if unsure.",
       "account.username.label": "Username",
+      "contacts.directory": "Global Address List",
       "kind.ews.name": "Exchange on-premise (EWS)",
       "kind.ews.short": "Exchange (EWS)"
     },
@@ -140,6 +141,7 @@
       "account.password.label": "Passwort",
       "account.username.hint": "Meist deine vollständige E-Mail-Adresse, manche Server wollen aber DOMAIN\\Benutzername. Bei Unsicherheit den Admin fragen.",
       "account.username.label": "Benutzername",
+      "contacts.directory": "Globale Adressliste",
       "kind.ews.name": "Exchange On-Premise (EWS)",
       "kind.ews.short": "Exchange (EWS)"
     }

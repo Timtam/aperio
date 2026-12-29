@@ -1,0 +1,15 @@
+[package]
+name = "aperio-locales"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Aperio — the texts of the app, one file for each language."
+
+[lib]
+path = "lib.rs"
+
+[lints]
+workspace = true

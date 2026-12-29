@@ -3,19 +3,24 @@ import type { AfterLandedQuestion } from "./AfterLandedQuestion";
 import type { ApplySignatureInput } from "./ApplySignatureInput";
 import type { AssignmentModeInput } from "./AssignmentModeInput";
 import type { AttendeeNotice } from "./AttendeeNotice";
-import type { BacklogWeeks } from "./BacklogWeeks";
-import type { BacklogWeeksInput } from "./BacklogWeeksInput";
+import type { BacklogSection } from "./BacklogSection";
+import type { BacklogTask } from "./BacklogTask";
 import type { CalendarWeeksInput } from "./CalendarWeeksInput";
+import type { Carried } from "./Carried";
 import type { CarryPlan } from "./CarryPlan";
 import type { CarryRowInput } from "./CarryRowInput";
 import type { CarryableFields } from "./CarryableFields";
 import type { ClampAssigneesInput } from "./ClampAssigneesInput";
 import type { ClockChangeQuestion } from "./ClockChangeQuestion";
-import type { CollapsedRow } from "./CollapsedRow";
+import type { ColorLabel } from "./ColorLabel";
+import type { ColorSources } from "./ColorSources";
 import type { ConferenceLink } from "./ConferenceLink";
 import type { ConferenceSourcesInput } from "./ConferenceSourcesInput";
+import type { DatedTask } from "./DatedTask";
+import type { DatedView } from "./DatedView";
 import type { DayCalendarWeek } from "./DayCalendarWeek";
 import type { DayInput } from "./DayInput";
+import type { DayOffer } from "./DayOffer";
 import type { DayParts } from "./DayParts";
 import type { DayStartIdentity } from "./DayStartIdentity";
 import type { DayStartListSettings } from "./DayStartListSettings";
@@ -25,28 +30,30 @@ import type { DayStartReminderGroups } from "./DayStartReminderGroups";
 import type { DayStartReminderSettings } from "./DayStartReminderSettings";
 import type { DayStartTask } from "./DayStartTask";
 import type { DayTaskRow } from "./DayTaskRow";
+import type { DayWindow } from "./DayWindow";
 import type { DayWindowEdge } from "./DayWindowEdge";
 import type { DayWindowEdited } from "./DayWindowEdited";
 import type { DayWindowWrite } from "./DayWindowWrite";
-import type { DeadlineSplit } from "./DeadlineSplit";
-import type { DeadlineSplitInput } from "./DeadlineSplitInput";
+import type { EventDays } from "./EventDays";
 import type { EventZoneAnswer } from "./EventZoneAnswer";
 import type { EventZoneQuestion } from "./EventZoneQuestion";
 import type { ExpansionClock } from "./ExpansionClock";
 import type { Failure } from "./Failure";
-import type { FoldInput } from "./FoldInput";
 import type { Frame } from "./Frame";
+import type { GivenRow } from "./GivenRow";
+import type { GivenSeries } from "./GivenSeries";
+import type { GridItem } from "./GridItem";
+import type { GridSlot } from "./GridSlot";
 import type { GroupSuggestion } from "./GroupSuggestion";
 import type { GroupingInput } from "./GroupingInput";
 import type { GroupingRow } from "./GroupingRow";
 import type { HandedError } from "./HandedError";
+import type { ItemKind } from "./ItemKind";
 import type { ListedZone } from "./ListedZone";
 import type { LossWords } from "./LossWords";
 import type { MailTo } from "./MailTo";
 import type { MateInput } from "./MateInput";
 import type { MeetingFilterEvent } from "./MeetingFilterEvent";
-import type { MeetingLinkInput } from "./MeetingLinkInput";
-import type { MeetingLinkPair } from "./MeetingLinkPair";
 import type { Message } from "./Message";
 import type { MoveTarget } from "./MoveTarget";
 import type { MoveTargetInput } from "./MoveTargetInput";
@@ -61,6 +68,7 @@ import type { PlanCarryInput } from "./PlanCarryInput";
 import type { PriorityScale } from "./PriorityScale";
 import type { RecurrenceSummary } from "./RecurrenceSummary";
 import type { RecurrenceSummaryQuestion } from "./RecurrenceSummaryQuestion";
+import type { ReminderKind } from "./ReminderKind";
 import type { RuleFacts } from "./RuleFacts";
 import type { RuleShape } from "./RuleShape";
 import type { SeriesClockChange } from "./SeriesClockChange";
@@ -68,6 +76,8 @@ import type { SeriesLoss } from "./SeriesLoss";
 import type { SeriesShift } from "./SeriesShift";
 import type { SeriesShiftQuestion } from "./SeriesShiftQuestion";
 import type { ShellError } from "./ShellError";
+import type { Shown } from "./Shown";
+import type { ShownColor } from "./ShownColor";
 import type { SignatureTextInput } from "./SignatureTextInput";
 import type { SlotMove } from "./SlotMove";
 import type { SlotMoveQuestion } from "./SlotMoveQuestion";
@@ -76,6 +86,7 @@ import type { SubtaskProgressInput } from "./SubtaskProgressInput";
 import type { SuggestionInput } from "./SuggestionInput";
 import type { TailExceptions } from "./TailExceptions";
 import type { TailExceptionsQuestion } from "./TailExceptionsQuestion";
+import type { Tap } from "./Tap";
 import type { TaskAssignment } from "./TaskAssignment";
 import type { TaskI18nKeys } from "./TaskI18nKeys";
 import type { TaskListEffective } from "./TaskListEffective";
@@ -85,6 +96,7 @@ import type { TaskListOverrideEntry } from "./TaskListOverrideEntry";
 import type { TaskPriority } from "./TaskPriority";
 import type { TaskSettingsRead } from "./TaskSettingsRead";
 import type { TaskSettingsStored } from "./TaskSettingsStored";
+import type { ViewDays } from "./ViewDays";
 import type { WallClockAnswer } from "./WallClockAnswer";
 import type { WallClockQuestion } from "./WallClockQuestion";
 import type { ZoneCarry } from "./ZoneCarry";
@@ -110,11 +122,6 @@ rule_before: RuleShape<[string, string, RuleFacts], string>,
  * Whether a priority is the top one, "important" in the two-level system.
  */
 is_important: RuleShape<[TaskPriority], boolean>, 
-/**
- * The sort rank of a priority: 0 sorts first, and in the two-level scale
- * low and medium share one.
- */
-priority_rank: RuleShape<[TaskPriority, PriorityScale], number>, 
 /**
  * What "important" clears to: what the task had, unless that was the top.
  */
@@ -159,17 +166,9 @@ find_group_suggestions: RuleShape<[SuggestionInput], Array<GroupSuggestion>>,
  */
 suggest_group_mate: RuleShape<[MateInput], number | null>, 
 /**
- * The meetings and appointments that should become groups, as positions.
- */
-find_meeting_link_pairs: RuleShape<[MeetingLinkInput], Array<MeetingLinkPair>>, 
-/**
  * The positions that survive the filter for meetings listed twice.
  */
 without_duplicate_meetings: RuleShape<[Array<MeetingFilterEvent>], Array<number>>, 
-/**
- * One row per group and per event outside any.
- */
-collapse_event_groups: RuleShape<[FoldInput], Array<CollapsedRow>>, 
 /**
  * Which copies of a group an edit goes to, and what each would lose.
  */
@@ -199,13 +198,17 @@ group_tasks: RuleShape<[GroupingInput], Array<GroupingRow>>,
  */
 tasks_on_days: RuleShape<[DayInput], { [key in string]: Array<DayTaskRow> }>, 
 /**
- * The two weeks the backlog names.
+ * The backlog's sections, each with its tasks and its name.
  */
-backlog_weeks: RuleShape<[BacklogWeeksInput], BacklogWeeks>, 
+backlog: RuleShape<[Array<BacklogTask>, string, number, PriorityScale, boolean], Array<BacklogSection>>, 
 /**
- * Deadlines by this week, next week and later, as positions.
+ * What an event, a task, a calendar or a list is drawn in.
  */
-split_deadlines_by_week: RuleShape<[DeadlineSplitInput], DeadlineSplit>, 
+shown_color: RuleShape<[ColorSources, Array<ColorLabel>], ShownColor>, 
+/**
+ * The one day of a task that matters today.
+ */
+task_day_words: RuleShape<[DatedTask, string], Message>, 
 /**
  * The translation keys of every task word.
  */
@@ -264,6 +267,18 @@ deadline_pin_targets: RuleShape<[Array<DayStartTask>, string, Array<DayStartIden
  * Whole days until a deadline, `null` without one.
  */
 days_until_deadline: RuleShape<[string | null, string], number | null>, 
+/**
+ * A reminder in words, for a row that is read and not edited.
+ */
+reminder_phrase: RuleShape<[ReminderKind, ItemKind, boolean], Message>, 
+/**
+ * What the notification a tap was on carried; `null` for one that is not Aperio's.
+ */
+tap_of: RuleShape<[Carried], Tap | null>, 
+/**
+ * What the address asks for that opened the app; `null` where it is no tap.
+ */
+tap_of_address: RuleShape<[string], Tap | null>, 
 /**
  * The three groups of the day's task reminders.
  */
@@ -332,6 +347,26 @@ day_parts: RuleShape<[string], DayParts | null>,
  */
 calendar_weeks: RuleShape<[CalendarWeeksInput], Array<DayCalendarWeek>>, 
 /**
+ * The days a calendar view shows around a day.
+ */
+view_days: RuleShape<[DatedView, string, number], ViewDays>, 
+/**
+ * The day a view stands on after a step to the next period, or the one before.
+ */
+other_period: RuleShape<[DatedView, string, boolean], string>, 
+/**
+ * The days offered by name instead of by date: today, tomorrow and so on.
+ */
+day_offers: RuleShape<[string, number], Array<DayOffer>>, 
+/**
+ * Where the timed items of a day stand on an hour grid, in their order.
+ */
+day_grid: RuleShape<[Array<GridItem>, DayWindow], Array<GridSlot>>, 
+/**
+ * The minute of the day at which something dropped on the grid begins.
+ */
+drop_minute: RuleShape<[number, DayWindow], number>, 
+/**
  * One question about a wall clock; `null` for text that names no instant,
  * date or time.
  */
@@ -349,6 +384,31 @@ canonical_zone: RuleShape<[string], string | null>,
  * Which clock a series is read on.
  */
 expansion_clock: RuleShape<[boolean, string | null], ExpansionClock>, 
+/**
+ * What rows show between two instants, in the order it starts.
+ */
+expand: RuleShape<[Array<GivenRow>, string | null, string, string], Array<Shown>>, 
+/**
+ * The first and the last day an event covers.
+ */
+event_days: RuleShape<[string, string, boolean, string | null], EventDays>, 
+/**
+ * How many occurrences a series' rule has, one more than `limit` at most;
+ * `null` for a rule that cannot be read.
+ */
+occurrence_count: RuleShape<[GivenSeries, string | null, number], number | null>, 
+/**
+ * When the nth occurrence of a series' rule starts, counted from 1.
+ */
+nth_occurrence: RuleShape<[GivenSeries, string | null, number], string | null>, 
+/**
+ * The day the last occurrence of a series with an end falls on.
+ */
+last_occurrence_day: RuleShape<[GivenSeries, string | null], string | null>, 
+/**
+ * The occurrence a slot names, where the series takes place there.
+ */
+occurrence_named: RuleShape<[GivenSeries, string | null, string], string | null>, 
 /**
  * Changing the clock a series repeats on; `null` for a start that names no
  * instant.

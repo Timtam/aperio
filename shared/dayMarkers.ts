@@ -1,178 +1,118 @@
-/** Day markers — what a day was like.
- *
- *  A small user-defined vocabulary, and one record per day saying which of it
- *  applied. Deliberately not tasks: a task has one status, this needs one per
- *  (marker, day), and a thing that must be excluded from every surface tasks
- *  appear on is not a task.
- *
- *  Everything here is pure. The platform layers own the calls and the widgets;
- *  what they must agree on is which markers a day resolves to, and how that
- *  reads aloud. */
+// What a day was like: your own markers, and which of them a day has. What is noted, how
+// it reads and in which order is the core's (`cal_core::day_marker`).
 
-import type { DayLog } from './generated/DayLog';
-import type { DayMarker } from './generated/DayMarker';
-import { compareNames } from './ordering';
+import type { DayNote } from './generated/DayNote';
+import { hostCall } from './hostCall';
+import { onHostEvent } from './hostEvents';
 
-/** An untouched day. Reads exactly like a stored day with nothing on it, so
- *  callers never branch on "was there a record" — including on the way BACK to
- *  the store, which is why this carries a timestamp it does not need.
- *
- *  `now` defaults here and does NOT default in the Rust twin
- *  (`cal_core::DayLog::empty`): the core may not read a clock at all
- *  (DESIGN §4.5), while this function is frontend code whose four callers are
- *  all dialogs opening on a live screen. The default goes the day this module
- *  moves behind the boundary. */
-export function emptyDayLog(day: string, now = new Date()): DayLog {
-  return { day, markers: [], rating: null, updated_at: now.toISOString() };
-}
+export type { DayNote };
 
 /**
- * The markers a day resolves to, in the vocabulary's own order.
+ * Show what the days from `from` to `to` (`YYYY-MM-DD`, both included) were marked with,
+ * by their day, now and whenever it is another. Answers how to stop.
  *
- * Ids that no longer resolve are DROPPED rather than rendered as a gap: that
- * is what makes a deleted marker disappear from history without anything
- * having to rewrite it. The order comes from the vocabulary, not from the
- * stored array, so a day always reads in the order the user arranged their
- * markers in — not the order they happened to tick them that morning.
+ * A read that fails changes nothing: a note on a calendar must not take the calendar along.
  */
-export function resolveDayMarkers(
-  log: DayLog | null | undefined,
-  vocabulary: readonly DayMarker[],
-): DayMarker[] {
-  if (!log || log.markers.length === 0) return [];
-  const ticked = new Set(log.markers);
-  return vocabulary.filter((m) => ticked.has(m.id));
-}
-
-/**
- * Whether two vocabularies are in the same order.
- *
- * How a caller asks "did that move change anything" — NOT `===`, which can
- * never be true here because both reorder helpers sort first and sorting
- * allocates. The identity check that used to stand in for this was dead code:
- * a "move up" on the first row still flipped the busy flag and announced a new
- * position, for a move that had not happened.
- */
-export function sameDayMarkerOrder(
-  a: readonly DayMarker[],
-  b: readonly DayMarker[],
-): boolean {
-  return a.length === b.length && a.every((m, i) => m.id === b[i].id);
-}
-
-/** Tick or untick one marker, returning the day as it now stands. */
-export function toggleDayMarker(log: DayLog, id: string): DayLog {
-  const has = log.markers.includes(id);
-  return {
-    ...log,
-    markers: has ? log.markers.filter((m) => m !== id) : [...log.markers, id],
+export function watchDayNotes(
+  from: string,
+  to: string,
+  show: (notes: ReadonlyMap<string, DayNote>) => void,
+): () => void {
+  let begun = 0;
+  let shown = 0;
+  const read = async () => {
+    const mine = (begun += 1);
+    try {
+      const notes = await hostCall('day_notes', { from, to });
+      // Two reads can end in another order than they began.
+      if (mine < shown) return;
+      shown = mine;
+      show(new Map(notes.map((note) => [note.day, note])));
+    } catch {
+      // What is shown stays.
+    }
+  };
+  void read();
+  const stop = onHostEvent('day_markers', () => void read());
+  return () => {
+    shown = Infinity;
+    stop();
   };
 }
 
 /**
- * The compact visual form: the markers' symbols run together.
- *
- * Sighted-only by design — it is decoration, and every caller that renders it
- * must hide it from the accessibility tree and put {@link spokenDaySummary}
- * on the surrounding element instead. A marker with no symbol contributes
- * nothing here rather than a fallback letter: a row of initials is noise, and
- * the spoken form carries the full truth anyway.
+ * The ticks of one day while you make them. `show` is given the ids of the markers it has,
+ * also those that come from another device meanwhile.
  */
-export function compactDaySummary(
-  log: DayLog | null | undefined,
-  vocabulary: readonly DayMarker[],
-): string {
-  return resolveDayMarkers(log, vocabulary)
-    .map((m) => m.symbol?.trim())
-    .filter((s): s is string => !!s)
-    .join(' ');
-}
+export class OpenDay {
+  private ticked: ReadonlySet<string> = new Set();
+  private isOpen = true;
+  /** Ticks that are on their way. */
+  private writes = 0;
+  /** The reads by their number: the last one begun, and the oldest one that counts. */
+  private begun = 0;
+  private counts = 1;
+  private readonly stop: () => void;
 
-/**
- * How a day's markers read aloud, or `null` when the day says nothing.
- *
- * NAMES, never symbols: an emoji is announced by whatever name the screen
- * reader happens to have for it ("man running"), which is not what the user
- * called it. The name is what they typed.
- *
- * Callers append this to the day heading's own accessible name rather than
- * rendering it as its own focus stop — the requirement was an overview from
- * every view, and paying a swipe per day for it would be the opposite.
- */
-export function spokenDaySummary(
-  log: DayLog | null | undefined,
-  vocabulary: readonly DayMarker[],
-  lead: string,
-): string | null {
-  const names = resolveDayMarkers(log, vocabulary).map((m) => m.name.trim());
-  if (names.length === 0) return null;
-  return `${lead}: ${names.join(', ')}`;
-}
+  constructor(
+    private readonly day: string,
+    private readonly show: (ticked: ReadonlySet<string>) => void,
+  ) {
+    this.stop = onHostEvent('day_markers', () => void this.readAgain());
+  }
 
-/** Index a range of days by their key, for views that fetched a whole month
- *  in one call and now render day by day. */
-export function dayLogsByDay(logs: readonly DayLog[]): Map<string, DayLog> {
-  return new Map(logs.map((log) => [log.day, log]));
-}
+  async read(): Promise<void> {
+    const mine = (this.begun += 1);
+    const { markers } = await hostCall('day_log', { day: this.day });
+    // It may not know of a tick that is on its way.
+    if (this.writes > 0 || mine < this.counts) return;
+    this.counts = mine;
+    this.put(new Set(markers));
+  }
 
-/**
- * The vocabulary in the user's order.
- *
- * `position` then name: two markers can share a position (a reorder that
- * raced, or a sync from a device mid-edit), and a stable second key keeps the
- * list from shuffling under the reader between two loads. Mirrors the ORDER BY
- * the store already applies, so a frontend that sorts a locally-mutated list
- * agrees with the next read from disk.
- */
-export function sortDayMarkers(markers: readonly DayMarker[]): DayMarker[] {
-  return [...markers].sort(
-    (a, b) =>
-      (a.position ?? 0) - (b.position ?? 0) ||
-      compareNames(a.name, b.name),
-  );
-}
+  /** Give the day the marker, or take it away. Shown at once; where it fails it is taken
+   *  back, and why is thrown. */
+  async tick(marker: string): Promise<void> {
+    const marked = !this.ticked.has(marker);
+    this.set(marker, marked);
+    this.writes += 1;
+    try {
+      await hostCall('mark_day', { day: this.day, marker, marked });
+    } catch (err) {
+      this.set(marker, !marked);
+      throw err;
+    } finally {
+      this.writes -= 1;
+      if (this.writes === 0) {
+        // What was begun until now may be from before the tick.
+        this.counts = this.begun + 1;
+        void this.readAgain();
+      }
+    }
+  }
 
-/**
- * The vocabulary with one marker moved by `delta` places.
- *
- * Returns the whole list with `position` renumbered from zero, because that is
- * what the caller has to write back: positions are a total order, and patching
- * only the two that swapped leaves gaps that a later insert lands in the
- * middle of. An out-of-range move comes back in the ORDER it went in, so the
- * callers can offer "move up" on the first row without special-casing it —
- * test that with {@link sameDayMarkerOrder}, never with `===`: this always
- * allocates.
- */
-export function moveDayMarker(
-  markers: readonly DayMarker[],
-  id: string,
-  delta: number,
-): DayMarker[] {
-  const ordered = sortDayMarkers(markers);
-  const from = ordered.findIndex((m) => m.id === id);
-  if (from < 0) return ordered;
-  return reorderDayMarkers(ordered, id, from + delta);
-}
+  close(): void {
+    this.isOpen = false;
+    this.stop();
+  }
 
-/**
- * The vocabulary with one marker moved TO a given index.
- *
- * What a drag-and-drop drop needs, where the gesture names a destination rather
- * than a distance. Same contract as {@link moveDayMarker} otherwise: the whole
- * list comes back renumbered from zero, and an index outside the list (or a
- * drop back onto the row's own slot) comes back in the order it went in.
- */
-export function reorderDayMarkers(
-  markers: readonly DayMarker[],
-  id: string,
-  toIndex: number,
-): DayMarker[] {
-  const ordered = sortDayMarkers(markers);
-  const from = ordered.findIndex((m) => m.id === id);
-  if (from < 0) return ordered;
-  if (toIndex < 0 || toIndex >= ordered.length || toIndex === from) return ordered;
-  const moved = ordered.slice();
-  const [item] = moved.splice(from, 1);
-  moved.splice(toIndex, 0, item);
-  return moved.map((m, i) => ({ ...m, position: i }));
+  private async readAgain(): Promise<void> {
+    try {
+      await this.read();
+    } catch {
+      // What is shown stays.
+    }
+  }
+
+  private set(marker: string, marked: boolean): void {
+    const ticked = new Set(this.ticked);
+    if (marked) ticked.add(marker);
+    else ticked.delete(marker);
+    this.put(ticked);
+  }
+
+  private put(ticked: ReadonlySet<string>): void {
+    this.ticked = ticked;
+    if (this.isOpen) this.show(ticked);
+  }
 }

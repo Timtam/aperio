@@ -5,8 +5,8 @@
 //! `calendar-query` REPORT that asks the server to return every
 //! VEVENT inside the window plus its ETag. The server may include
 //! recurring masters whose RRULE has occurrences in the range — we
-//! pass those through as-is so the rrule.js expansion on the
-//! frontend can do its job.
+//! pass those through as-is, and `cal_core::expansion` lays out their
+//! occurrences.
 //!
 //! Tasks (VTODO) go through a separate path in 6b.3 since they have
 //! a different component name on the filter side and a different

@@ -2,17 +2,8 @@ import { useCallback, useEffect } from 'react';
 import { AppState } from 'react-native';
 import { setBadgeCountAsync } from 'expo-notifications';
 
-import {
-  eventCoversDay,
-  expandAll,
-  filterTasksOnDay,
-  todayIsoKey,
-} from '@aperio/shared';
-import type { Task } from '@aperio/shared';
+import { hostCall, localTimeZone } from '@aperio/shared';
 
-import { getEvents, listCalendars, type CalendarEvent } from '../api/calendar';
-import { getTasks, listTaskLists } from '../api/client';
-import { currentUsersForLists } from './currentUser';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
 import { appBadgeEnabled, loadAppBadgePref, subscribeAppBadge } from './appBadge';
 import { useCacheReload, whenPassSettled } from './cacheObserver';
@@ -20,87 +11,14 @@ import { subscribeCalendarChanged } from './calendarMutations';
 import { whenStartupSettled } from './startupGate';
 import { useTaskStore } from './taskStoreContext';
 
-// The app-icon badge: how much is on the plate TODAY = open tasks due today +
-// events still ahead today. Computed at the app root and pushed to the OS via
-// expo-notifications. Semantics reuse the SAME shared helpers the Day view uses,
-// so the badge always matches what "today" shows in-app:
-//   - tasks: filterTasksOnDay (scheduled_date OR deadline_date == today),
-//     excluding subtasks, cancelled, and completed — across ALL lists, not just
-//     the selected ones (the badge is a whole-app signal).
-//   - events: today's occurrences (recurrence expanded via expandAll) that are
-//     all-day OR haven't ended yet ("running or upcoming"), across ALL calendars.
-// All date maths is LOCAL wall-clock (todayIsoKey / local-midnight Date), never a
-// toISOString().slice that would shift the day across the UTC boundary.
+// The app-icon badge: how much is still ahead TODAY, as the core counts it
+// (`left_today`): what today shows in the calendar and is not over, and the open
+// tasks of the day, of every calendar and every list. Computed at the app root and
+// pushed to the OS via expo-notifications.
 //
 // The badge needs notification permission (iOS); it piggybacks on the permission
 // the reminders scheduler already requests — it never prompts on its own. With
 // no permission, setBadgeCountAsync is a silent no-op.
-
-/** Open tasks (across every list) that land on today. */
-async function countTodayTasks(today: string): Promise<number> {
-  const lists = await listTaskLists();
-  const [per, meByList] = await Promise.all([
-    Promise.all(lists.map((l) => getTasks(l.id).catch(() => [] as Task[]))),
-    // `list_id → connected user`, for the ownership filter below.
-    currentUsersForLists(lists.map((l) => l.id)),
-  ]);
-  // isCompletedVisible => false so completed (and cancelled) never count; the
-  // helper also drops subtasks (parent_id set). The fourth argument applies the
-  // OWNERSHIP rule (DESIGN §9.7): a task assigned to a concrete other person is
-  // not on my plate, and the calendar views have always left it out. The badge
-  // counted it — a number on the app icon for work that was never mine.
-  return filterTasksOnDay(per.flat(), today, () => false, (listId) => meByList[listId] ?? null)
-    .length;
-}
-
-/** Today's events that are all-day or still ahead (running or upcoming), across
- *  every calendar. Recurrence is expanded client-side (the backend returns the
- *  unexpanded master), so a daily series counts its today occurrence. */
-async function countTodayEvents(
-  dayStart: Date,
-  dayEnd: Date,
-  now: Date,
-): Promise<number> {
-  const cals = await listCalendars();
-  const start = dayStart.toISOString();
-  const end = dayEnd.toISOString();
-  const per = await Promise.all(
-    cals.map((c) =>
-      getEvents({ calendar_id: c.id, start, end }).catch(() => [] as CalendarEvent[]),
-    ),
-  );
-  const expanded = expandAll(per.flat(), { start: dayStart, end: dayEnd });
-  const nowMs = now.getTime();
-  // Distinct occurrence ids (expandAll yields unique `master@iso` ids); a single
-  // event belongs to one calendar so cross-calendar dups don't arise, but the
-  // Set guards against any accidental double-count.
-  const ids = new Set<string>();
-  for (const ev of expanded) {
-    // On today? eventCoversDay spreads BOTH all-day and timed events across
-    // every covered day — so a meeting that started at 23:00 yesterday and is
-    // still running at 00:30 today counts toward today (its tail covers today)
-    // until it ends, which is intended for a "what's on the plate today" badge.
-    // Same rule the Day view uses.
-    if (!eventCoversDay(ev, now)) continue;
-    // Timed events that already ended today drop out ("upcoming/running" only);
-    // all-day events have no intraday end, so they count all day.
-    if (!ev.all_day && new Date(ev.end).getTime() <= nowMs) continue;
-    ids.add(ev.id);
-  }
-  return ids.size;
-}
-
-async function computeBadgeCount(): Promise<number> {
-  const today = todayIsoKey();
-  const now = new Date();
-  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-  const dayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-  const [tasks, events] = await Promise.all([
-    countTodayTasks(today),
-    countTodayEvents(dayStart, dayEnd, now),
-  ]);
-  return tasks + events;
-}
 
 // One compute at a time. A trigger that arrives mid-compute sets `rerun` so the
 // guard loops once more with fresh data instead of DROPPING the update — every
@@ -121,7 +39,9 @@ async function runBadge(): Promise<void> {
     do {
       rerun = false;
       try {
-        const count = appBadgeEnabled() ? await computeBadgeCount() : 0;
+        const count = appBadgeEnabled()
+          ? await hostCall('left_today', { device: localTimeZone() })
+          : 0;
         await setBadgeCountAsync(count);
       } catch {
         // Best-effort — a bridge hiccup or a denied permission must never crash

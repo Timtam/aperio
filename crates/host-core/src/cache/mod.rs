@@ -887,7 +887,7 @@ impl CacheStore {
         // for this calendar+range. A deleted recurring occurrence only stays hidden
         // if its override is here; if this logs 0 overrides while the occurrence
         // still ghosts, the override was dropped upstream (sync/cache write), not in
-        // the frontend. Only logs when the result actually holds cancelled rows.
+        // the expander. Only logs when the result actually holds cancelled rows.
         let cancelled = events.iter().filter(|e| e.cancelled).count();
         if cancelled > 0 {
             let rid_overrides = events.iter().filter(|e| e.id.contains("::rid::")).count();
@@ -3063,8 +3063,8 @@ fn insert_event(
 /// for open-ended / `COUNT`-based series. Without this, the column would
 /// hold the master's FIRST occurrence end, so a weekly meeting that began
 /// last year (`start`/`end` in the past) would be filtered out of this
-/// month's view even though it recurs into it — the occurrences are
-/// expanded on the frontend, which never sees the master. The `payload`
+/// month's view even though it recurs into it — its occurrences come only
+/// from the master itself (`cal_core::expand`). The `payload`
 /// still stores the true event, so display is unaffected; only row
 /// selection changes.
 fn range_end_utc(ev: &Event) -> DateTime<Utc> {

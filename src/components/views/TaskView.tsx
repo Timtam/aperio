@@ -12,6 +12,7 @@ import {
   buildEntries,
   CANCELLED_GROUP_ID,
   canSetTaskTime,
+  coreRule,
   DEFERRED_GROUP_ID,
   DONE_GROUP_ID,
   effortSizeModifier,
@@ -20,12 +21,14 @@ import {
   familyMovedSentence,
   familyTimeLossQuestion,
   idsNow,
+  labelsLookup,
   lastingKey,
-  parseDayKey,
   pendingSuffix,
   priorityMarker,
   type PriorityScale,
   prioritySuffix,
+  resolveTaskColor,
+  say,
   statusI18nKey,
   statusMarker,
   subtaskProgress,
@@ -40,8 +43,6 @@ import { useAnnouncer } from '../../a11y/announcerContext';
 import { useAutoFocus } from '../../hooks/useAutoFocus';
 import { useCurrentDayKey } from '../../hooks/useCurrentDayKey';
 import { useDeferredLoading } from '../../hooks/useDeferredLoading';
-import { useDateFormat } from '../../intl/dateFormat';
-import { labelsLookup, resolveTaskColor } from '../../intl/eventColor';
 import { useCalendarStore } from '../../state/calendarStoreContext';
 import { useTaskCascadeEnabled } from '../../state/taskCascadeContext';
 import { useCurrentUserByList } from '../../state/currentUser';
@@ -86,8 +87,8 @@ import {
  *  - Space toggles the focused task's completion state.
  */
 export function TaskView() {
-  const { t } = useTranslation();
-  const fmt = useDateFormat();
+  const { t, i18n } = useTranslation();
+  const { language } = i18n;
   const announce = useAnnouncer();
   const { tasks, taskListById, loading } = useTasks();
   const { visualEffortSizing, priorityScale } = useTaskCascadeEnabled();
@@ -634,7 +635,7 @@ export function TaskView() {
   // Shared context for the recursive task-row renderer.
   const renderCtx = {
     t,
-    fmt,
+    language,
     entries,
     tasks,
     taskListById,
@@ -908,7 +909,7 @@ export function TaskView() {
  */
 interface RenderTreeCtx {
   t: (key: string, vars?: Record<string, unknown>) => string;
-  fmt: ReturnType<typeof useDateFormat>;
+  language: string;
   entries: Entry[];
   tasks: Task[];
   taskListById: Map<string, import('../../api/types').TaskList>;
@@ -942,7 +943,7 @@ function renderTreeItem(
 ): JSX.Element {
   const {
     t,
-    fmt,
+    language,
     entries,
     tasks,
     taskListById,
@@ -977,7 +978,7 @@ function renderTreeItem(
     if (e.depth === depth + 1) children.push(e);
   }
 
-  const due = describeDue(task, fmt, t, today);
+  const due = say(coreRule('task_day_words', task, today), t, language);
   const color = resolveTaskColor(task, taskListById, labelById, sectionColorById);
   const marker = statusMarker(task.status);
   const priorityGlyph = priorityMarker(task.priority, priorityScale);
@@ -1263,39 +1264,4 @@ function lastVisibleIndex(entries: Entry[]): number {
     if (e.kind === 'task' && !e.hidden) found = e.index;
   }
   return found;
-}
-
-function describeDue(
-  task: Task,
-  fmt: ReturnType<typeof useDateFormat>,
-  t: (key: string, vars?: Record<string, unknown>) => string,
-  today: string,
-): string {
-  const day = (key: string) => fmt.format(parseDayKey(key) ?? new Date(key), 'PPP');
-  // A finished task shows WHEN it was finished — the scheduled/deadline date
-  // is moot once it's done. Flows into both the visible due column and the
-  // row's aria-label (which is built from `due`).
-  if (task.status === 'completed' && task.completed_at) {
-    return t('views.tasks.completedAt', {
-      date: fmt.format(new Date(task.completed_at), 'PPP'),
-    });
-  }
-  // A deferred backlog task (DESIGN §9.12) shows WHEN it will resurface —
-  // the only date that matters while it waits in the Zukünftig group.
-  if (task.resurface_date && task.resurface_date > today) {
-    return t('views.tasks.resurfacesOn', {
-      date: day(task.resurface_date),
-    });
-  }
-  if (task.scheduled_date) {
-    return t('views.tasks.dueScheduled', {
-      date: day(task.scheduled_date),
-    });
-  }
-  if (task.deadline_date) {
-    return t('views.tasks.dueDeadline', {
-      date: day(task.deadline_date),
-    });
-  }
-  return t('views.tasks.dueNone');
 }

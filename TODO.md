@@ -228,33 +228,34 @@ Siehe DESIGN §4.2.
   Entwurf, Stufen und offene Fragen in `DESIGN-core-frontends.md`.
   - [x] Stufe 0: Fehler, die die Vermessung gefunden hat.
   - [~] Stufe 1, Fundament:
-    - [x] 1-1: ein Aufruf für alle Regeln, die eine Oberfläche ohne Warten
-      fragt.
-    - [x] 1-2 bis 1-4: ein Host für beide Oberflächen, mit benanntem Aufruf
-      und einem Strom von Ereignissen.
-    - [x] 1-5: Meldungen und Fehlersätze.
-    - [ ] 1-6: Frage und Antwort.
-    - [x] 1-7: eigene Version des Kerns (`cal_core::VERSION`) für Abgleich und
-      Plugins; die CI prüft den Host auch für Linux auf ARM.
-  - [ ] Stufe 2: Lesen.
+    - [x] 1-1 bis 1-7: ein Aufruf für alle Regeln, Host-Kiste mit benanntem
+      Aufruf, Ereignisse, Desktop darauf, Meldungen, Frage und Antwort, eigene
+      Version des Kerns.
+  - [~] Stufe 2, Lesen:
+    - [x] 2-1: ein Ausrollen für Ansichten, Widget und Erinnerungen.
+    - [x] 2-2: ein Kalenderfenster für alle Ansichten, die Jahresansicht und
+      die Zahl am App-Symbol.
+    - [x] 2-3: die Tage der Ansichten, das Stundenraster, die Tage mit Namen.
+    - [x] 2-4: Check-in: Notizen, Häkchen und Plätze über den Kern.
+    - [x] 2-5: was als Nächstes kommt (Widget) und was heute noch ansteht
+      (Zahl am App-Symbol).
+    - [x] 2-6: Worte einer Erinnerung.
+    - [x] 2-7: was ein Tipp auf eine Erinnerung öffnet.
+    - [x] 2-8: Backlog-Spalte, Tag einer Aufgabe, Verfügbarkeit der Gäste,
+      Farbe von Terminen, Aufgaben, Kalendern und Listen, Namen der
+      Adressbücher vom Adapter, Kontaktliste nach Adressbuch.
+    - [ ] Gruppendialog, Uhr der Erinnerungen, Einstellungen,
+      Ausstehende Änderungen, Seitenleiste.
   - [ ] Stufe 3: Schreiben.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
-- [ ] **`birthdays` in den Kern** braucht einen Entwurf: der Host liefert
-  den Namen eines Geburtstagskalenders als Schlüssel plus Listenname statt
-  „Birthdays – “ (DESIGN §4.5 a), dann fallen die Schere und die
-  Präfix-Zwillinge (vom Bogen der kleinen Doppelungen übrig).
 - [~] **Termin-Wiederholung zieht in den Kern** — neuer Bogen (Toni,
-  2026-09-14), mit Entwurfsrunde. Vermessen: ZWEI Ausroller —
-  `shared/recurrence.ts` (`expandAll`, rrule.js) für alle Ansichten und das
-  Widget, `host-core`s `expand_occurrences` (rrule-Kiste) für die
-  Erinnerungen; UNTIL wird an neun Stellen gelesen, mindestens fünfmal
-  verschieden. Entschieden: (1) der Zeitzonen-Fehler der lokalen Erinnerungen
-  wird VORAB behoben — PR #66: `enumerate_local_triggers` las `rrule_tzid`
-  nicht und rollte in UTC aus, ab der Zeitumstellung am 25.10. eine Stunde zu
-  früh; (2) der Bogen beginnt mit dem Ausrollen, der Motor (rrule-Kiste oder
-  eigene Regel) wird erst nach dem Pin mit gemessener WASM-Größe gewählt.
+  2026-09-14), mit Entwurfsrunde. Das Ausrollen ist da (2026-12-29,
+  `cal_core::expansion`, mit der rrule-Kiste): eine Regel für Ansichten,
+  Widget, Erinnerungen, Einladungen und Formulare; rrule.js ist aus beiden
+  Oberflächen heraus. Offen: die Rechnungen der Formulare mit `Intl` in
+  `shared/recurrence.ts` (Stufe 4).
   - **Gelöst (2026-11-30):** CalDAV, die iCal-Abbildung und Microsoft 365
     fragen `cal_core::zone_of`; eine Serie mit „europe/berlin“ wird als Berlin
     gelesen und geschrieben. Siehe B14.
@@ -683,9 +684,9 @@ Siehe DESIGN §4.2.
   🚩 **Wenn der EWS-Adapter das Repository verlässt,** müssen `cldr/`, die
   erzeugte Tabelle und `cargo xtask windows-zones` mitgehen. Sonst fällt die
   Prüfung still weg.
-- [ ] Schritt 3: Darstellung (`dayGridLayout`, `titleSuggestions`,
-  `eventDateTime`, `taskRecurrence`, `quickDates`, `eventKey`) bleibt pro
-  Oberfläche und darf auseinanderlaufen.
+- [ ] Schritt 3: Darstellung (`titleSuggestions`, `eventDateTime`,
+  `taskRecurrence`, `eventKey`) bleibt pro Oberfläche und darf
+  auseinanderlaufen.
 
 
 ---
@@ -939,11 +940,7 @@ Vorschläge sind nicht aufgenommen.
       `local_midnight` (crates/adapter-google/src/mapping.rs) und
       `to_all_day_boundary` (crates/adapter-microsoft-graph/src/mapping.rs)
       nehmen dort die Mitternacht von UTC, statt wie die anderen
-      `WallPolicy::EarlierElseHourLater`. Und `add_time_to_date`
-      (crates/rrule/src/iter/utils.rs) lässt einen Tag ganz aus, dessen
-      Mitternacht es nicht oder zweimal gibt: Der Termin dieses Tages klingelt
-      nicht, und eine Einladung dazu lässt sich nicht beantworten, obwohl die
-      Ansichten ihn zeigen.
+      `WallPolicy::EarlierElseHourLater`.
 
 - [ ] **CalDAV: geänderte Termine nach einem Datumswechsel der ganzen Serie**
       (Zeitzonen-Bogen, Stufe 13, Teil 2, 2026-11-28): Verschiebt das
@@ -1084,16 +1081,15 @@ Vorschläge sind nicht aufgenommen.
       die App wieder in den Vordergrund kommt; vorher genauso (das Deckblatt
       kam über den Wartedialog gar nicht). Beim Lösen des Deckblatt-Punkts
       mitdenken: den Wartedialog unter dem Deckblatt ausblenden.
-- [ ] **Verfügbarkeit: jeder andere Fehler heißt „alle frei“.** Seit PR 7
-      sagt eine Verfügbarkeitsprüfung, die ein ausgelasteter Anbieter
-      abweist, das in Worten (`host_core::free_busy::query_free_busy`, beide
-      Geräte). Jeder andere Fehler (Netz, Rechte, ein Anbieter ohne
-      Frei/Belegt) gibt weiter eine leere Antwort, und der Editor sagt „Alle
-      Teilnehmer sind zu dieser Zeit frei.“ Zu entscheiden: welche Fehler
-      einen Satz bekommen (ein Anbieter ohne Frei/Belegt ist keiner). Google
-      meldet Fehler auch je Kalender in der Antwort (`calendars.<id>.errors`);
-      die liest Aperio nicht, so dass eine unbekannte Adresse als frei
-      erscheint. Aus der Planung von PR 7 (2026-10-23).
+- [ ] **Verfügbarkeit: eine unbekannte Adresse erscheint als frei.** Eine
+      gescheiterte Prüfung sagt Aperio seit Stufe 2-8 mit ihrem Grund
+      (`host_core::free_busy`). Kennt der Anbieter aber nur eine einzelne
+      Adresse nicht, liefert er für sie nichts, und das liest Aperio als
+      frei: Google meldet es je Kalender in der Antwort
+      (`calendars.<id>.errors`), Exchange, Graph und CalDAV je Empfänger; ein
+      CalDAV-Server ohne Terminpostfach weiß von niemandem etwas. Dazu
+      bräuchte `FreeBusy` ein „unbekannt“ neben den Zeiten. Aus der Planung
+      von PR 7 (2026-10-23).
 - [ ] **Google: eine Unteraufgabe lösen erreicht Google nicht.**
       `tasks::update_task` schickt `/move` nur mit einer neuen übergeordneten
       Aufgabe. Ist `parent_id` leer, die Aufgabe bei Google aber noch
@@ -1262,8 +1258,8 @@ Vorschläge sind nicht aufgenommen.
       wenn der Editor sie mit neuem Beginn, neuer Ganztägig-Wahl oder einer
       Regel von einem anderen Beginn schreibt (198), mit oder ohne
       Kalenderwechsel: `tailSeriesFor` platziert die Löschungen über die
-      Plätze, die `expandEvent` (rrule.js) erzeugt, und rrule.js erzeugt
-      einen Beginn neben der Regel nicht; `cal_core::tail_exceptions` lässt
+      Plätze, die `expandAll` erzeugt, und der Kern (`cal_core::expansion`)
+      erzeugt einen Beginn neben der Regel nicht; `cal_core::tail_exceptions` lässt
       eine Löschung ohne alten Platz fallen. Im neuen Kalender oder nach dem
       Speichern ist der gelöschte Montag wieder da. Abhilfe: beim Ganzen ab
       dem eigenen Beginn (`whole`) den Beginn als ersten Platz beider Serien
@@ -1965,8 +1961,8 @@ nur eine Klasse für vom Nutzer angestoßene Vordergrundarbeit.
   Datei, die die App beim Hinausgehen schreibt. Der Linking-Weg kaufte
   dieselbe Aktualität für 21 MB Bibliothek ein ZWEITES Mal im Bundle, plus
   SQLite-Migrationen in einem Prozess, den iOS jederzeit abschießt.
-  Gebaut ist deshalb: `shared/widgetSnapshot.ts` leitet ab (getestet),
-  `mobile/src/state/widgetSnapshot.ts` sammelt an denselben Auslösern wie
+  Gebaut ist deshalb: der Kern leitet ab (`cal_core::upcoming`),
+  `mobile/src/state/widgetSnapshot.ts` fragt an denselben Auslösern wie
   Erinnerungen und App-Badge, `WidgetSnapshotStore.swift` legt die Datei
   atomar in die App Group und stößt WidgetKit an, `targets/widget/` decodiert
   nur noch.
@@ -3005,7 +3001,6 @@ Vorteil.
   Detektor liefert ohnehin nur http(s). Genau das prüft der Test jetzt.
   ↳ **Drei Zwillinge sind damit frei geworden und gelöscht:**
   `isDeclineInForce`, `suggestionPairKey` und `meetingJoinUrl`.
-  `isMeetingCalendarEvent` bleibt — `collapseEventGroups.ts` braucht es noch.
   ↳ Die 23 bestehenden Testfälle blieben und prüfen jetzt die KETTE. Rot
   bewiesen, indem ich im RUST-Kern die Regel strich, die ein bereits
   gruppiertes Meeting in Ruhe lässt.
@@ -3029,8 +3024,7 @@ Vorteil.
   ich im RUST-Kern die Startzeiten wieder als TEXT vergleichen liess: genau der
   Fehler, wegen dessen eine Serie früher dauerhaft „auseinandergelaufen" hiess.
   ↳ **Nebenbei geprüft, statt angenommen:** der Widget- und Hintergrund-Pfad
-  hängt schon heute an einer installierten Tür (`buildWidgetSnapshot` ruft
-  `compareTitles`), eine weitere fügt dort also keine neue
+  hängt schon heute an einer installierten Tür, eine weitere fügt dort also keine neue
   Abhängigkeitsklasse hinzu.
 - [x] **Der Übertrag liegt im Kern** (2026-09-10), in zwei Schritten — erst
   festnageln, dann umziehen, wie bei der Konferenzerkennung.
@@ -3702,48 +3696,14 @@ Vorteil.
   Aperio-Schreiber erzeugt so etwas.
 
 - **Termin-Wiederholung zieht in den Kern** — der erledigte Teil; was daran offen ist, steht oben.
-  ↳ **Schritt 1 (Pin): gebaut.** `shared/contracts/eventOccurrences.json`
-  (dort, weil host-core die Tabelle liest und nur von dort einbetten darf),
-  heute 88 Zeilen: Regeln (auch WKST, BYMONTH mit BYDAY, BYMONTHDAY=-1), Bereich
-  (auch zonierte Serien genau an den Rändern), UNTIL (auch das `T235959Z` des
-  Editors und ein zoniertes UNTIL über eine Zeitumstellung), Ausnahmen, Zonen,
-  ganztägig, Einzeländerungen, Größe. `expect` ist die Antwort der Ansichten
-  (`expandAll`); wo die Erinnerungen anders antworten — so wie
-  `event_triggers` ausrollt, seit 214 jede Einzeländerung mit ihrem Platz aus
-  ihrer Serie genommen —, trägt die Zeile `reminders`. Verglichen
-  werden Zeitpunkte, sortiert nach Zeitpunkt und Position; die Reihenfolge von
-  `expandAll` (nach dem Text des Starts) zählt nicht. Beim Pin wichen **22
-  Zeilen** ab (heute 13, benannt in `DIFFERING` in `reminders.rs`; die Zonen
-  seit 26a, das UNTIL einer Serie von Tagen seit 201 und die
-  Einzeländerungen seit 214 sind einig), jede eine Entscheidung für den Port: UNTIL als reines Datum, ohne `Z` oder
-  vor dem Start (die rrule-Kiste nimmt die Regel nicht an, die Erinnerungen
-  behalten nur den Starttermin; rrule.js liest ohne Zone ein Datum als 00:00
-  UTC und eine Uhrzeit ohne `Z` als UTC, bei einer zonierten Serie beides als
-  Wanduhrzeit — eine ganztägige Serie westlich von UTC verliert so ihren
-  letzten Tag, `wasTypeScript`); ein Start mit Millisekunden (die Erinnerungen
-  verlieren sie und beginnen einen Tag später); ein abschließendes Semikolon
-  (rrule.js scheitert, die Kiste liest es); eine Ausnahme eine Millisekunde
-  daneben (die Erinnerungen löschen das Vorkommen trotzdem); ein Zonenname mit
-  Leerzeichen (host-core trimmt, Intl nicht) oder in Kleinbuchstaben (Intl
-  nimmt ihn, chrono-tz nicht); eine Zeitumstellung um Mitternacht (Santiago:
-  die Ansichten schieben 00:30 auf 01:30, die Erinnerungen lassen den Tag aus
-  und enden einen Tag später); eine abgesagte Serie (die Erinnerungen überspringen sie,
-  gewollt); und die Kappe der Erinnerungen bei 500 Vorkommen. Auf beiden Seiten
-  gleich und gepinnt: die Sommerzeit-Lücke (vorwärts um die Lückenlänge), die
-  Überlappung (die frühere Lesung), Einzeländerungen, abgesagt oder verschoben,
-  auch an einer zonierten Serie nach der Umstellung (seit 214 nehmen sie auch
-  in den Erinnerungen ihren Platz aus der Serie), zonierte Serien an den
-  Bereichsrändern, ein
-  zoniertes UNTIL mit `Z` über eine Umstellung, WKST, ganztägige Serien ohne
-  Zone (steppen in UTC, nach der Umstellung um 23:00 am Vortag), das
-  `T235959Z` des Editors auf einer ganztägigen Serie östlich von UTC (behielt
-  einen Tag zu viel — seit 201 entschieden: Ziffern auf der Tagesuhr) und ein
-  Vorkommen, das vor dem Bereich
-  begann (fehlt, gewählt wird nach dem Start). Verträge:
-  `src/intl/eventOccurrences.contract.test.ts` (Ansichten) und
-  `event_occurrence_contract` in `host-core/src/reminders.rs` (Erinnerungen,
-  die abweichenden Zeilen namentlich). Die Prüfung von #67 fand die Lücken und
-  das Reihenfolge-Artefakt; die Tabelle wurde danach neu gemessen.
+  ↳ **Ein Ausroller für alles (Lese-Schritt des Kern-Bogens, 2026-12-29).**
+  `cal_core::expansion` rollt eine Serie für die Ansichten, die Erinnerungen,
+  das Widget und das Badge aus; rrule.js ist weg. Eine Tabelle pinnt es:
+  `crates/cal-core/tests/fixtures/eventOccurrences.json`, je Zeile eine
+  erwartete Antwort. Sie wird im Kern und durch die WebAssembly-Tür
+  (`src/intl/eventOccurrences.contract.test.ts`) geprüft. Vorher rollten
+  Ansichten und Erinnerungen getrennt aus und wichen beim ersten Pin
+  (2026-09) in 22 Zeilen voneinander ab.
   ↳ **Beifund, vorab behoben (Toni, 2026-09-14):** eine Serie verlor beim
   Bearbeiten als Ganzes ihre Zeitzone. Beide Editoren bauten
   `{rrule, exceptions}` aus dem Formular neu, ohne `tzid`, und jeder Schreiber

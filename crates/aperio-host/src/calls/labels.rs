@@ -1,13 +1,13 @@
 //! Colour labels and day markers: your own words and colours, which no
 //! provider knows. They live on this device and travel through the sync.
 
-use cal_core::{ColorLabel, ColorLabelId, DayLog, DayMarker};
+use cal_core::{ColorLabel, ColorLabelId, DayLog, DayMarker, DayNote};
 use chrono::{NaiveDate, Utc};
 use serde::Serialize;
 use sync_core::{EventPayload, IdPayload, SyncEvent};
 
 use crate::call::host_calls;
-use crate::{Host, HostError, HostResult};
+use crate::{Host, HostError, HostEvent, HostResult};
 
 host_calls! { LabelCalls, host;
     /// Every colour label, those made for a single colour too.
@@ -29,15 +29,21 @@ host_calls! { LabelCalls, host;
         color_label: Option<String>,
     ) -> DayMarker =
         host.create_marker(&name, symbol.as_deref(), color_label);
-    /// Save a marker whole: its name, symbol, colour and place.
+    /// Save the name, symbol and colour of a marker; its place is moved.
     Write update_day_marker(marker: DayMarker) -> DayMarker = host.update_marker(marker);
     Write delete_day_marker(id: String) -> () = host.delete_marker(id);
+    /// Bring a marker to a place in your order, 0 being the first. Answers the
+    /// markers as they stand then.
+    Write move_day_marker(id: String, to: usize) -> Vec<DayMarker> = host.move_marker(&id, to);
     /// What you noted for a day (`YYYY-MM-DD`); an empty log where nothing is.
     Read day_log(day: String) -> DayLog = host.adapter.day_log(day_of(&day)?);
-    /// The days from `from` to `to`, both included, for which something is noted.
-    Read day_logs_in_range(from: String, to: String) -> Vec<DayLog> =
-        host.adapter.day_logs_in_range(day_of(&from)?, day_of(&to)?);
-    Write set_day_log(log: DayLog) -> DayLog = host.set_day_log(log);
+    /// What the calendar says of the days from `from` to `to`, both included; a
+    /// day without a marker is not among them.
+    Read day_notes(from: String, to: String) -> Vec<DayNote> =
+        host.day_notes(day_of(&from)?, day_of(&to)?);
+    /// Give a day a marker, or take it away.
+    Write mark_day(day: String, marker: String, marked: bool) -> DayLog =
+        host.mark_day(day_of(&day)?, &marker, marked);
 }
 
 /// A day as the frontends write it (`shared/dateKey.ts`).
@@ -94,37 +100,76 @@ impl Host {
         let marker = self
             .adapter
             .create_day_marker(name, symbol, colour.as_ref())?;
-        self.tell(SyncEvent::DayMarkerWritten, marker.id.clone(), &marker);
+        self.marker_written(&marker);
         Ok(marker)
     }
 
+    fn marker_written(&self, marker: &DayMarker) {
+        self.tell(SyncEvent::DayMarkerWritten, marker.id.clone(), marker);
+        self.teller.tell(HostEvent::DayMarkers);
+    }
+
     fn update_marker(&self, marker: DayMarker) -> HostResult<DayMarker> {
+        let own = self.adapter.list_day_markers()?;
+        let own = own.iter().find(|own| own.id == marker.id);
         let marker = DayMarker {
+            // The caller may have read it before it was moved.
+            position: own.map_or(marker.position, |own| own.position),
             updated_at: Utc::now(),
             ..marker
         };
         self.adapter.write_day_marker(&marker)?;
-        self.tell(SyncEvent::DayMarkerWritten, marker.id.clone(), &marker);
+        self.marker_written(&marker);
         Ok(marker)
+    }
+
+    fn move_marker(&self, id: &str, to: usize) -> HostResult<Vec<DayMarker>> {
+        let before = self.adapter.list_day_markers()?;
+        let Some(mut after) = cal_core::moved_day_marker(&before, id, to) else {
+            return Ok(before);
+        };
+        let now = Utc::now();
+        let stood = |marker: &DayMarker| {
+            before
+                .iter()
+                .any(|b| b.id == marker.id && b.position == marker.position)
+        };
+        let shifted: Vec<&mut DayMarker> =
+            after.iter_mut().filter(|marker| !stood(marker)).collect();
+        for marker in shifted {
+            marker.updated_at = now;
+            self.adapter.write_day_marker(marker)?;
+            self.tell(SyncEvent::DayMarkerWritten, marker.id.clone(), marker);
+        }
+        // Once, with all of them in their place.
+        self.teller.tell(HostEvent::DayMarkers);
+        Ok(after)
     }
 
     fn delete_marker(&self, id: String) -> HostResult<()> {
         self.adapter.delete_day_marker(&id)?;
         self.writer
             .append(SyncEvent::DayMarkerDeleted(IdPayload { id }));
+        self.teller.tell(HostEvent::DayMarkers);
         Ok(())
+    }
+
+    fn day_notes(&self, from: NaiveDate, to: NaiveDate) -> HostResult<Vec<DayNote>> {
+        let vocabulary = self.adapter.list_day_markers()?;
+        let logs = self.adapter.day_logs_in_range(from, to)?;
+        Ok(logs
+            .iter()
+            .filter_map(|log| cal_core::day_note(log, &vocabulary))
+            .collect())
     }
 
     /// Told also where it empties the day: that is how "I unticked the last
     /// one" reaches the other devices, which then delete their row.
-    fn set_day_log(&self, log: DayLog) -> HostResult<DayLog> {
-        let log = DayLog {
-            updated_at: Utc::now(),
-            ..log
-        };
-        self.adapter.set_day_log(&log)?;
-        let id = log.day.format("%Y-%m-%d").to_string();
+    fn mark_day(&self, day: NaiveDate, marker: &str, marked: bool) -> HostResult<DayLog> {
+        let log = self.adapter.mark_day(day, marker, marked, Utc::now())?;
+        let id = day.format("%Y-%m-%d").to_string();
         self.tell(SyncEvent::DayLogSet, id, &log);
+        self.teller.tell(HostEvent::DayMarkers);
         Ok(log)
     }
 }

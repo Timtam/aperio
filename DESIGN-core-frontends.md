@@ -19,7 +19,7 @@ Früher entschieden und weiter gültig: `cal-core` ist der Kern für alles, was 
 
 Vermessen am 2026-12-28 (sechs Kartierungen, jede gegengeprüft):
 
-- **Lesen:** das Ausrollen von Serien (`shared/recurrence.ts` mit rrule.js), das Kalenderfenster mit Gruppen und Dubletten, Farben, Sichtbarkeit und Auswahl, die Zeitpläne für Abgleich und Erinnerungen am Desktop (`src-tauri`), die Seitenleiste, die Stundenraster-Rechnung.
+- **Lesen:** das Ausrollen von Serien (`shared/recurrence.ts` mit rrule.js; seit 2-1 `cal_core::expansion`), das Kalenderfenster mit Gruppen und Dubletten (seit 2-2 `cal_core::calendar_window`), Farben, Sichtbarkeit und Auswahl, die Zeitpläne für Abgleich und Erinnerungen am Desktop (`src-tauri`), die Seitenleiste, die Stundenraster-Rechnung.
 - **Schreiben:** die Abläufe von Speichern, Teilen einer Serie, Verschieben, Kopieren, Löschen, Gruppen-Übertrag, Import und Tagesstart, samt ihren Rückfragen und Fehlersätzen. Desktop und Handy haben sie je einmal gebaut.
 - **Formulare:** Aufgabe, Termin, Kontakt, Konto.
 - **Der Host des Handys** steckte in `cal-ffi`, der des Desktops in `src-tauri/src/commands`. Beide riefen `host-core`, jeder mit eigener Verdrahtung.
@@ -28,7 +28,7 @@ Vermessen am 2026-12-28 (sechs Kartierungen, jede gegengeprüft):
 
 ### 3.1 Regeln ohne Warten (Stufe 1-1)
 
-Ein Aufruf für alle Regeln: `cal_core::call_rule(name, argumente)` nimmt den Namen einer Regel und ihre Argumente als JSON-Liste und antwortet mit JSON. Die Tabelle in `cal_core::rule_call` nennt jede Regel mit Argumenten und Antwort; `cargo xtask ts-types` macht daraus `shared/generated/CoreRules.ts`. TypeScript fragt mit `coreRule('priority_rank', …)`, und ein falscher Name oder ein falsches Argument ist ein Typfehler.
+Ein Aufruf für alle Regeln: `cal_core::call_rule(name, argumente)` nimmt den Namen einer Regel und ihre Argumente als JSON-Liste und antwortet mit JSON. Die Tabelle in `cal_core::rule_call` nennt jede Regel mit Argumenten und Antwort; `cargo xtask ts-types` macht daraus `shared/generated/CoreRules.ts`. TypeScript fragt mit `coreRule('day_offers', …)`, und ein falscher Name oder ein falsches Argument ist ein Typfehler.
 
 - WebAssembly (`cal-core-wasm`) und die Handy-Brücke (`cal-ffi`, Swift, Kotlin) haben dafür je eine Funktion. Daneben stehen nur `compareNames` und `compareTitles`: Eine Sortierung fragt sie sehr oft, da lohnt kein JSON.
 - Jede Oberfläche setzt ihre Tür beim Start (`installCore` in `shared/core.ts`). Ohne Tür schlägt jede Frage laut fehl.
@@ -52,10 +52,10 @@ Was sich ohne Frage ändert, erzählt der Host in einem Strom: `HostEvent` nennt
 
 ### 3.4 Sätze (Stufe 1-5)
 
-Eine Meldung (`cal_core::Message`) ist eine Folge von Sätzen: je ein Textschlüssel mit Werten oder Worte, die niemand übersetzt, etwa die eines Anbieters. Ein Wert ist Text, eine Anzahl oder selbst eine Meldung, etwa der Grund in einem Satz.
+Eine Meldung (`cal_core::Message`) ist eine Folge von Sätzen: je ein Textschlüssel mit Werten oder Worte, die niemand übersetzt, etwa die eines Anbieters. Ein Wert ist Text, eine Anzahl, ein Tag, ein Zeitpunkt oder selbst eine Meldung, etwa der Grund in einem Satz.
 
 - Welcher Fehler welchen Satz bekommt, entscheidet der Kern (`cal_core::failure_words`): beim Schreiben, beim Lesen, als Grund im Satz des Aufrufers und als Verlust, nach dem gefragt wird.
-- TypeScript macht mit `say(meldung, t)` (`shared/say.ts`) Worte daraus, eine Oberfläche in Rust tut dasselbe mit ihrer eigenen Übersetzung.
+- TypeScript macht mit `say(meldung, t, sprache)` (`shared/say.ts`) Worte daraus, Rust mit `Texts::say` aus denselben Sprachdateien. So spricht der Desktop, wenn eine Erinnerung klingelt und das Fenster zu ist; so wird auch der reMarkable sprechen. Monatsnamen und Datumsformen, die TypeScript von `Intl` nimmt, stehen dafür unter `dates` in den Sprachdateien.
 - Die Tests im Kern lesen die echten Sprachdateien. Ein Schlüssel ohne Text oder ein Wert ohne Platz im Satz fällt dort auf.
 
 ### 3.5 Rückfragen (Stufe 1-6)
@@ -65,6 +65,53 @@ Ein Ablauf antwortet mit einem von vieren: eine Frage, nichts mehr zu fragen, ab
 Das Löschen eines Termins ist der erste solche Ablauf (`remove_event`, `host_core::event_removal`). Es fragt, wie viel einer Serie gehen soll, ob die Gäste davon hören, ob das Online-Meeting mitgeht, und wo sonst nichts gefragt wurde, ob du sicher bist. Danach sagt es, was geworden ist, und nennt die Mail, die den Gästen angeboten wird.
 
 Manche Frage entsteht erst aus der Ablehnung eines Schreibens; dann muss die Antwort auch tragen, was schon gespeichert ist. Das kommt mit dem Speichern in Stufe 3.
+
+### 3.6 Das Kalenderfenster (Stufe 2-2)
+
+Eine Ansicht fragt einmal für alle ihre Kalender: `calendar_window(calendar_ids, start, end, device)`. Die Antwort nennt die gelesenen Termine, die daraus ausgerollten Vorkommen mit den Tagen, die sie belegen, die Gruppen und je Tag die fertigen Zeilen: was gezeigt wird, wofür eine Zeile steht, der wievielte Tag eines längeren Termins es ist und von welcher bis zu welcher Minute er an diesem Tag geht. In TypeScript macht `calendarView` (`shared/calendarWindow.ts`) daraus Zeilen; der Desktop liest sie über `useCalendarView`.
+
+- Gefaltet und um doppelte Meetings bereinigt wird je Tag: Ein Meeting fehlt nur an dem Tag, an dem sein Termin steht.
+- Minuten sind die der Uhr, nicht die seit Mitternacht vergangenen: Am Tag der Zeitumstellung steht ein Termin im Raster bei seiner Stunde.
+- Ein Kalender, der sich nicht lesen lässt, hält die anderen nicht auf. Läuft sein Konto gerade nicht, zeigt er, was er zuletzt hatte.
+- Ein Meeting und sein Termin werden beim Lesen gruppiert, einmal für alle Oberflächen (`host_core::meeting_groups`).
+
+### 3.7 Tage und Raster (Stufe 2-3)
+
+Welche Tage eine Ansicht zeigt, welche danach kommen und welche Tage beim Planen mit Namen angeboten werden, sagt der Kern (`view_days`, `other_period`, `day_offers` in `cal_core::view_days`). Er sagt auch, wo ein Termin oder eine Aufgabe im Stundenraster steht und auf welche Minute etwas fällt, das dort losgelassen wird (`day_grid`, `drop_minute` in `cal_core::day_grid`).
+
+- Plätze sind Anteile der gezeigten Stunden. Was ein Anteil in Punkten ist, wie hoch ein kurzer Termin mindestens wird und wie Spalten gezeichnet werden, bleibt bei der Oberfläche.
+- Der Kern liest keine Uhr: „heute“ gibt ihm die Oberfläche.
+
+### 3.8 Check-in (Stufe 2-4)
+
+Was ein Tag an Check-in-Punkten hat, liest die Oberfläche als fertige Notiz: die Zeichen fürs Auge und den Satz für die Überschrift (`day_notes`, Regel `cal_core::day_note`). Sie schickt einzelne Häkchen (`mark_day`) und neue Plätze (`move_day_marker`), nie den ganzen Tag oder die ganze Liste. So überschreibt sie nichts, was inzwischen von einem anderen Gerät kam.
+
+- Jede Änderung meldet der Gastgeber mit `HostEvent::DayMarkers`, auch eine von hier. Eigene Signale der Oberflächen gibt es dafür nicht mehr.
+- `OpenDay` in `shared/dayMarkers.ts` zeigt ein Häkchen sofort und nimmt es zurück, wenn es nicht gespeichert werden konnte.
+
+### 3.9 Was als Nächstes kommt (Stufe 2-5)
+
+Für Flächen außerhalb der Ansichten antwortet der Kern fertig: `upcoming_items` nennt die nächsten Termine und Aufgaben (Widget), `left_today` zählt, was heute noch ansteht (Zahl am App-Symbol). Die Regel steht in `cal_core::upcoming`.
+
+- Ein Widget zeichnet Stunden später, ohne Aperio zu fragen. Jeder Eintrag trägt deshalb, bis wann er gilt (`until`) und welchen Platz er unter gleichzeitigen hat (`rank`). Damit bleibt für Swift und Kotlin nur, was von der Uhr abhängt: Vergangenes weglassen; was läuft oder keine Uhrzeit hat, nach seinem Ende einreihen, alles andere nach seinem Beginn.
+- Die Wörter legt das Handy dazu (`mobile/src/state/widgetFile.ts`), denn die Sprache ist die der App.
+- Ein abgesagter Termin kommt nicht als Nächstes und zählt nicht.
+
+### 3.10 Worte einer Erinnerung und was ein Tipp öffnet (Stufe 2-6 und 2-7)
+
+- Was unter dem Titel einer Erinnerung steht, sagt `cal_core::reminder_words` als Meldung (`Message`).
+- Eine Benachrichtigung trägt, was ein Tipp auf sie öffnet (`cal_core::reminder_tap::Tap`): einen Termin mit Beginn des Vorkommens, eine Aufgabe, den Tageswechsel oder die ausstehenden Änderungen. Jede Zeile der Erinnerungsliste trägt dasselbe.
+- `tap_opens` liest den Eintrag und sagt, wie er aufgeht: als Vorkommen einer eigenen Serie, als Einzeländerung, nur zum Ansehen mit den Zeiten des Vorkommens, oder dass er nicht mehr da ist. Die Oberfläche öffnet nur noch.
+
+### 3.11 Kleine Listen und Antworten (Stufe 2-8)
+
+- `backlog` teilt die Backlog-Spalte in ihre drei Abschnitte, ordnet sie und nennt jeden beim Namen, sichtbar und gesprochen. Abgebrochene Aufgaben gehören nicht hinein.
+- `shown_color` sagt, in welcher Farbe ein Termin, eine Aufgabe, ein Kalender oder eine Liste gezeichnet wird und ob ihr Name dazu gesprochen wird: eigenes Label, Farbe des Anbieters, Abschnitt, Kalender oder Liste. Das Widget fragt dieselbe Funktion. `shared/itemColor.ts` trägt nur zusammen, woraus gewählt wird.
+- Ein Adressbuch, für das der Anbieter keinen Namen hat (ein Firmenverzeichnis, vorgeschlagene Personen), benennt der Adapter: `ContactList::name_key` zeigt in die Texte seines Manifests. `list_contact_lists` und `list_calendars` (für die Geburtstage daraus) antworten in der Sprache, die gefragt wird. Keine Oberfläche kennt die Id eines solchen Buchs.
+- `contact_books(hidden)` und `found_contacts(query, hidden)` antworten mit den Adressbüchern samt Überschrift und ihren Kontakten nach Namen: erst die auf diesem Gerät, dann die beschreibbaren, zuletzt die Verzeichnisse. Welche Bücher ein Gerät ausblendet, weiß nur das Gerät und sagt es dazu. Was eine Zeile neben dem Namen zeigt, bleibt bei der Oberfläche.
+- `task_day_words` nennt den einen Tag einer Aufgabe, der heute zählt: erledigt am, taucht auf, geplant, fällig oder ohne Datum.
+- `check_availability` sagt je Gast, ob er frei ist, und in einem Satz, wie es insgesamt steht. Konnte die Frage nicht beantwortet werden, ist das ein Fehler mit Grund, nie „alle frei“.
+- Eine Kalenderwoche trägt ihren Namen (`CalendarWeek::name`) und ihr Kürzel (`label`) als Meldung.
 
 ## 4. Stufen
 

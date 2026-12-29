@@ -1,6 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { containerDeleteKeys, readErrorMessage, writeErrorMessage } from '@aperio/shared';
+import {
+  containerColor,
+  containerDeleteKeys,
+  labelsLookup,
+  readErrorMessage,
+  writeErrorMessage,
+} from '@aperio/shared';
 import {
   AccessibilityInfo,
   Alert,
@@ -130,18 +136,7 @@ export default function ContactListsScreen({
     if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
   }, [lists]);
 
-  /** The book's resolved colour hex (bound label's live hex, else native), or
-   *  undefined — a swatch for sighted users. */
-  const colorHex = useCallback(
-    (book: ContactList): string | undefined => {
-      if (book.color_label) {
-        const label = colorLabels.find((l) => l.id === book.color_label);
-        if (label) return label.hex;
-      }
-      return book.color?.hex ?? undefined;
-    },
-    [colorLabels],
-  );
+  const labelsById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
 
   const addBook = useCallback(async () => {
     const name = newName.trim();
@@ -294,9 +289,7 @@ export default function ContactListsScreen({
           {lists.map((book) => {
             // The swatch is nothing to a reader, so the colour's NAME rides the
             // row label — same as the calendar catalogue.
-            const colourName = book.color_label
-              ? colorLabels.find((l) => l.id === book.color_label)?.name
-              : undefined;
+            const { hex, labelName: colourName } = containerColor(book, labelsById);
             const rowLabel = colourName
               ? `${book.name}${t('mobile.colorLabelSuffix', { name: colourName })}`
               : book.name;
@@ -367,11 +360,11 @@ export default function ContactListsScreen({
                   onPress={() => toggleVisibility(book.id)}
                   style={({ pressed }) => [styles.rowToggle, pressed && styles.pressed]}
                 >
-                  {colorHex(book) != null && (
+                  {hex != null && (
                     <View
                       accessible={false}
                       importantForAccessibility="no"
-                      style={[styles.colorDot, { backgroundColor: colorHex(book) }]}
+                      style={[styles.colorDot, { backgroundColor: hex }]}
                     />
                   )}
                   <Text style={styles.bookName} importantForAccessibility="no">

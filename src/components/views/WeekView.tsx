@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { addDays, isSameDay, startOfWeek } from 'date-fns';
+import { addDays, isSameDay } from 'date-fns';
 
 import { useAnnouncer } from '../../a11y/announcerContext';
 import { useAutoFocus } from '../../hooks/useAutoFocus';
@@ -9,12 +9,7 @@ import { useDeferredLoading } from '../../hooks/useDeferredLoading';
 import { useEventTabNavigation } from '../../hooks/useEventTabNavigation';
 import { useDayStepCue } from '../../hooks/useDayStepCue';
 import { useDateFormat } from '../../intl/dateFormat';
-import {
-  labelsLookup,
-  resolveEventColor,
-  resolveTaskColor,
-} from '../../intl/eventColor';
-import { buildAllDayBars, eventDayTimes } from '../../intl/multiDay';
+import { buildAllDayBars } from '../../intl/allDayBars';
 import { DayCheckInButton } from '../DayCheckInButton';
 import { useDayLogSummaries } from '../../state/useDayLogSummaries';
 import { useCalendarStore } from '../../state/calendarStoreContext';
@@ -29,16 +24,14 @@ import {
   TASK_DND_TYPE,
 } from '../../state/moveActions';
 import { useDialogState } from '../../state/dialogStateContext';
+import { useCalendarView } from '../../state/useCalendarView';
 import { useEventDeleteRequest } from '../../state/useEventDeleteRequest';
-import { useEvents } from '../../state/useEvents';
-import { useEventGroups } from '../../state/useEventGroups';
 import { useTaskListShowCompleted } from '../../state/useTaskListShowCompleted';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useTasks } from '../../state/useTasks';
 import { useViewState } from '../../state/viewStateContext';
-import { visibleRange } from '../../state/viewMath';
 import {
   expandScheduledRecurringTasks,
   groupTasksByDay,
@@ -51,7 +44,8 @@ import { useCurrentUserByList } from '../../state/currentUser';
 import { useTaskCascadeEnabled } from '../../state/taskCascadeContext';
 import type { CalendarEvent, Task } from '../../api/types';
 import { BacklogRail } from '../BacklogRail';
-import { clockAt } from './clockAt';
+import { clockAt, timesOn } from './clockAt';
+import { placeOnGrid } from './placeOnGrid';
 import { useEventDrop } from './useEventDrop';
 import { PendingGlyph } from '../PendingGlyph';
 import {
@@ -62,36 +56,35 @@ import {
   calendarWeekRange,
   calendarWeekSentence,
   canSetTaskTime,
-  type CollapsedRow,
-  collapseEventGroups,
-  daysCoveredKeys,
-  dropMinuteInWindow,
+  dropMinute,
   effortSizeModifier,
   effortSuffix,
   eventBlockFactor,
   eventInstanceKey,
-  eventSpanForDay,
   goesBy,
   groupBadge,
+  labelsLookup,
   lastingKey,
-  layoutDayColumn,
   localDateKey,
   MINUTES_PER_DAY,
-  minutesFromMidnight,
-  multiDayInfo,
   pendingSuffix,
-  type PositionedSpan,
+  type GridSlot,
   priorityMarker,
   type PriorityScale,
   prioritySuffix,
-  seriesIdOf,
+  resolveEventColor,
+  resolveTaskColor,
+  rowOf,
+  rowsOn,
   statusI18nKey,
   statusMarker,
   subtaskParentSuffix,
   subtaskProgressSuffix,
-  type TimedSpan,
   withWaiting,
   writeErrorMessage,
+  gridSlots,
+  rangeOf,
+  viewDays,
 } from '@aperio/shared';
 
 /** Base block height (rem) a LIST-mode event chip gets at `eventBlockFactor === 1`
@@ -138,7 +131,7 @@ function effortSlotFactor(effortMod: string): number {
  *  (heightFraction ≥ minFraction ending ≤ window end) is unaffected; only a
  *  floored chip in the last ~30min shifts up a hair. */
 function slotStyle(
-  p: PositionedSpan,
+  p: GridSlot,
   minFraction = MIN_SLOT_FRACTION,
 ): React.CSSProperties {
   const eh = Math.min(1, Math.max(p.heightFraction, minFraction));
@@ -248,11 +241,9 @@ export function WeekView() {
   const { openEventDialog, openTaskDialog, openCreateChooser, invalidateData } =
     useDialogState();
 
-  const range = useMemo(
-    () => visibleRange('week', anchor, weekStartsOn),
-    [anchor, weekStartsOn],
-  );
-  const { events: allEvents, calendarById, loading } = useEvents(range);
+  const days = useMemo(() => viewDays('week', anchor, weekStartsOn), [anchor, weekStartsOn]);
+  const range = useMemo(() => rangeOf(days), [days]);
+  const { view, calendarById, loading } = useCalendarView(range);
   const { tasks, taskListById } = useTasks();
   const {
     visualEffortSizing,
@@ -271,7 +262,7 @@ export function WeekView() {
   // Visible day window (synced pref) — each day column's hour-grid spans
   // [dayStartMin, dayEndMin] instead of a fixed 0–24, so the canvas height +
   // ruler shrink to the window and timed chips position relative to it (see
-  // layoutDayColumn below). Default 0/1440 reproduces the full day exactly.
+  // gridSlots below). Default 0/1440 reproduces the full day exactly.
   // Mirrors DayView, the proven reference (commits a8c7d65 + c41b9a2 + fa5aae8).
   const windowMin = Math.max(1, dayEndMin - dayStartMin);
   const dayHours = windowMin / 60;
@@ -335,79 +326,18 @@ export function WeekView() {
   useEffect(() => needSections(listIdsWithTasks), [listIdsWithTasks, needSections]);
   const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
 
-  const weekStart = useMemo(
-    () => startOfWeek(anchor, { weekStartsOn }),
-    [anchor, weekStartsOn],
-  );
-  const days = useMemo(
-    () => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)),
-    [weekStart],
-  );
-
   // What each day in the window was marked with. ONE range read for the whole
   // window, hung on the cells' own accessible names — the overview costs no
   // extra focus stop, which is the entire point of putting it there.
   const dayMarkerKeys = useMemo(() => days.map((d) => keyOf(d)), [days]);
-  const { symbolsFor, spokenFor } = useDayLogSummaries(
-    dayMarkerKeys,
-    t('dialogs.dayLog.summaryLead'),
+  const { symbolsFor, spokenFor } = useDayLogSummaries(dayMarkerKeys);
+
+
+  /** What stands on each day, one chip for each appointment. */
+  const eventsOn = useCallback(
+    (dayKey: string) => rowsOn(view, dayKey).map((row) => row.event),
+    [view],
   );
-
-
-  // The range as well as the events: with both in hand the hook can also
-  // repair members whose provider id changed, and group a videoconference
-  // meeting with the appointment it belongs to (DESIGN-event-groups.md). It
-  // hands back the rows to show — without the meetings whose appointment is
-  // in view and not grouped with them.
-  const { groups, events } = useEventGroups(allEvents, range);
-  /**
-   * The week's events per day, with each group folded into ONE chip.
-   *
-   * Folding here rather than at render time is what makes the rest of the
-   * week fall into place for free: `mergeDayItems`, the Tab buckets and
-   * `layoutDayColumn` all read this map, so a folded-away copy stops taking
-   * a column in the hour grid as well as a line in the reading order.
-   *
-   * Per day, as `collapseEventGroups` documents — across the week a recurring
-   * appointment's own days would look exactly like copies that disagree.
-   */
-  const { eventsByDay, groupRows } = useMemo(() => {
-    const raw = groupEventsByDay(events, days);
-    const folded = new Map<string, CalendarEvent[]>();
-    const rows = new Map<string, CollapsedRow<CalendarEvent>>();
-    for (const [dayKey, dayEvents] of raw) {
-      const collapsed = collapseEventGroups(dayEvents, groups, seriesIdOf);
-      folded.set(
-        dayKey,
-        collapsed.map((row) => row.event),
-      );
-      for (const row of collapsed) {
-        if (row.group) rows.set(`${eventInstanceKey(row.event)}@${dayKey}`, row);
-      }
-    }
-    return { eventsByDay: folded, groupRows: rows };
-  }, [events, days, groups]);
-
-  /**
-   * The events the all-day LANE may draw.
-   *
-   * The lane is where an all-day event actually appears — its chip inside the
-   * cell is clipped to a 1x1 rect — so drawing it from the unfolded list left
-   * one bar per copy above a listbox that had folded them into one row: the
-   * screen contradicted what it announced, and each bar was separately
-   * draggable, so moving the second one silently pulled the group apart.
-   *
-   * Filtered by what survived folding on ANY day rather than rebuilt per day,
-   * so a multi-day bar stays one bar instead of fragmenting where different
-   * days picked different representatives.
-   */
-  const laneEvents = useMemo(() => {
-    const kept = new Set<string>();
-    for (const dayEvents of eventsByDay.values()) {
-      for (const ev of dayEvents) kept.add(eventInstanceKey(ev));
-    }
-    return events.filter((ev) => kept.has(eventInstanceKey(ev)));
-  }, [events, eventsByDay]);
 
   // Bucket tasks per visible day (§9.4). A task lands on a day when it
   // is scheduled for that day OR due (deadline) that day — the deadline
@@ -473,7 +403,7 @@ export function WeekView() {
       map.set(
         dayKey,
         mergeDayItems(
-          eventsByDay.get(dayKey) ?? [],
+          eventsOn(dayKey),
           tasksByDay.get(dayKey) ?? [],
           dayKey,
           (ev) => new Date(ev.start).getTime(),
@@ -481,63 +411,29 @@ export function WeekView() {
       );
     }
     return map;
-  }, [days, eventsByDay, tasksByDay]);
+  }, [days, eventsOn, tasksByDay]);
 
   // Hour-grid placement per day: each non-all-day timed item gets an absolute
   // slot (top/height by start+duration, side-by-side on overlap) WITHIN the
   // visible window [dayStartMin, dayEndMin]. All-day chips stay clipped in the
   // lane (no slot). Items entirely outside the window get a 'before'/'after'
   // placement (clipped + shown in the cell's outside band). Keyed by the day key
-  // → (item index → PositionedSpan); DOM order (SR/keyboard nav) is untouched.
+  // → (item index → GridSlot); DOM order (SR/keyboard nav) is untouched.
   // Hoisted to ONE memo (shared by the render loop + the outside-band builder)
-  // so layoutDayColumn runs once per day. Mirrors DayView's single slotByIdx.
+  // so it is laid out once per day. Mirrors DayView's single slotByIdx.
   const slotByDay = useMemo(() => {
-    const out = new Map<string, Map<number, PositionedSpan>>();
+    const out = new Map<string, Map<number, GridSlot>>();
     for (const day of days) {
       const dayKey = keyOf(day);
       const timedItems = dayItemsByDay.get(dayKey)?.timed ?? [];
-      const map = new Map<number, PositionedSpan>();
-      const spans: TimedSpan[] = [];
-      const slotIdxs: number[] = [];
-      timedItems.forEach((item, idx) => {
-        let s: TimedSpan | null = null;
-        if (item.kind === 'event') {
-          // All-day events stay clipped in the lane (no meaningful hour slot).
-          if (!item.event.all_day) {
-            s = eventSpanForDay(
-              new Date(item.event.start),
-              new Date(item.event.end),
-              day,
-            );
-          }
-        } else {
-          // A timed task is a point unless the user planned a block for it,
-          // in which case it occupies its hours exactly like an event does —
-          // that is what a planned block IS. An unparseable time falls back to
-          // midnight so the item ALWAYS gets a slot and never flows static
-          // inside the positioned canvas (which would corrupt the grid).
-          const m = minutesFromMidnight(item.entry.time ?? '');
-          const end = minutesFromMidnight(item.entry.endTime ?? '');
-          const startMin = m ?? 0;
-          s = {
-            startMin,
-            endMin: end != null && end > startMin ? end : startMin,
-          };
-        }
-        if (s) {
-          spans.push(s);
-          slotIdxs.push(idx);
-        }
-      });
-      const positions = layoutDayColumn(spans, {
+      const slots = gridSlots(timedItems, (item) => placeOnGrid(item, view, dayKey), {
         startMin: dayStartMin,
         endMin: dayEndMin,
       });
-      slotIdxs.forEach((idx, k) => map.set(idx, positions[k]));
-      out.set(dayKey, map);
+      out.set(dayKey, slots);
     }
     return out;
-  }, [days, dayItemsByDay, dayStartMin, dayEndMin]);
+  }, [days, dayItemsByDay, view, dayStartMin, dayEndMin]);
 
   // Items ENTIRELY outside the visible window (placement 'before'/'after') per
   // day: their chip is clipped (visually hidden but still a navigable focus
@@ -562,16 +458,11 @@ export function WeekView() {
         let entry: OutsideBandEntry;
         if (item.kind === 'event') {
           const ev = item.event;
-          // Cross-midnight event: its tail on day 2 runs 00:00–…, so show the
-          // clamped THIS-DAY start (like the grid chip + aria-label do), not the
-          // misleading absolute start.
-          const startStr = multiDayInfo(ev, day)
-            ? eventDayTimes(fmt, ev, day).startStr
-            : fmt.format(new Date(ev.start), 'p');
+          const row = rowOf(view, ev, dayKey);
           entry = {
             key: `ev-${ev.id}`,
             item: ev,
-            time: startStr,
+            time: row ? timesOn(row, dayKey, fmt).start : '',
             colorHex:
               resolveEventColor(ev, calendarById, labelById).hex ?? undefined,
             onOpen: () => openEventDialog(ev),
@@ -597,6 +488,7 @@ export function WeekView() {
   }, [
     days,
     dayItemsByDay,
+    view,
     slotByDay,
     calendarById,
     labelById,
@@ -615,8 +507,8 @@ export function WeekView() {
   // inside the cells (those carry the listbox options) — the lane
   // here is `aria-hidden` and exists only for sighted users.
   const allDayBars = useMemo(
-    () => buildAllDayBars(laneEvents, days),
-    [laneEvents, days],
+    () => buildAllDayBars(view.allDay, days),
+    [view, days],
   );
   const laneRows = allDayBars.reduce((m, b) => Math.max(m, b.lane + 1), 0);
 
@@ -822,10 +714,7 @@ export function WeekView() {
       ) {
         return; // double-click misfire, not a reposition
       }
-      const rect = e.currentTarget.getBoundingClientRect();
-      const fraction =
-        rect.height > 0 ? (e.clientY - rect.top) / rect.height : 0;
-      const minute = dropMinuteInWindow(fraction, {
+      const minute = dropMinute(e.clientY, e.currentTarget.getBoundingClientRect(), {
         startMin: dayStartMin,
         endMin: dayEndMin,
       });
@@ -1054,11 +943,11 @@ export function WeekView() {
           return;
         case 'Home':
           e.preventDefault();
-          setAnchor(weekStart);
+          setAnchor(days[0]);
           return;
         case 'End':
           e.preventDefault();
-          setAnchor(addDays(weekStart, 6));
+          setAnchor(days[6]);
           return;
         case 'Enter':
         case ' ':
@@ -1069,7 +958,7 @@ export function WeekView() {
           // is looking at.
           e.preventDefault();
           const focusedDay = days[focusIndex];
-          const evs = eventsByDay.get(keyOf(focusedDay)) ?? [];
+          const evs = eventsOn(keyOf(focusedDay));
           if (evs.length > 0) {
             openEventDialog(evs[0]);
           } else {
@@ -1083,14 +972,13 @@ export function WeekView() {
     },
     [
       anchor,
-      weekStart,
+      days,
       setAnchor,
       goPrev,
       goNext,
-      days,
       focusIndex,
       eventIndex,
-      eventsByDay,
+      eventsOn,
       focusedDayItems,
       openEventDialog,
       openTaskDialog,
@@ -1110,7 +998,7 @@ export function WeekView() {
   const today = useMemo(() => new Date(), []);
   // The number is the core's (`cal_core::calendar_week`): ISO 8601, the ISO
   // week most of the displayed days fall in, whatever the week start.
-  const weekKey = localDateKey(weekStart);
+  const weekKey = localDateKey(days[0]);
   const week = useMemo(
     () => calendarWeekOf(weekKey, weekStartsOn),
     [weekKey, weekStartsOn],
@@ -1147,7 +1035,7 @@ export function WeekView() {
         <h2>
           <span aria-hidden="true">
             {weekNumbers && <>{calendarWeekLabel(t, week)} · </>}
-            {fmt.format(weekStart, 'PPP')} – {fmt.format(days[6], 'PPP')}
+            {fmt.format(days[0], 'PPP')} – {fmt.format(days[6], 'PPP')}
           </span>
           <span className="sr-only">
             {weekNumbers ? weekSentence : weekRange}
@@ -1281,7 +1169,6 @@ export function WeekView() {
                   labelById,
                 );
                 const isBarFocused = focusedEvId === bar.event.id;
-                const span = multiDayInfo(bar.event, new Date(bar.event.start));
                 const style: React.CSSProperties & Record<string, string> = {
                   // GRID mode has a leading hour-ruler column, so day N → grid
                   // col N+1. LIST mode drops the ruler (pre-grid layout), so the
@@ -1321,11 +1208,7 @@ export function WeekView() {
                       e.stopPropagation();
                       openEventDialog(bar.event);
                     }}
-                    title={
-                      span
-                        ? `${bar.event.title} (${span.dayIndex}/${span.totalDays})`
-                        : bar.event.title
-                    }
+                    title={bar.event.title}
                   >
                     {bar.continuesBefore && (
                       <span className="week-allday-bar__chevron" aria-hidden="true">
@@ -1387,7 +1270,7 @@ export function WeekView() {
               const untimedTasks = merged?.untimed ?? [];
               // Hour-grid placement for this day (computed once in slotByDay,
               // shared with the outside-band builder). Each non-all-day timed
-              // item maps to a PositionedSpan: 'in' → absolute slot inside the
+              // item maps to a GridSlot: 'in' → absolute slot inside the
               // window canvas; 'before'/'after' → clipped, shown in the cell's
               // outside band. All-day chips stay clipped in the lane (no slot).
               // DOM order (and therefore SR/keyboard nav) is untouched.
@@ -1499,10 +1382,7 @@ export function WeekView() {
                     // it stays a day-only move.
                     let minute: number | null = null;
                     if (!listMode) {
-                      const box = e.currentTarget.getBoundingClientRect();
-                      const fraction =
-                        box.height > 0 ? (e.clientY - box.top) / box.height : 0;
-                      minute = dropMinuteInWindow(fraction, {
+                      minute = dropMinute(e.clientY, e.currentTarget.getBoundingClientRect(), {
                         startMin: dayStartMin,
                         endMin: dayEndMin,
                       });
@@ -1774,37 +1654,25 @@ export function WeekView() {
                       const ev = item.event;
                       const cal = calendarById.get(ev.calendar_id);
                       const color = resolveEventColor(ev, calendarById, labelById);
-                      const span = multiDayInfo(ev, day);
-                      // A TIMED event that crosses midnight (`span` non-null)
-                      // shows the THIS-day CLAMPED portion, not the absolute
-                      // instants — so the next-day tail reads "00:00 – 01:00"
-                      // (and the start day "23:00 – 24:00") instead of the
-                      // confusing absolute "23:00 – 01:00". Single-day timed
-                      // events keep the absolute start/end. Shared by the visible
-                      // start time below + the aria range so they agree.
-                      const { startStr: dayStartStr, endStr: dayEndStr } =
-                        span && !ev.all_day
-                          ? eventDayTimes(fmt, ev, day)
-                          : {
-                              startStr: fmt.format(new Date(ev.start), 'p'),
-                              endStr: fmt.format(new Date(ev.end), 'p'),
-                            };
+                      const row = rowOf(view, ev, dayKey);
+                      const span = row?.dayOfEvent;
+                      const times = row && timesOn(row, dayKey, fmt);
                       // The chip shows only the title (time is read from the
                       // hour-grid + ruler); the label speaks the full start–end
                       // range so an SR user hears the DURATION.
                       const timeAria = ev.all_day
                         ? t('views.allDay')
-                        : `${dayStartStr} – ${dayEndStr}`;
+                        : `${times?.start} – ${times?.end}`;
                       // The continuation (tail) chip of a TIMED cross-midnight
                       // event must NOT be draggable: `moveEventToSlot` derives the
                       // move delta from the absolute START day, so dragging the
                       // day-N+1 chip would reschedule relative to day N — wrong.
-                      // The start-day chip (dayIndex 1) keeps a well-defined
+                      // The start-day chip (day 1) keeps a well-defined
                       // anchor and stays draggable. (Blind users use Move/Copy;
                       // this only fixes the mouse affordance.) All-day chips are
                       // clipped out of the cell — the lane bar carries their drag.
                       const isTimedTail =
-                        !ev.all_day && span != null && span.dayIndex > 1;
+                        !ev.all_day && span != null && span.day > 1;
                       // Color label is purely visual — it's a visible
                       // accent strip on the chip, not extra information
                       // an SR user needs spoken. The calendar / list
@@ -1817,28 +1685,25 @@ export function WeekView() {
                       // What this chip stands for, if it stands for more than
                       // itself. The count comes from the group, so a copy in a
                       // switched-off calendar is counted too.
-                      const groupRow = groupRows.get(
-                        `${eventInstanceKey(ev)}@${dayKey}`,
-                      );
-                      const groupSuffix = groupRow?.group
-                        ? groupRow.diverged
+                      const groupSuffix = row?.group
+                        ? row.diverged
                           ? t('views.eventGroupDivergedSuffix', {
-                              count: groupRow.otherMembers,
+                              count: row.otherMembers,
                             })
                           : t('views.eventGroupSuffix', {
-                              count: groupRow.otherMembers,
-                              calendars: groupRow.calendarIds
+                              count: row.otherMembers,
+                              calendars: row.calendarIds
                                 .map((id) => calendarById.get(id)?.name ?? id)
                                 .join(', '),
                             })
                         : '';
-                      const badge = groupRow ? groupBadge(groupRow) : null;
+                      const badge = row ? groupBadge(row) : null;
                       const aria =
                         (span
                           ? ariaBase +
                             t('views.multiDaySuffix', {
-                              day: span.dayIndex,
-                              total: span.totalDays,
+                              day: span.day,
+                              total: span.of,
                             })
                           : ariaBase) +
                         groupSuffix +
@@ -1852,13 +1717,7 @@ export function WeekView() {
                       // `focusedEvId`. A timed event gets a duration-scaled
                       // min-height in LIST mode via eventBlockFactor; all-day
                       // events get none (they're clipped anyway).
-                      const evSpan = ev.all_day
-                        ? null
-                        : eventSpanForDay(
-                            new Date(ev.start),
-                            new Date(ev.end),
-                            day,
-                          );
+                      const evSpan = ev.all_day ? null : row;
                       const listHeight =
                         listMode && evSpan
                           ? `${
@@ -1959,7 +1818,7 @@ export function WeekView() {
                                 className="week-event__time"
                                 aria-hidden="true"
                               >
-                                {ev.all_day ? t('views.allDay') : dayStartStr}
+                                {ev.all_day ? t('views.allDay') : times?.start}
                               </span>
                             )}
                             <span className="week-event__title">{ev.title}</span>
@@ -1967,8 +1826,8 @@ export function WeekView() {
                             {span && (
                               <span className="week-event__span">
                                 {t('views.multiDayCompact', {
-                                  day: span.dayIndex,
-                                  total: span.totalDays,
+                                  day: span.day,
+                                  total: span.of,
                                 })}
                               </span>
                             )}
@@ -1978,7 +1837,7 @@ export function WeekView() {
                               <span
                                 className={
                                   'week-event__group' +
-                                  (groupRow?.diverged
+                                  (row?.diverged
                                     ? ' week-event__group--diverged'
                                     : '')
                                 }
@@ -2057,29 +1916,6 @@ function keyOf(d: Date): string {
   // Local YYYY-MM-DD — see `localDateKey` for why this can't be
   // toISOString().slice(0, 10).
   return localDateKey(d);
-}
-
-function groupEventsByDay(
-  events: CalendarEvent[],
-  days: Date[],
-): Map<string, CalendarEvent[]> {
-  const map = new Map<string, CalendarEvent[]>();
-  days.forEach((d) => map.set(keyOf(d), []));
-  events.forEach((ev) => {
-    // Bucket each event into every visible day it covers (via
-    // daysCoveredKeys) — otherwise the user would see day 1 of a vacation
-    // and nothing on days 2..N (DESIGN tradeoff: visibility beats
-    // compactness, a future iteration may replace the per-day chips with one
-    // continuous bar in a dedicated all-day lane). This spreads multi-day
-    // ALL-DAY events AND timed events that cross midnight (a 23:00→01:00
-    // meeting lands on both the start day and the next), so the next day
-    // shows its own clamped portion.
-    daysCoveredKeys(ev).forEach((k) => {
-      const bucket = map.get(k);
-      if (bucket) bucket.push(ev);
-    });
-  });
-  return map;
 }
 
 // ────────────────────────────────────────────────────────────────────────

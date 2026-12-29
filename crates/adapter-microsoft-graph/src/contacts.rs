@@ -50,11 +50,6 @@ use crate::error::{GraphError, GraphResult};
 /// backed by `/me/people`. Distinct from any real contactFolder id
 /// Graph hands out, so the dispatch in `get_contacts` can route on
 /// `list_id` without ambiguity.
-///
-/// The English label here gets re-translated in the frontend via
-/// the `intl/contactList` sentinel map (same trick the EWS GAL +
-/// Google Other / Directory lists use), so DE users see
-/// "Vorgeschlagene Personen".
 pub const GRAPH_SUGGESTED_PEOPLE_LIST_ID: &str = "graph-suggested-people";
 
 /// Field selector for `/me/contacts` reads. The default
@@ -101,6 +96,7 @@ pub async fn list_contact_lists(state: &ApiState) -> GraphResult<Vec<ContactList
         let response: ContactFolderListResponse = state.get_json(&path).await?;
         for folder in response.value {
             out.push(ContactList {
+                name_key: None,
                 color_label: None,
                 id: folder.id,
                 name: folder.display_name.unwrap_or_else(|| "Contacts".into()),
@@ -111,11 +107,10 @@ pub async fn list_contact_lists(state: &ApiState) -> GraphResult<Vec<ContactList
         }
         next = response.next_link;
     }
-    // Append the synthetic read-only Suggested People list. The
-    // English label here is replaced by the frontend's `intl/
-    // contactList` sentinel map, so DE users see the translated
-    // name.
+    // Append the synthetic read-only Suggested People list. Its
+    // translated name stands in the manifest.
     out.push(ContactList {
+        name_key: Some("contacts.suggested".to_string()),
         color_label: None,
         id: GRAPH_SUGGESTED_PEOPLE_LIST_ID.to_string(),
         name: "Suggested People".to_string(),

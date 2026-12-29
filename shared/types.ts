@@ -120,10 +120,6 @@ export type { TaskGroupBy } from './generated/TaskGroupBy';
 export type { DayTask } from './generated/DayTask';
 export type { DayInput } from './generated/DayInput';
 export type { DayTaskRow } from './generated/DayTaskRow';
-export type { BacklogWeeks } from './generated/BacklogWeeks';
-export type { BacklogWeeksInput } from './generated/BacklogWeeksInput';
-export type { DeadlineSplitInput } from './generated/DeadlineSplitInput';
-export type { DeadlineSplit } from './generated/DeadlineSplit';
 // The task vocabulary's i18n keys and the subtask progress,
 // `cal_core::task_status`. The shell in `shared/taskStatus.ts` speaks these.
 export type { TaskI18nKeys } from './generated/TaskI18nKeys';
@@ -241,6 +237,9 @@ export type { NewEvent } from './generated/NewEvent';
 export type { EventRecurrence } from './generated/EventRecurrence';
 export type { AttendeeResponse } from './generated/AttendeeResponse';
 export type { AttendeeStatus } from './generated/AttendeeStatus';
+// What comes next, for the widgets of the phone (`cal_core::upcoming`).
+export type { Upcoming } from './generated/Upcoming';
+export type { UpcomingItem } from './generated/UpcomingItem';
 
 // File import (DESIGN-file-import.md): what a plugin read out of a file, and
 // the formats the plugins read. `ImportedEvent.recurrence` is the core's
@@ -293,8 +292,10 @@ export type { EventMeetingInspection } from './generated/EventMeetingInspection'
 export type { EventRef } from './generated/EventRef';
 export type { EventTypeFilter } from './generated/EventTypeFilter';
 export type { FormValues } from './generated/FormValues';
-export type { FreeBusy } from './generated/FreeBusy';
-export type { FreeBusySlot } from './generated/FreeBusySlot';
+export type { Availability } from './generated/Availability';
+export type { ColorSources } from './generated/ColorSources';
+export type { ShownBook } from './generated/ShownBook';
+export type { ShownColor } from './generated/ShownColor';
 export type { GroupedEvent } from './generated/GroupedEvent';
 export type { HostKeyPinInfo } from './generated/HostKeyPinInfo';
 export type { HostKeyPreview } from './generated/HostKeyPreview';
@@ -321,4 +322,7 @@ export type { SyncRoundReport } from './generated/SyncRoundReport';
 export type { SyncStatus } from './generated/SyncStatus';
 export type { SyncTargetSummary } from './generated/SyncTargetSummary';
 export type { SyncTrigger } from './generated/SyncTrigger';
+export type { EventOpening } from './generated/EventOpening';
+export type { Tap } from './generated/Tap';
+export type { TapOpens } from './generated/TapOpens';
 export type { UpcomingReminder } from './generated/UpcomingReminder';

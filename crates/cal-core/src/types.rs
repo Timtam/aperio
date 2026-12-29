@@ -853,14 +853,12 @@ pub struct EventRecurrence {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct FreeBusy {
     pub email: String,
     pub slots: Vec<FreeBusySlot>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct FreeBusySlot {
     pub start: DateTime<Utc>,
     pub end: DateTime<Utc>,
@@ -1494,6 +1492,11 @@ pub enum RecurrenceEnd {
 pub struct ContactList {
     pub id: String,
     pub name: String,
+    /// Key into the texts of the adapter's manifest, for a list the provider has no name
+    /// for. [`Self::name`] is what it is called without them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(skip))]
+    pub name_key: Option<String>,
     pub color: Option<ContainerColor>,
     /// Optional binding to a global color label — see `Calendar.color_label`.
     #[serde(default)]

@@ -172,6 +172,25 @@
     "changedOnServer": "Das wurde inzwischen auf dem Server geändert. Aperio hat nichts geändert. Sieh dir den aktuellen Stand an und versuche es dann noch einmal.",
     "accessNotGranted": "Aperio hat keinen Zugriff auf die Kalender und Erinnerungen dieses Geräts. Erlaube ihn in der App „Einstellungen“ bei Aperio."
   },
+  "dates": {
+    "dayMonth": "{{day}}. {{month}}",
+    "longDay": "{{day}}. {{month}} {{year}}",
+    "moment": "{{day}} um {{time}}",
+    "months": {
+      "1": "Januar",
+      "2": "Februar",
+      "3": "März",
+      "4": "April",
+      "5": "Mai",
+      "6": "Juni",
+      "7": "Juli",
+      "8": "August",
+      "9": "September",
+      "10": "Oktober",
+      "11": "November",
+      "12": "Dezember"
+    }
+  },
   "descriptionLinks": {
     "label": "Links in dieser Beschreibung",
     "open": "Link öffnen: {{url}}",
@@ -2000,9 +2019,6 @@
       "title": "„{{title}}\" einplanen",
       "hint": "Datum auswählen oder Aufgabe zurück in den Backlog verschieben.",
       "quickPresets": "Schnellauswahl",
-      "today": "Heute",
-      "tomorrow": "Morgen",
-      "nextWeek": "Nächsten Montag",
       "customDate": "Eigenes Datum",
       "applyCustom": "Übernehmen",
       "customDateRequired": "Bitte erst ein Datum auswählen.",
@@ -2447,7 +2463,9 @@
         "someBusy_other": "{{count}} Teilnehmer sind zu dieser Zeit beschäftigt.",
         "busy": "Beschäftigt",
         "free": "Frei",
-        "failed": "Die Verfügbarkeit ließ sich nicht prüfen: {{reason}}."
+        "failed": "Die Verfügbarkeit ließ sich nicht prüfen: {{reason}}.",
+        "askedFree": "Alle geprüften Teilnehmer sind zu dieser Zeit frei.",
+        "notAsked": "Ohne E-Mail-Adresse und deshalb nicht geprüft: {{names}}."
       },
       "rsvp": {
         "yourResponseLabel": "Deine Antwort",
@@ -3213,8 +3231,9 @@
       "taskRow": "{{when}}: Aufgabe „{{title}}\"",
       "openHint": "Öffnet das zugehörige Element",
       "allDay": "Ganztägig",
+      "allDayOn": "{{day}}, ganztägig",
       "allDayRange": "Ganztägig · {{from}} bis {{to}}",
-      "dayMonth": "{{day}}. {{month}}",
+      "at": "{{when}}",
       "tapWaits": "Die Erinnerung öffnet sich, sobald der offene Dialog geschlossen ist.",
       "tapWaitsField": "Die Erinnerung öffnet sich, sobald du das Eingabefeld verlässt.",
       "tapNotFound": "Der Termin oder die Aufgabe dieser Erinnerung wurde nicht gefunden. Vielleicht wurde sie gelöscht."
@@ -3268,7 +3287,7 @@
       "writeFailed": "{{name}} konnte nicht gespeichert werden.",
       "openButton": "Check-in",
       "openButtonOnDay": "Check-in: {{day}}",
-      "summaryLead": "Check-in"
+      "summary": "Check-in: {{names}}"
     },
     "quickDate": {
       "open": "Schnellwahl",
@@ -3509,9 +3528,7 @@
     "timeRange": "{{start}} bis {{end}}",
     "backlog": {
       "heading": "Backlog ({{count}})",
-      "thisWeekHeading": "Diese Woche ({{count}})",
-      "nextWeekHeading": "Nächste Woche ({{count}})",
-      "restHeading": "Weiteres ({{count}})",
+      "sectionHeading": "{{name}} ({{count}})",
       "thisWeekName": "Diese Woche",
       "nextWeekName": "Nächste Woche",
       "restName": "Weiteres",
@@ -3567,7 +3584,6 @@
       "entryAfterDayChange": "{{day}}, {{entry}}",
       "tasksHeading": "Aufgaben",
       "empty": "Nichts an diesem Tag.",
-      "eventLabel": "Termin: {{title}}, {{start}} bis {{end}}, Kalender: {{calendar}}",
       "taskLabel": "Aufgabe: {{title}}, {{time}}, {{state}}{{priority}}{{progress}}{{assignee}}",
       "gridLabel": "Einträge des Tages",
       "outsideBefore": "Vor {{time}}",
@@ -3682,11 +3698,6 @@
       "groupBadgeAria_other": "Verteilerliste mit {{count}} Mitgliedern",
       "keyboardHint": "Eingabe bearbeitet den Kontakt, Einfügen legt einen an, Entfernen löscht den ausgewählten Kontakt, und die Kontextmenü-Taste oder Umschalt+F10 öffnet sein Menü.",
       "deleteReadOnly": "Dieses Adressbuch ist schreibgeschützt — seine Einträge lassen sich hier nicht löschen.",
-      "galListName": "Globale Adressliste",
-      "googleListName": "Google-Kontakte",
-      "googleOtherListName": "Andere Kontakte (Google)",
-      "googleDirectoryListName": "Google-Verzeichnis",
-      "graphSuggestedPeopleListName": "Vorgeschlagene Personen",
       "searchLabel": "Kontakte durchsuchen",
       "searchPlaceholder": "Name oder E-Mail eingeben …",
       "searchHint": "Durchsucht deine Adressbücher plus verbundene Verzeichnisse wie die Globale Adressliste.",

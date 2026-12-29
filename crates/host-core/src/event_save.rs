@@ -20,8 +20,8 @@ use cal_core::event_change::{answer, can_wait, is_another_to_answer, past_the_ot
 use cal_core::event_diff::{is_as_seen, laid_over_in_store};
 use cal_core::operation::{is_leaving, is_own_name, Asked, Next, PendingMark, SavedBy, Subject};
 use cal_core::{
-    AttendeeStatus, CalendarFeature, ColorLabelId, Error, Event, EventRecurrence, ItemRef, Landed,
-    NewEvent, OriginalDeletion, OriginalLeft, Reminder,
+    same_slot, AttendeeStatus, CalendarFeature, ColorLabelId, Error, Event, EventRecurrence,
+    ItemRef, Landed, NewEvent, OriginalDeletion, OriginalLeft, Reminder,
 };
 use chrono::{DateTime, Utc};
 use plugin_core::PluginManager;
@@ -45,7 +45,7 @@ use crate::operations::{
     Meant, Operations, Replaces, Shown, Turn,
 };
 use crate::registry::{calendar_not_routable, AdapterRegistry, LOCAL_ID};
-use crate::reminders::{apply_default_reminder_policy, same_slot};
+use crate::reminders::apply_default_reminder_policy;
 use crate::rsvp;
 use crate::series_read::{of_series_named, rows_under, seen_otherwise, KeptSeries};
 use crate::write_notice::WriteNotice;

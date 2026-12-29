@@ -2995,6 +2995,7 @@ mod tests {
     impl ContactsFeature for Book {
         async fn list_contact_lists(&self) -> cal_core::Result<Vec<cal_core::ContactList>> {
             let list = |id: &str, read_only| cal_core::ContactList {
+                name_key: None,
                 id: id.into(),
                 name: id.into(),
                 color: None,

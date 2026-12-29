@@ -172,6 +172,25 @@
     "changedOnServer": "This was changed on the server in the meantime. Aperio changed nothing. Look at the current version, then try again.",
     "accessNotGranted": "Aperio has no access to this device's calendars and reminders. Allow it for Aperio in the Settings app."
   },
+  "dates": {
+    "dayMonth": "{{month}} {{day}}",
+    "longDay": "{{month}} {{day}}, {{year}}",
+    "moment": "{{day}} at {{time}}",
+    "months": {
+      "1": "January",
+      "2": "February",
+      "3": "March",
+      "4": "April",
+      "5": "May",
+      "6": "June",
+      "7": "July",
+      "8": "August",
+      "9": "September",
+      "10": "October",
+      "11": "November",
+      "12": "December"
+    }
+  },
   "descriptionLinks": {
     "label": "Links in this description",
     "open": "Open link: {{url}}",
@@ -2003,9 +2022,6 @@
       "title": "Schedule \"{{title}}\"",
       "hint": "Pick a date for this task, or move it back to the backlog.",
       "quickPresets": "Quick presets",
-      "today": "Today",
-      "tomorrow": "Tomorrow",
-      "nextWeek": "Next Monday",
       "customDate": "Custom date",
       "applyCustom": "Apply",
       "customDateRequired": "Please pick a date first.",
@@ -2447,7 +2463,9 @@
         "someBusy_other": "{{count}} attendees are busy at this time.",
         "busy": "Busy",
         "free": "Free",
-        "failed": "Availability could not be checked: {{reason}}."
+        "failed": "Availability could not be checked: {{reason}}.",
+        "askedFree": "Every attendee who was checked is free at this time.",
+        "notAsked": "Without an e-mail address, so not checked: {{names}}."
       },
       "rsvp": {
         "yourResponseLabel": "Your response",
@@ -3213,8 +3231,9 @@
       "taskRow": "{{when}}: task \"{{title}}\"",
       "openHint": "Opens the linked item",
       "allDay": "All day",
+      "allDayOn": "{{day}}, all day",
       "allDayRange": "All day · {{from}} to {{to}}",
-      "dayMonth": "{{month}} {{day}}",
+      "at": "{{when}}",
       "tapWaits": "The reminder opens once the open dialog is closed.",
       "tapWaitsField": "The reminder opens once you leave the text field.",
       "tapNotFound": "This reminder's appointment or task was not found. It may have been deleted."
@@ -3268,7 +3287,7 @@
       "writeFailed": "Could not save {{name}}.",
       "openButton": "Check-in",
       "openButtonOnDay": "Check-in: {{day}}",
-      "summaryLead": "Check-in"
+      "summary": "Check-in: {{names}}"
     },
     "quickDate": {
       "open": "Quick dates",
@@ -3509,9 +3528,7 @@
     "timeRange": "{{start}} to {{end}}",
     "backlog": {
       "heading": "Backlog ({{count}})",
-      "thisWeekHeading": "This week ({{count}})",
-      "nextWeekHeading": "Next week ({{count}})",
-      "restHeading": "Other ({{count}})",
+      "sectionHeading": "{{name}} ({{count}})",
       "thisWeekName": "This week",
       "nextWeekName": "Next week",
       "restName": "Other",
@@ -3566,7 +3583,6 @@
       "dayWithWeek": "{{day}}, {{week}}",
       "entryAfterDayChange": "{{day}}, {{entry}}",
       "empty": "Nothing on this day.",
-      "eventLabel": "Event: {{title}}, {{start}} to {{end}}, calendar: {{calendar}}",
       "taskLabel": "Task: {{title}}, {{time}}, {{state}}{{priority}}{{progress}}{{assignee}}",
       "tasksHeading": "Tasks",
       "gridLabel": "Day's items",
@@ -3682,11 +3698,6 @@
       "groupBadgeAria_other": "Distribution list with {{count}} members",
       "keyboardHint": "Enter edits the contact, Insert adds one, Delete removes the selected contact, and the Menu key or Shift+F10 opens its menu.",
       "deleteReadOnly": "This address book is read-only — its entries cannot be deleted here.",
-      "galListName": "Global Address List",
-      "googleListName": "Google Contacts",
-      "googleOtherListName": "Other Contacts (Google)",
-      "googleDirectoryListName": "Google Directory",
-      "graphSuggestedPeopleListName": "Suggested People",
       "searchLabel": "Search contacts",
       "searchPlaceholder": "Type a name or email …",
       "searchHint": "Searches your address books plus connected directories like the Global Address List.",

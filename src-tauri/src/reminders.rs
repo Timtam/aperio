@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use adapter_local::{LocalAdapter, SharedConn};
 use cal_core::SoundSource;
-use chrono::{DateTime, Datelike, Duration as ChronoDuration, Local, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tokio::sync::Notify;
 use tracing::{info, warn};
@@ -35,17 +35,19 @@ use crate::audio::AudioPlayer;
 use crate::notification_shortcut::{NotificationShortcutState, HINT_EVENT};
 use crate::os_notification::reminder_sound_name;
 use crate::toast::{show_toast, ToastRequest};
+use crate::words::Words;
 use host_core::cache::CacheStore;
 use host_core::registry::AdapterRegistry;
 // Trigger enumeration + the shared types it produces. Re-exported so existing
 // `crate::reminders::{Trigger, ItemKind, UpcomingReminder}` references (and the
 // `get_upcoming_reminders` command) keep resolving.
+pub use cal_core::ItemKind;
 use host_core::reminders::{
-    all_day_span, catchup_eligible, enumerate_app_start_triggers, enumerate_birthday_triggers,
+    catchup_eligible, enumerate_app_start_triggers, enumerate_birthday_triggers,
     enumerate_external_triggers, enumerate_local_triggers, external_calendar_triggers,
     external_task_list_triggers, mark_app_start_rung, ContainerTriggers, CATCH_UP_GRACE,
 };
-pub use host_core::reminders::{ItemKind, Trigger, UpcomingReminder};
+pub use host_core::reminders::{Trigger, UpcomingReminder};
 
 /// Identifier for a single fired reminder. Two reminders fire at the "same"
 /// trigger only if they share item id AND timestamp. An item Aperio named itself
@@ -158,38 +160,6 @@ fn external_change(scope: &str) -> ExternalChange {
     }
 }
 
-/// The words a notification body needs, pushed down from the frontend.
-///
-/// The host has no i18n — the same reason `set_tray_labels` exists — and
-/// reminders are the one place where that showed as a WRONG statement rather
-/// than an English one: `format_event_body` renders every body as `%H:%M`, and
-/// an all-day event starts at local midnight, so the desktop announced
-/// "00:00". Mobile has said "Ganztägig" since it shipped, and its
-/// `notificationBody` names this bug in its own doc comment.
-///
-/// `Trigger` has carried what is needed all along — `all_day`, `start` and
-/// `relevant_until`, whose own doc comment says they exist so a notification
-/// can say «Ganztägig · 24. Juni bis 26. Juni» instead of a meaningless
-/// "00:00". Only the words were missing.
-///
-/// Month names come from the frontend's `Intl`, and `day_month` carries the
-/// ORDER, because that is not the same in every language: "24. Juni" against
-/// "June 24". Deriving it here would mean a date-formatting library and a
-/// second answer to "which language is this" — the frontend already knows both.
-#[derive(Debug, Clone)]
-pub struct ReminderLabels {
-    /// `dialogs.reminders.allDay`.
-    pub all_day: String,
-    /// `dialogs.reminders.allDayRange`, with `{{from}}` and `{{to}}`.
-    pub all_day_range: String,
-    /// `dialogs.reminders.dayMonth`, with `{{day}}` and `{{month}}`.
-    pub day_month: String,
-    /// January … December, in the app's language. Twelve entries; a shorter
-    /// list makes the range fall back to the plain all-day line rather than
-    /// index out of bounds.
-    pub months: Vec<String>,
-}
-
 pub struct ReminderScheduler {
     db: SharedConn,
     registry: Arc<AdapterRegistry>,
@@ -215,73 +185,11 @@ pub struct ReminderScheduler {
     /// its reminders too. Empty until the frontend pushes; tasks are unaffected
     /// (a task list isn't a calendar).
     hidden_calendars: Arc<Mutex<HashSet<String>>>,
-    /// The notification wording, pushed from the frontend via
-    /// `set_reminder_labels` once i18n is up and on every language change —
-    /// exactly as `hidden_calendars` above is pushed. `None` until then, and a
-    /// body that would need words is then OMITTED rather than guessed: a
-    /// notification with only a title says less than it could, but it does not
-    /// say something false.
-    labels: Arc<Mutex<Option<ReminderLabels>>>,
     /// `<data_dir>/assets/sounds/` — where custom sound files live.
     /// Used by `fire` to resolve a `SoundSource::Custom` hash to a path.
     sounds_dir: PathBuf,
     /// Handle to the process-wide audio thread for custom-sound playback.
     audio: AudioPlayer,
-}
-
-/// What a notification should say under the title.
-///
-/// Free rather than a method so it can be tested without a database, a
-/// registry and an audio thread — the part that needs the world is one mutex
-/// read, and it stays in the caller.
-///
-/// `None` means "no body", and that is the honest answer for an all-day event
-/// before the frontend has pushed any words. The alternative is what this
-/// replaces: `t.body`, which for an all-day event is `"00:00"` — a time nobody
-/// set and the event does not have.
-///
-/// `tz` is the device's clock, whose midnights an all-day occurrence starts
-/// and ends at.
-fn notification_body<Tz: TimeZone>(
-    t: &Trigger,
-    labels: Option<&ReminderLabels>,
-    tz: &Tz,
-) -> Option<String> {
-    if !t.all_day {
-        // A time, formatted from an instant. No words in it, so no language
-        // question — this is the one body the host can build alone.
-        return Some(t.body.clone());
-    }
-    let labels = labels?;
-    let (first, last) = all_day_span(t.start, t.relevant_until, tz);
-    if first == last || labels.months.len() != 12 {
-        // A short month list is a frontend that pushed something unexpected.
-        // Falling back to the plain line says less than it could and nothing
-        // that is wrong, which is the trade this whole function makes.
-        return Some(labels.all_day.clone());
-    }
-    Some(
-        labels
-            .all_day_range
-            .replace("{{from}}", &day_month(labels, first))
-            .replace("{{to}}", &day_month(labels, last)),
-    )
-}
-
-/// One date as the app's language writes it: "24. Juni", "June 24".
-///
-/// The ORDER comes from the template, not from here — that is the whole reason
-/// `day_month` is pushed down rather than assembled locally.
-fn day_month(labels: &ReminderLabels, day: NaiveDate) -> String {
-    let month = labels
-        .months
-        .get(day.month0() as usize)
-        .cloned()
-        .unwrap_or_default();
-    labels
-        .day_month
-        .replace("{{day}}", &day.day().to_string())
-        .replace("{{month}}", &month)
 }
 
 impl ReminderScheduler {
@@ -311,7 +219,6 @@ impl ReminderScheduler {
             external_written: Arc::new(Mutex::new(WrittenContainers::default())),
             external_generation: Arc::new(AtomicU64::new(0)),
             hidden_calendars: Arc::new(Mutex::new(HashSet::new())),
-            labels: Arc::new(Mutex::new(None)),
             sounds_dir,
             audio,
         });
@@ -449,22 +356,6 @@ impl ReminderScheduler {
         self.invalidate.notify_one();
     }
 
-    /// Push the notification wording down from the frontend. Called once i18n
-    /// is up and again on every language change.
-    ///
-    /// Deliberately does NOT invalidate: the words change what a notification
-    /// SAYS, never which ones fire or when, and a language switch should not
-    /// cost a full re-scan.
-    pub fn set_labels(&self, labels: ReminderLabels) {
-        *self.labels.lock().expect("reminder labels poison") = Some(labels);
-    }
-
-    /// What the notification should say under the title.
-    fn notification_body(&self, t: &Trigger) -> Option<String> {
-        let guard = self.labels.lock().expect("reminder labels poison");
-        notification_body(t, guard.as_ref(), &Local)
-    }
-
     /// A clone of the hidden-calendar set, for filtering a trigger list without
     /// holding the lock across the scan.
     fn hidden_calendars_snapshot(&self) -> HashSet<String> {
@@ -500,12 +391,11 @@ impl ReminderScheduler {
             .into_iter()
             .take(limit)
             .map(|t| UpcomingReminder {
+                tap: t.tap(),
                 item_id: t.item_id,
                 item_kind: t.item_kind,
-                container_id: t.container_id,
                 title: t.title,
                 trigger_at: t.trigger_at.to_rfc3339(),
-                start: t.start.to_rfc3339(),
             })
             .collect()
     }
@@ -765,15 +655,14 @@ impl ReminderScheduler {
             }
             SoundSource::System | SoundSource::Silent => false,
         };
-        // A click opens what the reminder was for (TODO A5, `toast`).
-        let tap = serde_json::to_value(t.tap_data()).ok();
         show_toast(
             app,
             ToastRequest {
                 title: t.title.clone(),
-                body: self.notification_body(t),
+                body: app.state::<Words>().say(&t.body),
                 sound: reminder_sound_name(&t.sound.source, custom_file_found),
-                tap,
+                // A click opens what the reminder was for (TODO A5, `toast`).
+                tap: Some(t.tap()),
             },
         );
         // Windows stores this toast and shows nothing while Aperio has no
@@ -832,32 +721,6 @@ pub type SchedulerHandle = Arc<ReminderScheduler>;
 mod tests {
     use super::*;
     use cal_core::SoundConfig;
-    use host_core::reminders::ItemKind;
-
-    fn labels() -> ReminderLabels {
-        ReminderLabels {
-            all_day: "Ganztägig".into(),
-            all_day_range: "Ganztägig · {{from}} bis {{to}}".into(),
-            day_month: "{{day}}. {{month}}".into(),
-            months: [
-                "Januar",
-                "Februar",
-                "März",
-                "April",
-                "Mai",
-                "Juni",
-                "Juli",
-                "August",
-                "September",
-                "Oktober",
-                "November",
-                "Dezember",
-            ]
-            .iter()
-            .map(|m| (*m).to_string())
-            .collect(),
-        }
-    }
 
     fn at(rfc3339: &str) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339(rfc3339)
@@ -865,20 +728,18 @@ mod tests {
             .with_timezone(&Utc)
     }
 
-    /// A trigger as the enumeration produces one. `body` is what
-    /// `format_event_body` writes — `%H:%M` of the start, which for an all-day
-    /// occurrence is midnight.
-    fn trigger(all_day: bool, start: &str, until: &str, body: &str) -> Trigger {
+    /// A trigger as the enumeration produces one.
+    fn trigger(start: &str, until: &str) -> Trigger {
         Trigger {
             item_id: "e1".into(),
             item_kind: ItemKind::Event,
             container_id: "cal1".into(),
             title: "Geburtstag von Kim".into(),
-            body: body.into(),
+            body: Default::default(),
             trigger_at: at(start),
             relevant_until: at(until),
             start: at(start),
-            all_day,
+            all_day: false,
             sound: SoundConfig {
                 source: cal_core::SoundSource::System,
                 volume: 100,
@@ -895,153 +756,11 @@ mod tests {
         let named = |id: &str| Trigger {
             item_id: id.into(),
             was: Some("own".into()),
-            ..trigger(false, at, at, "09:00")
+            ..trigger(at, at)
         };
         assert_eq!(FiredKey::of(&named("own")), FiredKey::of(&named("new")));
-        let another = trigger(false, at, at, "09:00");
+        let another = trigger(at, at);
         assert_ne!(FiredKey::of(&named("new")), FiredKey::of(&another));
-    }
-
-    #[test]
-    fn a_timed_event_keeps_its_time() {
-        // The one body the host can build alone: no words in it, so no
-        // language question. It does not wait for the frontend either.
-        let t = trigger(
-            false,
-            "2026-06-24T12:30:00Z",
-            "2026-06-24T13:30:00Z",
-            "14:30",
-        );
-        assert_eq!(
-            notification_body(&t, None, &Utc).as_deref(),
-            Some("14:30"),
-            "a timed reminder must not depend on pushed labels",
-        );
-    }
-
-    #[test]
-    fn an_all_day_event_says_all_day_and_never_a_time() {
-        // The bug. `body` is "00:00" because an all-day occurrence starts at
-        // local midnight, and the desktop announced exactly that — for a
-        // birthday, out loud, through a screen reader.
-        let t = trigger(
-            true,
-            "2026-06-24T00:00:00Z",
-            "2026-06-25T00:00:00Z",
-            "00:00",
-        );
-        assert_eq!(
-            notification_body(&t, Some(&labels()), &Utc).as_deref(),
-            Some("Ganztägig"),
-        );
-    }
-
-    #[test]
-    fn a_multi_day_all_day_event_says_the_span_the_user_sees() {
-        // The end is EXCLUSIVE — the next midnight — so the last day a reader
-        // is told about is one step back from it. 24th through 26th inclusive
-        // ends at midnight on the 27th.
-        let t = trigger(
-            true,
-            "2026-06-24T00:00:00Z",
-            "2026-06-27T00:00:00Z",
-            "00:00",
-        );
-        assert_eq!(
-            notification_body(&t, Some(&labels()), &Utc).as_deref(),
-            Some("Ganztägig · 24. Juni bis 26. Juni"),
-        );
-    }
-
-    /// An all-day event starts at the device's own midnight, which east of
-    /// Greenwich is an evening of the day before in UTC.
-    #[test]
-    fn the_span_names_the_days_of_the_device() {
-        for (hours, start, until) in [
-            (2, "2026-06-23T22:00:00Z", "2026-06-26T22:00:00Z"),
-            (-4, "2026-06-24T04:00:00Z", "2026-06-27T04:00:00Z"),
-        ] {
-            let device = chrono::FixedOffset::east_opt(hours * 3600).unwrap();
-            let t = trigger(true, start, until, "00:00");
-            assert_eq!(
-                notification_body(&t, Some(&labels()), &device).as_deref(),
-                Some("Ganztägig · 24. Juni bis 26. Juni"),
-                "{hours} hours from Greenwich",
-            );
-        }
-    }
-
-    #[test]
-    fn without_labels_an_all_day_event_gets_no_body_rather_than_a_wrong_one() {
-        // Before the frontend has pushed anything — the first seconds after a
-        // launch. Saying less beats saying "00:00".
-        let t = trigger(
-            true,
-            "2026-06-24T00:00:00Z",
-            "2026-06-25T00:00:00Z",
-            "00:00",
-        );
-        assert_eq!(notification_body(&t, None, &Utc), None);
-    }
-
-    #[test]
-    fn a_short_month_list_falls_back_to_the_plain_line() {
-        // A frontend that pushed something unexpected. The range needs twelve
-        // names; anything else answers the line that needs none, rather than
-        // an empty month or a panic.
-        let mut broken = labels();
-        broken.months.truncate(5);
-        let t = trigger(
-            true,
-            "2026-06-24T00:00:00Z",
-            "2026-06-27T00:00:00Z",
-            "00:00",
-        );
-        assert_eq!(
-            notification_body(&t, Some(&broken), &Utc).as_deref(),
-            Some("Ganztägig"),
-        );
-    }
-
-    #[test]
-    fn the_day_month_order_comes_from_the_template() {
-        // Not a detail: "24. Juni" and "June 24" are the same date in two
-        // orders, and deriving that here would mean the host deciding
-        // something the frontend already knows.
-        let english = ReminderLabels {
-            all_day: "All day".into(),
-            all_day_range: "All day · {{from}} to {{to}}".into(),
-            day_month: "{{month}} {{day}}".into(),
-            months: labels()
-                .months
-                .iter()
-                .zip([
-                    "January",
-                    "February",
-                    "March",
-                    "April",
-                    "May",
-                    "June",
-                    "July",
-                    "August",
-                    "September",
-                    "October",
-                    "November",
-                    "December",
-                ])
-                .map(|(_, en)| en.to_string())
-                .collect(),
-        };
-        let t = trigger(
-            true,
-            "2026-06-24T00:00:00Z",
-            "2026-06-27T00:00:00Z",
-            "00:00",
-        );
-        assert_eq!(
-            notification_body(&t, Some(&english), &Utc).as_deref(),
-            Some("All day · June 24 to June 26"),
-        );
     }
 
     /// What was read again for one container replaces what the cache held
@@ -1054,12 +773,7 @@ mod tests {
                 item_id: id.into(),
                 item_kind: kind,
                 container_id: container.into(),
-                ..trigger(
-                    false,
-                    "2026-11-09T09:00:00Z",
-                    "2026-11-09T10:00:00Z",
-                    "09:00",
-                )
+                ..trigger("2026-11-09T09:00:00Z", "2026-11-09T10:00:00Z")
             }
         }
 
@@ -1227,7 +941,6 @@ mod tests {
                 external_written: Arc::new(Mutex::new(WrittenContainers::default())),
                 external_generation: Arc::new(AtomicU64::new(0)),
                 hidden_calendars: Arc::new(Mutex::new(HashSet::new())),
-                labels: Arc::new(Mutex::new(None)),
                 sounds_dir: PathBuf::new(),
                 audio: crate::audio::AudioPlayer::silent(),
             }

@@ -79,7 +79,6 @@ import {
   carriedEnd,
   endFacts,
   expandAll,
-  expandEvent,
   isExpandedOccurrence,
   movedSeriesUntil,
   moveSeriesInstant,
@@ -403,13 +402,13 @@ export function planSeriesSplit<E extends SplittableEvent>(
   const zone = seriesZoneOf(master);
 
   // Occurrences the RULE generates strictly before the cutoff. Two subtleties:
-  // (1) `expandEvent`'s range includes the end instant and the cutoff IS an
+  // (1) `expandAll`'s range includes the end instant and the cutoff IS an
   // occurrence, so the range ends a millisecond earlier to exclude it;
   // (2) COUNT counts exdated slots too, so the expansion runs with the
   // exceptions cleared — otherwise an EXDATE before the cutoff undercounts and
   // the tail keeps a COUNT one too large.
-  const occurrencesBefore = expandEvent(
-    { ...master, recurrence: { ...recurrence, exceptions: [] } },
+  const occurrencesBefore = expandAll(
+    [{ ...master, recurrence: { ...recurrence, exceptions: [] } }],
     { start: new Date(master.start), end: new Date(cutoff.getTime() - 1) },
   ).length;
 
@@ -778,6 +777,17 @@ export function movedTailRule({
   };
 }
 
+/** The occurrences of `series` that begin in `range`: slots are counted by where they
+ *  begin, and a view also shows the one that began before and is not over yet. */
+function beginningIn<E extends SplittableEvent>(
+  series: E,
+  range: { start: Date; end: Date },
+): E[] {
+  return expandAll([series], range).filter(
+    (one) => !isExpandedOccurrence(one) || Date.parse(one.start) >= range.start.getTime(),
+  );
+}
+
 /**
  * The repeat and the zones of the series written from the cutoff on: the new
  * series of a split, or the series itself when "this and all following"
@@ -916,7 +926,7 @@ export function tailSeriesFor(input: {
     // A series of days names a slot within half a day of it (decision 95).
     const last = Math.max(...deletedAt);
     const oldMargin = master.all_day ? HALF_DAY_MS : 0;
-    oldSlots = expandEvent(
+    oldSlots = beginningIn(
       { ...master, recurrence: { ...master.recurrence, exceptions: [] } },
       { start: new Date(cut - oldMargin), end: new Date(last + oldMargin) },
     ).map((occ) => slotOf(occ.start, masterZone, master.all_day));
@@ -936,7 +946,7 @@ export function tailSeriesFor(input: {
     let span = Math.max(last, start) + Math.abs(start - cut) + 2 * DAY_MS - from.getTime();
     let found = -1;
     for (;;) {
-      const expanded = expandEvent(series, { start: from, end: new Date(from.getTime() + span) });
+      const expanded = beginningIn(series, { start: from, end: new Date(from.getTime() + span) });
       tailSlots = expanded.map((occ) => slotOf(occ.start, tzid, tail.all_day));
       if (
         tailSlots.length >= oldSlots.length ||
@@ -1249,7 +1259,7 @@ export function firstOccurrenceFrom<E extends SplittableEvent>(
   // reported as one it could not do. The last step reaches forty years out,
   // past any series a calendar sensibly holds.
   //
-  // The range starts one duration EARLIER than the cutoff because `expandEvent`
+  // The range starts one duration EARLIER than the cutoff because `expandAll`
   // selects by start: an occurrence already running at the cutoff begins before
   // it, and it is the one being split at, not the next one.
   //
@@ -1267,7 +1277,7 @@ export function firstOccurrenceFrom<E extends SplittableEvent>(
   const searchFrom = new Date(from.getTime() - duration);
   for (const days of [400, 1_200, 4_000, 15_000]) {
     const horizon = new Date(from.getTime() + days * DAY_MS);
-    const found = expandEvent(shown, { start: searchFrom, end: horizon }).find(
+    const found = expandAll([shown], { start: searchFrom, end: horizon }).find(
       (occ) => new Date(occ.start).getTime() + duration > from.getTime(),
     );
     if (found) return found.start;
@@ -1428,8 +1438,8 @@ export function pairedOccurrence<E extends SplittableEvent, R extends RecurringE
   const changed = { at: slot, allDay: slotAllDay };
   // A day and a half either side holds every occurrence on the slot's day.
   const reach = 3 * PAIRING_MS;
-  const near = expandEvent(
-    { ...master, recurrence: { ...master.recurrence, exceptions: [] } },
+  const near = expandAll(
+    [{ ...master, recurrence: { ...master.recurrence, exceptions: [] } }],
     { start: new Date(slot - reach), end: new Date(slot + reach) },
   )
     .map((occ) => Date.parse(occ.start))

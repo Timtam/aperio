@@ -15,17 +15,16 @@ const config = getDefaultConfig(__dirname);
 // them as plain file: deps rather than an npm workspace — the desktop pins React
 // 18 and mobile React 19, so hoisting them into one tree would clash.
 //
-// @aperio/shared is NOT dependency-free (it imports rrule and linkify-it); that
-// is what the resolver root below is for. @aperio/locales is pure JSON.
+// @aperio/shared is NOT dependency-free (it imports linkify-it); that is what
+// the resolver root below is for. @aperio/locales is pure JSON.
 //
 // We still watch the real folders so edits to the shared code hot-reload in dev.
 const localesDir = path.resolve(__dirname, '..', 'locales');
 const sharedDir = path.resolve(__dirname, '..', 'shared');
 config.watchFolders = [...(config.watchFolders ?? []), localesDir, sharedDir];
 
-// @aperio/shared's own files (e.g. shared/links.ts → `linkify-it`, recurrence.ts
-// → `rrule`) import third-party packages that are declared in THIS app's
-// package.json. Because the package is symlinked at the repo root, Metro's
+// @aperio/shared's own files (shared/links.ts → `linkify-it`) import
+// third-party packages that are declared in THIS app's package.json. Because the package is symlinked at the repo root, Metro's
 // hierarchical lookup from shared/*.ts would search the repo-root node_modules
 // (absent on EAS — only mobile/node_modules is installed), so those imports
 // failed the production bundle. Add this project's node_modules as an explicit

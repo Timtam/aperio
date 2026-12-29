@@ -2,14 +2,15 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { quickDates } from '@aperio/shared';
+import { dayOffers, parseDayKey } from '@aperio/shared';
 
+import { formatFullDay } from '../intl/dateFormat';
+import { peekWeekStart } from '../settings/weekStart';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { AppDialog } from './AppDialog';
 
 // The four dates people actually pick, one tap away. Twin of the desktop
-// QuickDateButton — same shared `quickDates`, so both platforms offer the same
-// days and compute them the same way.
+// QuickDateButton: the core says which days (`day_offers`).
 //
 // A fixed, tiny set with nothing to configure: four learnable buttons beat a
 // list nobody would maintain, and the full date picker is right beside them.
@@ -18,11 +19,9 @@ import { AppDialog } from './AppDialog';
 
 export function QuickDateButton({
   onPick,
-  weekStartsOn = 1,
 }: {
   /** Receives a local `YYYY-MM-DD`. */
   onPick: (dayKey: string) => void;
-  weekStartsOn?: number;
 }) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
@@ -30,7 +29,7 @@ export function QuickDateButton({
 
   // Computed on OPEN: a sheet left open across midnight would otherwise still
   // be offering yesterday's idea of "today".
-  const offers = open ? quickDates(new Date(), weekStartsOn) : [];
+  const offers = open ? dayOffers(peekWeekStart()) : [];
 
   return (
     <>
@@ -50,25 +49,17 @@ export function QuickDateButton({
           onCancel={() => setOpen(false)}
         >
           <View style={styles.choices}>
-            {offers.map((offer) => {
-              const label = t(`dialogs.quickDate.${offer.id}`, {
-                date: new Date(`${offer.dayKey}T00:00:00`).toLocaleDateString(
-                  i18n.language,
-                  {
-                    weekday: 'long',
-                    year: 'numeric',
-                    month: 'long',
-                    day: 'numeric',
-                  },
-                ),
+            {offers.map(({ name, day }) => {
+              const label = t(`dialogs.quickDate.${name}`, {
+                date: formatFullDay(parseDayKey(day)!, i18n.language),
               });
               return (
                 <Pressable
-                  key={offer.id}
+                  key={name}
                   accessibilityRole="button"
                   accessibilityLabel={label}
                   onPress={() => {
-                    onPick(offer.dayKey);
+                    onPick(day);
                     setOpen(false);
                   }}
                   style={({ pressed }) => [styles.choice, pressed && styles.pressed]}

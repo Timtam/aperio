@@ -9,6 +9,7 @@ mod device;
 mod events;
 pub(crate) mod invitations;
 mod labels;
+mod overview;
 mod people;
 mod refresh;
 pub(crate) mod reminders;
@@ -23,6 +24,7 @@ pub(crate) const TABLES: &[&[Call]] = &[
     events::CALLS,
     invitations::CALLS,
     labels::CALLS,
+    overview::CALLS,
     people::CALLS,
     refresh::CALLS,
     reminders::CALLS,
@@ -49,6 +51,8 @@ pub struct HostCalls {
     invitations: invitations::InvitationCalls,
     #[ts(flatten)]
     labels: labels::LabelCalls,
+    #[ts(flatten)]
+    overview: overview::OverviewCalls,
     #[ts(flatten)]
     people: people::PeopleCalls,
     #[ts(flatten)]

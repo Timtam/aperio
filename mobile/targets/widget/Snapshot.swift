@@ -12,8 +12,9 @@ import Foundation
 let appGroup = "group.com.aperio.mobile"
 let snapshotFileName = "upcoming.json"
 
-/// The shape `shared/widgetSnapshot.ts` writes. Kept deliberately flat so the
-/// decoder cannot fail on a field the widget does not use.
+/// The shape the app writes: the core's `Upcoming`
+/// (`crates/cal-core/src/upcoming.rs`) with the words around it
+/// (`mobile/src/state/widgetFile.ts`).
 struct WidgetSnapshot: Decodable {
     let version: Int
     let generatedAt: String
@@ -34,7 +35,7 @@ struct WidgetStrings: Decodable {
     let stale: String
     let allDay: String
     let today: String
-    /// A template with a `{time}` placeholder — see `shared/widgetSnapshot.ts`.
+    /// A template with a `{time}` placeholder.
     let runningUntil: String
     let kindEvent: String
     let kindTask: String
@@ -47,22 +48,26 @@ struct WidgetItem: Decodable {
     let id: String
     let title: String
     let at: String
-    let end: String?
+    /// When it is over: the end of an event, the time of a task, the end of the
+    /// day of a task without one.
+    let until: String
     let untimed: Bool
+    /// Its place among those of the same moment.
+    let rank: Int
     let containerId: String
     let color: String?
     /// `open` or `in_progress` for a task; absent on an event.
     let status: String?
-    /// The app is willing to accept a completion for this row. Absent means no —
-    /// an event, or a recurring projection, whose rules the app owns and the
-    /// extension deliberately does not re-derive.
-    let completable: Bool?
+    /// The app is willing to accept a completion for this row: no event, and no
+    /// recurring projection, whose rules the app owns and the extension
+    /// deliberately does not re-derive.
+    let completable: Bool
 }
 
 /// The version this build understands. A snapshot from a newer app is refused
 /// rather than half-read — the app updates as one unit, but only its own process
 /// restarts promptly, so a mismatch is a real (if brief) state.
-let supportedSnapshotVersion = 1
+let supportedSnapshotVersion = 2
 
 enum SnapshotLoader {
     /// The snapshot on disk, or nil when there is none, it cannot be read, or it
@@ -83,18 +88,22 @@ enum SnapshotLoader {
 
 private let isoParser: ISO8601DateFormatter = {
     let f = ISO8601DateFormatter()
-    // The app writes `toISOString()`, which always carries milliseconds.
+    // The core writes whole seconds.
+    f.formatOptions = [.withInternetDateTime]
+    return f
+}()
+
+private let isoParserWithMillis: ISO8601DateFormatter = {
+    let f = ISO8601DateFormatter()
+    // A Live Activity's instants come from `toISOString()`, which always carries
+    // milliseconds.
     f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     return f
 }()
 
-/// Parse an instant the app wrote. Falls back to the second-precision form so a
-/// hand-written or re-serialised value still lands.
+/// Parse an instant the app wrote.
 func parseInstant(_ raw: String) -> Date? {
-    if let date = isoParser.date(from: raw) { return date }
-    let plain = ISO8601DateFormatter()
-    plain.formatOptions = [.withInternetDateTime]
-    return plain.date(from: raw)
+    isoParser.date(from: raw) ?? isoParserWithMillis.date(from: raw)
 }
 
 extension WidgetSnapshot {
@@ -104,49 +113,23 @@ extension WidgetSnapshot {
 
 extension WidgetItem {
     /// The moment this row stops being "next".
-    ///
-    /// Three cases, and getting the third wrong empties the widget of exactly
-    /// the rows it exists for:
-    ///   - an event: when it ENDS (a meeting in progress is the most relevant
-    ///     row there is);
-    ///   - an UNTIMED item with no end — a task due today, no clock time: its
-    ///     instant is local MIDNIGHT, which is already in the past for all but
-    ///     the first minute of the day. Taking that at face value would drop
-    ///     every undated-today task the moment the widget rendered. It stands
-    ///     until the day turns;
-    ///   - anything else: when it starts.
-    var expiresAt: Date? {
-        if let end = end.flatMap(parseInstant) { return end }
-        guard let at = parseInstant(self.at) else { return nil }
-        guard untimed else { return at }
-        return Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: at))
-    }
+    var expiresAt: Date? { parseInstant(until) }
 
-    /// A timed event that has begun. The twin of `isRunning` in
-    /// `shared/widgetSnapshot.ts`; it does not re-check the end because callers
+    /// A timed event that has begun. It does not re-check the end because callers
     /// have already dropped everything expired.
     func isRunning(at date: Date) -> Bool {
-        guard !untimed, end != nil, let start = parseInstant(self.at) else { return false }
+        guard !untimed, let start = parseInstant(self.at) else { return false }
         return start <= date
     }
 
-    /// The instant this row orders by — the twin of `sortInstant` in
-    /// `shared/widgetSnapshot.ts`, which carries the full reasoning.
+    /// The instant this row orders by at `date` (`cal_core::upcoming` says why):
+    /// what has begun and what has no time of day stand where they end, everything
+    /// else where it starts.
     ///
-    /// It has to be recomputed HERE rather than trusted from the file's order,
-    /// and that is the whole reason this exists. The key depends on when you
-    /// ask: a running event orders by its END, so the innermost of several
-    /// overlapping ones comes first. The app froze one answer into the array
-    /// hours ago, for a `now` that has since moved on — so a "working hours"
-    /// block written before it started would still be sitting in front of every
-    /// meeting inside it.
-    ///
-    /// Cheap enough to do per render: both timelines already build one entry per
-    /// start and per expiry, which are exactly the moments this can change.
-    ///
-    /// The two cases collapse into one sentence — anything already under way
-    /// orders by when it STOPS — and that instant is `expiresAt`, which the
-    /// widget already computes for filtering.
+    /// Computed HERE rather than trusted from the file's order, because it depends
+    /// on the clock. The app wrote its order hours ago — so a "working hours" block
+    /// written before it started would still be sitting in front of every meeting
+    /// inside it.
     func sortInstant(at date: Date) -> Date {
         if untimed || isRunning(at: date) { return expiresAt ?? .distantFuture }
         return parseInstant(self.at) ?? .distantFuture
@@ -158,9 +141,7 @@ extension WidgetSnapshot {
     ///
     /// Both the filtering AND the order are computed against the RENDER time
     /// rather than taken from the file, which is what makes one snapshot serve a
-    /// whole day of timeline entries. Sorting used to be left to the app, and
-    /// that was only safe while the sort key did not depend on the clock; it
-    /// does now, so a frozen order goes wrong the moment a long event starts.
+    /// whole day of timeline entries.
     func items(after date: Date) -> [WidgetItem] {
         // A tap the app has not drained yet is still in the snapshot, and a row
         // that stays put after being ticked reads as a dead button.
@@ -171,20 +152,16 @@ extension WidgetSnapshot {
                 guard let expiry = item.expiresAt, expiry > date else { return false }
                 return !ticked.contains(item.id)
             }
-            // The same order as `shared/widgetSnapshot.ts`, tie-breaks included:
-            // running before not-yet-started at the same instant (back-to-back
-            // meetings both land on the changeover), then timed before untimed,
-            // events before tasks, then title so a refresh cannot reshuffle
-            // equals.
+            // Two at the same moment: the one that has begun first — back-to-back
+            // meetings both land on the changeover — then by the rank the core gave
+            // them.
             .sorted { lhs, rhs in
                 let left = lhs.sortInstant(at: date)
                 let right = rhs.sortInstant(at: date)
                 if left != right { return left < right }
                 let leftRunning = lhs.isRunning(at: date)
                 if leftRunning != rhs.isRunning(at: date) { return leftRunning }
-                if lhs.untimed != rhs.untimed { return !lhs.untimed }
-                if lhs.kind != rhs.kind { return lhs.kind == "event" }
-                return lhs.title < rhs.title
+                return lhs.rank < rhs.rank
             }
     }
 

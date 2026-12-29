@@ -2,18 +2,35 @@
 
 use cal_core::contact_limits::ContactLoss;
 use cal_core::{ColorLabelId, Contact, ContactPhoto, NewContact};
+use host_core::contact_books::{BookView, ShownBook};
 use host_core::contact_save::{self, PhotoChange};
 use host_core::contact_sync::{ContactsSyncStatus, PREF_INCLUDE_READ_ONLY_ON_SYNC};
 use host_core::registry::LOCAL_ID;
 use host_core::user_prefs::UserPrefsRepo;
 use host_core::wire::ContactListRow;
+use plugin_core::FALLBACK_LANG;
 
 use crate::call::host_calls;
 use crate::{Host, HostError, HostResult};
 
 host_calls! { ContactCalls, host;
-    /// Every address book with its account and what can be done in it.
-    Read list_contact_lists() -> Vec<ContactListRow> = host.reads().contact_lists().await;
+    /// Every address book with its account and what can be done in it, one its
+    /// provider has no name for named in `lang`.
+    Read list_contact_lists(lang: Option<String>) -> Vec<ContactListRow> =
+        host.reads()
+            .contact_lists(&host.plugin_manager, lang.as_deref().unwrap_or(FALLBACK_LANG))
+            .await;
+    /// The contacts of this device and of the accounts by address book, without
+    /// the books in `hidden`.
+    Read contact_books(hidden: Vec<String>, language: String) -> Vec<ShownBook> =
+        host.book_view(&hidden, &language).all(&host.reads()).await;
+    /// Those of them that match, asked of every account that has some.
+    Lookup found_contacts(
+        query: String,
+        hidden: Vec<String>,
+        language: String,
+    ) -> Vec<ShownBook> =
+        host.book_view(&hidden, &language).found(&host.reads(), &query).await;
     /// The contacts of one address book.
     Read get_contacts(list_id: String) -> Vec<Contact> = host.reads().contacts(&list_id).await;
     /// The contacts that match, asked of every account that has some.
@@ -71,6 +88,14 @@ host_calls! { ContactCalls, host;
 }
 
 impl Host {
+    fn book_view<'a>(&'a self, hidden: &'a [String], language: &'a str) -> BookView<'a> {
+        BookView {
+            plugins: &self.plugin_manager,
+            hidden,
+            language,
+        }
+    }
+
     fn create_contact_list(
         &self,
         name: &str,

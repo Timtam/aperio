@@ -13,7 +13,7 @@ use cal_core::event_change::{EventChange, EventPart};
 use cal_core::event_diff::takes_place_alike;
 use cal_core::operation::{changed, hold, Hold, Subject};
 use cal_core::{
-    override_id, series_master_id, Error, Event, EventRecurrence, Reminder, WriteError,
+    override_id, same_slot, series_master_id, Error, Event, EventRecurrence, Reminder, WriteError,
 };
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
@@ -30,7 +30,7 @@ use crate::builtin_adapters::recurrence_capabilities_for_account;
 use crate::cache::{series_of, tell_refreshed, SyncScope};
 use crate::db::DbResult;
 use crate::registry::LOCAL_ID;
-use crate::reminders::{occurrence_at, same_slot};
+use crate::reminders::occurrence_at;
 use crate::series_read::{at_slot, deleted, rows_by_now, slot_of};
 
 /// Whether the copy `op` creates says what became of its series, so that it may go out.

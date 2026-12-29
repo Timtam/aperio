@@ -33,7 +33,7 @@ pub enum HostEvent {
     SyncConflicts,
     /// A round wrote these settings, by their keys.
     Settings(Vec<String>),
-    /// A round wrote a day marker, or what happened on a day.
+    /// Another day marker, or a day has others: written here or by a round.
     DayMarkers,
 }
 

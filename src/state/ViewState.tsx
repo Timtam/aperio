@@ -8,9 +8,8 @@ import {
 
 import { getUserPref, setUserPref } from '../api/client';
 import {
-  nextPeriod,
-  prevPeriod,
   today,
+  turned,
   VIEWS,
   type ViewId,
   type WeekStart,
@@ -220,11 +219,11 @@ export function ViewStateProvider({ children }: { children: ReactNode }) {
     setPageTurn((n) => n + 1);
   }, []);
   const goPrev = useCallback(() => {
-    setAnchorState((d) => prevPeriod(view, d));
+    setAnchorState((d) => turned(view, d, true));
     setPageTurn((n) => n + 1);
   }, [view]);
   const goNext = useCallback(() => {
-    setAnchorState((d) => nextPeriod(view, d));
+    setAnchorState((d) => turned(view, d, false));
     setPageTurn((n) => n + 1);
   }, [view]);
   const enterFocus = useCallback(

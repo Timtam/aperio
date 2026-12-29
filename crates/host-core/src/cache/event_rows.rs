@@ -9,8 +9,8 @@
 use std::collections::{HashMap, HashSet};
 
 use cal_core::operation::{is_leaving, PendingMark};
-use cal_core::{DateRange, Event};
-use chrono::{DateTime, Utc};
+use cal_core::{same_slot, DateRange, Event};
+use chrono::{DateTime, TimeDelta, Utc};
 use rusqlite::{params, Connection};
 
 use super::series::prefix_end;
@@ -19,7 +19,7 @@ use super::{
 };
 use crate::db::DbResult;
 use crate::operations::{WaitingChanges, Waits};
-use crate::reminders::{occurrence_at, same_slot};
+use crate::reminders::occurrence_at;
 
 /// The key of one event of one native resource, whatever version of it and whatever
 /// kind (Exchange: a single that became a series) its id was minted from. A key is its
@@ -378,13 +378,16 @@ impl CacheStore {
         let shown = self.db.with_read_conn(|c| -> DbResult<_> {
             let tx = c.unchecked_transaction()?;
             let waiting = WaitingChanges::of(&tx, account, calendar)?;
-            match waiting.is_empty() {
-                true => Ok(None),
-                false => shown_among(&tx, (account, calendar), range, &waiting, &rows).map(Some),
-            }
+            let mut shown = match waiting.is_empty() {
+                true => rows.clone(),
+                false => shown_among(&tx, (account, calendar), range, &waiting, &rows)?,
+            };
+            let elsewhere = taken_elsewhere(&tx, (account, calendar), range, &waiting, &shown)?;
+            shown.extend(elsewhere);
+            Ok(shown)
         });
         match shown {
-            Ok(shown) => shown.unwrap_or(rows),
+            Ok(shown) => shown,
             Err(err) => {
                 tracing::warn!(account, %err, "the changes that wait could not be read");
                 rows
@@ -653,6 +656,49 @@ fn shown_among(
     Ok(shown)
 }
 
+/// What stands for the occurrences of the series among `rows` that were deleted, or take
+/// place outside of `range` now, while their old place reaches into it ([`left_empty`]):
+/// the night shift of yesterday that is off would otherwise show its end this morning.
+fn taken_elsewhere(
+    c: &Connection,
+    (account, calendar): (&str, &str),
+    range: DateRange,
+    waiting: &WaitingChanges<Event>,
+    rows: &[Event],
+) -> DbResult<Vec<Event>> {
+    let known: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+    let mut stmt = c.prepare_cached(
+        "SELECT id, payload FROM cache_events
+          WHERE account_id = ?1 AND calendar_id = ?2 AND id >= ?3 AND id < ?4",
+    )?;
+    let mut taken = Vec::new();
+    let series = |row: &&Event| row.recurrence.is_some() && series_of(&row.id).is_none();
+    for row in rows.iter().filter(series) {
+        // A slot of whole days names its day by an instant of its writer's own.
+        let reach = (row.end - row.start).max(TimeDelta::zero()) + TimeDelta::days(1);
+        let from = format!("{}{}", row.id, cal_core::OVERRIDE_ID_MARKER);
+        let until = prefix_end(&from);
+        let mut apart = stmt.query(params![account, calendar, from, until])?;
+        while let Some(found) = apart.next()? {
+            let id: String = found.get(0)?;
+            let Ok(Some((_, slot))) = cal_core::split_override_id(&id) else {
+                continue;
+            };
+            let is_near = slot < range.end + reach && slot + reach > range.start;
+            // One that is not shown any more leaves nothing: its series ends before it, or
+            // knows that something else has its place.
+            let is_left_out = waiting.is_left_out(&event_key(&id));
+            if !is_near || is_left_out || known.contains(id.as_str()) {
+                continue;
+            }
+            let payload: String = found.get(1)?;
+            let read = serde_json::from_str(&payload).ok();
+            taken.extend(read.as_ref().and_then(left_empty));
+        }
+    }
+    Ok(taken)
+}
+
 /// `row`, made from what the store has, as one of `rows`: an occurrence is named by the
 /// series among them, which may be a newer version of it (Exchange has that in its ids).
 /// By that name the series is known to have it apart, and its own row to be the same: its
@@ -674,9 +720,9 @@ fn beside(rows: &[Event], row: Event) -> Event {
     }
 }
 
-/// What stands for an occurrence that a change that waits takes out of the range: its
-/// series would show it in its old place there, as it does not know of the change. It is
-/// the row a deleted one has. `None` for any other event.
+/// What stands for an occurrence that takes place outside of the range: its series would
+/// show it in its old place there, as it does not know of the change. It is the row a
+/// deleted one has. `None` for any other event.
 fn left_empty(row: &Event) -> Option<Event> {
     let (_, slot) = cal_core::split_override_id(&row.id).ok()??;
     Some(Event {

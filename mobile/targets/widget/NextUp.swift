@@ -99,9 +99,9 @@ struct NextUpView: View {
     /// Untimed rows never reach here; the provider filters them out.
     private func detail(for item: WidgetItem) -> String {
         guard let start = parseInstant(item.at) else { return "" }
-        if start <= entry.date, let end = item.end.flatMap(parseInstant), end > entry.date {
+        if start <= entry.date, let end = item.expiresAt, end > entry.date {
             return entry.strings.runningUntil.replacingOccurrences(
-                of: "{time}", with: timeText(item.end ?? "", entry.locale)
+                of: "{time}", with: timeText(item.until, entry.locale)
             )
         }
         return relativeText(to: start, from: entry.date, locale: entry.locale)

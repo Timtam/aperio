@@ -12,9 +12,9 @@ import { Facts, coreError } from '../testing/coreErrors';
  */
 
 const { invokeMock, answers } = vi.hoisted(() => {
-  const answers: { next: () => Promise<unknown> } = { next: () => Promise.resolve([]) };
+  const answers: { next: () => Promise<unknown> } = { next: () => Promise.reject(new Error('unasked')) };
   const invokeMock = vi.fn((command: string) => {
-    if (command === 'query_free_busy') return answers.next();
+    if (command === 'check_availability') return answers.next();
     if (command === 'calendar_current_user_email') return Promise.resolve('me@example.com');
     if (command === 'get_user_pref') return Promise.resolve(null);
     return Promise.resolve([]);
@@ -56,6 +56,8 @@ const MEETING = {
   attendee_responses: [],
 } as unknown as CalendarEvent;
 
+const ALL_FREE = { key: 'dialogs.event.availability.allFree', slots: {} };
+
 const STORE = {
   calendars: [WORK] as Calendar[],
   colorLabels: [],
@@ -88,7 +90,8 @@ describe('EventDialog → checking availability', () => {
       { timeout: 8000 },
     );
 
-    answers.next = () => Promise.resolve([]);
+    answers.next = () =>
+      Promise.resolve({ said: [ALL_FREE], guests: [{ email: 'kim@example.net', busy: false }] });
     fireEvent.click(check);
     await screen.findByText(/alle teilnehmer sind zu dieser zeit frei/i);
 

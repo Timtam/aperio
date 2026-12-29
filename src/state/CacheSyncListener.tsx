@@ -16,7 +16,7 @@ import { useDialogState } from './dialogStateContext';
  * (app start warms many containers at once) and then, per scope:
  *
  *   - item scopes (`events` / `tasks` / `contacts`) → bump `dataVersion`
- *     so the SWR hooks (`useEvents` / `useTasks` / `useContacts`) refetch
+ *     so the SWR hooks (`useCalendarView` / `useTasks` / `useContacts`) refetch
  *     and pick up the now-fresh cache;
  *   - listing scopes (`calendars` / `task_lists` / `contact_lists`) →
  *     re-run the matching CalendarStore refresh so the sidebar updates;
@@ -116,7 +116,6 @@ export function CacheSyncListener(): null {
         scopes.has('contact_lists');
       if (scopes.has('calendars')) void h.refreshCalendars();
       if (scopes.has('task_lists')) void h.refreshTaskLists();
-      if (scopes.has('contact_lists')) void h.refreshContactLists();
       const lists = [...sectionLists];
       sectionLists.clear();
       for (const listId of lists) {
@@ -137,7 +136,11 @@ export function CacheSyncListener(): null {
         scopes.has('tasks') ||
         scopes.has('contacts')
       ) {
-        h.invalidateData();
+        // The contacts ask for every book but those not ticked, so a new one has
+        // to be known first: a directory nobody ticked would be read in full.
+        const listed = scopes.has('contact_lists') ? h.refreshContactLists() : null;
+        if (listed) void listed.catch(() => {}).then(h.invalidateData);
+        else h.invalidateData();
       }
     };
 
@@ -150,7 +153,8 @@ export function CacheSyncListener(): null {
     };
 
     registerDataReloadSink((scopes) => {
-      // Programmatic nudges (sync round-end, manual "Sync now") flush
+      // Programmatic nudges (sync round-end, manual "Sync now", the end of a
+      // contacts pass) flush
       // IMMEDIATELY: the user just triggered or was notified of applied
       // changes, so making them wait out a pass throttle reads as "sync
       // said done but the list is stale". Routing through the shared

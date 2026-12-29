@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  coreRule,
   isImportantPriority,
   normalPriority,
   filterTasksOnDay,
@@ -24,32 +23,11 @@ import {
  * rather than computed, so a change to the Rust rule shows up here as a failing
  * number and not as two sides agreeing on something new.
  *
- * The whole input space is enumerated — three priorities times two scales is
- * six — which is possible precisely because these rules carry no policy: no
- * i18n keys, no glyphs. Those stayed in the frontend.
- *
- * Proven red by sabotage: swapping the two-level ranking in
- * `crates/cal-core/src/task_priority.rs` turns the two-level rows below into
- * `expected 1 to be 0`.
+ * Which band a priority sorts into is asked by the core alone
+ * (`cal_core::priority_rank`); here it shows in the order of a day's tasks.
  */
-describe('the priority ranking comes from the core', () => {
+describe('the priority rules come from the core', () => {
   const ALL: TaskPriority[] = ['high', 'medium', 'low'];
-
-  it('ranks all three levels in the three-level scale', () => {
-    const ranks = Object.fromEntries(
-      ALL.map((p) => [p, coreRule('priority_rank', p, 'three')]),
-    );
-    expect(ranks).toEqual({ high: 0, medium: 1, low: 2 });
-  });
-
-  it('puts low and medium in ONE band in the two-level scale', () => {
-    // Not a rounding of the three-level answer. The two are indistinguishable
-    // on screen there, so ranking them apart would order a list by an attribute
-    // the reader cannot perceive — and the A-to-Z tiebreak each band promises
-    // would appear to break at random.
-    const ranks = Object.fromEntries(ALL.map((p) => [p, coreRule('priority_rank', p, 'two')]));
-    expect(ranks).toEqual({ high: 0, medium: 1, low: 1 });
-  });
 
   it('calls only the top priority important', () => {
     expect(ALL.map(isImportantPriority)).toEqual([true, false, false]);

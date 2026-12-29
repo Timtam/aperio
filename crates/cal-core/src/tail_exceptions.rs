@@ -71,12 +71,8 @@ use serde::{Deserialize, Serialize};
 
 // The rule is read once, for every module that asks (`rrule_parts`).
 use crate::rrule_parts::{parse_freq, parse_interval, parse_parts, part, Freq, WEEKDAY_TOKENS};
-use crate::series_clock::{canonical_zone, expansion_clock, ExpansionClock};
+use crate::series_clock::{canonical_zone, expansion_clock, ExpansionClock, SAME_DAY_MS};
 use crate::series_shift::{days_follow_start, shift_series, week_start_matters, SeriesShift};
-
-/// Half a day: two instants this close name the same day of a series of days,
-/// and two that far apart never can (decision 95; the shell's `slotMatcher`).
-const SAME_DAY_MS: i64 = 12 * 60 * 60 * 1000;
 
 /// One occurrence as the shell expanded it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

@@ -684,9 +684,10 @@ weggewischt worden sein, und dann bleibt sie weg.
 - **Mitlaufende Zeit** ab iOS 18: `Text(.currentDate, format: .reference(to:
   allowedFields: [.day, .hour, .minute]))`, laut Dokumentation bis zu zwei
   Einheiten.
-- **Antippen:** `aperio://event?eventId=…&calendarId=…&start=…&title=…`, jeder
-  Wert bis auf Buchstaben und Ziffern kodiert (`URLQueryItem` ließe `&` und `=`
-  stehen); gelesen von `reminderTapOfUrl`, geöffnet vom `ReminderTapRouter`.
+- **Antippen:** `aperio://event?event_id=…&calendar_id=…&start=…`, jeder Wert
+  bis auf Buchstaben und Ziffern kodiert (`URLQueryItem` ließe `&` und `=`
+  stehen); gelesen vom Kern (`Tap::of_address`), geöffnet vom
+  `ReminderTapRouter`.
 - **Schalter** vorerst nur auf iOS; Android bekommt ihn mit Stufe 5. Nur auf
   einem iPhone ab iOS 17: Das iPad hat keine Live-Aktivitäten. Nach dem Weg
   über den Knopf zu den iPhone-Einstellungen sagt Aperio, wie es steht.

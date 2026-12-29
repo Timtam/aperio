@@ -51,19 +51,19 @@ import { keepingCaret } from '../a11y/keepingCaret';
 import { DescriptionLinks } from './DescriptionLinks';
 import { SignatureButton } from './SignatureButton';
 import {
+  checkAvailability,
   createEvent as apiCreateEvent,
   detachOccurrence,
   eventGroupsForEvents,
   getEventById,
   getSeriesRows,
   getWholeSeries,
-  queryFreeBusy,
   setEventColor,
   setEventLocalReminders,
   splitSeries,
   updateEvent as apiUpdateEvent,
 } from '../api/client';
-import type { CalendarEvent, FreeBusy, FreeBusySlot, ImportedEvent } from '../api/types';
+import type { Availability, CalendarEvent, ImportedEvent } from '../api/types';
 import {
   answeredTail,
   asNewSeries,
@@ -313,11 +313,6 @@ import type { Reminder } from '../api/types';
  * edit it. The dialog handles both with the same form.
  */
 
-/**
- * Pull the bare email out of an attendee entry. The AttendeePicker
- * stores catalog picks as `"Name <email>"`; free-form entries are the
- * email itself. Free/busy needs just the address.
- */
 /** The rows that ride ON the event — a real reminder the provider stores and
  *  every other client of the calendar sees. The placement flag is Aperio's own
  *  bookkeeping and never goes on the wire. */
@@ -332,28 +327,6 @@ function privateRows(rows: readonly EditableReminder[]): Reminder[] {
   return rows
     .filter((r) => r.attach === false)
     .map(({ kind, sound }) => ({ kind, sound }));
-}
-
-function attendeeEmail(entry: string): string {
-  const angle = entry.match(/<([^>]+)>/);
-  return (angle ? angle[1] : entry).trim();
-}
-
-/**
- * True when any of `slots` overlaps the `[startIso, endIso)` window.
- * Compared via epoch millis so it's robust to time-zone/format
- * differences between the form's ISO and the backend's UTC slots.
- */
-function isBusyInWindow(
-  slots: FreeBusySlot[],
-  startIso: string,
-  endIso: string,
-): boolean {
-  const ws = new Date(startIso).getTime();
-  const we = new Date(endIso).getTime();
-  return slots.some(
-    (s) => new Date(s.start).getTime() < we && new Date(s.end).getTime() > ws,
-  );
 }
 
 export interface EventDialogProps {
@@ -588,7 +561,7 @@ const SCOPE_TITLE_KEY = {
   series: 'dialogs.event.editTitleScope.series',
 } as const satisfies Record<EditScope, string>;
 
-/** True when the id carries the synthetic `@ISO` suffix from `expandEvent`. */
+/** True when the id carries the synthetic `@ISO` suffix from `expandAll`. */
 /**
  * One field of a locked invitation (77a): the form's own label, and the value
  * as text a screen reader reaches with Tab.
@@ -1421,16 +1394,10 @@ export function EventDialog({
   // attendees; on submit we gate the wire flag on those too.
   const [notifyAttendees, setNotifyAttendees] = useState(true);
 
-  // Attendee free/busy: result of the last "Check availability" run,
-  // plus the window it was queried for (so the per-attendee busy verdict
-  // is computed against the exact slot the user asked about). `null`
-  // until the user runs a check; cleared whenever the attendees or the
-  // start/end window change so we never show a stale verdict.
-  const [availability, setAvailability] = useState<FreeBusy[] | null>(null);
-  const [availabilityWindow, setAvailabilityWindow] = useState<{
-    start: string;
-    end: string;
-  } | null>(null);
+  // The answer of the last "Check availability" run. `null` until the user
+  // runs a check; cleared whenever the attendees or the start/end window
+  // change so we never show a stale verdict.
+  const [availability, setAvailability] = useState<Availability | null>(null);
   const [checkingAvailability, setCheckingAvailability] = useState(false);
   const [availabilityError, setAvailabilityError] = useState<string | null>(
     null,
@@ -2168,7 +2135,6 @@ export function EventDialog({
     setNotifyAttendees(true);
     resetInvitationWay();
     setAvailability(null);
-    setAvailabilityWindow(null);
     setAvailabilityError(null);
   }, [
     isOpen,
@@ -2384,7 +2350,6 @@ export function EventDialog({
   // window the user has since moved.
   useEffect(() => {
     setAvailability(null);
-    setAvailabilityWindow(null);
     setAvailabilityError(null);
   }, [
     form.attendees,
@@ -2436,12 +2401,9 @@ export function EventDialog({
     });
   }, []);
 
-  // "Check availability": query the attendees' free/busy over the
-  // currently-entered window and surface who's busy. Best-effort — a
-  // provider that can't answer (no scheduling, permission denied) comes
-  // back with empty slots, which simply read as "free/unknown" rather
-  // than failing the dialog.
-  const checkAvailability = useCallback(async () => {
+  // "Check availability": ask whether the attendees are free in the window as
+  // it is entered now, and say who is busy.
+  const runAvailabilityCheck = useCallback(async () => {
     // All-day wire end is exclusive (last day + 1) so the free/busy
     // window actually covers the event's final day.
     const { start, end } = formInstants(fields, form.allDay);
@@ -2449,28 +2411,16 @@ export function EventDialog({
       setAvailabilityError(t('dialogs.event.dateInvalid'));
       return;
     }
-    const emails = form.attendees.map(attendeeEmail).filter(Boolean);
-    if (emails.length === 0) return;
-
     setCheckingAvailability(true);
     setAvailabilityError(null);
     try {
-      const result = await queryFreeBusy(form.calendarId, emails, start, end);
-      setAvailability(result);
-      setAvailabilityWindow({ start, end });
-      const busyCount = result.filter((fb) =>
-        isBusyInWindow(fb.slots, start, end),
-      ).length;
-      announce(
-        busyCount === 0
-          ? t('dialogs.event.availability.allFree')
-          : t('dialogs.event.availability.someBusy', { count: busyCount }),
-      );
+      const answer = await checkAvailability(form.calendarId, form.attendees, start, end);
+      setAvailability(answer);
+      announce(say(answer.said, t));
     } catch (err) {
       // A check that failed says why, and the previous answer goes: "All
       // attendees are free" must never stand beside it (decision 273).
       setAvailability(null);
-      setAvailabilityWindow(null);
       setAvailabilityError(
         readFailureSentence('dialogs.event.availability.failed', err, t),
       );
@@ -5317,7 +5267,7 @@ export function EventDialog({
                 <button
                   type="button"
                   className="form__action availability__check"
-                  onClick={checkAvailability}
+                  onClick={runAvailabilityCheck}
                   disabled={checkingAvailability}
                 >
                   {checkingAvailability
@@ -5329,54 +5279,27 @@ export function EventDialog({
                     {availabilityError}
                   </p>
                 )}
-                {availability && availabilityWindow && (
+                {availability && (
                   <div className="availability__results" role="status">
-                    <p className="availability__summary">
-                      {availability.filter((fb) =>
-                        isBusyInWindow(
-                          fb.slots,
-                          availabilityWindow.start,
-                          availabilityWindow.end,
-                        ),
-                      ).length === 0
-                        ? t('dialogs.event.availability.allFree')
-                        : t('dialogs.event.availability.someBusy', {
-                            count: availability.filter((fb) =>
-                              isBusyInWindow(
-                                fb.slots,
-                                availabilityWindow.start,
-                                availabilityWindow.end,
-                              ),
-                            ).length,
-                          })}
-                    </p>
+                    <p className="availability__summary">{say(availability.said, t)}</p>
                     <ul className="availability__list">
-                      {availability.map((fb) => {
-                        const busy = isBusyInWindow(
-                          fb.slots,
-                          availabilityWindow.start,
-                          availabilityWindow.end,
-                        );
-                        return (
-                          <li
-                            key={fb.email}
-                            className={
-                              busy
-                                ? 'availability__item availability__item--busy'
-                                : 'availability__item availability__item--free'
-                            }
-                          >
-                            <span className="availability__email">
-                              {fb.email}
-                            </span>
-                            <span className="availability__status">
-                              {busy
-                                ? t('dialogs.event.availability.busy')
-                                : t('dialogs.event.availability.free')}
-                            </span>
-                          </li>
-                        );
-                      })}
+                      {availability.guests.map(({ email, busy }) => (
+                        <li
+                          key={email}
+                          className={
+                            busy
+                              ? 'availability__item availability__item--busy'
+                              : 'availability__item availability__item--free'
+                          }
+                        >
+                          <span className="availability__email">{email}</span>
+                          <span className="availability__status">
+                            {busy
+                              ? t('dialogs.event.availability.busy')
+                              : t('dialogs.event.availability.free')}
+                          </span>
+                        </li>
+                      ))}
                     </ul>
                   </div>
                 )}

@@ -46,8 +46,7 @@ which replays the migration SQL so the schema matches a real run.
 npm run test    # Vitest — hooks, state reducers, intl/date helpers, a11y
 ```
 
-These cover pure helpers (date keys, recurrence expansion via `rrule`,
-colour resolution) and accessibility-sensitive components (the live-region
+These cover pure helpers (date keys, recurrence, colour resolution) and accessibility-sensitive components (the live-region
 announcer, keyboard grid navigation).
 
 ## Accessibility testing

@@ -1,9 +1,8 @@
 // The calendar-day task rules — the shell around `cal_core::task_day`.
 //
 // Which tasks a day shows, in which order, what each chip carries (its time,
-// its block end, whether it is a deadline marker), and how the backlog rail
-// cuts its weeks: that decision lives in the core now, and both surfaces ask
-// it while rendering. What stays here is the shell — building the question
+// its block end, whether it is a deadline marker): that decision lives in the
+// core now, and both surfaces ask it while rendering. What stays here is the shell — building the question
 // from what a caller holds, laying the answer (positions and chip facts) back
 // over the caller's own rows as `DayTaskEntry`,
 // and the two things the core deliberately does not do: read the clock
@@ -16,15 +15,7 @@
 
 import { coreDoor, coreRule } from './core';
 import { localDateKey } from './dateKey';
-import type {
-  BacklogWeeks,
-  BacklogWeeksInput,
-  DayInput,
-  DayTask,
-  DeadlineSplitInput,
-  Task,
-  TaskUser,
-} from './types';
+import type { DayInput, DayTask, Task, TaskUser } from './types';
 import type { PriorityScale } from './taskStatus';
 
 /**
@@ -254,35 +245,3 @@ export function mergeDayItems<TEvent, TTask extends Task>(
   return { timed, untimed };
 }
 
-// ───────────────────────────── The backlog rail ─────────────────────────────
-
-/**
- * The current and following CALENDAR week, as inclusive day-key bounds —
- * `cal_core::task_day::backlog_weeks`. Calendar weeks, not rolling windows:
- * "this week" ends on the week's last day however near that is. `weekStartsOn`
- * is the user's own setting (0 = Sunday … 6 = Saturday).
- */
-export function backlogWeeks(todayKey: string, weekStartsOn: number): BacklogWeeks {
-  // The setting is 0..6 on every surface that has one; the old arithmetic
-  // happened to tolerate anything, so keep that here.
-  const input: BacklogWeeksInput = { today: todayKey, weekStartsOn: ((weekStartsOn % 7) + 7) % 7 };
-  return coreRule('backlog_weeks', input);
-}
-
-/**
- * Split deadline-carrying tasks into this week, next week and everything after
- * — `cal_core::task_day::split_deadlines_by_week`. Every bucket keeps the
- * order it was handed; a deadline that has already passed goes with THIS week.
- */
-export function splitDeadlinesByWeek<T extends { deadline_date?: string | null }>(
-  tasks: readonly T[],
-  weeks: BacklogWeeks,
-): { thisWeek: T[]; nextWeek: T[]; later: T[] } {
-  const input: DeadlineSplitInput = {
-    deadlines: tasks.map((task) => task.deadline_date || null),
-    weeks,
-  };
-  const split = coreRule('split_deadlines_by_week', input);
-  const pick = (at: number[]): T[] => at.map((i) => tasks[i]);
-  return { thisWeek: pick(split.thisWeek), nextWeek: pick(split.nextWeek), later: pick(split.later) };
-}

@@ -3,6 +3,7 @@ package expo.modules.calffi
 import android.content.Context
 import java.io.File
 import java.text.DateFormat
+import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -141,34 +142,14 @@ object WidgetStore {
   private fun isoNow(): String =
     utcFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").format(Date())
 
-  /**
-   * The text at [name], or null when [json] has no such key or holds JSON null
-   * there.
-   *
-   * Not `optString(name, null)`: the platform declares that fallback non-null,
-   * and a JSON null comes back from it as the four letters "null", which
-   * [isRunning] would take for an end. The snapshot leaves a missing value out
-   * rather than writing null, so this changes nothing a widget shows today.
-   */
-  fun textOrNull(json: JSONObject, name: String): String? =
-    if (json.isNull(name)) null else json.optString(name)
-
-  /** The instant at [name] — see [textOrNull] and [parseInstant]. */
-  fun instantAt(json: JSONObject, name: String): Date? = parseInstant(textOrNull(json, name))
-
-  /** Parse an instant the app wrote. The millisecond form is what
-   *  `toISOString()` produces; the second-precision one is the fallback. */
-  fun parseInstant(raw: String?): Date? {
-    if (raw.isNullOrEmpty()) return null
-    for (pattern in arrayOf("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", "yyyy-MM-dd'T'HH:mm:ssXXX")) {
-      try {
-        return utcFormat(pattern).parse(raw)
-      } catch (_: Exception) {
-        // Try the next shape.
-      }
+  /** The instant at [name], or null where there is none. */
+  fun instantAt(json: JSONObject, name: String): Date? =
+    try {
+      // The core writes whole seconds.
+      utcFormat("yyyy-MM-dd'T'HH:mm:ssXXX").parse(json.optString(name))
+    } catch (_: ParseException) {
+      null
     }
-    return null
-  }
 
   /**
    * Aperio's LANGUAGE with the device's REGION.
@@ -206,54 +187,30 @@ object WidgetStore {
       a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)
   }
 
-  /**
-   * The moment a row stops being "next" — the twin of `WidgetItem.expiresAt`.
-   *
-   * An UNTIMED row with no end stands until its day turns: its instant is local
-   * midnight, already in the past for all but the first minute of the day, and
-   * taking that at face value would drop every undated task the moment the
-   * widget drew itself.
-   */
-  fun expiresAt(item: JSONObject): Date? {
-    instantAt(item, "end")?.let { return it }
-    val at = instantAt(item, "at") ?: return null
-    if (!item.optBoolean("untimed", false)) return at
-    val cal = Calendar.getInstance().apply { time = at }
-    cal.set(Calendar.HOUR_OF_DAY, 0)
-    cal.set(Calendar.MINUTE, 0)
-    cal.set(Calendar.SECOND, 0)
-    cal.set(Calendar.MILLISECOND, 0)
-    cal.add(Calendar.DAY_OF_YEAR, 1)
-    return cal.time
-  }
+  /** The moment a row stops being "next". */
+  fun expiresAt(item: JSONObject): Date? = instantAt(item, "until")
 
   /**
-   * A timed event that has begun — the twin of `isRunning` in
-   * `shared/widgetSnapshot.ts`. It does not re-check the end, because callers
+   * A timed event that has begun. It does not re-check the end, because callers
    * have already dropped everything expired.
    */
-  fun isRunning(item: JSONObject, now: Date): Boolean {
+  private fun isRunning(item: JSONObject, now: Date): Boolean {
     if (item.optBoolean("untimed", false)) return false
-    if (textOrNull(item, "end") == null) return false
     val start = instantAt(item, "at") ?: return false
     return !start.after(now)
   }
 
   /**
-   * The instant a row orders by — the twin of `sortInstant` in
-   * `shared/widgetSnapshot.ts`, which carries the full reasoning.
+   * The instant a row orders by at [now] (`cal_core::upcoming` says why): what has
+   * begun and what has no time of day stand where they end, everything else where
+   * it starts.
    *
-   * Recomputed here rather than trusted from the file's order, and that is the
-   * point of it existing: the key depends on when you ask. A running event
-   * orders by its END, so the innermost of several overlapping ones comes
-   * first. The app froze one answer into the array, for a `now` that has since
-   * moved on — so an all-day "working hours" block written before it started
-   * would still sit in front of every meeting inside it.
-   *
-   * Both cases are one sentence: anything already under way orders by when it
-   * STOPS, which is the instant [expiresAt] already computes.
+   * Computed here rather than trusted from the file's order, because it depends on
+   * the clock. The app wrote its order for a `now` that has since moved on — so an
+   * all-day "working hours" block written before it started would still sit in
+   * front of every meeting inside it.
    */
-  fun sortInstant(item: JSONObject, now: Date): Date? =
+  private fun sortInstant(item: JSONObject, now: Date): Date? =
     if (item.optBoolean("untimed", false) || isRunning(item, now)) {
       expiresAt(item)
     } else {
@@ -261,29 +218,14 @@ object WidgetStore {
     }
 
   /**
-   * The row order the app's own lists use, resolved for [now].
-   *
-   * Tie-breaks in the same order as the shared builder: running before
-   * not-yet-started at the same instant (back-to-back meetings both land on the
-   * changeover), then timed before untimed, events before tasks, then title so
-   * a redraw cannot reshuffle equals.
+   * The order of the rows at [now]. Two at the same moment: the one that has begun
+   * first — back-to-back meetings both land on the changeover — then by the rank
+   * the core gave them.
    */
   fun displayOrder(now: Date): Comparator<JSONObject> =
-    Comparator<JSONObject> { a, b ->
-      // Compared as millis rather than as `Date?`: an unparseable row then
-      // sorts last by falling to the far end, instead of needing a null branch
-      // that could just as easily let it win.
-      val left = sortInstant(a, now)?.time ?: Long.MAX_VALUE
-      val right = sortInstant(b, now)?.time ?: Long.MAX_VALUE
-      val leftRunning = isRunning(a, now)
-      val leftUntimed = a.optBoolean("untimed", false)
-      when {
-        left != right -> left.compareTo(right)
-        leftRunning != isRunning(b, now) -> if (leftRunning) -1 else 1
-        leftUntimed != b.optBoolean("untimed", false) -> if (leftUntimed) 1 else -1
-        a.optString("kind") != b.optString("kind") ->
-          if (a.optString("kind") == "event") -1 else 1
-        else -> a.optString("title").compareTo(b.optString("title"))
-      }
-    }
+    // Compared as millis rather than as `Date?`: an unparseable row then sorts
+    // last by falling to the far end.
+    compareBy<JSONObject> { sortInstant(it, now)?.time ?: Long.MAX_VALUE }
+      .thenBy { !isRunning(it, now) }
+      .thenBy { it.optInt("rank") }
 }
