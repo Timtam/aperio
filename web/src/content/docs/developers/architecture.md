@@ -79,14 +79,17 @@ The repository is one Cargo workspace. Key members:
 - **`crates/host-core`** — everything a host does that desktop and phone share:
   accounts, reads and their cache, writes and the list of pending changes,
   reminders, the sync target. Neither Tauri nor UniFFI appears in it.
+- **`crates/aperio-host`** — the host as a user interface asks it: every call by
+  its name, with JSON in and out, over `host-core` and the plugins it is handed.
+  The phone uses it; the desktop still has commands of its own.
 - **`crates/aperio-db`** — the SQLite schema and its migrations.
 - **`crates/host-plugins`** — links the bundled plugins into a host.
 - **`crates/builtin-oauth`** — Aperio's own OAuth clients, put in at build time.
 - **`crates/cal-zone`** and **`crates/rrule`** — time zones and the expansion of
   repeat rules.
 - **`crates/cal-core-wasm`** and **`crates/cal-ffi`** — the doors to the two user
-  interfaces: the core's rules as WebAssembly for the desktop's webview, and the
-  whole host as a UniFFI library for the phone.
+  interfaces: the core's rules as WebAssembly for the desktop's webview, and
+  those rules and `aperio-host` as a UniFFI library for the phone.
 - **`src-tauri`** (crate `aperio`) — the Tauri application/host.
 
 Beside the crates: `src/` is the desktop's React interface, `mobile/` the React
@@ -95,7 +98,7 @@ this documentation and the landing page.
 
 ## Frontend ↔ host communication
 
-Two directions, both standard Tauri:
+Two directions, on the desktop both standard Tauri:
 
 1. **Commands (request/response).** The UI calls
    `invoke<T>('command_name', { args })`; the host runs a
@@ -107,10 +110,24 @@ Two directions, both standard Tauri:
    reacts (refetch, show a dialog). This drives the
    stale-while-revalidate cache refresh and sync status updates.
 
+The phone asks `crates/aperio-host`, by the same names. There is **one call for
+all of them**: a name and a JSON object of named arguments in, the answer or an
+error with a code and a message out. The tables in `aperio_host::calls` name
+every call with its arguments, its answer and the lane it runs on;
+`cargo xtask ts-types` turns them into `shared/generated/HostCalls.ts`, so
+TypeScript asks with
+
+```ts
+await hostCall('get_tasks', { list_id: listId })
+```
+
+and a wrong name or a wrong argument is a type error. A new call is a method of
+the host and one entry in a table; neither native module changes.
+
 ### The domain types are generated, not mirrored
 
 The shapes both frontends parse are **generated from the Rust types**, not
-written twice. `cal-core`, `plugin-core` and `host-core` carry
+written twice. The crates that have such types carry
 `#[derive(ts_rs::TS)]` behind an off-by-default `ts-export` feature;
 `cargo xtask ts-types` writes `shared/generated/`, and `shared/types.ts`
 re-exports from there. Run it after changing any of those types — CI runs
@@ -250,9 +267,8 @@ the [Plugin Developer docs](/plugins/abi-reference/).
     container→account routes and emits `cache-updated`; `CacheSyncListener`
     then re-runs the affected catalog *and* invalidates the item hooks so
     rows that couldn't be routed on the cold paint fill in.
-  - One read only looks: `get_series_rows` (on the phone, `get_events_json`
-    with a `series_id`) returns the cached rows of one series besides its
-    master — its changed and cancelled occurrences, whatever their dates — by
+  - One read only looks: `get_series_rows` returns the cached rows of one
+    series besides its master — its changed and cancelled occurrences, whatever their dates — by
     id, with how far the cache reaches (`SeriesReach`: `complete`, a
     `window`, or `unknown` after a write). Splitting a series needs every
     such row, so this read never refreshes, never repairs bindings and never

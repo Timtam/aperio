@@ -27,10 +27,15 @@ const { invokeMock, prefs, said, answer } = vi.hoisted(() => {
     plan: [],
     planFails: 0,
   };
+  // A mail to all, for the whole appointment, but for what a test says of it.
+  const asPlanned = (mails: unknown[]) =>
+    mails.map((mail) => ({
+      ...{ recipients: [], occurrences: [], cancel: false, left_out: [] },
+      ...(mail as object),
+    }));
   // One mail, as the host answers for a meeting without guests of single
   // occurrences; a list stands as it is.
-  const asMails = (sent: unknown) =>
-    Array.isArray(sent) ? sent : [{ recipients: [], occurrences: [], sent }];
+  const asMails = (sent: unknown) => asPlanned(Array.isArray(sent) ? sent : [{ sent }]);
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
     // The dialog's calendar is asked, each account's suggestion is what it
     // noted or asked (stage 1b-1b-5a); both are this one address here.
@@ -54,7 +59,7 @@ const { invokeMock, prefs, said, answer } = vi.hoisted(() => {
         answer.planFails -= 1;
         return Promise.reject(new Error('offline'));
       }
-      return Promise.resolve(answer.plan);
+      return Promise.resolve(asPlanned(answer.plan));
     }
     if (command === 'get_event_by_id') return Promise.resolve(answer.series ?? null);
     return Promise.resolve([]);

@@ -5,12 +5,13 @@
 
 import { Platform } from 'react-native';
 
-import type {
-  FeedbackDraft,
-  FeedbackFailure,
-  FeedbackInfo,
-  FeedbackOutcome,
-  HostDetails,
+import {
+  hostCall,
+  type FeedbackDraft,
+  type FeedbackFailure,
+  type FeedbackInfo,
+  type FeedbackOutcome,
+  type HostDetails,
 } from '@aperio/shared';
 
 import CalFfi from '../../modules/cal-ffi';
@@ -37,18 +38,16 @@ export function hostDetails(): HostDetails {
 
 /** Whether this build can send feedback, and the system line that goes along. */
 export const feedbackInfo = async (): Promise<FeedbackInfo> =>
-  JSON.parse(await CalFfi.feedbackInfoJson(JSON.stringify(hostDetails()))) as FeedbackInfo;
+  hostCall('feedback_info', { details: hostDetails() });
 
 /** The redacted log text a message would carry, for the form to show. */
-export const feedbackLogs = (): Promise<string> => CalFfi.feedbackLogs();
+export const feedbackLogs = (): Promise<string> => hostCall('feedback_logs');
 
 /** What the send would refuse at once, without the network, or `null` when
  *  the draft can go. Asked before the "sending" dialog shows. */
 export const feedbackCheck = async (draft: FeedbackDraft): Promise<FeedbackFailure | null> =>
-  JSON.parse(await CalFfi.feedbackCheckJson(JSON.stringify(draft))) as FeedbackFailure | null;
+  hostCall('feedback_check', { draft });
 
 /** Send one message. Every ending is an outcome, never a thrown error. */
 export const sendFeedback = async (draft: FeedbackDraft): Promise<FeedbackOutcome> =>
-  JSON.parse(
-    await CalFfi.sendFeedbackJson(JSON.stringify(draft), JSON.stringify(hostDetails())),
-  ) as FeedbackOutcome;
+  hostCall('send_feedback', { draft, details: hostDetails() });

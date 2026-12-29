@@ -9,6 +9,8 @@ repository.workspace = true
 description = "Aperio — local calendar and task adapter backed by SQLite."
 
 [dependencies]
+# TypeScript generation, pulled in only by the `ts-export` feature below.
+ts-rs = { workspace = true, optional = true }
 # Only for the in-memory fixtures (`test_support`): the migration runner.
 aperio-db = { workspace = true, optional = true }
 cal-core.workspace = true
@@ -36,6 +38,7 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 # can spin up a fully-migrated SQLite without re-implementing
 # the schema replay. Off by default in production builds.
 test-support = ["dep:aperio-db"]
+ts-export = ["dep:ts-rs", "cal-core/ts-export"]
 
 [lints]
 workspace = true

@@ -8,40 +8,14 @@ import type { FamilyThere } from './generated/FamilyThere';
 import { moveStoppedSentence, movedSentence } from './movedOriginals';
 import type { Task } from './types';
 
+export type { FamilyMove } from './generated/FamilyMove';
 export type { FamilyRow } from './generated/FamilyRow';
 export type { FamilyStopped } from './generated/FamilyStopped';
+export type { FamilyTarget } from './generated/FamilyTarget';
 export type { FamilyThere } from './generated/FamilyThere';
+export type { TaskToCopy } from './generated/TaskToCopy';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
-
-/** Where a family goes. */
-export interface FamilyTarget {
-  list_id: string;
-  /** Where inside the list all of it lands, or `null` for no section. The
-   *  section a task has now means something only in the list it leaves, so
-   *  whoever has none in mind says so. */
-  section_id: string | null;
-  /** Written without times, as the person answered "Ohne Uhrzeit …" for a list
-   *  that keeps whole days (`taskTimeLossQuestion`). */
-  without_times?: boolean;
-}
-
-/** A task to move with its family. */
-export interface FamilyMove {
-  /** As the surface showed it, in the list it leaves. */
-  task: Task;
-  target: FamilyTarget;
-  /** What an editor made of it, already in the target. */
-  edited?: Task;
-}
-
-/** A task to copy. */
-export interface TaskToCopy {
-  task: Task;
-  /** Where its copy goes, with a copy of every subtask below it. Without one:
-   *  beside it, on its own. */
-  target?: FamilyTarget;
-}
 
 /** The section the picker of "Move or copy" starts at for the list `listId`, `''` for
  *  none: in its own list the one `task` is in. A section means nothing in another. */

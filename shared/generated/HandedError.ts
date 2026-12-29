@@ -2,7 +2,7 @@
 
 /**
  * An error as a host handed it to a shell: the code it came with, where it
- * came with one (Expo drops it on iOS), and its message — a core error's
- * object as JSON, or a host's own words.
+ * came with one, and its message — a core error's object as JSON, or a
+ * host's own words.
  */
 export type HandedError = { code: string | null, message: string, };

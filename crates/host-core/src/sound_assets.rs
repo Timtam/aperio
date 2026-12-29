@@ -476,8 +476,8 @@ pub fn local_sound_path(sounds_dir: &Path, hash: &str) -> Option<PathBuf> {
 //
 // The content-addressed importer that gets a user's audio file onto disk under
 // the `<sha256>.<ext>` convention the sync + resolution layers expect. Lives
-// here (not the desktop command layer) so the desktop backend AND the mobile
-// cal-ffi Host import through the same validation + hashing — one source of
+// here (not the desktop command layer) so the desktop backend AND the phone's
+// host import through the same validation + hashing — one source of
 // truth for the size cap + the accepted formats.
 
 /// Max size of an imported sound (the §19.2.2 cap): large enough for any
@@ -500,7 +500,7 @@ pub struct ImportedSound {
 }
 
 /// Why an import was rejected. The desktop maps this to a `CommandError`, the
-/// mobile cal-ffi Host to a `StoreError`.
+/// phone's host to an `aperio_host::HostError`.
 #[derive(Debug, thiserror::Error)]
 pub enum ImportSoundError {
     #[error("unsupported sound format; allowed: {0}")]

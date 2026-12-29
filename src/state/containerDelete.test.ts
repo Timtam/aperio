@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { containerDeleteKeys, type ContainerKind } from '@aperio/shared';
+import { containerDeleteKeys, type DeletedContainer } from '@aperio/shared';
 
 import de from '../../locales/de/translation.json';
 import en from '../../locales/en/translation.json';
@@ -16,7 +16,7 @@ function lookup(file: unknown, key: string): unknown {
 // löschen fragt"): every kind has a title and both messages, in both
 // languages, and an account's names the account.
 describe('containerDeleteKeys', () => {
-  const kinds: ContainerKind[] = ['tasks', 'calendars', 'contacts'];
+  const kinds: DeletedContainer[] = ['tasks', 'calendars', 'contacts'];
 
   it('names a title and a local message for every kind, in both languages', () => {
     for (const kind of kinds) {

@@ -17,10 +17,10 @@ import {
 import { useThemedStyles, type ThemeColors } from '../theme';
 import {
   Account,
+  AccountRow,
   AdapterKind,
   AdapterKindInfo,
   accountFormSpec,
-  connectAccount,
   addDeviceCalendar,
   listAdapterKinds,
   deleteAccount,
@@ -31,6 +31,7 @@ import {
   resetAccountSync,
   runAccountAction,
   setAccountSecret,
+  updateAccount,
   testAccountValues,
 } from '../api/accounts';
 import type { AccountFormAction } from '@aperio/shared';
@@ -183,7 +184,7 @@ export default function AccountsScreen() {
   // (`askGrant`, set below; a ref, as the pick that asks for it comes first).
   const askGrantRef = useRef<() => Promise<void>>(async () => {});
 
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accounts, setAccounts] = useState<AccountRow[]>([]);
   // Ids of external accounts whose required keychain secret is absent — the
   // credential-repair set (a token expired, or the row synced from another
   // device without its device-local secret).
@@ -584,12 +585,11 @@ export default function AccountsScreen() {
       // no OAuth exchange, blank secret fields keep the stored credential, and
       // the change travels (account.updated + E2E credential.set).
       if (editingAccountId != null) {
-        const updated = await connectAccount({
-          adapter_kind: schemaKind,
-          display_name: name,
-          account_id: editingAccountId,
-          values: collectValues(formSpec, formValues),
-        });
+        const updated = await updateAccount(
+          editingAccountId,
+          name,
+          collectValues(formSpec, formValues),
+        );
         resetForm();
         setFormValues({});
         setEditingAccountId(null);

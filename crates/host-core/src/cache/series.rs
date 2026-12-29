@@ -66,9 +66,10 @@ impl SeriesReach {
 
 /// The rows of one series besides its master, and how far they reach.
 ///
-/// Only serialized: the frontends declare it themselves (`shared/`), generic
-/// over their own event type, because `Event` has no generated declaration.
+/// Only serialized. The rules of a split read it as `SeriesRows` in
+/// `shared/seriesSplit.ts`, which is generic over the event type.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct SeriesRows {
     /// Changed and cancelled occurrences alike, by the time they are shown.
     pub rows: Vec<Event>,

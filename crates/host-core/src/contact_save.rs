@@ -63,6 +63,7 @@ impl Book<'_> {
 
 /// What a save makes of a contact's picture.
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
 pub struct PhotoChange {
     /// The picture from here on; `None` takes it away.
     pub to: Option<ContactPhoto>,

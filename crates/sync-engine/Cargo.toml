@@ -9,6 +9,8 @@ repository.workspace = true
 description = "Aperio — platform-agnostic sync engine (event-log writer/applier/orchestrator/compactor) shared by desktop and mobile, behind platform traits."
 
 [dependencies]
+# TypeScript generation, pulled in only by the `ts-export` feature below.
+ts-rs = { workspace = true, optional = true }
 async-trait.workspace = true
 # The snapshot body's row sections (SnapshotDump / SnapshotApplyReport)
 # are owned by adapter-local — the shared local SQLite adapter used
@@ -33,6 +35,7 @@ tracing.workspace = true
 # desktop crate's tests can reuse them — e.g. the applier tests run against
 # the real DesktopSyncStore but an in-memory SecretStore (no OS keychain).
 test-support = []
+ts-export = ["dep:ts-rs"]
 
 [dev-dependencies]
 tempfile = "3"

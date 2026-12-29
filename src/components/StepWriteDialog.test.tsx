@@ -13,7 +13,7 @@ vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => store 
 import { DialogStateProvider } from '../state/DialogState';
 import { useDialogState } from '../state/dialogStateContext';
 import { StepWriteDialog } from './StepWriteWait';
-import { Facts, iosError } from '../testing/coreErrors';
+import { Facts, phoneError } from '../testing/coreErrors';
 
 /**
  * The "please wait" dialog of a surface without a dialog of its own — a drop
@@ -88,7 +88,7 @@ describe('the dialog stack\'s wait for a write in steps', () => {
     mount();
     let fail = () => {};
     const write = new Promise<string>((_resolve, reject) => {
-      fail = () => reject(iosError(Facts.createdMayStand('x')));
+      fail = () => reject(phoneError(Facts.createdMayStand('x')));
     });
     let result: Promise<string> = Promise.resolve('');
     act(() => {
@@ -140,7 +140,7 @@ describe('the dialog stack\'s wait for a write in steps', () => {
     mount();
     let fail = () => {};
     const write = new Promise<string>((_resolve, reject) => {
-      fail = () => reject(iosError(Facts.createdMayStand('x')));
+      fail = () => reject(phoneError(Facts.createdMayStand('x')));
     });
     let result: Promise<string> = Promise.resolve('');
     act(() => {

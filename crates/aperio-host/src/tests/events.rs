@@ -1,0 +1,566 @@
+use std::sync::{Arc, Mutex};
+
+use cal_core::{Calendar, CalendarFeature, DateRange, Error, Event, FreeBusy, ItemRef, NewEvent};
+use host_core::cache::{unbounded_window, SyncScope};
+use host_core::event_groups::{EventGroupsRepo, NewMember};
+use host_core::overrides::OverridesRepo;
+
+use super::*;
+
+/// A calendar account whose every write fails with the error `0` makes.
+struct FailingWrites(fn() -> Error);
+
+#[async_trait::async_trait]
+impl CalendarFeature for FailingWrites {
+    async fn list_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
+        Ok(Vec::new())
+    }
+    async fn get_events(&self, _: &str, _: DateRange) -> cal_core::Result<Vec<Event>> {
+        Ok(Vec::new())
+    }
+    async fn create_event(&self, _: &str, _: NewEvent) -> cal_core::Result<Event> {
+        Err((self.0)())
+    }
+    async fn update_event(&self, _: Event) -> cal_core::Result<Event> {
+        Err((self.0)())
+    }
+    async fn delete_event(&self, _: &ItemRef, _: bool) -> cal_core::Result<()> {
+        Err((self.0)())
+    }
+    async fn add_event_exdate(
+        &self,
+        _: &ItemRef,
+        _: chrono::DateTime<chrono::Utc>,
+        _: bool,
+    ) -> cal_core::Result<()> {
+        Err((self.0)())
+    }
+    async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
+        Ok(Vec::new())
+    }
+}
+
+/// A calendar account that takes what it is given, and keeps it here: a copy
+/// at the target of a move is created under a new id, the original deleted.
+#[derive(Default)]
+struct MovesThrough {
+    created: Mutex<Vec<NewEvent>>,
+    updated: Mutex<Vec<Event>>,
+}
+
+#[async_trait::async_trait]
+impl CalendarFeature for MovesThrough {
+    async fn list_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
+        Ok(Vec::new())
+    }
+    async fn get_events(&self, _: &str, _: DateRange) -> cal_core::Result<Vec<Event>> {
+        Ok(Vec::new())
+    }
+    async fn create_event(&self, calendar_id: &str, new: NewEvent) -> cal_core::Result<Event> {
+        self.created.lock().unwrap().push(new.clone());
+        let mut event = an_event("M:T|ck1", calendar_id, "2026-08-03T08:00:00Z");
+        event["title"] = json!(new.title);
+        Ok(serde_json::from_value(event).unwrap())
+    }
+    async fn update_event(&self, event: Event) -> cal_core::Result<Event> {
+        self.updated.lock().unwrap().push(event.clone());
+        Ok(event)
+    }
+    async fn delete_event(&self, _: &ItemRef, _: bool) -> cal_core::Result<()> {
+        Ok(())
+    }
+    async fn get_free_busy(&self, _: &[&str], _: DateRange) -> cal_core::Result<Vec<FreeBusy>> {
+        Ok(Vec::new())
+    }
+}
+
+/// An event as a provider has it.
+fn an_event(id: &str, calendar: &str, at: &str) -> Value {
+    let mut event = new_event(calendar, "Standup");
+    event["id"] = json!(id);
+    for key in ["start", "end", "created_at", "updated_at"] {
+        event[key] = json!(at);
+    }
+    event["etag"] = Value::Null;
+    event
+}
+
+/// An account of `kind` whose events `adapter` serves, in the calendars named.
+fn serve(
+    host: &Opened,
+    id: &str,
+    kind: &str,
+    calendars: &[&str],
+    adapter: Arc<dyn CalendarFeature>,
+) {
+    let account = "INSERT INTO accounts
+        (id, adapter_kind, display_name, config_json, created_at, updated_at)
+        VALUES (?1, ?2, 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')";
+    host.db
+        .with_conn(|c| c.execute(account, [id, kind]))
+        .unwrap();
+    host.registry.register_host_adapter(id, Some(adapter), None);
+    for calendar in calendars {
+        host.registry.note_calendar_route(calendar, id);
+    }
+}
+
+fn create(host: &Opened, request: Value) -> Value {
+    host.ask("create_event", json!({ "request": request }))
+        .unwrap()
+}
+
+fn by_id(host: &Opened, id: &str) -> Value {
+    host.ask("get_event_by_id", json!({ "id": id })).unwrap()
+}
+
+fn in_june(host: &Opened, calendar: &str) -> Value {
+    host.ask("get_events", covering_range(calendar)).unwrap()
+}
+
+/// A calendar routes from the moment it is made, and says whose it is.
+#[test]
+fn a_calendar_is_made_listed_and_deleted() {
+    let (_dir, host) = open_host();
+    let made = host
+        .ask("create_calendar", json!({ "name": "Trips" }))
+        .unwrap();
+    let id = id_of(&made);
+    assert_eq!(
+        (&made["name"], &made["account_id"]),
+        (&json!("Trips"), &json!("local"))
+    );
+    assert_eq!(made.get("color_label"), Some(&Value::Null));
+    let route = || host.registry.account_for_calendar(&id);
+    assert_eq!(route().as_deref(), Some("local"));
+
+    let listed = || host.ask("list_calendars", json!({})).unwrap();
+    assert_eq!(row(&listed(), &id)["account_id"], "local");
+    host.ask("delete_calendar", json!({ "id": id })).unwrap();
+    assert!(row(&listed(), &id).is_null());
+}
+
+#[test]
+fn an_event_is_made_changed_moved_and_deleted() {
+    let (_dir, host) = open_host();
+    let (a, b) = (make_calendar(&host), make_calendar(&host));
+    let mut event = create(&host, new_event(&a, "Old"));
+    let id = id_of(&event);
+    // What is not set is not on the wire.
+    assert!(event.get("color_hex").is_none() && event.get("send_invitations").is_none());
+    assert_eq!(row(&in_june(&host, &a), &id)["title"], "Old");
+
+    // Saved from the calendar it was opened in: no move.
+    event["title"] = json!("New");
+    let save = |event: &Value| {
+        host.ask(
+            "update_event",
+            json!({ "event": event, "previous_calendar_id": a }),
+        )
+    };
+    assert_eq!(save(&event).unwrap()["title"], "New");
+    assert_eq!(by_id(&host, &id)["title"], "New");
+
+    event["calendar_id"] = json!(b);
+    save(&event).unwrap();
+    assert!(row(&in_june(&host, &a), &id).is_null());
+    assert_eq!(row(&in_june(&host, &b), &id)["title"], "New");
+
+    let deletion = json!({ "id": id, "calendar_id": b });
+    host.ask("delete_event", deletion).unwrap();
+    assert!(by_id(&host, &id).is_null());
+    // An editor still open on it.
+    let words = format!("event '{id}' not found");
+    assert_eq!(
+        core_object(
+            &host
+                .ask("update_event", json!({ "event": event }))
+                .unwrap_err()
+        ),
+        (
+            "not_found",
+            json!({ "class": "not_found", "detail": words })
+        )
+    );
+}
+
+/// Where nobody chose a reminder the calendar's own go onto the event, but for
+/// those that stay in Aperio. Chosen none is chosen.
+#[test]
+fn a_new_event_takes_the_reminders_of_its_calendar_where_nobody_chose() {
+    let (_dir, host) = open_host();
+    let calendar = make_calendar(&host);
+    let defaults = json!([
+        { "kind": { "type": "relative", "minutes_before": 60 }, "attach": true },
+        { "kind": { "type": "relative", "minutes_before": 1440 }, "attach": false },
+    ]);
+    let pref = json!({
+        "key": format!("calendar.{calendar}.defaultReminders"),
+        "value": defaults.to_string(),
+    });
+    host.ask("set_user_pref", pref).unwrap();
+
+    let mut event = new_event(&calendar, "Zahnarzt");
+    assert_eq!(create(&host, event.clone())["reminders"], json!([]));
+    event["use_calendar_defaults"] = json!(true);
+    let reminders = create(&host, event)["reminders"].take();
+    assert_eq!(reminders.as_array().map(Vec::len), Some(1), "{reminders}");
+    assert_eq!(
+        reminders[0]["kind"],
+        json!({ "type": "relative", "minutes_before": 60 })
+    );
+}
+
+#[test]
+fn an_occurrence_is_taken_out_of_a_series() {
+    let (_dir, host) = open_host();
+    let calendar = make_calendar(&host);
+    let mut series = new_event(&calendar, "Standup");
+    series["recurrence"] = json!({ "rrule": "FREQ=DAILY", "exceptions": [] });
+    let id = id_of(&create(&host, series));
+    let skip = |occurrence: &str| {
+        host.ask(
+            "add_event_exdate",
+            json!({ "id": id, "occurrence": occurrence, "calendar_id": calendar }),
+        )
+    };
+    skip("2026-06-21T09:00:00Z").unwrap();
+    let kept = &by_id(&host, &id)["recurrence"]["exceptions"];
+    assert_eq!(kept.as_array().unwrap().len(), 1, "{kept}");
+    assert_eq!(skip("nope").unwrap_err().code, "invalid_input");
+}
+
+/// The organizer never stays among the invitees, however the address is
+/// spelled (decisions 67a, 72a).
+#[test]
+fn writes_keep_the_organizer_out_of_the_invitees() {
+    let (_dir, host) = open_host();
+    let mut new = new_event(&make_calendar(&host), "Sync");
+    new["organizer"] = json!("boss@example.com");
+    new["attendees"] = json!(["The Boss <Boss@Example.com>", "bob@example.com"]);
+    let mut event = create(&host, new);
+    assert_eq!(event["attendees"], json!(["bob@example.com"]));
+
+    event["organizer"] = json!("boss@example.com");
+    event["attendees"] = json!([
+        "mailto:BOSS@example.com",
+        "bob@example.com",
+        "carol@example.com"
+    ]);
+    host.ask("update_event", json!({ "event": event })).unwrap();
+    assert_eq!(
+        by_id(&host, &id_of(&event))["attendees"],
+        json!(["bob@example.com", "carol@example.com"])
+    );
+}
+
+/// A write that failed may still have landed, whole or in part: a series taken
+/// back or one that may stand (203, 210), a detached occurrence whose old one is
+/// still there, a deletion whose answer was lost (277). Its calendar is read
+/// again, and a refresh under way drops what it read.
+#[test]
+fn a_write_that_may_have_landed_has_its_calendar_read_again() {
+    let lost = || Error::Network("connection reset".into());
+    let writes: [(&str, fn() -> Error); 5] = [
+        ("create_event", || {
+            Error::created_may_stand("no-occurrence", false, None)
+        }),
+        ("create_event", || {
+            Error::deletions_not_kept("after-control", false, None)
+        }),
+        ("update_event", || partly_saved("delete")),
+        ("delete_event", lost),
+        ("add_event_exdate", lost),
+    ];
+    for (call, fail) in writes {
+        let (_dir, host) = open_host();
+        host.registry
+            .register_host_adapter("acc-x", Some(Arc::new(FailingWrites(fail))), None);
+        host.registry.note_calendar_route("cal-x", "acc-x");
+        let generation = || {
+            host.cache
+                .refresh_generation("acc-x", SyncScope::Events, "cal-x")
+        };
+        let at = "2026-06-15T08:00:00Z";
+        let arguments = match call {
+            "create_event" => json!({ "request": new_event("cal-x", "Weekly") }),
+            "update_event" => json!({ "event": an_event("ev-1", "cal-x", at) }),
+            "delete_event" => json!({ "id": "ev-1", "calendar_id": "cal-x" }),
+            _ => json!({ "id": "ev-1", "occurrence": at, "calendar_id": "cal-x" }),
+        };
+        let before = generation();
+        let refused = host.ask(call, arguments).unwrap_err();
+        assert!(generation() > before, "{call}: {refused:?}");
+        assert_eq!(
+            refused.message.contains("partly-saved"),
+            call == "update_event",
+            "{refused:?}"
+        );
+    }
+}
+
+/// An editor opened before a refresh gave its event another id (the ChangeKey
+/// of Exchange) still sends the old one. A move to another calendar takes the
+/// group along all the same, from the newer id.
+#[test]
+fn a_move_from_an_editor_holding_an_older_id_takes_the_group_along() {
+    let (_dir, host) = open_host();
+    serve(
+        &host,
+        "acc-x",
+        "ews",
+        &["cal-x", "cal-y"],
+        Arc::new(MovesThrough::default()),
+    );
+    let mut held = an_event("M:A|ck1b", "cal-x", "2026-08-03T08:00:00Z");
+    held["etag"] = json!("ck1b");
+    let cached: Event = serde_json::from_value(held.clone()).unwrap();
+    let august = DateRange::new(
+        "2026-08-01T00:00:00Z".parse().unwrap(),
+        "2026-08-31T00:00:00Z".parse().unwrap(),
+    );
+    host.cache
+        .replace_calendar_events("acc-x", "cal-x", august, &[cached])
+        .unwrap();
+    let shared = host.db.shared();
+    let groups = EventGroupsRepo::new(&shared);
+    let member = |calendar: &str, event: &str| NewMember {
+        calendar_id: calendar.into(),
+        event_id: event.into(),
+        title: "Standup".into(),
+        starts_at: "2026-08-03T08:00:00Z".into(),
+    };
+    groups
+        .group(&[member("cal-x", "M:A|ck1b"), member("cal-z", "copy")])
+        .unwrap();
+
+    held["id"] = json!("M:A|ck1");
+    held["calendar_id"] = json!("cal-y");
+    host.ask(
+        "update_event",
+        json!({ "event": held, "previous_calendar_id": "cal-x" }),
+    )
+    .expect("the move stands");
+
+    let of = |calendar: &str, event: &str| {
+        let event = [(calendar.to_string(), event.to_string())];
+        groups.for_events(&event).unwrap().len()
+    };
+    assert_eq!(of("cal-y", "M:T|ck1"), 1, "the copy at the target");
+    assert_eq!(of("cal-x", "M:A|ck1b"), 0);
+}
+
+/// The changed occurrences of a series go along, with a copy and with a move,
+/// into a calendar whose adapter takes them. Into any other the write is
+/// refused before anything is sent: nobody was asked about losing them.
+#[test]
+fn changed_occurrences_go_with_a_series_only_where_they_are_kept() {
+    let (_dir, host) = open_host();
+    let (m365, caldav) = <(Arc<MovesThrough>, Arc<MovesThrough>)>::default();
+    let graph = "microsoft_graph";
+    serve(
+        &host,
+        "acc-m365",
+        graph,
+        &["cal-m365"],
+        Arc::clone(&m365) as _,
+    );
+    serve(
+        &host,
+        "acc-dav",
+        "caldav",
+        &["cal-dav"],
+        Arc::clone(&caldav) as _,
+    );
+    let changed = "ev-1::rid::2026-08-10T08:00:00Z";
+    let write = |from: &str, to: &str| {
+        let mut series = an_event("ev-1", to, "2026-08-03T08:00:00Z");
+        series["recurrence"] = json!({ "rrule": "FREQ=WEEKLY", "exceptions": [] });
+        let rows = json!([an_event(changed, from, "2026-08-12T08:00:00Z")]);
+        let mut copy = series.clone();
+        copy["changed_occurrences"] = rows.clone();
+        let moved = json!({
+            "event": series, "previous_calendar_id": from, "changed_occurrences": rows
+        });
+        [
+            host.ask("update_event", moved),
+            host.ask("create_event", json!({ "request": copy })),
+        ]
+    };
+
+    let local = make_calendar(&host);
+    for to in ["cal-m365", local.as_str()] {
+        for refused in write("cal-dav", to) {
+            assert_eq!(refused.unwrap_err().code, "invalid_input", "{to}");
+        }
+    }
+    assert!(m365.created.lock().unwrap().is_empty());
+
+    for stands in write("cal-m365", "cal-dav") {
+        stands.unwrap();
+    }
+    let created = caldav.created.lock().unwrap();
+    let taken: Vec<Vec<&str>> = created
+        .iter()
+        .map(|new| {
+            new.changed_occurrences
+                .iter()
+                .map(|o| o.id.as_str())
+                .collect()
+        })
+        .collect();
+    assert_eq!(taken, [[changed], [changed]]);
+}
+
+/// The colour of an event reaches a calendar that keeps colours itself, with a
+/// create and with a save, and one given on this device before gives way.
+#[test]
+fn a_colour_reaches_a_calendar_that_stores_it() {
+    let (_dir, host) = open_host();
+    let adapter = Arc::new(MovesThrough::default());
+    serve(
+        &host,
+        "acc-x",
+        "caldav",
+        &["cal-x"],
+        Arc::clone(&adapter) as _,
+    );
+    let calendar: Calendar = serde_json::from_value(json!({
+        "id": "cal-x", "name": "Work", "color": null, "read_only": false,
+        "default_sound": null, "supports_event_color": true
+    }))
+    .unwrap();
+    host.cache.replace_calendars("acc-x", &[calendar]).unwrap();
+    let label = |name: &str, hex: &str| {
+        let label = json!({ "name": name, "hex": hex });
+        id_of(&host.ask("create_color_label", label).unwrap())
+    };
+    let (red, blue) = (label("Red", "#ff0000"), label("Blue", "#0000ff"));
+
+    let mut event = an_event("ev-1", "cal-x", "2026-08-03T08:00:00Z");
+    event["color_label"] = json!(red);
+    create(&host, event.clone());
+    let created = adapter.created.lock().unwrap()[0].color_hex.clone();
+    assert_eq!(created.as_deref(), Some("#ff0000"));
+
+    // Given on this device before the calendar kept colours.
+    let shared = host.db.shared();
+    let given = OverridesRepo::new(&shared);
+    given.set_event_color_label("ev-1", &red).unwrap();
+    event["color_label"] = json!(blue);
+    event["color_hex"] = json!("#ff0000");
+    host.ask("update_event", json!({ "event": event })).unwrap();
+    let updated = adapter.updated.lock().unwrap()[0].color_hex.clone();
+    assert_eq!(updated.as_deref(), Some("#0000ff"));
+    assert!(given.list_event_color_overrides().unwrap().is_empty());
+}
+
+/// Cancelled events are there until they are switched off, and the row of a
+/// deleted occurrence even then: the view hides its slot by it, and a split
+/// plans with it (decision 125).
+#[test]
+fn hiding_cancelled_events_keeps_the_rows_of_deleted_occurrences() {
+    let (_dir, host) = open_host();
+    serve(
+        &host,
+        "acc-x",
+        "google",
+        &["cal-x"],
+        Arc::new(MovesThrough::default()),
+    );
+    let deleted = "series-1::rid::2026-06-20T08:00:00Z";
+    let rows = [("cancelled", true), (deleted, true), ("plain", false)].map(|(id, cancelled)| {
+        let mut event = an_event(id, "cal-x", "2026-06-20T08:00:00Z");
+        event["cancelled"] = json!(cancelled);
+        serde_json::from_value::<Event>(event).unwrap()
+    });
+    host.cache
+        .replace_calendar_events("acc-x", "cal-x", unbounded_window(), &rows)
+        .unwrap();
+    let shown = || {
+        let events = in_june(&host, "cal-x");
+        let mut ids: Vec<_> = events.as_array().unwrap().iter().map(id_of).collect();
+        ids.sort_unstable();
+        ids
+    };
+    assert_eq!(shown(), ["cancelled", "plain", deleted]);
+    let hide = json!({ "key": "view.showCancelledEvents", "value": "false" });
+    host.ask("set_user_pref", hide).unwrap();
+    assert_eq!(shown(), ["plain", deleted]);
+}
+
+/// A calendar nobody knows is taken for one of this device, which is empty.
+#[test]
+fn an_unknown_calendar_has_no_events() {
+    let (_dir, host) = open_host();
+    assert_eq!(in_june(&host, "does-not-exist"), json!([]));
+    let without_range = host.ask("get_events", json!({ "calendar_id": "x" }));
+    assert_eq!(without_range.unwrap_err().code, "invalid_input");
+}
+
+/// The changed occurrences of a series, and how far what is known of them
+/// reaches (decisions 135, 139).
+#[test]
+fn a_series_is_read_with_the_reach_of_its_rows() {
+    let (_dir, host) = open_host();
+    let calendar = make_calendar(&host);
+    host.registry.note_calendar_route("cal-ext", "acc-gone");
+    let read = |calendar: &str, series: &str| {
+        host.ask(
+            "get_series_rows",
+            json!({ "calendar_id": calendar, "series_id": series }),
+        )
+    };
+    // One of this device keeps no such rows, and misses none.
+    let nothing = json!({ "rows": [], "reach": { "kind": "complete" } });
+    assert_eq!(read(&calendar, "ev-1"), Ok(nothing));
+    let occurrence = "ev-1::rid::2026-06-01T09:00:00Z";
+    let words = format!("'{occurrence}' names an occurrence, not a series");
+    assert_eq!(
+        core_object(&read(&calendar, occurrence).unwrap_err()),
+        (
+            "invalid_input",
+            json!({ "class": "invalid_input", "detail": words })
+        )
+    );
+    let words = "calendar 'cal-ext' is not routable";
+    assert_eq!(
+        core_object(&read("cal-ext", "ev-1").unwrap_err()),
+        (
+            "not_found",
+            json!({ "class": "not_found", "detail": words })
+        )
+    );
+}
+
+/// A series to be written anew comes with its changed occurrences. A copy takes
+/// them from a cache that has them all; a move (`live`) asks the account all
+/// the same, here one that reads no series.
+#[test]
+fn a_whole_series_comes_from_the_cache_only_where_nothing_is_moved() {
+    let (_dir, host) = open_host();
+    serve(
+        &host,
+        "acc-x",
+        "caldav",
+        &["cal-x"],
+        Arc::new(MovesThrough::default()),
+    );
+    let mut series = an_event("ev-1", "cal-x", "2026-06-01T09:00:00Z");
+    series["recurrence"] = json!({ "rrule": "FREQ=WEEKLY", "exceptions": [] });
+    let changed = "ev-1::rid::2026-06-08T09:00:00Z";
+    let rows = [
+        series.clone(),
+        an_event(changed, "cal-x", "2026-06-08T09:00:00Z"),
+    ]
+    .map(|row| serde_json::from_value::<Event>(row).unwrap());
+    host.cache
+        .replace_calendar_events("acc-x", "cal-x", unbounded_window(), &rows)
+        .unwrap();
+    let read = |live: bool| host.ask("get_whole_series", json!({ "event": series, "live": live }));
+    let whole = read(false).unwrap();
+    assert_eq!(whole["series"]["id"], "ev-1");
+    let rows = whole["rows"].as_array().unwrap();
+    assert_eq!(rows.iter().map(id_of).collect::<Vec<_>>(), [changed]);
+    assert_eq!(read(true).unwrap_err().code, "unsupported");
+}

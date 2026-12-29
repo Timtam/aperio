@@ -248,7 +248,7 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
    - Noch nicht: Angebot nach dem Ändern eines einzelnen Vorkommens oder
      eines Teils einer Serie (Stufe 7).
 5. **Versand Handy:** Mail-Verfasser, Teilen als Rückfall. Gebaut:
-   - cal-ffi `invitation_mail_json` schreibt die Dateien wie der Desktop
+   - `write_invitation_files` im Host schreibt die Dateien wie der Desktop
      (`series_for_invitation`, `invitation_mails`), jede in einen eigenen Ordner
      unter dem Cache-Ordner der App (`invitation_folder`, gemeinsam mit dem
      Desktop: Ordner älter als eine Woche gehen). Den Ordner nennt das native
@@ -737,8 +737,7 @@ Toni: „Zweite Mail im selben Versand“ und „Absage nur dieses Vorkommens“
 - **Gelöschte Serie:** Vor dem Löschen liest die Oberfläche die geänderten
   Vorkommen der Serie und gibt sie der Absage als `gone` mit; nach dem
   Löschen ist die Serie nicht mehr lesbar. Gelesen wird wie beim Versand
-  (`series_for_invitation` über `invitation_series_rows`, am Handy
-  `invitation_mail_json` mit `rows_only`): beim Anbieter, wo der
+  (`series_for_invitation` über `invitation_series_rows`): beim Anbieter, wo der
   Zwischenspeicher nicht nachweislich ganz ist (Googles Fenster, gleich nach
   einem Schreiben; Prüfrunde 1). Scheitert das Lesen, geht die Absage
   trotzdem hinaus, und der Dialog sagt, dass Gäste nur einzelner Vorkommen

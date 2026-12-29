@@ -485,8 +485,7 @@ export function remember(
   };
 }
 
-/** A reminder's key with its instants as numbers: the plan and the
- *  notification list spell the same moment differently. */
+/** A reminder's key with its instants as numbers, however one is spelled. */
 export function triggerKeyId(key: {
   item_id: string;
   calendar_id: string;

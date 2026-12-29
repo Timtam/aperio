@@ -11,6 +11,7 @@ Tonis Entscheidungen (2026-12-28):
 - Aus dem Mono-Repo wird ein Projekt aus mehreren Repositories, alle unter Tonis Kontrolle. Wie viele Pull Requests eine Änderung dann braucht, ist kein Argument.
 - Desktop und Handy ziehen aus, sobald der Kern die ganze Logik hat.
 - Das reMarkable beginnt erst, wenn alles im Kern ist.
+- Die Repositories liegen unter `aperio-cal`: `aperio-cal/mobile`, `aperio-cal/desktop`, später `aperio-cal/remarkable`, und je eines für jeden Adapter (`aperio-cal/ews`, `aperio-cal/google` und so weiter) (2026-12-29).
 
 Früher entschieden und weiter gültig: `cal-core` ist der Kern für alles, was eine Oberfläche ohne Warten fragt; `host-core` hält Datenbank, Abgleich, Adapter und Abläufe. Der Kern antwortet mit Textschlüsseln und Werten, nie mit fertigen Sätzen, und liest weder Uhr noch Gerätezone (DESIGN.md §4.5). Zeichen, Fokus, Sprache und Anordnung bleiben bei jeder Oberfläche.
 
@@ -21,7 +22,7 @@ Vermessen am 2026-12-28 (sechs Kartierungen, jede gegengeprüft):
 - **Lesen:** das Ausrollen von Serien (`shared/recurrence.ts` mit rrule.js), das Kalenderfenster mit Gruppen und Dubletten, Farben, Sichtbarkeit und Auswahl, die Zeitpläne für Abgleich und Erinnerungen am Desktop (`src-tauri`), die Seitenleiste, die Stundenraster-Rechnung.
 - **Schreiben:** die Abläufe von Speichern, Teilen einer Serie, Verschieben, Kopieren, Löschen, Gruppen-Übertrag, Import und Tagesstart, samt ihren Rückfragen und Fehlersätzen. Desktop und Handy haben sie je einmal gebaut.
 - **Formulare:** Aufgabe, Termin, Kontakt, Konto.
-- **Der Host des Handys** steckt in `cal-ffi`, der des Desktops in `src-tauri/src/commands`. Beide rufen `host-core`, jeder mit eigener Verdrahtung.
+- **Der Host des Handys** steckte in `cal-ffi`, der des Desktops steckt in `src-tauri/src/commands`. Beide rufen `host-core`, jeder mit eigener Verdrahtung.
 
 ## 3. Die Türen
 
@@ -35,9 +36,11 @@ Ein Aufruf für alle Regeln: `cal_core::call_rule(name, argumente)` nimmt den Na
 
 ### 3.2 Aufrufe mit Warten (Stufe 1-2 und 1-3)
 
-- Der `Host` zieht aus `cal-ffi` in eine eigene Kiste, `crates/aperio-host`, ohne UniFFI und ohne Tauri. Er bekommt die Laufzeit gereicht, kennt die ausgeschalteten Plugins vor dem Öffnen und den Geräte-Kalender danach. Er linkt keine Adapter: Eine gefüllte Plugin-Verwaltung kommt von außen.
-- Auch er wird mit Namen und JSON gerufen: ein Objekt mit benannten Argumenten hinein, die Antwort oder ein Fehler mit Code und Meldung heraus. Weil auch der Fehler eine Antwort ist, geht unterwegs keiner verloren (Expo verwirft auf dem iPhone den Code eines geworfenen Fehlers). Eine Tabelle je Bereich nennt jeden Aufruf unter dem Namen, den der Desktop schon benutzt, und dazu die Spur, in die er gehört (Lesen, Schreiben, Nachschlagen, Erinnerungen, Senden), damit das Handy ihn weiter auf die richtige Warteschlange legt.
-- Der Desktop ruft denselben Host statt eigener Befehle, und beide Oberflächen benutzen einen erzeugten TypeScript-Client.
+- Der `Host` steht in einer eigenen Kiste, `crates/aperio-host`, ohne UniFFI und ohne Tauri. Er läuft auf der Laufzeit, in der er geöffnet wird, und bekommt den Geräte-Kalender danach. Er linkt keine Adapter: Eine gefüllte Plugin-Verwaltung kommt von außen.
+- Auch er wird mit Namen und JSON gerufen: ein Objekt mit benannten Argumenten hinein, die Antwort oder ein Fehler mit Code und Meldung heraus. Weil auch der Fehler eine Antwort ist, geht unterwegs keiner verloren (Expo verwirft auf dem iPhone den Code eines geworfenen Fehlers). Eine Tabelle je Bereich nennt jeden Aufruf unter dem Namen, den der Desktop schon benutzt, und dazu die Spur, in die er gehört (`CallLane`), damit das Handy ihn auf die richtige Warteschlange legt.
+- Aus den Tabellen entsteht `shared/generated/HostCalls.ts`. TypeScript ruft mit `hostCall('get_tasks', { list_id })`; ein falscher Name oder ein falsches Argument ist ein Typfehler. Jede Oberfläche setzt ihre Tür beim Start (`installHost` in `shared/hostCall.ts`).
+- Die beiden nativen Module des Handys haben dafür je eine Funktion, `hostCall`. Daneben steht nur, was das Handy selbst tut: Widget, Live-Aktivitäten, Mitteilungen, Dateien und Links, die die App öffnen, und die Zeit im Hintergrund.
+- Der Desktop ruft als Nächstes denselben Host statt eigener Befehle (1-3).
 
 ### 3.3 Ereignisse (Stufe 1-4)
 
@@ -67,11 +70,20 @@ Jeder Umzug löscht im selben Pull Request die alte Fassung mit ihren Tests.
 
 Formulare im Kern merken sich nichts: Die Oberfläche hält die Felder, der Kern rechnet aus ihnen den nächsten Zustand. Frei getippter Text bleibt im Feld, der Kern ändert ihn nur, wenn eine Regel es verlangt; sonst bricht das Diktat auf dem iPhone ab.
 
-## 5. Später zu entscheiden
+## 5. Ein Verhalten statt zweier
+
+Wo Desktop und Handy sich heute verschieden verhalten, gilt nach dem Umzug eines. Tonis Entscheidungen (2026-12-29):
+
+- **Löschen** fragt überall, auch aus dem Kontextmenü des Desktops, bei Terminen wie bei Aufgaben. Bei einem Serientermin kommt die Auswahl: nur diesen Termin, diesen und alle folgenden, ganze Serie.
+- **Schnelles Hinzufügen** eines Termins wählt den zuletzt benutzten Kalender vor. Gibt es ihn nicht mehr oder ist er ausgeblendet, den ersten beschreibbaren.
+- **Gäste** eines Termins werden überall geprüft: Ein Eintrag ohne gültige Mailadresse wird gleich abgewiesen.
+- **Die Ansicht** (ausgeblendete Kalender, gewählte Listen, Eingeklapptes, Gruppierung) merkt sich jedes Gerät für sich; der Abgleich trägt sie nicht.
+- **„Nächste Woche“** beim Planen ist der erste Tag der nächsten Woche nach dem eingestellten Wochenbeginn.
+- **Die Ansage nach dem Speichern** ist überall die kurze: „{{title}} hinzugefügt.“ und „{{title}} gespeichert.“
+
+## 6. Später zu entscheiden
 
 - Womit der Kern Serien ausrollt: Gemessen wird erst, wie groß das WebAssembly-Modul damit wird.
-- Ob gerätebezogener Zustand (ausgeblendete Kalender, Auswahl, Gruppierung) als Argument kommt oder in den Einstellungen des Geräts liegt.
+- In welcher Reihenfolge beim Speichern geprüft und gefragt wird: Desktop und Handy tun es heute verschieden. Fällt mit dem Speichern in Stufe 3.
 - Geburtstage: Der Host liefert den Namen des Kalenders als Schlüssel plus Listenname.
-- Wo Desktop und Handy sich heute verschieden verhalten, gilt nach dem Umzug eines: die Rückfrage beim Löschen einer ganzen Serie aus dem Kontextmenü, der vorgewählte Kalender beim Schnell-Hinzufügen, die Prüfung von Gästeadressen, die Reihenfolge der Prüfungen beim Speichern.
-- Der Zeitplan des Abgleichs: volle Runde oder nur senden, und wie nach Fehlern gewartet wird.
 - Fürs reMarkable: ob es Plugins lädt, wo Geheimnisse liegen und wie man sich anmeldet.

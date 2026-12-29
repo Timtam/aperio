@@ -114,7 +114,7 @@ export interface PreparedAnew<E> {
   /** The series as Aperio last read it, where its provider cannot be asked
    *  (`WholeSeries.kept`). The write brings it along, for the series is read
    *  again before it goes out. */
-  kept?: KeptSeries<E>;
+  kept?: KeptSeries<E> | null;
   /** Why the target cannot take its zones (K2). Nothing is written then. */
   refusal?: ZoneSaveRefusal;
   /** It is a series, and the target takes none (decision 138): the phone's own

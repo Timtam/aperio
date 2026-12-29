@@ -1,8 +1,9 @@
 // Public surface of @aperio/shared — the platform-agnostic frontend code both
-// apps use: the types generated from the core, the one way into the core's
-// rules, and the pure logic that stays in TypeScript.
+// apps use: the types generated from the core, the one way each into the core's
+// rules and to the host, and the pure logic that stays in TypeScript.
 export * from './types';
 export * from './core';
+export * from './hostCall';
 export * from './errors';
 export * from './ordering';
 export * from './reminderPrefs';
@@ -42,7 +43,6 @@ export * from './calendarWeek';
 export * from './dayParts';
 export * from './wallClock';
 export * from './intlNames';
-export * from './eventDetach';
 export * from './eventSplit';
 export * from './eventAnew';
 export * from './eventDeletion';

@@ -14,30 +14,32 @@ import {
 } from '@aperio/shared';
 
 import i18n from '../i18n';
-import { Facts, androidError, coreError, iosError } from '../testing/coreErrors';
+import { Facts, coreError, phoneError } from '../testing/coreErrors';
 
 /**
  * What a person hears when a read or a write failed, whatever carried the
- * error: the desktop's `{code, message}` object, an Android `Error` with a
- * code, or the iOS `Error` behind Expo's wrapper (decision 273).
+ * error: the desktop's `{code, message}` object, the `Error` with a code a call
+ * of the phone's rejects with, or the `Error` of another native module, behind
+ * Expo's words (decision 273).
  */
 
 const t = (key: string, values?: Record<string, unknown>): string =>
   i18n.getFixedT('de')(key, values as never) as unknown as string;
 
-/** The three carriers of one host message. */
+/** The carriers of one message: a host's, and a native module's own on Android
+ *  and on iOS, where Expo drops the code. */
 function carriers(code: string, message: string): unknown[] {
   const android = Object.assign(
-    new Error(`Call to function 'CalFfi.getTasksJson' has been rejected.\n→ Caused by: ${message}`),
+    new Error(`Call to function 'CalFfi.liveActivityClear' has been rejected.\n→ Caused by: ${message}`),
     { code },
   );
-  const ios = new Error(`Calling the 'getTasksJson' function has failed\n→ Caused by: ${message}`);
+  const ios = new Error(`Calling the 'liveActivityEnd' function has failed\n→ Caused by: ${message}`);
   return [{ code, message }, android, ios];
 }
 
-/** The three carriers of one core error: its object in each host's message. */
+/** The carriers of one core error: its object in each host's message. */
 function coreCarriers(facts: WriteError): unknown[] {
-  return [coreError(facts), androidError(facts, 'getTasksJson'), iosError(facts, 'getTasksJson')];
+  return [coreError(facts), phoneError(facts)];
 }
 
 describe('errorMessage', () => {
@@ -65,8 +67,7 @@ describe('errorMessage', () => {
   });
 
   it('never says nothing: an error without text reads as its code', () => {
-    // A core error without a detail, whose object names its kind on every
-    // carrier, on iOS too.
+    // A core error without a detail, whose object names its kind.
     for (const err of coreCarriers(Facts.plain('protocol'))) {
       expect(errorMessage(err)).toBe('protocol');
       expect(writeErrorMessage(err, t)).toBe('protocol');

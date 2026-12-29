@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 const ROOT = join(__dirname, '..', '..');
 const DOORS = new Set(['src/api/client.ts', 'mobile/src/api/client.ts']);
 const CALLS =
-  /invoke(?:<[^(]*>)?\(\s*['"`](?:(?:update|save|delete|copy)_task|move_family|change_task_status|create_(?:subtask|task_with_subtasks))['"`]|\b(?:(?:update|save|delete|copy)Task|moveFamily|changeTaskStatus|create(?:Subtask|TaskWithSubtasks))Json\(/;
+  /(?:invoke(?:<[^(]*>)?|hostCall)\(\s*['"`](?:(?:update|save|delete|copy)_task|move_family|change_task_status|create_(?:subtask|task_with_subtasks))['"`]/;
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

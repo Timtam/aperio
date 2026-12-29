@@ -161,11 +161,9 @@ pub struct ZoneCarryQuestion {
     pub applied_start: String,
     /// How far the applied zone answers moved every occurrence, in wall
     /// minutes: the sum of their `movedMinutes`.
-    #[cfg_attr(feature = "ts-export", ts(type = "number"))]
     pub moved_minutes: i64,
     /// The saved length in milliseconds, only where the save changed the end
     /// against the applied series; `None` keeps each copy's own length.
-    #[cfg_attr(feature = "ts-export", ts(type = "number | null"))]
     pub new_length_ms: Option<i64>,
     pub copy: CopyFacts,
     /// The zones the copy's calendar stores, as the calendar says
@@ -224,13 +222,11 @@ pub enum ZoneCarry {
         /// occurrence's slot moves by it too (95a). Zero where only the end
         /// changes.
         #[serde(rename = "shiftMinutes")]
-        #[cfg_attr(feature = "ts-export", ts(type = "number"))]
         shift_minutes: i64,
         /// How many days its first occurrence moves for the zone, read on
         /// the new clock before and after (a date move made after the zone
         /// choice left out): negative is earlier ("rücken vor", 138a).
         #[serde(rename = "zoneDays")]
-        #[cfg_attr(feature = "ts-export", ts(type = "number"))]
         zone_days: i64,
     },
     /// The copy does not get the zone.

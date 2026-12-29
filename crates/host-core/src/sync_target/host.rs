@@ -61,6 +61,7 @@ pub struct Described<'a> {
 
 /// What a switch of the encryption wrote anew at the target.
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct Rewritten {
     pub logs_rewritten: usize,
     pub snapshot_rewritten: bool,
@@ -68,6 +69,7 @@ pub struct Rewritten {
 
 /// The host key a server presents, beside what this device has confirmed (§19.5).
 #[derive(Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct HostKeyPreview {
     pub host_port: String,
     pub fingerprint: String,
@@ -78,6 +80,7 @@ pub struct HostKeyPreview {
 /// on.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum HostKeyPreviewStatus {
     New,
     Unchanged,

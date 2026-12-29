@@ -3,31 +3,29 @@
 // provider has the concept) and every mutation syncs across devices. Named
 // labels are managed in the ColorLabels panel; ad-hoc labels are hidden one-off
 // colours composed via the custom-colour picker (deduped by hex). The hex is
-// `#rrggbb`. JSON passthrough over the cal-ffi bridge into the shared type.
+// `#rrggbb`.
 
-import type { ColorLabel } from '@aperio/shared';
-
-import CalFfi from '../../modules/cal-ffi';
+import { hostCall, type ColorLabel } from '@aperio/shared';
 
 export type { ColorLabel };
 
 /** All colour labels (named + ad-hoc). The palette UI filters out `ad_hoc`. */
 export const listColorLabels = async (): Promise<ColorLabel[]> =>
-  JSON.parse(await CalFfi.listColorLabelsJson()) as ColorLabel[];
+  hostCall('list_color_labels');
 
 /** Create a named colour label; returns the created label. */
 export const createColorLabel = async (
   name: string,
   hex: string,
 ): Promise<ColorLabel> =>
-  JSON.parse(await CalFfi.createColorLabelJson(name, hex)) as ColorLabel;
+  hostCall('create_color_label', { name, hex });
 
 /** Update a colour label (rename / recolour); returns the updated label. */
 export const updateColorLabel = async (
   label: ColorLabel,
 ): Promise<ColorLabel> =>
-  JSON.parse(await CalFfi.updateColorLabelJson(JSON.stringify(label))) as ColorLabel;
+  hostCall('update_color_label', { label });
 
 /** Delete a colour label by id. Entities still bound to it resolve to no colour. */
 export const deleteColorLabel = (id: string): Promise<void> =>
-  CalFfi.deleteColorLabel(id);
+  hostCall('delete_color_label', { id });

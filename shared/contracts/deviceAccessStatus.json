@@ -7,7 +7,7 @@
   ],
   "readBy": [
     "crates/adapter-device-calendar/src/lib.rs (read_device_access)",
-    "crates/cal-ffi/src/host.rs (reads_the_access_status_contract, through the Host's provider)"
+    "crates/aperio-host/src/tests/device.rs (reads_the_access_status_contract, through the host's provider)"
   ],
 
   "samples": [

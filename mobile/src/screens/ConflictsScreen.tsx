@@ -23,8 +23,8 @@ import { getTaskById, listTaskLists } from '../api/client';
 import {
   listSyncConflicts,
   resolveSyncConflict,
-  SyncConflict,
-  SyncResolutionChoice,
+  ConflictRecord,
+  ResolutionChoice,
 } from '../api/sync';
 import { formatLongDateTime } from '../intl/dateFormat';
 import type { RootStackScreenProps } from '../navigation/types';
@@ -58,7 +58,7 @@ import { showSaid } from '../a11y/said';
  *  they're left out and fall back to the short label in the UI. Returns a fresh
  *  `key → name` map. */
 async function resolveConflictLabels(
-  groups: ConflictGroup<SyncConflict>[],
+  groups: ConflictGroup<ConflictRecord>[],
 ): Promise<Map<string, string>> {
   const map = new Map<string, string>();
   const lists = groups.some((g) => g.rowKind === 'task_list')
@@ -86,7 +86,7 @@ async function resolveConflictLabels(
 export default function ConflictsScreen({ navigation }: RootStackScreenProps<'Conflicts'>) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const [conflicts, setConflicts] = useState<SyncConflict[]>([]);
+  const [conflicts, setConflicts] = useState<ConflictRecord[]>([]);
   const [labelByKey, setLabelByKey] = useState<Map<string, string>>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -161,7 +161,7 @@ export default function ConflictsScreen({ navigation }: RootStackScreenProps<'Co
   // Resolve a single field (the escape hatch for mixed resolutions). Optimistic:
   // drop the field on tap; re-fetch on error to restore the canonical state.
   const resolveOne = useCallback(
-    async (conflict: SyncConflict, choice: SyncResolutionChoice) => {
+    async (conflict: ConflictRecord, choice: ResolutionChoice) => {
       if (busy) return;
       setBusy(true);
       setError(null);
@@ -196,7 +196,7 @@ export default function ConflictsScreen({ navigation }: RootStackScreenProps<'Co
   // Resolve EVERY field of one item at once — the common path. Optimistic: drop
   // the whole group on tap; re-fetch on error.
   const resolveGroup = useCallback(
-    async (group: ConflictGroup<SyncConflict>, choice: SyncResolutionChoice) => {
+    async (group: ConflictGroup<ConflictRecord>, choice: ResolutionChoice) => {
       if (busy) return;
       setBusy(true);
       setError(null);
@@ -295,7 +295,7 @@ export default function ConflictsScreen({ navigation }: RootStackScreenProps<'Co
 /** Kind label + short id when the name isn't resolved (deleted row, or an
  *  unnamed kind) — some identity without dumping a full UUID on a casual user. */
 function fallbackLabel(
-  group: ConflictGroup<SyncConflict>,
+  group: ConflictGroup<ConflictRecord>,
   t: ReturnType<typeof useTranslation>['t'],
 ): string {
   const kind = t(`dialogs.syncConflicts.rowKind.${group.rowKind}`);
@@ -306,7 +306,7 @@ function fallbackLabel(
 }
 
 interface ConflictGroupCardProps {
-  group: ConflictGroup<SyncConflict>;
+  group: ConflictGroup<ConflictRecord>;
   label: string | undefined;
   styles: ReturnType<typeof makeStyles>;
   t: ReturnType<typeof useTranslation>['t'];
@@ -314,10 +314,10 @@ interface ConflictGroupCardProps {
   fmtTime: (iso: string) => string;
   onHeadingRef: (key: string, tag: number | null) => void;
   onResolveGroup: (
-    g: ConflictGroup<SyncConflict>,
-    choice: SyncResolutionChoice,
+    g: ConflictGroup<ConflictRecord>,
+    choice: ResolutionChoice,
   ) => void;
-  onResolveOne: (c: SyncConflict, choice: SyncResolutionChoice) => void;
+  onResolveOne: (c: ConflictRecord, choice: ResolutionChoice) => void;
 }
 
 function ConflictGroupCard({
@@ -414,12 +414,12 @@ function ConflictGroupCard({
 }
 
 interface ConflictFieldRowProps {
-  conflict: SyncConflict;
+  conflict: ConflictRecord;
   name: string;
   styles: ReturnType<typeof makeStyles>;
   t: ReturnType<typeof useTranslation>['t'];
   busy: boolean;
-  onResolve: (c: SyncConflict, choice: SyncResolutionChoice) => void;
+  onResolve: (c: ConflictRecord, choice: ResolutionChoice) => void;
 }
 
 function ConflictFieldRow({

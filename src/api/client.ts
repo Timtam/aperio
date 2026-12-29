@@ -6,7 +6,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import {
-  type DetachOccurrence,
+  type Detach,
   localizeBirthdayCalendarName,
   notePersonFound,
   noteSavedEvent,
@@ -15,9 +15,7 @@ import {
   type ContactLoss,
   type GuestAnswer,
   type InvitationReply,
-  type MailOccurrence,
   type MailPlan,
-  type MailRecipient,
   type MeetingToo,
   type OccurrenceCancel,
   type ReplyOutcome,
@@ -29,7 +27,7 @@ import {
   type TapData,
   type FamilyMove,
   type FamilyThere,
-  type NewGroupMember,
+  type GroupedEvent,
   type NewTask,
   type StatusChange,
   type StatusChanged,
@@ -292,16 +290,7 @@ export type InvitationSent =
   | { kind: 'saved'; path: string };
 
 /** One mail of a send, and what became of it. */
-export interface SentMail {
-  recipients: MailRecipient[];
-  /** The occurrences it was limited to; empty for the whole appointment. */
-  occurrences: MailOccurrence[];
-  /** Whether it cancelled: an update also cancels what it cut off to its
-   *  own guests. */
-  cancel?: boolean;
-  /** The changed occurrences its series left out: its guests were taken
-   *  off them. */
-  left_out?: MailOccurrence[];
+export interface SentMail extends MailPlan {
   sent: InvitationSent;
 }
 
@@ -424,7 +413,7 @@ export const addEventExdate = async (
  *  leaves the series. Resolves once the event stands; `original_left_in` says that the
  *  slot is still there (`detachedOccurrenceKeptSentence`), `pending` that the event waits
  *  and its slot with it. */
-export const detachOccurrence = (detach: DetachOccurrence) =>
+export const detachOccurrence = (detach: Detach) =>
   invoke<CalendarEvent>('detach_occurrence', { detach });
 
 /** "This and all following": the new series is created, then the old one ends ahead of it.
@@ -1062,7 +1051,7 @@ export const detachMeeting = async (request: {
  *  natural "and this one too". Rejects with `event_group_conflict` when two of
  *  them are in DIFFERENT groups, because merging two claims about what an
  *  appointment is cannot be inferred from a request that did not ask for it. */
-export const groupEvents = (members: NewGroupMember[]) =>
+export const groupEvents = (members: GroupedEvent[]) =>
   invoke<EventGroup>('group_events', { members });
 
 /** Take one event out of its group.

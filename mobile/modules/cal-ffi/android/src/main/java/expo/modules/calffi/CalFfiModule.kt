@@ -14,9 +14,9 @@ import android.util.Log
 import androidx.core.content.FileProvider
 // An extension function on GlanceAppWidget — see AperioWidget.kt.
 import androidx.glance.appwidget.updateAll
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
-import expo.modules.kotlin.modules.ModuleDefinitionBuilder
 import java.io.File
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -27,9 +27,9 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import expo.modules.kotlin.exception.CodedException
+import uniffi.cal_ffi.BridgeException
 import uniffi.cal_ffi.Host
-import uniffi.cal_ffi.PendingLeft
-import uniffi.cal_ffi.StoreException
+import uniffi.cal_ffi.HostLane
 import uniffi.cal_ffi.compareNames as uniffiCompareNames
 import uniffi.cal_ffi.compareTitles as uniffiCompareTitles
 import uniffi.cal_ffi.coreRule as uniffiCoreRule
@@ -48,83 +48,71 @@ private const val TAKEN_LAUNCH_LINK = "taken_launch_link"
 private const val APP_SCHEME = "aperio"
 
 class CalFfiModule : Module() {
-  // Expo runs EVERY AsyncFunction body on ONE single-threaded HandlerThread
-  // dispatcher ("expo.modules.AsyncFunctionQueue"), so a seconds-long sync
-  // round makes every read call queue behind it — on app open the views then
-  // sit on "Loading…" until the launch sync finishes, even with a warm SWR
-  // cache. The long NETWORK-bound operations therefore run on their own
-  // single-thread scope: sync rounds stay mutually exclusive among themselves,
-  // while the reads, writes and lookups on the scopes below flow past them.
-  // (The Rust Host is Send+Sync — uniffi's contract — and its SQLite access is
-  // mutex-guarded, so every dispatcher may safely call into it concurrently.)
-  // What is left on the default queue is short: preferences, logs, sounds,
-  // the widget, account settings, and the calls that only start a refresh.
-  // Mirrors the iOS module's `slowQueue`; each scope here has its twin there,
-  // and check-ffi-bridges.mjs holds every function to the same one on both
-  // platforms.
-  // The dispatcher is kept separately so OnDestroy can close it — expo-modules
-  // only cancels its OWN queues on teardown, so without this every React-host
-  // re-creation (dev reload) would leak one "calffi.slow" thread.
-  private val slowDispatcher =
-    Executors.newSingleThreadExecutor { r -> Thread(r, "calffi.slow") }
-      .asCoroutineDispatcher()
-  private val slowScope = CoroutineScope(
-    slowDispatcher + SupervisorJob() + CoroutineName("calffi.slow"),
+  /** A place calls of the host run on, on `threads` of its own. */
+  private class Lane(name: String, threads: Int = 1) {
+    private val dispatcher =
+      Executors.newFixedThreadPool(threads) { r -> Thread(r, "calffi.$name") }
+        .asCoroutineDispatcher()
+    val scope = CoroutineScope(dispatcher + SupervisorJob() + CoroutineName("calffi.$name"))
+
+    /** Expo cancels only its own queues on teardown: without this every
+     *  re-creation of the React host (a dev reload) would leak the threads. */
+    fun close() {
+      scope.cancel()
+      dispatcher.close()
+    }
+  }
+
+  // Every call goes to the host by its name (`hostCall`), and the host says
+  // which of these it runs on (`HostLane` in cal-ffi). Expo runs EVERY
+  // AsyncFunction body on ONE thread, so a seconds-long sync round there makes
+  // every read wait behind it: on app open the views then sat on "Loading…"
+  // until the launch sync was through. The host is Send+Sync, so every lane may
+  // call into it at the same time. The iOS module has the same ones.
+  //
+  // Reads of what the host already holds run side by side, as many as its read
+  // pool has connections. So do the changes that may go to a provider and wait
+  // for its answer, up to a minute for a long series: JavaScript awaits one
+  // before it sends another that builds on it, and changes of one item keep
+  // their order in the core. The rest goes one after another in the order
+  // JavaScript sent it.
+  private val slow = Lane("slow")
+
+  // Where a call comes in, only to be handed to its lane. Without it, every one
+  // would wait on Expo's thread behind what else runs there: a shared file that
+  // is copied, say, which its app may have to download first.
+  private val door = Lane("door")
+  private val lanes: Map<HostLane, Lane> = mapOf(
+    HostLane.READ to Lane("read", threads = 4),
+    HostLane.WRITE to Lane("write"),
+    HostLane.SEND to Lane("send", threads = 8),
+    HostLane.LOOKUP to Lane("lookup"),
+    HostLane.SLOW to slow,
+    HostLane.REMINDERS to Lane("reminders"),
+    HostLane.PROMPT to Lane("prompt"),
+    HostLane.SHORT to Lane("short"),
   )
 
-  // Reads of what the host already holds, the cache and the local store, run
-  // side by side: paging a view during an account refresh used to wait behind
-  // whatever else was queued, and the new days stayed empty until it finished.
-  // Four at a time, as many as the host's read pool has WAL connections. The
-  // reads never ask a provider: a container that is not cached serves what it
-  // has and starts a refresh in the background. Mirrors `readQueue`.
-  private val readDispatcher = ownThreads("calffi.read", 4)
-  private val readScope = CoroutineScope(
-    readDispatcher + SupervisorJob() + CoroutineName("calffi.read"),
-  )
+  /**
+   * Ask the host for [name] on the lane it belongs to. The answer is JSON either
+   * way, what went wrong in it as well; it rejects only where there is no host.
+   */
+  private fun ask(name: String, argumentsJson: String, promise: Promise) {
+    val lane = runCatching { AperioHost.laneOf(name) }
+      .getOrElse { return promise.reject(noHost(it)) }
+    lanes.getValue(lane).scope.launch {
+      try {
+        promise.resolve(host.call(name, argumentsJson))
+      } catch (error: Throwable) {
+        promise.reject(noHost(error))
+      }
+    }
+  }
 
-  // Every change this device keeps by itself: colours, groups, markers, local
-  // reminders, the day log. One after another in the order JavaScript sent
-  // them, and each is done in no time. Apart from the reads. Mirrors
-  // `writeQueue`.
-  private val writeDispatcher = ownThreads("calffi.write")
-  private val writeScope = CoroutineScope(
-    writeDispatcher + SupervisorJob() + CoroutineName("calffi.write"),
-  )
-
-  // Reads that ask a provider live (contact search and photos, list members
-  // and shares, the signed-in user, the sync devices). Seconds on a slow
-  // network, so they wait neither for the cache reads nor in front of them.
-  // Mirrors `lookupQueue`.
-  private val lookupDispatcher = ownThreads("calffi.lookup")
-  private val lookupScope = CoroutineScope(
-    lookupDispatcher + SupervisorJob() + CoroutineName("calffi.lookup"),
-  )
-
-  // The reminder scan, `upcomingRemindersJson`, reads every account live,
-  // three to five seconds. On the default queue a check-off waited behind it
-  // (TODO B13, 218); on `slowScope` it would wait for sync rounds and they for
-  // it. Mirrors `remindersQueue`.
-  private val remindersDispatcher = ownThreads("calffi.reminders")
-  private val remindersScope = CoroutineScope(
-    remindersDispatcher + SupervisorJob() + CoroutineName("calffi.reminders"),
-  )
-
-  // Every change that may go to a provider: calendars, events, tasks, contacts,
-  // their lists and members, and a pending change you ask to be sent now. It
-  // waits for the answer, up to a minute for a long series, and on one thread
-  // every other change would wait with it. Side by side, eight at a time, so
-  // JavaScript awaits one before it sends another that builds on it. Changes of
-  // one item keep their order in the core, by the journal and the item's turn.
-  // Mirrors `sendQueue`.
-  private val sendDispatcher = ownThreads("calffi.send", 8)
-  private val sendScope = CoroutineScope(
-    sendDispatcher + SupervisorJob() + CoroutineName("calffi.send"),
-  )
-
-  /** A dispatcher on `count` threads of its own, named for the logs; OnDestroy closes it. */
-  private fun ownThreads(name: String, count: Int = 1) =
-    Executors.newFixedThreadPool(count) { r -> Thread(r, name) }.asCoroutineDispatcher()
+  /** Why there is no host, for a screen to say. UniFFI makes the message of an
+   *  error out of its fields' names as well. */
+  private fun noHost(error: Throwable): CodedException =
+    CodedException("internal", (error as? BridgeException.Open)?.detail ?: error.message, error)
 
   // The full on-device engine: tasks + lists + sections + accounts + the
   // statically-embedded adapter registry + cross-device sync, all over one
@@ -187,68 +175,6 @@ class CalFfiModule : Module() {
     }
   }
 
-  /**
-   * Re-throw any failure of the Rust host with the desktop's code and its own
-   * message (decision 273; TODO B9).
-   *
-   * Expo turns an unmapped exception into a JS error whose message is
-   * Kotlin's `toString()` — "detail=provider-busy: http-429" — under a
-   * generic code, so the shared translator matched nothing: a refusal or a
-   * leftover token was read out in English, and a sync failure showed the
-   * engine's text. `CodedException` is the shape Expo surfaces as
-   * `error.code`. The codes are the desktop's (`CommandError`), so one
-   * translator serves both surfaces; a sync failure keeps the engine's own.
-   *
-   * NOT inline: every registration that calls the host wraps its body in it
-   * (check-ffi-bridges.mjs fails one that does not), and an inlined try/catch
-   * in each would grow the module's methods toward the JVM's 64 KB cap.
-   */
-  private fun <T> hostCoded(block: () -> T): T =
-    try {
-      block()
-    } catch (e: StoreException) {
-      throw when (e) {
-        // A core error, whole: the desktop's code and its object as JSON
-        // (`map_store_err`).
-        is StoreException.Core -> CodedException(e.code, e.detail, e)
-        is StoreException.Sync -> CodedException(e.code, e.detail, e)
-        is StoreException.Auth -> CodedException("auth", e.detail, e)
-        is StoreException.NotFound -> CodedException("not_found", "not found", e)
-        is StoreException.Conflict -> CodedException("conflict", e.detail, e)
-        is StoreException.Network -> CodedException("network", e.detail, e)
-        is StoreException.Protocol -> CodedException("protocol", e.detail, e)
-        is StoreException.InvalidField ->
-          CodedException("invalid_input", "${e.field}: ${e.detail}", e)
-        is StoreException.Unsupported -> CodedException("unsupported", e.detail, e)
-        is StoreException.Open -> CodedException("internal", e.detail, e)
-        is StoreException.Storage -> CodedException("internal", e.detail, e)
-      }
-    }
-
-  /**
-   * [hostCoded] for a grouping request, whose one conflict can only mean that
-   * both named events are already in different groups: a sentence of its own
-   * ("take one of them out first").
-   */
-  private fun <T> groupCoded(block: () -> T): T =
-    hostCoded {
-      try {
-        block()
-      } catch (e: StoreException.Conflict) {
-        throw CodedException("event_group_conflict", e.detail, e)
-      }
-    }
-
-  // Split across several `ModuleDefinitionBuilder` extensions rather than one
-  // lambda. The JVM caps a single method's bytecode at 64 KB, and every
-  // registration is inlined into the method it sits in: 140 went past it once
-  // ("Method too large: CalFfiModule.definition()"). The first split left 66
-  // here, and new registrations kept landing here rather than in a group until
-  // 130 went past it again. So a new registration goes into the group it
-  // belongs to, not into definition(). Each extension compiles to its own
-  // method, so the ceiling applies per group; the FFI bridge check
-  // (mobile/scripts/check-ffi-bridges.mjs) fails a method holding more than 70
-  // before a release build finds out.
   override fun definition() = ModuleDefinition {
     Name("CalFfi")
 
@@ -262,12 +188,11 @@ class CalFfiModule : Module() {
     // Eager engine open: the expensive Host construction (DB open +
     // migrations + plugin registrations + tokio runtime + orchestrator
     // build) used to hide inside the FIRST bridge call via `by lazy` —
-    // every later call on the shared AsyncFunction dispatcher waited
-    // behind it. Kick it on the slow scope while the JS bundle is still
-    // loading; `by lazy` is synchronized, so a racing first call simply
-    // waits for the remainder. Mirrors the iOS module's OnCreate.
+    // every later call waited behind it. Kick it on the slow lane while the
+    // JS bundle is still loading; `by lazy` is synchronized, so a racing first
+    // call simply waits for the remainder. Mirrors the iOS module's OnCreate.
     OnCreate {
-      slowScope.launch {
+      slow.scope.launch {
         runCatching { host }.onFailure {
           // Do not widen this into a rethrow: the retry on the first real call
           // is the point of the eager open. The reason is not lost by swallowing
@@ -279,21 +204,9 @@ class CalFfiModule : Module() {
       }
     }
 
-    // Release the module's own threads when it is torn down (dev reload /
-    // React-host restart) — expo-modules cancels only its own queues.
     OnDestroy {
-      slowScope.cancel()
-      slowDispatcher.close()
-      readScope.cancel()
-      readDispatcher.close()
-      writeScope.cancel()
-      writeDispatcher.close()
-      lookupScope.cancel()
-      lookupDispatcher.close()
-      remindersScope.cancel()
-      remindersDispatcher.close()
-      sendScope.cancel()
-      sendDispatcher.close()
+      door.close()
+      lanes.values.forEach { it.close() }
     }
 
     // ─── The core's rules, by name (`cal_core::rule_call`) ───
@@ -311,232 +224,17 @@ class CalFfiModule : Module() {
       uniffiCompareTitles(a, b, languageTag)
     }
 
-    taskFunctions()
+    // ─── The host, by name (`aperio_host::calls`) ───
+    // `shared/hostCall.ts` is the one caller.
+    AsyncFunction("hostCall") { name: String, argumentsJson: String, promise: Promise ->
+      ask(name, argumentsJson, promise)
+    }.runOnQueue(door.scope)
 
-    accountFunctions()
-
-    calendarFunctions()
-
-    fileImportFunctions()
-
-    syncFunctions()
-
-    pendingFunctions()
-
-    // ─── Reminders ────────────────────────────────────────────────────────────
-    // Upcoming reminder triggers (local + external) within a horizon, for the JS
-    // layer to schedule as expo-notifications. `horizonMinutes` arrives as a JS
-    // Number → widen the Int to the Rust u32.
-
-    AsyncFunction("upcomingRemindersJson") { horizonMinutes: Int ->
-      hostCoded {
-        host.upcomingRemindersJson(horizonMinutes.toUInt())
-      }
-    }.runOnQueue(remindersScope)
-
-    liveActivityFunctions()
-
-    appStartReminderFunctions()
-
-    soundFunctions()
-
-    preferenceFunctions()
-
-    contactFunctions()
-
-    collaborationFunctions()
-
-    // ─── Schema-driven accounts ──────────────────────────────────────────────
-    // The generic connect path: the adapter declares its form in its
-    // plugin.json and the host executes the declaration, so adding an adapter
-    // adds no code here either.
-
-    meetingFunctions()
-
-    e2eFunctions()
-
-    onboardingFunctions()
-
-    sftpFunctions()
-
-    widgetFunctions()
-  }
-
-  /** Lifted out of `definition()` — see the note there. Tasks, lists and sections. */
-  private fun ModuleDefinitionBuilder.taskFunctions() {
-    // ─── Tasks / lists / sections (JSON bridge, sync-logged) ─────────────────
-    // The full task / list / section domain crosses as a JSON string in the
-    // cal_core serde shape — identical to the desktop's Tauri payloads — so
-    // this layer is a trivial passthrough: the mobile api-client parses the
-    // JSON into the shared @aperio/shared types, keeping the marshalling in one
-    // place. Each Host mutation appends the matching SyncEvent. All store ops
-    // are `AsyncFunction`s: Expo dispatches them off the JS thread, and a thrown
-    // StoreException rejects the JS promise.
-
-    AsyncFunction("taskListsJson") {
-      hostCoded {
-        host.taskListsJson()
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("createTaskListJson") { name: String ->
-      hostCoded {
-        host.createTaskListJson(name)
-      }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("reparentTaskList") { id: String, parentId: String? ->
-      hostCoded {
-        host.reparentTaskList(id, parentId)
-      }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("deleteTaskList") { id: String ->
-      hostCoded {
-        host.deleteTaskList(id)
-      }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("tasksJson") { listId: String ->
-      hostCoded {
-        host.tasksJson(listId)
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("taskJson") { id: String ->
-      hostCoded {
-        host.taskJson(id)
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("createTaskJson") { listId: String, newTaskJson: String, askedJson: String ->
-      hostCoded { host.createTaskJson(listId, newTaskJson, askedJson) }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("updateTaskJson") { taskJson: String, beforeJson: String, byJson: String ->
-      hostCoded { host.updateTaskJson(taskJson, beforeJson, byJson) }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("deleteTaskJson") { deletionJson: String ->
-      hostCoded { host.deleteTaskJson(deletionJson) }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("taskFamilyJson") { taskId: String, listId: String ->
-      hostCoded { host.taskFamilyJson(taskId, listId) }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("moveFamilyJson") { familyJson: String ->
-      hostCoded { host.moveFamilyJson(familyJson) }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("copyTaskJson") { copyJson: String ->
-      hostCoded { host.copyTaskJson(copyJson) }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("changeTaskStatusJson") { changeJson: String ->
-      hostCoded { host.changeTaskStatusJson(changeJson) }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("createSubtaskJson") { subtaskJson: String ->
-      hostCoded { host.createSubtaskJson(subtaskJson) }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("saveTaskJson") { editJson: String ->
-      hostCoded { host.saveTaskJson(editJson) }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("createTaskWithSubtasksJson") { newJson: String ->
-      hostCoded { host.createTaskWithSubtasksJson(newJson) }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("sectionsJson") { listId: String ->
-      hostCoded {
-        host.sectionsJson(listId)
-      }
-    }.runOnQueue(readScope)
-
-    // `position` arrives from JS as a Number; the Rust signature takes a u32
-    // (Kotlin UInt), which Expo can't coerce a JS Number to directly, so take
-    // an Int and widen it here.
-    AsyncFunction("createSectionJson") { listId: String, name: String, position: Int, colorLabel: String? ->
-      hostCoded {
-        host.createSectionJson(listId, name, position.toUInt(), colorLabel)
-      }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("updateSectionJson") { sectionJson: String ->
-      hostCoded {
-        host.updateSectionJson(sectionJson)
-      }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("deleteSection") { id: String, listId: String? ->
-      hostCoded {
-        host.deleteSection(id, listId)
-      }
-    }.runOnQueue(sendScope)
-  }
-
-  /** Lifted out of `definition()` — see the note there. Accounts: the full engine, external adapters and secrets. */
-  private fun ModuleDefinitionBuilder.accountFunctions() {
-    // ─── Accounts (the full engine: external adapters + secrets) ─────────────
-    // JSON passthrough in the cal_core/desktop wire shape, same convention as
-    // the task bridge; a thrown StoreException rejects the JS promise.
-
-    AsyncFunction("accountsJson") { lang: String? ->
-      hostCoded {
-        host.accountsJson(lang)
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("addDeviceCalendarJson") { displayName: String ->
-      hostCoded {
-        host.addDeviceCalendarJson(displayName)
-      }
-    }
-
-    AsyncFunction("testAccountValuesJson") { requestJson: String ->
-      hostCoded {
-        host.testAccountValuesJson(requestJson)
-      }
-    }.runOnQueue(slowScope)
-
-    AsyncFunction("runAccountActionJson") { requestJson: String ->
-      hostCoded {
-        host.runAccountActionJson(requestJson)
-      }
-    }.runOnQueue(slowScope)
-
-    AsyncFunction("deleteAccount") { accountId: String ->
-      hostCoded {
-        host.deleteAccount(accountId)
-      }
-    }
-
-    AsyncFunction("renameAccountJson") { id: String, newName: String ->
-      hostCoded {
-        host.renameAccountJson(id, newName)
-      }
-    }
-
-    // Uniform JS surface with iOS. Nothing on Android calls it: the RN layer
-    // requests the runtime permission with PermissionsAndroid itself, and notes
-    // each request through `noteDeviceCalendarAsked`. If called, the bridge only
-    // reports whether READ_CALENDAR is granted.
-    AsyncFunction("requestDeviceCalendarAccess") { events: Boolean, reminders: Boolean ->
-      hostCoded {
-        host.requestDeviceCalendarAccess(events, reminders)
-      }
-    }
-
-    // What the OS allows for the device calendars, and whether to ask now
-    // (decisions 166, 172). Asks nobody. "Not asked" on Android is Aperio's own
-    // record (see `noteDeviceCalendarAsked`): the start check asks once per
-    // device.
-    AsyncFunction("deviceCalendarAccessJson") {
-      hostCoded {
-        host.deviceCalendarAccessJson()
-      }
+    // Where the host writes the files of an invitation for the mail composer.
+    Function("cacheDirectory") {
+      val context = appContext.reactContext?.applicationContext
+        ?: throw CodedException("internal", "no app context for the cache folder", null)
+      context.cacheDir.absolutePath
     }
 
     // Aperio asked for the calendar permission on this device (decision 172).
@@ -546,147 +244,37 @@ class CalFfiModule : Module() {
       Unit
     }
 
-    // Force a full cold re-sync of one external account (clears its delta tokens
-    // + cached window, then kicks a warm pass). The recovery action for a "stuck"
-    // external cache; credentials are untouched.
-    AsyncFunction("resetAccountSync") { accountId: String ->
-      hostCoded {
-        host.resetAccountSync(accountId)
+    // The app's own version name and code, for the feedback form's system
+    // line. The build number is assigned by EAS at build time, so app.json
+    // does not know it; the installed package does.
+    Function("appVersion") {
+      val context = appContext.reactContext?.applicationContext
+        ?: return@Function mapOf("version" to "", "build" to "")
+      val pm = context.packageManager
+      val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        pm.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
+      } else {
+        @Suppress("DEPRECATION")
+        pm.getPackageInfo(context.packageName, 0)
       }
+      val build = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        info.longVersionCode.toString()
+      } else {
+        @Suppress("DEPRECATION")
+        info.versionCode.toString()
+      }
+      mapOf("version" to (info.versionName ?: ""), "build" to build)
     }
 
-    AsyncFunction("listAccountsMissingCredentialsJson") { lang: String? ->
-      hostCoded {
-        host.listAccountsMissingCredentialsJson(lang)
+    // Android only: a job of its own sends what waits once there is a network.
+    AsyncFunction("planPendingSend") { anew: Boolean ->
+      appContext.reactContext?.applicationContext?.let {
+        PendingWorker.plan(it, host.nextPendingIn(), anew)
       }
-    }.runOnQueue(readScope)
+      Unit
+    }.runOnQueue(lanes.getValue(HostLane.READ).scope)
 
-    AsyncFunction("setAccountSecret") { accountId: String, secret: String ->
-      hostCoded {
-        host.setAccountSecret(accountId, secret)
-      }
-    }
-  }
-
-  /** Lifted out of `definition()` — see the note there. Calendars and events. */
-  private fun ModuleDefinitionBuilder.calendarFunctions() {
-    // ─── Calendars + events (the on-device adapters, local + external) ───────
-    // JSON passthrough in the cal_core/desktop wire shape. Routing (local vs
-    // external account) happens Rust-side in the Host. A core error rejects the
-    // JS promise as StoreException.Core, under the desktop's code and with its
-    // object as JSON (map_store_err); the other variants are the host's own
-    // errors. Both
-    // reach JS through hostCoded, so a wrapper that catches one variant (as
-    // groupCoded does) never sees a core error.
-
-    AsyncFunction("listCalendarsJson") {
-      hostCoded {
-        host.listCalendarsJson()
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("createCalendarJson") { requestJson: String ->
-      hostCoded {
-        host.createCalendarJson(requestJson)
-      }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("deleteCalendar") { id: String ->
-      hostCoded {
-        host.deleteCalendar(id)
-      }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("getEventsJson") { requestJson: String ->
-      hostCoded {
-        host.getEventsJson(requestJson)
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("getEventByIdJson") { id: String, calendarId: String? ->
-      hostCoded {
-        host.getEventByIdJson(id, calendarId)
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("queryFreeBusyJson") { requestJson: String ->
-      hostCoded {
-        host.queryFreeBusyJson(requestJson)
-      }
-    }.runOnQueue(slowScope)
-
-    // A series to be moved or copied, read whole. The provider may be asked:
-    // lookupScope hosts the network-bound reads somebody waits for.
-    AsyncFunction("wholeSeriesJson") { requestJson: String ->
-      hostCoded {
-        host.wholeSeriesJson(requestJson)
-      }
-    }.runOnQueue(lookupScope)
-
-    // An invitation sent as a file (DESIGN-invitation-file.md, stage 5): the
-    // core writes it under the app's cache folder, which expo-mail-composer's
-    // file provider can hand to a mail app. Slow: a Google series may be
-    // loaded first.
-    AsyncFunction("invitationMailJson") { requestJson: String ->
-      hostCoded {
-        val context = appContext.reactContext?.applicationContext
-          ?: throw CodedException("internal", "no app context for the cache folder", null)
-        host.invitationMailJson(requestJson, context.cacheDir.absolutePath)
-      }
-    }.runOnQueue(slowScope)
-
-    // The guests' answers a reply file brought, entered at their meetings
-    // (stage 6). Slow: an answer may be written to the provider.
-    AsyncFunction("applyInvitationRepliesJson") { repliesJson: String ->
-      hostCoded { host.applyInvitationRepliesJson(repliesJson) }
-    }.runOnQueue(slowScope)
-
-    // The answers a meeting invited by file shows for its guests: a
-    // preference read, no provider.
-    AsyncFunction("invitationGuestAnswersJson") { eventJson: String, occurrence: String? ->
-      hostCoded { host.invitationGuestAnswersJson(eventJson, occurrence) }
-    }
-
-    AsyncFunction("createEventJson") { requestJson: String ->
-      hostCoded { host.createEventJson(requestJson) }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("updateEventJson") { eventJson: String, previousCalendarId: String? ->
-      hostCoded { host.updateEventJson(eventJson, previousCalendarId) }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("deleteEventJson") { id: String, calendarId: String?, sendCancellations: Boolean?, withMeeting: Boolean ->
-      hostCoded { host.deleteEventJson(id, calendarId, sendCancellations, withMeeting) }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("addEventExdateJson") { id: String, occurrence: String, calendarId: String, sendCancellations: Boolean, withMeeting: Boolean ->
-      hostCoded { host.addEventExdateJson(id, occurrence, calendarId, sendCancellations, withMeeting) }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("detachOccurrenceJson") { detachJson: String ->
-      hostCoded { host.detachOccurrenceJson(detachJson) }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("splitSeriesJson") { splitJson: String ->
-      hostCoded { host.splitSeriesJson(splitJson) }
-    }.runOnQueue(sendScope)
-  }
-
-  /** Lifted out of `definition()` — see the note there. Importing a file (DESIGN-file-import.md). */
-  private fun ModuleDefinitionBuilder.fileImportFunctions() {
-    // The formats the enabled plugins read (the document picker's filter), and
-    // one file read through the plugin for its format. Nothing is written.
-
-    AsyncFunction("fileImportFormatsJson") { lang: String ->
-      hostCoded { host.fileImportFormatsJson(lang) }
-    }
-
-    AsyncFunction("readImportFileJson") { path: String ->
-      hostCoded { host.readImportFileJson(path) }
-    }
-
-    // A calendar file shared ("Send") or opened ("Open with") into Aperio while
-    // it runs; one that started it is the activity's own intent.
+    // ─── Files and links that open the app ───
     OnNewIntent { intent ->
       incomingIntent = intent
     }
@@ -699,6 +287,97 @@ class CalFfiModule : Module() {
     // is a new intent, which reaches JavaScript as a link event instead.
     AsyncFunction("takeLaunchLink") {
       takeLaunchLink()
+    }
+
+    // ─── Notifications: the ongoing one of an appointment, and own sounds ───
+    // The notifier takes the plan over (LiveActivityNotifier.kt). `rangJson`:
+    // the past reminders Expo still held, and rang, so they count as rung.
+    AsyncFunction("liveActivityHandOver") { planJson: String, rangJson: String ->
+      val context = appContext.reactContext?.applicationContext
+        ?: throw CodedException("unavailable", "no context to hand the plan to", null)
+      LiveActivityNotifier.handOver(context, planJson, rangJson)
+    }
+
+    AsyncFunction("liveActivityClear") {
+      appContext.reactContext?.applicationContext?.let { LiveActivityNotifier.clear(it) }
+    }
+
+    AsyncFunction("liveActivityPromotionJson") {
+      appContext.reactContext?.applicationContext?.let { LiveActivityNotifier.promotionJson(it) }
+        ?: "{\"supported\":false,\"allowed\":false}"
+    }
+
+    AsyncFunction("openLiveActivityPromotionSettings") {
+      appContext.reactContext?.applicationContext?.let { LiveActivityNotifier.openPromotionSettings(it) }
+    }
+
+    // Create (once) a NotificationChannel whose sound is a user-imported custom
+    // audio file. expo-notifications resolves only build-time res/raw sounds, so
+    // a runtime file needs its own channel pointing at a FileProvider content://
+    // URI the system-UI process can read. The channel id is stable per sound (the
+    // sha), so this is create-once — Android makes the channel sound immutable
+    // after creation. NOT a Rust/UniFFI call: pure Android. Any failure throws →
+    // the JS scheduler catches it and falls back to the default sound. iOS can't
+    // do this (UNNotificationSound is build-time-bundled), so it's Android-only;
+    // the iOS module provides a harmless no-op.
+    AsyncFunction("ensureCustomSoundChannel") {
+        channelId: String, soundPath: String, channelName: String ->
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return@AsyncFunction
+      val context = appContext.reactContext?.applicationContext
+        ?: throw IllegalStateException("CalFfi: no Android context for the sound channel")
+      val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+      val uri = FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.remindersounds",
+        File(soundPath),
+      )
+      // The system-UI process plays the channel sound — grant it read access to
+      // our not-exported provider's URI. Re-issued on EVERY call (the scheduler
+      // invokes this on each reschedule): the grant is transient + not guaranteed
+      // to survive a reboot, so re-granting before the create-once guard keeps a
+      // persisted channel's sound readable after a restart. Cheap + idempotent.
+      context.grantUriPermission(
+        "com.android.systemui",
+        uri,
+        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+      )
+      // The channel's sound can't change after creation; the per-sound id means
+      // we only need to create the channel once.
+      if (nm.getNotificationChannel(channelId) != null) return@AsyncFunction
+      val attrs = AudioAttributes.Builder()
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+        .build()
+      val channel =
+        NotificationChannel(channelId, channelName, NotificationManager.IMPORTANCE_HIGH)
+      channel.setSound(uri, attrs)
+      nm.createNotificationChannel(channel)
+    }
+
+    // ─── Widgets ───
+    AsyncFunction("writeWidgetSnapshot") { json: String ->
+      val context = appContext.reactContext?.applicationContext
+      if (context != null) {
+        WidgetStore.writeSnapshot(context, json)
+        // Redraw every placed instance. Without this the launcher would keep
+        // showing the previous timeline until the system next asked on its own.
+        slow.scope.launch {
+          try {
+            AperioWidget().updateAll(context)
+          } catch (_: Throwable) {
+            // No widget placed, or the launcher declined — neither is a reason
+            // to fail a caller that is only keeping a convenience current.
+          }
+        }
+      }
+    }
+
+    AsyncFunction("pendingWidgetActionsJson") { ->
+      appContext.reactContext?.applicationContext?.let { WidgetStore.pendingJson(it) } ?: "[]"
+    }
+
+    AsyncFunction("clearWidgetAction") { id: String ->
+      appContext.reactContext?.applicationContext?.let { WidgetStore.clearAction(it, id) }
     }
   }
 
@@ -849,976 +528,4 @@ class CalFfiModule : Module() {
         .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
         ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
     }.getOrNull()?.takeIf { it.isNotBlank() }
-
-  /** Lifted out of `definition()` — see the note there. User preferences, colour labels, day markers, search and what sits with them. */
-  private fun ModuleDefinitionBuilder.preferenceFunctions() {
-    // ─── User preferences (generic key/value; synced-key whitelist) ───────────
-    // Opaque string values; a whitelisted key change appends a SettingsUpdated
-    // sync event Rust-side so it propagates across devices.
-
-    AsyncFunction("getUserPref") { key: String ->
-      hostCoded {
-        host.getUserPref(key)
-      }
-    }
-
-    AsyncFunction("setUserPref") { key: String, value: String ->
-      hostCoded {
-        host.setUserPref(key, value)
-      }
-    }
-
-    AsyncFunction("deleteUserPref") { key: String ->
-      hostCoded {
-        host.deleteUserPref(key)
-      }
-    }
-
-    // ─── Colour labels (app-wide palette; local-only, always synced) ──────────
-
-    AsyncFunction("listDayMarkersJson") { ->
-      hostCoded {
-        host.listDayMarkersJson()
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("createDayMarkerJson") { name: String, symbol: String?, colorLabel: String? ->
-      hostCoded {
-        host.createDayMarkerJson(name, symbol, colorLabel)
-      }
-    }.runOnQueue(writeScope)
-
-    AsyncFunction("updateDayMarkerJson") { markerJson: String ->
-      hostCoded {
-        host.updateDayMarkerJson(markerJson)
-      }
-    }.runOnQueue(writeScope)
-
-    AsyncFunction("deleteDayMarker") { id: String ->
-      hostCoded {
-        host.deleteDayMarker(id)
-      }
-    }.runOnQueue(writeScope)
-
-    AsyncFunction("dayLogJson") { day: String ->
-      hostCoded {
-        host.dayLogJson(day)
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("dayLogsInRangeJson") { from: String, to: String ->
-      hostCoded {
-        host.dayLogsInRangeJson(from, to)
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("setDayLogJson") { logJson: String ->
-      hostCoded {
-        host.setDayLogJson(logJson)
-      }
-    }.runOnQueue(writeScope)
-
-    AsyncFunction("listColorLabelsJson") { ->
-      hostCoded {
-        host.listColorLabelsJson()
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("createColorLabelJson") { name: String, hex: String ->
-      hostCoded {
-        host.createColorLabelJson(name, hex)
-      }
-    }.runOnQueue(writeScope)
-
-    AsyncFunction("updateColorLabelJson") { labelJson: String ->
-      hostCoded {
-        host.updateColorLabelJson(labelJson)
-      }
-    }.runOnQueue(writeScope)
-
-    AsyncFunction("deleteColorLabel") { id: String ->
-      hostCoded {
-        host.deleteColorLabel(id)
-      }
-    }.runOnQueue(writeScope)
-
-    AsyncFunction("groupEventsJson") { membersJson: String ->
-      groupCoded { host.groupEventsJson(membersJson) }
-    }.runOnQueue(writeScope)
-
-    AsyncFunction("ungroupEventJson") { calendarId: String, eventId: String, bookkeeping: Boolean ->
-      hostCoded {
-        host.ungroupEventJson(calendarId, eventId, bookkeeping)
-      }
-    }.runOnQueue(writeScope)
-
-    AsyncFunction("dissolveEventGroup") { groupId: String ->
-      hostCoded {
-        host.dissolveEventGroup(groupId)
-      }
-    }.runOnQueue(writeScope)
-
-    AsyncFunction("eventGroupsForEventsJson") { eventsJson: String ->
-      hostCoded {
-        host.eventGroupsForEventsJson(eventsJson)
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("declineGroupSuggestionJson") { firstJson: String, secondJson: String ->
-      hostCoded {
-        host.declineGroupSuggestionJson(firstJson, secondJson)
-      }
-    }.runOnQueue(writeScope)
-
-    AsyncFunction("groupSuggestionDeclinesJson") { ->
-      hostCoded {
-        host.groupSuggestionDeclinesJson()
-      }
-    }.runOnQueue(readScope)
-
-    // Reminders Aperio keeps for one event and tells no provider about
-    // (migration 0043).
-    AsyncFunction("eventLocalRemindersJson") {
-      hostCoded {
-        host.eventLocalRemindersJson()
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("setEventLocalRemindersJson") {
-      calendarId: String, eventId: String, remindersJson: String, title: String, startsAt: String ->
-      hostCoded {
-        host.setEventLocalRemindersJson(calendarId, eventId, remindersJson, title, startsAt)
-      }
-    }.runOnQueue(writeScope)
-
-    AsyncFunction("setContainerColorLabel") { containerId: String, kind: String, colorLabelId: String? ->
-      hostCoded {
-        host.setContainerColorLabel(containerId, kind, colorLabelId)
-      }
-    }.runOnQueue(writeScope)
-
-    AsyncFunction("renameContainer") { containerId: String, kind: String, name: String ->
-      hostCoded {
-        host.renameContainer(containerId, kind, name)
-      }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("setSectionColor") { sectionId: String, listId: String, colorLabelId: String? ->
-      hostCoded {
-        host.setSectionColor(sectionId, listId, colorLabelId)
-      }
-    }.runOnQueue(writeScope)
-
-    AsyncFunction("setEventColor") { eventId: String, calendarId: String, colorLabelId: String? ->
-      hostCoded {
-        host.setEventColor(eventId, calendarId, colorLabelId)
-      }
-    }.runOnQueue(writeScope)
-
-    AsyncFunction("searchJson") { query: String, filtersJson: String ->
-      hostCoded {
-        host.searchJson(query, filtersJson)
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("searchContactsJson") { query: String ->
-      hostCoded {
-        host.searchContactsJson(query)
-      }
-    }.runOnQueue(lookupScope)
-  }
-
-  /** Lifted out of `definition()` — see the note there. Collaboration: RSVP and task-list members and sharing. */
-  private fun ModuleDefinitionBuilder.collaborationFunctions() {
-    // ─── Collaboration: RSVP (§7.3) + task-list members/sharing (§9.7) ────────
-    // Routed Rust-side to the owning external adapter; reads degrade to empty /
-    // null for local + unroutable accounts (the UI hides the affordance), writes
-    // throw. An answer whose provider is out of reach waits.
-
-    AsyncFunction("calendarCurrentUserEmail") { calendarId: String ->
-      hostCoded {
-        host.calendarCurrentUserEmail(calendarId)
-      }
-    }.runOnQueue(lookupScope)
-
-    AsyncFunction("ownAddressSuggestion") { calendarId: String ->
-      hostCoded {
-        host.ownAddressSuggestion(calendarId)
-      }
-    }.runOnQueue(lookupScope)
-
-    AsyncFunction("respondToEventJson") { calendarId: String, eventId: String, status: String, seenJson: String? ->
-      hostCoded { host.respondToEventJson(calendarId, eventId, status, seenJson) }
-    }.runOnQueue(sendScope)
-
-    // Coded, so a refused read keeps its refusal (`cal_core::ReadRefusal`) and
-    // the editor can say which permission the account's token lacks.
-    AsyncFunction("taskListMembersJson") { listId: String ->
-      hostCoded { host.taskListMembersJson(listId) }
-    }.runOnQueue(lookupScope)
-
-    AsyncFunction("taskCurrentUserJson") { listId: String, opened: Boolean ->
-      hostCoded {
-        host.taskCurrentUserJson(listId, opened)
-      }
-    }.runOnQueue(lookupScope)
-
-    AsyncFunction("taskListSharesJson") { listId: String ->
-      hostCoded {
-        host.taskListSharesJson(listId)
-      }
-    }.runOnQueue(lookupScope)
-
-    AsyncFunction("taskSearchUsersJson") { listId: String, query: String ->
-      hostCoded {
-        host.taskSearchUsersJson(listId, query)
-      }
-    }.runOnQueue(lookupScope)
-
-    AsyncFunction("taskAddMember") { listId: String, memberRef: String, right: String? ->
-      hostCoded {
-        host.taskAddMember(listId, memberRef, right)
-      }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("taskRemoveMember") { listId: String, memberRef: String ->
-      hostCoded {
-        host.taskRemoveMember(listId, memberRef)
-      }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("taskSetMemberRight") { listId: String, memberRef: String, right: String ->
-      hostCoded {
-        host.taskSetMemberRight(listId, memberRef, right)
-      }
-    }.runOnQueue(sendScope)
-  }
-
-  /** Lifted out of `definition()` — see the note there. End-to-end encryption. */
-  private fun ModuleDefinitionBuilder.e2eFunctions() {
-    // ─── E2E sync encryption (§19.7) ──────────────────────────────────────────
-    // enableSyncEncryptionJson turns on E2E for the configured target (mint key,
-    // write the encrypted dataset, encrypt every subsequent round).
-
-    AsyncFunction("enableSyncEncryptionJson") { passphrase: String ->
-      hostCoded { host.enableSyncEncryptionJson(passphrase) }
-    }.runOnQueue(slowScope)
-
-    // disableSyncEncryptionJson turns E2E OFF: rewrites every log + snapshot as
-    // plaintext, flips the meta, drops the device key (other devices re-onboard).
-    AsyncFunction("disableSyncEncryptionJson") { passphrase: String ->
-      hostCoded { host.disableSyncEncryptionJson(passphrase) }
-    }.runOnQueue(slowScope)
-
-    // changeSyncPassphraseJson rotates the E2E passphrase (re-wraps the same
-    // data key; existing devices keep working, future joins need the new one).
-    AsyncFunction("changeSyncPassphraseJson") { oldPassphrase: String, newPassphrase: String ->
-      hostCoded { host.changeSyncPassphraseJson(oldPassphrase, newPassphrase) }
-    }.runOnQueue(slowScope)
-
-    // adoptRemoteEncryptionJson: a peer turned E2E on while this device synced
-    // plaintext; derive the key from the passphrase + swap to an encrypting
-    // adapter so the next round (which had failed with encryption_required) works.
-    AsyncFunction("adoptRemoteEncryptionJson") { passphrase: String ->
-      hostCoded { host.adoptRemoteEncryptionJson(passphrase) }
-    }.runOnQueue(slowScope)
-  }
-
-  /** Lifted out of `definition()` — see the note there. */
-  private fun ModuleDefinitionBuilder.syncFunctions() {
-    // ─── Sync (full desktop peer: same engine, statically-embedded adapters) ──
-    // sync_now runs a round + returns the report; a thrown StoreException
-    // rejects the JS promise.
-
-    // The sync SCREEN's verb: point this device at an account it already has.
-    // Probes the target before it commits, so it belongs on the slow queue with
-    // the other network-touching calls.
-    AsyncFunction("selectSyncAccount") { accountId: String, passphrase: String? ->
-      hostCoded { host.selectSyncAccount(accountId, passphrase) }
-    }.runOnQueue(slowScope)
-
-    AsyncFunction("syncStatusJson") {
-      hostCoded { host.syncStatusJson() }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("syncNowJson") { trigger: String ->
-      hostCoded { host.syncNowJson(trigger) }
-    }.runOnQueue(slowScope)
-
-    AsyncFunction("disconnectSync") {
-      hostCoded {
-        host.disconnectSync()
-      }
-    }
-
-    AsyncFunction("getSyncAdapterSummaryJson") {
-      hostCoded {
-        host.getSyncAdapterSummaryJson()
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("pushNow") { trigger: String ->
-      hostCoded {
-        host.pushNow(trigger).toInt()
-      }
-    }.runOnQueue(slowScope)
-
-    AsyncFunction("listSyncLogJson") { limit: Int ->
-      hostCoded {
-        host.listSyncLogJson(limit.toUInt())
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("clearSyncLog") {
-      hostCoded {
-        host.clearSyncLog()
-      }
-    }
-
-    AsyncFunction("compactNowJson") {
-      hostCoded { host.compactNowJson() }
-    }.runOnQueue(slowScope)
-
-    AsyncFunction("refreshExternalCache") {
-      hostCoded {
-        host.refreshExternalCache()
-      }
-    }
-
-    AsyncFunction("refreshAccountCache") { accountId: String ->
-      hostCoded {
-        host.refreshAccountCache(accountId)
-      }
-    }
-
-    AsyncFunction("refreshAccountsCacheJson") { accountIdsJson: String ->
-      hostCoded {
-        host.refreshAccountsCacheJson(accountIdsJson)
-      }
-    }
-
-    AsyncFunction("refreshExternalCacheInBackground") {
-      hostCoded {
-        host.refreshExternalCacheInBackground()
-      }
-    }
-
-    AsyncFunction("getCacheRefreshStatusJson") {
-      hostCoded {
-        host.getCacheRefreshStatusJson()
-      }
-    }.runOnQueue(readScope)
-
-    // Per-account refresh-error surface (silent-staleness warning).
-    AsyncFunction("refreshErrorsJson") {
-      hostCoded {
-        host.refreshErrorsJson()
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("warmCacheOnForeground") {
-      hostCoded {
-        host.warmCacheOnForeground()
-      }
-    }
-
-    AsyncFunction("warmCacheOnInterval") {
-      hostCoded {
-        host.warmCacheOnInterval()
-      }
-    }
-
-    // Contact sync (§10.5). The pass is driven from JS (manual button /
-    // foreground); the interval + include-read-only prefs are device-local.
-    AsyncFunction("syncContactsNow") { includeReadOnly: Boolean? ->
-      hostCoded { host.syncContactsNow(includeReadOnly) }
-    }.runOnQueue(slowScope)
-
-    AsyncFunction("getContactsSyncStatusJson") {
-      hostCoded {
-        host.getContactsSyncStatusJson()
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("setContactsIncludeReadOnlyOnSync") { enabled: Boolean ->
-      hostCoded {
-        host.setContactsIncludeReadOnlyOnSync(enabled)
-      }
-    }
-
-    AsyncFunction("clearContactsCache") {
-      hostCoded {
-        host.clearContactsCache().toInt()
-      }
-    }
-
-    // Diagnostics / logs (§ Diagnostics).
-    AsyncFunction("getLogLevel") {
-      hostCoded {
-        host.getLogLevel()
-      }
-    }
-
-    AsyncFunction("setLogLevel") { level: String ->
-      hostCoded {
-        host.setLogLevel(level)
-      }
-    }
-
-    AsyncFunction("getRecentLogs") { lines: Int? ->
-      hostCoded {
-        host.getRecentLogs(lines?.toUInt())
-      }
-    }
-
-    AsyncFunction("collectLogs") { redact: Boolean? ->
-      hostCoded {
-        host.collectLogs(redact)
-      }
-    }
-
-    AsyncFunction("clearLogs") {
-      hostCoded {
-        host.clearLogs()
-      }
-    }
-
-    // Feedback form (host_core::feedback): JSON of the generated types in and
-    // out, like the desktop's commands.
-    AsyncFunction("feedbackInfoJson") { detailsJson: String ->
-      hostCoded {
-        host.feedbackInfoJson(detailsJson)
-      }
-    }
-
-    // Reads, redacts and zips up to 32 MB of logs: seconds on a phone, so not
-    // on the default queue either.
-    AsyncFunction("feedbackLogs") {
-      hostCoded {
-        host.feedbackLogs()
-      }
-    }.runOnQueue(lookupScope)
-
-    // What the send would refuse at once: no network, so the default queue.
-    AsyncFunction("feedbackCheckJson") { draftJson: String ->
-      hostCoded {
-        host.feedbackCheckJson(draftJson)
-      }
-    }
-
-    // A send is two requests with 60 s timeouts each, and one more pair when
-    // the captcha answer expired: never on the default queue, which every
-    // short call shares. lookupScope hosts the other network-bound calls.
-    AsyncFunction("sendFeedbackJson") { draftJson: String, detailsJson: String ->
-      hostCoded {
-        host.sendFeedbackJson(draftJson, detailsJson)
-      }
-    }.runOnQueue(lookupScope)
-
-    // The app's own version name and code, for the feedback form's system
-    // line. The build number is assigned by EAS at build time, so app.json
-    // does not know it; the installed package does.
-    Function("appVersion") {
-      val context = appContext.reactContext?.applicationContext
-        ?: return@Function mapOf("version" to "", "build" to "")
-      val pm = context.packageManager
-      val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        pm.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
-      } else {
-        @Suppress("DEPRECATION")
-        pm.getPackageInfo(context.packageName, 0)
-      }
-      val build = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        info.longVersionCode.toString()
-      } else {
-        @Suppress("DEPRECATION")
-        info.versionCode.toString()
-      }
-      mapOf("version" to (info.versionName ?: ""), "build" to build)
-    }
-
-    AsyncFunction("syncConflictCount") {
-      hostCoded { host.syncConflictCount().toInt() }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("listSyncConflictsJson") {
-      hostCoded {
-        host.listSyncConflictsJson()
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("resolveSyncConflict") { id: Int, choice: String ->
-      hostCoded {
-        host.resolveSyncConflict(id.toLong(), choice)
-      }
-    }.runOnQueue(writeScope)
-  }
-
-  /** What is left of the pending changes, as JavaScript reads it. */
-  private fun leftToJs(left: PendingLeft): Map<String, Any?> =
-    mapOf(
-      "waiting" to left.waiting,
-      "questions" to left.questions,
-      "failed" to left.failed,
-      "signIn" to left.signIn,
-      "goesNow" to left.goesNow,
-    )
-
-  /** The list of the pending changes (DESIGN-write-operations.md §9.4.7). */
-  private fun ModuleDefinitionBuilder.pendingFunctions() {
-    AsyncFunction("pendingChangesJson") {
-      hostCoded {
-        host.pendingChangesJson()
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("retryPendingChangeJson") { id: String ->
-      hostCoded {
-        host.retryPendingChangeJson(id)
-      }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("discardPendingChange") { id: String ->
-      hostCoded {
-        host.discardPendingChange(id)
-      }
-    }
-
-    AsyncFunction("decidePendingChange") { id: String, keepMine: Boolean ->
-      hostCoded {
-        host.decidePendingChange(id, keepMine)
-      }
-    }
-
-    AsyncFunction("pausePendingChanges") { accountId: String, paused: Boolean ->
-      hostCoded {
-        host.pausePendingChanges(accountId, paused)
-      }
-    }
-
-    // For an app that was left or woken in the background: it waits for the
-    // providers, up to the time it is given.
-    AsyncFunction("sendPendingWithin") { withinMs: Int ->
-      hostCoded {
-        leftToJs(host.sendPendingWithin(withinMs.toUInt()))
-      }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("pendingLeft") {
-      hostCoded {
-        leftToJs(host.pendingLeft())
-      }
-    }.runOnQueue(readScope)
-
-    // Android only: a job of its own sends what waits once there is a network.
-    AsyncFunction("planPendingSend") { anew: Boolean ->
-      hostCoded {
-        val left = host.pendingLeft()
-        appContext.reactContext?.applicationContext?.let { PendingWorker.plan(it, left, anew) }
-        leftToJs(left)
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("pendingNewsJson") {
-      hostCoded {
-        host.pendingNewsJson()
-      }
-    }
-  }
-
-  /** Lifted out of `definition()` — see the note there. */
-  // Live Activities for events (DESIGN-live-activities.md). The plan comes from
-  // the same reminder scan as the notification list, so it runs on the same
-  // queue: three to five seconds of live reads, never in front of a check-off.
-  private fun ModuleDefinitionBuilder.liveActivityFunctions() {
-    AsyncFunction("liveActivityPlanJson") { horizonMinutes: Int, hiddenCalendarsJson: String ->
-      hostCoded {
-        host.liveActivityPlanJson(horizonMinutes.toUInt(), hiddenCalendarsJson)
-      }
-    }.runOnQueue(remindersScope)
-
-    // The notifier takes the plan over (LiveActivityNotifier.kt). `rangJson`:
-    // the past reminders Expo still held, and rang, so they count as rung.
-    AsyncFunction("liveActivityHandOver") { planJson: String, rangJson: String ->
-      val context = appContext.reactContext?.applicationContext
-        ?: throw CodedException("unavailable", "no context to hand the plan to", null)
-      LiveActivityNotifier.handOver(context, planJson, rangJson)
-    }
-
-    AsyncFunction("liveActivityClear") {
-      appContext.reactContext?.applicationContext?.let { LiveActivityNotifier.clear(it) }
-    }
-
-    AsyncFunction("liveActivityPromotionJson") {
-      appContext.reactContext?.applicationContext?.let { LiveActivityNotifier.promotionJson(it) }
-        ?: "{\"supported\":false,\"allowed\":false}"
-    }
-
-    AsyncFunction("openLiveActivityPromotionSettings") {
-      appContext.reactContext?.applicationContext?.let { LiveActivityNotifier.openPromotionSettings(it) }
-    }
-  }
-
-  /** Lifted out of `definition()` — see the note there. */
-  // "On next app start" reminders: what is due at this opening (a local read,
-  // so not behind the slow reminder scan), and what the phone showed.
-  private fun ModuleDefinitionBuilder.appStartReminderFunctions() {
-    AsyncFunction("appStartRemindersJson") { hiddenCalendarsJson: String ->
-      hostCoded {
-        host.appStartRemindersJson(hiddenCalendarsJson)
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("markAppStartRung") { rungJson: String ->
-      hostCoded {
-        host.markAppStartRung(rungJson)
-      }
-    }.runOnQueue(writeScope)
-  }
-
-  private fun ModuleDefinitionBuilder.soundFunctions() {
-    // ─── Custom reminder sounds (§14.4 / §19.2.2) ─────────────────────────────
-    // Content-addressed audio store behind SoundSource::Custom; the sync round
-    // push/fetches it already. Bytes don't cross the bridge — the JS plays +
-    // builds the Android notification channel from the on-disk path.
-
-    AsyncFunction("importSoundJson") { path: String ->
-      hostCoded {
-        host.importSoundJson(path)
-      }
-    }
-
-    AsyncFunction("listCustomSoundsJson") { ->
-      hostCoded {
-        host.listCustomSoundsJson()
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("customSoundPath") { sha256: String ->
-      hostCoded {
-        host.customSoundPath(sha256)
-      }
-    }
-
-    AsyncFunction("deleteCustomSound") { sha256: String ->
-      hostCoded {
-        host.deleteCustomSound(sha256)
-      }
-    }
-
-    // Create (once) a NotificationChannel whose sound is a user-imported custom
-    // audio file. expo-notifications resolves only build-time res/raw sounds, so
-    // a runtime file needs its own channel pointing at a FileProvider content://
-    // URI the system-UI process can read. The channel id is stable per sound (the
-    // sha), so this is create-once — Android makes the channel sound immutable
-    // after creation. NOT a Rust/UniFFI call: pure Android. Any failure throws →
-    // the JS scheduler catches it and falls back to the default sound. iOS can't
-    // do this (UNNotificationSound is build-time-bundled), so it's Android-only;
-    // the iOS module provides a harmless no-op.
-    AsyncFunction("ensureCustomSoundChannel") {
-        channelId: String, soundPath: String, channelName: String ->
-      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return@AsyncFunction
-      val context = appContext.reactContext?.applicationContext
-        ?: throw IllegalStateException("CalFfi: no Android context for the sound channel")
-      val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-      val uri = FileProvider.getUriForFile(
-        context,
-        "${context.packageName}.remindersounds",
-        File(soundPath),
-      )
-      // The system-UI process plays the channel sound — grant it read access to
-      // our not-exported provider's URI. Re-issued on EVERY call (the scheduler
-      // invokes this on each reschedule): the grant is transient + not guaranteed
-      // to survive a reboot, so re-granting before the create-once guard keeps a
-      // persisted channel's sound readable after a restart. Cheap + idempotent.
-      context.grantUriPermission(
-        "com.android.systemui",
-        uri,
-        Intent.FLAG_GRANT_READ_URI_PERMISSION,
-      )
-      // The channel's sound can't change after creation; the per-sound id means
-      // we only need to create the channel once.
-      if (nm.getNotificationChannel(channelId) != null) return@AsyncFunction
-      val attrs = AudioAttributes.Builder()
-        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-        .build()
-      val channel =
-        NotificationChannel(channelId, channelName, NotificationManager.IMPORTANCE_HIGH)
-      channel.setSound(uri, attrs)
-      nm.createNotificationChannel(channel)
-    }
-  }
-
-  /** Lifted out of `definition()` — see the note there. */
-  private fun ModuleDefinitionBuilder.contactFunctions() {
-    // ─── Contacts (local address book + external CardDAV/Google/EWS providers) ─
-    // JSON passthrough, routed Rust-side; contacts are NOT on the sync event log
-    // (local = device-local, external = provider-synced).
-
-    AsyncFunction("contactListsJson") {
-      hostCoded {
-        host.contactListsJson()
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("contactsJson") { listId: String ->
-      hostCoded {
-        host.contactsJson(listId)
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("createContactJson") { listId: String, contactJson: String ->
-      hostCoded {
-        host.createContactJson(listId, contactJson)
-      }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("updateContactJson") { contactJson: String ->
-      hostCoded {
-        host.updateContactJson(contactJson)
-      }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("contactLossesJson") { contactJson: String, beforeJson: String ->
-      hostCoded {
-        host.contactLossesJson(contactJson, beforeJson)
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("deleteContactJson") { id: String, listId: String? ->
-      hostCoded {
-        host.deleteContactJson(id, listId)
-      }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("getContactPhotoJson") { id: String, listId: String? ->
-      hostCoded {
-        host.getContactPhotoJson(id, listId)
-      }
-    }.runOnQueue(lookupScope)
-
-    AsyncFunction("setContactPhotoJson") { id: String, listId: String?, photoJson: String ->
-      hostCoded {
-        host.setContactPhotoJson(id, listId, photoJson)
-      }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("deleteContactPhoto") { id: String, listId: String? ->
-      hostCoded {
-        host.deleteContactPhoto(id, listId)
-      }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("createContactListJson") { name: String ->
-      hostCoded {
-        host.createContactListJson(name)
-      }
-    }.runOnQueue(sendScope)
-
-    AsyncFunction("deleteContactList") { id: String ->
-      hostCoded {
-        host.deleteContactList(id)
-      }
-    }.runOnQueue(sendScope)
-  }
-
-  /** Lifted out of `definition()` — see the note there. */
-  private fun ModuleDefinitionBuilder.meetingFunctions() {
-    // ─── Meetings (network: they talk to the provider) ───────────────────────
-
-    AsyncFunction("attachMeetingJson") { requestJson: String ->
-      hostCoded {
-        host.attachMeetingJson(requestJson)
-      }
-    }.runOnQueue(slowScope)
-
-    AsyncFunction("detachMeetingJson") { requestJson: String ->
-      hostCoded {
-        host.detachMeetingJson(requestJson)
-      }
-    }.runOnQueue(slowScope)
-
-    // Network: it asks the provider about the meeting.
-    AsyncFunction("inspectEventMeetingJson") { requestJson: String ->
-      hostCoded {
-        host.inspectEventMeetingJson(requestJson)
-      }
-    }.runOnQueue(slowScope)
-
-    AsyncFunction("adoptMeetingJson") { requestJson: String ->
-      hostCoded {
-        host.adoptMeetingJson(requestJson)
-      }
-    }.runOnQueue(writeScope)
-
-    AsyncFunction("meetingBeforeDeletionJson") { requestJson: String ->
-      hostCoded {
-        host.meetingBeforeDeletionJson(requestJson)
-      }
-    }.runOnQueue(readScope)
-
-    AsyncFunction("listAdapterKindsJson") { lang: String? ->
-      hostCoded {
-        host.listAdapterKindsJson(lang)
-      }
-    }
-
-    AsyncFunction("accountFormSpecJson") { adapterKind: String, lang: String? ->
-      hostCoded {
-        host.accountFormSpecJson(adapterKind, lang)
-      }
-    }
-
-    // Pure (no network): builds the consent URL + PKCE verifier + state.
-    AsyncFunction("beginAccountOauthJson") { adapterKind: String, valuesJson: String ->
-      hostCoded {
-        host.beginAccountOauthJson(adapterKind, valuesJson)
-      }
-    }
-
-    // Network: the token exchange, then the row + keychain + registration.
-    AsyncFunction("connectAccountJson") { requestJson: String ->
-      hostCoded {
-        host.connectAccountJson(requestJson)
-      }
-    }.runOnQueue(slowScope)
-
-    // Re-sign-in for an EXISTING account. Both halves take only the account id:
-    // everything else — which client, which redirect, whether there is a client
-    // secret at all — the host reads off the account and its adapter's schema.
-    // `hostCoded`, so `client_secret_required` reaches JS as error.code — the
-    // second-device repair asks for the secret and retries on exactly that.
-    AsyncFunction("beginAccountReconnectJson") { accountId: String ->
-      hostCoded { host.beginAccountReconnectJson(accountId) }
-    }
-
-    AsyncFunction("completeAccountReconnectJson") { accountId: String, requestJson: String ->
-      hostCoded { host.completeAccountReconnectJson(accountId, requestJson) }
-    }.runOnQueue(slowScope)
-  }
-
-  /** Lifted out of `definition()` — see the note there. */
-  private fun ModuleDefinitionBuilder.onboardingFunctions() {
-    // ─── Onboarding: preview + join an existing dataset (§19.11) ──────────────
-    // previewSyncTargetValuesJson reads the target's meta.json WITHOUT
-    // committing → {kind: empty | existing, …}. acceptRemoteDatasetValuesJson
-    // joins an existing dataset (deriving the E2E key from the passphrase when
-    // it's encrypted); adoptLocalDatasetValuesJson initialises a FRESH one (the
-    // unified Connect button's empty-target path), optionally enabling E2E at
-    // creation. Both commit to an ACCOUNT ROW plus this device's pointer.
-
-    AsyncFunction("previewSyncTargetValuesJson") { requestJson: String ->
-      hostCoded { host.previewSyncTargetValuesJson(requestJson) }
-    }.runOnQueue(slowScope)
-
-    AsyncFunction("acceptRemoteDatasetValuesJson") { requestJson: String, deviceName: String?, passphrase: String? ->
-      hostCoded { host.acceptRemoteDatasetValuesJson(requestJson, deviceName, passphrase) }
-    }.runOnQueue(slowScope)
-
-    AsyncFunction("adoptLocalDatasetValuesJson") { requestJson: String, deviceName: String?, passphrase: String? ->
-      hostCoded { host.adoptLocalDatasetValuesJson(requestJson, deviceName, passphrase) }
-    }.runOnQueue(slowScope)
-
-    AsyncFunction("resumeStaleDeviceJson") {
-      hostCoded { host.resumeStaleDeviceJson() }
-    }.runOnQueue(slowScope)
-  }
-
-  /** Lifted out of `definition()` — see the note there. */
-  private fun ModuleDefinitionBuilder.sftpFunctions() {
-    // ─── SFTP host-key trust (§19.5 TOFU) ─────────────────────────────────────
-    // previewSftpHostKeyJson probes the server's fingerprint (network) + compares
-    // it to the device pin store → {host_port, fingerprint, status}; trust/forget
-    // manage the pin (no network). The JS layer shows the trust dialog.
-
-    AsyncFunction("previewSftpHostKeyJson") { argsJson: String ->
-      hostCoded { host.previewSftpHostKeyJson(argsJson) }
-    }.runOnQueue(slowScope)
-
-    // The same probe for an account the user is about to sync through — the
-    // repair for a selectSyncAccount that refused an unconfirmed host key.
-    // Returns the JSON `null` (no network) when the adapter pins no host key.
-    AsyncFunction("previewSyncAccountHostKeyJson") { accountId: String ->
-      hostCoded { host.previewSyncAccountHostKeyJson(accountId) }
-    }.runOnQueue(slowScope)
-
-    // What is on the target an account reaches (network, writes nothing):
-    // the sync screen asks before merging with a dataset already there.
-    AsyncFunction("previewSyncAccountJson") { accountId: String ->
-      hostCoded { host.previewSyncAccountJson(accountId) }
-    }.runOnQueue(slowScope)
-
-    // Read-only, and no network: what this device already confirmed.
-    AsyncFunction("syncAccountHostKeyPinJson") { accountId: String ->
-      hostCoded { host.syncAccountHostKeyPinJson(accountId) }
-    }
-
-    AsyncFunction("trustSftpHostKey") { hostPort: String, fingerprint: String ->
-      hostCoded { host.trustSftpHostKey(hostPort, fingerprint) }
-    }
-
-    AsyncFunction("forgetSftpHostKey") { hostPort: String ->
-      hostCoded {
-        host.forgetSftpHostKey(hostPort)
-      }
-    }
-
-    // §19 device registry: this device's own name, and the list of everyone the
-    // dataset still counts as a participant.
-    AsyncFunction("syncDeviceNameJson") {
-      hostCoded { host.syncDeviceNameJson() }
-    }
-
-    AsyncFunction("setSyncDeviceName") { name: String ->
-      hostCoded { host.setSyncDeviceName(name) }
-    }
-
-    AsyncFunction("listSyncDevicesJson") {
-      hostCoded { host.listSyncDevicesJson() }
-    }.runOnQueue(lookupScope)
-
-    AsyncFunction("forgetSyncDevice") { deviceId: String ->
-      hostCoded { host.forgetSyncDevice(deviceId) }
-    }.runOnQueue(slowScope)
-  }
-
-  /** Lifted out of `definition()` — see the note there. */
-  private fun ModuleDefinitionBuilder.widgetFunctions() {
-    // ── Widgets ──
-    // The same snapshot document iOS uses, in the app's own internal storage —
-    // an Android widget runs in this very process under the same uid, so there
-    // is no App Group to cross and no container to resolve.
-    // One line into the app's own rolling log — the twin of the iOS registration.
-    AsyncFunction("logLine") { level: String, message: String ->
-      hostCoded {
-        host.logLine(level, message)
-      }
-    }
-
-    AsyncFunction("writeWidgetSnapshot") { json: String ->
-      val context = appContext.reactContext?.applicationContext
-      if (context != null) {
-        WidgetStore.writeSnapshot(context, json)
-        // Redraw every placed instance. Without this the launcher would keep
-        // showing the previous timeline until the system next asked on its own.
-        slowScope.launch {
-          try {
-            AperioWidget().updateAll(context)
-          } catch (_: Throwable) {
-            // No widget placed, or the launcher declined — neither is a reason
-            // to fail a caller that is only keeping a convenience current.
-          }
-        }
-      }
-    }
-
-    AsyncFunction("pendingWidgetActionsJson") { ->
-      appContext.reactContext?.applicationContext?.let { WidgetStore.pendingJson(it) } ?: "[]"
-    }
-
-    AsyncFunction("clearWidgetAction") { id: String ->
-      appContext.reactContext?.applicationContext?.let { WidgetStore.clearAction(it, id) }
-    }
-  }
 }

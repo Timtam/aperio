@@ -1,6 +1,6 @@
 import { NativeModule, requireNativeModule } from 'expo';
 
-import { AppVersion, PendingLeft } from './CalFfi.types';
+import { AppVersion } from './CalFfi.types';
 
 /** Native→JS events the module emits (the external-cache push). `payload` /
  *  `status` are JSON strings (a `CacheUpdatedPayload` / `CacheRefreshStatus`). */
@@ -27,206 +27,18 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   /** Which of two titles comes first: -1, 0 or 1. */
   compareTitles(a: string, b: string, languageTag: string): number;
 
-  // ── Tasks / lists / sections (JSON bridge, sync-logged) ──
-  // The full task / list / section domain crosses as a JSON string in the
-  // `cal_core` serde shape — identical to the desktop's Tauri payloads. Backed
-  // by the Rust `Host`, so every local mutation appends to the sync log and
-  // round-trips between devices. The mobile api-client parses these into the
-  // shared `@aperio/shared` types; the bridge stays a dumb passthrough so the
-  // marshalling lives in one place. Each rejects with the store's typed error
-  // message on failure.
+  // The host, by the names in `aperio_host::calls` (`shared/hostCall.ts` is the
+  // one caller): a JSON object in, a `HostAnswer` as JSON out. Rejects only where
+  // the host did not open.
+  hostCall(name: string, argumentsJson: string): Promise<string>;
+  /** Where the host writes the files of an invitation for the mail composer. */
+  cacheDirectory(): string;
 
-  /** All task lists as a JSON `TaskList[]`. */
-  taskListsJson(): Promise<string>;
-  /** Create a top-level local list; returns the created `TaskList` as JSON. */
-  createTaskListJson(name: string): Promise<string>;
-  /** Set or clear a list's parent (`null` promotes to top level); returns the
-   *  updated `TaskList` as JSON. */
-  reparentTaskList(id: string, parentId: string | null): Promise<void>;
-  /** Delete a list (its tasks cascade away). Rejects on unknown id. */
-  deleteTaskList(id: string): Promise<void>;
-  /** Tasks in a list as a JSON `Task[]`, ordered by date then creation time. */
-  tasksJson(listId: string): Promise<string>;
-  /** One task by id as JSON. Rejects (not found) when absent. */
-  taskJson(id: string): Promise<string>;
-  /** Create a task from a JSON `NewTask`; returns the created `Task` as JSON. One
-   *  its provider cannot take now comes back as it waits (`pending`).
-   *  `askedJson` is who asks for it, and as what: a JSON `{ by, request }` (`Asked`). */
-  createTaskJson(
-    listId: string,
-    newTaskJson: string,
-    askedJson: string,
-  ): Promise<string>;
-  /** Update a task from a JSON `Task`; returns the resulting `Task` as JSON.
-   *  Completing a recurring task spawns its next instance (DESIGN §9.12).
-   *  `beforeJson` is the `Task` as the screen showed it: what differs from it
-   *  is what was edited. A save the provider cannot take now is
-   *  kept, and the task comes back with `pending`.
-   *  `byJson` is who makes it, a JSON `SavedBy`: where that hears nothing of it,
-   *  one that is turned away stays in the list of those. */
-  updateTaskJson(
-    taskJson: string,
-    beforeJson: string,
-    byJson: string,
-  ): Promise<string>;
-  /** Delete a task, and have those above it follow. `deletionJson` is a JSON
-   *  `TaskToDelete`, the answer a JSON `TaskDeleted`. */
-  deleteTaskJson(deletionJson: string): Promise<string>;
-  /** The subtasks a task of `listId` takes along when it moves, as a JSON
-   *  `Task[]`: each after its parent, not one on its way out. */
-  taskFamilyJson(taskId: string, listId: string): Promise<string>;
-  /** Move a task with its subtasks to another list. `familyJson` is a JSON
-   *  `FamilyMove`, the answer a JSON `FamilyThere`. Rejects only where the task
-   *  itself did not move. */
-  moveFamilyJson(familyJson: string): Promise<string>;
-  /** Copy a task: into another list with its subtasks, or beside itself.
-   *  `copyJson` is a JSON `TaskToCopy`, the answer a JSON `FamilyThere`. A copy
-   *  its provider cannot take now is kept. */
-  copyTaskJson(copyJson: string): Promise<string>;
-  /** Change the status of a task and its family's with it. `changeJson` is a
-   *  JSON `StatusChange`, the answer a JSON `StatusChanged`. Rejects only where
-   *  none of it was written. */
-  changeTaskStatusJson(changeJson: string): Promise<string>;
-  /** Create a subtask, and have the tasks above it follow. `subtaskJson` is a
-   *  JSON `SubtaskToCreate`, the answer a JSON `SubtaskCreated`. */
-  createSubtaskJson(subtaskJson: string): Promise<string>;
-  /** Save a task as its editor has it, with everything that goes along.
-   *  `editJson` is a JSON `TaskEdit`, the answer a JSON `TaskSaved`. Rejects
-   *  only where the task itself was not saved. */
-  saveTaskJson(editJson: string): Promise<string>;
-  /** Create a task as its editor has it, with the subtasks entered there.
-   *  `newJson` is a JSON `TaskToCreate`, the answer a JSON `TaskSaved`. Rejects
-   *  only where the task itself was not created. */
-  createTaskWithSubtasksJson(newJson: string): Promise<string>;
-  /** Sections of a list as a JSON `Section[]`. */
-  sectionsJson(listId: string): Promise<string>;
-  /** Create a section; returns the created `Section` as JSON. */
-  createSectionJson(
-    listId: string,
-    name: string,
-    position: number,
-    colorLabel: string | null,
-  ): Promise<string>;
-  /** Update a section from a JSON `Section`; returns it as JSON. */
-  updateSectionJson(sectionJson: string): Promise<string>;
-  /** Delete a section; its tasks fall back to ungrouped (`section_id` → null).
-   *  `listId` (the owning list) routes the delete — omit/null for a local list. */
-  deleteSection(id: string, listId: string | null): Promise<void>;
-
-  // ── Accounts (the full engine: external adapters + secrets) ──
-  // Backed by the Rust `Host` (statically-embedded adapter plugins + the
-  // keychain-bridged SecretStore). Same JSON-passthrough convention as the
-  // task bridge; each rejects with the store's typed error message on failure.
-
-  /** All persisted accounts as a JSON `Account[]` (the desktop wire shape). */
-  accountsJson(lang: string | null): Promise<string>;
-  /**
-   * Add the device's own calendars as an account, under this name. Returns the
-   * `Account` as JSON; rejects a second one.
-   */
-  addDeviceCalendarJson(displayName: string): Promise<string>;
-  /** Probe an adapter that declares a schema, from the form's own values. */
-  testAccountValuesJson(requestJson: string): Promise<void>;
-  /** Run a declared connect-form action; resolves to the fills as JSON. */
-  runAccountActionJson(requestJson: string): Promise<string>;
-  /** Delete an account: unregister its adapter, clear its secrets, drop the
-   *  row. Rejects when deleting the implicit local account. */
-  deleteAccount(accountId: string): Promise<void>;
-  /** Rename an account's display name; returns the updated `Account` as JSON.
-   *  Rejects on an empty name / unknown id. */
-  renameAccountJson(id: string, newName: string): Promise<string>;
-  /** Force a FULL cold re-sync of one external account: clear its delta tokens +
-   *  cached window across every container, then kick a warm pass so each
-   *  re-bootstraps from the provider. Cached rows stay as an offline fallback
-   *  until replaced; credentials are untouched. The recovery action for a "stuck"
-   *  external cache (a bootstrap that cached an incomplete set as complete). */
-  resetAccountSync(accountId: string): Promise<void>;
-  /** Run the OS calendar/reminders permission prompt: the add-account "grant
-   *  access" step, and at start when `deviceCalendarAccessJson` says to ask.
-   *  Resolves `true` iff every requested entity was granted. On iOS it blocks
-   *  until the user answers, on a queue of its own. Android does not use it
-   *  (the RN layer requests the runtime permission itself); there it would
-   *  only report whether READ_CALENDAR is granted. */
-  requestDeviceCalendarAccess(
-    events: boolean,
-    reminders: boolean,
-  ): Promise<boolean>;
-  /** What the OS allows for the device calendars and reminders, and whether
-   *  to ask now (decision 166): a JSON `OsAccessReport`. Asks nobody. */
-  deviceCalendarAccessJson(): Promise<string>;
   /** Android: note that Aperio asked for the calendar permission on this
    *  device (decision 172), in a record Auto Backup does not carry, so the
    *  start check asks once per device. A no-op on iOS, which knows itself
    *  whether it asked. */
   noteDeviceCalendarAsked(): void;
-  /** External accounts whose required keychain secret is absent (the
-   *  credential-repair banner data), as a JSON `Account[]`. */
-  listAccountsMissingCredentialsJson(lang: string | null): Promise<string>;
-  /** (Re-)store the secret half of a NON-OAuth account's credentials (CalDAV/EWS
-   *  password or Vikunja/Todoist API token) and re-register its adapter. Rejects
-   *  the local account, OAuth accounts (they must reconnect via OAuth), and an
-   *  unknown id. */
-  setAccountSecret(accountId: string, secret: string): Promise<void>;
-
-  // ── Calendars + events ──
-  // JSON passthrough in the cal_core/desktop wire shape; routing (local vs
-  // external account) happens Rust-side in the Host. Rejects with the typed
-  // store error (not_found / conflict / auth / …) on failure.
-
-  /** All calendars (local + external) as a JSON `CalendarRow[]`. Also primes
-   *  the Host's calendar→account route map, so call it before event ops. */
-  listCalendarsJson(): Promise<string>;
-  /** Create a local calendar from `{name, color_label?}`; returns the created
-   *  `CalendarRow` as JSON. */
-  createCalendarJson(requestJson: string): Promise<string>;
-  /** Delete a local calendar (its events cascade). */
-  deleteCalendar(id: string): Promise<void>;
-  /** Events overlapping a range, from `{calendar_id, start, end}` (RFC-3339);
-   *  returns a JSON `Event[]`. With `{calendar_id, series_id}` instead it is
-   *  the series read (decisions 135 and 139) and answers with a JSON
-   *  `SeriesRows` (`{rows, reach}`). Read that through `getSeriesRows`
-   *  (src/api/calendar.ts). */
-  getEventsJson(requestJson: string): Promise<string>;
-  /** A series to be moved or copied, with every changed occurrence, from
-   *  `{event, live}`; returns a JSON `WholeSeries` (`{series, rows}`).
-   *  Rejects where the series cannot be read whole. */
-  wholeSeriesJson(requestJson: string): Promise<string>;
-  /** One event by id as JSON (`Event` or `null`). `calendarId` routes the
-   *  lookup: a LOCAL calendar (or null) reads the stored row; an EXTERNAL one
-   *  reads from the SWR snapshot cache (the adapter has no by-id fetch). */
-  getEventByIdJson(id: string, calendarId: string | null): Promise<string>;
-  /** Attendee free/busy over a window for the account owning the request's
-   *  calendar, as a JSON `FreeBusy[]`. `{calendar_id, emails, range_start,
-   *  range_end}`; best-effort → `[]` for local/unroutable/can't-answer, a
-   *  rejection for a busy provider (decision 270). */
-  queryFreeBusyJson(requestJson: string): Promise<string>;
-  /** Write the mails for `{event, reply_to, to?, cancel?, occurrence?}`,
-   *  each as a file under the app's cache folder; returns a JSON
-   *  `InvitationMailFile[]` (`{path, file_name, mime_type, recipients,
-   *  occurrences}`) for the mail composer: the series' guests first, then the
-   *  guests of each single changed occurrence. With `plan_only` nothing is
-   *  written and the answer is a JSON `MailPlan[]`. Rejects with the
-   *  desktop's codes (`invitation_no_uid`, …) for a file the event cannot
-   *  carry (DESIGN-invitation-file.md, stage 5, "Dateien für einzelne
-   *  Vorkommen"). */
-  invitationMailJson(requestJson: string): Promise<string>;
-  /** Enter the guests' answers a reply file brought (a JSON
-   *  `InvitationReply[]`) at their meetings; what became of each as a JSON
-   *  `ReplyOutcome[]`, in order (DESIGN-invitation-file.md, stage 6). */
-  applyInvitationRepliesJson(repliesJson: string): Promise<string>;
-  /** The answers of a meeting's guests (a JSON `Event`) as a JSON
-   *  `GuestAnswer[]`: only for a meeting invited by file, else `[]`.
-   *  `occurrence` is the slot of an occurrence expanded from its series. */
-  invitationGuestAnswersJson(eventJson: string, occurrence: string | null): Promise<string>;
-  /** The formats the enabled plugins read, named in `lang`, as a JSON
-   *  `ImportFormat[]`: the document picker's filter (DESIGN-file-import.md). */
-  fileImportFormatsJson(lang: string): Promise<string>;
-  /** Read the file at `path` (a filesystem path, not a URI) through the plugin
-   *  for its format, as a JSON `FileImport`. Nothing is written. Rejects with
-   *  the desktop's codes: `unsupported`, `invalid_input` (a too large file
-   *  with the read refusal `import-too-large`), `internal`, each a core
-   *  error. */
-  readImportFileJson(path: string): Promise<string>;
   /** Android only: the calendar file a share or an "open with" brought,
    *  copied into the cache, as JSON `{path, name}` — `null` when there is
    *  none, or it was taken already. iOS hands an opened file to `Linking` as
@@ -238,225 +50,19 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  the same intent and gets `null`. iOS reads its launch link from
    *  expo-linking. */
   takeLaunchLink(): Promise<string | null>;
-  /** Create an event from `{calendar_id, …NewEvent}`; returns the created
-   *  `Event` as JSON. */
-  createEventJson(requestJson: string): Promise<string>;
-  /** Update an event from a JSON `Event` (its `calendar_id` selects the route).
-   *  `previousCalendarId` is the calendar the editor loaded the event FROM; when
-   *  it differs from the event's `calendar_id` the bridge treats the save as a
-   *  cross-calendar MOVE (create-on-target + best-effort-delete-from-source) so
-   *  an external target isn't PUT to a non-existent resource (412). Returns the
-   *  resulting `Event` as JSON. */
-  updateEventJson(
-    eventJson: string,
-    previousCalendarId: string | null,
-  ): Promise<string>;
-  /** Delete an event. `calendarId` is routing-only (null → local);
-   *  `sendCancellations` (external only) defaults to false; `withMeeting`: the
-   *  event's meeting goes with it. A deletion its provider cannot
-   *  take now is kept: then the event as it is shown until it arrived, as JSON,
-   *  and `null` where it is gone. */
-  deleteEventJson(
-    id: string,
-    calendarId: string | null,
-    sendCancellations: boolean | null,
-    withMeeting: boolean,
-  ): Promise<string | null>;
-  /** Exclude ONE occurrence of a recurring event (append its RFC-3339 instant to
-   *  the master's EXDATE) — the "this occurrence only" delete/edit primitive.
-   *  `calendarId` routes (a calendar no account claims is local).
-   *  `sendCancellations` = the organizer chose to cancel just this occurrence
-   *  AND notify attendees (vs a silent skip). `withMeeting` and what
-   *  comes back as for `deleteEventJson`. */
-  addEventExdateJson(
-    id: string,
-    occurrence: string,
-    calendarId: string,
-    sendCancellations: boolean,
-    withMeeting: boolean,
-  ): Promise<string | null>;
-  /** One occurrence of a series becomes an event of its own. `detachJson` is a
-   *  `DetachOccurrence`; resolves with the event as `CalendarEvent` JSON, whose
-   *  `original_left_in` says that its slot is still in the series. */
-  detachOccurrenceJson(detachJson: string): Promise<string>;
-  /** "This and all following": `splitJson` is a `SeriesSplit`; resolves with its
-   *  `SeriesSplitOutcome` as JSON. */
-  splitSeriesJson(splitJson: string): Promise<string>;
-
-  // ── Sync (full desktop peer: same engine, statically-embedded adapters) ──
-  /** Point this device at an account it ALREADY has, and sync through it — the
-   *  sync screen's one verb. Nothing here carries a host, a path or a password;
-   *  the account row holds them. Probes the target and clears the compatibility
-   *  + encryption gates before writing anything down, so a rejection leaves this
-   *  device syncing exactly where it did, and carries a code. `passphrase` is only
-   *  sent as the answer to an `encryption_key_mismatch`. */
-  selectSyncAccount(accountId: string, passphrase: string | null): Promise<void>;
-  /** The orchestrator status as JSON (configured / in_flight / last_synced_at /
-   *  e2e_enabled / …). */
-  syncStatusJson(): Promise<string>;
-  /** Run one sync round (push + fetch + apply); returns the SyncRoundReport as
-   *  JSON. Rejects "not configured" until a target is set. `trigger` is the wire
-   *  SyncTrigger ("manual"/"app_start"/"periodic"/…) recorded in the sync log. */
-  syncNowJson(trigger: string): Promise<string>;
-  /** Disconnect the configured sync target: deconfigure the orchestrator and
-   *  clear the pointer, so no restore can act on it. A sync-only account goes
-   *  with its credentials and device-local half; the built-in store and an
-   *  account that also holds calendars stay. The dataset's
-   *  encryption key stays; it is not a property of the target. */
-  disconnectSync(): Promise<void>;
-  /** The account this device syncs through as JSON (`null` or
-   *  `{detail, account_id, removes_account}`) for the Settings "connected"
-   *  card. */
-  getSyncAdapterSummaryJson(): Promise<string>;
-  /** Push local pending logs without fetching (RN AppState background); returns
-   *  the number of logs pushed. `trigger` ("kick"/"app_exit"/…) is logged. */
-  pushNow(trigger: string): Promise<number>;
-  /** Recent sync-log rows (newest first) as a JSON `SyncLogEntry[]`, capped at
-   *  `limit`. */
-  listSyncLogJson(limit: number): Promise<string>;
-  /** Drop every sync-log row. */
-  clearSyncLog(): Promise<void>;
-  /** Run a compaction round now (snapshot + GC old logs); resolves to a JSON
-   *  `CompactionReport`. Rejects when no sync target is configured. */
-  compactNowJson(): Promise<string>;
-  /** The list of the pending changes as a JSON `PendingChanges`. */
-  pendingChangesJson(): Promise<string>;
-  /** Send a change now, whatever holds it. A JSON `PendingChange` as it stands
-   *  then; `null` where it is not there any more. */
-  retryPendingChangeJson(id: string): Promise<string>;
-  /** Drop a change. `false` where it is on its way or not there any more. */
-  discardPendingChange(id: string): Promise<boolean>;
-  /** Decide about a change that needs you: yours, or what the provider has.
-   *  `false` where it is no question any more, or yours cannot be kept. */
-  decidePendingChange(id: string, keepMine: boolean): Promise<boolean>;
-  /** Stop sending the changes of an account, or go on. */
-  pausePendingChanges(accountId: string, paused: boolean): Promise<void>;
-  /** What is over, or needs you, since this was last asked, as a JSON
-   *  `PendingNews[]`: each change once. */
-  pendingNewsJson(): Promise<string>;
-  /** Send the changes that wait for up to `withinMs`, and resolve as soon as
-   *  nothing more can go in that time, with what is left. For an app that was
-   *  just left, or woken in the background. */
-  sendPendingWithin(withinMs: number): Promise<PendingLeft>;
-  /** What is left of the pending changes now. */
-  pendingLeft(): Promise<PendingLeft>;
   /** Have a job of its own send what waits as soon as there is a network, with
-   *  or without the app; resolves to what is left now. Nothing is planned where
-   *  nothing waits. `anew` as the app is left: a job planned before gives way;
+   *  or without the app. Nothing is planned where nothing waits. `anew` as the app is left: a job planned before gives way;
    *  else one that is there stays. Android only: iOS wakes no app for that. */
-  planPendingSend(anew: boolean): Promise<PendingLeft>;
+  planPendingSend(anew: boolean): Promise<void>;
   /** Go on running for a while after the app was left, until
    *  `releaseBackgroundTime` with the number this returns, or for as long as iOS
    *  grants (about half a minute). iOS only. */
   holdBackgroundTime(): number;
   /** The background time is not needed any longer. iOS only. */
   releaseBackgroundTime(id: number): void;
-  /** Kick an immediate warm pass over every external account's containers +
-   *  in-window events (the manual "refresh now"). Fire-and-forget. */
-  refreshExternalCache(): Promise<void>;
-  /** The same after a change of ONE account: forced for that account only,
-   *  an automatic round for the others (decision 271). Fire-and-forget. */
-  refreshAccountCache(accountId: string): Promise<void>;
-  /** The same for several accounts in ONE pass, the ids a JSON array: forced
-   *  for those, an automatic round for the others. Fire-and-forget. */
-  refreshAccountsCacheJson(accountIdsJson: string): Promise<void>;
-  /** The OS background round's warm pass: un-forced (a failure needs a second
-   *  round before it shows, decision 271), queued so it is never lost. */
-  refreshExternalCacheInBackground(): Promise<void>;
-  /** The external-cache warm-pass status as JSON `{refreshing, last_refreshed_at}`. */
-  getCacheRefreshStatusJson(): Promise<string>;
-  /** Per-account refresh-error surface as JSON `AccountRefreshErrors[]` —
-   *  every account whose latest container refresh recorded an error (the
-   *  silent-staleness warning, e.g. a revoked provider password). */
-  refreshErrorsJson(): Promise<string>;
-  /** Warm the external cache at launch (the read-only contact directories
-   *  included). Fire-and-forget. */
-  warmCacheOnForeground(): Promise<void>;
-  /** Warm the external cache on the refresh interval's schedule (the timer, a
-   *  return to the foreground): the read-only contact directories only when
-   *  `contacts.includeReadOnlyOnSync` is on. Fire-and-forget. */
-  warmCacheOnInterval(): Promise<void>;
-  /** "Sync now" for contacts (§10.5): a contacts-only pass of the cache
-   *  refresher. `includeReadOnly`: `null`/`undefined` reads the pref,
-   *  `true`/`false` overrides. Resolves `false` when the pass waits behind a
-   *  running one (its `contactsSynced` follows). */
-  syncContactsNow(includeReadOnly: boolean | null): Promise<boolean>;
-  /** Contact-sync status as JSON `{last_synced_at, in_flight,
-   *  include_read_only_on_sync}`. */
-  getContactsSyncStatusJson(): Promise<string>;
-  /** Persist the "also pull read-only directories" toggle. Device-local. */
-  setContactsIncludeReadOnlyOnSync(enabled: boolean): Promise<void>;
-  /** Drop every external book's contact cache + reset "last synced"; resolves
-   *  to the count of accounts invalidated. */
-  clearContactsCache(): Promise<number>;
-  /** The persisted log level (`error`…`trace`), or the default when unset. */
-  getLogLevel(): Promise<string>;
-  /** Validate → live-reload the filter → persist (device-local). */
-  setLogLevel(level: string): Promise<void>;
-  /** Tail of the newest log file (default 500 lines). `null` ⇒ default. */
-  getRecentLogs(lines: number | null): Promise<string>;
-  /** The full (optionally redacted, default true) log bundle, capped to ~2 MB
-   *  for the Share sheet. */
-  collectLogs(redact: boolean | null): Promise<string>;
-  /** Remove the rotated log files (the active one is kept). */
-  clearLogs(): Promise<void>;
-
-  /** Feedback form (host_core::feedback): whether this build can send, and
-   *  the system line. Takes and answers JSON of the generated `HostDetails` /
-   *  `FeedbackInfo`. */
-  feedbackInfoJson(detailsJson: string): Promise<string>;
-  /** The redacted log text a feedback message would carry, for the form to
-   *  show; the form hands this very text back in the draft. */
-  feedbackLogs(): Promise<string>;
-  /** What the send would refuse at once, without the network: `FeedbackDraft`
-   *  JSON in, a `FeedbackFailure` JSON or `null` out. */
-  feedbackCheckJson(draftJson: string): Promise<string>;
-  /** Send one message: `FeedbackDraft` + `HostDetails` JSON in, a
-   *  `FeedbackOutcome` JSON out. */
-  sendFeedbackJson(draftJson: string, detailsJson: string): Promise<string>;
   /** The installed app's own version and build number (EAS assigns the build
    *  at build time, so app.json does not know it). */
   appVersion(): AppVersion;
-
-  /** Write one line into that same rolling log.
-   *
-   *  The JS layer could read the log but never add to it, which left the
-   *  background round — the one path nobody can watch happen — with no way to
-   *  say whether the provider warm pass finished or the widget snapshot was
-   *  rewritten. `level` takes the same names as the log filter; anything else
-   *  is logged at info rather than dropped. */
-  logLine(level: string, message: string): Promise<void>;
-  /** Count of unresolved sync conflicts (the badge). */
-  syncConflictCount(): Promise<number>;
-  /** Every unresolved conflict as a JSON `ConflictRecord[]`. */
-  listSyncConflictsJson(): Promise<string>;
-  /** Resolve conflict `id`: `choice` is `'keep_local' | 'take_remote'`. */
-  resolveSyncConflict(id: number, choice: string): Promise<void>;
-
-  // ── Reminders ──
-  /** Upcoming reminder triggers (local + external) within `horizonMinutes` from
-   *  now, as a JSON array of `{item_id, item_kind, title, body, trigger_at}`
-   *  sorted ascending — for scheduling ahead-of-time OS local notifications. */
-  upcomingRemindersJson(horizonMinutes: number): Promise<string>;
-  /** The notification list (`upcomingRemindersJson`'s, each entry with
-   *  `absorbed`) AND the Live Activity plan, from ONE reminder scan: JSON
-   *  `{reminders, plan}`. `hiddenCalendarsJson` is a JSON array of calendar
-   *  ids hidden on this device. An absorbed reminder IS a section of the plan;
-   *  a platform may drop it from the notifications only once it has taken the
-   *  plan over (DESIGN-live-activities.md). */
-  liveActivityPlanJson(horizonMinutes: number, hiddenCalendarsJson: string): Promise<string>;
-  /** The "on next app start" reminders due at this opening: a JSON array of
-   *  `upcomingRemindersJson`'s entries (`trigger_at` is now), events of the
-   *  calendars in `hiddenCalendarsJson` left out. Shown at once, then handed to
-   *  `markAppStartRung`: once per device and moment, a series once after each
-   *  occurrence, nothing for a done or cancelled task. */
-  appStartRemindersJson(hiddenCalendarsJson: string): Promise<string>;
-  /** Remember that these entries of `appStartRemindersJson` were shown, so no
-   *  later opening rings them again. */
-  markAppStartRung(rungJson: string): Promise<void>;
-
-  // ── Live Activities, iOS only (ActivityKit; DESIGN-live-activities.md) ──
-  // The rules are in `shared/liveActivityIos.ts`; these only carry them out.
   /** JSON `{available, enabled, canSchedule, previews, build, endedByWake}`:
    *  an iPhone on iOS 17 or later (the widget extension that draws an activity
    *  needs it; an iPad has none), iOS's per-app switch, iOS 26 or later (an
@@ -492,9 +98,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  floor iOS may exceed; it arms nothing while background sync is off. iOS
    *  only. */
   liveActivityEnds(endsJson: string): Promise<void>;
-
-  // ── Live Activities, Android only (an ongoing notification; DESIGN-live-
-  //    activities.md, "Android") ──
   /** Hand the plan (`AndroidHandover` JSON) to the native notifier, which from
    *  then on shows and arms everything itself. `rangJson` is a JSON array of
    *  the past reminders Expo still held, and so rang (`rangByExpo`): they
@@ -508,19 +111,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   liveActivityPromotionJson(): Promise<string>;
   /** Open the system page that allows the promotion. */
   openLiveActivityPromotionSettings(): Promise<void>;
-
-  // ── Custom reminder sounds (§14.4) ──
-  /** Import an audio file (local `path` from the document picker) into the
-   *  content-addressed store; returns JSON `{sha256, ext, path}`. Validates
-   *  format + size Rust-side. */
-  importSoundJson(path: string): Promise<string>;
-  /** Every custom sound as JSON `[{sha256, ext, path}]`. */
-  listCustomSoundsJson(): Promise<string>;
-  /** Absolute on-disk path of a custom sound by hash, or null when not present
-   *  locally (used for preview + the Android notification channel). */
-  customSoundPath(sha256: string): Promise<string | null>;
-  /** Delete a custom sound by hash (idempotent). */
-  deleteCustomSound(sha256: string): Promise<void>;
   /** ANDROID: create (once) a NotificationChannel `channelId` whose sound is the
    *  custom audio file at `soundPath` (a FileProvider content URI), so an OS
    *  notification on that channel plays it. iOS: a no-op (the OS can't use a
@@ -531,388 +121,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
     soundPath: string,
     channelName: string,
   ): Promise<void>;
-
-  // ── User preferences (generic key/value; synced-key whitelist) ──
-  /** Read a user preference (opaque string), or null when unset. */
-  getUserPref(key: string): Promise<string | null>;
-  /** Upsert a user preference. A whitelisted key (locale, week-start, appearance,
-   *  sound, default reminders, …) also syncs to the user's other devices. */
-  setUserPref(key: string, value: string): Promise<void>;
-  /** Delete a user preference (a whitelisted key also syncs the deletion). */
-  deleteUserPref(key: string): Promise<void>;
-
-  // ── Day markers (what a day was like; local-only, always synced) ──
-  /** The marker vocabulary as a JSON `DayMarker[]`, in the user's order. */
-  listDayMarkersJson(): Promise<string>;
-  /** Add a marker; returns the created `DayMarker` JSON. */
-  createDayMarkerJson(
-    name: string,
-    symbol: string | null,
-    colorLabel: string | null,
-  ): Promise<string>;
-  /** Write a marker back whole (rename / re-symbol / recolour / reorder). */
-  updateDayMarkerJson(markerJson: string): Promise<string>;
-  /** Remove a marker. Logged days keep their record; it stops resolving. */
-  deleteDayMarker(id: string): Promise<void>;
-  /** One day's log as JSON. An untouched day comes back empty, never null. */
-  dayLogJson(day: string): Promise<string>;
-  /** Every logged day in an inclusive range, as a JSON `DayLog[]`. */
-  dayLogsInRangeJson(from: string, to: string): Promise<string>;
-  /** Set a day's log; returns it as stored. */
-  setDayLogJson(logJson: string): Promise<string>;
-
-  // ── Colour labels (app-wide palette; local-only, always synced) ──
-  /** All colour labels (named + ad-hoc) as a JSON `ColorLabel[]`. */
-  listColorLabelsJson(): Promise<string>;
-  /** Create a named colour label; returns the created `ColorLabel` JSON. */
-  createColorLabelJson(name: string, hex: string): Promise<string>;
-  /** Update a colour label from a JSON `ColorLabel`; returns the updated one. */
-  updateColorLabelJson(labelJson: string): Promise<string>;
-  /** Delete a colour label by id. */
-  deleteColorLabel(id: string): Promise<void>;
-
-  // ── Event groups (which events mean the same appointment) ──
-  /**
-   * Declare that these events mean the same appointment. Takes a JSON array of
-   * `{calendar_id, event_id, title, starts_at}` and returns the resulting
-   * `EventGroup` JSON. The title/start are the SIGNATURE at the time of
-   * grouping — kept so a member survives the provider re-minting its id.
-   */
-  groupEventsJson(membersJson: string): Promise<string>;
-  /**
-   * Take one event out of its group. Returns the remaining group as JSON, or
-   * `null` when that dissolved it or the event was not grouped at all.
-   */
-  ungroupEventJson(
-    calendarId: string,
-    eventId: string,
-    bookkeeping: boolean,
-  ): Promise<string | null>;
-  /** Dissolve a whole group; the events themselves are untouched. */
-  dissolveEventGroup(groupId: string): Promise<void>;
-  /**
-   * Every group any of these events belongs to, as a JSON `EventGroup[]`.
-   * Takes a JSON array of `{calendar_id, event_id}`; groups come back whole,
-   * including members outside the range asked about.
-   */
-  eventGroupsForEventsJson(eventsJson: string): Promise<string>;
-  /** Record that two events are NOT the same appointment. Both refs are JSON
-   *  `{calendar_id, event_id}` objects. */
-  declineGroupSuggestionJson(firstJson: string, secondJson: string): Promise<void>;
-  /** Every declined pair, as a JSON `SuggestionDecline[]`. */
-  groupSuggestionDeclinesJson(): Promise<string>;
-  /** Every row of reminders Aperio keeps for single events and tells no
-   *  provider about, as a JSON `EventLocalReminders[]` (migration 0043). */
-  eventLocalRemindersJson(): Promise<string>;
-  /** Write one event's private reminders. `remindersJson` is a `Reminder[]`;
-   *  `title` and `startsAt` are the event's CURRENT signature, so the row can
-   *  find its event again after the provider remints the id. An empty list is
-   *  stored, not deleted. Returns the stored row as JSON. */
-  setEventLocalRemindersJson(
-    calendarId: string,
-    eventId: string,
-    remindersJson: string,
-    title: string,
-    startsAt: string,
-  ): Promise<string>;
-  /**
-   * Set (or clear, with `null`) a LOCAL container's bound colour label. `kind`
-   * is `'calendar' | 'task_list' | 'contact_list'`. Only local calendars / task
-   * lists are supported (the binding rides their synced row); external
-   * containers + contact lists (host-local overrides) reject until that path
-   * lands.
-   */
-  setContainerColorLabel(
-    containerId: string,
-    kind: string,
-    colorLabelId: string | null,
-  ): Promise<void>;
-  /**
-   * Rename a LOCAL container. `kind` is `'calendar' | 'task_list' |
-   * 'contact_list'`. Only local calendars / task lists are supported (the new
-   * name rides their synced row); external containers + contact-list renames
-   * (override path) reject until that lands.
-   */
-  renameContainer(containerId: string, kind: string, name: string): Promise<void>;
-  /**
-   * Set (or clear, with `null`) a SECTION's colour label. Routed by the owning
-   * list's account: a local section carries it on its row, an external section
-   * via a host-local override.
-   */
-  setSectionColor(
-    sectionId: string,
-    listId: string,
-    colorLabelId: string | null,
-  ): Promise<void>;
-  /**
-   * Set (or clear, with `null`) an external EVENT's host-local colour override.
-   * A no-op for local / colour-capable calendars (the colour rides update_event
-   * there). `eventId` is the series master id.
-   */
-  setEventColor(
-    eventId: string,
-    calendarId: string,
-    colorLabelId: string | null,
-  ): Promise<void>;
-
-  // ── Search ──
-  /**
-   * Local full-text search over events + tasks; returns a JSON
-   * `SearchResults { events, tasks }`. `filtersJson` is a JSON `SearchFilters`
-   * or `''` for no filters.
-   */
-  searchJson(query: string, filtersJson: string): Promise<string>;
-  /**
-   * Cross-account contact search (local FTS + each external provider's search);
-   * returns a JSON `Contact[]`, local hits first.
-   */
-  searchContactsJson(query: string): Promise<string>;
-
-  // ── Contacts ──
-  // JSON passthrough in the cal_core/desktop wire shape; routing (local vs
-  // external account) happens Rust-side. Contacts are NOT on the sync event log.
-  /** All address books (local + external) as a JSON `ContactListRow[]`. Primes
-   *  the route map — call before contact ops. */
-  contactListsJson(): Promise<string>;
-  /** Contacts in a list as a JSON `Contact[]`, routed to the owning account. */
-  contactsJson(listId: string): Promise<string>;
-  /** Create a contact from a JSON `NewContact`; returns the created `Contact`. */
-  createContactJson(listId: string, contactJson: string): Promise<string>;
-  /** Update a contact from a JSON `Contact` (its `list_id` routes); returns it as it
-   *  is shown from here on: where its provider cannot take it now, it waits. */
-  updateContactJson(contactJson: string): Promise<string>;
-  /** What would be lost of a JSON `Contact`, saved over the JSON `Contact` `beforeJson`,
-   *  by moving it to its book: a JSON `ContactLoss[]`. */
-  contactLossesJson(contactJson: string, beforeJson: string): Promise<string>;
-  /** Delete a contact. `listId` (the owning list) routes the delete — omit/null
-   *  for a local contact. Where its provider cannot take that now, the contact as
-   *  it is shown until then comes back as JSON; `null` where it is gone. */
-  deleteContactJson(id: string, listId: string | null): Promise<string | null>;
-  /** A contact's avatar as JSON `Option<ContactPhoto>` (`{content_type,
-   *  data:<base64>}` or `null`), routed by `listId` (null → local). */
-  getContactPhotoJson(id: string, listId: string | null): Promise<string>;
-  /** Set/replace a contact's avatar from a JSON `ContactPhoto`
-   *  (`{content_type, data:<base64>}`), routed by `listId`. */
-  setContactPhotoJson(
-    id: string,
-    listId: string | null,
-    photoJson: string,
-  ): Promise<void>;
-  /** Remove a contact's avatar, routed by `listId`. */
-  deleteContactPhoto(id: string, listId: string | null): Promise<void>;
-  /** Create a local address book; returns the created `ContactListRow` as JSON. */
-  createContactListJson(name: string): Promise<string>;
-  /** Delete a local address book (the seeded default can't be deleted). */
-  deleteContactList(id: string): Promise<void>;
-
-  // ── Collaboration: RSVP (§7.3) + task-list members/sharing (§9.7) ──
-  // Routed Rust-side to the owning external adapter; reads degrade to empty/null
-  // for local + unroutable accounts (the UI hides the affordance), writes reject.
-  /** The connected account's email for `calendarId` (RSVP "who am I"), or null
-   *  for local/iCal calendars + providers that can't report an identity. */
-  calendarCurrentUserEmail(calendarId: string): Promise<string | null>;
-  /** The address of `calendarId`'s account offered among the reply addresses:
-   *  a held account answers the one noted last, asked only where none is
-   *  known (stage 1b-1b-5a). */
-  ownAddressSuggestion(calendarId: string): Promise<string | null>;
-  /** Answer an invitation with `status` ('accepted' | 'tentative' | 'declined');
-   *  its organizer is told. `seenJson` is what you had before you: that event, or the
-   *  occurrence you opened. What became of it, an `Answered` as JSON. */
-  respondToEventJson(
-    calendarId: string,
-    eventId: string,
-    status: string,
-    seenJson: string | null,
-  ): Promise<string>;
-  /** Users assignable to a task in `listId` (its collaborator pool) as a JSON
-   *  `TaskUser[]`. Empty for local lists / providers without sharing. */
-  taskListMembersJson(listId: string): Promise<string>;
-  /** The connected account's identity ("me") for `listId` as a JSON `TaskUser`
-   *  (or `null`) — marks "assigned to me". `null` for local lists. `opened`:
-   *  what the user opened or pressed (the task editor, a status change while
-   *  self-assign is on) asks a waiting account that has nothing noted; every
-   *  other read answers its wait. */
-  taskCurrentUserJson(listId: string, opened: boolean): Promise<string>;
-  /** The editable membership/shares of `listId` as a JSON `TaskListShare[]`.
-   *  Empty for local / non-manageable backends. */
-  taskListSharesJson(listId: string): Promise<string>;
-  /** Search the owning account's user directory (Vikunja) for people to add to
-   *  `listId`; returns a JSON `TaskUser[]`. Empty for backends without one. */
-  taskSearchUsersJson(listId: string, query: string): Promise<string>;
-  /** Add/invite a member to `listId`. `memberRef` is the provider's add key
-   *  (Vikunja username, Todoist email); `right` ('read'|'write'|'admin'), or
-   *  null where the backend has no roles. */
-  taskAddMember(listId: string, memberRef: string, right: string | null): Promise<void>;
-  /** Remove a member from `listId` (`memberRef` = the provider's remove key). */
-  taskRemoveMember(listId: string, memberRef: string): Promise<void>;
-  /** Change a member's `right` ('read'|'write'|'admin') on `listId` (Vikunja). */
-  taskSetMemberRight(listId: string, memberRef: string, right: string): Promise<void>;
-
-  // ── Meetings ─────────────────────────────────────────────────────────────
-  /** Create a meeting for an event, write its link into the event, and record
-   *  the binding — one call. `requestJson` carries `{event_id, calendar_id,
-   *  account_id}`; returns `{event, meeting}` as JSON. */
-  attachMeetingJson(requestJson: string): Promise<string>;
-  /** Delete the meeting Aperio created for an event and take its link back out
-   *  of it and its copies. Returns those events as a JSON array, the opened one
-   *  first; empty when the event had no meeting of ours — someone else's link
-   *  is not ours to delete. */
-  detachMeetingJson(requestJson: string): Promise<string>;
-  /** Everything known about the meeting on an event — ours or not, what the
-   *  provider says, and who it says is invited. `requestJson` carries
-   *  `{event_id, calendar_id}`. */
-  inspectEventMeetingJson(requestJson: string): Promise<string>;
-  /** Take responsibility for a meeting Aperio did not create. `requestJson`
-   *  carries `{event_id, account_id, meeting_id, join_url}`. */
-  adoptMeetingJson(requestJson: string): Promise<string>;
-  /** Whether to ask about the meeting before its event is deleted: a
-   *  `MeetingToo` as JSON, `null` where there is nothing to ask. `requestJson`
-   *  carries `{event_id, calendar_id}`. */
-  meetingBeforeDeletionJson(requestJson: string): Promise<string>;
-
-  // ── Schema-driven accounts ───────────────────────────────────────────────
-  /** Every adapter this build can connect an account for, as JSON — assembled
-   *  from the embedded plugins' manifests rather than from a list in the UI. */
-  listAdapterKindsJson(lang: string | null): Promise<string>;
-  /** The connect form the adapter for `adapterKind` declares in its
-   *  `plugin.json`, as JSON, or the literal `null` when it declares none. The
-   *  host resolves whether this build carries the provider's OAuth credentials
-   *  and reports that as a flag — the UI never sees a credential. */
-  accountFormSpecJson(adapterKind: string, lang: string | null): Promise<string>;
-  /** Begin a schema-driven OAuth sign-in. `valuesJson` is the form as filled so
-   *  far, keyed by the schema's field keys; the host reads the credential pair
-   *  out of it and returns `{authorize_url, pkce_verifier, state}`. */
-  beginAccountOauthJson(adapterKind: string, valuesJson: string): Promise<string>;
-  /** Finish a schema-driven connect: exchange the code when the adapter has an
-   *  OAuth block, then create + register the account. `requestJson` carries
-   *  `{adapter_kind, display_name, values[, code, pkce_verifier, state,
-   *  returned_state]}`. Returns the created `Account` as JSON. */
-  connectAccountJson(requestJson: string): Promise<string>;
-  /** Begin a re-sign-in for an EXISTING account. Takes only the account id: the
-   *  client, the redirect and whether there is a client secret all come off the
-   *  account and its adapter's schema, so nothing has to be re-typed or carried
-   *  back through the caller. Returns `{authorize_url, pkce_verifier, state}`. */
-  beginAccountReconnectJson(accountId: string): Promise<string>;
-  /** Finish a re-sign-in: exchange the code and write fresh tokens under the
-   *  EXISTING account id, leaving its calendars, colours and overrides in place.
-   *  `requestJson` carries `{code, pkce_verifier, state, returned_state}`.
-   *  Returns the account as JSON. */
-  completeAccountReconnectJson(
-    accountId: string,
-    requestJson: string,
-  ): Promise<string>;
-
-  // ── E2E sync encryption (§19.7) ──
-  /** Enable end-to-end encryption on the configured sync target: mint a fresh
-   *  passphrase-protected key, write the encrypted dataset (`adopt_local`), and
-   *  encrypt every subsequent round. The key is device-local (never synced) — a
-   *  second device joins via {@link acceptRemoteDatasetValuesJson} + the passphrase.
-   *  Returns the OnboardingReport JSON. */
-  enableSyncEncryptionJson(passphrase: string): Promise<string>;
-  /** Disable E2E (§19.7): rewrite every log + snapshot as plaintext (stripping
-   *  credential events/blocks), flip the meta to plaintext, and drop the device
-   *  key. Other devices must re-onboard afterwards. Returns the
-   *  `{logs_rewritten, snapshot_rewritten}` report as JSON. */
-  disableSyncEncryptionJson(passphrase: string): Promise<string>;
-  /** Rotate the E2E passphrase: verify `oldPassphrase`, re-wrap the SAME data
-   *  key under a fresh `newPassphrase` KEK + salt, push the updated `meta.json`.
-   *  The data key is unchanged, so already-onboarded devices keep working; only
-   *  future joins need the new passphrase. Rejects a non-encrypted target. */
-  changeSyncPassphraseJson(
-    oldPassphrase: string,
-    newPassphrase: string,
-  ): Promise<void>;
-  /** Adopt encryption a peer turned on (§19.7): this device synced the dataset
-   *  in plaintext, a peer enabled E2E, and the next round failed with
-   *  `encryption_required`. Derives the key from `passphrase` + meta params,
-   *  swaps to an encrypting adapter, flips the local pref, and re-emits local
-   *  account secrets. The following round then applies the dataset decrypted. */
-  adoptRemoteEncryptionJson(passphrase: string): Promise<void>;
-
-  // ── Onboarding: preview + join an existing dataset (§19.11) ──
-  /** Probe a sync target WITHOUT committing, asked with `{adapter_kind, values}`
-   *  from the shared account-schema form: read its `meta.json` and return a
-   *  `SyncPreview` JSON — `{kind:"empty"}` for a fresh target or
-   *  `{kind:"existing", e2e_enabled, devices, …}` for one that already holds a
-   *  dataset. Side-effect-free; the caller joins an existing dataset or starts
-   *  one on an empty target. Refuses with `host_key_not_trusted` for a target
-   *  whose fingerprint this device has not confirmed — a step in the flow,
-   *  answered with the fingerprint probe and the trust gesture, not a dead end. */
-  previewSyncTargetValuesJson(requestJson: string): Promise<string>;
-  /** Join an existing dataset reached through the schema form's values: derive
-   *  the E2E key from `passphrase` + the dataset's meta params when it's
-   *  encrypted (the only way a second device obtains the key for a foreign
-   *  encrypted dataset), pull + apply the snapshot + logs, register this device,
-   *  then commit the target as an ACCOUNT ROW plus this device's pointer at it,
-   *  so a device onboarded here is indistinguishable afterwards from one that
-   *  picked the account on the sync screen. Returns the OnboardingReport JSON. */
-  acceptRemoteDatasetValuesJson(
-    requestJson: string,
-    deviceName: string | null,
-    passphrase: string | null,
-  ): Promise<string>;
-  /** Start a fresh dataset on a target reached through the schema form's values;
-   *  same commit as its accept twin. A blank passphrase means a PLAINTEXT fresh
-   *  dataset, not an error. Returns the OnboardingReport JSON. */
-  adoptLocalDatasetValuesJson(
-    requestJson: string,
-    deviceName: string | null,
-    passphrase: string | null,
-  ): Promise<string>;
-  /** Resume a STALE device (§19.10): re-onboard from the configured target +
-   *  clear the latched stale flag. Returns the OnboardingReport JSON. Rejects
-   *  when no target is configured. */
-  resumeStaleDeviceJson(): Promise<string>;
-
-  // ── SFTP host-key trust (§19.5 TOFU) ──
-  /** Probe an SFTP server's SHA256 host-key fingerprint (network) and classify
-   *  it against the device pin store. `argsJson` carries `{host, port}`; returns
-   *  `{host_port, fingerprint, status}` JSON (status: `{kind:"new"|"unchanged"}`
-   *  or `{kind:"changed", stored}`). The caller shows the trust dialog. */
-  previewSftpHostKeyJson(argsJson: string): Promise<string>;
-  /** The same probe for an ACCOUNT the user is about to sync through, when
-   *  `selectSyncAccount` refused with `host_key_not_trusted`. Takes an account id rather than a host and a
-   *  port because the sync screen has neither: the row holds them, and WHICH of
-   *  its fields they are is the adapter's own `host_key_pin` declaration. */
-  previewSyncAccountHostKeyJson(accountId: string): Promise<string>;
-  /** What is on the target an account reaches, as a JSON `SyncPreview`
-   *  (empty, or a dataset with its snapshot time, devices and compatibility),
-   *  before the user chooses it: the sync screen asks before merging with a
-   *  dataset that is already there. Writes nothing; refuses as
-   *  `selectSyncAccount` would. Mirrors the desktop `preview_sync_account`. */
-  previewSyncAccountJson(accountId: string): Promise<string>;
-  /** What this device has confirmed about an account's server, without
-   *  touching the network: `null` when the adapter pins no host keys, otherwise
-   *  `{host, port, host_port, fingerprint}` with `fingerprint: null` when
-   *  nothing is confirmed yet. */
-  syncAccountHostKeyPinJson(accountId: string): Promise<string>;
-  /** Pin a user-confirmed fingerprint for `hostPort` (first-use or key-change). */
-  trustSftpHostKey(hostPort: string, fingerprint: string): Promise<void>;
-  /** Drop the pinned fingerprint for `hostPort` (next connect re-prompts). */
-  forgetSftpHostKey(hostPort: string): Promise<void>;
-
-  /** What this device calls itself in every other device's list:
-   *  `{"configured": string|null, "suggested": string|null}`.
-   *
-   *  `suggested` is always null from the core — a phone's own name is an OS
-   *  question, and the Rust side deliberately does not ask it. The JS wrapper
-   *  fills the suggestion in from `expo-constants`. */
-  syncDeviceNameJson(): Promise<string>;
-  /** Rename this device; a blank name clears it. Reaches the other devices on
-   *  the next sync round, when the heartbeat notices the difference. */
-  setSyncDeviceName(name: string): Promise<void>;
-  /** Every device registered on the dataset this one syncs through, as a JSON
-   *  array. A live read of `meta.json`, so it needs a configured target. */
-  listSyncDevicesJson(): Promise<string>;
-  /** Drop a device's registry entry.
-   *
-   *  Removes the claim that the device still participates — which is what lets
-   *  the compactor collect logs nobody will read — and nothing else. The log
-   *  files stay, and a device that still runs re-registers on its next round.
-   *  Rejects for this device's own id. */
-  forgetSyncDevice(deviceId: string): Promise<void>;
-
-  // ── Widgets ──
   /** Hand the home-screen widgets a fresh snapshot (a `WidgetSnapshot` JSON) and
    *  ask WidgetKit to redraw.
    *
@@ -921,7 +129,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  Android needs no App Group, because its widget runs in this same process
    *  under the same uid. */
   writeWidgetSnapshot(json: string): Promise<void>;
-
   /** Taps queued by a widget button, as a JSON array of
    *  `{id, version, action, itemId, containerId, at}`.
    *
@@ -930,10 +137,8 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  reach — so it records the request and the app performs it. Resolves to
    *  `[]` when there is nothing queued. */
   pendingWidgetActionsJson(): Promise<string>;
-
   /** Drop one queued action by its `id`, after ATTEMPTING it. */
   clearWidgetAction(id: string): Promise<void>;
-
   /** Hand the Siri intents the calendars and task lists they may offer, as a
    *  `{calendars, taskLists}` JSON document of `{id, name}` rows.
    *
@@ -943,7 +148,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  business opening the database, so it reads the answer from a file the same
    *  way the widget reads its agenda. */
   writeVoicePickers(json: string): Promise<void>;
-
   /** Arm a second, SHORT background wake-up — `BGAppRefreshTask`, the class iOS
    *  schedules across the day — alongside the long overnight one that
    *  `expo-background-task` asks for.
@@ -953,7 +157,6 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  (Background App Refresh off, identifier not permitted) — an unavailable
    *  convenience is not an error. */
   enableBackgroundRefresh(minutes: number): Promise<void>;
-
   /** Cancel it, so switching background sync off takes effect at once rather
    *  than after the next wake-up. iOS only. */
   disableBackgroundRefresh(): Promise<void>;

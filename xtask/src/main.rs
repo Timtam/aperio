@@ -577,6 +577,8 @@ fn ts_types(args: &[String]) -> Result<String, String> {
     let mut cmd = Command::new(cargo);
     cmd.current_dir(&root)
         .env("TS_RS_EXPORT_DIR", &staging)
+        // What crosses is JSON, and `JSON.parse` knows no `bigint`.
+        .env("TS_RS_LARGE_INT", "number")
         .arg("test");
     for name in &crates {
         cmd.args(["-p", name]);

@@ -62,6 +62,7 @@ pub type MeetingId = String;
 /// alongside so the user can paste it into the provider's
 /// native client.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct Meeting {
     /// Provider-side identifier. Opaque to the host.
     pub id: MeetingId,
@@ -126,6 +127,7 @@ pub struct Meeting {
 /// affordance, to allow the right URL scheme, and later to emit the right
 /// `FEATURE=` on an RFC 7986 `CONFERENCE` property.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum JoinDetailKind {
     /// Plain text. The safe default for anything unrecognised.
@@ -152,6 +154,7 @@ pub enum JoinDetailKind {
 /// That is what keeps four providers looking alike in an invitation without the
 /// core learning what any of them calls anything.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct JoinDetail {
     /// Key into the plugin's own string catalogue (`plugin.json` → `strings`),
     /// resolved by the host in the language the caller asks for.
@@ -173,6 +176,7 @@ pub struct JoinDetail {
 
 /// One person the provider lists on a meeting.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct MeetingInvitee {
     pub email: String,
     /// The provider's display name, when it has one. Falls back to the address.

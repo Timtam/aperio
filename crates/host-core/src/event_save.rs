@@ -601,6 +601,7 @@ fn still_there((account, calendar): (&str, &str), err: &Error) -> Option<Origina
 
 /// A new event, as both shells hand it in.
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct EventCreate {
     pub calendar_id: String,
     #[serde(flatten)]
@@ -608,9 +609,11 @@ pub struct EventCreate {
     /// Whether nobody chose its reminders (an untouched editor, a quick-add): then a
     /// calendar set to "attach" writes its default reminders into it.
     #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
     pub use_calendar_defaults: bool,
     /// Whether it may wait to be created. One read from a file may not.
     #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
     pub may_wait: bool,
     #[serde(flatten)]
     pub asked: Asked,

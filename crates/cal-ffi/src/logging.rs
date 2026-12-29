@@ -1,8 +1,8 @@
 //! Mobile logging glue (§ Diagnostics).
 //!
 //! The desktop owns a Tauri-managed `LogState`; the mobile cal-ffi `Host` can be
-//! constructed multiple times (the test binary opens many), while `tracing`'s
-//! global subscriber installs exactly once per process. So the state is a
+//! constructed multiple times (iOS looks with one of its own where the database
+//! is, and so do the tests), while `tracing`'s global subscriber installs exactly once per process. So the state is a
 //! process-global behind a `Once` — NOT a `Host` field — and the writer's
 //! `WorkerGuard` lives for the process lifetime. The pure pieces (the rolling
 //! file sink + reloadable filter builders, the read/export/redaction helpers)
@@ -32,7 +32,7 @@ static LOG_STATE: OnceLock<MobileLogState> = OnceLock::new();
 static LOG_INIT: Once = Once::new();
 
 /// Install the rolling-file log sink under `<data_dir>/logs` at most once per
-/// process. Multiple `Host::open` calls (the test path opens many) must NOT
+/// process. Multiple `Host::open` calls must NOT
 /// double-install the global subscriber — `Once` guarantees a single install,
 /// and `try_init` is belt-and-suspenders if some embedder already set one. The
 /// file sink binds to the first caller's `data_dir` (on a device there's one

@@ -27,7 +27,7 @@ import type {
   EventGroup,
   InvitationOffer,
   InvitationSendOffer,
-  NewGroupMember,
+  GroupedEvent,
   OccurrenceCancel,
   ReplyOutcome,
   CopyZonesAsked,
@@ -200,7 +200,7 @@ export type DialogMode =
        * would be back to being read out four times. They are grouped with each
        * other once the carry is done, and this is the anchor's half of it.
        */
-      successor?: NewGroupMember | null;
+      successor?: GroupedEvent | null;
       /** A whole-series save that moved the series onto another zone (stage
        *  13), and each copy's verdict as read before the offer opened, keyed
        *  by `carryTargetKey`. Both or neither, except for "Diesen und alle
@@ -430,7 +430,7 @@ export interface DialogStateValue {
     scope?: CarryScope;
     occurrence?: string | null;
     /** The anchor's new row, when the edit made one — see the frame type. */
-    successor?: NewGroupMember | null;
+    successor?: GroupedEvent | null;
     /** A zone move and the copies' verdicts — see the frame type. */
     zoneMove?: ZoneMove | null;
     zoneVerdicts?: Record<string, ZoneCarry> | null;
@@ -895,7 +895,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
       scope?: CarryScope;
       occurrence?: string | null;
       /** The anchor's new row, when the edit made one — see the frame type. */
-      successor?: NewGroupMember | null;
+      successor?: GroupedEvent | null;
       zoneMove?: ZoneMove | null;
       zoneVerdicts?: Record<string, ZoneCarry> | null;
       copyZones?: CopyZonesAsked | null;

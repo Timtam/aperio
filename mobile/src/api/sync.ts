@@ -1,7 +1,6 @@
-// Mobile sync api-client — the on-device cross-device sync surface (a full
-// desktop peer: the same sync-engine, over the statically-embedded sync
-// adapters, credentials via the keychain bridge). JSON passthrough over the
-// Host's sync methods, wire shapes identical to the desktop.
+// Mobile sync api-client: the on-device cross-device sync (a full desktop
+// peer: the same sync-engine, over the statically-embedded sync adapters,
+// credentials via the keychain bridge).
 
 // Already in the native build — `expo` depends on it and autolinking picks it
 // up — so declaring it in package.json makes the import legitimate without
@@ -10,21 +9,49 @@
 // point for its name in the sync device list.
 import Constants from 'expo-constants';
 
-import CalFfi from '../../modules/cal-ffi';
+import {
+  hostCall,
+  type AccountRefreshErrors,
+  type CacheRefreshStatus,
+  type CompactionReport,
+  type ConflictRecord,
+  type DeviceSummary,
+  type FormValues,
+  type HostKeyPinInfo,
+  type HostKeyPreview,
+  type OnboardingReport,
+  type ResolutionChoice,
+  type Rewritten,
+  type SyncLogEntry,
+  type SyncPreview,
+  type SyncRoundReport,
+  type SyncStatus,
+  type SyncTargetSummary,
+  type SyncTrigger,
+} from '@aperio/shared';
+
 import { notifyDataReload } from '../state/cacheObserver';
 import { notifyDayMarkersChanged } from '../state/dayMarkersChanged';
 import { withSyncActivity } from '../state/syncActivity';
 
-/** §19.5 host-key preview: the freshly-probed SFTP fingerprint + how it relates
- *  to the device's pin store. The UI shows the trust dialog per `status`. */
-export interface HostKeyPreview {
-  host_port: string;
-  fingerprint: string;
-  status:
-    | { kind: 'new' }
-    | { kind: 'unchanged' }
-    | { kind: 'changed'; stored: string };
-}
+export type {
+  AccountRefreshErrors,
+  CacheRefreshStatus,
+  CompactionReport,
+  ConflictRecord,
+  ContainerRefreshError,
+  DeviceSummary,
+  HostKeyPinInfo,
+  HostKeyPreview,
+  OnboardingReport,
+  ResolutionChoice,
+  SyncLogEntry,
+  SyncPreview,
+  SyncRoundReport,
+  SyncStatus,
+  SyncTargetSummary,
+  SyncTrigger,
+} from '@aperio/shared';
 
 /** Probe an SFTP server's SHA256 host-key fingerprint and classify it against
  *  the device's pin store (network). On `new`/`changed` show the §19.5 trust
@@ -33,73 +60,21 @@ export const previewSftpHostKey = async (
   host: string,
   port: number,
 ): Promise<HostKeyPreview> =>
-  JSON.parse(
-    await CalFfi.previewSftpHostKeyJson(JSON.stringify({ host, port })),
-  ) as HostKeyPreview;
+  hostCall('preview_sftp_host_key', { host_name: host, port });
 
 /** Pin a user-confirmed fingerprint for `hostPort` (first-use or key-change). */
 export const trustSftpHostKey = (
   hostPort: string,
   fingerprint: string,
-): Promise<void> => CalFfi.trustSftpHostKey(hostPort, fingerprint);
+): Promise<void> => hostCall('trust_sftp_host_key', { host_port: hostPort, fingerprint });
 
 /** Drop the pinned fingerprint for `hostPort` (the next connect re-prompts). */
 export const forgetSftpHostKey = (hostPort: string): Promise<void> =>
-  CalFfi.forgetSftpHostKey(hostPort);
-
-/** Read-only engine state (the desktop `SyncStatus` shape). */
-export interface SyncStatus {
-  configured: boolean;
-  in_flight: boolean;
-  last_synced_at: string | null;
-  interval_minutes: number;
-  e2e_enabled: boolean;
-  schema_too_old: boolean;
-  min_app_version_required: string | null;
-  sustained_failure: boolean;
-  stale_device_since: string | null;
-  /** The latched error code from the last failed round (the desktop
-   *  `last_error_code`). `'encryption_required'` means a peer turned on E2E and
-   *  this device must {@link adoptRemoteEncryption} with the passphrase. */
-  last_error_code: string | null;
-}
-
-/** Outcome of one sync round (the desktop `SyncRoundReport` shape). */
-export interface SyncRoundReport {
-  pushed_logs: number;
-  fetched_logs: number;
-  applied: number;
-  skipped_own: number;
-  skipped_already_applied: number;
-  skipped_unsupported: number;
-  /** Older than their row's clock: a newer change already won. */
-  skipped_older: number;
-  apply_failures: number;
-  push_failures: number;
-  fetch_failures: number;
-  conflicts: number;
-  /** Whether the round carried a day marker or a day's log. Optional so a
-   *  report minted by an older core still parses. */
-  day_markers_touched?: boolean;
-}
-
-/** The account this device syncs through, for the "connected" card. `null`
- *  when it points at no account, or at one that is gone. */
-export interface SyncAdapterSummary {
-  /** The account's display name. */
-  detail: string;
-  /** The account row this device syncs through. The sync settings mark the
-   *  chosen row in their account list by ID rather than by name — two
-   *  accounts may carry the same display name. */
-  account_id: string;
-  /** Whether disconnecting deletes the account: false for the built-in store
-   *  and for an account that also holds calendars. */
-  removes_account: boolean;
-}
+  hostCall('forget_sftp_host_key', { host_port: hostPort });
 
 /** Read the account this device syncs through, or `null`. */
-export const getSyncAdapterSummary = async (): Promise<SyncAdapterSummary | null> =>
-  JSON.parse(await CalFfi.getSyncAdapterSummaryJson()) as SyncAdapterSummary | null;
+export const getSyncAdapterSummary = async (): Promise<SyncTargetSummary | null> =>
+  hostCall('get_sync_adapter_summary');
 
 /** Point this device at an account it ALREADY has, and sync through it.
  *
@@ -116,14 +91,14 @@ export const getSyncAdapterSummary = async (): Promise<SyncAdapterSummary | null
  *  `passphrase` answers an `encryption_key_mismatch`: this device holds a key
  *  from an earlier setup that does not open the dataset. */
 export const selectSyncAccount = (accountId: string, passphrase?: string): Promise<void> =>
-  CalFfi.selectSyncAccount(accountId, passphrase ?? null);
+  hostCall('select_sync_account', { account_id: accountId, passphrase });
 
 /** What is on the target an account reaches, before it is chosen as the sync
  *  target: empty, or a dataset with its snapshot time and devices. Writes
  *  nothing; refuses as {@link selectSyncAccount} would. Mirrors the desktop
  *  `previewSyncAccount`. */
 export const previewSyncAccount = async (accountId: string): Promise<SyncPreview> =>
-  JSON.parse(await CalFfi.previewSyncAccountJson(accountId)) as SyncPreview;
+  hostCall('preview_sync_account', { account_id: accountId });
 
 /** The §19.5 probe for an account the user is about to sync through, which
  *  {@link selectSyncAccount} refused with `host_key_not_trusted`.
@@ -136,19 +111,7 @@ export const previewSyncAccount = async (accountId: string): Promise<SyncPreview
  *  the connect form: one pin store keyed by `host:port`, so a fingerprint
  *  confirmed on either path is confirmed for both. */
 export const previewSyncAccountHostKey = async (accountId: string): Promise<HostKeyPreview> =>
-  JSON.parse(await CalFfi.previewSyncAccountHostKeyJson(accountId)) as HostKeyPreview;
-
-/** One account's host-key pin, as this device holds it. */
-export interface HostKeyPinInfo {
-  /** The host the row names, empty when it names none. */
-  host: string;
-  /** The port as text — a number in newer rows, a string in older ones. */
-  port: string;
-  /** The `host:port` the pin is keyed by, `null` when the row does not say. */
-  host_port: string | null;
-  /** The confirmed fingerprint, `null` when this device has confirmed none. */
-  fingerprint: string | null;
-}
+  hostCall('preview_sync_account_host_key', { account_id: accountId });
 
 /** What this device has confirmed about an account's server, WITHOUT touching
  *  the network.
@@ -165,34 +128,18 @@ export interface HostKeyPinInfo {
 export const syncAccountHostKeyPin = async (
   accountId: string,
 ): Promise<HostKeyPinInfo | null> =>
-  JSON.parse(
-    await CalFfi.syncAccountHostKeyPinJson(accountId),
-  ) as HostKeyPinInfo | null;
+  hostCall('sync_account_host_key_pin', { account_id: accountId });
 
 /** Disconnect the configured sync target: stops syncing on this device. A
  *  sync-only account goes with its credentials and its device-local half;
  *  the built-in store keeps its row and its folder, and an account that
  *  also holds calendars stays as it is. The dataset's end-to-end encryption
  *  key is kept — it belongs to the dataset, not to the target. */
-export const disconnectSync = (): Promise<void> => CalFfi.disconnectSync();
+export const disconnectSync = (): Promise<void> => hostCall('disconnect_sync');
 
 /** The current engine status (no round). */
 export const syncStatus = async (): Promise<SyncStatus> =>
-  JSON.parse(await CalFfi.syncStatusJson()) as SyncStatus;
-
-/** What kicked off a sync round — recorded in the sync log (the desktop
- *  `SyncTrigger`). Mobile has no scheduler, so the caller tags the context:
- *  `'manual'` (the Settings button), `'app_start'`/`'periodic'` (launch /
- *  foreground full rounds), `'background'` (an OS background-sync round),
- *  `'kick'` (debounced push after a mutation), `'app_exit'` (the background
- *  flush). */
-export type SyncTrigger =
-  | 'manual'
-  | 'app_start'
-  | 'periodic'
-  | 'background'
-  | 'kick'
-  | 'app_exit';
+  hostCall('get_sync_status');
 
 /** Run one sync round (push + fetch + apply); rejects "not configured" until a
  *  target is set. `trigger` (default `'manual'`) tags the round in the log. */
@@ -202,7 +149,7 @@ export const syncNow = async (
   // withSyncActivity surfaces "uploading" on the status indicator for the
   // round's duration (the 30s status poll can't catch the in-flight window).
   const report = await withSyncActivity(
-    async () => JSON.parse(await CalFfi.syncNowJson(trigger)) as SyncRoundReport,
+    async () => hostCall('sync_now', { trigger }),
   );
   // A round applies a peer's changes straight to the local store — that path
   // doesn't go through the Host's external onCacheUpdated push, so nudge the open
@@ -219,145 +166,88 @@ export const syncNow = async (
 /** Push local pending logs without fetching (call on app background). `trigger`
  *  (default `'kick'`) tags the round in the log. */
 export const pushNow = (trigger: SyncTrigger = 'kick'): Promise<number> =>
-  CalFfi.pushNow(trigger);
+  hostCall('push_now', { trigger });
 
 // ── Sync log (Protokoll) ──
 // Every sync round records a row (mobile has no scheduler, so sync_now/push_now
 // self-record). The viewer lists recent rounds; clearing scrubs the history.
 
-/** One recorded sync round (the desktop `SyncLogEntry` shape). Success rows
- *  carry the counters; a failed row carries `error` instead. */
-export interface SyncLogEntry {
-  id: number;
-  recorded_at: string;
-  trigger: string;
-  success: boolean;
-  pushed_logs: number | null;
-  fetched_logs: number | null;
-  applied: number | null;
-  conflicts: number | null;
-  duration_ms: number | null;
-  error: string | null;
-}
-
 /** Recent sync-log rows (newest first), capped at `limit` (default 100). */
 export const listSyncLog = async (limit = 100): Promise<SyncLogEntry[]> =>
-  JSON.parse(await CalFfi.listSyncLogJson(limit)) as SyncLogEntry[];
+  hostCall('list_sync_log_entries', { limit });
 
 /** Clear the sync-log history. */
-export const clearSyncLog = (): Promise<void> => CalFfi.clearSyncLog();
-
-/** Outcome of a compaction round (§19.10) — the counters the UI renders. */
-export interface CompactionReport {
-  snapshot_timestamp: string | null;
-  deleted_logs: number;
-  failed_deletes: number;
-  stale_devices: number;
-  snapshot_rows: number;
-  snapshot_settings: number;
-  /** Whether the snapshot names the events it holds. */
-  snapshot_coverage: boolean;
-  /** Devices (names, else ids) that have not caught up yet: no log file was
-   *  deleted while they still need them. */
-  gc_waiting_for: string[];
-}
+export const clearSyncLog = (): Promise<void> => hostCall('clear_sync_log');
 
 /** Run a compaction round now: snapshot the local state + GC log files older
  *  than the new horizon. Rejects when no sync target is configured. Compaction
  *  also runs automatically at the §19.10 thresholds; this is the manual
  *  override. The outcome is also recorded in the sync log. */
 export const compactNow = async (): Promise<CompactionReport> =>
-  JSON.parse(await CalFfi.compactNowJson()) as CompactionReport;
+  hostCall('compact_now');
 
 // ── External cache (SWR) controls ──
 // External reads already serve stale-while-revalidate + self-warm on a
 // cold/stale read; these are the explicit controls (the desktop's cache surface):
 // a manual "refresh now", a "last updated" status, and an on-foreground warm.
 
-/** The external-cache warm-pass status, generated from host-core
- *  (`cache::CacheRefreshStatus`). `outcome` rides only the status that ends a
- *  run of passes. */
-export type { CacheRefreshStatus } from '@aperio/shared';
-import type { CacheRefreshStatus, AccountRefreshErrors } from '@aperio/shared';
-
 /** Kick an immediate warm pass over every external account's containers (the
  *  manual "refresh now"). Fire-and-forget — poll {@link cacheRefreshStatus} for
  *  completion, or refocus the view to pick up the warmed data. */
 export const refreshExternalCache = (): Promise<void> =>
-  CalFfi.refreshExternalCache();
+  hostCall('refresh_external_cache');
 
 /** {@link refreshExternalCache} after a change of one account (added, edited,
  *  signed in again): forced for that account only, an automatic round for the
  *  others (decision 271). */
 export const refreshAccountCache = (accountId: string): Promise<void> =>
-  CalFfi.refreshAccountCache(accountId);
+  hostCall('refresh_account_cache', { account_id: accountId });
 
 /** {@link refreshAccountCache} for several accounts in one pass, so the others
  *  are asked once, not once per account. */
 export const refreshAccountsCache = (accountIds: readonly string[]): Promise<void> =>
-  CalFfi.refreshAccountsCacheJson(JSON.stringify(accountIds));
+  hostCall('refresh_accounts_cache', { account_ids: accountIds });
 
 /** The OS background round's warm pass: automatic, so un-forced — a busy
  *  provider or a blip needs a second round before it warns (decision 271) —
  *  and queued, so it is not lost while another pass runs. */
 export const refreshExternalCacheInBackground = (): Promise<void> =>
-  CalFfi.refreshExternalCacheInBackground();
+  hostCall('refresh_external_cache_in_background');
 
 /** The external-cache warm status — drives a "refreshing…" spinner + a "last
  *  updated" line. */
 export const cacheRefreshStatus = async (): Promise<CacheRefreshStatus> =>
-  JSON.parse(await CalFfi.getCacheRefreshStatusJson()) as CacheRefreshStatus;
-
-/** The per-account refresh-error surface, generated from host-core
- *  (`cache::AccountRefreshErrors`). */
-export type { AccountRefreshErrors, ContainerRefreshError } from '@aperio/shared';
+  hostCall('get_cache_refresh_status');
 
 /** Every account's currently-failing containers. Empty = all healthy. */
 export const refreshErrors = async (): Promise<AccountRefreshErrors[]> =>
-  JSON.parse(await CalFfi.refreshErrorsJson()) as AccountRefreshErrors[];
+  hostCall('get_refresh_errors');
 
 /** Warm the external cache at launch, the read-only contact directories
  *  included. Fire-and-forget. */
 export const warmCacheOnForeground = (): Promise<void> =>
-  CalFfi.warmCacheOnForeground();
+  hostCall('warm_cache_on_foreground');
 
 /** Warm the external cache on the refresh interval's schedule (the foreground
  *  timer, a return to the foreground): the read-only contact directories only
  *  when the user asked for them (`contacts.includeReadOnlyOnSync`). */
 export const warmCacheOnInterval = (): Promise<void> =>
-  CalFfi.warmCacheOnInterval();
+  hostCall('warm_cache_on_interval');
 
 // ── Sync conflicts ──
 // Field-level conflicts the applier recorded (a field edited differently on two
 // devices). The values are JSON-encoded scalars — decode with JSON.parse for
 // display. Resolution is per-device bookkeeping + (take_remote) a local write.
 
-export type SyncResolutionChoice = 'keep_local' | 'take_remote';
-
-export interface SyncConflict {
-  id: number;
-  detected_at: string;
-  row_kind: 'event' | 'task' | 'task_list' | 'calendar' | 'color_label';
-  row_id: string;
-  field: string;
-  local_value: string | null;
-  remote_value: string | null;
-  remote_device_id: string;
-  remote_timestamp: string;
-  resolved: boolean;
-  resolution: SyncResolutionChoice | null;
-  resolved_at: string | null;
-}
-
 /** Count of unresolved conflicts (the entry-point badge). */
-export const syncConflictCount = (): Promise<number> => CalFfi.syncConflictCount();
+export const syncConflictCount = (): Promise<number> => hostCall('get_sync_conflicts_count');
 
 /** Resume a device flagged stale (`status.stale_device_since` set): re-onboard
  *  from the configured target + clear the stale flag. Returns the
  *  OnboardingReport; rejects when no target is configured. */
 export const resumeStaleDevice = async (): Promise<OnboardingReport> => {
   const report = await withSyncActivity(
-    async () => JSON.parse(await CalFfi.resumeStaleDeviceJson()) as OnboardingReport,
+    async () => hostCall('resume_stale_device'),
   );
   if ((report.applied ?? 0) > 0) {
     notifyDataReload();
@@ -370,22 +260,22 @@ export const resumeStaleDevice = async (): Promise<OnboardingReport> => {
 };
 
 /** Every unresolved conflict. */
-export const listSyncConflicts = async (): Promise<SyncConflict[]> =>
-  JSON.parse(await CalFfi.listSyncConflictsJson()) as SyncConflict[];
+export const listSyncConflicts = async (): Promise<ConflictRecord[]> =>
+  hostCall('list_sync_conflicts');
 
 /** Apply a resolution. `take_remote` writes the remote value + emits an update
  *  SyncEvent (carried out on the next push/round). */
 export const resolveSyncConflict = (
   id: number,
-  choice: SyncResolutionChoice,
-): Promise<void> => CalFfi.resolveSyncConflict(id, choice);
+  choice: ResolutionChoice,
+): Promise<void> => hostCall('resolve_sync_conflict', { id, choice });
 
 /** Enable end-to-end encryption (§19.7) on the configured sync target: mint a
  *  fresh passphrase-protected key, write the encrypted dataset, and encrypt
  *  every subsequent round. The key is device-local (never synced). Irreversible
  *  without the passphrase — losing it means losing the data. */
 export const enableSyncEncryption = async (passphrase: string): Promise<void> => {
-  await CalFfi.enableSyncEncryptionJson(passphrase);
+  await hostCall('enable_sync_encryption', { new_passphrase: passphrase });
 };
 
 /** Adopt encryption a PEER turned on (§19.7): when a sync round fails because
@@ -393,15 +283,8 @@ export const enableSyncEncryption = async (passphrase: string): Promise<void> =>
  *  call this with the dataset passphrase to derive the key, switch this device to
  *  encrypted mode, and unblock syncing. Mirrors the desktop `adopt_remote_encryption`. */
 export const adoptRemoteEncryption = async (passphrase: string): Promise<void> => {
-  await CalFfi.adoptRemoteEncryptionJson(passphrase);
+  await hostCall('adopt_remote_encryption', { passphrase });
 };
-
-/** Counters from {@link disableSyncEncryption} (the desktop `DisableE2eReport`):
- *  how much of the dataset was rewritten as plaintext. */
-export interface DisableE2eReport {
-  logs_rewritten: number;
-  snapshot_rewritten: boolean;
-}
 
 /** Disable E2E on the configured (encrypted) target: verify the passphrase, then
  *  rewrite every log + snapshot as plaintext (stripping account secrets), flip
@@ -409,10 +292,8 @@ export interface DisableE2eReport {
  *  for the cluster — every OTHER device must re-onboard afterwards. */
 export const disableSyncEncryption = async (
   passphrase: string,
-): Promise<DisableE2eReport> =>
-  JSON.parse(
-    await CalFfi.disableSyncEncryptionJson(passphrase),
-  ) as DisableE2eReport;
+): Promise<Rewritten> =>
+  hostCall('disable_sync_encryption', { current_passphrase: passphrase });
 
 /** Rotate the E2E passphrase on the configured (encrypted) target: verify the
  *  current passphrase, re-wrap the SAME data key under a fresh new-passphrase
@@ -423,32 +304,14 @@ export const changeSyncPassphrase = async (
   oldPassphrase: string,
   newPassphrase: string,
 ): Promise<void> => {
-  await CalFfi.changeSyncPassphraseJson(oldPassphrase, newPassphrase);
+  await hostCall('change_sync_passphrase', {
+    old_passphrase: oldPassphrase,
+    new_passphrase: newPassphrase,
+  });
 };
 
-/** One device row in an Existing {@link SyncPreview} (the desktop
- *  `DeviceSummary`). */
-export interface SyncDeviceSummary {
-  id: string;
-  name: string | null;
-  /** The device's CONTENT horizon — the newest log it holds. NOT when it was
-   *  last here: on a quiet dataset this does not move however often the device
-   *  syncs. Use {@link last_seen} for that. */
-  last_seen_log: string;
-  /** When the device last completed a round, or `null` on a dataset whose
-   *  registry predates the field. `null` means unknown, never a very old
-   *  date. */
-  last_seen: string | null;
-  app_version: string;
-  stale: boolean;
-  is_this_device: boolean;
-}
-
 /** What this device calls itself, plus what it would suggest calling itself.
- *
- *  The core always answers `suggested: null` — a phone's own name is an OS
- *  question and the Rust side deliberately does not ask it. {@link
- *  syncDeviceName} fills the suggestion in from `expo-constants`. */
+ *  The suggestion is the phone's own name, which only the phone knows. */
 export interface DeviceNameInfo {
   configured: string | null;
   suggested: string | null;
@@ -460,20 +323,19 @@ export interface DeviceNameInfo {
  *  settings ("Tonis iPhone"), which is a far better starting point than a hex
  *  id — and it is only a SUGGESTION: nothing is stored until the user saves. */
 export const syncDeviceName = async (): Promise<DeviceNameInfo> => {
-  const info = JSON.parse(await CalFfi.syncDeviceNameJson()) as DeviceNameInfo;
-  const suggested = Constants.deviceName?.trim();
-  return { ...info, suggested: suggested ? suggested : null };
+  const configured = await hostCall('sync_device_name');
+  return { configured, suggested: Constants.deviceName?.trim() || null };
 };
 
 /** Rename this device; a blank name clears it. Reaches the other devices on
  *  the next sync round, when the heartbeat notices the difference. */
 export const setSyncDeviceName = (name: string): Promise<void> =>
-  CalFfi.setSyncDeviceName(name);
+  hostCall('set_sync_device_name', { name });
 
 /** Every device registered on the dataset this one syncs through. Rejects
  *  with `unsupported` when this device syncs nowhere. */
-export const listSyncDevices = async (): Promise<SyncDeviceSummary[]> =>
-  JSON.parse(await CalFfi.listSyncDevicesJson()) as SyncDeviceSummary[];
+export const listSyncDevices = async (): Promise<DeviceSummary[]> =>
+  hostCall('list_sync_devices');
 
 /** Drop a device's registry entry.
  *
@@ -482,42 +344,7 @@ export const listSyncDevices = async (): Promise<SyncDeviceSummary[]> =>
  *  log files stay, and one that still runs re-registers on its next round.
  *  Rejects for this device's own id. */
 export const forgetSyncDevice = (deviceId: string): Promise<void> =>
-  CalFfi.forgetSyncDevice(deviceId);
-
-/** How the running build relates to a dataset's version requirements (the
- *  desktop `Compatibility`). Anything but `ok` gates the join. */
-export type SyncCompatibility =
-  | { kind: 'ok' }
-  | { kind: 'app_too_old'; required: string; running: string }
-  | { kind: 'schema_ahead'; remote: number; local: number };
-
-/** Outcome of probing a target ({@link previewSyncTargetValues}) — the desktop
- *  `SyncPreview`. `empty` = you're the first device (offer "start fresh");
- *  `existing` = a dataset is already there (offer "join" — pass the passphrase
- *  when `e2e_enabled`). */
-export type SyncPreview =
-  | { kind: 'empty' }
-  | {
-      kind: 'existing';
-      schema_version: number;
-      min_app_version: string;
-      snapshot_timestamp: string | null;
-      e2e_enabled: boolean;
-      devices: SyncDeviceSummary[];
-      compatibility: SyncCompatibility;
-    };
-
-/** Outcome of joining a dataset ({@link acceptRemoteDatasetValues}) — the desktop
- *  `OnboardingReport` (no push counts; onboarding adopts, never pushes). */
-export interface OnboardingReport {
-  fetched_logs: number;
-  applied: number;
-  skipped_already_applied: number;
-  skipped_unsupported: number;
-  apply_failures: number;
-  remote_was_empty: boolean;
-  device_count: number;
-}
+  hostCall('forget_sync_device', { device_id: deviceId });
 
 // ── Onboarding (§19.11), asked with the shared schema form's values ──
 //
@@ -534,32 +361,27 @@ export interface OnboardingReport {
  *  trust gesture rather than with a message. */
 export const previewSyncTargetValues = async (
   adapter_kind: string,
-  values: Record<string, string | boolean>,
+  values: FormValues,
 ): Promise<SyncPreview> =>
-  JSON.parse(
-    await CalFfi.previewSyncTargetValuesJson(
-      JSON.stringify({ adapter_kind, values }),
-    ),
-  ) as SyncPreview;
+  hostCall('preview_sync_target_values', { kind: adapter_kind, values });
 
 /** Join the EXISTING dataset on a target described by the form's values. Pass
  *  `passphrase` when the preview said `e2e_enabled` — it is how this device
  *  derives the key, and there is no other way in. */
 export const acceptRemoteDatasetValues = async (
   adapter_kind: string,
-  values: Record<string, string | boolean>,
+  values: FormValues,
   deviceName: string | null,
   passphrase: string | null,
 ): Promise<OnboardingReport> => {
   const report = await withSyncActivity(
     async () =>
-      JSON.parse(
-        await CalFfi.acceptRemoteDatasetValuesJson(
-          JSON.stringify({ adapter_kind, values }),
-          deviceName,
-          passphrase,
-        ),
-      ) as OnboardingReport,
+      hostCall('accept_remote_dataset_values', {
+        kind: adapter_kind,
+        values,
+        device_name: deviceName,
+        passphrase,
+      }),
   );
   // Joining applied the peer dataset to the local store; reload the open screens
   // so it shows without a restart.
@@ -579,17 +401,16 @@ export const acceptRemoteDatasetValues = async (
  *  it to INITIALISE an empty target. */
 export const adoptLocalDatasetValues = async (
   adapter_kind: string,
-  values: Record<string, string | boolean>,
+  values: FormValues,
   deviceName: string | null,
   passphrase: string | null = null,
 ): Promise<OnboardingReport> =>
   withSyncActivity(
     async () =>
-      JSON.parse(
-        await CalFfi.adoptLocalDatasetValuesJson(
-          JSON.stringify({ adapter_kind, values }),
-          deviceName,
-          passphrase,
-        ),
-      ) as OnboardingReport,
+      hostCall('adopt_local_dataset_values', {
+        kind: adapter_kind,
+        values,
+        device_name: deviceName,
+        passphrase,
+      }),
   );

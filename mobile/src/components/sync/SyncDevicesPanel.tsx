@@ -22,7 +22,7 @@ import {
   listSyncDevices,
   setSyncDeviceName,
   syncDeviceName,
-  type SyncDeviceSummary,
+  type DeviceSummary,
 } from '../../api/sync';
 import { useSyncErrorMessage } from '../../api/syncErrorMessage';
 import { formatLongDateTime } from '../../intl/dateFormat';
@@ -103,7 +103,7 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
   const [nameLoaded, setNameLoaded] = useState(false);
   const [savingName, setSavingName] = useState(false);
 
-  const [devices, setDevices] = useState<SyncDeviceSummary[]>([]);
+  const [devices, setDevices] = useState<DeviceSummary[]>([]);
   /** False until the first load has answered — an empty list on the first
    *  render is a loading state, not a fact about the dataset. */
   const [loaded, setLoaded] = useState(false);
@@ -198,7 +198,7 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
    *  and the unknown case is NOT filled in from the content horizon, which is
    *  the confusion the wall-clock stamp was added to end. */
   const activityPhrase = useCallback(
-    (device: SyncDeviceSummary) => {
+    (device: DeviceSummary) => {
       const activity = deviceActivity(device as DeviceRegistryRow);
       switch (activity.kind) {
         case 'self':
@@ -243,7 +243,7 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
    *  carries its short id in the NAME, which is what actually tells two
    *  anonymous rows apart. */
   const optionSummary = useCallback(
-    (device: SyncDeviceSummary) =>
+    (device: DeviceSummary) =>
       [
         activityPhrase(device),
         t('dialogs.settings.sync.deviceAppVersion', {
@@ -257,7 +257,7 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
   );
 
   const displayName = useCallback(
-    (device: SyncDeviceSummary) => {
+    (device: DeviceSummary) => {
       const local =
         device.is_this_device && nameLoaded ? (savedName ?? '') : device.name;
       return (
@@ -270,7 +270,7 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
     [nameLoaded, savedName, t],
   );
 
-  const runForget = useCallback(async (device: SyncDeviceSummary) => {
+  const runForget = useCallback(async (device: DeviceSummary) => {
     setBusyId(device.id);
     setError(null);
     try {
@@ -300,7 +300,7 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
   // States what goes AND what stays (see the component doc), in a native
   // alert (Toni, 2026-11-30: native pop-ups for decisions).
   const askForget = useCallback(
-    async (device: SyncDeviceSummary) => {
+    async (device: DeviceSummary) => {
       const yes = await askNative(
         {
           title: t('dialogs.settings.sync.deviceForgetTitle'),

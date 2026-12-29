@@ -6,7 +6,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { PendingChange } from '@aperio/shared';
 import type { CalendarEvent } from '../api/types';
-import { Facts, androidError, coreError, iosError } from '../testing/coreErrors';
+import { Facts, coreError, phoneError } from '../testing/coreErrors';
 import { aChange } from '../testing/pendingChanges';
 import { EventRsvp } from './EventRsvp';
 
@@ -154,12 +154,11 @@ describe('EventRsvp → the scope the editor was opened on', () => {
   });
 
   // Read by its code (`codeOf`), which the core error's object names on
-  // every carrier, on iOS too, where Expo drops the code.
+  // every carrier.
   const unsupported = Facts.plain('unsupported', 'answering a single occurrence is not supported');
   it.each([
     ["the desktop's error", coreError(unsupported)],
-    ["an error shaped as Android hands it over", androidError(unsupported, 'respondToEvent')],
-    ["an error shaped as iOS hands it over", iosError(unsupported, 'respondToEvent')],
+    ['an error shaped as the phone hands it over', phoneError(unsupported)],
   ])('says in words that a calendar cannot answer one occurrence, and answers nothing else (%s)', async (_host, err) => {
     refusal.next = err;
     render(<EventRsvp event={OCCURRENCE} scope="occurrence" onResponded={() => {}} />);
@@ -169,8 +168,7 @@ describe('EventRsvp → the scope the editor was opened on', () => {
   });
 
   it("reads the refusal on the phone the same way, never the error's raw code", () => {
-    // The phone's screens have no renderer here: its source is read. Expo
-    // drops the code on iOS; `codeOf` reads it from the object.
+    // The phone's screens have no renderer here: its source is read.
     const source = readFileSync(resolve(process.cwd(), 'mobile/src/components/EventRsvp.tsx'), 'utf8');
     expect(source.match(/codeOf\(err\) === 'unsupported'/g)?.length ?? 0).toBe(1);
     expect(source).not.toMatch(/\.code\b/);

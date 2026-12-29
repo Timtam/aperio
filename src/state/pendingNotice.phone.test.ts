@@ -2,7 +2,10 @@
 // Node, not jsdom: see `backgroundRoundLanguage.phone.test.ts`. So React does not
 // run here either; the hook's effects are run by hand.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { reminderTapOf } from '@aperio/shared';
+
+import { reminderTapOf, type PendingLeft } from '@aperio/shared';
+
+import { hostThat } from '../testing/host';
 
 /**
  * What the phone does with the changes that wait once it is not in front
@@ -15,14 +18,7 @@ import { reminderTapOf } from '@aperio/shared';
  *  `moveActions.parity.test.ts`). */
 const PHONE_NOTICE = '../../mobile/src/state/pendingNotice';
 
-interface Left {
-  waiting: string[];
-  questions: string[];
-  failed: string[];
-  signIn: string[];
-  goesNow: boolean;
-}
-const NOTHING: Left = { waiting: [], questions: [], failed: [], signIn: [], goesNow: false };
+const NOTHING: PendingLeft = { waiting: [], questions: [], failed: [], signIn: [], goesNow: false };
 
 const h = vi.hoisted(() => ({
   os: 'ios',
@@ -140,17 +136,7 @@ vi.mock('../../mobile/modules/cal-ffi', () => ({
       return 7;
     },
     releaseBackgroundTime: () => void (h.held -= 1),
-    sendPendingWithin: async (ms: number) => {
-      h.calls.push(`send ${ms}`);
-      expect(h.held, 'iOS stops an app without it').toBeGreaterThan(0);
-      await h.sending;
-      return h.left;
-    },
-    pendingLeft: async () => h.left,
-    planPendingSend: async (anew: boolean) => {
-      h.calls.push(anew ? 'plan anew' : 'plan');
-      return h.left;
-    },
+    planPendingSend: async (anew: boolean) => void h.calls.push(anew ? 'plan anew' : 'plan'),
   },
 }));
 
@@ -193,6 +179,19 @@ beforeEach(async () => {
   });
   h.store.clear();
   vi.resetModules();
+  // Of the modules the hook gets.
+  const { installHost } = await import('@aperio/shared');
+  installHost(
+    hostThat({
+      send_pending_within: async ({ within_ms }) => {
+        h.calls.push(`send ${within_ms}`);
+        expect(h.held, 'iOS stops an app without it').toBeGreaterThan(0);
+        await h.sending;
+        return h.left;
+      },
+      pending_left: () => h.left,
+    }),
+  );
   module = await import(PHONE_NOTICE);
   render();
   await settled();

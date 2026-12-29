@@ -9,7 +9,7 @@
 //! This is the shared half: the desktop `ReminderScheduler` (a Tauri async
 //! worker that sleeps until the next trigger, fires an OS notification, plays
 //! custom audio, and tracks already-fired triggers) calls these functions, and
-//! so does the mobile cal-ffi reminder surface (which instead schedules the
+//! so does the phone's host, `aperio-host` (which instead schedules the
 //! triggers as ahead-of-time OS-delivered local notifications). One source of
 //! truth for *what* fires *when*; each platform owns *how* it's delivered.
 
@@ -82,6 +82,7 @@ pub struct Trigger {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum ItemKind {
     Event,
     Task,
@@ -123,8 +124,8 @@ pub struct TapData {
     pub item_id: String,
     pub item_kind: ItemKind,
     pub container_id: String,
-    /// The occurrence's start in RFC 3339, the way the phone's scheduler
-    /// payload spells it.
+    /// The occurrence's start in RFC 3339. Read as an instant: the two apps do
+    /// not spell it alike.
     pub start: String,
     pub title: String,
 }
@@ -943,24 +944,15 @@ pub async fn enumerate_birthday_triggers(
 }
 
 /// Combined local + external enumeration within `[earliest, latest]`, for
-/// callers without the desktop scheduler's external TTL cache (the mobile
-/// host). External triggers use their own fixed horizon then get filtered to
-/// the window. The desktop instead calls the local + external collectors
-/// separately so it can wrap the external fetch in its TTL cache.
-pub async fn enumerate_triggers(
-    db: &SharedConn,
-    registry: &Arc<AdapterRegistry>,
-    cache: &CacheStore,
-    earliest: DateTime<Utc>,
-    latest: DateTime<Utc>,
-) -> Vec<Trigger> {
-    enumerate_scan(db, registry, cache, earliest, latest, None).await
-}
-
-/// [`enumerate_triggers`], and with a `sink` the occurrences of every event the
-/// SAME pass read. The Live Activity plan and the notification list then come
-/// from one reading: two passes read every account live and could see two
-/// different states, and a reminder would be doubled or lost between them.
+/// callers without the desktop scheduler's external TTL cache (the phone).
+/// External triggers use their own fixed horizon then get filtered to the
+/// window. The desktop instead calls the local + external collectors separately
+/// so it can wrap the external fetch in its TTL cache.
+///
+/// With a `sink`, also the occurrences of every event the SAME pass read. The
+/// Live Activity plan and the notification list then come from one reading: two
+/// passes read every account live and could see two different states, and a
+/// reminder would be doubled or lost between them.
 pub async fn enumerate_scan(
     db: &SharedConn,
     registry: &Arc<AdapterRegistry>,
@@ -1398,10 +1390,12 @@ pub fn mark_app_start_rung(db: &SharedConn, rung: &[Trigger]) {
 /// needs: what the phone hands back of an entry `enumerate_app_start_triggers`
 /// gave it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct AppStartRung {
     pub item_kind: ItemKind,
     pub item_id: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
     pub all_day: bool,
     /// The moment it rang for: the trigger's `start`.
     pub start: DateTime<Utc>,

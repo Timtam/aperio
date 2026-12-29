@@ -18,14 +18,15 @@ import {
 /**
  * The message to put in front of a person when something failed.
  *
- * A rejected FFI bridge call arrives as an `Error`, whose message Expo starts
- * with an English sentence of its own; only what follows it is the host's. A
- * rejected Tauri command arrives as a plain `{code, message}` object, which
- * read "[object Object]" before; it reads as its code and its own words
- * (`code: words`) — a core error's detail, never the JSON of its object. A
- * rejected promise can carry anything at all. All of them have to end up as
- * a string, because the string is what the screen reader says — and saying
- * nothing is the one outcome that must never happen.
+ * What the phone's host refuses arrives as an `Error` in the host's words;
+ * one of another native function has an English sentence of Expo's in front,
+ * and only what follows it is meant. A rejected Tauri command arrives as a
+ * plain `{code, message}` object, which read "[object Object]" before; it
+ * reads as its code and its own words (`code: words`) — a core error's
+ * detail, never the JSON of its object. A rejected promise can carry anything
+ * at all. All of them have to end up as a string, because the string is what
+ * the screen reader says — and saying nothing is the one outcome that must
+ * never happen.
  *
  * An error with no words (a core error without a detail, such as a
  * provider's 404 with an empty body) reads as its code; an `Error` with
@@ -101,10 +102,7 @@ export function readFailureSentence(
  *
  * A refusal crosses the hosts as a fact of the core error's object
  * (`WriteError.refusal`), which the core's rules read on both surfaces.
- * Before, only the event editor and deletes looked it up; every other write
- * said it raw, in English, with Expo's wrapper in front — "Calling the
- * 'updateTaskJson' function has failed → Caused by: access-not-granted:
- * reminders: Denied". A request never sent says that nothing was changed, and
+ * A request never sent says that nothing was changed, and
  * so does one turned away because somebody else changed the same thing.
  * Anything else reads as {@link errorMessage} says it.
  */

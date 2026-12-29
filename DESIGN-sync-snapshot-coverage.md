@@ -390,7 +390,7 @@ Verschiebung legt sie dann wieder an.
   Wegräumen hochladen (scheitert es, bleibt die Datei). Erledigt.
 - Doku, dann Prüfrunde 2.
 
-Je Schritt Tests und Gegenproben; `cargo test -p cal-ffi` bei jeder Änderung an
+Je Schritt Tests und Gegenproben; `cargo test -p aperio-host` bei jeder Änderung an
 Compactor oder Runde (Lehre aus dem Compactor-Bogen).
 
 ## Prüfrunde 1 (PR #130, 2026-10-30)

@@ -39,6 +39,7 @@ use crate::vc_calendar::account_for_calendar;
 
 /// The event a meeting is asked about.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct MeetingEvent {
     /// A series' own id names the meeting of all its dates, that of one date the one of its
     /// own.
@@ -47,6 +48,7 @@ pub struct MeetingEvent {
 }
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
 pub struct AttachMeetingRequest {
     #[serde(flatten)]
     pub at: MeetingEvent,
@@ -54,6 +56,7 @@ pub struct AttachMeetingRequest {
     pub account_id: String,
     /// Link the account's permanent room instead of making a meeting.
     #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
     pub use_personal_room: bool,
     /// The language of the lines written into the event, English where none is named. It
     /// is the guests' language rather than the app's: the lines land in other people's
@@ -63,6 +66,7 @@ pub struct AttachMeetingRequest {
 }
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct AdoptMeetingRequest {
     #[serde(flatten)]
     pub at: MeetingEvent,
@@ -74,6 +78,7 @@ pub struct AdoptMeetingRequest {
 
 /// An event with the meeting made for it, its link written in.
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct AttachedMeeting {
     pub event: Event,
     pub meeting: Meeting,
@@ -81,6 +86,7 @@ pub struct AttachedMeeting {
 
 /// What is known about the meeting on an event.
 #[derive(Debug, Default, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct EventMeetingInspection {
     /// Set where the meeting is the event's own, so that Aperio can remove it.
     pub binding: Option<EventMeeting>,

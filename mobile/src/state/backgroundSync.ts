@@ -4,6 +4,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as BackgroundTask from 'expo-background-task';
 import * as TaskManager from 'expo-task-manager';
 
+import { hostCall } from '@aperio/shared';
+
 import CalFfi from '../../modules/cal-ffi';
 
 import { applyLanguageChoice, readLanguageChoice } from '../settings/language';
@@ -95,12 +97,14 @@ async function backgroundRound(): Promise<BackgroundTask.BackgroundTaskResult> {
     const started = Date.now();
     // The changes that wait for their provider go beside all that, not before
     // it: iOS gives thirty seconds for both.
-    const sent = CalFfi.sendPendingWithin(SEND_BUDGET_MS).catch((err: unknown) => {
-      void logLine(
-        'warn',
-        `background round: pending changes: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    });
+    const sent = hostCall('send_pending_within', { within_ms: SEND_BUDGET_MS }).catch(
+      (err: unknown) => {
+        void logLine(
+          'warn',
+          `background round: pending changes: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      },
+    );
     let applied = 0;
     let syncFailed = false;
     // Automatic, so un-forced: nobody asked, and a busy provider or a blip

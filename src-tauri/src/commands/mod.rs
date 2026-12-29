@@ -83,8 +83,8 @@ pub struct CommandError {
 
 /// The core's error as the shell reads it: its kind's code and its object
 /// as the message ([`cal_core::Error::shell_message`], G10), which the shell
-/// reads with the core's rules (`read_shell_error`). The phone's
-/// `map_store_err` hands on the same two.
+/// reads with the core's rules (`read_shell_error`). The phone's host
+/// (`aperio_host::HostError`) hands on the same two.
 impl From<cal_core::Error> for CommandError {
     fn from(err: cal_core::Error) -> Self {
         Self {
@@ -197,8 +197,8 @@ mod tests {
 
     /// A sign-in or discovery failure that says more than its kind is the
     /// core error it is, in the code and text the phone gives it too
-    /// (`a_sign_in_failure_with_facts_is_the_core_error_it_is` in cal-ffi);
-    /// any other keeps its code and the plugin manager's words.
+    /// (`a_refusal_keeps_its_facts_on_every_way` in aperio-host); any other
+    /// keeps its code and the plugin manager's words.
     #[test]
     fn a_sign_in_failure_with_facts_is_the_core_error_it_is() {
         use plugin_core::manager::{DiscoverError, InteractiveAuthError};

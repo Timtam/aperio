@@ -48,7 +48,7 @@ export interface EventSaveOptions<E> {
   /** The event as the surface opened it, where it held it for a while. */
   before?: E;
   /** The series it moves, where that came as Aperio last read it (`WholeSeries.kept`). */
-  kept?: KeptSeries<E>;
+  kept?: KeptSeries<E> | null;
 }
 
 /**

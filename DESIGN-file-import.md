@@ -191,8 +191,7 @@ Zielkalender über den Zeitraum der Termine.
   `import_file: yes`, statisch `register!(crate, import_file)`;
   `host_core::file_import` (`import_formats`, `format_for`, `import_file`,
   höchstens 25 MB) und die Befehle beider Hosts (`file_import_formats`,
-  `read_import_file`; am Handy `fileImportFormatsJson`,
-  `readImportFileJson`). Die Typen `FileImport`, `ImportedEvent`,
+  `read_import_file`). Die Typen `FileImport`, `ImportedEvent`,
   `SkippedPart`, `ImportFormat` kommen generiert nach TS.
 - **I2 ICS im iCal-Adapter** (gebaut), in drei Teilen:
   - **I2a** Die CLDR-Tabelle Windows → tzdata zieht aus dem Exchange-Adapter
@@ -253,12 +252,11 @@ Zielkalender über den Zeitraum der Termine.
   Dokumenttyp mit Rang `Alternate` (Aperio wird angeboten, nicht Standard),
   Android mit Intent-Filtern `VIEW` und `SEND` für `text/calendar`. In vier
   Teilen, wie am Desktop:
-  - **I5a** Brücke (gebaut): `fileImportFormatsJson` und
-    `readImportFileJson` in beiden nativen Modulen (Android in einer eigenen
-    Gruppe `fileImportFunctions`), `mobile/src/api/fileImport.ts`. Ein
+  - **I5a** Brücke (gebaut): `mobile/src/api/fileImport.ts` fragt den Host nach
+    `file_import_formats` und `read_import_file`. Ein
     Lesefehler kommt mit den Codes des Desktops (`unsupported`,
-    `invalid_input`, `internal`; seit 2-3a als Fehler des Kerns durch
-    `hostCoded`), damit
+    `invalid_input`, `internal`; seit 2-3a als Fehler des Kerns),
+    damit
     `importFailureSentence` ihn in der Sprache der Person sagt. Die
     Kotlin-Bindings waren älter als I1 und sind neu erzeugt.
   - **I5b** (gebaut) Einstieg, Dokumentwähler und Liste: „Termine

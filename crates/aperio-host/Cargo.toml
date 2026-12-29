@@ -1,0 +1,49 @@
+[package]
+name = "aperio-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Aperio — the whole engine behind one handle: what a frontend asks it for, by name, over host-core's stores, sync and adapters (DESIGN-core-frontends.md)."
+
+[dependencies]
+# TypeScript generation, pulled in only by the `ts-export` feature below.
+ts-rs = { workspace = true, optional = true }
+adapter-local.workspace = true
+# The phone's own calendars and reminders. The frontend hands over the native
+# store (`Host::set_device_provider`); without one there is no such account.
+adapter-device-calendar.workspace = true
+cal-core.workspace = true
+chrono.workspace = true
+host-core.workspace = true
+plugin-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sync-core.workspace = true
+sync-engine.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true
+# The tests open a host as the phone does, with every bundled adapter. The
+# crate itself links none: the frontend hands over a filled `PluginManager`.
+host-plugins = { workspace = true, features = ["static"] }
+# `FakeSecrets`: credentials in memory.
+sync-engine = { workspace = true, features = ["test-support"] }
+tempfile = "3"
+
+[features]
+ts-export = [
+    "dep:ts-rs",
+    "adapter-local/ts-export",
+    "cal-core/ts-export",
+    "host-core/ts-export",
+    "plugin-core/ts-export",
+    "sync-engine/ts-export",
+]
+
+[lints]
+workspace = true

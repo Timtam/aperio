@@ -131,6 +131,7 @@ pub const DEFAULT_GC_RETENTION_DAYS: u32 = 14;
 
 /// Outcome counters surfaced to the frontend via `compact_now`.
 #[derive(Debug, Default, Clone, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct CompactionReport {
     pub snapshot_timestamp: Option<String>,
     pub deleted_logs: usize,

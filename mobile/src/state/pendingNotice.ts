@@ -3,11 +3,15 @@ import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 
-import { PENDING_TAP_DATA, pendingForYou } from '@aperio/shared';
+import {
+  hostCall,
+  PENDING_TAP_DATA,
+  pendingForYou,
+  type PendingLeft,
+} from '@aperio/shared';
 
 import i18n from '../../i18n';
 import CalFfi from '../../modules/cal-ffi';
-import type { PendingLeft } from '../../modules/cal-ffi/src/CalFfi.types';
 import { logLine } from '../api/logs';
 import { isAppLockEngaged, isAuthenticating, isOsSheetOpen } from './appLock';
 import { useAppLockLocked } from './appLockContext';
@@ -122,6 +126,13 @@ async function clear(): Promise<void> {
   await Notifications.dismissNotificationAsync(NOTICE_ID);
 }
 
+/** What is left. On Android with a job that goes on sending it: `anew` as the app
+ *  is left, where one planned before gives way. */
+async function leftFor({ anew }: { anew: boolean }): Promise<PendingLeft> {
+  if (Platform.OS === 'android') await CalFfi.planPendingSend(anew);
+  return hostCall('pending_left');
+}
+
 /** The app was left: send what waits, and say what is left of it. */
 function leave(): void {
   const android = Platform.OS === 'android';
@@ -131,7 +142,9 @@ function leave(): void {
   void inTurn(async () => {
     // Android goes on for a while, and the job takes over from there.
     await notice(
-      await (android ? CalFfi.planPendingSend(true) : CalFfi.sendPendingWithin(LEAVE_MS)),
+      await (android
+        ? leftFor({ anew: true })
+        : hostCall('send_pending_within', { within_ms: LEAVE_MS })),
       true,
     );
   });
@@ -149,8 +162,7 @@ function back(): void {
 /** A background round is done with what it sent: say what it could not. */
 export const noticePendingAfterRound = (): Promise<void> =>
   inTurn(async () => {
-    const android = Platform.OS === 'android';
-    await notice(await (android ? CalFfi.planPendingSend(true) : CalFfi.pendingLeft()), false);
+    await notice(await leftFor({ anew: true }), false);
   });
 
 /** Mounted once near the app's root. */
@@ -172,8 +184,7 @@ export function usePendingInBackground(): void {
     const changes = CalFfi.addListener('onPendingChanges', () => {
       if (AppState.currentState !== 'background') return;
       void inTurn(async () => {
-        const android = Platform.OS === 'android';
-        const left = await (android ? CalFfi.planPendingSend(false) : CalFfi.pendingLeft());
+        const left = await leftFor({ anew: false });
         if (!left.goesNow) await notice(left, false);
       });
     });

@@ -540,6 +540,7 @@ pub fn summary(
 
 /// The account this device syncs through, as the sync panel shows it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct SyncTargetSummary {
     /// The id beside the name: the panel marks this row in a list of the accounts that
     /// could hold the dataset, and two may carry the same name.

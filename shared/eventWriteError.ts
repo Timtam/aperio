@@ -115,8 +115,7 @@ export interface CodedError {
 
 /** The code and message a host error carries as it sent them, or `null`
  *  for any other error: the raw shape {@link handed} starts from, which no
- *  surface reads, since the code is missing on iOS and a core error's
- *  message is its object. */
+ *  surface reads, since a core error's message is its object. */
 function codedError(err: unknown): CodedError | null {
   if (typeof err !== 'object' || err === null) return null;
   const candidate = err as { code?: unknown; message?: unknown };
@@ -223,9 +222,8 @@ export function writeErrorOf(err: unknown): WriteError | null {
 }
 
 /**
- * The code `err` reaches a surface under: a core error's by its kind, on iOS
- * too, where Expo may drop the code; a host's own error's as it came; `null`
- * for an error without one.
+ * The code `err` reaches a surface under: a core error's by its kind, a host's
+ * own error's as it came; `null` for an error without one.
  */
 export function codeOf(err: unknown): string | null {
   return read(err).code;

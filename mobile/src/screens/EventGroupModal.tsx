@@ -373,7 +373,7 @@ export default function EventGroupModal({
       // grouped, with different partners. Only they can decide what that
       // should become, so it is said plainly.
       //
-      // Recognised by the CODE the native module attaches, not by words in the
+      // Recognised by the code the host answers with, not by words in the
       // message — the message is the Rust `Display` text, in English, and a
       // string match on it would silently stop working the day that sentence
       // is reworded (it never matched to begin with).

@@ -529,8 +529,8 @@ impl AdapterRegistry {
         };
         let mut registered = 0usize;
         for account in accounts {
-            // Local is host-internal; DeviceCalendar is built + inserted by the
-            // cal-ffi layer once its native bridge is set. Neither registers here.
+            // Local is host-internal; DeviceCalendar is built + inserted by
+            // `aperio-host` once the phone hands its store over. Neither registers here.
             if account.adapter_kind.is_host_internal() {
                 continue;
             }
@@ -712,8 +712,8 @@ impl AdapterRegistry {
 
     /// Insert a host-constructed (non-plugin) adapter's feature surfaces
     /// directly under `account_id`. The mobile device-calendar adapter is built
-    /// in the cal-ffi layer — it wraps the injected native EventStore bridge, so
-    /// it can't come through the plugin manager — and registers itself here.
+    /// in `aperio-host` over the store the phone hands in, so it can't come
+    /// through the plugin manager, and is registered here.
     /// `cal` and `tasks` are usually clones of the same `Arc<DeviceAdapter>`
     /// coerced to each trait object (it implements both). Re-registering an
     /// account id overwrites the prior entry. Routes are filled lazily by the
@@ -935,7 +935,7 @@ impl AdapterRegistry {
     /// Borrow the registered videoconference adapter for
     /// `account_id`, or `None` when nothing is registered.
     /// Used by the meeting commands (attach, detach, inspect;
-    /// desktop and cal-ffi) and by `register` to build a
+    /// desktop and aperio-host) and by `register` to build a
     /// meeting-backed calendar.
     pub fn vc_adapter(&self, account_id: &str) -> Option<Arc<dyn VcAdapter>> {
         self.external_vc
@@ -1203,8 +1203,8 @@ impl AdapterRegistry {
 
     fn try_register(&self, account: &Account) -> Result<(), RegistryError> {
         // Host-internal kinds have no plugin and never did: the local store is
-        // built in, and the device calendar is built in the cal-ffi layer over
-        // a native bridge. Both are inserted by their own host code.
+        // built in, and the device calendar is built in `aperio-host` over
+        // the store the phone hands in. Both are inserted by their own host code.
         if account.adapter_kind.is_host_internal() {
             return Ok(());
         }
@@ -2266,7 +2266,7 @@ mod tests {
         let registry = ical_registry();
 
         // Migration 0003 seeds the implicit local account; the device
-        // calendar is built by the cal-ffi layer against its native bridge.
+        // calendar is built by `aperio-host` over the phone's store.
         // Neither may be registered here — and neither counts as "newly
         // registered", so a round with only these must not kick a warm pass.
         repo.create(AdapterKind::new("device_calendar"), "Phone", "{}")

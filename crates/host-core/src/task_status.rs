@@ -29,6 +29,7 @@ use crate::user_prefs::UserPrefsRepo;
 
 /// A press on a task's status, as both shells hand it in.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
 pub struct StatusChange {
     /// The task as the surface showed it.
     pub task: Task,
@@ -38,11 +39,13 @@ pub struct StatusChange {
     /// The day it is where it was pressed.
     pub today: NaiveDate,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<SavedBy>", optional))]
     pub by: SavedBy,
 }
 
 /// A subtask to create under a task that stands, as both shells hand it in.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct SubtaskToCreate {
     pub parent: Task,
     pub title: String,
@@ -51,6 +54,7 @@ pub struct SubtaskToCreate {
 
 /// A task to delete, as both shells hand it in.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct TaskToDelete {
     pub task: Task,
     pub today: NaiveDate,

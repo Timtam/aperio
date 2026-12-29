@@ -1,4 +1,8 @@
 [
+  "allow-dead-code|crates/aperio-host/src/call.rs|#[allow(dead_code)] >> pub struct $table {",
+  "allow-dead-code|crates/aperio-host/src/call.rs|#[allow(dead_code)] >> pub struct CallShape<Arguments, Answer> {",
+  "allow-dead-code|crates/aperio-host/src/call.rs|#[allow(unused_imports)] >> use super::*;",
+  "allow-dead-code|crates/aperio-host/src/calls/mod.rs|#[allow(dead_code)] >> pub struct HostCalls {",
   "allow-dead-code|crates/cal-core/src/rule_call.rs|#[allow(dead_code)] >> pub struct CoreRules {",
   "allow-dead-code|crates/cal-core/src/rule_call.rs|#[allow(dead_code)] >> pub struct RuleShape<Arguments, Answer> {",
   "allow-dead-code|crates/plugin-core/src/manager.rs|#[allow(dead_code)] // kept alive purely so dlclose runs at drop time >> library: Option<Library>,",

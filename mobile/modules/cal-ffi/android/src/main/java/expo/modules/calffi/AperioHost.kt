@@ -3,6 +3,8 @@ package expo.modules.calffi
 import android.content.Context
 import java.io.File
 import uniffi.cal_ffi.Host
+import uniffi.cal_ffi.HostLane
+import uniffi.cal_ffi.hostLane
 
 /**
  * The one engine of this process, `<filesDir>/aperio.sqlite` behind it.
@@ -15,17 +17,23 @@ import uniffi.cal_ffi.Host
 internal object AperioHost {
   private var opened: Host? = null
 
-  // Every failure below is routed through NativeBridgeDiagnosis, because this
-  // is the first thing in the process to touch the UniFFI bindings — and the
+  @Synchronized
+  fun get(context: Context): Host =
+    opened ?: touching { open(context.applicationContext).also { opened = it } }
+
+  /** The queue the call `name` belongs on. Opens nothing. */
+  fun laneOf(name: String): HostLane = touching { hostLane(name) }
+
+  // Every failure is routed through NativeBridgeDiagnosis, because these are
+  // the first things in the process to touch the UniFFI bindings — and the
   // first touch is the only one that carries a usable error. If `UniffiLib`'s
   // static initialiser throws here, the JVM reports it once and then answers
   // every later attempt with a bare `NoClassDefFoundError` that names nothing.
   // A failed open is tried again by the next caller, so without this the second
   // call is already the uninformative one.
-  @Synchronized
-  fun get(context: Context): Host =
-    opened ?: try {
-      open(context.applicationContext).also { opened = it }
+  private inline fun <T> touching(bindings: () -> T): T =
+    try {
+      bindings()
     } catch (error: Throwable) {
       // Only a bindings failure is recorded. A first attempt that fails for an
       // unrelated reason — a corrupt database, a missing Android context — must

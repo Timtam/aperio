@@ -72,8 +72,7 @@ const ms = (iso: string) => Date.parse(iso);
 /**
  * A reminder as the notifier remembers it: its item and its moment — the same
  * pair the notification list keeps one entry for, so the twin of a reminder
- * that rang counts as rung too. Instants as numbers: the plan and the list
- * spell the same moment differently.
+ * that rang counts as rung too. Instants as numbers, however one is spelled.
  */
 export function reminderPairId(itemId: string, fireAt: string): string {
   return `${itemId}\n${ms(fireAt)}`;

@@ -4,9 +4,13 @@
 // Nothing here reaches a provider: grouping two events changes neither of
 // them, and ungrouping leaves both exactly as they were.
 
-import type { EventGroup, NewGroupMember, SuggestionDecline } from '@aperio/shared';
-
-import CalFfi from '../../modules/cal-ffi';
+import {
+  hostCall,
+  type EventGroup,
+  type EventRef,
+  type GroupedEvent,
+  type SuggestionDecline,
+} from '@aperio/shared';
 
 /** Declare that these events mean the same appointment.
  *
@@ -15,9 +19,9 @@ import CalFfi from '../../modules/cal-ffi';
  *  DIFFERENT groups, because merging two claims about what an appointment is
  *  cannot be inferred from a request that did not ask for it. */
 export const groupEvents = async (
-  members: NewGroupMember[],
+  members: GroupedEvent[],
 ): Promise<EventGroup> =>
-  JSON.parse(await CalFfi.groupEventsJson(JSON.stringify(members))) as EventGroup;
+  hostCall('group_events', { members });
 
 /** Take one event out of its group.
  *
@@ -36,34 +40,31 @@ export const ungroupEvent = async (
    */
   bookkeeping = false,
 ): Promise<EventGroup | null> => {
-  const json = await CalFfi.ungroupEventJson(calendarId, eventId, bookkeeping);
-  return json == null ? null : (JSON.parse(json) as EventGroup);
+  return hostCall('ungroup_event', { calendar_id: calendarId, event_id: eventId, bookkeeping });
 };
 
 /** Dissolve a whole group. The events themselves are untouched. */
 export const dissolveEventGroup = (groupId: string): Promise<void> =>
-  CalFfi.dissolveEventGroup(groupId);
+  hostCall('dissolve_event_group', { group_id: groupId });
 
 /** Every group any of these events belongs to — whole, including members
  *  outside the range asked about. */
 export const eventGroupsForEvents = async (
-  events: { calendar_id: string; event_id: string }[],
+  events: EventRef[],
 ): Promise<EventGroup[]> =>
-  JSON.parse(
-    await CalFfi.eventGroupsForEventsJson(JSON.stringify(events)),
-  ) as EventGroup[];
+  hostCall('event_groups_for_events', { events });
 
 /** Record that two events are NOT the same appointment.
  *
  *  Silences the OFFER only — grouping them by hand still works and never
  *  consults this. */
 export const declineGroupSuggestion = (
-  first: { calendar_id: string; event_id: string },
-  second: { calendar_id: string; event_id: string },
+  first: EventRef,
+  second: EventRef,
 ): Promise<void> =>
-  CalFfi.declineGroupSuggestionJson(JSON.stringify(first), JSON.stringify(second));
+  hostCall('decline_group_suggestion', { first, second });
 
 /** Every pair the user has said is not one appointment. */
 export const groupSuggestionDeclines = async (): Promise<SuggestionDecline[]> =>
-  JSON.parse(await CalFfi.groupSuggestionDeclinesJson()) as SuggestionDecline[];
+  hostCall('group_suggestion_declines');
 

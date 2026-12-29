@@ -69,14 +69,15 @@ pub const LOCAL_ACCOUNT_ID: &str = "local";
 /// name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct AdapterKind(String);
 
 impl AdapterKind {
     /// The implicit local account's kind — the built-in store, no plugin.
     pub const LOCAL: &'static str = "local";
     /// The device's own calendar + reminders (iOS EventKit / Android
-    /// CalendarProvider). Mobile-only, built in cal-ffi over a native bridge
-    /// rather than by a plugin, and never written to the sync log.
+    /// CalendarProvider). Mobile-only, built in `aperio-host` over the
+    /// phone's store rather than by a plugin, and never written to the sync log.
     pub const DEVICE_CALENDAR: &'static str = "device_calendar";
 
     pub fn new(kind: impl Into<String>) -> Self {
@@ -136,6 +137,7 @@ impl PartialEq<&str> for AdapterKind {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct Account {
     pub id: String,
     pub adapter_kind: AdapterKind,

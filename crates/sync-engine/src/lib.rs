@@ -133,6 +133,7 @@ mod interval_tests {
 /// Result of one `sync_now()` invocation. Surfaced to the UI so the user can
 /// see "12 events applied" or "no new changes".
 #[derive(Debug, Default, Clone, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct SyncRoundReport {
     /// Pending log files successfully pushed to the remote.
     pub pushed_logs: usize,
@@ -170,6 +171,7 @@ pub struct SyncRoundReport {
 
 /// Read-only snapshot of the engine's state, surfaced by `get_sync_status`.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct SyncStatus {
     pub configured: bool,
     pub in_flight: bool,
@@ -494,6 +496,7 @@ pub trait SyncStore: Send + Sync {
 /// [`ConflictKind::as_str`] / [`ConflictKind::from_str`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum ConflictKind {
     Event,
     Task,

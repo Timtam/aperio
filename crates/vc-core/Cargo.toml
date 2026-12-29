@@ -9,6 +9,8 @@ repository.workspace = true
 description = "Aperio — shared types and traits for videoconference adapters (DESIGN.md §11)."
 
 [dependencies]
+# TypeScript generation, pulled in only by the `ts-export` feature below.
+ts-rs = { workspace = true, optional = true }
 # All trait methods are async — the providers' APIs are HTTP-bound.
 async-trait.workspace = true
 # Meeting + NewMeeting envelopes round-trip as JSON across the
@@ -20,6 +22,9 @@ chrono.workspace = true
 # A provider's failure is the core's error. The core knows nothing of
 # meetings' providers, so no cycle.
 cal-core.workspace = true
+
+[features]
+ts-export = ["dep:ts-rs"]
 
 [lints]
 workspace = true

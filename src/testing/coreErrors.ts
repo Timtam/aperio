@@ -2,11 +2,10 @@
 //
 // A core error crosses both hosts as its object (`cal_core::WriteError`), the
 // JSON of it in the message (stage 2-3d of DESIGN-write-operations.md): in
-// the desktop's command error beside the code of its kind, and on the phone
-// behind Expo's sentence, in an `Error` that carries the code on Android and
-// may not on iOS. `Facts` builds the object the way the core does
-// (`cal_core::Error`'s constructors); `coreError`, `androidError` and
-// `iosError` hand it over in each host's shape. Their message is the
+// the desktop's command error beside the code of its kind, and on the phone in
+// the `Error` that `hostCall` makes of the host's answer. `Facts` builds the
+// object the way the core does (`cal_core::Error`'s constructors); `coreError`
+// and `phoneError` hand it over in each host's shape. Their message is the
 // object's JSON as TypeScript writes it, which the core reads alike, but not
 // byte for byte what `Error::shell_message` writes: a test compares what a
 // surface reads (`writeErrorOf`, `codeOf`, {@link rejectionOf}), never the
@@ -131,15 +130,10 @@ export function coreError(facts: WriteError): { code: string; message: string } 
   return { code: codeOfFacts(facts), message: JSON.stringify(facts) };
 }
 
-/** A core error as a call to the phone's native module rejects with it on
- *  Android: Expo's sentence, the module's message behind it, and the code. */
-export function androidError(facts: WriteError, call = 'updateTaskJson'): Error {
-  return Object.assign(
-    new Error(
-      `Call to function 'CalFfi.${call}' has been rejected.\n\u2192 Caused by: ${JSON.stringify(facts)}`,
-    ),
-    { code: codeOfFacts(facts) },
-  );
+/** A core error as a call of the phone's rejects with it (`hostCall`). */
+export function phoneError(facts: WriteError): Error {
+  const { code, message } = coreError(facts);
+  return Object.assign(new Error(message), { code });
 }
 
 /** What a run rejected with, as a test compares it: its code and its core
@@ -173,13 +167,4 @@ export async function rejectionOf(run: unknown): Promise<Rejection> {
  *  ({@link rejectionOf}): its code, its object, nothing else. */
 export function rejected(facts: WriteError): Rejection {
   return { code: codeOfFacts(facts), error: facts, others: [] };
-}
-
-/** A core error as a call to the phone's native module rejects with it on
- *  iOS, where Expo may drop the code: Expo's sentence and the module's
- *  message behind it. */
-export function iosError(facts: WriteError, call = 'updateTaskJson'): Error {
-  return new Error(
-    `Calling the '${call}' function has failed\n\u2192 Caused by: ${JSON.stringify(facts)}`,
-  );
 }

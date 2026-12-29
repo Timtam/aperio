@@ -35,6 +35,7 @@ pub enum ContactPart {
 
 /// A book keeps at most so many of something.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct ContactLimit {
     pub part: ContactPart,
     /// Of those filed under one of these only. Empty: of those that no other limit of the same
@@ -81,6 +82,7 @@ impl ContactLimit {
 
 /// The limits of a book. What none is named for it keeps whole.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct ContactLimits {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub person: Vec<ContactLimit>,

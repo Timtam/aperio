@@ -47,7 +47,7 @@ Gewählt (einstimmig von den Gutachten): **Adapter erklären Vorgänge aus Schri
 
 Revision 5 ging an das Entfernen ungenutzter Plätze in der Aufräumrunde (Paket D, Dezember 2026), Revision 6 an das Fehlerobjekt (Stufe 2-2b, erster Punkt unten). Die übrigen Punkte kommen mit den Stufen, die sie brauchen; ob einer davon eine neue Revision braucht, entscheiden die Regeln in `web/src/content/docs/plugins/abi-versions.md` (Anhängen braucht keine, Verschieben, Entfernen oder eine neue Bedeutung schon).
 
-- Die Fehler-Nutzlast jeder Schnittstelle ist das `WriteError`-JSON (über die Plugin-Grenze gebaut in Stufe 2-2b, seine Tatsachen in 2-2c). Es geht unverändert durch `CommandError` (Desktop) und `StoreError` (Handy); das schließt B9, braucht aber eigene Swift- und Kotlin-Arbeit und einen Gerätetest.
+- Die Fehler-Nutzlast jeder Schnittstelle ist das `WriteError`-JSON (über die Plugin-Grenze gebaut in Stufe 2-2b, seine Tatsachen in 2-2c). Es geht unverändert durch `CommandError` (Desktop) und `HostError` (Handy); das schließt B9, braucht aber eigene Swift- und Kotlin-Arbeit und einen Gerätetest.
 - Lesen über die Kennung sollte dazukommen (`get_event`, `get_task`, `get_contact`). Gebaut ist es anders: Termine liest `get_series_rows` samt ihrer Serie, Aufgaben und Kontakte liest Aperio mit ihrer Liste.
 - Ändern und Löschen bekommen eine Vorbedingung (etag oder ChangeKey). Google kennt `If-Match` und antwortet 412; Aperio schickt es seit 6-2b.
 - **Keine eigene Familie für Schritte** (entschieden 2026-12-25, Stufe 9). Der erste Entwurf sah eine `OperationsVtable` mit `op_plan`, `op_step`, `op_check` und `op_compensate` vor. Es geht ohne sie: Der Anbieter kennt den Stand selbst, denn die Serie steht dort unter einem Schlüssel des Hosts. `create_event` bekommt deshalb nur ein Feld `resumes` dazu, die Kennung der angefangenen Serie, und holt nach, was fehlt. `created_event_id` findet sie nach einer verlorenen Antwort.
@@ -742,7 +742,7 @@ Jede Stufe ist eine PR-Reihe, und jeder PR hält Desktop und Handy gleich.
 - **Versionen:** Plan-Daten über App-Updates hinweg; ein Vorgang, der nicht mehr verstanden wird, muss als Frage bleiben.
 - **Geheimnisse** in Plan-Daten oder gespeicherten Fehlertexten.
 - **Umfang:** etwa 25-30 PRs, Live-Runden je Anbieter, und Desktop und Handy tragen während des Umbaus zwei Wege.
-- **Handy:** Die serielle `writeQueue` darf nie auf einen wartenden Vorgang warten. Der Planer läuft in Rust, nicht auf dieser Warteschlange.
+- **Handy:** Die Spur `write` darf nie auf einen wartenden Vorgang warten. Der Planer läuft in Rust, nicht auf dieser Spur.
 
 ## 10. Entscheidungen (Toni, 2026-12-19)
 

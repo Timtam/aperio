@@ -9,33 +9,9 @@
  *  what they must agree on is which markers a day resolves to, and how that
  *  reads aloud. */
 
+import type { DayLog } from './generated/DayLog';
+import type { DayMarker } from './generated/DayMarker';
 import { compareNames } from './ordering';
-
-/** One entry in the vocabulary. Mirrors `cal_core::DayMarker`. */
-export interface DayMarker {
-  id: string;
-  /** Whatever the user wants it to be — a word, a sentence, an emoji. */
-  name: string;
-  /** Short stand-in for the dense views, typically one emoji. */
-  symbol?: string | null;
-  color_label?: string | null;
-  position?: number;
-}
-
-/** What one day was marked with. Mirrors `cal_core::DayLog`. */
-export interface DayLog {
-  /** Local day key, `YYYY-MM-DD`. */
-  day: string;
-  markers: string[];
-  /** Reserved for the "how was today" scale this design deferred. */
-  rating?: number | null;
-  /** REQUIRED, even though both write boundaries overwrite it with their own
-   *  clock: `cal_core::DayLog::updated_at` carries no serde default, so a log
-   *  without one is rejected before it ever reaches the code that would have
-   *  replaced it. Optional here once meant every construction site could mint
-   *  a payload the backend refused. */
-  updated_at: string;
-}
 
 /** An untouched day. Reads exactly like a stored day with nothing on it, so
  *  callers never branch on "was there a record" — including on the way BACK to
@@ -47,7 +23,7 @@ export interface DayLog {
  *  all dialogs opening on a live screen. The default goes the day this module
  *  moves behind the boundary. */
 export function emptyDayLog(day: string, now = new Date()): DayLog {
-  return { day, markers: [], updated_at: now.toISOString() };
+  return { day, markers: [], rating: null, updated_at: now.toISOString() };
 }
 
 /**

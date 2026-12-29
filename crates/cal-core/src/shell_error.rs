@@ -15,8 +15,8 @@ use serde::{Deserialize, Serialize};
 use crate::{Error, ErrorClass, Landed, WriteError};
 
 /// An error as a host handed it to a shell: the code it came with, where it
-/// came with one (Expo drops it on iOS), and its message — a core error's
-/// object as JSON, or a host's own words.
+/// came with one, and its message — a core error's object as JSON, or a
+/// host's own words.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct HandedError {
@@ -151,8 +151,7 @@ mod tests {
     }
 
     /// A core error reads as the core reads it, with or without the code it
-    /// came with (Expo drops it on iOS): its kind, its object, whether it
-    /// landed.
+    /// came with: its kind, its object, whether it landed.
     #[test]
     fn a_core_error_reads_by_its_object() {
         for err in [

@@ -38,9 +38,8 @@
  * has to be registered in BOTH native modules, as the same kind of function and
  * with the same number of parameters (see `declaredFunctions`).
  *
- * And the Android module's size: no method of it may hold so many
- * registrations that the JVM refuses to compile it (see
- * `MAX_REGISTRATIONS_PER_METHOD`).
+ * And that both modules have a queue for every lane the host names
+ * (`HostLane`, see `lanesOf`).
  *
  * And the keys of the device's access status, which both bridges write and
  * Rust reads, against `shared/contracts/deviceAccessStatus.json` (see
@@ -65,7 +64,12 @@ import { BINDINGS_FILE, generateKotlinBindings } from './kotlin-bindings.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..');
 
-const RUST = join(root, 'crates/cal-ffi/src/host.rs');
+/** Every source of cal-ffi, one text: the exports stand beside what they belong to. */
+const CAL_FFI = join(root, 'crates/cal-ffi/src');
+const rustSource = readdirSync(CAL_FFI)
+  .filter((f) => f.endsWith('.rs') && f !== 'tests.rs')
+  .map((f) => readFileSync(join(CAL_FFI, f), 'utf8'))
+  .join('\n');
 /** Generated, not checked in (TODO 89a) — see the header. */
 const BINDINGS = BINDINGS_FILE;
 const KOTLIN = join(
@@ -79,8 +83,6 @@ const nativeSources = (language) =>
   readdirSync(NATIVE_DIR[language])
     .filter((f) => f.endsWith(language === 'kotlin' ? '.kt' : '.swift'))
     .map((f) => readFileSync(join(NATIVE_DIR[language], f), 'utf8'));
-/** Free functions live here, not in `host.rs` — see `rustFreeArity`. */
-const LIB = join(root, 'crates/cal-ffi/src/lib.rs');
 /** The functions JavaScript sees, as the module declares them — see `declaredSurface`. */
 const TS_MODULE = join(root, 'mobile/modules/cal-ffi/src/CalFfiModule.ts');
 
@@ -143,13 +145,17 @@ function exportedImpl(rust) {
   return null;
 }
 
-/** camelCase name → argument count, from the Rust source. `self` does not count. */
+/** How many parameters a Rust signature takes. `self` does not count. */
+const parametersOf = (inner) =>
+  splitTop(inner).filter((p) => !/^(?:&(?:mut )?)?self$/.test(p.replace(/^&\s*/, '&'))).length;
+
+/** camelCase name → argument count, from the Rust source. */
 function rustArity(rust) {
   const block = exportedImpl(rust);
   if (block === null) {
     console.error(
       'Could not find the `#[uniffi::export] impl Host` block in\n  ' +
-        RUST +
+        CAL_FFI +
         '\nThe check cannot run, which is a failure and not a pass.',
     );
     process.exit(1);
@@ -158,10 +164,7 @@ function rustArity(rust) {
   for (const m of block.matchAll(/\bpub (?:async )?fn\s+([a-z][a-z0-9_]*)\s*\(/g)) {
     const args = balanced(block, m.index + m[0].length - 1);
     if (!args) continue;
-    const params = splitTop(args.inner).filter(
-      (p) => !/^(?:&(?:mut )?)?self$/.test(p.replace(/^&\s*/, '&')),
-    );
-    out.set(camel(m[1]), params.length);
+    out.set(camel(m[1]), parametersOf(args.inner));
   }
   return out;
 }
@@ -224,14 +227,14 @@ function callArity(source, pattern) {
 }
 
 /**
- * The `#[uniffi::export]` FREE functions in `crates/cal-ffi/src/lib.rs`, by
- * camelCase name → argument count.
+ * The `#[uniffi::export]` FREE functions of cal-ffi, by camelCase name →
+ * argument count.
  *
  * A second family, and until this was added an unwatched one. Everything above
  * follows methods called on the host OBJECT (`host.foo(…)`); a free function is
  * called by bare name on both bridges, so none of those patterns can see it.
- * The core's rules (`coreRule`) and the two comparisons a sort asks cross that
- * way.
+ * The core's rules (`coreRule`), the two comparisons a sort asks and the lane
+ * of a call (`hostLane`) cross that way.
  *
  * What this half checks is Rust ↔ bindings. It caught the failure that
  * happened while the bindings were checked in: the vendoring step refreshed
@@ -245,12 +248,12 @@ function callArity(source, pattern) {
  * to catch it would match half the file. Swift is covered the same way it is
  * above — through the bindings, which both platforms generate from one source.
  */
-function rustFreeArity(lib) {
+function rustFreeArity(rust) {
   const out = new Map();
-  for (const m of lib.matchAll(
+  for (const m of rust.matchAll(
     /#\[uniffi::export\]\s*\n(?:\s*\/\/[^\n]*\n)*\s*pub (?:async )?fn\s+([a-z][a-z0-9_]*)\s*\(/g,
   )) {
-    const args = balanced(lib, m.index + m[0].length - 1);
+    const args = balanced(rust, m.index + m[0].length - 1);
     if (!args) continue;
     out.set(camel(m[1]), splitTop(args.inner).length);
   }
@@ -292,18 +295,18 @@ if (!process.argv.includes('--use-existing')) {
   process.exit(1);
 }
 
-const rust = rustArity(readFileSync(RUST, 'utf8'));
+const rust = rustArity(rustSource);
 const bindingsText = readFileSync(BINDINGS, 'utf8');
 const declared = bindingArity(bindingsText);
-const rustFree = rustFreeArity(readFileSync(LIB, 'utf8'));
+const rustFree = rustFreeArity(rustSource);
 // The module, and the job that sends without it (`PendingWorker.kt`).
 const kotlin = callArity(
   nativeSources('kotlin').join('\n'),
-  /\bhost\.`?([A-Za-z][A-Za-z0-9_]*)`?\s*\(/g,
+  /\b(?:host|opened)\.`?([A-Za-z][A-Za-z0-9_]*)`?\s*\(/g,
 );
 const swift = callArity(
   readFileSync(SWIFT, 'utf8'),
-  /\bself\.host\.([A-Za-z][A-Za-z0-9_]*)\s*\(/g,
+  /\b(?:host|opened|Host)\.([A-Za-z][A-Za-z0-9_]*)\s*\(/g,
 );
 
 const problems = [];
@@ -557,8 +560,7 @@ function closureParams(after, language) {
 /**
  * name → every registration of it in one native module: `Function("…")` or
  * `AsyncFunction("…")`, how many parameters its closure takes from
- * JavaScript (`null`: unreadable), and the queue it runs on (`queue`, see
- * `queueAfter`).
+ * JavaScript (`null`: unreadable).
  *
  * Registrations are expected in the module file itself. Moving some into a
  * helper file reports them as missing, loudly, rather than passing. One
@@ -568,28 +570,12 @@ function closureParams(after, language) {
  */
 function registeredFunctions(source, language) {
   const code = withoutComments(source, { nested: true });
-  const bare = codeOnly(source);
   const out = new Map();
   for (const m of code.matchAll(/\b(Async)?Function\s*\(\s*"([A-Za-z0-9_]+)"\s*\)\s*(\{)?/g)) {
     const params = m[3] ? closureParams(code.slice(m.index + m[0].length), language) : null;
-    const queue = m[3] ? queueAfter(bare, m.index + m[0].length - 1) : null;
-    out.set(m[2], [...(out.get(m[2]) ?? []), { async: Boolean(m[1]), params, queue }]);
+    out.set(m[2], [...(out.get(m[2]) ?? []), { async: Boolean(m[1]), params }]);
   }
   return out;
-}
-
-/**
- * The queue a registration whose closure opens at `open` runs on: the name
- * given to `.runOnQueue(…)` right after the closure, or `"default"`, expo's
- * own serial queue. Read in `bare` (comments and strings blanked), so a brace
- * inside a string does not end the closure early. `null` when the closure
- * never closes.
- */
-function queueAfter(bare, open) {
-  const body = braced(bare, open);
-  if (body === null) return null;
-  const after = bare.slice(open + body.length + 2);
-  return /^\s*\.runOnQueue\s*\(\s*([A-Za-z_]\w*)\s*\)/.exec(after)?.[1] ?? 'default';
 }
 
 /**
@@ -674,148 +660,10 @@ for (const { text } of declaredSurface.unreadable) {
       `native modules to it: "${text.length > 80 ? `${text.slice(0, 77)}...` : text}"`,
   );
 }
-/**
- * The registrations that call the host without `hostCoded` or `groupCoded`,
- * the coder built on it (decision 273): an error of the Rust host would reach
- * JavaScript in its raw native shape, without the desktop's code, and a core
- * error's object would not be the message the core's reader
- * (`read_shell_error`) reads. Read with comments and strings blanked.
- */
-function unwrappedHostCalls(source, language) {
-  const code = codeOnly(source);
-  const host = language === 'kotlin' ? /(?<![\w.])host\./ : /\bself\.host\./;
-  const out = [];
-  for (const m of code.matchAll(/\bAsyncFunction\s*\(\s*"[^"\n]*"\s*\)\s*\{/g)) {
-    const body = braced(code, m.index + m[0].length - 1);
-    if (body === null) continue;
-    if (host.test(body) && !/\b(?:hostCoded|groupCoded)\b/.test(body)) {
-      const name = /"(\w+)"/.exec(source.slice(m.index, m.index + m[0].length));
-      out.push(name ? `${name[1]}()` : `the registration on line ${lineAt(code, m.index)}`);
-    }
-  }
-  return out;
-}
-
-/**
- * The variants of `StoreError` (crates/cal-ffi/src/lib.rs), each error the
- * Rust host can throw. Read with comments and strings blanked.
- */
-function storeErrorVariants(lib) {
-  const code = codeOnly(lib);
-  const m = /\bpub\s+enum\s+StoreError\s*\{/.exec(code);
-  if (m === null) return null;
-  const body = braced(code, m.index + m[0].length - 1);
-  if (body === null) return null;
-  const variants = new Set();
-  let depth = 0;
-  let start = 0;
-  for (let i = 0; i <= body.length; i += 1) {
-    const c = body[i];
-    if (c === '{' || c === '(') depth += 1;
-    else if (c === '}' || c === ')') depth -= 1;
-    else if ((c === ',' && depth === 0) || i === body.length) {
-      const name = /^\s*(?:#\[[^\]]*\]\s*)*([A-Z]\w*)/.exec(body.slice(start, i));
-      if (name !== null) variants.add(name[1]);
-      start = i + 1;
-    }
-  }
-  return variants;
-}
-
-/**
- * The `StoreError` variants a platform's `hostCoded` gives an arm, and the
- * body they sit in, or null when its `hostCoded` cannot be found: the arms of
- * the first `when (e)` (Kotlin, `is StoreException.X`) or `switch error`
- * (Swift, `.X` in a `case`) after its name.
- */
-function hostCodedArms(source, language) {
-  const code = codeOnly(source);
-  const head =
-    language === 'kotlin' ? /\bfun\s*<T>\s*hostCoded\s*\(/ : /\bfunc\s+hostCoded\s*<T>\s*\(/;
-  const named = head.exec(code);
-  if (named === null) return null;
-  const dispatch = language === 'kotlin' ? /\bwhen\s*\(\s*e\s*\)\s*\{/g : /\bswitch\s+error\s*\{/g;
-  dispatch.lastIndex = named.index;
-  const m = dispatch.exec(code);
-  if (m === null) return null;
-  const body = braced(code, m.index + m[0].length - 1);
-  if (body === null) return null;
-  const arms = new Set();
-  if (language === 'kotlin') {
-    for (const arm of body.matchAll(/\bis\s+StoreException\.([A-Z]\w*)/g)) arms.add(arm[1]);
-  } else {
-    for (const line of body.matchAll(/\bcase\b([^:\n]*):/g)) {
-      for (const arm of line[1].matchAll(/\.([A-Z]\w*)\b/g)) arms.add(arm[1]);
-    }
-  }
-  return { arms, body };
-}
-
-/**
- * The one arm every core error passes on the phone, handing on its own code
- * and detail as they came (`map_store_err`): a code written in here would
- * turn every refusal into that code. Read in the body of `hostCoded` itself,
- * with comments and strings blanked, so a copy elsewhere cannot stand in.
- */
-const CORE_ARM = {
-  kotlin: /\bis\s+StoreException\.Core\s*->\s*CodedException\(\s*e\.code\s*,\s*e\.detail\s*,\s*e\s*\)/,
-  swift:
-    /\bcase\s+let\s+\.Core\(\s*(\w+)\s*,\s*(\w+)\s*\)\s*:\s*throw\s+EventCodedError\(\s*code:\s*\1\s*,\s*detail:\s*\2\s*\)/,
-};
-
-/**
- * Every error the Rust host throws needs an arm in both `hostCoded`s, or it
- * reaches JavaScript without its code (decision 273). Swift compiles first in
- * TestFlight, after the merge, so this is the one check before it.
- */
-const storeErrors = storeErrorVariants(readFileSync(LIB, 'utf8'));
-if (storeErrors === null || storeErrors.size === 0) {
-  surface.push('this check cannot find the variants of StoreError in crates/cal-ffi/src/lib.rs');
-}
-for (const [platform, file, language] of [
-  ['android', KOTLIN, 'kotlin'],
-  ['ios', SWIFT, 'swift'],
+for (const [platform, file] of [
+  ['android', KOTLIN],
+  ['ios', SWIFT],
 ]) {
-  const coded = hostCodedArms(readFileSync(file, 'utf8'), language);
-  if (coded === null) {
-    surface.push(`this check cannot find hostCoded in the ${MODULE[platform]} module`);
-    continue;
-  }
-  const { arms, body } = coded;
-  for (const variant of storeErrors ?? []) {
-    if (!arms.has(variant)) {
-      surface.push(
-        `the ${MODULE[platform]} module's hostCoded has no arm for StoreError::${variant}, ` +
-          'so that error reaches JavaScript without its code (decision 273)',
-      );
-    }
-  }
-  for (const arm of arms) {
-    if (storeErrors !== null && !storeErrors.has(arm)) {
-      surface.push(
-        `the ${MODULE[platform]} module's hostCoded names StoreError::${arm}, ` +
-          'which crates/cal-ffi/src/lib.rs does not declare',
-      );
-    }
-  }
-  if (!CORE_ARM[language].test(body)) {
-    surface.push(
-      `the ${MODULE[platform]} module's hostCoded does not hand StoreError::Core on as it ` +
-        'came, its own code and detail: every core error on the phone passes that one arm',
-    );
-  }
-}
-
-for (const [platform, file, language] of [
-  ['android', KOTLIN, 'kotlin'],
-  ['ios', SWIFT, 'swift'],
-]) {
-  for (const name of unwrappedHostCalls(readFileSync(file, 'utf8'), language)) {
-    surface.push(
-      `the ${MODULE[platform]} module's ${name} calls the host without hostCoded, so ` +
-        'its errors reach JavaScript without their code (decision 273)',
-    );
-  }
   for (const line of unreadableRegistrations(readFileSync(file, 'utf8'))) {
     surface.push(
       `the ${MODULE[platform]} module registers a function on line ${line} that this ` +
@@ -867,80 +715,41 @@ for (const [platform, registered] of nativeModules) {
   }
 }
 /**
- * Functions that run on a different queue on each platform, each with its
- * reason. A listed function that runs on the same queue on both again is
- * reported, as with `ONLY_ON`.
+ * The lanes the host says its calls run on (`HostLane` in cal-ffi), and the
+ * queue each module has for them: lane → whether its calls run side by side. A
+ * lane without a queue ends the app as the first call on it is asked for, and
+ * neither compiler looks into a map. Read with comments and strings blanked.
  */
-const QUEUE_DIFFERS = new Map([
-  [
-    'requestDeviceCalendarAccess',
-    'on iOS it shows the OS prompt and blocks until it is answered (accessQueue); ' +
-      'on Android it only reports the permission, PermissionsAndroid asks',
-  ],
-]);
-
-/**
- * The queue each async function runs on, by the name both modules give it:
- * `readQueue` in Swift and `readScope` in Kotlin are both `read`. A slow call
- * on expo's default queue holds up every other call there, so where each
- * function runs is chosen once, the same in CalFfiModule.swift and
- * CalFfiModule.kt (see the comments over `slowQueue` and `slowScope`).
- * Neither compiler sees the other platform, and the Swift module is compiled
- * only in an XCFramework build, so a queue that is not declared is caught
- * here too.
- */
-const QUEUE_SUFFIX = { android: 'Scope', ios: 'Queue' };
-const QUEUE_KEYWORD = { android: 'val', ios: 'let' };
-const queueSources = new Map([
-  ['android', codeOnly(readFileSync(KOTLIN, 'utf8'))],
-  ['ios', codeOnly(readFileSync(SWIFT, 'utf8'))],
-]);
-const queueOf = new Map([
-  ['android', new Map()],
-  ['ios', new Map()],
-]);
-for (const [platform, registered] of nativeModules) {
-  const where = `the ${MODULE[platform]} module`;
-  const suffix = QUEUE_SUFFIX[platform];
-  for (const [name, [registration]] of registered) {
-    if (!registration.async) continue;
-    const { queue } = registration;
-    if (queue === null) {
-      surface.push(`this check cannot find the end of ${name}() in ${where}, so not its queue`);
-    } else if (queue === 'default') {
-      queueOf.get(platform).set(name, 'default');
-    } else if (!queue.endsWith(suffix) || queue === suffix) {
-      surface.push(
-        `${where} runs ${name}() on ${queue}; its queues are named like slow${suffix}`,
-      );
-    } else if (
-      !new RegExp(String.raw`\b${QUEUE_KEYWORD[platform]}\s+${queue}\s*=`).test(
-        queueSources.get(platform),
-      )
-    ) {
-      surface.push(`${where} runs ${name}() on ${queue}, which it does not declare`);
-    } else {
-      queueOf.get(platform).set(name, queue.slice(0, -suffix.length));
+function lanesOf(source, entry, sideBySide) {
+  const out = new Map();
+  for (const m of codeOnly(source).matchAll(entry)) {
+    out.set(m[1].toLowerCase(), sideBySide.test(m[2]));
+  }
+  return out;
+}
+const hostLanes = [
+  .../\bpub enum HostLane \{([^}]*)\}/.exec(codeOnly(rustSource))?.[1].matchAll(/\w+/g) ?? [],
+].map((m) => m[0].toLowerCase());
+const lanes = {
+  android: lanesOf(
+    readFileSync(KOTLIN, 'utf8'),
+    /\bHostLane\.([A-Z]+) to ([^\n]*)/g,
+    /\bthreads\s*=/,
+  ),
+  ios: lanesOf(
+    readFileSync(SWIFT, 'utf8'),
+    /^\s*\.([a-z]+): (CalFfiModule\.lane\([^\n]*)/gm,
+    /\.concurrent\b/,
+  ),
+};
+for (const lane of hostLanes) {
+  for (const [platform, found] of Object.entries(lanes)) {
+    if (!found.has(lane)) {
+      surface.push(`the ${MODULE[platform]} module has no queue for the lane "${lane}"`);
     }
   }
-}
-for (const [name, android] of queueOf.get('android')) {
-  const ios = queueOf.get('ios').get(name);
-  if (ios === undefined) continue;
-  if (ios !== android && !QUEUE_DIFFERS.has(name)) {
-    surface.push(
-      `${name}() runs on the ${ios} queue on iOS but on the ${android} queue on Android`,
-    );
-  }
-  if (ios === android && QUEUE_DIFFERS.has(name)) {
-    surface.push(
-      `${name}() is listed in QUEUE_DIFFERS, but runs on the ${ios} queue on both platforms`,
-    );
-  }
-}
-for (const name of QUEUE_DIFFERS.keys()) {
-  if (!queueOf.get('android').has(name) || !queueOf.get('ios').has(name)) {
-    surface.push(`${name}() is listed in QUEUE_DIFFERS, but not both modules register it`);
+  if (lanes.android.get(lane) !== lanes.ios.get(lane)) {
+    surface.push(`the calls of the lane "${lane}" run side by side on one platform only`);
   }
 }
 
@@ -980,10 +789,7 @@ function foreignTraits(rust) {
     for (const f of body.matchAll(/\bfn\s+([a-z][a-z0-9_]*)\s*\(/g)) {
       const args = balanced(body, f.index + f[0].length - 1);
       if (!args) continue;
-      const params = splitTop(args.inner).filter(
-        (p) => !/^(?:&(?:mut )?)?self$/.test(p.replace(/^&\s*/, '&')),
-      );
-      methods.set(camel(f[1]), params.length);
+      methods.set(camel(f[1]), parametersOf(args.inner));
     }
     out.set(m[1], methods);
   }
@@ -1022,7 +828,7 @@ function implementations(sources, trait, language) {
   return out;
 }
 
-const traits = foreignTraits(readFileSync(RUST, 'utf8'));
+const traits = foreignTraits(rustSource);
 const traitSources = { kotlin: nativeSources('kotlin'), swift: nativeSources('swift') };
 for (const [trait, methods] of traits) {
   for (const [language, label] of [
@@ -1049,88 +855,6 @@ for (const [trait, methods] of traits) {
   }
 }
 const traitMethods = [...traits.values()].reduce((n, m) => n + m.size, 0);
-
-/**
- * How many registrations each method of the Android module holds:
- * `definition()` and every `ModuleDefinitionBuilder` extension declared in it.
- *
- * The JVM caps one method's bytecode at 64 KB, and expo inlines each
- * `Function`/`AsyncFunction` registration into the method it sits in. CI
- * compiles no Kotlin, so a method that outgrew the cap was found at
- * `:cal-ffi:compileReleaseKotlin`, minutes into an EAS build ("Method too
- * large: CalFfiModule.definition"): with 140 registrations once, and with 130
- * after the first split, because new registrations kept landing in
- * definition() itself while the groups lifted out barely changed. 127 built.
- * Registrations are not all the same size, so the count is a proxy, kept
- * well under the smallest one that failed.
- */
-const MAX_REGISTRATIONS_PER_METHOD = 70;
-
-/**
- * `methods`: each method by name and line, with the registrations whose
- * innermost method it is. `outside`: the lines of registrations in none of
- * them. `nested`: methods declared inside another one.
- *
- * By position, not by comparing totals: a group counted twice and another
- * counted not at all would cancel out in a sum. And by line, not by name: two
- * classes in the file may each have a method of the same name.
- */
-function registrationGroups(source) {
-  const code = codeOnly(source);
-  const methods = [];
-  for (const m of code.matchAll(
-    /\b(?:override\s+fun\s+(definition)\s*\(\s*\)\s*=\s*ModuleDefinition|fun\s+ModuleDefinitionBuilder\.([A-Za-z_]\w*)\s*\(\s*\))\s*\{/g,
-  )) {
-    const open = m.index + m[0].length - 1;
-    const body = braced(code, open);
-    if (body === null) continue;
-    methods.push({
-      name: m[1] ?? m[2],
-      line: lineAt(code, m.index),
-      open,
-      close: open + body.length + 1,
-      count: 0,
-    });
-  }
-  const outside = [];
-  for (const r of code.matchAll(REGISTRATION)) {
-    const around = methods.filter((x) => x.open < r.index && r.index < x.close);
-    if (around.length === 0) outside.push(lineAt(code, r.index));
-    else around.reduce((a, b) => (b.open > a.open ? b : a)).count += 1;
-  }
-  const nested = methods.filter((x) =>
-    methods.some((y) => y !== x && y.open < x.open && x.close <= y.close),
-  );
-  return { methods, outside, nested };
-}
-
-const kotlinGroups = registrationGroups(readFileSync(KOTLIN, 'utf8'));
-/** A method of the Android module too large to compile, kept apart from
- *  `problems` and `surface`: neither regenerating nor declaring fixes it. */
-const methodSize = [];
-/** Registrations whose method this check cannot tell, so it cannot size it. */
-const methodLayout = [];
-for (const { name, line, count } of kotlinGroups.methods) {
-  if (count > MAX_REGISTRATIONS_PER_METHOD) {
-    methodSize.push(
-      `${name}() on line ${line} of the Android module holds ${count} registrations, ` +
-        `more than the ${MAX_REGISTRATIONS_PER_METHOD} one method may hold`,
-    );
-  }
-}
-if (kotlinGroups.outside.length > 0) {
-  methodLayout.push(
-    `the Android module registers functions on line(s) ${kotlinGroups.outside.join(', ')}, ` +
-      'outside definition() and every ModuleDefinitionBuilder extension this check can ' +
-      'read, so it cannot tell how large the method holding them is',
-  );
-}
-for (const { name, line } of kotlinGroups.nested) {
-  methodLayout.push(
-    `${name}() on line ${line} is declared inside another method of the Android ` +
-      'module, so this check cannot tell which method its registrations weigh on',
-  );
-}
 
 /**
  * The access status each bridge's `accessStatus()` writes, held to the keys of
@@ -1486,22 +1210,17 @@ const eventZones = eventZoneKeys();
 
 // A parse that matched nothing would report no problems and mean nothing.
 const floors = [
-  ['exported Rust methods', rust.size, 100],
-  ['declared bindings', declared.size, 100],
-  ['Android bridge calls', kotlin.size, 100],
-  ['iOS bridge calls', swift.size, 20],
-  // Free functions are few by nature; the floor only has to prove the
-  // parse found the family at all.
-  ['exported Rust free functions', rustFree.size, 3],
-  ['functions CalFfiModule.ts declares', declaredSurface.members.size, 100],
-  ['Android module registrations', nativeModules.get('android').size, 100],
-  ['iOS module registrations', nativeModules.get('ios').size, 100],
+  ['exported Rust methods', rust.size, 8],
+  ['declared bindings', declared.size, 8],
+  ['Android bridge calls', kotlin.size, 7],
+  ['iOS bridge calls', swift.size, 7],
+  ['exported Rust free functions', rustFree.size, 4],
+  ['functions CalFfiModule.ts declares', declaredSurface.members.size, 25],
+  ['Android module registrations', nativeModules.get('android').size, 15],
+  ['iOS module registrations', nativeModules.get('ios').size, 15],
+  ['lanes of the host', hostLanes.length, 8],
   ['foreign traits Rust calls into', traits.size, 4],
   ['methods of those traits', traitMethods, 15],
-  // definition() at least. Fewer means the pattern no longer matches how the
-  // module is written; an unsplit module still finds definition() and is
-  // reported by its size, not here.
-  ['methods of the Android module that register functions', kotlinGroups.methods.length, 1],
 ];
 for (const [what, found, floor] of floors) {
   if (found < floor) {
@@ -1539,41 +1258,14 @@ if (surface.length > 0) {
       "otherwise, and with one closure parameter per declared parameter (expo's\n" +
       'trailing Promise parameter does not count). A function one platform lacks on\n' +
       'purpose goes into ONLY_ON in mobile/scripts/check-ffi-bridges.mjs, with its reason.\n' +
-      'An async function runs on the same queue on both platforms: .runOnQueue(readQueue)\n' +
-      'in Swift is .runOnQueue(readScope) in Kotlin, and no .runOnQueue is the default\n' +
-      'queue. One that differs on purpose goes into QUEUE_DIFFERS, with its reason.',
+      'A lane of the host (HostLane in cal-ffi) has a queue in both, in the map at the\n' +
+      'top of the module.',
   );
-}
-
-const methodIssues = methodSize.length + methodLayout.length;
-if (methodIssues > 0) {
-  console.error(
-    `${problems.length > 0 || surface.length > 0 ? '\n' : ''}The Android module's ` +
-      `methods and the JVM's 64 KB cap per method disagree in ${methodIssues} place(s):\n`,
-  );
-  for (const p of [...methodSize, ...methodLayout]) console.error(`  ${p}`);
-  if (methodSize.length > 0) {
-    console.error(
-      '\nMove registrations from the method named above into the group they belong\n' +
-        'to, or lift some into a group of their own,\n' +
-        '`private fun ModuleDefinitionBuilder.someFunctions() { ... }`, called from\n' +
-        'definition(), as CalFfiModule.kt does. Each extension compiles to its own\n' +
-        'method, so the cap applies per group.',
-    );
-  }
-  if (methodLayout.length > 0) {
-    console.error(
-      '\nWrite each group as a member of CalFfiModule,\n' +
-        '`private fun ModuleDefinitionBuilder.someFunctions() { ... }`, called from\n' +
-        'definition() and declared inside no other method, so this check can tell\n' +
-        'how large each method is.',
-    );
-  }
 }
 
 if (accessStatus.length > 0) {
   console.error(
-    `${problems.length > 0 || surface.length > 0 || methodIssues > 0 ? '\n' : ''}` +
+    `${problems.length > 0 || surface.length > 0 ? '\n' : ''}` +
       `The access status the native bridges write and ` +
       `shared/contracts/deviceAccessStatus.json disagree in ${accessStatus.length} place(s):\n`,
   );
@@ -1587,7 +1279,7 @@ if (accessStatus.length > 0) {
 
 if (eventZones.length > 0) {
   console.error(
-    `${problems.length > 0 || surface.length > 0 || methodIssues > 0 || accessStatus.length > 0 ? '\n' : ''}` +
+    `${problems.length > 0 || surface.length > 0 || accessStatus.length > 0 ? '\n' : ''}` +
       `The zone keys the native bridges use and ` +
       `shared/contracts/deviceEventZones.json disagree in ${eventZones.length} place(s):\n`,
   );
@@ -1603,7 +1295,6 @@ if (eventZones.length > 0) {
 if (
   problems.length > 0 ||
   surface.length > 0 ||
-  methodIssues > 0 ||
   accessStatus.length > 0 ||
   eventZones.length > 0
 ) {
@@ -1621,18 +1312,14 @@ const onlyOn = Object.entries(MODULE)
 console.log(
   `FFI bridges OK — the ${declaredSurface.members.size} functions CalFfiModule.ts declares ` +
     `are registered in both native modules, as the same kind and with the same ` +
-    `parameter count (${onlyOn}), each async one on the same queue ` +
-    `(${QUEUE_DIFFERS.size} listed exception), both hostCoded give each of the ` +
-    `${storeErrors.size} StoreError variants an arm and hand a core error on as it came, ` +
+    `parameter count (${onlyOn}); both have a queue for each of the ` +
+    `${hostLanes.length} lanes; ` +
     `${kotlin.size} Android and ${swift.size} iOS calls agree ` +
     `with the generated bindings and with crates/cal-ffi, and its ` +
     `${rustFree.size} exported free functions ` +
     `(${[...rustFree.keys()].sort().join(', ')}) are all declared there; ` +
     `the ${traits.size} interfaces Rust calls into (${traitMethods} methods) are ` +
-    'implemented on both platforms with the same argument counts, and no method ' +
-    `of the Android module holds more than ${MAX_REGISTRATIONS_PER_METHOD} ` +
-    `registrations (the largest of its ${kotlinGroups.methods.length}: ` +
-    `${Math.max(...kotlinGroups.methods.map((x) => x.count))}); both bridges write ` +
+    'implemented on both platforms with the same argument counts; both bridges write ' +
     'the access status key paths shared/contracts/deviceAccessStatus.json names, and ' +
     `use the zone keys shared/contracts/deviceEventZones.json names (${ZONE_SITES.length} sites) ` +
     `and say what it says of their calendars (${CALENDAR_SITES.length} sites).`,
