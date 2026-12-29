@@ -1,9 +1,9 @@
-import { say, type Asker, type Question } from '@aperio/shared';
+import { oneRunAtATime, say, type Asker, type Question } from '@aperio/shared';
 
 import { showEventScopeDialog, showNativeChoice } from './eventScopeDialog';
 import { whenAlertCanShow } from './whenAlertCanShow';
 
-let isAsking = false;
+const takeTurn = oneRunAtATime();
 
 /**
  * Shows what the core asks (`cal_core::question`) as a native alert. On Android one has
@@ -17,10 +17,8 @@ export function beginQuestions(
   t: (key: string, vars?: Record<string, unknown>) => string,
   language: string,
 ): Asker | null {
-  if (isAsking) return null;
-  isAsking = true;
   const words = (message: Question['text']) => say(message, t, language);
-  return {
+  return takeTurn({
     ask: async ({ title, text, choices }) => {
       // It comes some time after the tap: the app may have gone to the background, where
       // iOS loses an alert.
@@ -41,8 +39,7 @@ export function beginQuestions(
         });
       });
     },
-    done: () => {
-      isAsking = false;
-    },
-  };
+    // An alert closes by itself with its answer.
+    done: () => {},
+  });
 }

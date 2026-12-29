@@ -157,7 +157,7 @@ calendar answers again; until then this stands under **Pending changes**.
 
 **If you delete an event that has a meeting**, Aperio asks last whether the
 meeting should go too: **Keep the meeting** or **Delete the meeting too**. The
-question says whether Aperio created the meeting or you only took it over. If
+question says whether Aperio created the meeting. If
 Webex tells the attendees itself because your calendar cannot, Aperio says so
 there.
 

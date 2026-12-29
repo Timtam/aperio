@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
-import type { Asker, Question } from '@aperio/shared';
+import { oneRunAtATime, type Asker, type Question } from '@aperio/shared';
 
 import { QuestionDialog } from '../components/QuestionDialog';
 
@@ -15,12 +15,11 @@ import { QuestionDialog } from '../components/QuestionDialog';
  */
 export function useQuestions(): { begin: () => Asker | null; questionDialog: ReactNode } {
   const [question, setQuestion] = useState<Question | null>(null);
-  const isAsking = useRef(false);
+  const [takeTurn] = useState(oneRunAtATime);
   const answerRef = useRef<((choice: string | null) => void) | null>(null);
   // Where the focus was before the first question. As the next one opens, the one before
   // has gone, and the focus is nowhere.
   const cameFrom = useRef<HTMLElement | null>(null);
-  const isFirst = useRef(true);
   const isShown = useRef(false);
 
   const answer = useCallback((choice: string | null) => {
@@ -29,38 +28,27 @@ export function useQuestions(): { begin: () => Asker | null; questionDialog: Rea
     resolve?.(choice);
   }, []);
 
-  const asker = useMemo<Asker>(
-    () => ({
+  const begin = useCallback(() => {
+    let isFirst = true;
+    return takeTurn({
       ask: (question) =>
         new Promise((resolve) => {
-          // The view is gone and nobody would see it, or another question is up.
-          if (!isShown.current || answerRef.current !== null) {
+          // The view is gone, and nobody would see it.
+          if (!isShown.current) {
             resolve(null);
             return;
           }
-          if (isFirst.current) {
+          if (isFirst) {
             const focused = document.activeElement;
             cameFrom.current = focused instanceof HTMLElement ? focused : null;
-            isFirst.current = false;
+            isFirst = false;
           }
-          isAsking.current = true;
           answerRef.current = resolve;
           setQuestion(question);
         }),
-      done: () => {
-        isAsking.current = false;
-        setQuestion(null);
-      },
-    }),
-    [],
-  );
-
-  const begin = useCallback(() => {
-    if (isAsking.current) return null;
-    isAsking.current = true;
-    isFirst.current = true;
-    return asker;
-  }, [asker]);
+      done: () => setQuestion(null),
+    });
+  }, [takeTurn]);
 
   // A question whose view goes is left without an answer.
   useEffect(() => {

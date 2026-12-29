@@ -85,9 +85,9 @@ fn last_day(next: DateTime<Utc>, series: &RuleFacts) -> NaiveDate {
             let before = next - Duration::seconds(1);
             before.with_timezone(&zone).date_naive()
         }
-        // A day begins at midnight: without a zone it is the day whose midnight in UTC
-        // is nearest.
-        None => (next - Duration::hours(12)).date_naive(),
+        // The day begins at a midnight nobody can name. Eleven hours before it is the day
+        // before in UTC too, from Hawaii (-10) to New Zealand in summer (+13).
+        None => (next - Duration::hours(11)).date_naive(),
     }
 }
 
@@ -193,11 +193,12 @@ mod tests {
             let cut = rule_before("FREQ=WEEKLY;BYDAY=MO", at(next), &days(start, zone));
             assert_eq!(cut, "FREQ=WEEKLY;BYDAY=MO;UNTIL=20260614", "{zone}");
         }
-        // Without a zone, the midnight in UTC that is nearest names the day.
+        // The same midnight in New Zealand, Greenwich and Hawaii, on a device that cannot
+        // name its zone.
         for next in [
-            "2026-06-14T22:00:00Z",
-            "2026-06-15T04:00:00Z",
+            "2026-06-14T11:00:00Z",
             "2026-06-15T00:00:00Z",
+            "2026-06-15T10:00:00Z",
         ] {
             let nowhere = RuleFacts {
                 device_zone: None,

@@ -53,6 +53,7 @@ const press = (n: number, text: string) => {
 
 beforeEach(() => {
   alert.mockReset();
+  canShow.mockClear();
   platform.OS = 'ios';
 });
 

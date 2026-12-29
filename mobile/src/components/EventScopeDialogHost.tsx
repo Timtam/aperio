@@ -31,18 +31,26 @@ export function EventScopeDialogHost() {
   const pending = useRef<(() => void) | null>(null);
   const open = useRef<EventScopeDialogConfig | null>(null);
 
-  useEffect(
-    () =>
-      registerEventScopeDialog((cfg) => {
-        pending.current = null;
-        // One that is still up is left without an answer.
-        open.current?.onCancel?.();
-        open.current = cfg;
-        setConfig(cfg);
-        setVisible(true);
-      }),
-    [],
-  );
+  useEffect(() => {
+    // Whoever asked waits for an end, also where another dialog comes or the app's
+    // screens go: an answer already taken counts, and one still open has none.
+    const settle = () => {
+      const run = pending.current ?? open.current?.onCancel;
+      pending.current = null;
+      open.current = null;
+      run?.();
+    };
+    const unregister = registerEventScopeDialog((cfg) => {
+      settle();
+      open.current = cfg;
+      setConfig(cfg);
+      setVisible(true);
+    });
+    return () => {
+      unregister();
+      settle();
+    };
+  }, []);
 
   // Runs right after the close is committed (Android has no Modal onDismiss
   // and no present-while-dismissing constraint). Nulling `pending` first

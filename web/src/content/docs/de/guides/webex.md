@@ -164,8 +164,7 @@ der Kalender wieder antwortet; bis dahin steht das unter
 
 **Löschst du einen Termin, der ein Meeting hat**, fragt Aperio zuletzt, ob das
 Meeting mitgehen soll: **Meeting behalten** oder **Meeting auch löschen**. Die
-Frage sagt, ob Aperio das Meeting angelegt hat oder ob du es nur übernommen
-hast. Sagt Webex den Teilnehmern selbst ab, weil dein Kalender das nicht kann,
+Frage sagt, ob Aperio das Meeting angelegt hat. Sagt Webex den Teilnehmern selbst ab, weil dein Kalender das nicht kann,
 steht das dabei.
 
 - Das Meeting geht erst, wenn der Termin wirklich gelöscht ist. Muss das Löschen

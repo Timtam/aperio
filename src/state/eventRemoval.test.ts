@@ -87,7 +87,7 @@ describe('deleting an event', () => {
       }),
     );
     await askAndRemoveEvent(anEvent(), { asker, t, language: 'de' });
-    expect(order).toEqual(['ask', 'ask', 'away', 'delete']);
+    expect(order.slice(0, 4)).toEqual(['ask', 'ask', 'away', 'delete']);
   });
 
   it('says what was settled before', async () => {

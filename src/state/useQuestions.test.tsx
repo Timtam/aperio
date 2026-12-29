@@ -39,6 +39,25 @@ describe('the questions of a view', () => {
     expect(begin()).not.toBeNull();
   });
 
+  it('leave those of a later run alone', async () => {
+    show();
+    const first = begin();
+    act(() => first?.done());
+    const second = begin();
+    let taken: Promise<string | null> | undefined;
+    act(() => void (taken = second?.ask(SURE)));
+    // The event of the first run has changed, and the core asks once more.
+    expect(await first?.ask(asks('guests', 'Absagen?', { tell: '!Absagen' }))).toBeNull();
+    act(() => first?.done());
+    fireEvent.click(screen.getByRole('button', { name: 'Löschen' }));
+    expect(await taken).toBe('yes');
+    // With nobody asking, it is asked.
+    act(() => second?.done());
+    act(() => void first?.ask(SURE));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(begin()).toBeNull();
+  });
+
   it('are left without an answer where the view goes', async () => {
     const { unmount } = show();
     const asker = begin();
