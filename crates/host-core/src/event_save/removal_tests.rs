@@ -291,6 +291,17 @@ async fn a_shortened_series_tells_the_guests_too() {
     }
 }
 
+/// Where the provider tells the guests, there is no mail to send as well.
+#[tokio::test]
+async fn a_provider_that_tells_the_guests_leaves_no_mail() {
+    for reach in ["occurrence", "this_and_future", "series"] {
+        let office = Office::holding(&[with_guests(mondays())], Provider::default()).telling();
+        let take = [("reach", reach), ("guests", "tell")];
+        let (_, step) = office.remove(removal(Some(17)), &take).await;
+        assert!(done(step).to_send.is_none(), "{reach}");
+    }
+}
+
 /// Its online meeting is a question of its own, the last one.
 #[tokio::test]
 async fn the_meeting_goes_where_you_want_that() {
