@@ -10,6 +10,8 @@ import type { CalendarFile } from './generated/CalendarFile';
 import type { CameIn } from './generated/CameIn';
 import type { EventInFile } from './generated/EventInFile';
 import type { EventsImported } from './generated/EventsImported';
+import type { FileIntoCalendar } from './generated/FileIntoCalendar';
+import type { FileOpened } from './generated/FileOpened';
 import type { FromFile } from './generated/FromFile';
 import type { GoesInto } from './generated/GoesInto';
 import type { ImportFormat } from './generated/ImportFormat';
@@ -23,7 +25,7 @@ import type { Asker } from './steps';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
-export type { CameIn, EventInFile };
+export type { CameIn, EventInFile, EventsImported, FileIntoCalendar, FileOpened, GoesInto };
 
 /** The most an import reads, in bytes (`host_core::file_import::
  *  MAX_IMPORT_BYTES`). A surface that hands the host a file's bytes hands at

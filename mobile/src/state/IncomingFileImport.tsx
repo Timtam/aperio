@@ -29,7 +29,7 @@ export function IncomingFileImport() {
   useEffect(() => {
     const show = async (read: () => Promise<OpenedFile>) => {
       await whenNavigationReady();
-      const open: OpenScreen = (screen, params) => navigateNested('CalendarTab', screen, params);
+      const open: OpenScreen = (...to) => navigateNested('CalendarTab', ...to);
       await showFile(await read(), t, open);
     };
     const present = ({ path, name }: { path: string; name: string }) =>
