@@ -15,17 +15,13 @@
 // comment saying so — the same arrangement that let the container rows drift
 // apart and offer a repeat shape Vikunja could not store.
 //
-// What stays below is not the domain: it is the JavaScript around it. A `Map`
-// is a JavaScript structure and a `Map` key is a JavaScript string, so the
-// indexing helpers belong on this side for the same reason `eventKey.ts` does
-// — moving them would ship React's and V8's requirements into `cal-core`.
+// What stays below is the JavaScript around it: the key of a `Map`, and the
+// payload of a call.
 export type { EventGroup } from './generated/EventGroup';
 export type { EventGroupMember } from './generated/EventGroupMember';
 
-import type { EventGroup } from './generated/EventGroup';
-
 /**
- * The key both frontends index members by.
+ * The key a list of members is kept by.
  *
  * JSON rather than a joined string: a provider id may contain any character,
  * including whatever separator looked safe, and `("a b", "c")` must not
@@ -39,25 +35,6 @@ export function eventGroupMemberKey(
   eventId: string,
 ): string {
   return JSON.stringify([calendarId, eventId]);
-}
-
-/**
- * Index groups by member, so a rendered row can ask "am I in one?" in O(1).
- *
- * Takes the groups WHOLE — as the backend returns them — because a group only
- * reads as a whole ("this and three others"), and the members outside the
- * rendered range are exactly the ones that make the count honest.
- */
-export function indexEventGroups(
-  groups: readonly EventGroup[],
-): Map<string, EventGroup> {
-  const byMember = new Map<string, EventGroup>();
-  for (const group of groups) {
-    for (const member of group.members) {
-      byMember.set(eventGroupMemberKey(member.calendar_id, member.event_id), group);
-    }
-  }
-  return byMember;
 }
 
 /**
