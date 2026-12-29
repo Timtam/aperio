@@ -236,6 +236,7 @@ Siehe DESIGN §4.2.
     - [x] 2-2: ein Kalenderfenster für alle Ansichten, die Jahresansicht und
       die Zahl am App-Symbol.
     - [x] 2-3: die Tage der Ansichten, das Stundenraster, die Tage mit Namen.
+    - [x] 2-4: Check-in: Notizen, Häkchen und Plätze über den Kern.
     - [ ] Widget, Gruppendialog, Erinnerungen und ihre Uhr, Einstellungen,
       Kontaktliste, Seitenleiste.
   - [ ] Stufe 3: Schreiben.
