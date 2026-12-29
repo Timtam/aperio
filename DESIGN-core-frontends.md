@@ -19,7 +19,7 @@ Früher entschieden und weiter gültig: `cal-core` ist der Kern für alles, was 
 
 Vermessen am 2026-12-28 (sechs Kartierungen, jede gegengeprüft):
 
-- **Lesen:** das Ausrollen von Serien (`shared/recurrence.ts` mit rrule.js), das Kalenderfenster mit Gruppen und Dubletten, Farben, Sichtbarkeit und Auswahl, die Zeitpläne für Abgleich und Erinnerungen am Desktop (`src-tauri`), die Seitenleiste, die Stundenraster-Rechnung.
+- **Lesen:** das Ausrollen von Serien (`shared/recurrence.ts` mit rrule.js; seit 2-1 `cal_core::expansion`), das Kalenderfenster mit Gruppen und Dubletten, Farben, Sichtbarkeit und Auswahl, die Zeitpläne für Abgleich und Erinnerungen am Desktop (`src-tauri`), die Seitenleiste, die Stundenraster-Rechnung.
 - **Schreiben:** die Abläufe von Speichern, Teilen einer Serie, Verschieben, Kopieren, Löschen, Gruppen-Übertrag, Import und Tagesstart, samt ihren Rückfragen und Fehlersätzen. Desktop und Handy haben sie je einmal gebaut.
 - **Formulare:** Aufgabe, Termin, Kontakt, Konto.
 - **Der Host des Handys** steckte in `cal-ffi`, der des Desktops in `src-tauri/src/commands`. Beide riefen `host-core`, jeder mit eigener Verdrahtung.

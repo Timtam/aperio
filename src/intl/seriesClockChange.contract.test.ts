@@ -35,12 +35,12 @@ describe('seriesClockChange contract', () => {
 
 /**
  * Stage 9's check before it was built: whether the core's reading of which
- * days a rule names agrees with the views' expansion (rrule.js) for counted
+ * days a rule names agrees with the views' expansion for counted
  * weekdays and days counted from the end of the month. Asked through the
  * door with the same zone on both sides, so the start's day is the day in
  * question and `fit` says whether the rule names it.
  */
-describe('the days a rule names, against rrule.js', () => {
+describe('the days a rule names, against what the calendar shows', () => {
   const rules = [
     'FREQ=MONTHLY;BYDAY=2SU',
     'FREQ=MONTHLY;BYDAY=-1FR',

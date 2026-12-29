@@ -451,9 +451,9 @@ pub async fn list_calendars(state: &ApiState) -> GraphResult<Vec<Calendar>> {
 
 /// Range-scoped event read. We use the `/calendarView` endpoint
 /// (`startDateTime` / `endDateTime` query params) so Graph expands
-/// recurring events server-side. The local + Google + iCal paths
-/// expand client-side via rrule.js; for Graph it's simpler to use
-/// the expanded view.
+/// recurring events server-side. For the local, Google
+/// and iCal adapters `cal_core::expansion` does it; for Graph it's
+/// simpler to use the expanded view.
 pub async fn get_events(
     state: &ApiState,
     calendar_id: &str,

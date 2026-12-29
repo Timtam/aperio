@@ -242,15 +242,11 @@ Siehe DESIGN §4.2.
   „Birthdays – “ (DESIGN §4.5 a), dann fallen die Schere und die
   Präfix-Zwillinge (vom Bogen der kleinen Doppelungen übrig).
 - [~] **Termin-Wiederholung zieht in den Kern** — neuer Bogen (Toni,
-  2026-09-14), mit Entwurfsrunde. Vermessen: ZWEI Ausroller —
-  `shared/recurrence.ts` (`expandAll`, rrule.js) für alle Ansichten und das
-  Widget, `host-core`s `expand_occurrences` (rrule-Kiste) für die
-  Erinnerungen; UNTIL wird an neun Stellen gelesen, mindestens fünfmal
-  verschieden. Entschieden: (1) der Zeitzonen-Fehler der lokalen Erinnerungen
-  wird VORAB behoben — PR #66: `enumerate_local_triggers` las `rrule_tzid`
-  nicht und rollte in UTC aus, ab der Zeitumstellung am 25.10. eine Stunde zu
-  früh; (2) der Bogen beginnt mit dem Ausrollen, der Motor (rrule-Kiste oder
-  eigene Regel) wird erst nach dem Pin mit gemessener WASM-Größe gewählt.
+  2026-09-14), mit Entwurfsrunde. Das Ausrollen ist da (2026-12-29,
+  `cal_core::expansion`, mit der rrule-Kiste): eine Regel für Ansichten,
+  Widget, Erinnerungen, Einladungen und Formulare; rrule.js ist aus beiden
+  Oberflächen heraus. Offen: die Rechnungen der Formulare mit `Intl` in
+  `shared/recurrence.ts` (Stufe 4).
   - **Gelöst (2026-11-30):** CalDAV, die iCal-Abbildung und Microsoft 365
     fragen `cal_core::zone_of`; eine Serie mit „europe/berlin“ wird als Berlin
     gelesen und geschrieben. Siehe B14.
@@ -935,11 +931,7 @@ Vorschläge sind nicht aufgenommen.
       `local_midnight` (crates/adapter-google/src/mapping.rs) und
       `to_all_day_boundary` (crates/adapter-microsoft-graph/src/mapping.rs)
       nehmen dort die Mitternacht von UTC, statt wie die anderen
-      `WallPolicy::EarlierElseHourLater`. Und `add_time_to_date`
-      (crates/rrule/src/iter/utils.rs) lässt einen Tag ganz aus, dessen
-      Mitternacht es nicht oder zweimal gibt: Der Termin dieses Tages klingelt
-      nicht, und eine Einladung dazu lässt sich nicht beantworten, obwohl die
-      Ansichten ihn zeigen.
+      `WallPolicy::EarlierElseHourLater`.
 
 - [ ] **CalDAV: geänderte Termine nach einem Datumswechsel der ganzen Serie**
       (Zeitzonen-Bogen, Stufe 13, Teil 2, 2026-11-28): Verschiebt das
@@ -1257,8 +1249,8 @@ Vorschläge sind nicht aufgenommen.
       wenn der Editor sie mit neuem Beginn, neuer Ganztägig-Wahl oder einer
       Regel von einem anderen Beginn schreibt (198), mit oder ohne
       Kalenderwechsel: `tailSeriesFor` platziert die Löschungen über die
-      Plätze, die `expandEvent` (rrule.js) erzeugt, und rrule.js erzeugt
-      einen Beginn neben der Regel nicht; `cal_core::tail_exceptions` lässt
+      Plätze, die `expandAll` erzeugt, und der Kern (`cal_core::expansion`)
+      erzeugt einen Beginn neben der Regel nicht; `cal_core::tail_exceptions` lässt
       eine Löschung ohne alten Platz fallen. Im neuen Kalender oder nach dem
       Speichern ist der gelöschte Montag wieder da. Abhilfe: beim Ganzen ab
       dem eigenen Beginn (`whole`) den Beginn als ersten Platz beider Serien

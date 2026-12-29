@@ -60,10 +60,10 @@ when caching:
 > freezing startup for 20 s+.
 
 > **Recurring events.** Most adapters return the recurring **master** with
-> its `RRULE`; the frontend expands occurrences for the visible range via
-> `rrule.js`. Adapters must therefore pass a master through even when its
-> *first* occurrence falls outside the requested window (it may still
-> recur into it). Microsoft Graph is the exception — it uses
+> its `RRULE`; the core lays out the occurrences of the visible range
+> (`cal_core::expansion`), and of the reminders the same way. Adapters must
+> therefore pass a master through even when its *first* occurrence falls
+> outside the requested window (it may still recur into it). Microsoft Graph is the exception — it uses
 > `/calendarView`, which expands occurrences server-side.
 
 > **A changed occurrence has an id of its own.** CalDAV, Google and EWS keep

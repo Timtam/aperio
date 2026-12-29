@@ -432,9 +432,8 @@ impl CalendarFeature for IcalAdapter {
         let mut events = self.feed_events().await?;
         // Local range filter. iCal feeds aren't queryable, so the
         // server hands us the whole calendar — we trim here. Recurring
-        // events stay regardless of range because the frontend expands
-        // them in the user's local timezone via rrule.js and applies
-        // the visible-range clip after expansion.
+        // events stay regardless of range: `cal_core::expansion` lays
+        // out their occurrences and takes those in the range.
         let DateRange { start, end } = range;
         events.retain(|ev| ev.recurrence.is_some() || (ev.end > start && ev.start < end));
         Ok(events)

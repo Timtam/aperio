@@ -214,7 +214,7 @@ export function useEvents(range: { start: Date; end: Date }) {
 
     // Expand recurring masters into individual occurrences in-range.
     // The backend stores one master row per recurring event (+ its
-    // RRULE); rrule.js expands in the browser. Re-run on each arrival
+    // RRULE); the core lays its occurrences out. Re-run on each arrival
     // over the accumulated set — cheap for the handful of calendars in
     // play.
     //

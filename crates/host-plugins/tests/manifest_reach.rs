@@ -385,15 +385,6 @@ const KNOWN_REACHES: [(&str, &str); 8] = [
         "crates/host-core/src/reminders.rs",
         "shared/contracts/taskOwnership.json",
     ),
-    // The reminder half of the event-occurrence pin: the table the views
-    // (`expandAll`) and the reminders (`expand_occurrences`) are both held to
-    // until the rule moves into cal-core. That move ends this reach: the table
-    // then sits beside the core's own fixtures and host-core stops reading it.
-    // Same crate, same reason as the two above.
-    (
-        "crates/host-core/src/reminders.rs",
-        "shared/contracts/eventOccurrences.json",
-    ),
     // The birthday layer's id formats, which both frontends read to recognise
     // a synthesised calendar or event where only an id is at hand. Same crate,
     // same reason as above.

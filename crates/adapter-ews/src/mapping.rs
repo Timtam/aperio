@@ -4664,10 +4664,9 @@ impl EwsRecurrence {
                 // is a UTC date-time, and RFC 5545 requires UNTIL to
                 // share that value type — i.e. a UTC date-time too. A
                 // bare date-only UNTIL is read as floating/local, and
-                // the strict `rrule` crate used by the reminder
-                // expander rejects the whole rule with
-                // `DtStartUntilMismatchTimezone`, degrading the series
-                // to just its master start. Emit an end-of-day UTC
+                // the strict `rrule` crate rejects the whole rule with
+                // `DtStartUntilMismatchTimezone`
+                // (`nominal_occurrence_index`). Emit an end-of-day UTC
                 // instant so the rule validates AND the final day's
                 // occurrences stay included (UNTIL is inclusive).
                 // Matches the frontend's `buildRRule` (`…T235959Z`).
@@ -4728,9 +4727,8 @@ pub(crate) fn nominal_occurrence_index(
 /// monthly / yearly recurrence. Branches on the day-list size:
 ///
 ///   - **Single day** (e.g. Wednesday + Third) → `BYDAY=3WE`.
-///     The ordinal prefix is RRULE's compact form and rrule.js
-///     handles it identically to BYDAY=WE + BYSETPOS=3 but with
-///     fewer parts.
+///     The ordinal prefix is RRULE's compact form and means the
+///     same as BYDAY=WE + BYSETPOS=3 with fewer parts.
 ///   - **Multiple days** (e.g. Weekday-composite + First → all
 ///     five workdays) → `BYDAY=MO,TU,WE,TH,FR;BYSETPOS=1`. The
 ///     BYSETPOS modifier picks the chosen ordinal among the
@@ -8235,9 +8233,8 @@ mod tests {
         // "Third Wednesday of every month" — single-day Relative
         // shape. The RRULE form folds the index prefix into the
         // BYDAY token (`BYDAY=3WE`) rather than emitting a
-        // separate BYSETPOS; rrule.js handles both forms
-        // identically but the single-token form is what
-        // we ship.
+        // separate BYSETPOS; both forms mean the same, and the
+        // single-token form is what we ship.
         let xml = r#"<t:Recurrence>
             <t:RelativeMonthlyRecurrence>
               <t:Interval>1</t:Interval>

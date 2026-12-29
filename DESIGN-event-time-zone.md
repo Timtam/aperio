@@ -5024,7 +5024,7 @@ fertig geprüft.
   Stelle, die eine Wiederholung baut, schreibt die Zone daneben
   (`savedSeries`, `tailSeriesFor`), und gelesen wird sie nur über
   `seriesZoneOf`. In Rust gilt dasselbe für JSON in Tests und Tabellen
-  (`shared/contracts/eventOccurrences.json`).
+  (`crates/cal-core/tests/fixtures/eventOccurrences.json`).
 - Umgekehrt hieß `{ ...serie, recurrence: { rrule } }` bisher „ohne Zone“,
   weil die neue Wiederholung keine trug; jetzt bleibt die Zone der Serie
   stehen. Wo „ohne Zone“ gemeint ist, steht `tzid: null` daneben.
