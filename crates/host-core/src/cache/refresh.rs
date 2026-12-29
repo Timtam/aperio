@@ -1864,6 +1864,7 @@ mod tests {
         ));
         let gated = Arc::new(Gated {
             listings: AtomicU32::new(0),
+            hangs: AtomicU32::new(0),
             entered: Notify::new(),
             release: Notify::new(),
         });
