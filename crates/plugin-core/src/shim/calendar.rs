@@ -17,7 +17,7 @@ use cal_core::types::{AttendeeStatus, Calendar, DateRange, Event, FreeBusy, NewE
 use serde::Serialize;
 use tracing::warn;
 
-use crate::manager::{InFlightGuard, LoadedInstance};
+use crate::manager::LoadedInstance;
 use crate::vtables::CalendarVtable;
 
 use super::call::{cal_error, call_method, decode_payload, encode_args};
@@ -34,26 +34,15 @@ use super::call::{cal_error, call_method, decode_payload, encode_args};
 /// fires and (when no more instances of the same plugin exist)
 /// the manager can unload the library safely.
 pub struct FfiCalendarAdapter {
-    /// Keeps the loaded instance — and the loaded plugin Arc it
-    /// transitively holds — alive. Don't dereference directly
-    /// for vtable calls; use `instance_handle()` instead.
-    _instance: Arc<LoadedInstance>,
-    /// Cached opaque per-account handle. `*mut c_void` itself
-    /// isn't `Send`/`Sync`, so we store the address as `usize`
-    /// and cast at the call site (see `instance_handle`).
-    handle_addr: usize,
+    /// The loaded instance, which holds the loaded plugin in turn. Every call
+    /// takes it along (`call_method`).
+    instance: Arc<LoadedInstance>,
     /// Cached copy of each method-pointer slot from the plugin's
     /// vtable. Copies (rather than holding a `&CalendarVtable`)
     /// because we hand individual fn pointers to `spawn_blocking`
     /// closures — those need `'static` so the borrow has to
     /// disappear before the closure runs.
     vtable: VtableSnapshot,
-    /// In-flight counter handle shared with the
-    /// [`crate::manager::LoadedPlugin`]. Every FFI-dispatching
-    /// trait method brackets its body with an [`InFlightGuard`]
-    /// derived from this Arc so the host's unload path can
-    /// observe a deterministic "is anything in flight" gate.
-    in_flight: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 /// Owned snapshot of every fn-pointer slot. We copy these out
@@ -162,14 +151,9 @@ impl FfiCalendarAdapter {
             created_event_id: vtable_ref.created_event_id,
         };
 
-        let handle_addr = instance.handle() as usize;
-        let in_flight = Arc::clone(plugin.in_flight_handle());
-
         Some(Self {
-            _instance: instance,
-            handle_addr,
+            instance,
             vtable: snapshot,
-            in_flight,
         })
     }
 }
@@ -179,7 +163,7 @@ impl FfiCalendarAdapter {
 /// error object names (`cal_error`).
 async fn call_then_decode<T, A>(
     method: Option<crate::vtables::VtableMethodFn>,
-    instance_addr: usize,
+    instance: &Arc<LoadedInstance>,
     args: &A,
 ) -> Result<T>
 where
@@ -187,7 +171,7 @@ where
     A: Serialize,
 {
     let bytes = encode_args(args).map_err(|e| Error::Internal(format!("encode args: {e}")))?;
-    let bytes = call_method(method, instance_addr, bytes)
+    let bytes = call_method(method, instance, bytes)
         .await
         .map_err(|err| cal_error(*err))?;
     decode_payload(&bytes).map_err(|e| Error::Protocol(format!("decode plugin response: {e}")))
@@ -198,11 +182,11 @@ where
 /// failure reads as there.
 async fn call_for_unit<A: Serialize>(
     method: Option<crate::vtables::VtableMethodFn>,
-    instance_addr: usize,
+    instance: &Arc<LoadedInstance>,
     args: &A,
 ) -> Result<()> {
     let bytes = encode_args(args).map_err(|e| Error::Internal(format!("encode args: {e}")))?;
-    call_method(method, instance_addr, bytes)
+    call_method(method, instance, bytes)
         .await
         .map_err(|err| cal_error(*err))?;
     Ok(())
@@ -300,43 +284,37 @@ struct RecordGuestAnswerArgs<'a> {
 #[async_trait]
 impl CalendarFeature for FfiCalendarAdapter {
     async fn list_calendars(&self) -> Result<Vec<Calendar>> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(self.vtable.list_calendars, self.handle_addr, &()).await
+        call_then_decode(self.vtable.list_calendars, &self.instance, &()).await
     }
 
     async fn get_events(&self, calendar_id: &str, range: DateRange) -> Result<Vec<Event>> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = GetEventsArgs { calendar_id, range };
-        call_then_decode(self.vtable.get_events, self.handle_addr, &args).await
+        call_then_decode(self.vtable.get_events, &self.instance, &args).await
     }
 
     async fn create_event(&self, calendar_id: &str, event: NewEvent) -> Result<Event> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = CreateEventArgs { calendar_id, event };
-        call_then_decode(self.vtable.create_event, self.handle_addr, &args).await
+        call_then_decode(self.vtable.create_event, &self.instance, &args).await
     }
 
     async fn update_event(&self, event: Event) -> Result<Event> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
-        call_then_decode(self.vtable.update_event, self.handle_addr, &event).await
+        call_then_decode(self.vtable.update_event, &self.instance, &event).await
     }
 
     async fn delete_event(&self, event: &ItemRef, send_cancellations: bool) -> Result<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = DeleteEventArgs {
             event,
             send_cancellations,
         };
-        call_for_unit(self.vtable.delete_event, self.handle_addr, &args).await
+        call_for_unit(self.vtable.delete_event, &self.instance, &args).await
     }
 
     async fn get_free_busy(&self, emails: &[&str], range: DateRange) -> Result<Vec<FreeBusy>> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = GetFreeBusyArgs {
             emails: emails.to_vec(),
             range,
         };
-        call_then_decode(self.vtable.get_free_busy, self.handle_addr, &args).await
+        call_then_decode(self.vtable.get_free_busy, &self.instance, &args).await
     }
 
     async fn add_event_exdate(
@@ -345,22 +323,20 @@ impl CalendarFeature for FfiCalendarAdapter {
         occurrence: chrono::DateTime<chrono::Utc>,
         send_cancellations: bool,
     ) -> Result<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = AddExdateArgs {
             series,
             occurrence,
             send_cancellations,
         };
-        call_for_unit(self.vtable.add_event_exdate, self.handle_addr, &args).await
+        call_for_unit(self.vtable.add_event_exdate, &self.instance, &args).await
     }
 
     async fn rename_calendar(&self, calendar_id: &str, new_name: &str) -> Result<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = RenameCalendarArgs {
             calendar_id,
             new_name,
         };
-        call_for_unit(self.vtable.rename_calendar, self.handle_addr, &args).await
+        call_for_unit(self.vtable.rename_calendar, &self.instance, &args).await
     }
 
     fn offers_changes(&self) -> bool {
@@ -375,23 +351,21 @@ impl CalendarFeature for FfiCalendarAdapter {
     ) -> Result<ChangeSet<Event>> {
         // Null slot → Unsupported via `call_method`; the host falls
         // back to a full `get_events`.
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = GetEventsDeltaArgs {
             calendar_id,
             range,
             since_token,
         };
-        call_then_decode(self.vtable.get_events_delta, self.handle_addr, &args).await
+        call_then_decode(self.vtable.get_events_delta, &self.instance, &args).await
     }
 
     async fn current_user_email(&self) -> Result<Option<String>> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         // A null slot (read-only adapters that have no identity) maps to
         // `Unsupported`; for *this* method that means "identity unknown",
         // which is `Ok(None)`, not an error — the host just hides RSVP.
         match call_then_decode::<Option<String>, _>(
             self.vtable.current_user_email,
-            self.handle_addr,
+            &self.instance,
             &(),
         )
         .await
@@ -408,21 +382,19 @@ impl CalendarFeature for FfiCalendarAdapter {
         status: AttendeeStatus,
         send_response: bool,
     ) -> Result<()> {
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = RespondToEventArgs {
             event,
             status,
             send_response,
         };
-        call_for_unit(self.vtable.respond_to_event, self.handle_addr, &args).await
+        call_for_unit(self.vtable.respond_to_event, &self.instance, &args).await
     }
 
     async fn get_series_rows(&self, master: &Event) -> Result<Vec<Event>> {
         // Null slot → Unsupported via `call_method`; the host then refuses to
         // send a series it cannot read.
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = GetSeriesRowsArgs { master };
-        call_then_decode(self.vtable.get_series_rows, self.handle_addr, &args).await
+        call_then_decode(self.vtable.get_series_rows, &self.instance, &args).await
     }
 
     fn moves_events(&self) -> bool {
@@ -437,13 +409,12 @@ impl CalendarFeature for FfiCalendarAdapter {
     ) -> Result<cal_core::MovedEvent> {
         // Null slot → Unsupported via `call_method`; the host creates at the
         // target and deletes at the source.
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = MoveEventArgs {
             event_id,
             from_calendar_id,
             to_calendar_id,
         };
-        call_then_decode(self.vtable.move_event, self.handle_addr, &args).await
+        call_then_decode(self.vtable.move_event, &self.instance, &args).await
     }
 
     async fn record_guest_answer(
@@ -455,14 +426,13 @@ impl CalendarFeature for FfiCalendarAdapter {
     ) -> Result<bool> {
         // Null slot → Unsupported via `call_method`; the host keeps the
         // answer itself.
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = RecordGuestAnswerArgs {
             meeting,
             address,
             status,
             occurrence,
         };
-        call_then_decode(self.vtable.record_guest_answer, self.handle_addr, &args).await
+        call_then_decode(self.vtable.record_guest_answer, &self.instance, &args).await
     }
 
     async fn respond_to_occurrence(
@@ -474,14 +444,13 @@ impl CalendarFeature for FfiCalendarAdapter {
     ) -> Result<()> {
         // Null slot → Unsupported via `call_method`: refused, never sent to
         // the whole series.
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = RespondToOccurrenceArgs {
             series,
             occurrence,
             status,
             send_response,
         };
-        call_for_unit(self.vtable.respond_to_occurrence, self.handle_addr, &args).await
+        call_for_unit(self.vtable.respond_to_occurrence, &self.instance, &args).await
     }
 
     async fn created_event_id(
@@ -491,9 +460,8 @@ impl CalendarFeature for FfiCalendarAdapter {
     ) -> Result<Option<String>> {
         // Null slot → Unsupported via `call_method`: whether the event stands
         // stays open, and it is not sent again by itself.
-        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = CreatedEventIdArgs { calendar_id, event };
-        call_then_decode(self.vtable.created_event_id, self.handle_addr, &args).await
+        call_then_decode(self.vtable.created_event_id, &self.instance, &args).await
     }
 }
 
@@ -844,8 +812,11 @@ mod tests {
             noop_destroy,
         );
         let plugin = Arc::new(loaded);
-        let instance =
-            crate::manager::test_support::loaded_instance_for_tests(plugin, std::ptr::null_mut());
+        let instance = crate::manager::test_support::loaded_instance_for_tests(
+            plugin,
+            std::ptr::null_mut(),
+            None,
+        );
         FfiCalendarAdapter::new(instance).expect("vtable has minimum surface")
     }
 
