@@ -16,7 +16,7 @@ export default defineConfig({
         new URL('../shared/index.ts', import.meta.url),
       ),
     },
-    // Mirror vite.config.ts; the last three only the tests' helpers ask for.
+    // The tests' helpers in `shared/` ask for these.
     dedupe: ['i18next', 'typescript', 'vitest'],
   },
   test: {
