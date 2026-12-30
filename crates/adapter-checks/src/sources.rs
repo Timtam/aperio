@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use plugin_core::manager::LinkedPlugin;
+use plugin_core::vtables;
 
 fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
@@ -111,17 +112,13 @@ const VTABLES: [(&str, &str, &str); 3] = [
     (
         "CalendarFeature",
         "CalendarVtable",
-        include_str!("../../plugin-core/src/vtables/calendar.rs"),
+        vtables::sources::CALENDAR,
     ),
-    (
-        "TasksFeature",
-        "TasksVtable",
-        include_str!("../../plugin-core/src/vtables/tasks.rs"),
-    ),
+    ("TasksFeature", "TasksVtable", vtables::sources::TASKS),
     (
         "ContactsFeature",
         "ContactsVtable",
-        include_str!("../../plugin-core/src/vtables/contacts.rs"),
+        vtables::sources::CONTACTS,
     ),
 ];
 
