@@ -60,6 +60,7 @@ pub struct EventZoneEditor {
 
 /// The rule of the row the editor opened.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(test, derive(serde::Deserialize), serde(default))]
 pub struct OpenedRule {
     /// The rule as stored; blank counts as none.
     pub rrule: String,
@@ -71,6 +72,7 @@ pub struct OpenedRule {
 /// dieser Termin" (its own zones, T9); or a file's appointment. A switch of
 /// the scope swaps it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(test, derive(serde::Deserialize), serde(default))]
 pub struct EventZoneOpened {
     /// The zone of the start, as read.
     pub tzid: Option<String>,
@@ -162,6 +164,7 @@ pub struct EventZoneNow {
 
 /// What this device says of itself.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(test, derive(serde::Deserialize), serde(default))]
 pub struct EventZoneDevice {
     /// The device's zone as its runtime reports it; `None` for none.
     pub zone: Option<String>,
@@ -288,7 +291,9 @@ impl EventZoneState {
 
 /// Whether the form edits a single event or a series, for the clock of a
 /// zoneless edge (E10, T2) and the words (T12).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
 pub enum ZoneFormKind {
     /// A single event, and "Nur dieser Termin".
     Single,

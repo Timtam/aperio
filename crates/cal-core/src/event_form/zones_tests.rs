@@ -2,9 +2,9 @@
 //! (DESIGN-event-time-zone.md, E1–E11, H1–H10; DESIGN-series-time-zone.md, 134a–141a).
 
 use super::*;
-use crate::event_repeat::RepeatEnds;
 use crate::event_zone_form::EdgeClock;
 use crate::save_question::OnUtc;
+use crate::task_repeat::RepeatEnds;
 use crate::{RecurrenceFrequency, Weekday};
 
 const HERE: &str = "Auf diesem Gerät (Berlin)";

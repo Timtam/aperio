@@ -113,6 +113,7 @@ impl ZoneRegion {
 /// A listed zone, named in parts. Its position in [`listed_zone_labels`] is
 /// its position in [`crate::listed_zones`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(Serialize))]
 pub struct ListedZone {
     /// The tzdata id, `America/Indiana/Indianapolis`.
     pub zone: String,
@@ -134,6 +135,7 @@ pub enum ZoneRef {
 
 /// Whether an offset is east of UTC (or zero) or west of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Serialize), serde(rename_all = "snake_case"))]
 pub enum OffsetSign {
     Plus,
     Minus,
@@ -301,6 +303,7 @@ pub struct ZoneChoiceQuestion {
 
 /// How a zone name relates to the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(Serialize), serde(tag = "kind", rename_all = "snake_case"))]
 pub enum ZoneChoice {
     /// No zone, or a UTC name: the UTC entry.
     Utc,
