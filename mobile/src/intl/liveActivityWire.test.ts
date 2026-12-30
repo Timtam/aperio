@@ -1,4 +1,4 @@
-// The Live Activity's wire: `shared/liveActivityIos.ts` writes an
+// The Live Activity's wire: `src/liveActivities/iosPlan.ts` writes an
 // `ActivityContent` as JSON, the app's native module decodes it into
 // `AperioEventAttributes.ContentState`, and the widget extension draws it from
 // a SECOND copy of that struct (the two targets share no source). Nothing
@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { activityContent } from '@aperio/shared/liveActivityIos';
+import { activityContent } from '../liveActivities/iosPlan';
 import type { LiveActivityChain } from '@aperio/shared/types';
 
 const ROOT = resolve(__dirname, '../..');

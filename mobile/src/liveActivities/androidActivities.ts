@@ -7,12 +7,7 @@
 // reminder back to Expo, so nothing rings twice.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {
-  androidHandover,
-  rangByExpo,
-  reminderPairId,
-  type AndroidTexts,
-} from '@aperio/shared';
+import { androidHandover, rangByExpo, reminderPairId, type AndroidTexts } from './androidPlan';
 
 import CalFfi from '../../modules/cal-ffi';
 import i18n from '../../i18n';

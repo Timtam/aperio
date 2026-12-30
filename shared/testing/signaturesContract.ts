@@ -1,7 +1,7 @@
 // Test support for the signatures contract: the answers of
 // shared/signatures.ts, which ask the core, as plain strings in and out for
 // the contract test; nothing in the app imports this.
-import { applySignature, signatureIn } from '@aperio/shared';
+import { applySignature, signatureIn } from '../index';
 
 export interface ApplyInput {
   description: string;

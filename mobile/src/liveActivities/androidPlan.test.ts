@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { androidHandover, rangByExpo, reminderPairId } from '../../shared/liveActivityAndroid';
-import type { LiveActivityPlan, LiveActivitySection } from '../../shared/types';
+import { androidHandover, rangByExpo, reminderPairId } from './androidPlan';
+import type { LiveActivityPlan, LiveActivitySection } from '@aperio/shared';
 
 const at = (hhmm: string) => `2026-11-09T${hhmm}:00Z`;
 const TEXTS = {

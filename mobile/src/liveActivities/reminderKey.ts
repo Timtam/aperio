@@ -1,4 +1,4 @@
-import { triggerKeyId } from '@aperio/shared';
+import { triggerKeyId } from './iosPlan';
 
 import type { UpcomingReminder } from '../api/reminders';
 

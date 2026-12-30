@@ -3,7 +3,7 @@ import Foundation
 import UIKit
 import UserNotifications
 
-// Carries out what `shared/liveActivityIos.ts` decides (DESIGN-live-activities
+// Carries out what `src/liveActivities/iosPlan.ts` decides (DESIGN-live-activities
 // .md, "iOS"): list, start, schedule, change and end Aperio's Live Activities.
 // It decides nothing itself.
 //
@@ -212,7 +212,7 @@ enum LiveActivityBridge {
 }
 
 /// Each activity's end as the last Live Activity pass handed it over
-/// (`activityEnds` in `shared/liveActivityIos.ts`), kept across launches: a
+/// (`activityEnds` in `src/liveActivities/iosPlan.ts`), kept across launches: a
 /// launch into the background reaches the wake-up handler before any JS runs.
 enum ActivityEnds {
     private static let key = "aperio.liveActivities.ends.v1"

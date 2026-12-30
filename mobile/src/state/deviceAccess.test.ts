@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import type { OsAccessReport } from '@aperio/shared';
 import {
   answerOutcome,
   askOutcome,
@@ -8,8 +9,7 @@ import {
   missingStores,
   restrictedStores,
   settingsStores,
-  type OsAccessReport,
-} from './index';
+} from './deviceAccess';
 
 /** The report read after the prompt. */
 const after = (calendar: string, tasks: string | null): OsAccessReport =>

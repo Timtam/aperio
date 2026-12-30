@@ -1,14 +1,14 @@
 // Test support for the taskStatus contract: the two answers the core gives —
 // the i18n KEY tables and the subtask progress — asked through this surface's
 // door, for the contract test; nothing in the app imports this.
-import type { Task, TaskEffort, TaskPriority, TaskStatus } from '../api/types';
+import type { Task, TaskEffort, TaskPriority, TaskStatus } from '../index';
 import {
   effortI18nKey,
   priorityI18nKey,
   statusI18nKey,
   subtaskProgress,
   type PriorityScale,
-} from '@aperio/shared';
+} from '../index';
 
 const STATUSES: TaskStatus[] = ['open', 'in_progress', 'completed', 'cancelled'];
 const EFFORTS: TaskEffort[] = ['small', 'medium', 'large'];

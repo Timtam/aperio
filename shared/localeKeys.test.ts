@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import de from '../../locales/de/translation.json';
-import en from '../../locales/en/translation.json';
+import de from '../locales/de/translation.json';
+import en from '../locales/en/translation.json';
 
 /**
  * German and English carry the same keys. Both apps fall back to English for

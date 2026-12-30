@@ -14,10 +14,10 @@ import {
   writeFailureSentence,
   writeErrorOf,
   type WriteError,
-} from '@aperio/shared';
-import outcome from '../../crates/cal-core/tests/fixtures/writeOutcome.json';
-import i18n from '../i18n';
-import { Facts, coreError, phoneError } from '@aperio/shared/testing/coreErrors';
+} from './index';
+import outcome from '../crates/cal-core/tests/fixtures/writeOutcome.json';
+import i18n from './testing/i18n';
+import { Facts, coreError, phoneError } from './testing/coreErrors';
 
 /**
  * What the user hears when a save, a delete or an answer did not happen.
@@ -538,7 +538,7 @@ describe('a write that needs the current copy, when it cannot be read', () => {
 
 describe('any write on the phone, not only the event editor', () => {
   it('says a refusal as its sentence and anything else as before', async () => {
-    const { writeErrorMessage } = await import('@aperio/shared');
+    const { writeErrorMessage } = await import('./index');
     // A reminder ticked off without access: the task screens said this raw.
     const refused = phoneError(Facts.refused('access-not-granted', 'reminders: Denied'));
     expect(writeErrorMessage(refused, t)).toMatch(/keinen Zugriff auf die Kalender und Erinnerungen/);

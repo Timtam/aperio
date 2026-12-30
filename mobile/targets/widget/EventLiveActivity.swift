@@ -4,7 +4,7 @@ import WidgetKit
 
 // The Live Activity of an appointment (DESIGN-live-activities.md, "iOS"):
 // from its last reminder until it ends, its time, its place and what comes
-// next. The app decides every word and time (`shared/liveActivityIos.ts`);
+// next. The app decides every word and time (`src/liveActivities/iosPlan.ts`);
 // this only draws.
 //
 // Nothing here may say a relative time as fixed text: an activity is drawn

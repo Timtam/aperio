@@ -384,7 +384,7 @@ er vorbei.
 
 ### Gebaut (Stufe 5)
 
-- **Übergabe:** `shared/liveActivityAndroid.ts` (`androidHandover`, mit vitest
+- **Übergabe:** `mobile/src/liveActivities/androidPlan.ts` (`androidHandover`, mit vitest
   geprüft) macht aus dem Plan eine flache, zeitlich geordnete Liste von
   Abschnitten, Zeitpunkte als Millisekunden, je Abschnitt der Kanal seiner
   Erinnerung und, wenn er eine ist, eine feste Signal-Id. JavaScript
@@ -656,7 +656,7 @@ weggewischt worden sein, und dann bleibt sie weg.
 **Gebaut (Stufe 4):**
 
 - **Die Regeln des Abgleichs** liegen als reine Funktion in
-  `shared/liveActivityIos.ts` (`reconcileIosActivities`, mit vitest geprüft):
+  `mobile/src/liveActivities/iosPlan.ts` (`reconcileIosActivities`, mit vitest geprüft):
   Was ActivityKit meldet und was Aperio sich merkt, geht hinein; Aktionen
   (starten, einplanen, ändern, beenden) und das neue Gedächtnis kommen heraus.
   Swift führt nur aus (`LiveActivityBridge.swift`; JS-Seite

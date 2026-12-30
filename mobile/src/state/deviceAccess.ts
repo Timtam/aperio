@@ -7,14 +7,7 @@
 // answers back. One sentence follows a prompt, so it has to say what came of
 // it as a whole: everything granted, only one of two, or nothing.
 
-import type { AskFor } from './generated/AskFor';
-import type { OsAccess } from './generated/OsAccess';
-import type { OsAccessReport } from './generated/OsAccessReport';
-
-export type { AccessRepair } from './generated/AccessRepair';
-export type { AskFor } from './generated/AskFor';
-export type { OsAccess } from './generated/OsAccess';
-export type { OsAccessReport } from './generated/OsAccessReport';
+import type { AskFor, OsAccess, OsAccessReport } from '@aperio/shared';
 
 /** What came of asking. */
 export type AskOutcome = 'granted' | 'calendarsOnly' | 'remindersOnly' | 'denied';

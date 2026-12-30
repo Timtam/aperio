@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import contract from '../../crates/cal-core/tests/fixtures/calendarWeek.json';
-import { calendarWeekOf, calendarWeeks } from '@aperio/shared';
+import contract from '../crates/cal-core/tests/fixtures/calendarWeek.json';
+import { calendarWeekOf, calendarWeeks } from './index';
 
 /**
  * The calendar week a day is shown in, through this surface's door into the

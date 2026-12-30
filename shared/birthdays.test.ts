@@ -6,11 +6,11 @@ import {
   isBirthdayCalendarId,
   isBirthdayEventId,
   localizeBirthdayCalendarName,
-} from '@aperio/shared';
+} from './index';
 
-import contract from '../../shared/contracts/birthdayIds.json';
-import de from '../../locales/de/translation.json';
-import en from '../../locales/en/translation.json';
+import contract from './contracts/birthdayIds.json';
+import de from '../locales/de/translation.json';
+import en from '../locales/en/translation.json';
 
 // The two prefixes differ by a single letter ("birthdays:" for the synthetic
 // calendar, "birthday:" for the events inside it — see host_core::birthdays).

@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { compareTitles, coreDoor, coreRule, type CoreDoor } from '@aperio/shared';
+import { compareTitles, coreDoor, coreRule, type CoreDoor } from './index';
 
-import { watchCore } from '@aperio/shared/testing/watchCore';
+import { watchCore } from './testing/watchCore';
 
 /** The one way from the frontends into the core's rules (`shared/core.ts`). */
 describe('the door to the core', () => {

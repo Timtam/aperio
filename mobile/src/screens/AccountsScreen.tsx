@@ -14,14 +14,12 @@ import {
 } from 'react-native';
 
 import {
-  missingStores,
   type AccountOffer,
   type AccountTold,
   type OsAccessReport,
   readErrorMessage,
-  restrictedStores,
-  settingsStores,
 } from '@aperio/shared';
+import { missingStores, restrictedStores, settingsStores } from '../state/deviceAccess';
 
 import { sayAfterFocusMove, sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
 import { sayWhole } from '../a11y/speechHold';

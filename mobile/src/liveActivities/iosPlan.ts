@@ -11,7 +11,7 @@
  * and what Aperio remembers come in, the actions and the new memory go out.
  */
 
-import type { LiveActivityChain, LiveActivitySection, LiveTriggerKey } from './types';
+import type { LiveActivityChain, LiveActivitySection, LiveTriggerKey } from '@aperio/shared';
 
 /** The words an activity says that are not data, in the app's language. */
 export interface ActivityWords {

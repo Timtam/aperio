@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import contract from '../../crates/cal-core/tests/fixtures/seriesClock.json';
-import { canonicalZone, seriesClockZone } from '@aperio/shared';
+import contract from '../crates/cal-core/tests/fixtures/seriesClock.json';
+import { canonicalZone, seriesClockZone } from './index';
 
 interface ClockRow {
   tzid: string | null;

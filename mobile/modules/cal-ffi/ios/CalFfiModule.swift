@@ -250,7 +250,7 @@ public class CalFfiModule: Module {
     }
 
     // ── Live Activities (DESIGN-live-activities.md) ──
-    // `shared/liveActivityIos.ts` decides; these only carry it out
+    // `src/liveActivities/iosPlan.ts` decides; these only carry it out
     // (LiveActivityBridge.swift). Start and schedule on the main queue, where
     // ActivityKit's requests are made in Apple's own samples.
     AsyncFunction("liveActivitySupportJson") { () async -> String in

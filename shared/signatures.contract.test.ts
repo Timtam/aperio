@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import contract from '../../crates/cal-core/tests/fixtures/signatures.json';
+import contract from '../crates/cal-core/tests/fixtures/signatures.json';
 import {
   answerApply,
   answerRead,
   answerStrip,
   type ApplyInput,
   type TextInput,
-} from './signatures.contractSupport';
+} from './testing/signaturesContract';
 
 /**
  * The signature block, through this surface's door into the core.

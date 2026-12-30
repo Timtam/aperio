@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import contract from '../../crates/cal-core/tests/fixtures/taskStatus.json';
-import type { Task } from '../api/types';
-import { answerKeys, answerProgress, type ProgressInput } from './taskStatus.contractSupport';
+import contract from '../crates/cal-core/tests/fixtures/taskStatus.json';
+import type { Task } from './index';
+import { answerKeys, answerProgress, type ProgressInput } from './testing/taskStatusContract';
 
 /**
  * The two task-status answers the core gives: the i18n key for every state,

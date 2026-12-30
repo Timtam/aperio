@@ -14,8 +14,8 @@ import {
   type ReconcileInput,
   type ReconcileResult,
   type ReportedActivity,
-} from '../../shared/liveActivityIos';
-import type { LiveActivityChain, LiveActivitySection } from '../../shared/types';
+} from './iosPlan';
+import type { LiveActivityChain, LiveActivitySection } from '@aperio/shared';
 
 const at = (hhmm: string) => `2026-11-09T${hhmm}:00Z`;
 const WORDS = { begins: 'Beginn', ends: 'Ende', followUp: 'Danach: {title} um {time}', over: 'Vorbei' };

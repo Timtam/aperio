@@ -79,7 +79,7 @@ enum BackgroundRefresh {
   }
 
   /// Each Live Activity's end, handed over by every Live Activity pass
-  /// (`activityEnds` in `shared/liveActivityIos.ts`) and kept across launches
+  /// (`activityEnds` in `src/liveActivities/iosPlan.ts`) and kept across launches
   /// (`ActivityEnds`). Only a running Aperio can end one — iOS has no
   /// scheduled end without a push server — so the next wake-up is brought
   /// forward to the earliest end when it comes before the interval is up.

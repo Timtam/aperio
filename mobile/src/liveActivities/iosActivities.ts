@@ -1,6 +1,6 @@
 // The iPhone's Live Activities, carried out (DESIGN-live-activities.md, "iOS").
 //
-// `shared/liveActivityIos.ts` decides; this asks ActivityKit what runs, hands
+// `src/liveActivities/iosPlan.ts` decides; this asks ActivityKit what runs, hands
 // the decision the plan, performs the actions through the native module and
 // remembers what it started. It runs inside the reminder pass, so the plan and
 // the notification list come from the same scan, and it says which reminders
@@ -8,6 +8,7 @@
 // notifications (one signal, decision 9).
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { say, type LiveActivityPlan, type LiveTriggerKey } from '@aperio/shared';
 import {
   EMPTY_ACTIVITY_MEMORY,
   activityEnds,
@@ -15,16 +16,13 @@ import {
   nextWake,
   reconcileIosActivities,
   remember,
-  say,
   triggerKeyId,
   type ActivityAction,
   type ActivityMemory,
   type ActivityPassOrigin,
   type ActivityWords,
-  type LiveActivityPlan,
-  type LiveTriggerKey,
   type ReportedActivity,
-} from '@aperio/shared';
+} from './iosPlan';
 import { AppState, Platform } from 'react-native';
 
 import CalFfi from '../../modules/cal-ffi';

@@ -7,11 +7,9 @@
  * is the plan in a form it can read without the core and without JavaScript —
  * instants as milliseconds, each section with the channel it rings on and, if
  * it IS a reminder, which reminders, so the notifier can remember they rang.
- *
- * Pure, so the shape is tested where the rest of the rules are.
  */
 
-import type { LiveActivityPlan } from './types';
+import type { LiveActivityPlan } from '@aperio/shared';
 
 /** The sentences' templates, in the language Aperio runs in. `{time}` and
  *  `{title}` are filled in by the notifier. */
