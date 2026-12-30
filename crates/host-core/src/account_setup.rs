@@ -462,14 +462,13 @@ pub fn required_slots(schema: &AccountSchema) -> Vec<SecretSlot> {
 }
 
 /// The account schema of the adapter that owns this kind, of a plugin that is
-/// switched off too: what an account's settings mean does not change with that.
+/// switched off or did not load too: what an account's settings mean does not
+/// change with that.
 pub(crate) fn declared_schema(
     manager: &plugin_core::PluginManager,
     kind: &str,
 ) -> Option<AccountSchema> {
-    manager
-        .any_plugin_for_adapter_kind(kind)
-        .and_then(|plugin| plugin.manifest.account.clone())
+    crate::builtin_adapters::plugin_manifest(manager, kind).and_then(|it| it.account)
 }
 
 /// Whether connecting this adapter means a provider sign-in rather than a

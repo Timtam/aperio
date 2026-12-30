@@ -481,8 +481,32 @@ pub fn manifest_of(
     manager: &plugin_core::PluginManager,
     adapter_kind: &str,
 ) -> Option<PluginManifest> {
-    let lang = plugin_core::FALLBACK_LANG;
-    of_manifest(manager, adapter_kind, lang, |manifest, _| manifest.clone())
+    let mut own = builtin_manifests().into_iter();
+    own.find(|manifest| manifest.serves_kind(adapter_kind))
+        .cloned()
+        .or_else(|| plugin_manifest(manager, adapter_kind))
+}
+
+/// The same of the plugins alone.
+///
+/// A plugin whose LIBRARY would not load still parsed its manifest — the manager keeps it on
+/// the failed-load list for the plugins panel to explain. This is the desktop's ordinary
+/// breakage: a quarantined DLL, an ABI refusal after an update, a bundled adapter missing from
+/// the staged directory. The account rows stay on screen saying "plugin missing", and they can
+/// say it about something with a name.
+pub(crate) fn plugin_manifest(
+    manager: &plugin_core::PluginManager,
+    adapter_kind: &str,
+) -> Option<PluginManifest> {
+    if let Some(plugin) = manager.any_plugin_for_adapter_kind(adapter_kind) {
+        return Some(plugin.manifest.clone());
+    }
+    let failed = manager.failed_loads().into_iter();
+    let failed: Vec<_> = failed.filter_map(|failed| failed.manifest).collect();
+    // The adapter whose kind it is, before one that adopted it.
+    let own = |it: &&PluginManifest| it.adapter_kind.as_deref() == Some(adapter_kind);
+    let adopted = || failed.iter().find(|it| it.adopts_kind(adapter_kind));
+    failed.iter().find(own).or_else(adopted).cloned()
 }
 
 /// `read` of the manifest behind `adapter_kind` and its texts.
@@ -492,26 +516,15 @@ fn of_manifest<T>(
     lang: &str,
     read: impl Fn(&PluginManifest, &plugin_core::StringCatalogue) -> T,
 ) -> Option<T> {
-    for manifest in builtin_manifests() {
-        if manifest.serves_kind(adapter_kind) {
-            return Some(read(manifest, &manifest.strings));
-        }
-    }
-    if let Some(plugin) = manager.any_plugin_for_adapter_kind(adapter_kind) {
-        let strings = plugin_core::PluginManager::strings_for(&plugin, lang);
-        return Some(read(&plugin.manifest, &strings));
-    }
-    // A plugin whose LIBRARY would not load still parsed its manifest — the
-    // manager keeps it on the failed-load list for the plugins panel to explain
-    // — and a manifest is all a name needs. This is the desktop's ordinary
-    // breakage: a quarantined DLL, an ABI refusal after an update, a bundled
-    // adapter missing from the staged directory. The account rows stay on
-    // screen saying "plugin missing", and they can say it about something with
-    // a name.
-    let failed = manager.failed_loads().into_iter();
-    let mut manifests = failed.filter_map(|failed| failed.manifest);
-    let manifest = manifests.find(|manifest| manifest.serves_kind(adapter_kind))?;
-    Some(read(&manifest, &manifest.strings))
+    let manifest = manifest_of(manager, adapter_kind)?;
+    // A plugin that is there may have texts its manifest has not.
+    let plugin = manager.any_plugin_for_adapter_kind(adapter_kind);
+    let plugin = plugin.filter(|it| it.manifest.id == manifest.id);
+    let strings = plugin.map(|it| plugin_core::PluginManager::strings_for(&it, lang));
+    Some(read(
+        &manifest,
+        strings.as_deref().unwrap_or(&manifest.strings),
+    ))
 }
 
 /// The plugin kinds plus the built-in ones, sorted and deduplicated the same

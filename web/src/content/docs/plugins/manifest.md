@@ -482,7 +482,7 @@ with `sync`. When a device starts, its owner can describe such a place before
 there is an account for it, and nobody asks them for a name. Aperio then calls
 the account after what stands in this field, and after the host where the field is
 a `url`. The field must be one of `fields`, no `secret` and not `device_local`,
-as the name travels to the other devices.
+as the name travels to the other devices where the account holds data too.
 
 Without `named_after` the account is called by the kind's short name.
 `adapter-checks` accepts that only where no field could name it, or where the

@@ -564,8 +564,8 @@ impl AccountSchema {
     pub fn validate(&self) -> PluginResult<()> {
         self.validate_actions()?;
         if let Some(key) = &self.named_after {
-            // The name is shown and travels: a secret does neither, and what is of this
-            // device alone does not travel.
+            // The name is shown, and travels where the account holds data too: a secret does
+            // neither, and what is of this device alone does not travel.
             let names = |field: &AccountField| !field.is_secret() && !field.device_local;
             if !self.field(key).is_some_and(names) {
                 return Err(PluginError::Manifest(format!(

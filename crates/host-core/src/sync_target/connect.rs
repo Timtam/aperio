@@ -34,7 +34,7 @@
 //! A sync-only plugin's account does not travel
 //! (`accounts::travels_between_devices` says so), and nothing here takes an
 //! emitter, so there is nothing to call. One leftover does travel: an
-//! August `local_folder` row has no plugin, so it counts as an unknown kind.
+//! August `local_folder` row is the built-in store's, which holds calendars too.
 //! Letting go of it deletes it on this device alone, as it always did.
 
 use std::sync::Arc;
