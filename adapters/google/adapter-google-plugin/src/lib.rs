@@ -1001,6 +1001,11 @@ plugin_sdk::declare_lifecycle! {
     close_instance: plugin_close_instance,
 }
 
+plugin_sdk::declare_linked! {
+    manifest: MANIFEST,
+    interactive_auth: yes,
+}
+
 // ─────────────────────────────────────────────────────────────
 // Interactive auth (OAuth 2.0 PKCE flow)
 // ─────────────────────────────────────────────────────────────

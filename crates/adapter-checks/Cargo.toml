@@ -1,0 +1,20 @@
+[package]
+name = "adapter-checks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Aperio — what every adapter has to keep to, as tests an adapter's own repository runs, and what an app asks of the adapters it takes together."
+
+[dependencies]
+# A plugin is named by its own SDK's types; the checks only read them.
+plugin-core.workspace = true
+# Which app version a plugin is taken in by.
+cal-core.workspace = true
+# The slots a plugin fills and the methods its adapter has are read from the sources.
+syn = { version = "2", features = ["full"] }
+
+[lints]
+workspace = true

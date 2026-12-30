@@ -198,6 +198,11 @@ plugin_sdk::declare_lifecycle! {
     close_instance: plugin_close_instance,
 }
 
+plugin_sdk::declare_linked! {
+    manifest: MANIFEST,
+    import_file: yes,
+}
+
 #[cfg(test)]
 mod tests {
     use plugin_sdk::plugin_core::account_schema::{AccountFieldKind, AccountSecretSlot};

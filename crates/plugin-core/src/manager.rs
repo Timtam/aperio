@@ -145,6 +145,46 @@ pub struct StaticHooks {
     pub import_file_fn: Option<ImportFileFn>,
 }
 
+/// A plugin an app has built in, as its crate hands it over: `<plugin>::linked()`,
+/// written by `plugin_sdk::declare_linked!`. The plugin itself says which optional
+/// exports it has, so an app names the plugin and nothing else.
+pub struct LinkedPlugin {
+    manifest: &'static [u8],
+    create: unsafe fn() -> *mut AperioPlugin,
+    destroy: AperioPluginDestroyFn,
+    hooks: StaticHooks,
+}
+
+impl LinkedPlugin {
+    /// # Safety
+    ///
+    /// `create` answers a descriptor that lives until `destroy` is called with it, and the
+    /// hooks belong to the same plugin.
+    pub unsafe fn new(
+        manifest: &'static [u8],
+        create: unsafe fn() -> *mut AperioPlugin,
+        destroy: AperioPluginDestroyFn,
+        hooks: StaticHooks,
+    ) -> Self {
+        Self {
+            manifest,
+            create,
+            destroy,
+            hooks,
+        }
+    }
+
+    /// The plugin's own `plugin.json`.
+    pub fn manifest(&self) -> &'static [u8] {
+        self.manifest
+    }
+
+    /// The optional exports it hands over.
+    pub fn hooks(&self) -> &StaticHooks {
+        &self.hooks
+    }
+}
+
 /// Function-pointer type for the optional
 /// `aperio_plugin_probe_host_key` symbol. Plugins that wrap a
 /// TOFU-style transport (SFTP today; could extend to MQTT-over-
@@ -312,6 +352,26 @@ impl LoadedPlugin {
         // plugin contract requires it to stay valid until destroy
         // runs. We never write through it after load.
         unsafe { &*self.plugin_ptr }
+    }
+
+    /// The id, name and version the plugin's code gives, beside those of its manifest.
+    pub fn descriptor_names(&self) -> (String, String, String) {
+        let descriptor = self.descriptor();
+        let said = |text: *const c_char| {
+            if text.is_null() {
+                return String::new();
+            }
+            // SAFETY: a descriptor's texts live until the plugin is destroyed, and this
+            // `LoadedPlugin` does that when it is dropped.
+            unsafe { CStr::from_ptr(text) }
+                .to_string_lossy()
+                .into_owned()
+        };
+        (
+            said(descriptor.id),
+            said(descriptor.name),
+            said(descriptor.version),
+        )
     }
 
     /// Read the descriptor's `vtable` pointer for downstream
@@ -948,6 +1008,15 @@ impl PluginManager {
         let id = loaded.manifest.id.clone();
         info!(plugin_id = %id, "plugin loaded");
         self.insert(id, Arc::new(loaded))
+    }
+
+    /// Take in a plugin that is built into the app (`<plugin>::linked()`).
+    pub fn register_linked(&self, plugin: LinkedPlugin) -> PluginResult<()> {
+        let manifest = PluginManifest::from_bytes(plugin.manifest)?;
+        // SAFETY: `LinkedPlugin::new` was promised a descriptor this may ask for, and the
+        // manager calls `destroy` with it once.
+        let descriptor = unsafe { (plugin.create)() };
+        self.register_static_with_hooks(manifest, descriptor, plugin.destroy, plugin.hooks)
     }
 
     /// Register a statically-linked plugin (DESIGN.md §20.6 /

@@ -243,6 +243,11 @@ plugin_sdk::declare_lifecycle! {
     close_instance: plugin_close_instance,
 }
 
+plugin_sdk::declare_linked! {
+    manifest: MANIFEST,
+    interactive_auth: yes,
+}
+
 // ─────────────────────────────────────────────────────────────
 // Interactive auth (OAuth 2.0 against Dropbox's /oauth2 endpoint)
 // ─────────────────────────────────────────────────────────────

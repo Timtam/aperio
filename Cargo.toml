@@ -99,6 +99,7 @@ members = [
 
     # Static plugin registry: links the 12 -plugin rlibs + registers them into
     # a PluginManager without dlopen (the mobile/iOS path).
+    "crates/adapter-checks",
     "crates/host-plugins",
 
     # The whole engine behind one handle, asked by name: what every frontend
@@ -171,6 +172,7 @@ host-core = { path = "crates/host-core" }
 # default-features off: the sole consumer (cal-ffi) selects adapters per-feature
 # so the mobile build can drop adapters it does not ship.
 host-plugins = { path = "crates/host-plugins", default-features = false }
+adapter-checks = { path = "crates/adapter-checks" }
 plugin-core = { path = "crates/plugin-core" }
 plugin-sdk = { path = "crates/plugin-sdk" }
 sync-core = { path = "crates/sync-core" }

@@ -1,0 +1,238 @@
+//! The checks that read an adapter's sources: what a compiler lets pass and a run would only
+//! show on the day it matters.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+fn read(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+fn parse(path: &Path) -> syn::File {
+    syn::parse_file(&read(path)).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// Every `.rs` file under `dir`. A folder without one is an error: a check that read nothing
+/// would pass.
+fn rust_files(dir: &Path) -> Vec<PathBuf> {
+    fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
+        let entries =
+            std::fs::read_dir(dir).unwrap_or_else(|e| panic!("read {}: {e}", dir.display()));
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, found);
+            } else if path.extension().is_some_and(|it| it == "rs") {
+                found.push(path);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(dir, &mut found);
+    assert!(!found.is_empty(), "no Rust source in {}", dir.display());
+    found
+}
+
+/// Ways a body can reach a `catch_unwind`. A name is looked for in the text, coarsely on
+/// purpose: `dispatch` covers the helpers under every alias they are imported as.
+const GUARDS: [&str; 4] = [
+    // `guarded` and `guarded_void`.
+    "guarded",
+    // `cal_dispatch`, `sync_dispatch_unit`, and the aliases they arrive under.
+    "dispatch",
+    // The exports the SDK's macros write.
+    "catching_panics_into(",
+    // `open_instance_with`, `discover_with`, `interactive_auth_with`, `probe_host_key_with`,
+    // `strings_with`: helpers of the SDK that catch inside.
+    "_with(",
+];
+
+/// The body of the `extern "C"` fn whose signature starts at `at`, from the brace that opens it
+/// to the matching close.
+fn body_after(text: &str, at: usize) -> Option<(&str, usize)> {
+    let open = text[at..].find('{')? + at;
+    let mut depth = 0usize;
+    for (offset, ch) in text[open..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some((&text[open..open + offset], open + offset));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Every `extern "C"` function of the plugin crate in `folder` catches its panics.
+///
+/// One that unwinds is a process abort, so a panic in one adapter would take all of Aperio
+/// down: every other account, mid-sentence, with nothing on screen that names the adapter.
+/// There is no list of exceptions.
+pub fn catches_its_panics(folder: &str) {
+    let mut unguarded = Vec::new();
+    let mut checked = 0usize;
+    for path in rust_files(&Path::new(folder).join("src")) {
+        let text = read(&path);
+        let mut at = 0;
+        while let Some(hit) = text[at..].find("extern \"C\" fn ") {
+            let start = at + hit;
+            let name: String = text[start + "extern \"C\" fn ".len()..]
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            let Some((body, end)) = body_after(&text, start) else {
+                break;
+            };
+            checked += 1;
+            if !GUARDS.iter().any(|guard| body.contains(guard)) {
+                unguarded.push(format!("{}: {name}", path.display()));
+            }
+            at = end;
+        }
+    }
+    assert!(checked > 0, "no `extern \"C\"` function in {folder}");
+    assert!(
+        unguarded.is_empty(),
+        "these can unwind across the FFI boundary, which aborts Aperio. Wrap the body in \
+         `plugin_sdk::guarded` (`guarded_void` where it returns nothing) or use a dispatch \
+         helper:\n{}",
+        unguarded.join("\n"),
+    );
+}
+
+/// The traits of `cal_core::adapter`, and the vtables their methods are handed over in.
+const VTABLES: [(&str, &str, &str); 3] = [
+    (
+        "CalendarFeature",
+        "CalendarVtable",
+        include_str!("../../plugin-core/src/vtables/calendar.rs"),
+    ),
+    (
+        "TasksFeature",
+        "TasksVtable",
+        include_str!("../../plugin-core/src/vtables/tasks.rs"),
+    ),
+    (
+        "ContactsFeature",
+        "ContactsVtable",
+        include_str!("../../plugin-core/src/vtables/contacts.rs"),
+    ),
+];
+
+fn last_is(path: &syn::Path, name: &str) -> bool {
+    path.segments.last().is_some_and(|last| last.ident == name)
+}
+
+/// The slots of the vtable `name`.
+fn slots(name: &str, source: &str) -> BTreeSet<String> {
+    let file = syn::parse_file(source).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let found = file.items.into_iter().find_map(|item| match item {
+        syn::Item::Struct(it) if it.ident == name => Some(it.fields),
+        _ => None,
+    });
+    let fields = found.unwrap_or_else(|| panic!("no vtable {name}"));
+    let names = fields.into_iter().filter_map(|field| field.ident);
+    names.map(|name| name.to_string()).collect()
+}
+
+/// The slots `plugin` fills of the vtable `name`.
+fn filled(plugin: &syn::File, name: &str) -> BTreeSet<String> {
+    let mut filled = BTreeSet::new();
+    for item in &plugin.items {
+        let syn::Item::Static(it) = item else {
+            continue;
+        };
+        if !matches!(&*it.ty, syn::Type::Path(ty) if last_is(&ty.path, name)) {
+            continue;
+        }
+        let syn::Expr::Struct(table) = &*it.expr else {
+            panic!("{name} is not written out");
+        };
+        for field in &table.fields {
+            if let syn::Member::Named(slot) = &field.member {
+                filled.insert(slot.to_string());
+            }
+        }
+    }
+    filled
+}
+
+/// The methods of the trait `name` the adapter in `dir` has of its own.
+fn done(dir: &Path, name: &str) -> BTreeSet<String> {
+    let mut done = BTreeSet::new();
+    for path in rust_files(&dir.join("src")) {
+        for item in parse(&path).items {
+            let syn::Item::Impl(it) = item else { continue };
+            let of_trait = it.trait_.as_ref().is_some_and(|it| last_is(&it.1, name));
+            if !of_trait {
+                continue;
+            }
+            done.extend(it.items.iter().filter_map(|item| match item {
+                syn::ImplItem::Fn(it) => Some(it.sig.ident.to_string()),
+                _ => None,
+            }));
+        }
+    }
+    done
+}
+
+/// What the adapter does beyond the defaults of its traits has its slot in the vtable the
+/// plugin in `folder` fills.
+///
+/// An empty slot means "the default", so a forgotten one compiles, loads and quietly answers
+/// less than the adapter could. The adapter lies beside its plugin: `adapter-x-plugin` and
+/// `adapter-x`.
+pub fn hands_over_what_it_does(folder: &str) {
+    let folder = Path::new(folder);
+    let name = folder.file_name().and_then(|it| it.to_str()).unwrap();
+    let adapter = name
+        .strip_suffix("-plugin")
+        .unwrap_or_else(|| panic!("{name} is not called `<adapter>-plugin`"));
+    let dir = folder.with_file_name(adapter);
+    let plugin = parse(&folder.join("src/lib.rs"));
+    let mut forgotten = Vec::new();
+    for (of_trait, vtable, source) in VTABLES {
+        let slots = slots(vtable, source);
+        let filled = filled(&plugin, vtable);
+        let done = done(&dir, of_trait);
+        assert!(
+            done.is_empty() || !filled.is_empty(),
+            "{adapter} has {of_trait}, its plugin has no {vtable}",
+        );
+        let missing = done.intersection(&slots).filter(|it| !filled.contains(*it));
+        forgotten.extend(missing.map(|it| format!("{vtable}: {it}")));
+    }
+    assert!(
+        forgotten.is_empty(),
+        "the adapter has it, its plugin does not hand it over: {forgotten:?}",
+    );
+}
+
+/// The crates a plugin reaches through the SDK instead of naming them.
+const BEHIND_THE_SDK: [&str; 4] = ["cal-core", "sync-core", "vc-core", "plugin-core"];
+
+/// The plugin crate in `folder` names the SDK and none of the crates behind it: every Aperio
+/// crate an adapter names is one more it has to keep in step. The adapter itself, a client of
+/// its provider with no plugin about it, may name the core.
+pub fn names_only_the_sdk(folder: &str) {
+    let text = read(&Path::new(folder).join("Cargo.toml"));
+    let mut named = Vec::new();
+    for line in text.lines().map(str::trim) {
+        let of_behind = BEHIND_THE_SDK.iter().any(|behind| {
+            line.strip_prefix(behind)
+                .is_some_and(|rest| rest.starts_with([' ', '.', '=']))
+        });
+        if of_behind {
+            named.push(line.to_owned());
+        }
+    }
+    assert!(text.contains("plugin-sdk"), "{folder} is no plugin crate");
+    assert!(
+        named.is_empty(),
+        "reach these through `plugin_sdk::` instead: {named:?}",
+    );
+}

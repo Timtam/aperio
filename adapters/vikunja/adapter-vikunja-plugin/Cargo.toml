@@ -18,5 +18,7 @@ adapter-vikunja = { path = "../adapter-vikunja" }
 serde.workspace = true
 serde_json.workspace = true
 [dev-dependencies]
+adapter-checks.workspace = true
+
 [lints]
 workspace = true

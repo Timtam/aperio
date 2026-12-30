@@ -807,6 +807,10 @@ plugin_sdk::declare_lifecycle! {
     close_instance: plugin_close_instance,
 }
 
+plugin_sdk::declare_linked! {
+    manifest: MANIFEST,
+}
+
 #[cfg(test)]
 mod tests {
     /// The two reads and writes an invitation sent as a file leans on are in

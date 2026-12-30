@@ -205,6 +205,54 @@ macro_rules! declare_lifecycle {
     };
 }
 
+/// Write `pub fn linked()`: this plugin for an app that builds it in instead of loading it.
+/// It names the manifest and the optional exports the crate declares; the app hands the
+/// answer to [`PluginManager::register_linked`](plugin_core::PluginManager::register_linked).
+///
+/// ```ignore
+/// plugin_sdk::declare_linked! {
+///     manifest: MANIFEST,
+///     interactive_auth: yes,
+/// }
+/// ```
+///
+/// The optional lines are those of [`declare_cdylib_exports!`](crate::declare_cdylib_exports),
+/// in the same order.
+#[macro_export]
+macro_rules! declare_linked {
+    (
+        manifest: $manifest:path
+        $(, interactive_auth: $ia:tt)?
+        $(, discover: $disc:tt)?
+        $(, probe_host_key: $probe:tt)?
+        $(, strings: $strings:tt)?
+        $(, import_file: $import:tt)?
+        $(,)?
+    ) => {
+        /// This plugin, for an app that has it built in.
+        pub fn linked() -> $crate::plugin_core::manager::LinkedPlugin {
+            #[allow(unused_mut)]
+            let mut hooks = $crate::plugin_core::manager::StaticHooks::default();
+            $( $crate::declare_linked!(@yes $ia); hooks.interactive_auth_fn = Some(__aperio_interactive_auth_impl); )?
+            $( $crate::declare_linked!(@yes $disc); hooks.discover_fn = Some(__aperio_discover_impl); )?
+            $( $crate::declare_linked!(@yes $probe); hooks.probe_host_key_fn = Some(__aperio_probe_host_key_impl); )?
+            $( $crate::declare_linked!(@yes $strings); hooks.strings_fn = Some(__aperio_strings_impl); )?
+            $( $crate::declare_linked!(@yes $import); hooks.import_file_fn = Some(__aperio_import_file_impl); )?
+            // SAFETY: all of it is this crate's, and `DESTROY_FN` frees what
+            // `build_descriptor` made.
+            unsafe {
+                $crate::plugin_core::manager::LinkedPlugin::new(
+                    $manifest,
+                    build_descriptor,
+                    DESTROY_FN,
+                    hooks,
+                )
+            }
+        }
+    };
+    (@yes yes) => {};
+}
+
 /// Emit the optional
 /// `aperio_plugin_interactive_auth` symbol — the OAuth-style
 /// setup entry point the host's

@@ -240,3 +240,7 @@ plugin_sdk::declare_lifecycle! {
     open_instance: plugin_open_instance,
     close_instance: plugin_close_instance,
 }
+
+plugin_sdk::declare_linked! {
+    manifest: MANIFEST,
+}

@@ -324,6 +324,11 @@ plugin_sdk::declare_lifecycle! {
     close_instance: plugin_close_instance,
 }
 
+plugin_sdk::declare_linked! {
+    manifest: MANIFEST,
+    probe_host_key: yes,
+}
+
 // ─────────────────────────────────────────────────────────────
 // TOFU host-key probe (§19.5 first-use / key-change trust flow)
 // ─────────────────────────────────────────────────────────────

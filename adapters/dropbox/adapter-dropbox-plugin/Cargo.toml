@@ -25,5 +25,7 @@ base64 = "0.22"
 reqwest.workspace = true
 
 [dev-dependencies]
+adapter-checks.workspace = true
+
 [lints]
 workspace = true

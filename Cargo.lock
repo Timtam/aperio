@@ -38,10 +38,20 @@ name = "adapter-caldav-plugin"
 version = "0.3.0"
 dependencies = [
  "adapter-caldav",
+ "adapter-checks",
  "chrono",
  "plugin-sdk",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "adapter-checks"
+version = "0.3.0"
+dependencies = [
+ "cal-core",
+ "plugin-core",
+ "syn 2.0.117",
 ]
 
 [[package]]
@@ -86,6 +96,7 @@ dependencies = [
 name = "adapter-dropbox-plugin"
 version = "0.3.0"
 dependencies = [
+ "adapter-checks",
  "adapter-dropbox",
  "base64",
  "plugin-sdk",
@@ -133,6 +144,7 @@ dependencies = [
 name = "adapter-ews-plugin"
 version = "0.3.0"
 dependencies = [
+ "adapter-checks",
  "adapter-ews",
  "chrono",
  "plugin-sdk",
@@ -166,6 +178,7 @@ dependencies = [
 name = "adapter-ftp-plugin"
 version = "0.3.0"
 dependencies = [
+ "adapter-checks",
  "adapter-ftp",
  "base64",
  "plugin-sdk",
@@ -208,6 +221,7 @@ dependencies = [
 name = "adapter-google-plugin"
 version = "0.3.0"
 dependencies = [
+ "adapter-checks",
  "adapter-google",
  "base64",
  "chrono",
@@ -248,6 +262,7 @@ dependencies = [
 name = "adapter-ical-plugin"
 version = "0.3.0"
 dependencies = [
+ "adapter-checks",
  "adapter-ical",
  "base64",
  "mockito",
@@ -310,6 +325,7 @@ dependencies = [
 name = "adapter-microsoft-graph-plugin"
 version = "0.3.0"
 dependencies = [
+ "adapter-checks",
  "adapter-microsoft-graph",
  "chrono",
  "plugin-sdk",
@@ -343,6 +359,7 @@ dependencies = [
 name = "adapter-sftp-plugin"
 version = "0.3.0"
 dependencies = [
+ "adapter-checks",
  "adapter-sftp",
  "base64",
  "plugin-sdk",
@@ -380,6 +397,7 @@ dependencies = [
 name = "adapter-todoist-plugin"
 version = "0.3.0"
 dependencies = [
+ "adapter-checks",
  "adapter-todoist",
  "plugin-sdk",
  "serde",
@@ -415,6 +433,7 @@ dependencies = [
 name = "adapter-vikunja-plugin"
 version = "0.3.0"
 dependencies = [
+ "adapter-checks",
  "adapter-vikunja",
  "plugin-sdk",
  "serde",
@@ -450,6 +469,7 @@ dependencies = [
 name = "adapter-webdav-plugin"
 version = "0.3.0"
 dependencies = [
+ "adapter-checks",
  "adapter-webdav",
  "base64",
  "plugin-sdk",
@@ -488,6 +508,7 @@ dependencies = [
 name = "adapter-webex-plugin"
 version = "0.3.0"
 dependencies = [
+ "adapter-checks",
  "adapter-webex",
  "chrono",
  "plugin-sdk",
