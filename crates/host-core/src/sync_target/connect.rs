@@ -39,6 +39,7 @@
 
 use std::sync::Arc;
 
+use plugin_core::account_schema::AccountSchema;
 use serde_json::{Map, Value};
 use sync_core::SyncAdapter;
 use sync_engine::{SecretError, SecretSlot, SecretStore};
@@ -104,7 +105,7 @@ fn secret_err(err: impl std::fmt::Display) -> ConnectError {
 /// Numbers arrive as JSON numbers from one host and as strings from the other —
 /// a port is `2222` or `"2222"` depending on which frontend asked — and both
 /// mean the same thing.
-fn text_of(value: Option<&Value>) -> Option<String> {
+pub(super) fn text_of(value: Option<&Value>) -> Option<String> {
     match value? {
         Value::String(s) => Some(s.trim().to_string()).filter(|s| !s.is_empty()),
         Value::Number(n) => Some(n.to_string()),
@@ -141,8 +142,39 @@ pub fn preview_adapter(
     let (plugin_id, schema) = plugins
         .resolve(kind)
         .ok_or_else(|| ConnectError::NoPlugin(kind.to_string()))?;
-    let fields = values;
+    let mut config_json = described_config(&schema, values)?.to_string();
+    if let Some(pin) = schema.host_key_pin.as_ref() {
+        config_json = super::from_account::merge_pin_for_preview(&config_json, pin, pins)
+            .map_err(|host_port| ConnectError::HostKeyNotTrusted { host_port })?;
+    }
 
+    plugins
+        .open(&plugin_id, config_json)
+        .map_err(ConnectError::PluginRefused)
+}
+
+/// The host and the port of the server the form names, as the adapter would be opened with
+/// them. None where its protocol pins no host key.
+pub(super) fn described_server(
+    plugins: &dyn SyncPlugins,
+    kind: &str,
+    values: &Map<String, Value>,
+) -> Result<Option<(String, String)>, ConnectError> {
+    let schema = plugins.resolve(kind).map(|(_, schema)| schema);
+    let Some((schema, pin)) = schema.and_then(|it| it.host_key_pin.clone().map(|pin| (it, pin)))
+    else {
+        return Ok(None);
+    };
+    let config = described_config(&schema, values)?;
+    let text = |field: &str| text_of(config.get(field)).unwrap_or_default();
+    Ok(Some((text(&pin.host_field), text(&pin.port_field))))
+}
+
+/// The whole config of the account the form describes, its secrets included.
+fn described_config(
+    schema: &AccountSchema,
+    fields: &Map<String, Value>,
+) -> Result<Value, ConnectError> {
     let oauth = match schema.oauth.as_ref() {
         Some(oauth) => Some(
             choose_oauth_client(
@@ -159,7 +191,7 @@ pub fn preview_adapter(
         None => None,
     };
 
-    let plan = plan_new_account(&schema, fields, oauth.as_ref())
+    let plan = plan_new_account(schema, fields, oauth.as_ref())
         .map_err(|err| ConnectError::Invalid(err.to_string()))?;
 
     // `probe_config_json` merges this device's half back in; the secrets are
@@ -179,16 +211,7 @@ pub fn preview_adapter(
             obj.insert(field.key.clone(), Value::String(value.clone()));
         }
     }
-
-    let mut config_json = config.to_string();
-    if let Some(pin) = schema.host_key_pin.as_ref() {
-        config_json = super::from_account::merge_pin_for_preview(&config_json, pin, pins)
-            .map_err(|host_port| ConnectError::HostKeyNotTrusted { host_port })?;
-    }
-
-    plugins
-        .open(&plugin_id, config_json)
-        .map_err(ConnectError::PluginRefused)
+    Ok(config)
 }
 
 /// Connect this device to a target, and make the account row its record.
@@ -539,8 +562,7 @@ pub fn summary(
 }
 
 /// The account this device syncs through, as the sync panel shows it.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncTargetSummary {
     /// The id beside the name: the panel marks this row in a list of the accounts that
     /// could hold the dataset, and two may carry the same name.
@@ -549,7 +571,6 @@ pub struct SyncTargetSummary {
     /// `user@host:port/path`. It is derived from the target when the account
     /// is created and the user can change it afterwards, so two SFTP targets
     /// on one server do not read as one string repeated twice.
-    #[serde(rename = "detail")]
     pub display_name: String,
     /// Whether [`disconnect`] deletes the account, so the question before it
     /// can say so. False for the built-in store and for an account that holds

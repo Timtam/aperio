@@ -184,7 +184,11 @@ async fn an_encrypted_dataset_is_joined_with_its_passphrase() {
 
     let second = Device::new();
     let values = form(folder.path());
-    let seen = second.host().preview_described(at(&values)).await.unwrap();
+    let look = |passphrase| async {
+        let host = second.host();
+        host.preview_described(at(&values), passphrase).await
+    };
+    let seen = look(Some(PASSPHRASE)).await.unwrap();
     let encrypted = matches!(
         seen,
         SyncPreview::Existing {
@@ -198,6 +202,7 @@ async fn an_encrypted_dataset_is_joined_with_its_passphrase() {
         (Some("  "), "encryption_required"),
         (Some("another"), "decryption_failed"),
     ] {
+        assert_eq!(code(look(passphrase).await), refusal);
         assert_eq!(second.joins(folder.path(), passphrase).await, Err(refusal));
         assert_eq!(second.state(), (false, false));
         assert_eq!(second.key(), None);
@@ -249,7 +254,7 @@ async fn an_account_is_chosen_by_its_id() {
         ("local", "invalid_input"),
     ] {
         assert_eq!(code(host.select(id, None).await), refusal, "{id}");
-        assert_eq!(code(host.preview(id).await), refusal, "{id}");
+        assert_eq!(code(host.preview(id, None).await), refusal, "{id}");
         assert_eq!(device.state(), (false, false));
     }
     let made = AccountsRepo::new(&device.shared).create("sftp".into(), "NAS", "{}");
@@ -258,11 +263,12 @@ async fn an_account_is_chosen_by_its_id() {
     assert_eq!(code(host.host_key_of(&sftp).await), "plugin_missing");
 
     device.knows(folder.path());
-    assert_eq!(host.preview("local").await.unwrap(), SyncPreview::Empty);
+    let seen = host.preview("local", None).await.unwrap();
+    assert_eq!(seen, SyncPreview::Empty);
     device.selects(None).await.unwrap();
     assert_eq!(device.state(), (true, false));
     device.round().await.unwrap();
-    let seen = host.preview("local").await.unwrap();
+    let seen = host.preview("local", None).await.unwrap();
     assert!(matches!(seen, SyncPreview::Existing { .. }), "{seen:?}");
 
     host.disconnect().unwrap();
@@ -285,6 +291,11 @@ async fn a_key_of_another_dataset_is_told() {
 
     let device = Device::new();
     device.knows(folder.path());
+    let looks = |passphrase| async {
+        let seen = device.host().preview("local", passphrase).await;
+        seen.map(|_| ()).map_err(|refusal| refusal.code)
+    };
+    assert_eq!(looks(None).await, Err("encryption_required"));
     assert_eq!(device.selects(None).await, Err("encryption_required"));
     let other = fresh_data_key();
     for by_logs in [false, true] {
@@ -297,10 +308,14 @@ async fn a_key_of_another_dataset_is_told() {
             (Some(" "), "encryption_key_mismatch"),
             (Some("another"), "decryption_failed"),
         ] {
+            assert_eq!(looks(passphrase).await, Err(refusal), "{by_logs}");
             assert_eq!(device.selects(passphrase).await, Err(refusal), "{by_logs}");
             assert_eq!(device.state(), (false, false));
             assert_eq!(device.key(), Some(other));
         }
+        // A look keeps nothing.
+        looks(Some(PASSPHRASE)).await.unwrap();
+        assert_eq!(device.key(), Some(other));
         device.selects(Some(PASSPHRASE)).await.unwrap();
         assert_eq!(device.state(), (true, true));
         assert_eq!(device.key(), first.key());
@@ -309,6 +324,27 @@ async fn a_key_of_another_dataset_is_told() {
         device.host().disconnect().unwrap();
         let _ = device.host().prefs().delete(PREF_E2E_ENABLED);
     }
+}
+
+/// A device that never joined an encrypted dataset, and holds no key at all, chooses the
+/// account it is kept at with its passphrase.
+#[tokio::test]
+async fn an_encrypted_dataset_is_chosen_with_its_passphrase() {
+    let folder = tempfile::tempdir().unwrap();
+    let first = Device::new();
+    first.starts(folder.path(), Some(PASSPHRASE)).await;
+    first.makes("Secret");
+    first.round().await.unwrap();
+
+    let device = Device::new();
+    device.knows(folder.path());
+    let wrong = device.selects(Some("another")).await;
+    assert_eq!(wrong, Err("decryption_failed"));
+    assert_eq!((device.state(), device.key()), ((false, false), None));
+    device.selects(Some(PASSPHRASE)).await.unwrap();
+    assert_eq!((device.state(), device.key()), ((true, true), first.key()));
+    device.round().await.unwrap();
+    assert!(device.has("Secret"));
 }
 
 /// What could not be read says nothing about the key. Neither does a dataset that holds
@@ -895,11 +931,9 @@ async fn a_presented_host_key_is_compared() {
     assert_eq!(code(host.trust_host_key(" ", "SHA256:a")), "invalid_input");
     host.trust_host_key(" nas:22 ", "SHA256:a").unwrap();
     assert_eq!(seen("SHA256:a").unwrap(), HostKeyPreviewStatus::Unchanged);
-    let changed = serde_json::to_value(seen("SHA256:b").unwrap()).unwrap();
-    assert_eq!(
-        changed,
-        serde_json::json!({ "kind": "changed", "stored": "SHA256:a" }),
-    );
+    let stored = "SHA256:a".to_owned();
+    let changed = HostKeyPreviewStatus::Changed { stored };
+    assert_eq!(seen("SHA256:b").unwrap(), changed);
     assert_eq!(code(host.forget_host_key(" ")), "invalid_input");
     host.forget_host_key("nas:22").unwrap();
     assert_eq!(seen("SHA256:b").unwrap(), HostKeyPreviewStatus::New);
@@ -908,8 +942,14 @@ async fn a_presented_host_key_is_compared() {
     assert_eq!(code(host.host_key_of("local").await), "invalid_input");
     assert!(host.host_key_pin_of("local").unwrap().is_none());
     assert!(host.host_key_pin_of("nope").unwrap().is_none());
-    assert_eq!(code(host.host_key(" ", 22).await), "invalid_input");
-    assert_eq!(code(host.host_key("nas", 22).await), "plugin_missing");
+    for (kind, refusal) in [("local", "invalid_input"), ("sftp", "plugin_missing")] {
+        let values = form(Path::new("/dataset"));
+        let target = Described {
+            kind,
+            values: &values,
+        };
+        assert_eq!(code(host.host_key_described(target).await), refusal);
+    }
 
     let conn = device.shared.lock().unwrap();
     conn.execute("DROP TABLE user_prefs", []).unwrap();

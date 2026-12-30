@@ -25,8 +25,13 @@ impl Refusal {
         Self::new("invalid_input", message)
     }
 
+    /// The dataset is one of a newer Aperio.
+    pub(crate) fn too_old() -> Self {
+        Self::new("schema_too_old", "this dataset needs a newer Aperio")
+    }
+
     /// The database or the keychain of this device failed.
-    pub(super) fn internal(err: impl std::fmt::Display) -> Self {
+    pub(crate) fn internal(err: impl std::fmt::Display) -> Self {
         Self::new("internal", err.to_string())
     }
 }

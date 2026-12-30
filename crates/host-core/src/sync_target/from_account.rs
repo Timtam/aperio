@@ -116,8 +116,7 @@ pub fn select_account(prefs: &UserPrefsRepo<'_>, account_id: Option<&str>) -> Us
 /// Three separate facts, because the callers need different ones: the probe
 /// needs the host and the port to dial, the pin store is keyed by the pair, and
 /// a screen offering to revoke the decision needs to know whether there is one.
-#[derive(Debug, Clone, serde::Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone)]
 pub struct HostKeyPinInfo {
     /// The host the row names, empty when it names none.
     pub host: String,

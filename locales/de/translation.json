@@ -1668,6 +1668,7 @@
         "sftpTrustHostLabel": "Host",
         "sftpTrustStoredLabel": "Zuvor gespeicherter Fingerprint",
         "sftpTrustPresentedLabel": "Jetzt vorgelegter Fingerprint",
+        "sftpTrustLine": "{{label}}: {{value}}",
         "sftpTrustVerifyHint": "Vergleiche den SHA256-Fingerprint mit dem, den der Administrator angegeben hat. Die Zeichenketten müssen exakt übereinstimmen — Zeichen für Zeichen.",
         "sftpTrustAcceptNew": "Akzeptieren und speichern",
         "sftpTrustAcceptChanged": "Neuen Fingerprint akzeptieren",
@@ -1804,7 +1805,8 @@
           "snapshot": "Snapshot vom {{time}}",
           "neverCompacted": "noch nicht kompaktiert",
           "devices_one": "Gerät: {{names}}",
-          "devices_other": "Geräte: {{names}}"
+          "devices_other": "Geräte: {{names}}",
+          "both": "{{snapshot}}; {{devices}}"
         }
       },
       "dayMarkers": {

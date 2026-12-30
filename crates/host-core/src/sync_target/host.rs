@@ -8,24 +8,22 @@ use std::sync::Arc;
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
-use plugin_core::account_schema::AccountHostKeyPin;
 use plugin_core::manager::ProbeHostKeyError;
 use plugin_core::PluginManager;
-use serde::Serialize;
 use serde_json::{Map, Value};
 use sync_core::{
-    derive_key, fresh_data_key, resolve_data_key, wrap_key, DeviceCursor, EncryptingAdapter,
-    EncryptionParams, MetaJson, SyncAdapter, SyncError, KEY_LEN,
+    derive_key, fresh_data_key, resolve_data_key, wrap_key, Compatibility, DeviceCursor,
+    EncryptingAdapter, EncryptionParams, MetaJson, SyncAdapter, SyncError, KEY_LEN,
 };
 use sync_engine::{
     CompactionReport, EventLogWriter, RoundHold, SecretSlot, SecretStore, SyncOrchestrator,
 };
 
 use super::build::e2e_key;
+use super::connect::described_server;
 use super::{
     account_host_key_pin, connect, disconnect, from_account, preview_adapter, select_account,
-    selected_account_id, HostKeyPinInfo, LoadedPlugins, Refusal, SyncPlugins, PLUGIN_ID_SFTP,
-    SECRET_ACCOUNT_E2E,
+    selected_account_id, HostKeyPinInfo, LoadedPlugins, Refusal, SyncPlugins, SECRET_ACCOUNT_E2E,
 };
 use crate::accounts::{Account, AccountsRepo};
 use crate::credential_sync::{
@@ -60,27 +58,22 @@ pub struct Described<'a> {
 }
 
 /// What a switch of the encryption wrote anew at the target.
-#[derive(Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct Rewritten {
     pub logs_rewritten: usize,
     pub snapshot_rewritten: bool,
 }
 
 /// The host key a server presents, beside what this device has confirmed (§19.5).
-#[derive(Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, PartialEq, Eq)]
 pub struct HostKeyPreview {
     pub host_port: String,
     pub fingerprint: String,
     pub status: HostKeyPreviewStatus,
 }
 
-/// What the presented fingerprint means here. Tagged by `kind`, which the surfaces switch
-/// on.
-#[derive(Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+/// What the presented fingerprint means here.
+#[derive(Debug, PartialEq, Eq)]
 pub enum HostKeyPreviewStatus {
     New,
     Unchanged,
@@ -159,27 +152,40 @@ impl SyncHost<'_> {
     /// What is on the target an account reaches, before the user chooses it: nothing, or a
     /// dataset with its snapshot time, its devices and whether this version can read it, so
     /// the choice can ask before merging with it (Toni, 2026-11-30). Writes nothing, and
-    /// refuses as [`Self::select`] would.
-    pub async fn preview(&self, account_id: &str) -> Done<SyncPreview> {
-        let adapter = self.opened(&self.account(account_id)?)?;
-        Ok(self.onboarding.preview(adapter.as_ref()).await?)
+    /// refuses as [`Self::select`] would, also for want of what opens the dataset.
+    pub async fn preview(&self, account_id: &str, passphrase: Option<&str>) -> Done<SyncPreview> {
+        let plain = self.opened(&self.account(account_id)?)?;
+        let seen = self.onboarding.preview(plain.as_ref()).await?;
+        if let Some(meta) = locked(&plain, &seen).await? {
+            self.key_for(&plain, &meta, filled(passphrase)).await?;
+        }
+        Ok(seen)
     }
 
-    /// As [`Self::preview`], for a target nothing is written down of yet.
-    pub async fn preview_described(&self, target: Described<'_>) -> Done<SyncPreview> {
-        let adapter = self.described(target)?;
-        Ok(self.onboarding.preview(adapter.as_ref()).await?)
+    /// As [`Self::preview`], for a target nothing is written down of yet, and as
+    /// [`Self::accept`] would refuse it.
+    pub async fn preview_described(
+        &self,
+        target: Described<'_>,
+        passphrase: Option<&str>,
+    ) -> Done<SyncPreview> {
+        let plain = self.described(target)?;
+        let seen = self.onboarding.preview(plain.as_ref()).await?;
+        if let Some(meta) = locked(&plain, &seen).await? {
+            opened_by(filled(passphrase), &meta)?;
+        }
+        Ok(seen)
     }
 
     /// Sync through an account the device has. It takes no form, no host and no password:
     /// the row holds them, and it stays as it is.
     ///
-    /// The three refusals the user can do something about carry a code each:
+    /// The refusals the user can do something about carry a code each:
     /// `host_key_not_trusted` (confirm the fingerprint, [`Self::host_key_of`]),
     /// `plugin_missing`, and `auth` (the credential is not in this device's keychain).
     /// `encryption_required` names an encrypted dataset this device never joined, and
     /// `encryption_key_mismatch` one that a key left over here does not open; `passphrase`
-    /// answers the latter.
+    /// answers both, and `decryption_failed` is a wrong one.
     ///
     /// Nothing is written down before the target answered and the version and the encryption
     /// fit, so a refusal leaves the device syncing where it did.
@@ -201,10 +207,13 @@ impl SyncHost<'_> {
             }
             _ => None,
         };
-        // The flag is never up beside a plain adapter: it is what lets credentials into the
-        // log (`credential_sync`).
-        if key.is_none() {
-            let _ = self.prefs().delete(PREF_E2E_ENABLED);
+        match &key {
+            Some(key) => self.keep_key(key)?,
+            // The flag is never up beside a plain adapter: it is what lets credentials into
+            // the log (`credential_sync`).
+            None => {
+                let _ = self.prefs().delete(PREF_E2E_ENABLED);
+            }
         }
         self.orchestrator.configure(wrapped(plain, key));
         select_account(&self.prefs(), Some(&account.id)).map_err(Refusal::internal)?;
@@ -214,7 +223,8 @@ impl SyncHost<'_> {
         Ok(())
     }
 
-    /// The key this device holds for an encrypted dataset, if it opens it.
+    /// The key of an encrypted dataset: the one this device holds, if it opens it, or that of
+    /// `passphrase`.
     ///
     /// The keychain outlives the data folder: it belongs to the operating system. So a
     /// device whose data was wiped, or that synced somewhere else before, still holds a key,
@@ -222,31 +232,28 @@ impl SyncHost<'_> {
     /// passphrase). So it is tried here rather than at the next round, whose message about
     /// an unreadable record nobody would connect with it.
     ///
-    /// The way out is the passphrase of THIS dataset. Its key replaces the one left over.
+    /// The way out is the passphrase of THIS dataset.
     async fn key_for(
         &self,
         plain: &Arc<dyn SyncAdapter>,
         meta: &MetaJson,
         passphrase: Option<&str>,
     ) -> Done<Key> {
-        let held = e2e_key(self.secrets).ok_or_else(|| {
-            let message = "target dataset is encrypted; join it with its passphrase first";
-            Refusal::new("encryption_required", message)
-        })?;
-        if fits(plain, held).await? != Fits::No {
-            return Ok(held);
+        if let Some(held) = e2e_key(self.secrets) {
+            if fits(plain, held).await? != Fits::No {
+                return Ok(held);
+            }
+            if passphrase.is_none() {
+                let message = "this device holds an encryption key from an earlier setup, and \
+                               it does not open this dataset";
+                return Err(Refusal::new("encryption_key_mismatch", message));
+            }
         }
-        let passphrase = passphrase.ok_or_else(|| {
-            let message = "this device holds an encryption key from an earlier setup, and it \
-                           does not open this dataset";
-            Refusal::new("encryption_key_mismatch", message)
-        })?;
-        let key = resolve_data_key(passphrase, params_of(meta)?)?;
+        let key = opened_by(passphrase, meta)?;
         if fits(plain, key).await? == Fits::No {
             let message = "that passphrase does not open this dataset";
             return Err(Refusal::new("decryption_failed", message));
         }
-        self.keep_key(&key)?;
         Ok(key)
     }
 
@@ -278,13 +285,7 @@ impl SyncHost<'_> {
         let _hold = self.orchestrator.hold_rounds().await?;
         // The key first: the applier needs what it reads decrypted.
         let key = match plain.fetch_meta().await? {
-            Some(meta) if meta.e2e_enabled => {
-                let passphrase = filled(passphrase).ok_or_else(|| {
-                    let message = "this dataset is encrypted; a passphrase is required";
-                    Refusal::new("encryption_required", message)
-                })?;
-                Some(resolve_data_key(passphrase, params_of(&meta)?)?)
-            }
+            Some(meta) if meta.e2e_enabled => Some(opened_by(filled(passphrase), &meta)?),
             _ => None,
         };
         let adapter = wrapped(plain, key);
@@ -603,47 +604,19 @@ impl SyncHost<'_> {
 
     // ── host keys (§19.5) ──────────────────────────────────────────────────
 
-    /// The host key a server presents, asked before it is trusted. For a target nothing is
-    /// written down of yet.
-    pub async fn host_key(&self, host: &str, port: u16) -> Done<HostKeyPreview> {
-        let host = named(host, "SFTP host")?;
-        let args = serde_json::json!({ "host": host, "port": port });
-        self.presented(PLUGIN_ID_SFTP, args, format!("{host}:{port}"))
-            .await
-    }
-
-    /// As [`Self::host_key`], for the server of an account. [`Self::select`] refuses one
-    /// that was never confirmed, the ordinary state of an SFTP account: adding it does not
-    /// ask. Which fields hold the host and the port says the adapter's own schema.
+    /// The host key the server of an account presents, asked before it is trusted.
+    /// [`Self::select`] refuses one that was never confirmed, the ordinary state of an SFTP
+    /// account: adding it does not ask.
     pub async fn host_key_of(&self, account_id: &str) -> Done<HostKeyPreview> {
         let account = self.account(account_id)?;
-        let kind = account.adapter_kind.as_str();
-        let (plugin_id, schema) = self.loaded().resolve(kind).ok_or_else(|| {
-            let message = format!("no loaded plugin serves `{kind}`");
-            Refusal::new("plugin_missing", message)
-        })?;
-        let (Some(pin), Some(info)) = (schema.host_key_pin, self.pin_of(&account)) else {
-            return Err(Refusal::invalid(
-                "this account's protocol does not pin host keys",
-            ));
-        };
-        let port = info.port.parse::<u16>().ok().filter(|port| *port != 0);
-        let (Some(host_port), Some(port)) = (info.host_port, port) else {
-            return Err(Refusal::invalid(
-                "this account does not say which server to probe",
-            ));
-        };
-        let AccountHostKeyPin {
-            host_field,
-            port_field,
-            ..
-        } = pin;
-        let args = Map::from_iter([
-            (host_field, Value::from(info.host)),
-            (port_field, Value::from(port)),
-        ]);
-        self.presented(&plugin_id, Value::Object(args), host_port)
-            .await
+        let server = self.pin_of(&account).map(|info| (info.host, info.port));
+        self.presented(account.adapter_kind.as_str(), server).await
+    }
+
+    /// As [`Self::host_key_of`], for a target nothing is written down of yet.
+    pub async fn host_key_described(&self, target: Described<'_>) -> Done<HostKeyPreview> {
+        let server = described_server(&self.loaded(), target.kind, target.values)?;
+        self.presented(target.kind, server).await
     }
 
     /// What this device has confirmed about an account's server, without asking it: that is
@@ -674,18 +647,35 @@ impl SyncHost<'_> {
         Ok(())
     }
 
+    /// Ask `server`, its host and its port, for its key. Which fields hold them says the
+    /// schema of the adapter behind `kind`; none where its protocol pins no key.
     async fn presented(
         &self,
-        plugin_id: &str,
-        args: Value,
-        host_port: String,
+        kind: &str,
+        server: Option<(String, String)>,
     ) -> Done<HostKeyPreview> {
         #[derive(serde::Deserialize)]
         struct Presented {
             fingerprint: String,
         }
-        let args = args.to_string();
-        let asked = self.plugins.probe_host_key(plugin_id, &args);
+        let (plugin_id, schema) = self.loaded().resolve(kind).ok_or_else(|| {
+            let message = format!("no loaded plugin serves `{kind}`");
+            Refusal::new("plugin_missing", message)
+        })?;
+        let (Some(pin), Some((host, port))) = (schema.host_key_pin, server) else {
+            return Err(Refusal::invalid("this protocol does not pin host keys"));
+        };
+        let number = port.parse::<u16>().ok().filter(|port| *port != 0);
+        let (false, Some(number)) = (host.is_empty(), number) else {
+            return Err(Refusal::invalid("nothing says which server to ask"));
+        };
+        let host_port = format!("{host}:{port}");
+        let args = Map::from_iter([
+            (pin.host_field, Value::from(host)),
+            (pin.port_field, Value::from(number)),
+        ]);
+        let args = Value::Object(args).to_string();
+        let asked = self.plugins.probe_host_key(&plugin_id, &args);
         let answer = asked.await.map_err(|err| match err {
             ProbeHostKeyError::PluginMissing(id) => {
                 Refusal::new("plugin_missing", format!("plugin {id} is not loaded"))
@@ -753,6 +743,32 @@ fn params_of(meta: &MetaJson) -> Done<&EncryptionParams> {
     meta.e2e_params
         .as_ref()
         .ok_or_else(|| Refusal::new("protocol", "meta.json says e2e but carries no params"))
+}
+
+/// The `meta.json` of a dataset that was `seen` and is encrypted, unless it is not for this
+/// version anyway.
+async fn locked(plain: &Arc<dyn SyncAdapter>, seen: &SyncPreview) -> Done<Option<MetaJson>> {
+    let SyncPreview::Existing {
+        e2e_enabled: true,
+        compatibility,
+        ..
+    } = seen
+    else {
+        return Ok(None);
+    };
+    if matches!(compatibility, Compatibility::AppTooOld { .. }) {
+        return Ok(None);
+    }
+    Ok(plain.fetch_meta().await?.filter(|meta| meta.e2e_enabled))
+}
+
+/// The data key `passphrase` opens.
+fn opened_by(passphrase: Option<&str>, meta: &MetaJson) -> Done<Key> {
+    let passphrase = passphrase.ok_or_else(|| {
+        let message = "this dataset is encrypted; a passphrase is required";
+        Refusal::new("encryption_required", message)
+    })?;
+    Ok(resolve_data_key(passphrase, params_of(meta)?)?)
 }
 
 /// The `meta.json` of an encrypted dataset; for a plain one there is `nothing` to do.

@@ -13,7 +13,7 @@ use super::*;
 use crate::credential_sync::PREF_E2E_ENABLED;
 use crate::db::DbHandle;
 use crate::startup::{open, Opened};
-use crate::sync_target::select_account;
+use crate::sync_target::{select_account, SyncHost};
 use crate::write_fixture::{learns_caldav, with_google, NoViews};
 
 pub(crate) struct Device {
@@ -88,6 +88,17 @@ impl Device {
             secrets: self.secrets.as_ref(),
             plugins: &self.plugins,
             registry: &self.parts.registry,
+            event_log: &self.parts.sync.writer,
+        }
+    }
+
+    pub(crate) fn sync(&self) -> SyncHost<'_> {
+        SyncHost {
+            db: &self.shared,
+            secrets: self.secrets.as_ref(),
+            plugins: &self.plugins,
+            orchestrator: &self.parts.sync.orchestrator,
+            onboarding: &self.parts.sync.onboarding,
             event_log: &self.parts.sync.writer,
         }
     }

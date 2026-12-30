@@ -1671,6 +1671,7 @@
         "sftpTrustHostLabel": "Host",
         "sftpTrustStoredLabel": "Previously pinned fingerprint",
         "sftpTrustPresentedLabel": "Fingerprint presented now",
+        "sftpTrustLine": "{{label}}: {{value}}",
         "sftpTrustVerifyHint": "Compare the SHA256 fingerprint against the one the administrator provided. The strings must match exactly, character for character.",
         "sftpTrustAcceptNew": "Accept and pin",
         "sftpTrustAcceptChanged": "Accept new fingerprint",
@@ -1807,7 +1808,8 @@
           "snapshot": "snapshot from {{time}}",
           "neverCompacted": "never compacted",
           "devices_one": "device: {{names}}",
-          "devices_other": "devices: {{names}}"
+          "devices_other": "devices: {{names}}",
+          "both": "{{snapshot}}; {{devices}}"
         }
       },
       "dayMarkers": {

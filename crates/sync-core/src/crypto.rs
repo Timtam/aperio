@@ -233,7 +233,7 @@ pub fn wrap_key(kek: &[u8; KEY_LEN], dek: &[u8; KEY_LEN]) -> SyncResult<String> 
 /// Reverse of [`wrap_key`]: given the KEK and the base64-encoded
 /// wrap blob, recover the 32-byte DEK.
 ///
-/// A failure surfaces as [`SyncError::Auth`] (same as a wrong-
+/// A failure surfaces as [`SyncError::DecryptionFailed`] (same as a wrong-
 /// passphrase decrypt) so the UI can present the unified
 /// "wrong passphrase" message without distinguishing wrap-
 /// unwrap failures from data-decrypt failures.
@@ -264,7 +264,7 @@ pub fn unwrap_key(kek: &[u8; KEY_LEN], wrapped_b64: &str) -> SyncResult<[u8; KEY
 ///   `None`, derive the key directly from the passphrase — that
 ///   key IS the DEK on a legacy dataset.
 ///
-/// Wrong-passphrase failures collapse to [`SyncError::Auth`] so
+/// Wrong-passphrase failures collapse to [`SyncError::DecryptionFailed`] so
 /// the UI gets a single error code regardless of which path
 /// failed.
 pub fn resolve_data_key(passphrase: &str, params: &EncryptionParams) -> SyncResult<[u8; KEY_LEN]> {
@@ -280,7 +280,7 @@ pub fn resolve_data_key(passphrase: &str, params: &EncryptionParams) -> SyncResu
 /// Failures here typically mean **the key is wrong** — either the
 /// user typed the wrong passphrase, or this device's key is from
 /// a different dataset. We collapse all failure modes into
-/// [`SyncError::Auth`] so the UI can present a single coherent
+/// [`SyncError::DecryptionFailed`] so the UI can present a single coherent
 /// "wrong passphrase" message rather than leaking ciphertext
 /// state.
 pub fn decrypt(key: &[u8; KEY_LEN], blob: &[u8]) -> SyncResult<Vec<u8>> {
