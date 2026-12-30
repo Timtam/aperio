@@ -89,9 +89,24 @@ describe('what comes back once another form is open', () => {
     const { reset } = hook.result.current;
     await toFtp();
     act(() => hook.result.current.change('username', 'ada'));
-    act(() => reset());
+    act(() => void reset());
     expect(hook.result.current.values).toEqual({ username: 'ada', port: '21' });
-    act(() => hook.result.current.reset());
+    act(() => void hook.result.current.reset());
     expect(hook.result.current.values).toEqual({ username: '', port: '21' });
+  });
+
+  it('drops the answer of a test once the account was added', async () => {
+    let answer: (it: unknown) => void = () => undefined;
+    answers.test_account = () => new Promise((done) => (answer = done));
+    const { hook } = await onExchange();
+    let test: Promise<void> = Promise.resolve();
+    act(() => void (test = hook.result.current.test()));
+    act(() => void hook.result.current.reset());
+    expect(hook.result.current.running).toBeNull();
+    await act(async () => {
+      answer(outcome('Kein Zugang.', 'nothing'));
+      await test;
+    });
+    expect(setError).not.toHaveBeenCalledWith('Kein Zugang.');
   });
 });

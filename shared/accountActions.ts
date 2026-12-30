@@ -3,7 +3,7 @@
 // frontend draws the fields, opens the page of a provider and says the words.
 
 import { acting, type Became, type Outcome } from './acting';
-import { readErrorMessage } from './errors';
+import { readErrorMessage, writeFailureSentence } from './errors';
 import type { AccountActionDone } from './generated/AccountActionDone';
 import type { AccountDone } from './generated/AccountDone';
 import type { AccountForm } from './generated/AccountForm';
@@ -86,7 +86,10 @@ export interface AccountActions {
 
 /** What you do with accounts, said in `language`. */
 export function accountActions(t: Translate, language: string, signIn: SignIn): AccountActions {
-  const { done, asked } = acting(t, language);
+  // The reason alone: no sentence about a change fits an account that cannot be reached.
+  const { done, asked } = acting(t, language, (err) =>
+    writeFailureSentence('dialogs.event.writeError.failed', err, t),
+  );
   const lang = language;
   return {
     async form(on) {
