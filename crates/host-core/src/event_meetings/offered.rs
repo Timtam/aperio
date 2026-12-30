@@ -321,7 +321,7 @@ impl EventMeetings<'_> {
                 account_id,
                 meeting,
             } => Step::Done(self.take_over(&place, account_id, *meeting, language)),
-            MeetingAct::Remove => self.asked_and_removed(&place, said, language).await.into(),
+            MeetingAct::Remove => self.agreed_and_removed(&place, said, language).await.into(),
         }
     }
 
@@ -384,7 +384,7 @@ impl EventMeetings<'_> {
         place.changed(Outcome::whole(said("meetingAdopted")), None, Some(shown))
     }
 
-    async fn asked_and_removed(
+    async fn agreed_and_removed(
         &self,
         place: &Place,
         answers: &Said,

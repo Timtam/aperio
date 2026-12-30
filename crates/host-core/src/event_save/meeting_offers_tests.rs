@@ -106,7 +106,7 @@ impl Office {
     }
 
     /// The question before the meeting is removed.
-    async fn asks_before(&self, on: &MeetingAsked) -> String {
+    async fn asks_to_remove(&self, on: &MeetingAsked) -> String {
         let act = MeetingAct::Remove;
         let step = self.served().change(on, act, &Said::default(), "de").await;
         match step {
@@ -215,7 +215,7 @@ async fn a_meeting_is_made_and_removed_in_words() {
     // Its own is known here, and shown before its provider says who is invited.
     let own = vec!["Meeting entfernen".to_owned(), OWNED.to_owned()];
     assert_eq!(office.shows(&on("ev-1")), (own, true));
-    let asked = office.asks_before(&on("ev-1")).await;
+    let asked = office.asks_to_remove(&on("ev-1")).await;
     assert!(asked.contains("löscht es bei Webex"), "{asked}");
     office.rooms.asked();
 
@@ -302,7 +302,7 @@ async fn the_meeting_of_a_series_is_named_and_removed_as_that() {
     let words = ["Meeting entfernen", OF_SERIES];
     assert_eq!(office.shows(&on).0, words);
     assert_eq!(office.finds(&on).await, words);
-    let asked = office.asks_before(&on).await;
+    let asked = office.asks_to_remove(&on).await;
     assert!(asked.starts_with("Das Meeting gehört zur ganzen Serie."));
 
     let gone = office.does(&on, MeetingAct::Remove).await;
