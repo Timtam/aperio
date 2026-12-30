@@ -238,6 +238,8 @@ describe('closing a contact without saving', () => {
 
   it('asks where something was, and starts where nothing is lost', async () => {
     const onClose = open(aContact());
+    // The form takes the focus first.
+    await waitFor(() => expect(document.body).not.toHaveFocus());
     type('Vorname', 'Anna');
     fireEvent.keyDown(screen.getByLabelText('Vorname'), { key: 'Escape' });
     expect(within(await asked()).getByRole('button', keep)).toHaveFocus();
