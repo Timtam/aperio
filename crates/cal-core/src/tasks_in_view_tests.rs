@@ -13,10 +13,19 @@ fn day(day: u32) -> NaiveDate {
 
 /// What the days from the 3rd to the 5th of August 2026 show of `lists` in Berlin.
 fn in_view(lists: Vec<ListedTasks>, finished: &[&str]) -> TasksInView {
+    on_days([day(3), day(5)], lists, finished)
+}
+
+/// The same from the `first` to the `last` day.
+fn on_days(
+    [first, last]: [NaiveDate; 2],
+    lists: Vec<ListedTasks>,
+    finished: &[&str],
+) -> TasksInView {
     let finished = finished.iter().map(|list| (*list).to_owned()).collect();
     let asked = TaskDays {
-        first: day(3),
-        last: day(5),
+        first,
+        last,
         device: Zone::named("Europe/Berlin").expect("tzdata knows it"),
         language: "de",
         scale: PriorityScale::default(),
@@ -226,7 +235,8 @@ fn a_day_with_an_hour_twice_goes_by_what_happens_first() {
         planned("one", "01:00:00"),
         planned("three", "03:00:00"),
     ]);
-    let window = window.with_tasks(in_view(tasks, &[]));
+    let sunday = NaiveDate::from_ymd_opt(2026, 10, 25).unwrap();
+    let window = window.with_tasks(on_days([sunday; 2], tasks, &[]));
     use InOrder::{Row, Task};
     let expected = [Row(0), Task(0), Row(1), Row(2), Task(1)];
     assert_eq!(window.days[0].in_order, expected);
