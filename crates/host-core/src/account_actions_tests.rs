@@ -147,8 +147,32 @@ async fn what_a_form_lacks_is_said_by_the_name_of_its_field() {
     assert!(folder(" ").unwrap().contains("Ordner"));
 
     assert_eq!(sftp("22"), None);
+    assert_eq!(
+        sftp(""),
+        None,
+        "it stands for the port the adapter declares"
+    );
     assert!(sftp("x").unwrap().contains("eine ganze Zahl"));
     assert!(sftp("70000").unwrap().contains("65535"));
+}
+
+/// Where a provider cannot be reached or finds nothing at an address, no change is named:
+/// none was tried.
+#[test]
+fn what_a_provider_says_is_said_without_a_change() {
+    let device = Device::new();
+    let why = |err: cal_core::Error| {
+        let err = AccountError::Probe(RegistryError::Probe(err));
+        german(&device.actions().why(&new("caldav"), err))
+    };
+    assert_eq!(
+        why(cal_core::Error::NotFound("404 /dav".into())),
+        "Das hat nicht geklappt: der Anbieter fand es nicht (resource not found: 404 /dav)."
+    );
+    let unreached = why(cal_core::Error::unreached("no route"));
+    let begins = "Das hat nicht geklappt: Aperio hat den Anbieter nicht erreicht";
+    assert!(unreached.starts_with(begins), "{unreached}");
+    assert!(!unreached.contains("geändert"), "{unreached}");
 }
 
 /// An account that is there needs no password typed again.
