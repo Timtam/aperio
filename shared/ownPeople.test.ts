@@ -1,8 +1,7 @@
 import { expect, it, vi } from 'vitest';
 
-import { hostTold, installHost, ownPeople } from '@aperio/shared';
-
-import { hostThat } from '@aperio/shared/testing/host';
+import { hostTold, installHost, ownPeople } from './index';
+import { hostThat } from './testing/host';
 
 /** Who you are in your lists, as a view shows it. Who that is comes from the host. */
 
