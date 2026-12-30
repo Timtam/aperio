@@ -212,8 +212,9 @@ impl DayStarts<'_> {
             if !put.is_empty() {
                 begun.said = pinned_words(put.len()).into();
                 saved.extend(put.into_iter().map(|put| put.saved));
-                // The review goes by where they are now.
-                match self.read(Asks::Behind).await {
+                // The review goes by where they are now, and so does what is carried: a list
+                // that came meanwhile may be the first with somebody else's tasks.
+                match self.read(Asks::Waits).await {
                     Ok(now) => morning = now,
                     Err(err) => {
                         tracing::warn!(%err, "the tasks of the day cannot be read again");
