@@ -24,8 +24,8 @@ pub async fn send_invitation_mail(
     reply_to: String,
     said: Said,
 ) -> CommandResult<Step<Outcome>> {
-    let root = std::env::temp_dir().join("Aperio");
-    let written = host.invitation_files(&mail, &reply_to, &root.to_string_lossy(), &said);
+    let folder = std::env::temp_dir().join("Aperio").display().to_string();
+    let written = host.invitation_files(&mail, &reply_to, &folder, &said);
     let written = match written.await {
         Ok(written) => written,
         Err(halt) => return Ok(Err(halt).into()),
