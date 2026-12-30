@@ -267,7 +267,9 @@ export async function saveEventForm(
   const shown = on.opens === 'stored' ? on.shown : null;
   const isElsewhere = shown !== null && shown.calendar_id !== settled.calendar_id;
   const readsSeries = isElsewhere || (shown !== null && settled.scope === 'this_and_future');
-  const save = { form: settled, on, device, held };
+  const into = given.calendars.find(({ id }) => id === settled.calendar_id);
+  const invited_last = into?.invitation_way ?? null;
+  const save = { form: settled, on, device, held, invited_last };
   const told = await acting(t, language).asked((said, inSteps) => {
     const call = () => hostCall('save_event', { save, said, language });
     if (said.go) return waits.write(inSteps, call);

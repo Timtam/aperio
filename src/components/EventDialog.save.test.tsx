@@ -207,6 +207,17 @@ describe('what became of a save', () => {
     expect(sent()[0].form.attendees).toEqual(['kim@example.net']);
   });
 
+  it('goes the way its calendar invited last as you read it here', async () => {
+    h.answer = saved;
+    const both = { supports_scheduling: true, invites_by_file: true };
+    const calendars = [aCalendar({ ...both, invitation_way: 'file' })];
+    const form = { title: 'Yoga', attendees: ['kim@example.net'] };
+    const told = await showEditor(aNew(form, { calendars }));
+    fireEvent.click(button('Anlegen'));
+    await waitFor(() => expect(told.closed).toBe(1));
+    expect(sent()[0]).toMatchObject({ invited_last: 'file', form: { way: null } });
+  });
+
   it('leads to the zone after a No, where the calendar cannot store it', async () => {
     h.answer = (payload) => asksFirst(SAVE_LOSES, saved(payload))(payload);
     const calendars = [aCalendar({ time_zones: ['America/New_York'] })];

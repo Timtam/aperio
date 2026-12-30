@@ -768,3 +768,22 @@ fn the_same_part_and_the_same_repeat_again_change_nothing() {
     let again = repeats(&form, EventRepeatChange::Frequency(weekly), &given);
     assert_eq!(again, form);
 }
+
+/// Its fields show the last Monday, or the day of its start: that is not what it says.
+#[test]
+fn a_rule_the_fields_cannot_hold_stays_where_you_choose_what_is_chosen() {
+    for rrule in [
+        "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1",
+        "FREQ=MONTHLY;BYMONTHDAY=1,15",
+    ] {
+        let mut series = evenings();
+        series.recurrence.as_mut().unwrap().rrule = rrule.into();
+        let given = stored(series);
+        let form = opened(&given, WHOLE);
+        let monthly = Some(RecurrenceFrequency::Monthly);
+        let again = repeats(&form, EventRepeatChange::Frequency(monthly), &given);
+        assert_eq!(again, form, "{rrule}");
+        let other = repeats(&form, EventRepeatChange::Interval(2), &given);
+        assert_ne!(other.repeat.rrule.as_deref(), Some(rrule));
+    }
+}

@@ -609,8 +609,12 @@ function EventFormDialog({
                 // The file says what is saved, and the dialog that sends it takes the place of
                 // this one.
                 const later = open.changed().sends_later;
-                if (later) setError(words(later));
-                else openSendInvitation({ event, offer: 'menu' });
+                if (later) {
+                  const why = words(later);
+                  // The line is read only where it changes.
+                  if (why === error) announce(why);
+                  else setError(why);
+                } else openSendInvitation({ event, offer: 'menu' });
               }}
             >
               {t('dialogs.sendInvitation.menu')}

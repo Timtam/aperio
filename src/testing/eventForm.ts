@@ -153,6 +153,7 @@ export function aForm(
     answered: null,
     unanswered: null,
     becomes: null,
+    taken_as: null,
     ...more,
   };
 }

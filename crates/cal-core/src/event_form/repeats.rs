@@ -141,8 +141,12 @@ impl<'a> Form<'a> {
         let mut next = self.held.clone();
         let shown = self.shown_repeat().repeat;
         let changed = shown.clone().with(change, &self.repeat_given());
-        // The option chosen already.
-        if changed == shown {
+        // What is chosen already, also where its rule says more than its fields.
+        let as_it_was = EventRepeat {
+            rrule: shown.rrule.clone(),
+            ..changed.clone()
+        };
+        if as_it_was == shown {
             return (next, Message::default());
         }
         next.repeat = changed;
@@ -175,7 +179,18 @@ impl<'a> Form<'a> {
         if shown.repeat.is_whole() {
             return None;
         }
-        let row = self.repeating_row()?;
+        let Some(row) = self.repeating_row() else {
+            // Not stored yet, its days are those you type: at noon and on UTC a day of the
+            // rule is a day of the calendar.
+            let noon = self.first_day().and_hms_opt(12, 0, 0)?;
+            return Some(self.rule_words(&Series {
+                start: noon.and_utc(),
+                rrule,
+                exceptions: &[],
+                all_day: false,
+                tzid: None,
+            }));
+        };
         let clock = self.end_clock()?;
         let exceptions = row.recurrence.as_ref().map(|it| it.exceptions.as_slice());
         let series = Series {
