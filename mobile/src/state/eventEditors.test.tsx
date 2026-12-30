@@ -1,11 +1,14 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Asker, EventToOpen, Filled, Opens } from '@aperio/shared';
+import { installHost, type Asker, type EventToOpen, type Filled, type Opens } from '@aperio/shared';
 
 import i18n from '../../i18n';
 import { aMonday, anEditor, opensAs, stored } from '@aperio/shared/testing/eventForm';
+import { hostThat } from '@aperio/shared/testing/host';
 import { asks, refused, words } from '@aperio/shared/testing/removals';
+
+import type { EventEditorParams } from './eventEditors';
 
 /**
  * How the phone opens the editor of an event (`eventEditors.ts`):
@@ -32,17 +35,8 @@ vi.mock('./askQuestion', () => ({
   beginQuestions: (): Asker | null =>
     h.isAsking ? null : { ask: async () => h.answer, done: () => {} },
 }));
-vi.mock('@tauri-apps/api/core', () => ({
-  invoke: async (command: string, taken: unknown) =>
-    command === 'open_event' ? h.opens(taken) : null,
-}));
 
-interface Params {
-  open: EventToOpen;
-  token: string;
-  importNote?: string | null;
-}
-const editors = async () => await import('./eventEditors');
+const editors = () => import('./eventEditors');
 
 const EVENT = aMonday({ id: 'series' });
 const SLOT = '2026-11-23T08:00:00Z';
@@ -61,7 +55,7 @@ const taken = () => h.opens.mock.calls.map(([call]) => call as Taken);
 
 async function open(what: EventToOpen, more?: { importNote?: string | null }) {
   const { openEventEditor } = await editors();
-  const went: Params[] = [];
+  const went: EventEditorParams[] = [];
   const say = { t: i18n.t.bind(i18n), language: 'de' };
   const filled = await openEventEditor(what, say, (params) => void went.push(params), more);
   return { went, filled };
@@ -72,6 +66,7 @@ beforeEach(() => {
   h.opens.mockReset().mockReturnValue(opensAs(anEditor(EVENT)));
   h.answer = null;
   h.isAsking = false;
+  installHost(hostThat({ open_event: (taken) => h.opens(taken) }));
 });
 
 describe('opening an editor on the phone', () => {

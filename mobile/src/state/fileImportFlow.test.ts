@@ -4,6 +4,8 @@ import type { CameIn, OpenedFile } from '@aperio/shared';
 import i18n from '../../i18n';
 import { inFile } from '@aperio/shared/testing/fileImport';
 
+import type { EventEditorParams } from './eventEditors';
+
 /**
  * What a calendar file opens on the phone (DESIGN-file-import.md, I5): one appointment
  * in the editor, several in the list, a notice for a file that failed or held nothing;
@@ -99,7 +101,7 @@ describe('the route of an editor', () => {
       first,
     );
     expect(taskEditorRouteId({ params: { taskId: 't1', listId: 'l' } })).toBeUndefined();
-    expect(eventEditorRouteId({ params: { token: first } })).toBe(first);
+    expect(eventEditorRouteId({ params: { token: first } as EventEditorParams })).toBe(first);
   });
 });
 

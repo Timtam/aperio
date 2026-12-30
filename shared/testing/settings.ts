@@ -6,7 +6,7 @@ import { hostThat } from './host';
  *  `within` runs what reads them, as `act` does where something is drawn from them. */
 export async function storedSettings(
   some: Partial<Settings> = {},
-  within: (run: () => Promise<void>) => unknown = (run) => run(),
+  within: (run: () => Promise<unknown>) => unknown = (run) => run(),
 ): Promise<void> {
   const settings = { ...coreRule('unset_settings'), ...some };
   const before = installHost(hostThat({ settings: () => settings }));

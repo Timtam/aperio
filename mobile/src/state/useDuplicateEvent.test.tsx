@@ -1,19 +1,22 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import '../api/host';
+import { installHost } from '@aperio/shared';
 import { LOSES, asksFirst, brought, broughtBy } from '@aperio/shared/testing/bringing';
+import { hostThat } from '@aperio/shared/testing/host';
 import { anEvent } from '@aperio/shared/testing/items';
 
-/** * "Duplicate" on an event in the phone's lists (`useDuplicateEvent.ts`). */
+import { useAfterWrite } from './afterWrite';
+import { useDuplicateEvent } from './useDuplicateEvent';
+
+/** "Duplicate" on an event in the phone's lists (`useDuplicateEvent.ts`). */
 
 const h = vi.hoisted(() => ({
-  invoke: vi.fn<[string, unknown?], Promise<unknown>>(),
+  bring: vi.fn<[string, unknown], Promise<unknown>>(),
   alert: vi.fn(),
   /** Settles once a pop-up may open. */
   inFront: () => Promise.resolve(false),
 }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: h.invoke }));
 const reactNative = vi.hoisted(() => () => ({
   Alert: { alert: h.alert },
   Platform: { OS: 'ios' },
@@ -32,21 +35,7 @@ vi.mock('./stepWriteWait', () => ({
   waitForRead: (_: unknown, read: () => Promise<unknown>) => read(),
 }));
 
-type After = {
-  reload: () => void;
-  written: (sentence: string) => void;
-  failed: (message: string) => void;
-};
 type Button = { text: string; onPress?: () => void };
-let useDuplicateEvent: (after: After) => (event: unknown) => void;
-let useAfterWrite: (list: After) => After;
-beforeAll(async () => {
-  const load = (name: string) => import(`./${name}`);
-  ({ useDuplicateEvent } = (await load('useDuplicateEvent')) as {
-    useDuplicateEvent: typeof useDuplicateEvent;
-  });
-  ({ useAfterWrite } = (await load('afterWrite')) as { useAfterWrite: typeof useAfterWrite });
-});
 
 const EVENT = anEvent({ id: 'e1', calendar_id: 'c1', title: 'Standup' });
 
@@ -58,14 +47,17 @@ function list() {
 /** The host answers when it is told to. */
 function onItsWay() {
   let arrive: (answer: unknown) => void = () => {};
-  h.invoke.mockReturnValue(new Promise((resolve) => (arrive = resolve)));
+  h.bring.mockReturnValue(new Promise((resolve) => (arrive = resolve)));
   return (answer: unknown) => act(async () => arrive(answer));
 }
-const written = () => broughtBy(h.invoke.mock.calls);
+const written = () => broughtBy(h.bring.mock.calls);
 
+beforeEach(() => {
+  installHost(hostThat({ bring_event: (taken) => h.bring('bring_event', taken) }));
+});
 afterEach(() => {
   cleanup();
-  h.invoke.mockReset();
+  h.bring.mockReset();
   h.alert.mockReset();
   h.inFront = () => Promise.resolve(false);
 });
@@ -73,7 +65,7 @@ afterEach(() => {
 describe('an event duplicated from a list of the phone', () => {
   it('asks in a pop-up, and can be pressed again after a no', async () => {
     const answer = asksFirst(LOSES, brought('Dupliziert.'));
-    h.invoke.mockImplementation(async (_command, payload) => answer(payload));
+    h.bring.mockImplementation(async (_call, payload) => answer(payload));
     const day = list();
     const answers = () => h.alert.mock.calls.at(-1)?.[2] as Button[];
     await day.duplicate();
@@ -99,7 +91,7 @@ describe('an event duplicated from a list of the phone', () => {
     await week.duplicate();
     await arrive(brought('Das ging nicht.', { stands: 'nothing' }));
     await waitFor(() => expect(week.failed.mock.calls).toEqual([['Das ging nicht.']]));
-    expect(h.invoke).toHaveBeenCalledTimes(1);
+    expect(h.bring).toHaveBeenCalledTimes(1);
     expect([week.reload.mock.calls.length, day.reload.mock.calls.length]).toEqual([1, 0]);
   });
 
@@ -107,7 +99,7 @@ describe('an event duplicated from a list of the phone', () => {
     let comesBack: (waited: boolean) => void = () => {};
     h.inFront = () => new Promise((resolve) => (comesBack = resolve));
     const day = list();
-    h.invoke.mockResolvedValue(brought('Die Kopie steht vielleicht schon da.', { stands: 'partly' }));
+    h.bring.mockResolvedValue(brought('Die Kopie steht vielleicht schon da.', { stands: 'partly' }));
     await day.duplicate();
     expect(h.alert).not.toHaveBeenCalled();
     await act(async () => comesBack(true));

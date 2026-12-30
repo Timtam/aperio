@@ -1,32 +1,22 @@
 import { describe, expect, it } from 'vitest';
 
+import type { UpcomingReminder } from '../api/reminders';
+import { ringAppStartReminders } from './appStart';
+
 /**
  * The phone's "on next app start" reminders (`appStart.ts`):
  * the phone offered this kind and never fired it. Now every opening rings what
- * the core says is due and remembers what it showed. The phone has no test
- * runner of its own, so its module runs here.
+ * the core says is due and remembers what it showed.
  */
 
-interface Reminder {
-  item_id: string;
-}
-interface Deps {
-  permitted: () => Promise<boolean>;
-  due: () => Promise<Reminder[]>;
-  show: (r: Reminder) => Promise<void>;
-  mark: (shown: Reminder[]) => Promise<void>;
-}
-async function ring(deps: Deps): Promise<number> {
-  const phone = await import('./appStart');
-  return phone.ringAppStartReminders(deps);
-}
+const ring = ringAppStartReminders;
 
-function fixture(due: Reminder[], opts: { permitted?: boolean; refuse?: string } = {}) {
+function fixture(due: Pick<UpcomingReminder, 'item_id'>[], opts: { permitted?: boolean; refuse?: string } = {}) {
   const shown: string[] = [];
   const marked: string[][] = [];
-  const deps: Deps = {
+  const deps: Parameters<typeof ring>[0] = {
     permitted: async () => opts.permitted ?? true,
-    due: async () => due,
+    due: async () => due as UpcomingReminder[],
     show: async (r) => {
       if (r.item_id === opts.refuse) throw new Error('refused');
       shown.push(r.item_id);

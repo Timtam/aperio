@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { useRef, useState } from 'react';
+import type { TextInput, TextInputSelectionChangeEvent } from 'react-native';
 
 /**
  * A text that comes into a field while the person types in it leaves the cursor at its
- * letter (`useKeptCaret.ts`), as on the desktop. The phone has no test
- * runner of its own, so its hook runs here.
+ * letter (`useKeptCaret.ts`), as on the desktop.
  */
 
 const setSelection = vi.fn();
@@ -36,9 +36,10 @@ async function agenda(focused: boolean) {
       );
     return { text, setText, field, onSelectionChange, change };
   });
-  result.current.field.current = { isFocused: () => focused, setSelection };
+  const typedIn = { isFocused: () => focused, setSelection };
+  result.current.field.current = typedIn as unknown as TextInput;
   const selection = { start: 3, end: 3 };
-  result.current.onSelectionChange({ nativeEvent: { selection } });
+  result.current.onSelectionChange({ nativeEvent: { target: 1, selection } } as TextInputSelectionChangeEvent);
   return result;
 }
 const frame = () => act(() => vi.advanceTimersByTime(20));
