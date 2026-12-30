@@ -205,8 +205,10 @@ async fn an_encrypted_dataset_asks_for_its_passphrase() {
     let folder = tempfile::tempdir().unwrap();
     let first = Device::new();
     let place = new_at(folder.path(), "Desktop");
-    let begun = first.chooses(&place, Some(PASSPHRASE), &Said::default());
-    assert!(done(begun.await).outcome.stands == Stands::Whole);
+    let begun = first
+        .chooses(&place, Some(PASSPHRASE), &Said::default())
+        .await;
+    assert!(done(begun).outcome.stands == Stands::Whole);
 
     let second = Device::new();
     let without = "Dieser Datensatz ist verschlüsselt. Gib das Passwort ein, um die Daten \
@@ -221,12 +223,16 @@ async fn an_encrypted_dataset_asks_for_its_passphrase() {
         assert_eq!(told(&chosen.outcome), refused(words));
         assert!(chosen.asks_passphrase && !second.is_syncing());
     }
-    let step = second.chooses(&place, Some(PASSPHRASE), &Said::default());
-    let question = asked(step.await);
+    let step = second
+        .chooses(&place, Some(PASSPHRASE), &Said::default())
+        .await;
+    let question = asked(step);
     // The blanks around it do not count.
     let typed = format!(" {PASSPHRASE} ");
-    let step = second.chooses(&place, Some(&typed), &agreeing(&question));
-    assert!(done(step.await).joined);
+    let step = second
+        .chooses(&place, Some(&typed), &agreeing(&question))
+        .await;
+    assert!(done(step).joined);
 }
 
 /// Nothing is asked where the answer would lead nowhere: not for the passphrase either.
@@ -259,8 +265,10 @@ async fn a_place_that_cannot_be_is_refused_in_words() {
         panic!("a place without its folder was taken");
     };
     assert!(german(&why).contains("Ordner"), "{}", german(&why));
-    let gone = device.chooses(&account("nope"), None, &Said::default());
-    assert!(matches!(gone.await, Step::Refused { .. }));
+    let gone = device
+        .chooses(&account("nope"), None, &Said::default())
+        .await;
+    assert!(matches!(gone, Step::Refused { .. }));
 }
 
 /// Both questions about a server name it with its fingerprint, and neither is the last one:
