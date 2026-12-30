@@ -117,7 +117,7 @@ struct Fixture {
 impl Fixture {
     fn new(provider: Provider) -> Self {
         let (store, provider) = (Store::new(), Arc::new(provider));
-        store.contact_account(ACC, "caldav", provider.clone(), &["book-a"]);
+        store.contact_account(ACC, "server", provider.clone(), &["book-a"]);
         let (views, read) = tokio::sync::mpsc::unbounded_channel();
         let views = Arc::new(Views(views));
         let operations = Operations::new(

@@ -242,7 +242,7 @@ async fn it_takes_the_private_reminders_along() {
         let shared = store.db.shared();
         let meetings = MeetingsRepo::new(&shared);
         meetings
-            .bind("ev-1", "webex", "m-1", "https://meet")
+            .bind("ev-1", "rooms", "m-1", "https://meet")
             .unwrap();
         let detach = Detach {
             private_reminders: chosen,

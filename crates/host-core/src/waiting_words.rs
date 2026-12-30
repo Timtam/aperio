@@ -345,7 +345,7 @@ mod tests {
 
     fn lane(paused: bool, hold: Option<Hold>) -> PendingAccount {
         PendingAccount {
-            account_id: "google".into(),
+            account_id: "suite".into(),
             paused,
             hold,
             next_at_ms: None,
@@ -353,7 +353,7 @@ mod tests {
     }
 
     fn facts(accounts: Vec<PendingAccount>, changes: Vec<PendingChange>) -> WaitingFacts {
-        let names = [("google", "Google"), ("work", "Arbeit")];
+        let names = [("suite", "Google"), ("work", "Arbeit")];
         WaitingFacts {
             list: PendingChanges { accounts, changes },
             names: names.map(|(id, name)| (id.into(), name.into())).into(),
@@ -364,7 +364,7 @@ mod tests {
         PendingChange {
             kind,
             mails: Some(to),
-            ..change(item, "google")
+            ..change(item, "suite")
         }
     }
 
@@ -382,7 +382,7 @@ mod tests {
 
     #[test]
     fn nothing_is_said_where_everything_arrived() {
-        let facts = facts(vec![], vec![change("t1", "google")]);
+        let facts = facts(vec![], vec![change("t1", "suite")]);
         let mut arrived = item("t1", PendingMark::NotSent);
         arrived.pending = None;
         assert_eq!(facts.of_saved(&[arrived], false), Message::default());
@@ -394,7 +394,7 @@ mod tests {
     #[test]
     fn a_save_names_the_account_and_what_it_waits_for() {
         let of = |paused, hold, change| one(&facts(vec![lane(paused, hold)], vec![change]));
-        let plain = || change("t1", "google");
+        let plain = || change("t1", "suite");
         for hold in [None, Some(Hold::Offline), Some(Hold::Busy)] {
             assert_eq!(
                 of(false, hold, plain()),
@@ -428,11 +428,11 @@ mod tests {
                      sobald der Anbieter antwortet.";
         let over = PendingChange {
             state: OperationState::Refused,
-            ..change("t1", "google")
+            ..change("t1", "suite")
         };
         let elsewhere = PendingChange {
             list_id: "l9".into(),
-            ..change("t1", "google")
+            ..change("t1", "suite")
         };
         for changes in [vec![], vec![over, elsewhere], vec![change("t1", "gone")]] {
             assert_eq!(one(&facts(vec![], changes)), plain);
@@ -445,9 +445,9 @@ mod tests {
             item("t1", PendingMark::NotSent),
             item("t2", PendingMark::NotSent),
         ];
-        let both = |other| facts(vec![], vec![change("t1", "google"), change("t2", other)]);
+        let both = |other| facts(vec![], vec![change("t1", "suite"), change("t2", other)]);
         assert_eq!(
-            spoken(both("google").of_saved(&saved, true)),
+            spoken(both("suite").of_saved(&saved, true)),
             "2 Änderungen sind bisher nur auf diesem Gerät gespeichert. \
              Aperio schickt sie weiter, sobald Google antwortet."
         );
@@ -456,7 +456,7 @@ mod tests {
 
         // Moved, and then given another status there: one that waits.
         let twice = [saved[0].clone(), saved[0].clone()];
-        let said = spoken(both("google").of_saved(&twice, true));
+        let said = spoken(both("suite").of_saved(&twice, true));
         assert!(said.starts_with("1 Änderung ist"), "{said}");
         // It stood by the second time.
         let stands = SavedItem {
@@ -465,7 +465,7 @@ mod tests {
             pending: None,
             ..saved[0].clone()
         };
-        let facts = both("google");
+        let facts = both("suite");
         let said = facts.of_saved(&[saved[0].clone(), stands], false);
         assert_eq!(said, Message::default());
     }
@@ -476,7 +476,7 @@ mod tests {
             item("t1", PendingMark::NotSent),
             item("t2", PendingMark::NotSent),
         ];
-        let changes = vec![change("t1", "google"), change("t2", "work")];
+        let changes = vec![change("t1", "suite"), change("t2", "work")];
         let paused = facts(vec![lane(true, None)], changes.clone());
         let mixed = "sobald es geht. Worauf sie warten";
         assert!(spoken(paused.of_saved(&saved, true)).contains(mixed));
@@ -494,7 +494,7 @@ mod tests {
         let of = |change: PendingChange, many| {
             spoken(facts(vec![], vec![change]).of_saved(&unsure, many))
         };
-        let plain = || change("t1", "google");
+        let plain = || change("t1", "suite");
         assert_eq!(
             of(plain(), false),
             "Ob es angekommen ist, ist noch unklar. Aperio sieht nach, sobald Google antwortet."
@@ -514,9 +514,9 @@ mod tests {
         let behind = PendingChange {
             behind_another: true,
             since: Some(SeriesSince::Unread),
-            ..change("t1", "google")
+            ..change("t1", "suite")
         };
-        let facts = facts(vec![], vec![behind, change("t1", "google")]);
+        let facts = facts(vec![], vec![behind, change("t1", "suite")]);
         assert_eq!(one(&facts), format!("{KEPT}sobald Google antwortet."));
     }
 

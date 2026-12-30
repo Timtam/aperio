@@ -603,8 +603,7 @@ mod tests {
     use crate::db::DbHandle;
     use crate::sync_target::SECRET_ACCOUNT_E2E;
 
-    /// The manifests as they ship, so the field keys these tests assert on are
-    /// the ones the plugins actually declare.
+    /// The samples, which open nothing here.
     struct Plugins;
 
     impl SyncPlugins for Plugins {
@@ -613,18 +612,14 @@ mod tests {
             Some((manifest.id, manifest.account?))
         }
         fn manifest(&self, adapter_kind: &str) -> Option<PluginManifest> {
-            let bytes: &[u8] = match adapter_kind {
-                // The folder of this device belongs to the built-in store.
-                "local" | "local_folder" => adapter_local::MANIFEST,
-                "webdav" => adapter_webdav_plugin::MANIFEST,
-                "sftp" => adapter_sftp_plugin::MANIFEST,
-                "ftp" => adapter_ftp_plugin::MANIFEST,
-                "dropbox" => adapter_dropbox_plugin::MANIFEST,
-                "caldav" => adapter_caldav_plugin::MANIFEST,
-                "google" | "googledrive" => adapter_google_plugin::MANIFEST,
-                _ => return None,
-            };
-            Some(PluginManifest::from_bytes(bytes).expect("the shipped manifest parses"))
+            // The folder of this device belongs to the built-in store.
+            let host = PluginManifest::from_bytes(adapter_local::MANIFEST).unwrap();
+            let samples = sample_plugins::ALL.iter().map(|it| it().manifest());
+            let mut all = samples.map(sample_plugins::manifest).chain([host]);
+            all.find(|it| {
+                let mut kinds = it.adapter_kind.iter().chain(&it.adopts_adapter_kinds);
+                kinds.any(|kind| kind == adapter_kind)
+            })
         }
         fn open(
             &self,
@@ -642,7 +637,7 @@ mod tests {
             .collect()
     }
 
-    fn webdav_form() -> Map<String, Value> {
+    fn storage_form() -> Map<String, Value> {
         values(&[
             ("url", "https://cloud.example.test/dav/aperio/"),
             ("user", "anna"),
@@ -685,13 +680,13 @@ mod tests {
             &accounts,
             &f.secrets,
             &Plugins,
-            "webdav",
-            &webdav_form(),
+            "storage",
+            &storage_form(),
         )
         .expect("a complete form connects");
 
         let account = accounts.get(&id).unwrap().expect("the row exists");
-        assert_eq!(account.adapter_kind, "webdav");
+        assert_eq!(account.adapter_kind, "storage");
         assert_eq!(account.display_name, "cloud.example.test");
         let config: Value = serde_json::from_str(&account.config_json).unwrap();
         assert_eq!(
@@ -720,8 +715,8 @@ mod tests {
         let accounts = AccountsRepo::new(&shared);
         let before = accounts.list().unwrap().len();
 
-        for kind in ["caldav", "dropbox", "google", "googledrive"] {
-            let form = webdav_form();
+        for kind in ["server", "suite", "suitedrive", "nobody"] {
+            let form = storage_form();
             let written = connect(&prefs, &accounts, &f.secrets, &Plugins, kind, &form);
             let previewed = preview_adapter(&Plugins, &NoPins, kind, &form);
             for err in [written.err(), previewed.err()] {
@@ -748,8 +743,8 @@ mod tests {
             &accounts,
             &f.secrets,
             &Plugins,
-            "webdav",
-            &webdav_form(),
+            "storage",
+            &storage_form(),
         )
         .unwrap();
 
@@ -765,7 +760,7 @@ mod tests {
             &accounts,
             &f.secrets,
             &Plugins,
-            "webdav",
+            "storage",
             &values(&[("url", "  "), ("user", "someone-else")]),
         )
         .expect_err("a blank required field must refuse");
@@ -794,8 +789,8 @@ mod tests {
             &accounts,
             &f.secrets,
             &Plugins,
-            "webdav",
-            &webdav_form(),
+            "storage",
+            &storage_form(),
         )
         .unwrap();
 
@@ -939,7 +934,7 @@ mod tests {
     /// account, and after a reconnect it holds calendars like any other.
     #[test]
     fn disconnecting_an_account_that_holds_more_than_the_sync_keeps_it() {
-        for kind in ["google", "googledrive"] {
+        for kind in ["suite", "suitedrive"] {
             keeps_an_account_that_holds_more(kind);
         }
     }
@@ -1018,8 +1013,8 @@ mod tests {
             &accounts,
             &f.secrets,
             &Plugins,
-            "webdav",
-            &webdav_form(),
+            "storage",
+            &storage_form(),
         )
         .unwrap();
 
@@ -1054,18 +1049,18 @@ mod tests {
             &accounts,
             &f.secrets,
             &Plugins,
-            "webdav",
-            &webdav_form(),
+            "storage",
+            &storage_form(),
         )
         .unwrap();
-        // The pin the SFTP schema demands is not this module's business — it is
+        // The pin that schema demands is not this module's business — it is
         // read when the adapter is OPENED, not when the choice is written.
-        let sftp = connect(
+        let vault = connect(
             &prefs,
             &accounts,
             &f.secrets,
             &Plugins,
-            "sftp",
+            "vault",
             &values(&[
                 ("host", "backup.example.test"),
                 ("port", "22"),
@@ -1078,7 +1073,7 @@ mod tests {
         )
         .unwrap();
 
-        assert_ne!(webdav, sftp);
+        assert_ne!(storage, vault);
         let sync_accounts: Vec<String> = accounts
             .list()
             .unwrap()
@@ -1086,8 +1081,8 @@ mod tests {
             .filter(|a| !a.adapter_kind.is_host_internal())
             .map(|a| a.id)
             .collect();
-        assert_eq!(sync_accounts, vec![sftp.clone()]);
-        assert_eq!(selected_account_id(&prefs).as_deref(), Some(sftp.as_str()));
+        assert_eq!(sync_accounts, vec![vault.clone()]);
+        assert_eq!(selected_account_id(&prefs).as_deref(), Some(vault.as_str()));
         assert!(
             f.secrets.retrieve(&webdav, SecretSlot::Password).is_err(),
             "the target the user left kept a live credential",
@@ -1098,7 +1093,7 @@ mod tests {
     /// holds calendars moves the pointer and leaves the account alone.
     #[test]
     fn switching_away_from_an_account_that_holds_more_keeps_it() {
-        for kind in ["google", "googledrive"] {
+        for kind in ["suite", "suitedrive"] {
             switches_away_keeping(kind);
         }
     }
@@ -1121,8 +1116,8 @@ mod tests {
             &accounts,
             &f.secrets,
             &Plugins,
-            "webdav",
-            &webdav_form(),
+            "storage",
+            &storage_form(),
         )
         .unwrap();
 
@@ -1190,8 +1185,8 @@ mod tests {
             &accounts,
             &f.secrets,
             &Plugins,
-            "webdav",
-            &webdav_form(),
+            "storage",
+            &storage_form(),
         )
         .unwrap();
         let again = connect(
@@ -1199,7 +1194,7 @@ mod tests {
             &accounts,
             &f.secrets,
             &Plugins,
-            "webdav",
+            "storage",
             // The SAME target, password omitted. Changing the URL as well is
             // what this test used to do, and it is exactly the case the
             // inheritance rule now refuses — the stored credential belongs to
@@ -1224,39 +1219,48 @@ mod tests {
         );
     }
 
-    /// FTP's password is `required` in the shipped schema, so the same edit has
-    /// to inherit it or the plan refuses a field the user never lost.
+    /// The samples again, where the password of a storage is one of the required fields.
+    struct Strict;
+
+    impl SyncPlugins for Strict {
+        fn resolve(&self, adapter_kind: &str) -> Option<(String, AccountSchema)> {
+            let manifest = self.manifest(adapter_kind)?;
+            Some((manifest.id, manifest.account?))
+        }
+        fn manifest(&self, adapter_kind: &str) -> Option<PluginManifest> {
+            let mut manifest = Plugins.manifest(adapter_kind)?;
+            let mut fields = manifest.account.as_mut()?.fields.iter_mut();
+            fields.find(|field| field.key == "password")?.required = true;
+            Some(manifest)
+        }
+        fn open(&self, id: &str, config: String) -> Result<Arc<dyn SyncAdapter>, String> {
+            Plugins.open(id, config)
+        }
+    }
+
+    /// Where the password is a required field, the same edit has to inherit it, or the plan
+    /// refuses a field the user never lost.
     #[test]
     fn a_required_credential_is_inherited_rather_than_demanded_again() {
         let f = Fixture::new();
         let shared = f.db.shared();
         let prefs = UserPrefsRepo::new(&shared);
         let accounts = AccountsRepo::new(&shared);
-        let form = values(&[
-            ("host", "ftp.example.test"),
-            ("port", "21"),
-            ("user", "anna"),
-            ("path", "/aperio"),
-            ("mode", "explicit"),
-            ("password", "hunter2"),
-        ]);
-        let id = connect(&prefs, &accounts, &f.secrets, &Plugins, "ftp", &form).unwrap();
+        let form = storage_form();
+        let id = connect(&prefs, &accounts, &f.secrets, &Strict, "storage", &form).unwrap();
 
         let again = connect(
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins,
-            "ftp",
+            &Strict,
+            "storage",
             // Same host, same everything, password omitted — the case the
-            // inheritance exists for. Pointing at `ftp2` instead would be a
+            // inheritance exists for. Another address instead would be a
             // different server, and the stored password is not its.
             &values(&[
-                ("host", "ftp.example.test"),
-                ("port", "21"),
+                ("url", "https://cloud.example.test/dav/aperio/"),
                 ("user", "anna"),
-                ("path", "/aperio"),
-                ("mode", "explicit"),
             ]),
         )
         .expect("an omitted password is the stored one, not a missing required field");
@@ -1286,8 +1290,8 @@ mod tests {
             &accounts,
             &f.secrets,
             &Plugins,
-            "webdav",
-            &webdav_form(),
+            "storage",
+            &storage_form(),
         )
         .unwrap();
         // What a padded password looks like once it is stored: the form trims,
@@ -1302,7 +1306,7 @@ mod tests {
             &accounts,
             &f.secrets,
             &Plugins,
-            "webdav",
+            "storage",
             &values(&[
                 ("url", "https://cloud.example.test/dav/aperio/"),
                 ("user", "anna"),
@@ -1330,11 +1334,12 @@ mod tests {
             &accounts,
             &f.secrets,
             &Plugins,
-            "ftp",
+            "vault",
             &values(&[
-                ("host", "ftp.example.test"),
+                ("host", "backup.example.test"),
                 ("port", "2121"),
                 ("user", "anna"),
+                ("path", "/srv/aperio"),
                 ("password", "hunter2"),
             ]),
         )
@@ -1361,8 +1366,8 @@ mod tests {
             &accounts,
             &f.secrets,
             &Plugins,
-            "webdav",
-            &webdav_form(),
+            "storage",
+            &storage_form(),
         )
         .unwrap();
         assert_eq!(
@@ -1378,11 +1383,11 @@ mod tests {
         assert_eq!(summary(&prefs, &accounts, &Plugins), None);
     }
 
-    /// The SFTP key passphrase and the password are two slots on one row.
+    /// The key passphrase and the password are two slots on one row.
     /// Sharing one would make the second write win and the value come back
     /// under both names.
     #[test]
-    fn an_sftp_key_passphrase_does_not_become_a_password() {
+    fn a_key_passphrase_does_not_become_a_password() {
         let f = Fixture::new();
         let shared = f.db.shared();
         let prefs = UserPrefsRepo::new(&shared);
@@ -1393,7 +1398,7 @@ mod tests {
             &accounts,
             &f.secrets,
             &Plugins,
-            "sftp",
+            "vault",
             &values(&[
                 ("host", "backup.example.test"),
                 ("port", "22"),
@@ -1448,7 +1453,7 @@ mod tests {
             &accounts,
             &f.secrets,
             &Plugins,
-            "webdav",
+            "storage",
             &values(&[
                 ("url", "https://one.example.test/dav/"),
                 ("user", "anna"),
@@ -1463,7 +1468,7 @@ mod tests {
             &accounts,
             &f.secrets,
             &Plugins,
-            "webdav",
+            "storage",
             &values(&[("url", "https://two.example.test/dav/"), ("user", "anna")]),
         )
         .expect("WebDAV allows an anonymous target, so this connects");
@@ -1491,7 +1496,7 @@ mod tests {
             &accounts,
             &f.secrets,
             &Plugins,
-            "webdav",
+            "storage",
             &values(&[
                 ("url", "https://one.example.test/dav/"),
                 ("user", "anna"),
@@ -1505,7 +1510,7 @@ mod tests {
             &accounts,
             &f.secrets,
             &Plugins,
-            "webdav",
+            "storage",
             &values(&[
                 ("url", "https://one.example.test/dav/"),
                 ("user", "anna"),

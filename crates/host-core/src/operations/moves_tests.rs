@@ -19,7 +19,7 @@ use crate::meeting_successors::successor;
 use crate::meetings::{MeetingsRepo, Origin};
 use crate::operations::{PendingOrigin, SeriesSince};
 use crate::overrides::OverridesRepo;
-use crate::write_fixture::learns_caldav;
+use crate::write_fixture::learns_server;
 
 const THERE: &str = "acc-g";
 const TO: &str = "cal-g";
@@ -34,7 +34,7 @@ impl Moves {
     /// The other account is of the kind `kind`, and its calendar is empty.
     fn of(f: Fixture, kind: &str) -> Self {
         let there = Arc::new(Diary::default());
-        learns_caldav(f.store.registry.plugins());
+        learns_server(f.store.registry.plugins());
         f.store.calendar_account(THERE, kind, there.clone(), &[TO]);
         Self { f, there }
     }
@@ -166,7 +166,7 @@ fn on_the_24th() -> Event {
 /// in it meanwhile goes along, and the original goes last.
 #[tokio::test]
 async fn a_series_goes_as_it_is_by_then() {
-    let m = Moves::of(standup(true), "caldav");
+    let m = Moves::of(standup(true), "server");
     m.waits("Standup", title("Daily")).await;
     let shown = m.shown();
     assert!(shown
@@ -216,7 +216,7 @@ async fn a_series_goes_as_it_is_by_then() {
 #[tokio::test]
 async fn a_series_deleted_meanwhile_is_asked_about() {
     for goes_on in [true, false] {
-        let m = Moves::of(standup(true), "caldav");
+        let m = Moves::of(standup(true), "server");
         m.waits("Standup", |_| ()).await;
         m.f.diary.rows.lock().unwrap().clear();
         let (old, new) = m.later().await;
@@ -246,7 +246,7 @@ async fn a_series_deleted_meanwhile_is_asked_about() {
 /// Somebody moved it to another time. The copy is created as you made it, if you say so.
 #[tokio::test]
 async fn a_series_at_another_time_is_asked_about() {
-    let m = Moves::of(standup(false), "caldav");
+    let m = Moves::of(standup(false), "server");
     m.waits("Standup", |_| ()).await;
     m.f.diary.elsewhere("Standup", |row| {
         row.start = at("03T12:00");
@@ -269,7 +269,7 @@ async fn a_series_at_another_time_is_asked_about() {
 #[tokio::test]
 async fn occurrences_that_cannot_go_along_are_counted() {
     for goes_on in [true, false] {
-        let m = Moves::of(standup(false), "google");
+        let m = Moves::of(standup(false), "suite");
         m.waits("Standup", |_| ()).await;
         m.f.puts(TENTH, moved_occurrence());
         m.f.diary.rows.lock().unwrap().push(on_the_24th());
@@ -293,7 +293,7 @@ async fn occurrences_that_cannot_go_along_are_counted() {
 #[tokio::test]
 async fn an_occurrence_read_while_you_were_asked_is_counted() {
     for told in [false, true] {
-        let m = Moves::of(standup(false), "google");
+        let m = Moves::of(standup(false), "suite");
         m.f.puts(TENTH, moved_occurrence());
         m.f.reads_all();
         let save = EventSave {
@@ -314,7 +314,7 @@ async fn an_occurrence_read_while_you_were_asked_is_counted() {
 /// So is a date deleted while you were asked: it does not come back in the new calendar.
 #[tokio::test]
 async fn a_date_deleted_while_you_were_asked_stays_deleted() {
-    let m = Moves::of(standup(false), "caldav");
+    let m = Moves::of(standup(false), "server");
     let save = EventSave {
         kept: m.f.as_told(None),
         ..m.of_shown("Standup")
@@ -340,7 +340,7 @@ async fn your_own_change_that_arrives_meanwhile_is_no_question() {
     for (of_the_series, arrives_first) in
         [(false, true), (true, true), (false, false), (true, false)]
     {
-        let m = Moves::of(standup(false), "google");
+        let m = Moves::of(standup(false), "suite");
         m.f.offline();
         match of_the_series {
             true => {
@@ -378,7 +378,7 @@ async fn your_own_change_that_arrives_meanwhile_is_no_question() {
 #[tokio::test]
 async fn an_original_does_not_go_for_a_copy_that_was_deleted_in_part() {
     for refused in [false, true] {
-        let m = Moves::of(standup(false), "caldav");
+        let m = Moves::of(standup(false), "server");
         m.waits("Standup", |row| {
             let repeat = row.recurrence.as_mut().unwrap();
             repeat.exceptions.push(at("24T08:00"));
@@ -417,7 +417,7 @@ async fn an_original_does_not_go_for_a_copy_that_was_deleted_in_part() {
 #[tokio::test]
 async fn a_copy_made_once_more_is_made_of_the_series_as_it_is_now() {
     for is_gone in [false, true] {
-        let m = Moves::of(standup(false), "caldav");
+        let m = Moves::of(standup(false), "server");
         m.waits("Standup", |row| {
             let repeat = row.recurrence.as_mut().unwrap();
             repeat.exceptions.push(at("24T08:00"));
@@ -456,7 +456,7 @@ async fn a_copy_made_once_more_is_made_of_the_series_as_it_is_now() {
 /// is where the original has nothing any more that takes several steps.
 #[tokio::test]
 async fn a_copy_made_once_more_goes_by_another_key() {
-    let m = Moves::of(standup(false), "caldav");
+    let m = Moves::of(standup(false), "server");
     m.is_read_again("Standup", |row| {
         let repeat = row.recurrence.as_mut().unwrap();
         repeat.exceptions.push(at("24T08:00"));
@@ -485,7 +485,7 @@ async fn a_copy_made_once_more_goes_by_another_key() {
 /// So does one its provider took back and turned down, though it needs no steps any more.
 #[tokio::test]
 async fn a_copy_that_was_taken_back_goes_by_another_key() {
-    let m = Moves::of(standup(false), "caldav");
+    let m = Moves::of(standup(false), "server");
     let skips = |slots: Vec<DateTime<Utc>>| {
         m.is_read_again("Standup", |row| {
             row.recurrence.as_mut().unwrap().exceptions = slots;
@@ -516,7 +516,7 @@ async fn a_copy_that_was_taken_back_goes_by_another_key() {
 /// account would take.
 #[tokio::test]
 async fn a_series_moved_as_last_read_is_read_before_its_copy_goes_out() {
-    let m = Moves::of(standup(true), "caldav");
+    let m = Moves::of(standup(true), "server");
     m.f.diary.asked();
     let as_kept = |id| EventSave {
         kept: m.f.as_told(None),
@@ -550,7 +550,7 @@ async fn a_series_moved_as_last_read_is_read_before_its_copy_goes_out() {
 /// Where what waits cannot be written down, such a copy does not go out either.
 #[tokio::test]
 async fn a_series_moved_as_last_read_goes_nowhere_without_the_journal() {
-    let m = Moves::of(standup(false), "caldav");
+    let m = Moves::of(standup(false), "server");
     let save = EventSave {
         kept: m.f.as_told(None),
         ..m.of_shown("Standup")
@@ -568,11 +568,11 @@ async fn a_series_moved_as_last_read_goes_nowhere_without_the_journal() {
 /// the last calendar.
 #[tokio::test]
 async fn a_series_that_moves_on_goes_as_it_is_by_then() {
-    let m = Moves::of(standup(true), "caldav");
+    let m = Moves::of(standup(true), "server");
     let third = Arc::new(Diary::default());
     let place = &["cal-h"];
     m.f.store
-        .calendar_account("acc-h", "caldav", third.clone(), place);
+        .calendar_account("acc-h", "server", third.clone(), place);
     m.waits("Standup", |_| ()).await;
     m.f.diary
         .elsewhere("Standup", |row| row.recurrence = weekly(&["17T08:00"]));
@@ -615,11 +615,11 @@ async fn a_series_that_moves_on_goes_as_it_is_by_then() {
 #[tokio::test]
 async fn a_series_that_moves_on_can_go_back() {
     for is_gone in [true, false] {
-        let m = Moves::of(standup(true), "caldav");
+        let m = Moves::of(standup(true), "server");
         let third = Arc::new(Diary::default());
         let place = &["cal-h"];
         m.f.store
-            .calendar_account("acc-h", "caldav", third.clone(), place);
+            .calendar_account("acc-h", "server", third.clone(), place);
         m.waits("Standup", |_| ()).await;
         let on = m.moves_on("cal-h");
         let shown = update_event(&m.f.host(), on).await.unwrap();
@@ -653,7 +653,7 @@ async fn a_series_that_moves_on_can_go_back() {
 async fn an_old_calendar_that_cannot_be_read_holds_up_nothing_else() {
     let busy = Error::provider_busy(BusyDetail::TooManyRequests, BusyReach::Account);
     for (err, asks_again) in [(Error::unreached("no route"), true), (busy, false)] {
-        let m = Moves::of(standup(false), "caldav");
+        let m = Moves::of(standup(false), "server");
         m.waits("Standup", |_| ()).await;
         m.waits("Call", |_| ()).await;
         m.f.diary.unread.lock().unwrap().push_back(err);
@@ -692,7 +692,7 @@ async fn an_old_calendar_that_cannot_be_read_holds_up_nothing_else() {
 /// copy yourself. What was read then is shown.
 #[tokio::test]
 async fn an_old_calendar_is_left_alone_until_you_ask() {
-    let m = Moves::of(standup(false), "caldav");
+    let m = Moves::of(standup(false), "server");
     m.waits("Standup", |_| ()).await;
     let wait = Some(std::time::Duration::from_secs(1800));
     let busy = Error::provider_busy_waiting(BusyDetail::TooManyRequests, BusyReach::Family, wait);
@@ -718,7 +718,7 @@ async fn an_old_calendar_is_left_alone_until_you_ask() {
 /// not when the new one is.
 #[tokio::test]
 async fn a_sign_in_at_the_old_calendar_lets_the_copy_go_on() {
-    let m = Moves::of(standup(false), "caldav");
+    let m = Moves::of(standup(false), "server");
     m.waits("Standup", |_| ()).await;
     let expired = Error::authentication("expired");
     m.f.diary.unread.lock().unwrap().push_back(expired);
@@ -760,7 +760,7 @@ async fn a_sign_in_at_the_old_calendar_lets_the_copy_go_on() {
 /// nobody knows either what became of the old one.
 #[tokio::test]
 async fn a_series_waits_for_its_new_account_first() {
-    let m = Moves::of(standup(false), "caldav");
+    let m = Moves::of(standup(false), "server");
     m.waits("Standup", |_| ()).await;
     let expired = Error::authentication("expired");
     m.f.diary.unread.lock().unwrap().push_back(expired);
@@ -776,7 +776,7 @@ async fn a_series_waits_for_its_new_account_first() {
 /// then taken back.
 #[tokio::test]
 async fn a_series_that_waits_to_move_is_not_settled() {
-    let m = Moves::of(standup(false), "caldav");
+    let m = Moves::of(standup(false), "server");
     let opened = m.f.shown("Standup");
     m.waits("Standup", |_| ()).await;
     let settled = settle_event(&m.f.host(), "Standup", CAL, opened).await;
@@ -799,7 +799,7 @@ async fn whole_days_are_the_same_in_another_zone() {
             ..changed
         };
         let days = Fixture::with(Diary::default(), &[of_days("FREQ=DAILY"), changed]);
-        let m = Moves::of(days, "caldav");
+        let m = Moves::of(days, "server");
         m.waits("Days", |_| ()).await;
         let id = &m.f.listed()[0].id;
         let original = || {
@@ -837,7 +837,7 @@ async fn whole_days_are_the_same_in_another_zone() {
 #[tokio::test]
 async fn a_change_read_since_it_was_opened_goes_along() {
     for is_same in [false, true] {
-        let m = Moves::of(Fixture::new(), "caldav");
+        let m = Moves::of(Fixture::new(), "server");
         let mut save = m.of_shown("Call");
         if is_same {
             place("Room 3")(&mut save.event);
@@ -861,7 +861,7 @@ async fn a_change_read_since_it_was_opened_goes_along() {
 /// A calendar without colours leaves out that of the event, whatever somebody else made of it.
 #[tokio::test]
 async fn a_colour_changed_meanwhile_is_no_reason_not_to_move() {
-    let m = Moves::of(Fixture::new(), "caldav");
+    let m = Moves::of(Fixture::new(), "server");
     m.is_read_again("Call", |row| row.color_hex = Some("#ff0000".into()));
     let mut save = m.of_shown("Call");
     save.event.color_hex = None;
@@ -874,10 +874,10 @@ async fn a_colour_changed_meanwhile_is_no_reason_not_to_move() {
 /// moves that on before you answered.
 #[tokio::test]
 async fn a_question_about_a_series_outlives_a_save_of_its_copy() {
-    let m = Moves::of(standup(false), "caldav");
+    let m = Moves::of(standup(false), "server");
     let third = Arc::new(Diary::default());
     m.f.store
-        .calendar_account("acc-h", "caldav", third.clone(), &["cal-h"]);
+        .calendar_account("acc-h", "server", third.clone(), &["cal-h"]);
     m.waits("Standup", |_| ()).await;
     m.f.diary.elsewhere("Standup", |row| {
         row.start = at("03T10:00");
@@ -915,7 +915,7 @@ async fn an_event_called_off_meanwhile_is_asked_about() {
         ("Call", true),
         ("Call", false),
     ] {
-        let m = Moves::of(standup(true), "caldav");
+        let m = Moves::of(standup(true), "server");
         m.waits(name, |_| ()).await;
         m.is_read_again(name, |row| row.cancelled = true);
         assert_eq!(m.later().await.1, [""; 0], "{name}");
@@ -941,7 +941,7 @@ async fn an_event_called_off_meanwhile_is_asked_about() {
 /// the same, they go along.
 #[tokio::test]
 async fn the_changed_dates_of_a_series_called_off_go_along() {
-    let m = Moves::of(standup(true), "caldav");
+    let m = Moves::of(standup(true), "server");
     m.waits("Standup", |_| ()).await;
     let rows = m.f.diary.rows.lock().unwrap().clone();
     for row in rows.iter().filter(|row| row.id.starts_with("Standup")) {
@@ -966,7 +966,7 @@ async fn the_changed_dates_of_a_series_called_off_go_along() {
 #[tokio::test]
 async fn a_date_called_off_before_its_series_stays_so() {
     let series = Fixture::with(Diary::default(), &[moved_occurrence(), on_the_24th()]);
-    let m = Moves::of(series, "caldav");
+    let m = Moves::of(series, "server");
     let mut dates = m.f.diary.rows.lock().unwrap().clone();
     dates.retain(|row| row.id.starts_with("Standup::rid::"));
     assert_eq!(dates.len(), 2);
@@ -1000,7 +1000,7 @@ async fn a_date_called_off_before_its_series_stays_so() {
 #[tokio::test]
 async fn an_event_that_takes_place_again_moves() {
     for name in ["Standup", "Call"] {
-        let m = Moves::of(standup(true), "caldav");
+        let m = Moves::of(standup(true), "server");
         m.waits(name, |_| ()).await;
         m.is_read_again(name, |row| row.cancelled = true);
         m.later().await;
@@ -1020,7 +1020,7 @@ async fn an_event_that_takes_place_again_moves() {
 /// where it was: the series takes it along.
 #[tokio::test]
 async fn the_dates_of_a_series_on_its_way_take_no_change() {
-    let m = Moves::of(Fixture::new(), "caldav");
+    let m = Moves::of(Fixture::new(), "server");
     m.there.is_slow.store(true, Ordering::Relaxed);
     let local = &m.f.store.local;
     let home = local.create_calendar("Home", None, None, None).unwrap().id;
@@ -1076,10 +1076,10 @@ async fn the_dates_of_a_series_on_its_way_take_no_change() {
 #[tokio::test]
 async fn an_event_on_its_way_takes_no_change_where_it_was() {
     for waits in [false, true] {
-        let m = Moves::of(Fixture::new(), "caldav");
+        let m = Moves::of(Fixture::new(), "server");
         let third = Arc::new(Diary::default());
         m.f.store
-            .calendar_account("acc-h", "caldav", third.clone(), &["cal-h"]);
+            .calendar_account("acc-h", "server", third.clone(), &["cal-h"]);
         m.there.is_slow.store(true, Ordering::Relaxed);
         if waits {
             let no_route = Answer::Fails(Error::unreached("no route"));
@@ -1121,7 +1121,7 @@ async fn an_event_on_its_way_takes_no_change_where_it_was() {
 /// for meanwhile makes no second copy.
 #[tokio::test]
 async fn an_event_whose_original_is_still_to_go_moves_once() {
-    let m = Moves::of(Fixture::new(), "caldav");
+    let m = Moves::of(Fixture::new(), "server");
     m.there.is_slow.store(true, Ordering::Relaxed);
     let no_route = Answer::Fails(Error::unreached("no route"));
     m.f.diary.writes.lock().unwrap().push_back(no_route);
@@ -1139,7 +1139,7 @@ async fn an_event_whose_original_is_still_to_go_moves_once() {
 /// Neither is one of this device changed, or moved again, while its copy goes out.
 #[tokio::test]
 async fn an_event_of_this_device_on_its_way_takes_no_change() {
-    let m = Moves::of(Fixture::new(), "caldav");
+    let m = Moves::of(Fixture::new(), "server");
     m.there.is_slow.store(true, Ordering::Relaxed);
     let local = &m.f.store.local;
     let home = local.create_calendar("Home", None, None, None).unwrap().id;
@@ -1172,7 +1172,7 @@ async fn an_event_of_this_device_on_its_way_takes_no_change() {
 /// The same for one of this device, whose copy waits.
 #[tokio::test]
 async fn a_moved_event_of_this_device_takes_no_change() {
-    let m = Moves::of(Fixture::new(), "caldav");
+    let m = Moves::of(Fixture::new(), "server");
     let local = &m.f.store.local;
     let home = local.create_calendar("Home", None, None, None).unwrap().id;
     let series = Event {
@@ -1212,7 +1212,7 @@ async fn a_moved_event_of_this_device_takes_no_change() {
 /// does it ring where it was. Discarded, it is and does again.
 #[tokio::test]
 async fn a_moved_event_of_this_device_is_seen_only_where_it_goes() {
-    let m = Moves::of(Fixture::new(), "caldav");
+    let m = Moves::of(Fixture::new(), "server");
     let store = &m.f.store;
     let calendar = store.local.create_calendar("Home", None, None, None);
     let home = calendar.unwrap().id;
@@ -1257,7 +1257,7 @@ async fn a_moved_event_of_this_device_is_seen_only_where_it_goes() {
 /// a series that is to take over the meeting of another one still does.
 #[tokio::test]
 async fn dates_keep_their_colour_and_a_part_its_turn_at_the_meeting() {
-    let m = Moves::of(standup(true), "caldav");
+    let m = Moves::of(standup(true), "server");
     let db = &m.f.store.db;
     let shared = db.shared();
     let blue = m.f.store.local.create_color_label("Blue", "#0000ff");
@@ -1275,13 +1275,13 @@ async fn dates_keep_their_colour_and_a_part_its_turn_at_the_meeting() {
     }
     let call = m.f.shown("Call").unwrap();
     let bound =
-        MeetingsRepo::new(&shared).bind_to(&call, ("webex", "meeting-1"), link, Origin::Made);
+        MeetingsRepo::new(&shared).bind_to(&call, ("rooms", "meeting-1"), link, Origin::Made);
     bound.unwrap();
     db.with_conn(|c| {
         c.execute(
             "INSERT INTO meeting_successors
                     (account_id, meeting_id, calendar_id, event_id, starts_at)
-             VALUES ('webex', 'meeting-1', ?1, 'Standup', '2026-08-03T08:00:00Z')",
+             VALUES ('rooms', 'meeting-1', ?1, 'Standup', '2026-08-03T08:00:00Z')",
             [CAL],
         )
     })
@@ -1312,7 +1312,7 @@ async fn dates_keep_their_colour_and_a_part_its_turn_at_the_meeting() {
 #[tokio::test]
 async fn an_event_of_this_device_leaves_nothing_behind() {
     for recurrence in [None, weekly(&[])] {
-        let m = Moves::of(Fixture::new(), "caldav");
+        let m = Moves::of(Fixture::new(), "server");
         let store = &m.f.store;
         let calendar = store.local.create_calendar("Home", None, None, None);
         let home = calendar.unwrap().id;
@@ -1368,7 +1368,7 @@ async fn an_event_of_this_device_leaves_nothing_behind() {
 /// copy invites nobody any more.
 #[tokio::test]
 async fn an_event_invited_by_file_does_not_wait() {
-    let m = Moves::of(Fixture::new(), "caldav");
+    let m = Moves::of(Fixture::new(), "server");
     m.is_read_again("Call", |row| row.invites_by_file = true);
     let no_route = Answer::Fails(Error::unreached("no route"));
     m.there.writes.lock().unwrap().push_back(no_route);
@@ -1383,7 +1383,7 @@ async fn an_event_invited_by_file_does_not_wait() {
 /// your answer then.
 #[tokio::test]
 async fn the_views_show_what_was_read_for_a_move() {
-    let m = Moves::of(standup(false), "caldav");
+    let m = Moves::of(standup(false), "server");
     m.waits("Standup", |_| ()).await;
     let mut there = m.f.diary.row("Standup").unwrap();
     there.recurrence.as_mut().unwrap().rrule = "FREQ=WEEKLY;INTERVAL=2".into();
@@ -1397,7 +1397,7 @@ async fn the_views_show_what_was_read_for_a_move() {
 /// An event of the phone's own calendars is moved at once or not at all: those are always there.
 #[tokio::test]
 async fn an_event_of_the_phones_own_calendars_does_not_wait() {
-    let m = Moves::of(Fixture::new(), "caldav");
+    let m = Moves::of(Fixture::new(), "server");
     let walk = event("Walk", "cal-d");
     let phone = Arc::new(Diary::default());
     phone.rows.lock().unwrap().push(walk.clone());
@@ -1436,7 +1436,7 @@ async fn what_is_tied_to_an_event_waits_with_it() {
         };
         let m = Moves::of(
             Fixture::with(Diary::default(), std::slice::from_ref(&lunch)),
-            "caldav",
+            "server",
         );
         m.f.ties("Lunch");
         let all = m.f.tied_in(CAL, "Lunch");
@@ -1454,7 +1454,7 @@ async fn what_is_tied_to_an_event_waits_with_it() {
             // Whoever ties it to the copy only now finds that one under its name by then.
             let m = Moves::of(
                 Fixture::with(Diary::default(), std::slice::from_ref(&lunch)),
-                "caldav",
+                "server",
             );
             let copy = m.waits("Lunch", |_| ()).await;
             m.later().await;
@@ -1474,7 +1474,7 @@ async fn what_is_tied_to_an_event_waits_with_it() {
 /// calendar says.
 #[tokio::test]
 async fn a_copy_does_not_take_over_that_nothing_rings() {
-    let m = Moves::of(Fixture::new(), "caldav");
+    let m = Moves::of(Fixture::new(), "server");
     m.f.ties("Call");
     let shared = m.f.store.db.shared();
     let reminders = EventRemindersRepo::new(&shared);
@@ -1488,7 +1488,7 @@ async fn a_copy_does_not_take_over_that_nothing_rings() {
 /// event that moves: neither waits for the other.
 #[tokio::test]
 async fn a_move_that_mails_does_not_hold_up_what_waits() {
-    let m = Moves::of(standup(false), "caldav");
+    let m = Moves::of(standup(false), "server");
     m.is_read_again("Standup", |row| {
         row.attendees = vec!["ada@example.org".into()]
     });
@@ -1515,7 +1515,7 @@ async fn a_move_that_mails_does_not_hold_up_what_waits() {
 /// asked for the mail to its guests already, both happen while you save.
 #[tokio::test]
 async fn a_meeting_moved_as_last_read_goes_at_once() {
-    let m = Moves::of(standup(false), "caldav");
+    let m = Moves::of(standup(false), "server");
     m.is_read_again("Standup", |row| {
         row.attendees = vec!["ada@example.org".into()]
     });
@@ -1540,7 +1540,7 @@ async fn a_meeting_moved_as_last_read_goes_at_once() {
 /// opened is no change of yours.
 #[tokio::test]
 async fn a_series_opened_before_a_date_was_deleted_moves() {
-    let m = Moves::of(standup(false), "caldav");
+    let m = Moves::of(standup(false), "server");
     let mut save = m.of_shown("Standup");
     save.event.recurrence = weekly(&["17T08:00"]);
     m.is_read_again("Standup", |row| row.recurrence = weekly(&["17T08:00"]));
@@ -1548,7 +1548,7 @@ async fn a_series_opened_before_a_date_was_deleted_moves() {
     assert_eq!(moved.recurrence, weekly(&["17T08:00"]));
 
     // Nor where you move it to another time, which its deleted ones go along to.
-    let m = Moves::of(standup(false), "caldav");
+    let m = Moves::of(standup(false), "server");
     let mut save = m.of_shown("Standup");
     (save.event.start, save.event.end) = (at("03T09:00"), at("03T10:00"));
     save.event.recurrence = weekly(&["17T09:00"]);
@@ -1562,7 +1562,7 @@ async fn a_series_opened_before_a_date_was_deleted_moves() {
 #[tokio::test]
 async fn a_single_event_takes_a_change_along() {
     for (change, is_asked) in [(place("Room 2"), false), (place("Room 1"), true)] {
-        let m = Moves::of(Fixture::new(), "caldav");
+        let m = Moves::of(Fixture::new(), "server");
         let mine = |row: &mut Event| match is_asked {
             true => row.location = Some("Room 3".into()),
             false => row.title = "Phone".into(),
@@ -1585,7 +1585,7 @@ async fn a_single_event_takes_a_change_along() {
 /// the series any more: that waits until the event stands.
 #[tokio::test]
 async fn a_date_detached_after_the_move_was_turned_away_is_there_once() {
-    let m = Moves::of(standup(false), "caldav");
+    let m = Moves::of(standup(false), "server");
     m.waits("Standup", |_| {}).await;
     let no = Error::server_refused(403, "read only");
     m.there.writes.lock().unwrap().push_back(Answer::Fails(no));
@@ -1611,7 +1611,7 @@ async fn a_date_detached_after_the_move_was_turned_away_is_there_once() {
 /// though that still waits when you try it again.
 #[tokio::test]
 async fn a_date_deleted_after_the_move_was_turned_away_stays_deleted() {
-    let m = Moves::of(standup(false), "caldav");
+    let m = Moves::of(standup(false), "server");
     m.waits("Standup", |_| {}).await;
     let no = Error::server_refused(403, "read only");
     m.there.writes.lock().unwrap().push_back(Answer::Fails(no));

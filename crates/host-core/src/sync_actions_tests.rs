@@ -159,7 +159,7 @@ async fn a_device_that_starts_begins_a_dataset_or_joins_it() {
 async fn the_accounts_that_came_are_named() {
     let folder = tempfile::tempdir().unwrap();
     let first = Device::new();
-    let caldav = first.adds("caldav", crate::account_host::tests::caldav());
+    let caldav = first.adds("server", crate::account_host::tests::caldav());
     let caldav = caldav.unwrap();
     first.starts_at(folder.path()).await;
 
@@ -324,7 +324,7 @@ async fn a_server_that_does_not_answer_is_no_question() {
         "password": "hunter2", "path": "/dataset",
     });
     let place = SyncPlace::New {
-        adapter_kind: "sftp".into(),
+        adapter_kind: "vault".into(),
         values: FormValues(object(values)),
         device_name: String::new(),
     };

@@ -168,103 +168,37 @@ async fn read_through(
 mod tests {
     use super::*;
 
-    /// An import hook that reads the file's text as one event's title; a file
-    /// saying `broken` it cannot read.
-    unsafe extern "C" fn stub_import(
-        args_ptr: *const u8,
-        args_len: usize,
-    ) -> plugin_core::ffi::PluginCallResult {
-        use base64::Engine as _;
-        let bytes = unsafe { std::slice::from_raw_parts(args_ptr, args_len) };
-        let args: serde_json::Value = serde_json::from_slice(bytes).unwrap();
-        let content = base64::engine::general_purpose::STANDARD
-            .decode(args["content"].as_str().unwrap())
-            .unwrap();
-        let text = String::from_utf8(content).unwrap();
-        let (status, payload) = if text == "broken" {
-            (
-                plugin_core::ffi::PLUGIN_CALL_ERR_INVALID,
-                b"not a calendar file".to_vec(),
-            )
-        } else {
-            let import = serde_json::json!({"events": [{
-                "title": text,
-                "start": "2026-11-16T09:00:00Z",
-                "end": "2026-11-16T10:00:00Z",
-                "all_day": false,
-            }]});
-            (
-                plugin_core::ffi::PLUGIN_CALL_OK,
-                import.to_string().into_bytes(),
-            )
-        };
-        // Leaked on purpose: the host copies the bytes and calls `free`,
-        // a no-op for a test buffer.
-        let boxed = payload.into_boxed_slice();
-        let len = boxed.len();
-        let data = Box::into_raw(boxed) as *mut u8;
-        unsafe extern "C" fn noop_free(_: *mut u8, _: usize) {}
-        plugin_core::ffi::PluginCallResult {
-            status,
-            payload: plugin_core::ffi::PluginBytes {
-                data,
-                len,
-                free: Some(noop_free),
-            },
-        }
-    }
+    /// A feed that reads one format.
+    const FEED: &str = "com.aperio.sample-feed";
 
-    /// The shipped iCal plugin, declaring one format and answering it with
-    /// the stub above.
-    fn manager_reading_ics(name_key: Option<&str>) -> PluginManager {
-        let manager = PluginManager::new("0.1.0");
-        let mut manifest =
-            plugin_core::manifest::PluginManifest::from_bytes(adapter_ical_plugin::MANIFEST)
-                .expect("the shipped iCal manifest parses");
-        manifest.file_imports = vec![plugin_core::manifest::FileImportFormat {
-            id: "ics".to_string(),
-            name: "iCalendar file".to_string(),
-            name_key: name_key.map(str::to_string),
-            extensions: vec!["ics".to_string(), "ical".to_string()],
-            mime_types: vec!["text/calendar".to_string()],
-        }];
-        let descriptor = unsafe { adapter_ical_plugin::build_descriptor() };
-        manager
-            .register_static_with_hooks(
-                manifest,
-                descriptor,
-                adapter_ical_plugin::DESTROY_FN,
-                plugin_core::manager::StaticHooks {
-                    import_file_fn: Some(stub_import),
-                    ..Default::default()
-                },
-            )
-            .expect("register the static iCal plugin");
-        manager
+    fn app() -> PluginManager {
+        sample_plugins::with(&[sample_plugins::feed::linked])
     }
 
     #[test]
     fn lists_the_formats_of_the_enabled_plugins_in_the_asked_language() {
-        let manager = manager_reading_ics(Some("kind.ical.name"));
+        let manager = app();
         let de = import_formats(&manager, "de");
         assert_eq!(de.len(), 1);
-        assert_eq!(de[0].format_id, "ics");
-        assert_eq!(de[0].plugin_id, "com.aperio.cal-adapter-ical");
+        assert_eq!((&*de[0].format_id, &*de[0].plugin_id), ("ics", FEED));
         // Resolved through the plugin's own catalogue.
-        assert_eq!(de[0].name, "iCal (URL / Datei)");
-        assert_eq!(import_formats(&manager, "en")[0].name, "iCal (URL / file)");
+        assert_eq!(de[0].name, "Musterdatei (.ics)");
+        assert_eq!(import_formats(&manager, "en")[0].name, "Sample file (.ics)");
         assert_eq!(de[0].extensions, ["ics", "ical"]);
         // Without a key, the verbatim name.
-        let plain = manager_reading_ics(None);
-        assert_eq!(import_formats(&plain, "de")[0].name, "iCalendar file");
+        let plain = sample_plugins::with(&[]);
+        sample_plugins::learns_as(&plain, sample_plugins::feed::linked, |manifest| {
+            manifest["file_imports"][0]["name_key"] = serde_json::Value::Null;
+        });
+        assert_eq!(import_formats(&plain, "de")[0].name, "Sample file (.ics)");
         // A disabled plugin offers nothing.
-        manager.set_enabled("com.aperio.cal-adapter-ical", false);
+        manager.set_enabled(FEED, false);
         assert!(import_formats(&manager, "de").is_empty());
     }
 
     #[test]
     fn a_file_is_routed_by_its_extension_whatever_its_case() {
-        let manager = manager_reading_ics(None);
+        let manager = app();
         assert_eq!(format_for(&manager, "Termin.ICS").unwrap().format_id, "ics");
         assert_eq!(
             format_for(&manager, "export.ical").unwrap().format_id,
@@ -276,7 +210,7 @@ mod tests {
 
     #[tokio::test]
     async fn imports_a_file_through_its_plugin_and_says_what_failed() {
-        let manager = manager_reading_ics(None);
+        let manager = app();
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("Termin.ics");
         std::fs::write(&file, "Zahnarzt").unwrap();
@@ -314,51 +248,22 @@ mod tests {
         ));
     }
 
-    /// The shipped iCal plugin end to end, registered as the phone registers
-    /// it: its own manifest declares the format, its own export reads it.
+    /// The same bytes handed over without a path, as a drop on the window brings them.
     #[tokio::test]
-    async fn the_ical_plugin_reads_a_calendar_file_end_to_end() {
-        let manager = PluginManager::new("0.1.0");
-        let manifest =
-            plugin_core::manifest::PluginManifest::from_bytes(adapter_ical_plugin::MANIFEST)
-                .expect("the shipped iCal manifest parses");
-        let descriptor = unsafe { adapter_ical_plugin::build_descriptor() };
-        manager
-            .register_static_with_hooks(
-                manifest,
-                descriptor,
-                adapter_ical_plugin::DESTROY_FN,
-                plugin_core::manager::StaticHooks {
-                    import_file_fn: Some(adapter_ical_plugin::__aperio_import_file_impl),
-                    ..Default::default()
-                },
-            )
-            .expect("register the static iCal plugin");
-        let formats = import_formats(&manager, "de");
-        assert_eq!(formats.len(), 1);
-        assert_eq!(formats[0].name, "iCalendar-Datei (.ics)");
-        assert!(formats[0].mime_types.contains(&"text/calendar".to_string()));
-
-        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../adapters/ical/adapter-ical/tests/fixtures/teams-series.ics");
-        let import = import_file(&manager, &file).await.unwrap();
-        assert_eq!(import.events.len(), 2);
-        assert_eq!(import.events[0].title, "Jour fixe");
-        assert_eq!(import.events[1].title, "Jour fixe (verschoben)");
-
-        // The same bytes handed over without a path, as a drop on the window
-        // brings them.
-        let content = std::fs::read(&file).unwrap();
-        let dropped = import_content(&manager, "Serie.ICS", &content)
-            .await
-            .unwrap();
-        assert_eq!(dropped, import);
+    async fn what_is_dropped_is_read_like_a_file() {
+        let manager = app();
+        let import = |name: &'static str, content: Vec<u8>| {
+            let manager = &manager;
+            async move { import_content(manager, name, &content).await }
+        };
+        let dropped = import("Serie.ICS", b"Jour fixe".to_vec()).await.unwrap();
+        assert_eq!(dropped.events[0].title, "Jour fixe");
         assert!(matches!(
-            import_content(&manager, "Serie.txt", &content).await,
+            import("Serie.txt", b"Jour fixe".to_vec()).await,
             Err(Error::Unsupported(_))
         ));
         let large = vec![b' '; MAX_IMPORT_BYTES as usize + 1];
-        refused_as_too_large(import_content(&manager, "riesig.ics", &large).await);
+        refused_as_too_large(import("riesig.ics", large).await);
     }
 
     /// A file too large to import is a read refusal of the kind

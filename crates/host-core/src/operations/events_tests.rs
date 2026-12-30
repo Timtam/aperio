@@ -21,7 +21,7 @@ use crate::event_save::{delete_event, settle_event, update_event, EventSave, Eve
 use crate::operations::{PendingChange, Run};
 use crate::reminders::occurrence_at;
 use crate::series_read::{KeptSeries, WholeSeries};
-use crate::write_fixture::{event, knows_caldav, Store};
+use crate::write_fixture::{event, knows_server, Store};
 
 const ACC: &str = "acc-x";
 const CAL: &str = "cal-a";
@@ -526,7 +526,7 @@ impl Fixture {
         rows.extend_from_slice(more);
         *diary.rows.lock().unwrap() = rows.clone();
         let (store, diary) = (Store::new(), Arc::new(diary));
-        store.calendar_account(ACC, "caldav", diary.clone(), &[CAL, "cal-b"]);
+        store.calendar_account(ACC, "server", diary.clone(), &[CAL, "cal-b"]);
         let kept = store
             .cache
             .replace_calendar_events(ACC, CAL, august(), &rows);
@@ -553,7 +553,7 @@ impl Fixture {
             registry: &self.store.registry,
             cache: &self.store.cache,
             db: &self.store.db,
-            plugins: knows_caldav(),
+            plugins: knows_server(),
             event_log: &self.store.log,
             operations: &self.operations,
             notice: &self.store.heard,

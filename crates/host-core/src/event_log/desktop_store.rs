@@ -627,7 +627,7 @@ mod tests {
                  VALUES (?, ?, ?, ?, ?, ?)",
                 params![
                     "acc-1",
-                    "caldav",
+                    "server",
                     "Fastmail",
                     r#"{"server_url":"https://caldav.fastmail.com/"}"#,
                     "2026-05-24T10:00:00Z",
@@ -644,7 +644,7 @@ mod tests {
         let body: AperioSnapshotBody = serde_json::from_value(snap.body.clone()).unwrap();
         assert_eq!(body.accounts.len(), 1);
         assert_eq!(body.accounts[0].id, "acc-1");
-        assert_eq!(body.accounts[0].adapter_kind, "caldav");
+        assert_eq!(body.accounts[0].adapter_kind, "server");
         assert_eq!(body.accounts[0].display_name, "Fastmail");
 
         // Apply to a fresh device — should land the same row.
@@ -663,7 +663,7 @@ mod tests {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .unwrap();
-        assert_eq!(kind, "caldav");
+        assert_eq!(kind, "server");
         assert_eq!(name, "Fastmail");
     }
 
@@ -676,24 +676,7 @@ mod tests {
     /// `dump_accounts` returns, so the target's own password would go with it.
     #[tokio::test]
     async fn snapshot_excludes_a_sync_only_account() {
-        // The shipped WebDAV plugin — a real sync-ONLY adapter, kind read off
-        // its own manifest so a rename cannot turn this into a test of the
-        // unknown-kind branch. (Folder sync used to serve here; it folded into
-        // the built-in store, whose account holds calendars and therefore does
-        // not answer the question this test asks.)
-        let manifest =
-            plugin_core::manifest::PluginManifest::from_bytes(adapter_webdav_plugin::MANIFEST)
-                .expect("the shipped WebDAV sync manifest parses");
-        let sync_kind = manifest
-            .adapter_kind
-            .clone()
-            .expect("the sync manifest declares a kind");
-        let plugins = Arc::new(plugin_core::PluginManager::new("0.1.0"));
-        let descriptor = unsafe { adapter_webdav_plugin::build_descriptor() };
-        plugins
-            .register_static(manifest, descriptor, adapter_webdav_plugin::DESTROY_FN)
-            .expect("register the static WebDAV sync plugin");
-
+        let plugins = Arc::new(sample_plugins::with(&[sample_plugins::storage::linked]));
         let (_tmp, db, adapter) = fresh();
         {
             let shared = db.shared();
@@ -701,15 +684,15 @@ mod tests {
             conn.execute(
                 "INSERT INTO accounts
                     (id, adapter_kind, display_name, config_json, created_at, updated_at)
-                 VALUES ('folder', ?1, 'Sicherung', '{\"remote_root\":\"/srv/aperio\"}',
+                 VALUES ('folder', 'storage', 'Sicherung', '{\"remote_root\":\"/srv/aperio\"}',
                          '2026-01-01', '2026-01-01')",
-                rusqlite::params![sync_kind],
+                [],
             )
             .unwrap();
             conn.execute(
                 "INSERT INTO accounts
                     (id, adapter_kind, display_name, config_json, created_at, updated_at)
-                 VALUES ('fm', 'caldav', 'Fastmail', '{}', '2026-01-01', '2026-01-01')",
+                 VALUES ('fm', 'server', 'Fastmail', '{}', '2026-01-01', '2026-01-01')",
                 [],
             )
             .unwrap();
@@ -754,7 +737,7 @@ mod tests {
             conn.execute(
                 "INSERT INTO accounts
                     (id, adapter_kind, display_name, config_json, created_at, updated_at)
-                 VALUES ('fm', 'caldav', 'Fastmail', '{}', '2026-01-01', '2026-01-01')",
+                 VALUES ('fm', 'server', 'Fastmail', '{}', '2026-01-01', '2026-01-01')",
                 [],
             )
             .unwrap();

@@ -178,6 +178,11 @@ impl LinkedPlugin {
     pub fn manifest(&self) -> &'static [u8] {
         self.manifest
     }
+
+    /// The same plugin saying something else of itself: for tests of what a manifest decides.
+    pub fn saying(self, manifest: &'static [u8]) -> Self {
+        Self { manifest, ..self }
+    }
 }
 
 /// Function-pointer type for the optional

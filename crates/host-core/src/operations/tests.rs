@@ -565,7 +565,7 @@ fn running(
     told: &Arc<Told>,
 ) -> Arc<Operations> {
     let registry = AdapterRegistry::new(
-        Arc::new(crate::write_fixture::with_google()),
+        Arc::new(sample_plugins::with(&[sample_plugins::suite::linked])),
         Arc::new(sync_engine::test_support::FakeSecrets::default()),
     );
     registry.register_host_adapter(ACC, None, Some(Arc::clone(board) as Arc<dyn TasksFeature>));
@@ -1528,7 +1528,7 @@ async fn a_second_change_sees_what_somebody_else_did_meanwhile() {
 #[tokio::test]
 async fn a_deadline_waits_as_the_one_date_the_provider_keeps() {
     let day = |d| chrono::NaiveDate::from_ymd_opt(2026, 7, d);
-    for (kind, one_date) in [("google", true), ("caldav", false)] {
+    for (kind, one_date) in [("suite", true), ("server", false)] {
         let f = Fixture::new().await;
         f.sql(&format!("UPDATE accounts SET adapter_kind = '{kind}'"));
         f.hold();
@@ -2738,7 +2738,7 @@ async fn a_kept_save_that_does_not_fit_any_more_waits() {
 async fn a_deadline_goes_out_as_the_one_date_the_provider_keeps() {
     for before in [false, true] {
         let f = Fixture::new().await;
-        f.sql("UPDATE accounts SET adapter_kind = 'google'");
+        f.sql("UPDATE accounts SET adapter_kind = 'suite'");
         let opened = f.edited("t1", |_| ());
         let due = f.edited("t1", |t| t.deadline_date = day(4));
         let kept = (!before).then(|| f.kept(&due));

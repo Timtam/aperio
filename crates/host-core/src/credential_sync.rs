@@ -371,22 +371,6 @@ mod tests {
     /// anywhere in the log bytes means it really was written.
     const SECRET: &str = "s3cr3t-p4ss";
 
-    /// A manager holding exactly one real DATA adapter, so the "it travels"
-    /// case is answered by a shipped `plugin.json` and not by this test. iCal
-    /// is the cheapest one: no keychain secret, no network on register. The
-    /// predicate's own tests use the same fixture, next to the predicate.
-    fn manager_with_ical() -> plugin_core::PluginManager {
-        let manager = plugin_core::PluginManager::new("0.1.0");
-        let manifest =
-            plugin_core::manifest::PluginManifest::from_bytes(adapter_ical_plugin::MANIFEST)
-                .expect("the shipped iCal manifest parses");
-        let descriptor = unsafe { adapter_ical_plugin::build_descriptor() };
-        manager
-            .register_static(manifest, descriptor, adapter_ical_plugin::DESTROY_FN)
-            .expect("register the static iCal plugin");
-        manager
-    }
-
     /// A device with E2E on, i.e. gate 1 open — so what the tests below observe
     /// is the account gate and nothing else.
     fn e2e_device() -> (TempDir, DbHandle) {
@@ -417,9 +401,9 @@ mod tests {
         // phone can use it without the password being typed again.
         let (tmp, db) = e2e_device();
         let shared = db.shared();
-        let manager = manager_with_ical();
+        let manager = sample_plugins::with(&[sample_plugins::feed::linked]);
         let account = AccountsRepo::new(&shared)
-            .create(AdapterKind::new("ical"), "Team feed", "{}")
+            .create(AdapterKind::new("feed"), "Team feed", "{}")
             .unwrap();
         let writer = EventLogWriter::spawn(
             tmp.path().to_path_buf(),
@@ -452,7 +436,7 @@ mod tests {
         // exposure bought for nothing.
         let (tmp, db) = e2e_device();
         let shared = db.shared();
-        let manager = manager_with_ical();
+        let manager = sample_plugins::with(&[sample_plugins::feed::linked]);
         let account = AccountsRepo::new(&shared)
             .create(
                 AdapterKind::new(AdapterKind::DEVICE_CALENDAR),
@@ -489,7 +473,7 @@ mod tests {
         // kind nothing here can name.
         let (tmp, db) = e2e_device();
         let shared = db.shared();
-        let manager = manager_with_ical();
+        let manager = sample_plugins::with(&[sample_plugins::feed::linked]);
         let writer = EventLogWriter::spawn(
             tmp.path().to_path_buf(),
             DeviceId::from_string("dev-gone".into()),

@@ -375,7 +375,7 @@ fn changed_occurrences_go_with_a_series_only_where_they_are_kept() {
     serve(
         &host,
         "acc-dav",
-        "caldav",
+        "server",
         &["cal-dav"],
         Arc::clone(&caldav) as _,
     );
@@ -426,7 +426,7 @@ fn a_colour_reaches_a_calendar_that_stores_it() {
     serve(
         &host,
         "acc-x",
-        "caldav",
+        "server",
         &["cal-x"],
         Arc::clone(&adapter) as _,
     );
@@ -502,7 +502,7 @@ fn a_changed_occurrence_and_its_series_get_the_colour_wherever_it_is_kept() {
         let red = label(&host, "Red", "#ff0000");
         let adapter = Arc::new(MovesThrough::default());
         let served = Arc::clone(&adapter);
-        serve(&host, "acc-x", "caldav", &["cal-x"], served);
+        serve(&host, "acc-x", "server", &["cal-x"], served);
         let calendar: Calendar = serde_json::from_value(json!({
             "id": "cal-x", "name": "Work", "color": null, "read_only": false,
             "default_sound": null, "supports_event_color": keeps
@@ -590,11 +590,11 @@ fn an_event_that_does_not_go_out_says_so() {
         (|| Error::Forbidden("not here".into()), "nothing"),
     ] {
         let (_dir, host) = open_host();
-        an_account(&host, "acc", "caldav");
+        an_account(&host, "acc", "server");
         serve(
             &host,
             "acc",
-            "caldav",
+            "server",
             &["work"],
             Arc::new(FailingWrites(fails)),
         );
@@ -633,7 +633,7 @@ fn hiding_cancelled_events_keeps_the_rows_of_deleted_occurrences() {
     serve(
         &host,
         "acc-x",
-        "google",
+        "suite",
         &["cal-x"],
         Arc::new(MovesThrough::default()),
     );
@@ -674,7 +674,7 @@ fn window_in_june(host: &Opened, calendars: &[&str]) -> Result<Value, Refused> {
 
 /// The rows of the external calendar `id`, as they were read last.
 fn cached(host: &Opened, id: &str, rows: &[Value]) {
-    an_account(host, "acc-x", "google");
+    an_account(host, "acc-x", "suite");
     host.registry.note_calendar_route(id, "acc-x");
     let rows: Vec<Event> = rows
         .iter()

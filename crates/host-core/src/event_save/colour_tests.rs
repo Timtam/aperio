@@ -229,7 +229,7 @@ async fn a_new_id_takes_the_colour_and_the_meeting_along() {
         let shared = store.db.shared();
         let meetings = MeetingsRepo::new(&shared);
         meetings
-            .bind("ev-1", "webex", "m-1", "https://meet")
+            .bind("ev-1", "rooms", "m-1", "https://meet")
             .unwrap();
         caches(store, &[event("ev-1", "cal-a")]);
         store.operations.pause(ACC, waits).unwrap();

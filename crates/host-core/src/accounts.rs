@@ -561,9 +561,9 @@ mod tests {
         assert_eq!(devices, 1);
 
         // A kind nobody limits takes as many as the user makes.
-        create_account(&manager, &repo, AdapterKind::new("caldav"), "A", "{}").unwrap();
-        create_account(&manager, &repo, AdapterKind::new("caldav"), "B", "{}").unwrap();
-        assert_eq!(kind_taken(&manager, &repo, "caldav").unwrap(), None);
+        create_account(&manager, &repo, AdapterKind::new("server"), "A", "{}").unwrap();
+        create_account(&manager, &repo, AdapterKind::new("server"), "B", "{}").unwrap();
+        assert_eq!(kind_taken(&manager, &repo, "server").unwrap(), None);
     }
 
     #[test]
@@ -576,7 +576,7 @@ mod tests {
         let initial_count = before.len();
 
         let new = repo
-            .create(AdapterKind::new("caldav"), "Nextcloud (home)", "{}")
+            .create(AdapterKind::new("server"), "Nextcloud (home)", "{}")
             .unwrap();
         let after = repo.list().unwrap();
         assert_eq!(after.len(), initial_count + 1);
@@ -592,7 +592,7 @@ mod tests {
         let shared = db.shared();
         let repo = AccountsRepo::new(&shared);
         let new = repo
-            .create(AdapterKind::new("caldav"), "Old name", "{}")
+            .create(AdapterKind::new("server"), "Old name", "{}")
             .unwrap();
         let renamed = repo.rename(&new.id, "New name").unwrap();
         assert_eq!(renamed.display_name, "New name");
@@ -639,7 +639,7 @@ mod tests {
         let shared = db.shared();
         let repo = AccountsRepo::new(&shared);
         let known = repo
-            .create(AdapterKind::new("caldav"), "Nextcloud", "{}")
+            .create(AdapterKind::new("server"), "Nextcloud", "{}")
             .unwrap();
 
         let exotic = "quantum_teleconference";
@@ -689,7 +689,7 @@ mod tests {
         // build would stop understanding this one's account events — the exact
         // failure this change exists to avoid. `#[serde(transparent)]` is what
         // prevents it, and nothing else would notice if it were dropped.
-        let kind = AdapterKind::new("caldav");
+        let kind = AdapterKind::new("server");
         assert_eq!(serde_json::to_string(&kind).unwrap(), "\"caldav\"");
         let back: AdapterKind = serde_json::from_str("\"caldav\"").unwrap();
         assert_eq!(back, kind);
@@ -698,7 +698,7 @@ mod tests {
         // travels.
         let account = Account {
             id: "a1".into(),
-            adapter_kind: AdapterKind::new("webex"),
+            adapter_kind: AdapterKind::new("rooms"),
             display_name: "Work".into(),
             config_json: "{}".into(),
             created_at: "2026-07-28T00:00:00Z".into(),
@@ -717,7 +717,7 @@ mod tests {
         assert!(AdapterKind::new("local").is_host_internal());
         assert!(AdapterKind::new("device_calendar").is_host_internal());
         assert!(!AdapterKind::new("device_calendar").is_local());
-        for other in ["caldav", "webex", "quantum_teleconference"] {
+        for other in ["server", "rooms", "quantum_teleconference"] {
             assert!(
                 !AdapterKind::new(other).is_host_internal(),
                 "{other} is served by a plugin, not by the host"
@@ -727,68 +727,21 @@ mod tests {
 
     // ── what may leave this device ────────────────────────────────────────
 
-    /// A manager holding exactly one real DATA adapter. iCal is the cheapest —
-    /// it registers without a keychain secret and without touching the network
-    /// — and its own `plugin.json` is what answers, so the test cannot drift
-    /// away from the shipped manifest.
-    fn manager_with_ical() -> plugin_core::PluginManager {
-        let manager = plugin_core::PluginManager::new("0.1.0");
-        let manifest =
-            plugin_core::manifest::PluginManifest::from_bytes(adapter_ical_plugin::MANIFEST)
-                .expect("the shipped iCal manifest parses");
-        let descriptor = unsafe { adapter_ical_plugin::build_descriptor() };
-        manager
-            .register_static(manifest, descriptor, adapter_ical_plugin::DESTROY_FN)
-            .expect("register the static iCal plugin");
-        manager
-    }
+    /// The kind of an adapter that does nothing but sync, and one that brings a calendar.
+    const SYNC_ONLY_KIND: &str = "storage";
 
-    /// The kind of a shipped adapter that does nothing BUT sync.
-    ///
-    /// WebDAV, since folder sync folded into the built-in store: that one used
-    /// to be the sync-only fixture, and its account is now the `local` one,
-    /// which holds calendars and is host-internal besides — so it would be
-    /// short-circuited by the first line of the predicate and would prove
-    /// nothing about the capability rule underneath.
-    const SYNC_ONLY_KIND: &str = "webdav";
-
-    /// A manager holding exactly one real SYNC-ONLY adapter: the shipped WebDAV
-    /// plugin, manifest untouched.
-    ///
-    /// Nothing is injected here. That manifest declares both halves of the case
-    /// this rule is about — an `adapter_kind`, so account rows can name it, and
-    /// `capabilities: ["sync"]` and nothing else, so those rows are the ones
-    /// that must stay home. Every input the predicate reads is the plugin's own
-    /// statement about itself, which is what keeps these tests from drifting
-    /// away from what actually ships.
-    fn manager_with_sync_only() -> plugin_core::PluginManager {
-        let manager = plugin_core::PluginManager::new("0.1.0");
-        let manifest =
-            plugin_core::manifest::PluginManifest::from_bytes(adapter_webdav_plugin::MANIFEST)
-                .expect("the shipped WebDAV sync manifest parses");
-        // Read off the manifest rather than assumed: if the shipped kind is
-        // renamed, every test below would otherwise start asking about a kind
-        // no plugin serves and quietly assert the unknown-kind branch instead.
-        assert_eq!(
-            manifest.adapter_kind.as_deref(),
-            Some(SYNC_ONLY_KIND),
-            "the shipped WebDAV sync manifest changed its kind",
-        );
-        let descriptor = unsafe { adapter_webdav_plugin::build_descriptor() };
-        manager
-            .register_static(manifest, descriptor, adapter_webdav_plugin::DESTROY_FN)
-            .expect("register the static WebDAV sync plugin");
-        manager
+    fn app() -> plugin_core::PluginManager {
+        sample_plugins::with(&[
+            sample_plugins::storage::linked,
+            sample_plugins::feed::linked,
+        ])
     }
 
     #[test]
     fn a_host_internal_kind_never_travels() {
         // No plugin serves either one, so the answer cannot come from the
         // manager — it has to come from the kind itself, whatever is loaded.
-        for manager in [
-            plugin_core::PluginManager::new("0.1.0"),
-            manager_with_ical(),
-        ] {
+        for manager in [plugin_core::PluginManager::new("0.1.0"), app()] {
             for kind in [AdapterKind::LOCAL, AdapterKind::DEVICE_CALENDAR] {
                 assert!(
                     !travels_between_devices(&manager, kind),
@@ -808,7 +761,7 @@ mod tests {
     /// about whether the user has it switched on today.
     #[test]
     fn disabling_a_plugin_does_not_send_its_accounts_travelling() {
-        let manager = manager_with_sync_only();
+        let manager = app();
         assert!(!travels_between_devices(&manager, SYNC_ONLY_KIND));
 
         let plugin_id = manager
@@ -839,15 +792,10 @@ mod tests {
     #[test]
     fn an_adopted_kind_inherits_the_adopting_plugins_rule() {
         const RETIRED: &str = "retired-folder-sync";
-        let manager = plugin_core::PluginManager::new("0.1.0");
-        let mut manifest =
-            plugin_core::manifest::PluginManifest::from_bytes(adapter_webdav_plugin::MANIFEST)
-                .expect("the shipped WebDAV sync manifest parses");
-        manifest.adopts_adapter_kinds = vec![RETIRED.to_string()];
-        let descriptor = unsafe { adapter_webdav_plugin::build_descriptor() };
-        manager
-            .register_static(manifest, descriptor, adapter_webdav_plugin::DESTROY_FN)
-            .expect("register the static WebDAV sync plugin");
+        let manager = sample_plugins::with(&[]);
+        sample_plugins::learns_as(&manager, sample_plugins::storage::linked, |manifest| {
+            manifest["adopts_adapter_kinds"] = serde_json::json!([RETIRED]);
+        });
 
         // Unadopted, it would travel — that is the default for a kind nothing
         // serves, and the reason this has to be checked rather than assumed.
@@ -865,10 +813,7 @@ mod tests {
         // or one old device in the set silently deletes accounts for everyone
         // else. Asked of an empty manager and of one with a plugin loaded,
         // because "unknown" has to mean unknown either way.
-        for manager in [
-            plugin_core::PluginManager::new("0.1.0"),
-            manager_with_ical(),
-        ] {
+        for manager in [plugin_core::PluginManager::new("0.1.0"), app()] {
             assert!(
                 travels_between_devices(&manager, "quantum_teleconference"),
                 "a plugin this build lacks must not cost the user the account",
@@ -880,7 +825,7 @@ mod tests {
     fn a_data_holding_adapter_travels() {
         // The ordinary case: connect a calendar on the laptop, find it on the
         // phone.
-        assert!(travels_between_devices(&manager_with_ical(), "ical"));
+        assert!(travels_between_devices(&app(), "feed"));
     }
 
     #[test]
@@ -888,7 +833,7 @@ mod tests {
         // The rule this predicate exists for. Its `config_json` names the very
         // server the log is written to, and the receiving device already knows
         // the address or it could not have read the log at all.
-        let manager = manager_with_sync_only();
+        let manager = app();
         assert!(
             !travels_between_devices(&manager, SYNC_ONLY_KIND),
             "an adapter whose only capability is `sync` must stay on the device \
@@ -896,7 +841,7 @@ mod tests {
         );
         // And it is genuinely the capability list answering, not the name:
         // the same manager says yes to anything it does not serve.
-        assert!(travels_between_devices(&manager, "caldav"));
+        assert!(travels_between_devices(&manager, "server"));
     }
 
     #[test]

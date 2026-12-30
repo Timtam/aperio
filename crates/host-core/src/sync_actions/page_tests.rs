@@ -36,7 +36,7 @@ async fn a_device_that_does_not_sync_can_choose_any_account() {
     let device = Device::new();
     device.server();
     device
-        .adds("caldav", crate::account_host::tests::caldav())
+        .adds("server", crate::account_host::tests::typed())
         .unwrap();
     let page = page(&device, status(false, None));
     assert_eq!(german(&page.state), "Noch kein Sync-Adapter eingerichtet.");
@@ -46,7 +46,7 @@ async fn a_device_that_does_not_sync_can_choose_any_account() {
         (nothing.into(), &None)
     );
     let kinds: Vec<_> = page.groups.iter().map(|it| &*it.adapter_kind).collect();
-    assert_eq!(kinds, ["local", "sftp"]);
+    assert_eq!(kinds, ["local", "vault"]);
     assert!(page.groups.iter().all(|group| !group.name.is_empty()));
 
     let work = row(&page, "Work");
@@ -64,10 +64,10 @@ async fn a_device_that_does_not_sync_can_choose_any_account() {
 #[tokio::test]
 async fn the_chosen_account_says_whether_it_works() {
     let device = Device::new();
-    let sftp = device.server();
+    let vault = device.server();
     let sync = device.sync();
     sync.trust_host_key("nas:22", "SHA256:a").unwrap();
-    sync_target::select_account(&device.syncs().prefs(), Some(&sftp.id)).unwrap();
+    sync_target::select_account(&device.syncs().prefs(), Some(&vault.id)).unwrap();
 
     let works = page(&device, status(true, None));
     let words = "Dieses Gerät synchronisiert über das Konto Work.";

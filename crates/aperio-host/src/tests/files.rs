@@ -151,7 +151,7 @@ fn a_guests_answer_has_the_calendar_it_was_written_to_read_again() {
     serve(
         &host,
         "acc-x",
-        "google",
+        "suite",
         &["cal-x"],
         Arc::new(MovesThrough::default()),
     );

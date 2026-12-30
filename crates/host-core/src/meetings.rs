@@ -1055,7 +1055,7 @@ mod tests {
             calendar_id: "cal-a".into(),
             ..meeting_event("S:ev-1|a", "Standup", start)
         };
-        let bind = || repo.bind_to(&event, ("webex", "m-9"), "link", Origin::Made);
+        let bind = || repo.bind_to(&event, ("rooms", "m-9"), "link", Origin::Made);
         let goes = |place: (&str, &str)| db.with_conn(|c| takes_along(c, place)).unwrap();
         let here = ("cal-a", "S:ev-1|b");
 
@@ -1072,7 +1072,7 @@ mod tests {
                 end: Some(event.end),
                 ..Default::default()
             };
-            assert_eq!(goes(here), Some(("webex".into(), meeting, tells)));
+            assert_eq!(goes(here), Some(("rooms".into(), meeting, tells)));
             assert_eq!(goes(here), None);
         }
         repo.goes_along(here, true).unwrap();
@@ -1085,7 +1085,7 @@ mod tests {
 
         db.with_conn(|c| unbooked(c, "other", "m-9")).unwrap();
         assert!(repo.get("S:ev-1|a").unwrap().is_some());
-        db.with_conn(|c| unbooked(c, "webex", "m-9")).unwrap();
+        db.with_conn(|c| unbooked(c, "rooms", "m-9")).unwrap();
         assert!(repo.get("S:ev-1|a").unwrap().is_none());
     }
 
@@ -1101,7 +1101,7 @@ mod tests {
             calendar_id: "cal-b".into(),
             ..meeting_event(&name, "Standup", "2026-08-03T08:00:00Z".parse().unwrap())
         };
-        repo.bind_to(&event, ("webex", "m-9"), "link", Origin::Made)
+        repo.bind_to(&event, ("rooms", "m-9"), "link", Origin::Made)
             .unwrap();
         repo.goes_along(("cal-b", &name), true).unwrap();
         let date = ("cal-a", "ev-1::rid::2026-08-03T08:00:00Z");

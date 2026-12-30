@@ -141,13 +141,7 @@ impl TasksFeature for Broken {
 fn a_day_tried_in_vain_is_due_once_the_accounts_were_read_again() {
     let (_dir, host) = open_host();
     let account = Arc::new(Broken::default());
-    tasks::serve(
-        &host,
-        "acc-x",
-        "vikunja",
-        &["L1"],
-        Arc::clone(&account) as _,
-    );
+    tasks::serve(&host, "acc-x", "board", &["L1"], Arc::clone(&account) as _);
     let asked = || account.0.load(Ordering::SeqCst);
     let read_again = || host.runtime.block_on(host.cache_refresher.warm_periodic());
     assert!(is_due(&host));
@@ -171,7 +165,7 @@ fn a_day_tried_in_vain_asks_for_itself_again_once_the_app_is_back() {
     let (_dir, host) = open_host();
     let account = Arc::new(Broken::default());
     let served = Arc::clone(&account) as _;
-    tasks::serve(&host, "acc-x", "vikunja", &["L1"], served);
+    tasks::serve(&host, "acc-x", "board", &["L1"], served);
     begin(&host);
     let once = account.0.load(Ordering::SeqCst);
     host.ask("app_in_front", json!({ "yes": false })).unwrap();

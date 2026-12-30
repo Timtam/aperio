@@ -152,9 +152,9 @@ mod tests {
     impl SyncPlugins for Host {
         fn resolve(&self, adapter_kind: &str) -> Option<(String, AccountSchema)> {
             match adapter_kind {
-                "webdav" => Some((
+                "storage" => Some((
                     WEBDAV.to_string(),
-                    Self::schema(adapter_webdav_plugin::MANIFEST),
+                    Self::schema(sample_plugins::storage::MANIFEST),
                 )),
                 "local" => Some((FOLDER.to_string(), Self::schema(adapter_local::MANIFEST))),
                 _ => None,
@@ -184,7 +184,7 @@ mod tests {
     /// still carries all of it (the migration deleted nothing), so the tests
     /// below keep it there and pin that nothing reads it.
     fn legacy_webdav(prefs: &UserPrefsRepo<'_>) {
-        prefs.set("sync.adapter.kind", "webdav").unwrap();
+        prefs.set("sync.adapter.kind", "storage").unwrap();
         prefs
             .set("sync.adapter.webdav.url", "https://old.example.test/dav/")
             .unwrap();
@@ -194,7 +194,7 @@ mod tests {
     fn webdav_account(prefs: &UserPrefsRepo<'_>, accounts: &AccountsRepo<'_>) -> String {
         let account = accounts
             .create(
-                AdapterKind::new("webdav"),
+                AdapterKind::new("storage"),
                 "cloud.example.test",
                 r#"{"url":"https://cloud.example.test/dav/anna/"}"#,
             )

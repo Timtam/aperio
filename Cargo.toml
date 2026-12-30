@@ -100,6 +100,9 @@ members = [
     # What Aperio asks of every adapter, as tests each of them runs itself.
     "crates/adapter-checks",
 
+    # Adapters of nobody, which the core is tested against.
+    "crates/sample-plugins",
+
     # Static plugin registry: links the 12 -plugin rlibs + registers them into
     # a PluginManager without dlopen (the mobile/iOS path).
     "crates/host-plugins",
@@ -175,6 +178,7 @@ host-core = { path = "crates/host-core" }
 # so the mobile build can drop adapters it does not ship.
 host-plugins = { path = "crates/host-plugins", default-features = false }
 adapter-checks = { path = "crates/adapter-checks" }
+sample-plugins = { path = "crates/sample-plugins" }
 plugin-core = { path = "crates/plugin-core" }
 plugin-sdk = { path = "crates/plugin-sdk" }
 sync-core = { path = "crates/sync-core" }

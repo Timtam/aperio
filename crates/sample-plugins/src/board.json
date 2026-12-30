@@ -1,0 +1,82 @@
+{
+  "id": "com.aperio.sample-board",
+  "name": "Aperio Sample board",
+  "version": "0.1.0",
+  "plugin_type": "adapter",
+  "capabilities": [
+    "tasks"
+  ],
+  "abi_version": 7,
+  "min_app_version": "0.1.0",
+  "author": "Aperio Contributors",
+  "description": "Tasks of a team, with a token.",
+  "adapter_kind": "board",
+  "min_call_gap_ms": 100,
+  "kind_names": {
+    "board": {
+      "name": "Sample board",
+      "name_key": "kind.board.name"
+    }
+  },
+  "tasks": {
+    "task_span": true,
+    "nested_projects": true,
+    "sections": true,
+    "manageable_sections": true,
+    "subtasks": true,
+    "supports_in_progress": true,
+    "create_lists": true,
+    "delete_lists": true,
+    "manageable": true,
+    "member_add_by": "search",
+    "task_assignment": "multiple",
+    "recurrence": {
+      "frequencies": [
+        "daily",
+        "weekly",
+        "monthly"
+      ],
+      "interval_frequencies": [
+        "daily",
+        "weekly"
+      ],
+      "relative_monthly": false,
+      "relative_yearly": false,
+      "weekly_byday": false,
+      "monthly_day_of_month": false,
+      "count": false,
+      "until": false
+    }
+  },
+  "account": {
+    "fields": [
+      {
+        "key": "server_url",
+        "kind": "url",
+        "label": "Server URL",
+        "label_key": "account.server_url.label",
+        "required": true
+      },
+      {
+        "key": "token",
+        "kind": "secret",
+        "secret_slot": "api_token",
+        "label": "API token",
+        "label_key": "account.token.label",
+        "required": true
+      }
+    ]
+  },
+  "strings": {
+    "en": {
+      "account.server_url.label": "Server URL",
+      "account.token.label": "API token",
+      "kind.board.name": "Sample board"
+    },
+    "de": {
+      "account.server_url.label": "Server-Adresse",
+      "account.token.label": "API-Token",
+      "kind.board.name": "Mustertafel"
+    }
+  }
+}

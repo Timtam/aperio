@@ -154,8 +154,8 @@ impl Office {
     fn new(provider: Provider, rooms: Rooms) -> Self {
         let (store, provider) = served_by(provider);
         let rooms = Arc::new(rooms);
-        store.account_row("webex", "webex");
-        store.registry.place_vc_for_tests("webex", rooms.clone());
+        store.account_row("rooms", "rooms");
+        store.registry.place_vc_for_tests("rooms", rooms.clone());
         caches(&store, &[event("ev-1", "cal-a")]);
         Self {
             store,
@@ -184,7 +184,7 @@ impl Office {
     async fn attach(&self, id: &str, calendar: &str) -> cal_core::Result<Event> {
         let request = AttachMeetingRequest {
             at: at(id, calendar),
-            account_id: "webex".into(),
+            account_id: "rooms".into(),
             use_personal_room: false,
             invitation_lang: None,
         };
@@ -237,14 +237,14 @@ impl Office {
     /// The meeting is the own of the event with this id, whose calendar nobody wrote down.
     fn bind(&self, id: &str) {
         let shared = self.store.db.shared();
-        let bound = MeetingsRepo::new(&shared).bind(id, "webex", "m-9", LINK);
+        let bound = MeetingsRepo::new(&shared).bind(id, "rooms", "m-9", LINK);
         bound.unwrap();
     }
 
     /// The meeting came to the event that way.
     fn bind_as(&self, event: &Event, origin: Origin) {
         let shared = self.store.db.shared();
-        let bound = MeetingsRepo::new(&shared).bind_to(event, ("webex", "m-9"), LINK, origin);
+        let bound = MeetingsRepo::new(&shared).bind_to(event, ("rooms", "m-9"), LINK, origin);
         bound.unwrap();
     }
 
@@ -260,7 +260,7 @@ impl Office {
     fn meets(&mut self, rooms: Rooms) {
         self.rooms = Arc::new(rooms);
         let registry = &self.store.registry;
-        registry.place_vc_for_tests("webex", self.rooms.clone());
+        registry.place_vc_for_tests("rooms", self.rooms.clone());
     }
 
     /// `new`, a new event of cal-a, waits, with the meeting made for it.
@@ -475,7 +475,7 @@ async fn a_lost_answer_says_that_the_meeting_may_stand() {
         let office = Office::new(Provider::default(), rooms);
         let request = AttachMeetingRequest {
             at: at("ev-1", "cal-a"),
-            account_id: "webex".into(),
+            account_id: "rooms".into(),
             use_personal_room,
             invitation_lang: None,
         };
@@ -658,7 +658,7 @@ async fn the_link_goes_from_the_organizers_event_and_not_from_a_guests() {
             fill(&office.store.cache, "cal-b", &[guests()]);
             let shared = office.store.db.shared();
             let meetings = MeetingsRepo::new(&shared);
-            meetings.bind("ev-1", "webex", "m-9", LINK).unwrap();
+            meetings.bind("ev-1", "rooms", "m-9", LINK).unwrap();
             let kept = meetings.refresh_signature("ev-1", kept_with, "", "");
             kept.unwrap();
             let left = office.detach("ev-1", opened).await.unwrap().unwrap();
@@ -673,7 +673,7 @@ async fn the_link_goes_from_the_organizers_event_and_not_from_a_guests() {
     caches(&office.store, &[]);
     fill(&office.store.cache, "cal-b", &[guests()]);
     let shared = office.store.db.shared();
-    let bound = MeetingsRepo::new(&shared).bind("ev-1", "webex", "m-9", LINK);
+    let bound = MeetingsRepo::new(&shared).bind("ev-1", "rooms", "m-9", LINK);
     bound.unwrap();
     office.detach("ev-1", "cal-b").await.unwrap();
     assert_eq!(office.provider.asked(), ["update ev-1 in cal-b"]);
@@ -802,7 +802,7 @@ async fn an_event_without_the_link_is_not_written() {
     let office = Office::new(Provider::default(), Rooms::default());
     let shared = office.store.db.shared();
     MeetingsRepo::new(&shared)
-        .bind("ev-1", "webex", "m-9", LINK)
+        .bind("ev-1", "rooms", "m-9", LINK)
         .unwrap();
     let left = office.detach("ev-1", "cal-a").await.unwrap();
     assert_eq!(left.unwrap().id, "ev-1");
@@ -815,7 +815,7 @@ async fn an_event_without_the_link_is_not_written() {
 async fn the_meeting_of_an_event_that_is_gone_can_be_removed() {
     let office = Office::new(Provider::default(), Rooms::default());
     let shared = office.store.db.shared();
-    let bound = MeetingsRepo::new(&shared).bind("gone", "webex", "m-9", LINK);
+    let bound = MeetingsRepo::new(&shared).bind("gone", "rooms", "m-9", LINK);
     bound.unwrap();
     let err = office.detach("gone", "cal-a").await.unwrap_err();
     assert!(in_part(&err), "{err:?}");
@@ -896,11 +896,11 @@ async fn a_meeting_made_elsewhere_is_found_and_taken_over() {
     caches(&office.store, &[linked(event("ev-1", "cal-a"))]);
     let found = inspect().await.unwrap();
     assert!(found.binding.is_none());
-    assert_eq!(found.account_id.as_deref(), Some("webex"));
+    assert_eq!(found.account_id.as_deref(), Some("rooms"));
     let meeting = found.meeting.unwrap();
     let adopted = office.meetings().adopt(AdoptMeetingRequest {
         at: at("ev-1", "cal-a"),
-        account_id: "webex".into(),
+        account_id: "rooms".into(),
         meeting_id: meeting.id,
         join_url: meeting.join_url,
     });
@@ -913,7 +913,7 @@ async fn a_meeting_made_elsewhere_is_found_and_taken_over() {
 
     let gone = AdoptMeetingRequest {
         at: at("gone", "cal-a"),
-        account_id: "webex".into(),
+        account_id: "rooms".into(),
         meeting_id: "m-9".into(),
         join_url: LINK.into(),
     };

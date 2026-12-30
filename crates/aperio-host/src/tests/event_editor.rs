@@ -38,7 +38,7 @@ pub(super) fn save(host: &Opened, opened: &Value, answers: &[(&str, &str)]) -> V
 fn a_form_names_the_organizer_once_the_account_has_said_who_that_is() {
     let (_dir, host) = open_host();
     let mine = Arc::new(super::people::Mailbox);
-    super::events::serve(&host, "acc-x", "caldav", &["own", "shared"], mine);
+    super::events::serve(&host, "acc-x", "server", &["own", "shared"], mine);
     let calendars = ["own", "shared"].map(|id| -> cal_core::Calendar {
         let row = json!({
             "id": id, "name": id, "color": null, "read_only": false, "default_sound": null,

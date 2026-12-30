@@ -17,7 +17,7 @@ use crate::event_groups::{EventGroupsRepo, NewMember};
 use crate::meetings::MeetingsRepo;
 use crate::operations::Run;
 use crate::overrides::OverridesRepo;
-use crate::write_fixture::{event, knows_caldav, spoken, Store};
+use crate::write_fixture::{event, knows_server, spoken, Store};
 
 const ACC: &str = "acc-x";
 
@@ -218,7 +218,7 @@ fn host(store: &Store) -> EventWriteHost<'_> {
         registry: &store.registry,
         cache: &store.cache,
         db: &store.db,
-        plugins: knows_caldav(),
+        plugins: knows_server(),
         event_log: &store.log,
         operations: &store.operations,
         notice: &store.heard,
@@ -228,7 +228,7 @@ fn host(store: &Store) -> EventWriteHost<'_> {
 /// The store with `provider` serving "cal-a" and "cal-b".
 fn served_by(provider: Provider) -> (Store, Arc<Provider>) {
     let (store, provider) = (Store::new(), Arc::new(provider));
-    store.calendar_account(ACC, "caldav", provider.clone(), &["cal-a", "cal-b"]);
+    store.calendar_account(ACC, "server", provider.clone(), &["cal-a", "cal-b"]);
     (store, provider)
 }
 
@@ -855,7 +855,7 @@ async fn an_original_deleted_later_takes_nothing_along() {
         let (colours, meetings) = (OverridesRepo::new(&shared), MeetingsRepo::new(&shared));
         colours.set_event_color_label("ev-1", red.as_str()).unwrap();
         meetings
-            .bind("ev-1", "webex", "m-1", "https://meet")
+            .bind("ev-1", "rooms", "m-1", "https://meet")
             .unwrap();
         store.operations.pause(ACC, true).unwrap();
         let moved = Event {
@@ -924,7 +924,7 @@ async fn an_original_of_this_device_that_stays_is_not_told_as_deleted() {
 async fn a_move_across_creates_what_may_stand_there() {
     let (store, here) = served_by(Provider::default());
     let there = Arc::new(Provider::default());
-    store.calendar_account("acc-g", "caldav", there.clone(), &["cal-g"]);
+    store.calendar_account("acc-g", "server", there.clone(), &["cal-g"]);
     for (account, id) in [(ACC, "cal-b"), ("acc-g", "cal-g")] {
         let takes_files = Calendar {
             invites_by_file: true,
@@ -1057,7 +1057,7 @@ async fn a_move_keeps_the_colour_and_the_meeting_of_this_device() {
         (at_home.as_str(), work.as_str(), "cal-b", false, true),
     ] {
         stores_colours(!coloured);
-        meetings.bind(id, "webex", "m-1", "https://meet").unwrap();
+        meetings.bind(id, "rooms", "m-1", "https://meet").unwrap();
         let (title, start) = ("Standup", "2026-08-03T08:00:00Z");
         meetings.refresh_signature(id, from, title, start).unwrap();
         if from == "cal-a" {

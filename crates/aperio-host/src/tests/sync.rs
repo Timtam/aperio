@@ -559,9 +559,9 @@ fn a_device_that_starts_is_offered_what_a_form_can_describe() {
     let kinds: Vec<_> = kinds
         .map(|it| it["adapter_kind"].as_str().unwrap())
         .collect();
-    assert_eq!(kinds, ["ftp", "local", "sftp", "webdav"]);
+    assert_eq!(kinds, ["local", "storage", "vault"]);
     let others = super::pending::spoken(&places["others"]);
-    assert!(others.starts_with("Dropbox, Google: "), "{others}");
+    assert!(others.starts_with("Musterpaket: "), "{others}");
 }
 
 /// A server is trusted only by its confirmed fingerprint. Without one, nothing
@@ -575,7 +575,7 @@ fn a_server_is_trusted_only_once_confirmed() {
         "auth_method": "password", "password": "pw"
     });
     let place = json!({
-        "at": "new", "adapter_kind": "sftp", "values": values, "device_name": ""
+        "at": "new", "adapter_kind": "vault", "values": values, "device_name": ""
     });
     let refused = agreeing(&device, "choose_sync_place", json!({ "place": place }));
     assert_eq!(refused["stands"], "nothing", "{refused}");
@@ -584,7 +584,7 @@ fn a_server_is_trusted_only_once_confirmed() {
 
     // Nor can an account of its own be added there before.
     let sync = device.db.shared();
-    let sftp = AdapterKind::new("sftp");
+    let sftp = AdapterKind::new("vault");
     let accounts = AccountsRepo::new(&sync);
     let account = accounts.create(sftp, "NAS", &values.to_string());
     let account_id = account.unwrap().id;

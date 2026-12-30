@@ -274,7 +274,7 @@ fn ids<T>(rows: &[T], id: impl Fn(&T) -> &str) -> Vec<String> {
 
 #[tokio::test]
 async fn calendars_come_from_the_store_and_the_cache_and_ask_nobody() {
-    let f = Fixture::new("caldav", Provider::default());
+    let f = Fixture::new("server", Provider::default());
     let home = f.local.create_calendar("Home", None, None, None).unwrap();
     f.cache.replace_calendars(ACC, &[calendar(CAL)]).unwrap();
     let shared = f.db.shared();
@@ -300,7 +300,7 @@ async fn calendars_come_from_the_store_and_the_cache_and_ask_nobody() {
 
 #[tokio::test]
 async fn an_account_that_never_said_your_address_is_asked_once_at_a_time() {
-    let f = Fixture::new("caldav", Provider::default());
+    let f = Fixture::new("server", Provider::default());
     let reads = f.reads();
     for round in 1..=2 {
         for _ in 0..3 {
@@ -314,7 +314,7 @@ async fn an_account_that_never_said_your_address_is_asked_once_at_a_time() {
 #[tokio::test]
 async fn containers_never_listed_are_asked_for_and_the_host_hears_of_them() {
     let f = Fixture::new(
-        "caldav",
+        "server",
         Provider {
             calendars: vec![calendar(CAL)],
             task_lists: vec![task_list(LIST)],
@@ -379,7 +379,7 @@ async fn a_book_without_a_name_is_called_what_its_adapter_says() {
 
 #[tokio::test]
 async fn an_address_book_that_knows_a_birthday_is_a_calendar_too() {
-    let f = Fixture::new("caldav", Provider::default());
+    let f = Fixture::new("server", Provider::default());
     let mut max = contact("max");
     max.birthday = NaiveDate::from_ymd_opt(1985, 5, 12);
     f.cache
@@ -412,7 +412,7 @@ async fn an_address_book_that_knows_a_birthday_is_a_calendar_too() {
 
 #[tokio::test]
 async fn a_container_wears_the_colour_given_to_it_here() {
-    let f = Fixture::new("caldav", Provider::default());
+    let f = Fixture::new("server", Provider::default());
     f.cache.replace_calendars(ACC, &[calendar(CAL)]).unwrap();
     f.cache.replace_task_lists(ACC, &[task_list(LIST)]).unwrap();
     f.cache
@@ -487,7 +487,7 @@ async fn events_are_served_at_once_and_asked_for_where_the_snapshot_falls_short(
         // Just written: asking again at once would not reach further.
         (0, 29, false),
     ] {
-        let f = Fixture::new("caldav", provider());
+        let f = Fixture::new("server", provider());
         f.registry.note_calendar_route(CAL, ACC);
         f.cache
             .replace_calendar_events(ACC, CAL, day(30), &old)
@@ -505,7 +505,7 @@ async fn events_are_served_at_once_and_asked_for_where_the_snapshot_falls_short(
 
 #[tokio::test]
 async fn an_events_colour_is_the_providers_before_the_one_given_here() {
-    let f = Fixture::new("caldav", Provider::default());
+    let f = Fixture::new("server", Provider::default());
     f.registry.note_calendar_route(CAL, ACC);
     let label = |name, hex| f.local.create_color_label(name, hex).unwrap().id;
     let (travel, home) = (label("Travel", "#fb8c00"), label("Home", "#4285f4"));
@@ -533,7 +533,7 @@ async fn an_events_colour_is_the_providers_before_the_one_given_here() {
 #[tokio::test]
 async fn a_list_shows_the_change_that_waits() {
     use cal_core::operation::{PendingMark, TaskChange};
-    let f = Fixture::new("caldav", Provider::default());
+    let f = Fixture::new("server", Provider::default());
     f.registry.note_task_list_route(LIST, ACC);
     let rows = [task("t1"), task("t2")];
     f.cache.replace_list_tasks(ACC, LIST, &rows).unwrap();
@@ -552,7 +552,7 @@ async fn a_list_shows_the_change_that_waits() {
 /// its colour would lose it at the provider.
 #[tokio::test]
 async fn a_search_finds_every_account_and_a_hit_wears_its_colour() {
-    let f = Fixture::new("caldav", Provider::default());
+    let f = Fixture::new("server", Provider::default());
     let home = f.local.create_calendar("Home", None, None, None).unwrap();
     let own = event_at_target(&event("sauna", 8, 9), Vec::new(), true);
     f.local.create_event(&home.id, own).await.unwrap();
@@ -595,7 +595,7 @@ async fn a_search_finds_every_account_and_a_hit_wears_its_colour() {
 async fn a_contact_search_asks_every_account_and_outlives_one_that_fails() {
     for offline in [false, true] {
         let f = Fixture::new(
-            "caldav",
+            "server",
             Provider {
                 contacts: vec![contact("away")],
                 offline,
@@ -638,7 +638,7 @@ async fn contacts_are_listed_by_book_and_name() {
         ..contact(id)
     };
     let f = Fixture::new(
-        "caldav",
+        "server",
         Provider {
             contacts: vec![
                 person("a", "Person of nobody's", "gone"),
@@ -714,7 +714,7 @@ async fn contacts_are_listed_by_book_and_name() {
 async fn a_contact_search_reads_what_is_stored_of_the_books() {
     for offline in [false, true] {
         let f = Fixture::new(
-            "caldav",
+            "server",
             Provider {
                 contacts: vec![Contact {
                     display_name: "Person anew".into(),
@@ -760,7 +760,7 @@ async fn the_stored_contacts_are_forgotten_but_for_what_waits() {
         contacts: vec![contact("anew")],
         ..Provider::default()
     };
-    let f = Fixture::new("caldav", provider);
+    let f = Fixture::new("server", provider);
     let own = f.local.create_contact_list("Own", None, None).unwrap();
     let kept = serde_json::json!({
         "display_name": "Kept", "emails": [], "phone_numbers": [], "addresses": [],
@@ -844,7 +844,7 @@ async fn a_series_to_write_anew_wears_the_colour_it_has_now() {
             ..event("series", 8, 9)
         };
         let f = Fixture::new(
-            "caldav",
+            "server",
             Provider {
                 events: vec![weekly(stored)],
                 ..Provider::default()
@@ -878,7 +878,7 @@ async fn the_occurrences_to_write_anew_wear_their_own_colour() {
         events: vec![weekly("ev", &[]), event(own, 10, 11)],
         ..Provider::default()
     };
-    let f = Fixture::new("caldav", provider);
+    let f = Fixture::new("server", provider);
     f.registry.note_calendar_route(CAL, ACC);
     let green = f.local.create_color_label("Green", "#00ff00").unwrap().id;
     OverridesRepo::new(&f.db.shared())
@@ -956,7 +956,7 @@ impl ToMove {
             events: vec![weekly("ev", &[])],
             ..provider
         };
-        let f = Fixture::new("caldav", provider);
+        let f = Fixture::new("server", provider);
         f.db.with_conn(|c| {
             c.execute(
                 "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
@@ -1081,7 +1081,7 @@ async fn a_series_moved_past_a_deleted_occurrence_is_not_written_anew() {
             events: vec![weekly("ev", &[&slot.to_rfc3339()])],
             ..Provider::default()
         };
-        let f = Fixture::new("caldav", provider);
+        let f = Fixture::new("server", provider);
         f.registry.note_calendar_route(CAL, ACC);
         let change = cal_core::change::Change::edit(base.clone(), edit.clone()).unwrap();
         crate::operations::tests::keep(&f.db, ACC, CAL, change);
@@ -1140,8 +1140,8 @@ async fn what_hangs_on_an_event_follows_it_to_its_new_id() {
 
 #[tokio::test]
 async fn a_calendar_whose_adapter_does_not_run_shows_what_it_had_last() {
-    let f = Fixture::new("caldav", Provider::default());
-    account_row(&f.db, "acc-2", "caldav");
+    let f = Fixture::new("server", Provider::default());
+    account_row(&f.db, "acc-2", "server");
     f.registry.note_calendar_route(CAL, "acc-2");
     let kept = f
         .cache
@@ -1153,7 +1153,7 @@ async fn a_calendar_whose_adapter_does_not_run_shows_what_it_had_last() {
 
 #[tokio::test]
 async fn a_container_whose_adapter_does_not_run_is_an_error_not_an_empty_one() {
-    let f = Fixture::new("caldav", Provider::default());
+    let f = Fixture::new("server", Provider::default());
     f.registry.note_calendar_route(CAL, "acc-2");
     f.registry.note_task_list_route(LIST, "acc-2");
     f.registry.note_contact_list_route("book-1", "acc-2");
@@ -1169,7 +1169,7 @@ async fn a_container_whose_adapter_does_not_run_is_an_error_not_an_empty_one() {
 
 #[tokio::test]
 async fn one_event_is_found_by_the_id_it_has_or_had() {
-    let f = Fixture::new("caldav", Provider::default());
+    let f = Fixture::new("server", Provider::default());
     let home = f.local.create_calendar("Home", None, None, None).unwrap();
     let new = event_at_target(&event("own", 8, 9), Vec::new(), true);
     let own = f.local.create_event(&home.id, new).await.unwrap();
@@ -1206,7 +1206,7 @@ async fn one_event_is_found_by_the_id_it_has_or_had() {
 async fn tasks_and_contacts_are_served_at_once_and_asked_for_when_old() {
     for (age, asks) in [(0, false), (90, true)] {
         let f = Fixture::new(
-            "caldav",
+            "server",
             Provider {
                 tasks: vec![task("new")],
                 contacts: vec![contact("new")],
@@ -1246,7 +1246,7 @@ async fn tasks_and_contacts_are_served_at_once_and_asked_for_when_old() {
 async fn sections_come_from_the_store_and_the_cache_in_the_colour_given_here() {
     for (age, asks) in [(0, false), (90, true)] {
         let f = Fixture::new(
-            "caldav",
+            "server",
             Provider {
                 sections: vec![section("new", 0)],
                 ..Provider::default()
@@ -1299,7 +1299,7 @@ fn named(id: &str, name: &str) -> Section {
 #[tokio::test]
 async fn a_list_never_read_asks_for_its_sections_once() {
     let f = Fixture::new(
-        "caldav",
+        "server",
         Provider {
             sections: ["zoo", "Büro 10", "Ärzte", "Büro 2"]
                 .map(|name| named(name, name))
@@ -1324,7 +1324,7 @@ async fn a_list_never_read_asks_for_its_sections_once() {
 #[tokio::test]
 async fn a_list_that_cannot_be_read_says_why_and_shows_what_was_written() {
     let f = Fixture::new(
-        "caldav",
+        "server",
         Provider {
             offline: true,
             ..Provider::default()
@@ -1370,7 +1370,7 @@ async fn a_list_that_cannot_be_read_says_why_and_shows_what_was_written() {
 #[tokio::test]
 async fn a_provider_without_sections_is_never_missing_any() {
     let f = Fixture::new(
-        "caldav",
+        "server",
         Provider {
             no_sections: true,
             ..Provider::default()
@@ -1394,7 +1394,7 @@ async fn a_provider_without_sections_is_never_missing_any() {
 #[tokio::test]
 async fn a_first_read_a_write_overtook_is_read_again() {
     let f = Fixture::new(
-        "caldav",
+        "server",
         Provider {
             sections: vec![named("s1", "Theirs")],
             ..Provider::default()
@@ -1416,14 +1416,14 @@ async fn a_first_read_a_write_overtook_is_read_again() {
 /// the whole view with it: the other calendars and lists are still there.
 #[tokio::test]
 async fn a_cache_that_cannot_be_read_leaves_its_containers_empty() {
-    let f = Fixture::new("caldav", Provider::default());
+    let f = Fixture::new("server", Provider::default());
     let home = f.local.create_calendar("Home", None, None, None).unwrap();
     f.cache.replace_calendars(ACC, &[calendar(CAL)]).unwrap();
     f.break_table("cache_calendars");
     let rows = f.reads().calendars(&f.plugins, "en").await.unwrap();
     assert!(rows.iter().any(|r| r.inner.id == home.id));
     assert!(rows.iter().all(|r| r.inner.id != CAL));
-    let f = Fixture::new("caldav", Provider::default());
+    let f = Fixture::new("server", Provider::default());
     f.registry.note_calendar_route(CAL, ACC);
     f.registry.note_task_list_route(LIST, ACC);
     f.registry.note_contact_list_route("book-1", ACC);

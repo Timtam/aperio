@@ -1,0 +1,100 @@
+{
+  "id": "com.aperio.sample-mailbox",
+  "name": "Aperio Sample mailbox",
+  "version": "0.1.0",
+  "plugin_type": "adapter",
+  "capabilities": [
+    "calendar"
+  ],
+  "abi_version": 7,
+  "min_app_version": "0.1.0",
+  "author": "Aperio Contributors",
+  "description": "A calendar whose server can be looked up.",
+  "adapter_kind": "mailbox",
+  "min_call_gap_ms": 100,
+  "kind_names": {
+    "mailbox": {
+      "name": "Sample mailbox",
+      "name_key": "kind.mailbox.name"
+    }
+  },
+  "account": {
+    "fields": [
+      {
+        "key": "endpoint",
+        "kind": "url",
+        "label": "Address",
+        "label_key": "account.endpoint.label",
+        "required": true
+      },
+      {
+        "key": "username",
+        "kind": "text",
+        "label": "Username",
+        "label_key": "account.username.label",
+        "required": true
+      },
+      {
+        "key": "password",
+        "kind": "secret",
+        "secret_slot": "password",
+        "label": "Password",
+        "label_key": "account.password.label",
+        "required": true
+      }
+    ],
+    "actions": [
+      {
+        "key": "discover",
+        "entry": "discover",
+        "requires": [
+          {
+            "field": "username",
+            "message": "Enter your e-mail address first.",
+            "message_key": "account.action.discover.needs_username"
+          },
+          {
+            "field": "password",
+            "message": "Enter your password first.",
+            "message_key": "account.action.discover.needs_password"
+          }
+        ],
+        "inputs": {
+          "email": "username",
+          "password": "password"
+        },
+        "fills": {
+          "endpoint": "address"
+        },
+        "label_key": "account.action.discover.label",
+        "label": "Look up",
+        "busy_label_key": "account.action.discover.busy",
+        "success_key": "account.action.discover.ok"
+      }
+    ]
+  },
+  "strings": {
+    "en": {
+      "account.action.discover.busy": "Looking …",
+      "account.action.discover.label": "Look up",
+      "account.action.discover.needs_password": "Enter your password first.",
+      "account.action.discover.needs_username": "Enter your e-mail address first.",
+      "account.action.discover.ok": "Found.",
+      "account.endpoint.label": "Address",
+      "account.password.label": "Password",
+      "account.username.label": "Username",
+      "kind.mailbox.name": "Sample mailbox"
+    },
+    "de": {
+      "account.action.discover.busy": "Suche …",
+      "account.action.discover.label": "Adresse suchen",
+      "account.action.discover.needs_password": "Bitte gib zuerst dein Passwort ein.",
+      "account.action.discover.needs_username": "Bitte gib zuerst deine E-Mail-Adresse ein.",
+      "account.action.discover.ok": "Gefunden.",
+      "account.endpoint.label": "Adresse",
+      "account.password.label": "Passwort",
+      "account.username.label": "Benutzername",
+      "kind.mailbox.name": "Musterpostfach"
+    }
+  }
+}

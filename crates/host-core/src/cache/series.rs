@@ -281,7 +281,7 @@ mod tests {
             .with_conn(|c| {
                 c.execute(
                     "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
-                     VALUES (?1, 'google', 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                     VALUES (?1, 'suite', 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
                     params![ACC],
                 )
             })

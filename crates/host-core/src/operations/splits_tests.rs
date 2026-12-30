@@ -16,7 +16,7 @@ use crate::event_save::{
 use crate::meetings::{MeetingsRepo, Origin};
 use crate::operations::SeriesSince;
 use crate::overrides::OverridesRepo;
-use crate::write_fixture::learns_caldav;
+use crate::write_fixture::learns_server;
 
 /// "Standup" goes on as "Planning" from the 17th on.
 fn planning(f: &Fixture) -> SeriesSplit {
@@ -492,7 +492,7 @@ async fn a_series_that_waits_to_be_cut_keeps_its_times() {
 #[tokio::test]
 async fn dates_changed_meanwhile_go_along() {
     let f = standup(false);
-    learns_caldav(f.store.registry.plugins());
+    learns_server(f.store.registry.plugins());
     f.splits_later().await;
     let mut row = f.diary.row("Standup").unwrap();
     row.recurrence = weekly(&["24T08:00"]);
@@ -532,7 +532,7 @@ async fn a_series_with_other_times_by_now_is_asked_about() {
 #[tokio::test]
 async fn a_date_before_the_cut_is_no_question() {
     let f = standup(false);
-    learns_caldav(f.store.registry.plugins());
+    learns_server(f.store.registry.plugins());
     f.splits_later().await;
     let mut row = f.diary.row("Standup").unwrap();
     row.recurrence = weekly(&["10T08:00"]);
@@ -618,7 +618,7 @@ async fn the_new_part_may_go_on_in_another_account() {
     let f = standup(false);
     let there = Arc::new(Diary::default());
     f.store
-        .calendar_account("acc-g", "caldav", there.clone(), &["cal-g"]);
+        .calendar_account("acc-g", "server", there.clone(), &["cal-g"]);
     let no_route = Answer::Fails(Error::unreached("no route"));
     there.writes.lock().unwrap().push_back(no_route);
     let mut split = planning(&f);
@@ -680,7 +680,7 @@ async fn dates_with_meetings_go_on_with_their_part() {
         for (day, name) in [("10T08:00", "early"), ("24T08:00", "late")] {
             let date = occurrence_at(&f.shown("Standup").unwrap(), at(day)).unwrap();
             let link = format!("https://example.org/{name}");
-            let bound = meetings.bind_to(&date, ("webex", name), &link, Origin::Made);
+            let bound = meetings.bind_to(&date, ("rooms", name), &link, Origin::Made);
             bound.unwrap();
         }
         match stands_already {
@@ -704,7 +704,7 @@ async fn dates_with_meetings_go_on_with_their_part() {
 #[tokio::test]
 async fn a_new_part_made_anew_has_its_changed_dates() {
     let f = standup(false);
-    learns_caldav(f.store.registry.plugins());
+    learns_server(f.store.registry.plugins());
     let mut split = planning(&f);
     let series = f.shown("Standup").unwrap();
     let mut apart = occurrence_at(&series, at("24T08:00")).unwrap();
@@ -959,7 +959,7 @@ async fn a_new_part_opened_before_it_stood_stays_too() {
 async fn a_new_part_moves_on_once_its_series_is_gone() {
     let f = standup(false);
     let there = Arc::new(Diary::default());
-    (f.store).calendar_account("acc-g", "caldav", there.clone(), &["cal-g", "cal-h"]);
+    (f.store).calendar_account("acc-g", "server", there.clone(), &["cal-g", "cal-h"]);
     let no_route = || Answer::Fails(Error::unreached("no route"));
     there.writes.lock().unwrap().push_back(no_route());
     let mut split = planning(&f);
@@ -1183,7 +1183,7 @@ async fn the_series_is_whole_where_the_other_account_goes() {
     let f = standup(false);
     let there = Arc::new(Diary::default());
     f.store
-        .calendar_account("acc-g", "caldav", there.clone(), &["cal-g"]);
+        .calendar_account("acc-g", "server", there.clone(), &["cal-g"]);
     let no_route = Answer::Fails(Error::unreached("no route"));
     there.writes.lock().unwrap().push_back(no_route);
     let mut split = planning(&f);
@@ -1429,7 +1429,7 @@ async fn a_stopped_account_holds_the_new_part_in_another_one() {
         let f = standup(false);
         let there = Arc::new(Diary::default());
         let calendars = &["cal-g"];
-        (f.store).calendar_account("acc-g", "caldav", there.clone(), calendars);
+        (f.store).calendar_account("acc-g", "server", there.clone(), calendars);
         f.operations.pause(ACC, true).unwrap();
         let mut split = planning(&f);
         split.tail.calendar_id = "cal-g".into();
@@ -1488,7 +1488,7 @@ async fn guests_invited_since_know_of_the_new_part() {
 #[tokio::test]
 async fn a_new_part_made_anew_has_no_date_it_lost() {
     let f = standup(false);
-    learns_caldav(f.store.registry.plugins());
+    learns_server(f.store.registry.plugins());
     f.cuts_later(planning(&f)).await;
     let series = f.diary.row("Planning-there").unwrap();
     let mut off = occurrence_at(&series, at("24T08:00")).unwrap();
@@ -1595,7 +1595,7 @@ async fn the_meetings_of_the_new_part_stay_with_it() {
         let date = occurrence_at(&f.shown("Standup").unwrap(), at("24T08:00")).unwrap();
         let link = "https://example.org/late";
         let meetings = MeetingsRepo::new(&shared);
-        (meetings.bind_to(&date, ("webex", "late"), link, Origin::Made)).unwrap();
+        (meetings.bind_to(&date, ("rooms", "late"), link, Origin::Made)).unwrap();
         f.cuts_later(planning(&f)).await;
         let from = f.operations.cut_from((CAL, "Standup")).unwrap();
         assert_eq!(from, Some(at("17T08:00")));
@@ -1638,7 +1638,7 @@ async fn deleting_the_whole_series_is_not_undone() {
 async fn nothing_is_made_anew_in_an_account_that_is_gone() {
     let f = standup(false);
     let there = Arc::new(Diary::default());
-    (f.store).calendar_account("acc-g", "caldav", there.clone(), &["cal-g"]);
+    (f.store).calendar_account("acc-g", "server", there.clone(), &["cal-g"]);
     let mut split = planning(&f);
     split.tail.calendar_id = "cal-g".into();
     f.offline();
@@ -1668,7 +1668,7 @@ async fn nothing_is_made_anew_in_an_account_that_is_gone() {
 /// "Standup" waits to go on as `tail` in the account "acc-g", which is reached again later.
 async fn goes_on_elsewhere(f: &Fixture, mut split: SeriesSplit) -> Arc<Diary> {
     let there = Arc::new(Diary::default());
-    (f.store).calendar_account("acc-g", "caldav", there.clone(), &["cal-g"]);
+    (f.store).calendar_account("acc-g", "server", there.clone(), &["cal-g"]);
     let no_route = Answer::Fails(Error::unreached("no route"));
     there.writes.lock().unwrap().push_back(no_route);
     split.tail.calendar_id = "cal-g".into();
@@ -2041,7 +2041,7 @@ async fn a_refused_end_keeps_its_reason() {
 async fn a_new_part_with_guests_waits_for_a_stopped_account() {
     let f = a_meeting();
     let there = Arc::new(Diary::default());
-    (f.store).calendar_account("acc-g", "caldav", there.clone(), &["cal-g"]);
+    (f.store).calendar_account("acc-g", "server", there.clone(), &["cal-g"]);
     f.operations.pause(ACC, true).unwrap();
     let mut split = with_guests(planning(&f));
     split.tail.calendar_id = "cal-g".into();
@@ -2124,7 +2124,7 @@ async fn a_split_tried_again_asks_where_the_series_is_gone() {
 #[tokio::test]
 async fn a_split_of_a_series_read_before_reads_it_again() {
     let f = standup(false);
-    learns_caldav(f.store.registry.plugins());
+    learns_server(f.store.registry.plugins());
     let split = |may_wait| {
         let mut split = planning(&f);
         (split.kept, split.tail.may_wait) = (f.as_told(None), may_wait);
@@ -2153,7 +2153,7 @@ async fn a_split_of_a_series_read_before_reads_it_again() {
 async fn a_date_read_while_you_were_asked_goes_along() {
     for told in [false, true] {
         let f = standup(false);
-        learns_caldav(f.store.registry.plugins());
+        learns_server(f.store.registry.plugins());
         let row = f.diary.row("Standup").unwrap();
         let apart = |slot, title: &str| Event {
             id: cal_core::override_id("Standup", at(slot)),
@@ -2184,7 +2184,7 @@ async fn a_date_read_while_you_were_asked_goes_along() {
 #[tokio::test]
 async fn your_own_change_of_a_date_goes_along() {
     let f = standup(false);
-    learns_caldav(f.store.registry.plugins());
+    learns_server(f.store.registry.plugins());
     f.offline();
     f.calls("31T08:00", "Retro").await;
     let whole = f.is_kept(CAL).await;
@@ -2206,7 +2206,7 @@ async fn your_own_change_of_a_date_goes_along() {
 async fn a_date_of_yours_that_is_called_off_is_asked_about_once() {
     for is_later in [false, true] {
         let f = standup(false);
-        learns_caldav(f.store.registry.plugins());
+        learns_server(f.store.registry.plugins());
         f.offline();
         f.calls("31T08:00", "Retro").await;
         let mut split = planning(&f);
@@ -2252,7 +2252,7 @@ async fn a_date_of_yours_that_is_called_off_is_asked_about_once() {
 async fn a_date_kept_otherwise_than_you_said_it_is_no_news() {
     for (slot, is_first) in [("17T08:00", true), ("31T08:00", false)] {
         let f = standup(false);
-        learns_caldav(f.store.registry.plugins());
+        learns_server(f.store.registry.plugins());
         f.offline();
         let id = cal_core::override_id("Standup", at(slot));
         let series = f.shown("Standup").unwrap();
@@ -2289,7 +2289,7 @@ async fn a_date_kept_otherwise_than_you_said_it_is_no_news() {
 #[tokio::test]
 async fn a_changed_date_you_delete_is_no_question() {
     let f = standup(false);
-    learns_caldav(f.store.registry.plugins());
+    learns_server(f.store.registry.plugins());
     let id = cal_core::override_id("Standup", at("24T08:00"));
     f.becomes(|row| row.recurrence = weekly(&["24T08:00"]));
     let series = f.diary.row("Standup").unwrap();
@@ -2321,7 +2321,7 @@ async fn a_changed_date_you_delete_is_no_question() {
 #[tokio::test]
 async fn a_date_that_is_given_back_takes_place() {
     let f = standup(false);
-    learns_caldav(f.store.registry.plugins());
+    learns_server(f.store.registry.plugins());
     f.offline();
     let renamed = f.saves("Standup", |row| row.title = "Daily".into()).await;
     renamed.unwrap();
@@ -2358,7 +2358,7 @@ async fn a_date_that_is_given_back_takes_place() {
 async fn an_earlier_change_of_the_first_date_does_not_come_back() {
     for arrives in [true, false] {
         let f = standup(false);
-        learns_caldav(f.store.registry.plugins());
+        learns_server(f.store.registry.plugins());
         f.offline();
         f.calls("17T08:00", "Special").await;
         let mut split = planning(&f);
@@ -2385,7 +2385,7 @@ async fn an_earlier_change_of_the_first_date_does_not_come_back() {
 async fn your_own_change_of_a_date_that_arrives_later_is_no_question() {
     for (deletes, is_kept) in [(false, true), (true, true), (false, false), (true, false)] {
         let f = standup(false);
-        learns_caldav(f.store.registry.plugins());
+        learns_server(f.store.registry.plugins());
         f.offline();
         match deletes {
             true => drop(f.skips("31T08:00").await),
@@ -2413,7 +2413,7 @@ async fn your_own_change_of_a_date_that_arrives_later_is_no_question() {
 #[tokio::test]
 async fn a_date_of_yours_that_is_called_off_does_not_come_back() {
     let f = standup(false);
-    learns_caldav(f.store.registry.plugins());
+    learns_server(f.store.registry.plugins());
     f.offline();
     f.calls("31T08:00", "Retro").await;
     let whole = f.is_kept(CAL).await;
@@ -2440,7 +2440,7 @@ async fn a_date_of_yours_that_is_called_off_does_not_come_back() {
 #[tokio::test]
 async fn a_series_of_yours_that_is_called_off_is_asked_about() {
     let f = standup(false);
-    learns_caldav(f.store.registry.plugins());
+    learns_server(f.store.registry.plugins());
     f.offline();
     f.saves("Standup", title("Daily")).await.unwrap();
     let mut split = planning(&f);
@@ -2463,7 +2463,7 @@ async fn a_series_of_yours_that_is_called_off_is_asked_about() {
 #[tokio::test]
 async fn what_you_set_back_with_the_split_stays_so() {
     let f = standup(false);
-    learns_caldav(f.store.registry.plugins());
+    learns_server(f.store.registry.plugins());
     f.offline();
     f.skips("31T08:00").await;
     f.offline();

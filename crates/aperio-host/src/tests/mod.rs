@@ -165,8 +165,7 @@ fn open_at(db_path: &Path, secrets: Arc<FakeSecrets>) -> Opened {
         .enable_all()
         .build()
         .unwrap();
-    let plugins = Arc::new(PluginManager::new(cal_core::VERSION));
-    host_plugins::register_all_static(&plugins).unwrap();
+    let plugins = Arc::new(sample_plugins::with(&sample_plugins::ALL));
     let logs = Arc::new(Log {
         dir: db_path.with_file_name("logs"),
         ..Log::default()
@@ -240,9 +239,9 @@ fn agreeing(host: &Opened, call: &str, mut args: Value) -> Value {
 
 /// Adds an account at a task server that is never reached, and answers its id.
 fn with_tasks(host: &Opened, name: &str) -> String {
-    let server = "https://vikunja.example.invalid/";
+    let server = "https://board.example.invalid/";
     let values = json!({ "server_url": server, "token": "tok_123" });
-    added(host, "vikunja", name, values)
+    added(host, "board", name, values)
 }
 
 /// Adds an account of `kind`, and answers its id.

@@ -1,0 +1,20 @@
+[package]
+name = "sample-plugins"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Aperio — adapters of nobody, for the core's own tests: each stands for one kind of provider and reaches none."
+
+[dependencies]
+plugin-sdk.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+adapter-checks.workspace = true
+
+[lints]
+workspace = true

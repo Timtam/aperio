@@ -1992,7 +1992,7 @@ mod tests {
             .unwrap()
             .execute(
                 "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
-                 VALUES ('acc-1', 'caldav', 'Fastmail', '{}', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')",
+                 VALUES ('acc-1', 'server', 'Fastmail', '{}', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')",
                 [],
             )
             .unwrap();
@@ -3682,7 +3682,7 @@ mod tests {
             .unwrap()
             .execute(
                 "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
-                 VALUES ('acc-1', 'caldav', 'Fastmail', '{}', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')",
+                 VALUES ('acc-1', 'server', 'Fastmail', '{}', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')",
                 [],
             )
             .unwrap();
@@ -3866,7 +3866,7 @@ mod tests {
             .unwrap()
             .execute(
                 "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
-                 VALUES ('acc-1', 'caldav', 'Fastmail', '{}', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')",
+                 VALUES ('acc-1', 'server', 'Fastmail', '{}', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')",
                 [],
             )
             .unwrap();

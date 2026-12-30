@@ -1,0 +1,68 @@
+{
+  "id": "com.aperio.sample-rooms",
+  "name": "Aperio Sample rooms",
+  "version": "0.1.0",
+  "plugin_type": "adapter",
+  "capabilities": [
+    "videoconference"
+  ],
+  "abi_version": 7,
+  "min_app_version": "0.1.0",
+  "author": "Aperio Contributors",
+  "description": "Meetings of a provider that signs in in the browser.",
+  "adapter_kind": "rooms",
+  "min_call_gap_ms": 200,
+  "kind_names": {
+    "rooms": {
+      "name": "Sample rooms",
+      "name_key": "kind.rooms.name"
+    }
+  },
+  "account": {
+    "oauth": {
+      "builtin_provider": "rooms",
+      "client_id_field": "client_id",
+      "client_secret_field": "client_secret",
+      "refresh_token_field": "refresh_token"
+    },
+    "host_channel": true,
+    "fields": [
+      {
+        "key": "client_id",
+        "kind": "text",
+        "label": "Client ID",
+        "label_key": "account.client_id.label",
+        "required": true
+      },
+      {
+        "key": "client_secret",
+        "kind": "secret",
+        "secret_slot": "oauth_client_secret",
+        "label": "Client secret",
+        "label_key": "account.client_secret.label",
+        "required": true
+      },
+      {
+        "key": "site_url",
+        "kind": "text",
+        "label": "Site",
+        "label_key": "account.site_url.label",
+        "required": false
+      }
+    ]
+  },
+  "strings": {
+    "en": {
+      "account.client_id.label": "Client ID",
+      "account.client_secret.label": "Client secret",
+      "account.site_url.label": "Site",
+      "kind.rooms.name": "Sample rooms"
+    },
+    "de": {
+      "account.client_id.label": "Client-ID",
+      "account.client_secret.label": "OAuth-Client-Secret",
+      "account.site_url.label": "Site",
+      "kind.rooms.name": "Musterräume"
+    }
+  }
+}

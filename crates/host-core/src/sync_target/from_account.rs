@@ -437,7 +437,7 @@ mod tests {
     fn account(config: &str) -> Account {
         Account {
             id: "acc-1".into(),
-            adapter_kind: crate::accounts::AdapterKind::new("sftp"),
+            adapter_kind: crate::accounts::AdapterKind::new("vault"),
             display_name: "Files".into(),
             config_json: config.to_string(),
             created_at: String::new(),
@@ -531,7 +531,7 @@ mod tests {
         )
         .err()
         .expect("must refuse");
-        assert!(err.to_string().contains("sftp"), "{err}");
+        assert!(err.to_string().contains("vault"), "{err}");
     }
 
     /// The pin a screen offers to forget is found without a network round

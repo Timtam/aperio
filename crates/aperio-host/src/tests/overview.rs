@@ -149,7 +149,7 @@ fn a_list_two_accounts_have_shows_its_tasks_once() {
     });
     let lists = host.runtime.block_on(team.list_task_lists()).unwrap();
     for account in ["acc-a", "acc-b"] {
-        tasks::serve(&host, account, "vikunja", &["V1"], Arc::clone(&team) as _);
+        tasks::serve(&host, account, "board", &["V1"], Arc::clone(&team) as _);
         host.cache.replace_task_lists(account, &lists).unwrap();
         // Either of them may answer for the list.
         let tasks = host.cache.replace_list_tasks(account, "V1", &team.tasks);
@@ -194,7 +194,7 @@ fn who_you_are_in_every_list_is_known_from_the_start() {
     let (_dir, host) = open_host();
     let list = |id: &str| json!({ "id": id, "name": id, "read_only": false });
     for (account, own) in [("acc-a", "z5"), ("acc-b", "B2")] {
-        tasks::serve(&host, account, "vikunja", &[], Arc::new(Says(account)));
+        tasks::serve(&host, account, "board", &[], Arc::new(Says(account)));
         let lists = json!([list("shared"), list(own)]);
         let lists: Vec<TaskList> = serde_json::from_value(lists).unwrap();
         host.cache.replace_task_lists(account, &lists).unwrap();
@@ -249,7 +249,7 @@ fn the_days_do_not_wait_for_who_you_are() {
         tasks: vec![given("Bericht", "ana"), given("Folien", "me")],
         says: Semaphore::new(0),
     });
-    tasks::serve(&host, "acc-v", "vikunja", &["V1"], Arc::clone(&team) as _);
+    tasks::serve(&host, "acc-v", "board", &["V1"], Arc::clone(&team) as _);
     let lists = host.runtime.block_on(team.list_task_lists()).unwrap();
     host.cache.replace_task_lists("acc-v", &lists).unwrap();
     host.cache

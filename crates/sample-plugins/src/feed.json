@@ -1,0 +1,77 @@
+{
+  "id": "com.aperio.sample-feed",
+  "name": "Aperio Sample feed",
+  "version": "0.1.0",
+  "plugin_type": "adapter",
+  "capabilities": [
+    "calendar"
+  ],
+  "abi_version": 7,
+  "min_app_version": "0.1.0",
+  "author": "Aperio Contributors",
+  "description": "A calendar that is only read, and files of its format.",
+  "adapter_kind": "feed",
+  "min_call_gap_ms": 100,
+  "kind_names": {
+    "feed": {
+      "name": "Sample feed",
+      "name_key": "kind.feed.name"
+    }
+  },
+  "file_imports": [
+    {
+      "id": "ics",
+      "name": "Sample file (.ics)",
+      "extensions": [
+        "ics",
+        "ical"
+      ],
+      "mime_types": [
+        "text/calendar"
+      ],
+      "name_key": "import.ics.name"
+    }
+  ],
+  "account": {
+    "fields": [
+      {
+        "key": "feed_url",
+        "kind": "url",
+        "label": "Feed URL",
+        "label_key": "account.feed_url.label",
+        "required": true
+      },
+      {
+        "key": "username",
+        "kind": "text",
+        "label": "Username (optional)",
+        "label_key": "account.username.label",
+        "required": false
+      },
+      {
+        "key": "password",
+        "kind": "secret",
+        "secret_slot": "password",
+        "label": "Password (optional)",
+        "label_key": "account.password.label",
+        "required": false
+      }
+    ]
+  },
+  "strings": {
+    "en": {
+      "account.feed_url.label": "Feed URL",
+      "account.password.label": "Password (optional)",
+      "account.username.label": "Username (optional)",
+      "import.ics.name": "Sample file (.ics)",
+      "kind.feed.name": "Sample feed"
+    },
+    "de": {
+      "account.feed_url.label": "Feed-Adresse",
+      "account.password.label": "Passwort (optional)",
+      "account.username.label": "Benutzername (optional)",
+      "import.ics.name": "Musterdatei (.ics)",
+      "kind.feed.name": "Musterabo"
+    }
+  }
+}

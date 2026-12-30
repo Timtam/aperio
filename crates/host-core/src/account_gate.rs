@@ -469,7 +469,7 @@ mod tests {
             c.execute(
                 "INSERT INTO accounts (id, adapter_kind, display_name, config_json,
                                        created_at, updated_at)
-                 VALUES (?1, 'google', 'Work', '{}', '2026-12-20', '2026-12-20')",
+                 VALUES (?1, 'suite', 'Work', '{}', '2026-12-20', '2026-12-20')",
                 params![id],
             )
         })

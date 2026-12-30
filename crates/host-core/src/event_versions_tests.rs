@@ -167,7 +167,7 @@ async fn delete_seen(store: &Store, server: &Server) -> cal_core::Result<()> {
 
 /// What the cache holds of the calendar. Once a test: its account comes with it.
 fn caches(store: &Store, rows: &[Event]) {
-    store.account_row(ACC, "caldav");
+    store.account_row(ACC, "server");
     let day = |day: &str| day.parse().unwrap();
     let august = DateRange::new(day("2026-08-01T00:00:00Z"), day("2026-08-31T00:00:00Z"));
     let kept = store.cache.replace_calendar_events(ACC, CAL, august, rows);
@@ -612,7 +612,7 @@ async fn an_occurrence_in_a_skipped_hour_can_be_changed() {
         ..retitled(&cal_core::occurrence_of(&nightly, slot), "Sync")
     };
     let store = Store::new();
-    store.account_row(ACC, "caldav");
+    store.account_row(ACC, "server");
     let weeks = DateRange::new(at("2026-08-01T00:00:00Z"), at("2026-09-30T00:00:00Z"));
     let rows = [nightly.clone()];
     let kept = store.cache.replace_calendar_events(ACC, CAL, weeks, &rows);
