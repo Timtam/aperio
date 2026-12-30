@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_RECURRENCE_CAPABILITIES, resolveEventColor } from '@aperio/shared';
+import { resolveEventColor } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent, ColorLabel } from '../api/types';
+import { DEFAULT_RECURRENCE_CAPABILITIES } from '../testing/capabilities';
 
 function calendar(id: string, hex: string | null): Calendar {
   return {

@@ -3,12 +3,12 @@
 //! This device has neither users nor sharing: for a list of its own the reads
 //! answer nothing, so the frontends show nothing, and a change is an error.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use cal_core::{MemberRight, TaskListShare, TaskUser, TasksFeature};
 use futures::future::join_all;
-use host_core::cache::{own_person, Lookup};
+use host_core::cache::Lookup;
 use host_core::calendar_settings::{
     each_once, used_address_write, used_addresses, CalendarSettings,
 };
@@ -28,10 +28,13 @@ host_calls! { PeopleCalls, host;
 
     /// The people a task of this list can be given to.
     Lookup task_list_members(list_id: String) -> Vec<TaskUser> = host.members(&list_id).await;
-    /// Who you are at the account of this list. `opened` where you opened a task
-    /// or changed one yourself: then it is asked even while the account is held.
-    Lookup task_current_user(list_id: String, opened: bool) -> Option<TaskUser> =
-        host.own_person(&list_id, Lookup::for_task_user(opened)).await;
+    /// Who you are at the account of this list, for a task you opened: it is asked even
+    /// while the account is held, where nobody is noted.
+    Lookup task_current_user(list_id: String) -> Option<TaskUser> =
+        host.reads().person(&list_id, Lookup::WaitsUnlessUnknown).await;
+    /// Who you are, by the id of each task list, as far as it is known. A list is told of
+    /// as one that was updated once its account has said it.
+    Read own_people() -> HashMap<String, TaskUser> = host.reads().own_people();
     /// With whom this list is shared, and what they may do.
     Lookup task_list_shares(list_id: String) -> Vec<TaskListShare> = host.shares(&list_id).await;
     /// The people at the account of this list that match, to share it with. An
@@ -107,21 +110,6 @@ impl Host {
             None => Ok(Vec::new()),
             Some(adapter) => Ok(adapter.list_task_list_members(list_id).await?),
         }
-    }
-
-    pub(super) async fn own_person(
-        &self,
-        list_id: &str,
-        lookup: Lookup,
-    ) -> HostResult<Option<TaskUser>> {
-        let Some(adapter) = self.route_task_list(list_id).ok().flatten() else {
-            return Ok(None);
-        };
-        let account = self
-            .registry
-            .account_for_task_list(list_id)
-            .unwrap_or_else(|| LOCAL_ID.to_string());
-        Ok(own_person(&self.cache, adapter.as_ref(), &account, lookup).await?)
     }
 
     async fn shares(&self, list_id: &str) -> HostResult<Vec<TaskListShare>> {

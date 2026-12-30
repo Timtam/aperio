@@ -3580,7 +3580,7 @@
         "list": "List"
       },
       "empty": "No tasks.",
-      "backlog": "Backlog",
+      "backlog": "Backlog ({{count}})",
       "done": "Done ({{count}})",
       "doneSplit": "Done – {{mine}} by me, {{others}} by others",
       "deferred": "Upcoming ({{count}})",

@@ -114,13 +114,9 @@ export const taskListMembers = (list_id: string) =>
 
 /** The connected account's own identity ("me") for the account that
  *  owns this list. `null` for local lists / providers without users.
- *  `opened`: for what the user opened or pressed (the task editor,
- *  a status change while self-assign is on), which asks a waiting account
- *  that has nothing
- *  noted (G14); every other read answers its wait (G1, stage 1b-1b-5a).
- *  Called through `state/currentUser`, which remembers the answers. */
-export const taskCurrentUser = (list_id: string, opened = false) =>
-  hostCall('task_current_user', { list_id, opened });
+ *  For a task you opened: what is drawn goes by `ownPeople`. */
+export const taskCurrentUser = (list_id: string) =>
+  hostCall('task_current_user', { list_id });
 
 // ── Task-list membership (DESIGN §9.7) ───────────────────────────────────────
 

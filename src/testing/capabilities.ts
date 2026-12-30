@@ -1,0 +1,43 @@
+// What an adapter that says nothing takes, as `plugin_core::manifest` has it.
+
+import type { RecurrenceCapabilities, TaskCapabilities } from '@aperio/shared';
+
+/** Mirrors `plugin_core::RecurrenceCapabilities::default()` — full RFC 5545. */
+export const DEFAULT_RECURRENCE_CAPABILITIES: RecurrenceCapabilities = {
+  frequencies: ['daily', 'weekly', 'monthly', 'yearly'],
+  interval_frequencies: ['daily', 'weekly', 'monthly', 'yearly'],
+  relative_monthly: true,
+  relative_yearly: true,
+  fifth_weekday: true,
+  weekly_byday: true,
+  monthly_day_of_month: true,
+  count: true,
+  until: true,
+  deletions_in_steps: false,
+  ends_by_date: false,
+  takes_changed_occurrences: false,
+};
+
+/** Mirrors `plugin_core::TaskCapabilities::default()` — flat lists,
+ *  single-level subtasks, cross-list move. */
+export const DEFAULT_TASK_CAPABILITIES: TaskCapabilities = {
+  nested_projects: false,
+  subtasks: true,
+  max_subtask_depth: null,
+  sections: false,
+  manageable_sections: false,
+  deletes_tasks_with_section: false,
+  task_recurrence: true,
+  supports_in_progress: true,
+  move_between_projects: true,
+  reschedule_single_occurrence: true,
+  task_time_of_day: true,
+  one_task_date: false,
+  task_span: false,
+  create_lists: false,
+  delete_lists: false,
+  manageable: false,
+  member_add_by: 'search',
+  task_assignment: 'none',
+  recurrence: DEFAULT_RECURRENCE_CAPABILITIES,
+};

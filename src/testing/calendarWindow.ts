@@ -12,6 +12,7 @@ import {
   localDateKey,
 } from '@aperio/shared';
 
+import type { WindowDay } from '../../shared/generated/WindowDay';
 import type { CalendarEvent, Task } from '../api/types';
 
 /** What the row of a plain event offers. */
@@ -60,7 +61,7 @@ export function windowOf(
     groups: [],
     offers: events.map(() => OFFERS),
     tasks: tasks.map((task) => ({ task, below: null, above: null })),
-    days: keys.map((day) => ({
+    days: keys.map((day) => inOrder({
       day,
       look_alike: null,
       tasks: rows.filter((it) => it.day === day).map(({ row }) => row),
@@ -93,6 +94,18 @@ export function windowOf(
         }),
     })),
   };
+}
+
+/** A day, its rows and its timed tasks as the clock goes. */
+export function inOrder(day: Omit<WindowDay, 'in_order'>): WindowDay {
+  const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  const all: { at: number; one: WindowDay['in_order'][number] }[] = [
+    ...day.rows.map(({ from_minute }, row) => ({ at: from_minute, one: { row } })),
+    ...day.tasks.flatMap(({ time }, task) =>
+      time === null ? [] : [{ at: minutes(time), one: { task } }],
+    ),
+  ];
+  return { ...day, in_order: all.sort((a, b) => a.at - b.at).map(({ one }) => one) };
 }
 
 /** The days on which a task of `day` comes again every `step` days, for eight weeks. */

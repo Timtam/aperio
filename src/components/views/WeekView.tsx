@@ -30,11 +30,6 @@ import { useTaskActions, useTellTask } from '../../state/useTaskActions';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useViewState } from '../../state/viewStateContext';
-import {
-  type DayTaskEntry,
-  isRecurringProjection,
-  mergeDayItems,
-} from '../../intl/taskDay';
 import { useSectionColors } from '../../state/useSections';
 import { useSettings } from '../../state/useSettings';
 import type { CalendarEvent, Task } from '../../api/types';
@@ -72,7 +67,6 @@ import {
   parentSuffix,
   progressSuffix,
   taskBehind,
-  tasksOn,
   gridSlots,
   rangeOf,
   viewDays,
@@ -323,33 +317,6 @@ export function WeekView() {
   /** Opening a turn to come opens the task that repeats. */
   const seriesTaskOf = useCallback((task: Task) => taskBehind(view, task), [view]);
 
-  // Pre-merge each day's events + timed tasks into a single time-sorted
-  // list, then split that list back into timed and untimed buckets.
-  // The exact same `timed` array drives:
-  //   - the Tab-navigation buckets (so Tab walks events *and* timed
-  //     tasks chronologically across the visible week);
-  //   - the cell rendering (so the visual order, the focus index, and
-  //     `aria-activedescendant` all agree on which chip is which).
-  const dayItemsByDay = useMemo(() => {
-    const map = new Map<
-      string,
-      ReturnType<typeof mergeDayItems<CalendarEvent>>
-    >();
-    for (const day of days) {
-      const dayKey = keyOf(day);
-      map.set(
-        dayKey,
-        mergeDayItems(
-          eventsOn(dayKey),
-          tasksOn(view, dayKey),
-          dayKey,
-          (ev) => new Date(ev.start).getTime(),
-        ),
-      );
-    }
-    return map;
-  }, [days, eventsOn, view]);
-
   // Hour-grid placement per day: each non-all-day timed item gets an absolute
   // slot (top/height by start+duration, side-by-side on overlap) WITHIN the
   // visible window [dayStartMin, dayEndMin]. All-day chips stay clipped in the
@@ -362,15 +329,15 @@ export function WeekView() {
     const out = new Map<string, Map<number, GridSlot>>();
     for (const day of days) {
       const dayKey = keyOf(day);
-      const timedItems = dayItemsByDay.get(dayKey)?.timed ?? [];
-      const slots = gridSlots(timedItems, (item) => placeOnGrid(item, view, dayKey), {
+      const timedItems = itemsOn(view, dayKey).timed;
+      const slots = gridSlots(timedItems, placeOnGrid, {
         startMin: dayStartMin,
         endMin: dayEndMin,
       });
       out.set(dayKey, slots);
     }
     return out;
-  }, [days, dayItemsByDay, view, dayStartMin, dayEndMin]);
+  }, [days, view, dayStartMin, dayEndMin]);
 
   // Items ENTIRELY outside the visible window (placement 'before'/'after') per
   // day: their chip is clipped (visually hidden but still a navigable focus
@@ -385,7 +352,7 @@ export function WeekView() {
     >();
     for (const day of days) {
       const dayKey = keyOf(day);
-      const timedItems = dayItemsByDay.get(dayKey)?.timed ?? [];
+      const timedItems = itemsOn(view, dayKey).timed;
       const slotByIdx = slotByDay.get(dayKey);
       const before: OutsideBandEntry[] = [];
       const after: OutsideBandEntry[] = [];
@@ -424,7 +391,6 @@ export function WeekView() {
     return out;
   }, [
     days,
-    dayItemsByDay,
     view,
     slotByDay,
     calendarById,
@@ -480,35 +446,25 @@ export function WeekView() {
   const buckets = useMemo<{ items: DayItem[] }[]>(
     () =>
       days.map((d) => {
-        const merged = dayItemsByDay.get(keyOf(d));
-        const timed: DayItem[] =
-          merged?.timed.map((m) =>
-            m.kind === 'event'
-              ? {
-                  kind: 'event' as const,
-                  event: m.event,
-                  title: m.event.title,
-                }
-              : {
-                  kind: 'task' as const,
-                  task: m.task,
-                  title: m.task.title,
-                },
-          ) ?? [];
+        // The cells draw the same items, so the order, the focus index and
+        // `aria-activedescendant` agree on which chip is which.
+        const { timed: ofTheClock, untimed: others } = itemsOn(view, keyOf(d));
+        const timed = ofTheClock.map((m): DayItem =>
+          m.kind === 'event'
+            ? { kind: 'event', event: m.event, title: m.event.title }
+            : { kind: 'task', task: m.task, title: m.task.title },
+        );
         // Untimed tasks join the SAME nav buckets, after the timed lane.
         // The grid traps Tab (handleTab wraps within the buckets and never
         // lets focus escape), so anything *not* in a bucket is keyboard-
         // unreachable. WeekDayTasks renders these below the lane and mirrors
         // their indices (timed count + offset) for aria-activedescendant.
-        const untimed: DayItem[] =
-          merged?.untimed.map(({ task }) => ({
-            kind: 'task' as const,
-            task,
-            title: task.title,
-          })) ?? [];
+        const untimed = others.map(
+          ({ task }): DayItem => ({ kind: 'task', task, title: task.title }),
+        );
         return { items: [...timed, ...untimed] };
       }),
-    [days, dayItemsByDay],
+    [days, view],
   );
   const focusedDayItems = useMemo(
     () => buckets[focusIndex]?.items ?? [],
@@ -1141,9 +1097,7 @@ export function WeekView() {
             )}
             {days.map((day, i) => {
               const dayKey = keyOf(day);
-              const merged = dayItemsByDay.get(dayKey);
-              const timedItems = merged?.timed ?? [];
-              const untimedTasks = merged?.untimed ?? [];
+              const { timed: timedItems, untimed: untimedTasks } = itemsOn(view, dayKey);
               // Hour-grid placement for this day (computed once in slotByDay,
               // shared with the outside-band builder). Each non-all-day timed
               // item maps to a GridSlot: 'in' → absolute slot inside the

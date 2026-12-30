@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { currentUserMemo, installHost, taskActions, type Asker } from '@aperio/shared';
+import { describe, expect, it } from 'vitest';
+import { installHost, taskActions, type Asker } from '@aperio/shared';
 
 import i18n from '../i18n';
 import { Facts, coreError } from '../testing/coreErrors';
@@ -77,16 +77,5 @@ describe('something done with a task', () => {
     const { actions, calls } = acting(() => isDone('Dupliziert.', { task: TASK }));
     expect(await actions.duplicate(TASK)).toMatchObject({ said: 'Dupliziert.' });
     expect(wentOut(calls, 'copy_task').map(({ copy }) => copy)).toEqual([{ task: TASK }]);
-  });
-
-  it('has the person asked for again that it found out', async () => {
-    const memo = currentUserMemo(() => Promise.reject(new Error('no answer')));
-    const told = vi.fn();
-    memo.subscribe(told);
-    await memo.forList('L1');
-    await acting(() => done('Fertig.')).actions.press(TASK);
-    expect(told).not.toHaveBeenCalled();
-    await acting(() => done('Fertig.', { person_found: true })).actions.press(TASK);
-    expect(told.mock.calls).toEqual([['L1']]);
   });
 });

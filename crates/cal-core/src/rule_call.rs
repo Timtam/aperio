@@ -66,10 +66,13 @@ use crate::settings::{setting_choices, SettingChange, SettingChoices, Settings};
 use crate::sources::{source_tree, AccountSources, SourceRows};
 use crate::sync_failure::sync_failure;
 use crate::task_form::{
-    task_form, TaskForm, TaskFormChange, TaskFormFilled, TaskFormGiven, TaskFormOn, TaskFormShown,
+    task_form, ChosenSection, TaskForm, TaskFormChange, TaskFormFilled, TaskFormGiven, TaskFormOn,
+    TaskFormShown,
 };
 use crate::task_repeat::number_typed;
 use crate::task_words::{task_day_words, DatedTask};
+#[cfg(feature = "zones")]
+use crate::typed_times::{TypedTime, TypedTimes};
 use crate::view_days::{day_offers, other_period, view_days, DatedView, DayOffer, ViewDays};
 use crate::visibility::{ListedSource, SourceKind, Visibility};
 #[cfg(feature = "zones")]
@@ -245,6 +248,8 @@ rules! {
     /// Whether something would be lost with the form, or with the `subtasks` it is to make.
     task_form_changed(form: TaskForm, opened: TaskForm, subtasks: Vec<String>) -> bool =
         Ok(form.is_changed(&opened, &subtasks));
+    /// Whether the section chosen for a task is not in its list any more.
+    section_is_gone(section: ChosenSection) -> bool = Ok(section.is_gone());
     /// What an editor shows of the form.
     task_form_shown(form: TaskForm, given: TaskFormGiven) -> TaskFormShown =
         Ok(form.shown(given));
@@ -299,6 +304,10 @@ rules! {
     #[cfg(feature = "zones")]
     zone_of_new(calendar: EventZoneCalendar, device: Option<String>) -> Option<String> =
         Ok(zone_of_new(Some(&calendar), device.as_deref()));
+    /// When something new begins on `day`, or without one: soon, or at nine on another day.
+    #[cfg(feature = "zones")]
+    first_start(day: Option<NaiveDate>, now: DateTime<Utc>, device: Option<String>) -> TypedTime =
+        Ok(TypedTimes::first_start(day, now, device_zone(device.as_deref())));
     /// The reminders of a form, as they are shown.
     #[cfg(feature = "zones")]
     reminders_shown(

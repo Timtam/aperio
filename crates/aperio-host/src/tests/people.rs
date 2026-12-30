@@ -31,10 +31,9 @@ impl CalendarFeature for Mailbox {
     }
 }
 
-/// Where nobody is noted and the provider's named wait holds the account's
-/// tasks, a view that asks who you are hears of the wait, and nothing is sent;
-/// where you opened something, the provider is asked anyway. Who is noted is
-/// the answer to both.
+/// Where nobody is noted and the provider's named wait holds the account's tasks, a view
+/// goes without who you are, and nothing is sent; for a task you opened the provider is
+/// asked anyway. Who is noted is the answer to both.
 #[test]
 fn who_you_are_at_a_held_account_is_asked_only_where_you_want_it() {
     let (_dir, host) = open_host();
@@ -52,14 +51,14 @@ fn who_you_are_at_a_held_account_is_asked_only_where_you_want_it() {
             &wait,
         )
         .unwrap();
-    let you = |opened: bool| {
-        host.ask(
-            "task_current_user",
-            json!({ "list_id": "list-x", "opened": opened }),
-        )
-    };
-    assert_eq!(you(false).unwrap_err().code, wait.code());
-    assert_eq!(you(true).unwrap_err().code, "network");
+    let list = |id: &str| json!({ "id": id, "name": id, "read_only": false });
+    let lists: Vec<cal_core::TaskList> =
+        serde_json::from_value(json!([list("list-x"), list("list-y")])).unwrap();
+    host.cache.replace_task_lists(&account_id, &lists).unwrap();
+    let drawn_by = || host.ask("own_people", json!({}));
+    let opened = || host.ask("task_current_user", json!({ "list_id": "list-x" }));
+    assert_eq!(drawn_by(), Ok(json!({})));
+    assert_eq!(opened().unwrap_err().code, "network");
 
     let me = cal_core::TaskUser {
         id: "7".into(),
@@ -67,9 +66,8 @@ fn who_you_are_at_a_held_account_is_asked_only_where_you_want_it() {
         email: None,
     };
     host.cache.note_person(&account_id, Some(&me)).unwrap();
-    for opened in [false, true] {
-        assert_eq!(you(opened), Ok(json!(me)));
-    }
+    assert_eq!(drawn_by(), Ok(json!({ "list-x": me, "list-y": me })));
+    assert_eq!(opened(), Ok(json!(me)));
 }
 
 /// The answers go where you said for the calendar, or else to your own address at its

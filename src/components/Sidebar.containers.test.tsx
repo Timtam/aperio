@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
+import { DEFAULT_TASK_CAPABILITIES } from '../testing/capabilities';
 
 import type { AccountRow, Calendar, TaskList } from '../api/types';
 import { asks, words } from '../testing/removals';

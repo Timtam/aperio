@@ -153,3 +153,50 @@ fn a_day_has_its_tasks_with_or_without_an_event() {
         .collect();
     assert_eq!(held, [(day(3), 0, 1), (day(4), 1, 1)]);
 }
+
+/// The tasks of a day stand between its events, as the clock goes. One without a time has no
+/// place there.
+#[test]
+fn a_day_goes_by_its_clock() {
+    let [from, to] = ["2026-08-03T22:00:00Z", "2026-08-04T21:59:59Z"].map(at);
+    let berlin = Zone::named("Europe/Berlin").unwrap();
+    let events = vec![
+        event("breakfast", "cal", "2026-08-04T07:00:00Z"),
+        event("party", "cal", "2026-08-04T17:00:00Z"),
+    ];
+    let window = EventsInView::of(events, berlin, from, to).with_groups(Vec::new(), None);
+    assert_eq!(window.days[0].in_order, [InOrder::Row(0), InOrder::Row(1)]);
+    let planned = |id: &str, time: Option<&str>| {
+        task(
+            id,
+            json!({"title": id, "scheduled_date": day(4), "scheduled_time": time}),
+        )
+    };
+    let tasks = mine(vec![
+        planned("a whenever", None),
+        planned("b shopping", Some("14:00:00")),
+        planned("c with the party", Some("19:00:00")),
+        planned("d early", Some("06:30:00")),
+    ]);
+    let window = window.with_tasks(in_view(tasks, &[]));
+    let of_day = &window.days[0];
+    let names: Vec<_> = of_day
+        .in_order
+        .iter()
+        .map(|one| match *one {
+            InOrder::Row(at) => &window.events[window.shown[of_day.rows[at].shown].event].title,
+            InOrder::Task(at) => &window.tasks[of_day.tasks[at].task].task.title,
+        })
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "d early",
+            "breakfast",
+            "b shopping",
+            "party",
+            "c with the party"
+        ]
+    );
+}

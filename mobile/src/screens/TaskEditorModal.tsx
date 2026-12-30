@@ -54,6 +54,7 @@ import {
 
 import {
   getTaskById,
+  taskCurrentUser,
   taskListMembers,
 } from '../api/client';
 import { AssigneePicker } from '../components/AssigneePicker';
@@ -78,7 +79,6 @@ import { sayAfterFocusMove, sayAfterFocusMoveEverywhere } from '../a11y/said';
 import { useCancelHeader } from '../components/useCancelHeader';
 import { useActionHeader } from '../components/useActionHeader';
 import { formatLocalDate, formatLocalTime } from '../intl/dateTimeField';
-import { currentUserForOpened } from '../state/currentUser';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import { useSound } from '../state/useCalendarSettings';
 import { useTaskStore } from '../state/taskStoreContext';
@@ -292,7 +292,7 @@ export default function TaskEditorModal({
       .catch((error: unknown) => {
         if (!cancelled) setPool({ status: 'failed', error });
       });
-    void currentUserForOpened(list)
+    void taskCurrentUser(list)
       .then((me) => {
         if (!cancelled) setCurrentUserId(me?.id ?? null);
       })

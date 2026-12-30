@@ -9,7 +9,7 @@ import {
   within,
 } from '@testing-library/react';
 
-import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
+import { DEFAULT_TASK_CAPABILITIES } from '../testing/capabilities';
 
 import type { AccountRow, Calendar, CalendarEvent, Task, TaskList } from '../api/types';
 import '../api/host';

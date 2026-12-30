@@ -453,6 +453,16 @@ Wer in einem Editor (Termin, Aufgabe, Kontakt) etwas getippt hat und ihn schlie�
 - Mit zählt, was noch in einem Feld steht und nicht eingetragen ist: ein Gast, eine Unteraufgabe, der Name eines Abschnitts.
 - Am Handy gilt das für jeden Weg hinaus, auch die Geste und die Zurück-Taste (`useUnsaved`). Nach dem Speichern oder Löschen fragt nichts.
 
+### 3.47 Reste der Ansichten
+
+- **Wer du in einer Liste bist**, sagt der Host für alle Listen auf einmal (`own_people`, `shared/ownPeople.ts`). Er antwortet mit dem, was notiert ist. Ein Konto, das es nie gesagt hat, fragt er hinter der Antwort. Sobald es antwortet, gilt die Liste als neu gelesen, und die Ansichten lesen nach. Das gilt auch, wenn der Kern es bei etwas anderem erfährt, etwa beim Abhaken. Im Editor einer Aufgabe fragt `task_current_user`, auch bei einem Konto, das wartet.
+- **Die Reihenfolge eines Tages** steht im Kalenderfenster (`WindowDay::in_order`): Termine und Aufgaben mit Uhrzeit, wie die Uhr geht. Beginnt beides zugleich, steht der Termin zuerst.
+- **Die Überschriften der Aufgabenliste** nennt der Kern als Satz (`GroupHead::title`), mit der Anzahl.
+- **Wann etwas Neues beginnt**, das nur nach Tag und Uhrzeit gefragt wird: `first_start`, dieselbe Regel wie im Formular (§3.42).
+- **Ob ein gewählter Abschnitt noch da ist**: `section_is_gone`. Welche Abschnitte die Liste hatte, solange sie zu sehen war, merkt sich die Oberfläche.
+
+Bei den Oberflächen bleibt, was sie zeichnet: Datum und Uhrzeit in der Sprache des Geräts, welcher Tag heute ist, womit ein Feld beginnt und was es zeigt, solange etwas lädt.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |

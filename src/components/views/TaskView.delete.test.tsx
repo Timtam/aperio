@@ -61,7 +61,6 @@ const STORE = {
 };
 vi.mock('../../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 
-vi.mock('../../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));
 vi.mock('../../state/useChipContextMenu', () => ({
   useChipContextMenu: () => ({
     openForEvent: () => Promise.resolve(),

@@ -77,7 +77,7 @@ async function open(review: DayStartReview, lead?: string) {
   };
 }
 
-const GONE = { said: [{ words: 'Verschoben.' }], stands: 'whole', gone: ['Müll'], person_found: false };
+const GONE = { said: [{ words: 'Verschoben.' }], stands: 'whole', gone: ['Müll'] };
 const buttons = (name: string) => screen.getAllByRole('button', { name });
 
 describe('the review of the day at the desk', () => {

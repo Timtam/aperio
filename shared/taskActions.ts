@@ -2,7 +2,6 @@
 // became of it (`host_core::task_actions`); a frontend shows its questions and tells you.
 
 import { acting, type Became, UNASKED } from './acting';
-import { notePersonFound } from './currentUserMemo';
 import type { FamilyMove } from './generated/FamilyMove';
 import type { FamilyTarget } from './generated/FamilyTarget';
 import type { NewTask } from './generated/NewTask';
@@ -17,7 +16,7 @@ import type { TaskToSave } from './generated/TaskToSave';
 import { noteUsed } from './homes';
 import { hostCall } from './hostCall';
 import type { Asker, Step } from './steps';
-import { todayIsoKey } from './taskDay';
+import { todayIsoKey } from './dateKey';
 import type { Task, TaskStatus } from './types';
 
 export type { StatusChange } from './generated/StatusChange';
@@ -74,10 +73,12 @@ export interface TaskActions {
 /** What you do with tasks, said in `language`. */
 export function taskActions(t: Translate, language: string): TaskActions {
   const { done: did, asked: ask } = acting(t, language);
-  const told = ({ said, stands, answer }: Became<TaskDone>): TaskTold => {
-    if (answer) notePersonFound(answer);
-    return { said, stands, task: answer?.task ?? null, toCreate: answer?.to_create ?? [] };
-  };
+  const told = ({ said, stands, answer }: Became<TaskDone>): TaskTold => ({
+    said,
+    stands,
+    task: answer?.task ?? null,
+    toCreate: answer?.to_create ?? [],
+  });
   const done = async (writing: Promise<TaskDone>): Promise<TaskTold> => told(await did(writing));
   const asked = async (
     start: (said: Said) => Promise<Step<TaskDone>>,

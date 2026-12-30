@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { todayIsoKey } from '../intl/taskDay';
+import { todayIsoKey } from '@aperio/shared';
 
 /**
  * The local `YYYY-MM-DD` for today, refreshed every minute so the

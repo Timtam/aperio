@@ -282,6 +282,13 @@ impl TypedTimes {
         times
     }
 
+    /// The start of something new of which nothing else is asked, on the clock of the device.
+    #[must_use]
+    pub fn first_start(day: Option<NaiveDate>, now: DateTime<Utc>, device: Zone) -> TypedTime {
+        let clocks = [EdgeClock::Device, EdgeClock::Device];
+        Self::for_new(day, None, now, clocks, device).start
+    }
+
     /// Lets it last that long. Where the start stands for no moment, nothing happens.
     pub fn lasting(&mut self, long: Duration, device: Zone) {
         let start = self.start.read(self.zone(ZoneEdge::Start, device));

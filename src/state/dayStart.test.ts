@@ -404,7 +404,7 @@ describe('the buttons of a review', () => {
   const left = { ...shown, holds: 'decisions' as const };
   const [steuer] = shown.overdue.map(({ task }) => task);
   const [muell, post] = shown.slipped.map(({ task }) => task);
-  const DECIDED = { said: words('Ja.'), stands: 'whole', gone: ['Müll'], person_found: false };
+  const DECIDED = { said: words('Ja.'), stands: 'whole', gone: ['Müll'] };
 
   function buttons(answer: () => unknown = () => DECIDED) {
     const decided: unknown[] = [];

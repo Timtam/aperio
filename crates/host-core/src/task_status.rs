@@ -99,8 +99,6 @@ pub struct StatusesWritten {
     pub own_failure: Option<Box<WriteError>>,
     /// Why others did not.
     pub failures: Vec<WriteError>,
-    /// An account was asked for it who you are there, and it is known since.
-    pub person_found: bool,
 }
 
 /// Change the status of a task, and those of its family with it. An error is one before
@@ -426,7 +424,7 @@ impl<'a> Family<'a> {
             let mut task = with_status(before, &write, now);
             if self.settings.auto_self_assign && self.account != LOCAL_ID {
                 if me.is_none() {
-                    me = Some(self.me(&self.account, &mut written.person_found).await);
+                    me = Some(self.me(&self.account, &task.list_id).await);
                 }
                 assign(&mut task, me.as_ref().and_then(Option::as_ref));
             }
@@ -452,18 +450,20 @@ impl<'a> Family<'a> {
         written
     }
 
-    /// Who you are at `account`: as noted, and asked where nothing is, though the account
-    /// waits (G14). `found` where that gave an answer.
-    pub(crate) async fn me(&self, account: &str, found: &mut bool) -> Option<TaskUser> {
+    /// Who you are at the `account` of `list`: as noted, and asked where nothing is, though
+    /// the account waits (G14). The views hear of the list then.
+    pub(crate) async fn me(&self, account: &str, list: &str) -> Option<TaskUser> {
         let ext = self.host.registry.task_adapter(account)?;
         let cache = self.host.cache;
         if let Ok(Some(noted)) = cache.noted_person(account) {
             return noted;
         }
-        let asked = own_person(cache, ext.as_ref(), account, Lookup::for_task_user(true));
+        let asked = own_person(cache, ext.as_ref(), account, Lookup::WaitsUnlessUnknown);
         match asked.await {
             Ok(me) => {
-                *found = me.is_some();
+                if me.is_some() {
+                    self.host.operations.tell(Subject::Task, account, list);
+                }
                 me
             }
             Err(err) => {

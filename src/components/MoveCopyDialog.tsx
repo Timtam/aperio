@@ -11,7 +11,6 @@ import { useTranslation } from 'react-i18next';
 
 import {
   bringEvent,
-  canAssignSection,
   canEditSections,
   type EventBrought,
   isSeriesOccurrence,
@@ -176,7 +175,7 @@ export function MoveCopyDialog({
     () => taskLists.find((l) => l.id === targetContainerId),
     [taskLists, targetContainerId],
   );
-  const sectionsEnabled = target.kind === 'task' && canAssignSection(targetList);
+  const sectionsEnabled = target.kind === 'task' && (targetList?.task_capabilities.sections ?? false);
   const sectionsManageable = sectionsEnabled && canEditSections(targetList);
   const listed = useListedSections(isOpen && sectionsEnabled ? targetContainerId : null).value;
   const sectionsForTarget = listed?.sections ?? [];

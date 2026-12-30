@@ -525,14 +525,36 @@ impl ReadHost<'_> {
         let (cache, observer) = (Arc::clone(self.cache), Arc::clone(&self.observer));
         let list = list.to_owned();
         self.runtime.spawn(async move {
-            let ask = own_person(&cache, adapter.as_ref(), &account, Lookup::OnlyUnknown);
-            let found = matches!(ask.await, Ok(Some(_)));
-            // What could not be noted is not known the next time either.
-            if found && matches!(cache.noted_person(&account), Ok(Some(_))) {
-                tell_refreshed(&*observer, &cache, SyncScope::Tasks, &account, &list);
-            }
+            let of = (account.as_str(), list.as_str());
+            let _ = person_told(&cache, &*observer, &*adapter, of, Lookup::OnlyUnknown).await;
         });
         None
+    }
+
+    /// The same of every list that was read, by its id.
+    pub fn own_people(&self) -> HashMap<String, TaskUser> {
+        let mut people = HashMap::new();
+        for (account, _) in self.registry.snapshot_task_adapters() {
+            let lists = self.cache.read_task_lists(&account).unwrap_or_default();
+            let me = lists.first().and_then(|list| self.person_so_far(&list.id));
+            if let Some(me) = me {
+                people.extend(lists.into_iter().map(|list| (list.id, me.clone())));
+            }
+        }
+        people
+    }
+
+    /// Who you are in one task list, as `lookup` asks. The observer hears of the list where
+    /// that is news.
+    pub async fn person(&self, list: &str, lookup: Lookup) -> cal_core::Result<Option<TaskUser>> {
+        let Some(account) = self.registry.account_for_task_list(list) else {
+            return Ok(None);
+        };
+        let Some(adapter) = self.registry.task_adapter(&account) else {
+            return Ok(None);
+        };
+        let of = (account.as_str(), list);
+        person_told(self.cache, &*self.observer, &*adapter, of, lookup).await
     }
 
     /// The sections of one task list, with the colours given to them on this
@@ -1050,6 +1072,25 @@ pub(crate) fn rows_or_logged_empty<T>(
         );
         Vec::new()
     })
+}
+
+/// Who you are at an account, asked for one of its lists. The views tell your tasks from the
+/// others' by it, so they hear of the list once the account has said something else.
+async fn person_told(
+    cache: &CacheStore,
+    observer: &dyn CacheObserver,
+    adapter: &dyn TasksFeature,
+    (account, list): (&str, &str),
+    lookup: Lookup,
+) -> cal_core::Result<Option<TaskUser>> {
+    let noted = || cache.noted_person(account).ok().flatten();
+    let before = noted();
+    let person = own_person(cache, adapter, account, lookup).await?;
+    // What could not be noted is not known the next time either.
+    if person.is_some() && noted() != before {
+        tell_refreshed(observer, cache, SyncScope::Tasks, account, list);
+    }
+    Ok(person)
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import { DEFAULT_TASK_CAPABILITIES, hostTold } from '@aperio/shared';
+import { hostTold } from '@aperio/shared';
 
 import type { TaskList } from '../api/types';
 import { CalendarStoreProvider } from '../state/CalendarStore';
@@ -10,6 +10,7 @@ import { aTask } from '../testing/items';
 import { stored } from '../testing/settingsHost';
 import { asksFirst, isDone, sectionSaved, SURE, wentOut } from '../testing/taskActions';
 import { storedSettings } from '../testing/settings';
+import { DEFAULT_TASK_CAPABILITIES } from '../testing/capabilities';
 
 /**
  * The task editor's inline section writes against the real store (decision

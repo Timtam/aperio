@@ -12,12 +12,11 @@ import {
 
 import {
   addEvent,
-  dateInput,
-  defaultNewEventTimes,
+  coreRule,
+  localTimeZone,
   type NewToOpen,
   offerOptions,
   pickedOverOffer,
-  timeInput,
 } from '@aperio/shared';
 
 import { listCalendars, type Calendar } from '../api/calendar';
@@ -54,15 +53,12 @@ export default function QuickAddEventModal({
   const [calendars, setCalendars] = useState<Calendar[]>([]);
   const homes = useHomes('calendars', calendars, useShown('calendars', calendars).ids);
   const [title, setTitle] = useState('');
-  // Default slot, same policy as the desktop quick-add + the full editor
-  // (shared defaultNewEventTimes): a tapped calendar day seeds the start day,
-  // and the time is the next :00/:30 slot on today / 09:00 on another day —
-  // not the current minute, which put every quick-added event in the past.
-  const [initialSlot] = useState(() =>
-    defaultNewEventTimes(route.params.anchor, new Date()),
-  );
-  const [date, setDate] = useState(() => dateInput(initialSlot.start));
-  const [time, setTime] = useState(() => timeInput(initialSlot.start));
+  const [first] = useState(() => {
+    const now = new Date().toISOString();
+    return coreRule('first_start', route.params.anchor ?? null, now, localTimeZone());
+  });
+  const [date, setDate] = useState(first.date);
+  const [time, setTime] = useState(first.time);
   const [calId, setCalId] = useState(route.params.calendarId);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);

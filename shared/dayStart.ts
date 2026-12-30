@@ -3,7 +3,6 @@
 // (`host_core::day_start`); a frontend says when it may, and shows the review.
 
 import { acting, type Became } from './acting';
-import { notePersonFound } from './currentUserMemo';
 import { writeFailedSaid } from './errors';
 import { FAILED_WRITE_WATCH_MS } from './eventWriteError';
 import type { CarryBack } from './generated/CarryBack';
@@ -96,7 +95,6 @@ export function dayStartActions(
       const { said, stands, answer } = await done(
         hostCall('decide_in_review', { ...here(), decision }),
       );
-      if (answer) notePersonFound(answer);
       return { said, stands, gone: answer?.gone ?? [] };
     },
     async remove(task, asker) {

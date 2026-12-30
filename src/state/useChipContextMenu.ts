@@ -10,7 +10,7 @@ import {
   isRecurringProjection,
   localDateKey,
   normalPriority,
-  parseDefaultDate,
+  parseDayKey,
   type TaskOffer,
   taskOffers,
   say,
@@ -358,7 +358,7 @@ export function useChipContextMenu(
       // to — then only Edit is offered.
       const currentDay =
         !isRecurringProjection(seriesTask) && seriesTask.scheduled_date != null
-          ? parseDefaultDate(seriesTask.scheduled_date)
+          ? parseDayKey(seriesTask.scheduled_date)
           : null;
       const items: ContextMenuItemRequest[] = [
         { id: 'edit', label: t('chipMenu.edit') },

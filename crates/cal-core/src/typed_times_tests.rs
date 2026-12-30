@@ -394,4 +394,7 @@ fn something_new_begins_soon_or_at_nine() {
         new(day(2), Some("23:30"), now),
         ["2026-11-02 23:30", "2026-11-03 00:30"]
     );
+    // Quick add asks for the start alone.
+    let first = TypedTimes::first_start(day(4), at(now), device());
+    assert_eq!([first.date, first.time], ["2026-11-04", "09:00"]);
 }

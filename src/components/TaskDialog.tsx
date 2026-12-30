@@ -18,6 +18,7 @@ import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
 import {
   showContextMenu,
+  taskCurrentUser,
   taskListMembers,
   type ContextMenuItemRequest,
 } from '../api/client';
@@ -64,7 +65,6 @@ import type {
 } from '../api/types';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useContainerActions } from '../state/useContainerActions';
-import { currentUserForOpened } from '../state/currentUser';
 import { timeInputStep } from '../state/timeStep';
 import { useDialogState } from '../state/dialogStateContext';
 import { useListedSections, useSeenSections } from '../state/useSections';
@@ -543,7 +543,7 @@ export function TaskDialog({
       .catch((error: unknown) => {
         if (!cancelled) setPool({ status: 'failed', error });
       });
-    void currentUserForOpened(form.list_id)
+    void taskCurrentUser(form.list_id)
       .then((u) => {
         if (!cancelled) setCurrentUserId(u?.id ?? null);
       })

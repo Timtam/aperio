@@ -39,7 +39,6 @@ export const done = (text: string, more: Partial<TaskDone> = {}): TaskDone => ({
   stands: 'whole',
   task: null,
   to_create: [],
-  person_found: false,
   ...more,
 });
 

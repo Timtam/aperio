@@ -49,7 +49,6 @@ vi.mock('../state/useCalendarView', async () => {
 });
 vi.mock('../state/useTasks', () => ({ useTasks: () => h.tasks }));
 
-vi.mock('../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));
 vi.mock('../state/useTaskStatusToggle', () => ({ useTaskStatusToggle: () => () => {} }));
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => h.store }));
 vi.mock('../state/useChipContextMenu', () => ({ useChipContextMenu: () => ({}) }));

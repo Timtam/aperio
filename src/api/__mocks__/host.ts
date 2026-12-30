@@ -27,6 +27,7 @@ const none: Record<string, unknown> = {
   earlier_tasks: [],
   event_answers: { guests: null, yours: null },
   event_meeting: { shown: null, looks: false },
+  own_people: {},
 };
 
 export const door: HostDoor = async (name, argumentsJson) => {

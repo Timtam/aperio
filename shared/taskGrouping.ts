@@ -1,20 +1,9 @@
-// The task view's grouping — the shell around
-// `cal_core::task_grouping`.
-//
-// Which group a task lands in, in which order, under which header, at what
-// depth, and whether a collapse hides it: that decision lives in the core now,
-// and both surfaces ask it while rendering. What stays here is the shell —
-// turning the core's answer (ids, kinds, counts, positions) back into the
-// `Entry` rows the views render, and wording the headers with `t`, which the
-// core cannot hold and must not (DESIGN §4.5 a).
-//
-// Pinned by `crates/cal-core/tests/fixtures/taskGrouping.json`, measured from
-// the TypeScript this replaced; `taskGrouping.contract.test.ts` replays it
-// through this module, and the core's own contract test reads the same file.
+// The rows of the task view, as the core groups them (`cal_core::task_grouping`): which
+// group a task lands in, in which order, under which header, at what depth, and whether a
+// collapse hides it. Here the ids it answers with become the `Entry` rows the views draw.
 
 import { coreDoor, coreRule } from './core';
 import type {
-  GroupHead,
   GroupKind,
   GroupableTask,
   GroupingInput,
@@ -23,6 +12,7 @@ import type {
   TaskGroupBy,
   TaskUser,
 } from './types';
+import { say } from './say';
 import type { PriorityScale } from './taskStatus';
 
 /** Sentinel id of the synthetic "Done (N)" group row. */
@@ -141,45 +131,11 @@ function onlyGroupable(task: Task): GroupableTask {
   };
 }
 
-/** The words for a header, from what the core answered. The only place the
- *  grouping meets `t`. */
-function headerTitle(
-  head: GroupHead,
-  t: (key: string, vars?: Record<string, unknown>) => string,
-  nameOf: (listId: string) => string,
-  section: Section | undefined,
-): string {
-  switch (head.kind) {
-    case 'backlog':
-      return `${t('views.tasks.backlog')} (${head.count})`;
-    case 'list':
-      return `${nameOf(head.listId ?? '')} (${head.count})`;
-    case 'section':
-      return `${section?.name ?? head.sectionId ?? ''} (${head.count})`;
-    case 'done':
-      // Split into mine (unassigned OR assigned to me) vs others (assigned to
-      // a concrete other user) when at least one done task is someone else's;
-      // otherwise a single count (personal lists never split).
-      return head.others !== undefined && head.others > 0
-        ? t('views.tasks.doneSplit', { mine: head.mine, others: head.others })
-        : t('views.tasks.done', { count: head.count });
-    case 'deferred':
-      return t('views.tasks.deferred', { count: head.count });
-    case 'overdue':
-      return t('views.tasks.overdue', { count: head.count });
-    case 'today':
-      return t('views.tasks.today', { count: head.count });
-    case 'cancelled':
-      return t('views.tasks.cancelled', { count: head.count });
-  }
-}
-
 /**
  * The rows the task view renders, in depth-first order, with every group
  * header as a real tree row.
  *
- * The core decides; this lays its answer over the tasks the caller holds
- * (positions, not rows — see the module comment) and words the headers.
+ * The core decides; this lays its answer over the tasks the caller holds.
  */
 export function buildEntries(
   tasks: Task[],
@@ -256,7 +212,7 @@ export function buildEntries(
     }
     const synthetic = groupTask(
       row.id,
-      headerTitle(head, t, nameOf, meta.section),
+      say(head.title, t),
       head.listId ?? '',
       head.parentId,
     );

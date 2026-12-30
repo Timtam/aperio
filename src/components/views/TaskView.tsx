@@ -41,7 +41,6 @@ import { useDeferredLoading } from '../../hooks/useDeferredLoading';
 import { useCalendarStore } from '../../state/calendarStoreContext';
 import { useSectionColors, useSectionsOfTasks } from '../../state/useSections';
 import { useSettings } from '../../state/useSettings';
-import { useCurrentUserByList } from '../../state/currentUser';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useDialogState } from '../../state/dialogStateContext';
 import { colourMenu, colourTaken, OTHER_COLOUR } from '../../state/colourMenu';
@@ -51,6 +50,7 @@ import { useTaskActions, useTellTask } from '../../state/useTaskActions';
 import { useTaskDrop } from '../../state/useTaskDrop';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
+import { useKept } from '../../state/useKept';
 import { useTasks } from '../../state/useTasks';
 import type { Section, Task } from '../../api/types';
 import { suppressGroupHeaderKey } from './taskTreeKeys';
@@ -147,7 +147,7 @@ export function TaskView() {
   // `flatTasks` — separators never receive focus. Children appear
   // depth-first under their parent; the `hidden` flag on each entry
   // tells the renderer when the parent above is collapsed.
-  const currentUserByList = useCurrentUserByList(tasks);
+  const currentUserByList = useKept(ownPeople, 'all').value;
   const { entries, flatTasks } = useMemo(
     () =>
       buildEntries(

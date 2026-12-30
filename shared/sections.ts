@@ -5,7 +5,7 @@
 // anew, another device changed them, or they were written here, which
 // `sectionsWritten` tells.
 
-import { coreDoor } from './core';
+import { coreDoor, coreRule } from './core';
 import { readFailureSentence } from './errors';
 import type { ListedSections } from './generated/ListedSections';
 import type { Section } from './generated/Section';
@@ -53,19 +53,21 @@ export function sectionsByList(
 export const allSectionsKnown = (listed: ListedSections | undefined): boolean =>
   listed !== undefined && listed.unread === null;
 
-/**
- * Whether the section `chosen` is not in its list any more, as one deleted on another
- * device. What is kept of a list may be older than its tasks, so the one a task came with
- * (`own`, in the list shown) is gone only where the list had it before (`seen`).
- */
+/** Whether the section `chosen` is not in its list any more: `own` is the one the task came
+ *  with, in the list shown, `seen` are those the list had while it was shown. */
 export function isSectionGone(
   listed: ListedSections | undefined,
   chosen: string,
   { own, seen }: { own: string | null; seen: ReadonlySet<string> },
 ): boolean {
-  if (chosen === '' || !allSectionsKnown(listed)) return false;
-  if (listed?.sections.some(({ id }) => id === chosen)) return false;
-  return chosen !== own || seen.has(chosen);
+  if (listed === undefined) return false;
+  return coreRule('section_is_gone', {
+    chosen,
+    own,
+    listed: listed.sections.map(({ id }) => id),
+    is_whole: allSectionsKnown(listed),
+    seen: [...seen],
+  });
 }
 
 /** Said with a picker whose list could not be read, so that its "No section" is not taken

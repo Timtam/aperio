@@ -40,7 +40,9 @@ function offered(): LookAlike {
   for (const one of answer.shown) {
     one.occurrence = { start: '2026-12-11T09:00:00Z', end: '2026-12-11T10:00:00Z' };
   }
-  answer.days = [{ day: '2026-12-11', rows: [], tasks: [], look_alike: [0, 1] }];
+  answer.days = [
+    { day: '2026-12-11', rows: [], tasks: [], in_order: [], look_alike: [0, 1] },
+  ];
   return calendarView(answer).lookAlikes.get('2026-12-11') as LookAlike;
 }
 

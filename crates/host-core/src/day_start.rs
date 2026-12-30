@@ -19,7 +19,7 @@ use cal_core::{Error, Task, TaskStatus, WriteError};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
-use crate::cache::{own_person, Lookup};
+use crate::cache::Lookup;
 use crate::task_actions::{followed, items, not_all_followed, TaskActions, TaskToChange};
 use crate::task_family::task_by_now;
 use crate::task_status::{change_status, StatusChange, StatusesWritten};
@@ -123,8 +123,6 @@ pub struct ReviewDecided {
     pub outcome: Outcome,
     /// The ids of those that are decided on, as they were shown.
     pub gone: Vec<String>,
-    /// An account was asked for it who you are there, and it is known since.
-    pub person_found: bool,
 }
 
 /// The tasks of one account.
@@ -407,16 +405,11 @@ impl DayStarts<'_> {
                 _ => vec![id],
             },
             outcome: done.outcome,
-            person_found: done.person_found,
         }
     }
 
     async fn carry(&self, task: Task, to: CarryTo) -> ReviewDecided {
-        let decided = |outcome, gone| ReviewDecided {
-            outcome,
-            gone,
-            person_found: false,
-        };
+        let decided = |outcome, gone| ReviewDecided { outcome, gone };
         if let Some(why) = self.tasks.only_to_read(&task).await {
             return decided(why.outcome, Vec::new());
         }
@@ -500,7 +493,6 @@ impl DayStarts<'_> {
                 return ReviewDecided {
                     outcome: Outcome::failed(&err),
                     gone: Vec::new(),
-                    person_found: false,
                 }
             }
         };
@@ -528,7 +520,6 @@ impl DayStarts<'_> {
         let own: HashSet<String> = tasks.iter().map(|task| task.id.clone()).collect();
         let mut wrote = Wrote::default();
         let mut went_along = 0;
-        let mut was_found = false;
         for task in tasks {
             let id = task.id.clone();
             let press = StatusChange {
@@ -544,9 +535,7 @@ impl DayStarts<'_> {
                         saved,
                         own_failure,
                         failures,
-                        person_found,
                     } = changed.written;
-                    was_found |= person_found;
                     let has_it = own_failure
                         .as_deref()
                         .is_none_or(|own| Error::from(own.clone()).status_landed());
@@ -562,10 +551,7 @@ impl DayStarts<'_> {
             }
         }
         let more = followed(went_along);
-        ReviewDecided {
-            person_found: was_found,
-            ..self.all_decided(wrote, &own, DecidedForAll::Done, more)
-        }
+        self.all_decided(wrote, &own, DecidedForAll::Done, more)
     }
 
     /// What is said of all tasks of a part, of which `own` are the rows. `more` stands behind
@@ -585,7 +571,6 @@ impl DayStarts<'_> {
         ReviewDecided {
             outcome: self.outcome(said, &wrote.saved, &wrote.failures, WritesStep::Batch),
             gone: wrote.gone,
-            person_found: false,
         }
     }
 
@@ -693,12 +678,11 @@ impl DayStarts<'_> {
 
     /// Your id at an account that has `list`, `None` where that is not known.
     async fn me(&self, account: &str, asks: Asks, list: Option<&String>) -> Option<String> {
-        let TaskActions { reads, writes } = &self.tasks;
+        let (reads, list) = (&self.tasks.reads, list?);
         if asks == Asks::Behind {
-            return reads.person_so_far(list?).map(|me| me.id);
+            return reads.person_so_far(list).map(|me| me.id);
         }
-        let ext = writes.registry.task_adapter(account)?;
-        match own_person(writes.cache, ext.as_ref(), account, Lookup::OnlyUnknown).await {
+        match reads.person(list, Lookup::OnlyUnknown).await {
             Ok(me) => me.map(|me| me.id),
             Err(err) => {
                 tracing::warn!(%account, %err, "who you are is unknown: every task counts as yours");

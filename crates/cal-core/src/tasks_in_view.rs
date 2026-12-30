@@ -128,9 +128,9 @@ impl CalendarWindow {
     pub fn with_tasks(mut self, tasks: TasksInView) -> Self {
         let mut days: BTreeMap<_, _> = self.days.into_iter().map(|day| (day.day, day)).collect();
         for (day, rows) in tasks.days {
-            days.entry(day)
-                .or_insert_with(|| WindowDay::without_events(day))
-                .tasks = rows;
+            let held = days.remove(&day);
+            let held = held.unwrap_or_else(|| WindowDay::without_events(day));
+            days.insert(day, held.with_tasks(rows));
         }
         self.days = days.into_values().collect();
         self.tasks = tasks.tasks;

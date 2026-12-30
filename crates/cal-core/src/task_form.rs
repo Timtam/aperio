@@ -621,6 +621,33 @@ fn held(mode: TaskAssignment, people: &[TaskUser]) -> Vec<TaskUser> {
     people.iter().take(most).cloned().collect()
 }
 
+/// A section chosen for a task, and what is known of those of its list.
+#[derive(Clone, Debug, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct ChosenSection {
+    /// Its id, empty for none.
+    pub chosen: String,
+    /// The one the task came with, where this is its list.
+    pub own: Option<String>,
+    pub listed: Vec<String>,
+    /// Whether `listed` are all of them.
+    pub is_whole: bool,
+    /// Those the list had since it is looked at.
+    pub seen: Vec<String>,
+}
+
+impl ChosenSection {
+    /// Whether it is not in its list any more, as one deleted on another device. What is kept
+    /// of a list may be older than its tasks, so the one a task came with is gone only where
+    /// the list had it before.
+    #[must_use]
+    pub fn is_gone(&self) -> bool {
+        let is_in = |ids: &[String]| ids.contains(&self.chosen);
+        let is_known = !self.chosen.is_empty() && self.is_whole && !is_in(&self.listed);
+        is_known && (self.own.as_ref() != Some(&self.chosen) || is_in(&self.seen))
+    }
+}
+
 #[cfg(test)]
 #[path = "task_form_tests.rs"]
 mod tests;

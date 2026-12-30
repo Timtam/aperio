@@ -200,15 +200,6 @@ export function eventWriteRefusal(
 }
 
 /**
- * Whether the provider turned the request away because it is busy (decision
- * 270), whichever error carries the refusal: nothing was written, and trying
- * again later may work.
- */
-export function isProviderBusy(err: unknown): boolean {
-  return eventWriteRefusal(err)?.refusal === 'provider-busy';
-}
-
-/**
  * Whether a failed write certainly changed nothing at the provider
  * ({@link landedOf}): a refusal, a refusing kind, or a request never sent.
  * Anything else may have reached the provider before its answer was lost:

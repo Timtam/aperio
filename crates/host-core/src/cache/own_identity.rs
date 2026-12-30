@@ -32,7 +32,7 @@ pub enum Lookup {
     /// views, the badge, the widgets, the day start): what was noted is good enough, and only an
     /// account that nothing was noted of is asked, unless it is held.
     OnlyUnknown,
-    /// Aperio's own read (the task view, the reminder scan): a held
+    /// Aperio's own read (the reminder scan): a held
     /// account answers what was noted, and the wait where nothing was (G1).
     Waits,
     /// What the user opened or pressed that needs the value to offer or do
@@ -43,21 +43,6 @@ pub enum Lookup {
     WaitsUnlessUnknown,
     /// What the user opened asks for itself: asks, held or not (G14).
     Asks,
-}
-
-impl Lookup {
-    /// The lookup of your own person for a task list: what the user
-    /// `opened` or pressed (the task editor, a status change while self-assign
-    /// is on)
-    /// asks where nothing is noted, every other read waits (G1, G14; review
-    /// rounds 1 and 2 of #347). One rule for both devices' commands.
-    pub fn for_task_user(opened: bool) -> Self {
-        if opened {
-            Self::WaitsUnlessUnknown
-        } else {
-            Self::Waits
-        }
-    }
 }
 
 /// Aperio's own last lookup of your person at an account, locked while one is on

@@ -448,3 +448,27 @@ fn something_is_lost_with_what_was_typed_alone() {
     assert!(!fresh.is_changed(&fresh, &["  ".into()]));
     assert!(fresh.is_changed(&fresh, &["Zahlen holen".into()]));
 }
+
+#[test]
+fn a_section_is_gone_once_its_list_had_it() {
+    let list = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect();
+    let gone = |chosen: &str, own: Option<&str>, listed: &[&str], seen: &[&str]| ChosenSection {
+        chosen: chosen.into(),
+        own: own.map(str::to_owned),
+        listed: list(listed),
+        is_whole: true,
+        seen: list(seen),
+    };
+    assert!(gone("s1", None, &["s2"], &[]).is_gone());
+    assert!(!gone("s1", None, &["s1"], &[]).is_gone());
+    assert!(!gone("", None, &["s1"], &[]).is_gone());
+    // The task is newer than what is kept of its list.
+    assert!(!gone("s1", Some("s1"), &[], &[]).is_gone());
+    assert!(gone("s1", Some("s1"), &[], &["s1"]).is_gone());
+    // The list was never read as a whole.
+    let unread = ChosenSection {
+        is_whole: false,
+        ..gone("s1", None, &["s2"], &["s1"])
+    };
+    assert!(!unread.is_gone());
+}
