@@ -75,7 +75,7 @@ fn of_occurrence(written: &EventWritten, stood: &Event, row: &Event) -> Vec<Invi
     }
     let off = taken_off(saved, stood);
     let called_off = written.occurrence.filter(|_| !off.is_empty()).map(|slot| {
-        let row = Event {
+        let without = Event {
             attendees: off.clone(),
             ..stood.clone()
         };
@@ -83,7 +83,7 @@ fn of_occurrence(written: &EventWritten, stood: &Event, row: &Event) -> Vec<Invi
             to: off,
             occurrence: Some(OccurrenceCalledOff {
                 slot,
-                row: Box::new(row),
+                row: Box::new(without),
             }),
             ..InvitationToSend::new(row, OfferedMail::Cancel)
         }
