@@ -2,7 +2,6 @@
 
 use std::time::Duration;
 
-use serde_json::json;
 use sync_core::SyncError;
 use sync_engine::{SyncRoundReport, SyncStatus};
 
@@ -10,14 +9,6 @@ use super::super::tests::german;
 use super::*;
 use crate::account_host::tests::Device;
 use crate::sync_standing::tests as standing;
-
-/// A server as its form describes it.
-fn server() -> serde_json::Value {
-    json!({
-        "host": "nas", "port": 22, "user": "alice", "auth_method": "password",
-        "password": "hunter2", "path": "/dataset",
-    })
-}
 
 fn page(device: &Device, status: SyncStatus) -> SyncPage {
     let standing = SyncStanding::new(status, 0, None);
@@ -43,7 +34,7 @@ fn status(configured: bool, last_error_code: Option<&str>) -> SyncStatus {
 #[tokio::test]
 async fn a_device_that_does_not_sync_can_choose_any_account() {
     let device = Device::new();
-    device.adds("sftp", server()).unwrap();
+    device.server();
     device
         .adds("caldav", crate::account_host::tests::caldav())
         .unwrap();
@@ -73,7 +64,7 @@ async fn a_device_that_does_not_sync_can_choose_any_account() {
 #[tokio::test]
 async fn the_chosen_account_says_whether_it_works() {
     let device = Device::new();
-    let sftp = device.adds("sftp", server()).unwrap();
+    let sftp = device.server();
     let sync = device.sync();
     sync.trust_host_key("nas:22", "SHA256:a").unwrap();
     sync_target::select_account(&device.syncs().prefs(), Some(&sftp.id)).unwrap();

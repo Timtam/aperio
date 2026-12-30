@@ -185,7 +185,7 @@ async fn an_account_is_merged_with_the_dataset_there() {
     device.starts_at(elsewhere.path()).await;
     let own = account("local");
     let again = done(device.chooses(&own, None, &Said::default()).await);
-    let words = "Dieses Gerät synchronisiert jetzt über das Konto Lokal.";
+    let words = "Dieses Gerät synchronisiert jetzt über das Konto Local.";
     assert_eq!(told(&again.outcome), whole(words));
 
     // Its folder is moved to where the others are.
@@ -469,11 +469,7 @@ async fn the_sync_ends_after_a_question() {
     assert_eq!(after_asking("Trennen", ends).await, gone);
     assert!(!device.is_syncing());
 
-    let values = json!({
-        "host": "nas", "port": 22, "user": "alice", "auth_method": "password",
-        "password": "hunter2", "path": "/dataset",
-    });
-    let sftp = device.adds("sftp", values).unwrap();
+    let sftp = device.server();
     crate::sync_target::select_account(&device.syncs().prefs(), Some(&sftp.id)).unwrap();
     let question = asked(ends(Said::default()).await);
     let text = german(&question.text);
@@ -485,11 +481,7 @@ async fn the_sync_ends_after_a_question() {
 #[tokio::test]
 async fn a_server_is_forgotten_after_a_question() {
     let device = &Device::new();
-    let values = json!({
-        "host": "nas", "port": 22, "user": "alice", "auth_method": "password",
-        "password": "hunter2", "path": "/dataset",
-    });
-    let sftp = &device.adds("sftp", values).unwrap();
+    let sftp = &device.server();
     let forgets = |said: Said| async move { sync_of(device).forget_server(&sftp.id, &said) };
     let words = whole("Gespeicherter Fingerprint verworfen.");
     // Nothing was confirmed, so there is nothing to ask about.
