@@ -27,6 +27,9 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     host: host || false,
+    // The core lies beside this folder. What is imported from there is served anyway; the
+    // WebAssembly is fetched, which Vite refuses outside of what stands here.
+    fs: { allow: ['.', '../crates/cal-core-wasm/pkg', '../locales', '../shared'] },
     hmr: host
       ? {
           protocol: 'ws',

@@ -77,6 +77,8 @@ uniffi = "0.31.1"
 [dev-dependencies]
 # The host's database is a real file: its readers have connections of their own.
 tempfile = "3"
+# No error text of the binding is written by hand.
+marker-text = { path = "../../crates/marker-text" }
 
 # As in the core's workspace, which says why.
 [lints.clippy]
@@ -166,6 +168,8 @@ opt-level = 3
 [profile.release.package.host-plugins]
 opt-level = 3
 [profile.release.package.ical-mapping]
+opt-level = 3
+[profile.release.package.marker-text]
 opt-level = 3
 [profile.release.package.microsoft-patterns]
 opt-level = 3

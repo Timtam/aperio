@@ -1197,6 +1197,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "desktop-xtask"
+version = "0.3.0"
+dependencies = [
+ "marker-text",
+ "serde_json",
+ "zip",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2970,6 +2979,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d640282b302c0bb0a2a8e0233ead9035e3bed871f0b7e81fe4a1ec829765db44"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "marker-text"
+version = "0.3.0"
+dependencies = [
+ "cal-core",
+ "proc-macro2",
+ "syn 2.0.117",
 ]
 
 [[package]]
@@ -7246,14 +7264,6 @@ checksum = "ec1cdab258fb55c0da61328dc52c8764709b249011b2cad0454c72f0bf10a1f6"
 dependencies = [
  "libc",
  "windows-sys 0.59.0",
-]
-
-[[package]]
-name = "xtask"
-version = "0.3.0"
-dependencies = [
- "serde_json",
- "zip",
 ]
 
 [[package]]

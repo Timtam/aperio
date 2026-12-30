@@ -44,16 +44,15 @@ which replays the migration SQL so the schema matches a real run.
 ## Frontend tests
 
 ```sh
-npm run build:wasm    # the core as WebAssembly, once and after a change of a rule
 npm test              # what both apps share
 cd desktop && npm test
 cd mobile && npm test
 ```
 
 A test stands beside the module it is about, and runs where that module lives. All of them
-ask the real core, built as WebAssembly. What they need (events and tasks to start from, a
-host that answers) is in `shared/testing/`. Nothing native runs in the phone's tests: `mobile/src/testing/stubs/`
-stands in for React Native, and a screen is still checked by ear on a device.
+ask the real core, built as WebAssembly, which each command builds first. What they need
+(events and tasks to start from, a host that answers) is in `shared/testing/`. Nothing
+native runs in the phone's tests: `mobile/src/testing/stubs/` stands in for React Native, and a screen is still checked by ear on a device.
 
 These cover pure helpers (date keys, recurrence, colour resolution) and accessibility-sensitive components (the live-region
 announcer, keyboard grid navigation).

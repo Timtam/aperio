@@ -42,6 +42,13 @@ yarn-error.*
 /ios
 /android
 
+# The binding's own build, the Kotlin bindings generated from it, and where the iOS
+# workflow collects the framework and its bindings. Not only the main folder's rules: eas-cli
+# packs what these leave.
+/rust/target/
+/rust/bindings/
+/rust/out/
+
 # cal-ffi native libs are built by cargo-ndk (regenerable; not committed)
 /modules/cal-ffi/android/src/main/jniLibs/
 

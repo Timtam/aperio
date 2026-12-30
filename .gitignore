@@ -6,6 +6,11 @@ Cargo.lock.bak
 # Node / Vite
 node_modules/
 /desktop/dist/
+# The desktop was built in the main folder until it had one of its own. What stands there
+# may hold a portable Aperio's data.
+/dist/
+/dist-stage/
+/src-tauri/gen/
 .vite/
 *.log
 npm-debug.log*
@@ -55,10 +60,6 @@ desktop.ini
 # Runtime lock from the scheduled-tasks system
 .claude/scheduled_tasks.lock
 
-# Aperio mobile — generated UniFFI bindings (regenerated from cal-ffi)
-/mobile/rust/bindings/
-# The iOS workflow collects the framework and its bindings here.
-/mobile/rust/out/
 # ts-rs writes here when its export tests run without `cargo xtask ts-types`,
 # which points them at a staging folder and writes shared/generated/.
 /crates/cal-core/bindings/

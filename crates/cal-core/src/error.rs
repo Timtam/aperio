@@ -1366,7 +1366,7 @@ mod tests {
     }
 
     /// The steps whose part the surfaces name are the core's constants
-    /// (`writeOutcome.json`; `src/state/eventWriteError.test.ts` renders
+    /// (`writeOutcome.json`; `shared/eventWriteError.test.ts` renders
     /// each one): a renamed step fails here or there, never in silence.
     #[test]
     fn the_shared_rows_name_the_steps_a_surface_names() {
@@ -1378,7 +1378,7 @@ mod tests {
     }
 
     /// The rows both shells decide whether a write landed by
-    /// (`writeOutcome.json`; `src/state/eventWriteError.test.ts` reads them
+    /// (`writeOutcome.json`; `shared/eventWriteError.test.ts` reads them
     /// too), each carried under the code a host gives it and read through
     /// the core's door.
     #[test]

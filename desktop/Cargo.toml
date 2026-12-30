@@ -27,6 +27,7 @@ aperio-host = { path = "../crates/aperio-host" }
 aperio-locales = { path = "../locales" }
 cal-core = { path = "../crates/cal-core" }
 host-core = { path = "../crates/host-core" }
+marker-text = { path = "../crates/marker-text" }
 plugin-core = { path = "../crates/plugin-core" }
 sync-core = { path = "../crates/sync-core" }
 sync-engine = { path = "../crates/sync-engine" }
@@ -86,6 +87,8 @@ opt-level = 3
 [profile.release.package.host-core]
 opt-level = 3
 [profile.release.package.ical-mapping]
+opt-level = 3
+[profile.release.package.marker-text]
 opt-level = 3
 [profile.release.package.plugin-core]
 opt-level = 3
