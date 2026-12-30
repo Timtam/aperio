@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { say } from '@aperio/shared';
+import { say } from './say';
 
 /** The sentences of the core in words. It has a twin in `cal_core::message`. */
 
