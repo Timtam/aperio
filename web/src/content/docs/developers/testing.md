@@ -52,10 +52,11 @@ cd mobile && npm test
 A test stands beside the module it is about, and runs where that module lives. All of them
 ask the real core, built as WebAssembly, which each command builds first. What they need
 (events and tasks to start from, a host that answers) is in `shared/testing/`. Nothing
-native runs in the phone's tests: `mobile/src/testing/stubs/` stands in for React Native, and a screen is still checked by ear on a device.
+native runs in the phone's tests: `mobile/src/testing/stubs/` stands in for React Native,
+and a screen is still checked by ear on a device.
 
-These cover pure helpers (date keys, recurrence, colour resolution) and accessibility-sensitive components (the live-region
-announcer, keyboard grid navigation).
+These cover pure helpers (date keys, recurrence, colour resolution) and
+accessibility-sensitive components (the live-region announcer, keyboard grid navigation).
 
 ## Accessibility testing
 
