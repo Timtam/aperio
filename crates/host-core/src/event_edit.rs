@@ -114,6 +114,7 @@ pub struct EventSaved {
 pub struct EventWritten {
     pub part: WrittenPart,
     /// As it was sent.
+    #[serde(skip)]
     pub sent: Event,
     /// As it stands there now, or waits to.
     pub saved: Event,
