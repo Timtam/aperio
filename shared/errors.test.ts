@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   errorMessage,
-  eventWriteFailureReason,
   readErrorMessage,
   readFailureSentence,
   writeErrorMessage,
