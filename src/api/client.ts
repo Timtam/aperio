@@ -8,7 +8,6 @@ import { invoke } from '@tauri-apps/api/core';
 import {
   hostCall,
   localizeBirthdayCalendarName,
-  type CalendarEvent,
   type FeedbackDraft,
   type HostCalls,
   type InvitationToSend,
