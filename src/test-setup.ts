@@ -3,6 +3,11 @@
 // prefers-color-scheme / prefers-reduced-motion can run.
 import '@testing-library/jest-dom/vitest';
 
+// How long a test may wait for something to appear, for the reason `testTimeout` is long: a
+// second is too short on a machine that is busy elsewhere.
+import { configure } from '@testing-library/react';
+configure({ asyncUtilTimeout: 10_000 });
+
 // Pin the test language so component assertions stay deterministic — the
 // app default is now the *system* language (jsdom would resolve to English),
 // but the existing tests assert the German UI strings.

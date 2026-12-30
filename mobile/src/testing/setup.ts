@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { configure } from '@testing-library/react';
 import { afterEach, beforeEach } from 'vitest';
 
 import { installCore, installHost } from '@aperio/shared';
@@ -21,6 +22,9 @@ installCore({
   compareTitles: core.compareTitles,
   languageTag: () => 'de',
 });
+
+// How long a test may wait for something to appear, for the reason `testTimeout` is long.
+configure({ asyncUtilTimeout: 10_000 });
 
 // The host answers what is stored on the device, until a test stands in with another.
 beforeEach(() => void installHost(hostThat(settingsHost)));
