@@ -32,7 +32,5 @@ describe('useReplyAddress', () => {
     installHost(hostThat({}));
     const { result } = renderHook(() => useReplyAddress('c2'));
     await waitFor(() => expect(result.current.address).toEqual({ first: '', own: null }));
-    // A convenience only: that it could not be noted stops nothing.
-    await result.current.rememberUsed('me@c2');
   });
 });

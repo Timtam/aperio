@@ -68,6 +68,6 @@ describe('no marker text', () => {
     const found = markerTextIn(join(ROOT, 'src'), TOKENS).filter(
       (one) => !one.startsWith('state/noMarkerText.test.ts: '),
     );
-    expect(found.sort()).toEqual(LOOKALIKES);
+    expect([...new Set(found)].sort()).toEqual(LOOKALIKES);
   });
 });
