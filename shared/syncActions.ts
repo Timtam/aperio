@@ -2,6 +2,7 @@
 // it (`host_core::sync_actions`); a frontend shows the questions and says the words.
 
 import { acting, type Became, type Outcome } from './acting';
+import type { NewSyncPlaces } from './generated/NewSyncPlaces';
 import type { SyncDeviceRow } from './generated/SyncDeviceRow';
 import type { SyncDevices } from './generated/SyncDevices';
 import type { SyncLogLine } from './generated/SyncLogLine';
@@ -14,6 +15,7 @@ import { hostCall } from './hostCall';
 import type { Asker } from './steps';
 
 export type {
+  NewSyncPlaces,
   SyncDeviceRow,
   SyncDevices,
   SyncLogLine,
