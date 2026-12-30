@@ -165,7 +165,10 @@ fn another_list_has_other_people_and_other_sections() {
         ..there
     };
     let back = there.with(to("L"));
-    assert_eq!(ids(&back.assignees), ["a"]);
+    assert_eq!(
+        (ids(&back.assignees), back.section_id.as_deref()),
+        (vec!["a"], Some("s"))
+    );
     assert_eq!(ids(&back.with(to("M")).assignees), ["m"]);
 }
 

@@ -111,12 +111,34 @@ fn days_of_the_week_belong_to_a_planned_weekly_one() {
 
 #[test]
 fn another_frequency_takes_only_what_it_can_have() {
-    let mut turned = repeat(json!({ "day_of_week": ["monday"] }));
-    turned.turn(Some(RecurrenceFrequency::Monthly), &vikunja());
-    assert_eq!((turned.interval, turned.weekdays.len()), (1, 0));
-    let mut turned = repeat(json!({ "day_of_week": ["monday"] }));
-    turned.turn(Some(RecurrenceFrequency::Daily), &vikunja());
-    assert_eq!((turned.interval, turned.weekdays.len()), (2, 0));
+    let mondays = repeat(json!({ "day_of_week": ["monday"] }));
+    for (to, interval) in [
+        (RecurrenceFrequency::Monthly, 1),
+        (RecurrenceFrequency::Daily, 2),
+    ] {
+        let mut turned = mondays.clone();
+        turned.turn(Some(to), &vikunja());
+        let rule = turned.rule().unwrap();
+        assert_eq!((rule.interval, rule.day_of_week), (interval, None));
+    }
+}
+
+#[test]
+fn back_at_every_week_it_falls_on_its_days_again() {
+    let mondays = repeat(json!({ "day_of_week": ["monday"] }));
+    let mut turned = mondays.clone();
+    turned.turn(Some(RecurrenceFrequency::Monthly), &RepeatTakes::default());
+    turned.turn(Some(RecurrenceFrequency::Weekly), &RepeatTakes::default());
+    assert_eq!(turned, mondays);
+}
+
+#[test]
+fn an_interval_longer_than_a_year_can_stay() {
+    let most = |interval: u32| {
+        let shown = repeat(json!({ "interval": interval })).shown(&RepeatTakes::default());
+        shown.interval.unwrap().most
+    };
+    assert_eq!((most(2), most(730)), (365, 730));
 }
 
 #[test]
