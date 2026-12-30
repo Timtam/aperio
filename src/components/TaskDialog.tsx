@@ -141,12 +141,13 @@ export function TaskDialog({
   const home = homes.forNew(defaultListId) ?? '';
   const { tasks } = useTasks();
   const { invalidateData } = useDialogState();
-  // The task a save created whose staged subtasks did not all follow: it
+  // The task as a save left it whose new subtasks did not all follow: it
   // stands, so the editor edits it from then on — its fields go out as an
   // update, and the next Save makes the drafts still left under it (273;
-  // Toni, 2026-10-24). Creating it again would make two.
-  const [createdTask, setCreatedTask] = useState<Task | null>(null);
-  const opened = taskProp ?? createdTask;
+  // Toni, 2026-10-24). Creating it again would make two, and one that was
+  // moved is no longer where it was opened.
+  const [savedTask, setSavedTask] = useState<Task | null>(null);
+  const opened = savedTask ?? taskProp;
   // By the id its row has now: one made here while its provider could not take
   // it goes by Aperio's own until it stands there, and its subtasks with it.
   const taskId = opened && idNow(opened.id, tasks);
@@ -155,8 +156,8 @@ export function TaskDialog({
     [opened, taskId],
   );
   useEffect(() => {
-    if (!isOpen) setCreatedTask(null);
-  }, [isOpen]);
+    setSavedTask(null);
+  }, [isOpen, taskProp?.id]);
   // Shared status actions — one request to the core, which has the family
   // follow, and the SR announce. Used both for the listbox
   // Space-toggle and the per-row context menu.
@@ -751,7 +752,8 @@ export function TaskDialog({
   const addSubtask = useCallback(async () => {
     if (!task) return;
     const trimmed = newSubtaskTitle.trim();
-    if (!trimmed || subtaskBusy) return;
+    // Not while it saves: that may move the task, or close the editor.
+    if (!trimmed || subtaskBusy || submitting) return;
     // Remember which control triggered the add (the input on the Enter path,
     // the button on the click path) so the finally can tell "focus is still
     // where I left it" from "the user tabbed away during the round-trip".
@@ -780,17 +782,17 @@ export function TaskDialog({
         subtaskInputRef.current?.focus();
       }
     }
-  }, [task, newSubtaskTitle, subtaskBusy, addSubtaskTo, invalidateData, announce]);
+  }, [task, newSubtaskTitle, subtaskBusy, submitting, addSubtaskTo, invalidateData, announce]);
 
   // Create mode: stage a subtask title on the form. They're created right
   // after the parent on Save (the parent's id doesn't exist yet here).
   const addDraftSubtask = useCallback(() => {
     const trimmed = newSubtaskTitle.trim();
-    if (!trimmed) return;
+    if (!trimmed || submitting) return;
     setDraftSubtasks((d) => [...d, trimmed]);
     setNewSubtaskTitle('');
     announce(t('actions.added', { title: trimmed }));
-  }, [newSubtaskTitle, announce, t]);
+  }, [newSubtaskTitle, submitting, announce, t]);
 
   // Subtask status changes go through the shared hook — that gives
   // us the same cascade (recompute parent, propagate further up) we
@@ -999,7 +1001,7 @@ export function TaskDialog({
       const created = taskFormOf(told.task);
       setForm(({ left_on }) => ({ ...created, left_on }));
       setUntouched(created);
-      setCreatedTask(told.task);
+      setSavedTask(told.task);
       setDraftSubtasks(told.toCreate);
       setError(told.said);
     },
@@ -1743,11 +1745,11 @@ export function TaskDialog({
                   type="button"
                   // aria-disabled (not native `disabled`) so a click doesn't
                   // drop focus to <body> during the create round-trip; the
-                  // handler re-checks both guard conditions.
+                  // handler has the same conditions.
                   onClick={() => {
-                    if (!subtaskBusy && newSubtaskTitle.trim()) void addSubtask();
+                    void addSubtask();
                   }}
-                  aria-disabled={subtaskBusy || !newSubtaskTitle.trim()}
+                  aria-disabled={subtaskBusy || submitting || !newSubtaskTitle.trim()}
                   aria-busy={subtaskBusy}
                   className="subtasks__add-button"
                 >
@@ -1793,9 +1795,11 @@ export function TaskDialog({
                     <button
                       type="button"
                       className="subtasks__remove"
-                      onClick={() =>
-                        setDraftSubtasks((d) => d.filter((_, j) => j !== i))
-                      }
+                      onClick={() => {
+                        if (submitting) return;
+                        setDraftSubtasks((d) => d.filter((_, j) => j !== i));
+                      }}
+                      aria-disabled={submitting || undefined}
                       aria-label={t('dialogs.task.subtasks.removeAria', {
                         title,
                       })}
@@ -1830,7 +1834,7 @@ export function TaskDialog({
                 <button
                   type="button"
                   onClick={addDraftSubtask}
-                  disabled={!newSubtaskTitle.trim()}
+                  aria-disabled={submitting || !newSubtaskTitle.trim()}
                   className="subtasks__add-button"
                 >
                   {t('dialogs.task.subtasks.addButton')}

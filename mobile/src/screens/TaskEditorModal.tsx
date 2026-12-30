@@ -524,13 +524,14 @@ export default function TaskEditorModal({
 
   const addDraftSubtask = useCallback(() => {
     const trimmed = newSubtaskTitle.trim();
-    if (!trimmed) return;
+    // Not while it saves: that closes the editor, and it would be gone.
+    if (!trimmed || saving) return;
     setDraftSubtasks((d) => [...d, trimmed]);
     setNewSubtaskTitle('');
     AccessibilityInfo.announceForAccessibility(
       t('actions.added', { title: trimmed }),
     );
-  }, [newSubtaskTitle, t]);
+  }, [newSubtaskTitle, saving, t]);
 
   const removeDraftSubtask = useCallback(
     (index: number) => {
@@ -956,6 +957,7 @@ export default function TaskEditorModal({
           endWatchRef={endSubtaskWatch}
           newTitle={newSubtaskTitle}
           onNewTitle={setNewSubtaskTitle}
+          isSaving={saving}
         />
       )}
 
@@ -993,6 +995,8 @@ export default function TaskEditorModal({
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={t('dialogs.task.subtasks.removeAria', { title })}
+                    accessibilityState={{ disabled: saving }}
+                    disabled={saving}
                     onPress={() => removeDraftSubtask(i)}
                     style={({ pressed }) => [styles.ghostButton, pressed && styles.ghostPressed]}
                   >
@@ -1021,8 +1025,8 @@ export default function TaskEditorModal({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t('dialogs.task.subtasks.addButton')}
-                accessibilityState={{ disabled: newSubtaskTitle.trim() === '' }}
-                disabled={newSubtaskTitle.trim() === ''}
+                accessibilityState={{ disabled: saving || newSubtaskTitle.trim() === '' }}
+                disabled={saving || newSubtaskTitle.trim() === ''}
                 onPress={addDraftSubtask}
                 style={({ pressed }) => [styles.ghostButton, pressed && styles.ghostPressed]}
               >
