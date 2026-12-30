@@ -172,8 +172,9 @@ fn agreed(question: Question, answers: &Said) -> Result<(), Halt> {
     }
 }
 
-fn is_blank(text: &str) -> bool {
-    text.trim().is_empty()
+/// A passphrase as it counts: without the blanks around it, and none where nothing is left.
+fn typed(passphrase: &str) -> Option<&str> {
+    Some(passphrase.trim()).filter(|it| !it.is_empty())
 }
 
 impl SyncActions<'_> {
@@ -193,6 +194,7 @@ impl SyncActions<'_> {
         passphrase: Option<&str>,
         answers: &Said,
     ) -> Step<SyncPlaceChosen> {
+        let passphrase = passphrase.and_then(typed);
         let chosen = Box::pin(self.chosen(accounts, place, passphrase, answers));
         chosen.await.into()
     }
@@ -370,9 +372,9 @@ impl SyncActions<'_> {
 
     /// Encrypt the dataset. The other devices ask for the passphrase at their next round.
     pub async fn encrypt(&self, passphrase: &str, answers: &Said) -> Step<Outcome> {
-        if is_blank(passphrase) {
+        let Some(passphrase) = typed(passphrase) else {
             return Step::Done(Outcome::refused(said("enableE2eErrorNeedsPassphrase")));
-        }
+        };
         let (title, text) = ("enableE2eTitle", said("enableE2eConfirm"));
         if let Err(halt) = agreed(ask("encrypt", title, text, yes("enableE2eAction")), answers) {
             return halt.into();
@@ -389,9 +391,9 @@ impl SyncActions<'_> {
 
     /// Take the encryption away. The other devices have to join anew.
     pub async fn decrypt(&self, passphrase: &str, answers: &Said) -> Step<Outcome> {
-        if is_blank(passphrase) {
+        let Some(passphrase) = typed(passphrase) else {
             return Step::Done(Outcome::refused(said("disableE2eErrorNeedsPassphrase")));
-        }
+        };
         let (title, text) = ("disableE2eAction", said("disableE2eConfirm"));
         if let Err(halt) = agreed(ask("decrypt", title, text, taking(title)), answers) {
             return halt.into();
@@ -405,10 +407,10 @@ impl SyncActions<'_> {
     }
 
     pub async fn change_passphrase(&self, old: &str, new: &str) -> Outcome {
-        if is_blank(old) || is_blank(new) {
+        let (Some(old), Some(new)) = (typed(old), typed(new)) else {
             return Outcome::refused(said("passphraseChangeErrorEmpty"));
-        }
-        if old.trim() == new.trim() {
+        };
+        if old == new {
             return Outcome::refused(said("passphraseChangeErrorSame"));
         }
         match self.sync.change_passphrase(old, new).await {
@@ -419,9 +421,9 @@ impl SyncActions<'_> {
 
     /// Go along with an encryption another device switched on.
     pub async fn go_along(&self, passphrase: &str) -> Outcome {
-        if is_blank(passphrase) {
+        let Some(passphrase) = typed(passphrase) else {
             return Outcome::refused(said("e2ePassphraseRequired"));
-        }
+        };
         done(self.sync.adopt_encryption(passphrase).await, |()| {
             said("adoptRemoteE2eOk")
         })

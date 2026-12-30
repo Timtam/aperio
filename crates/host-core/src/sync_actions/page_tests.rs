@@ -59,7 +59,7 @@ async fn a_device_that_does_not_sync_can_choose_any_account() {
     assert!(page.groups.iter().all(|group| !group.name.is_empty()));
 
     let work = row(&page, "Work");
-    assert!(!work.is_current && work.fingerprint.is_none());
+    assert_eq!((&page.current, &work.fingerprint), (&None, &None));
     assert_eq!(german(&work.summary), "hält den Sync-Datensatz nicht");
     let note = "Work hält den Sync-Datensatz dieses Geräts nicht.";
     assert_eq!(german(&work.note), note);
@@ -84,7 +84,8 @@ async fn the_chosen_account_says_whether_it_works() {
     let through = works.through.as_ref().map(german);
     assert_eq!(through.as_deref(), Some("Verbunden über Work"));
     let work = row(&works, "Work");
-    assert!(work.is_current && work.choose.is_none());
+    assert_eq!(works.current.as_ref(), Some(&work.account_id));
+    assert!(work.choose.is_none());
     assert_eq!(german(&work.summary), "hält den Sync-Datensatz");
     let pin = work.fingerprint.as_ref().map(german);
     let words = "Gespeicherter Fingerprint: SHA256:a";

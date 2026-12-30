@@ -2,7 +2,13 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
-import { containerActions, type Asker, type Became, type ContainerActions } from '@aperio/shared';
+import {
+  askedBetween,
+  containerActions,
+  type Asker,
+  type Became,
+  type ContainerActions,
+} from '@aperio/shared';
 
 import { showSaid } from '../a11y/said';
 import { beginQuestions } from './askQuestion';
@@ -69,12 +75,7 @@ export function useActing(): Acting {
     async (acting) => {
       const asker = running.current ? null : beginQuestions(t, language);
       if (asker === null) return null;
-      const answered: Asker['ask'] = async (question) => {
-        const answer = await asker.ask(question);
-        if (answer !== null) setBusy(true);
-        return answer;
-      };
-      return run(() => acting({ ...asker, ask: answered }));
+      return run(() => acting(askedBetween(asker, setBusy)));
     },
     [run, t, language],
   );

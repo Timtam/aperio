@@ -49,7 +49,7 @@ host_calls! { SyncCalls, host;
     /// one described by its form. It asks about a server nobody confirmed here, and before
     /// this device goes on with a dataset it is not on. `passphrase` opens that dataset, or
     /// encrypts the one that begins there; the answer says where one is needed.
-    Slow choose_sync_place(
+    Send choose_sync_place(
         place: SyncPlace,
         passphrase: Option<String>,
         said: Said,
@@ -71,21 +71,25 @@ host_calls! { SyncCalls, host;
 
     /// Encrypt the dataset. The other devices ask for the passphrase at their
     /// next round.
-    Slow enable_sync_encryption(passphrase: String, said: Said) -> Step<Outcome> =
-        Ok::<_, HostError>(
-            host.sync_actions(&host.db.shared()).encrypt(&passphrase, &said).await,
-        );
+    Send enable_sync_encryption(passphrase: String, said: Said) -> Step<Outcome> =
+        Ok::<_, HostError>({
+            let shared = host.db.shared();
+            let step = host.sync_actions(&shared).encrypt(&passphrase, &said).await;
+            host.tell_once_done(step)
+        });
     /// Take the encryption away. The other devices have to join anew.
-    Slow disable_sync_encryption(passphrase: String, said: Said) -> Step<Outcome> =
-        Ok::<_, HostError>(
-            host.sync_actions(&host.db.shared()).decrypt(&passphrase, &said).await,
-        );
-    Slow change_sync_passphrase(old: String, new: String) -> Outcome =
+    Send disable_sync_encryption(passphrase: String, said: Said) -> Step<Outcome> =
+        Ok::<_, HostError>({
+            let shared = host.db.shared();
+            let step = host.sync_actions(&shared).decrypt(&passphrase, &said).await;
+            host.tell_once_done(step)
+        });
+    Send change_sync_passphrase(old: String, new: String) -> Outcome =
         Ok::<_, HostError>(
             host.sync_actions(&host.db.shared()).change_passphrase(&old, &new).await,
         );
     /// Go along with an encryption another device switched on. A round follows by itself.
-    Slow adopt_remote_encryption(passphrase: String) -> Outcome =
+    Send adopt_remote_encryption(passphrase: String) -> Outcome =
         Ok::<_, HostError>(host.go_along(&passphrase).await);
 
     /// What this device is called on the others; `null` where it has no name.
@@ -100,7 +104,7 @@ host_calls! { SyncCalls, host;
         Ok::<_, HostError>(host.sync_actions(&host.db.shared()).devices().await);
     /// Take a device off that list. It locks nobody out: one that still runs is
     /// back with its next round.
-    Slow forget_sync_device(device: SyncDeviceNamed, said: Said) -> Step<Outcome> =
+    Send forget_sync_device(device: SyncDeviceNamed, said: Said) -> Step<Outcome> =
         Ok::<_, HostError>(
             host.sync_actions(&host.db.shared()).forget_device(&device, &said).await,
         );
@@ -191,6 +195,7 @@ impl Host {
         if let Step::Done(chosen) = &step {
             if chosen.outcome.stands != Stands::Nothing {
                 self.rounds.another_target();
+                self.tell_sync();
             }
             if chosen.joined {
                 self.dataset_came();
@@ -211,7 +216,13 @@ impl Host {
 
     fn disconnect(&self, said: &Said) -> Step<Outcome> {
         let step = self.sync_actions(&self.db.shared()).disconnect(said);
-        if matches!(&step, Step::Done(done) if done.stands != Stands::Nothing) {
+        self.tell_once_done(step)
+    }
+
+    /// How the sync stands is another once something was done, also where only a part of it
+    /// was.
+    fn tell_once_done(&self, step: Step<Outcome>) -> Step<Outcome> {
+        if matches!(step, Step::Done(_)) {
             self.tell_sync();
         }
         step

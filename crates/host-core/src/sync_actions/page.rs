@@ -20,6 +20,9 @@ use crate::sync_target::{self, Refusal};
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct SyncPage {
+    /// The account this device syncs through, or is to. It is missing below where no adapter
+    /// serves it.
+    pub current: Option<String>,
     /// Whether it does, for the head of the page.
     pub state: Message,
     /// What it syncs through, beside the button that ends it; none where nothing is chosen.
@@ -46,8 +49,6 @@ pub struct SyncPlaceGroup {
 pub struct SyncPlaceRow {
     pub account_id: String,
     pub name: String,
-    /// This device syncs through it, or is to.
-    pub is_current: bool,
     /// What it is to the sync, in the list beside its name.
     pub summary: Message,
     /// The same in a sentence.
@@ -152,11 +153,13 @@ impl SyncActions<'_> {
                 adapter_kind: kind.kind,
             }
         });
+        let groups = groups.filter(|group| !group.places.is_empty()).collect();
         Ok(SyncPage {
+            current,
             state: said(state).into(),
             through,
             status: status.into(),
-            groups: groups.filter(|group| !group.places.is_empty()).collect(),
+            groups,
         })
     }
 
@@ -189,7 +192,6 @@ impl SyncActions<'_> {
         SyncPlaceRow {
             account_id: row.account.id.clone(),
             name: name.to_owned(),
-            is_current: runs.is_some(),
             summary: said(summary).into(),
             note: of_it(note).into(),
             choose: choose.map(|label| SyncPlaceButton {

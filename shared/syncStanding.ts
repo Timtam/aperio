@@ -1,11 +1,14 @@
 // How the sync stands, as the host tells it (`host_core::sync_standing`): one copy for
 // everybody who shows it.
 
+import { coreRule } from './core';
+import { failureOf } from './eventWriteError';
 import type { SyncNews } from './generated/SyncNews';
 import type { SyncStanding } from './generated/SyncStanding';
 import type { SyncTone } from './generated/SyncTone';
 import { hostCall } from './hostCall';
 import { onHostEvent } from './hostEvents';
+import { say } from './say';
 
 export type { SyncNews, SyncStanding, SyncTone };
 
@@ -29,6 +32,12 @@ export const syncStanding = (): SyncStanding | null => standing;
 export function syncFlag(): number | '!' | undefined {
   if (standing === null || !standing.needs_you) return undefined;
   return standing.tone === 'conflict' ? standing.conflicts : '!';
+}
+
+/** Why a round failed, or was not begun, in words (`cal_core::sync_failure`). */
+export function roundFailedSaid(err: unknown, t: (key: string) => string): string {
+  const { code, message } = failureOf(err);
+  return say(coreRule('sync_failure', code, message), t);
 }
 
 /** Ask again, and have everybody show it: after something that nobody tells of. */

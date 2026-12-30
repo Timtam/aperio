@@ -69,6 +69,20 @@ export function asksIfNeeded(begin: () => Asker | null): Asker {
   };
 }
 
+/** `asker`, where the surface shows that it works on it (`working`): nothing does while a
+ *  question is open, and the button the focus returns to must not say so. */
+export function askedBetween(asker: Asker, working: (is: boolean) => void): Asker {
+  return {
+    ...asker,
+    async ask(question) {
+      working(false);
+      const answer = await asker.ask(question);
+      if (answer !== null) working(true);
+      return answer;
+    },
+  };
+}
+
 type Outcome<T> = Exclude<Step<T>, { step: 'ask' } | { step: 'ready' }>;
 
 /**

@@ -223,7 +223,9 @@ async fn an_encrypted_dataset_asks_for_its_passphrase() {
     }
     let step = second.chooses(&place, Some(PASSPHRASE), &Said::default());
     let question = asked(step.await);
-    let step = second.chooses(&place, Some(PASSPHRASE), &agreeing(&question));
+    // The blanks around it do not count.
+    let typed = format!(" {PASSPHRASE} ");
+    let step = second.chooses(&place, Some(&typed), &agreeing(&question));
     assert!(done(step.await).joined);
 }
 
