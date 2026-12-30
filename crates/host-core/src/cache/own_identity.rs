@@ -294,6 +294,9 @@ pub async fn own_address(
     lookup: Lookup,
 ) -> cal_core::Result<Option<String>> {
     let noted = cache.noted_or_log(account, "address", cache.noted_address(account));
+    if let (Lookup::OnlyUnknown, Some(address)) = (lookup, &noted) {
+        return Ok(address.clone());
+    }
     if let Some(answer) = while_held(cache, account, SyncScope::Events, lookup, &noted) {
         return answer;
     }

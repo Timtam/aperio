@@ -99,7 +99,8 @@ pub async fn event_answers(
     slot: Option<DateTime<Utc>>,
 ) -> EventAnswers {
     let by_file = kept_answers(reads, event, slot);
-    if event.attendee_responses.is_empty() {
+    // Who invited by a file is you: only your own meetings go out that way.
+    if by_file.is_some() || event.attendee_responses.is_empty() {
         return EventAnswers {
             guests: by_file,
             yours: None,
@@ -115,13 +116,13 @@ pub async fn event_answers(
     let answers = &event.attendee_responses;
     if event.organizer.as_deref().is_some_and(is_you) {
         return EventAnswers {
-            guests: Some(by_file.unwrap_or_else(|| reported(answers))),
+            guests: Some(reported(answers)),
             yours: None,
         };
     }
     let yours = answers.iter().find(|it| is_you(&it.email));
     EventAnswers {
-        guests: by_file,
+        guests: None,
         yours: yours.map(|it| YourAnswer {
             label: key("dialogs.event.rsvp.yourResponseLabel"),
             given: it.status,

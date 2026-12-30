@@ -7,12 +7,11 @@ import type { AccountRow } from "./AccountRow";
 import type { AccountToSave } from "./AccountToSave";
 import type { AdapterKindInfo } from "./AdapterKindInfo";
 import type { AdoptMeetingRequest } from "./AdoptMeetingRequest";
-import type { Answered } from "./Answered";
+import type { AnswerToGive } from "./AnswerToGive";
 import type { AppStartRung } from "./AppStartRung";
 import type { Asked } from "./Asked";
 import type { AttachMeetingRequest } from "./AttachMeetingRequest";
 import type { AttachedMeeting } from "./AttachedMeeting";
-import type { AttendeeStatus } from "./AttendeeStatus";
 import type { Availability } from "./Availability";
 import type { CacheRefreshStatus } from "./CacheRefreshStatus";
 import type { CalendarEvent } from "./CalendarEvent";
@@ -44,6 +43,7 @@ import type { DayNote } from "./DayNote";
 import type { DayStartReview } from "./DayStartReview";
 import type { DayStartRing } from "./DayStartRing";
 import type { Earlier } from "./Earlier";
+import type { EventAnswers } from "./EventAnswers";
 import type { EventBrought } from "./EventBrought";
 import type { EventCreate } from "./EventCreate";
 import type { EventEditor } from "./EventEditor";
@@ -69,7 +69,6 @@ import type { FileIntoCalendar } from "./FileIntoCalendar";
 import type { FileOpened } from "./FileOpened";
 import type { Grouping } from "./Grouping";
 import type { GroupingOf } from "./GroupingOf";
-import type { GuestAnswer } from "./GuestAnswer";
 import type { GuestOffer } from "./GuestOffer";
 import type { HostDetails } from "./HostDetails";
 import type { ImportFormat } from "./ImportFormat";
@@ -443,11 +442,6 @@ drop_event: CallShape<{ event: EventToDrop, said: Said, }, Step<EventBrought>>,
  */
 colour_event: CallShape<{ colouring: EventToColour, }, Outcome>, 
 /**
- * Answer an invitation, or one occurrence of it; its organizer is told.
- * `seen` is what was before you: the event, or the occurrence you opened.
- */
-respond_to_event: CallShape<{ calendar_id: string, event_id: string, status: AttendeeStatus, seen?: CalendarEvent | null, }, Answered>, 
-/**
  * Whether these guests are free, as the account of the calendar knows it. An error
  * where it cannot be known, so that nobody reads that as "free" (decision 270).
  */
@@ -504,10 +498,14 @@ invitation_files: CallShape<{ mail: InvitationToSend, reply_to: string, dir: str
  */
 invitation_handed: CallShape<{ mails: Array<MailHanded>, reply_to: string, }, Outcome>, 
 /**
- * How the guests of a meeting answered that was sent out as a file; nothing
- * for any other. `occurrence` is the slot of an occurrence of its series.
+ * The answers to the invitation of an event: yours, or those of your guests. `slot` is
+ * the place of an occurrence in its series.
  */
-invitation_guest_answers: CallShape<{ event: CalendarEvent, occurrence?: string | null, }, Array<GuestAnswer>>, 
+event_answers: CallShape<{ event: CalendarEvent, slot?: string | null, }, EventAnswers>, 
+/**
+ * Answer an invitation, or one occurrence of it. Its organizer is told.
+ */
+answer_invitation: CallShape<{ given: AnswerToGive, }, Outcome>, 
 /**
  * Every colour label, those made for a single colour too.
  */
@@ -605,11 +603,6 @@ decide_pending_change: CallShape<{ id: string, keep_mine: boolean, device?: stri
  * Stop sending the changes of an account, or go on.
  */
 pause_pending_changes: CallShape<{ account_id: string, paused: boolean, }, null>, 
-/**
- * Your address at the account of the calendar you opened, to tell whether
- * you were invited or invite yourself; `null` where it has none.
- */
-calendar_current_user_email: CallShape<{ calendar_id: string, }, string | null>, 
 /**
  * Where answers to a meeting of this calendar go.
  */
