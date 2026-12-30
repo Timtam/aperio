@@ -88,6 +88,7 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 
 npm ci
+npm run build:wasm
 npm run types && npm run lint && npm test
 ```
 

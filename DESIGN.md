@@ -5736,11 +5736,16 @@ Dieser Ablauf stellt sicher, dass bei einem Update keine Nutzerdaten verloren ge
 
 | Plattform | Signing-Methode |
 |---|---|
-| macOS | Ad-hoc-Signing (`codesign --force --deep -s -`) – kein Developer Account nötig |
-| Windows | Vorerst unsigniert; Workflow dokumentiert für spätere Zertifikat-Integration |
+| macOS | Developer ID, von Apple beglaubigt (notarisiert) |
+| Windows | Vorerst unsigniert |
 | Linux | GPG-Signatur der Binary (optional) |
 
-> **Hinweis:** Unter macOS wird Gatekeeper bei ad-hoc-signierten Apps beim ersten Start einen Warnhinweis anzeigen. Nutzer müssen die App einmalig über "Systemeinstellungen → Datenschutz & Sicherheit → Trotzdem öffnen" freigeben. Dieser Hinweis wird in der README dokumentiert.
+Unterschrieben wird im Repository des Desktops, in seinem Paketbau
+(`packaging/macos/sign.sh`): erst die Plugins, dann das Programm, dann prüft
+Apple beide. An ein einzelnes Programm lässt sich Apples Beleg nicht anheften;
+macOS fragt ihn beim ersten Start ab und braucht dafür eine Verbindung. Ein Bau
+ohne Zertifikat (etwa ein PR aus einem fremden Fork) bleibt unsigniert und sagt
+es, eine Veröffentlichung ohne Zertifikat scheitert.
 
 ---
 
@@ -5754,19 +5759,13 @@ Separater Workflow – siehe Abschnitt 24.5 für vollständige Konfiguration. Ba
 
 #### Continuous Integration (bei jedem Push/PR)
 
-```yaml
-# .github/workflows/ci.yml
-jobs:
-  test:
-    strategy:
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    steps:
-      - cargo test
-      - cargo clippy
-      - npm run test
-      - npm run lint
-```
+Dieses Repository prüft in `ci.yml` den Kern: Format, clippy und Tests in Rust
+auf Linux, Windows und macOS, dazu Typen, eslint und Tests dessen, was beide
+Apps in TypeScript teilen. Es baut keine Pakete.
+
+Jede App prüft und baut sich in ihrem eigenen Repository, mit dem Kern als
+Submodul `core/`: `aperio-cal/desktop` die Pakete für Windows, macOS und Linux,
+`aperio-cal/mobile` die Apps für TestFlight und Google Play.
 
 #### Neustart bei fehlendem Runner (`ci-rerun.yml`)
 
@@ -5783,23 +5782,10 @@ Start abgebrochen) bleibt rot. Wirkt erst von `main` aus, weil GitHub
 
 #### Release-Workflow (bei neuem Tag `v*.*.*`)
 
-```yaml
-# .github/workflows/release.yml
-jobs:
-  build:
-    strategy:
-      matrix:
-        include:
-          - os: ubuntu-latest   → Linux x86_64 portable binary
-          - os: windows-latest  → Windows x86_64 portable .exe
-          - os: macos-latest    → macOS universal binary (x86_64 + aarch64)
-    steps:
-      - tauri build --no-bundle   # Keine Installer, nur standalone Binary
-      - Ad-hoc-Signing (macOS)
-      - Portable Paket schnüren (siehe 22.2)
-      - Upload zu GitHub Releases
-      - Update-Manifest aktualisieren
-```
+Er steht im Repository des Desktops (`release.yml`). Der Tag muss zur Version in
+dessen `Cargo.toml` passen. Gebaut werden die portablen Ordner aus 22.2, der für
+macOS signiert und beglaubigt (21.3), und mit dem Update-Manifest an die
+Veröffentlichung gehängt.
 
 ### 22.2 Portable Binary-Konfiguration
 
@@ -5918,7 +5904,7 @@ Semantische Versionierung (SemVer): `MAJOR.MINOR.PATCH`
 
 ## 23. Dateistruktur (Projektlayout)
 
-Welche Ordner und Crates es gibt und was darin steht, beschreibt `web/src/content/docs/developers/architecture.md`. In Kürze: `crates/` (Rust), `desktop/src-tauri/` (Desktop-Host), `desktop/src/` (Desktop-Oberfläche), `mobile/` (Handy-App), `shared/` (TypeScript, das beide Oberflächen benutzen), `locales/` (Texte), `web/` (Landing Page und Dokumentation).
+Welche Ordner und Crates es gibt und was darin steht, beschreibt `web/src/content/docs/developers/architecture.md`. In Kürze: `crates/` (Rust), `shared/` (TypeScript, das beide Oberflächen benutzen), `locales/` (die Texte des Kerns und die gemeinsamen), `web/` (Landing Page und Dokumentation). Jede App hat ihr eigenes Repository und darin dieses hier als Submodul `core/`: `aperio-cal/desktop` und `aperio-cal/mobile`. Pfade, die in diesem Dokument mit `desktop/` oder `mobile/` beginnen, liegen dort im Hauptordner.
 
 > **Community-Plugins** (Drittentwickler-Erweiterungen für proprietäre oder Nischen-Systeme, die nicht im Aperio-Kern enthalten sind) liegen in **separaten Repositories** außerhalb dieses Workspace und werden vom Nutzer als `.aperio`-Archiv manuell installiert (siehe Abschnitt 20.7). Alle in diesem Dokument spezifizierten Adapter sind hingegen **Aperio-eigene, gebundelte Adapter** – sie sind Teil dieses Workspaces und werden mit jeder App-Version mitgeliefert.
 
@@ -6018,6 +6004,6 @@ Die folgenden Punkte sind noch nicht vollständig spezifiziert und werden in zuk
 
 ### 25.1 Mobile-Strategie
 
-Entschieden und gebaut: Das Handy hat eine eigene App in React Native (`mobile/`, iOS und Android) mit nativen Bedienelementen, weil nur sie mit VoiceOver und TalkBack so arbeiten, wie die App es braucht. Tauri Mobile (das Web-Frontend auf dem Handy) und Flutter wurden erwogen und verworfen.
+Entschieden und gebaut: Das Handy hat eine eigene App in React Native (`aperio-cal/mobile`, iOS und Android) mit nativen Bedienelementen, weil nur sie mit VoiceOver und TalkBack so arbeiten, wie die App es braucht. Tauri Mobile (das Web-Frontend auf dem Handy) und Flutter wurden erwogen und verworfen.
 
 Der Rust-Kern ist derselbe: `cal-ffi` macht `aperio-host` und `cal-core` über UniFFI für Swift und Kotlin zugänglich, die Adapter sind statisch einkompiliert (Abschnitt 20.6). Was beide Oberflächen in TypeScript gemeinsam haben, steht in `shared/`. Desktop und Handy sollen dasselbe können.

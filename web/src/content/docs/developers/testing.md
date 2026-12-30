@@ -10,7 +10,6 @@ Every workspace crate carries its own unit tests:
 cargo test --workspace            # everything of the core
 cargo test -p adapter-todoist     # one crate
 cargo test -p host-core cache::   # one module of the host
-cd desktop && cargo test          # the desktop's app
 ```
 
 Pure logic — date math, recurrence handling, priority/colour mapping,

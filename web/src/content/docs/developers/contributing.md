@@ -89,6 +89,7 @@ Run exactly what CI runs:
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+npm run build:wasm
 npm run types && npm run lint && npm test
 ```
 

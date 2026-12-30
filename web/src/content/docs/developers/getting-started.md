@@ -11,6 +11,7 @@ development build.
 |---|---|---|
 | **Rust** (stable) | Backend, all workspace crates | Install via [rustup](https://rustup.rs). The pinned toolchain is set in the workspace `Cargo.toml` (`rust-version`). |
 | **Node.js** (LTS) + npm | Frontend (Vite, React, TypeScript) | Any current LTS works. |
+| **wasm-pack** | The core as WebAssembly, which the interface asks while it draws | `cargo install wasm-pack` |
 | **Tauri CLI** | Build/run the desktop app | `cargo install tauri-cli` (or use `npm run tauri`). |
 | **System WebView** | Tauri's renderer | WebView2 on Windows, WebKitGTK on Linux, WKWebView on macOS. See the [Tauri prerequisites](https://tauri.app/start/prerequisites/). |
 
@@ -46,8 +47,8 @@ subsequent builds are incremental.
 Settings, Feedback sends through Static Forms with a key the build carries
 (`APERIO_STATICFORMS_API_KEY`, DESIGN.md §17.6). A local build has none, so
 the form shows a note instead. To try it, put the key into
-`oauth-clients.local.env` beside the workspace root, the file the built-in
-OAuth clients come from; `crates/builtin-oauth/README.md` describes it. CI
+`oauth-clients.local.env` in the folder `core/`, the file the built-in OAuth
+clients come from; `core/crates/builtin-oauth/README.md` describes it. CI
 reads the key from the repository secret of the same name.
 
 ## Notifications on Windows in a development build
@@ -87,7 +88,7 @@ carries its user interface, and leaves
 `dist-stage/Aperio-<commit>-<platform>/`
 with the binary and `plugins/` side by side, plus a zip beside it. Before
 building it lists which built-in OAuth clients and keys the build can bake,
-from the environment or `oauth-clients.local.env` (names only), and it names
+from the environment or `core/oauth-clients.local.env` (names only), and it names
 each step as it starts, with cargo listing every crate it compiles. `--version`
 sets the version in the folder name, `--label` the platform; `cargo xtask`
 without arguments describes all options. CI's artifact jobs call the same task.
