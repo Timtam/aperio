@@ -2,8 +2,6 @@
 
 /**
  * The question the rule `after_landed` answers: the error a later call met,
- * as it was handed, the `step` it met it at, and whether that step carries
- * OTHER items' writes (a cascade, a parent's subtasks, the day-start
- * review's writes), whose own saves made in part are said under it.
+ * as it was handed, and the `step` it met it at.
  */
-export type AfterLandedQuestion = { code: string | null, message: string, step: string, others: boolean, };
+export type AfterLandedQuestion = { code: string | null, message: string, step: string, };

@@ -29,10 +29,10 @@ use crate::db::{DbError, DbResult};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lookup {
     /// Aperio's own read for something that is drawn again and again (the calendar
-    /// views, the badge, the widgets): what was noted is good enough, and only an
+    /// views, the badge, the widgets, the day start): what was noted is good enough, and only an
     /// account that nothing was noted of is asked, unless it is held.
     OnlyUnknown,
-    /// Aperio's own read (the task view, the day start, the reminder scan): a held
+    /// Aperio's own read (the task view, the reminder scan): a held
     /// account answers what was noted, and the wait where nothing was (G1).
     Waits,
     /// What the user opened or pressed that needs the value to offer or do

@@ -43,6 +43,7 @@ import type {
   TaskCapabilities,
 } from '../api/types';
 import { findMarkedRegionTarget, focusActiveView } from '../a11y/focusView';
+import { isUnderADialog, oweFocus } from '../a11y/openDialog';
 import { DialogStateContext } from './dialogStateContext';
 import { useCalendarStore } from './calendarStoreContext';
 import type { SettingsTabId } from '../components/SettingsDialog';
@@ -955,6 +956,10 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
     // mutation between the two frames).
     const region = target ? triggerRegionsRef.current.get(target) : undefined;
     const restore = () => {
+      if (isUnderADialog(target)) {
+        oweFocus(restore);
+        return;
+      }
       if (target && document.body.contains(target)) {
         target.focus({ preventScroll: true });
         return;

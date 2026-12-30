@@ -35,6 +35,7 @@ use host_core::DbHandle;
 use plugin_core::PluginManager;
 use sync_engine::{EventLogWriter, SecretStore};
 
+use crate::calls::day_start::InVain;
 use crate::event::Teller;
 use crate::failures::Failures;
 use crate::reminder_clock::{Bell, ReminderClock};
@@ -77,6 +78,8 @@ pub struct Host {
     pub(crate) rounds: Rounds,
     /// Whether somebody has the app in front.
     pub(crate) front: Front,
+    /// Held while a day begins: it does so once. What it holds then was tried last.
+    pub(crate) day_begins: tokio::sync::Mutex<Option<InVain>>,
     onboarding: Arc<OnboardingService>,
     pub(crate) plugin_manager: Arc<PluginManager>,
     pub(crate) cache: Arc<CacheStore>,
@@ -178,6 +181,7 @@ impl Host {
             writer: graph.writer,
             rounds: Rounds::new(graph.orchestrator, graph.kick),
             front: Front::new(false),
+            day_begins: tokio::sync::Mutex::new(None),
             onboarding: graph.onboarding,
             plugin_manager: plugins,
             cache,
@@ -440,7 +444,12 @@ impl Host {
     where
         F: std::future::Future<Output = ()> + Send + 'static,
     {
-        self.runtime.spawn(pass(Arc::clone(&self.cache_refresher)));
+        let asked = self.cache_refresher.asked();
+        let pass = pass(Arc::clone(&self.cache_refresher));
+        self.runtime.spawn(async move {
+            pass.await;
+            drop(asked);
+        });
     }
 
     /// A pass forced for `accounts`, an automatic round for the others

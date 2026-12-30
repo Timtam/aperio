@@ -33,7 +33,7 @@ pub struct Failure {
     pub name: String,
     /// Where one action made several writes, and one was refused while another
     /// may have landed.
-    #[serde(default)]
+    #[serde(skip)]
     pub beside: Option<Box<RefusedBeside>>,
 }
 
@@ -75,8 +75,7 @@ impl Failure {
 }
 
 /// A write that was refused beside one that may have landed.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RefusedBeside {
     pub step: WritesStep,
     pub refused: Failure,
@@ -84,9 +83,7 @@ pub struct RefusedBeside {
 }
 
 /// An action that makes several writes and says one failure for them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WritesStep {
     /// A task is checked off with those above and below it.
     Cascade,

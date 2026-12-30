@@ -239,10 +239,7 @@ pub use color::{
 };
 pub use day_marker::{day_note, moved as moved_day_marker, DayLog, DayMarker, DayNote};
 pub use day_parts::{day_parts, parse_day_key, DayParts, DayPartsError};
-pub use day_start::{
-    CarryOverDefault, DayStartIdentity, DayStartListSettings, DayStartMoved, DayStartPlan,
-    DayStartReminderGroups, DayStartReminderSettings, DayStartTask,
-};
+pub use day_start::CarryOverDefault;
 pub use error::{
     is_auth_shaped, Carried, Error, Result, ASSIGNEES_STEP, MEMBERS_STEP, PARENT_STEP,
     PARTLY_SAVED_PARTS, PHOTO_STEP, SECTION_COLOUR_STEP, SECTION_STEP, STATUS_STEP,
@@ -333,8 +330,8 @@ pub use task_grouping::{
     is_task_deferred, GroupHead, GroupKind, GroupableTask, GroupingInput, GroupingRow, TaskGroupBy,
 };
 pub use task_occurrences::{
-    expand_task_occurrences, next_task_occurrence, occurrence_move_target, MoveTarget,
-    MoveTargetInput, NextOccurrenceInput, OccurrenceRow, OccurrenceTask, DEFAULT_MAX_PER_TASK,
+    expand_task_occurrences, next_task_occurrence, NextOccurrenceInput, OccurrenceRow,
+    OccurrenceTask, DEFAULT_MAX_PER_TASK,
 };
 pub use task_priority::{normal_priority, priority_rank, PriorityScale};
 pub use task_status::{

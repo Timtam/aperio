@@ -101,9 +101,8 @@ Konto merkt sich Aperio auf dem Gerät. Wartet ein Konto, nimmt Aperio das
 Gemerkte; wo es noch nichts gemerkt hat, warten die Ansichten, und nur was du
 öffnest oder drückst, fragt, wer du bist: der Aufgaben-Editor und das Abhaken
 einer Aufgabe oder ein Status, den du selbst an ihr setzt, wo auch immer,
-solange **In geteilten Listen mir zuweisen** an ist; **Alle erledigt** im
-Tagesstart und das Zurücklegen einer Aufgabe in den Backlog weisen dich nicht
-zu und fragen daher nicht; auch das Anlegen oder Löschen einer Unteraufgabe
+solange **In geteilten Listen mir zuweisen** an ist; das Zurücklegen einer
+Aufgabe in den Backlog weist dich nicht zu und fragt daher nicht; auch das Anlegen oder Löschen einer Unteraufgabe
 fragt, wenn es den Status ihrer Elternaufgabe ändert. Ohne Netz nimmt es,
 was es zuletzt wusste; bearbeitest du ein Konto, vergisst es beides. Eine
 Aktualisierung, die du startest, **Kontakte jetzt abgleichen** und die
@@ -681,11 +680,9 @@ manche können den neuen Status haben, während die Aufgabe ihren alten behielt.
 Lehnt der Anbieter das Abhaken selbst ab, etwa weil dir dort ein Recht fehlt,
 und ging bei einer Aufgabe darüber oder darunter die Antwort verloren, nennt
 die Meldung beides: warum er ablehnte, und dass offen ist, ob jene Aufgabe den
-neuen Status bekam. Dasselbe gilt für die Knöpfe des Tagesstarts, die alle
-Aufgaben auf einmal ändern, und am Desktop für das Rückgängigmachen des
-automatischen Übertrags. Am iPhone gelingt das noch nicht immer: Dort geht
-unterwegs verloren, welcher Art ein Fehler ist, und die Meldung nennt dann nur
-eines von beiden.
+neuen Status bekam. Dasselbe gilt für die Knöpfe der Tageswechsel-Übersicht,
+die alle Aufgaben auf einmal ändern, und am Desktop für das Rückgängigmachen
+des automatischen Übertrags.
 
 In Vikunja kann eine Spalte eine Höchstzahl an Aufgaben haben. Ist der
 Abschnitt voll, steht beim Bearbeiten der Rest, und Aperio sagt, dass das

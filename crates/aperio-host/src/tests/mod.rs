@@ -21,6 +21,7 @@ use crate::{Host, HostEvent, HostObserver, LogSink, Setup};
 mod accounts;
 mod contacts;
 mod containers;
+mod day_start;
 mod device;
 mod error;
 mod event_groups;

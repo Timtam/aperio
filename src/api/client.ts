@@ -158,8 +158,8 @@ export const respondToEvent = (
   seen: CalendarEvent,
 ) => hostCall('respond_to_event', { calendar_id: calendarId, event_id: eventId, status, seen });
 
-export const getTaskById = (id: string) =>
-  hostCall('get_task_by_id', { id });
+export const getTaskById = (id: string, list_id?: string) =>
+  hostCall('get_task_by_id', { id, list_id });
 
 // ── Task lists & tasks ─────────────────────────────────────────────────────
 

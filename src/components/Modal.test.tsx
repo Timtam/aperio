@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import '../i18n';
+import { oweFocus } from '../a11y/openDialog';
 import { Modal } from './Modal';
 
 afterEach(() => {
@@ -48,7 +50,7 @@ describe('Modal', () => {
         <button type="button">last</button>
       </Modal>,
     );
-    const close = screen.getByRole('button', { name: 'Close' });
+    const close = screen.getByRole('button', { name: 'Dialog schließen' });
     const last = screen.getByRole('button', { name: 'last' });
 
     // Forward wrap: from the last button, Tab goes back to the first
@@ -102,6 +104,132 @@ describe('Modal', () => {
     // Focus restoration is deferred to a microtask (see Modal.tsx).
     await Promise.resolve();
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it('goes on in the dialog behind where what opened it has gone', async () => {
+    const stage = (hasRow: boolean, asks: boolean) => (
+      <>
+        <Modal isOpen onClose={() => {}} title="Review">
+          <button type="button">first</button>
+          {hasRow && <button type="button">row</button>}
+        </Modal>
+        <Modal isOpen={asks} onClose={() => {}} title="Quit?">
+          <button type="button">stay</button>
+        </Modal>
+      </>
+    );
+    const { rerender } = render(stage(true, false));
+    screen.getByRole('button', { name: 'row' }).focus();
+    rerender(stage(true, true));
+    rerender(stage(false, true));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'stay' }));
+    rerender(stage(false, false));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'first' })),
+    );
+  });
+
+  it('goes on at the open one of the tabs of the dialog behind', async () => {
+    const stage = (hasRow: boolean, asks: boolean) => (
+      <>
+        <Modal isOpen onClose={() => {}} title="Settings">
+          <button type="button" role="tab" tabIndex={-1}>
+            general
+          </button>
+          <button type="button" role="tab">
+            plugins
+          </button>
+          {hasRow && <button type="button">remove</button>}
+        </Modal>
+        <Modal isOpen={asks} onClose={() => {}} title="Remove?">
+          <button type="button">yes</button>
+        </Modal>
+      </>
+    );
+    const { rerender } = render(stage(true, false));
+    screen.getByRole('button', { name: 'remove' }).focus();
+    rerender(stage(true, true));
+    rerender(stage(false, false));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'plugins' })),
+    );
+  });
+
+  it('gives back what a dialog that closed under it could not', async () => {
+    const stage = (isOpen: boolean, asks: boolean) => (
+      <>
+        <button type="button">row</button>
+        <Modal isOpen={isOpen} onClose={() => {}} title="Editor">
+          <button type="button">save</button>
+        </Modal>
+        <Modal isOpen={asks} onClose={() => {}} title="Quit?">
+          <button type="button">stay</button>
+        </Modal>
+      </>
+    );
+    const { rerender } = render(stage(false, false));
+    screen.getByRole('button', { name: 'row' }).focus();
+    rerender(stage(true, false));
+    rerender(stage(true, true));
+    rerender(stage(false, true));
+    await Promise.resolve();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'stay' }));
+    rerender(stage(false, false));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'row' })),
+    );
+  });
+
+  it('owes on what a dialog over it owed', async () => {
+    const stage = (isOpen: boolean, asks: boolean, sends: boolean) => (
+      <>
+        <button type="button">row</button>
+        <Modal isOpen={isOpen} onClose={() => {}} title="Editor">
+          <button type="button">save</button>
+        </Modal>
+        <Modal isOpen={asks} onClose={() => {}} title="Quit?">
+          <button type="button">stay</button>
+        </Modal>
+        <Modal isOpen={sends} onClose={() => {}} title="Send">
+          <button type="button">send</button>
+        </Modal>
+      </>
+    );
+    const button = (name: string) => screen.getByRole('button', { name });
+    const { rerender } = render(stage(false, false, false));
+    button('row').focus();
+    rerender(stage(true, false, false));
+    rerender(stage(true, true, false));
+    rerender(stage(false, true, true));
+    await waitFor(() => expect(document.activeElement).toBe(button('send')));
+    rerender(stage(false, true, false));
+    await waitFor(() => expect(document.activeElement).toBe(button('stay')));
+    rerender(stage(false, false, false));
+    await waitFor(() => expect(document.activeElement).toBe(button('row')));
+  });
+
+  it('goes on in the dialog behind where what is owed leads nowhere', async () => {
+    const stage = (hasRow: boolean, asks: boolean) => (
+      <>
+        <Modal isOpen onClose={() => {}} title="Settings">
+          <button type="button">first</button>
+          {hasRow && <button type="button">remove</button>}
+        </Modal>
+        <Modal isOpen={asks} onClose={() => {}} title="Remove?">
+          <button type="button">yes</button>
+        </Modal>
+      </>
+    );
+    const { rerender } = render(stage(true, false));
+    screen.getByRole('button', { name: 'remove' }).focus();
+    rerender(stage(true, true));
+    const nowhere = vi.fn();
+    oweFocus(nowhere);
+    rerender(stage(false, false));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'first' })),
+    );
+    expect(nowhere).toHaveBeenCalledTimes(1);
   });
 
   it('backdrop click closes when dismissOnBackdrop is true', () => {

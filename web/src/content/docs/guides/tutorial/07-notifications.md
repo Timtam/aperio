@@ -135,8 +135,8 @@ center (`Win+N`), and any click after you quit Aperio, does nothing yet. On
 macOS and Linux a click on the notification does not open anything yet;
 **Enter** in the reminders overview does.
 
-Dismissing the notification only closes it. Snoozing from the notification is
-not available yet.
+Dismissing the notification only closes it. "Remind me later" is there in the
+day-start review, but not from a notification yet.
 
 ## Per-calendar default reminders
 

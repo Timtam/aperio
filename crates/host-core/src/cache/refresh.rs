@@ -30,7 +30,7 @@
 
 use std::collections::BTreeMap;
 use std::future::Future;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration as StdDuration;
 
@@ -93,6 +93,10 @@ pub struct CacheRefresher {
     /// running pass reads all it asks for ([`PassScope::covers`]); a
     /// [`Self::warm_all_queued`] records one follow-up instead.
     in_flight: Arc<Mutex<bool>>,
+    /// How many passes were asked for that may not have begun ([`Asked`]).
+    asked: AtomicUsize,
+    /// Said as [`Self::in_flight`] is cleared, and once a pass that was asked for ran.
+    idle: Notify,
     /// Sticky "a USER asked for the next pass" latch. `Notify` holds at
     /// most ONE permit, so a user's `trigger_account` and an automatic
     /// `trigger_background` arriving before the worker wakes collapse into
@@ -151,6 +155,16 @@ pub struct CacheRefresher {
     contact_sync: Arc<Mutex<Option<ContactSync>>>,
     /// Last successful pass, kept in memory + mirrored to prefs.
     last_refreshed: Arc<Mutex<Option<DateTime<Utc>>>>,
+}
+
+/// Held until a pass that was asked for ran.
+pub struct Asked(Arc<CacheRefresher>);
+
+impl Drop for Asked {
+    fn drop(&mut self) {
+        self.0.asked.fetch_sub(1, Ordering::SeqCst);
+        self.0.idle.notify_waiters();
+    }
 }
 
 /// Which accounts a warm pass runs forced for: the user asked for them. A
@@ -449,6 +463,8 @@ impl CacheRefresher {
             notify: Arc::new(Notify::new()),
             reschedule: Arc::new(Notify::new()),
             in_flight: Arc::new(Mutex::new(false)),
+            asked: AtomicUsize::new(0),
+            idle: Notify::new(),
             pass_forcing: Arc::new(Mutex::new(Forcing::None)),
             pass_contacts_forcing: Arc::new(Mutex::new(Forcing::None)),
             busy_families: Arc::new(Mutex::new(std::collections::HashSet::new())),
@@ -649,6 +665,43 @@ impl CacheRefresher {
         .await;
     }
 
+    /// For a pass that is about to run on a task of its own: from here on until it ran,
+    /// [`Self::settled`] waits for it.
+    pub fn asked(self: &Arc<Self>) -> Asked {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        Asked(Arc::clone(self))
+    }
+
+    /// Until every account was asked: with a pass of the interval's kind, which joins one that
+    /// is running, or without (`reads`) only until those that run are through. One that did
+    /// not answer stands as it was read before. `false` where that takes longer than `within`;
+    /// the pass goes on.
+    pub async fn settled(self: &Arc<Self>, reads: bool, within: StdDuration) -> bool {
+        let refresher = Arc::clone(self);
+        let pass = tokio::spawn(async move {
+            if reads {
+                refresher.warm_periodic().await;
+            }
+        });
+        let through = async {
+            if let Err(err) = pass.await {
+                warn!(target: "aperio::cache", %err, "a pass broke off");
+            }
+            loop {
+                let idle = self.idle.notified();
+                tokio::pin!(idle);
+                // Before the look: said between the two it would be missed.
+                idle.as_mut().enable();
+                let is_asked = self.asked.load(Ordering::SeqCst) > 0;
+                if !is_asked && !self.status().refreshing {
+                    return;
+                }
+                idle.await;
+            }
+        };
+        tokio::time::timeout(within, through).await.is_ok()
+    }
+
     fn periodic_scope(&self) -> PassScope {
         PassScope {
             only_contacts: false,
@@ -786,7 +839,10 @@ impl CacheRefresher {
                         *self.running_scope.lock().expect("cache refresher poisoned") =
                             queued.scope;
                     }
-                    None => *in_flight = false,
+                    None => {
+                        *in_flight = false;
+                        self.idle.notify_waiters();
+                    }
                 }
                 next
             };
@@ -2832,6 +2888,46 @@ mod tests {
         assert!(Forcing::All.covers("a"));
         assert_eq!(Forcing::from(true), Forcing::All);
         assert_eq!(Forcing::from(false), Forcing::None);
+    }
+
+    /// Whoever waits for the accounts waits for a pass that has only been asked for too, and
+    /// not for ever.
+    #[tokio::test(start_paused = true)]
+    async fn the_accounts_are_read_once_nothing_runs_and_nothing_is_to_run() {
+        let within = StdDuration::from_secs(60);
+        let (refresher, gated, _statuses) = refresher();
+        gated.hangs.store(1, Ordering::SeqCst);
+        assert!(refresher.settled(false, within).await, "nobody reads");
+        assert_eq!(gated.listings.load(Ordering::SeqCst), 0);
+        assert!(refresher.settled(true, within).await);
+        assert_eq!(gated.listings.load(Ordering::SeqCst), 1);
+
+        let asked = refresher.asked();
+        assert!(
+            !refresher.settled(false, within).await,
+            "it is still to run"
+        );
+        let waits = tokio::spawn({
+            let refresher = Arc::clone(&refresher);
+            async move { refresher.settled(false, within).await }
+        });
+        let pass = tokio::spawn({
+            let refresher = Arc::clone(&refresher);
+            async move {
+                refresher.warm_all(true).await;
+                drop(asked);
+            }
+        });
+        gated.entered.notified().await;
+        assert!(!refresher.settled(false, within).await, "a provider hangs");
+        assert!(!waits.await.unwrap());
+        let waits = tokio::spawn({
+            let refresher = Arc::clone(&refresher);
+            async move { refresher.settled(false, within).await }
+        });
+        gated.release.notify_one();
+        pass.await.unwrap();
+        assert!(waits.await.unwrap());
     }
 
     /// A queued request for one account and one for another run as one

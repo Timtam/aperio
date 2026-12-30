@@ -127,14 +127,7 @@ impl TaskActions<'_> {
             return why;
         }
         let writes = &self.writes;
-        let account = writes.account_of(&task.list_id);
-        let at = ChangedIn {
-            scale: settings(&writes.db.shared()).priority_scale,
-            keeps_times: writes
-                .operations
-                .task_capabilities(&account)
-                .task_time_of_day,
-        };
+        let at = self.changed_in(&task.list_id);
         let changed = change.made(&task, at);
         if changed == task {
             return TaskDone::of(Outcome::whole(change.words(&task, at, true)), Some(task));
@@ -160,6 +153,18 @@ impl TaskActions<'_> {
                 TaskDone::of(Outcome::whole(said.then(waits)), Some(saved))
             }
             Err(err) => TaskDone::failed(&err),
+        }
+    }
+
+    /// What a change of a task goes by in the list `list_id`.
+    pub(crate) fn changed_in(&self, list_id: &str) -> ChangedIn {
+        let writes = &self.writes;
+        let can = writes
+            .operations
+            .task_capabilities(&writes.account_of(list_id));
+        ChangedIn {
+            scale: settings(&writes.db.shared()).priority_scale,
+            keeps_times: can.task_time_of_day,
         }
     }
 
@@ -348,7 +353,7 @@ impl TaskActions<'_> {
         })
     }
 
-    fn waiting(&self) -> WaitingFacts {
+    pub(crate) fn waiting(&self) -> WaitingFacts {
         WaitingFacts::read(self.writes.operations, &self.writes.db.shared())
     }
 
@@ -368,7 +373,7 @@ impl TaskActions<'_> {
     }
 
     /// That nothing is done to `task`, where its list takes no change.
-    async fn only_to_read(&self, task: &Task) -> Option<TaskDone> {
+    pub(crate) async fn only_to_read(&self, task: &Task) -> Option<TaskDone> {
         let list = self.list(&task.list_id).await?;
         list.inner.read_only.then(|| {
             let why = key("views.readOnlyTaskList.changeRefused").with("title", &*task.title);
@@ -470,11 +475,11 @@ fn is_nothing(said: &Message) -> bool {
     said.0.is_empty()
 }
 
-fn items<'a>(tasks: impl IntoIterator<Item = &'a Task>) -> Vec<SavedItem> {
+pub(crate) fn items<'a>(tasks: impl IntoIterator<Item = &'a Task>) -> Vec<SavedItem> {
     tasks.into_iter().map(SavedItem::from).collect()
 }
 
-fn count(of: usize) -> u32 {
+pub(crate) fn count(of: usize) -> u32 {
     u32::try_from(of).unwrap_or(u32::MAX)
 }
 
@@ -560,21 +565,11 @@ fn pressed(shown: Task, changed: StatusChanged, waiting: &WaitingFacts) -> TaskD
             let Outcome { said, stands } = not_changed(title, &failure);
             (said, stands)
         }
-        None if !failures.is_empty() => {
-            let missed = count(failures.len());
-            let counts = key("views.tasks.cascadePartial")
-                .with("count", missed)
-                .with("applied", count(others.saturating_sub(failures.len())))
-                .with("total", count(others));
-            let failures: Vec<Failure> = failures.iter().map(Failure::from).collect();
-            let why = write_failed(&failure_of_writes(WritesStep::Cascade, &failures, true));
-            (done.then(counts).then(why), Stands::Partly)
-        }
-        None if others == 0 => (done, Stands::Whole),
-        None => {
-            let with = key("views.tasks.cascadeSuffix").with("count", count(others));
-            (done.then(with), Stands::Whole)
-        }
+        None if !failures.is_empty() => (
+            done.then(not_all_followed(others, &failures)),
+            Stands::Partly,
+        ),
+        None => (done.then(followed(others)), Stands::Whole),
     };
     let waits = waiting.of_saved(&items(&saved), others > 0);
     let task = match stands {
@@ -595,6 +590,27 @@ fn pressed(shown: Task, changed: StatusChanged, waiting: &WaitingFacts) -> TaskD
             task,
         )
     }
+}
+
+/// Behind what was done with a task: that `others` went along.
+pub(crate) fn followed(others: usize) -> Message {
+    match others {
+        0 => Message::default(),
+        _ => key("views.tasks.cascadeSuffix")
+            .with("count", count(others))
+            .into(),
+    }
+}
+
+/// The same where some of the `others` did not, and why.
+pub(crate) fn not_all_followed(others: usize, failures: &[WriteError]) -> Message {
+    let counts = key("views.tasks.cascadePartial")
+        .with("count", count(failures.len()))
+        .with("applied", count(others.saturating_sub(failures.len())))
+        .with("total", count(others));
+    let failures: Vec<Failure> = failures.iter().map(Failure::from).collect();
+    let why = write_failed(&failure_of_writes(WritesStep::Cascade, &failures, true));
+    Message::from(counts).then(why)
 }
 
 fn subtask_added(created: SubtaskCreated, waiting: &WaitingFacts) -> TaskDone {

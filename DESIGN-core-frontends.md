@@ -138,7 +138,7 @@ Was auf allen Geräten gleich eingestellt ist, ist ein Datensatz: `cal_core::set
 
 - `settings` liest ihn, `set_setting` ändert genau eine Einstellung und antwortet mit dem neuen Stand und dem Satz, was sich dabei mitverschoben hat (die andere Grenze der sichtbaren Stunden). Geschrieben wird nur, was danach anders ist, und ein Standardwert nie: Er würde beim Abgleich über den Wert eines anderen Geräts siegen.
 - Beide Oberflächen halten den Datensatz an einer Stelle (`shared/settings.ts`). Eine Änderung zeigt sich sofort und springt zurück, wenn sie nicht gespeichert werden konnte; das wird gesagt. Ändert ein anderes Gerät etwas, zeigen es alle offenen Ansichten, und eine offene Einstellungsseite sagt es.
-- `setting_choices` nennt, was zur Wahl steht, `settings_of_list`, was für die Aufgaben einer Liste gilt.
+- `setting_choices` nennt, was zur Wahl steht. Was für die Aufgaben einer Liste gilt, fragt nur der Kern (`Settings::of_list`).
 - Nicht darin: was nur ein Gerät betrifft (Design, Symbol im Infobereich, App-Sperre).
 - Was zu einem Kalender gehört, ist ein eigener Datensatz: `CalendarSettings` (`host_core::calendar_settings`) mit den Standard-Erinnerungen, der Signatur, der Adresse für Antworten und dem Weg der Einladungen. `calendar_settings` und `set_calendar_setting` gehen wie oben. „Keine“ wird als Antwort gespeichert, nicht als fehlender Wert: Ein Geburtstagskalender, für den nie jemand gewählt hat, erinnert von selbst am Tag, und genau das zeigen die Einstellungen dann.
 - Ein Ton hängt an allem, an einem Kalender, einer Liste oder einem Eintrag (`SoundOf`, `sound_of`, `set_sound`). Signaturen werden einzeln angelegt, geändert und gelöscht. Die Adressen für Antworten sammelt der Host selbst: die eigenen aller Konten, dann die früher benutzten.
@@ -178,7 +178,7 @@ Abhaken, ändern, verschieben, kopieren, speichern, anlegen, löschen: Der Host 
 - Die Antwort ist immer ein Ergebnis (`TaskDone`), nie ein Fehler: `said` ist der fertige Satz, `stands` sagt, ob alles, ein Teil oder nichts davon steht.
 - `change_task` nimmt eine Änderung an einer Stelle (`TaskChange`): Tag planen, auf einen Tag oder eine Uhrzeit legen, zurück ins Backlog, wieder hervorholen, Priorität.
 - Vor dem Löschen wird überall gefragt; bei einer Wiederholung, die das Gerät selbst führt, nach „nur diese“ oder „diese und alle folgenden“. Ginge am Ziel eine Uhrzeit verloren, fragt der Kern auch das.
-- Eine Liste, die nur zu lesen ist, lehnt jede Änderung ab und sagt warum, auch das Speichern im Editor. Der Tagesstart schreibt Tage und Backlog noch selbst, bis er in Stufe 3 umzieht.
+- Eine Liste, die nur zu lesen ist, lehnt jede Änderung ab und sagt warum, auch das Speichern im Editor.
 
 ### 3.20 Was eine Zeile anbietet
 
@@ -311,6 +311,21 @@ Drei Aufrufe: eine Datei öffnen (`open_calendar_file`), einen Kalender fragen, 
 - Die Termine werden nacheinander angelegt. Ist der Anbieter nicht zu erreichen oder überlastet, hört Aperio beim ersten auf und nennt die übrigen mit demselben Grund.
 - Ein Termin, der vielleicht nur zum Teil angekommen ist, wird nicht noch einmal angeboten: Ein zweiter Versuch könnte ihn doppelt anlegen.
 - Ein einzelner Termin öffnet den Editor. Gespeichert wird er wie jeder andere (3.31); was der Kalender aus ihm macht, reicht der Editor mit.
+
+### 3.34 Wie ein Tag beginnt
+
+`day_start_due` sagt, ob der Tag auf diesem Gerät noch aussteht, `begin_day` beginnt ihn, `day_start_review` liest die Übersicht, `decide_in_review` entscheidet, was in ihr steht. Welche Aufgaben das sind, sagt `cal_core::day_start`; geschrieben wird in `host_core::day_start`. Die Oberfläche sagt nur, wann sie den Tag beginnen lassen kann, und zeigt die Übersicht (`shared/dayStart.ts`, auf beiden Geräten derselbe Ablauf).
+
+- Zuerst lässt der Host die Konten lesen und wartet darauf, höchstens eine Minute. Ein Konto, das nicht antwortet, zählt so, wie es zuletzt gelesen wurde. Dauert es länger oder ließ sich eine Liste noch nie lesen, und kam nichts heraus, steht der Tag weiter aus. Versucht wird er erst wieder, wenn die Konten neu gelesen sind oder die App nach vorn kommt; von sich aus lässt er sie nicht jede Minute lesen. Auf eine Liste, die auch dann nicht gelesen werden konnte, wartet er nicht mehr: Sonst bliebe er mit einer, die sich nie lesen lässt, den ganzen Tag offen.
+- Verlässt du die App, während er wartet, beginnt der Tag erst, wenn du zurück bist. Sonst hörte niemand, was er tat.
+- Dann kommt auf heute, was heute fällig ist, und was liegen blieb, wandert dorthin, wohin seine Liste es von selbst schickt. Danach wird neu gelesen, was die Übersicht zeigt.
+- Geschrieben wird eine Aufgabe nach der anderen, und jede wird vorher noch einmal angesehen: Hat jemand inzwischen über sie entschieden, bleibt sie, wie sie ist. Gesagt wird nur, was gelang. Was fehlschlug, steht unter „Ausstehende Änderungen“.
+- Eine Aufgabe, die gerade in einem Editor offen ist, hält nichts mehr auf. Der Editor speichert nur, was du geändert hast; ein Tag, den der Tagesstart inzwischen setzte, bleibt stehen.
+- Aufgaben einer Liste, die nur zu lesen ist, stehen nicht zur Entscheidung. Eine wiederkehrende Aufgabe, deren Anbieter einen einzelnen Termin nicht verlegen kann, wandert nicht von selbst, sondern wird erfragt; „Heute“ bringt sie zum ersten Termin ab heute. Endet die Serie vorher, wird auch erfragt, und „Heute“ meint den Tag selbst.
+- Wer du bei einem Konto bist, gilt, wie es zuletzt notiert wurde. Ist nichts notiert, wartet der Tag auf die Antwort des Kontos, die Übersicht nicht: Sie wird nach jeder Entscheidung neu gelesen, und noch einmal, sobald die Antwort da ist.
+- Was eine Entscheidung bewirkte, wird zusammen mit dem gesagt, was die Übersicht danach zeigt. Ist nichts mehr offen, sagt sie das und schließt. Ging etwas schief, bleibt der Satz stehen, bis du ihn schließt.
+- „Später erinnern“ stellt die Übersicht um vier Stunden zurück. Was von selbst gewandert ist, wandert dann nicht noch einmal: Hast du es zurückgenommen, bleibt es dort, und die Übersicht fragt danach. Gehst du die Übersicht vorher durch, kommt sie nicht wieder. Der Desktop sieht jede Minute nach, ob der Tag oder diese Zeit gekommen ist. Das Handy lässt das System klingeln, auch wenn die App zu ist (`day_start_rings`), und zählt dafür, was an dem Tag ansteht.
+- Welche Tage dieses Gerät begonnen hat, merkt es sich für sich (`device.dayStart`).
 
 ## 4. Stufen
 

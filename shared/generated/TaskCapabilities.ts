@@ -70,9 +70,9 @@ move_between_projects: boolean,
  * with no checkbox.
  *
  * Where this is false, a caller that wants to move a single occurrence
- * advances the series by one step instead (`nextTaskOccurrence`) — which
- * is what the source can actually do, and what "skip this one" already
- * does for the same adapters.
+ * puts the series on its first turn from the wanted day on
+ * (`cal_core::day_start::day_for`), which is what the source can
+ * actually do; nothing is moved there without being asked for.
  *
  * Defaults `true`: every cal-core-native backend stores the date per
  * task, so only the odd one out has to say so.

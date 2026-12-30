@@ -10,6 +10,15 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
+
+import {
+  dialogOf,
+  isUnderADialog,
+  owedBy,
+  oweFocus,
+  topDialog,
+} from '../a11y/openDialog';
 
 /**
  * Accessible modal dialog.
@@ -96,6 +105,7 @@ export function Modal({
   describedById,
   busy = false,
 }: ModalProps) {
+  const { t } = useTranslation();
   const dialogRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
   const titleId = useId();
@@ -155,15 +165,24 @@ export function Modal({
       // this cleanup runs, a synthetic one did not.)
       if (dialog?.isConnected) return;
       const target = previouslyFocused.current;
-      if (!target) return;
       // Defer past the current React commit so the caller's `inert`
       // cleanup has time to flush.
-      queueMicrotask(() => {
+      const giveBack = () => {
         // The next dialog has opened over the target meanwhile and has the focus.
-        const next = document.activeElement?.closest('[role="dialog"][aria-modal="true"]');
-        if (next && !next.contains(target)) return;
+        if (target && isUnderADialog(target)) {
+          oweFocus(giveBack);
+          return;
+        }
+        if (!target?.isConnected) {
+          landBehind(dialog);
+          return;
+        }
         target.focus({ preventScroll: true });
-      });
+        // Back in the dialog it opened over, which owes it from now on.
+        const still = owedBy(dialog);
+        if (still) oweFocus(still);
+      };
+      queueMicrotask(giveBack);
     };
   }, [isOpen, initialFocusRef, returnFocusRef]);
 
@@ -253,9 +272,7 @@ export function Modal({
       // one, so without this a window switch during its wait pulled focus to
       // this dialog's close button behind it, where Escape closed both
       // mid-send. That dialog's own net looks after it.
-      if (active instanceof HTMLElement && active.closest('[role="dialog"][aria-modal="true"]')) {
-        return;
-      }
+      if (dialogOf(active)) return;
       const focusables = getFocusables(d);
       // The header close button is present but in a busy dialog, whose
       // sentence is its stop.
@@ -304,7 +321,7 @@ export function Modal({
             <button
               type="button"
               className="modal__close"
-              aria-label="Close"
+              aria-label={t('dialogs.closeDialog')}
               onClick={onClose}
             >
               ×
@@ -318,6 +335,29 @@ export function Modal({
     </div>,
     portalTarget,
   );
+}
+
+/**
+ * What a dialog was opened from has gone while it was open. Where that was a dialog that
+ * closed under it, one goes where that would have gone; else on in the dialog behind it: on
+ * the page's body a screen reader has nothing to read, and Escape reaches nobody. Two frames
+ * later, so that whoever knows a better place comes first.
+ */
+function landBehind(closed: Element | null): void {
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      const isSomewhere = () =>
+        document.activeElement !== null && document.activeElement !== document.body;
+      if (isSomewhere()) return;
+      owedBy(closed)?.();
+      if (isSomewhere()) return;
+      const behind = topDialog();
+      const body = behind?.querySelector<HTMLElement>('.modal__body') ?? behind;
+      // Of a row of tabs only the open one is a stop.
+      const next = body && getFocusables(body).find((it) => it.tabIndex >= 0);
+      (next ?? behind)?.focus({ preventScroll: true });
+    });
+  });
 }
 
 /**

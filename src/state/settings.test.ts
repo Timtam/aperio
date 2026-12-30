@@ -11,7 +11,6 @@ import {
   settingsBrought,
   settingsKnown,
   settingsNow,
-  settingsOfList,
   settingsStored,
   type Settings,
 } from '@aperio/shared';
@@ -109,12 +108,5 @@ describe('what is set', () => {
 describe('what the core says of it', () => {
   it('names a value that is not among those offered', () => {
     expect(settingChoices({ ...unset, refreshMinutes: 7 }).refreshMinutes).toContain(7);
-  });
-
-  it('knows what a list has of its own', () => {
-    const own = { L1: { cascade: false } };
-    const settings = { ...unset, listOverrides: own } as unknown as Settings;
-    expect(settingsOfList(settings, 'L1').cascade).toBe(false);
-    expect(settingsOfList(settings, 'L2').cascade).toBe(true);
   });
 });

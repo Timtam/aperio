@@ -236,6 +236,17 @@ pub fn with_task_fields(row: &Task, from: &Task, fields: &[TaskField]) -> Task {
     out
 }
 
+/// `row` as it stands by now, with what changed from `before` to `edit`. What was written
+/// into it since `before` was read stays, where the edit says nothing of it. A day and its
+/// times go together: where the two halves do not fit, they are the edit's.
+pub fn laid_over(row: &Task, edit: &Task, before: &Task) -> Task {
+    let mut out = with_task_fields(row, edit, &changed_task_fields(edit, before));
+    for field in unfit_times(&out) {
+        field.take(edit, &mut out);
+    }
+    out
+}
+
 /// The times that come with the days `fields` give `row`, which had none.
 pub(crate) fn brought_times(row: &Task, fields: &[TaskField]) -> &'static [TaskField] {
     let planned = row.scheduled_date.is_none() && fields.contains(&TaskField::ScheduledDate);
@@ -579,6 +590,50 @@ pub(crate) mod tests {
         assert_eq!((laid.id, laid.etag), (row.id, row.etag));
         assert_eq!(laid.updated_at, row.updated_at);
         assert_eq!(laid.list_id, row.list_id);
+    }
+
+    #[test]
+    fn an_edit_changes_what_it_says_and_leaves_what_came_meanwhile() {
+        let before = Task {
+            scheduled_date: day(3),
+            scheduled_time: at(9),
+            ..task("t")
+        };
+        let edit = Task {
+            title: "Bins in".into(),
+            ..before.clone()
+        };
+        let row = Task {
+            scheduled_date: day(5),
+            priority: TaskPriority::High,
+            ..before.clone()
+        };
+        let saved = laid_over(&row, &edit, &before);
+        assert_eq!(
+            saved,
+            Task {
+                title: "Bins in".into(),
+                ..row
+            }
+        );
+    }
+
+    /// It went to the backlog while its editor stood open.
+    #[test]
+    fn a_time_brings_its_day_where_that_has_gone_meanwhile() {
+        let before = Task {
+            scheduled_date: day(3),
+            ..task("t")
+        };
+        let edit = Task {
+            scheduled_time: at(9),
+            ..before.clone()
+        };
+        let saved = laid_over(&task("t"), &edit, &before);
+        assert_eq!(
+            (saved.scheduled_date, saved.scheduled_time),
+            (day(3), at(9))
+        );
     }
 
     #[test]

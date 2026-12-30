@@ -22,13 +22,6 @@ import type { DatedView } from "./DatedView";
 import type { DayCalendarWeek } from "./DayCalendarWeek";
 import type { DayOffer } from "./DayOffer";
 import type { DayParts } from "./DayParts";
-import type { DayStartIdentity } from "./DayStartIdentity";
-import type { DayStartListSettings } from "./DayStartListSettings";
-import type { DayStartMoved } from "./DayStartMoved";
-import type { DayStartPlan } from "./DayStartPlan";
-import type { DayStartReminderGroups } from "./DayStartReminderGroups";
-import type { DayStartReminderSettings } from "./DayStartReminderSettings";
-import type { DayStartTask } from "./DayStartTask";
 import type { DayWindow } from "./DayWindow";
 import type { EventTimes } from "./EventTimes";
 import type { EventZoneAnswer } from "./EventZoneAnswer";
@@ -51,8 +44,6 @@ import type { ListPlaces } from "./ListPlaces";
 import type { ListedSource } from "./ListedSource";
 import type { ListedZone } from "./ListedZone";
 import type { Message } from "./Message";
-import type { MoveTarget } from "./MoveTarget";
-import type { MoveTargetInput } from "./MoveTargetInput";
 import type { MovedRow } from "./MovedRow";
 import type { NextOccurrenceInput } from "./NextOccurrenceInput";
 import type { NoticeCalendar } from "./NoticeCalendar";
@@ -80,7 +71,6 @@ import type { SubtaskProgressInput } from "./SubtaskProgressInput";
 import type { Tap } from "./Tap";
 import type { TaskAssignment } from "./TaskAssignment";
 import type { TaskI18nKeys } from "./TaskI18nKeys";
-import type { TaskListEffective } from "./TaskListEffective";
 import type { TaskOffer } from "./TaskOffer";
 import type { TaskPriority } from "./TaskPriority";
 import type { TaskRowFacts } from "./TaskRowFacts";
@@ -210,10 +200,6 @@ subtask_progress: RuleShape<[SubtaskProgressInput], { [key in string]: SubtaskPr
  */
 next_task_occurrence: RuleShape<[NextOccurrenceInput], string | null>, 
 /**
- * The day an occurrence dropped on another day lands on.
- */
-occurrence_move_target: RuleShape<[MoveTargetInput], MoveTarget>, 
-/**
  * How many people a list's tasks can have.
  */
 task_assignment_mode: RuleShape<[AssignmentModeInput], TaskAssignment>, 
@@ -221,36 +207,6 @@ task_assignment_mode: RuleShape<[AssignmentModeInput], TaskAssignment>,
  * The positions of the assignees a list keeps.
  */
 clamp_assignees: RuleShape<[ClampAssigneesInput], Array<number>>, 
-/**
- * Open tasks whose deadline lies before the day, as positions.
- */
-overdue: RuleShape<[Array<DayStartTask>, string, Array<DayStartIdentity>], Array<number>>, 
-/**
- * Tasks whose plan lapsed, as positions. `coupled_lists` are the lists
- * whose status coupling is on.
- */
-carried_over: RuleShape<[Array<DayStartTask>, string, Array<DayStartIdentity>, Array<string>], Array<number>>, 
-/**
- * The tasks below one that are still open, as positions.
- */
-actionable_descendants: RuleShape<[Array<DayStartTask>, string], Array<number>>, 
-/**
- * The same for several roots, one answer each. With identities, only
- * tasks that are mine or nobody's come along.
- */
-actionable_descendants_of: RuleShape<[Array<DayStartTask>, Array<string>, Array<DayStartIdentity>], Array<Array<number>>>, 
-/**
- * The dates of a task whose lapsed deadline moves to today.
- */
-moved_to_today: RuleShape<[string, string | null], DayStartMoved>, 
-/**
- * Tasks due on the day and not planned for it, as positions.
- */
-deadline_pin_targets: RuleShape<[Array<DayStartTask>, string, Array<DayStartIdentity>], Array<number>>, 
-/**
- * Whole days until a deadline, `null` without one.
- */
-days_until_deadline: RuleShape<[string | null, string], number | null>, 
 /**
  * A reminder in words, for a row that is read and not edited.
  */
@@ -264,19 +220,6 @@ tap_of: RuleShape<[Carried], Tap | null>,
  */
 tap_of_address: RuleShape<[string], Tap | null>, 
 /**
- * The three groups of the day's task reminders.
- */
-reminder_groups: RuleShape<[Array<DayStartTask>, string, Array<DayStartIdentity>, DayStartReminderSettings], DayStartReminderGroups>, 
-/**
- * Whether the start of the day fires now. `trigger` is `app-start` or
- * `HH:MM`, `last_fired` the day it last fired; the time is local.
- */
-should_fire_today: RuleShape<[string, string | null, string, number, number], boolean>, 
-/**
- * The whole morning: what is overdue, asked about, carried and reminded.
- */
-day_start_plan: RuleShape<[Array<DayStartTask>, string, Array<DayStartIdentity>, Array<DayStartListSettings>, DayStartReminderSettings], DayStartPlan>, 
-/**
  * The settings where nothing is set: what a frontend shows until the host told it more.
  */
 unset_settings: RuleShape<null, Settings>, 
@@ -288,10 +231,6 @@ settings_with: RuleShape<[Settings, SettingChange], Settings>,
  * What the settings offer where they offer a choice.
  */
 setting_choices: RuleShape<[Settings], SettingChoices>, 
-/**
- * What is in effect for the tasks of one list.
- */
-settings_of_list: RuleShape<[Settings, string], TaskListEffective>, 
 /**
  * The text of a description's signature block, `null` without one.
  */

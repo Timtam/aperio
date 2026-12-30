@@ -225,7 +225,7 @@ fn go(host: &Opened, call: &str, what: &str, payload: Value, answers: &[(&str, &
     done
 }
 
-fn make_list(host: &Opened, name: &str) -> String {
+pub(super) fn make_list(host: &Opened, name: &str) -> String {
     make(host, "tasks", name)
 }
 

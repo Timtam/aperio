@@ -1,6 +1,7 @@
 //! The cache of what the providers hold.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use host_core::cache::CacheRefreshStatus;
 use host_core::refresh_failures::RefreshFailures;
@@ -26,10 +27,11 @@ host_calls! { RefreshCalls, host;
         Ok::<_, HostError>(if !account_ids.is_empty() {
             host.refresh_accounts(account_ids.into_iter().collect());
         });
-    /// The pass of the refresh interval, now. Address books that cannot be changed
-    /// only where that is set.
-    Short warm_cache_on_interval() -> () = Ok::<_, HostError>(
-        host.refresh(|refresher| async move { refresher.warm_periodic().await }));
+    /// Until every account was read, for `within_ms` at most: with a pass of the refresh
+    /// interval, or without (`reads`) only until those that were asked for are through.
+    /// Whether they are.
+    Send settle_cache(reads: bool, within_ms: u32) -> bool = Ok::<_, HostError>(
+        host.cache_refresher.settled(reads, Duration::from_millis(within_ms.into())).await);
     /// Read an account from scratch: for one that says "nothing new" over events
     /// that are missing. What it shows stays until that is through.
     Short reset_account_sync(account_id: String) -> () = host.reset_account(account_id);

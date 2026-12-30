@@ -213,7 +213,6 @@ export function DialogHost() {
     case 'dayStartReview':
       return (
         <DayStartReviewDialog
-          isOpen
           onClose={close}
           lead={leadsSaid.has(mode) ? undefined : mode.lead}
           onLeadSaid={() => leadsSaid.add(mode)}

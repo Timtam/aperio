@@ -41,9 +41,7 @@ pub struct ShellError {
 }
 
 /// The question the rule `after_landed` answers: the error a later call met,
-/// as it was handed, the `step` it met it at, and whether that step carries
-/// OTHER items' writes (a cascade, a parent's subtasks, the day-start
-/// review's writes), whose own saves made in part are said under it.
+/// as it was handed, and the `step` it met it at.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct AfterLandedQuestion {
@@ -51,8 +49,6 @@ pub struct AfterLandedQuestion {
     pub code: Option<String>,
     pub message: String,
     pub step: String,
-    #[serde(default)]
-    pub others: bool,
 }
 
 /// The core error a message carries, where it is one: the object a host

@@ -157,7 +157,11 @@ fn a_list_has_its_own_and_for_the_rest_what_every_list_has() {
     for case in cases("effective") {
         let settings = Settings::read(&stored(&case["input"]["prefs"]));
         let list = settings.of_list(case["input"]["listId"].as_str().unwrap());
-        let list = serde_json::to_value(list).unwrap();
+        let list = json!({
+            "cascade": list.cascade,
+            "autoDate": list.auto_date,
+            "carryOverDefault": list.carry_over_default,
+        });
         assert_eq!(list, case["expect"], "{}", case["name"]);
     }
 }

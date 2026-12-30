@@ -861,7 +861,8 @@ seit der Aufräumrunde im Dezember 2026 weg; ihre Aufrufer sind im Kern.)
 
 **Der Wächter ist eine geteilte Tabelle**, nach dem Muster von
 `shared/contracts/taskOwnership.json`: eine Fixture-Datei, von beiden Seiten
-gelesen (`normalizedTitle.json` liest seit der Aufräumrunde nur noch der Kern), mit einer Zeile pro Entscheidung und einer Notiz, warum die Zeile da
+gelesen (`normalizedTitle.json` und `taskOwnership.json` liest inzwischen nur
+noch Rust), mit einer Zeile pro Entscheidung und einer Notiz, warum die Zeile da
 ist. Nicht gezählt wird — benannt. Und die Zeilen, die eine Sprache
 allein nie hervorgebracht hätte, sind genau die wertvollen: NEL, die BOM und
 das Sigma haben in dieser Runde je eine echte Abweichung gefangen, zwei davon
@@ -1628,10 +1629,9 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Nachschlagen scheitert; wo nichts gemerkt ist, wartet eine Ansicht,
     und nur was du öffnest oder drückst fragt: der Aufgaben-Editor, das
     Abhaken oder Setzen des Status einer Aufgabe, wo auch immer, bei
-    eingeschalteter Selbstzuweisung (nicht „Alle erledigt“ im Tagesstart
-    und nicht das Zurücklegen in den Backlog, die nicht zuweisen; am Handy
-    auch eine Unteraufgabe, die den Status ihrer Eltern ändert) und die
-    Vorschläge für Antwortadressen. Ein bearbeitetes oder umbenanntes
+    eingeschalteter Selbstzuweisung (nicht das Zurücklegen in den Backlog,
+    das nicht zuweist; am Handy auch eine Unteraufgabe, die den Status
+    ihrer Eltern ändert) und die Vorschläge für Antwortadressen. Ein bearbeitetes oder umbenanntes
     Konto gilt als nie gefragt
     (1b-1b-5a-1, `cache::own_person`, `own_address`, `Lookup`).
     Die Abschnitte einer Liste kommen immer aus dem Zwischenspeicher, und
@@ -2058,9 +2058,9 @@ pub enum TaskPriority { Low, Medium, High }
 
 **Automatische Einplanung:** Aufgaben mit `DeadlineType::By`, die bis zum Deadline-Tag nicht erledigt wurden, werden automatisch auf den Deadline-Tag gesetzt – letzter möglicher Tag.
 
-Kein stiller Übertrag des Tagesstarts schreibt eine Aufgabe, die das Anheften übernimmt (Frist heute, nicht erledigt, keine offene Unteraufgabe, deine oder niemandes), ins Backlog (`cal_core::day_start::plan`, seit 2026-12-19): Eine Liste, die ins Backlog überträgt, trägt sie auf heute; unter einer Elternaufgabe, die ins Backlog wandert, kommt sie auf heute, wenn sie nicht schon dort steht, auch wenn sonst nichts auf heute geht (`silentCarryBatches`). Eine Aufgabe mit offenen Unteraufgaben heftet auch das Anheften nicht an; sie wandert wie jede andere, auch ins Backlog. Beide Geräte heften zuerst an und planen danach aus dem, was das Anheften geschrieben hat; der Desktop ließ beides bis Runde 3 von Stufe 1a zugleich laufen und schrieb eine solche Aufgabe dann einmal auf heute und einmal ins Backlog. Scheitert das Anheften bei einer liegengebliebenen Aufgabe, ist sie beim Planen noch liegengeblieben: Eine Liste, die still überträgt, trägt sie auf heute, eine Liste, die fragt, fragt nach ihr. Eine Aufgabe ohne Tag oder mit einem späteren Tag berührt kein Übertrag, außer eine Elternaufgabe, die still übertragen wird, nimmt sie mit (unter einer, die ins Backlog wandert, kommt sie wie oben auf heute); das Anheften versucht es an diesem Tag nicht noch einmal. Beide Geräte heften nur in den angezeigten Listen an, wie die Übersicht plant. Wer in der Übersicht selbst „Backlog“ wählt, entscheidet selbst; was darunter mitwandert, bestimmt wie immer die Kopplung der Liste.
+Was heute fällig ist, gehört auf heute: Zu Beginn des Tages bekommt jede offene Aufgabe mit Frist heute, die dir oder niemandem gehört und keine offenen Unteraufgaben hat, heute als geplanten Tag. Kein stiller Übertrag legt sie ins Backlog, auch nicht mit einer Aufgabe darüber. Wer in der Übersicht selbst „Backlog“ wählt, entscheidet selbst; was darunter mitwandert, bestimmt wie immer die Kopplung der Liste.
 
-Anheften und stiller Übertrag schreiben eine Aufgabe nach der anderen (Stufe 1a der ausstehenden Änderungen): Ein Fehler hält die übrigen nicht auf, und was ein ausgelasteter Anbieter gerade nicht annimmt, wartet auf diesem Gerät. Jedes Schreiben liest die Aufgabe vorher frisch (Desktop: eine lokale aus der Datenbank, eine andere aus der Kopie ihrer Liste, die jedes Schreiben nachführt; Handy über die Brücke) und lässt sie liegen, wenn sie weg ist, in einer anderen Liste steht, gerade offen ist (gefragt nach dem Lesen, direkt vor dem Schreiben; Desktop: in irgendeinem Dialog, auch unter einem Warte-Dialog; Handy: auf irgendeinem Bildschirm) oder sich seit dem Plan geändert hat (Tag, Frist oder Status, `standsAsPlanned`); ebenso, wenn ihr Tag schon der ist, den das Schreiben setzen würde. Was ein Schreiben liegen lässt, zählt weder als geschrieben noch als gescheitert (`LEFT_ALONE`). Bei einer Liste eines Anbieters stößt das frische Lesen nach jedem Schreiben ein Neuladen der Liste an (das Schreiben macht ihre Kopie ungültig); das hebt Stufe 2 auf, wenn der Kern selbst liest. Nach jedem Schreiben liest der Desktop seine Aufgaben neu, damit ein Dialog, der währenddessen aufgeht, mit dem geschriebenen Stand beginnt. Vor dem Durchgang wartet der Desktop, solange ein Dialog offen ist; das Handy wartet, solange eine Aufgabe, die es schreiben würde, auf einem Bildschirm offen ist, auch in einem anderen Tab, und läuft, sobald der Bildschirm zu ist (zuerst das Anheften, dann die Übersicht: wartet nur eine Aufgabe des Übertrags, heftet es schon an). Ein Tipp auf die Mitteilung des Tagesstarts öffnet die Übersicht am Handy erst danach, auch wenn nur noch das Anheften wartet; solange der Durchgang wartet, sagt es das („öffnet sich, sobald du die offene Aufgabe schließt“), wie der Desktop für einen offenen Dialog, auch wenn der Tipp kam, während der Durchgang noch lief (dann mit dessen Satz in einer Ansage). Den Tag der Übersicht vermerken beide Geräte erst nach dem Anheften: Bricht der Durchgang währenddessen ab, kommt die Übersicht beim nächsten Start. Ein Durchgang läuft als ein Tag, am Desktop als der, an dem er beginnt (hinkt der Tag der App der Uhr nach, etwa nach dem Ruhezustand, wartet er auf ihn), am Handy als der, sobald die Daten der Konten eingeschwungen sind (das kann Minuten dauern): An ihm planen, schreiben und vermerken beide, auch wenn das Schreiben über Mitternacht läuft; den neuen Tag übernimmt der nächste Durchgang, sobald er fällig ist. Die Ansage zählt die übertragenen Zeilen, die wirklich geschrieben wurden; hat der Übertrag keine geschrieben, zählt sie, was er geschrieben hat (`carriedCount`). Der Satz des Anheftens, die Erinnerungen der Übersicht und die Sätze der stillen Überträge kommen in einer Ansage, nach den Überträgen: Eine zweite schnitte die erste ab. Öffnet der Durchgang die Übersicht, sagt sie diese Ansage mit ihrer eigenen ersten (etwa dem Hinweis „nur Erinnerungen“), sonst schnitte ihr Hinweis sie ab. Diese erste Ansage wartet, bis die Übersicht ihre Aufgaben seit dem Öffnen neu gelesen hat (die zwischengespeicherten zeigen das letzte Schreiben des Durchgangs noch nicht), am Handy außerdem, bis das Fenster steht und sein Titel den Fokus hat (danach eingereiht, sonst schnitte das Vorlesen des Titels sie ab), oder höchstens 1,5 Sekunden, wenn das Fenster nicht kommt (iOS kann es über einem offenen Blatt nicht zeigen). Der Satz des Durchgangs kommt einmal: Geht über der Übersicht ein anderer Dialog auf und wieder zu, sagt der Desktop ihn nicht noch einmal (ihren eigenen Hinweis schon); sind die letzten Zeilen erledigt, bevor er gesagt ist, kommt er mit „Alle Einträge bearbeitet.“ (nach einem Teilfehler mit dessen Satz dazwischen), ob die Übersicht dann schließt oder für Erinnerungen offen bleibt; schließt du sie vorher selbst („Später erinnern“, „OK“, am Handy auch, indem du eine Aufgabe aus ihr öffnest), kommt er mit diesem Schließen; ist die Übersicht am Handy schon offen, sagt das Handy den Satz eines späteren Durchgangs selbst. Die Hinweise mit Rückgängig zeigt der Desktop erst nach dem letzten Übertrag, damit ein Rückgängig nie neben einem Übertrag schreibt. Ausnahme am Handy: Wartet nur der Übertrag auf einen offenen Bildschirm, kommt der Satz des Anheftens gleich, allein. Solange die App-Sperre die App verdeckt, sagt das Handy nichts und öffnet nichts; was der Durchgang noch zu sagen und zu öffnen hatte, kommt nach dem Entsperren (nur am selben Tag: ein späterer hat seinen eigenen Satz), und kam die Sperre schon beim Anheften, läuft auch die Übersicht erst danach. Das Rückgängig des Desktops setzt nur den Tag zurück, liest die Aufgabe dafür unter der Kennung, die ihr Schreiben ergab (Exchange vergibt bei jedem Speichern eine neue), lässt einen Tag stehen, den du seitdem selbst gesetzt hast, und lässt eine Aufgabe mit Frist heute auf heute, die der Übertrag anstelle des Anheftens dorthin trug; seine Ansage nennt, was es zurückgenommen hat, oder dass es nichts zurückzunehmen gab.
+Was zu Beginn eines Tages von selbst geschieht, wie es geschrieben und angesagt wird und wann die Übersicht kommt, steht in `DESIGN-core-frontends.md` §3.34.
 
 **Konfigurierbar:** In welchen Ansichten `By`-Aufgaben erscheinen (Wochen-, Tages-, Monatsansicht etc.) ist unter `Einstellungen → Aufgaben → Ansichten` pro Ansichtstyp ein-/ausschaltbar.
 
@@ -2119,25 +2119,13 @@ Die Wochenansicht bietet eine dedizierte Planungsebene: Backlog als Sidebar, Auf
 
 ### 9.5 Verpasste Aufgaben & Rückfrage
 
-Aufgaben, deren Deadline verstrichen ist und die noch nicht erledigt wurden, lösen zum konfigurierbaren Zeitpunkt eine Rückfrage aus (Standard: nächster Morgen, z.B. 08:00 Uhr – konfigurierbar auf Morgen / Abend / App-Start):
+Zu einer einstellbaren Zeit (0, 6, 8 oder 12 Uhr oder beim Start der App) kommt die Tageswechsel-Übersicht, wenn es für dich etwas zu entscheiden oder zu lesen gibt:
 
-```
-┌─────────────────────────────────────────────────────┐
-│  Nicht erledigte Aufgaben                           │
-│                                                     │
-│  Deadline war gestern:                              │
-│                                                     │
-│  • Steuererklärung einreichen                       │
-│    [✓ Erledigt]  [↩ Zurück in Backlog]              │
-│                                                     │
-│  • Arzttermin absagen                               │
-│    [✓ Erledigt]  [↩ Zurück in Backlog]              │
-│                                                     │
-│  [Alle erledigt]          [Später erinnern]         │
-└─────────────────────────────────────────────────────┘
-```
+- **Verpasste Fristen**, je mit „Erledigt“, „Frist auf heute“, „Zurück in Backlog“ (ohne die Frist) und „Löschen“, zusammen mit „Alle erledigt“.
+- **Verrutschte Planungen**, je mit „Heute“, „Morgen“, „Backlog“, „Erledigt“ und „Löschen“, zusammen mit „Alle auf heute“ und „Alle in Backlog“. Eine Liste kann das auch von selbst tun.
+- **Erinnerungen** an heute Geplantes ohne Uhrzeit, heute Fälliges und bald Fälliges, je nach Einstellung.
 
-"Zurück in Backlog" entfernt das Datum und setzt Status auf `Open`.
+„Später erinnern“ bringt sie nach vier Stunden wieder. Eine Aufgabe, deren beide Tage verstrichen sind, steht nur bei den Fristen; eine mit offenen Unteraufgaben wird nie nach ihrer Frist gefragt. Die Regeln stehen in `cal_core::day_start` und in `DESIGN-core-frontends.md` §3.34.
 
 ### 9.6 Wiederkehrende Aufgaben (Vorlagen)
 
@@ -2276,12 +2264,10 @@ geschrieben. Jetzt steht sie als `cal_core::is_mine_or_unassigned` im Kern.
 Die TypeScript-Hälfte gibt es nicht mehr: sie diente zuletzt dem Tagesstart,
 und der fragt seit seinem Umzug (`cal_core::day_start`) den Kern. Die Regel
 bleibt **festgenagelt** durch `shared/contracts/taskOwnership.json`, das der
-Erinnerungsplaner in Rust und die TypeScript-Suite lesen — diese durch die
-Tagesstart-Tür, weil die Hülle davor noch die Identität je Liste und die Ids
-baut. Das ist kein Wire-Format, sondern eine **Entscheidung** — und ein
-Auseinanderlaufen wäre still in beide Richtungen: ein Telefon, das für die
-Aufgabe einer Kollegin klingelt, oder eine eigene, die nie klingelt. Nichts
-stürzt ab, nichts protokolliert.
+Test des Erinnerungsplaners liest. Das ist kein Wire-Format, sondern eine
+**Entscheidung**, und eine Abweichung wäre still in beide Richtungen: ein
+Telefon, das für die Aufgabe einer Kollegin klingelt, oder eine eigene, die nie
+klingelt. Nichts stürzt ab, nichts protokolliert.
 
 **Verschieben in eine andere Liste (Toni, 2026-12-16).** Eine Aufgabe aus der
 lokalen Liste kam im Editor in eine Vikunja-Liste, im selben Speichern mit
@@ -2492,7 +2478,7 @@ Ohne Rückfrage festgelegt:
   Tagesstart (`batch`, `undo`) —, nennt ein `partly-saved` eines dieser
   Elemente dessen eigenen Schritt (etwa die Personen einer Unteraufgabe).
   Das läse sich, als sei die ganze Aktion dort stecken geblieben;
-  `afterLanded` und `failureOfWrites` sagen es darum unter dem eigenen
+  `failure_of_writes` sagt es darum unter dem eigenen
   Schritt, mit der Ursache, auch wenn sonst nichts sicher ankam
   (Prüfrunde 3). Beim Abhaken steht der eigene Fehler der Aufgabe vorn und
   wird mit umbenannt; ob ihr Status ankam (`Error::status_landed`), liest
@@ -2500,16 +2486,15 @@ Ohne Rückfrage festgelegt:
   Speichern eines anderen Elements und behält den Schritt.
   Ein Netzwerkfehler, der angekommen sein kann, zählt jetzt auch als zum
   Teil gespeichert: Auch dann steht das Element schon. Schreibt eine Aktion
-  mehrere Elemente nacheinander (`failure_of_writes`, beim Tagesstart über
-  `writeAll`), gilt das nur, wenn eines davon sicher ankam; kam keines sicher
+  mehrere Elemente nacheinander (`failure_of_writes`), gilt das nur, wenn eines davon sicher ankam; kam keines sicher
   an, sagt sich der Fehler selbst, und zwar der erste, der angekommen sein
-  kann (`failureOfWrites`, Prüfrunde 1 von #309): Ein einzelnes Abhaken,
+  kann (Prüfrunde 1 von #309): Ein einzelnes Abhaken,
   dessen Antwort verloren ging, ist nicht „zum Teil gespeichert“. Nur ein
   ausgelasteter erster Fehler neben einem, der angekommen sein kann, heißt
   wie seit 277 „zum Teil gespeichert … später“, nie „nichts geändert“.
   Wurde dabei ein Schreiben sicher abgelehnt (nicht wegen Auslastung) und
   kann ein anderes angekommen sein, nennt der Satz beides
-  (`refusedBesideMayStand`, Folgeaufgabe aus Prüfrunde 2 von #309,
+  (`RefusedBeside`, Folgeaufgabe aus Prüfrunde 2 von #309,
   2026-12-17): den Grund der Ablehnung und dass offen ist, ob das andere
   ankam, nie „nichts geändert“. Beim Abhaken zählt nur die Ablehnung der
   Aufgabe selbst (die Kaskade schreibt sie zuerst); ist ihre eigene Antwort
@@ -3427,7 +3412,7 @@ Fehlt eine referenzierte Custom-Datei lokal, fällt die Wiedergabe auf den Syste
 
 ### 14.5 Snooze-Funktion
 
-**Geplant, nicht gebaut** (TODO A5): Eine ausgelöste Erinnerung lässt sich noch nicht schlummern. Gebaut ist nur „Später erinnern“ der Tagesstart-Übersicht, das sie für vier Stunden zurückstellt.
+**Geplant, nicht gebaut** (TODO A5): Eine ausgelöste Erinnerung lässt sich noch nicht schlummern. Gebaut ist nur „Später erinnern“ der Tageswechsel-Übersicht, das sie für vier Stunden zurückstellt.
 
 - Snooze-Optionen: 5 Min, 10 Min, 15 Min, 30 Min, 1 Std (konfigurierbar)
 - Snooze ist ausschließlich lokal – es wird kein neuer API-seitiger Alarm gesetzt

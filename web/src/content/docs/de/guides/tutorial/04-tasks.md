@@ -223,15 +223,22 @@ Im Kopf der Aufgabenansicht gibt es einen **Gruppieren nach**-Schalter:
 > Listen, die liegengebliebene Aufgaben von selbst übernehmen, diese auf heute
 > oder ins Backlog. Eine Aufgabe, um die sich der erste Schritt kümmert, kommt
 > so nie ins Backlog, auch nicht mit ihrer Elternaufgabe: Sie kommt auf heute.
-> Scheitert der erste Schritt bei einer liegengebliebenen Aufgabe, trägt die
-> Übernahme sie trotzdem auf heute, und eine Liste, die fragt, fragt nach ihr.
-> Eine Aufgabe mit offenen Unteraufgaben wandert wie sonst. Wählst du in der
+> Eine Aufgabe mit offenen Unteraufgaben wandert wie sonst. Eine
+> wiederkehrende Aufgabe, deren Anbieter einen einzelnen Termin nicht verlegen
+> kann (etwa auf dem iPhone in den Erinnerungen), wandert nicht von selbst:
+> Nach ihr wirst du gefragt, und **Heute** bringt sie zum ersten Termin ab
+> heute. Listen, die du nur lesen kannst, bleiben außen vor. Wählst du in der
 > **Tageswechsel-Übersicht** in einer Zeile selbst **Heute**, **Morgen** oder
 > **Backlog**, wandern alle ihre offenen Unteraufgaben mit, wenn ihre Liste
 > **Status von Eltern- und Unteraufgaben koppeln** an hat (**Einstellungen →
 > Aufgaben**), auch die anderer und die für einen späteren Tag geplanten;
 > **Alle auf heute** und **Alle in Backlog** nehmen nur Unteraufgaben mit, die
 > dir oder niemandem gehören.
+
+> **Später erinnern.** Passt es gerade nicht, schließt dieser Knopf die
+> Übersicht und bringt sie nach vier Stunden wieder. Am Handy meldet sich dann
+> eine Benachrichtigung, auch wenn Aperio geschlossen ist; am Desktop muss
+> Aperio dafür laufen.
 
 - **Liste**: jede offene / begonnene Aufgabe wird unter **ihrer Liste** (samt
   Abschnitten) gruppiert — egal ob geplant, im Backlog oder aufgeschoben, alles an

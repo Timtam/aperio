@@ -1,4 +1,4 @@
-import { onHostEvent, say, type Tap } from '@aperio/shared';
+import { hostCall, localTimeZone, onHostEvent, say, type Tap } from '@aperio/shared';
 import * as Notifications from 'expo-notifications';
 import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
@@ -9,12 +9,11 @@ import { logLine } from '../api/logs';
 import { appStartReminders, markAppStartRung, UpcomingReminder } from '../api/reminders';
 import { reminderKeyId, remindersAndActivities, startFromLastPlan } from '../liveActivities';
 import { customSoundPath } from '../api/sounds';
+import { accountsRead } from '../api/sync';
 import { whenPassSettled } from '../state/cacheReloadBus';
-import { settleExternalCaches } from '../state/cacheSettle';
 import { withFollowUp } from '../state/followUpRun';
 import { whenStartupSettled } from '../state/startupGate';
 import { ringAppStartReminders } from './appStart';
-import { upcomingDayStartNotifications } from './dayStartSchedule';
 
 // Mobile reminder delivery. The desktop fires reminders from a live tokio
 // worker that sleeps until the next trigger; iOS suspends background JS, so
@@ -148,13 +147,10 @@ export async function ensurePermission(): Promise<boolean> {
  */
 let launchSettle: Promise<void> | null = null;
 function ensureLaunchSettle(): Promise<void> {
-  launchSettle ??= settleExternalCaches()
-    .then((settle) => {
-      void logLine('info', `reminders: first reschedule waits on cache settle (${settle})`);
-    })
-    // A rejected promise here would poison EVERY later reschedule of the
-    // session (they all await this cell) — settle is best-effort, proceed.
-    .catch(() => {});
+  launchSettle ??= accountsRead(true).then((areRead) => {
+    const how = areRead ? 'read' : 'not all read';
+    void logLine('info', `reminders: the first reschedule waited for the accounts (${how})`);
+  });
   return launchSettle;
 }
 
@@ -202,13 +198,12 @@ async function rescheduleOnce(): Promise<void> {
       defaultChannel: CHANNEL_ID,
     });
     if (!permitted) return;
-    // Day-start "today's tasks" notifications, pre-computed for the same
-    // horizon — the in-app day-start check only runs while the app is open,
-    // so without these the 9:00 nudge arrived only when the user next opened
-    // the app. Best-effort: a failure must never cost the explicit reminders.
-    const dayStarts = await upcomingDayStartNotifications(
-      Math.floor(HORIZON_MINUTES / (24 * 60)),
-    ).catch(() => []);
+    // A day starts, and a review that was put off comes back, also while the
+    // app is closed. A failure must never cost the explicit reminders.
+    const dayStarts = await hostCall('day_start_rings', {
+      days: Math.floor(HORIZON_MINUTES / (24 * 60)),
+      device: localTimeZone(),
+    }).catch(() => []);
     // Cancel-then-reschedule: the cheapest way to stay consistent with the
     // current data (a deleted/rescheduled item simply isn't in the new list).
     await Notifications.cancelAllScheduledNotificationsAsync();
@@ -218,10 +213,8 @@ async function rescheduleOnce(): Promise<void> {
     for (const ds of dayStarts) {
       await Notifications.scheduleNotificationAsync({
         content: {
-          title: i18n.t('dialogs.dayStartReview.reminders.notificationTitle'),
-          body: i18n.t('dialogs.dayStartReview.reminders.notificationBody', {
-            count: ds.count,
-          }),
+          title: say(ds.title, i18n.t, i18n.language),
+          body: say(ds.body, i18n.t, i18n.language),
           sound: 'default',
           // A tap opens the day-start review with fresh data
           // (`ReminderTapRouter`), not the counts planned here.
@@ -229,7 +222,7 @@ async function rescheduleOnce(): Promise<void> {
         },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,
-          date: ds.triggerAt,
+          date: new Date(ds.at),
           channelId: CHANNEL_ID,
         },
       });
@@ -282,7 +275,7 @@ function rescheduleWhenDue(): void {
  *  external refresh pass runs, the scan waits for its end: it reads every
  *  account live, the pass is about to change what it would read, and each
  *  flush of the pass would start another (decision 218). */
-export function refreshRemindersSoon(): void {
+function refreshRemindersSoon(): void {
   if (timer != null) clearTimeout(timer);
   timer = setTimeout(() => {
     timer = null;

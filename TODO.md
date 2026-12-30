@@ -116,14 +116,6 @@ führen: drei leere Crates sind keine Roadmap. WebEx ist echt implementiert
   `on_action`, bringt aber notify-rust 4.18 und tauri-winrt-notification 0.8
   mit, deren 0.8.0 die Töne brach; Plan
   `C:/scripts/aperio-livetest/a5-plan-2026-11-08.md`, Option A2).
-- [ ] **Klick auf die Tageswechsel-Benachrichtigung am Desktop** (Prüfrunde 8
-  von #324, älter als #324): Ist nichts mehr offen, schließt die Übersicht
-  still, das Handy sagt „Alle Einträge bearbeitet.“; unter einem offenen
-  Dialog sagt der Desktop „Die Erinnerung öffnet sich, …“ statt die
-  Übersicht zu nennen wie das Handy (`tapWaitsTask`). In der Hilfe heißen
-  Benachrichtigung und Übersicht noch „Tagesstart-…“ (07-notifications)
-  oder „Tagesrückblick“ (06-views, DESIGN.md), und 07-notifications sagt
-  nicht, dass die Übersicht am Handy auf eine offene Aufgabe wartet.
 - [ ] **Beschäftigten Anbieter über Durchläufe hinweg pausieren** (bei 1
   Minute Intervall fragt Aperio einen Anbieter, der „zu viele Anfragen“
   meldet, jede Minute). Eine Wartezeit, die der Anbieter nennt, gilt schon
@@ -278,6 +270,7 @@ Siehe DESIGN §4.2.
     - [x] 3-6: einen Termin im Editor speichern.
     - [x] 3-7: eine Änderung bei den anderen Kopien einer Verabredung mitziehen.
     - [x] 3-8: Termine aus einer Datei importieren.
+    - [x] 3-9: der Beginn eines Tages und seine Übersicht.
   - [ ] Stufe 4: Formulare.
   - [ ] Stufe 5: Grenzen im Repository.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
@@ -856,26 +849,6 @@ Der Rest war Warten in der Schlange; das ist behoben (218, siehe Erledigt).
   oder Eltern seit dem letzten Laden geändert, überschreibt Aperio das nicht
   mehr mit seinem alten Stand. Berührt `cal-core`, die Plugin-Schnittstelle,
   alle Adapter (Standard: den Parameter nicht beachten) und beide Hosts.
-
-  Bis dahin liest der stille Tagesstart (Übertrag, Anheften) jede Aufgabe
-  vor ihrem Schreiben frisch, am Desktop über das Backend (lokal aus der
-  Datenbank, sonst aus der Kopie ihrer Liste), am Handy über die Brücke, und
-  lässt sie liegen, wenn sich Tag, Frist oder Status seit dem
-  Plan geändert haben (#324). Eine andere Änderung, die zwischen diesem
-  Lesen und dem Schreiben gespeichert wird, kann er noch überschreiben. Bei
-  einer Liste eines Anbieters stößt das frische Lesen nach jedem Schreiben
-  ein Neuladen der ganzen Liste an, weil das Schreiben ihre Kopie ungültig
-  macht: eine Anfrage mehr je Aufgabe. Liest der Kern selbst (Stufe 2,
-  ein Schreibweg), liest er die Aufgabe aus der Kopie, ohne neu zu laden.
-  Dabei liest er eine Exchange-Aufgabe über ihre Kennung ohne ChangeKey:
-  Heute sucht das frische Lesen nach der ganzen Kennung (`item|ChangeKey`),
-  und hat jemand die Aufgabe inzwischen anderswo geändert (Outlook, OWA, das
-  Handy), hält die Kopie einen neuen ChangeKey; das Lesen findet sie nicht
-  und der Tagesstart lässt sie wortlos liegen, auf beiden Geräten. Ebenso
-  fragt das Rückgängig des Desktops nicht, ob ein Dialog die Aufgabe offen
-  hat; ein Editor, der sie vor dem Rückgängig geöffnet hat, setzt beim
-  Speichern den alten Tag wieder (wie bei jedem Schreiben im Hintergrund
-  unter einem offenen Editor).
 
   Die Plugin-Schnittstelle ist der eigentliche Weg. Die Hosts rufen nur die
   beiden eingebauten Aufgaben-Adapter direkt auf, den lokalen Speicher
@@ -4978,6 +4951,11 @@ Vorteil.
     (`a_replayed_mkcalendar_reads_its_answer_as_the_first_attempts`).
 
 #### A5 · Benachrichtigungs-Aktionen (§14.3) — erledigte Punkte
+- [x] **Klick auf die Tageswechsel-Benachrichtigung am Desktop** (Prüfrunde 8
+  von #324). ↳ Ist nichts mehr offen, sagt die Übersicht „Alle Einträge
+  bearbeitet.“ wie am Handy; unter einem offenen Dialog nennt der Desktop die
+  Übersicht. In der Hilfe heißt sie überall Tageswechsel-Übersicht. Auf eine
+  offene Aufgabe wartet sie nicht mehr (Stufe 3-9 von A11).
 - [x] **Tippen auf eine Erinnerung öffnet den Termin** (Wunsch Toni, 2026-10-05;
   DESIGN §14.3 „Antippen“ und „Klicken“). Handy: A12 Stufe 3. Desktop
   (Stufe 1, 2026-11-09): Unter Windows baut Aperio den Toast selbst

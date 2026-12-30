@@ -10,11 +10,10 @@ import type { Message } from './generated/Message';
 import type { SettingChange } from './generated/SettingChange';
 import type { SettingChoices } from './generated/SettingChoices';
 import type { Settings } from './generated/Settings';
-import type { TaskListEffective } from './generated/TaskListEffective';
 import { hostCall } from './hostCall';
 import { onHostEvent } from './hostEvents';
 
-export type { SettingChange, SettingChoices, Settings, TaskListEffective };
+export type { SettingChange, SettingChoices, Settings };
 
 let unset: Settings | null = null;
 /** What the host said last. */
@@ -156,7 +155,3 @@ const DAY_STARTS: Record<string, string> = {
 /** The key of what a time the day can start at is called. */
 export const dayStartKey = (trigger: string): string =>
   `dialogs.tasks.dayStartTrigger.options.${DAY_STARTS[trigger]}`;
-
-/** What is in effect for the tasks of one list. */
-export const settingsOfList = (settings: Settings, listId: string): TaskListEffective =>
-  coreRule('settings_of_list', settings, listId);

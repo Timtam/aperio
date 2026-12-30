@@ -49,7 +49,8 @@ export function useQuestions(): {
           }
           if (isFirst) {
             const focused = document.activeElement;
-            cameFrom.current = focused instanceof HTMLElement ? focused : null;
+            const isSomewhere = focused instanceof HTMLElement && focused !== document.body;
+            cameFrom.current = isSomewhere ? focused : null;
             isFirst = false;
           }
           answerRef.current = resolve;

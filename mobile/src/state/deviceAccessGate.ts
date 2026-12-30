@@ -21,6 +21,7 @@ import {
   noteDeviceCalendarAsked,
   requestDeviceCalendarAccess,
 } from '../api/accounts';
+import { accountsRead } from '../api/sync';
 import { refreshDeviceAccountCaches } from './deviceAccountRefresh';
 import { sayWhole } from '../a11y/speechHold';
 import {
@@ -29,7 +30,6 @@ import {
   whenAppLockReleased,
   whileOsSheetOpen,
 } from './appLock';
-import { settleExternalCaches } from './cacheSettle';
 
 /**
  * The device's own calendars and reminders: asking the OS at start, the
@@ -236,7 +236,7 @@ async function reloadAndSay(
     await refreshDeviceAccountCaches().catch(() => {});
   }
   await sayUnlocked(sentence(outcome, report, name, asked, atStart));
-  if (reload && settle) await settleExternalCaches(async () => {});
+  if (reload && settle) await accountsRead(false);
 }
 
 /** Run the start check once. Later calls wait for the first. */

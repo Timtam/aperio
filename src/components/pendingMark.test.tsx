@@ -151,7 +151,9 @@ describe('a task whose change has not arrived', () => {
     expect(naming.length).toBeGreaterThanOrEqual(15);
     const silent = naming.filter((file) => {
       const source = readFileSync(file, 'utf8');
-      return !source.includes('pendingSuffix(') || !source.includes('<PendingGlyph ');
+      // `rowSaid` says it for the rows of the day-start review.
+      const says = /pendingSuffix\(|rowSaid\(/.test(source);
+      return !says || !source.includes('<PendingGlyph ');
     });
     expect(silent).toEqual([]);
   });
