@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 
-import type { Calendar, CalendarEvent } from '../api/types';
 import { Facts, coreError } from '../testing/coreErrors';
+import { button, showEditor } from '../testing/eventDialog';
+import { aCalendar, aMonday, anEditor } from '../testing/eventForm';
 
 /**
  * Checking whether the attendees are free (decisions 270, 273): a check the
@@ -22,52 +23,10 @@ const { invokeMock, answers } = vi.hoisted(() => {
   return { invokeMock, answers };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: () => Promise.resolve(() => {}),
-  emit: () => Promise.resolve(),
-}));
 
-const WORK = {
-  id: 'cal-work',
-  name: 'Arbeit',
-  read_only: false,
-  account_id: 'acc-work',
-  supports_scheduling: true,
-  always_notifies_attendees: false,
-  invitations_reply_only: false,
-  notifier_name: null,
-} as unknown as Calendar;
-
-const MEETING = {
-  id: 'ev-1',
-  calendar_id: 'cal-work',
-  title: 'Planung',
-  description: null,
-  location: null,
-  start: '2026-11-09T15:00:00.000Z',
-  end: '2026-11-09T15:30:00.000Z',
-  all_day: false,
-  recurrence: null,
-  color_label: null,
-  reminders: [],
-  attendees: ['Kim <kim@example.net>'],
-  organizer: 'me@example.com',
-  organized_elsewhere: false,
-  attendee_responses: [],
-} as unknown as CalendarEvent;
-
+const WORK = aCalendar({ supports_scheduling: true });
+const MEETING = aMonday({ attendees: ['Kim <kim@example.net>'], organizer: 'me@example.com' });
 const ALL_FREE = { key: 'dialogs.event.availability.allFree', slots: {} };
-
-const STORE = {
-  calendars: [WORK] as Calendar[],
-  colorLabels: [],
-  selectedCalendarIds: new Set(['cal-work']),
-};
-const DIALOG_STATE = { invalidateData: () => {} };
-
-vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
-vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => DIALOG_STATE }));
-vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -76,13 +35,8 @@ afterEach(() => {
 
 describe('EventDialog → checking availability', () => {
   it('says a busy provider, and the earlier "all free" goes', async () => {
-    const { EventDialog } = await import('./EventDialog');
-    render(<EventDialog isOpen onClose={() => {}} event={MEETING} />);
-    const check = await screen.findByRole(
-      'button',
-      { name: /verfügbarkeit prüfen|check availability/i },
-      { timeout: 8000 },
-    );
+    await showEditor(anEditor(MEETING, { calendars: [WORK] }));
+    const check = button('Verfügbarkeit prüfen');
 
     answers.next = () =>
       Promise.resolve({ said: [ALL_FREE], guests: [{ email: 'kim@example.net', busy: false }] });
