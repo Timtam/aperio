@@ -1,5 +1,7 @@
 [package]
-name = "xtask"
+# Not `xtask`, as the core's: this one starts that, and in one target folder for both
+# the two would be one program.
+name = "desktop-xtask"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,6 +15,9 @@ publish = false
 serde_json.workspace = true
 # `dist --zip` packs the portable folder.
 zip.workspace = true
+
+[dev-dependencies]
+marker-text.workspace = true
 
 [lints]
 workspace = true

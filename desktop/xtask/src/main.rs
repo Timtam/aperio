@@ -192,6 +192,12 @@ mod tests {
         assert!(missing.unwrap_err().starts_with("--dir needs a value"));
     }
 
+    #[test]
+    fn the_desktop_writes_no_marker_text_by_hand() {
+        let desktop = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        marker_text::none_in(&[desktop.join("src-tauri/src")], 20);
+    }
+
     /// `Cargo.toml` builds libraries for size and names the core's crates as built for speed;
     /// one it does not name would be slow without a word.
     #[test]
@@ -203,7 +209,7 @@ mod tests {
             .skip(1)
             .filter(|package| !package.contains("source = "))
             .filter_map(|package| package.split('"').nth(1))
-            .filter(|name| !["aperio", "xtask"].contains(name))
+            .filter(|name| !["aperio", "desktop-xtask"].contains(name))
             .collect();
         assert!(of_the_core.contains(&"cal-core"), "{of_the_core:?}");
         for name in of_the_core {

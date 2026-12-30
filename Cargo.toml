@@ -108,6 +108,10 @@ members = [
     # The phone's binding: UniFFI over aperio-host and the core's rules.
     "crates/cal-ffi",
 
+    # Finds error texts written by hand that only the core may render: a test
+    # of this workspace, and of each app over its own Rust.
+    "crates/marker-text",
+
     # Developer tool: dump this machine's own account credentials so the
     # first-run path can be walked again without regenerating them.
     "crates/dev-secret-export",

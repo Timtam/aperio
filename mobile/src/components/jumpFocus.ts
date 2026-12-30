@@ -1,8 +1,8 @@
 // "Go to the current task" on a recurring task's preview row (TODO B14, from
 // #310): the calendar moves to the day of the real row, and the screen
 // reader's focus goes onto that row, so its Delete action acts on it at once.
-// Pure rules, so the desktop's vitest can run them (the phone has no test
-// runner of its own); CalendarDayList does the focus move and the speech.
+// Pure rules, so a test needs no screen; CalendarDayList does the focus move and the
+// speech.
 
 /** The key a task row registers its node under: the task and the day it
  *  shows on, the same identity as the row's React key. */

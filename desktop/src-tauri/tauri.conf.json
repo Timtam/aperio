@@ -7,7 +7,8 @@
     "beforeDevCommand": "cargo xtask stage-plugins --build && npm run dev",
     "beforeBuildCommand": "cargo xtask stage-plugins --release --build && npm run build",
     "devUrl": "http://localhost:5173",
-    "frontendDist": "../dist"
+    "frontendDist": "../dist",
+    "additionalWatchFolders": ["../../crates", "../../locales"]
   },
   "app": {
     "windows": [

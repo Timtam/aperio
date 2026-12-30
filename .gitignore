@@ -6,6 +6,11 @@ Cargo.lock.bak
 # Node / Vite
 node_modules/
 /desktop/dist/
+# The desktop was built in the main folder until it had one of its own. What stands there
+# may hold a portable Aperio's data.
+/dist/
+/dist-stage/
+/src-tauri/gen/
 .vite/
 *.log
 npm-debug.log*
