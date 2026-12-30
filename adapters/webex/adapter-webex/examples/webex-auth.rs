@@ -256,11 +256,11 @@ fn credentials_path() -> PathBuf {
             return PathBuf::from(explicit);
         }
     }
-    // CARGO_MANIFEST_DIR is <workspace>/crates/adapter-webex.
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(Path::parent)
-        .map(|root| root.join("oauth-clients.local.env"))
+    // The nearest one above this crate, so it is found in whichever repository the crate is.
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .map(|folder| folder.join("oauth-clients.local.env"))
+        .find(|file| file.is_file())
         .unwrap_or_else(|| PathBuf::from("oauth-clients.local.env"))
 }
 
