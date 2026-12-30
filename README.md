@@ -77,7 +77,7 @@ code-verified list of what is still open.
 |------------|---------------------------------------------------------------|
 | Rust       | ≥ 1.90                                                        |
 | Node.js    | ≥ 20                                                          |
-| Tauri CLI  | 2.x (`npm install` installs it as a dev dependency)           |
+| Tauri CLI  | 2.x (`npm ci` in `desktop/` installs it)                      |
 
 Platform-specific prerequisites: see the
 [Tauri docs](https://v2.tauri.app/start/prerequisites/).
@@ -94,7 +94,8 @@ sudo apt-get install \
   libssl-dev \
   libgtk-3-dev \
   libsoup-3.0-dev \
-  libjavascriptcoregtk-4.1-dev
+  libjavascriptcoregtk-4.1-dev \
+  libasound2-dev
 ```
 
 ### Windows
@@ -106,17 +107,15 @@ a bootstrap installer on first start.
 ### Development
 
 ```bash
-# Install frontend dependencies
-npm install
-
-# Dev mode (backend + frontend with hot reload)
+# The desktop, with hot reload
+cd desktop
+npm ci
 npm run tauri dev
 
-# Tests
+# Its tests and lint; the same commands in the main folder are for the core
+# and what both apps share
 cargo test --workspace
 npm test
-
-# Lint
 cargo clippy --workspace --all-targets -- -D warnings
 npm run lint
 ```
@@ -131,7 +130,7 @@ created only when you ask.
 
 ```
 aperio/
-├── Cargo.toml              # Workspace root
+├── Cargo.toml              # The core's workspace
 ├── DESIGN.md               # Full specification (German)
 ├── TODO.md                 # Open implementation gaps (code-verified)
 ├── crates/
@@ -144,9 +143,13 @@ aperio/
 │   └── adapter-*/          # One crate per provider, whatever it serves —
 │                           #   calendars, tasks, contacts, storage, meetings
 │                           #   (+ the -plugin and -cdylib crates around it)
-├── web/                    # Astro Starlight site: landing + docs (user de/en, dev, plugin)
-├── src-tauri/              # The desktop app around the host (window, tray, reminders)
-└── src/                    # React/TypeScript frontend
+├── shared/                 # TypeScript both apps use, some of it generated from the Rust
+├── locales/                # The words of the apps, in German and English
+├── desktop/                # The desktop app: a workspace and packages of its own
+│   ├── src-tauri/          #   the program around the host (window, tray, reminders)
+│   └── src/                #   its React/TypeScript window
+├── mobile/                 # The phone's app (Expo, React Native)
+└── web/                    # Astro Starlight site: landing + docs (user de/en, dev, plugin)
 ```
 
 ## On the use of AI

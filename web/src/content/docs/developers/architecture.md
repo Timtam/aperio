@@ -6,7 +6,7 @@ title: "Architecture"
 
 ```text
 ┌──────────────────────────────────────────────────────────────┐
-│  Frontend  (React + TypeScript, src/)                        │
+│  Frontend  (React + TypeScript, desktop/src/, mobile/src/)   │
 │  Accessible views, dialogs, the keyboard model. No provider  │
 │  logic, no persistence — it only asks the host and hears     │
 │  what the host tells by itself.                              │
@@ -14,7 +14,7 @@ title: "Architecture"
                 │  hostCall(name, args)      │  hostTold(event)
                 │  (request/response)        │  (host → UI push)
 ┌───────────────┴───────────────────────────▼──────────────────┐
-│  Host  (Rust, crates/aperio-host; opened by src-tauri)       │
+│  Host  (Rust, crates/aperio-host; opened by each app)        │
 │  • Every call by its name, for desktop and phone alike       │
 │  • SQLite database + migrations (crates/aperio-db)           │
 │  • Snapshot cache for external data (crates/host-core)       │
@@ -90,12 +90,17 @@ The repository is one Cargo workspace. Key members:
 - **`crates/cal-core-wasm`** and **`crates/cal-ffi`** — the doors to the two user
   interfaces: the core's rules as WebAssembly for the desktop's webview, and
   those rules and `aperio-host` as a UniFFI library for the phone.
-- **`src-tauri`** (crate `aperio`) — the desktop app around the host: the window,
-  the tray, notifications, sounds, files, plugins and the browser sign-in.
 
-Beside the crates: `src/` is the desktop's React interface, `mobile/` the React
-Native app, `shared/` the TypeScript both use, `locales/` the texts, and `web/`
-this documentation and the landing page.
+Beside the crates: `desktop/` and `mobile/` are the two apps, `shared/` is the
+TypeScript both use, `locales/` holds the texts, and `web/` this documentation
+and the landing page.
+
+**`desktop/`** stands on its own: a Cargo workspace, npm packages and build tasks
+of its own, which reach the core by paths (`../crates/…`, `../shared`,
+`../locales`). In it, `src-tauri/` (crate `aperio`) is the app around the host —
+the window, the tray, notifications, sounds, files, plugins and the browser
+sign-in — and `src/` its React interface. The plugins are built by the core's
+workspace, into the core's `target/`, and staged beside the desktop's binary.
 
 ## Frontend ↔ host communication
 
@@ -124,13 +129,13 @@ useEffect(() => onHostEvent('sync_log', reload), [reload])
 How a call reaches Rust is the frontend's own:
 
 - **The desktop** has one Tauri command, `host_call`, and one Tauri event,
-  `host-event` (`src/api/host.ts` and `src-tauri/src/host.rs`). The wrappers the
-  UI calls live in `src/api/client.ts`.
+  `host-event` (`src/api/host.ts` and `src-tauri/src/host.rs` in `desktop/`). The
+  wrappers the UI calls live in `desktop/src/api/client.ts`.
 - **The phone** has one function in each native module and one event
   (`mobile/modules/cal-ffi`). Its wrappers live in `mobile/src/api/client.ts`.
 
 What only one system can do stays with its app. On the desktop that is a
-`#[tauri::command]` in `src-tauri/src/commands/`: windows, the tray, sounds,
+`#[tauri::command]` in `desktop/src-tauri/src/commands/`: windows, the tray, sounds,
 files, plugins, the browser sign-in.
 
 ### The domain types are generated, not mirrored
@@ -176,10 +181,10 @@ what fills their slots. `say(message, t)` (`shared/say.ts`) puts it in words. Wh
 sentence a failure gets is decided in `cal_core::failure_words`, whose tests read the
 real locale files.
 
-The app's Content Security Policy (`src-tauri/tauri.conf.json`) carries
+The desktop's Content Security Policy (`desktop/src-tauri/tauri.conf.json`) carries
 `'wasm-unsafe-eval'` in `script-src`: a webview compiles WebAssembly only with
 it, and it allows nothing broader (unlike `'unsafe-eval'`). `tauri dev` and the
-tests run without that policy, so `src/wasm/csp.test.ts` guards it.
+tests run without that policy, so `desktop/src/wasm/csp.test.ts` guards it.
 
 Two comparisons stand beside the call, because a sort asks them many times:
 `compareNames` for names of things (case- and accent-insensitive) and

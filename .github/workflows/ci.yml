@@ -6,10 +6,7 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Cancel superseded runs on the same ref — but let main /
-# master finish (those builds feed the artifact history). PR
-# and feature pushes that get amended cancel their in-flight
-# run so the now-heavier artifact matrix doesn't stack up.
+# Cancel superseded runs on the same ref, but let main finish.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
@@ -24,19 +21,14 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
 
 jobs:
-  # Detect WHAT changed so the heavy Rust matrix is skipped when a commit
-  # only touches the frontend (and the frontend checks are skipped when a
-  # commit only touches Rust). A frontend-only change still rebuilds the
-  # artifact — the UI is embedded in the binary at compile time — but no
-  # longer pays for clippy/build/test of the whole Rust workspace, and the
-  # heavy steps are gated PER STEP so the `rust` / `frontend` jobs still run
-  # and report their status checks (required-check / branch-protection safe).
+  # What changed, so that a job of one part skips its steps on a commit of
+  # another. The steps are gated, not the jobs: each still reports its check.
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
-      frontend: ${{ steps.filter.outputs.frontend }}
+      shared: ${{ steps.filter.outputs.shared }}
       ffi: ${{ steps.filter.outputs.ffi }}
       mobile: ${{ steps.filter.outputs.mobile }}
     steps:
@@ -47,19 +39,15 @@ jobs:
           filters: |
             rust:
               - 'crates/**'
-              - 'src-tauri/**'
-              # Staging moved out of src-tauri/build.rs and into here, so this
-              # is now the crate that decides whether any adapter reaches a
-              # build. Without it an xtask-only commit sets rust=false, every
-              # step of the job is skipped, and the whole thing reports green
-              # having compiled nothing.
+              # What decides whether any adapter reaches a build
+              # (`stage-plugins`), and what checks the generated files.
               - 'xtask/**'
               # Cross-language wire contracts. Rust `include_str!`s these, so a
               # commit that touches one and nothing else must compile Rust —
               # otherwise the halves that pin the contract (host-core's
               # `wire_contract`, adapter-caldav's) are skipped on exactly the
               # commit they exist to catch, while the TypeScript twin runs and
-              # reports green. Same shape as the xtask hole above.
+              # reports green.
               - 'shared/contracts/**'
               # The generated TypeScript declarations. `cargo xtask ts-types
               # --check` regenerates them from the Rust types and compares, so
@@ -82,8 +70,8 @@ jobs:
               - '.clippy.toml'
               - 'rust-toolchain*'
               - '.cargo/**'
+              - '.github/actions/**'
               - '.github/workflows/ci.yml'
-              - '.github/workflows/build-artifacts.yml'
             # The React Native app. Nothing in CI compiled it: ~45k lines of
             # TypeScript with a `mobile/tsconfig.json` sitting right there,
             # and a mobile-only commit reported three green checks having run
@@ -119,55 +107,25 @@ jobs:
               # The zone keys both bridges use; the check holds them to it (3e).
               - 'shared/contracts/deviceEventZones.json'
               - '.github/workflows/ci.yml'
-            frontend:
-              - 'src/**'
-              # `src/i18n.ts` imports these JSON files directly, so they are
-              # type-checked, tested and embedded in the shipped desktop
-              # bundle. Editing a translation and nothing else used to compile
-              # nothing at all.
-              - 'locales/**'
-              # Shared, platform-agnostic frontend TS the desktop compiles in
-              # (tsconfig `include`), lints (`eslint .`) and tests. A change
-              # here affects the desktop build, so it must run the frontend job.
+            # What both apps share, which each of them compiles in, and what reads
+            # it: the lint of the phone's TypeScript runs with it.
+            shared:
               - 'shared/**'
-              # The Rust the desktop calls synchronously from render, compiled
-              # into the webview as WebAssembly. It is Rust, so the `rust`
-              # filter catches it too — but the frontend is where its .d.ts is
-              # type-checked and where the parity test proves it still answers
-              # what the TypeScript answers.
+              - 'mobile/**'
+              - 'locales/**'
+              - 'scripts/**'
+              # The rules its tests ask, as WebAssembly, down to the zones and
+              # the occurrences of a series.
               - 'crates/cal-core-wasm/**'
-              # The core itself, because a rule the desktop calls through that
-              # module lives here, not in the marshalling shell:
-              # `cal_core::collation` decides how every list a person reads is
-              # ordered, and `src/intl/collation.test.ts` asserts the answer
-              # through the real WebAssembly module. Without this line a change
-              # to the ordering rule alone would run no frontend job at all.
               - 'crates/cal-core/**'
-              # The zones the module carries since stage 8 (`cal_core::wall_clock`
-              # reads them; `src/components/wallClock.contract.test.ts` replays
-              # its table through the real module and holds its tzdata release
-              # to the pinned one). A change to cal-zone or a jiff/jiff-tzdb bump
-              # in the lockfile alone would otherwise run no frontend job.
               - 'crates/cal-zone/**'
-              # The occurrences of a series, which the module lays out by it
-              # (`cal_core::expansion`).
               - 'crates/rrule/**'
               - 'Cargo.lock'
-              - 'public/**'
-              - 'index.html'
-              # `src/wasm/csp.test.ts` reads the shipped app's Content Security
-              # Policy from here and fails when the webview may not compile the
-              # core rules' WebAssembly. A commit that changes only this file is
-              # the one the guard exists for, and without this line it runs no
-              # Vitest at all.
-              - 'src-tauri/tauri.conf.json'
               - 'package.json'
               - 'package-lock.json'
-              - 'tsconfig*.json'
-              - 'vite.config.*'
-              - 'vitest.config.*'
-              - '.eslintrc*'
-              - 'scripts/vitest-in-zones.mjs'
+              - 'tsconfig.json'
+              - 'vitest.config.ts'
+              - '.eslintrc.cjs'
               - '.github/actions/**'
               - '.github/workflows/ci.yml'
 
@@ -179,47 +137,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    # Every step below is gated on `needs.changes.outputs.rust`: on a
-    # frontend-only change the job still runs (and the matrix checks report
-    # green for branch protection), but it does no compilation.
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Linux system dependencies (for Tauri)
-        if: needs.changes.outputs.rust == 'true' && matrix.os == 'ubuntu-latest'
-        run: |
-          # The GitHub runner image ships Google's Chrome apt source, and its
-          # index has been serving a bad hash — `Hash Sum mismatch` on
-          # dl.google.com. Nothing here installs from it, but a broken
-          # third-party index makes `apt-get update` exit 100 and takes the job
-          # down; it cost two pull requests a run each on 2026-09-09, and a
-          # re-run hit the same mirror.
-          #
-          # Matched by CONTENT, not by filename: deleting
-          # `sources.list.d/google-chrome.list` was not enough — the runner
-          # configures it somewhere else (apt reads `.list` and deb822 `.sources`
-          # both), and apt went on fetching dl.google.com. Whatever names the
-          # host is what gets dropped, and the step says which files it removed
-          # so a silent no-op is visible in the log.
-          #
-          # The source is REMOVED rather than the failure ignored. Ignoring it
-          # (`|| true`, or `-o APT::Update::Error-Mode=any`) would also swallow a
-          # failure of a repo these packages actually come from, which is the one
-          # thing that must stay fatal.
-          for src in $(grep -rl 'dl\.google\.com' /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null); do
-            echo "dropping third-party apt source: $src"
-            sudo rm -f "$src"
-          done
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            libssl-dev \
-            libgtk-3-dev \
-            libsoup-3.0-dev \
-            libjavascriptcoregtk-4.1-dev \
-            libasound2-dev
 
       - uses: dtolnay/rust-toolchain@stable
         if: needs.changes.outputs.rust == 'true'
@@ -241,11 +160,9 @@ jobs:
         if: needs.changes.outputs.rust == 'true'
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      # Build the workspace BEFORE testing so the plugin cdylibs (workspace
-      # members, but not cargo deps of aperio — they are loaded via dlopen)
-      # exist, then stage them where the host scans. Without this the
-      # integration test `every_staged_plugin_loads` skips itself and the
-      # end-to-end dlopen path is never exercised on CI.
+      # Build the workspace BEFORE testing so the plugins' libraries exist, then
+      # stage them: `crates/plugin-core/tests/staged.rs` loads what lies there,
+      # and is red here where nothing does.
       #
       # Two invocations, and now for an honest reason: the build makes the
       # libraries, the xtask copies them. It used to be two BUILDS, the second
@@ -302,10 +219,14 @@ jobs:
       # (the reMarkable, DESIGN-core-frontends.md). Neither the desktops nor the
       # phones answer for that: the one's Linux build is x86, the others' ARM is
       # not Linux. The C that comes along (SQLite, ring) needs its own compiler.
+      - uses: ./.github/actions/apt-packages
+        if: needs.changes.outputs.rust == 'true' && matrix.os == 'ubuntu-latest'
+        with:
+          packages: gcc-aarch64-linux-gnu
+
       - name: The host compiles for Linux on ARM
         if: needs.changes.outputs.rust == 'true' && matrix.os == 'ubuntu-latest'
         run: |
-          sudo apt-get install -y gcc-aarch64-linux-gnu
           rustup target add aarch64-unknown-linux-gnu
           cargo check -p aperio-host -p host-plugins --target aarch64-unknown-linux-gnu
 
@@ -440,18 +361,7 @@ jobs:
         if: needs.changes.outputs.ffi == 'true'
         run: node mobile/scripts/check-ffi-bridges.mjs
 
-  # The React Native app's own type check — which is to say, the FIRST one.
-  # The root `tsconfig.json` includes `src`, `locales`, `shared` and
-  # `vite.config.ts`; `mobile` is not in it, so mobile's TypeScript has never
-  # been type-checked by CI on any commit, not merely on mobile-only ones.
-  #
-  # Its own job rather than a step in `frontend`, because it answers a
-  # different question: mobile has its own tsconfig — Expo's base, `strict`,
-  # and `paths` that map `@aperio/shared` and `@aperio/locales` — so the
-  # desktop passing says nothing about it.
-  #
-  # No lint step: the root `eslint .` already walks `mobile/` (it is not in
-  # `.eslintrc.cjs`'s ignore list), so adding one here would run it twice.
+  # The phone's app. Its lint runs with what is shared (`shared` below).
   mobile:
     name: Mobile
     needs: changes
@@ -499,71 +409,38 @@ jobs:
         run: node ../scripts/vitest-in-zones.mjs
         working-directory: mobile
 
-  frontend:
-    name: Frontend
+  shared:
+    name: Shared TypeScript
     needs: changes
     runs-on: ubuntu-latest
-    # Gated per step like the Rust job: a Rust-only change skips the checks
-    # but the job still reports green.
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
-        if: needs.changes.outputs.frontend == 'true'
+        if: needs.changes.outputs.shared == 'true'
         with:
           node-version: "24"
           cache: "npm"
 
       - name: npm ci
-        if: needs.changes.outputs.frontend == 'true'
+        if: needs.changes.outputs.shared == 'true'
         run: npm ci
 
       - uses: ./.github/actions/core-wasm
-        if: needs.changes.outputs.frontend == 'true'
+        if: needs.changes.outputs.shared == 'true'
 
       - name: TypeScript check
-        if: needs.changes.outputs.frontend == 'true'
-        run: npx tsc --noEmit
+        if: needs.changes.outputs.shared == 'true'
+        run: npm run types
 
       - name: ESLint
-        if: needs.changes.outputs.frontend == 'true'
+        if: needs.changes.outputs.shared == 'true'
         run: npm run lint
 
       - name: Vitest
-        if: needs.changes.outputs.frontend == 'true'
-        run: npx vitest run
+        if: needs.changes.outputs.shared == 'true'
+        run: npm test
 
       - name: Vitest in other device zones
-        if: needs.changes.outputs.frontend == 'true'
+        if: needs.changes.outputs.shared == 'true'
         run: node scripts/vitest-in-zones.mjs
-
-  # Build the per-OS release zips (Linux x64, Windows x64,
-  # Windows ARM64, macOS universal) on every commit / PR build,
-  # not just on tagged releases — each lands as a downloadable
-  # build artifact in the Actions run. Gated on the cheap
-  # `rust` + `frontend` checks so the heavy 4-platform matrix
-  # (incl. the double-arch macOS build) only runs once a commit
-  # is actually green. No `version` input → artifact names use
-  # the short commit SHA.
-  #
-  # Skipped when neither Rust nor the frontend changed (e.g. a docs-only
-  # commit) — the artifact would be identical, so there's nothing to rebuild.
-  artifacts:
-    name: Build artifacts
-    needs: [changes, rust, frontend]
-    if: >-
-      ${{ !cancelled()
-      && needs.rust.result == 'success'
-      && needs.frontend.result == 'success'
-      && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.frontend == 'true') }}
-    uses: ./.github/workflows/build-artifacts.yml
-    # A called workflow has its own secret scope and inherits nothing. Without
-    # this, every OAuth client in the built artifact is empty — see the
-    # `secrets:` declaration in build-artifacts.yml for what that cost.
-    secrets:
-      APERIO_OAUTH_WEBEX_CLIENT_ID: ${{ secrets.APERIO_OAUTH_WEBEX_CLIENT_ID }}
-      APERIO_OAUTH_WEBEX_CLIENT_SECRET: ${{ secrets.APERIO_OAUTH_WEBEX_CLIENT_SECRET }}
-      APERIO_OAUTH_GOOGLE_CLIENT_ID: ${{ secrets.APERIO_OAUTH_GOOGLE_CLIENT_ID }}
-      APERIO_OAUTH_GOOGLE_CLIENT_SECRET: ${{ secrets.APERIO_OAUTH_GOOGLE_CLIENT_SECRET }}
-      APERIO_OAUTH_MICROSOFT_CLIENT_ID: ${{ secrets.APERIO_OAUTH_MICROSOFT_CLIENT_ID }}
-      APERIO_STATICFORMS_API_KEY: ${{ secrets.APERIO_STATICFORMS_API_KEY }}

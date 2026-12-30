@@ -133,8 +133,7 @@ pub(crate) fn map_json_err(err: serde_json::Error) -> CoreError {
 ///
 /// Gated on the `test-support` feature flag so production builds
 /// don't pull in `tempfile` etc., while still letting downstream
-/// crates' integration tests (notably the event-log applier in
-/// `src-tauri`) spin up a fully-migrated in-memory DB without
+/// crates' integration tests spin up a fully-migrated in-memory DB without
 /// re-implementing the schema replay. Not part of the stable
 /// public API — `#[doc(hidden)]` keeps it out of rustdoc.
 #[cfg(any(test, feature = "test-support"))]

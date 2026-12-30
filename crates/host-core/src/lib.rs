@@ -1,16 +1,10 @@
-//! Aperio host-core — the Tauri-free half of the desktop backend.
+//! Aperio host-core — what a host of Aperio is made of.
 //!
 //! This crate holds the host logic that has no business knowing about
 //! Tauri: the SQLite handle, portable data-path resolution, account +
 //! secret persistence, the adapter registry, and the cache / sync
-//! stores. The desktop `src-tauri` backend and the phone's host
-//! (`aperio-host`) both build on top of it, so the two run literally the
-//! same engine (DESIGN.md section 22).
-//!
-//! Modules are extracted from `src-tauri` one dependency-ordered layer
-//! at a time, each a behaviour-preserving move. `src-tauri` re-exports
-//! what it moved out so existing `crate::<mod>` references keep
-//! resolving.
+//! stores. The host every app asks (`aperio-host`) builds on top of it, so
+//! all of them run literally the same engine (DESIGN.md section 22).
 
 pub mod account_actions;
 pub mod account_form;

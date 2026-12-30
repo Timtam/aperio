@@ -1,11 +1,11 @@
 # Rust
-/target/
+target/
 **/*.rs.bk
 Cargo.lock.bak
 
 # Node / Vite
 node_modules/
-/dist/
+/desktop/dist/
 .vite/
 *.log
 npm-debug.log*
@@ -26,8 +26,7 @@ Thumbs.db
 desktop.ini
 
 # Aperio build artefacts
-/src-tauri/gen/
-/src-tauri/target/
+/desktop/src-tauri/gen/
 
 # Local user data (portable mode)
 /data/
@@ -71,11 +70,9 @@ aperio-credentials*.txt
 # binary whose bytes are only reproducible on one machine, so a committed copy
 # could not be checked against its source across platforms — and a stale one
 # would mean the app runs an old rule with nothing to notice. It is built where
-# it is needed instead, and the desktop tests run the freshly built module:
-# `src/test-setup.ts` installs it, so `src/intl/taskPriority.test.ts`,
-# `src/intl/collation.test.ts` and the `src/intl/*.contract.test.ts` exercise
-# the core itself.
+# it is needed instead, by the desktop's build and before the tests of every
+# folder, which ask the core itself.
 crates/cal-core-wasm/pkg/
 
-# `cargo xtask dist` assembles the portable desktop folder here.
-/dist-stage/
+# `cargo xtask dist` assembles the portable folder of the desktop here.
+/desktop/dist-stage/

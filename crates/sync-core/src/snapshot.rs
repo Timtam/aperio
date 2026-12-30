@@ -63,7 +63,7 @@ pub struct SnapshotMetadata {
 /// A full snapshot bundle.
 ///
 /// The body lives as an opaque JSON `Value` rather than a typed
-/// struct. The generator (in `src-tauri`) knows the cross-table
+/// struct. The generator (in `host-core`) knows the cross-table
 /// shape and lays it out; the applier knows how to walk that
 /// shape and insert rows. Keeping the body untyped at the
 /// sync-core layer means we can grow the snapshot schema with

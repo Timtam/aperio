@@ -158,7 +158,6 @@ type_complexity = "allow"
 [workspace.dependencies]
 # Aperio internal crates
 aperio-db = { path = "crates/aperio-db" }
-aperio-locales = { path = "locales" }
 cal-core = { path = "crates/cal-core" }
 cal-zone = { path = "crates/cal-zone" }
 ical-mapping = { path = "crates/ical-mapping" }

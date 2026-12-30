@@ -83,10 +83,22 @@ appear, with a real fix rather than a suppression.
 Run exactly what CI runs:
 
 ```sh
+# The core, and what both apps share
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-npx tsc --noEmit && npm run lint && npm run test
+npm run types && npm run lint && npm test
+
+# The desktop: the same in its folder
+cd desktop
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+npx tsc --noEmit && npm run lint && npm test
+
+# The phone
+cd ../mobile
+npx tsc --noEmit && npm test
 ```
 
 A green local run here means a green CI run.
@@ -94,5 +106,5 @@ A green local run here means a green CI run.
 > **Line endings.** The repo is mostly LF with a few CRLF files. When a
 > script edits files, write in binary mode (or use an editor that
 > preserves EOL) so you don't flip line endings. Cargo tooling occasionally
-> renormalises `src-tauri/Cargo.toml` — revert any such spurious EOL flip
+> renormalises `desktop/src-tauri/Cargo.toml` — revert any such spurious EOL flip
 > before committing.

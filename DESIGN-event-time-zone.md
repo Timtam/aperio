@@ -1642,7 +1642,7 @@ Entscheidung (Toni, 2026-12-13, per Rückfrage, nach Empfehlung, während
   Serie am Platz des Termins wie sonst auch; der Editor findet sie beim
   Laden ohne Wiederholung und sagt beim Speichern den Satz aus H15. Das
   Handy lehnt hier seit 2g-3c ab. Gebaut in 2g-3c
-  (`chooseEventEditScope` in `src/state/DialogState.tsx`).
+  (`chooseEventEditScope` in `desktop/src/state/DialogState.tsx`).
 
 Entscheidungen (Toni, 2026-12-13, per Rückfrage, alle nach Empfehlung, für
 2g-3e-2):

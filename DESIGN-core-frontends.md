@@ -19,10 +19,10 @@ Früher entschieden und weiter gültig: `cal-core` ist der Kern für alles, was 
 
 Vermessen am 2026-12-28 (sechs Kartierungen, jede gegengeprüft):
 
-- **Lesen:** das Ausrollen von Serien (`shared/recurrence.ts` mit rrule.js; seit 2-1 `cal_core::expansion`), das Kalenderfenster mit Gruppen und Dubletten (seit 2-2 `cal_core::calendar_window`), Farben, Sichtbarkeit und Auswahl, die Zeitpläne für Abgleich und Erinnerungen am Desktop (`src-tauri`), die Seitenleiste, die Stundenraster-Rechnung, die Gruppen (`cal_core::grouping`) und die Sätze zu ausstehenden Änderungen (`host_core::pending_words`).
+- **Lesen:** das Ausrollen von Serien (`shared/recurrence.ts` mit rrule.js; seit 2-1 `cal_core::expansion`), das Kalenderfenster mit Gruppen und Dubletten (seit 2-2 `cal_core::calendar_window`), Farben, Sichtbarkeit und Auswahl, die Zeitpläne für Abgleich und Erinnerungen am Desktop (`desktop/src-tauri`), die Seitenleiste, die Stundenraster-Rechnung, die Gruppen (`cal_core::grouping`) und die Sätze zu ausstehenden Änderungen (`host_core::pending_words`).
 - **Schreiben:** die Abläufe von Speichern, Teilen einer Serie, Verschieben, Kopieren, Löschen, Gruppen-Übertrag, Import und Tagesstart, samt ihren Rückfragen und Fehlersätzen. Desktop und Handy haben sie je einmal gebaut.
 - **Formulare:** Aufgabe, Termin, Kontakt, Konto.
-- **Der Host des Handys** steckte in `cal-ffi`, der des Desktops in `src-tauri/src/commands`. Beide riefen `host-core`, jeder mit eigener Verdrahtung.
+- **Der Host des Handys** steckte in `cal-ffi`, der des Desktops in `desktop/src-tauri/src/commands`. Beide riefen `host-core`, jeder mit eigener Verdrahtung.
 
 ## 3. Die Türen
 
@@ -264,7 +264,7 @@ Ein Termin geht in einen anderen Kalender, als Kopie dorthin oder als Kopie nebe
 - Nichts wird zwischen den Aufrufen gemerkt. Zum Schreiben liest der Host noch einmal; ist der Termin bis dahin ein anderer, wird neu gefragt.
 - Eine Frage kann sagen, dass sie die letzte ist (`Question::then`), und dass es danach länger dauert (`in_steps`). Die Oberfläche nimmt sie dann weg, zeigt wenn nötig „Bitte warten“ und ruft nur noch einmal.
 - Nach „nichts steht“ bleibt der Dialog offen, nach „ein Teil steht“ lässt er sich nur schließen: Noch einmal verschieben ergäbe einen zweiten Termin.
-- Wird ein Termin woandershin gezogen, solange er noch unterwegs ist, geht er danach von dort weiter (`src/state/onTheirWay.ts`). Bei Aufgaben ist es dasselbe.
+- Wird ein Termin woandershin gezogen, solange er noch unterwegs ist, geht er danach von dort weiter (`desktop/src/state/onTheirWay.ts`). Bei Aufgaben ist es dasselbe.
 
 Wechselt ein Termin den Kalender im Editor, gehört das zum Speichern (3.31); gezählt und gefragt wird mit denselben Regeln.
 
@@ -366,7 +366,7 @@ Was ein Konto braucht, erklärt sein Adapter in seinem Manifest. Der Kern macht 
 
 - `account_form` gibt das Formular ausgefüllt: für ein neues Konto mit den Vorgaben des Adapters, für ein vorhandenes mit dem, was gespeichert ist, ohne Passwörter. Client-ID und Client-Secret stehen nur darin, wenn dieser Build keine eigenen hat. Auch der Ordner auf diesem Gerät als Sync-Ziel hat so ein Formular.
 - Fehlt etwas oder steht bei einer Zahl keine, sagt der Kern es mit dem Namen des Feldes, bevor etwas geschrieben wird oder eine Anmeldeseite aufgeht (`account_refused`).
-- Eine Anmeldung beim Anbieter öffnet die Oberfläche, weil jedes System das anders macht. Das Handy bekommt die Adresse vom Host und reicht die Antwort so zurück, wie sie kam (`begin_sign_in`, `finish_sign_in`). Der Desktop hat bis zum Umbau seiner Google- und Microsoft-Anmeldung eigene Befehle (`src/api/browserSignIn.ts`).
+- Eine Anmeldung beim Anbieter öffnet die Oberfläche, weil jedes System das anders macht. Das Handy bekommt die Adresse vom Host und reicht die Antwort so zurück, wie sie kam (`begin_sign_in`, `finish_sign_in`). Der Desktop hat bis zum Umbau seiner Google- und Microsoft-Anmeldung eigene Befehle (`desktop/src/api/browserSignIn.ts`).
 - Jede Zeile der Kontenliste sagt selbst, was man mit ihr machen kann (`offers`) und wie sie wieder Zugang bekommt (`repair`: etwas eingeben, mit dem Namen des Feldes, oder neu anmelden).
 - Vor dem Entfernen fragt der Kern, und die Frage nennt, was dort noch nicht angekommen ist.
 - Der Hinweis zu Kontakten kommt mit der Antwort auf das erste Konto, das welche mitbringt. Welche Datenschutzerklärung dazugehört, steht im Manifest des Adapters (`privacy_policy`).

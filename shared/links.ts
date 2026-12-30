@@ -37,8 +37,8 @@ export interface DetectedLink {
   label?: string;
 }
 
-/** Schemes allowed to reach the OS handler. Mirrors the desktop allowlist in
- *  `src-tauri/src/commands/external.rs` AND the mobile open-link guard. */
+/** Schemes allowed to reach the OS handler. The desktop's own list
+ *  (`src-tauri/src/commands/external.rs`) says the same. */
 export const ALLOWED_LINK_SCHEMES = new Set([
   'http:',
   'https:',

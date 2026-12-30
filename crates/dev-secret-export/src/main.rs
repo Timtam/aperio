@@ -47,7 +47,7 @@ use sync_engine::SecretSlot;
 /// hands (a password login later moved to OAuth) can hold more than one.
 const ALL_SLOTS: &[SecretSlot] = SecretSlot::ALL;
 
-/// The keychain naming scheme, mirrored from `src-tauri/src/secrets.rs`. Keep
+/// The keychain naming scheme, mirrored from `desktop/src-tauri/src/secrets.rs`. Keep
 /// the two in step: service is `Aperio:<slot wire name>`, user is the account
 /// id. The wire names come from `SecretSlot` itself, so only the prefix is
 /// duplicated here.

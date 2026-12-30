@@ -111,14 +111,14 @@ fn include_arg(text: &str, start: usize) -> Option<String> {
 /// instead of contributing nothing. Named files rather than a count: the number
 /// of crates is exactly what the extraction changes.
 ///
-/// The first two prove each walked ROOT is alive. The third proves an ADAPTER
-/// is, and it is here because the first two do not.
+/// The first proves the walked root is alive. The second proves an ADAPTER is,
+/// and it is here because the first does not.
 ///
 /// That gap was found by moving the vikunja triple out of `crates/` for an
 /// afternoon. `one_door.rs` failed by name — "the walk missed
 /// adapter-vikunja-plugin" — and `panic_boundary.rs` would have, since both
 /// anchor on an adapter. This file passed, while no longer scanning the adapter
-/// that had moved: its roots were both still there, so nothing was wrong as far
+/// that had moved: its root was still there, so nothing was wrong as far
 /// as it could tell. A guard whose whole subject is passing by scanning nothing
 /// had exactly that shape.
 ///
@@ -126,9 +126,8 @@ fn include_arg(text: &str, start: usize) -> Option<String> {
 /// adapter whose reach into `shared/contracts/` this file records below, until
 /// that reach moved with its iCalendar mapping into `ical-mapping` (file import,
 /// I6). The anchor stays on the adapter, which is what it proves.
-const WALK_ANCHORS: [&str; 3] = [
+const WALK_ANCHORS: [&str; 2] = [
     "crates/host-plugins/src/lib.rs",
-    "src-tauri/src/lib.rs",
     "crates/adapter-caldav/src/events.rs",
 ];
 
@@ -250,11 +249,9 @@ fn no_crate_embeds_a_file_from_outside_itself() {
     let root = repo_root();
     let mut sources = Vec::new();
     rust_sources(&crates_dir(), &mut sources);
-    rust_sources(&root.join("src-tauri").join("src"), &mut sources);
 
     // `rust_sources` returns quietly when a directory cannot be read, so a
-    // mistyped root would otherwise make this test pass by scanning nothing —
-    // and a total across both roots would hide the smaller one going dark.
+    // mistyped root would otherwise make this test pass by scanning nothing.
     for anchor in WALK_ANCHORS {
         let expected = root.join(anchor.replace('/', std::path::MAIN_SEPARATOR_STR));
         assert!(

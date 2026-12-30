@@ -113,7 +113,7 @@ jobs:
           # eas-cli joins exactly one path and does not recurse, so the earlier
           # `mobile/.easignore` was never read. A root one is worse than this
           # line — it REPLACES every `.gitignore` in the tree, so it would have
-          # to re-list `/target/`, `/data/`, `/dist/`, `/src-tauri/target/` and
+          # to re-list `target/`, `/data/`, `dist/`, `node_modules/` and
           # `web/`'s rules, and missing one uploads a full Rust build directory.
           #
           # Deleting the rule on the runner is the narrow move: it changes the

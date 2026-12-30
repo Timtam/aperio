@@ -25,7 +25,7 @@
 //!
 //! ## Why the plugin list is not written down
 //!
-//! It used to be a table of twelve triples in `src-tauri/build.rs`, and that
+//! It used to be a table of twelve triples in the app's `build.rs`, and that
 //! table was read by four other things — two `sed`/`grep` steps in the release
 //! workflow, and a Rust test that scraped `build.rs` with `include_str!` to
 //! check the shell one-liner still agreed with it. All of them had to be edited

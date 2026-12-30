@@ -20,8 +20,9 @@ development build.
 git clone https://github.com/Timtam/aperio
 cd aperio
 
-# Frontend dependencies
-npm install
+# The desktop's npm packages
+cd desktop
+npm ci
 
 # Rust dependencies are fetched on first build.
 ```
@@ -29,12 +30,12 @@ npm install
 ## Run a development build
 
 ```sh
-# Starts Vite + the Tauri shell with hot-reload.
+# In desktop/: starts Vite + the Tauri shell with hot-reload.
 npm run tauri dev
 # (equivalent to `cargo tauri dev`)
 ```
 
-The first build compiles the whole Rust workspace and can take a while;
+The first build compiles the core, every plugin and the app and can take a while;
 subsequent builds are incremental.
 
 ## The feedback form in a local build
@@ -73,13 +74,15 @@ One command builds the desktop artifact the way CI does and assembles the
 portable folder:
 
 ```bash
+cd desktop
 npm ci
 cargo xtask dist --zip
 ```
 
 It runs `npm run tauri -- build` (every bundled plugin built and staged, the
 frontend embedded), proves every plugin is staged and the binary
-carries its user interface, and leaves `dist-stage/Aperio-<commit>-<platform>/`
+carries its user interface, and leaves
+`desktop/dist-stage/Aperio-<commit>-<platform>/`
 with the binary and `plugins/` side by side, plus a zip beside it. Before
 building it lists which built-in OAuth clients and keys the build can bake,
 from the environment or `oauth-clients.local.env` (names only), and it names
@@ -89,7 +92,7 @@ without arguments describes all options. CI's artifact jobs call the same task.
 
 ## Commands you'll use daily
 
-Frontend (`package.json` scripts):
+The desktop's interface (in `desktop/`; `package.json` scripts):
 
 ```sh
 npm run dev          # Vite dev server only (no Tauri shell)
@@ -99,7 +102,11 @@ npm run test         # Vitest (unit tests)
 npm run build        # tsc --noEmit && vite build (what CI runs)
 ```
 
-Backend / workspace:
+What both apps share (`shared/`) has its tests, its type check and its lint in the
+main folder: `npm ci` there, then `npm run types`, `npm run lint` and `npm test`.
+The phone's own are in `mobile/`.
+
+Rust, in the main folder for the core and in `desktop/` for the desktop's app:
 
 ```sh
 cargo test --workspace
@@ -134,8 +141,8 @@ Pick the layer that matches your interest:
 |---|---|
 | Domain types & traits shared by everything | `crates/cal-core` |
 | What the UI asks for, desktop and phone alike | `crates/aperio-host`, over `crates/host-core` |
-| The desktop app around it: window, tray, notifications, plugins | `src-tauri/src` |
-| The UI | `src/` (React/TS) |
+| The desktop app around it: window, tray, notifications, plugins | `desktop/src-tauri/src` |
+| The UI | `desktop/src/` (React/TS), `mobile/src/` (React Native), `shared/` |
 | A specific provider (Google, iCloud, …) | `crates/adapter-*` — see [Adapters](/developers/adapters/overview/) |
 | iCalendar text ↔ events (CalDAV, feeds, file import, Exchange's imported invitations) | `crates/ical-mapping` |
 | Windows zone ids ↔ tzdata (Exchange, Microsoft 365) | `crates/microsoft-zones` |

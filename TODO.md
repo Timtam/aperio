@@ -39,13 +39,13 @@
 ## 🔴 A. Große fehlende Subsysteme
 
 ### A1 · Self-Update-System (§21, §22.1) — komplett nicht vorhanden
-- [ ] `tauri-plugin-updater` als Dependency + `updater`-Feature in `src-tauri/Cargo.toml`
+- [ ] `tauri-plugin-updater` als Dependency + `updater`-Feature in `desktop/src-tauri/Cargo.toml`
 - [ ] Update-Check beim App-Start via GitHub Releases API (§21.1)
 - [ ] Bestätigungsdialog „Version X verfügbar" — Jetzt installieren / Später / Überspringen (§21.1)
 - [ ] Portable-Update-Flow: Binary + `plugins/bundled/` ersetzen, `data/` + `plugins/user/` erhalten, Neustart (§21.1)
 - [ ] Update-Manifest generieren + bereitstellen (version / notes / pub_date / platforms+signature) (§21.2)
 - [ ] Code-Signing in `release.yml`: macOS mit dem Auszug des Desktops (Stufe 6 des Bogens „Kern und Oberflächen“), Linux optional GPG (§21.3, §22.1)
-- Einstieg: `src-tauri/Cargo.toml`, `.github/workflows/release.yml`, neues `src-tauri/src/commands/update.rs`.
+- Einstieg: `desktop/src-tauri/Cargo.toml`, `.github/workflows/release.yml`, neues `desktop/src-tauri/src/commands/update.rs`.
 
 ### A2 · System-Integration: Datei-/URL-Verknüpfungen (§17) — nahezu vollständig offen
 - [~] `.ics`-Dateiverknüpfung + Import-Dialog (Vorschau Titel/Datum/Beschreibung, Kalenderwahl, Batch- oder Einzelauswahl) (§17.1)
@@ -87,7 +87,7 @@
 - [ ] Plattform-Registrierung per-User ohne Admin: Windows-Registry (HKCU), macOS `CFBundleDocumentTypes`, Linux `.desktop` MimeType (§17.1/§17.2)
 - [ ] Erst-Start-Assistent „Systemintegration einrichten" (Checkboxen .ics / webcal / .aperio; tastatur- + screenreader-bedienbar) (§17.3; eine Desktop-Verknüpfung gibt es nicht, nur den Startmenü-Eintrag für Benachrichtigungen, §17.5)
 - [ ] CLI-Argument-/Deep-Link-Handling für „mit Datei/URL geöffnet"
-- Einstieg: `src-tauri/tauri.conf.json` (fileAssociations / deep-link), `src-tauri/src/lib.rs` (argv + deep-link), neuer Import-Dialog im Frontend.
+- Einstieg: `desktop/src-tauri/tauri.conf.json` (fileAssociations / deep-link), `desktop/src-tauri/src/lib.rs` (argv + deep-link), neuer Import-Dialog im Frontend.
 
 ### A3 · Tastaturkürzel-Anpassung + Overlay (§15.8, §15.9, §15.10)
 - [ ] `ShortcutOverride` / `KeyCombo` DB-Schema + CRUD-Commands
@@ -96,7 +96,7 @@
 - [ ] Plattform-Modifier-Substitution Ctrl ↔ Cmd bei Cross-Device-Sync (§15.9)
 - [ ] `shortcut.set` / `shortcut.reset` / `shortcut.cleared`-Events tatsächlich **emittieren** (Applier-Handler existieren bereits als Forward-Compat-No-op) (§19.2)
 - [ ] Fehlende Einzelkürzel implementieren: **Ctrl+E** (Fokussiertes bearbeiten), **Ctrl+H**, **Ctrl+Q** (§15.7)
-- Einstieg: `src/state/useDialogShortcuts.ts`, `src-tauri/src/event_log/applier.rs` (shortcut.*), neue Settings-Sektion „Tastaturkürzel".
+- Einstieg: `desktop/src/state/useDialogShortcuts.ts`, `desktop/src-tauri/src/event_log/applier.rs` (shortcut.*), neue Settings-Sektion „Tastaturkürzel".
 
 ### A4 · Videokonferenz-Adapter (§11) — WebEx steht, der Rest ist offen
 Die Rümpfe für Zoom / Teams / Meet wurden entfernt, statt sie als „geplant" zu
@@ -110,7 +110,7 @@ führen: drei leere Crates sind keine Roadmap. WebEx ist echt implementiert
 ### A5 · Benachrichtigungs-Aktionen (§14.3)
 - [ ] Action-Buttons in Toasts: **Öffnen** / **Snooze** (konfigurierbare Dauer) / **Erledigt** (nur Aufgaben)
 - [ ] Handler: snooze (neu planen), mark-done, open-from-notification
-- Einstieg: `src-tauri/src/toast.rs` (`show_toast`, der Toast mit Klick-Handler). Der Notification-Builder des Plugins hilft nicht: Sein `show()` liest am Desktop nur Titel, Text, Symbol und Ton. Knöpfe brauchen den COM-Aktivator aus Stufe 2 (unten), sonst kommen ihre Klicks aus dem Benachrichtigungscenter nicht an; die Beschriftungen setzt `tauri-winrt-notification` 0.7.2 unmaskiert in Attribute (ein Apostroph bricht den Toast).
+- Einstieg: `desktop/src-tauri/src/toast.rs` (`show_toast`, der Toast mit Klick-Handler). Der Notification-Builder des Plugins hilft nicht: Sein `show()` liest am Desktop nur Titel, Text, Symbol und Ton. Knöpfe brauchen den COM-Aktivator aus Stufe 2 (unten), sonst kommen ihre Klicks aus dem Benachrichtigungscenter nicht an; die Beschriftungen setzt `tauri-winrt-notification` 0.7.2 unmaskiert in Attribute (ein Apostroph bricht den Toast).
 - [ ] **macOS/Linux: Klick auf die Benachrichtigung öffnet nichts** (dort
   bleibt das Plugin ohne Klick-Haken; `tauri-plugin-notification` ab 2.6 hat
   `on_action`, bringt aber notify-rust 4.18 und tauri-winrt-notification 0.8

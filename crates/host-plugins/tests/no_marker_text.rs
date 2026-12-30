@@ -196,7 +196,6 @@ fn no_production_rust_writes_marker_text_by_hand() {
     for crate_dir in std::fs::read_dir(root.join("crates")).unwrap().flatten() {
         rust_files(&crate_dir.path().join("src"), &mut files);
     }
-    rust_files(&root.join("src-tauri/src"), &mut files);
     files.retain(|file| !file.starts_with(&core));
     assert!(
         files.len() > 200,

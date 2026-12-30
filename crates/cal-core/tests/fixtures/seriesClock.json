@@ -7,7 +7,7 @@
   ],
   "readBy": [
     "crates/cal-core/src/series_clock.rs (the `contract` test module)",
-    "src/intl/seriesClock.contract.test.ts (every row through the WebAssembly door and the shared shell)"
+    "shared/seriesClock.contract.test.ts (every row through the WebAssembly door and the shared shell)"
   ],
   "whereItLives": {
     "note": "Inside cal-core, like normalizeJoinUrl.json: twelve adapter repositories compile cal-core, and an include_str! reaching out of the crate would break the day it moves. A crate reads its own files."
