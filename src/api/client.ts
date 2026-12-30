@@ -11,7 +11,6 @@ import {
   noteSavedEvent,
   type AttendeeStatus,
   type CalendarEvent,
-  type EventCreate,
   type FeedbackDraft,
   type HostCalls,
   type InvitationToSend,
@@ -72,16 +71,6 @@ export const calendarWindow = (request: HostCalls['calendar_window']['arguments'
 
 export type EventRange = HostCalls['get_events']['arguments'];
 export const getEvents = (request: EventRange) => hostCall('get_events', request);
-
-/** Create an event with the zones `request` names, as they are: every caller
- *  names its own (the editors, quick add and a series' tail the core's: E1
- *  for a new event; for a tail its series' while it keeps its kind, a new
- *  event's where an all-day series gets a time of day, none where it becomes
- *  all-day or its calendar stores none; a carved-out occurrence the ones it
- *  stood on, E6, T9; a copy, a duplicate and an import the source's,
- *  decisions 262 and 136a), so nothing stamps one here. */
-export const createEvent = (request: EventCreate) =>
-  hostCall('create_event', { request });
 
 /** Fetch a single event by id. Pass the owning `calendarId` so an EXTERNAL
  *  event resolves via the SWR snapshot cache (the local store has no row for it);
@@ -339,10 +328,6 @@ export const detachMeeting = async (request: {
 /** Dissolve a whole group. The events themselves are untouched. */
 export const dissolveEventGroup = (group_id: string) =>
   hostCall('dissolve_event_group', { group_id });
-
-/** Every private-reminder row. Small by nature — one per event that has one. */
-export const listEventLocalReminders = () =>
-  hostCall('list_event_local_reminders');
 
 /** Ask about the meeting on an event: is it ours, what does the provider say
  *  about it, and who is really invited. Looks it up by the join link, so it

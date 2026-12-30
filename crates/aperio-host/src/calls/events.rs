@@ -4,10 +4,7 @@
 use cal_core::outcome::Outcome;
 use cal_core::question::{Said, Step};
 use cal_core::row_offers::ListedCalendar;
-use cal_core::{
-    device_zone, AttendeeStatus, CalendarWindow, DateRange, Event, EventLocalReminders,
-    EventsInView,
-};
+use cal_core::{device_zone, AttendeeStatus, CalendarWindow, DateRange, Event, EventsInView};
 use chrono::{DateTime, Utc};
 use host_core::event_actions::{add_event, colour_event, EventToAdd, EventToColour};
 use host_core::event_anew::{EventBrought, EventToBring};
@@ -18,7 +15,6 @@ use host_core::event_meetings::{
     AdoptMeetingRequest, AttachMeetingRequest, AttachedMeeting, EventMeetingInspection,
     MeetingEvent,
 };
-use host_core::event_reminders::EventRemindersRepo;
 use host_core::event_removal::{EventRemoval, EventRemoved};
 use host_core::event_save::{self, Answered, EventCreate};
 use host_core::free_busy::{availability, Availability};
@@ -144,10 +140,6 @@ host_calls! { EventCalls, host;
     /// be deleted here.
     Write adopt_meeting(request: AdoptMeetingRequest) -> EventMeeting =
         host.meetings().adopt(request);
-
-    /// The reminders Aperio keeps to itself, one entry per event that has some.
-    Read list_event_local_reminders() -> Vec<EventLocalReminders> =
-        EventRemindersRepo::new(&host.db.shared()).list().map_err(HostError::internal);
 }
 
 impl Host {

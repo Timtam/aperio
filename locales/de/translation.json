@@ -791,7 +791,6 @@
       "detached": "„{{title}}“ wurde beim Anbieter geändert, seit daraus ein eigener Termin geworden ist. Soll es trotzdem gelöscht werden?",
       "create": "Ob „{{title}}“ beim Anbieter angekommen ist, ist unklar. Dort steht inzwischen etwas mit diesem Namen, das aber nicht genau so aussieht wie deins. Soll Aperio deins trotzdem anlegen?",
       "createUnclear": "Ob „{{title}}“ beim Anbieter angelegt wurde, ist unklar, und Aperio kann dort nicht selbst danach suchen. Sieh am besten dort nach. Soll Aperio es noch einmal anlegen?",
-      "seriesGone": "Seit du die Serie „{{title}}“ verschoben hast, ist sie aus dem alten Kalender verschwunden. Soll Aperio sie im neuen Kalender trotzdem anlegen?",
       "seriesCancelled": "„{{title}}“ wurde im alten Kalender abgesagt, nachdem du es verschoben hast. Soll es trotzdem umziehen?",
       "seriesTimes": "Seit du die Serie „{{title}}“ verschoben hast, wurden im alten Kalender ihre Zeiten oder ihre Wiederholung geändert. Das kann Aperio nicht mitnehmen, und auch nicht, was dort seitdem an einzelnen Terminen geändert wurde. Soll sie trotzdem so umziehen, wie du sie verschoben hast?",
       "seriesDates_one": "Seit du die Serie „{{title}}“ verschoben hast, wurde im alten Kalender einer ihrer Termine geändert oder gelöscht. Das kann Aperio nicht mitnehmen. Soll die Serie trotzdem umziehen?",
@@ -2351,7 +2350,6 @@
       "updated": "Termin „{{title}}\" wurde aktualisiert.",
       "deleted": "Termin „{{title}}\" wurde gelöscht.",
       "meetingCancelled": "Besprechung „{{title}}\" abgesagt; Teilnehmer benachrichtigt.",
-      "occurrenceUpdated": "Dieser Einzeltermin von „{{title}}\" wurde geändert.",
       "occurrenceDeleted": "Dieser Einzeltermin von „{{title}}\" wurde gelöscht.",
       "occurrenceCancelled": "Dieser Einzeltermin von „{{title}}\" wurde abgesagt; Teilnehmer benachrichtigt.",
       "thisAndFutureDeleted": "„{{title}}\" wurde ab diesem Termin gelöscht; frühere Termine bleiben.",
@@ -2535,9 +2533,6 @@
       "zone": {
         "deviceHintLabel": "Auf diesem Gerät ({{clock}})",
         "deviceHintLabelPlain": "Auf diesem Gerät",
-        "unusable": "Dieses Gerät kann die Zeitzone {{clock}} nicht verwenden; die Zeiten stehen in UTC.",
-        "unusableSave": "Dieses Gerät kann die Zeitzone {{clock}} nicht verwenden, deshalb lassen sich geänderte Zeiten oder eine geänderte Wiederholung nicht speichern. Wähle eine andere Zeitzone.",
-        "unusableSaveStartWaits": "Dieses Gerät kann die Zeitzone {{clock}} nicht verwenden, deshalb lassen sich geänderte Zeiten oder eine geänderte Wiederholung nicht speichern. Setze zuerst den Beginn zurück, wähle dann eine andere Zeitzone und ändere den Beginn danach.",
         "notStorable": "Dieser Kalender kann die Zeitzone {{clock}} nicht speichern. Wähle eine andere Zeitzone oder einen anderen Kalender.",
         "notStorableReadOnly": "Dieser Kalender kann die Zeitzone {{clock}} nicht speichern. Wähle einen anderen Kalender.",
         "occurrence": "{{clock}}. Dieser Kalender speichert für einen einzelnen Termin keine eigene Zeitzone; ändern lässt sie sich unter „Ganze Serie“ oder „Diesen und alle folgenden“.",
@@ -2568,7 +2563,6 @@
           "no": "Nein",
           "refused": "Auf {{clock}} lässt er sich nicht speichern: {{why}}.",
           "why": {
-            "unusable": "dieses Gerät kann diese Zeitzone nicht verwenden",
             "not_storable": "dieser Kalender kann diese Zeitzone nicht speichern",
             "not_storable_end": "dieser Kalender kann die Zeitzone {{zone}} des Endes nicht speichern",
             "end_zone": "dieser Kalender behält für das Ende keine eigene Zeitzone",
@@ -2596,7 +2590,6 @@
           "unchanged": "{{edge}} nicht geändert: {{entry}}",
           "refused": "{{edge}} nicht geändert, denn die Serie lässt sich so nicht verschieben: {{reason}}.",
           "saveStartFirst": "{{edge}} nicht geändert: Speichere zuerst den geänderten Beginn, dann wähle die Zeitzone.",
-          "startBackFirst": "{{edge}} nicht geändert: Setze zuerst den Beginn zurück, wähle dann die Zeitzone und ändere den Beginn danach.",
           "validTimesFirst": "{{edge}} nicht geändert: Gib zuerst einen gültigen Beginn und ein gültiges Ende ein.",
           "unapplied": "Die gewählte Zeitzone {{clock}} gilt hier nicht.",
           "unappliedNoZone": "Die Wahl „{{choice}}“ gilt hier nicht.",
@@ -3293,18 +3286,14 @@
       "unreadableSingle": "{{name}} (Aperio kann diese Zeitzone nicht lesen; die Zeiten stehen auf der Uhr dieses Geräts)",
       "mark": {
         "calendar": "{{entry}} (dieser Kalender kann diese Zeitzone nicht speichern)",
-        "device": "{{entry}} (dieses Gerät kann die Zeitzone nicht verwenden)",
         "keepsZone": "{{entry}} (dieser Kalender kann einem Termin seine Zeitzone nicht nehmen)",
         "keepsZoneUtc": "{{entry}} (UTC hieße hier keine Zeitzone, und dieser Kalender kann einem Termin seine Zeitzone nicht nehmen)"
       },
       "markGroup": {
-        "calendar": "{{entry}} (dieser Kalender kann keine dieser Zeitzonen speichern)",
-        "device": "{{entry}} (dieses Gerät kann keine dieser Zeitzonen verwenden)"
+        "calendar": "{{entry}} (dieser Kalender kann keine dieser Zeitzonen speichern)"
       },
       "entry": "{{city}}, {{region}}, {{offset}}",
       "entryWithArea": "{{city}} ({{area}}), {{region}}, {{offset}}",
-      "entryNoOffset": "{{city}}, {{region}}",
-      "entryWithAreaNoOffset": "{{city}} ({{area}}), {{region}}",
       "utcEntry": "UTC (ohne Sommerzeit)",
       "offset": "UTC{{sign}}{{hh}}:{{mm}}",
       "offsetSign": {
@@ -3360,8 +3349,7 @@
           "now": "Die Tage, wo die Termine jetzt liegen, gehen nicht: {{reason}}.",
           "keep": "Auf {{clock}} bleiben geht nicht: {{why}}."
         },
-        "otherZone": "Wähle eine andere Zeitzone oder einen anderen Kalender.",
-        "putBack": "Wähle eine andere Zeitzone, oder setze geänderte Zeiten und Wiederholung zurück; dann lässt sich die Serie auf {{clock}} speichern."
+        "otherZone": "Wähle eine andere Zeitzone oder einen anderen Kalender."
       }
     },
     "readOnlyField": "{{label}}: {{value}}",

@@ -251,7 +251,6 @@ export type { CustomSound } from './generated/CustomSound';
 export type { DayLog } from './generated/DayLog';
 export type { DayMarker } from './generated/DayMarker';
 export type { EventCreate } from './generated/EventCreate';
-export type { EventLocalReminders } from './generated/EventLocalReminders';
 export type { EventMeeting } from './generated/EventMeeting';
 export type { EventMeetingInspection } from './generated/EventMeetingInspection';
 export type { EventTypeFilter } from './generated/EventTypeFilter';
