@@ -15,12 +15,12 @@ import type { Step } from "./Step";
 import type { SubtaskToCreate } from "./SubtaskToCreate";
 import type { Task } from "./Task";
 import type { TaskDone } from "./TaskDone";
-import type { TaskEdit } from "./TaskEdit";
 import type { TaskListRow } from "./TaskListRow";
+import type { TaskToAdd } from "./TaskToAdd";
 import type { TaskToChange } from "./TaskToChange";
 import type { TaskToCopy } from "./TaskToCopy";
-import type { TaskToCreate } from "./TaskToCreate";
 import type { TaskToDelete } from "./TaskToDelete";
+import type { TaskToSave } from "./TaskToSave";
 
 export type TaskCalls = { 
 /**
@@ -54,11 +54,11 @@ update_task: CallShape<{ task: Task, before: Task, by: SavedBy, }, Task>,
 /**
  * Save a task as its editor has it, with everything that goes along.
  */
-save_task: CallShape<{ edit: TaskEdit, said: Said, }, Step<TaskDone>>, 
+save_task: CallShape<{ save: TaskToSave, said: Said, }, Step<TaskDone>>, 
 /**
- * Create a task as its editor has it, with the subtasks entered there.
+ * Create a task of a title alone.
  */
-create_task_with_subtasks: CallShape<{ new: TaskToCreate, said: Said, }, Step<TaskDone>>, 
+add_task: CallShape<{ new: TaskToAdd, said: Said, }, Step<TaskDone>>, 
 /**
  * Create a subtask, and have the tasks above it follow.
  */

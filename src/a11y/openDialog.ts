@@ -19,17 +19,16 @@ export function isUnderADialog(target: Element | null): boolean {
   return at !== null && !at.contains(target);
 }
 
-let owed: (() => void) | null = null;
+/** What dialogs that closed under another one could not give back, by the one over them. */
+const owed = new WeakMap<Element, () => void>();
 
-/** A dialog closed under another one, which has the focus: `giveBack` is for when that closes. */
-export function oweFocus(giveBack: (() => void) | null): void {
-  owed = giveBack;
+/** A dialog closed under the one that has the focus: `giveBack` is for when that closes. */
+export function oweFocus(giveBack: () => void): void {
+  const over = dialogOf(document.activeElement);
+  if (over) owed.set(over, giveBack);
 }
 
-/** Gives back what a dialog that closed under this one could not. False where there is none. */
-export function payFocus(): boolean {
-  const giveBack = owed;
-  owed = null;
-  giveBack?.();
-  return giveBack !== null;
+/** What the closed `dialog` still owes. */
+export function owedBy(dialog: Element | null): (() => void) | undefined {
+  return dialog ? owed.get(dialog) : undefined;
 }
