@@ -732,9 +732,10 @@ async fn what_guests_answered_is_that_of_the_open_occurrence() {
         assert_eq!(lines, [none.clone(), format!("{ada}{word}")]);
     }
 
-    let conn = db.lock().unwrap();
-    conn.execute("DROP TABLE user_prefs", []).unwrap();
-    drop(conn);
+    db.lock()
+        .unwrap()
+        .execute("DROP TABLE user_prefs", [])
+        .unwrap();
     let lines = said(f.answers_of(&series, None).await);
     assert_eq!(lines, ["Die Antworten der Gäste ließen sich nicht laden."]);
 }
