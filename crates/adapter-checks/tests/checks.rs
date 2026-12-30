@@ -155,6 +155,15 @@ fn a_text_somebody_would_miss_is_caught() {
         "write each `name_key` out",
     );
 
+    // Nor is one that stands where nobody can read it.
+    let torn = ("id: \"all\".into(),", "id: \"all\".into();");
+    caught(
+        names_what_it_lists,
+        ADAPTER,
+        torn,
+        "write each `name_key` out",
+    );
+
     let says = |change, expected| {
         caught(
             |it, _| says_it_in_every_language(it),
