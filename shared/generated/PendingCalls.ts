@@ -52,9 +52,4 @@ decide_pending_change: CallShape<{ id: string, keep_mine: boolean, device?: stri
 /**
  * Stop sending the changes of an account, or go on.
  */
-pause_pending_changes: CallShape<{ account_id: string, paused: boolean, }, null>, 
-/**
- * The question before an account is removed: also what has not arrived there yet and is
- * given up with it.
- */
-account_removal_question: CallShape<{ account_id: string, }, Message>, };
+pause_pending_changes: CallShape<{ account_id: string, paused: boolean, }, null>, };

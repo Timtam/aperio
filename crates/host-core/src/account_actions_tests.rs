@@ -3,12 +3,13 @@
 use cal_core::message::spoken::say;
 use cal_core::outcome::Stands;
 use serde_json::{json, Value};
+use sync_engine::SecretSlot;
 
 use super::*;
 use crate::account_host::tests::{caldav, object, Device};
 use crate::account_host::{AccountOffer, AccountRepair};
 use crate::account_setup::has_builtin_client;
-use crate::secrets::SecretSlot;
+use crate::accounts::AdapterKind;
 use crate::sync_target::select_account;
 use crate::user_prefs::UserPrefsRepo;
 
@@ -125,7 +126,8 @@ async fn what_a_form_lacks_is_said_by_the_name_of_its_field() {
     );
 
     let sftp = |port: &str| {
-        let values = json!({ "host": "h", "user": "u", "password": "p", "port": port });
+        let values =
+            json!({ "host": "h", "user": "u", "password": "p", "path": "/a", "port": port });
         refused(AccountToSave {
             name: None,
             ..save(new("sftp"), "", values)
@@ -224,7 +226,7 @@ async fn a_registration_whose_secret_is_missing_is_asked_for() {
     device.secrets.delete(&google.id, client).unwrap();
     let host = device.host();
     let lacking = host.renewal(&google.id, None).unwrap();
-    let err = lacking.choice().unwrap_err().into();
+    let err = lacking.choice().err().unwrap().into();
     let done = device.actions().failed(&of(&google), err);
     assert!(done.needs_client_secret);
     assert!(german(&done.outcome.said).contains("OAuth-Client-Secret"));
@@ -281,8 +283,9 @@ async fn an_account_offers_what_can_be_done_with_it() {
     let webex = device
         .signs_in("webex", json!({ "refresh_token": "r" }))
         .unwrap();
-    let sftp = json!({ "host": "h", "user": "u", "password": "p", "path": "/a" });
-    let sftp = device.adds("sftp", sftp).unwrap();
+    // Its key is not trusted yet, so it does not open.
+    let sftp = AdapterKind::new("sftp");
+    let sftp = device.host().repo().create(sftp, "Work", "{}").unwrap();
     let rows = device.host().rows(Some("de")).unwrap();
     let row = |id: &str| rows.iter().find(|row| row.account.id == id).unwrap();
 
