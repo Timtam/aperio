@@ -742,8 +742,8 @@ Toni: „Zweite Mail im selben Versand“ und „Absage nur dieses Vorkommens“
   Gäste der Serie und, im selben Versand, jedem Gast nur eines solchen
   Vorkommens eine eigene Absage dieses Vorkommens (`METHOD:CANCEL` mit
   `RECURRENCE-ID`), eine Mail je Vorkommen wie bei den Einladungen. Der
-  Dialog nennt sie vorher („Dazu eine eigene Absage an …“), der erste Druck
-  sagt sie, der zweite verschickt.
+  Aperio nennt sie vorher in einer eigenen Frage („Dazu eine eigene Absage
+  an …“).
 - **„Dieses und alle folgenden löschen“:** Die Aktualisierung der gekürzten
   Serie trägt die geänderten Vorkommen ab dem Schnitt als `gone`
   (`MailSend::Invite { gone }`), vor dem Schnitt gelesen wie oben: Ihre
@@ -752,7 +752,7 @@ Toni: „Zweite Mail im selben Versand“ und „Absage nur dieses Vorkommens“
   absagt (`cancel` in Plan und Ergebnis), und wird so angesagt; am Handy
   heißt der Hinweis vor einer solchen Mail „Absage verschicken“ und nennt
   sie als Absage.
-- **Gast nur aus einem Vorkommen entfernt:** `occurrenceUpdateOffer` bietet
+- **Gast nur aus einem Vorkommen entfernt:** Aperio bietet
   ihm zuerst die Absage dieses Vorkommens an („Ein Teilnehmer ist nicht mehr
   zu „…“ am … eingeladen. Ihm eine Absage für diesen Termin verschicken?“),
   danach die Aktualisierung der Serie. Die Absage geht unter der Serie
@@ -775,16 +775,16 @@ Toni: „Zweite Mail im selben Versand“ und „Absage nur dieses Vorkommens“
   ohne den Termin am …“; lassen alle Gäste denselben Termin aus: „Die Serie
   geht ohne den Termin am … hinaus.“) und danach („An Ana, ohne den Termin am
   …: …“). Ohne Fassung, die nichts auslässt, nennt er jede (Prüfrunde 2).
-  Mehrere ausgelassene Termine heißen „ohne die Termine am … und …“; bei nur
-  einer Mail sagt der erste Druck „um zu verschicken“, nicht „die Mails
-  nacheinander“ (Prüfrunde 3). Nach Runde 3 Schluss nach der Abbruchregel:
+  Mehrere ausgelassene Termine heißen „ohne die Termine am … und …“; dass
+  sich die Mails nacheinander öffnen, sagt Aperio nur bei mehreren
+  (Prüfrunde 3). Nach Runde 3 Schluss nach der Abbruchregel:
   Runden 2 und 3 brachten nur Folgen der Runde davor.
-- **Hinweis vor dem zweiten Druck:** Er nennt den Knopf, wie er heißt
-  („Absage verschicken“ bei einer Absage).
+- **Die eigene Frage:** Ihr Knopf heißt wie der im Dialog („Absage
+  verschicken“ bei einer Absage). Die Absage eines einzelnen Vorkommens ist
+  eine einzige Mail, nach der schon gefragt wurde; dort kommt keine zweite
+  Frage.
 - **Zahl in der Frage:** Bei der Aktualisierung eines Vorkommens zählt die
-  Frage die Gäste der Serie, an die die Mail geht; der Dialog liest die Serie
-  mit dem Plan. Hat sich die Frage dadurch seit dem Öffnen geändert, sagt der
-  erste Druck sie neu, erst der zweite verschickt.
+  Frage die Gäste der Serie, an die die Mail geht.
 
 ## Weitere Entscheidungen (Toni, 2026-11-28)
 

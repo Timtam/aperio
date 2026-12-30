@@ -153,13 +153,17 @@ fn own_mails(plan: &[MailPlan], is_update: bool) -> Message {
     own.fold(Message::default(), Message::then)
 }
 
-/// Asks once more where somebody gets a mail of their own.
+/// Asks once more where somebody gets a mail of their own beside the one the question named.
+/// Calling off one occurrence is a single mail, and the question was about it.
 pub(super) fn ask_own_mails(
     mail: &InvitationToSend,
     plan: &[MailPlan],
     answers: &Answers,
 ) -> Result<(), Halt> {
-    let mut own = own_mails(plan, mail.offer == OfferedMail::Update);
+    let mut own = match mail.occurrence {
+        Some(_) => Message::default(),
+        None => own_mails(plan, mail.offer == OfferedMail::Update),
+    };
     if own == Message::default() {
         return Ok(());
     }
@@ -213,7 +217,8 @@ pub(super) fn next_mail(
 }
 
 /// What became of the mails of a send: the one the question named as it is, every other by
-/// its guests and its occurrence. It is to be tried again only where none got anywhere.
+/// its guests and its occurrence. It is to be tried again only where one failed and none got
+/// anywhere.
 #[must_use]
 pub fn mails_handed(mails: &[MailHanded]) -> Outcome {
     let main = main_mail(mails.iter().map(|it| &it.mail));
@@ -227,13 +232,13 @@ pub fn mails_handed(mails: &[MailHanded]) -> Outcome {
             .with("sentence", sentence)
             .into()
     });
-    let failed = mails.iter().filter(|it| it.handed.is_failure()).count();
+    let is_any = |of: fn(&Handed) -> bool| mails.iter().any(|it| of(&it.handed));
     Outcome {
         said: each.fold(Message::default(), Message::then),
-        stands: match failed {
-            0 => Stands::Whole,
-            all if all == mails.len() => Stands::Nothing,
-            _ => Stands::Partly,
+        stands: match (is_any(Handed::is_failure), is_any(Handed::got_out)) {
+            (false, _) => Stands::Whole,
+            (true, true) => Stands::Partly,
+            (true, false) => Stands::Nothing,
         },
     }
 }

@@ -180,6 +180,10 @@ impl Handed {
     fn is_failure(&self) -> bool {
         matches!(self, Self::Unsupported | Self::Failed { .. })
     }
+
+    fn got_out(&self) -> bool {
+        !self.is_failure() && *self != Self::Abandoned
+    }
 }
 
 /// `mails` with the question about each: one after the other, each once the one before it

@@ -574,6 +574,9 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
   );
   const askForInvitation = useCallback(
     async (event: CalendarEvent) => {
+      // Pressed twice, it is asked for once.
+      const asker = begin();
+      if (asker === null) return;
       const trigger = triggerNow();
       const asked = await invitationOf(event, t, language);
       if ('offers' in asked) push({ kind: 'sendInvitation', offers: asked.offers }, trigger);
@@ -581,8 +584,9 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
         const title = t('dialogs.sendInvitation.title');
         push({ kind: 'notice', title, sentence: asked.why }, trigger);
       }
+      asker.done();
     },
-    [push, t, language],
+    [begin, push, t, language],
   );
   // A delete the user asked for offers the cancellation of a meeting invited
   // by file once it landed, from wherever it was started (stage 7).
