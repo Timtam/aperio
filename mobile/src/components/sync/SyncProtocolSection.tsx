@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View, type TextInstance } from 'react-native';
 import {
   askedBetween,
+  dateWords,
   hostCall,
   onHostEvent,
   readErrorMessage,
@@ -13,7 +14,6 @@ import {
 
 import { landSoonOn } from '../../a11y/landOn';
 import { sayAfterFocusMoveEverywhere, showSaid } from '../../a11y/said';
-import { formatLongDateTime } from '../../intl/dateFormat';
 import { beginQuestions } from '../../state/askQuestion';
 import { useSyncActions } from '../../state/useSyncActions';
 import { useThemedStyles, type ThemeColors } from '../../theme';
@@ -68,7 +68,7 @@ export function SyncProtocolSection() {
 
   const row = ({ id, at, success, ...line }: SyncLogLine) => {
     const trigger = say(line.trigger, t, language);
-    const when = formatLongDateTime(new Date(at), language);
+    const when = dateWords(language).dayAndTime(new Date(at));
     const summary = say(line.summary, t, language);
     const took = line.took ? say(line.took, t, language) : null;
     return (

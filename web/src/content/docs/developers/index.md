@@ -16,9 +16,10 @@ backend, or a video-conferencing integration), read the
 - **Backend / host:** Rust (`crates/aperio-host` over `crates/host-core`). It
   owns the SQLite database, the sync engine and the plugin host, and answers
   the UI's calls. On the desktop it is packaged in a
-  [Tauri 2](https://tauri.app) application (`src-tauri`, crate name `aperio`),
+  [Tauri 2](https://tauri.app) application (`desktop/src-tauri`, crate name `aperio`),
   on the phone in a native module.
-- **Frontend:** React + TypeScript built with Vite (`src/`). It is a
+- **Frontend:** React + TypeScript built with Vite (`desktop/src/`), and React
+  Native on the phone (`mobile/`). It is a
   thin, accessible view layer — all persistence and provider logic live in
   the backend.
 - **Core domain + adapters:** a Cargo workspace of ~40 crates under

@@ -1,0 +1,376 @@
+{
+  "common": {
+    "colorComposer": {
+      "invalidHex": "Please enter a valid hex value, e.g. #e53935."
+    }
+  },
+  "actions": {
+    "moveDropped": "“{{title}}” was not moved: Aperio had a question first, but the view had already changed.",
+    "duplicateDropped": "“{{title}}” was not duplicated: Aperio had a question first, but the view had already changed."
+  },
+  "toast": {
+    "regionLabel": "Notifications",
+    "undoLabel": "Undo",
+    "undoInFlight": "Undoing…",
+    "dismissLabel": "Dismiss"
+  },
+  "chipMenu": {
+    "edit": "Edit …",
+    "duplicate": "Duplicate",
+    "delete": "Delete",
+    "moveTo": "Move to …",
+    "important": "Important",
+    "plan": "Plan"
+  },
+  "reminders": {
+    "sound": {
+      "selectLabel": "Choose sound",
+      "none": "No custom sounds yet — import one.",
+      "dialogTitle": "Choose an audio file",
+      "fileFilter": "Audio files"
+    }
+  },
+  "tray": {
+    "show": "Show Aperio",
+    "quit": "Quit"
+  },
+  "app": {
+    "title": "Aperio",
+    "unknownView": "Unknown view: {{view}}",
+    "titleBar": {
+      "windowControls": "Window controls",
+      "minimize": "Minimize",
+      "maximize": "Maximize",
+      "restore": "Restore",
+      "close": "Close"
+    }
+  },
+  "toolbar": {
+    "label": "Toolbar",
+    "navigation": "Navigation",
+    "today": "Today",
+    "create": "Create",
+    "reminders": "Reminders",
+    "views": {
+      "tasks": "Tasks",
+      "contacts": "Contacts"
+    },
+    "dayViewMode": {
+      "toList": "Switch to compact list",
+      "toGrid": "Switch to hour grid",
+      "announceGrid": "Hour grid layout",
+      "announceList": "Compact list layout"
+    }
+  },
+  "syncStatus": {
+    "openSettings": "Open sync settings",
+    "openUpdateRequired": "Open update notice",
+    "notifyConflictTitle": "Sync conflict",
+    "notifyConflictBody_one": "A sync conflict needs your decision. Open Aperio to resolve it.",
+    "notifyConflictBody_other": "{{count}} sync conflicts need your decision. Open Aperio to resolve them."
+  },
+  "syncSchemaTooOld": {
+    "title": "Update required",
+    "actionUpdate": "Update now",
+    "actionOffline": "Continue offline"
+  },
+  "syncStaleResume": {
+    "body": "Some changes were compacted on the sync store. The current data state will now be downloaded in full (snapshot from {{time}})."
+  },
+  "syncAccountsConnect": {
+    "title": "Reconnect accounts",
+    "body": "We pulled in your accounts from the sync store, but the passwords and tokens are stored only on each device. Please re-attach the credentials for the following accounts so this device can reach them too.",
+    "bodyRepair": "The provider no longer accepts the stored credentials for the following accounts — every update attempt is rejected. Re-enter the current password (for Google or Microsoft: sign in again) so updates work again.",
+    "hint": "You can also dismiss this dialog and reconnect later from Settings → Accounts. Until then, calendars and tasks from these accounts will be unavailable on this device.",
+    "hintRepair": "You can also close this dialog and repair the connection later from Settings → Accounts. Until then, the affected calendars and tasks keep showing the last successfully fetched data.",
+    "empty": "All accounts are reconnected.",
+    "listLabel": "Accounts to reconnect",
+    "oauthHint": "Opens the sign-in page in your default browser.",
+    "actionSave": "Save",
+    "actionSignIn": "Sign in via browser",
+    "actionLater": "Later",
+    "actionDone": "Done",
+    "saving": "Saving …",
+    "signingIn": "Signing in …",
+    "clientSecretHint": "The same value you entered when the account was first connected — from your provider's console, e.g. the Google Cloud Console entry right under the client ID."
+  },
+  "dialogs": {
+    "stepWrite": {
+      "failedTitle": "Not completed"
+    },
+    "firstLaunchWizard": {
+      "accountAdd": "Add an account",
+      "notificationsHeading": "Reminders on Windows"
+    },
+    "save": "Save",
+    "closeDialog": "Close dialog",
+    "settings": {
+      "tablistAria": "Settings categories",
+      "tabs": {
+        "accounts": "Accounts",
+        "colorLabels": "Color labels",
+        "sync": "Sync",
+        "plugins": "Plugins",
+        "dayMarkers": "Check-in",
+        "signatures": "Signatures"
+      },
+      "logs": {
+        "levelHeading": "Detail level",
+        "copy": "Copy to clipboard",
+        "location": "Logs are stored at: {{path}}",
+        "copyPath": "Copy path",
+        "copied": "Logs copied to clipboard.",
+        "pathCopied": "Path copied."
+      },
+      "feedback": {
+        "system": "Always goes along: {{system}}"
+      },
+      "general": {
+        "hint": "App-wide settings.",
+        "languageHeading": "Language",
+        "viewsHeading": "Views",
+        "weekNumbersHint": "When on, the calendar week shows in the week and month views, the agenda, the backlog and the toolbar date. The screen reader hears it in the day and week views as soon as you move into another week, also when paging, in the month grid and the agenda on every step into another week, and in the backlog in the names of This week and Next week. The K key announces the week in every calendar view, even when this is off. Synced between your devices.",
+        "appearanceHeading": "Appearance",
+        "fontSizeLabel": "Font size",
+        "fontSizeHint": "Scales the whole interface — text and spacing alike. Default 100%, stored on this device only.",
+        "fontSizeOption": "{{pct}}%",
+        "startupHeading": "Startup",
+        "autostartLabel": "Launch Aperio when I sign in",
+        "autostartHint": "Aperio launches automatically when you sign in to this computer, so reminders keep firing without opening it by hand. Applies to this device only.",
+        "autostartMinimizedLabel": "Start minimized in the system tray",
+        "autostartMinimizedHint": "On autostart, Aperio starts tucked in the tray instead of opening a window — click the tray icon to bring it up. Needs a system tray (see below).",
+        "autostartUnavailable": "Launching at login isn't available in this environment.",
+        "trayHeading": "System tray",
+        "trayIntro": "Keep Aperio running in the background — the reminder scheduler stays active and notifications still fire while the window is hidden in the tray.",
+        "trayUnavailable": "This system has no usable tray, so these options stay off and the window closes/minimizes normally. (On Linux, GNOME needs an AppIndicator extension to show a tray.)",
+        "closeToTray": "Minimize to the tray when closing",
+        "closeToTrayHint": "The close button hides Aperio in the tray instead of quitting. Use the tray icon's menu to quit.",
+        "minimizeToTray": "Minimize to the tray instead of the taskbar",
+        "minimizeToTrayHint": "The minimize button hides Aperio in the tray. Click the tray icon to bring the window back.",
+        "timeStepHint": "How far one press of the arrow keys moves a time field. A time that does not sit on this grid keeps stepping minute by minute, so nothing you already saved becomes unsavable."
+      },
+      "calendars": {
+        "empty": "No calendars yet — add an account first.",
+        "localAccount": "Local",
+        "selectorLabel": "Choose calendar",
+        "optionLabel": "{{account}} › {{calendar}}, {{summary}}",
+        "reminderSummaryNone": "no default reminder",
+        "reminderSummaryOne": "1 default reminder",
+        "reminderSummaryOther": "{{count}} default reminders",
+        "detailHeading": "Reminders – {{account}} › {{calendar}}"
+      },
+      "plugins": {
+        "hint": "Plugins extend Aperio with calendar, task, contacts, sync and videoconference adapters. Bundled plugins ship with the app; community plugins land in plugins/user/.",
+        "empty": "No plugins loaded.",
+        "loadError": "Couldn't list plugins: {{error}}",
+        "installedHeading": "Installed plugins",
+        "selectorLabel": "Installed plugins",
+        "optionLabel": "{{name}}, {{summary}}",
+        "detailHeading": "{{name}}",
+        "version": "Version {{version}}",
+        "author": "Author",
+        "abiVersion": "ABI version",
+        "minAppVersion": "Needs Aperio's core from version",
+        "capability": {
+          "calendar": "Calendar",
+          "tasks": "Tasks",
+          "contacts": "Contacts",
+          "sync": "Sync",
+          "videoconference": "Videoconference",
+          "title": "Capability: {{value}}"
+        },
+        "hook": {
+          "interactiveAuth": {
+            "label": "Sign-in",
+            "title": "Runs an interactive OAuth-style sign-in flow."
+          },
+          "discover": {
+            "label": "Service discovery",
+            "title": "Probes the user's domain for service endpoints (e.g. EWS Autodiscover)."
+          },
+          "probeHostKey": {
+            "label": "Host-key probe",
+            "title": "Reads a server's TOFU host-key fingerprint (e.g. SFTP first-use trust dialog)."
+          }
+        },
+        "toggle": {
+          "enabled": "Enabled",
+          "disabled": "Disabled",
+          "error": "Couldn't change the plugin state: {{error}}",
+          "activeSyncConflict": "This is the sync adapter you're currently using. Switch to a different one in Settings → Sync, then come back to disable it."
+        },
+        "install": {
+          "button": "Install plugin…",
+          "filterName": "Aperio plugin archive",
+          "titleNew": "Install plugin",
+          "titleUpdate": "Update plugin",
+          "name": "Name",
+          "version": "Version",
+          "versionUpgrade": "{{from}} → {{to}}",
+          "unsignedWarning": "⚠ This plugin is not signed. Only install plugins from trusted sources.",
+          "confirm": "Install anyway",
+          "cancel": "Cancel",
+          "installing": "Installing…",
+          "error": "Install failed: {{error}}",
+          "restartRequired": "A previous version of this plugin is already loaded. Restart Aperio so the new version takes effect."
+        },
+        "source": {
+          "label": "Source",
+          "bundled": "Bundled with Aperio",
+          "user": "Community plugin"
+        },
+        "uninstall": {
+          "button": "Uninstall…",
+          "title": "Uninstall plugin",
+          "body": "Remove {{name}} (version {{version}}) from this device?",
+          "warning": "⚠ Accounts that use this plugin will stop working until you re-install it. Their configuration stays in place — they re-activate automatically once the plugin is available again.",
+          "confirm": "Uninstall",
+          "cancel": "Cancel",
+          "uninstalling": "Uninstalling…",
+          "error": "Uninstall failed: {{error}}",
+          "restartRequired": "Couldn't drop the plugin: {{error}}. Restart Aperio and try again."
+        },
+        "remote": {
+          "heading": "Plugins needed",
+          "sectionAria": "Plugins announced by other devices",
+          "hint": "These plugins are installed on your other devices but not on this one. Install the matching .aperio archive via the button above to make them available here.",
+          "announcedBy": "Used on device: {{device}}"
+        },
+        "failed": {
+          "heading": "Couldn't be loaded",
+          "sectionAria": "Plugins that failed to load",
+          "hint": "These plugin files are installed but Aperio refused to load them. Accounts that depend on them are inactive until you re-install a compatible version.",
+          "rowAria": "Failed to load: {{name}}",
+          "detailsSummary": "Show technical details",
+          "idLabel": "Plugin ID",
+          "dirLabel": "Location",
+          "errorLabel": "Underlying error",
+          "reason": {
+            "abiMismatchOlderPlugin": "This plugin was built for an older Aperio (ABI v{{plugin}}; this Aperio speaks ABI v{{host}}). Install a newer version of the plugin built for the current Aperio.",
+            "abiMismatchNewerPlugin": "This plugin was built for a newer Aperio (ABI v{{plugin}}; this Aperio speaks ABI v{{host}}). Update Aperio to use this plugin.",
+            "appTooOld": "This plugin needs version {{required}} or newer of Aperio's core; version {{running}} runs here. Update Aperio and restart it.",
+            "manifestInvalid": "The plugin's manifest is missing, malformed, or declares an unknown plugin type. Re-install from a fresh .aperio archive.",
+            "libraryLoad": "Aperio couldn't load the plugin's shared library — it may be corrupt or built for a different operating system / architecture. Re-install from a fresh .aperio archive for your platform.",
+            "other": "Aperio couldn't load this plugin. See the technical details below."
+          }
+        }
+      }
+    },
+    "tasks": {
+      "dayStartTrigger": {
+        "label": "Trigger"
+      },
+      "perList": {
+        "hint": "Override the three defaults above for individual task lists. Leave a field on \"Global default\" to inherit; pick a specific value to make this list behave differently from the rest.",
+        "empty": "No task lists yet — add an account or create a local list first.",
+        "selectorLabel": "Choose task list",
+        "optionLabel": "{{account}} › {{list}}, {{summary}}",
+        "detailHeading": "Overrides – {{account}} › {{list}}",
+        "summaryNone": "inherits all defaults",
+        "summaryOne": "1 override",
+        "summaryOther": "{{count}} overrides"
+      }
+    },
+    "eventGroup": {
+      "pickNone": "Choose an event…",
+      "close": "Close"
+    },
+    "colorPicker": {
+      "title": "Custom color",
+      "intro": "Enter a color as a hex value (#rrggbb) or pick it with the swatch.",
+      "colorLabel": "Color",
+      "saveToPalette": "Save as a named label in the palette",
+      "nameLabel": "Name",
+      "openAction": "Custom color…",
+      "applyAction": "Apply",
+      "applied": "Color applied."
+    },
+    "createChooser": {
+      "title": "What would you like to create?",
+      "titleOnDay": "What would you like to create on {{date}}?",
+      "event": "Event",
+      "task": "Task"
+    },
+    "reminders": {
+      "tapWaits": "The reminder opens once the open dialog is closed.",
+      "tapWaitsField": "The reminder opens once you leave the text field."
+    },
+    "signature": {
+      "calendarHint": "New appointments in this calendar carry it automatically. You can still pick a different one, or none, in the editor."
+    },
+    "notificationShortcut": {
+      "heading": "Windows notifications",
+      "intro": "Windows shows notifications only from programs that have an entry in the Start menu. Aperio runs without an installer, so it adds this entry only when you ask: a shortcut named Aperio in your own Start menu folder.",
+      "statusSetUp": "Set up. Windows can show Aperio's reminders; whether it does also depends on Windows' own notification settings.",
+      "statusNotSetUp": "Not set up. Windows does not show Aperio's reminders, neither as a banner nor in the notification center.",
+      "statusForeign": "Not set up. A Start menu entry named Aperio exists, but it was not made for notifications, so Windows does not show Aperio's reminders.",
+      "statusPointsElsewhere": "Set up for another copy of Aperio: {{target}}. At start, Aperio points the entry at itself; set it up again to point it at this copy now.",
+      "statusDevBuild": "This is a development build started from a build folder. Windows shows its notifications under Windows PowerShell, so there is nothing to set up.",
+      "statusUnknown": "Aperio could not check the Start menu entry: {{error}}",
+      "setUp": "Set up notifications",
+      "remove": "Remove Start menu entry",
+      "removeHint": "Before you delete Aperio's folder, remove the entry here. Otherwise the Start menu keeps an entry that leads nowhere.",
+      "setUpDone": "Notifications set up. Windows can now show Aperio's reminders.",
+      "removeDone": "Start menu entry removed. Windows no longer shows Aperio's reminders.",
+      "failed": "The Start menu entry could not be changed: {{error}}",
+      "hintTitle": "Reminders are not showing",
+      "hintBody": "A reminder came due, but Windows did not show it, because Aperio has no Start menu entry for notifications yet. Aperio can add one now. You can also do this later under Settings, General, Windows notifications. Aperio does not ask again until it is started again.",
+      "hintLater": "Not now",
+      "replaceTitle": "Replace the Start menu entry?",
+      "replaceQuestion": "The Start menu already has an entry called Aperio that Aperio did not make for notifications. Setting up replaces it. Replace it?",
+      "replaceYes": "Replace"
+    }
+  },
+  "sidebar": {
+    "label": "Sidebar",
+    "taskLists": "Task lists",
+    "newTaskList": "New task list",
+    "newCalendarName": "Calendar {{n}}",
+    "newTaskListName": "List {{n}}",
+    "newContactListName": "Address book {{n}}",
+    "createPrompt": {
+      "nameLabel": "Name",
+      "colorLabel": "Color",
+      "noColor": "No color",
+      "submit": "Create"
+    },
+    "renameInputLabel": "New name for “{{name}}”. Enter saves, Escape cancels, empty gives back the name at the provider.",
+    "renameOwnInputLabel": "New name for “{{name}}”. Enter saves, Escape cancels.",
+    "renameHint": "Enter saves · Esc cancels · empty = name at the provider",
+    "renameOwnHint": "Enter saves · Esc cancels",
+    "openSettings": "Settings",
+    "containersHeading": "Containers",
+    "show": "Show sidebar",
+    "hide": "Hide sidebar",
+    "treeLabel": "Accounts, calendars and task lists",
+    "tree": {
+      "accountLabel": "{{name}} ({{kind}})",
+      "needsConnect": "Warning: this device is not signed in to this account — sign in again under Settings, Accounts. Nothing is being fetched until then.",
+      "sectionLabel": "{{name}}",
+      "empty": "No calendars or task lists yet — open this account in \"Manage accounts\" to check the connection.",
+      "contextMenuHint": "Use arrow keys to navigate, Space to toggle visibility, Shift+F10 or the Menu key for actions."
+    },
+    "menu": {
+      "rename": "Rename …",
+      "delete": "Delete",
+      "focusOpen": "Show only this calendar",
+      "focusExit": "Exit focus mode",
+      "showCompletedAnnouncement": "Completed tasks of \"{{name}}\" are now shown in the calendar.",
+      "hideCompletedAnnouncement": "Completed tasks of \"{{name}}\" are now hidden from the calendar.",
+      "members": "Manage members …",
+      "color": "Color",
+      "colorNone": "No color",
+      "colorOther": "Other…"
+    },
+    "focus": {
+      "banner": "Focused on: {{name}}",
+      "exit": "Exit focus mode",
+      "exitHint": "Press Escape to exit",
+      "enteredAnnouncement": "Focused on \"{{name}}\". Other calendars are hidden until you exit.",
+      "exitedAnnouncement": "Focus mode exited."
+    }
+  },
+  "suggestions": {
+    "popupLabel": "Earlier entries with this name"
+  }
+}

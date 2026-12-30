@@ -84,8 +84,8 @@ was mitgeht, steht im Formular.
 
 - **Was gesendet wird:** deine Nachricht; deine E-Mail-Adresse, wenn du eine
   angibst, damit eine Antwort dich erreicht; eine Zeile mit der Version von
-  Aperio, dem Betriebssystem und seiner Version und der Prozessorarchitektur
-  (auf dem Telefon auch App-Version und Build-Nummer, unter Android das
+  Aperio und der seines Kerns, dem Betriebssystem und seiner Version und der
+  Prozessorarchitektur (auf dem Telefon auch die Build-Nummer, unter Android das
   Gerätemodell), die auch im Betreff der Benachrichtigung steht; auf deinen
   Wunsch die Protokolle der App als ZIP-Datei, so viel, wie gepackt in die
   Nachricht passt (etwa 4 MB, höchstens 32 MB Text), in denen E-Mail-Adressen

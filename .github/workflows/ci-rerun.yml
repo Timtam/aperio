@@ -12,13 +12,13 @@ name: CI rerun on runner shortage
 # to this file takes effect once it is on main.
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, Desktop, Mobile]
     types: [completed]
 
 permissions:
   actions: write
 
-# One watcher per CI run: should a rerun's completion start this again, the
+# One watcher per run: should a rerun's completion start this again, the
 # second waits for the first, which already watches the reruns, and then
 # finds nothing left to do.
 concurrency:

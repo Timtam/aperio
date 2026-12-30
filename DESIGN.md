@@ -111,9 +111,7 @@ dirs = "5"                  # Plattformspezifische Systemverzeichnisse (Fallback
     "react": "^18",
     "@tauri-apps/api": "^2",
     "i18next": "^23",
-    "react-i18next": "^14",
-    "date-fns": "^3",
-    "date-fns-tz": "^3"
+    "react-i18next": "^14"
   }
 }
 ```
@@ -196,7 +194,7 @@ Die wichtigste einzelne ARIA-Entscheidung für das native Gefühl ist die Verwen
 
 **Wichtige Einschränkung:** `role="application"` deaktiviert die automatische Lesbarkeit von statischem Text. Deshalb müssen alle informativen Inhalte explizit per `aria-label`, `aria-describedby` oder `aria-live` zugänglich gemacht werden – es gibt keinen Fallback auf lineares Lesen mehr.
 
-**Mehrzeiliger Text zum Lesen, nicht zum Ändern** (die Beschreibung einer gesperrten Einladung, Notizen eines schreibgeschützten Adressbuchs): kein `role="document"`. Ein fokussierbares Dokument mitten in der Anwendung lässt NVDA einen eigenen kleinen Lesemodus aufbauen, im Hintergrund und meist ohne Moduston, und nach `NVDA+Space` bleibt das Feld im Fokusmodus hängen; Toni (2026-11-02): „manchmal klappt es, meistens wechselt er nicht korrekt zwischen Lese- und Fokusmodus“. Auch kein `<textarea readonly>`: NVDA folgt darin keinem Cursor und liest nur die erste Zeile, ebenso mit dem Cursor, den Chromium 157 schreibgeschützten Feldern gibt (Test 2026-11-06). Sondern ein bearbeitbares `<textarea aria-readonly="true">`, das jede Änderung selbst zurücknimmt (`src/components/ReadOnlyText.tsx`): NVDA bleibt im Fokusmodus wie in jedem anderen Feld, sagt „schreibgeschützt“ und liest mit den Pfeiltasten Zeile, Wort und Zeichen. Abgefangen wird über `beforeinput`; eine Komposition (Tottaste, Diktat, Emoji-Feld) lässt sich nicht abfangen, darum werden Text und Cursor danach zurückgesetzt, und Einfügen, Ausschneiden und Ablegen sind gesperrt.
+**Mehrzeiliger Text zum Lesen, nicht zum Ändern** (die Beschreibung einer gesperrten Einladung, Notizen eines schreibgeschützten Adressbuchs): kein `role="document"`. Ein fokussierbares Dokument mitten in der Anwendung lässt NVDA einen eigenen kleinen Lesemodus aufbauen, im Hintergrund und meist ohne Moduston, und nach `NVDA+Space` bleibt das Feld im Fokusmodus hängen; Toni (2026-11-02): „manchmal klappt es, meistens wechselt er nicht korrekt zwischen Lese- und Fokusmodus“. Auch kein `<textarea readonly>`: NVDA folgt darin keinem Cursor und liest nur die erste Zeile, ebenso mit dem Cursor, den Chromium 157 schreibgeschützten Feldern gibt (Test 2026-11-06). Sondern ein bearbeitbares `<textarea aria-readonly="true">`, das jede Änderung selbst zurücknimmt (`desktop/src/components/ReadOnlyText.tsx`): NVDA bleibt im Fokusmodus wie in jedem anderen Feld, sagt „schreibgeschützt“ und liest mit den Pfeiltasten Zeile, Wort und Zeichen. Abgefangen wird über `beforeinput`; eine Komposition (Tottaste, Diktat, Emoji-Feld) lässt sich nicht abfangen, darum werden Text und Cursor danach zurückgesetzt, und Einfügen, Ausschneiden und Ablegen sind gesperrt.
 
 ### 3.3 Navigationsmuster je Ansicht
 
@@ -443,8 +441,8 @@ kommt und den nie jemand liest. Der Bericht **nennt** die Dateien
 die Frontends beim Auflisten bekommen, ist nicht der nackte `cal_core`-Typ,
 sondern er plus das, was nur der Host weiß: welches Konto den Behälter besitzt
 und was der zuständige Adapter laut Manifest speichern kann. Diese Zeilen lagen
-zweimal da — einmal in `src-tauri/src/commands/` für die Tauri-Befehle, einmal
-in `crates/cal-ffi` für die Mobile-Brücke —, von Hand in Schritt
+zweimal da — einmal in `desktop/src-tauri/src/commands/` für die Tauri-Befehle, einmal
+in `mobile/rust` für die Mobile-Brücke —, von Hand in Schritt
 gehalten und mit Kommentaren „spiegelt den Desktop".
 
 Sie waren auseinandergelaufen, und es hat etwas gekostet. Die mobile
@@ -522,11 +520,11 @@ kompiliert statt in einem anderen Prozess. `crates/cal-core-wasm` ist diese Tür
   das, was hier abgeschafft werden soll.
 - **Die Content Security Policy muss es erlauben.** Ein Webview übersetzt
   WebAssembly nur mit `'wasm-unsafe-eval'` in `script-src`
-  (`src-tauri/tauri.conf.json`). Das erlaubt WebAssembly und nichts sonst,
+  (`desktop/src-tauri/tauri.conf.json`). Das erlaubt WebAssembly und nichts sonst,
   anders als `'unsafe-eval'`. Es fehlte vom 9. bis zum 18. September 2026: Jeder
   Desktop-Build startete mit „Aperio konnte seine Kernregeln nicht laden“.
   Weder `tauri dev` (ohne diese Policy) noch die Tests (Node) sahen es.
-  `src/wasm/csp.test.ts` wacht jetzt darüber.
+  `desktop/src/wasm/csp.test.ts` wacht jetzt darüber.
 - **Die Kiste übersetzt nur.** Sie hat EINEN Aufruf für alle Regeln
   (`coreRule`: der Name einer Regel und ihre Argumente als JSON hinein, die
   Antwort als JSON heraus) und daneben die zwei Vergleiche von Text, die in
@@ -553,11 +551,11 @@ aktuell?", sondern: **antwortet der Kern, was die Regel sagt?** Zuerst verglich
 ein Paritätstest Rust und TypeScript über den **vollständigen** Eingaberaum
 (drei Prioritäten × zwei Skalen, plus der ausgelassene Default und „nichts
 vorher"). Seit es nur noch die Rust-Regel gibt, ist er gelöscht:
-`src/test-setup.ts` setzt das frisch gebaute Modul ein, und
-`src/intl/taskPriority.test.ts` geht dieselbe ganze Domäne mit ausgeschriebenen
+`shared/testing/core.ts` setzt das frisch gebaute Modul ein, und
+`shared/taskPriority.test.ts` geht dieselbe ganze Domäne mit ausgeschriebenen
 Werten durch — keine Stichprobe, und das ist nur möglich, weil die drei Regeln
 bewusst ohne Politik gewählt wurden. Dass ein unbekannter Wert abgelehnt wird,
-prüft `src/intl/core.test.ts`. `src/intl/collation.test.ts` prüft an Beispielen, dass die Sortierung
+prüft `shared/core.test.ts`. `shared/collation.test.ts` prüft an Beispielen, dass die Sortierung
 des Desktops durch den Kern geht; ihre Regeln selbst stehen in
 `crates/cal-core/src/collation.rs` fest.
 
@@ -617,7 +615,7 @@ plausibel andere Zeichen.
 **Der Paritätstest wurde gelöscht, nicht angepasst.** Er fragte „antwortet Rust
 dasselbe wie TypeScript?" — die richtige Frage, solange es beide gab. Mit einer
 Implementierung hätte er Rust gegen Rust verglichen und wäre aus dem falschen
-Grund grün geblieben. An seiner Stelle steht `src/intl/taskPriority.test.ts`,
+Grund grün geblieben. An seiner Stelle steht `shared/taskPriority.test.ts`,
 das die Ränge **ausgeschrieben** prüft: eine Änderung an der Rust-Regel meldet
 sich dort als falsche Zahl, nicht als zwei Seiten, die sich auf etwas Neues
 geeinigt haben. Rot bewiesen an der verdrehten Zwei-Stufen-Rangfolge — die
@@ -732,7 +730,7 @@ zufällig mitbringt. Stattdessen greifen drei:
 1. **Die Regeln selbst**, in `cal_core::collation` — Umlaute, Ziffernläufe,
    Groß-/Kleinschreibung, und dass die Vergleichsfunktion ein sauberes
    Ordnungsverhältnis ist.
-2. **Die Kette**, in `src/intl/collation.test.ts`: `src/test-setup.ts`
+2. **Die Kette**, in `shared/collation.test.ts`: `shared/testing/core.ts`
    installiert das echte WebAssembly-Modul über `installCore`, also läuft dort
    der Kern, keine Attrappe — und die zwei Listen, die ein Nutzer am meisten
    liest (Aufgaben, Tagesmarkierungen) kommen in der Reihenfolge heraus, die
@@ -918,7 +916,7 @@ Die Crates im Überblick (jedes einzeln beschrieben in `web/src/content/docs/dev
 - **Adapter:** `adapter-google`, `adapter-microsoft-graph`, `adapter-ews`, `adapter-caldav`, `adapter-ical`, `adapter-vikunja`, `adapter-todoist` (Kalender, Aufgaben, Kontakte), `adapter-webdav`, `adapter-ftp`, `adapter-sftp`, `adapter-dropbox` (Sync) und `adapter-webex` (Videokonferenz). Zu jedem gehören `…-plugin` (die Hülle für das Plugin-ABI) und `…-cdylib` (dieselbe Hülle als ladbare Bibliothek). `adapter-local` und `adapter-device-calendar` (die Kalender des Handys) sind host-intern und keine Plugins (Abschnitt 20.2)
 - **Verträge:** `cal-core`, `vc-core`, `sync-core` (Typen, Traits, Regeln), `plugin-core` und `plugin-sdk` (Plugin-ABI)
 - **Host:** `aperio-host` (jeder Aufruf einer Oberfläche an den Host, mit Namen und JSON), `host-core` (alles, was Desktop und Handy gemeinsam tun), `sync-engine`, `aperio-db`, `host-plugins`, `builtin-oauth`
-- **Türen zu den Oberflächen:** `src-tauri` (Desktop), `cal-core-wasm` (Kernregeln im Webview), `cal-ffi` (Handy)
+- **Türen zu den Oberflächen:** `desktop/src-tauri` (Desktop), `cal-core-wasm` (Kernregeln im Webview), `cal-ffi` (Handy)
 - **Von Adaptern geteilt:** siehe unten bei den strikten Regeln
 
 #### Bundling-Strategie und Auskopplungsfähigkeit
@@ -1587,13 +1585,13 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     `Error::shell_message`), und beide Oberflächen fragen den Kern, was es
     sagt (`cal_core::shell_error`, am Desktop über WASM, am Handy über
     UniFFI). Ein Wächtertest
-    (`crates/host-plugins/tests/no_marker_text.rs`) schlägt an, wo eine
+    (`crates/marker-text`) schlägt an, wo eine
     Zeichenkette im Produktionscode außerhalb des Kerns (auch in
     Attributen wie `#[error("…")]`) mit einer Marke beginnt oder eine
     Wartezeit nennt; aus Stücken zusammengesetzten Text sieht er nicht.
-    Sein Gegenstück für TypeScript (`src/state/noMarkerText.test.ts`) prüft
+    Sein Gegenstück für TypeScript (`desktop/src/state/noMarkerText.test.ts`) prüft
     jede Zeichenkette, jedes Stück einer Vorlage und jeden JSX-Text in
-    `shared/`, `src/` und `mobile/src`, Tests eingeschlossen: am Anfang,
+    `shared/`, `desktop/src/` und `mobile/src`, Tests eingeschlossen: am Anfang,
     hinter Expos Satz und hinter einem Code. Ein gespeicherter Abruffehler
     behält die Wartezeit nicht (`Error::text_without_wait`, Stufe 2-3g):
     Eine andere Zeit macht ihn nicht neu, und ihre Sekunden (etwa
@@ -3227,7 +3225,7 @@ Analog dazu werden Aufgaben-Erinnerungen mit den jeweiligen Aufgaben-APIs synchr
 
 ### 14.3 Lokale Push-Benachrichtigungen
 
-Erinnerungen werden als native Systembenachrichtigungen zugestellt – unabhängig davon, ob die App im Vordergrund ist. Unter Windows baut Aperio den Toast seit 2026-11 selbst mit `tauri-winrt-notification` (`src-tauri/src/toast.rs`, wegen des Klicks, siehe „Klicken“ unten); macOS und Linux nutzen `tauri-plugin-notification`.
+Erinnerungen werden als native Systembenachrichtigungen zugestellt – unabhängig davon, ob die App im Vordergrund ist. Unter Windows baut Aperio den Toast seit 2026-11 selbst mit `tauri-winrt-notification` (`desktop/src-tauri/src/toast.rs`, wegen des Klicks, siehe „Klicken“ unten); macOS und Linux nutzen `tauri-plugin-notification`.
 
 #### Plattformverhalten
 
@@ -3266,13 +3264,13 @@ Gemessen am 2026-10-31 mit Toni auf Windows 11 Insider 26220 (NVDA):
 - Wird eingerichtet, während er wartet, entfällt er. „Nicht jetzt“ schließt ihn. Während das Einrichten läuft, tun Escape und „Nicht jetzt“ nichts; Erfolg schließt ihn, ein Fehler lässt ihn mit der Meldung offen.
 - Ersatz für die verlorene Erinnerung selbst gibt es in der App **nicht**.
 
-**Code**: `src-tauri/src/notification_shortcut.rs` (Zustände, Befehle `notification_shortcut_*`, Reparatur beim Start, Regeln des Hinweises in `HintGate`), `src-tauri/src/notification_shortcut/win.rs` (die `.lnk` lesen und schreiben über `IShellLinkW`, `IPersistFile` und `IPropertyStore`), `src-tauri/src/platform.rs` (Prozess-Id, die Regel für Entwicklungs-Builds `toasts_use_powershell_id`). Oberfläche: `NotificationShortcutSection.tsx`, `NotificationShortcutHintChecker.tsx`, `NotificationShortcutHintDialog.tsx`, `FirstLaunchWizardDialog.tsx`.
+**Code**: `desktop/src-tauri/src/notification_shortcut.rs` (Zustände, Befehle `notification_shortcut_*`, Reparatur beim Start, Regeln des Hinweises in `HintGate`), `desktop/src-tauri/src/notification_shortcut/win.rs` (die `.lnk` lesen und schreiben über `IShellLinkW`, `IPersistFile` und `IPropertyStore`), `desktop/src-tauri/src/platform.rs` (Prozess-Id, die Regel für Entwicklungs-Builds `toasts_use_powershell_id`). Oberfläche: `NotificationShortcutSection.tsx`, `NotificationShortcutHintChecker.tsx`, `NotificationShortcutHintDialog.tsx`, `FirstLaunchWizardDialog.tsx`.
 
 **Handy**: Dort entscheidet die Berechtigung des Betriebssystems. `Einstellungen → Allgemein → Benachrichtigungstöne` zeigt, ob sie erteilt ist (erlaubt; noch nicht erlaubt; nicht erlaubt, nur die Systemeinstellungen können es erlauben; nicht prüfbar), mit „Benachrichtigungen erlauben“ (fragt das Betriebssystem; ein Ja plant die Erinnerungen sofort ein) oder sonst „Systemeinstellungen öffnen“. Neu gelesen, wenn der Bildschirm sichtbar wird und wenn die App in den Vordergrund zurückkehrt (`mobile/src/state/notificationPermission.ts`).
 
 **Antippen (Handy, gebaut).** Ein Tipp auf eine Erinnerung öffnet ihren Termin oder ihre Aufgabe, ein Tipp auf die Tageswechsel-Benachrichtigung die Tageswechsel-Übersicht, auch wenn sie heute schon lief. Ein Serientermin öffnet das Vorkommen der Erinnerung ohne Vorab-Frage (Toni, 2026-11-07); der Umfang bleibt im Editor wählbar. Eine Einzeländerung öffnet sich selbst, die Einladung eines anderen als Serie, wie aus dem Kalender, aber mit den Zeiten des Vorkommens (nur angezeigt, denn ihr Speichern schreibt nur die Erinnerungen). Jeder Tipp öffnet einen eigenen Editor, auch wenn schon einer offen ist, und schließt eine offene Tageswechsel-Übersicht vorher. Was die Benachrichtigung trägt und was ein Tipp öffnet, entscheidet der Kern (`cal_core::reminder_tap`, gelesen vom Aufruf `tap_opens`), für beide Oberflächen einmal; geöffnet wird erst nach dem Entsperren, weil Editor und Übersicht über der Sperre lägen (`mobile/src/reminders/ReminderTapRouter.tsx`).
 
-**Klicken (Desktop, Stufe 1 gebaut, 2026-11-09).** Dieselbe Regel, dieselben Daten: Unter Windows baut Aperio den Toast selbst mit `tauri-winrt-notification` (die Kiste unter dem Plugin; das Plugin 2.3.3 hat am Desktop keinen Klick-Haken) und hängt einen `Activated`-Handler an (`src-tauri/src/toast.rs`). Er zeigt das Fenster, legt die Daten ab (`ReminderTapState`, einmal abholbar, damit ein Neuladen nichts erneut öffnet) und meldet `reminder-tap`. Die Seite (`ReminderTapListener.tsx`) öffnet erst, wenn das Fenster den Fokus hat und die Kalender gelistet sind, und nur, wenn nichts den Nutzer hält: Der Stapel zeigt nur seinen obersten Rahmen, ein Editor darunter verlöre seine Eingaben. Dann wartet der Klick, sagt das einmal an und öffnet nach dem Schließen; hält ihn ein Eingabefeld (das Umbenennen in der Seitenleiste speichert beim Verlassen), nennt die Ansage das Feld statt eines Dialogs, den es nicht gibt. Über der Erinnerungs-Übersicht und der Tageswechsel-Übersicht öffnet er sofort, darüber; beide kommen nach dem Schließen zurück. Anders als am Handy wird die Tageswechsel-Übersicht nicht ersetzt: Sie kann im verborgenen Fenster aufgegangen sein oder während der Klick wartete, ungehört, und wäre dann für den Tag verloren. Öffnet ein Klick die Übersicht, während der stille Übertrag noch schreibt, ist dessen eigenes Öffnen damit verbraucht (`DayStartReviewChecker`), sonst käme sie nach dem Schließen ein zweites Mal. Was öffnet, sagt `tap_opens`: das Vorkommen einer eigenen Serie ohne Vorab-Frage (der Umfang als Feld im Editor), eine Einzeländerung mit Umfang „dieses Vorkommen“, die Einladung eines anderen als Serie mit den Zeiten des Vorkommens (nur solange sie gesperrt ist), ein Geburtstag aus seinem Kalender (er hat keine Zeile, die man per Id liest), eine Aufgabe einer externen Liste aus ihrer Liste. Ein Vorkommen, das die Serie nicht mehr hat (gelöscht, abgeschnitten), gilt als nicht gefunden: Die Erinnerung kann es überleben, und gespeichert käme es zurück. Am Handy ebenso. Was nicht gefunden wird, wird angesagt, auf beiden Oberflächen; nie öffnet an seiner Stelle ein Editor für einen neuen Eintrag, wie es die Erinnerungs-Übersicht früher tat. Eingabe in der Übersicht geht denselben Weg, am Handy ebenso. Ton, Dauer (kurz) und Id (PowerShells bei einem Entwicklungs-Build) entsprechen dem, was notify-rust vorher tat; ein stummer Toast muss `None` ausdrücklich setzen, sonst spielt Windows seinen Standardton. macOS und Linux behalten das Plugin; ein Klick dort öffnet noch nichts.
+**Klicken (Desktop, Stufe 1 gebaut, 2026-11-09).** Dieselbe Regel, dieselben Daten: Unter Windows baut Aperio den Toast selbst mit `tauri-winrt-notification` (die Kiste unter dem Plugin; das Plugin 2.3.3 hat am Desktop keinen Klick-Haken) und hängt einen `Activated`-Handler an (`desktop/src-tauri/src/toast.rs`). Er zeigt das Fenster, legt die Daten ab (`ReminderTapState`, einmal abholbar, damit ein Neuladen nichts erneut öffnet) und meldet `reminder-tap`. Die Seite (`ReminderTapListener.tsx`) öffnet erst, wenn das Fenster den Fokus hat und die Kalender gelistet sind, und nur, wenn nichts den Nutzer hält: Der Stapel zeigt nur seinen obersten Rahmen, ein Editor darunter verlöre seine Eingaben. Dann wartet der Klick, sagt das einmal an und öffnet nach dem Schließen; hält ihn ein Eingabefeld (das Umbenennen in der Seitenleiste speichert beim Verlassen), nennt die Ansage das Feld statt eines Dialogs, den es nicht gibt. Über der Erinnerungs-Übersicht und der Tageswechsel-Übersicht öffnet er sofort, darüber; beide kommen nach dem Schließen zurück. Anders als am Handy wird die Tageswechsel-Übersicht nicht ersetzt: Sie kann im verborgenen Fenster aufgegangen sein oder während der Klick wartete, ungehört, und wäre dann für den Tag verloren. Öffnet ein Klick die Übersicht, während der stille Übertrag noch schreibt, ist dessen eigenes Öffnen damit verbraucht (`DayStartReviewChecker`), sonst käme sie nach dem Schließen ein zweites Mal. Was öffnet, sagt `tap_opens`: das Vorkommen einer eigenen Serie ohne Vorab-Frage (der Umfang als Feld im Editor), eine Einzeländerung mit Umfang „dieses Vorkommen“, die Einladung eines anderen als Serie mit den Zeiten des Vorkommens (nur solange sie gesperrt ist), ein Geburtstag aus seinem Kalender (er hat keine Zeile, die man per Id liest), eine Aufgabe einer externen Liste aus ihrer Liste. Ein Vorkommen, das die Serie nicht mehr hat (gelöscht, abgeschnitten), gilt als nicht gefunden: Die Erinnerung kann es überleben, und gespeichert käme es zurück. Am Handy ebenso. Was nicht gefunden wird, wird angesagt, auf beiden Oberflächen; nie öffnet an seiner Stelle ein Editor für einen neuen Eintrag, wie es die Erinnerungs-Übersicht früher tat. Eingabe in der Übersicht geht denselben Weg, am Handy ebenso. Ton, Dauer (kurz) und Id (PowerShells bei einem Entwicklungs-Build) entsprechen dem, was notify-rust vorher tat; ein stummer Toast muss `None` ausdrücklich setzen, sonst spielt Windows seinen Standardton. macOS und Linux behalten das Plugin; ein Klick dort öffnet noch nichts.
 
 Stufe 1 erreicht nur Klicks auf das Banner, solange Aperio läuft. Ein Klick im Benachrichtigungscenter (Win+N), nachdem das Banner verschwunden ist, und jeder Klick nach dem Beenden kommen ohne COM-Aktivator nicht an (Stufe 2, TODO A5): `ToastActivatorCLSID` an der Verknüpfung, `HKCU\Software\Classes\CLSID\{…}\LocalServer32`, `launch`-Daten im Toast.
 
@@ -3314,7 +3312,7 @@ klingeln und nennt deshalb auch den Tag.
 Den Satz entscheidet der Kern (`cal_core::reminder_words`), als Schlüssel der
 Sprachdateien und Werte dazu. Auf dem Handy spricht ihn die Oberfläche. Auf dem
 Desktop klingelt Rust, auch bei geschlossenem Fenster: Dort spricht
-`src-tauri/src/words.rs`, mit denselben Sprachdateien (`cal_core::message::Texts`),
+`desktop/src-tauri/src/words.rs`, mit denselben Sprachdateien (`cal_core::message::Texts`),
 und beschriftet auch das Tray-Menü. Das Fenster nennt nur seine Sprache
 (`set_language`). Solange sie nicht bekannt ist, in den ersten Sekunden nach dem
 Start, bekommt eine ganztägige Erinnerung **keinen Untertitel**: Weniger sagen ist
@@ -3379,7 +3377,7 @@ reminder.sound
 
 #### Wiedergabe
 
-Ein Toast kann nur einen **benannten System-Ton** oder Stille auslösen, keine beliebige Datei. Unter Windows reicht `toast.rs` den Namen so an `tauri-winrt-notification` weiter, wie es vorher `notify-rust` tat: ohne Namen `<audio silent="true"/>`, **ohne Namen ist der Toast stumm**. Ein neuer `Toast` ohne `.sound(…)` spielte dagegen den Standardton, darum setzt `toast.rs` den Ton immer ausdrücklich. Nur der exakte Name `"Default"` wird zu `Sound::Default` (`tauri-winrt-notification`), der das Audio-Element weglässt, sodass Windows seinen eigenen Benachrichtigungston spielt. Bis 2026-10 war deshalb jede Aperio-Benachrichtigung unter Windows stumm, „Systemsound“ eingeschlossen. Die Regel steht einmal in `src-tauri/src/os_notification.rs` (`reminder_sound_name`):
+Ein Toast kann nur einen **benannten System-Ton** oder Stille auslösen, keine beliebige Datei. Unter Windows reicht `toast.rs` den Namen so an `tauri-winrt-notification` weiter, wie es vorher `notify-rust` tat: ohne Namen `<audio silent="true"/>`, **ohne Namen ist der Toast stumm**. Ein neuer `Toast` ohne `.sound(…)` spielte dagegen den Standardton, darum setzt `toast.rs` den Ton immer ausdrücklich. Nur der exakte Name `"Default"` wird zu `Sound::Default` (`tauri-winrt-notification`), der das Audio-Element weglässt, sodass Windows seinen eigenen Benachrichtigungston spielt. Bis 2026-10 war deshalb jede Aperio-Benachrichtigung unter Windows stumm, „Systemsound“ eingeschlossen. Die Regel steht einmal in `desktop/src-tauri/src/os_notification.rs` (`reminder_sound_name`):
 
 | Quelle | Verhalten |
 |---|---|
@@ -3387,7 +3385,7 @@ Ein Toast kann nur einen **benannten System-Ton** oder Stille auslösen, keine b
 | Kein Sound | stille Benachrichtigung, nur visuell (kein Ton-Name) |
 | Benutzerdefiniert | stille Benachrichtigung (kein Ton-Name) **+** Datei wird selbst per `rodio` auf einem dauerhaften, dedizierten Audio-Thread abgespielt |
 
-`.silent()` des Plugins wird nicht benutzt: Es wirkt nur unter iOS. Den Namen `"Default"` setzt Aperio nur unter Windows, denn macOS liest einen Namen als Ton-Datei (`mac-notification-sys`); dort ist das Verhalten unverändert. Nach dem Code ist „Systemsound“ auch unter macOS stumm, weil dort ohne Namen ein leerer Ton hinausgeht und nur der exakte Name `"NSUserNotificationDefaultSoundName"` den Standardton spielt (offen, TODO B7). Die Benachrichtigungen, die die Oberfläche selbst schickt (Tagesstart-Übersicht, Sync-Konflikte, `src/state/notify.ts`), laufen über den Backend-Befehl `notify_system` statt über den JavaScript-Aufruf des Plugins und bekommen so denselben Systemton. Die Kommentare in `src-tauri/src/os_notification.rs` und `src-tauri/src/platform.rs` nennen die Versionen, deren Code gelesen wurde (tauri-plugin-notification 2.3.3, notify-rust 4.17, tauri-winrt-notification 0.7.2); nach einem Update ist er neu zu lesen. Ein Test prüft den exakten Namen `"Default"` gegen den Parser von `tauri-winrt-notification`.
+`.silent()` des Plugins wird nicht benutzt: Es wirkt nur unter iOS. Den Namen `"Default"` setzt Aperio nur unter Windows, denn macOS liest einen Namen als Ton-Datei (`mac-notification-sys`); dort ist das Verhalten unverändert. Nach dem Code ist „Systemsound“ auch unter macOS stumm, weil dort ohne Namen ein leerer Ton hinausgeht und nur der exakte Name `"NSUserNotificationDefaultSoundName"` den Standardton spielt (offen, TODO B7). Die Benachrichtigungen, die die Oberfläche selbst schickt (Tagesstart-Übersicht, Sync-Konflikte, `desktop/src/state/notify.ts`), laufen über den Backend-Befehl `notify_system` statt über den JavaScript-Aufruf des Plugins und bekommen so denselben Systemton. Die Kommentare in `desktop/src-tauri/src/os_notification.rs` und `desktop/src-tauri/src/platform.rs` nennen die Versionen, deren Code gelesen wurde (tauri-plugin-notification 2.3.3, notify-rust 4.17, tauri-winrt-notification 0.7.2); nach einem Update ist er neu zu lesen. Ein Test prüft den exakten Namen `"Default"` gegen den Parser von `tauri-winrt-notification`.
 
 Fehlt eine referenzierte Custom-Datei lokal, fällt die Wiedergabe auf den Systemsound zurück (kein Absturz, keine stille Erinnerung; unter Windows ebenfalls `"Default"`). Custom-Dateien liegen unter `<data_dir>/assets/sounds/<hash>.<ext>` und werden über den Asset-Store (Abschnitt 19.2.2 / 19.11.7) zwischen Geräten synchronisiert; der Asset-Push erfasst dabei auch nur über `user_prefs` referenzierte Hashes.
 
@@ -3803,7 +3801,7 @@ Im Event Log:
 
 - **i18next** als i18n-Framework im Frontend
 - Übersetzungsdateien als JSON unter `locales/{lang}/`
-- Datumsformatierung über `date-fns` mit Locale-Unterstützung
+- Wie ein Datum geschrieben wird, sagt für beide Apps `shared/dateWords.ts` (`Intl`)
 - Zahlen- und Zeitformate folgen den Systemeinstellungen (`Intl`-API)
 
 ### 16.2 Startsprachen
@@ -4748,26 +4746,9 @@ anzeigen             │                    │
 
 #### Update-Pflicht-Dialog
 
-Erkennt die App, dass ihre Version kleiner als `min_app_version` ist, wird der Sync blockiert und ein nicht schließbarer Dialog angezeigt:
+Ist der Kern älter als `min_app_version`, wird der Sync blockiert. Was dann zu tun ist, sagt der Kern (`SyncStanding::outdated`), und beide Apps zeigen es: „Aktualisiere Aperio auf diesem Gerät …“ mit der verlangten und der laufenden Version des Kerns, die als solche benannt sind. Am Handy steht es auf der Seite der Synchronisation, am Desktop in einem Dialog mit „Jetzt aktualisieren“ und „Offline fortfahren“:
 
-```
-┌─────────────────────────────────────────────────────┐
-│  Update erforderlich                                │
-│                                                     │
-│  Der vorhandene Datensatz wurde mit einer neueren   │
-│  Version dieser App erstellt und ist nicht          │
-│  kompatibel.                                        │
-│                                                     │
-│  Mindest-Version:  1.2.0                            │
-│  Deine Version:    1.0.4                            │
-│                                                     │
-│  Bitte aktualisiere die App, um fortzufahren.       │
-│                                                     │
-│  [Jetzt aktualisieren]      [Offline fortfahren]    │
-└─────────────────────────────────────────────────────┘
-```
-
-- "Jetzt aktualisieren" öffnet den Update-Dialog (Abschnitt 21)
+- "Jetzt aktualisieren" öffnet die Seite der Releases im Browser, bis es ein Update in der App gibt (Abschnitt 21)
 - "Offline fortfahren" erlaubt die Nutzung der App ohne Sync – lokale Daten bleiben lesbar, kein Schreiben in den Sync-Speicher bis zum Update
 - Der Dialog ist vollständig per Tastatur und Screen Reader bedienbar
 - Auch „Jetzt kompaktieren“ und der schnelle Push nach einer Änderung (`push_now`) prüfen die Mindestversion und die Verschlüsselung des Datensatzes, bevor sie etwas hochladen oder löschen (ab 0.2.0; ein 0.1.0-Build prüft dort noch nicht, siehe `DESIGN-sync-snapshot-coverage.md`)
@@ -5456,7 +5437,7 @@ voller LTO-Link.
 
 Zwei Schritte, und zwar aus einem Grund: Kopieren kann erst, wenn die
 Bibliotheken existieren. Vorher stand das Kopieren im Build-Skript von
-`src-tauri` — also *während* des Builds, in dem cargo die Workspace-Mitglieder
+`desktop/src-tauri` — also *während* des Builds, in dem cargo die Workspace-Mitglieder
 parallel übersetzt. Die cdylibs waren oft noch nicht da. Umgangen wurde das,
 indem `tauri.conf.json` die App **zweimal** baute, den zweiten Durchlauf allein
 dafür, das Skript erneut laufen zu lassen. Eine fehlende cdylib war eine
@@ -5504,7 +5485,7 @@ also werden die gebundelten Adapter dort **statisch einkompiliert**.
 **Es gibt dafür kein Feature-Flag an der App.** Der Unterschied ist nicht ein
 Modus, den ein Host umschaltet, sondern *welcher Host es ist*:
 
-- **Desktop.** `src-tauri` hängt gar nicht von `host-plugins` ab. Es lädt, was
+- **Desktop.** `desktop/src-tauri` hängt gar nicht von `host-plugins` ab. Es lädt, was
   gestaget wurde, über `PluginManager::scan_dir` — ein Adapter ist dort eine
   **Datei, die die App findet**.
 - **Mobile.** `cal-ffi` hängt von `host-plugins` ab und schaltet dessen
@@ -5937,7 +5918,7 @@ Semantische Versionierung (SemVer): `MAJOR.MINOR.PATCH`
 
 ## 23. Dateistruktur (Projektlayout)
 
-Welche Ordner und Crates es gibt und was darin steht, beschreibt `web/src/content/docs/developers/architecture.md`. In Kürze: `crates/` (Rust), `src-tauri/` (Desktop-Host), `src/` (Desktop-Oberfläche), `mobile/` (Handy-App), `shared/` (TypeScript, das beide Oberflächen benutzen), `locales/` (Texte), `web/` (Landing Page und Dokumentation).
+Welche Ordner und Crates es gibt und was darin steht, beschreibt `web/src/content/docs/developers/architecture.md`. In Kürze: `crates/` (Rust), `desktop/src-tauri/` (Desktop-Host), `desktop/src/` (Desktop-Oberfläche), `mobile/` (Handy-App), `shared/` (TypeScript, das beide Oberflächen benutzen), `locales/` (Texte), `web/` (Landing Page und Dokumentation).
 
 > **Community-Plugins** (Drittentwickler-Erweiterungen für proprietäre oder Nischen-Systeme, die nicht im Aperio-Kern enthalten sind) liegen in **separaten Repositories** außerhalb dieses Workspace und werden vom Nutzer als `.aperio`-Archiv manuell installiert (siehe Abschnitt 20.7). Alle in diesem Dokument spezifizierten Adapter sind hingegen **Aperio-eigene, gebundelte Adapter** – sie sind Teil dieses Workspaces und werden mit jeder App-Version mitgeliefert.
 

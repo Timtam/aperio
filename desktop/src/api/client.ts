@@ -1,0 +1,629 @@
+// What the desktop asks for. `hostCall` goes to the host both apps share
+// (`crates/aperio-host`), whose tables name every call with its arguments and
+// its answer. `invoke` goes to a command of the desktop's own
+// (`src-tauri/src/commands/`): windows, tray, notifications, files, plugins and
+// the sign-in in a browser.
+
+import { getVersion } from '@tauri-apps/api/app';
+import { invoke } from '@tauri-apps/api/core';
+import {
+  hostCall,
+  localizeBirthdayCalendarName,
+  type FeedbackDraft,
+  type HostCalls,
+  type HostDetails,
+  type InvitationToSend,
+  type MemberRight,
+  type Outcome,
+  type Said,
+  type SearchFilters,
+  type SoundConfig,
+  type Step,
+  type Tap,
+  type Task,
+  type TaskSave,
+  visibilityStored,
+} from '@aperio/shared';
+import i18n from '../i18n';
+import './host';
+import type {
+  CommandError,
+  FailedPluginInfo,
+  PluginArchivePreview,
+  PluginInfo,
+  RemotePluginAnnouncement,
+} from './types';
+
+/** Type guard — a backend error always carries `code` and `message`. */
+export function isCommandError(value: unknown): value is CommandError {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'code' in value &&
+    'message' in value
+  );
+}
+
+/** Open a URL in the OS default browser / mail client. The backend
+ *  re-validates the scheme (only http/https/mailto) before handing it
+ *  to the OS — descriptions come from untrusted sources, so this is
+ *  never a raw shell open. Rejected URLs surface as a CommandError. */
+export async function openExternalUrl(url: string): Promise<void> {
+  await invoke('open_external_url', { url });
+}
+
+// ── Calendars ──────────────────────────────────────────────────────────────
+
+/** Every calendar, with a birthday layer named in the UI language — built
+ *  HERE, at the single loading boundary, so every consumer (sidebar, pickers,
+ *  chip labels) inherits it without knowing the rule. The same function the
+ *  mobile wrapper calls. */
+export const listCalendars = async (lang = i18n.language) =>
+  (await hostCall('list_calendars', { lang })).map((cal) =>
+    localizeBirthdayCalendarName(cal, (key, vars) => i18n.t(key, vars)),
+  );
+
+// ── Events ─────────────────────────────────────────────────────────────────
+
+/** What calendars show between two moments, laid out day by day. */
+export const calendarWindow = (request: HostCalls['calendar_window']['arguments']) =>
+  hostCall('calendar_window', request);
+
+export type EventRange = HostCalls['get_events']['arguments'];
+export const getEvents = (request: EventRange) => hostCall('get_events', request);
+
+/** Fetch a single event by id. Pass the owning `calendarId` so an EXTERNAL
+ *  event resolves via the SWR snapshot cache (the local store has no row for it);
+ *  omitting it, or a local calendar, reads the stored row. `id` is the series
+ *  master id for a recurring event. */
+export const getEventById = (id: string, calendarId?: string) =>
+  hostCall('get_event_by_id', {
+    id,
+    calendar_id: calendarId,
+  });
+
+/** Look up attendee availability through the account that owns `calendarId`.
+ *  Rejects where it cannot be known (decision 270). `start`/`end` are ISO 8601
+ *  strings. */
+export const checkAvailability = (
+  calendarId: string,
+  attendees: string[],
+  start: string,
+  end: string,
+) => hostCall('check_availability', { calendar_id: calendarId, attendees, start, end });
+
+/** Hand the mails of an invitation to the mail program, one after the other, with the
+ *  answers going to `replyTo` (DESIGN-invitation-file.md, E2). Where it takes one of them
+ *  not, the file is saved, and the answer says where. */
+export const sendInvitationMail = (mail: InvitationToSend, replyTo: string, said: Said) =>
+  invoke<Step<Outcome>>('send_invitation_mail', { mail, replyTo, said });
+
+export const getTaskById = (id: string, list_id?: string) =>
+  hostCall('get_task_by_id', { id, list_id });
+
+// ── Task lists & tasks ─────────────────────────────────────────────────────
+
+export const listTaskLists = () => hostCall('list_task_lists');
+
+export const getTasks = (list_id: string) =>
+  hostCall('get_tasks', { list_id });
+
+/** Users assignable to a task in this list — its collaborator pool
+ *  (DESIGN §9.7). Empty for local lists / providers without sharing. */
+export const taskListMembers = (list_id: string) =>
+  hostCall('task_list_members', { list_id });
+
+/** The connected account's own identity ("me") for the account that
+ *  owns this list. `null` for local lists / providers without users.
+ *  For a task you opened: what is drawn goes by `ownPeople`. */
+export const taskCurrentUser = (list_id: string) =>
+  hostCall('task_current_user', { list_id });
+
+// ── Task-list membership (DESIGN §9.7) ───────────────────────────────────────
+
+/** Editable membership/shares of a list (with rights). Empty for local
+ *  lists / non-manageable backends. */
+export const taskListShares = (list_id: string) =>
+  hostCall('task_list_shares', { list_id });
+
+/** Directory search for users to add to a list (Vikunja). */
+export const taskSearchUsers = (list_id: string, query: string) =>
+  hostCall('task_search_users', { list_id, query });
+
+/** Add/invite a member. `memberRef` is the provider's add key
+ *  (Vikunja username, Todoist email). */
+export const taskAddMember = (
+  list_id: string,
+  member_ref: string,
+  right: MemberRight | null,
+) =>
+  hostCall('task_add_member', {
+    list_id,
+    member_ref,
+    right,
+  });
+
+export const taskRemoveMember = (list_id: string, member_ref: string) =>
+  hostCall('task_remove_member', {
+    list_id,
+    member_ref,
+  });
+
+export const taskSetMemberRight = (
+  list_id: string,
+  member_ref: string,
+  right: MemberRight,
+) =>
+  hostCall('task_set_member_right', {
+    list_id,
+    member_ref,
+    right,
+  });
+
+/** Save an edited task. The one way in: it says what the edit was made from,
+ *  and who makes it. */
+export const updateTask = (
+  task: Task,
+  { before, by = 'you' }: TaskSave,
+) => hostCall('update_task', { task, before, by });
+
+/** Every subtask that goes along when this task goes to another list, whichever
+ *  list of its account it is in: each after its parent. */
+export const taskFamily = ({ id, list_id: listId }: Pick<Task, 'id' | 'list_id'>) =>
+  hostCall('task_family', { id, list_id: listId });
+
+// ── Day markers ────────────────────────────────────────────────────────────
+//
+// The vocabulary of things worth noting about a day, and one record per day
+// saying which of them applied. Local-only and always synced — no external
+// provider models "how was Tuesday".
+
+export const listDayMarkers = () => hostCall('list_day_markers');
+
+/** Bring a marker to a place in the list, 0 being the first. Answers the list as it is
+ *  then. */
+export const moveDayMarker = (id: string, to: number) =>
+  hostCall('move_day_marker', { id, to });
+
+// ── Color labels ───────────────────────────────────────────────────────────
+
+export const listColorLabels = () =>
+  hostCall('list_color_labels');
+
+/** Resolve a custom one-off color (hex) to a hidden, hex-deduplicated
+ *  "ad-hoc" color label and return it. Re-picking the same hex reuses the
+ *  same label. Used by the custom-color picker for quick (un-named) colors;
+ *  named colors go through `createColorLabel`. */
+export const getOrCreateAdHocColorLabel = (hex: string) =>
+  hostCall('get_or_create_ad_hoc_color_label', { hex });
+
+// ── Search ─────────────────────────────────────────────────────────────────
+
+export const search = (query: string, filters?: SearchFilters) =>
+  hostCall('search', { query, filters });
+
+// ── Reminders ──────────────────────────────────────────────────────────────
+
+export const reminderOverview = () => hostCall('reminder_overview', { with_past: true });
+
+// ── Accounts ───────────────────────────────────────────────────────────────
+
+export const listAccounts = (lang?: string) =>
+  hostCall('list_accounts', { lang });
+
+/** §19.11 step 8 — accounts whose keychain credentials are
+ *  absent on this device. After joining a dataset on a
+ *  fresh device, the snapshot has populated the `accounts`
+ *  table but the OS keychain is empty for every entry (secrets
+ *  are device-local). The wizard reads this to drive the
+ *  "Konten verbinden" prompt. Local account always excluded. */
+export const listAccountsMissingCredentials = (lang?: string) =>
+  hostCall('list_accounts_missing_credentials', { lang });
+
+/** Every adapter this build can connect an account for.
+ *
+ *  Asked of the host rather than written into the UI: which adapters exist is
+ *  decided by which plugins are installed, and that can change without the
+ *  frontend being rebuilt. The built-in store is included; the device calendar
+ *  is not — it exists only where the phone's bridge does, so the mobile host
+ *  adds it to its own answer.
+ *
+ *  `lang` names the kinds. Each adapter names its own, so the answer is only as
+ *  good as the language it was asked in — pass `i18n.language`. */
+export const listAdapterKinds = (lang?: string) =>
+  hostCall('list_adapter_kinds', { lang });
+
+// ── Event groups (which events mean the same appointment) ──
+//
+// Nothing here reaches a provider: grouping two events changes neither of
+// them, and ungrouping leaves both exactly as they were.
+
+/** Dissolve a whole group. The events themselves are untouched. */
+export const dissolveEventGroup = (group_id: string) =>
+  hostCall('dissolve_event_group', { group_id });
+
+// ── User preferences (key/value) ─────────────────────────────────────────
+
+/** Read a stored user-pref value. Returns `null` when the key has
+ *  never been set — the caller picks a default. Values are opaque
+ *  strings; serialise JSON when you need structure. */
+export const getUserPref = (key: string) =>
+  hostCall('get_user_pref', { key });
+
+/** Upsert a user-pref value. */
+export const setUserPref = (key: string, value: string) =>
+  hostCall('set_user_pref', { key, value });
+
+// ── Autostart (launch at OS login, §17.4) ─────────────────────────────
+
+/** Whether Aperio is registered to launch at OS login. The OS registration is
+ *  the source of truth; the General settings toggle reflects this value. */
+export const autostartIsEnabled = () =>
+  invoke<boolean>('autostart_is_enabled');
+
+/** Enable or disable launch-at-login. */
+export const autostartSet = (enabled: boolean) =>
+  invoke<void>('autostart_set', { enabled });
+
+// ── OS notifications ───────────────────────────────────────────────────
+
+/** Show an OS notification with the system sound (the day-start review,
+ *  sync conflicts; reminders are sent by the backend itself). `tap` is what a
+ *  click on it opens; without one a click only shows the window. */
+export const notifySystem = (title: string, body: string, tap?: Tap) =>
+  invoke<void>('notify_system', { title, body, tap: tap ?? null });
+
+/** Raised by the backend when a reminder's notification was clicked
+ *  (TODO A5, backend `toast`); the page then takes the tap. */
+export const REMINDER_TAP_EVENT = 'reminder-tap';
+
+/** What the last click on a notification asked to open, once: a reload of the page gets
+ *  nothing again. */
+export const takeReminderTap = () => invoke<Tap | null>('take_reminder_tap');
+
+/** Where the Start menu shortcut stands that Windows needs before it shows
+ *  Aperio's notifications (backend `notification_shortcut`). `needs_set_up`
+ *  is the backend's rule: Windows hides the notifications now, and setting
+ *  up would bring them. */
+export type NotificationShortcutStatus =
+  | {
+      kind: 'unsupported' | 'dev_build' | 'not_set_up' | 'foreign' | 'set_up';
+      needs_set_up: boolean;
+    }
+  | { kind: 'points_elsewhere'; target: string; needs_set_up: boolean };
+
+export const notificationShortcutStatus = () =>
+  invoke<NotificationShortcutStatus>('notification_shortcut_status');
+
+/** Create the shortcut, or point it at this copy. */
+export const notificationShortcutCreate = () =>
+  invoke<NotificationShortcutStatus>('notification_shortcut_create');
+
+/** Remove Aperio's shortcut (`conflict` for one Aperio did not make). */
+export const notificationShortcutRemove = () =>
+  invoke<NotificationShortcutStatus>('notification_shortcut_remove');
+
+/** Raised by the backend when a reminder fired while Windows would hide it. */
+export const NOTIFICATION_SHORTCUT_HINT_EVENT = 'notification-shortcut-hint';
+
+/** Whether that hint waits (it may have been raised before the page listened). */
+export const notificationShortcutHintPending = () =>
+  invoke<boolean>('notification_shortcut_hint_pending');
+
+/** The hint is on screen: not again in this app start. */
+export const notificationShortcutHintShown = () =>
+  invoke<void>('notification_shortcut_hint_shown');
+
+// ── System tray (close/minimize to tray) ──────────────────────────────
+
+/** Whether the platform/desktop exposes a system tray. The General
+ *  settings panel uses this to enable/disable the tray toggles. */
+export const trayAvailable = () => invoke<boolean>('tray_available');
+
+/** Close the window — hides to the tray when `window.closeToTray` is on
+ *  and a tray exists, otherwise quits. Called by the title-bar X. */
+export const requestWindowClose = () =>
+  invoke<void>('request_window_close');
+
+/** Whether the window can ask before Aperio quits with changes still to send:
+ *  while it can, the `quit-question` event holds the quitting back. */
+export const quitQuestionReady = (ready: boolean) =>
+  invoke<void>('quit_question_ready', { ready });
+
+/** Quit now, whatever still waits. */
+export const quitApp = () => invoke<void>('quit_app');
+
+/** Minimize the window — hides to the tray when `window.minimizeToTray` is
+ *  on and a tray exists, otherwise minimizes normally. Called by the
+ *  title-bar minimize button. */
+export const requestWindowMinimize = () =>
+  invoke<void>('request_window_minimize');
+
+/** Tell the Rust side the language of the window: the menu of the tray and the text of a
+ *  reminder, which rings with the window closed, are its own to say. */
+export const setLanguage = (language: string) => invoke<void>('set_language', { language });
+
+// ── Custom notification sounds (§14.4) ────────────────────────────────────
+
+/** Import a user-chosen audio file into the content-addressed store and
+ *  return its hash + extension. Enforces the ≤5 MB / allowed-format
+ *  limits backend-side. */
+export const importSound = (path: string) =>
+  hostCall('import_sound', { path });
+
+/** List every custom sound currently in the store. */
+export const listCustomSounds = () =>
+  hostCall('list_custom_sounds');
+
+/** Play a sound once (the SoundPicker's "Test" button). Only `custom`
+ *  sources produce audio; system/silent are no-ops. */
+export const previewSound = (config: SoundConfig) =>
+  invoke<void>('preview_sound', { config });
+
+/** Delete a custom sound from the store by hash (idempotent). */
+export const deleteCustomSound = (sha256: string) =>
+  hostCall('delete_custom_sound', { sha256 });
+
+// ── Native context menu ──────────────────────────────────────────────────
+
+/** One entry in the native context menu. The shape supports four
+ *  kinds:
+ *
+ *    - `text` (default): a plain action row. `id` round-trips through
+ *      the OS menu API and identifies what the user picked.
+ *    - `check`: a row whose check-mark state is driven by `checked`.
+ *      Win32 / NSMenu / GTK draw their own glyph.
+ *    - `submenu`: a nested menu with its own `items` array. `label`
+ *      is the visible parent text; `id` is unused (the submenu
+ *      header itself is never "selected").
+ *    - `separator`: a horizontal divider — no id, no label, never
+ *      selected.
+ *
+ *  Backward compat: omitting `kind` is treated as `text`. */
+export type ContextMenuItemRequest =
+  | { kind?: 'text'; id: string; label: string }
+  | { kind: 'check'; id: string; label: string; checked: boolean }
+  | { kind: 'submenu'; label: string; items: ContextMenuItemRequest[] }
+  | { kind: 'separator' };
+
+/** Show a native OS context menu (Win32 / NSMenu / GTK) anchored
+ *  either at the cursor (omit `position`) or at the given
+ *  window-logical coordinates. Returns the chosen item's id, or
+ *  `null` when the user dismissed without selecting.
+ *
+ *  Frontend keyboard triggers should pass a position so the menu
+ *  appears near the focused row rather than at a stale cursor
+ *  location; right-click triggers should omit it and let the OS
+ *  pick the cursor. */
+export const showContextMenu = (
+  items: ContextMenuItemRequest[],
+  position?: { x: number; y: number },
+) =>
+  invoke<string | null>('show_context_menu', {
+    request: { items, position: position ?? null },
+  });
+
+// ── Contacts (DESIGN.md §10) ────────────────────────────────────────────
+
+export const listContactLists = (lang = i18n.language) =>
+  hostCall('list_contact_lists', { lang });
+
+/** The contacts by address book, of the books this device shows. */
+export const contactBooks = async () => {
+  await visibilityStored();
+  return hostCall('contact_books', { language: i18n.language });
+};
+
+/** Those of them that match, asked of every account that has some. */
+export const foundContacts = async (query: string) => {
+  await visibilityStored();
+  return hostCall('found_contacts', { query, language: i18n.language });
+};
+
+export const getContacts = (listId: string) =>
+  hostCall('get_contacts', { list_id: listId });
+
+/** Pull the avatar bytes for a contact. Returns `null` when the
+ *  contact has no photo — the dialog renders the initials
+ *  placeholder in that case. */
+export const getContactPhoto = (id: string, listId?: string) =>
+  hostCall('get_contact_photo', {
+    id,
+    list_id: listId,
+  });
+
+// ── Contact sync (DESIGN.md §10.5) ──────────────────────────
+
+/** "Sync now": a contacts-only pass of the external-data refresh.
+ *  `includeReadOnly` is an explicit per-call override: `true`
+ *  always pulls the heavy read-only sentinel lists (GAL, Suggested
+ *  People, Other Contacts, Workspace Directory), `false` always
+ *  skips them, `undefined` (the default) reads the user's persisted
+ *  `contacts.includeReadOnlyOnSync` pref so manual and periodic
+ *  passes share the same behaviour. Resolves `false` when the pass
+ *  waits behind a running one; `contacts_synced` follows either
+ *  way. */
+export const syncContactsNow = (includeReadOnly?: boolean) =>
+  hostCall('sync_contacts_now', {
+    include_read_only: includeReadOnly,
+  });
+
+/** Persist the "also pull read-only directories" toggle from
+ *  Settings → Kontakte. Backend writes
+ *  `user_prefs.contacts.includeReadOnlyOnSync`; the scheduler
+ *  re-reads on every tick so the new value applies on the next
+ *  pass. */
+export const setContactsIncludeReadOnlyOnSync = (enabled: boolean) =>
+  hostCall('set_contacts_include_read_only_on_sync', { enabled });
+
+export const getContactsSyncStatus = () =>
+  hostCall('get_contacts_sync_status');
+
+/** Delete what this device stores of the external address books, but
+ *  for a contact with a change that has not arrived, and reset "last
+ *  synced" to never. Backs the "Cache leeren" button in Settings →
+ *  Kontakte (DESIGN.md §10.6). Answers of how many accounts contacts
+ *  were deleted. The books on this device stay. */
+export const clearContactsCache = () =>
+  hostCall('clear_contacts_cache');
+
+// ── External snapshot cache (CACHE-3) ─────────────────────────────────
+
+/** Kick an immediate background warm pass (manual "refresh now").
+ *  Returns as soon as the pass is queued. */
+export const refreshExternalCache = () =>
+  hostCall('refresh_external_cache');
+
+/** Current refresher status — seeds the toolbar indicator on mount. */
+export const getCacheRefreshStatus = () =>
+  hostCall('get_cache_refresh_status');
+
+// ── Cross-device sync (DESIGN.md §19) ───────────────────
+
+/** What this device calls itself (`null` until it has a name), and the
+ *  computer's own name to suggest. */
+export const syncDeviceName = async (): Promise<{
+  configured: string | null;
+  suggested: string | null;
+}> => {
+  const [configured, suggested] = await Promise.all([
+    hostCall('sync_device_name'),
+    invoke<string | null>('suggested_device_name'),
+  ]);
+  return { configured, suggested };
+};
+
+export const syncNow = () =>
+  hostCall('sync_now', { trigger: 'manual' });
+
+/** Whether this is a FRESH instance that should be offered the first-launch
+ *  wizard: no external account, no sync target configured, and an empty local
+ *  store. DATA-based (not a stored flag), so an established install is never
+ *  prompted; the frontend pairs it with a device-local "already shown" marker. */
+export const isFreshInstance = () => hostCall('is_fresh_instance');
+
+// ── Diagnostics log (Settings → Protokolle) ──
+
+/** Log levels the diagnostics filter accepts, least → most verbose. */
+export type LogLevel = 'error' | 'warn' | 'info' | 'debug' | 'trace';
+
+/** The persisted diagnostics log level (device-local). */
+export const getLogLevel = () => hostCall('get_log_level');
+
+/** Change the live verbosity and persist it. */
+export const setLogLevel = (level: LogLevel) =>
+  hostCall('set_log_level', { level });
+
+/** Tail of the newest log file for the in-app viewer. */
+export const getRecentLogs = (lines?: number) =>
+  hostCall('get_recent_logs', { lines });
+
+/** The full (optionally redacted) log bundle as a string — for clipboard. */
+export const collectLogs = (redact = true) =>
+  hostCall('collect_logs', { redact });
+
+/** Write the (optionally redacted) bundle to a user-chosen path. */
+export const exportLogs = (destPath: string, redact = true) =>
+  invoke<void>('export_logs', { destPath, redact });
+
+/** Remove rotated log files (the active one is kept). */
+export const clearLogs = () => hostCall('clear_logs');
+
+/** The on-disk logs directory path, for display + copy. */
+export const logsDirPath = () => invoke<string>('logs_dir_path');
+
+// ── Feedback (host_core::feedback) ──
+
+/** What the desktop knows of itself. Its device the core reads. */
+const hostDetails = async (): Promise<HostDetails> => ({
+  app_version: await getVersion().catch(() => null),
+  build: null,
+  os_version: null,
+  device: null,
+});
+
+/** Whether this build can send feedback, and the system line that goes along. */
+export const feedbackInfo = async () =>
+  hostCall('feedback_info', { details: await hostDetails() });
+
+/** The redacted log text a message would carry, for the form to show. */
+export const feedbackLogs = () => hostCall('feedback_logs');
+
+/** What the send would refuse at once, without the network, or `null` when
+ *  the draft can go. Asked before the "sending" dialog shows. */
+export const feedbackCheck = (draft: FeedbackDraft) =>
+  hostCall('feedback_check', { draft });
+
+/** Send one message. Every ending is an outcome, never a thrown error. */
+export const sendFeedback = async (draft: FeedbackDraft) =>
+  hostCall('send_feedback', { draft, details: await hostDetails() });
+
+// ── Plugins (§20.10) ──────────────────────────────────────────────
+
+/** Snapshot of every plugin currently loaded into the host's
+ *  PluginManager. The Settings → Plugins panel calls this to
+ *  render the list. Sorted by id on the backend so re-fetches
+ *  produce a stable order. */
+export const listPlugins = () => invoke<PluginInfo[]>('list_plugins');
+
+export interface SetPluginEnabledRequest {
+  plugin_id: string;
+  enabled: boolean;
+}
+
+/** Flip a plugin's enabled flag. Persists the new state in
+ *  user_prefs + re-syncs the AdapterRegistry (accounts whose
+ *  adapter_kind maps to the affected plugin get
+ *  unregistered/re-registered in the same gesture). */
+export const setPluginEnabled = (request: SetPluginEnabledRequest) =>
+  invoke<void>('set_plugin_enabled', { request });
+
+export interface InspectPluginArchiveRequest {
+  archive_path: string;
+}
+
+/** Preview a `.aperio` archive's manifest without writing
+ *  anything to disk. The install dialog uses this to render
+ *  the unsigned-warning confirmation. */
+export const inspectPluginArchive = (request: InspectPluginArchiveRequest) =>
+  invoke<PluginArchivePreview>('inspect_plugin_archive', { request });
+
+export interface InstallPluginArchiveRequest {
+  archive_path: string;
+}
+
+/** Extract + load a `.aperio` archive. Returns the populated
+ *  PluginInfo so the panel can splice it straight into the
+ *  list. May return `restart_required` when the plugin id
+ *  was already loaded (in-place upgrades need a restart for
+ *  v1). */
+export const installPluginArchive = (request: InstallPluginArchiveRequest) =>
+  invoke<PluginInfo>('install_plugin_archive', { request });
+
+export interface UninstallPluginRequest {
+  plugin_id: string;
+}
+
+/** Drop a community plugin: drain in-flight calls, unload,
+ *  scrub plugins/user/<id>/, clear the disabled flag.
+ *  Refuses bundled plugins (`unsupported`) and the active
+ *  sync plugin (`active_sync_conflict`). */
+export const uninstallPlugin = (request: UninstallPluginRequest) =>
+  invoke<void>('uninstall_plugin', { request });
+
+/** Plugins other devices have announced via the cross-device
+ *  Event Log (§20.8) but THIS device doesn't have installed
+ *  locally. Used to render the "Plugin benötigt" section in
+ *  the Settings → Plugins panel. */
+export const listRemotePlugins = () =>
+  invoke<RemotePluginAnnouncement[]>('list_remote_plugins');
+
+/** Plugin directories the host's PluginManager refused to
+ *  load at startup (ABI mismatch, malformed manifest,
+ *  dlopen failure, …). Drives the "Konnten nicht geladen
+ *  werden"-section of the Settings → Plugins panel. */
+export const listFailedPlugins = () =>
+  invoke<FailedPluginInfo[]>('list_failed_plugins');
+
+/** The tzdata release the host's zones were built from (decision 104a). */
+export const hostTzdataVersion = () => hostCall('tzdata_version');

@@ -78,6 +78,7 @@ import type { TaskI18nKeys } from "./TaskI18nKeys";
 import type { TaskOffer } from "./TaskOffer";
 import type { TaskPriority } from "./TaskPriority";
 import type { TaskRowFacts } from "./TaskRowFacts";
+import type { TextLink } from "./TextLink";
 import type { TypedTime } from "./TypedTime";
 import type { ViewDays } from "./ViewDays";
 import type { Visibility } from "./Visibility";
@@ -189,6 +190,14 @@ places_for: RuleShape<[string, Array<ListPlace>], ListPlaces>,
  * The online meeting an event names in its place or its description.
  */
 conference_shown: RuleShape<[string, string], ConferenceShown | null>, 
+/**
+ * The links in a plain text, for the bar under a description.
+ */
+links_in: RuleShape<[string], Array<TextLink>>, 
+/**
+ * Whether a link may be handed to the system, asked right before it is.
+ */
+may_open: RuleShape<[string], boolean>, 
 /**
  * The accounts with their calendars, task lists and address books, in order.
  */

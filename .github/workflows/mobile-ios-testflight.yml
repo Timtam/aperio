@@ -41,6 +41,9 @@ jobs:
   #    cal-ffi-ios-xcframework workflow's steps; uploaded for the eas job below.
   xcframework:
     runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: mobile/rust
     steps:
       - uses: actions/checkout@v4
 
@@ -123,7 +126,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: cal-ffi-ios
-          path: out/
+          path: mobile/rust/out/
           if-no-files-found: error
 
   # 2) Assemble the app with the fresh framework and run EAS Build. Runs on cheap
@@ -197,7 +200,7 @@ jobs:
         run: npm ci
 
       # Before anything expensive: the UniFFI bindings and the two native
-      # bridges have to agree with crates/cal-ffi about every method and its
+      # bridges have to agree with mobile/rust about every method and its
       # arity. A mismatch otherwise surfaces minutes in, as a Kotlin or Swift
       # compile failure, with the build already paid for. The check generates
       # the Kotlin bindings itself (a cargo build of cal-ffi, TODO 89a).

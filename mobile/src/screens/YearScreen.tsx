@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 
-import { calendarView, coreDoor, localTimeZone, readErrorMessage } from '@aperio/shared';
+import { calendarView, coreDoor, dateWords, localTimeZone, readErrorMessage } from '@aperio/shared';
 
 import { calendarWindow, listCalendars } from '../api/calendar';
 import { CalendarActions } from '../components/CalendarActions';
@@ -100,10 +100,10 @@ export default function YearScreen({ navigation, route }: RootStackScreenProps<'
   useCacheReload('calendar', load);
 
   const months = useMemo(() => {
-    const fmt = new Intl.DateTimeFormat(i18n.language, { month: 'long', year: 'numeric' });
+    const { month } = dateWords(i18n.language);
     return Array.from({ length: 12 }, (_, m) => ({
       index: m,
-      label: fmt.format(new Date(year, m, 1)),
+      label: month(new Date(year, m, 1)),
     }));
   }, [i18n.language, year]);
 

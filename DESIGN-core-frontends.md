@@ -19,10 +19,10 @@ Früher entschieden und weiter gültig: `cal-core` ist der Kern für alles, was 
 
 Vermessen am 2026-12-28 (sechs Kartierungen, jede gegengeprüft):
 
-- **Lesen:** das Ausrollen von Serien (`shared/recurrence.ts` mit rrule.js; seit 2-1 `cal_core::expansion`), das Kalenderfenster mit Gruppen und Dubletten (seit 2-2 `cal_core::calendar_window`), Farben, Sichtbarkeit und Auswahl, die Zeitpläne für Abgleich und Erinnerungen am Desktop (`src-tauri`), die Seitenleiste, die Stundenraster-Rechnung, die Gruppen (`cal_core::grouping`) und die Sätze zu ausstehenden Änderungen (`host_core::pending_words`).
+- **Lesen:** das Ausrollen von Serien (`shared/recurrence.ts` mit rrule.js; seit 2-1 `cal_core::expansion`), das Kalenderfenster mit Gruppen und Dubletten (seit 2-2 `cal_core::calendar_window`), Farben, Sichtbarkeit und Auswahl, die Zeitpläne für Abgleich und Erinnerungen am Desktop (`desktop/src-tauri`), die Seitenleiste, die Stundenraster-Rechnung, die Gruppen (`cal_core::grouping`) und die Sätze zu ausstehenden Änderungen (`host_core::pending_words`).
 - **Schreiben:** die Abläufe von Speichern, Teilen einer Serie, Verschieben, Kopieren, Löschen, Gruppen-Übertrag, Import und Tagesstart, samt ihren Rückfragen und Fehlersätzen. Desktop und Handy haben sie je einmal gebaut.
 - **Formulare:** Aufgabe, Termin, Kontakt, Konto.
-- **Der Host des Handys** steckte in `cal-ffi`, der des Desktops in `src-tauri/src/commands`. Beide riefen `host-core`, jeder mit eigener Verdrahtung.
+- **Der Host des Handys** steckte in `cal-ffi`, der des Desktops in `desktop/src-tauri/src/commands`. Beide riefen `host-core`, jeder mit eigener Verdrahtung.
 
 ## 3. Die Türen
 
@@ -264,7 +264,7 @@ Ein Termin geht in einen anderen Kalender, als Kopie dorthin oder als Kopie nebe
 - Nichts wird zwischen den Aufrufen gemerkt. Zum Schreiben liest der Host noch einmal; ist der Termin bis dahin ein anderer, wird neu gefragt.
 - Eine Frage kann sagen, dass sie die letzte ist (`Question::then`), und dass es danach länger dauert (`in_steps`). Die Oberfläche nimmt sie dann weg, zeigt wenn nötig „Bitte warten“ und ruft nur noch einmal.
 - Nach „nichts steht“ bleibt der Dialog offen, nach „ein Teil steht“ lässt er sich nur schließen: Noch einmal verschieben ergäbe einen zweiten Termin.
-- Wird ein Termin woandershin gezogen, solange er noch unterwegs ist, geht er danach von dort weiter (`src/state/onTheirWay.ts`). Bei Aufgaben ist es dasselbe.
+- Wird ein Termin woandershin gezogen, solange er noch unterwegs ist, geht er danach von dort weiter (`desktop/src/state/onTheirWay.ts`). Bei Aufgaben ist es dasselbe.
 
 Wechselt ein Termin den Kalender im Editor, gehört das zum Speichern (3.31); gezählt und gefragt wird mit denselben Regeln.
 
@@ -366,7 +366,7 @@ Was ein Konto braucht, erklärt sein Adapter in seinem Manifest. Der Kern macht 
 
 - `account_form` gibt das Formular ausgefüllt: für ein neues Konto mit den Vorgaben des Adapters, für ein vorhandenes mit dem, was gespeichert ist, ohne Passwörter. Client-ID und Client-Secret stehen nur darin, wenn dieser Build keine eigenen hat. Auch der Ordner auf diesem Gerät als Sync-Ziel hat so ein Formular.
 - Fehlt etwas oder steht bei einer Zahl keine, sagt der Kern es mit dem Namen des Feldes, bevor etwas geschrieben wird oder eine Anmeldeseite aufgeht (`account_refused`).
-- Eine Anmeldung beim Anbieter öffnet die Oberfläche, weil jedes System das anders macht. Das Handy bekommt die Adresse vom Host und reicht die Antwort so zurück, wie sie kam (`begin_sign_in`, `finish_sign_in`). Der Desktop hat bis zum Umbau seiner Google- und Microsoft-Anmeldung eigene Befehle (`src/api/browserSignIn.ts`).
+- Eine Anmeldung beim Anbieter öffnet die Oberfläche, weil jedes System das anders macht. Das Handy bekommt die Adresse vom Host und reicht die Antwort so zurück, wie sie kam (`begin_sign_in`, `finish_sign_in`). Der Desktop hat bis zum Umbau seiner Google- und Microsoft-Anmeldung eigene Befehle (`desktop/src/api/browserSignIn.ts`).
 - Jede Zeile der Kontenliste sagt selbst, was man mit ihr machen kann (`offers`) und wie sie wieder Zugang bekommt (`repair`: etwas eingeben, mit dem Namen des Feldes, oder neu anmelden).
 - Vor dem Entfernen fragt der Kern, und die Frage nennt, was dort noch nicht angekommen ist.
 - Der Hinweis zu Kontakten kommt mit der Antwort auf das erste Konto, das welche mitbringt. Welche Datenschutzerklärung dazugehört, steht im Manifest des Adapters (`privacy_policy`).
@@ -474,12 +474,25 @@ Bei den Oberflächen bleibt, was sie zeichnet: Datum und Uhrzeit in der Sprache 
 | 2 | Lesen: Ausrollen (erst der Host, dann ohne Warten), Kalenderfenster, Farben, Einstellungen, Sichtbarkeit, Zeitpläne, Listen und Seitenleiste |
 | 3 | Schreiben: Löschen, Speichern und Teilen, Verschieben und Kopieren, Aufgaben, Gruppen-Übertrag, Import, Tagesstart |
 | 4 | Formulare: Aufgabe, Termin, Kontakt, Konto |
-| 5 | Grenzen im Repository: `desktop/` und `mobile/` bauen je nur mit sich und dem Kern, Texte und Typen geteilt, CI je Ordner, ein Wächter gegen Querverweise |
+| 5 | Grenzen im Repository: `desktop/` und `mobile/` bauen je nur mit sich und dem Kern, Texte und Typen geteilt, CI je Ordner |
 | 6 | Auszug: erst das Handy, dann der Desktop, je mit dem Kern als Submodul; dann das reMarkable |
 
 Jeder Umzug löscht im selben Pull Request die alte Fassung mit ihren Tests.
 
 Formulare im Kern merken sich nichts: Die Oberfläche hält die Felder, der Kern rechnet aus ihnen den nächsten Zustand. Frei getippter Text bleibt im Feld, der Kern ändert ihn nur, wenn eine Regel es verlangt; sonst bricht das Diktat auf dem iPhone ab.
+
+### 4.1 Was wo liegt (Stufe 5)
+
+Jeder Ordner baut, prüft und testet mit dem, was in ihm steht, und mit dem Kern. Was heute `..` heißt, ist nach dem Auszug das Submodul `core/`.
+
+- **Der Kern** ist der Hauptordner: `crates/`, `locales/`, `shared/` und `xtask/`. Er baut keine App. Seine Pakete für TypeScript braucht er nur, um `shared/` zu prüfen.
+- **Der Desktop** ist `desktop/` mit eigenem Cargo-Workspace, eigenen Paketen und eigenem `xtask`. Seine Crates nennen die des Kerns über den Pfad. Was `shared/` an Paketen braucht, findet es beim Desktop (`dedupe` in `vite.config.ts`, `paths` in `tsconfig.json`), auch wenn im Hauptordner nichts installiert ist.
+- **Die Plugins** baut der Kern in seinem Workspace. `cargo xtask stage-plugins` im Ordner des Desktops bittet ihn darum und nennt den Ordner neben der eigenen Binärdatei. Dass sie sich laden lassen, beweist der Kern (`crates/plugin-core/tests/staged.rs`).
+- **Das Handy** ist `mobile/` mit eigenen Paketen, eigener Typprüfung und eigenem Lint. Seine Anbindung an den Kern ist `mobile/rust/` (Crate `cal-ffi`), ein eigener Cargo-Workspace; ihre Bibliothek und die daraus erzeugten Bindings landen wie bisher in `mobile/modules/cal-ffi/`. Die Pfade für die Typen dessen, was `shared/` braucht, stehen in `tsconfig.types.json` und nicht in `tsconfig.json`: Metro folgt den Pfaden dort und packte sonst Typen statt Code ein. Die zwei Vereinbarungen über den Gerätekalender (`shared/contracts/device*.json`) bleiben beim Kern, weil er liest, was die Brücken schreiben.
+- **Im Release** baut Cargo Bibliotheken klein, die eigenen Crates schnell. Für den Workspace einer App sind die Crates des Kerns Bibliotheken; deshalb nennen `desktop/Cargo.toml` und `mobile/rust/Cargo.toml` jede einzeln, und je ein Test vergleicht die Liste mit der Lockfile.
+- **Die Texte** des Kerns und die, die mehrere Apps sagen, stehen in `locales/`. Was nur eine App sagt (ihre Knöpfe, ihre Fenster), steht in `desktop/locales/` und `mobile/locales/`; i18next sieht dort nach denen des Kerns nach (`fallbackNS`). Ein Test je App vergleicht beide Sprachen, verbietet doppelte Schlüssel und nennt jeden Schlüssel, den der Code der App sagt und den niemand hat: Fällt im Kern ein Text weg, den eine App noch braucht, ist sie beim Nachziehen rot (`shared/testing/texts.ts`).
+- **Ein Test** steht neben dem, was er prüft: die des Geteilten in `shared/`, die einer App bei ihr. Alle fragen den echten Kern als WebAssembly.
+- **GitHub** prüft jede App in einem eigenen Ablauf (`desktop.yml`, `mobile.yml`) und baut nur in dem des Desktops Pakete. Der Ablauf des Kerns (`ci.yml`) kennt keine App.
 
 ## 5. Ein Verhalten statt zweier
 
@@ -501,11 +514,9 @@ Und zum Auszug, ebenfalls am 2026-12-30:
 
 - **Die Repositories** `aperio-cal/mobile` und `aperio-cal/desktop` sind öffentlich, mit derselben Lizenz wie dieses, und nehmen die Geschichte ihrer Ordner mit.
 - **Dieses Repository** (Kern, Webseite, Issues, `TODO.md`) zieht als letztes um, nach `aperio-cal/aperio`. Vorher ist zu prüfen, dass aperiocal.app durchgehend erreichbar bleibt; daran hängt die Freigabe bei Google.
-- **Jede App zählt ihre Versionen selbst.** Abgleich und Plugins vergleichen die Version des Kerns (`cal_core::VERSION`). Ist ein Gerät zu alt, sagt Aperio, dass du es dort aktualisieren sollst, und nennt die Version des Kerns als solche.
+- **Jede App zählt ihre Versionen selbst.** Abgleich und Plugins vergleichen die Version des Kerns (`cal_core::VERSION`). Ist ein Gerät zu alt, sagt Aperio, dass du es dort aktualisieren sollst, und nennt die Version des Kerns als solche. Der Kern hat seine in `Cargo.toml`, der Desktop in `desktop/Cargo.toml`, das Handy in `mobile/app.json`.
 
 ## 6. Später zu entscheiden
 
-- Womit der Kern Serien ausrollt: Gemessen wird erst, wie groß das WebAssembly-Modul damit wird.
-- In welcher Reihenfolge beim Speichern geprüft und gefragt wird: Desktop und Handy tun es heute verschieden. Fällt mit dem Speichern in Stufe 3.
 - Geburtstage: Der Host liefert den Namen des Kalenders als Schlüssel plus Listenname.
 - Fürs reMarkable: ob es Plugins lädt, wo Geheimnisse liegen und wie man sich anmeldet.

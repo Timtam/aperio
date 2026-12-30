@@ -1,0 +1,1130 @@
+import { Fragment, useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { useAnnouncer } from '../../a11y/announcerContext';
+import { useAutoFocus } from '../../hooks/useAutoFocus';
+import { useDayStepCue } from '../../hooks/useDayStepCue';
+import { usePageTurnAnnouncement } from '../../hooks/usePageTurnAnnouncement';
+import { useDeferredLoading } from '../../hooks/useDeferredLoading';
+import { useEventTabNavigation } from '../../hooks/useEventTabNavigation';
+import {
+  addDays,
+  assigneeSuffix,
+  calendarWeeks,
+  type DayTaskEntry,
+  effortSizeModifier,
+  effortSuffix,
+  eventInstanceKey,
+  goesBy,
+  groupBadge,
+  isRecurringProjection,
+  isSameDay,
+  isSameMonth,
+  labelsLookup,
+  lastingKey,
+  localDateKey,
+  offersOf,
+  parentSuffix,
+  pendingSuffix,
+  priorityMarker,
+  prioritySuffix,
+  progressSuffix,
+  rangeOf,
+  resolveEventColor,
+  resolveTaskColor,
+  rowOf,
+  rowsOn,
+  say,
+  statusI18nKey,
+  statusMarker,
+  taskBehind,
+  tasksOn,
+  viewDays,
+} from '@aperio/shared';
+import { useDateWords } from '../../intl/dateWords';
+import { buildAllDayBars } from '../../intl/allDayBars';
+import { useSectionColors } from '../../state/useSections';
+import { useSettings } from '../../state/useSettings';
+import { DayCheckInButton } from '../DayCheckInButton';
+import { useDayLogSummaries } from '../../state/useDayLogSummaries';
+import { useCalendarStore } from '../../state/calendarStoreContext';
+import { useChipContextMenu } from '../../state/useChipContextMenu';
+import { useDialogState } from '../../state/dialogStateContext';
+import { useCalendarView } from '../../state/useCalendarView';
+import { useDuplicateEvent } from '../useDuplicateEvent';
+import { useEventDeleteRequest } from '../../state/useEventDeleteRequest';
+import { useTaskActions, useTellTask } from '../../state/useTaskActions';
+import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
+import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
+import { useViewState } from '../../state/viewStateContext';
+import type { CalendarEvent, Task } from '../../api/types';
+import { BacklogRail } from '../BacklogRail';
+import { timesOn } from './clockAt';
+import { useEventDrop } from './useEventDrop';
+import { PendingGlyph } from '../PendingGlyph';
+import {
+  EVENT_DND_TYPE,
+  readEventDrag,
+  readTaskDrag,
+  setEventDrag,
+  setTaskDrag,
+  TASK_DND_TYPE,
+} from '../../state/dragged';
+
+/**
+ * Month view — six-week calendar grid (DESIGN.md section 3.3,
+ * Monatsansicht).
+ *
+ * Uses the same `aria-activedescendant` focus model as WeekView:
+ * DOM focus stays on the grid container, the active cell is referenced
+ * by id, the highlight is a CSS class on that cell. See WeekView for
+ * the rationale.
+ *
+ * Keyboard model: Left/Right shift the anchor by one day, Up/Down by
+ * seven days, Home / End jump to the start / end of the current row, and
+ * PageUp/PageDown step a whole month. Ctrl-modified arrows are handled
+ * by the global shortcut layer.
+ */
+
+/** A chip in a month-grid day cell: an event or a task scheduled/due that
+ *  day. The discriminated union lets the render loop, the focus index and
+ *  the aria-activedescendant keyboard nav agree on which chip is focused —
+ *  mirroring WeekView's `DayItem` so Tab walks events *and* tasks. */
+type MonthDayItem =
+  | { kind: 'event'; id: string; title: string; event: CalendarEvent }
+  | { kind: 'task'; id: string; title: string; task: Task; entry: DayTaskEntry };
+
+export function MonthView() {
+  const { t } = useTranslation();
+  const fmt = useDateWords();
+  const announce = useAnnouncer();
+  const { anchor, setAnchor, goPrev, goNext } = useViewState();
+  const { weekStartsOn, weekNumbers } = useSettings();
+  const { openEventDialog, openTaskDialog, openCreateChooser } = useDialogState();
+
+  const cells = useMemo(
+    () => viewDays('month_grid', anchor, weekStartsOn),
+    [anchor, weekStartsOn],
+  );
+  // Each row's calendar week, from the core (`cal_core::calendar_week`): one
+  // question for the whole grid. A row begins on the week start, so its first
+  // day is the week's.
+  const rowWeeks = useMemo(
+    () =>
+      calendarWeeks(
+        cells.filter((_, i) => i % 7 === 0).map(localDateKey),
+        weekStartsOn,
+      ).map((answer) => answer.week),
+    [cells, weekStartsOn],
+  );
+  const range = useMemo(() => rangeOf(cells), [cells]);
+  const { view, calendarById, taskListById, loading } = useCalendarView(range, { tasks: true });
+  const { requestDelete, eventDeleteDialogs } = useEventDeleteRequest();
+  const { duplicate, duplicateDialog } = useDuplicateEvent();
+  const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
+  const { change } = useTaskActions();
+  const tell = useTellTask();
+  const {
+    openForEvent: openEventMenu,
+    openForTask: openTaskMenu,
+    openForTaskProjection: openTaskProjectionMenu,
+  } = useChipContextMenu({
+    requestDelete,
+    requestDuplicate: duplicate,
+    requestTaskDelete,
+  });
+  const { visualEffortSizing, priorityScale } = useSettings();
+  const toggleTaskStatus = useTaskStatusToggle();
+  const { colorLabels } = useCalendarStore();
+  const labelById = useMemo(() => labelsLookup(colorLabels), [colorLabels]);
+  // A coloured section colours its tasks here too.
+  const sectionColorById = useSectionColors(view.tasks, labelById);
+
+  // What each day in the window was marked with. ONE range read for the whole
+  // window, hung on the cells' own accessible names — the overview costs no
+  // extra focus stop, which is the entire point of putting it there.
+  const dayMarkerKeys = useMemo(() => cells.map((c) => keyOf(c)), [cells]);
+  const { symbolsFor, spokenFor } = useDayLogSummaries(dayMarkerKeys);
+
+  /** Opening a turn to come opens the task that repeats. */
+  const seriesTaskOf = useCallback((task: Task) => taskBehind(view, task), [view]);
+
+  // Per-day items for the cells + keyboard nav: the day's events followed by
+  // the tasks scheduled or due that day (a "due" task carries `isDue` for the
+  // deadline ring). A discriminated union so the render loop, focus index and
+  // aria-activedescendant all agree on which chip is which — mirroring
+  // WeekView's `DayItem` so Tab walks events *and* tasks in the month grid.
+  const itemsByDay = useMemo(() => {
+    const map = new Map<string, MonthDayItem[]>();
+    for (const cell of cells) {
+      const key = keyOf(cell);
+      const dayEvents = rowsOn(view, key).map((row) => row.event);
+      const toEventItem = (event: CalendarEvent): MonthDayItem => ({
+        kind: 'event',
+        id: event.id,
+        title: event.title,
+        event,
+      });
+      const taskItems = tasksOn(view, key).map(
+        (entry): MonthDayItem => ({
+          kind: 'task',
+          id: `task-${lastingKey(entry.task)}`,
+          title: entry.task.title,
+          task: entry.task,
+          entry,
+        }),
+      );
+      // Order: timed events, then tasks, then all-day events. All-day events
+      // render hidden inside the cell (they live in the lane above the row)
+      // but stay in the DOM for keyboard nav — keeping them last leaves the
+      // cell's visible slots for the timed events and tasks the user actually
+      // sees there, so a task is never starved by a hidden all-day chip.
+      map.set(key, [
+        ...dayEvents.filter((event) => !event.all_day).map(toEventItem),
+        ...taskItems,
+        ...dayEvents.filter((event) => event.all_day).map(toEventItem),
+      ]);
+    }
+    return map;
+  }, [cells, view]);
+
+  const focusIndex = useMemo(() => {
+    const i = cells.findIndex((c) => isSameDay(c, anchor));
+    return i >= 0 ? i : 0;
+  }, [cells, anchor]);
+
+  const idPrefix = useId();
+  const cellId = (i: number) => `${idPrefix}-cell-${i}`;
+  const eventOptionId = useCallback(
+    (cellIdx: number, evIdx: number) =>
+      `${idPrefix}-cell-${cellIdx}-ev-${evIdx}`,
+    [idPrefix],
+  );
+
+  // Two-level focus mirrors WeekView; the tab hook below handles
+  // chronological cycling across cells.
+  const buckets = useMemo(
+    () => cells.map((d) => ({ items: itemsByDay.get(keyOf(d)) ?? [] })),
+    [cells, itemsByDay],
+  );
+  const focusedDayItems = useMemo(
+    () => buckets[focusIndex]?.items ?? [],
+    [buckets, focusIndex],
+  );
+
+  const dayChangeAnnouncer = useCallback(
+    (newDayIdx: number, item: MonthDayItem) => {
+      // Tab crosses weeks in a month: the entry it lands on is what NVDA
+      // reads, not the cell, so this announcement names the new week.
+      const newWeek = rowWeeks[Math.floor(newDayIdx / 7)];
+      const crossed =
+        weekNumbers &&
+        newWeek != null &&
+        newWeek.firstDay !== rowWeeks[Math.floor(focusIndex / 7)]?.firstDay;
+      announce(
+        crossed
+          ? t('views.month.tabAnnounceWeek', {
+              day: fmt.fullDay(cells[newDayIdx]),
+              week: say(newWeek.name, t),
+              title: item.title,
+            })
+          : t('views.month.tabAnnounce', {
+              day: fmt.fullDay(cells[newDayIdx]),
+              title: item.title,
+            }),
+      );
+    },
+    [announce, cells, fmt, t, rowWeeks, weekNumbers, focusIndex],
+  );
+
+  const {
+    eventIndex,
+    clear: clearEventIndex,
+    handleTab,
+    selectOnDay,
+  } = useEventTabNavigation<MonthDayItem>({
+    buckets,
+    dayIndex: focusIndex,
+    setDayIndex: (next) => setAnchor(cells[next]),
+    onDayChange: dayChangeAnnouncer,
+    // A month on can land on the same cell index: the day key resets the item.
+    dayKey: keyOf(cells[focusIndex] ?? anchor),
+  });
+
+  // One dispatcher for every task context-menu site: a real task gets the full
+  // menu, a projection gets the two things it can honour — edit the series,
+  // and jump this view to the day the current (real) row sits on, with that
+  // row selected, so Delete, Enter and Space act on it at once. Below the
+  // navigation hook, whose `selectOnDay` it needs.
+  const openAnyTaskMenu = useCallback(
+    (task: Task, position?: { x: number; y: number }, onAfter?: () => void) => {
+      if (!isRecurringProjection(task)) return openTaskMenu(task, position, onAfter);
+      const seriesTask = seriesTaskOf(task);
+      return openTaskProjectionMenu(
+        seriesTask,
+        (day) => {
+          selectOnDay(
+            keyOf(day),
+            (item) => item.kind === 'task' && goesBy(item.task, seriesTask.id),
+          );
+          setAnchor(day);
+        },
+        position,
+        onAfter,
+      );
+    },
+    [openTaskMenu, openTaskProjectionMenu, seriesTaskOf, selectOnDay, setAnchor],
+  );
+
+  // Same lane model as WeekView, but applied per week-row of the
+  // month — the bar can't run across a Sunday/Monday break, so we
+  // call buildAllDayBars once per 7-day slice. See WeekView for the
+  // SR/visual split.
+  const focusedEvId =
+    eventIndex !== null
+      ? (buckets[focusIndex]?.items[eventIndex]?.id ?? null)
+      : null;
+
+  // Source task being dragged (to reschedule onto another day, or back to the
+  // backlog rail which unschedules it). Drives the dimming class on the chip.
+  const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null);
+
+  const { dropEvent, questionDialog: eventQuestion } = useEventDrop();
+
+  // Drag-and-drop: a task dropped on a day cell is scheduled on that day
+  // (e.g. dragged out of the backlog rail); an event dropped on a day
+  // cell moves there. Mouse affordance only — the keyboard/SR paths are
+  // the task plan dialog and the event editor.
+  const scheduleByDrop = useCallback(
+    async (day: Date, e: React.DragEvent) => {
+      e.preventDefault();
+      const dayKey = localDateKey(day);
+      const task = readTaskDrag(e.dataTransfer);
+      if (!task) {
+        const dropped = readEventDrag(e.dataTransfer);
+        if (dropped) dropEvent(dropped, dayKey, null);
+        return;
+      }
+      await tell(change(task, { change: 'put_on_day', day: dayKey }));
+    },
+    [change, tell, dropEvent],
+  );
+
+  // Deferred indicator — see DayView for the rationale.
+  // Restarted on every new range (see WeekView).
+  const showLoading = useDeferredLoading(loading, 200, range.start.getTime());
+  useEffect(() => {
+    if (showLoading) announce(t('views.loading'));
+  }, [showLoading, announce, t]);
+
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const consumed = handleTab(e.shiftKey);
+        if (consumed) e.preventDefault();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
+      if (eventIndex !== null) {
+        const item = focusedDayItems[eventIndex];
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          clearEventIndex();
+          return;
+        }
+        if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+          e.preventDefault();
+          if (item?.kind === 'event') {
+            openEventDialog(item.event);
+          } else if (item?.kind === 'task') {
+            // Match TaskView / WeekView: Enter opens the task, Space ticks
+            // it off (the visible ○/● marker). A read-only recurring projection
+            // opens its series on Enter and ignores Space (its completion lives
+            // on the current instance).
+            if (e.key === 'Enter') openTaskDialog(seriesTaskOf(item.task));
+            else if (!isRecurringProjection(item.task)) void toggleTaskStatus(item.task);
+          }
+          return;
+        }
+        if (e.key === 'Delete' || e.key === 'Backspace') {
+          e.preventDefault();
+          // A task asks and is deleted, as in the tasks view (Toni,
+          // 2026-12-16).
+          if (item?.kind === 'event') requestDelete(item.event);
+          else if (item?.kind === 'task') requestTaskDelete(item.task);
+          return;
+        }
+        if (
+          e.key === 'ContextMenu' ||
+          (e.shiftKey && e.key === 'F10')
+        ) {
+          e.preventDefault();
+          if (item) {
+            const target = e.currentTarget as HTMLElement;
+            const id = eventOptionId(focusIndex, eventIndex);
+            const node = target.ownerDocument?.getElementById(id);
+            const rect = node?.getBoundingClientRect();
+            const pos = rect
+              ? { x: rect.left, y: rect.bottom }
+              : undefined;
+            if (item.kind === 'event') {
+              void openEventMenu(item.event, offersOf(view, item.event), pos);
+            } else {
+              void openAnyTaskMenu(item.task, pos);
+            }
+          }
+          return;
+        }
+      }
+      switch (e.key) {
+        case 'ArrowLeft':
+          e.preventDefault();
+          setAnchor(addDays(anchor, -1));
+          return;
+        case 'ArrowRight':
+          e.preventDefault();
+          setAnchor(addDays(anchor, 1));
+          return;
+        case 'ArrowUp':
+          e.preventDefault();
+          setAnchor(addDays(anchor, -7));
+          return;
+        case 'ArrowDown':
+          e.preventDefault();
+          setAnchor(addDays(anchor, 7));
+          return;
+        case 'Home': {
+          e.preventDefault();
+          setAnchor(viewDays('week', anchor, weekStartsOn)[0]);
+          return;
+        }
+        case 'End': {
+          e.preventDefault();
+          setAnchor(viewDays('week', anchor, weekStartsOn)[6]);
+          return;
+        }
+        case 'PageUp':
+          e.preventDefault();
+          goPrev();
+          return;
+        case 'PageDown':
+          e.preventDefault();
+          goNext();
+          return;
+        case 'Enter':
+        case ' ':
+        case 'Spacebar': {
+          e.preventDefault();
+          const focusedDay = cells[focusIndex];
+          const items = itemsByDay.get(keyOf(focusedDay)) ?? [];
+          const first = items[0];
+          if (first?.kind === 'event') {
+            openEventDialog(first.event);
+          } else if (first?.kind === 'task') {
+            openTaskDialog(seriesTaskOf(first.task));
+          } else {
+            // Empty day → the "Termin oder Aufgabe?" chooser, anchored here.
+            openCreateChooser(keyOf(focusedDay));
+          }
+          return;
+        }
+        default:
+          return;
+      }
+    },
+    [
+      anchor,
+      setAnchor,
+      goPrev,
+      goNext,
+      weekStartsOn,
+      cells,
+      focusIndex,
+      eventIndex,
+      focusedDayItems,
+      itemsByDay,
+      openEventDialog,
+      openTaskDialog,
+      openCreateChooser,
+      toggleTaskStatus,
+      seriesTaskOf,
+      handleTab,
+      clearEventIndex,
+      requestDelete,
+      requestTaskDelete,
+      openEventMenu,
+      openAnyTaskMenu,
+      eventOptionId,
+      view,
+    ],
+  );
+
+  const today = useMemo(() => new Date(), []);
+  const rowCount = cells.length / 7;
+  // Size every week-row to the BUSIEST day so all cells stay a uniform calendar
+  // grid AND no events clip; the grid scrolls when that exceeds the window. The
+  // count drives a rem-based row min-height in CSS, so it tracks the UI
+  // font-size without a DOM measurement.
+  // Effort-sized task chips are TALLER than the 1.4rem/item budget assumes
+  // (`.month-task--effort-medium` 1.9em / `--effort-large` 2.6em plus their
+  // padding at the cell font), so they count as more than one unit — without
+  // the weight, a day dense with large-effort tasks would outgrow its row's
+  // min-height and break the uniform month grid the budget exists for.
+  const itemUnits = useCallback(
+    (item: MonthDayItem): number => {
+      if (!visualEffortSizing || item.kind !== 'task') return 1;
+      if (item.task.effort === 'medium') return 1.6;
+      if (item.task.effort === 'large') return 2.2;
+      return 1;
+    },
+    [visualEffortSizing],
+  );
+  const maxItems = useMemo(
+    () =>
+      buckets.reduce(
+        (m, b) => Math.max(m, b.items.reduce((n, it) => n + itemUnits(it), 0)),
+        0,
+      ),
+    [buckets, itemUnits],
+  );
+  // Uniform row height — overhead + the busiest day's item units, in rem so it
+  // scales with the UI font-size. Set INLINE on every row so they're all
+  // identical (and so it can't be lost to var inheritance / calc resolution).
+  const rowMinHeight = `${(2 + maxItems * 1.4).toFixed(2)}rem`;
+  const gridRef = useAutoFocus<HTMLDivElement>(!loading);
+  // Paged from outside the grid: say the month. In the grid the new cell
+  // names its date, and with it the month; so does the check-in button.
+  usePageTurnAnnouncement(fmt.month(anchor), gridRef, {
+    focusNameSays: true,
+  });
+  // The cell a step lands on names its week when the step crossed into
+  // another one (calendar-week TODO, step 4): ↓ always does, ← and → at a row's
+  // edge, and a page turn with the focus in the grid. NVDA reads neither the
+  // row headers nor the column headers here, only the cell (see the week view).
+  const activeRow = Math.floor(focusIndex / 7);
+  const activeWeek = rowWeeks[activeRow];
+  const [dayStep, dropDayStep] = useDayStepCue(
+    keyOf(cells[focusIndex] ?? anchor),
+    activeWeek?.firstDay ?? '',
+    gridRef.current?.contains(document.activeElement) ?? false,
+  );
+  const weekCue =
+    weekNumbers && dayStep.inWidget && dayStep.crossedWeek && activeWeek != null;
+  // On an entry the cell is not read, and Tab said the week; coming back to
+  // the cell with Escape need not say it again.
+  useEffect(() => {
+    if (eventIndex !== null) dropDayStep();
+  }, [eventIndex, dropDayStep]);
+
+  // The month grid scrolls (see `.month-grid` in styles.css): each week row
+  // grows to fit its busiest day, so EVERY event is shown rather than capped to
+  // a measured cell height (the old px-based budget didn't track the UI
+  // font-size and clipped events with no way to scroll to them). No per-cell
+  // limit — the render's "+N more" path stays but never triggers.
+  const visiblePerCell = Number.POSITIVE_INFINITY;
+
+  return (
+    <section className="view view--month" aria-label={t('views.month.title')}>
+      <header className="view__header">
+        <h2>{fmt.month(anchor)}</h2>
+        {/* The focused cell, so one button serves all thirty-one days. */}
+        <DayCheckInButton day={keyOf(cells[focusIndex] ?? anchor)} />
+      </header>
+
+      {showLoading && (
+        <p className="view__loading" aria-hidden="true">
+          {t('views.loading')}
+        </p>
+      )}
+
+      <div className="view__body">
+        <BacklogRail />
+        <div
+          ref={gridRef}
+          role="grid"
+          data-region-target
+          aria-label={t('views.month.gridLabel')}
+          tabIndex={0}
+          aria-activedescendant={
+            eventIndex !== null
+              ? eventOptionId(focusIndex, eventIndex)
+              : cellId(focusIndex)
+          }
+          onKeyDown={handleKeyDown}
+          onBlur={(e) => {
+            // Back in the grid, the cell need not say the week again.
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              dropDayStep();
+            }
+          }}
+          className={
+            'month-grid' + (weekNumbers ? '' : ' month-grid--no-weeks')
+          }
+        >
+          {/* For the eye only: NVDA in the grid reads the cell, whose name
+              holds the weekday, the date and, on a week change, the week. */}
+          <div role="row" className="month-grid__head" aria-hidden="true">
+            {weekNumbers && (
+              <div role="columnheader" className="month-grid__kw">
+                {t('views.month.kwShort')}
+              </div>
+            )}
+            {cells.slice(0, 7).map((d) => (
+              <div
+                key={d.toISOString()}
+                role="columnheader"
+                className="month-grid__col-head"
+              >
+                {fmt.weekdayShort(d)}
+              </div>
+            ))}
+          </div>
+
+          {Array.from({ length: rowCount }, (_, row) => {
+            const rowStart = cells[row * 7];
+            const rowCells = cells.slice(row * 7, row * 7 + 7);
+            const rowBars = buildAllDayBars(view.allDay, rowCells);
+            const laneRows = rowBars.reduce(
+              (m, b) => Math.max(m, b.lane + 1),
+              0,
+            );
+            return (
+              <Fragment key={rowStart.toISOString()}>
+                {rowBars.length > 0 && (
+                  <div
+                    className="month-grid__lane"
+                    aria-hidden="true"
+                    style={
+                      { '--lane-rows': laneRows } as React.CSSProperties
+                    }
+                    // Sighted-only affordance: the all-day lane is a drop target
+                    // so a bar can be dragged sideways to another day (its natural
+                    // gesture — the day cells below only catch drops in their own
+                    // body). A drop over another bar bubbles here; the target day
+                    // is read from the cursor X against this row's cells. SR users
+                    // move all-day events via the Move/Copy dialog instead.
+                    onDragOver={(e) => {
+                      const types = e.dataTransfer.types;
+                      if (
+                        !types.includes(TASK_DND_TYPE) &&
+                        !types.includes(EVENT_DND_TYPE)
+                      ) {
+                        return;
+                      }
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                    }}
+                    onDrop={(e) => {
+                      for (let col = 0; col < rowCells.length; col += 1) {
+                        const cellEl = document.getElementById(
+                          cellId(row * 7 + col),
+                        );
+                        if (!cellEl) continue;
+                        const r = cellEl.getBoundingClientRect();
+                        if (e.clientX >= r.left && e.clientX < r.right) {
+                          void scheduleByDrop(rowCells[col], e);
+                          return;
+                        }
+                      }
+                    }}
+                  >
+                    {rowBars.map((bar) => {
+                      const color = resolveEventColor(
+                        bar.event,
+                        calendarById,
+                        labelById,
+                      );
+                      const isBarFocused =
+                        focusedEvId === bar.event.id;
+                      // The lane shares the row's layout: 40 px KW + 7
+                      // day columns, so day columns start at grid index
+                      // 2, or the 7 day columns alone with weeks off.
+                      const weekCols = weekNumbers ? 1 : 0;
+                      const style: React.CSSProperties &
+                        Record<string, string> = {
+                        gridColumn: `${bar.startCol + weekCols} / ${bar.endCol + 1 + weekCols}`,
+                        gridRow: String(bar.lane + 1),
+                      };
+                      if (color.hex)
+                        style['--event-color'] = color.hex;
+                      return (
+                        <div
+                          key={eventInstanceKey(bar.event)}
+                          className={
+                            'month-allday-bar' +
+                            (isBarFocused
+                              ? ' month-allday-bar--focused'
+                              : '') +
+                            (bar.event.cancelled
+                              ? ' month-allday-bar--cancelled'
+                              : '') +
+                            (bar.continuesBefore
+                              ? ' month-allday-bar--continues-before'
+                              : '') +
+                            (bar.continuesAfter
+                              ? ' month-allday-bar--continues-after'
+                              : '')
+                          }
+                          style={style}
+                          // The bar is the all-day event's only VISIBLE
+                          // representation (the in-cell chips are clipped
+                          // a11y anchors) — so it must be the drag source
+                          // for day-/calendar-moves too. Mouse-only; SR
+                          // paths go through the chip + dialogs.
+                          draggable
+                          onDragStart={(dev) => {
+                            setEventDrag(dev.dataTransfer, bar.event);
+                          }}
+                          onDoubleClick={(e) => {
+                            e.stopPropagation();
+                            openEventDialog(bar.event);
+                          }}
+                          title={bar.event.title}
+                        >
+                          {bar.continuesBefore && (
+                            <span
+                              className="month-allday-bar__chevron"
+                              aria-hidden="true"
+                            >
+                              ‹
+                            </span>
+                          )}
+                          <span className="month-allday-bar__title">
+                            {bar.event.title}
+                          </span>
+                          <PendingGlyph item={bar.event} />
+                          {bar.continuesAfter && (
+                            <span
+                              className="month-allday-bar__chevron"
+                              aria-hidden="true"
+                            >
+                              ›
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                <div
+                  role="row"
+                  className="month-grid__row"
+                  style={{ minHeight: rowMinHeight }}
+                >
+                {weekNumbers && (
+                  <div
+                    role="rowheader"
+                    className="month-grid__kw"
+                    aria-hidden="true"
+                  >
+                    {rowWeeks[row]?.week}
+                  </div>
+                )}
+                {cells.slice(row * 7, row * 7 + 7).map((day, col) => {
+                  const flatIndex = row * 7 + col;
+                  const dayItems = itemsByDay.get(keyOf(day)) ?? [];
+                  const daySymbols = symbolsFor(keyOf(day));
+                  const focused = flatIndex === focusIndex;
+                  const outside = !isSameMonth(day, anchor);
+                  // When there are more chips (events + tasks) than fit,
+                  // reserve the last visible slot for the "+N more" hint so the
+                  // cell never overflows its row.
+                  const visibleLimit =
+                    dayItems.length > visiblePerCell
+                      ? Math.max(0, visiblePerCell - 1)
+                      : visiblePerCell;
+                  const moreCount = dayItems.length - visibleLimit;
+                  return (
+                    <div
+                      key={day.toISOString()}
+                      id={cellId(flatIndex)}
+                      role="gridcell"
+                      aria-selected={focused}
+                      aria-current={isSameDay(day, today) ? 'date' : undefined}
+                      aria-label={[
+                        t(
+                          focused && weekCue
+                            ? 'views.month.dayAnnounceWeek'
+                            : 'views.month.dayAnnounce',
+                          {
+                            day: fmt.fullDay(day),
+                            week: activeWeek ? say(activeWeek.name, t) : '',
+                            count: dayItems.length,
+                          },
+                        ),
+                        spokenFor(keyOf(day)),
+                      ]
+                        .filter(Boolean)
+                        .join('. ')}
+                      className={
+                        'month-grid__cell' +
+                        (focused ? ' month-grid__cell--focused' : '') +
+                        (outside ? ' month-grid__cell--outside' : '') +
+                        (isSameDay(day, today) ? ' month-grid__cell--today' : '')
+                      }
+                      onClick={() => setAnchor(day)}
+                      onDoubleClick={(e) => {
+                        // Double-click on an empty part of the day opens the
+                        // "Termin oder Aufgabe?" chooser, anchored to it. Skip
+                        // clicks that land on a chip (events/tasks are draggable
+                        // and have their own double-click → editor). Keyboard
+                        // equivalent: Enter on the focused day (handleKeyDown).
+                        if (
+                          (e.target as HTMLElement).closest('[draggable="true"]')
+                        ) {
+                          return;
+                        }
+                        openCreateChooser(keyOf(day));
+                      }}
+                      onDragOver={(e) => {
+                        const types = e.dataTransfer.types;
+                        if (
+                          !types.includes(TASK_DND_TYPE) &&
+                          !types.includes(EVENT_DND_TYPE)
+                        ) {
+                          return;
+                        }
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                      }}
+                      onDrop={(e) => void scheduleByDrop(day, e)}
+                    >
+                      <span className="month-grid__date">
+                        {day.getDate()}
+                      </span>
+                      {/* Decoration only — the cell's own accessible name
+                          already carries the marker NAMES, and a screen
+                          reader announcing an emoji's own name in their
+                          place would be worse than silence. */}
+                      {daySymbols && (
+                        <span className="month-grid__markers" aria-hidden="true">
+                          {daySymbols}
+                        </span>
+                      )}
+                      {/*
+                         Render *every* event, not just the first three.
+                         The visible cell shows the first three plus a
+                         "+N more" hint; events past that are still in
+                         the DOM but visually clipped via the .sr-only
+                         pattern, so the tab navigation hook's
+                         aria-activedescendant lookup always finds a
+                         real element to point at. Without this an
+                         overflow event would have no DOM target and
+                         NVDA would fall back to reading "section"
+                         instead of the event title.
+                       */}
+                      {dayItems.map((item, idx) => {
+                        const isFocusedItem = focused && eventIndex === idx;
+                        const hidden = idx >= visibleLimit;
+                        if (item.kind === 'task') {
+                          const task = item.task;
+                          // A read-only future occurrence of a recurring task —
+                          // rendered as a preview: no drag/complete (menu =
+                          // the reduced projection one); it
+                          // opens its series on activate.
+                          const projection = isRecurringProjection(task);
+                          const color = resolveTaskColor(
+                            task,
+                            taskListById,
+                            labelById,
+                            sectionColorById,
+                          );
+                          const priorityGlyph = priorityMarker(task.priority, priorityScale);
+                          const effortMod = visualEffortSizing
+                            ? effortSizeModifier(task.effort)
+                            : '';
+                          // Visible deadline badge on the SCHEDULED chip (a
+                          // deadline-only marker, `isDue`, already sits on its
+                          // own day).
+                          const deadlineBadge =
+                            !item.entry.isDue && task.deadline_date
+                              ? fmt.shortDay(new Date(`${task.deadline_date}T00:00:00`))
+                              : '';
+                          // The scheduled chip now announces its deadline too
+                          // (the deadline-day duplicate is suppressed), so use
+                          // the "fällig bis …" label whenever there's a deadline.
+                          const aria =
+                            t(
+                              task.deadline_date
+                                ? 'views.week.taskChipBy'
+                                : 'views.week.taskChip',
+                              {
+                                title: task.title,
+                                deadline: task.deadline_date
+                                  ? fmt.longDay(new Date(`${task.deadline_date}T00:00:00`))
+                                  : '',
+                                state: t(statusI18nKey(task.status)),
+                                priority: prioritySuffix(t, task.priority, priorityScale),
+                                progress: progressSuffix(t, item.entry.below),
+                                assignee: assigneeSuffix(t, task.assignees),
+                              },
+                            ) +
+                            parentSuffix(t, item.entry.above) +
+                            effortSuffix(t, task.effort) +
+                            (task.recurrence
+                              ? t('views.tasks.recurringOccurrence')
+                              : '') +
+                            pendingSuffix(t, task);
+                          return (
+                            <span
+                              key={item.id}
+                              id={eventOptionId(flatIndex, idx)}
+                              className={
+                                'month-event month-task' +
+                                (isFocusedItem
+                                  ? ' month-event--focused'
+                                  : '') +
+                                (hidden ? ' month-event--overflow' : '') +
+                                (item.entry.isDue ? ' month-task--by' : '') +
+                                (projection
+                                  ? ' month-task--projection'
+                                  : '') +
+                                (draggingTaskId === task.id
+                                  ? ' month-task--dragging'
+                                  : '') +
+                                ` month-task--${task.status.replace('_', '-')}` +
+                                (effortMod
+                                  ? ` month-task--effort-${effortMod}`
+                                  : '')
+                              }
+                              aria-label={aria}
+                              aria-selected={isFocusedItem}
+                              // A projection is read-only: not draggable, and it
+                              // opens its series (never toggles; its menu is the reduced projection one) on activate.
+                              draggable={!projection}
+                              onDragStart={
+                                projection
+                                  ? undefined
+                                  : (dev) => {
+                                      setTaskDrag(dev.dataTransfer, task);
+                                      setDraggingTaskId(task.id);
+                                    }
+                              }
+                              onDragEnd={
+                                projection ? undefined : () => setDraggingTaskId(null)
+                              }
+                              onDoubleClick={(e) => {
+                                e.stopPropagation();
+                                openTaskDialog(seriesTaskOf(task));
+                              }}
+                              onContextMenu={(cmev) => {
+                                cmev.preventDefault();
+                                cmev.stopPropagation();
+                                void openAnyTaskMenu(task);
+                              }}
+                              style={
+                                color.hex
+                                  ? ({ '--event-color': color.hex } as React.CSSProperties)
+                                  : undefined
+                              }
+                            >
+                              <span
+                                className="month-task__check"
+                                aria-hidden="true"
+                                onClick={
+                                  projection
+                                    ? undefined
+                                    : (cmev) => {
+                                        cmev.stopPropagation();
+                                        void toggleTaskStatus(task);
+                                      }
+                                }
+                              >
+                                {projection ? '↻' : statusMarker(task.status)}
+                              </span>
+                              <span className="month-task__title">
+                                {task.parent_id ? '↳ ' : ''}
+                                {task.title}
+                              </span>
+                              <PendingGlyph item={task} />
+                              {priorityGlyph && (
+                                <span
+                                  className="month-task__priority"
+                                  aria-hidden="true"
+                                >
+                                  {priorityGlyph}
+                                </span>
+                              )}
+                              {deadlineBadge && (
+                                <span
+                                  className="month-task__deadline"
+                                  aria-hidden="true"
+                                >
+                                  {t('views.week.taskChipDeadlineBadge', {
+                                    deadline: deadlineBadge,
+                                  })}
+                                </span>
+                              )}
+                            </span>
+                          );
+                        }
+                        const ev = item.event;
+                        const color = resolveEventColor(
+                          ev,
+                          calendarById,
+                          labelById,
+                        );
+                        const cal = calendarById.get(ev.calendar_id);
+                        const dayKey = keyOf(day);
+                        const row = rowOf(view, ev, dayKey);
+                        const span = row?.dayOfEvent;
+                        // The month shows only when it starts.
+                        const time = ev.all_day
+                          ? t('views.allDay')
+                          : (row && timesOn(row, dayKey, fmt).start);
+                        // The continuation (tail) chip of a TIMED cross-midnight
+                        // event must NOT be draggable: the core reads how far
+                        // it moves from the absolute START day, so dragging
+                        // the day-N+1 chip would reschedule relative to day N —
+                        // wrong. The start-day chip (day 1) keeps a
+                        // well-defined anchor and stays draggable. (Blind users
+                        // use Move/Copy; this only fixes the mouse affordance.)
+                        // All-day multi-day chips keep dragging unchanged.
+                        const isTimedTail =
+                          !ev.all_day && span != null && span.day > 1;
+                        const ariaBase = t('views.week.eventLabel', {
+                          title: ev.title,
+                          time,
+                          calendar: cal?.name ?? '—',
+                        });
+                        // What this chip stands for, if it stands for more
+                        // than itself. The count comes from the group, so a
+                        // copy in a switched-off calendar is counted too.
+                        const groupSuffix = row?.group
+                          ? row.diverged
+                            ? t('views.eventGroupDivergedSuffix', {
+                                count: row.otherMembers,
+                              })
+                            : t('views.eventGroupSuffix', {
+                                count: row.otherMembers,
+                                calendars: row.calendarIds
+                                  .map((id) => calendarById.get(id)?.name ?? id)
+                                  .join(', '),
+                              })
+                          : '';
+                        const badge = row ? groupBadge(row) : null;
+                        const aria =
+                          (span
+                            ? ariaBase +
+                              t('views.multiDaySuffix', {
+                                day: span.day,
+                                total: span.of,
+                              })
+                            : ariaBase) +
+                          groupSuffix +
+                          (ev.cancelled ? t('views.eventCancelledSuffix') : '') +
+                          pendingSuffix(t, ev);
+                        return (
+                          <span
+                            key={eventInstanceKey(ev)}
+                            id={eventOptionId(flatIndex, idx)}
+                            className={
+                              'month-event' +
+                              (isFocusedItem
+                                ? ' month-event--focused'
+                                : '') +
+                              (ev.cancelled ? ' month-event--cancelled' : '') +
+                              (hidden ? ' month-event--overflow' : '') +
+                              (span ? ' month-event--multiday' : '') +
+                              (ev.all_day ? ' month-event--in-lane' : '')
+                            }
+                            aria-label={aria}
+                            aria-selected={isFocusedItem}
+                            draggable={!isTimedTail}
+                            onDragStart={
+                              isTimedTail
+                                ? undefined
+                                : (dev) => {
+                                    // Drag onto another day cell to move the
+                                    // event there, or onto a sidebar calendar
+                                    // row to move it to that calendar (mouse
+                                    // affordance; keyboard/SR paths are the
+                                    // editor + Move/Copy dialog).
+                                    setEventDrag(dev.dataTransfer, ev);
+                                  }
+                            }
+                            onDoubleClick={(dcev) => {
+                              // Open the editor, mirroring the task chips
+                              // (the keyboard path is Enter on the focused
+                              // item). Single click stays free for the
+                              // cell's day-anchor selection.
+                              dcev.stopPropagation();
+                              openEventDialog(ev);
+                            }}
+                            onContextMenu={(cmev) => {
+                              cmev.preventDefault();
+                              cmev.stopPropagation();
+                              void openEventMenu(ev, offersOf(view, ev));
+                            }}
+                            style={
+                              color.hex
+                                ? ({ '--event-color': color.hex } as React.CSSProperties)
+                                : undefined
+                            }
+                          >
+                            {/* Before the title: a long one is cut off, and
+                                the mark behind it with it. */}
+                            <PendingGlyph item={ev} />
+                            {ev.title}
+                            {span && (
+                              <span className="month-event__span">
+                                {' '}
+                                {t('views.multiDayCompact', {
+                                  day: span.day,
+                                  total: span.of,
+                                })}
+                              </span>
+                            )}
+                            {/* Folding was audible and invisible. `aria-hidden`
+                                — the option's label says it in words. */}
+                            {badge && (
+                              <span
+                                className={
+                                  'month-event__group' +
+                                  (row?.diverged
+                                    ? ' month-event__group--diverged'
+                                    : '')
+                                }
+                                aria-hidden="true"
+                              >
+                                {' '}
+                                {badge}
+                              </span>
+                            )}
+                          </span>
+                        );
+                      })}
+                      {moreCount > 0 && (
+                        <span
+                          className="month-event month-event--more"
+                          aria-hidden="true"
+                        >
+                          {t('views.month.moreEvents', {
+                            count: moreCount,
+                          })}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+                </div>
+              </Fragment>
+            );
+          })}
+        </div>
+      </div>
+
+      {eventDeleteDialogs}
+      {duplicateDialog}
+      {taskDeleteDialog}
+      {eventQuestion}
+    </section>
+  );
+}
+
+function keyOf(d: Date): string {
+  // Local YYYY-MM-DD — see `localDateKey`.
+  return localDateKey(d);
+}

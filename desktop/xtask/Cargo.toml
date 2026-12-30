@@ -1,0 +1,23 @@
+[package]
+# Not `xtask`, as the core's: this one starts that, and in one target folder for both
+# the two would be one program.
+name = "desktop-xtask"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Aperio's desktop — what its build needs, run as `cargo xtask <task>`: the plugins beside the binary, the proof that the interface is in it, the portable folder."
+publish = false
+
+[dependencies]
+serde_json.workspace = true
+# `dist --zip` packs the portable folder.
+zip.workspace = true
+
+[dev-dependencies]
+marker-text.workspace = true
+
+[lints]
+workspace = true

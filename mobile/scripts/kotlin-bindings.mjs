@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Generate the UniFFI Kotlin bindings from `crates/cal-ffi`, into the place the
+ * Generate the UniFFI Kotlin bindings from cal-ffi (`mobile/rust`), into the place the
  * Android module compiles them from:
  * `mobile/modules/cal-ffi/android/src/main/java/uniffi/` (gitignored, TODO 89a).
  *
@@ -35,15 +35,17 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-export const ROOT = join(here, '..', '..');
+const MOBILE = join(here, '..');
+/** cal-ffi, a cargo workspace of its own. */
+const RUST = join(MOBILE, 'rust');
 
 /** Where the Android module compiles the bindings from. */
-export const BINDINGS_DIR = join(ROOT, 'mobile/modules/cal-ffi/android/src/main/java/uniffi');
+export const BINDINGS_DIR = join(MOBILE, 'modules/cal-ffi/android/src/main/java/uniffi');
 export const BINDINGS_FILE = join(BINDINGS_DIR, 'cal_ffi/cal_ffi.kt');
 
 /** The host library cargo builds, by platform. */
 function hostLibrary() {
-  const target = process.env.CARGO_TARGET_DIR ?? join(ROOT, 'target');
+  const target = process.env.CARGO_TARGET_DIR ?? join(RUST, 'target');
   const name =
     process.platform === 'win32'
       ? 'cal_ffi.dll'
@@ -54,7 +56,7 @@ function hostLibrary() {
 }
 
 function cargo(args) {
-  execFileSync('cargo', args, { cwd: ROOT, stdio: 'inherit' });
+  execFileSync('cargo', args, { cwd: RUST, stdio: 'inherit' });
 }
 
 /** Build cal-ffi, generate the Kotlin bindings, and put them in place. */

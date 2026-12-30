@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { dayOffers, parseDayKey } from '@aperio/shared';
+import { dateWords, dayOffers, parseDayKey } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -18,7 +18,6 @@ import { DateTimeFieldButton } from '../components/DateTimeFieldButton';
 import { FormScrollView } from '../components/FormScrollView';
 import { CloseOnlyNotice } from '../components/CloseOnlyNotice';
 import { useCancelHeader } from '../components/useCancelHeader';
-import { formatFullDay } from '../intl/dateFormat';
 import { formatLocalDate } from '../intl/dateTimeField';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
@@ -97,7 +96,7 @@ export default function PlanTaskModal({ route, navigation }: RootStackScreenProp
   const fmtDate = useCallback(
     (iso: string): string => {
       const day = parseDayKey(iso);
-      return day === null ? iso : formatFullDay(day, i18n.language);
+      return day === null ? iso : dateWords(i18n.language).fullDay(day);
     },
     [i18n.language],
   );

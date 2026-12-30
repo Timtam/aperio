@@ -22,6 +22,18 @@ export function localDateKey(date: Date): string {
 /** The day it is here. The core never asks for it: it is given the day. */
 export const todayIsoKey = (): string => localDateKey(new Date());
 
+export const isSameDay = (a: Date, b: Date): boolean => localDateKey(a) === localDateKey(b);
+
+export const isSameMonth = (a: Date, b: Date): boolean =>
+  localDateKey(a).slice(0, 7) === localDateKey(b).slice(0, 7);
+
+/** The same time of day, so many days later; earlier for a negative count. */
+export function addDays(date: Date, count: number): Date {
+  const day = new Date(date);
+  day.setDate(day.getDate() + count);
+  return day;
+}
+
 /**
  * The inverse: a `YYYY-MM-DD` key as a local midnight, or `null` when the
  * string is not one.

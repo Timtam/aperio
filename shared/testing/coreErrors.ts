@@ -10,7 +10,7 @@
 // byte for byte what `Error::shell_message` writes: a test compares what a
 // surface reads (`writeErrorOf`, `codeOf`, {@link rejectionOf}), never the
 // message. No test spells a core error's message by hand:
-// `src/state/noMarkerText.test.ts` keeps the words the surfaces once parsed
+// `noMarkerText.test.ts` of each app keeps the words the surfaces once parsed
 // out of every literal, at its start, behind Expo's words or behind a code.
 
 import {

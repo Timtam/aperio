@@ -2,7 +2,7 @@
   "compilerOptions": {
     "target": "ES2022",
     "useDefineForClassFields": true,
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "lib": ["ES2022", "DOM"],
     "module": "ESNext",
     "skipLibCheck": true,
     "moduleResolution": "bundler",
@@ -10,7 +10,6 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
-    "jsx": "react-jsx",
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
@@ -24,6 +23,6 @@
       "@aperio/shared/testing/*": ["./shared/testing/*"]
     }
   },
-  "include": ["src", "vite.config.ts", "locales", "shared"],
-  "exclude": ["node_modules", "dist", "src-tauri", "crates", "target"]
+  "include": ["shared", "vitest.config.ts"],
+  "exclude": ["node_modules"]
 }

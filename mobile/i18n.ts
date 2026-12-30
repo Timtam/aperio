@@ -5,10 +5,11 @@ import { initReactI18next } from 'react-i18next';
 import de from '@aperio/locales/de/translation.json';
 import en from '@aperio/locales/en/translation.json';
 
-// The mobile app reuses the desktop's translation files (the shared
-// @aperio/locales package) so there is one source of truth for every string —
-// the UI is rebuilt per platform, the wording is not. Mobile-only strings live
-// under the `mobile.*` key in those same files.
+import ownDe from './locales/de.json';
+import ownEn from './locales/en.json';
+
+// The words are the core's (`@aperio/locales`), so that every app says a thing the same way.
+// What only the phone says is in `locales/` beside this file.
 
 /** The languages Aperio ships translations for (matches the desktop). */
 export const SUPPORTED_LANGUAGES = ['de', 'en'] as const;
@@ -40,9 +41,11 @@ export function detectSystemLanguage(): SupportedLanguage {
 
 void i18n.use(initReactI18next).init({
   resources: {
-    de: { translation: de },
-    en: { translation: en },
+    de: { translation: de, own: ownDe },
+    en: { translation: en, own: ownEn },
   },
+  // What only this app says is looked for after what is said everywhere.
+  fallbackNS: 'own',
   lng: detectSystemLanguage(),
   fallbackLng: 'en',
   interpolation: { escapeValue: false },

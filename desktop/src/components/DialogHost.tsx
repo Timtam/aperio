@@ -1,0 +1,249 @@
+import { useDialogState } from '../state/dialogStateContext';
+import { CloseOnlyNotice } from './CloseOnlyNotice';
+import { ContactDialog } from './ContactDialog';
+import { CreateChooserDialog } from './CreateChooserDialog';
+import { DayStartReviewDialog } from './DayStartReviewDialog';
+import { EventDialog } from './EventDialog';
+import { FirstLaunchWizardDialog } from './FirstLaunchWizardDialog';
+import { NotificationShortcutHintDialog } from './NotificationShortcutHintDialog';
+import { ImportDialog } from './ImportDialog';
+import { EventGroupDialog } from './EventGroupDialog';
+import { MoveCopyDialog } from './MoveCopyDialog';
+import { PlanTaskDialog } from './PlanTaskDialog';
+import { QuickAddDialog } from './QuickAddDialog';
+import { QuickAddTaskDialog } from './QuickAddTaskDialog';
+import { RemindersDialog } from './RemindersDialog';
+import { SearchDialog } from './SearchDialog';
+import { SectionDialog } from './SectionDialog';
+import { SendInvitationDialog } from './SendInvitationDialog';
+import { SettingsDialog } from './SettingsDialog';
+import { StepWriteDialog } from './StepWriteWait';
+import { SyncAccountsConnectDialog } from './SyncAccountsConnectDialog';
+import { SyncConflictsDialog } from './SyncConflictsDialog';
+import { SyncSchemaTooOldDialog } from './SyncSchemaTooOldDialog';
+import { SyncStaleResumeDialog } from './SyncStaleResumeDialog';
+import { TaskDialog } from './TaskDialog';
+import { TaskMembersDialog } from './TaskMembersDialog';
+
+/** A key per dialog frame, by the frame's identity: the stack keeps each
+ *  frame object for as long as it stands. */
+const frameKeys = new WeakMap<object, number>();
+let lastFrameKey = 0;
+function frameKey(frame: object): number {
+  let key = frameKeys.get(frame);
+  if (key === undefined) {
+    lastFrameKey += 1;
+    key = lastFrameKey;
+    frameKeys.set(frame, key);
+  }
+  return key;
+}
+
+/** The day-start review frames whose pass sentence (`lead`) was said. Only
+ *  the top frame renders: a dialog opened over the review unmounts it, and
+ *  its return must not say the morning's sentence again. */
+const leadsSaid = new WeakSet<object>();
+
+/**
+ * Single host component that renders whichever dialog is currently
+ * active. Sits at the app root so dialogs survive view switches and
+ * always portal into the same place.
+ */
+export function DialogHost() {
+  const { mode, close, invalidateData, openSendInvitation } = useDialogState();
+
+  switch (mode.kind) {
+    case 'event':
+      return (
+        <EventDialog
+          // The one that takes the place of another has a form of its own.
+          key={frameKey(mode)}
+          onClose={close}
+          editor={mode.editor}
+          importNote={mode.importNote}
+          onImported={mode.onImported}
+        />
+      );
+    case 'fileImport':
+      return (
+        <ImportDialog
+          isOpen
+          onClose={close}
+          file={mode.file}
+          list={mode.list}
+        />
+      );
+    case 'notice':
+      return (
+        <CloseOnlyNotice
+          title={mode.title}
+          sentence={mode.sentence}
+          onClose={close}
+          className="modal--confirm"
+        />
+      );
+    case 'task':
+      return (
+        <TaskDialog
+          isOpen
+          onClose={close}
+          task={mode.task}
+          defaultListId={mode.listId}
+          defaultDate={mode.defaultDate}
+          defaultTitle={mode.defaultTitle}
+          prefillFrom={mode.prefillFrom}
+          targetPinned={mode.targetPinned}
+        />
+      );
+    case 'quickAdd':
+      return (
+        <QuickAddDialog isOpen onClose={close} defaultDate={mode.defaultDate} />
+      );
+    case 'quickAddTask':
+      return (
+        <QuickAddTaskDialog
+          isOpen
+          onClose={close}
+          defaultDate={mode.defaultDate}
+        />
+      );
+    case 'createChooser':
+      return (
+        <CreateChooserDialog
+          isOpen
+          onClose={close}
+          defaultDate={mode.defaultDate}
+        />
+      );
+    case 'settings':
+      return (
+        <SettingsDialog
+          isOpen
+          onClose={close}
+          initialTab={mode.initialTab}
+        />
+      );
+    case 'search':
+      return <SearchDialog isOpen onClose={close} />;
+    case 'reminders':
+      return <RemindersDialog isOpen onClose={close} />;
+    case 'moveCopy':
+      return (
+        <MoveCopyDialog isOpen onClose={close} target={mode.target} />
+      );
+    case 'stepWrite':
+      return (
+        <StepWriteDialog reading={mode.reading} notice={mode.notice} onClose={close} />
+      );
+    case 'eventGroup':
+      return (
+        <EventGroupDialog
+          isOpen
+          onClose={close}
+          event={mode.event}
+          onChanged={invalidateData}
+        />
+      );
+    case 'sendInvitation':
+      return (
+        <SendInvitationDialog
+          // A fresh dialog for every frame: the next one takes the place of the one before
+          // in the same render, and has to move the focus and say its question.
+          key={frameKey(mode)}
+          isOpen
+          offered={mode.offers[0]}
+          onClose={() => {
+            // Whether this one went out or not.
+            const next = mode.offers.slice(1);
+            close();
+            if (next.length > 0) openSendInvitation(next);
+          }}
+        />
+      );
+    case 'planTask':
+      return (
+        <PlanTaskDialog
+          isOpen
+          onClose={close}
+          task={mode.task}
+          onPlanned={invalidateData}
+        />
+      );
+    case 'sectionEdit':
+      return (
+        <SectionDialog
+          isOpen
+          onClose={close}
+          listId={mode.listId}
+          section={mode.section}
+        />
+      );
+    case 'taskMembers':
+      return (
+        <TaskMembersDialog
+          isOpen
+          onClose={close}
+          listId={mode.listId}
+          listName={mode.listName}
+          capabilities={mode.capabilities}
+        />
+      );
+    case 'dayStartReview':
+      return (
+        <DayStartReviewDialog
+          onClose={close}
+          lead={leadsSaid.has(mode) ? undefined : mode.lead}
+          onLeadSaid={() => leadsSaid.add(mode)}
+        />
+      );
+    case 'contact':
+      return (
+        <ContactDialog
+          isOpen
+          onClose={close}
+          contact={mode.contact}
+          defaultListId={mode.listId}
+        />
+      );
+    case 'syncConflicts':
+      return <SyncConflictsDialog isOpen onClose={close} />;
+    case 'syncSchemaTooOld':
+      return (
+        <SyncSchemaTooOldDialog
+          isOpen
+          onClose={close}
+          outdated={mode.outdated}
+        />
+      );
+    case 'syncStaleResume':
+      return (
+        <SyncStaleResumeDialog
+          isOpen
+          onClose={close}
+          snapshotAt={mode.snapshotAt}
+        />
+      );
+    case 'syncAccountsConnect':
+      return (
+        <SyncAccountsConnectDialog
+          isOpen
+          onClose={close}
+          accounts={mode.accounts}
+          reason={mode.reason}
+        />
+      );
+    case 'firstLaunchWizard':
+      return (
+        <FirstLaunchWizardDialog
+          isOpen
+          onClose={close}
+          notificationStep={mode.notificationStep}
+        />
+      );
+    case 'notificationShortcutHint':
+      return <NotificationShortcutHintDialog isOpen onClose={close} />;
+    case 'none':
+    default:
+      return null;
+  }
+}

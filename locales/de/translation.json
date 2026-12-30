@@ -1,164 +1,15 @@
 {
   "mobile": {
-    "deviceAccess": {
-      "granted": "Zugriff erteilt. {{name}} wird aktualisiert.",
-      "calendarsOnly": "Zugriff auf die Kalender erteilt, {{name}} wird aktualisiert.",
-      "remindersOnly": "Zugriff auf die Erinnerungen erteilt, {{name}} wird aktualisiert.",
-      "leftSettingsCalendars": "Die Kalender bleiben ohne Zugriff; das kannst du in der App „Einstellungen“ bei Aperio ändern.",
-      "leftSettingsReminders": "Die Erinnerungen bleiben ohne Zugriff; das kannst du in der App „Einstellungen“ bei Aperio ändern.",
-      "leftAskCalendars": "Die Kalender bleiben ohne Zugriff; „Zugriff erlauben…“ fragt danach.",
-      "leftAskReminders": "Die Erinnerungen bleiben ohne Zugriff; „Zugriff erlauben…“ fragt danach.",
-      "leftRestrictedCalendars": "Die Kalender sperrt eine Einschränkung wie Bildschirmzeit.",
-      "leftRestrictedReminders": "Die Erinnerungen sperrt eine Einschränkung wie Bildschirmzeit.",
-      "denied": "Der Zugriff auf {{what}} wurde nicht erteilt. Du kannst ihn später in der App „Einstellungen“ bei Aperio erlauben.",
-      "deniedAndroid": "Der Zugriff auf die Kalender wurde nicht erteilt. Du kannst „Zugriff erlauben…“ noch einmal wählen.",
-      "deniedAndroidStart": "Der Zugriff auf die Kalender wurde nicht erteilt. Erlauben lässt er sich später mit „Zugriff erlauben…“ bei „{{name}}“ unter Einstellungen, Konten.",
-      "badge": "Kein Zugriff",
-      "badgeCalendars": "Kalender ohne Zugriff",
-      "badgeReminders": "Erinnerungen ohne Zugriff",
-      "allow": "Zugriff erlauben…",
-      "allowFor": "Zugriff für „{{name}}“ erlauben…",
-      "alreadyAdded": "{{name}}, bereits hinzugefügt",
-      "alreadyAddedSaid": "„{{name}}“ ist bereits hinzugefügt.",
-      "dialogTitle": "Zugriff für „{{name}}“",
-      "storesCalendars": "die Kalender",
-      "storesReminders": "die Erinnerungen",
-      "storesBoth": "die Kalender und Erinnerungen",
-      "settingsCalendars": "Aperio darf die Kalender dieses Geräts nicht lesen. Öffne die Einstellungen und stelle bei Aperio „Kalender“ auf „Voller Zugriff“.",
-      "settingsReminders": "Aperio darf die Erinnerungen dieses Geräts nicht lesen. Öffne die Einstellungen und stelle bei Aperio „Erinnerungen“ auf „Voller Zugriff“.",
-      "settingsBoth": "Aperio darf die Kalender und Erinnerungen dieses Geräts nicht lesen. Öffne die Einstellungen und stelle bei Aperio „Kalender“ und „Erinnerungen“ jeweils auf „Voller Zugriff“.",
-      "settingsAndroid": "Aperio darf die Kalender dieses Geräts nicht lesen. Öffne die Einstellungen und erlaube Aperio unter „Berechtigungen“ den „Kalender“.",
-      "openSettings": "Einstellungen öffnen",
-      "restricted": "Eine Einschränkung auf diesem Gerät, etwa Bildschirmzeit oder ein Geräteprofil, verbietet Aperio den Zugriff auf {{what}}. Ändern lässt sich das nur bei dieser Einschränkung.",
-      "close": "Schließen",
-      "stillMissing": "Der Zugriff auf {{what}} fehlt noch."
-    },
-    "appLock": {
-      "settingHeading": "App-Sperre",
-      "settingLabel": "Beim Start Face ID, Touch ID oder Gerätecode verlangen",
-      "settingLabelAndroid": "Beim Start Fingerabdruck, Gesichtserkennung oder Gerätecode verlangen",
-      "settingHint": "Sperrt die App beim Start und nach einer Minute im Hintergrund — mit der Bildschirmsperre des Geräts. Das schützt den Zugriff auf die App; die Daten auf dem Gerät werden nicht zusätzlich verschlüsselt. Wird nur auf diesem Gerät gespeichert.",
-      "settingUnavailable": "Keine Geräte-Bildschirmsperre eingerichtet. Richte zuerst in den Systemeinstellungen einen Gerätecode oder Biometrie ein.",
-      "settingFailed": "Authentifizierung fehlgeschlagen — die Einstellung wurde nicht geändert.",
-      "enabledAnnounce": "App-Sperre an.",
-      "disabledAnnounce": "App-Sperre aus.",
-      "prompt": "Aperio entsperren",
-      "lockedTitle": "Aperio ist gesperrt",
-      "unlockButton": "Entsperren",
-      "retryHint": "Nicht entsperrt. Der Knopf „Entsperren“ versucht es erneut.",
-      "disabledLostEnrollment": "Die Geräte-Bildschirmsperre wurde entfernt — die App-Sperre ist jetzt ausgeschaltet."
-    },
-    "newTaskLabel": "Neue Aufgabe",
-    "newTaskPlaceholder": "Was ist zu tun?",
-    "add": "Hinzufügen",
-    "save": "Speichern",
-    "cancel": "Abbrechen",
-    "back": "Zurück",
-    "complete": "Erledigen",
-    "reopen": "Wieder öffnen",
-    "rename": "Umbenennen",
-    "delete": "Löschen",
-    "taskHint": "Doppeltippen zum Bearbeiten. Nach oben oder unten wischen für weitere Aktionen.",
-    "eventHint": "Doppeltippen zum Bearbeiten. Nach oben oder unten wischen für weitere Aktionen.",
-    "viewEventHint": "Doppeltippen zum Ansehen. Nach oben oder unten wischen für weitere Aktionen.",
-    "openHint": "Doppeltippen zum Öffnen.",
-    "selectFieldHint": "Doppeltippen zum Auswählen.",
-    "taskProjectionHint": "Zukünftiges Vorkommen einer wiederholten Aufgabe. Doppeltippen bearbeitet die Aufgabe selbst.",
-    "taskProjectionHintActions": "Zukünftiges Vorkommen einer wiederholten Aufgabe. Doppeltippen bearbeitet die Aufgabe selbst. Nach oben oder unten wischen für weitere Aktionen.",
-    "loading": "Lädt…",
-    "loadingLabel": "Lädt Aufgaben",
-    "empty": "Noch keine Aufgaben. Füge oben eine hinzu.",
-    "error": "Fehler: {{message}}",
-    "listsButtonLabel": "Aufgabenlisten",
-    "editTaskLabel": "Aufgabe bearbeiten",
-    "taskMissing": "Diese Aufgabe existiert nicht mehr.",
-    "newListLabel": "Neue Liste",
-    "newListPlaceholder": "Listenname",
-    "newListAccount": "Konto für die neue Liste",
-    "emptyNameHint": "Leer lassen, dann gilt wieder der Name beim Anbieter.",
-    "noLists": "Noch keine Aufgabenlisten. Füge oben eine hinzu.",
-    "manageList": "Liste verwalten",
-    "manageMembersLabel": "Mitglieder verwalten",
-    "manageContactLists": "Kontaktbücher",
-    "sectionsHeading": "Abschnitte",
-    "edit": "Bearbeiten",
-    "colorLabelSuffix": ", Farbe {{name}}",
-    "visibilityRowHint": "Doppeltippen zum Ein- oder Ausblenden. Nach oben oder unten wischen für weitere Aktionen.",
-    "accountSuffix": ", Konto {{name}}",
-    "groupExpanded": "{{name}} ausgeklappt.",
-    "groupCollapsed": "{{name}} eingeklappt.",
-    "groupHeaderHint": "Doppeltippen zum Aus- oder Einklappen.",
-    "expandedState": "ausgeklappt",
-    "collapsedState": "eingeklappt",
-    "invalidDateTime": "Bitte das Datum als JJJJ-MM-TT und die Zeit als HH:MM eingeben.",
-    "invalidDate": "Dieses Datum gibt es nicht, es schränkt die Suche nicht ein. Bitte als JJJJ-MM-TT eingeben.",
-    "eventsTitle": "Kalender",
-    "eventsButtonLabel": "Kalender",
-    "prevDay": "Vorheriger Tag",
-    "nextDay": "Nächster Tag",
-    "today": "Heute",
-    "jumpToDateAction": "Zum Datum",
-    "jumpToDateNative": "Zu Datum springen",
-    "applyAction": "Übernehmen",
-    "renameListLabel": "Liste umbenennen",
-    "calendarsButtonLabel": "Kalender",
-    "noCalendars": "Noch keine Kalender. Lege oben einen an.",
-    "renameCalendarLabel": "Kalender umbenennen",
-    "manageCalendar": "Verwalten",
-    "birthdayCalendarReminders": "Erinnerungen",
-    "birthdayCalendarRemindersHint": "Standard-Erinnerungen für diesen Geburtstagskalender – zum Beispiel eine Woche vorher um 9 Uhr. Geburtstage sind ganztägig: Jede Erinnerung ist ein Tag (der Geburtstag selbst, Tage vorher oder danach) und eine Uhrzeit. Ohne eigene Uhrzeit gilt die des Tagesstarts.",
-    "duplicate": "Duplizieren",
-    "addSubtask": "Unteraufgabe hinzufügen",
-    "plan": "Einplanen",
-    "markImportant": "Als wichtig markieren",
-    "markNotImportant": "Nicht mehr wichtig",
-    "moveCopy": "Verschieben/Kopieren",
-    "cyclePriority": "Priorität ändern",
-    "toggleImportant": "Wichtig ein/aus",
-    "subtaskRowHint": "Zum Umschalten doppeltippen. Weitere Aktionen verfügbar.",
-    "noContacts": "Noch keine Kontakte.",
-    "contactHint": "Doppeltippen zum Bearbeiten. Nach oben oder unten wischen zum Löschen.",
-    "syncTitle": "Synchronisierung",
-    "syncRefreshHint": "Zum sofort Synchronisieren und Aktualisieren externer Daten doppeltippen.",
-    "syncNow": "Jetzt synchronisieren",
-    "syncing": "Synchronisiere …",
-    "syncDone": "Sync fertig: {{applied}} angewendet, {{pushed}} gesendet, {{fetched}} geholt.",
-    "syncSustainedFailure": "Die Synchronisierung ist mehrmals in Folge fehlgeschlagen. Prüfe dein Sync-Ziel und die Verbindung; „Jetzt synchronisieren“ versucht es sofort erneut.",
-    "oauthConnecting": "Anmeldung läuft …",
-    "notificationPermission": {
-      "statusGranted": "Erlaubt. Das Telefon zeigt die Erinnerungen von Aperio an; wie, bestimmen seine Systemeinstellungen.",
-      "statusAskable": "Noch nicht erlaubt. Ohne Erlaubnis zeigt das Telefon keine Erinnerungen von Aperio an.",
-      "statusBlocked": "Nicht erlaubt. Das Telefon zeigt die Erinnerungen von Aperio nicht an, und erlauben lässt es sich nur in seinen Systemeinstellungen.",
-      "statusUnknown": "Aperio konnte nicht prüfen, ob es Benachrichtigungen zeigen darf.",
-      "allow": "Benachrichtigungen erlauben",
-      "openSettings": "Systemeinstellungen öffnen",
-      "allowedDone": "Benachrichtigungen erlaubt.",
-      "stillNotAllowed": "Benachrichtigungen sind weiterhin nicht erlaubt."
-    },
     "spoken": {
-      "title": "Anfrage an Siri",
       "event": {
-        "failed": "Der Termin „{{title}}“ wurde nicht angelegt: {{reason}}.",
-        "unsure": "Ob der Termin „{{title}}“ angelegt wurde, ist unklar, denn {{reason}}. Sieh im Kalender nach, bevor du ihn noch einmal anlegst.",
-        "nowhere": "Der Termin „{{title}}“ wurde nicht angelegt: Aperio kann in keinen deiner Kalender schreiben."
+        "failed": "Der Termin „{{title}}“ wurde nicht angelegt: {{reason}}."
       },
       "task": {
-        "failed": "Die Aufgabe „{{title}}“ wurde nicht angelegt: {{reason}}.",
-        "unsure": "Ob die Aufgabe „{{title}}“ angelegt wurde, ist unklar, denn {{reason}}. Sieh in der Liste nach, bevor du sie noch einmal anlegst.",
-        "nowhere": "Die Aufgabe „{{title}}“ wurde nicht angelegt: Du hast noch keine Aufgabenliste."
+        "failed": "Die Aufgabe „{{title}}“ wurde nicht angelegt: {{reason}}."
       }
-    },
-    "refreshErrors": {
-      "accessHint": "Erlauben lässt sich das in den Konten.",
-      "authHint": "Die Fehler deuten auf ein Anmeldeproblem hin — bitte das Passwort über „Neu verbinden“ auf dem Konten-Bildschirm neu eingeben.",
-      "details": "Details im Bereich Synchronisierung.",
-      "openAccounts": "Zu den Konten"
     }
   },
   "common": {
-    "colorComposer": {
-      "invalidHex": "Bitte einen gültigen Hex-Wert eingeben, z. B. #e53935."
-    },
     "providerBusy": "Der Anbieter ist gerade ausgelastet. Versuche es später noch einmal.",
     "tryAgainLater": "Versuche es später noch einmal.",
     "changedOnServer": "Das wurde inzwischen auf dem Server geändert. Aperio hat nichts geändert. Sieh dir den aktuellen Stand an und versuche es dann noch einmal.",
@@ -316,8 +167,6 @@
       "status": "den Status „erledigt“"
     },
     "quotedTitle": "„{{title}}“",
-    "moveDropped": "„{{title}}“ wurde nicht verschoben: Aperio wollte vorher etwas fragen, die Ansicht war aber schon verändert.",
-    "duplicateDropped": "„{{title}}“ wurde nicht dupliziert: Aperio wollte vorher etwas fragen, die Ansicht war aber schon gewechselt.",
     "duplicateFailed": "„{{title}}“ konnte nicht dupliziert werden: {{reason}}.",
     "taskPlanned": "„{{title}}“ für {{date}} eingeplant.",
     "taskPlannedAt": "„{{title}}“ für {{date}} um {{time}} eingeplant.",
@@ -325,24 +174,16 @@
     "taskToBacklog": "„{{title}}“ in den Backlog verschoben."
   },
   "toast": {
-    "regionLabel": "Benachrichtigungen",
-    "undoLabel": "Rückgängig",
-    "undoInFlight": "Wird rückgängig gemacht …",
-    "undoFailed": "Das ließ sich nicht rückgängig machen: {{reason}}",
-    "dismissLabel": "Schließen"
+    "undoFailed": "Das ließ sich nicht rückgängig machen: {{reason}}"
   },
   "birthdays": {
     "calendarName": "Geburtstage – {{list}}"
   },
   "chipMenu": {
-    "edit": "Bearbeiten …",
     "view": "Termin ansehen",
     "goToCurrentTask": "Zur aktuellen Aufgabe",
-    "duplicate": "Duplizieren",
-    "delete": "Löschen",
     "cancelNotify": "Absagen & Teilnehmer benachrichtigen",
     "cancelSilent": "Ohne Benachrichtigung entfernen",
-    "moveTo": "Verschieben nach …",
     "copyTo": "Kopieren nach …",
     "groupWith": "Gehört zusammen mit…",
     "bringToBacklog": "Ins Backlog holen",
@@ -350,7 +191,6 @@
     "status": "Status",
     "priority": "Priorität",
     "prioritySet": "Priorität für „{{title}}\" auf {{priority}} gesetzt.",
-    "important": "Wichtig",
     "importantSet": "„{{title}}\" als wichtig markiert.",
     "importantCleared": "„{{title}}\" ist nicht mehr wichtig.",
     "color": "Farbe",
@@ -362,12 +202,10 @@
       "completed": "Erledigt",
       "cancelled": "Abgebrochen"
     },
-    "plan": "Einplanen",
     "manageGroup": "Gruppierung verwalten…"
   },
   "reminders": {
     "label": "Erinnerungen",
-    "silentLabel": "Stille Erinnerungen",
     "empty": "Keine Erinnerungen gesetzt.",
     "add": "Erinnerung hinzufügen",
     "remove": "Entfernen",
@@ -420,14 +258,10 @@
       "system": "Systemstandard",
       "silent": "Kein Ton",
       "custom": "Eigener Ton",
-      "selectLabel": "Ton auswählen",
       "customItem": "{{ext}} · {{short}}",
-      "none": "Noch keine eigenen Töne – importiere einen.",
       "import": "Datei importieren …",
       "test": "Testen",
       "remove": "Entfernen",
-      "dialogTitle": "Audiodatei auswählen",
-      "fileFilter": "Audiodateien",
       "importError": "Der Ton konnte nicht importiert werden."
     },
     "phrase": {
@@ -456,31 +290,11 @@
     "fromCalendarLabel": "Erinnerung {{n}} vom Kalender",
     "deviceCalendarNoReminders": "Aperio erinnert nicht an Termine aus den Kalendern des Telefons. Erinnerungen dafür stellst du in der Kalender-App des Telefons ein."
   },
-  "tray": {
-    "show": "Aperio anzeigen",
-    "quit": "Beenden"
-  },
-  "app": {
-    "title": "Aperio",
-    "unknownView": "Unbekannte Ansicht: {{view}}",
-    "titleBar": {
-      "windowControls": "Fenster-Steuerung",
-      "minimize": "Minimieren",
-      "maximize": "Maximieren",
-      "restore": "Wiederherstellen",
-      "close": "Schließen"
-    }
-  },
   "toolbar": {
-    "label": "Werkzeugleiste",
     "viewSwitch": "Ansicht wechseln",
-    "navigation": "Navigation",
     "prev": "Zurück",
     "next": "Vor",
-    "today": "Heute",
-    "create": "Erstellen",
     "search": "Suchen",
-    "reminders": "Erinnerungen",
     "newEvent": "Neuer Termin",
     "newTask": "Neue Aufgabe",
     "views": {
@@ -488,22 +302,15 @@
       "week": "Woche",
       "month": "Monat",
       "year": "Jahr",
-      "agenda": "Agenda",
-      "tasks": "Aufgaben",
-      "contacts": "Kontakte"
+      "agenda": "Agenda"
     },
     "dayViewMode": {
       "label": "Kalender-Layout",
       "grid": "Stundenraster",
-      "list": "Liste",
-      "toList": "Zur kompakten Liste wechseln",
-      "toGrid": "Zum Stundenraster wechseln",
-      "announceGrid": "Stundenraster-Layout",
-      "announceList": "Kompaktlisten-Layout"
+      "list": "Liste"
     }
   },
   "cacheRefresh": {
-    "label": "Externe Daten",
     "refreshing": "Externe Daten werden aktualisiert …",
     "progress": "Externe Daten: {{fetched}} von {{total}} aktualisiert …",
     "done": "Externe Daten aktualisiert.",
@@ -511,8 +318,7 @@
     "ended": "Aktualisierung externer Daten beendet.",
     "failed": "Externe Daten konnten nicht aktualisiert werden.",
     "lastUpdated": "Externe Daten aktualisiert: {{time}}",
-    "never": "Externe Daten noch nicht aktualisiert",
-    "refreshNow": "Externe Daten aktualisieren"
+    "never": "Externe Daten noch nicht aktualisiert"
   },
   "refreshErrors": {
     "accessLine": "Aperio darf {{what}} nicht lesen: Das Betriebssystem gibt sie nicht frei.",
@@ -1024,53 +830,22 @@
     "sustainedFailure": "Dauerhaft fehlgeschlagen",
     "off": "Sync deaktiviert",
     "schemaTooOld": "Update erforderlich",
-    "openSettings": "Sync-Einstellungen öffnen",
     "openConflicts": "Konflikte ansehen",
-    "openUpdateRequired": "Update-Hinweis öffnen",
     "announceSynced": "Synchronisation abgeschlossen.",
     "announceUploading": "Synchronisation läuft.",
     "announceConflict_one": "Ein neuer Sync-Konflikt benötigt deine Entscheidung.",
     "announceConflict_other": "{{count}} Sync-Konflikte benötigen deine Entscheidung.",
     "announceFailure": "Sync fehlgeschlagen: {{message}}",
     "announceAuthFailed": "Sync-Anmeldung fehlgeschlagen. Bitte prüfe die Zugangsdaten in den Sync-Einstellungen.",
-    "announceSchemaTooOld": "Der Sync-Datensatz wurde mit einer neueren Aperio-Version erstellt. Bitte App aktualisieren.",
-    "notifyConflictTitle": "Sync-Konflikt",
-    "notifyConflictBody_one": "Ein Sync-Konflikt erfordert deine Entscheidung. Öffne Aperio, um ihn aufzulösen.",
-    "notifyConflictBody_other": "{{count}} Sync-Konflikte erfordern deine Entscheidung. Öffne Aperio, um sie aufzulösen."
-  },
-  "syncSchemaTooOld": {
-    "title": "Update erforderlich",
-    "body": "Der vorhandene Sync-Datensatz wurde mit einer neueren Version von Aperio erstellt und ist mit dieser Version nicht kompatibel.",
-    "minVersion": "Mindest-Version",
-    "runningVersion": "Deine Version",
-    "hint": "Aktualisiere die App, um wieder synchronisieren zu können. Bis dahin bleiben deine lokalen Daten lesbar, es werden aber keine Änderungen mehr in den Sync-Speicher geschrieben.",
-    "actionUpdate": "Jetzt aktualisieren",
-    "actionOffline": "Offline fortfahren"
+    "announceSchemaTooOld": "Aktualisiere Aperio auf diesem Gerät: Den Sync-Datensatz hat ein neueres geschrieben.",
+    "outdated": "Aktualisiere Aperio auf diesem Gerät, um wieder zu synchronisieren. Der Sync-Datensatz braucht den Kern von Aperio in Version {{required}} oder neuer, hier läuft Version {{running}}. Bis dahin arbeitest du mit den Daten dieses Geräts weiter, und deine Änderungen bleiben auf ihm."
   },
   "syncStaleResume": {
     "title": "Dieses Gerät war lange offline",
-    "body": "Einige Änderungen wurden im Sync-Speicher kompaktiert. Der aktuelle Datenstand wird jetzt vollständig heruntergeladen (Snapshot vom {{time}}).",
     "mergeHint": "Lokale Änderungen, die du offline gemacht hast, bleiben in der Push-Warteschlange und werden beim nächsten Sync-Durchlauf an die anderen Geräte gesendet.",
     "actionContinue": "Fortfahren",
     "applying": "Snapshot wird heruntergeladen …",
     "doneAnnouncement": "Snapshot angewendet: {{applied}} Einträge lokal aktualisiert."
-  },
-  "syncAccountsConnect": {
-    "title": "Konten verbinden",
-    "body": "Deine Konten wurden aus dem Sync-Speicher übernommen, aber Passwörter und Tokens werden ausschließlich pro Gerät gespeichert. Bitte hinterlege die Zugangsdaten für die folgenden Konten erneut, damit dieses Gerät sie verwenden kann.",
-    "bodyRepair": "Der Anbieter akzeptiert die gespeicherten Zugangsdaten der folgenden Konten nicht mehr — jeder Aktualisierungsversuch wird abgelehnt. Bitte gib das aktuelle Passwort neu ein (bei Google oder Microsoft: erneut anmelden), damit die Aktualisierung wieder funktioniert.",
-    "hint": "Du kannst diesen Dialog auch schließen und die Konten später unter Einstellungen → Konten verbinden. Bis dahin sind Kalender und Aufgaben dieser Konten auf diesem Gerät nicht verfügbar.",
-    "hintRepair": "Du kannst diesen Dialog auch schließen und die Verbindung später unter Einstellungen → Konten reparieren. Bis dahin zeigen die betroffenen Kalender und Aufgaben weiterhin den zuletzt erfolgreich geladenen Stand.",
-    "empty": "Alle Konten sind wieder verbunden.",
-    "listLabel": "Zu verbindende Konten",
-    "oauthHint": "Öffnet die Anmeldeseite im Standardbrowser.",
-    "actionSave": "Speichern",
-    "actionSignIn": "Im Browser anmelden",
-    "actionLater": "Später",
-    "actionDone": "Fertig",
-    "saving": "Wird gespeichert …",
-    "signingIn": "Anmeldung läuft …",
-    "clientSecretHint": "Derselbe Wert wie beim ersten Verbinden des Kontos — aus der Konsole deines Anbieters, z. B. in der Google Cloud Console direkt unter der Client-ID."
   },
   "dialogs": {
     "sendInvitation": {
@@ -1147,7 +922,6 @@
       "withoutAppointments_other": "ohne die Termine am {{when}}"
     },
     "stepWrite": {
-      "failedTitle": "Nicht abgeschlossen",
       "title": "Vorgang läuft, bitte warten …",
       "body": "Aperio legt die Serie an und passt ihre einzelnen Termine dort nacheinander an. Das kann bis zu einer Minute dauern.",
       "reading": "Aperio liest die Serie. Danach geht es hier weiter."
@@ -1166,10 +940,8 @@
       "syncSkip": "Vorerst überspringen",
       "accountHeading": "Erstes Konto hinzufügen",
       "accountHint": "Verbinde ein Kalender- oder Aufgabenkonto (CalDAV, Google, Microsoft, Vikunja, Todoist, …) oder überspringe diesen Schritt und füge später in den Einstellungen eines hinzu.",
-      "accountAdd": "Konto hinzufügen",
       "next": "Weiter",
-      "back": "Zurück",
-      "notificationsHeading": "Erinnerungen unter Windows"
+      "back": "Zurück"
     },
     "contact": {
       "emailValueFor": "E-Mail-Adresse {{index}}",
@@ -1293,24 +1065,16 @@
     "settings": {
       "title": "Einstellungen",
       "notSaved": "Die Einstellung konnte nicht gespeichert werden: {{reason}}",
-      "tablistAria": "Einstellungs-Kategorien",
       "tabs": {
         "general": "Allgemein",
-        "accounts": "Konten",
         "calendars": "Kalender",
-        "colorLabels": "Farb-Labels",
         "tasks": "Aufgaben",
         "contacts": "Kontakte",
-        "sync": "Synchronisation",
-        "plugins": "Plugins",
         "logs": "Protokolle",
-        "dayMarkers": "Check-in",
-        "signatures": "Signaturen",
         "feedback": "Feedback"
       },
       "logs": {
         "hint": "Aperio führt zur Fehlersuche eine rollierende Protokolldatei. Wähle, wie ausführlich protokolliert wird, sieh die letzten Zeilen ein oder exportiere das Protokoll, um es für den Support zu senden.",
-        "levelHeading": "Detailgrad",
         "levelLabel": "Protokoll-Stufe",
         "levelHint": "Höhere Stufen protokollieren mehr Details, machen das Protokoll aber umfangreicher. Nutze Debug oder Trace nur beim Nachstellen eines Problems.",
         "level": {
@@ -1324,17 +1088,12 @@
         "redact": "Persönliche Daten entfernen",
         "redactHint": "Ersetzt E-Mail-Adressen und Zugriffstokens vor dem Export durch Platzhalter. Lass dies aktiviert, sofern der Support nicht anders bittet.",
         "export": "In Datei exportieren …",
-        "copy": "In Zwischenablage kopieren",
         "clear": "Protokolle löschen",
         "clearConfirm": "Gespeicherte Protokolldateien löschen? Die aktuelle Sitzung wird weiter protokolliert.",
-        "location": "Protokolle liegen unter: {{path}}",
-        "copyPath": "Pfad kopieren",
         "viewHeading": "Aktuelles Protokoll",
         "refresh": "Aktualisieren",
         "empty": "Noch keine Protokolleinträge.",
         "exported": "Protokolle exportiert.",
-        "copied": "Protokolle in die Zwischenablage kopiert.",
-        "pathCopied": "Pfad kopiert.",
         "cleared": "Protokolle gelöscht.",
         "sendLogs": "Protokolle senden …",
         "sendLogsHint": "Öffnet das Feedback-Formular mit angehängten Protokollen. Du siehst dort, was mitgeht, bevor du sendest."
@@ -1351,11 +1110,6 @@
         "logsLoading": "Protokolle werden geladen …",
         "logsEmpty": "Es gibt noch keine Protokolleinträge.",
         "logsFailed": "Die Protokolle konnten nicht gelesen werden. Du kannst ohne sie senden.",
-        "logsNotAttached": "Es sind keine Protokolle angehängt.",
-        "viewLogs_one": "Protokolle lesen (1 Zeile)",
-        "viewLogs_other": "Protokolle lesen ({{count}} Zeilen)",
-        "system": "Geht immer mit: {{system}}",
-        "systemLabel": "Geht immer mit",
         "send": "Senden",
         "sending": "Wird gesendet …",
         "waitTitle": "Feedback wird gesendet, bitte warten …",
@@ -1374,67 +1128,27 @@
         }
       },
       "general": {
-        "hint": "App-weite Einstellungen.",
-        "languageHeading": "Sprache",
         "languageLabel": "Sprache der App",
         "languageSystem": "Systemsprache",
         "languageGerman": "Deutsch",
         "languageEnglish": "English",
-        "viewsHeading": "Ansichten",
         "weekStartLabel": "Wochenanfang",
         "weekStartHint": "Bestimmt, mit welchem Wochentag die Wochen- und Monatsansicht beginnt. Die Nummer der Kalenderwoche ist die ISO-Kalenderwoche (ISO 8601), in die die meisten Tage der angezeigten Woche fallen; bei Montag als Wochenanfang ist das genau die ISO-Woche.",
         "weekNumbersLabel": "Kalenderwochen anzeigen und ansagen",
-        "weekNumbersHint": "Wenn aktiv, steht die Kalenderwoche in der Wochen- und Monatsansicht, in der Agenda, im Backlog und im Datum der Symbolleiste. Der Screenreader hört sie in der Tages- und der Wochenansicht, sobald du in eine andere Woche wechselst, auch beim Blättern, im Monatsraster und in der Agenda bei jedem Schritt in eine andere Woche, und im Backlog im Namen von „Diese Woche“ und „Nächste Woche“. Die Taste K sagt die Woche in jeder Kalenderansicht an, auch wenn der Schalter aus ist. Wird zwischen deinen Geräten synchronisiert.",
-        "weekNumbersHintMobile": "Wenn aktiv, steht die Kalenderwoche über der Wochenansicht und am ersten Tag jeder Woche in der Monatsansicht und der Agenda, und der Screenreader hört sie mit; in der Tagesansicht hört er sie, wenn du in eine andere Woche blätterst. Wird zwischen deinen Geräten synchronisiert.",
         "startOnTodayLabel": "Beim Start heutiges Datum anzeigen",
         "startOnTodayHint": "Wenn aktiv, öffnet jede Kalenderansicht bei jedem App-Start auf dem heutigen Tag statt auf dem zuletzt geöffneten. Wird zwischen deinen Geräten synchronisiert.",
         "showCancelledLabel": "Abgesagte Termine anzeigen",
         "showCancelledHint": "Wenn aktiv, bleiben abgesagte Termine im Kalender sichtbar (wie in Outlook). Wenn aus, werden sie ausgeblendet. In beiden Fällen lösen abgesagte Termine nie Erinnerungen aus. Wird zwischen deinen Geräten synchronisiert.",
         "showHiddenCalendarTargetsLabel": "Ausgeblendete Kalender als Ziele anbieten",
         "showHiddenCalendarTargetsHint": "Wenn aktiv, können in der Seitenleiste ausgeblendete Kalender trotzdem als Ziel gewählt werden, wenn du einen Termin erstellst, bearbeitest oder verschiebst. Wenn aus, werden nur aktuell angezeigte Kalender angeboten (der eigene Kalender eines Termins bleibt immer verfügbar). Wird zwischen deinen Geräten synchronisiert.",
-        "appearanceHeading": "Darstellung",
-        "fontSizeLabel": "Schriftgröße",
-        "fontSizeHint": "Skaliert die gesamte Oberfläche — Text und Abstände. Standard 100 %, wird nur auf diesem Gerät gespeichert.",
         "themeLabel": "Farbschema",
         "themeSystem": "Systemeinstellung folgen",
         "themeLight": "Hell",
         "themeDark": "Dunkel",
         "themeHint": "Helle oder dunkle Oberfläche für Aperio. Wird nur auf diesem Gerät gespeichert.",
-        "fontSizeOption": "{{pct}} %",
-        "hapticsLabel": "Haptisches Feedback",
-        "hapticsHint": "Eine kurze Vibration, wenn eine Aktualisierung externer Daten beginnt und endet. Wird nur auf diesem Gerät gespeichert.",
-        "appBadgeLabel": "App-Symbol-Badge",
-        "appBadgeHint": "Zeigt auf dem App-Symbol eine Zahl für die heute noch offenen Aufgaben plus die heute noch anstehenden Termine. Wird nur auf diesem Gerät gespeichert; benötigt die Benachrichtigungsberechtigung.",
-        "backgroundSyncHeading": "Hintergrund-Synchronisation",
-        "backgroundSyncLabel": "Im Hintergrund synchronisieren",
-        "backgroundSyncHint": "Synchronisiert Kalender, Aufgaben und Kontakte regelmäßig auch bei geschlossener App, damit Änderungen anderer Geräte und neue Erinnerungen rechtzeitig ankommen. Aperio wünscht sich das Aktualisierungs-Intervall, mindestens 15 Minuten; den genauen Zeitpunkt bestimmt das System (abhängig von Akku und Netzwerk), daher nicht sofort. Wird nur auf diesem Gerät gespeichert.",
-        "startupHeading": "Systemstart",
-        "autostartLabel": "Aperio bei der Anmeldung starten",
-        "autostartHint": "Aperio startet automatisch, sobald du dich an diesem Computer anmeldest, damit Erinnerungen weiter ausgelöst werden, ohne die App von Hand zu öffnen. Gilt nur für dieses Gerät.",
-        "autostartMinimizedLabel": "Minimiert im Infobereich starten",
-        "autostartMinimizedHint": "Beim Autostart startet Aperio im Infobereich, statt ein Fenster zu öffnen — ein Klick aufs Symbol holt es hervor. Benötigt einen Infobereich (siehe unten).",
-        "autostartUnavailable": "Der Start bei der Anmeldung ist in dieser Umgebung nicht verfügbar.",
-        "trayHeading": "Infobereich (System Tray)",
-        "trayIntro": "Aperio im Hintergrund weiterlaufen lassen — der Erinnerungs-Scheduler bleibt aktiv und Benachrichtigungen erscheinen weiter, auch wenn das Fenster im Infobereich ausgeblendet ist.",
-        "trayUnavailable": "Dieses System hat keinen nutzbaren Infobereich, daher bleiben diese Optionen aus und das Fenster schließt/minimiert sich normal. (Unter Linux braucht GNOME eine AppIndicator-Erweiterung, damit ein Infobereich erscheint.)",
-        "closeToTray": "Beim Schließen in den Infobereich minimieren",
-        "closeToTrayHint": "Der Schließen-Knopf blendet Aperio in den Infobereich aus, statt zu beenden. Beenden über das Menü des Infobereich-Symbols.",
-        "minimizeToTray": "Beim Minimieren in den Infobereich statt in die Taskleiste",
-        "minimizeToTrayHint": "Der Minimieren-Knopf blendet Aperio in den Infobereich aus. Ein Klick auf das Symbol holt das Fenster zurück.",
         "timeStepLabel": "Zeitschritte",
         "timeStepOption": "{{count}} Minuten",
         "timeStepOption_one": "1 Minute",
-        "timeStepHint": "Wie weit ein Druck der Pfeiltasten ein Uhrzeitfeld bewegt. Eine Uhrzeit, die nicht auf diesem Raster liegt, springt weiter im Minutentakt — so wird nichts unspeicherbar, was du schon gespeichert hast.",
-        "timeStepHintMobile": "Welche Minuten der Minuten-Knopf in den Editoren anbietet. Das Rad des Pickers selbst bewegt sich immer minutenweise — eine Schrittweite bietet die Plattform dort nicht.",
-        "liveActivitiesLabel": "Live-Aktivitäten für Termine",
-        "liveActivitiesHint": "Von der letzten Erinnerung eines Termins bis zu seinem Ende: Zeit, Ort und was danach kommt, auf dem Sperrbildschirm und in der Dynamic Island. Nicht, wenn die letzte Erinnerung mehr als zwei Stunden vorher liegt. Nur auf diesem Gerät gespeichert.",
-        "liveActivitiesHintAndroid": "Von der letzten Erinnerung eines Termins bis zu seinem Ende eine laufende Benachrichtigung mit Zeit, Ort und was danach kommt; auf neueren Android-Versionen (ab 16 QPR1) kurz vor Beginn auch in der Statusleiste. Diese Erinnerung wird zu der Benachrichtigung. Nicht, wenn die letzte Erinnerung mehr als zwei Stunden vor Beginn liegt. Nur auf diesem Gerät gespeichert.",
-        "liveActivitiesSystemOff": "Live-Aktivitäten sind für Aperio in den iPhone-Einstellungen ausgeschaltet.",
-        "liveActivitiesSystemOn": "Live-Aktivitäten sind für Aperio eingeschaltet.",
-        "liveActivitiesOpenSettings": "Live-Aktivitäten einstellen",
-        "liveActivitiesPromotionOff": "Aperio darf seine laufende Benachrichtigung nicht hervorheben; sie erscheint deshalb nicht in der Statusleiste, aber weiter in der Benachrichtigungsleiste.",
-        "liveActivitiesPromotionOn": "Aperio darf seine laufende Benachrichtigung jetzt hervorheben.",
-        "liveActivitiesPromotionOpen": "Hervorhebung einstellen",
         "refreshHeading": "Aktualisierung",
         "refreshIntervalLabel": "Aktualisierungs-Intervall",
         "refreshIntervalHint": "Wie oft Aperio, solange es geöffnet ist, Kalender, Aufgabenlisten und Kontakte aus deinen Konten neu holt und, wenn eingerichtet, mit deinen anderen Geräten synchronisiert. Erinnerungen richten sich nach dem, was es dabei findet. Gilt auch ohne Synchronisation, und deine anderen Geräte übernehmen den Wert.",
@@ -1467,14 +1181,6 @@
         "replyToHintNoAccount": "Die Adresse, an die Zu- und Absagen auf Einladungen aus diesem Kalender gehen.",
         "replyToAccount": "die Adresse des Kontos",
         "replyToSaved": "Antworten gehen jetzt an {{address}}.",
-        "empty": "Noch keine Kalender — füge zuerst ein Konto hinzu.",
-        "localAccount": "Lokal",
-        "selectorLabel": "Kalender auswählen",
-        "optionLabel": "{{account}} › {{calendar}}, {{summary}}",
-        "reminderSummaryNone": "keine Standard-Erinnerung",
-        "reminderSummaryOne": "1 Standard-Erinnerung",
-        "reminderSummaryOther": "{{count}} Standard-Erinnerungen",
-        "detailHeading": "Erinnerungen – {{account}} › {{calendar}}",
         "defaultsAsk": {
           "title": "Erinnerung so anhängen?",
           "afterStart_one": "Eine angehängte Erinnerung nach Beginn käme in neuen Terminen von „{{calendar}}“ nicht an: Der Kalender speichert keine.",
@@ -1490,102 +1196,6 @@
         "heading": "Benachrichtigungstöne",
         "hint": "Der Ton, den eine Erinnerung abspielt. Kalender, Aufgabenlisten, einzelne Einträge und Erinnerungen können diesen Standard jeweils überschreiben.",
         "globalLabel": "Standardton"
-      },
-      "plugins": {
-        "hint": "Plugins erweitern Aperio um Kalender-, Aufgaben-, Kontakte-, Sync- und Videokonferenz-Adapter. Mitgelieferte Plugins kommen mit der App; Community-Plugins landen unter plugins/user/.",
-        "empty": "Keine Plugins geladen.",
-        "loadError": "Plugins konnten nicht aufgelistet werden: {{error}}",
-        "installedHeading": "Installierte Plugins",
-        "selectorLabel": "Installierte Plugins",
-        "optionLabel": "{{name}}, {{summary}}",
-        "detailHeading": "{{name}}",
-        "version": "Version {{version}}",
-        "author": "Autor",
-        "abiVersion": "ABI-Version",
-        "minAppVersion": "Mindest-Aperio-Version",
-        "capability": {
-          "calendar": "Kalender",
-          "tasks": "Aufgaben",
-          "contacts": "Kontakte",
-          "sync": "Synchronisation",
-          "videoconference": "Videokonferenz",
-          "title": "Capability: {{value}}"
-        },
-        "hook": {
-          "interactiveAuth": {
-            "label": "Anmeldung",
-            "title": "Führt einen interaktiven OAuth-Anmeldevorgang durch."
-          },
-          "discover": {
-            "label": "Diensterkennung",
-            "title": "Erkennt Server-Endpunkte automatisch (z.B. EWS Autodiscover)."
-          },
-          "probeHostKey": {
-            "label": "Host-Key-Prüfung",
-            "title": "Liest den TOFU-Host-Key-Fingerabdruck eines Servers (z.B. SFTP First-Use-Dialog)."
-          }
-        },
-        "toggle": {
-          "enabled": "Aktiviert",
-          "disabled": "Deaktiviert",
-          "error": "Plugin-Status konnte nicht geändert werden: {{error}}",
-          "activeSyncConflict": "Das ist der Sync-Adapter, den du gerade verwendest. Wechsle in Einstellungen → Synchronisation zuerst auf einen anderen Adapter und deaktiviere ihn dann."
-        },
-        "install": {
-          "button": "Plugin installieren…",
-          "filterName": "Aperio-Plugin-Archiv",
-          "titleNew": "Plugin installieren",
-          "titleUpdate": "Plugin aktualisieren",
-          "name": "Name",
-          "version": "Version",
-          "versionUpgrade": "{{from}} → {{to}}",
-          "unsignedWarning": "⚠ Dieses Plugin ist nicht signiert. Installiere nur Plugins aus vertrauenswürdigen Quellen.",
-          "confirm": "Trotzdem installieren",
-          "cancel": "Abbrechen",
-          "installing": "Installiere…",
-          "error": "Installation fehlgeschlagen: {{error}}",
-          "restartRequired": "Eine ältere Version dieses Plugins ist bereits geladen. Starte Aperio neu, damit die neue Version wirksam wird."
-        },
-        "source": {
-          "label": "Herkunft",
-          "bundled": "Mitgeliefert",
-          "user": "Community-Plugin"
-        },
-        "uninstall": {
-          "button": "Deinstallieren…",
-          "title": "Plugin deinstallieren",
-          "body": "{{name}} (Version {{version}}) von diesem Gerät entfernen?",
-          "warning": "⚠ Konten, die dieses Plugin nutzen, funktionieren nicht mehr, bis du es erneut installierst. Ihre Konfiguration bleibt erhalten — sie werden automatisch wieder aktiv, sobald das Plugin verfügbar ist.",
-          "confirm": "Deinstallieren",
-          "cancel": "Abbrechen",
-          "uninstalling": "Deinstalliere…",
-          "error": "Deinstallation fehlgeschlagen: {{error}}",
-          "restartRequired": "Plugin konnte nicht entfernt werden: {{error}}. Starte Aperio neu und versuche es erneut."
-        },
-        "remote": {
-          "heading": "Benötigte Plugins",
-          "sectionAria": "Auf anderen Geräten angekündigte Plugins",
-          "hint": "Diese Plugins sind auf deinen anderen Geräten installiert, aber nicht auf diesem. Installiere das passende .aperio-Archiv über die Schaltfläche oben, damit sie hier verfügbar werden.",
-          "announcedBy": "Auf Gerät installiert: {{device}}"
-        },
-        "failed": {
-          "heading": "Konnten nicht geladen werden",
-          "sectionAria": "Plugins, die nicht geladen werden konnten",
-          "hint": "Diese Plugin-Dateien sind installiert, aber Aperio konnte sie nicht laden. Konten, die diese Plugins benötigen, sind inaktiv, bis du eine kompatible Version installierst.",
-          "rowAria": "Konnte nicht geladen werden: {{name}}",
-          "detailsSummary": "Technische Details anzeigen",
-          "idLabel": "Plugin-ID",
-          "dirLabel": "Ort",
-          "errorLabel": "Zugrundeliegender Fehler",
-          "reason": {
-            "abiMismatchOlderPlugin": "Dieses Plugin wurde für ein älteres Aperio gebaut (ABI v{{plugin}}; dieses Aperio nutzt ABI v{{host}}). Installiere eine neuere Plugin-Version, die für das aktuelle Aperio gebaut wurde.",
-            "abiMismatchNewerPlugin": "Dieses Plugin wurde für ein neueres Aperio gebaut (ABI v{{plugin}}; dieses Aperio nutzt ABI v{{host}}). Aktualisiere Aperio, um dieses Plugin zu verwenden.",
-            "appTooOld": "Dieses Plugin benötigt Aperio {{required}} oder neuer; du nutzt {{running}}. Aktualisiere Aperio und starte neu.",
-            "manifestInvalid": "Das Manifest des Plugins fehlt, ist fehlerhaft oder deklariert einen unbekannten Plugin-Typ. Installiere es aus einem frischen .aperio-Archiv neu.",
-            "libraryLoad": "Aperio konnte die Shared Library des Plugins nicht laden — sie ist möglicherweise beschädigt oder für ein anderes Betriebssystem / eine andere Architektur gebaut. Installiere es aus einem für deine Plattform passenden .aperio-Archiv neu.",
-            "other": "Aperio konnte dieses Plugin nicht laden. Siehe die technischen Details unten."
-          }
-        }
       },
       "contacts": {
         "privacyTitle": "Datenschutz",
@@ -1724,7 +1334,7 @@
         "deviceUnnamed": "Unbenannt ({{id}}…)",
         "deviceOptionLabel": "{{name}}, {{summary}}",
         "deviceDetailHeading": "{{name}}",
-        "deviceAppVersion": "App-Version: {{version}}",
+        "deviceAppVersion": "Version des Kerns: {{version}}",
         "deviceIdFull": "Kennung: {{id}}",
         "deviceStaleNote": "Dieses Gerät liegt hinter dem Datenstand zurück und muss beim nächsten Start den Snapshot laden.",
         "deviceForget": "{{name}} entfernen",
@@ -1739,7 +1349,7 @@
         "errorIo": "Pfad nicht erreichbar.",
         "errorNetwork": "Netzwerkfehler.",
         "errorNotFound": "Kein Datensatz am Pfad gefunden.",
-        "errorSchemaTooOld": "Sync-Datensatz benötigt eine neuere Aperio-Version.",
+        "errorSchemaTooOld": "Der Sync-Datensatz braucht ein neueres Aperio. Aktualisiere Aperio auf diesem Gerät.",
         "errorEncryption": "Verschlüsselter Datensatz, aber kein Passwort konfiguriert.",
         "targetKeyPassphraseLabel": "Passphrase des Datensatzes auf diesem Ziel",
         "targetKeyPassphraseUse": "Diese Passphrase für {{name}} verwenden",
@@ -1962,7 +1572,6 @@
       "dayStartTrigger": {
         "heading": "Tageswechsel-Auslöser",
         "hint": "Wann die Übernahme-, Deadline-Überfällig- und Deadline-Pin-Prüfungen bei dauerlaufender App ausgeführt werden. „Mitternacht\" feuert, sobald das lokale Datum wechselt. Wähle eine Morgenstunde, um den Dialog auf den Schreibtisch-Moment zu verschieben. „Nur App-Start\" deaktiviert die Tageswechsel-Logik komplett (altes Verhalten).",
-        "label": "Auslöser",
         "options": {
           "midnight": "Mitternacht (sofort bei Tageswechsel)",
           "morning0600": "06:00 am neuen Tag",
@@ -1995,20 +1604,12 @@
       },
       "perList": {
         "heading": "Pro Aufgabenliste",
-        "hint": "Überschreibe die drei globalen Standards oben für einzelne Aufgabenlisten. Felder auf „Globaler Standard\" erben den Wert; eine konkrete Auswahl lässt diese Liste anders reagieren als die übrigen.",
-        "empty": "Noch keine Aufgabenlisten — füge zuerst ein Konto hinzu oder lege eine lokale Liste an.",
         "cascade": "Status-Kopplung",
         "autoDate": "Auto-Datum beim Start",
         "carryOver": "Übernahme",
         "inherit": "Globaler Standard",
         "on": "An",
-        "off": "Aus",
-        "selectorLabel": "Aufgabenliste auswählen",
-        "optionLabel": "{{account}} › {{list}}, {{summary}}",
-        "detailHeading": "Überschreibungen – {{account}} › {{list}}",
-        "summaryNone": "erbt alle Standardwerte",
-        "summaryOne": "1 Überschreibung",
-        "summaryOther": "{{count}} Überschreibungen"
+        "off": "Aus"
       }
     },
     "confirm": {
@@ -2215,7 +1816,6 @@
       "inGroup_other": "„{{title}}“ meint dieselbe Verabredung wie {{count}} weitere Termine.",
       "member": "{{title}} in {{calendar}}",
       "pickLabel": "Meint diese Verabredung ebenfalls",
-      "pickNone": "Termin auswählen…",
       "pickHint": "Die übrigen Termine dieses Tages.",
       "suggestHint": "„{{title}}“ sieht nach derselben Verabredung aus — gleicher Name, gleiche Zeit, anderer Kalender. Bestätigen oder etwas anderes wählen.",
       "noCandidates": "An diesem Tag liegt kein weiterer Termin.",
@@ -2225,15 +1825,13 @@
       "add": "Gruppieren",
       "removeSelf": "Diesen Termin herauslösen",
       "dissolve": "Gruppe auflösen",
-      "close": "Schließen",
       "grouped": "„{{title}}“ und „{{other}}“ meinen jetzt dieselbe Verabredung.",
       "groupedAlike": "„{{title}}“ ist jetzt eine Verabredung.",
       "ungrouped": "„{{title}}“ ist nicht mehr gruppiert.",
       "declined": "Notiert. Dieses Paar wird nicht wieder vorgeschlagen.",
       "dissolved": "Gruppe aufgelöst. Die Termine bleiben unverändert.",
       "conflict": "Beide Termine gehören schon zu verschiedenen Gruppen. Löse erst einen davon heraus: Zwei Gruppen führt Aperio nicht zusammen.",
-      "membersLabel": "Die Termine dieser Gruppe",
-      "memberHint": "Öffnet diese Kopie im Editor"
+      "membersLabel": "Die Termine dieser Gruppe"
     },
     "deleteScope": {
       "title": "Serientermin löschen",
@@ -2301,19 +1899,9 @@
       "skipped": "Diese Erinnerung von „{{title}}\" wurde übersprungen.",
       "deleted": "„{{title}}\" wurde ab dieser Erinnerung gelöscht."
     },
-    "save": "Speichern",
     "create": "Anlegen",
     "close": "Schließen",
-    "closeDialog": "Dialog schließen",
     "colorPicker": {
-      "title": "Eigene Farbe",
-      "intro": "Stelle eine Farbe als Hex-Wert (#rrggbb) ein oder wähle sie über das Farbfeld.",
-      "colorLabel": "Farbe",
-      "saveToPalette": "Als benanntes Label in der Palette speichern",
-      "nameLabel": "Name",
-      "openAction": "Andere Farbe…",
-      "applyAction": "Übernehmen",
-      "applied": "Farbe übernommen.",
       "customOption": "Eigene Farbe ({{hex}})"
     },
     "colorLabels": {
@@ -3055,12 +2643,6 @@
     "quickAddTask": {
       "title": "Aufgabe schnell anlegen"
     },
-    "createChooser": {
-      "title": "Was möchten Sie anlegen?",
-      "titleOnDay": "Was möchten Sie am {{date}} anlegen?",
-      "event": "Termin",
-      "task": "Aufgabe"
-    },
     "zoneIntoCalendar": {
       "copy": {
         "notStorable": "Dieser Kalender kann die Zeitzone {{clock}} nicht speichern. Wähle einen anderen Kalender oder ändere die Zeitzone im Termin.",
@@ -3204,20 +2786,16 @@
       "kindTask": "Aufgabe",
       "eventRow": "{{when}}: Termin „{{title}}\"",
       "taskRow": "{{when}}: Aufgabe „{{title}}\"",
-      "openHint": "Öffnet das zugehörige Element",
       "allDay": "Ganztägig",
       "allDayOn": "{{day}}, ganztägig",
       "allDayRange": "Ganztägig · {{from}} bis {{to}}",
       "at": "{{when}}",
-      "tapWaits": "Die Erinnerung öffnet sich, sobald der offene Dialog geschlossen ist.",
-      "tapWaitsField": "Die Erinnerung öffnet sich, sobald du das Eingabefeld verlässt.",
       "tapNotFound": "Die Aufgabe dieser Erinnerung wurde nicht gefunden. Vielleicht wurde sie gelöscht."
     },
     "search": {
       "title": "Suche",
       "field": "Termine und Aufgaben durchsuchen",
       "placeholder": "Begriff eingeben …",
-      "prompt": "Tippe oben, um deine Termine und Aufgaben zu durchsuchen.",
       "results": "Suchergebnisse",
       "searching": "Wird gesucht …",
       "resultCount_zero": "Keine Ergebnisse",
@@ -3272,11 +2850,6 @@
       "weekend": "Am Wochenende — {{date}}",
       "nextWeek": "Nächste Woche — {{date}}"
     },
-    "quickTime": {
-      "short": "Minuten",
-      "open": "Minuten in {{step}}er-Schritten wählen",
-      "title": "Minuten nach {{hour}}"
-    },
     "signature": {
       "short": "Signatur",
       "insertNamed": "Signatur einfügen: {{name}}",
@@ -3285,8 +2858,7 @@
       "inserted": "Signatur {{name}} eingefügt.",
       "remove": "Signatur entfernen",
       "removed": "Signatur entfernt.",
-      "calendarLabel": "Signatur für diesen Kalender",
-      "calendarHint": "Neue Termine in diesem Kalender tragen sie automatisch. Im Editor kannst du trotzdem eine andere wählen oder keine."
+      "calendarLabel": "Signatur für diesen Kalender"
     },
     "seriesTimeZone": {
       "searchLabel": "Zeitzone suchen",
@@ -3364,100 +2936,30 @@
         },
         "otherZone": "Wähle eine andere Zeitzone oder einen anderen Kalender."
       }
-    },
-    "readOnlyField": "{{label}}: {{value}}",
-    "notificationShortcut": {
-      "heading": "Windows-Benachrichtigungen",
-      "intro": "Windows zeigt Benachrichtigungen nur von Programmen, die einen Eintrag im Startmenü haben. Aperio läuft ohne Installation und legt diesen Eintrag deshalb nur an, wenn du es möchtest: eine Verknüpfung namens Aperio in deinem eigenen Startmenü-Ordner.",
-      "statusSetUp": "Eingerichtet. Windows kann die Erinnerungen von Aperio anzeigen; ob es das tut, bestimmen auch die Benachrichtigungseinstellungen von Windows.",
-      "statusNotSetUp": "Nicht eingerichtet. Windows zeigt die Erinnerungen von Aperio nicht an, weder als Banner noch im Benachrichtigungscenter.",
-      "statusForeign": "Nicht eingerichtet. Im Startmenü gibt es einen Eintrag namens Aperio, der nicht für Benachrichtigungen angelegt wurde, daher zeigt Windows die Erinnerungen von Aperio nicht an.",
-      "statusPointsElsewhere": "Für eine andere Kopie von Aperio eingerichtet: {{target}}. Beim Start richtet Aperio den Eintrag auf sich selbst; richte ihn erneut ein, damit er jetzt auf diese Kopie zeigt.",
-      "statusDevBuild": "Das ist eine Entwicklungsversion aus einem Build-Ordner. Windows zeigt ihre Benachrichtigungen unter Windows PowerShell an, daher gibt es nichts einzurichten.",
-      "statusUnknown": "Aperio konnte den Startmenü-Eintrag nicht prüfen: {{error}}",
-      "setUp": "Benachrichtigungen einrichten",
-      "remove": "Startmenü-Eintrag entfernen",
-      "removeHint": "Bevor du den Ordner von Aperio löschst, entferne den Eintrag hier. Sonst bleibt im Startmenü ein Eintrag zurück, der ins Leere führt.",
-      "setUpDone": "Benachrichtigungen eingerichtet. Windows kann die Erinnerungen von Aperio jetzt anzeigen.",
-      "removeDone": "Startmenü-Eintrag entfernt. Windows zeigt die Erinnerungen von Aperio nicht mehr an.",
-      "failed": "Der Startmenü-Eintrag konnte nicht geändert werden: {{error}}",
-      "hintTitle": "Erinnerungen werden nicht angezeigt",
-      "hintBody": "Eine Erinnerung ist fällig geworden, aber Windows hat sie nicht angezeigt, weil Aperio noch keinen Startmenü-Eintrag für Benachrichtigungen hat. Aperio kann ihn jetzt anlegen. Das geht auch später unter Einstellungen, Allgemein, Windows-Benachrichtigungen. Bis zum nächsten Start fragt Aperio nicht noch einmal.",
-      "hintLater": "Nicht jetzt",
-      "replaceTitle": "Startmenü-Eintrag ersetzen?",
-      "replaceQuestion": "Im Startmenü gibt es schon einen Eintrag namens Aperio, den Aperio nicht für Benachrichtigungen angelegt hat. Einrichten ersetzt ihn. Ersetzen?",
-      "replaceYes": "Ersetzen"
     }
   },
   "sidebar": {
-    "label": "Seitenleiste",
     "calendars": "Kalender",
-    "taskLists": "Aufgabenlisten",
     "contactLists": "Kontakte",
     "newCalendar": "Neuer Kalender",
-    "newTaskList": "Neue Aufgabenliste",
     "newContactList": "Neues Kontaktbuch",
-    "newCalendarName": "Kalender {{n}}",
-    "newTaskListName": "Liste {{n}}",
-    "newContactListName": "Kontaktbuch {{n}}",
-    "createPrompt": {
-      "nameLabel": "Name",
-      "colorLabel": "Farbe",
-      "noColor": "Keine Farbe",
-      "submit": "Erstellen"
-    },
-    "localAccount": "Auf diesem Gerät",
     "calendarCreated": "Kalender „{{name}}\" wurde angelegt.",
     "calendarDeleted": "Kalender „{{name}}\" wurde gelöscht.",
     "taskListCreated": "Aufgabenliste „{{name}}\" wurde angelegt.",
     "contactListCreated": "Kontaktbuch „{{name}}\" wurde angelegt.",
     "contactListDeleted": "Kontaktbuch „{{name}}\" wurde gelöscht.",
-    "deleteCalendar": "Kalender „{{name}}\" löschen",
-    "renameInputLabel": "Neuer Name für „{{name}}“. Enter speichert, Escape verwirft, leer gibt den Namen beim Anbieter zurück.",
-    "renameOwnInputLabel": "Neuer Name für „{{name}}“. Enter speichert, Escape verwirft.",
-    "renameHint": "Enter speichert · Esc verwirft · leer = Name beim Anbieter",
-    "renameOwnHint": "Enter speichert · Esc verwirft",
     "renamedSynced": "Umbenannt zu „{{name}}\" — auch beim Anbieter.",
     "renamedLocalOnly": "Umbenannt zu „{{name}}\" — nur in Aperio (Quelle ist schreibgeschützt).",
     "renameCleared": "Standardname wiederhergestellt.",
-    "openSettings": "Einstellungen",
-    "containersHeading": "Kalender & Aufgabenlisten",
-    "show": "Seitenleiste einblenden",
-    "hide": "Seitenleiste ausblenden",
-    "treeLabel": "Konten, Kalender und Aufgabenlisten",
-    "tree": {
-      "accountLabel": "{{name}} ({{kind}})",
-      "needsConnect": "Achtung: Dieses Gerät ist bei diesem Konto nicht angemeldet — bitte unter Einstellungen, Konten neu anmelden. Bis dahin wird nichts abgerufen.",
-      "sectionLabel": "{{name}}",
-      "empty": "Noch keine Kalender oder Aufgabenlisten — über „Konten verwalten\" die Verbindung prüfen.",
-      "contextMenuHint": "Mit den Pfeiltasten navigieren, Leertaste zum Ein-/Ausblenden, Umschalt+F10 oder Menü-Taste für Aktionen."
-    },
     "taskListDeleted": "Aufgabenliste „{{name}}\" wurde gelöscht.",
     "menu": {
-      "rename": "Umbenennen …",
-      "delete": "Löschen",
-      "focusOpen": "Nur diesen Kalender anzeigen",
-      "focusExit": "Fokus verlassen",
       "showCompletedInCalendar": "Erledigte Aufgaben in Kalenderansicht anzeigen",
-      "showCompletedAnnouncement": "Erledigte Aufgaben von „{{name}}\" werden jetzt im Kalender angezeigt.",
-      "hideCompletedAnnouncement": "Erledigte Aufgaben von „{{name}}\" werden jetzt im Kalender ausgeblendet.",
       "moveUnder": "Verschieben unter …",
       "moveToTopLevel": "Oberste Ebene",
-      "members": "Mitglieder verwalten …",
-      "color": "Farbe",
-      "colorNone": "Keine Farbe",
-      "colorOther": "Andere…",
       "colorSetAnnouncement": "Farbe von „{{name}}“ auf {{color}} gesetzt.",
       "colorClearedAnnouncement": "Farbe von „{{name}}“ entfernt.",
       "reparentedAnnouncement": "„{{name}}\" wurde unter „{{parent}}\" verschoben.",
       "reparentedTopAnnouncement": "„{{name}}\" wurde auf die oberste Ebene verschoben."
-    },
-    "focus": {
-      "banner": "Fokus: {{name}}",
-      "exit": "Fokus verlassen",
-      "exitHint": "Escape zum Verlassen",
-      "enteredAnnouncement": "Fokus auf „{{name}}\". Andere Kalender sind ausgeblendet, bis du den Fokus verlässt.",
-      "exitedAnnouncement": "Fokus-Modus verlassen."
     },
     "renamed": "Umbenannt zu „{{name}}“."
   },
@@ -3676,32 +3178,10 @@
       "deleteRefused": "„{{title}}“ ist hier nur ein künftiges Vorkommen. Die Aufgabe selbst löschst du in ihrem Editor (Eingabe) oder nach „Zur aktuellen Aufgabe“ im Kontextmenü. Es wurde nichts gelöscht."
     }
   },
-  "widgets": {
-    "upcoming": {
-      "empty": "Nichts geplant.",
-      "noTimed": "Nichts mit Uhrzeit.",
-      "stale": "Keine aktuellen Daten. Öffne Aperio.",
-      "allDay": "Ganztägig",
-      "today": "Heute",
-      "runningUntil": "Läuft bis {time}",
-      "kindEvent": "Termin",
-      "kindTask": "Aufgabe"
-    },
-    "liveActivity": {
-      "begins": "Beginn",
-      "ends": "Ende",
-      "followUp": "Danach: {title} um {time}",
-      "over": "Vorbei",
-      "beginsAt": "Beginnt um {time}",
-      "runsUntil": "Läuft bis {time}"
-    }
-  },
   "suggestions": {
-    "popupLabel": "Frühere Einträge mit diesem Namen",
     "count_one": "Ein früherer Eintrag, mit den Pfeiltasten erreichbar.",
     "count_other": "{{count}} frühere Einträge, mit den Pfeiltasten erreichbar.",
     "applied": "Aus „{{title}}\" übernommen. Der Tag bleibt, wie er war.",
-    "acceptHint": "Übernimmt alles außer dem Tag",
     "hintReadOnly": "{{name}}, nur lesbar"
   },
   "recurrenceSummary": {

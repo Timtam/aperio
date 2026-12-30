@@ -1,0 +1,376 @@
+{
+  "common": {
+    "colorComposer": {
+      "invalidHex": "Bitte einen gültigen Hex-Wert eingeben, z. B. #e53935."
+    }
+  },
+  "actions": {
+    "moveDropped": "„{{title}}“ wurde nicht verschoben: Aperio wollte vorher etwas fragen, die Ansicht war aber schon verändert.",
+    "duplicateDropped": "„{{title}}“ wurde nicht dupliziert: Aperio wollte vorher etwas fragen, die Ansicht war aber schon gewechselt."
+  },
+  "toast": {
+    "regionLabel": "Benachrichtigungen",
+    "undoLabel": "Rückgängig",
+    "undoInFlight": "Wird rückgängig gemacht …",
+    "dismissLabel": "Schließen"
+  },
+  "chipMenu": {
+    "edit": "Bearbeiten …",
+    "duplicate": "Duplizieren",
+    "delete": "Löschen",
+    "moveTo": "Verschieben nach …",
+    "important": "Wichtig",
+    "plan": "Einplanen"
+  },
+  "reminders": {
+    "sound": {
+      "selectLabel": "Ton auswählen",
+      "none": "Noch keine eigenen Töne – importiere einen.",
+      "dialogTitle": "Audiodatei auswählen",
+      "fileFilter": "Audiodateien"
+    }
+  },
+  "tray": {
+    "show": "Aperio anzeigen",
+    "quit": "Beenden"
+  },
+  "app": {
+    "title": "Aperio",
+    "unknownView": "Unbekannte Ansicht: {{view}}",
+    "titleBar": {
+      "windowControls": "Fenster-Steuerung",
+      "minimize": "Minimieren",
+      "maximize": "Maximieren",
+      "restore": "Wiederherstellen",
+      "close": "Schließen"
+    }
+  },
+  "toolbar": {
+    "label": "Werkzeugleiste",
+    "navigation": "Navigation",
+    "today": "Heute",
+    "create": "Erstellen",
+    "reminders": "Erinnerungen",
+    "views": {
+      "tasks": "Aufgaben",
+      "contacts": "Kontakte"
+    },
+    "dayViewMode": {
+      "toList": "Zur kompakten Liste wechseln",
+      "toGrid": "Zum Stundenraster wechseln",
+      "announceGrid": "Stundenraster-Layout",
+      "announceList": "Kompaktlisten-Layout"
+    }
+  },
+  "syncStatus": {
+    "openSettings": "Sync-Einstellungen öffnen",
+    "openUpdateRequired": "Update-Hinweis öffnen",
+    "notifyConflictTitle": "Sync-Konflikt",
+    "notifyConflictBody_one": "Ein Sync-Konflikt erfordert deine Entscheidung. Öffne Aperio, um ihn aufzulösen.",
+    "notifyConflictBody_other": "{{count}} Sync-Konflikte erfordern deine Entscheidung. Öffne Aperio, um sie aufzulösen."
+  },
+  "syncSchemaTooOld": {
+    "title": "Update erforderlich",
+    "actionUpdate": "Jetzt aktualisieren",
+    "actionOffline": "Offline fortfahren"
+  },
+  "syncStaleResume": {
+    "body": "Einige Änderungen wurden im Sync-Speicher kompaktiert. Der aktuelle Datenstand wird jetzt vollständig heruntergeladen (Snapshot vom {{time}})."
+  },
+  "syncAccountsConnect": {
+    "title": "Konten verbinden",
+    "body": "Deine Konten wurden aus dem Sync-Speicher übernommen, aber Passwörter und Tokens werden ausschließlich pro Gerät gespeichert. Bitte hinterlege die Zugangsdaten für die folgenden Konten erneut, damit dieses Gerät sie verwenden kann.",
+    "bodyRepair": "Der Anbieter akzeptiert die gespeicherten Zugangsdaten der folgenden Konten nicht mehr — jeder Aktualisierungsversuch wird abgelehnt. Bitte gib das aktuelle Passwort neu ein (bei Google oder Microsoft: erneut anmelden), damit die Aktualisierung wieder funktioniert.",
+    "hint": "Du kannst diesen Dialog auch schließen und die Konten später unter Einstellungen → Konten verbinden. Bis dahin sind Kalender und Aufgaben dieser Konten auf diesem Gerät nicht verfügbar.",
+    "hintRepair": "Du kannst diesen Dialog auch schließen und die Verbindung später unter Einstellungen → Konten reparieren. Bis dahin zeigen die betroffenen Kalender und Aufgaben weiterhin den zuletzt erfolgreich geladenen Stand.",
+    "empty": "Alle Konten sind wieder verbunden.",
+    "listLabel": "Zu verbindende Konten",
+    "oauthHint": "Öffnet die Anmeldeseite im Standardbrowser.",
+    "actionSave": "Speichern",
+    "actionSignIn": "Im Browser anmelden",
+    "actionLater": "Später",
+    "actionDone": "Fertig",
+    "saving": "Wird gespeichert …",
+    "signingIn": "Anmeldung läuft …",
+    "clientSecretHint": "Derselbe Wert wie beim ersten Verbinden des Kontos — aus der Konsole deines Anbieters, z. B. in der Google Cloud Console direkt unter der Client-ID."
+  },
+  "dialogs": {
+    "stepWrite": {
+      "failedTitle": "Nicht abgeschlossen"
+    },
+    "firstLaunchWizard": {
+      "accountAdd": "Konto hinzufügen",
+      "notificationsHeading": "Erinnerungen unter Windows"
+    },
+    "settings": {
+      "tablistAria": "Einstellungs-Kategorien",
+      "tabs": {
+        "accounts": "Konten",
+        "colorLabels": "Farb-Labels",
+        "sync": "Synchronisation",
+        "plugins": "Plugins",
+        "dayMarkers": "Check-in",
+        "signatures": "Signaturen"
+      },
+      "logs": {
+        "levelHeading": "Detailgrad",
+        "copy": "In Zwischenablage kopieren",
+        "location": "Protokolle liegen unter: {{path}}",
+        "copyPath": "Pfad kopieren",
+        "copied": "Protokolle in die Zwischenablage kopiert.",
+        "pathCopied": "Pfad kopiert."
+      },
+      "feedback": {
+        "system": "Geht immer mit: {{system}}"
+      },
+      "general": {
+        "hint": "App-weite Einstellungen.",
+        "languageHeading": "Sprache",
+        "viewsHeading": "Ansichten",
+        "weekNumbersHint": "Wenn aktiv, steht die Kalenderwoche in der Wochen- und Monatsansicht, in der Agenda, im Backlog und im Datum der Symbolleiste. Der Screenreader hört sie in der Tages- und der Wochenansicht, sobald du in eine andere Woche wechselst, auch beim Blättern, im Monatsraster und in der Agenda bei jedem Schritt in eine andere Woche, und im Backlog im Namen von „Diese Woche“ und „Nächste Woche“. Die Taste K sagt die Woche in jeder Kalenderansicht an, auch wenn der Schalter aus ist. Wird zwischen deinen Geräten synchronisiert.",
+        "appearanceHeading": "Darstellung",
+        "fontSizeLabel": "Schriftgröße",
+        "fontSizeHint": "Skaliert die gesamte Oberfläche — Text und Abstände. Standard 100 %, wird nur auf diesem Gerät gespeichert.",
+        "fontSizeOption": "{{pct}} %",
+        "startupHeading": "Systemstart",
+        "autostartLabel": "Aperio bei der Anmeldung starten",
+        "autostartHint": "Aperio startet automatisch, sobald du dich an diesem Computer anmeldest, damit Erinnerungen weiter ausgelöst werden, ohne die App von Hand zu öffnen. Gilt nur für dieses Gerät.",
+        "autostartMinimizedLabel": "Minimiert im Infobereich starten",
+        "autostartMinimizedHint": "Beim Autostart startet Aperio im Infobereich, statt ein Fenster zu öffnen — ein Klick aufs Symbol holt es hervor. Benötigt einen Infobereich (siehe unten).",
+        "autostartUnavailable": "Der Start bei der Anmeldung ist in dieser Umgebung nicht verfügbar.",
+        "trayHeading": "Infobereich (System Tray)",
+        "trayIntro": "Aperio im Hintergrund weiterlaufen lassen — der Erinnerungs-Scheduler bleibt aktiv und Benachrichtigungen erscheinen weiter, auch wenn das Fenster im Infobereich ausgeblendet ist.",
+        "trayUnavailable": "Dieses System hat keinen nutzbaren Infobereich, daher bleiben diese Optionen aus und das Fenster schließt/minimiert sich normal. (Unter Linux braucht GNOME eine AppIndicator-Erweiterung, damit ein Infobereich erscheint.)",
+        "closeToTray": "Beim Schließen in den Infobereich minimieren",
+        "closeToTrayHint": "Der Schließen-Knopf blendet Aperio in den Infobereich aus, statt zu beenden. Beenden über das Menü des Infobereich-Symbols.",
+        "minimizeToTray": "Beim Minimieren in den Infobereich statt in die Taskleiste",
+        "minimizeToTrayHint": "Der Minimieren-Knopf blendet Aperio in den Infobereich aus. Ein Klick auf das Symbol holt das Fenster zurück.",
+        "timeStepHint": "Wie weit ein Druck der Pfeiltasten ein Uhrzeitfeld bewegt. Eine Uhrzeit, die nicht auf diesem Raster liegt, springt weiter im Minutentakt — so wird nichts unspeicherbar, was du schon gespeichert hast."
+      },
+      "calendars": {
+        "empty": "Noch keine Kalender — füge zuerst ein Konto hinzu.",
+        "localAccount": "Lokal",
+        "selectorLabel": "Kalender auswählen",
+        "optionLabel": "{{account}} › {{calendar}}, {{summary}}",
+        "reminderSummaryNone": "keine Standard-Erinnerung",
+        "reminderSummaryOne": "1 Standard-Erinnerung",
+        "reminderSummaryOther": "{{count}} Standard-Erinnerungen",
+        "detailHeading": "Erinnerungen – {{account}} › {{calendar}}"
+      },
+      "plugins": {
+        "hint": "Plugins erweitern Aperio um Kalender-, Aufgaben-, Kontakte-, Sync- und Videokonferenz-Adapter. Mitgelieferte Plugins kommen mit der App; Community-Plugins landen unter plugins/user/.",
+        "empty": "Keine Plugins geladen.",
+        "loadError": "Plugins konnten nicht aufgelistet werden: {{error}}",
+        "installedHeading": "Installierte Plugins",
+        "selectorLabel": "Installierte Plugins",
+        "optionLabel": "{{name}}, {{summary}}",
+        "detailHeading": "{{name}}",
+        "version": "Version {{version}}",
+        "author": "Autor",
+        "abiVersion": "ABI-Version",
+        "minAppVersion": "Braucht den Kern von Aperio ab Version",
+        "capability": {
+          "calendar": "Kalender",
+          "tasks": "Aufgaben",
+          "contacts": "Kontakte",
+          "sync": "Synchronisation",
+          "videoconference": "Videokonferenz",
+          "title": "Capability: {{value}}"
+        },
+        "hook": {
+          "interactiveAuth": {
+            "label": "Anmeldung",
+            "title": "Führt einen interaktiven OAuth-Anmeldevorgang durch."
+          },
+          "discover": {
+            "label": "Diensterkennung",
+            "title": "Erkennt Server-Endpunkte automatisch (z.B. EWS Autodiscover)."
+          },
+          "probeHostKey": {
+            "label": "Host-Key-Prüfung",
+            "title": "Liest den TOFU-Host-Key-Fingerabdruck eines Servers (z.B. SFTP First-Use-Dialog)."
+          }
+        },
+        "toggle": {
+          "enabled": "Aktiviert",
+          "disabled": "Deaktiviert",
+          "error": "Plugin-Status konnte nicht geändert werden: {{error}}",
+          "activeSyncConflict": "Das ist der Sync-Adapter, den du gerade verwendest. Wechsle in Einstellungen → Synchronisation zuerst auf einen anderen Adapter und deaktiviere ihn dann."
+        },
+        "install": {
+          "button": "Plugin installieren…",
+          "filterName": "Aperio-Plugin-Archiv",
+          "titleNew": "Plugin installieren",
+          "titleUpdate": "Plugin aktualisieren",
+          "name": "Name",
+          "version": "Version",
+          "versionUpgrade": "{{from}} → {{to}}",
+          "unsignedWarning": "⚠ Dieses Plugin ist nicht signiert. Installiere nur Plugins aus vertrauenswürdigen Quellen.",
+          "confirm": "Trotzdem installieren",
+          "cancel": "Abbrechen",
+          "installing": "Installiere…",
+          "error": "Installation fehlgeschlagen: {{error}}",
+          "restartRequired": "Eine ältere Version dieses Plugins ist bereits geladen. Starte Aperio neu, damit die neue Version wirksam wird."
+        },
+        "source": {
+          "label": "Herkunft",
+          "bundled": "Mitgeliefert",
+          "user": "Community-Plugin"
+        },
+        "uninstall": {
+          "button": "Deinstallieren…",
+          "title": "Plugin deinstallieren",
+          "body": "{{name}} (Version {{version}}) von diesem Gerät entfernen?",
+          "warning": "⚠ Konten, die dieses Plugin nutzen, funktionieren nicht mehr, bis du es erneut installierst. Ihre Konfiguration bleibt erhalten — sie werden automatisch wieder aktiv, sobald das Plugin verfügbar ist.",
+          "confirm": "Deinstallieren",
+          "cancel": "Abbrechen",
+          "uninstalling": "Deinstalliere…",
+          "error": "Deinstallation fehlgeschlagen: {{error}}",
+          "restartRequired": "Plugin konnte nicht entfernt werden: {{error}}. Starte Aperio neu und versuche es erneut."
+        },
+        "remote": {
+          "heading": "Benötigte Plugins",
+          "sectionAria": "Auf anderen Geräten angekündigte Plugins",
+          "hint": "Diese Plugins sind auf deinen anderen Geräten installiert, aber nicht auf diesem. Installiere das passende .aperio-Archiv über die Schaltfläche oben, damit sie hier verfügbar werden.",
+          "announcedBy": "Auf Gerät installiert: {{device}}"
+        },
+        "failed": {
+          "heading": "Konnten nicht geladen werden",
+          "sectionAria": "Plugins, die nicht geladen werden konnten",
+          "hint": "Diese Plugin-Dateien sind installiert, aber Aperio konnte sie nicht laden. Konten, die diese Plugins benötigen, sind inaktiv, bis du eine kompatible Version installierst.",
+          "rowAria": "Konnte nicht geladen werden: {{name}}",
+          "detailsSummary": "Technische Details anzeigen",
+          "idLabel": "Plugin-ID",
+          "dirLabel": "Ort",
+          "errorLabel": "Zugrundeliegender Fehler",
+          "reason": {
+            "abiMismatchOlderPlugin": "Dieses Plugin wurde für ein älteres Aperio gebaut (ABI v{{plugin}}; dieses Aperio nutzt ABI v{{host}}). Installiere eine neuere Plugin-Version, die für das aktuelle Aperio gebaut wurde.",
+            "abiMismatchNewerPlugin": "Dieses Plugin wurde für ein neueres Aperio gebaut (ABI v{{plugin}}; dieses Aperio nutzt ABI v{{host}}). Aktualisiere Aperio, um dieses Plugin zu verwenden.",
+            "appTooOld": "Dieses Plugin braucht den Kern von Aperio in Version {{required}} oder neuer, hier läuft Version {{running}}. Aktualisiere Aperio und starte es neu.",
+            "manifestInvalid": "Das Manifest des Plugins fehlt, ist fehlerhaft oder deklariert einen unbekannten Plugin-Typ. Installiere es aus einem frischen .aperio-Archiv neu.",
+            "libraryLoad": "Aperio konnte die Shared Library des Plugins nicht laden — sie ist möglicherweise beschädigt oder für ein anderes Betriebssystem / eine andere Architektur gebaut. Installiere es aus einem für deine Plattform passenden .aperio-Archiv neu.",
+            "other": "Aperio konnte dieses Plugin nicht laden. Siehe die technischen Details unten."
+          }
+        }
+      }
+    },
+    "tasks": {
+      "dayStartTrigger": {
+        "label": "Auslöser"
+      },
+      "perList": {
+        "hint": "Überschreibe die drei globalen Standards oben für einzelne Aufgabenlisten. Felder auf „Globaler Standard\" erben den Wert; eine konkrete Auswahl lässt diese Liste anders reagieren als die übrigen.",
+        "empty": "Noch keine Aufgabenlisten — füge zuerst ein Konto hinzu oder lege eine lokale Liste an.",
+        "selectorLabel": "Aufgabenliste auswählen",
+        "optionLabel": "{{account}} › {{list}}, {{summary}}",
+        "detailHeading": "Überschreibungen – {{account}} › {{list}}",
+        "summaryNone": "erbt alle Standardwerte",
+        "summaryOne": "1 Überschreibung",
+        "summaryOther": "{{count}} Überschreibungen"
+      }
+    },
+    "eventGroup": {
+      "pickNone": "Termin auswählen…",
+      "close": "Schließen"
+    },
+    "save": "Speichern",
+    "closeDialog": "Dialog schließen",
+    "colorPicker": {
+      "title": "Eigene Farbe",
+      "intro": "Stelle eine Farbe als Hex-Wert (#rrggbb) ein oder wähle sie über das Farbfeld.",
+      "colorLabel": "Farbe",
+      "saveToPalette": "Als benanntes Label in der Palette speichern",
+      "nameLabel": "Name",
+      "openAction": "Andere Farbe…",
+      "applyAction": "Übernehmen",
+      "applied": "Farbe übernommen."
+    },
+    "createChooser": {
+      "title": "Was möchten Sie anlegen?",
+      "titleOnDay": "Was möchten Sie am {{date}} anlegen?",
+      "event": "Termin",
+      "task": "Aufgabe"
+    },
+    "reminders": {
+      "tapWaits": "Die Erinnerung öffnet sich, sobald der offene Dialog geschlossen ist.",
+      "tapWaitsField": "Die Erinnerung öffnet sich, sobald du das Eingabefeld verlässt."
+    },
+    "signature": {
+      "calendarHint": "Neue Termine in diesem Kalender tragen sie automatisch. Im Editor kannst du trotzdem eine andere wählen oder keine."
+    },
+    "notificationShortcut": {
+      "heading": "Windows-Benachrichtigungen",
+      "intro": "Windows zeigt Benachrichtigungen nur von Programmen, die einen Eintrag im Startmenü haben. Aperio läuft ohne Installation und legt diesen Eintrag deshalb nur an, wenn du es möchtest: eine Verknüpfung namens Aperio in deinem eigenen Startmenü-Ordner.",
+      "statusSetUp": "Eingerichtet. Windows kann die Erinnerungen von Aperio anzeigen; ob es das tut, bestimmen auch die Benachrichtigungseinstellungen von Windows.",
+      "statusNotSetUp": "Nicht eingerichtet. Windows zeigt die Erinnerungen von Aperio nicht an, weder als Banner noch im Benachrichtigungscenter.",
+      "statusForeign": "Nicht eingerichtet. Im Startmenü gibt es einen Eintrag namens Aperio, der nicht für Benachrichtigungen angelegt wurde, daher zeigt Windows die Erinnerungen von Aperio nicht an.",
+      "statusPointsElsewhere": "Für eine andere Kopie von Aperio eingerichtet: {{target}}. Beim Start richtet Aperio den Eintrag auf sich selbst; richte ihn erneut ein, damit er jetzt auf diese Kopie zeigt.",
+      "statusDevBuild": "Das ist eine Entwicklungsversion aus einem Build-Ordner. Windows zeigt ihre Benachrichtigungen unter Windows PowerShell an, daher gibt es nichts einzurichten.",
+      "statusUnknown": "Aperio konnte den Startmenü-Eintrag nicht prüfen: {{error}}",
+      "setUp": "Benachrichtigungen einrichten",
+      "remove": "Startmenü-Eintrag entfernen",
+      "removeHint": "Bevor du den Ordner von Aperio löschst, entferne den Eintrag hier. Sonst bleibt im Startmenü ein Eintrag zurück, der ins Leere führt.",
+      "setUpDone": "Benachrichtigungen eingerichtet. Windows kann die Erinnerungen von Aperio jetzt anzeigen.",
+      "removeDone": "Startmenü-Eintrag entfernt. Windows zeigt die Erinnerungen von Aperio nicht mehr an.",
+      "failed": "Der Startmenü-Eintrag konnte nicht geändert werden: {{error}}",
+      "hintTitle": "Erinnerungen werden nicht angezeigt",
+      "hintBody": "Eine Erinnerung ist fällig geworden, aber Windows hat sie nicht angezeigt, weil Aperio noch keinen Startmenü-Eintrag für Benachrichtigungen hat. Aperio kann ihn jetzt anlegen. Das geht auch später unter Einstellungen, Allgemein, Windows-Benachrichtigungen. Bis zum nächsten Start fragt Aperio nicht noch einmal.",
+      "hintLater": "Nicht jetzt",
+      "replaceTitle": "Startmenü-Eintrag ersetzen?",
+      "replaceQuestion": "Im Startmenü gibt es schon einen Eintrag namens Aperio, den Aperio nicht für Benachrichtigungen angelegt hat. Einrichten ersetzt ihn. Ersetzen?",
+      "replaceYes": "Ersetzen"
+    }
+  },
+  "sidebar": {
+    "label": "Seitenleiste",
+    "taskLists": "Aufgabenlisten",
+    "newTaskList": "Neue Aufgabenliste",
+    "newCalendarName": "Kalender {{n}}",
+    "newTaskListName": "Liste {{n}}",
+    "newContactListName": "Kontaktbuch {{n}}",
+    "createPrompt": {
+      "nameLabel": "Name",
+      "colorLabel": "Farbe",
+      "noColor": "Keine Farbe",
+      "submit": "Erstellen"
+    },
+    "renameInputLabel": "Neuer Name für „{{name}}“. Enter speichert, Escape verwirft, leer gibt den Namen beim Anbieter zurück.",
+    "renameOwnInputLabel": "Neuer Name für „{{name}}“. Enter speichert, Escape verwirft.",
+    "renameHint": "Enter speichert · Esc verwirft · leer = Name beim Anbieter",
+    "renameOwnHint": "Enter speichert · Esc verwirft",
+    "openSettings": "Einstellungen",
+    "containersHeading": "Kalender & Aufgabenlisten",
+    "show": "Seitenleiste einblenden",
+    "hide": "Seitenleiste ausblenden",
+    "treeLabel": "Konten, Kalender und Aufgabenlisten",
+    "tree": {
+      "accountLabel": "{{name}} ({{kind}})",
+      "needsConnect": "Achtung: Dieses Gerät ist bei diesem Konto nicht angemeldet — bitte unter Einstellungen, Konten neu anmelden. Bis dahin wird nichts abgerufen.",
+      "sectionLabel": "{{name}}",
+      "empty": "Noch keine Kalender oder Aufgabenlisten — über „Konten verwalten\" die Verbindung prüfen.",
+      "contextMenuHint": "Mit den Pfeiltasten navigieren, Leertaste zum Ein-/Ausblenden, Umschalt+F10 oder Menü-Taste für Aktionen."
+    },
+    "menu": {
+      "rename": "Umbenennen …",
+      "delete": "Löschen",
+      "focusOpen": "Nur diesen Kalender anzeigen",
+      "focusExit": "Fokus verlassen",
+      "showCompletedAnnouncement": "Erledigte Aufgaben von „{{name}}\" werden jetzt im Kalender angezeigt.",
+      "hideCompletedAnnouncement": "Erledigte Aufgaben von „{{name}}\" werden jetzt im Kalender ausgeblendet.",
+      "members": "Mitglieder verwalten …",
+      "color": "Farbe",
+      "colorNone": "Keine Farbe",
+      "colorOther": "Andere…"
+    },
+    "focus": {
+      "banner": "Fokus: {{name}}",
+      "exit": "Fokus verlassen",
+      "exitHint": "Escape zum Verlassen",
+      "enteredAnnouncement": "Fokus auf „{{name}}\". Andere Kalender sind ausgeblendet, bis du den Fokus verlässt.",
+      "exitedAnnouncement": "Fokus-Modus verlassen."
+    }
+  },
+  "suggestions": {
+    "popupLabel": "Frühere Einträge mit diesem Namen"
+  }
+}

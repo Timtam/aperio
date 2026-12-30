@@ -433,7 +433,7 @@ A loss and a zone have their own constructors,
 The error crosses to the surfaces as that object (JSON in the error's
 message), and the surfaces ask the core what it says; the core alone writes
 the text a log shows. A guard test
-(`crates/host-plugins/tests/no_marker_text.rs`) fails on any production
+(`crates/marker-text`) fails on any production
 string literal outside `cal-core/src`, attribute arguments included, that
 starts with a token or names a wait; text built from pieces it cannot see.
 

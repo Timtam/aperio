@@ -1,0 +1,235 @@
+{
+  "mobile": {
+    "deviceAccess": {
+      "granted": "Zugriff erteilt. {{name}} wird aktualisiert.",
+      "calendarsOnly": "Zugriff auf die Kalender erteilt, {{name}} wird aktualisiert.",
+      "remindersOnly": "Zugriff auf die Erinnerungen erteilt, {{name}} wird aktualisiert.",
+      "leftSettingsCalendars": "Die Kalender bleiben ohne Zugriff; das kannst du in der App „Einstellungen“ bei Aperio ändern.",
+      "leftSettingsReminders": "Die Erinnerungen bleiben ohne Zugriff; das kannst du in der App „Einstellungen“ bei Aperio ändern.",
+      "leftAskCalendars": "Die Kalender bleiben ohne Zugriff; „Zugriff erlauben…“ fragt danach.",
+      "leftAskReminders": "Die Erinnerungen bleiben ohne Zugriff; „Zugriff erlauben…“ fragt danach.",
+      "leftRestrictedCalendars": "Die Kalender sperrt eine Einschränkung wie Bildschirmzeit.",
+      "leftRestrictedReminders": "Die Erinnerungen sperrt eine Einschränkung wie Bildschirmzeit.",
+      "denied": "Der Zugriff auf {{what}} wurde nicht erteilt. Du kannst ihn später in der App „Einstellungen“ bei Aperio erlauben.",
+      "deniedAndroid": "Der Zugriff auf die Kalender wurde nicht erteilt. Du kannst „Zugriff erlauben…“ noch einmal wählen.",
+      "deniedAndroidStart": "Der Zugriff auf die Kalender wurde nicht erteilt. Erlauben lässt er sich später mit „Zugriff erlauben…“ bei „{{name}}“ unter Einstellungen, Konten.",
+      "badge": "Kein Zugriff",
+      "badgeCalendars": "Kalender ohne Zugriff",
+      "badgeReminders": "Erinnerungen ohne Zugriff",
+      "allow": "Zugriff erlauben…",
+      "allowFor": "Zugriff für „{{name}}“ erlauben…",
+      "alreadyAdded": "{{name}}, bereits hinzugefügt",
+      "alreadyAddedSaid": "„{{name}}“ ist bereits hinzugefügt.",
+      "dialogTitle": "Zugriff für „{{name}}“",
+      "storesCalendars": "die Kalender",
+      "storesReminders": "die Erinnerungen",
+      "storesBoth": "die Kalender und Erinnerungen",
+      "settingsCalendars": "Aperio darf die Kalender dieses Geräts nicht lesen. Öffne die Einstellungen und stelle bei Aperio „Kalender“ auf „Voller Zugriff“.",
+      "settingsReminders": "Aperio darf die Erinnerungen dieses Geräts nicht lesen. Öffne die Einstellungen und stelle bei Aperio „Erinnerungen“ auf „Voller Zugriff“.",
+      "settingsBoth": "Aperio darf die Kalender und Erinnerungen dieses Geräts nicht lesen. Öffne die Einstellungen und stelle bei Aperio „Kalender“ und „Erinnerungen“ jeweils auf „Voller Zugriff“.",
+      "settingsAndroid": "Aperio darf die Kalender dieses Geräts nicht lesen. Öffne die Einstellungen und erlaube Aperio unter „Berechtigungen“ den „Kalender“.",
+      "openSettings": "Einstellungen öffnen",
+      "restricted": "Eine Einschränkung auf diesem Gerät, etwa Bildschirmzeit oder ein Geräteprofil, verbietet Aperio den Zugriff auf {{what}}. Ändern lässt sich das nur bei dieser Einschränkung.",
+      "close": "Schließen",
+      "stillMissing": "Der Zugriff auf {{what}} fehlt noch."
+    },
+    "appLock": {
+      "settingHeading": "App-Sperre",
+      "settingLabel": "Beim Start Face ID, Touch ID oder Gerätecode verlangen",
+      "settingLabelAndroid": "Beim Start Fingerabdruck, Gesichtserkennung oder Gerätecode verlangen",
+      "settingHint": "Sperrt die App beim Start und nach einer Minute im Hintergrund — mit der Bildschirmsperre des Geräts. Das schützt den Zugriff auf die App; die Daten auf dem Gerät werden nicht zusätzlich verschlüsselt. Wird nur auf diesem Gerät gespeichert.",
+      "settingUnavailable": "Keine Geräte-Bildschirmsperre eingerichtet. Richte zuerst in den Systemeinstellungen einen Gerätecode oder Biometrie ein.",
+      "settingFailed": "Authentifizierung fehlgeschlagen — die Einstellung wurde nicht geändert.",
+      "enabledAnnounce": "App-Sperre an.",
+      "disabledAnnounce": "App-Sperre aus.",
+      "prompt": "Aperio entsperren",
+      "lockedTitle": "Aperio ist gesperrt",
+      "unlockButton": "Entsperren",
+      "retryHint": "Nicht entsperrt. Der Knopf „Entsperren“ versucht es erneut.",
+      "disabledLostEnrollment": "Die Geräte-Bildschirmsperre wurde entfernt — die App-Sperre ist jetzt ausgeschaltet."
+    },
+    "newTaskLabel": "Neue Aufgabe",
+    "newTaskPlaceholder": "Was ist zu tun?",
+    "add": "Hinzufügen",
+    "save": "Speichern",
+    "cancel": "Abbrechen",
+    "back": "Zurück",
+    "complete": "Erledigen",
+    "reopen": "Wieder öffnen",
+    "rename": "Umbenennen",
+    "delete": "Löschen",
+    "taskHint": "Doppeltippen zum Bearbeiten. Nach oben oder unten wischen für weitere Aktionen.",
+    "eventHint": "Doppeltippen zum Bearbeiten. Nach oben oder unten wischen für weitere Aktionen.",
+    "viewEventHint": "Doppeltippen zum Ansehen. Nach oben oder unten wischen für weitere Aktionen.",
+    "openHint": "Doppeltippen zum Öffnen.",
+    "selectFieldHint": "Doppeltippen zum Auswählen.",
+    "taskProjectionHint": "Zukünftiges Vorkommen einer wiederholten Aufgabe. Doppeltippen bearbeitet die Aufgabe selbst.",
+    "taskProjectionHintActions": "Zukünftiges Vorkommen einer wiederholten Aufgabe. Doppeltippen bearbeitet die Aufgabe selbst. Nach oben oder unten wischen für weitere Aktionen.",
+    "loading": "Lädt…",
+    "loadingLabel": "Lädt Aufgaben",
+    "empty": "Noch keine Aufgaben. Füge oben eine hinzu.",
+    "error": "Fehler: {{message}}",
+    "listsButtonLabel": "Aufgabenlisten",
+    "editTaskLabel": "Aufgabe bearbeiten",
+    "taskMissing": "Diese Aufgabe existiert nicht mehr.",
+    "newListLabel": "Neue Liste",
+    "newListPlaceholder": "Listenname",
+    "newListAccount": "Konto für die neue Liste",
+    "emptyNameHint": "Leer lassen, dann gilt wieder der Name beim Anbieter.",
+    "noLists": "Noch keine Aufgabenlisten. Füge oben eine hinzu.",
+    "manageList": "Liste verwalten",
+    "manageMembersLabel": "Mitglieder verwalten",
+    "manageContactLists": "Kontaktbücher",
+    "sectionsHeading": "Abschnitte",
+    "edit": "Bearbeiten",
+    "colorLabelSuffix": ", Farbe {{name}}",
+    "visibilityRowHint": "Doppeltippen zum Ein- oder Ausblenden. Nach oben oder unten wischen für weitere Aktionen.",
+    "accountSuffix": ", Konto {{name}}",
+    "groupExpanded": "{{name}} ausgeklappt.",
+    "groupCollapsed": "{{name}} eingeklappt.",
+    "groupHeaderHint": "Doppeltippen zum Aus- oder Einklappen.",
+    "expandedState": "ausgeklappt",
+    "collapsedState": "eingeklappt",
+    "invalidDateTime": "Bitte das Datum als JJJJ-MM-TT und die Zeit als HH:MM eingeben.",
+    "invalidDate": "Dieses Datum gibt es nicht, es schränkt die Suche nicht ein. Bitte als JJJJ-MM-TT eingeben.",
+    "eventsTitle": "Kalender",
+    "eventsButtonLabel": "Kalender",
+    "prevDay": "Vorheriger Tag",
+    "nextDay": "Nächster Tag",
+    "today": "Heute",
+    "jumpToDateAction": "Zum Datum",
+    "jumpToDateNative": "Zu Datum springen",
+    "applyAction": "Übernehmen",
+    "renameListLabel": "Liste umbenennen",
+    "calendarsButtonLabel": "Kalender",
+    "noCalendars": "Noch keine Kalender. Lege oben einen an.",
+    "renameCalendarLabel": "Kalender umbenennen",
+    "manageCalendar": "Verwalten",
+    "birthdayCalendarReminders": "Erinnerungen",
+    "birthdayCalendarRemindersHint": "Standard-Erinnerungen für diesen Geburtstagskalender – zum Beispiel eine Woche vorher um 9 Uhr. Geburtstage sind ganztägig: Jede Erinnerung ist ein Tag (der Geburtstag selbst, Tage vorher oder danach) und eine Uhrzeit. Ohne eigene Uhrzeit gilt die des Tagesstarts.",
+    "duplicate": "Duplizieren",
+    "addSubtask": "Unteraufgabe hinzufügen",
+    "plan": "Einplanen",
+    "markImportant": "Als wichtig markieren",
+    "markNotImportant": "Nicht mehr wichtig",
+    "moveCopy": "Verschieben/Kopieren",
+    "cyclePriority": "Priorität ändern",
+    "toggleImportant": "Wichtig ein/aus",
+    "subtaskRowHint": "Zum Umschalten doppeltippen. Weitere Aktionen verfügbar.",
+    "noContacts": "Noch keine Kontakte.",
+    "contactHint": "Doppeltippen zum Bearbeiten. Nach oben oder unten wischen zum Löschen.",
+    "syncTitle": "Synchronisierung",
+    "syncRefreshHint": "Zum sofort Synchronisieren und Aktualisieren externer Daten doppeltippen.",
+    "syncNow": "Jetzt synchronisieren",
+    "syncing": "Synchronisiere …",
+    "syncDone": "Sync fertig: {{applied}} angewendet, {{pushed}} gesendet, {{fetched}} geholt.",
+    "syncSustainedFailure": "Die Synchronisierung ist mehrmals in Folge fehlgeschlagen. Prüfe dein Sync-Ziel und die Verbindung; „Jetzt synchronisieren“ versucht es sofort erneut.",
+    "oauthConnecting": "Anmeldung läuft …",
+    "notificationPermission": {
+      "statusGranted": "Erlaubt. Das Telefon zeigt die Erinnerungen von Aperio an; wie, bestimmen seine Systemeinstellungen.",
+      "statusAskable": "Noch nicht erlaubt. Ohne Erlaubnis zeigt das Telefon keine Erinnerungen von Aperio an.",
+      "statusBlocked": "Nicht erlaubt. Das Telefon zeigt die Erinnerungen von Aperio nicht an, und erlauben lässt es sich nur in seinen Systemeinstellungen.",
+      "statusUnknown": "Aperio konnte nicht prüfen, ob es Benachrichtigungen zeigen darf.",
+      "allow": "Benachrichtigungen erlauben",
+      "openSettings": "Systemeinstellungen öffnen",
+      "allowedDone": "Benachrichtigungen erlaubt.",
+      "stillNotAllowed": "Benachrichtigungen sind weiterhin nicht erlaubt."
+    },
+    "spoken": {
+      "title": "Anfrage an Siri",
+      "event": {
+        "unsure": "Ob der Termin „{{title}}“ angelegt wurde, ist unklar, denn {{reason}}. Sieh im Kalender nach, bevor du ihn noch einmal anlegst.",
+        "nowhere": "Der Termin „{{title}}“ wurde nicht angelegt: Aperio kann in keinen deiner Kalender schreiben."
+      },
+      "task": {
+        "unsure": "Ob die Aufgabe „{{title}}“ angelegt wurde, ist unklar, denn {{reason}}. Sieh in der Liste nach, bevor du sie noch einmal anlegst.",
+        "nowhere": "Die Aufgabe „{{title}}“ wurde nicht angelegt: Du hast noch keine Aufgabenliste."
+      }
+    },
+    "refreshErrors": {
+      "accessHint": "Erlauben lässt sich das in den Konten.",
+      "authHint": "Die Fehler deuten auf ein Anmeldeproblem hin — bitte das Passwort über „Neu verbinden“ auf dem Konten-Bildschirm neu eingeben.",
+      "details": "Details im Bereich Synchronisierung.",
+      "openAccounts": "Zu den Konten"
+    }
+  },
+  "reminders": {
+    "silentLabel": "Stille Erinnerungen"
+  },
+  "cacheRefresh": {
+    "label": "Externe Daten",
+    "refreshNow": "Externe Daten aktualisieren"
+  },
+  "dialogs": {
+    "settings": {
+      "feedback": {
+        "logsNotAttached": "Es sind keine Protokolle angehängt.",
+        "viewLogs_one": "Protokolle lesen (1 Zeile)",
+        "viewLogs_other": "Protokolle lesen ({{count}} Zeilen)",
+        "systemLabel": "Geht immer mit"
+      },
+      "general": {
+        "weekNumbersHintMobile": "Wenn aktiv, steht die Kalenderwoche über der Wochenansicht und am ersten Tag jeder Woche in der Monatsansicht und der Agenda, und der Screenreader hört sie mit; in der Tagesansicht hört er sie, wenn du in eine andere Woche blätterst. Wird zwischen deinen Geräten synchronisiert.",
+        "hapticsLabel": "Haptisches Feedback",
+        "hapticsHint": "Eine kurze Vibration, wenn eine Aktualisierung externer Daten beginnt und endet. Wird nur auf diesem Gerät gespeichert.",
+        "appBadgeLabel": "App-Symbol-Badge",
+        "appBadgeHint": "Zeigt auf dem App-Symbol eine Zahl für die heute noch offenen Aufgaben plus die heute noch anstehenden Termine. Wird nur auf diesem Gerät gespeichert; benötigt die Benachrichtigungsberechtigung.",
+        "backgroundSyncHeading": "Hintergrund-Synchronisation",
+        "backgroundSyncLabel": "Im Hintergrund synchronisieren",
+        "backgroundSyncHint": "Synchronisiert Kalender, Aufgaben und Kontakte regelmäßig auch bei geschlossener App, damit Änderungen anderer Geräte und neue Erinnerungen rechtzeitig ankommen. Aperio wünscht sich das Aktualisierungs-Intervall, mindestens 15 Minuten; den genauen Zeitpunkt bestimmt das System (abhängig von Akku und Netzwerk), daher nicht sofort. Wird nur auf diesem Gerät gespeichert.",
+        "timeStepHintMobile": "Welche Minuten der Minuten-Knopf in den Editoren anbietet. Das Rad des Pickers selbst bewegt sich immer minutenweise — eine Schrittweite bietet die Plattform dort nicht.",
+        "liveActivitiesLabel": "Live-Aktivitäten für Termine",
+        "liveActivitiesHint": "Von der letzten Erinnerung eines Termins bis zu seinem Ende: Zeit, Ort und was danach kommt, auf dem Sperrbildschirm und in der Dynamic Island. Nicht, wenn die letzte Erinnerung mehr als zwei Stunden vorher liegt. Nur auf diesem Gerät gespeichert.",
+        "liveActivitiesHintAndroid": "Von der letzten Erinnerung eines Termins bis zu seinem Ende eine laufende Benachrichtigung mit Zeit, Ort und was danach kommt; auf neueren Android-Versionen (ab 16 QPR1) kurz vor Beginn auch in der Statusleiste. Diese Erinnerung wird zu der Benachrichtigung. Nicht, wenn die letzte Erinnerung mehr als zwei Stunden vor Beginn liegt. Nur auf diesem Gerät gespeichert.",
+        "liveActivitiesSystemOff": "Live-Aktivitäten sind für Aperio in den iPhone-Einstellungen ausgeschaltet.",
+        "liveActivitiesSystemOn": "Live-Aktivitäten sind für Aperio eingeschaltet.",
+        "liveActivitiesOpenSettings": "Live-Aktivitäten einstellen",
+        "liveActivitiesPromotionOff": "Aperio darf seine laufende Benachrichtigung nicht hervorheben; sie erscheint deshalb nicht in der Statusleiste, aber weiter in der Benachrichtigungsleiste.",
+        "liveActivitiesPromotionOn": "Aperio darf seine laufende Benachrichtigung jetzt hervorheben.",
+        "liveActivitiesPromotionOpen": "Hervorhebung einstellen"
+      }
+    },
+    "eventGroup": {
+      "memberHint": "Öffnet diese Kopie im Editor"
+    },
+    "reminders": {
+      "openHint": "Öffnet das zugehörige Element"
+    },
+    "search": {
+      "prompt": "Tippe oben, um deine Termine und Aufgaben zu durchsuchen."
+    },
+    "quickTime": {
+      "short": "Minuten",
+      "open": "Minuten in {{step}}er-Schritten wählen",
+      "title": "Minuten nach {{hour}}"
+    },
+    "readOnlyField": "{{label}}: {{value}}"
+  },
+  "sidebar": {
+    "localAccount": "Auf diesem Gerät",
+    "deleteCalendar": "Kalender „{{name}}\" löschen"
+  },
+  "widgets": {
+    "upcoming": {
+      "empty": "Nichts geplant.",
+      "noTimed": "Nichts mit Uhrzeit.",
+      "stale": "Keine aktuellen Daten. Öffne Aperio.",
+      "allDay": "Ganztägig",
+      "today": "Heute",
+      "runningUntil": "Läuft bis {time}",
+      "kindEvent": "Termin",
+      "kindTask": "Aufgabe"
+    },
+    "liveActivity": {
+      "begins": "Beginn",
+      "ends": "Ende",
+      "followUp": "Danach: {title} um {time}",
+      "over": "Vorbei",
+      "beginsAt": "Beginnt um {time}",
+      "runsUntil": "Läuft bis {time}"
+    }
+  },
+  "suggestions": {
+    "acceptHint": "Übernimmt alles außer dem Tag"
+  }
+}

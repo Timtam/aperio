@@ -18,7 +18,11 @@ label: Message,
 /**
  * Why the last round failed; nothing where it did not.
  */
-failure: Message, configured: boolean, in_flight: boolean, last_synced_at: string | null, e2e_enabled: boolean, schema_too_old: boolean, min_app_version_required: string | null, 
+failure: Message, 
+/**
+ * What to do where a newer Aperio wrote the dataset.
+ */
+outdated: Message | null, configured: boolean, in_flight: boolean, last_synced_at: string | null, e2e_enabled: boolean, schema_too_old: boolean, min_app_version_required: string | null, 
 /**
  * Decorated by the host (the engine defaults it to `false`).
  */

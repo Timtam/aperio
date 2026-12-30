@@ -18,8 +18,8 @@
 //!
 //! `JsValue` is not inert off the wasm target: `JsValue::from_str` aborts the
 //! whole test binary there. The rules are tested in `cal-core`, and the way
-//! through this crate by the desktop's tests, which run against the real module
-//! (`src/test-setup.ts`).
+//! through this crate by the tests of `shared/`, which run against the real module
+//! (`shared/testing/core.ts`).
 
 use cal_core::CollationLanguage;
 use wasm_bindgen::prelude::*;

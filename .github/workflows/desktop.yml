@@ -1,0 +1,190 @@
+name: Desktop
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+# Cancel superseded runs on the same ref, but let main finish: those builds feed the
+# artifact history.
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
+  # As in ci.yml: line tables keep a panic's backtrace readable.
+  CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+  CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
+
+defaults:
+  run:
+    working-directory: desktop
+
+jobs:
+  # What changed, so that the steps of a job are skipped on a commit that cannot change what
+  # it says. The steps are gated, not the jobs: each still reports its check.
+  changes:
+    name: Detect changes (desktop)
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            rust:
+              - 'desktop/src-tauri/**'
+              - 'desktop/xtask/**'
+              - 'desktop/Cargo.toml'
+              - 'desktop/Cargo.lock'
+              - 'desktop/.cargo/**'
+              # The menu of the tray says them.
+              - 'desktop/locales/**'
+              # The core it is built on, and the plugins the artifacts carry.
+              - 'crates/**'
+              - 'locales/**'
+              - 'xtask/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'clippy.toml'
+              - 'scripts/check-zones.sh'
+              - '.github/actions/**'
+              - '.github/workflows/desktop.yml'
+              - '.github/workflows/build-artifacts.yml'
+            frontend:
+              # With tauri.conf.json, whose Content Security Policy `csp.test.ts` holds to
+              # what the webview needs for the core's WebAssembly.
+              - 'desktop/**'
+              - 'shared/**'
+              - 'locales/**'
+              - 'scripts/vitest-in-zones.mjs'
+              # The rules the window asks while it draws, compiled into it as WebAssembly,
+              # down to the zones and the occurrences of a series.
+              - 'crates/cal-core-wasm/**'
+              - 'crates/cal-core/**'
+              - 'crates/cal-zone/**'
+              - 'crates/rrule/**'
+              - 'Cargo.lock'
+              # Its script builds that.
+              - 'package.json'
+              # `useFileImport.test.tsx` holds its size limit to the one named here.
+              - 'crates/host-core/src/file_import.rs'
+              - '.github/actions/**'
+              - '.github/workflows/desktop.yml'
+
+  rust:
+    name: Desktop Rust (${{ matrix.os }})
+    needs: changes
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/apt-packages
+        if: needs.changes.outputs.rust == 'true' && matrix.os == 'ubuntu-latest'
+        with:
+          packages: >-
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev
+            libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libasound2-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: needs.changes.outputs.rust == 'true'
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+        if: needs.changes.outputs.rust == 'true'
+        with:
+          workspaces: desktop
+          cache-on-failure: true
+
+      # A version nobody chose would be built otherwise, and committed nowhere.
+      - name: The lock file is complete
+        if: needs.changes.outputs.rust == 'true'
+        shell: bash
+        run: cargo metadata --locked --format-version 1 > /dev/null
+
+      - name: rustfmt
+        if: needs.changes.outputs.rust == 'true'
+        run: cargo fmt --all -- --check
+
+      - name: clippy
+        if: needs.changes.outputs.rust == 'true'
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: cargo test
+        if: needs.changes.outputs.rust == 'true'
+        run: cargo test --workspace
+
+      # Beside the core's own check: what only the desktop brings in is in its lock file.
+      - name: Time zones come from cal-zone alone
+        if: needs.changes.outputs.rust == 'true' && matrix.os == 'ubuntu-latest'
+        run: bash ../scripts/check-zones.sh cal-zone
+
+  frontend:
+    name: Desktop frontend
+    needs: changes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        if: needs.changes.outputs.frontend == 'true'
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: desktop/package-lock.json
+
+      # Alone, without the core's own packages: what is shared finds the ones it asks for here.
+      - name: npm ci
+        if: needs.changes.outputs.frontend == 'true'
+        run: npm ci
+
+      - uses: ./.github/actions/core-wasm
+        if: needs.changes.outputs.frontend == 'true'
+
+      - name: TypeScript check
+        if: needs.changes.outputs.frontend == 'true'
+        run: npx tsc --noEmit
+
+      - name: ESLint
+        if: needs.changes.outputs.frontend == 'true'
+        run: npm run lint
+
+      - name: Vitest
+        if: needs.changes.outputs.frontend == 'true'
+        run: npx vitest run
+
+      - name: Vitest in other device zones
+        if: needs.changes.outputs.frontend == 'true'
+        run: node ../scripts/vitest-in-zones.mjs
+
+  # The folder a person unpacks and starts, per system, on every commit and not just on a
+  # tagged release: Linux x64, Windows x64, Windows ARM64, macOS universal. Only once the
+  # checks above are green, as it is the heaviest part.
+  artifacts:
+    name: Build artifacts
+    needs: [changes, rust, frontend]
+    if: >-
+      ${{ !cancelled()
+      && needs.rust.result == 'success'
+      && needs.frontend.result == 'success'
+      && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.frontend == 'true') }}
+    uses: ./.github/workflows/build-artifacts.yml
+    # A called workflow has its own secret scope and inherits nothing (see its `secrets:`).
+    secrets:
+      APERIO_OAUTH_WEBEX_CLIENT_ID: ${{ secrets.APERIO_OAUTH_WEBEX_CLIENT_ID }}
+      APERIO_OAUTH_WEBEX_CLIENT_SECRET: ${{ secrets.APERIO_OAUTH_WEBEX_CLIENT_SECRET }}
+      APERIO_OAUTH_GOOGLE_CLIENT_ID: ${{ secrets.APERIO_OAUTH_GOOGLE_CLIENT_ID }}
+      APERIO_OAUTH_GOOGLE_CLIENT_SECRET: ${{ secrets.APERIO_OAUTH_GOOGLE_CLIENT_SECRET }}
+      APERIO_OAUTH_MICROSOFT_CLIENT_ID: ${{ secrets.APERIO_OAUTH_MICROSOFT_CLIENT_ID }}
+      APERIO_STATICFORMS_API_KEY: ${{ secrets.APERIO_STATICFORMS_API_KEY }}

@@ -4,11 +4,12 @@ import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-nati
 
 import {
   calendarWeekOf,
+  dateWords,
   localDateKey,
   otherPeriod,
   rangeOf,
-  viewDays,
   say,
+  viewDays,
 } from '@aperio/shared';
 
 import { CalendarActions } from '../components/CalendarActions';
@@ -57,11 +58,7 @@ export default function WeekScreen({ navigation, route }: RootStackScreenProps<'
     return { days: shown, range: rangeOf(shown) };
   }, [anchor, weekStart]);
 
-  const fmtShortDate = useCallback(
-    (d: Date) =>
-      d.toLocaleDateString(i18n.language, { year: 'numeric', month: 'long', day: 'numeric' }),
-    [i18n.language],
-  );
+  const { longDay } = dateWords(i18n.language);
 
   // The number is the core's (`cal_core::calendar_week`), the same rule the
   // desktop asks: ISO 8601, the ISO week most of the displayed days fall in.
@@ -73,9 +70,9 @@ export default function WeekScreen({ navigation, route }: RootStackScreenProps<'
   // Seen and spoken apart: "KW 45" is spelled out letter by letter and the
   // dash read as "minus", so the screen reader hears its own sentence.
   const weekLabel = useMemo(() => {
-    const dates = `${fmtShortDate(days[0])} – ${fmtShortDate(days[6])}`;
+    const dates = `${longDay(days[0])} – ${longDay(days[6])}`;
     return weekNumbers ? `${say(week.label, t)} · ${dates}` : dates;
-  }, [days, fmtShortDate, t, week, weekNumbers]);
+  }, [days, longDay, t, week, weekNumbers]);
   const weekSpoken = useMemo(
     () =>
       weekNumbers

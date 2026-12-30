@@ -2,10 +2,10 @@
   "what": "The signature block of an event or task description (shared/signatures.ts): where a block starts (the LAST line that is exactly \"-- \", trailing whitespace ignored), what it says, the description without it, and the description with a body applied — replacing, never stacking. Measured from the TypeScript before the port.",
   "why": "Both editors insert and remove signatures, on both surfaces, and the blocks must be byte-identical so neither device doubles what the other inserted. A frontend that is not JavaScript has to write the same block. The rule is text only (RFC 5545 DESCRIPTION is TEXT); the core answers strings.",
   "writtenBy": [
-    "src/state/signatures.measure.test.ts — a one-off, run once and deleted; its cases mirror src/state/signatures.test.ts plus the rows the port needs that those never had: extra trailing whitespace on the marker, an indented marker, three dashes, the marker as first or last line, only the marker, several blank lines before the block, no blank line before it, CRLF text, and the whitespace characters where JavaScript and Rust disagree (NEL U+0085, BOM U+FEFF, NBSP) — DESIGN §4.5 (c): a twin must not lean on a built-in."
+    "src/state/signatures.measure.test.ts — a one-off, run once and deleted; its cases mirror shared/signatures.test.ts plus the rows the port needs that those never had: extra trailing whitespace on the marker, an indented marker, three dashes, the marker as first or last line, only the marker, several blank lines before the block, no blank line before it, CRLF text, and the whitespace characters where JavaScript and Rust disagree (NEL U+0085, BOM U+FEFF, NBSP) — DESIGN §4.5 (c): a twin must not lean on a built-in."
   ],
   "readBy": [
-    "src/state/signatures.contract.test.ts",
+    "shared/signatures.contract.test.ts",
     "crates/cal-core/src/signatures.rs (once the port exists)"
   ],
   "whereItLives": {

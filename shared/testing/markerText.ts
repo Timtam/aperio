@@ -16,15 +16,14 @@ import ts from 'typescript';
 import { sourcesIn } from './sources';
 
 /** The words of a generated union of string literals. */
-function wordsOf(shared: string, generated: string): string[] {
-  const text = readFileSync(join(shared, 'generated', `${generated}.ts`), 'utf8');
+function wordsOf(generated: string): string[] {
+  const text = readFileSync(join(__dirname, '../generated', `${generated}.ts`), 'utf8');
   const union = text.slice(text.indexOf('export type'));
   return [...union.matchAll(/"([a-z0-9-]+)"/g)].map((match) => match[1]);
 }
 
-/** The words a core error is named by, as `shared` has them. */
-export const markersOf = (shared: string): string[] =>
-  ['WriteRefusal', 'WriteLeftover', 'ReadRefusal'].flatMap((name) => wordsOf(shared, name));
+/** The words a core error is named by. */
+const MARKERS = ['WriteRefusal', 'WriteLeftover', 'ReadRefusal'].flatMap(wordsOf);
 
 /**
  * The text of every string literal, template part and JSX text in `text`,
@@ -66,7 +65,7 @@ const CODE_IN_FRONT = /^(?:[a-z_]+)?: /;
  * host's words start: at its start, behind Expo's words, or behind a code,
  * leading space aside.
  */
-export function holdsMarker(literal: string, tokens: readonly string[]): boolean {
+export function holdsMarker(literal: string): boolean {
   const cause = literal.lastIndexOf(EXPO_CAUSE);
   const starts = [literal, cause === -1 ? null : literal.slice(cause + EXPO_CAUSE.length)]
     .filter((start): start is string => start != null)
@@ -76,7 +75,7 @@ export function holdsMarker(literal: string, tokens: readonly string[]): boolean
       return code ? [start, start.slice(code[0].length).trimStart()] : [start];
     });
   return starts.some((start) =>
-    tokens.some((token) => {
+    MARKERS.some((token) => {
       if (!start.startsWith(token)) return false;
       const next = start.charAt(token.length);
       return next === ':' || next === ' ';
@@ -85,13 +84,13 @@ export function holdsMarker(literal: string, tokens: readonly string[]): boolean
 }
 
 /** Every such text in the sources under `folder`, as `file: "literal"`. */
-export function markerTextIn(folder: string, tokens: readonly string[]): string[] {
+export function markerTextIn(folder: string): string[] {
   const sources = sourcesIn(folder);
   // Nothing was read where a folder is named wrongly.
   if (sources.length < 50) throw new Error(`only ${sources.length} sources in ${folder}`);
   return sources.flatMap(({ file, text }) =>
     literals(file, text)
-      .filter((literal) => holdsMarker(literal, tokens))
+      .filter(holdsMarker)
       .map((literal) => `${file}: ${JSON.stringify(literal)}`),
   );
 }

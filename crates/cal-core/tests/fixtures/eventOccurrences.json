@@ -8,8 +8,7 @@
     "Stage 2 of DESIGN-series-time-zone.md (2026-09-14): a-zone-with-surrounding-space and a-lowercase-zone changed, and four zone rows added, by hand to cal_core::series_clock (decision 26a). Checked by both contract tests, not measured."
   ],
   "readBy": [
-    "crates/cal-core/src/expansion_tests.rs (the core)",
-    "src/intl/eventOccurrences.contract.test.ts (shared/recurrence.ts expandAll: the same answer through the frontends’ door, as rows)"
+    "crates/cal-core/src/expansion_tests.rs (the core)"
   ],
   "notInThisTable": {
     "reminder offsets and the fire window": "which reminder fires when (relative offsets, the all-day anchor, catch-up) is host-core’s trigger logic around the expansion; the range here is what a view shows, with what began before it and still runs",

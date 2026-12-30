@@ -1,0 +1,26 @@
+name: Linux packages
+description: Installs packages of the runner's own distribution.
+inputs:
+  packages:
+    description: Their names, separated by blanks.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        # The runner image ships Google's Chrome apt source, and its index has been serving a
+        # bad hash. Nothing here installs from it, but a broken index of a third party makes
+        # `apt-get update` exit 100. So whatever names that host goes, found by content: apt
+        # reads both `.list` and `.sources`, and the image has had it in either. Ignoring the
+        # failure instead would also swallow one of a source these packages come from.
+        for src in $(grep -rl 'dl\.google\.com' /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null); do
+          echo "dropping third-party apt source: $src"
+          sudo rm -f "$src"
+        done
+        sudo apt-get update
+        # Unquoted: one word per package.
+        sudo apt-get install -y $PACKAGES

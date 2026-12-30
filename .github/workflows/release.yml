@@ -14,11 +14,26 @@ on:
         required: true
 
 jobs:
+  # What the app calls itself is in `desktop/Cargo.toml`: a tag of another version would put
+  # one on the release and another into it.
+  version:
+    name: The tag is the app's version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+        run: |
+          app=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' desktop/Cargo.toml)
+          echo "tag $TAG, app $app"
+          [ "$TAG" = "v$app" ]
+
   # Build every OS artefact via the shared reusable workflow
   # (also used by CI for commit / PR builds). On a tag push the
   # version label is the tag (minus `v`); on manual dispatch
   # it's the `tag` input.
   artifacts:
+    needs: [version]
     uses: ./.github/workflows/build-artifacts.yml
     with:
       version: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}

@@ -1,8 +1,8 @@
 //! Aperio's local SQLite schema + migration runner.
 //!
 //! The schema (one append-only `.sql` file per version under `src/sql/`)
-//! and the `user_version`-tracked runner live here so the desktop backend
-//! (`src-tauri`) and the mobile app share one source of truth: each opens
+//! and the `user_version`-tracked runner live here so the desktop and the
+//! mobile app share one source of truth: each opens
 //! its own [`rusqlite::Connection`] (desktop via the file DB + read pool,
 //! mobile in the app sandbox), then calls [`run`] to bring it up to
 //! [`CURRENT_SCHEMA_VERSION`]. The higher layers (`adapter-local`,

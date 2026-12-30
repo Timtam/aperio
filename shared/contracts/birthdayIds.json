@@ -3,7 +3,7 @@
   "why": "The frontends gate on these: the calendar list hides \"Manage\" for a synthetic calendar, the event editors open a read-only summary for a synthetic event, and the mobile reminder overview reopens one by title. A prefix spelt differently on one side would let a contact-derived event open a form whose save can only fail — silently, on one surface.",
   "readBy": [
     "crates/host-core/src/birthdays.rs (tests::id_contract)",
-    "src/state/birthdays.test.ts"
+    "shared/birthdays.test.ts"
   ],
   "calendarPrefix": "aperio-birthdays:",
   "eventPrefix": "aperio-birthday:",

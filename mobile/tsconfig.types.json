@@ -1,0 +1,16 @@
+{
+  // What `npm run types` checks with. The paths below show the types of what `shared/` asks
+  // for by name, which has no packages of its own. They must not stand in `tsconfig.json`:
+  // Metro follows the paths there, and would bundle types in place of the code.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@aperio/locales/*": ["../locales/*"],
+      "@aperio/shared": ["../shared/index.ts"],
+      "@aperio/shared/*": ["../shared/*"],
+      "i18next": ["./node_modules/i18next"],
+      "typescript": ["./node_modules/typescript"],
+      "vitest": ["./node_modules/vitest"]
+    }
+  }
+}

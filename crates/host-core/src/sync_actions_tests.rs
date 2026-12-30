@@ -251,7 +251,8 @@ async fn a_dataset_of_a_newer_version_is_refused_first() {
 
         let second = Device::new();
         let chosen = done(second.chooses(&place, None, &Said::default()).await);
-        let words = "Sync-Datensatz benötigt eine neuere Aperio-Version.";
+        let words =
+            "Der Sync-Datensatz braucht ein neueres Aperio. Aktualisiere Aperio auf diesem Gerät.";
         assert_eq!(told(&chosen.outcome), refused(words));
         assert!(!chosen.asks_passphrase && !second.is_syncing());
     }

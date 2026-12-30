@@ -19,7 +19,7 @@ import { widgetFile } from './widgetFile';
 // three small structs would be more machinery than the problem deserves.
 
 function swift(relative: string): string {
-  // Relative to the repo root, which is where vitest runs. `import.meta.url`
+  // Relative to `mobile/`, which is where vitest runs. `import.meta.url`
   // does not survive the transform intact here.
   return readFileSync(resolve(process.cwd(), 'targets/widget', relative), 'utf8').replaceAll(
     '\r\n',

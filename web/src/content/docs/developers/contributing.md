@@ -30,8 +30,10 @@ docs(dev): document the plugin ABI
 - Body explains *why*, not just *what*, when the change isn't obvious.
 - Dev-facing text (commits, code comments, READMEs, this book) is in
   **English**. User-facing UI strings are localised through the app's i18n
-  files (`locales/de` + `locales/en`) — never hard-code a visible
-  string.
+  files — never hard-code a visible string. What the core says, or more
+  than one app, is in `locales/<language>/translation.json`; what one app
+  alone says is in its own `locales/<language>.json`. A test in each app
+  names a text that is missing.
 
 ## Pull requests
 
@@ -83,10 +85,27 @@ appear, with a real fix rather than a suppression.
 Run exactly what CI runs:
 
 ```sh
+# The core, and what both apps share
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-npx tsc --noEmit && npm run lint && npm run test
+npm run types && npm run lint && npm test
+
+# The desktop: the same in its folder
+cd desktop
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+npx tsc --noEmit && npm run lint && npm test
+
+# The phone
+cd ../mobile/rust
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cd ..
+npm run check:bindings
+npm run types && npm run lint && npm test
 ```
 
 A green local run here means a green CI run.
@@ -94,5 +113,5 @@ A green local run here means a green CI run.
 > **Line endings.** The repo is mostly LF with a few CRLF files. When a
 > script edits files, write in binary mode (or use an editor that
 > preserves EOL) so you don't flip line endings. Cargo tooling occasionally
-> renormalises `src-tauri/Cargo.toml` — revert any such spurious EOL flip
+> renormalises `desktop/src-tauri/Cargo.toml` — revert any such spurious EOL flip
 > before committing.

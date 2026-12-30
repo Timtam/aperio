@@ -2,7 +2,7 @@
   "what": "How the task view groups, orders and nests its rows — as a table of inputs and the answer the rule gives for each. A header row carries its kind, its title (as `cal_core::message`) and the ids it points at.",
   "why": "This rule is asked on every surface while rendering. It moved into cal-core from `shared/taskGrouping.ts`; this file is the record of what the rule did on the day it moved. Written by running the TypeScript BEFORE the port, so the port is measured against what is, not against what the port thinks it should be.",
   "writtenBy": [
-    "src/components/views/taskGrouping.measure.test.ts — a one-off, run once and deleted; its table mirrors src/components/views/taskGrouping.test.ts plus the rows the port needs that that file never exercised (the two-level priority scale, list-name ordering, a task-level and a list-level collapse, a list missing from the name map, one case with everything at once).",
+    "src/components/views/taskGrouping.measure.test.ts — a one-off, run once and deleted; its table mirrors shared/taskGrouping.test.ts plus the rows the port needs that that file never exercised (the two-level priority scale, list-name ordering, a task-level and a list-level collapse, a list missing from the name map, one case with everything at once).",
     "one case, done-orders-by-instant-not-by-spelling, was written by hand from the Rust answer after the port, because the TypeScript answered it differently on purpose — see its wasTypeScript.",
     "the titles were put together from the recorded counts and names when the core came to word the headers; the TypeScript had worded them the same."
   ],

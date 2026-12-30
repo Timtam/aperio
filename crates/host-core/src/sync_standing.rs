@@ -44,6 +44,8 @@ pub struct SyncStanding {
     pub label: Message,
     /// Why the last round failed; nothing where it did not.
     pub failure: Message,
+    /// What to do where a newer Aperio wrote the dataset.
+    pub outdated: Option<Message>,
 }
 
 impl SyncStanding {
@@ -77,7 +79,15 @@ impl SyncStanding {
             Some(code) => sync_failure(Some(code), failure.unwrap_or(code)),
             None => Message::default(),
         };
+        // Each app counts versions of its own; the dataset goes by the core's.
+        let outdated = status.min_app_version_required.as_deref().map(|required| {
+            key("syncStatus.outdated")
+                .with("required", required)
+                .with("running", cal_core::VERSION)
+                .into()
+        });
         Self {
+            outdated,
             conflicts,
             tone,
             needs_you: tone.needs_you(),
@@ -173,6 +183,28 @@ pub(crate) mod tests {
             ..runs
         };
         assert_eq!(tone(&nowhere, 0), SyncTone::Off);
+    }
+
+    /// The apps count versions of their own, so the core's is named as what it is.
+    #[test]
+    fn an_outdated_device_says_what_to_do() {
+        let needs = SyncStatus {
+            schema_too_old: true,
+            min_app_version_required: Some("9.0.0".into()),
+            ..status()
+        };
+        let outdated = SyncStanding::new(needs, 0, None).outdated.unwrap();
+        let said = say("de", &outdated);
+        assert!(
+            said.starts_with("Aktualisiere Aperio auf diesem Gerät"),
+            "{said}"
+        );
+        let versions = format!(
+            "braucht den Kern von Aperio in Version 9.0.0 oder neuer, hier läuft Version {}.",
+            cal_core::VERSION
+        );
+        assert!(said.contains(&versions), "{said}");
+        assert_eq!(SyncStanding::new(status(), 0, None).outdated, None);
     }
 
     #[test]

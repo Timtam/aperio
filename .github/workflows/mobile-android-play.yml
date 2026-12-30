@@ -66,6 +66,7 @@ jobs:
           done
 
       - name: Build cal-ffi .so for Android (release)
+        working-directory: mobile/rust
         env:
           # Baked at RUST compile time by crates/builtin-oauth/build.rs via
           # `option_env!` — present in the repository's secrets is not enough,
@@ -79,7 +80,7 @@ jobs:
         run: |
           export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}"
           cargo ndk -t arm64-v8a -t x86_64 \
-            -o mobile/modules/cal-ffi/android/src/main/jniLibs \
+            -o "$GITHUB_WORKSPACE/mobile/modules/cal-ffi/android/src/main/jniLibs" \
             build -p cal-ffi --release
 
       # Generated here, never committed (TODO 89a), by the one script that also
@@ -113,7 +114,7 @@ jobs:
           # eas-cli joins exactly one path and does not recurse, so the earlier
           # `mobile/.easignore` was never read. A root one is worse than this
           # line — it REPLACES every `.gitignore` in the tree, so it would have
-          # to re-list `/target/`, `/data/`, `/dist/`, `/src-tauri/target/` and
+          # to re-list `target/`, `/data/`, `dist/`, `node_modules/` and
           # `web/`'s rules, and missing one uploads a full Rust build directory.
           #
           # Deleting the rule on the runner is the narrow move: it changes the
@@ -182,7 +183,7 @@ jobs:
         run: npm ci
 
       # Before anything expensive: the committed UniFFI bindings and the two
-      # native bridges have to agree with crates/cal-ffi about every method and
+      # native bridges have to agree with mobile/rust about every method and
       # its arity. A mismatch otherwise surfaces minutes in, as a Kotlin or
       # Swift compile failure, with the build already paid for.
       - name: FFI bridges agree with the Rust host

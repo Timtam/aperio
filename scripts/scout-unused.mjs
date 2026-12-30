@@ -253,10 +253,10 @@ function testModules(text) {
 //    and calls of the host it never asks ─────────────────────────────────────
 {
   const desktopTs = files
-    .filter((f) => /^(src|shared)\/.*\.tsx?$/.test(f) && !/\.test\./.test(f))
+    .filter((f) => /^(desktop\/src|shared)\/.*\.tsx?$/.test(f) && !/\.test\./.test(f))
     .map(read)
     .join('\n');
-  for (const f of files.filter((g) => g.startsWith('src-tauri/') && g.endsWith('.rs'))) {
+  for (const f of files.filter((g) => g.startsWith('desktop/src-tauri/') && g.endsWith('.rs'))) {
     const command = /#\[tauri::command[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([a-z_0-9]+)/g;
     for (const m of read(f).matchAll(command)) {
       if (!new RegExp(`['"\`]${m[1]}['"\`]`).test(desktopTs)) add('tauri-commands-never-invoked', { file: f, name: m[1] });
@@ -274,7 +274,7 @@ function testModules(text) {
     .join('\n');
   // Either app may be the one that asks.
   const askers = files
-    .filter((f) => /^src\/.*\.tsx?$/.test(f) && !/\.test\./.test(f))
+    .filter((f) => /^desktop\/src\/.*\.tsx?$/.test(f) && !/\.test\./.test(f))
     .map(read)
     .concat(phoneJs)
     .join('\n');
@@ -297,20 +297,24 @@ function testModules(text) {
 
 // ── Locale keys no code names, literally or by a dynamic prefix ──────────────
 {
-  const de = 'locales/de/translation.json';
-  if (!files.includes(de)) skip('locale-keys', de);
-  else {
-    const flat = (obj, prefix = '') =>
-      Object.entries(obj).flatMap(([k, v]) => {
-        const key = prefix ? `${prefix}.${k}` : k;
-        return v && typeof v === 'object' ? flat(v, key) : [key];
-      });
-    const text = files
-      .filter((f) => /^(src|shared|mobile)\/.*\.(ts|tsx)$/.test(f) || /^(crates|src-tauri)\/.*\.rs$/.test(f) || f.endsWith('plugin.json'))
-      .map(read)
-      .join('\n');
-    const strings = new Set([...text.matchAll(/['"`]([A-Za-z0-9_.\-${}]+)['"`]/g)].map((m) => m[1]));
-    const dynamic = [...strings].filter((s) => s.includes('${'));
+  // The core's, and what each app alone says.
+  const german = ['locales/de/translation.json', 'desktop/locales/de.json', 'mobile/locales/de.json'];
+  const flat = (obj, prefix = '') =>
+    Object.entries(obj).flatMap(([k, v]) => {
+      const key = prefix ? `${prefix}.${k}` : k;
+      return v && typeof v === 'object' ? flat(v, key) : [key];
+    });
+  const text = files
+    .filter((f) => /^(desktop|shared|mobile)\/.*\.(ts|tsx)$/.test(f) || /^(crates|desktop|mobile)\/.*\.rs$/.test(f) || f.endsWith('plugin.json'))
+    .map(read)
+    .join('\n');
+  const strings = new Set([...text.matchAll(/['"`]([A-Za-z0-9_.\-${}]+)['"`]/g)].map((m) => m[1]));
+  const dynamic = [...strings].filter((s) => s.includes('${'));
+  for (const de of german) {
+    if (!files.includes(de)) {
+      skip('locale-keys', de);
+      continue;
+    }
     for (const key of flat(JSON.parse(read(de)))) {
       const base = key.replace(/_(zero|one|two|few|many|other)$/, '');
       const last = base.split('.').pop();
@@ -350,12 +354,12 @@ function testModules(text) {
 
 // ── Dependencies nothing names ───────────────────────────────────────────────
 {
-  for (const pj of ['package.json', 'mobile/package.json', 'web/package.json']) {
+  for (const pj of ['package.json', 'desktop/package.json', 'mobile/package.json', 'web/package.json']) {
     if (!files.includes(pj)) continue;
     const base = dirname(pj) === '.' ? '' : dirname(pj);
     const scope = files.filter(
       (f) =>
-        (base ? f.startsWith(`${base}/`) : !/^(mobile|web)\//.test(f)) &&
+        (base ? f.startsWith(`${base}/`) : !/^(desktop|mobile|web)\//.test(f)) &&
         /\.(ts|tsx|js|mjs|cjs|json|astro|mdx|css)$/.test(f) &&
         !f.endsWith('package-lock.json') &&
         f !== pj,
@@ -369,11 +373,15 @@ function testModules(text) {
     }
   }
   const manifests = files.filter((f) => f === 'Cargo.toml' || f.endsWith('/Cargo.toml'));
-  const members = manifests.filter((f) => f !== 'Cargo.toml');
+  // Each app is a workspace of its own, inside the core's folder.
+  const roots = manifests.filter((f) => read(f).includes('[workspace.dependencies]'));
+  const inside = (f, root) => f.startsWith(root.slice(0, -'Cargo.toml'.length));
+  const rootOf = (f) => roots.filter((r) => inside(f, r)).sort((a, b) => b.length - a.length)[0];
   for (const toml of manifests) {
-    const root = toml === 'Cargo.toml';
+    const root = roots.includes(toml);
+    const members = manifests.filter((f) => f !== toml && rootOf(f) === toml);
     const base = dirname(toml);
-    // The root's [workspace.dependencies] is used when a member manifest names
+    // A root's [workspace.dependencies] is used when a member manifest names
     // the dependency; a crate's own dependency when its Rust code does.
     const haystack = root
       ? members.map(read).join('\n')

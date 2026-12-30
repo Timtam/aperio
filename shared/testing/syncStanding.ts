@@ -22,6 +22,7 @@ export const aStanding = (over: Partial<SyncStanding> = {}): SyncStanding => ({
   needs_you: false,
   label: keyed('syncStatus.synced'),
   failure: [],
+  outdated: null,
   ...over,
 });
 

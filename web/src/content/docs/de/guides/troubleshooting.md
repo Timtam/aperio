@@ -770,9 +770,9 @@ Nachricht geht über den Dienst Static Forms; Aperio verschickt keine E-Mails.
   passen (etwa 4 MB als ZIP, meist alle der letzten 14 Tage, höchstens 32 MB
   Text). Bevor du sendest, kannst du genau den Text lesen, der mitgeht: am
   Computer im Feld darunter, auf dem Telefon über **Protokolle lesen**.
-- **Geht immer mit** nennt die Version von Aperio, das Betriebssystem und
-  seine Version und die Prozessorarchitektur, auf dem Telefon auch die
-  App-Version und die Build-Nummer und unter Android das Gerätemodell.
+- **Geht immer mit** nennt die Version von Aperio und die seines Kerns, das
+  Betriebssystem und seine Version und die Prozessorarchitektur, auf dem Telefon
+  auch die Build-Nummer und unter Android das Gerätemodell.
 
 Gesendet wird erst, wenn du auf **Senden** drückst. Solange das läuft, steht
 ein Fenster „Feedback wird gesendet, bitte warten …“ da und bekommt den Fokus;

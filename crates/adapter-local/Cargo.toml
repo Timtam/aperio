@@ -34,7 +34,7 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [features]
 # Exposes the in-memory `test_support` module so downstream
-# integration tests (notably the event-log applier in src-tauri)
+# integration tests
 # can spin up a fully-migrated SQLite without re-implementing
 # the schema replay. Off by default in production builds.
 test-support = ["dep:aperio-db"]
