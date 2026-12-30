@@ -12,7 +12,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use plugin_core::account_schema::{AccountActionEntry, AccountFieldKind, AccountSecretSlot};
+use plugin_core::account_schema::{
+    AccountActionEntry, AccountField, AccountFieldKind, AccountSecretSlot,
+};
 use plugin_core::manager::{LinkedPlugin, LoadedPlugin, PluginManager};
 use plugin_core::manifest::PluginManifest;
 use plugin_core::{Capability, PluginType};
@@ -321,8 +323,11 @@ pub fn has_a_form(manifest: &PluginManifest) {
         manifest.id,
     );
     let kind = manifest.adapter_kind.as_deref().unwrap_or_default();
+    let names = |field: &AccountField| !field.is_secret() && !field.device_local;
     assert!(
-        !manifest.takes_new_place(kind) || account.named_after.is_some(),
+        !manifest.takes_new_place(kind)
+            || account.named_after.is_some()
+            || !account.fields.iter().any(names),
         "{} can be set up before there is an account, but does not say what to call it after \
          (`named_after`)",
         manifest.id,
