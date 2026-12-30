@@ -16,7 +16,6 @@ import {
   type ImportList,
   installHost,
 } from './index';
-
 import { hostThat } from './testing/host';
 import i18n from './testing/i18n';
 import {
@@ -31,6 +30,7 @@ import {
   REFUSED,
 } from './testing/fileImport';
 import { words } from './testing/removals';
+import { settingsHost } from './testing/settingsHost';
 import { asksFirst } from './testing/taskActions';
 
 const t = (key: string, values?: Record<string, unknown>) => i18n.t(key, values);
@@ -43,7 +43,7 @@ beforeEach(() => {
   asked = [];
   installHost((name, taken) => {
     asked.push([name, JSON.parse(taken)]);
-    return hostThat(answers)(name, taken);
+    return hostThat({ ...settingsHost, ...answers })(name, taken);
   });
 });
 let asked: [string, unknown][] = [];
