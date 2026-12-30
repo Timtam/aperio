@@ -22,10 +22,11 @@ refresh_external_cache_in_background: CallShape<Record<symbol, never>, null>,
  */
 refresh_accounts_cache: CallShape<{ account_ids: Array<string>, }, null>, 
 /**
- * The pass of the refresh interval, now. Address books that cannot be changed
- * only where that is set.
+ * Until every account was read, for `within_ms` at most: with a pass of the refresh
+ * interval, or without (`reads`) only until those that were asked for are through.
+ * Whether they are.
  */
-warm_cache_on_interval: CallShape<Record<symbol, never>, null>, 
+settle_cache: CallShape<{ reads: boolean, within_ms: number, }, boolean>, 
 /**
  * Read an account from scratch: for one that says "nothing new" over events
  * that are missing. What it shows stays until that is through.

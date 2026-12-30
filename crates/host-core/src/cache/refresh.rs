@@ -672,9 +672,10 @@ impl CacheRefresher {
         Asked(Arc::clone(self))
     }
 
-    /// Until every account was read: with a pass of the interval's kind, which joins one that
-    /// is running, or without (`reads`) only until those that run are through. `false` where
-    /// that takes longer than `within`; the pass goes on.
+    /// Until every account was asked: with a pass of the interval's kind, which joins one that
+    /// is running, or without (`reads`) only until those that run are through. One that did
+    /// not answer stands as it was read before. `false` where that takes longer than `within`;
+    /// the pass goes on.
     pub async fn settled(self: &Arc<Self>, reads: bool, within: StdDuration) -> bool {
         let refresher = Arc::clone(self);
         let pass = tokio::spawn(async move {

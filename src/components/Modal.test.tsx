@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import '../i18n';
 import { Modal } from './Modal';
 
 afterEach(() => {
@@ -48,7 +49,7 @@ describe('Modal', () => {
         <button type="button">last</button>
       </Modal>,
     );
-    const close = screen.getByRole('button', { name: 'Close' });
+    const close = screen.getByRole('button', { name: 'Dialog schließen' });
     const last = screen.getByRole('button', { name: 'last' });
 
     // Forward wrap: from the last button, Tab goes back to the first

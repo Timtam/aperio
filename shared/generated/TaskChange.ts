@@ -4,4 +4,4 @@ import type { TaskPriority } from "./TaskPriority";
 /**
  * What is changed about a task.
  */
-export type TaskChange = { "change": "plan", day: string, } | { "change": "put_on_day", day: string, } | { "change": "put_on_time", day: string, minute: number, } | { "change": "to_backlog" } | { "change": "bring_back" } | { "change": "priority", to: TaskPriority, };
+export type TaskChange = { "change": "plan", day: string, } | { "change": "put_on_day", day: string, } | { "change": "put_on_time", day: string, minute: number, } | { "change": "to_backlog" } | { "change": "due_on", day: string, } | { "change": "undate" } | { "change": "bring_back" } | { "change": "priority", to: TaskPriority, };
