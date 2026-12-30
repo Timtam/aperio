@@ -246,6 +246,33 @@ impl EventRepeat {
         Some(read)
     }
 
+    /// It with the rule a new start or another zone makes of its own. What does not count now
+    /// stays.
+    #[must_use]
+    pub(crate) fn moved_to(&self, rrule: &str, clock: Option<&EndClock>) -> Self {
+        let read = Self::of(Some(rrule), clock);
+        if read.frequency.is_none() {
+            return read;
+        }
+        let is_weekly = read.frequency == Some(RecurrenceFrequency::Weekly);
+        Self {
+            passed: self.passed,
+            weekdays: match is_weekly {
+                true => read.weekdays,
+                false => self.weekdays.clone(),
+            },
+            count: match read.ends {
+                RepeatEnds::After => read.count,
+                _ => self.count,
+            },
+            until: match read.ends {
+                RepeatEnds::OnDate => read.until,
+                _ => self.until,
+            },
+            ..read
+        }
+    }
+
     /// The rule of its fields.
     fn rule(&self) -> Option<String> {
         let rule = self.rule_without_end()?;

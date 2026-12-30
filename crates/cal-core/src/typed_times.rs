@@ -14,7 +14,7 @@ use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, 
 use serde::{Deserialize, Serialize};
 
 use crate::event_days::midnight;
-use crate::event_zone_form::{EdgeClock, EdgeMoves, KeepMode, ZoneEdge};
+use crate::event_zone_form::{EdgeClock, EdgeMove, EdgeMoves, KeepMode, ZoneEdge};
 use crate::message::{key, Message, Slot};
 use crate::wall_clock::{clock_of, parse_time};
 use crate::zone_list::zone_city;
@@ -309,7 +309,56 @@ impl TypedTimes {
     /// The first and the last day of an all-day event.
     #[must_use]
     pub fn days(&self) -> Option<[NaiveDate; 2]> {
-        Some([self.start.read_day()?, self.end.read_day()?])
+        let [first, last] = self.days_typed();
+        Some([first?, last?])
+    }
+
+    #[must_use]
+    pub fn days_typed(&self) -> [Option<NaiveDate>; 2] {
+        [self.start.read_day(), self.end.read_day()]
+    }
+
+    /// The moments to measure from, also where a clock skips the time.
+    #[must_use]
+    pub fn measured(&self, all_day: bool, device: Zone) -> [Option<DateTime<Utc>>; 2] {
+        if all_day {
+            return self.moments(true, device);
+        }
+        [ZoneEdge::Start, ZoneEdge::End].map(|edge| self.read(edge, device).measured())
+    }
+
+    /// Both later by `long`, but for one that stands for no moment.
+    #[must_use]
+    pub fn shifted(&self, long: Duration, device: Zone) -> Self {
+        if long.is_zero() {
+            return self.clone();
+        }
+        let shifted = |edge| {
+            let at = self.read(edge, device).at()?.checked_add_signed(long)?;
+            TypedTime::showing(at, self.zone(edge, device))
+        };
+        Self {
+            start: shifted(ZoneEdge::Start).unwrap_or_else(|| self.start.clone()),
+            end: shifted(ZoneEdge::End).unwrap_or_else(|| self.end.clone()),
+            ..self.clone()
+        }
+    }
+
+    /// The fields on the clocks `now` is on.
+    #[must_use]
+    pub fn on_clocks_of(&self, now: &Self, keep: KeepMode, device: Zone) -> Self {
+        let to = |edge| {
+            let clock = now.clock(edge);
+            (self.clock(edge) != clock).then(|| EdgeMove {
+                clock: clock.clone(),
+                keep,
+            })
+        };
+        let moves = EdgeMoves {
+            start: to(ZoneEdge::Start),
+            end: to(ZoneEdge::End),
+        };
+        self.moved(&moves, device)
     }
 
     /// When it begins and ends, as it is stored: an all-day event ends as the day after its

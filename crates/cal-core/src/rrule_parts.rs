@@ -159,6 +159,18 @@ pub fn with_until(rrule: &str, value: &str) -> String {
         .join(";")
 }
 
+/// `rrule` without its end, and that end, where it is a date.
+#[cfg(feature = "zones")]
+pub(crate) fn split_until(rrule: &str) -> (String, Option<&str>) {
+    let is_end = |part: &&str| {
+        let key = part.split_once('=').map(|(key, _)| key.trim());
+        key.is_some_and(|key| key.eq_ignore_ascii_case("UNTIL"))
+    };
+    let parts = || rrule.trim().split(';');
+    let rest: Vec<_> = parts().filter(|part| !is_end(part)).collect();
+    (rest.join(";"), parts().find(is_end))
+}
+
 /// Whether a rule repeats at most once a day: not by the hour or faster, nor
 /// at more than one hour, minute or second. The end an editor types is then a
 /// day (`endIsADay`); any other rule keeps a moment as its end, which a clock

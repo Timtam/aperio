@@ -8,13 +8,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::event_zone_form::{EdgePick, ZoneFormKind};
 use crate::message::{key, Message, Sentence, Slot};
+use crate::series_clock::listed_zones;
 use crate::zone_list::{
-    listed_zone_labels, zone_choice, zone_groups, zone_offsets, zone_search, GroupClock, HeadEntry,
-    HeadKind, ListedZone, ListingKind, MissingRegion, OffsetSign, RegionName, ZoneChoice,
-    ZoneChoiceQuestion, ZoneGroup, ZoneGroups, ZoneGroupsQuestion, ZoneHit, ZoneOffset,
-    ZoneOffsets, ZoneOffsetsQuestion, ZoneRef, ZoneSearchAnswer, ZoneSearchQuestion,
+    choice_of, label_of, listed_zone_labels, zone_choice, zone_groups, zone_offsets, zone_search,
+    GroupClock, HeadEntry, HeadKind, ListedZone, ListingKind, MissingRegion, OffsetSign,
+    RegionName, ZoneChoice, ZoneChoiceQuestion, ZoneGroup, ZoneGroups, ZoneGroupsQuestion, ZoneHit,
+    ZoneOffset, ZoneOffsets, ZoneOffsetsQuestion, ZoneRef, ZoneSearchAnswer, ZoneSearchQuestion,
 };
-use crate::CalendarZones;
+use crate::{device_zone, CalendarZones};
 
 /// What the list is opened for.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -94,19 +95,8 @@ impl Zones {
         zones
     }
 
-    /// "Berlin, Europa, UTC+02:00"
     fn city(&self, position: usize) -> Sentence {
-        let zone = &self.labels[position];
-        let entry = |form: &str| {
-            text(form)
-                .with("city", zone.city.as_str())
-                .with("region", region(zone))
-                .with("offset", offset(&self.offsets.zones[position].offset))
-        };
-        match &zone.area {
-            Some(area) => entry("entryWithArea").with("area", area.as_str()),
-            None => entry("entry"),
-        }
+        city(&self.labels[position], &self.offsets.zones[position].offset)
     }
 
     /// Its clock first (119b), then the cities; the first is the one choosing it stores.
@@ -142,6 +132,50 @@ impl Zones {
 
 fn text(name: &str) -> Sentence {
     key(format!("dialogs.seriesTimeZone.{name}"))
+}
+
+/// "Berlin, Europa, UTC+02:00"
+fn city(zone: &ListedZone, at: &ZoneOffset) -> Sentence {
+    let entry = |form: &str| {
+        text(form)
+            .with("city", zone.city.as_str())
+            .with("region", region(zone))
+            .with("offset", offset(at))
+    };
+    match &zone.area {
+        Some(area) => entry("entryWithArea").with("area", area.as_str()),
+        None => entry("entry"),
+    }
+}
+
+/// A single's row without a zone stands where a series has UTC (E10).
+fn no_zone(kind: ZoneFormKind) -> Sentence {
+    match kind {
+        ZoneFormKind::Single => text("noOwnZone"),
+        ZoneFormKind::Series => text("utcEntry"),
+    }
+}
+
+pub(crate) fn unreadable(name: &str, kind: ZoneFormKind) -> Sentence {
+    let entry = match kind {
+        ZoneFormKind::Single => "unreadableSingle",
+        ZoneFormKind::Series => "unreadable",
+    };
+    text(entry).with("name", name)
+}
+
+/// The zone in effect as the list has it, with its clock at `at`.
+pub(crate) fn zone_entry(zone: Option<&str>, kind: ZoneFormKind, at: DateTime<Utc>) -> Sentence {
+    match choice_of(zone, false) {
+        ZoneChoice::Utc => no_zone(kind),
+        ZoneChoice::Listed { position } => {
+            let name = listed_zones()[position];
+            let seconds = device_zone(Some(name)).offset_at(at).local_minus_utc();
+            city(&label_of(name), &ZoneOffset::from_seconds(seconds))
+        }
+        ZoneChoice::NotListed { name, .. } => text("notListed").with("name", name),
+        ZoneChoice::Unreadable { name } => unreadable(&name, kind),
+    }
 }
 
 fn count(of: usize) -> u32 {
@@ -236,14 +270,6 @@ impl Picker<'_> {
         self.asked.kind == ZoneFormKind::Single
     }
 
-    /// A single's row without a zone stands where a series has UTC (E10).
-    fn no_zone(&self) -> Sentence {
-        match self.is_single() {
-            true => text("noOwnZone"),
-            false => text("utcEntry"),
-        }
-    }
-
     fn no_zone_row(&self, key: &str, entry: Sentence) -> ZoneRow {
         let keeps = match self.is_single() {
             true => "mark.keepsZone",
@@ -273,13 +299,9 @@ impl Picker<'_> {
 
     fn head(&self, head: &HeadEntry) -> Option<ZoneRow> {
         let (name, key) = match head.kind {
-            HeadKind::Utc => return Some(self.no_zone_row("head-utc", self.no_zone())),
+            HeadKind::Utc => return Some(self.no_zone_row("head-utc", no_zone(self.asked.kind))),
             HeadKind::Current => ("headCurrent", "head-current"),
             HeadKind::Device => ("headDevice", "head-device"),
-        };
-        let unreadable = match self.is_single() {
-            true => "unreadableSingle",
-            false => "unreadable",
         };
         let (entry, zone) = match &head.choice {
             ZoneChoice::Utc => return None,
@@ -290,7 +312,7 @@ impl Picker<'_> {
             ZoneChoice::NotListed { name, .. } => {
                 (text("notListed").with("name", name.as_str()), name)
             }
-            ZoneChoice::Unreadable { name } => (text(unreadable).with("name", name.as_str()), name),
+            ZoneChoice::Unreadable { name } => (unreadable(name, self.asked.kind), name),
         };
         let is_chosen = head.keeps || head.kind == HeadKind::Current;
         Some(ZoneRow {
@@ -321,10 +343,9 @@ impl Picker<'_> {
         match hit.entry {
             // A row without a zone has no offset it could be found by: it stands on the
             // device's clock, which is no GMT and no Zulu either.
-            ZoneRef::Utc if self.is_single() => {
-                (kind == ListingKind::Zones).then(|| self.no_zone_row("utc", self.no_zone()))
-            }
-            ZoneRef::Utc => Some(self.no_zone_row("utc", also(self.no_zone()))),
+            ZoneRef::Utc if self.is_single() => (kind == ListingKind::Zones)
+                .then(|| self.no_zone_row("utc", no_zone(self.asked.kind))),
+            ZoneRef::Utc => Some(self.no_zone_row("utc", also(no_zone(self.asked.kind)))),
             ZoneRef::Zone { position } => {
                 let is_refused = self.zones.groups.refused[position];
                 Some(ZoneRow {

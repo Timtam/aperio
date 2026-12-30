@@ -67,7 +67,7 @@ pub struct RemindingCalendar {
 }
 
 /// Which reminders arrive beside those before the start.
-#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(default)]
 pub struct KeepsReminders {

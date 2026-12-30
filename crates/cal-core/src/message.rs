@@ -44,6 +44,8 @@ pub enum Slot {
     Count(u32),
     /// Said in the reader's language itself.
     Message(Message),
+    /// The same where a sentence begins with it: its first letter is a capital one.
+    First { first: Message },
     /// The days these instants are on here, written out and joined as a list.
     Days { days: Vec<DateTime<Utc>> },
     /// A day of a year nobody has to be told: "24 June".
@@ -176,7 +178,8 @@ impl Texts {
     }
 
     /// `message` in words, its instants on the clock of `device`: a space between its
-    /// sentences, and a full stop where one ends without a mark and another follows.
+    /// sentences, and a full stop where one ends without a mark and another follows. One
+    /// that ends on "the 15th." has only that one.
     pub fn say<Tz: TimeZone>(&self, message: &Message, device: &Tz) -> String {
         let mut said = String::new();
         for sentence in &message.0 {
@@ -197,7 +200,9 @@ impl Texts {
                     ". "
                 };
             }
-            said += next.trim();
+            let next = next.trim();
+            let ends_twice = next.ends_with("..") && !next.ends_with("...");
+            said += &next[..next.len() - usize::from(ends_twice)];
         }
         said
     }
@@ -227,6 +232,12 @@ impl Texts {
             Slot::Text(text) => text.clone(),
             Slot::Count(count) => count.to_string(),
             Slot::Message(message) => self.say(message, device),
+            Slot::First { first } => {
+                let said = self.say(first, device);
+                let mut letters = said.chars();
+                let capital = letters.next().into_iter().flat_map(char::to_uppercase);
+                capital.chain(letters).collect()
+            }
             Slot::Days { days } => {
                 self.listed(days.iter().map(|day| self.long_day(here(day).date())))
             }
@@ -345,7 +356,7 @@ pub mod spoken {
 
     fn check_slot(texts: &Texts, slot: &Slot) {
         match slot {
-            Slot::Message(message) => check(texts, message),
+            Slot::Message(message) | Slot::First { first: message } => check(texts, message),
             Slot::List { list } => list.iter().for_each(|one| check_slot(texts, one)),
             _ => {}
         }
@@ -443,6 +454,23 @@ mod tests {
             assert_eq!(said("de", slot.clone()), german);
             assert_eq!(said("en", slot), english);
         }
+    }
+
+    #[test]
+    fn a_sentence_begins_with_a_capital_and_ends_once() {
+        let texts = r#"{ "on": "{{days}} it repeats", "ends": "It repeats {{days}}." }"#;
+        let texts = Texts::read(texts).unwrap();
+        let said = |message: Message| texts.say(&message, &Utc);
+        let first = |words_: &str| Slot::First {
+            first: words(words_).into(),
+        };
+        let on = |days: &str| said(key("on").with("days", first(days)).into());
+        assert_eq!(on("on Mondays"), "On Mondays it repeats");
+        assert_eq!(on("über Nacht"), "Über Nacht it repeats");
+        assert_eq!(on(""), "it repeats");
+        let ends = |days: &str| said(key("ends").with("days", days).into());
+        assert_eq!(ends("on the 15."), "It repeats on the 15.");
+        assert_eq!(ends("and so on..."), "It repeats and so on....");
     }
 
     #[test]

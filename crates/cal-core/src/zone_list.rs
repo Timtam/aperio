@@ -346,7 +346,7 @@ pub fn zone_city(zone: &str) -> String {
     }
 }
 
-fn label_of(zone: &str) -> ListedZone {
+pub(crate) fn label_of(zone: &str) -> ListedZone {
     let parts: Vec<&str> = zone.split('/').collect();
     let region = ZoneRegion::of_area(parts[0])
         .unwrap_or_else(|| panic!("the listed zone {zone} starts with no known region"));
@@ -732,7 +732,7 @@ pub fn zone_choice(question: &ZoneChoiceQuestion) -> ZoneChoiceAnswer {
     }
 }
 
-fn choice_of(name: Option<&str>, resolve_links: bool) -> ZoneChoice {
+pub(crate) fn choice_of(name: Option<&str>, resolve_links: bool) -> ZoneChoice {
     let Some(zone) = series_clock::series_clock_zone(name) else {
         return match name {
             Some(name) if !name.is_empty() && series_clock::canonical_zone(name).is_none() => {

@@ -39,7 +39,7 @@ pub enum RepeatEnds {
 
 /// What a list or a calendar keeps of a repeat: the part of its capabilities
 /// (`plugin_core::RecurrenceCapabilities`) that is asked here.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(default)]
 pub struct RepeatTakes {

@@ -6,7 +6,7 @@
 //! read before ([`crate::event_zone_form`]); here is what they come to.
 
 use chrono::{DateTime, Utc};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::event_zone_form::PickedZone;
 use crate::expansion::Row;
@@ -23,7 +23,7 @@ use crate::series_times::{exceptions_at_new_time, times_from_occurrence, EventTi
 use crate::wall_clock::until_through;
 use crate::{
     device_zone, override_id, split_override_id, ColorLabelId, Event, EventRecurrence, NewEvent,
-    Reminder, Zone, OVERRIDE_ID_MARKER,
+    Reminder, ShiftRefusal, Zone, OVERRIDE_ID_MARKER,
 };
 
 /// An event as an editor leaves it.
@@ -127,8 +127,8 @@ pub struct EditedRepeat {
     pub occurrence_start: Option<DateTime<Utc>>,
 }
 
-/// The start a rule was set at: it names its days from there.
-#[derive(Clone, Copy, Debug, Deserialize)]
+/// The start a rule was set at, of what the editor holds: it names its days from there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct RuleSet {
     pub at: DateTime<Utc>,
@@ -323,7 +323,7 @@ impl Editing<'_> {
         let edited = self.edited;
         let series = self.in_its_new_zone(loaded);
         let start = self.series_times(&series).start;
-        let set = edited.repeat.set.map(|set| set.at);
+        let set = self.rule_set_in(&series);
         let moves = start != series.start
             || edited.all_day != series.all_day
             || set.is_some_and(|at| at != start);
@@ -468,8 +468,67 @@ impl Editing<'_> {
     /// occurrence that was typed.
     fn rule_set_in(&self, series: &Event) -> Option<DateTime<Utc>> {
         let set = self.edited.repeat.set?;
+        if self.slot.is_none() {
+            return Some(set.at);
+        }
         let times = self.times().from(set.at);
         Some(self.carried_onto(series, times, set.all_day).start)
+    }
+
+    /// When `series` begins once this is saved for all of it.
+    pub(crate) fn start_of(&self, series: &Event) -> DateTime<Utc> {
+        self.series_times(&self.in_its_new_zone(series)).start
+    }
+
+    /// The rule this writes for all of `series`, or for what follows `from_here`: the one of
+    /// the field, moved to the new start.
+    pub(crate) fn rule_shown(
+        &self,
+        series: &Event,
+        from_here: bool,
+    ) -> Result<Option<String>, ShiftRefusal> {
+        let Some(rrule) = self.typed_rule() else {
+            return Ok(None);
+        };
+        let series = &self.in_its_new_zone(series);
+        let start = self.edited.start;
+        let set = self.edited.repeat.set.map(|set| set.at);
+        let moved = |from: DateTime<Utc>, opened, start| {
+            let [from, opened] = [from, opened].map(|at| set.unwrap_or(at));
+            self.moved_rule(rrule, series, [from, opened], start)
+        };
+        let whole = |set: Option<DateTime<Utc>>| {
+            let from = set.unwrap_or(series.start);
+            self.moved_rule(rrule, series, [from; 2], self.series_times(series).start)
+        };
+        match self.slot.filter(|_| from_here) {
+            Some(slot) => moved(slot, self.shown.start, start),
+            None => whole(self.rule_set_in(series)),
+        }
+        .map(Some)
+    }
+
+    /// `rrule`, which names the days of `series` from `from` on, for `start`. `opened` is the
+    /// start it was read against.
+    fn moved_rule(
+        &self,
+        rrule: &str,
+        series: &Event,
+        [from, opened]: [DateTime<Utc>; 2],
+        start: DateTime<Utc>,
+    ) -> Result<String, ShiftRefusal> {
+        moved_rule(&RuleToMove {
+            rrule,
+            clock: self.clock(series.all_day, zone_of(series)),
+            ends_by_date: self.ends_by_date,
+            from,
+            opened,
+            to: NewStart {
+                start,
+                all_day: self.edited.all_day,
+            },
+            timed_zone: self.edited.tzid.as_deref(),
+        })
     }
 
     fn clock<'a>(&self, all_day: bool, tzid: Option<&'a str>) -> SeriesClock<'a> {
@@ -500,17 +559,8 @@ impl Editing<'_> {
         let timed_zone = edited.tzid.as_deref();
         let is_set = asked.set.is_some() || self.is_another_rule(series);
         // It names the days the field showed, from the start it was set at.
-        let moved = |rrule| {
-            moved_rule(&RuleToMove {
-                rrule,
-                clock: self.clock(series.all_day, zone_of(series)),
-                ends_by_date: self.ends_by_date,
-                from: asked.set.unwrap_or(cut),
-                opened: asked.set.unwrap_or(asked.opened),
-                to,
-                timed_zone,
-            })
-        };
+        let from = [cut, asked.opened].map(|at| asked.set.unwrap_or(at));
+        let moved = |rrule| self.moved_rule(rrule, series, from, asked.start);
         let written = || {
             let form = match self.typed_rule() {
                 Some(rule) if is_set => Some(moved(rule)?),

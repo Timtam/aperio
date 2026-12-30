@@ -20,12 +20,17 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
 /**
  * `message` (`cal_core::message`) in words: its keys looked up with `t`, a
  * space between its sentences, and a full stop where one ends without a mark
- * and another follows. `language` writes out the days and times it names.
+ * and another follows. One that ends on "the 15th." has only that one.
+ * `language` writes out the days and times it names.
  */
 export function say(message: Message, t: Translate, language = 'en'): string {
   const inWords = (slot: Slot): string | number => {
     if (Array.isArray(slot)) return say(slot, t, language);
     if (typeof slot !== 'object') return slot;
+    if ('first' in slot) {
+      const first = say(slot.first, t, language);
+      return first.charAt(0).toLocaleUpperCase(language) + first.slice(1);
+    }
     if ('day' in slot) return formatDayMonth(slot.day, language);
     if ('date' in slot) return formatLongDay(slot.date, language);
     if ('named' in slot) return formatNamedDay(slot.named, language);
@@ -50,7 +55,7 @@ export function say(message: Message, t: Translate, language = 'en'): string {
           )
     ).trim();
     if (said !== '') said += /[.!?\u2026]$/.test(said) ? ' ' : '. ';
-    said += next;
+    said += next.replace(/([^.])\.\.$/, '$1.');
   }
   return said;
 }
