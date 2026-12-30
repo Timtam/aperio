@@ -548,6 +548,22 @@ fn a_setting_syncs_only_where_it_is_not_this_devices() {
     assert!(on_b("sidebar.expansion").is_null());
 }
 
+/// A device that starts has no account to sign in to yet, and is told how it comes to those
+/// places that need one.
+#[test]
+fn a_device_that_starts_is_offered_what_a_form_can_describe() {
+    let device = Device::new();
+    let places = device.ask("new_sync_places", json!({ "lang": "de" }));
+    let places = places.unwrap();
+    let kinds = places["kinds"].as_array().unwrap().iter();
+    let kinds: Vec<_> = kinds
+        .map(|it| it["adapter_kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["ftp", "local", "sftp", "webdav"]);
+    let others = super::pending::spoken(&places["others"]);
+    assert!(others.starts_with("Dropbox, Google: "), "{others}");
+}
+
 /// A server is trusted only by its confirmed fingerprint. Without one, nothing
 /// is sent to it, a password least of all. Here it does not even show one.
 #[test]

@@ -265,7 +265,8 @@ impl SyncHost<'_> {
     pub fn disconnect(&self) -> Done<()> {
         sound_assets::reset_missing_cache();
         // The pointer first: what still runs looks at it ([`Self::go_on_with`]).
-        let let_go = disconnect(&self.prefs(), &AccountsRepo::new(self.db), self.secrets);
+        let accounts = AccountsRepo::new(self.db);
+        let let_go = disconnect(&self.prefs(), &accounts, self.secrets, &self.loaded());
         self.orchestrator.deconfigure();
         Ok(let_go?)
     }

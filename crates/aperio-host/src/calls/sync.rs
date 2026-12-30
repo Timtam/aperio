@@ -10,11 +10,13 @@ use host_core::db::SharedConn;
 use host_core::device_names::local_device_name;
 use host_core::pending_words::ConflictCard;
 use host_core::sync_actions::{
-    SyncActions, SyncDeviceNamed, SyncDevices, SyncLogLine, SyncPage, SyncPlace, SyncPlaceChosen,
+    new_sync_places, NewSyncPlaces, SyncActions, SyncDeviceNamed, SyncDevices, SyncLogLine,
+    SyncPage, SyncPlace, SyncPlaceChosen,
 };
 use host_core::sync_log::SyncTrigger;
 use host_core::sync_standing::SyncStanding;
 use host_core::user_prefs::UserPrefsRepo;
+use plugin_core::FALLBACK_LANG;
 use sync_engine::whitelist::is_synced_key;
 use sync_engine::SyncRoundReport;
 
@@ -58,6 +60,12 @@ host_calls! { SyncCalls, host;
         Ok::<_, HostError>(
             host.choose_place(&place, passphrase.as_deref(), &said, lang.as_deref()).await,
         );
+    /// Where a device that starts can put the dataset, for the form of [`SyncPlace::New`].
+    Read new_sync_places(lang: Option<String>) -> NewSyncPlaces =
+        Ok::<_, HostError>(new_sync_places(
+            &host.plugin_manager,
+            lang.as_deref().unwrap_or(FALLBACK_LANG),
+        ));
     /// Stop syncing on this device. An account that was only for that goes.
     Short disconnect_sync(said: Said) -> Step<Outcome> =
         Ok::<_, HostError>(host.disconnect(&said));

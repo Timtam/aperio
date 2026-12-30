@@ -196,12 +196,7 @@ pub fn travels_between_devices(manager: &plugin_core::PluginManager, adapter_kin
     // stop, reachable by a toggle in the settings.
     manager
         .any_plugin_for_adapter_kind(adapter_kind)
-        .is_none_or(|p| {
-            p.manifest
-                .capabilities
-                .iter()
-                .any(|c| *c != plugin_core::capability::Capability::Sync)
-        })
+        .is_none_or(|p| p.manifest.holds_data())
 }
 
 #[derive(Debug, Error)]

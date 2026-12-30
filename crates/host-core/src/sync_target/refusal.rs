@@ -68,7 +68,7 @@ impl From<ConnectError> for Refusal {
     fn from(err: ConnectError) -> Self {
         let code = match &err {
             ConnectError::HostKeyNotTrusted { .. } => "host_key_not_trusted",
-            ConnectError::UnknownKind(_)
+            ConnectError::NoNewPlace(_)
             | ConnectError::NoPlugin(_)
             | ConnectError::Invalid(_)
             | ConnectError::PluginRefused(_) => "invalid_input",

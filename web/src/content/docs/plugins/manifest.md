@@ -471,6 +471,22 @@ itself, and offers a link to this page. `provider` is the provider's name as the
 user knows it, and `url` must begin with `https://`. Leave the block out where
 the server is the user's own: Aperio then says that the server's policy applies.
 
+### `named_after`
+
+```json
+"named_after": "url"
+```
+
+The key of the field that says best which place an account is, for an adapter
+with `sync`. When a device starts, its owner can describe such a place before
+there is an account for it, and nobody asks them for a name. Aperio then calls
+the account after what stands in this field, and after the host where the field is
+a `url`. Without `named_after` it is called by the kind's short name. The field
+must be one of `fields` and no `secret`.
+
+An adapter with an `oauth` block needs none: signing in takes an account, which
+the user names.
+
 ### `host_channel`
 
 ```json

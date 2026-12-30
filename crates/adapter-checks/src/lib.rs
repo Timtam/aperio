@@ -320,6 +320,13 @@ pub fn has_a_form(manifest: &PluginManifest) {
         "{} has a form for accounts of no kind",
         manifest.id,
     );
+    let kind = manifest.adapter_kind.as_deref().unwrap_or_default();
+    assert!(
+        !manifest.takes_new_place(kind) || account.named_after.is_some(),
+        "{} can be set up before there is an account, but does not say what to call it after \
+         (`named_after`)",
+        manifest.id,
+    );
     for field in &account.fields {
         assert!(
             field.kind != AccountFieldKind::Choice || !field.options.is_empty(),

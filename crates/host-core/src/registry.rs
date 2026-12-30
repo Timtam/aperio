@@ -635,13 +635,7 @@ impl AdapterRegistry {
     fn is_sync_only(&self, adapter_kind: &crate::accounts::AdapterKind) -> bool {
         self.plugin_manager
             .any_plugin_for_adapter_kind(adapter_kind.as_str())
-            .is_some_and(|p| {
-                !p.manifest.capabilities.is_empty()
-                    && p.manifest
-                        .capabilities
-                        .iter()
-                        .all(|c| *c == plugin_core::Capability::Sync)
-            })
+            .is_some_and(|p| p.manifest.only_syncs())
     }
 
     /// Whether ANY adapter map holds an instance for this account. Public so a
@@ -1433,11 +1427,7 @@ impl AdapterRegistry {
         // them would sit in the sweep failing on every round, get parked as
         // unregisterable, and show the user a permanent fault for an account
         // that is working exactly as intended.
-        let sync_only = !manifest.capabilities.is_empty()
-            && manifest
-                .capabilities
-                .iter()
-                .all(|c| *c == plugin_core::Capability::Sync);
+        let sync_only = manifest.only_syncs();
         // `has_data_family()` would be the wrong test here: it excludes
         // meetings, so a videoconference plugin that failed to place its
         // adapter would fall silent instead of reporting.

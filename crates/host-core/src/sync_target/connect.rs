@@ -47,7 +47,7 @@ use sync_engine::{SecretError, SecretSlot, SecretStore};
 use super::from_account::{
     select_account, selected_account_id, selected_account_id_result, SyncPlugins,
 };
-use super::kinds::{is_sync_target_kind, name_from, name_source, removed_on_release};
+use super::kinds::{name_of, new_place, removed_on_release};
 use crate::account_setup::{choose_oauth_client, host_slot, plan_new_account};
 use crate::accounts::{Account, AccountsError, AccountsRepo, AdapterKind};
 use crate::registry::HostKeyPins;
@@ -60,10 +60,10 @@ use crate::user_prefs::UserPrefsRepo;
 /// cause.
 #[derive(Debug, thiserror::Error)]
 pub enum ConnectError {
-    /// A kind the connect form does not write a row for (see
+    /// The dataset cannot be put at such a place before there is an account for it (see
     /// `sync_target::kinds`). Refused before anything is written.
-    #[error("unknown sync adapter kind: {0}")]
-    UnknownKind(String),
+    #[error("no dataset goes to a new place of the kind `{0}`")]
+    NoNewPlace(String),
     /// No loaded plugin declares the kind, so nothing can say which of the
     /// form's values are secret and which stay on this device.
     #[error("no loaded plugin serves `{0}`")]
@@ -136,9 +136,7 @@ pub fn preview_adapter(
     values: &Map<String, Value>,
 ) -> Result<Arc<dyn SyncAdapter>, ConnectError> {
     let kind = kind.trim();
-    if !is_sync_target_kind(kind) {
-        return Err(ConnectError::UnknownKind(kind.to_string()));
-    }
+    new_place(plugins, kind)?;
     let (plugin_id, schema) = plugins
         .resolve(kind)
         .ok_or_else(|| ConnectError::NoPlugin(kind.to_string()))?;
@@ -218,8 +216,8 @@ fn described_config(
 ///
 /// `values` is the connect form, keyed by the plugin's own field names
 /// (`remote_root`, `url`, `host`, `password`, …): both hosts' schema forms
-/// send exactly those. `kind` is the account kind, and only the kinds in
-/// `sync_target::kinds` are accepted.
+/// send exactly those. `kind` is the account kind; what `sync_target::kinds` takes for no
+/// new place is refused.
 ///
 /// ## The order of the writes, and why it is that order
 ///
@@ -243,9 +241,7 @@ pub fn connect(
     values: &Map<String, Value>,
 ) -> Result<String, ConnectError> {
     let kind = kind.trim();
-    if !is_sync_target_kind(kind) {
-        return Err(ConnectError::UnknownKind(kind.to_string()));
-    }
+    let manifest = new_place(plugins, kind)?;
     // Everything provider-specific comes from here: which values are secret and
     // which slot each lives in, which stay on this device, which are required.
     // This function knows none of it.
@@ -421,20 +417,11 @@ pub fn connect(
                     .set_config(&existing.id, &plan.config_json, Some(&schema))
                     .map_err(accounts_err)?;
                 accounts
-                    .rename(
-                        &renamed.id,
-                        &name_from(
-                            kind,
-                            name_source(kind).and_then(|form_key| text_of(values.get(form_key))),
-                        ),
-                    )
+                    .rename(&renamed.id, &name_of(&manifest, kind, values))
                     .map_err(accounts_err)?
             }
             None => {
-                let name = name_from(
-                    kind,
-                    name_source(kind).and_then(|form_key| text_of(values.get(form_key))),
-                );
+                let name = name_of(&manifest, kind, values);
                 // The rule every door that creates accounts follows
                 // (`accounts::create_account`), asked through the host.
                 if plugins.single_instance(kind) {
@@ -478,7 +465,7 @@ pub fn connect(
     // device). Choosing another account in the sync screen's picker
     // (`select_account`) only moves the pointer.
     if let Some(old) = previous.filter(|old| old.id != account.id) {
-        release(prefs, accounts, secrets, &old)?;
+        release(prefs, accounts, secrets, plugins, &old)?;
     }
 
     Ok(account.id)
@@ -501,12 +488,13 @@ pub fn disconnect(
     prefs: &UserPrefsRepo<'_>,
     accounts: &AccountsRepo<'_>,
     secrets: &dyn SecretStore,
+    plugins: &dyn SyncPlugins,
 ) -> Result<(), ConnectError> {
     let Some(id) = selected_account_id_result(prefs).map_err(prefs_err)? else {
         return Ok(());
     };
     match accounts.get(&id).map_err(accounts_err)? {
-        Some(account) => release(prefs, accounts, secrets, &account)?,
+        Some(account) => release(prefs, accounts, secrets, plugins, &account)?,
         // A pointer at a row that is already gone is the state an interrupted
         // disconnect leaves. What it held under that id is unreachable and
         // goes too.
@@ -527,9 +515,10 @@ fn release(
     prefs: &UserPrefsRepo<'_>,
     accounts: &AccountsRepo<'_>,
     secrets: &dyn SecretStore,
+    plugins: &dyn SyncPlugins,
     account: &Account,
 ) -> Result<(), ConnectError> {
-    if !removed_on_release(account) {
+    if !removed_on_release(plugins, account) {
         return Ok(());
     }
     match accounts.delete(&account.id) {
@@ -551,11 +540,12 @@ fn release(
 pub fn summary(
     prefs: &UserPrefsRepo<'_>,
     accounts: &AccountsRepo<'_>,
+    plugins: &dyn SyncPlugins,
 ) -> Option<SyncTargetSummary> {
     let id = selected_account_id(prefs)?;
     let account = accounts.get(&id).ok().flatten()?;
     Some(SyncTargetSummary {
-        removes_account: removed_on_release(&account),
+        removes_account: removed_on_release(plugins, &account),
         account_id: account.id,
         display_name: account.display_name,
     })
@@ -611,45 +601,30 @@ mod tests {
 
     use super::*;
     use crate::db::DbHandle;
-    use crate::sync_target::kinds::{SYNC_ONLY_KINDS, SYNC_TARGET_KINDS};
     use crate::sync_target::SECRET_ACCOUNT_E2E;
 
     /// The manifests as they ship, so the field keys these tests assert on are
-    /// the ones the plugins actually declare. A hand-written twin of a schema
-    /// drifts exactly the way every other hand-written twin in this workspace
-    /// has, and the whole failure mode here is a key one character off.
-    fn schema_for(kind: &str) -> AccountSchema {
-        manifest_for(kind)
-            .account
-            .expect("the shipped manifest declares an account schema")
-    }
-
-    fn manifest_for(kind: &str) -> PluginManifest {
-        let bytes: &[u8] = match kind {
-            // Folder sync folded into the built-in store, which is
-            // where the folder field is declared now.
-            "local" => adapter_local::MANIFEST,
-            "webdav" => adapter_webdav_plugin::MANIFEST,
-            "sftp" => adapter_sftp_plugin::MANIFEST,
-            "ftp" => adapter_ftp_plugin::MANIFEST,
-            "dropbox" => adapter_dropbox_plugin::MANIFEST,
-            // Adopted by the Google adapter, which is where its schema
-            // lives now — see `adopts_adapter_kinds`.
-            "googledrive" => adapter_google_plugin::MANIFEST,
-            other => panic!("no shipped manifest for {other}"),
-        };
-        PluginManifest::from_bytes(bytes).expect("the shipped manifest parses")
-    }
-
-    /// Serves whichever shipped schema the kind under test needs.
-    struct Plugins(&'static str);
+    /// the ones the plugins actually declare.
+    struct Plugins;
 
     impl SyncPlugins for Plugins {
         fn resolve(&self, adapter_kind: &str) -> Option<(String, AccountSchema)> {
-            Some((
-                format!("com.aperio.sync-adapter-{adapter_kind}"),
-                schema_for(self.0),
-            ))
+            let manifest = self.manifest(adapter_kind)?;
+            Some((manifest.id, manifest.account?))
+        }
+        fn manifest(&self, adapter_kind: &str) -> Option<PluginManifest> {
+            let bytes: &[u8] = match adapter_kind {
+                // The folder of this device belongs to the built-in store.
+                "local" | "local_folder" => adapter_local::MANIFEST,
+                "webdav" => adapter_webdav_plugin::MANIFEST,
+                "sftp" => adapter_sftp_plugin::MANIFEST,
+                "ftp" => adapter_ftp_plugin::MANIFEST,
+                "dropbox" => adapter_dropbox_plugin::MANIFEST,
+                "caldav" => adapter_caldav_plugin::MANIFEST,
+                "google" | "googledrive" => adapter_google_plugin::MANIFEST,
+                _ => return None,
+            };
+            Some(PluginManifest::from_bytes(bytes).expect("the shipped manifest parses"))
         }
         fn open(
             &self,
@@ -709,7 +684,7 @@ mod tests {
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("webdav"),
+            &Plugins,
             "webdav",
             &webdav_form(),
         )
@@ -735,40 +710,27 @@ mod tests {
         assert_eq!(selected_account_id(&prefs).as_deref(), Some(id.as_str()));
     }
 
-    /// A kind outside the list is refused before anything is written. The
-    /// test resolver answers for ANY kind, so this pins the list rather than
-    /// the resolver: a host's real one answers for CalDAV too.
+    /// Refused before anything is written: a kind that keeps no dataset, one that has to be
+    /// signed in to on a page, and one its adapter took over from another.
     #[test]
-    fn a_kind_the_form_does_not_write_is_refused_and_writes_nothing() {
+    fn what_is_no_new_place_is_refused_and_writes_nothing() {
         let f = Fixture::new();
         let shared = f.db.shared();
         let prefs = UserPrefsRepo::new(&shared);
         let accounts = AccountsRepo::new(&shared);
         let before = accounts.list().unwrap().len();
 
-        let err = connect(
-            &prefs,
-            &accounts,
-            &f.secrets,
-            &Plugins("webdav"),
-            "caldav",
-            &webdav_form(),
-        )
-        .expect_err("caldav is not a sync target");
-        assert!(
-            matches!(err, ConnectError::UnknownKind(ref kind) if kind == "caldav"),
-            "{err}"
-        );
+        for kind in ["caldav", "dropbox", "google", "googledrive"] {
+            let form = webdav_form();
+            let written = connect(&prefs, &accounts, &f.secrets, &Plugins, kind, &form);
+            let previewed = preview_adapter(&Plugins, &NoPins, kind, &form);
+            for err in [written.err(), previewed.err()] {
+                let refused = matches!(&err, Some(ConnectError::NoNewPlace(it)) if it == kind);
+                assert!(refused, "{kind}: {err:?}");
+            }
+        }
         assert_eq!(accounts.list().unwrap().len(), before);
         assert_eq!(selected_account_id(&prefs), None);
-
-        let err = preview_adapter(&Plugins("webdav"), &NoPins, "caldav", &webdav_form())
-            .err()
-            .expect("the preview refuses it too");
-        assert!(
-            matches!(err, ConnectError::UnknownKind(ref kind) if kind == "caldav"),
-            "{err}"
-        );
     }
 
     /// The hosts probe before they call this, and a probe that says no must
@@ -785,7 +747,7 @@ mod tests {
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("webdav"),
+            &Plugins,
             "webdav",
             &webdav_form(),
         )
@@ -802,7 +764,7 @@ mod tests {
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("webdav"),
+            &Plugins,
             "webdav",
             &values(&[("url", "  "), ("user", "someone-else")]),
         )
@@ -831,13 +793,13 @@ mod tests {
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("webdav"),
+            &Plugins,
             "webdav",
             &webdav_form(),
         )
         .unwrap();
 
-        disconnect(&prefs, &accounts, &f.secrets).expect("disconnects");
+        disconnect(&prefs, &accounts, &f.secrets, &Plugins).expect("disconnects");
 
         assert_eq!(selected_account_id(&prefs), None);
         assert_eq!(accounts.get(&id).unwrap().map(|a| a.id), None);
@@ -863,18 +825,18 @@ mod tests {
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("local"),
+            &Plugins,
             "local",
             &values(&[("remote_root", "/srv/aperio")]),
         )
         .unwrap();
         assert_eq!(id, "local", "the folder is the built-in row's own");
         assert_eq!(
-            summary(&prefs, &accounts).map(|s| s.removes_account),
+            summary(&prefs, &accounts, &Plugins).map(|s| s.removes_account),
             Some(false),
         );
 
-        disconnect(&prefs, &accounts, &f.secrets).expect("disconnects");
+        disconnect(&prefs, &accounts, &f.secrets, &Plugins).expect("disconnects");
 
         assert_eq!(selected_account_id(&prefs), None);
         assert!(
@@ -913,12 +875,12 @@ mod tests {
             .unwrap();
             select_account(&prefs, Some(&row.id)).unwrap();
             assert_eq!(
-                summary(&prefs, &accounts).map(|s| s.removes_account),
+                summary(&prefs, &accounts, &Plugins).map(|s| s.removes_account),
                 Some(true),
                 "{kind}",
             );
 
-            disconnect(&prefs, &accounts, &f.secrets).expect("disconnects");
+            disconnect(&prefs, &accounts, &f.secrets, &Plugins).expect("disconnects");
 
             assert_eq!(selected_account_id(&prefs), None, "{kind}");
             assert!(
@@ -955,7 +917,7 @@ mod tests {
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("local"),
+            &Plugins,
             "local",
             &values(&[("remote_root", "/srv/aperio")]),
         )
@@ -1002,7 +964,7 @@ mod tests {
         .unwrap();
         select_account(&prefs, Some(&google.id)).unwrap();
         assert_eq!(
-            summary(&prefs, &accounts),
+            summary(&prefs, &accounts, &Plugins),
             Some(SyncTargetSummary {
                 account_id: google.id.clone(),
                 display_name: "anna@example.test".to_string(),
@@ -1011,7 +973,7 @@ mod tests {
             "{kind}: a device syncing through it shows the card and its Disconnect",
         );
 
-        disconnect(&prefs, &accounts, &f.secrets).expect("disconnects");
+        disconnect(&prefs, &accounts, &f.secrets, &Plugins).expect("disconnects");
 
         assert_eq!(selected_account_id(&prefs), None, "{kind}");
         assert!(
@@ -1055,13 +1017,13 @@ mod tests {
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("webdav"),
+            &Plugins,
             "webdav",
             &webdav_form(),
         )
         .unwrap();
 
-        disconnect(&prefs, &accounts, &f.secrets).unwrap();
+        disconnect(&prefs, &accounts, &f.secrets, &Plugins).unwrap();
 
         assert_eq!(
             f.secrets
@@ -1091,7 +1053,7 @@ mod tests {
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("webdav"),
+            &Plugins,
             "webdav",
             &webdav_form(),
         )
@@ -1102,7 +1064,7 @@ mod tests {
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("sftp"),
+            &Plugins,
             "sftp",
             &values(&[
                 ("host", "backup.example.test"),
@@ -1158,7 +1120,7 @@ mod tests {
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("webdav"),
+            &Plugins,
             "webdav",
             &webdav_form(),
         )
@@ -1198,7 +1160,7 @@ mod tests {
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("local"),
+            &Plugins,
             "local",
             &values(&[("remote_root", "/srv/aperio")]),
         )
@@ -1211,35 +1173,6 @@ mod tests {
                 .get("remote_root")
                 .and_then(Value::as_str),
             Some("/srv/aperio"),
-        );
-
-        let id = connect(
-            &prefs,
-            &accounts,
-            &f.secrets,
-            &Plugins("dropbox"),
-            "dropbox",
-            &values(&[
-                ("client_id", "app-key"),
-                ("client_secret", "app-secret"),
-                ("base_path", "/Apps/Aperio"),
-            ]),
-        )
-        .unwrap();
-        let account = accounts.get(&id).unwrap().unwrap();
-        assert_eq!(account.display_name, "Dropbox (/Apps/Aperio)");
-        let config: Value = serde_json::from_str(&account.config_json).unwrap();
-        assert_eq!(
-            config.get("base_path").and_then(Value::as_str),
-            Some("/Apps/Aperio"),
-        );
-        assert_eq!(
-            f.secrets
-                .retrieve(&id, SecretSlot::OauthClientSecret)
-                .ok()
-                .as_deref(),
-            Some("app-secret"),
-            "the OAuth pair is settled by the posture and would be dropped otherwise",
         );
     }
 
@@ -1256,7 +1189,7 @@ mod tests {
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("webdav"),
+            &Plugins,
             "webdav",
             &webdav_form(),
         )
@@ -1265,7 +1198,7 @@ mod tests {
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("webdav"),
+            &Plugins,
             "webdav",
             // The SAME target, password omitted. Changing the URL as well is
             // what this test used to do, and it is exactly the case the
@@ -1307,13 +1240,13 @@ mod tests {
             ("mode", "explicit"),
             ("password", "hunter2"),
         ]);
-        let id = connect(&prefs, &accounts, &f.secrets, &Plugins("ftp"), "ftp", &form).unwrap();
+        let id = connect(&prefs, &accounts, &f.secrets, &Plugins, "ftp", &form).unwrap();
 
         let again = connect(
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("ftp"),
+            &Plugins,
             "ftp",
             // Same host, same everything, password omitted — the case the
             // inheritance exists for. Pointing at `ftp2` instead would be a
@@ -1352,7 +1285,7 @@ mod tests {
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("webdav"),
+            &Plugins,
             "webdav",
             &webdav_form(),
         )
@@ -1368,7 +1301,7 @@ mod tests {
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("webdav"),
+            &Plugins,
             "webdav",
             &values(&[
                 ("url", "https://cloud.example.test/dav/aperio/"),
@@ -1396,7 +1329,7 @@ mod tests {
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("ftp"),
+            &Plugins,
             "ftp",
             &values(&[
                 ("host", "ftp.example.test"),
@@ -1421,19 +1354,19 @@ mod tests {
         let prefs = UserPrefsRepo::new(&shared);
         let accounts = AccountsRepo::new(&shared);
 
-        assert_eq!(summary(&prefs, &accounts), None);
+        assert_eq!(summary(&prefs, &accounts, &Plugins), None);
 
         let id = connect(
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("webdav"),
+            &Plugins,
             "webdav",
             &webdav_form(),
         )
         .unwrap();
         assert_eq!(
-            summary(&prefs, &accounts),
+            summary(&prefs, &accounts, &Plugins),
             Some(SyncTargetSummary {
                 account_id: id.clone(),
                 display_name: "cloud.example.test".to_string(),
@@ -1442,7 +1375,7 @@ mod tests {
         );
 
         accounts.delete(&id).unwrap();
-        assert_eq!(summary(&prefs, &accounts), None);
+        assert_eq!(summary(&prefs, &accounts, &Plugins), None);
     }
 
     /// The SFTP key passphrase and the password are two slots on one row.
@@ -1459,7 +1392,7 @@ mod tests {
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("sftp"),
+            &Plugins,
             "sftp",
             &values(&[
                 ("host", "backup.example.test"),
@@ -1495,34 +1428,6 @@ mod tests {
         assert!(config.get("auth_method").is_none(), "{config}");
     }
 
-    /// Every kind the form may write must have a shipped schema to split by,
-    /// or the form for it leads nowhere.
-    #[test]
-    fn every_sync_target_kind_has_a_schema() {
-        for kind in SYNC_TARGET_KINDS {
-            assert!(is_sync_target_kind(kind));
-            assert!(
-                !schema_for(kind).fields.is_empty(),
-                "{kind} declares no fields to split",
-            );
-        }
-    }
-
-    /// The sync-only list is what the shipped manifests say: a kind the form
-    /// writes is on it exactly when its plugin can do nothing but sync. The
-    /// registry and the travel rule read the same capability.
-    #[test]
-    fn the_sync_only_kinds_are_the_sync_only_plugins() {
-        for kind in SYNC_TARGET_KINDS {
-            let capabilities = manifest_for(kind).capabilities;
-            let sync_only = !capabilities.is_empty()
-                && capabilities
-                    .iter()
-                    .all(|c| *c == plugin_core::capability::Capability::Sync);
-            assert_eq!(SYNC_ONLY_KINDS.contains(kind), sync_only, "{kind}");
-        }
-    }
-
     /// The one that would have sent a password to a server it does not belong
     /// to.
     ///
@@ -1542,7 +1447,7 @@ mod tests {
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("webdav"),
+            &Plugins,
             "webdav",
             &values(&[
                 ("url", "https://one.example.test/dav/"),
@@ -1557,7 +1462,7 @@ mod tests {
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("webdav"),
+            &Plugins,
             "webdav",
             &values(&[("url", "https://two.example.test/dav/"), ("user", "anna")]),
         )
@@ -1585,7 +1490,7 @@ mod tests {
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("webdav"),
+            &Plugins,
             "webdav",
             &values(&[
                 ("url", "https://one.example.test/dav/"),
@@ -1599,7 +1504,7 @@ mod tests {
             &prefs,
             &accounts,
             &f.secrets,
-            &Plugins("webdav"),
+            &Plugins,
             "webdav",
             &values(&[
                 ("url", "https://one.example.test/dav/"),

@@ -1,35 +1,31 @@
-//! Which kinds the connect form writes a row for, what such a row is called,
-//! and which rows letting go of a target removes.
+//! Which places the dataset can be put at before there is an account for them, what such an
+//! account is called, and which accounts go when a device stops syncing through them. Each
+//! adapter says so itself.
 
+use plugin_core::account_schema::AccountFieldKind;
+use plugin_core::manifest::{resolve_kind_name, PluginManifest};
+use plugin_core::FALLBACK_LANG;
+use serde_json::{Map, Value};
+
+use super::connect::{text_of, ConnectError};
+use super::SyncPlugins;
 use crate::accounts::{Account, LOCAL_ACCOUNT_ID};
+use crate::builtin_adapters::own_store;
 
-/// The kinds [`super::connect`] and [`super::preview_adapter`] accept.
-///
-/// Listed rather than asked of the plugins: a host's resolver answers for
-/// every kind a loaded plugin declares, CalDAV included, and a CalDAV row is
-/// not a place to keep a dataset. A kind outside this list is refused with
-/// [`super::ConnectError::UnknownKind`] before anything is written.
-///
-/// `googledrive` is here for the rows devices migrated in August still hold.
-/// The Google adapter adopts the kind and opens such a row with its Drive half
-/// alone.
-pub(super) const SYNC_TARGET_KINDS: &[&str] =
-    &["local", "webdav", "sftp", "ftp", "dropbox", "googledrive"];
-
-/// Whether the connect form may write a row of `kind`.
-pub(super) fn is_sync_target_kind(kind: &str) -> bool {
-    SYNC_TARGET_KINDS.contains(&kind)
+/// What the adapter of a new place of `kind` says of itself
+/// ([`PluginManifest::takes_new_place`]).
+pub(super) fn new_place(
+    plugins: &dyn SyncPlugins,
+    kind: &str,
+) -> Result<PluginManifest, ConnectError> {
+    let manifest = plugins
+        .manifest(kind)
+        .ok_or_else(|| ConnectError::NoPlugin(kind.to_owned()))?;
+    match manifest.takes_new_place(kind) {
+        true => Ok(manifest),
+        false => Err(ConnectError::NoNewPlace(kind.to_owned())),
+    }
 }
-
-/// The kinds whose plugin can do nothing but hold a dataset; a test holds
-/// this list to the shipped manifests.
-///
-/// A row of one of these exists to hold a sync target, and nothing else hangs
-/// off it. `googledrive` is not here: the Google adapter serves such a row as
-/// a full Google account, and after a reconnect it holds calendars too. It
-/// also travels, and a delete here would reach no other device; the accounts
-/// screen deletes it everywhere.
-pub(super) const SYNC_ONLY_KINDS: &[&str] = &["webdav", "sftp", "ftp", "dropbox"];
 
 /// Whether letting go of this row deletes it: a disconnect, or a switch to
 /// another target through the connect form. Choosing another account in the
@@ -37,71 +33,42 @@ pub(super) const SYNC_ONLY_KINDS: &[&str] = &["webdav", "sftp", "ftp", "dropbox"
 ///
 /// Only a row that holds the target and nothing else. Left behind, it would be
 /// a target the user replaced, still in their account list with a live
-/// credential. That is a row of a sync-only kind, or a second row the built-in
-/// store serves: the August migration wrote one per folder device (kind
+/// credential. That is a row whose adapter can do nothing but sync, or a second row the
+/// built-in store serves: the August migration wrote one per folder device (kind
 /// `local` with an id of its own, or the old `local_folder`), and the built-in
 /// store never registers it for calendars.
 ///
 /// Never the built-in store itself: every calendar without a provider hangs off
 /// it, and the folder it mirrors into stays for the next time it is chosen.
-/// And never any other row. The sync screen can choose an account the user
-/// added for its calendars (a Google account syncs as well), and deleting that
+/// And never any other row, nor one whose adapter is not installed and cannot say. The sync
+/// screen can choose an account the user added for its calendars, and deleting that
 /// row would take its calendars, task lists and contacts with it. Stopping the
 /// sync must not do that.
-pub(super) fn removed_on_release(account: &Account) -> bool {
+pub(super) fn removed_on_release(plugins: &dyn SyncPlugins, account: &Account) -> bool {
     if account.id == LOCAL_ACCOUNT_ID {
         return false;
     }
     let kind = account.adapter_kind.as_str();
-    SYNC_ONLY_KINDS.contains(&kind) || crate::builtin_adapters::sync_plugin_for(kind).is_some()
+    own_store(kind).is_some() || plugins.manifest(kind).is_some_and(|it| it.only_syncs())
 }
 
-/// The field a kind names a new row after, under the plugin's own key.
-pub(super) fn name_source(kind: &str) -> Option<&'static str> {
-    Some(match kind {
-        "local" => "remote_root",
-        "dropbox" => "base_path",
-        "webdav" => "url",
-        "sftp" | "ftp" => "host",
-        "googledrive" => "folder_name",
-        _ => return None,
-    })
-}
-
-/// Turn the value a kind names itself after into the name the row gets.
-pub(super) fn name_from(kind: &str, named_after: Option<String>) -> String {
-    match kind {
-        "local" => named_after
-            .map(|path| last_segment(&path).unwrap_or(path))
-            .unwrap_or_else(|| "Sync folder".to_string()),
-        "webdav" => named_after
-            .map(|url| url_host(&url).unwrap_or(url))
-            .unwrap_or_else(|| "WebDAV".to_string()),
-        "sftp" => named_after.unwrap_or_else(|| "SFTP".to_string()),
-        "ftp" => named_after.unwrap_or_else(|| "FTP".to_string()),
-        // The two OAuth services have no host to name, and their folder is
-        // usually the provider default, so the service leads and the folder
-        // qualifies it where there is one.
-        "dropbox" => qualified("Dropbox", named_after),
-        "googledrive" => qualified("Google Drive", named_after),
-        other => other.to_string(),
-    }
-}
-
-fn qualified(service: &str, detail: Option<String>) -> String {
-    match detail {
-        Some(detail) => format!("{service} ({detail})"),
-        None => service.to_string(),
-    }
-}
-
-/// The last component of a path, with either separator: the folder the user
-/// picked, rather than the whole route to it.
-fn last_segment(path: &str) -> Option<String> {
-    path.split(['/', '\\'])
-        .map(str::trim)
-        .rfind(|part| !part.is_empty())
-        .map(str::to_string)
+/// What an account made from the form of a place is called: what the field stands for that its
+/// adapter names it after, or else the adapter's short name.
+pub(super) fn name_of(
+    manifest: &PluginManifest,
+    kind: &str,
+    values: &Map<String, Value>,
+) -> String {
+    let schema = manifest.account.as_ref();
+    let named_after = schema.and_then(|it| it.field(it.named_after.as_deref()?));
+    let named = named_after.and_then(|field| {
+        let value = text_of(values.get(&field.key))?;
+        match field.kind {
+            AccountFieldKind::Url => url_host(&value).or(Some(value)),
+            _ => Some(value),
+        }
+    });
+    named.unwrap_or_else(|| resolve_kind_name(manifest, &manifest.strings, kind, FALLBACK_LANG).1)
 }
 
 /// The `host[:port]` of a URL.
@@ -126,86 +93,97 @@ fn url_host(url: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use plugin_core::account_schema::AccountSchema;
+    use serde_json::json;
+    use sync_core::SyncAdapter;
+
     use super::*;
 
-    /// A name someone can pick out of a list, taken from the target itself.
-    #[test]
-    fn the_name_says_which_target_this_is() {
-        for (kind, value, expected) in [
-            ("local", "/srv/aperio/", "aperio"),
-            (
-                "webdav",
-                "https://cloud.example.test/dav/",
-                "cloud.example.test",
-            ),
-            ("sftp", "backup.example.test", "backup.example.test"),
-            ("ftp", "ftp.example.test", "ftp.example.test"),
-            ("dropbox", "/Apps/Aperio", "Dropbox (/Apps/Aperio)"),
-            ("googledrive", "Aperio", "Google Drive (Aperio)"),
-        ] {
-            assert!(
-                name_source(kind).is_some(),
-                "{kind} names itself after nothing"
-            );
-            assert_eq!(name_from(kind, Some(value.to_string())), expected, "{kind}");
-        }
-        assert_eq!(name_from("dropbox", None), "Dropbox");
+    /// An adapter of its kind, with what it can do.
+    fn manifest(kind: &str, capabilities: &[&str]) -> PluginManifest {
+        let says = json!({
+            "id": format!("com.example.{kind}"), "name": "Example", "version": "1.0.0",
+            "plugin_type": "adapter", "abi_version": plugin_core::ABI_VERSION,
+            "min_app_version": "0.1.0", "author": "Example", "description": "",
+            "adapter_kind": kind, "capabilities": capabilities,
+            "kind_names": { kind: { "name": "A server for files", "short_name": "Files" } },
+            "account": {
+                "named_after": "address",
+                "fields": [{ "key": "address", "kind": "url", "label": "Address" }],
+            },
+        });
+        PluginManifest::from_bytes(says.to_string().as_bytes()).unwrap()
     }
 
-    /// Userinfo in a WebDAV URL must not become the account's name: it is the
-    /// one part of a URL people are told not to leave lying around.
-    #[test]
-    fn a_url_name_drops_the_user_and_keeps_the_port() {
-        assert_eq!(
-            url_host("https://anna:pw@cloud.example.test:8443/dav/"),
-            Some("cloud.example.test:8443".to_string()),
-        );
-        assert_eq!(
-            url_host("cloud.example.test/dav"),
-            Some("cloud.example.test".into())
-        );
-        assert_eq!(url_host(""), None);
+    struct Installed;
+    impl SyncPlugins for Installed {
+        fn resolve(&self, _: &str) -> Option<(String, AccountSchema)> {
+            None
+        }
+        fn manifest(&self, kind: &str) -> Option<PluginManifest> {
+            match kind {
+                "files" => Some(manifest(kind, &["sync"])),
+                "suite" => Some(manifest(kind, &["calendar", "sync"])),
+                "calendar" => Some(manifest(kind, &["calendar"])),
+                _ => None,
+            }
+        }
+        fn open(&self, _: &str, _: String) -> Result<Arc<dyn SyncAdapter>, String> {
+            Err("nothing here opens one".into())
+        }
     }
 
-    fn row(id: &str, kind: &str) -> Account {
-        Account {
-            id: id.to_string(),
-            adapter_kind: crate::accounts::AdapterKind::new(kind),
-            display_name: kind.to_string(),
-            config_json: "{}".to_string(),
-            created_at: String::new(),
-            updated_at: String::new(),
-        }
+    #[test]
+    fn an_account_is_called_after_what_its_adapter_names() {
+        let mut files = manifest("files", &["sync"]);
+        let name = |manifest: &PluginManifest, value: &str| {
+            let values = json!({ "address": value });
+            name_of(manifest, "files", values.as_object().unwrap())
+        };
+        // Who signs in there is the one part of an address not to leave lying around.
+        let address = "https://anna:pw@cloud.example.test:8443/dav/";
+        assert_eq!(name(&files, address), "cloud.example.test:8443");
+        assert_eq!(name(&files, "cloud.example.test/dav"), "cloud.example.test");
+        assert_eq!(name(&files, "https:///dav"), "https:///dav");
+        assert_eq!(name(&files, " "), "Files");
+        files.account.as_mut().unwrap().fields[0].kind = AccountFieldKind::Text;
+        assert_eq!(name(&files, "/srv/aperio"), "/srv/aperio");
+        files.account.as_mut().unwrap().named_after = None;
+        assert_eq!(name(&files, "/srv/aperio"), "Files");
+    }
+
+    #[test]
+    fn a_new_place_is_one_the_form_says_all_about() {
+        let new = |kind: &str| new_place(&Installed, kind).map(|it| it.id);
+        assert_eq!(new("files").unwrap(), "com.example.files");
+        assert!(new("suite").is_ok());
+        assert!(matches!(new("calendar"), Err(ConnectError::NoNewPlace(_))));
+        assert!(matches!(new("gone"), Err(ConnectError::NoPlugin(_))));
     }
 
     /// Letting go removes a row that holds the target and nothing else.
     #[test]
-    fn only_a_sync_only_row_is_removed_on_release() {
-        for kind in ["webdav", "sftp", "ftp", "dropbox"] {
-            assert!(removed_on_release(&row("a1", kind)), "{kind}");
+    fn only_a_row_that_was_for_the_sync_goes_with_it() {
+        let goes = |id: &str, kind: &str| {
+            let account = Account {
+                id: id.to_string(),
+                adapter_kind: crate::accounts::AdapterKind::new(kind),
+                display_name: kind.to_string(),
+                config_json: "{}".to_string(),
+                created_at: String::new(),
+                updated_at: String::new(),
+            };
+            removed_on_release(&Installed, &account)
+        };
+        // The two of the store are what the August migration left on folder devices.
+        for kind in ["files", "local", "local_folder"] {
+            assert!(goes("a1", kind), "{kind}");
         }
-        // What the August migration left on folder devices.
-        assert!(
-            removed_on_release(&row("a1", "local")),
-            "a second local row"
-        );
-        assert!(
-            removed_on_release(&row("a1", "local_folder")),
-            "local_folder"
-        );
-
-        assert!(
-            !removed_on_release(&row(LOCAL_ACCOUNT_ID, "local")),
-            "the built-in store"
-        );
-        for kind in [
-            "googledrive",
-            "google",
-            "caldav",
-            "vikunja",
-            "device_calendar",
-        ] {
-            assert!(!removed_on_release(&row("a1", kind)), "{kind}");
+        assert!(!goes(LOCAL_ACCOUNT_ID, "local"), "the built-in store");
+        for kind in ["suite", "calendar", "device_calendar", "gone"] {
+            assert!(!goes("a1", kind), "{kind}");
         }
     }
 }

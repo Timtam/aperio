@@ -1050,6 +1050,20 @@ impl PluginManifest {
         self.capabilities.iter().any(|c| *c != Capability::Sync)
     }
 
+    /// Whether an account of this adapter is a place for the dataset and nothing else.
+    pub fn only_syncs(&self) -> bool {
+        self.has_capability(&Capability::Sync) && !self.holds_data()
+    }
+
+    /// Whether a device that has no account yet can put the dataset at a place of `kind`: the
+    /// form says all there is to know, and nobody has to sign in on a page. Not for a kind
+    /// it only adopted, which nothing new is made of.
+    pub fn takes_new_place(&self, kind: &str) -> bool {
+        self.adapter_kind.as_deref() == Some(kind)
+            && self.has_capability(&Capability::Sync)
+            && self.account.as_ref().is_some_and(|it| it.oauth.is_none())
+    }
+
     /// Whether this plugin serves `kind` — as its own, or by adoption.
     ///
     /// The single question every resolver asks. It used to be spelled
@@ -1456,6 +1470,29 @@ mod tests {
         let m = PluginManifest::from_bytes(json.as_bytes()).expect("parses");
         let err = m.compatible_with("0.1.0").unwrap_err();
         assert!(matches!(err, PluginError::AbiMismatch { .. }));
+    }
+
+    /// Before a device has an account, the dataset goes only where a form says it all.
+    #[test]
+    fn a_new_place_needs_no_sign_in() {
+        let mut m = PluginManifest::from_bytes(sample_manifest_json().as_bytes()).expect("parses");
+        m.adapter_kind = Some("files".into());
+        m.adopts_adapter_kinds = vec!["old".into()];
+        m.capabilities = vec![Capability::Sync];
+        assert!(m.only_syncs());
+        assert!(!m.takes_new_place("files"), "nobody can say where");
+        m.account = Some(Default::default());
+        assert!(m.takes_new_place("files"));
+        assert!(!m.takes_new_place("old"), "nothing new is of that kind");
+        m.capabilities.push(Capability::Calendar);
+        assert!(m.takes_new_place("files") && !m.only_syncs());
+        let oauth = serde_json::json!({ "oauth": { "client_id_field": "id" }, "fields": [] });
+        m.account = Some(serde_json::from_value(oauth).unwrap());
+        assert!(!m.takes_new_place("files"));
+        m.capabilities = vec![Capability::Calendar];
+        m.account = Some(Default::default());
+        assert!(!m.takes_new_place("files"));
+        assert!(!m.only_syncs());
     }
 
     #[test]

@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use plugin_core::account_schema::AccountSchema;
 use plugin_core::error::PluginError;
+use plugin_core::manifest::PluginManifest;
 use plugin_core::shim::FfiSyncAdapter;
 use plugin_core::PluginManager;
 use sync_core::SyncAdapter;
@@ -27,6 +28,14 @@ impl SyncPlugins for LoadedPlugins<'_> {
         let plugin = self.0.plugin_for_adapter_kind(adapter_kind)?;
         let schema = plugin.manifest.account.clone()?;
         Some((plugin.manifest.id.clone(), schema))
+    }
+
+    fn manifest(&self, adapter_kind: &str) -> Option<PluginManifest> {
+        if let Some(own) = builtin_adapters::own_store(adapter_kind) {
+            return Some(own.clone());
+        }
+        let plugin = self.0.any_plugin_for_adapter_kind(adapter_kind)?;
+        Some(plugin.manifest.clone())
     }
 
     fn open(&self, plugin_id: &str, config_json: String) -> Result<Arc<dyn SyncAdapter>, String> {
