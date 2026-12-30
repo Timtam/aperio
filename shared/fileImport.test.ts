@@ -1,4 +1,3 @@
-import { invoke } from '@tauri-apps/api/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -15,9 +14,10 @@ import {
   UNASKED,
   type FileIntoCalendar,
   type ImportList,
+  installHost,
 } from './index';
 
-import '../api/host';
+import { hostThat } from './testing/host';
 import i18n from './testing/i18n';
 import {
   cameIn,
@@ -33,8 +33,6 @@ import {
 import { words } from './testing/removals';
 import { asksFirst } from './testing/taskActions';
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
-
 const t = (key: string, values?: Record<string, unknown>) => i18n.t(key, values);
 const THREE = [imported('Chorprobe'), imported('Yoga'), imported('Kino')];
 
@@ -42,11 +40,14 @@ const THREE = [imported('Chorprobe'), imported('Yoga'), imported('Kino')];
 const answers: Record<string, (taken: never) => unknown> = {};
 beforeEach(() => {
   for (const name of Object.keys(answers)) delete answers[name];
-  vi.mocked(invoke).mockReset();
-  vi.mocked(invoke).mockImplementation(async (name, taken) => answers[name]?.(taken as never));
+  asked = [];
+  installHost((name, taken) => {
+    asked.push([name, JSON.parse(taken)]);
+    return hostThat(answers)(name, taken);
+  });
 });
-const calls = (name: string) =>
-  vi.mocked(invoke).mock.calls.flatMap(([call, taken]) => (call === name ? [taken] : []));
+let asked: [string, unknown][] = [];
+const calls = (name: string) => asked.flatMap(([call, taken]) => (call === name ? [taken] : []));
 
 /** Until everything the host answered by now has arrived. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
