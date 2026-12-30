@@ -11,7 +11,6 @@ import { describe, expect, it, vi } from 'vitest';
  */
 const HAND_OFF_MODULE = '../../mobile/src/state/invitationHandOff';
 
-type Handed = 'sent' | 'draft' | 'cancelled' | 'handed' | 'shared' | 'offered' | 'noMail';
 interface Deps {
   isMailAvailable: () => Promise<boolean>;
   compose: (options: {
@@ -24,10 +23,10 @@ interface Deps {
 }
 interface HandOff {
   handInvitationWith: (
-    file: { path: string; recipients: { address: string }[] },
+    file: { path: string; mail: { recipients: { address: string }[] } },
     subject: string,
     deps: Deps,
-  ) => Promise<Handed>;
+  ) => Promise<{ kind: string; message?: string }>;
   fileUri: (path: string) => string;
 }
 
@@ -35,7 +34,7 @@ const handOff = async () => (await import(/* @vite-ignore */ HAND_OFF_MODULE)) a
 
 const FILE = {
   path: '/data/user/0/app/cache/invitations/1/invite.ics',
-  recipients: [{ address: 'ana@example.org' }, { address: 'bob@example.org' }],
+  mail: { recipients: [{ address: 'ana@example.org' }, { address: 'bob@example.org' }] },
 };
 
 function deps(over: Partial<Deps> = {}): Deps {
@@ -52,7 +51,7 @@ describe('the phone hands an invitation on', () => {
   it('opens a new mail to the guests with the file attached', async () => {
     const { handInvitationWith } = await handOff();
     const d = deps();
-    expect(await handInvitationWith(FILE, 'Planning', d)).toBe('sent');
+    expect(await handInvitationWith(FILE, 'Planning', d)).toEqual({ kind: 'sent' });
     expect(d.compose).toHaveBeenCalledWith({
       recipients: ['ana@example.org', 'bob@example.org'],
       subject: 'Planning',
@@ -64,15 +63,15 @@ describe('the phone hands an invitation on', () => {
   it('says what the composer reports, and that Android reports nothing', async () => {
     const { handInvitationWith } = await handOff();
     const as = (status: string) => deps({ compose: () => Promise.resolve({ status }) });
-    expect(await handInvitationWith(FILE, 'x', as('saved'))).toBe('draft');
-    expect(await handInvitationWith(FILE, 'x', as('cancelled'))).toBe('cancelled');
-    expect(await handInvitationWith(FILE, 'x', as('undetermined'))).toBe('handed');
+    expect(await handInvitationWith(FILE, 'x', as('saved'))).toEqual({ kind: 'draft' });
+    expect(await handInvitationWith(FILE, 'x', as('cancelled'))).toEqual({ kind: 'abandoned' });
+    expect(await handInvitationWith(FILE, 'x', as('undetermined'))).toEqual({ kind: 'taken' });
   });
 
   it('offers the file through the share sheet where there is no mail account', async () => {
     const { handInvitationWith } = await handOff();
     const d = deps({ isMailAvailable: () => Promise.resolve(false) });
-    expect(await handInvitationWith(FILE, 'Planning', d)).toBe('shared');
+    expect(await handInvitationWith(FILE, 'Planning', d)).toEqual({ kind: 'shared' });
     expect(d.share).toHaveBeenCalledWith({
       url: 'file:///data/user/0/app/cache/invitations/1/invite.ics',
       title: 'Planning',
@@ -81,14 +80,14 @@ describe('the phone hands an invitation on', () => {
       isMailAvailable: () => Promise.resolve(false),
       share: () => Promise.resolve('dismissed' as const),
     });
-    expect(await handInvitationWith(FILE, 'Planning', dismissed)).toBe('cancelled');
+    expect(await handInvitationWith(FILE, 'Planning', dismissed)).toEqual({ kind: 'abandoned' });
     // Android's sheet says nothing of what became of the file (review round
     // 3, finding 10).
     const silent = deps({
       isMailAvailable: () => Promise.resolve(false),
       share: () => Promise.resolve('unknown' as const),
     });
-    expect(await handInvitationWith(FILE, 'Planning', silent)).toBe('offered');
+    expect(await handInvitationWith(FILE, 'Planning', silent)).toEqual({ kind: 'offered' });
   });
 
   it('says so where the device can neither mail nor share', async () => {
@@ -97,8 +96,15 @@ describe('the phone hands an invitation on', () => {
       isMailAvailable: () => Promise.resolve(false),
       canShare: () => Promise.resolve(false),
     });
-    expect(await handInvitationWith(FILE, 'Planning', d)).toBe('noMail');
+    expect(await handInvitationWith(FILE, 'Planning', d)).toEqual({ kind: 'unsupported' });
     expect(d.share).not.toHaveBeenCalled();
+  });
+
+  it('says so where nothing opened', async () => {
+    const { handInvitationWith } = await handOff();
+    const d = deps({ compose: () => Promise.reject(new Error('no activity')) });
+    const failed = { kind: 'failed', message: 'no activity' };
+    expect(await handInvitationWith(FILE, 'Planning', d)).toEqual(failed);
   });
 
   it('leaves a URI as it is', async () => {

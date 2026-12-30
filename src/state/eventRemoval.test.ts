@@ -11,6 +11,7 @@ import {
 import i18n from '../i18n';
 import { Facts, phoneError } from '../testing/coreErrors';
 import { hostThat } from '../testing/host';
+import { offered } from '../testing/invitationSend';
 import { anEvent } from '../testing/items';
 import { asks, READY, refused, removed } from '../testing/removals';
 
@@ -130,12 +131,12 @@ describe('deleting an event', () => {
   });
 
   it('offers the mail to the guests once the caller is through', async () => {
-    const offer = { event: anEvent(), offer: 'cancel' as const };
-    coreThat(removed('Weg.', { to_send: offer }));
-    const offered: unknown[] = [];
-    stops.push(onInvitationSendOffer((one) => offered.push(one)));
+    const offers = [offered('Den Gästen absagen?', { offer: 'cancel' })];
+    coreThat(removed('Weg.', { to_send: offers }));
+    const heard: unknown[] = [];
+    stops.push(onInvitationSendOffer((some) => heard.push(some)));
     await askAndRemoveEvent(anEvent(), { asker: answering(), t, language: 'de' });
-    expect(offered).toEqual([]);
-    await vi.waitFor(() => expect(offered).toEqual([offer]));
+    expect(heard).toEqual([]);
+    await vi.waitFor(() => expect(heard).toEqual([offers]));
   });
 });

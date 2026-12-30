@@ -78,55 +78,57 @@ export function SendInvitationDialog({
   };
 
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      title={words(offered.title)}
-      className="modal--confirm"
-      dismissOnBackdrop={false}
-    >
-      <p id={messageId} className="form__message">
-        {words(offered.question)}
-      </p>
-      <FocusableNote className="form__hint">{words(offered.how)}</FocusableNote>
-      <TitleSuggestBox
-        label={t('dialogs.sendInvitation.replyTo')}
-        value={replyTo}
-        onChange={setTyped}
-        options={replyAddressOffers(known, replyTo).map((it) => ({ id: it, title: it }))}
-        onAccept={setTyped}
-        speech={{
-          popupLabel: t('dialogs.sendInvitation.knownAddresses'),
-          count: (n) => t('dialogs.sendInvitation.knownCount', { count: n }),
-          applied: (it) => t('dialogs.sendInvitation.addressTaken', { address: it }),
-        }}
-      />
-      {error && (
-        <p className="form__error" role="alert">
-          {error}
+    <>
+      <Modal
+        isOpen={isOpen}
+        onClose={onClose}
+        title={words(offered.title)}
+        className="modal--confirm"
+        dismissOnBackdrop={false}
+      >
+        <p id={messageId} className="form__message">
+          {words(offered.question)}
         </p>
-      )}
-      <div className="form__actions">
-        <button
-          type="button"
-          onClick={onClose}
-          className="form__action"
-          aria-describedby={messageId}
-        >
-          {words(offered.leave)}
-        </button>
-        <button
-          ref={sendRef}
-          type="button"
-          onClick={() => void send()}
-          className="form__action form__action--primary"
-          aria-describedby={messageId}
-          aria-disabled={busy || undefined}
-        >
-          {words(offered.send)}
-        </button>
-      </div>
+        <FocusableNote className="form__hint">{words(offered.how)}</FocusableNote>
+        <TitleSuggestBox
+          label={t('dialogs.sendInvitation.replyTo')}
+          value={replyTo}
+          onChange={setTyped}
+          options={replyAddressOffers(known, replyTo).map((it) => ({ id: it, title: it }))}
+          onAccept={setTyped}
+          speech={{
+            popupLabel: t('dialogs.sendInvitation.knownAddresses'),
+            count: (n) => t('dialogs.sendInvitation.knownCount', { count: n }),
+            applied: (it) => t('dialogs.sendInvitation.addressTaken', { address: it }),
+          }}
+        />
+        {error && (
+          <p className="form__error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="form__actions">
+          <button
+            type="button"
+            onClick={onClose}
+            className="form__action"
+            aria-describedby={messageId}
+          >
+            {words(offered.leave)}
+          </button>
+          <button
+            ref={sendRef}
+            type="button"
+            onClick={() => void send()}
+            className="form__action form__action--primary"
+            aria-describedby={messageId}
+            aria-disabled={busy || undefined}
+          >
+            {words(offered.send)}
+          </button>
+        </div>
+      </Modal>
       {questionDialog}
-    </Modal>
+    </>
   );
 }

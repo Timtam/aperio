@@ -28,12 +28,15 @@ export async function showEditor(
     announced: [] as string[],
     /** What was handed on to the dialog that sends an invitation. */
     sends: [] as unknown[],
+    /** The events whose invitation was asked for. */
+    askedFor: [] as unknown[],
     /** How often the views were to read anew. */
     refreshed: 0,
   };
   const store = { colorLabels } as unknown as CalendarStoreState;
   const dialogs = {
-    openSendInvitation: (send: unknown) => void told.sends.push(send),
+    openSendInvitation: (offers: unknown) => void told.sends.push(offers),
+    askForInvitation: (event: unknown) => void told.askedFor.push(event),
     invalidateData: () => void (told.refreshed += 1),
   } as unknown as DialogStateValue;
   const announcer = { announce: (words: string) => void told.announced.push(words) };

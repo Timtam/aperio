@@ -6,6 +6,7 @@ import type { CalendarEvent } from '../api/types';
 import { Facts, coreError } from '../testing/coreErrors';
 import { button, field, settled, showEditor } from '../testing/eventDialog';
 import { aCalendar, aMonday, anEditor, aNew, WEEKLY } from '../testing/eventForm';
+import { offered } from '../testing/invitationSend';
 import { words } from '../testing/removals';
 import {
   CARRY,
@@ -15,7 +16,6 @@ import {
   notSaved,
   saved,
   savedBy,
-  written,
 } from '../testing/saving';
 import { wentOut } from '../testing/taskActions';
 
@@ -129,13 +129,11 @@ describe('what became of a save', () => {
   });
 
   it('hands the change on to the other copies, and then asks what goes to the guests', async () => {
-    const event = { ...EVENT, attendees: ['ana@example.org'], invites_by_file: true };
-    const change = { title: 'Teamrunde kurz' };
-    h.answer = (payload) =>
-      saved(payload, { carry: CARRY, written: written(event, 'whole', change) });
+    const offers = [offered('Aktualisierung verschicken?', { offer: 'update' })];
+    h.answer = (payload) => saved(payload, { carry: CARRY, to_send: offers });
     const said = words('In einem anderen Kalender geändert.');
     h.carried = asksFirst(COPIES_FOLLOW, { step: 'done', said, next: null, rest: null });
-    const told = await openAndSave(event);
+    const told = await openAndSave();
     const dialog = await screen.findByRole('dialog', { name: 'Auch in den anderen Kalendern?' });
     // The editor is still there, and nobody is asked two things at once.
     expect(told.closed).toBe(0);
@@ -150,7 +148,7 @@ describe('what became of a save', () => {
       'Die Änderung wird auf die Kopien übertragen …',
       'In einem anderen Kalender geändert.',
     ]);
-    expect(told.sends).toEqual([{ event: expect.objectContaining(change), offer: 'update' }]);
+    expect(told.sends).toEqual([offers]);
   });
 
   it('leaves the other copies as they are after a No, and closes all the same', async () => {

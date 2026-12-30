@@ -248,13 +248,12 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
    - Noch nicht: Angebot nach dem Ändern eines einzelnen Vorkommens oder
      eines Teils einer Serie (Stufe 7).
 5. **Versand Handy:** Mail-Verfasser, Teilen als Rückfall. Gebaut:
-   - `write_invitation_files` im Host schreibt die Dateien wie der Desktop
+   - `invitation_files` im Host schreibt die Dateien wie der Desktop
      (`series_for_invitation`, `invitation_mails`), jede in einen eigenen Ordner
      unter dem Cache-Ordner der App (`invitation_folder`, gemeinsam mit dem
      Desktop: Ordner älter als eine Woche gehen). Den Ordner nennt das native
      Modul (Android `cacheDir`, iOS `cachesDirectory`); dort holt
-     `expo-mail-composer` den Anhang ab. Fehler tragen die Codes des
-     Desktops.
+     `expo-mail-composer` den Anhang ab.
    - Bildschirm „Einladung verschicken“ (`SendInvitationModal`), der Zwilling
      des Desktop-Dialogs: Frage, Hinweis, „Antworten an“ als Textfeld mit den
      bekannten Adressen darunter (E9), „Verschicken“ in der Kopfzeile (seit
@@ -322,7 +321,7 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
    - **Entfernte Gäste:** Nimmt ein Speichern einem selbst eingeladenen
      Termin Gäste weg (nach Adresse), bietet der Editor zuerst eine Absage nur
      an sie an (`METHOD:CANCEL`, die Datei nennt nur sie), danach die
-     Aktualisierung an die übrigen (`sendsAfterSave`). Auch wenn der letzte
+     Aktualisierung an die übrigen (`host_core::invitation_send`). Auch wenn der letzte
      Gast geht. Ein Gast, der nur aus einem Vorkommen entfernt wird, bekommt
      seit 2026-11-30 die Absage dieses Vorkommens und eine eigene Fassung der
      Serie ohne es: siehe „Restlücken (2026-11-30)“.
@@ -712,12 +711,10 @@ Toni: „Zweite Mail im selben Versand“ und „Absage nur dieses Vorkommens“
   Gäste teilen (`host_core::invitation_mail::invitation_mails`). Ein Gast
   zweier Vorkommen bekommt zwei Mails, denn Outlook legt aus einer Mail nur
   einen Termin an, und ohne Serienkopf ginge der zweite verloren
-  (Prüfrunde 1). Der Sende-Dialog nennt sie vorher (`invitation_plan`, Satz
-  `ownMailsSentence`), das Vorkommen dort, wo es jetzt steht (verschoben mit
-  der neuen Zeit, ganztägig nur mit dem Tag; `MailOccurrence`). Weil der
-  Fokus auf „Verschicken“ liegt, bevor der Plan da ist, nennt der erste
-  Druck sie, erst der zweite verschickt. Danach sagt Aperio jede Mail
-  (`sentMailsSentence`). Der Desktop gibt die Mails nacheinander an das
+  (Prüfrunde 1). Aperio nennt sie in einer eigenen Frage, bevor etwas
+  hinausgeht (`invitation_plan`, `host_core::invitation_send`), das Vorkommen
+  dort, wo es jetzt steht (verschoben mit der neuen Zeit, ganztägig nur mit
+  dem Tag; `MailOccurrence`). Danach sagt Aperio jede Mail. Der Desktop gibt die Mails nacheinander an das
   Mailprogramm; das Handy öffnet den Mail-Verfasser nacheinander (iOS
   meldet erst nach dem Schließen zurück) und nennt bei mehreren vor jeder in
   einem nativen Hinweis, an wen und bei einem Vorkommen für welches sie

@@ -22,11 +22,9 @@ const SITES: [file: string, reader: RegExp, places: number][] = [
   ['src/components/DayLogDialog.tsx', /(?<![A-Za-z])errorMessage\(err\)/g, 2],
   ['src/components/DayMarkersPanel.tsx', /(?<![A-Za-z])errorMessage\(err\)/g, 1],
   ['src/state/useDayMarkers.ts', /(?<![A-Za-z])errorMessage\(err\)/g, 1],
-  ['src/components/SendInvitationDialog.tsx', /writeFailureSentence\(/g, 1],
   ['src/components/CalendarReplyToField.tsx', /(?<![A-Za-z])errorMessage\(err\)/g, 1],
   ['mobile/src/screens/DayMarkersScreen.tsx', /(?<![A-Za-z])errorMessage\(err\)/g, 2],
   ['mobile/src/components/DayLogDialog.tsx', /(?<![A-Za-z])errorMessage\(err\)/g, 2],
-  ['mobile/src/screens/SendInvitationModal.tsx', /writeFailureSentence\(/g, 1],
   ['mobile/src/components/CalendarReplyToField.tsx', /(?<![A-Za-z])errorMessage\(err\)/g, 1],
   ['mobile/src/screens/LogsScreen.tsx', /(?<![A-Za-z])errorMessage\(err\)/g, 2],
 ];
