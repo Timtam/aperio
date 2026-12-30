@@ -158,17 +158,7 @@ pub fn is_taken_in(linked: fn() -> LinkedPlugin) {
     // Into a second manager too: a plugin keeps nothing in the process that the first one
     // used up.
     for _ in 0..2 {
-        let taken = taken_in(linked());
-        let said = taken.descriptor_names();
-        assert_eq!(
-            said,
-            (
-                manifest.id.clone(),
-                manifest.name.clone(),
-                manifest.version.clone()
-            ),
-            "`declare_lifecycle!` and plugin.json name the plugin differently",
-        );
+        is_what_it_says(&taken_in(linked()));
     }
     assert_eq!(manifest.plugin_type, PluginType::Adapter);
     // The manager lets one pass that it does not know, for a plugin made for a later Aperio.
@@ -176,10 +166,27 @@ pub fn is_taken_in(linked: fn() -> LinkedPlugin) {
     assert_eq!(unknown, None, "{} is asked for nothing there", manifest.id);
 }
 
+/// The code gives the id, the name and the version of the manifest beside it. An app that loads
+/// its adapters asks it of what it ships: a library of yesterday lies beside today's manifest
+/// where only one of the two was replaced.
+pub fn is_what_it_says(plugin: &LoadedPlugin) {
+    let manifest = &plugin.manifest;
+    assert_eq!(
+        plugin.descriptor_names(),
+        (
+            manifest.id.clone(),
+            manifest.name.clone(),
+            manifest.version.clone()
+        ),
+        "the code and plugin.json name the plugin differently",
+    );
+}
+
 /// An optional export is there exactly where the manifest leads the app to it: a sign-in, a
 /// "find the server" button, a host key to trust, a file to import. Asked of a plugin that is
 /// taken in, so an app that loads its adapters can ask it of what it ships: there the exports
-/// are those of the shell around the adapter.
+/// are those of the shell around the adapter. `strings` is not among them, as no manifest
+/// speaks of it.
 pub fn exports_what_it_says(plugin: &LoadedPlugin) {
     let account = plugin.manifest.account.as_ref();
     let discovers = account.is_some_and(|it| {
