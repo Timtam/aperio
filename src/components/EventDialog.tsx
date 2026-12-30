@@ -161,6 +161,7 @@ import {
   type EventZoneState,
   type EventZoneView,
   type RepeatClock,
+  type RepeatEndClock,
   type RuleFacts,
   type WeekdayQuestionText,
   type ZoneAnswer,

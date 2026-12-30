@@ -63,8 +63,7 @@ fn a_contact_is_made_found_changed_and_deleted() {
     let found = host
         .ask("guest_offers", json!({ "typed": "Lovelace", "guests": [] }))
         .unwrap();
-    // Nobody can be invited without an address.
-    assert_eq!(found, json!([]));
+    assert_eq!(found[0]["entry"], "Ada Lovelace <ada@example.com>");
 
     let view = json!({ "query": "Lovelace", "language": "de" });
     let books = host.ask("found_contacts", view).unwrap();
