@@ -37,6 +37,10 @@ take_back_carry: CallShape<{ back: CarryBack, device?: string | null, }, Outcome
  */
 put_off_review: CallShape<Record<symbol, never>, Message>, 
 /**
+ * The review was gone through: one that was put off does not come again.
+ */
+end_review: CallShape<Record<symbol, never>, null>, 
+/**
  * When the system is to ring for the start of today and of the next `days` days, and for
  * a review that was put off, as the tasks are now.
  */
