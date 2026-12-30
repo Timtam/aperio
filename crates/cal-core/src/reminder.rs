@@ -32,6 +32,15 @@ pub struct PlacedReminder {
     pub attach: bool,
 }
 
+/// Which reminders arrive beside those before the start.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[serde(default)]
+pub struct KeepsReminders {
+    pub after_start: bool,
+    pub before_end: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]

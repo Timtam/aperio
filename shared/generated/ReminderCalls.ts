@@ -31,7 +31,6 @@ app_start_reminders: CallShape<Record<symbol, never>, Array<UpcomingReminder>>,
 reminder_overview: CallShape<{ with_past: boolean, }, ReminderOverview>, 
 /**
  * What a tap on the notification of a reminder, or its row in the list, opens.
- * `device` is the zone of this device, for the days of a series.
  */
 tap_opens: CallShape<{ tap: Tap, }, TapOpens>, 
 /**
