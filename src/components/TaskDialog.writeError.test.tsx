@@ -108,10 +108,13 @@ async function openNew(onClose = () => {}) {
   });
 }
 
-function addDraft(title: string) {
+const typeSubtask = (title: string) =>
   fireEvent.change(screen.getByLabelText('Titel der neuen Unteraufgabe'), {
     target: { value: title },
   });
+
+function addDraft(title: string) {
+  typeSubtask(title);
   fireEvent.click(screen.getByRole('button', { name: 'Hinzufügen' }));
 }
 
@@ -243,6 +246,50 @@ describe('TaskDialog → a save', () => {
       ['t-1', ['Brot']],
       ['t-9', ['Brot']],
     ]);
+  });
+
+  it('goes on with an edited task as it was saved, where its new subtask is missing', async () => {
+    const OTHER: TaskList = { ...LIST, id: 'L3', name: 'Garten' } as unknown as TaskList;
+    STORE.taskLists = [LIST, OTHER];
+    STORE.selectedTaskListIds = new Set(['L1', 'L3']);
+    const moved = { ...created('t-9', 'Umzug'), list_id: 'L3' } as Task;
+    answers.save_task = [
+      standsWithout(moved, 'Brot'),
+      () => Promise.resolve(isDone('Gespeichert.')),
+    ];
+    const onClose = vi.fn();
+    render(<TaskDialog isOpen onClose={onClose} task={created('t-1', 'Umzug')} />);
+    fireEvent.change(screen.getByRole('combobox', { name: /^liste$/i }), {
+      target: { value: 'L3' },
+    });
+    typeSubtask('Brot');
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    await screen.findByRole('alert');
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    // Not from where it was opened: there it is gone.
+    expect(saves().map(({ task, form, subtasks }) => [task?.id, form.list_id, subtasks])).toEqual([
+      ['t-1', 'L3', ['Brot']],
+      ['t-9', 'L3', ['Brot']],
+    ]);
+  });
+
+  it('adds none while it saves: the editor closes then, and it would be gone', async () => {
+    let end = () => {};
+    const refused = isDone('Das ging nicht.', { stands: 'nothing' });
+    answers.save_task = [() => new Promise((resolve) => (end = () => resolve(refused)))];
+    await openNew();
+    addDraft('Brot');
+    create();
+    announce.mockClear();
+    addDraft('Milch');
+    expect(screen.queryByText('Milch')).toBeNull();
+    expect(announce).not.toHaveBeenCalled();
+    end();
+    await screen.findByRole('alert');
+    expect(screen.getByLabelText('Titel der neuen Unteraufgabe')).toHaveValue('Milch');
+    fireEvent.click(screen.getByRole('button', { name: 'Hinzufügen' }));
+    expect(screen.getByText('Milch')).toBeTruthy();
   });
 
   it('takes along a subtask that is typed and was not added, once', async () => {
