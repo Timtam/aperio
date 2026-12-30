@@ -189,10 +189,10 @@ export default function TaskEditorModal({
   // A Cancel button as the first header element so the user can back out
   // without swiping to the bottom of the form; Close while a notice is up.
   /** Those to create with a save, also one that is typed and was not added. */
-  const newSubtasks = useMemo(
-    () => [...draftSubtasks, newSubtaskTitle],
-    [draftSubtasks, newSubtaskTitle],
-  );
+  const newSubtasks = useMemo(() => {
+    const typed = newSubtaskTitle.trim();
+    return typed ? [...draftSubtasks, typed] : draftSubtasks;
+  }, [draftSubtasks, newSubtaskTitle]);
   const isChanged = useMemo(
     () => taskFormChanged(form, untouched, newSubtasks),
     [form, untouched, newSubtasks],
@@ -517,11 +517,10 @@ export default function TaskEditorModal({
     taskId != null &&
     loaded != null &&
     (loadedList?.task_capabilities?.subtasks ?? true);
-  // The drafts a created task's subtasks left stay in its edit, without an
-  // input of their own: the edit's subtask manager adds directly.
-  const showDraftSubtasks =
-    parentId == null &&
-    (taskId == null ? shown.subtasks : draftSubtasks.length > 0);
+  // Staged ones are seen as long as they are there, also where the list takes
+  // none. An edit has no input for them: its subtask manager adds directly.
+  const takesDrafts = taskId == null && shown.subtasks;
+  const showDraftSubtasks = parentId == null && (takesDrafts || draftSubtasks.length > 0);
 
   const addDraftSubtask = useCallback(() => {
     const trimmed = newSubtaskTitle.trim();
@@ -585,6 +584,10 @@ export default function TaskEditorModal({
     setError(null);
     const asker = begin();
     if (asker === null) return;
+    // The typed one is added with that. Left in its field it could be added once
+    // more meanwhile, and it would be hidden where the list takes none.
+    setDraftSubtasks(newSubtasks);
+    setNewSubtaskTitle('');
     const told = await saveForm({ form, task: loaded, subtasks: newSubtasks }, asker);
     if (told === null) {
       // Not without its times: the time controls are hidden in such a list, and
@@ -605,7 +608,6 @@ export default function TaskEditorModal({
       setCreatedTask(told.task);
       setLoaded(told.task);
       setDraftSubtasks(told.toCreate);
-      setNewSubtaskTitle('');
     } else if (told.stands === 'partly') {
       showNotice(told.said);
       return;
@@ -1000,12 +1002,12 @@ export default function TaskEditorModal({
               ))}
             </View>
           )}
-          {taskId != null && !shown.subtasks && (
+          {!shown.subtasks && (
             <Text style={styles.hint} accessibilityRole="text">
               {t('dialogs.task.subtasks.listNoSubtasks')}
             </Text>
           )}
-          {taskId == null && (
+          {takesDrafts && (
             <View style={styles.subtaskAddRow}>
               <TextInput
                 style={[styles.input, styles.subtaskInput]}

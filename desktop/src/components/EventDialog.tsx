@@ -422,7 +422,7 @@ function EventFormDialog({
               scope={form.scope}
               note={shown.answer_note && words(shown.answer_note)}
               // What was changed besides is still to be saved.
-              onAnswered={() => (isToRead || isChanged() ? invalidateData() : onClose())}
+              onAnswered={() => (isToRead || changed().is_changed ? invalidateData() : onClose())}
             />
           )}
           <div data-part="title" style={{ display: 'contents' }}>

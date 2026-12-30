@@ -210,9 +210,9 @@ describe('TaskDialog → a save', () => {
     expect([first.task, first.form.title, first.subtasks]).toEqual([
       null,
       'Einkaufen',
-      ['Milch', 'Brot', ''],
+      ['Milch', 'Brot'],
     ]);
-    expect([was, form.title, subtasks]).toEqual([task, 'Einkaufen Samstag', ['Brot', '']]);
+    expect([was, form.title, subtasks]).toEqual([task, 'Einkaufen Samstag', ['Brot']]);
     // The day the create stored is kept, though you never typed it.
     expect(form.planned.day).toBe('2026-10-24');
   });
@@ -239,25 +239,31 @@ describe('TaskDialog → a save', () => {
     }
     // Never under the original, which may be left behind.
     expect(saves().map(({ task, subtasks }) => [task?.id, subtasks])).toEqual([
-      [undefined, ['Brot', '']],
-      ['t-1', ['Brot', '']],
-      ['t-9', ['Brot', '']],
+      [undefined, ['Brot']],
+      ['t-1', ['Brot']],
+      ['t-9', ['Brot']],
     ]);
   });
 
   it('takes along a subtask that is typed and was not added, once', async () => {
     answers.save_task = [
-      standsWithout(created('t-1', 'Einkaufen'), 'Brot'),
+      () => Promise.resolve(isDone('Das ging nicht.', { stands: 'nothing' })),
       () => Promise.resolve(isDone('Gespeichert.')),
     ];
-    await openNew();
-    fireEvent.change(screen.getByLabelText('Titel der neuen Unteraufgabe'), {
-      target: { value: 'Brot' },
-    });
-    create();
-    fireEvent.click(await screen.findByRole('button', { name: 'Speichern' }));
+    render(<TaskDialog isOpen onClose={() => {}} task={created('t-1', 'Umzug')} />);
+    const typed = screen.getByLabelText('Titel der neuen Unteraufgabe');
+    fireEvent.change(typed, { target: { value: ' Brot ' } });
+    const saving = () => fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    saving();
+    // Nothing is left there to add while it is saved.
+    expect(typed).toHaveValue('');
+    await screen.findByRole('alert');
+    // It was not made, and can be seen.
+    const left = screen.getByRole('list', { name: 'Noch nicht angelegte Unteraufgaben' });
+    expect(left).toHaveTextContent('Brot');
+    saving();
     await waitFor(() => expect(saves()).toHaveLength(2));
-    expect(saves().map(({ subtasks }) => subtasks)).toEqual([['Brot'], ['Brot', '']]);
+    expect(saves().map(({ subtasks }) => subtasks)).toEqual([['Brot'], ['Brot']]);
   });
 
   it('says so where the drafts left would go to a list without subtasks', async () => {

@@ -51,7 +51,7 @@ pub(super) type LastLookup = Arc<Mutex<Option<Answered>>>;
 
 /// How long what is drawn takes a failed lookup for the answer: a view asks again with every
 /// change it hears of.
-const FAILED_STANDS: Duration = Duration::from_secs(60);
+const FAILED_STANDS: Duration = Duration::from_secs(10);
 
 /// What an account answered to a lookup of your person.
 pub(super) struct Answered {
