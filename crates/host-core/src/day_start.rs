@@ -34,6 +34,29 @@ pub struct DayStarts<'a> {
     pub today: NaiveDate,
 }
 
+/// How well the accounts were read before a day begins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccountsRead {
+    /// One takes too long.
+    InPart,
+    /// A list that was never read may still come.
+    Once,
+    /// What did not come by now is not waited for: one that can never be read would keep the
+    /// day open for good.
+    Again,
+}
+
+impl AccountsRead {
+    /// Whether it can be said that nothing comes up.
+    fn are_enough(self, is_whole: bool) -> bool {
+        match self {
+            Self::InPart => false,
+            Self::Once => is_whole,
+            Self::Again => true,
+        }
+    }
+}
+
 /// What the start of a day did, and whether there is something for you.
 #[derive(Debug, Default, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
@@ -63,8 +86,16 @@ pub struct CarryOffer {
 pub struct CarryBack {
     /// Where they went; `null` for the backlog.
     day: Option<NaiveDate>,
-    /// On the day and at the time they were before.
-    tasks: Vec<Task>,
+    tasks: Vec<WentElsewhere>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+struct WentElsewhere {
+    /// On the day and at the time it was before.
+    was: Task,
+    /// Its own day had passed. Else it went along with one above it.
+    is_own: bool,
 }
 
 /// What you decide in the review of a day, about the tasks as it shows them.
@@ -103,10 +134,19 @@ struct OfAccount {
     lists: HashMap<String, DayStartList>,
 }
 
+/// How an account is asked who you are there. It is asked only where that was never noted.
+#[derive(Clone, Copy, PartialEq)]
+enum Asks {
+    /// The day waits for the answer.
+    Waits,
+    /// Nothing on the screen does: it is read again once the answer came.
+    Behind,
+}
+
 struct Morning {
     accounts: Vec<OfAccount>,
     settings: Settings,
-    /// There are lists, and each could be read.
+    /// Each list was read, now or earlier.
     is_whole: bool,
 }
 
@@ -141,22 +181,22 @@ impl Morning {
             .collect()
     }
 
-    fn come_up(&self, day: NaiveDate) -> usize {
+    fn come_up(&self, day: NaiveDate, carries: bool) -> usize {
         let days = self.on(day);
-        days.iter().map(|day| day.comes_up(&self.settings)).sum()
+        let days = days.iter();
+        days.map(|day| day.comes_up(&self.settings, carries)).sum()
     }
 }
 
 impl DayStarts<'_> {
-    /// Do what is `due`. `is_settled`: the accounts were just read. The answer says as well
-    /// what of it is over for the day: where nothing came up, only if every list could be
-    /// looked at.
+    /// Do what is `due`. The answer says as well what of it is over for the day: where nothing
+    /// came up, only if the accounts were read well enough to say so.
     pub async fn begin(
         &self,
         due: DayStartDue,
-        is_settled: bool,
+        read: AccountsRead,
     ) -> cal_core::Result<(DayBegun, DayStartDue)> {
-        let mut morning = self.read().await?;
+        let mut morning = self.read(Asks::Waits).await?;
         let mut begun = DayBegun::default();
         let mut over = DayStartDue::default();
         let mut saved = Vec::new();
@@ -166,14 +206,14 @@ impl DayStarts<'_> {
                 due.into_iter().cloned().collect()
             };
             let due: Vec<_> = morning.accounts.iter().flat_map(to_pin).collect();
-            over.pin = !due.is_empty() || (is_settled && morning.is_whole);
+            over.pin = !due.is_empty() || read.are_enough(morning.is_whole);
             let due = due.into_iter().map(|task| (task, true)).collect();
             let put = self.put(due, Some(self.today)).await;
             if !put.is_empty() {
                 begun.said = pinned_words(put.len()).into();
                 saved.extend(put.into_iter().map(|put| put.saved));
                 // The review goes by where they are now.
-                match self.read().await {
+                match self.read(Asks::Behind).await {
                     Ok(now) => morning = now,
                     Err(err) => {
                         tracing::warn!(%err, "the tasks of the day cannot be read again");
@@ -183,22 +223,24 @@ impl DayStarts<'_> {
             }
         }
         if due.review {
-            let comes_up = morning.come_up(self.today);
+            let comes_up = morning.come_up(self.today, due.carry);
             begun.opens = comes_up > 0;
             begun.notice = begun.opens.then(|| DayStartNotice::of(comes_up));
-            let (reminders, carried) = self.found(&morning);
+            let (reminders, mut carried) = self.found(&morning);
             begun.said = begun.said.then(reminders);
+            if !due.carry {
+                carried = Default::default();
+            }
             over.review = begun.opens
                 || carried.iter().any(|(_, tasks)| !tasks.is_empty())
-                || (is_settled && morning.is_whole);
+                || read.are_enough(morning.is_whole);
+            over.carry = over.review && due.carry;
             for (to, tasks) in carried {
                 let put = self.put(tasks, to.day(self.today)).await;
                 if put.is_empty() {
                     continue;
                 }
-                // What went along is not counted, unless nothing else went.
-                let own = put.iter().filter(|put| put.is_own).count();
-                let count = if own > 0 { own } else { put.len() };
+                let count = counted(put.iter().map(|put| put.is_own));
                 begun.said = begun.said.then(to.by_itself(count));
                 saved.extend(put.iter().map(|put| put.saved.clone()));
                 begun.offers.push(CarryOffer {
@@ -219,7 +261,7 @@ impl DayStarts<'_> {
     }
 
     /// What you are reminded of, in words, and the tasks that go somewhere by themselves.
-    fn found(&self, morning: &Morning) -> (Message, [(CarryTo, Vec<(Task, bool)>); 2]) {
+    fn found(&self, morning: &Morning) -> (Message, Vec<(CarryTo, Vec<(Task, bool)>)>) {
         let days = morning.on(self.today);
         let review = DayStartReview::of(&days, &morning.settings);
         let groups = review.reminders.into_iter();
@@ -233,7 +275,7 @@ impl DayStarts<'_> {
         let to_backlog = carried
             .iter()
             .flat_map(|carried| named(&carried.to_backlog));
-        let carried = [
+        let carried = vec![
             (CarryTo::Today, to_today.collect()),
             (CarryTo::Backlog, to_backlog.collect()),
         ];
@@ -246,7 +288,7 @@ impl DayStarts<'_> {
         let tasks: Vec<_> = put
             .into_iter()
             .filter(|put| !stays(put))
-            .map(|put| put.was)
+            .map(|Put { was, is_own, .. }| WentElsewhere { was, is_own })
             .collect();
         (!tasks.is_empty()).then(|| CarryBack {
             day: to.day(self.today),
@@ -256,24 +298,28 @@ impl DayStarts<'_> {
 
     /// What the review shows now.
     pub async fn review(&self) -> cal_core::Result<DayStartReview> {
-        let morning = self.read().await?;
+        let morning = self.read(Asks::Behind).await?;
         Ok(DayStartReview::of(
             &morning.on(self.today),
             &morning.settings,
         ))
     }
 
-    /// How much comes up on each of `days`, as the tasks are now.
-    pub async fn comes_up(&self, days: &[NaiveDate]) -> cal_core::Result<Vec<usize>> {
-        let morning = self.read().await?;
-        Ok(days.iter().map(|day| morning.come_up(*day)).collect())
+    /// How much comes up on each of `days`, as the tasks are now, and as what is left over
+    /// still goes elsewhere by itself or not.
+    pub async fn comes_up(&self, days: &[(NaiveDate, bool)]) -> cal_core::Result<Vec<usize>> {
+        let morning = self.read(Asks::Behind).await?;
+        let days = days.iter();
+        let come_up = days.map(|(day, carries)| morning.come_up(*day, *carries));
+        Ok(come_up.collect())
     }
 
     /// Put the tasks of `back` where they were. One that went on since is left alone.
     pub async fn take_back(&self, back: CarryBack) -> Outcome {
         let writes = &self.tasks.writes;
         let mut wrote = Wrote::default();
-        for was in back.tasks {
+        let mut own = Vec::new();
+        for WentElsewhere { was, is_own } in back.tasks {
             let Some(now) = task_by_now(writes, &was).await else {
                 continue;
             };
@@ -287,6 +333,9 @@ impl DayStarts<'_> {
                 ..now.clone()
             };
             let saved = self.save(task, now, SavedBy::You).await;
+            if saved.is_ok() {
+                own.push(is_own);
+            }
             wrote.note(&was.id, saved);
         }
         let Wrote {
@@ -295,7 +344,7 @@ impl DayStarts<'_> {
             failures,
         } = wrote;
         let done = match failures.is_empty() || !gone.is_empty() {
-            true => taken_back_words(gone.len()).into(),
+            true => taken_back_words(counted(own.into_iter())).into(),
             false => Message::default(),
         };
         self.outcome(done, &saved, &failures, WritesStep::Undo)
@@ -371,7 +420,7 @@ impl DayStarts<'_> {
             return decided(why.outcome, Vec::new());
         }
         // What cannot be read stays where it is, as one that is not yours to move.
-        let mut along = match self.read().await {
+        let mut along = match self.read(Asks::Behind).await {
             Ok(morning) => morning.along(&task, self.today, true),
             Err(err) => return decided(Outcome::failed(&err), Vec::new()),
         };
@@ -427,9 +476,9 @@ impl DayStarts<'_> {
         let can = writes
             .operations
             .task_capabilities(&writes.account_of(&task.list_id));
-        let day = to
-            .day(self.today)
-            .map(|day| day_for(task, day, can.reschedule_single_occurrence));
+        // Behind the last turn of its series it goes where you said.
+        let turn = |day| day_for(task, day, can.reschedule_single_occurrence).unwrap_or(day);
+        let day = to.day(self.today).map(turn);
         let put = put_on(day).made(task, self.tasks.changed_in(&task.list_id));
         (put, day)
     }
@@ -439,7 +488,7 @@ impl DayStarts<'_> {
             DecidedForAll::Backlog => CarryTo::Backlog,
             _ => CarryTo::Today,
         };
-        let along = match self.read().await {
+        let along = match self.read(Asks::Behind).await {
             Ok(morning) => {
                 let below = tasks
                     .iter()
@@ -580,12 +629,12 @@ impl DayStarts<'_> {
     }
 
     /// The tasks of the lists that are shown on this device.
-    async fn read(&self) -> cal_core::Result<Morning> {
+    async fn read(&self, asks: Asks) -> cal_core::Result<Morning> {
         let TaskActions { reads, writes } = &self.tasks;
         let settings = settings(&writes.db.shared());
         let mut accounts: Vec<(String, OfAccount)> = Vec::new();
         let mut seen = HashSet::new();
-        let mut is_whole = true;
+        let mut is_whole = reads.has_read_task_lists();
         for row in reads.task_lists(writes.registry.plugins()).await? {
             let (id, read_only) = (row.inner.id, row.inner.read_only);
             let is_shown = self.shown.shows(SourceKind::Tasks, &id, read_only);
@@ -601,6 +650,7 @@ impl DayStarts<'_> {
                     continue;
                 }
             };
+            is_whole &= reads.has_read_tasks(&id);
             let account = writes.account_of(&id);
             let set = settings.of_list(&id);
             let list = DayStartList {
@@ -627,7 +677,7 @@ impl DayStarts<'_> {
             let mut ids = HashSet::new();
             of.tasks.retain(|task| ids.insert(task.id.clone()));
             if of.tasks.iter().any(|task| !task.assignees.is_empty()) {
-                let me = self.me(account).await;
+                let me = self.me(account, asks, of.lists.keys().next()).await;
                 for list in of.lists.values_mut() {
                     list.me.clone_from(&me);
                 }
@@ -636,16 +686,18 @@ impl DayStarts<'_> {
         Ok(Morning {
             accounts: accounts.into_iter().map(|(_, of)| of).collect(),
             settings,
-            is_whole: is_whole && !seen.is_empty(),
+            is_whole,
         })
     }
 
-    /// Your id at an account, `None` where that is not known.
-    async fn me(&self, account: &str) -> Option<String> {
-        let writes = &self.tasks.writes;
+    /// Your id at an account that has `list`, `None` where that is not known.
+    async fn me(&self, account: &str, asks: Asks, list: Option<&String>) -> Option<String> {
+        let TaskActions { reads, writes } = &self.tasks;
+        if asks == Asks::Behind {
+            return reads.person_so_far(list?).map(|me| me.id);
+        }
         let ext = writes.registry.task_adapter(account)?;
-        let lookup = Lookup::for_task_user(false);
-        match own_person(writes.cache, ext.as_ref(), account, lookup).await {
+        match own_person(writes.cache, ext.as_ref(), account, Lookup::OnlyUnknown).await {
             Ok(me) => me.map(|me| me.id),
             Err(err) => {
                 tracing::warn!(%account, %err, "who you are is unknown: every task counts as yours");
@@ -676,6 +728,15 @@ impl Wrote {
             }
             Err(err) => self.failures.push(err.to_write_error()),
         }
+    }
+}
+
+/// As how many tasks these count: what went along does not, unless nothing else went.
+fn counted(own: impl ExactSizeIterator<Item = bool>) -> usize {
+    let all = own.len();
+    match own.filter(|is_own| *is_own).count() {
+        0 => all,
+        own => own,
     }
 }
 

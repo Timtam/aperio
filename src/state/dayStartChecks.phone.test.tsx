@@ -199,6 +199,20 @@ describe('the day on the phone', () => {
   });
 });
 
+describe('a day that was left while it began', () => {
+  it('begins once the app is back', async () => {
+    // The host found nobody in front.
+    const { ends, comesBack, review } = await whileItBegins({});
+    h.isDue = true;
+    await comesBack();
+    expect(begun()).toBe(1);
+    begins({ opens: true });
+    await ends();
+    expect(begun()).toBe(2);
+    expect(review().isOpen).toBe(true);
+  });
+});
+
 describe('the review of the day', () => {
   it('says itself what the start of the day did', async () => {
     begins({ said: words('Eine Aufgabe übernommen.'), opens: true });

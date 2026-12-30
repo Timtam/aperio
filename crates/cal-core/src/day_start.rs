@@ -13,6 +13,7 @@ use crate::message::{key, Message, Sentence, Slot};
 use crate::moved_words::count;
 use crate::operation::is_leaving;
 use crate::settings::Settings;
+use crate::spawn::turns_left;
 use crate::task_assignment::mine_or_unassigned;
 use crate::task_occurrences::next_task_occurrence;
 use crate::{Task, TaskStatus};
@@ -102,9 +103,20 @@ pub struct ReviewRow {
     pub why: Message,
 }
 
+/// Why you are reminded of a task.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum RemindedOf {
+    PlannedToday,
+    DueToday,
+    DueSoon,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct ReviewReminders {
+    pub of: RemindedOf,
     pub summary: Message,
     pub rows: Vec<ReviewRow>,
 }
@@ -248,7 +260,7 @@ impl<'a> DayStart<'a> {
         let keeps_its_day = task.recurrence.is_some() && !list.moves_turns;
         match goes {
             CarryOverDefault::Today
-                if day_for(task, self.today, list.moves_turns) != self.today =>
+                if day_for(task, self.today, list.moves_turns) != Some(self.today) =>
             {
                 CarryOverDefault::Ask
             }
@@ -339,11 +351,16 @@ impl<'a> DayStart<'a> {
         reminded
     }
 
-    /// How many tasks come up: you decide about them, or are reminded of them.
-    pub fn comes_up(&self, settings: &Settings) -> usize {
+    /// How many tasks come up: you decide about them, or are reminded of them. `carries`: what
+    /// goes elsewhere by itself is still to go, so nobody is asked about it.
+    pub fn comes_up(&self, settings: &Settings, carries: bool) -> usize {
         let reminded = self.reminded(settings);
         let reminded = reminded.untimed.len() + reminded.due_today.len() + reminded.due_soon.len();
-        self.overdue().len() + self.carried().ask.len() + reminded
+        let left_over = match carries {
+            true => self.carried().ask.len(),
+            false => self.slipped().len(),
+        };
+        self.overdue().len() + left_over + reminded
     }
 
     /// In how many days it is due, where that is among the `window` days before, or among
@@ -393,8 +410,9 @@ fn reminder_groups(reminded: &Reminded) -> Vec<ReviewReminders> {
         task: task.clone(),
         why,
     };
-    let group = |summary: &str, rows: Vec<ReviewRow>| {
+    let group = |of, summary: &str, rows: Vec<ReviewRow>| {
         (!rows.is_empty()).then(|| ReviewReminders {
+            of,
             summary: word(summary).with("count", count(rows.len())).into(),
             rows,
         })
@@ -408,32 +426,41 @@ fn reminder_groups(reminded: &Reminded) -> Vec<ReviewReminders> {
         row(task, word("whyCountdown").with("lead", lead).into())
     });
     let groups = [
-        group("untimedToday", all(&reminded.untimed, "whyUntimed")),
         group(
+            RemindedOf::PlannedToday,
+            "untimedToday",
+            all(&reminded.untimed, "whyUntimed"),
+        ),
+        group(
+            RemindedOf::DueToday,
             "deadlineArrived",
             all(&reminded.due_today, "whyDeadlineToday"),
         ),
-        group("countdown", soon.collect()),
+        group(RemindedOf::DueSoon, "countdown", soon.collect()),
     ];
     groups.into_iter().flatten().collect()
 }
 
 /// On which day `task` stands once it is put on `day`. Where the source cannot move a single
-/// turn, that is the first turn of the series that is not before it.
-pub fn day_for(task: &Task, day: NaiveDate, moves_turns: bool) -> NaiveDate {
+/// turn, that is the first turn of the series that is not before it, and none where the
+/// series ends before.
+pub fn day_for(task: &Task, day: NaiveDate, moves_turns: bool) -> Option<NaiveDate> {
     let (Some(rule), Some(mut turn)) = (&task.recurrence, task.scheduled_date) else {
-        return day;
+        return Some(day);
     };
     if moves_turns {
-        return day;
+        return Some(day);
     }
+    // The one it stands on is one of them.
+    let mut left = turns_left(rule);
     while turn < day {
-        match next_task_occurrence(turn, Some(rule)) {
-            Some(next) => turn = next,
-            None => return day,
+        if left.is_some_and(|turns| turns < 2) {
+            return None;
         }
+        turn = next_task_occurrence(turn, Some(rule))?;
+        left = left.map(|turns| turns - 1);
     }
-    turn
+    Some(turn)
 }
 
 /// That `tasks` due today were planned for today.
@@ -548,9 +575,9 @@ impl DayStartNotice {
 pub struct DaysBegun {
     /// The last day on which those due that day were planned for it.
     pub pinned: Option<NaiveDate>,
-    /// The last day that was reviewed, or had nothing to review.
+    /// The last day whose review came, or that had nothing to review.
     pub reviewed: Option<NaiveDate>,
-    /// Until then the review was put off. Nothing once it came.
+    /// Until then the review was put off. Nothing once it came again, or was gone through.
     pub put_off: Option<DateTime<Utc>>,
 }
 
@@ -558,6 +585,9 @@ pub struct DaysBegun {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DayStartDue {
     pub pin: bool,
+    /// What was left over goes where its list has it, before the review. Once a day: what you
+    /// took back stays there when a review comes that was put off.
+    pub carry: bool,
     pub review: bool,
 }
 
@@ -596,14 +626,17 @@ impl DaysBegun {
         opened: NaiveDate,
     ) -> DayStartDue {
         let today = wall.date();
+        let comes_again = self.put_off.is_some_and(|until| until <= now);
         let has_come = match starts_at(trigger) {
             Some(time) => wall.time() >= time,
-            None => opened == today,
+            // Put off past midnight it comes as well.
+            None => opened == today || comes_again,
         };
-        let is_put_off = self.is_put_off(now);
+        let is_new = self.reviewed != Some(today) && !self.is_put_off(now);
         DayStartDue {
             pin: has_come && self.pinned != Some(today),
-            review: has_come && self.reviewed != Some(today) && !is_put_off,
+            carry: has_come && is_new,
+            review: has_come && (is_new || comes_again),
         }
     }
 
@@ -612,14 +645,15 @@ impl DaysBegun {
         self.put_off.is_some_and(|until| at < until)
     }
 
-    /// `parts` of the start of `day` are over.
-    pub fn over(&mut self, parts: DayStartDue, day: NaiveDate) {
+    /// `parts` of the start of `day` are over. A review that was put off while they were
+    /// done still comes later.
+    pub fn over(&mut self, parts: DayStartDue, day: NaiveDate, now: DateTime<Utc>) {
         if parts.pin {
             self.pinned = Some(day);
         }
         if parts.review {
             self.reviewed = Some(day);
-            self.put_off = None;
+            self.put_off = self.put_off.filter(|until| now < *until);
         }
     }
 
@@ -631,7 +665,6 @@ impl DaysBegun {
 
     /// The review comes later, also the one that was open.
     pub fn put_off(&mut self, now: DateTime<Utc>) -> Message {
-        self.reviewed = None;
         self.put_off = Some(now + PUT_OFF_FOR);
         key("dialogs.dayStartReview.snoozed").into()
     }
