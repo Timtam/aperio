@@ -4,6 +4,9 @@ import { initReactI18next } from 'react-i18next';
 import de from '@aperio/locales/de/translation.json';
 import en from '@aperio/locales/en/translation.json';
 
+import ownDe from '../locales/de.json';
+import ownEn from '../locales/en.json';
+
 /** The languages Aperio ships translations for. */
 export const SUPPORTED_LANGUAGES = ['de', 'en'] as const;
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
@@ -31,9 +34,11 @@ export function detectSystemLanguage(): SupportedLanguage {
 
 void i18n.use(initReactI18next).init({
   resources: {
-    de: { translation: de },
-    en: { translation: en },
+    de: { translation: de, own: ownDe },
+    en: { translation: en, own: ownEn },
   },
+  // What only this app says is looked for after what is said everywhere.
+  fallbackNS: 'own',
   // Default to the system language. An explicit, synced choice (the
   // `locale` user-pref) is applied on app start by `speakChosenLanguage`.
   lng: detectSystemLanguage(),
