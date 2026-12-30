@@ -303,7 +303,11 @@ pub struct ZoneChoiceQuestion {
 
 /// How a zone name relates to the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(test, derive(Serialize), serde(tag = "kind", rename_all = "snake_case"))]
+#[cfg_attr(
+    test,
+    derive(Serialize),
+    serde(tag = "kind", rename_all = "snake_case")
+)]
 pub enum ZoneChoice {
     /// No zone, or a UTC name: the UTC entry.
     Utc,

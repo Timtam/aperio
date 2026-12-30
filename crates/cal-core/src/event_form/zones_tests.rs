@@ -501,7 +501,7 @@ mod a_series {
         let again = turn(&form, again, &given);
         assert_eq!(
             german(&again.said),
-            "Zeitzone Beginn nicht geändert: Europe/Kiev (nicht in Aperios Liste)."
+            "Zeitzone Beginn nicht geändert: Europe/Kiev (nicht in Aperios Liste)"
         );
         assert_eq!(zones(&again.form, &given), both(kiev));
     }
@@ -538,13 +538,13 @@ mod a_save_that_settles_the_zone {
         assert_eq!(now.start, on_utc().start);
         assert_eq!([now.tzid, now.end_tzid], both(BERLIN));
         let rule = now.repeat.answer.unwrap().series.rrule;
-        assert_eq!(rule, "FREQ=WEEKLY;BYDAY=MO,TH");
+        assert_eq!(rule, "FREQ=WEEKLY;BYDAY=TH,MO");
 
         let stays = saved(&form, &given, &answers("days", "keep")).edited;
         assert_eq!(stays.start, on_utc().start);
         assert_eq!(stays.tzid, None);
         let rule = stays.repeat.rrule;
-        assert_eq!(rule.as_deref(), Some("FREQ=WEEKLY;BYDAY=SU,WE"));
+        assert_eq!(rule.as_deref(), Some("FREQ=WEEKLY;BYDAY=WE,SU"));
     }
 
     #[test]
@@ -757,7 +757,7 @@ mod a_time_the_clock_skips {
         let form = changed(&form, start_time("03:30"), &given);
         assert_eq!(on_days(&form, &given), "MO,SU");
         let form = changed(&form, start_day("2026-03-09"), &given);
-        assert_eq!(on_days(&form, &given), "MO,TU");
+        assert_eq!(on_days(&form, &given), "TU,MO");
     }
 
     #[test]

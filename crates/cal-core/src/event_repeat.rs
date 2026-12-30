@@ -375,7 +375,7 @@ impl EventRepeat {
         repeat_day_words(&rule.rule_without_end()?)
     }
 
-    /// It after a change. From then on its rule says the day it falls on itself.
+    /// It after a change. The day it falls on stays that of its start until you choose one.
     #[must_use]
     pub fn with(mut self, change: EventRepeatChange, given: &RepeatGiven) -> Self {
         // Another change in between says that frequency was meant.
@@ -395,7 +395,11 @@ impl EventRepeat {
             EventRepeatChange::Until(day) => self.until = Some(day),
         }
         self.day = match self.frequency {
-            Some(frequency) if falls_on_a_day(frequency) => self.day_from(given.first, frequency),
+            Some(frequency) if falls_on_a_day(frequency) => match self.day.falls {
+                FallsOn::Start => self.day,
+                // In a year it has to name the month as well.
+                _ => self.day_from(given.first, frequency),
+            },
             _ => RepeatDay::default(),
         };
         self.write_end(given.clock.as_ref());
