@@ -207,7 +207,6 @@ impl SyncHost<'_> {
             }
             _ => None,
         };
-        let encrypted = e2e_enabled(self.db);
         match &key {
             Some(key) => self.keep_key(key)?,
             // The flag is never up beside a plain adapter: it is what lets credentials into
@@ -219,10 +218,9 @@ impl SyncHost<'_> {
         self.orchestrator.configure(wrapped(plain, key));
         select_account(&self.prefs(), Some(&account.id)).map_err(Refusal::internal)?;
         if key.is_some() {
+            // The credentials kept here are not told: they are stamped with now, and those the
+            // dataset holds may be newer. It gets them with the next change or snapshot.
             self.flag_encrypted()?;
-            if !encrypted {
-                self.tell_credentials();
-            }
         }
         Ok(())
     }

@@ -8,7 +8,7 @@ use cal_core::outcome::Stands;
 use serde_json::json;
 
 use super::*;
-use crate::account_host::tests::{caldav, object, Device};
+use crate::account_host::tests::{object, Device};
 use crate::device_names::local_device_name;
 
 const PASSPHRASE: &str = "correct horse battery";
@@ -198,33 +198,6 @@ async fn an_account_is_merged_with_the_dataset_there() {
     let merged = done(device.chooses(&own, None, &agreeing(&question)).await);
     assert_eq!(told(&merged.outcome), whole(words));
     assert!(!merged.joined, "it merges with the next round");
-}
-
-/// The other devices hear of the credentials a device kept to itself, once it goes on with an
-/// encrypted dataset.
-#[tokio::test]
-async fn an_encrypted_dataset_gets_the_credentials_of_who_comes() {
-    let (folder, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let place = new_at(folder.path(), "Desktop");
-    let first = Device::new();
-    let begun = first.chooses(&place, Some(PASSPHRASE), &Said::default());
-    assert_eq!(done(begun.await).outcome.stands, Stands::Whole);
-
-    let device = Device::new();
-    device.starts_at(elsewhere.path()).await;
-    device.adds("caldav", caldav()).unwrap();
-    let tells = || async {
-        let told = device.told().await;
-        told.iter().any(|(op, _)| op == "credential.set")
-    };
-    assert!(!tells().await, "in a plain dataset everybody could read it");
-    device.moves_to(folder.path());
-    let own = account("local");
-    let step = device.chooses(&own, Some(PASSPHRASE), &Said::default());
-    let question = asked(step.await);
-    let step = device.chooses(&own, Some(PASSPHRASE), &agreeing(&question));
-    assert_eq!(done(step.await).outcome.stands, Stands::Whole);
-    assert!(tells().await);
 }
 
 #[tokio::test]

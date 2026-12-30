@@ -146,7 +146,7 @@ impl Device {
     }
 
     /// What this device wrote for the others since it was last asked.
-    pub(crate) async fn told(&self) -> Vec<(String, Value)> {
+    async fn told(&self) -> Vec<(String, Value)> {
         assert!(self.parts.sync.writer.flush().await);
         let pending = self.dir.path().join("sync").join("log").join("pending");
         let mut told = Vec::new();

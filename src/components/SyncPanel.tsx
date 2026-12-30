@@ -139,6 +139,8 @@ export function SyncPanel() {
       setDisconnectError(told.said);
       announce(told.said, 'assertive');
     } else if (told !== null) {
+      // What was typed was the passphrase of that dataset.
+      Object.values(typedFor).flat().forEach((clear) => clear(''));
       // The button goes with the target. The picker lands the focus on its status, which
       // says that this device syncs through no account: that is what came of it.
       await onTargetChanged();

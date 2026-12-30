@@ -83,8 +83,10 @@ export default function SyncScreen() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // What was typed for a change has gone in with it.
+  // What was typed for a change has gone in with it; what was typed for a dataset goes with
+  // the dataset.
   const typedFor: Partial<Record<Work, ((text: string) => void)[]>> = {
+    disconnect: [setFirstPassphrase, setItsPassphrase, setOldPassphrase, setNewPassphrase],
     passphrase: [setOldPassphrase, setNewPassphrase],
     disable: [setOldPassphrase, setNewPassphrase],
     enable: [setFirstPassphrase],

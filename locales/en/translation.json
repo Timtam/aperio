@@ -1726,6 +1726,7 @@
         "deviceIdFull": "Identifier: {{id}}",
         "deviceStaleNote": "This device has fallen behind the dataset and has to load the snapshot when it next starts.",
         "deviceForget": "Remove {{name}}",
+        "deviceForgetting": "Removing {{name}} …",
         "deviceForgetTitle": "Remove device",
         "deviceForgetConfirm": "Remove \"{{name}}\" from the device list? No data is deleted — only the entry that counts this device as a participant. If the device is still running, it registers again on its next round.",
         "deviceForgetConfirmLabel": "Remove",
