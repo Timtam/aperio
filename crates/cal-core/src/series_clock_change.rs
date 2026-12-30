@@ -1076,6 +1076,8 @@ mod contract {
 
     use serde_json::Value;
 
+    use super::*;
+
     fn fixture() -> Value {
         let text = include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),

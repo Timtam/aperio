@@ -111,18 +111,18 @@ fn a_change_keeps_the_rest() {
             "FREQ=YEARLY;BYMONTH=3;BYDAY=-1FR",
             "FREQ=YEARLY;INTERVAL=3;BYMONTH=3;BYDAY=-1FR",
         ),
-        (
-            "FREQ=YEARLY;BYMONTH=3",
-            "FREQ=YEARLY;INTERVAL=3;BYMONTH=3;BYMONTHDAY=2",
-        ),
+        ("FREQ=YEARLY;BYMONTH=3", "FREQ=YEARLY;INTERVAL=3;BYMONTH=3"),
     ] {
         assert_eq!(every(rule, 3), after);
     }
     // An end nobody changed is not spelled anew, whoever wrote it.
     for until in ["20261102T075959Z", "20261031", "20261031T090000", "soon"] {
-        let rule = format!("FREQ=DAILY;UNTIL={until}");
         assert_eq!(
-            every(&rule, 2),
+            changed(
+                &format!("FREQ=DAILY;UNTIL={until}"),
+                EventRepeatChange::Interval(2),
+                &from("2026-11-24")
+            ),
             format!("FREQ=DAILY;INTERVAL=2;UNTIL={until}")
         );
     }
@@ -133,7 +133,22 @@ fn a_rule_that_names_no_day_takes_the_one_of_its_start() {
     let given = from("2026-11-24");
     let to = |frequency| EventRepeatChange::Frequency(Some(frequency));
     let monthly = EventRepeat::default().with(to(RecurrenceFrequency::Monthly), &given);
+    // It is written only once you choose it: a start that still moves takes it along.
+    assert_eq!(monthly.rrule.as_deref(), Some("FREQ=MONTHLY"));
+    let chosen = |repeat: &EventRepeat, given| {
+        let days = repeat.shown(given).days;
+        days.into_iter().find(|day| day.is_chosen).unwrap().day
+    };
+    let day = RepeatDay {
+        month: None,
+        falls: FallsOn::Day { day: 24 },
+    };
+    assert_eq!(chosen(&monthly, &given), day);
+    let later = from("2026-11-27");
+    assert_eq!(chosen(&monthly, &later).falls, FallsOn::Day { day: 27 });
+    let monthly = monthly.with(EventRepeatChange::Day(day), &given);
     assert_eq!(monthly.rrule.as_deref(), Some("FREQ=MONTHLY;BYMONTHDAY=24"));
+    // In a year it names its month as well: without one it would be on that day of each.
     let yearly = monthly.with(to(RecurrenceFrequency::Yearly), &given);
     assert_eq!(
         yearly.rrule.as_deref(),
@@ -142,7 +157,7 @@ fn a_rule_that_names_no_day_takes_the_one_of_its_start() {
     // It does not remember the day once another one counts.
     let weekly = yearly.with(to(RecurrenceFrequency::Weekly), &given);
     let monthly = weekly.with(to(RecurrenceFrequency::Monthly), &from("2026-12-03"));
-    assert_eq!(monthly.rrule.as_deref(), Some("FREQ=MONTHLY;BYMONTHDAY=3"));
+    assert_eq!(monthly.rrule.as_deref(), Some("FREQ=MONTHLY"));
     let none = monthly.with(EventRepeatChange::Frequency(None), &given);
     assert_eq!(none.rrule, None);
 }
@@ -194,7 +209,7 @@ fn the_days_offered_are_those_of_the_start_and_its_own() {
 #[test]
 fn what_a_calendar_does_not_keep_is_said() {
     let hint = |note: Option<Sentence>| match note {
-        Some(Sentence::Key(it)) => it.key.rsplit('.').next().map(str::to_owned),
+        Some(Sentence::Key { key, .. }) => key.rsplit('.').next().map(str::to_owned),
         _ => None,
     };
     // Friday, 29 May 2026 is the fifth and the last.
@@ -230,10 +245,7 @@ fn an_interval_comes_back_after_a_frequency_that_takes_none() {
     let given = exchange("2026-05-29");
     let to = |frequency| EventRepeatChange::Frequency(Some(frequency));
     let yearly = of("FREQ=WEEKLY;INTERVAL=2").with(to(RecurrenceFrequency::Yearly), &given);
-    assert_eq!(
-        yearly.rrule.as_deref(),
-        Some("FREQ=YEARLY;BYMONTH=5;BYMONTHDAY=29")
-    );
+    assert_eq!(yearly.rrule.as_deref(), Some("FREQ=YEARLY"));
     let daily = yearly.clone().with(to(RecurrenceFrequency::Daily), &given);
     assert_eq!(daily.rrule.as_deref(), Some("FREQ=DAILY;INTERVAL=2"));
     let once = yearly

@@ -19,6 +19,7 @@ use host_core::reminders::{
 };
 use serde::Serialize;
 
+use super::event_editor::RowOfCalendar;
 use super::visibility::hidden_calendars;
 use crate::call::host_calls;
 use crate::{Host, HostError, HostResult};

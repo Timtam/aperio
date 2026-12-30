@@ -47,7 +47,7 @@ impl<'a> Form<'a> {
     }
 
     /// `asked` with the edit a save would make now. A start nobody can read yet counts as it
-    /// was before, and one the clock skips as it would be without that.
+    /// was before, and one the clock skips as one on the day it names.
     fn edit<T>(&self, asked: impl FnOnce(&Editing<'_>) -> T) -> Option<T> {
         let shown = self.given.shown()?;
         let edited: EditedEvent = self.edited(self.times_so_far(shown));
@@ -65,7 +65,7 @@ impl<'a> Form<'a> {
         let [start, end] = self
             .held
             .times
-            .measured(self.held.all_day, self.given.device());
+            .on_their_days(self.held.all_day, self.given.device());
         let start = start.unwrap_or_else(|| self.noted_start(shown));
         EventTimes {
             start,
@@ -147,7 +147,8 @@ impl<'a> Form<'a> {
         }
         next.repeat = changed;
         if let Some(shown) = self.repeating_row().and(self.given.shown()) {
-            let [start, _] = (self.held.times).measured(self.held.all_day, self.given.device());
+            let [start, _] =
+                (self.held.times).on_their_days(self.held.all_day, self.given.device());
             next.set = start.map_or(
                 Some(self.held.set.unwrap_or(RuleSet {
                     at: self.noted_start(shown),

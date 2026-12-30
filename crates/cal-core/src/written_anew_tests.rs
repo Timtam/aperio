@@ -58,12 +58,12 @@ fn behind() -> Event {
 
 /// An account that tells the guests whatever is asked.
 fn icloud() -> NoticeCalendar {
-    serde_json::from_value(json!({
-        "supports_scheduling": true,
-        "always_notifies_attendees": true,
-        "notifier_name": "iCloud",
-    }))
-    .unwrap()
+    NoticeCalendar {
+        supports_scheduling: true,
+        always_notifies_attendees: true,
+        notifier_name: Some("iCloud".into()),
+        ..NoticeCalendar::default()
+    }
 }
 
 fn arbeit() -> Target {

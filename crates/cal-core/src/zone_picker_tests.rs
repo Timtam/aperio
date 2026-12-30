@@ -199,7 +199,11 @@ fn a_group_says_its_clock_and_a_city_alone_its_region() {
         "UTC+05:45, ohne Sommerzeit: Kathmandu, Asien"
     );
     // A clock that changes once says when.
-    let english = said_in("en", "", &asked(None));
+    let before_a_change = ZonesAsked {
+        today: "2026-01-15T12:00:00Z".parse().unwrap(),
+        ..asked(None)
+    };
+    let english = said_in("en", "", &before_a_change);
     let changing = english.rows.iter().find(|row| row.text.contains(", from "));
     let changing = &changing.expect("a clock that changes once").text;
     assert!(changing.contains("20"), "with its year: {changing}");

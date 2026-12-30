@@ -139,6 +139,18 @@ describe('a question of the core', () => {
     },
   );
 
+  it('has a line for each of many sentences', async () => {
+    const asker = begin();
+    const lines = ['Stimmt der Server?', 'Host: nas:22', 'Fingerabdruck: SHA256:abc', 'Vergleiche ihn'];
+    const text = lines.flatMap(words);
+    const taken = asker!.ask({ ...asks('server', 'Server', TWO), text });
+    await vi.waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+    expect(alert.mock.calls[0][1]).toBe(lines.join('\n\n'));
+    press(0, 'Behalten');
+    expect(await taken).toBe('keep');
+    asker!.done();
+  });
+
   it('waits until an alert can show', async () => {
     let show = (_waited: boolean) => {};
     canShow.mockReturnValueOnce(new Promise((resolve) => (show = resolve)));

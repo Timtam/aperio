@@ -332,11 +332,9 @@ impl Form<'_> {
         said = said.then(moved.map(Message::from).unwrap_or_default());
         let answered = next.answered.as_ref().zip(change);
         if let Some((answered, change)) = answered.filter(|_| start(&after).is_some()) {
-            let is_another = crate::rrule_parts::split_until(&answered.rrule).0
-                != crate::rrule_parts::split_until(change.rrule()).0;
-            if is_another {
-                let first = after.first_day();
-                said = said.then(announce("repeats").with("days", days(&answered.rrule, first)));
+            let now = days(&answered.rrule, after.first_day());
+            if now != days(change.rrule(), self.first_day()) {
+                said = said.then(announce("repeats").with("days", now));
             }
         }
         said

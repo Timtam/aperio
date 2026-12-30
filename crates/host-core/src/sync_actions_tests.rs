@@ -194,7 +194,7 @@ async fn an_account_is_merged_with_the_dataset_there() {
     let title = "Mit diesem Datensatz zusammenführen?";
     assert_eq!(german(&question.title), title);
     let text = german(&question.text);
-    assert!(text.starts_with("Bei Lokal liegt bereits"), "{text}");
+    assert!(text.starts_with("Bei Local liegt bereits"), "{text}");
     let merged = done(device.chooses(&own, None, &agreeing(&question)).await);
     assert_eq!(told(&merged.outcome), whole(words));
     assert!(!merged.joined, "it merges with the next round");
@@ -271,8 +271,8 @@ async fn a_place_that_cannot_be_is_refused_in_words() {
     assert!(matches!(gone, Step::Refused { .. }));
 }
 
-/// Both questions about a server name it with its fingerprint, and neither is the last one:
-/// the dataset behind it may ask as well.
+/// Both questions about a server name it with its fingerprint, and are put away before the
+/// dataset behind it is looked at.
 #[test]
 fn a_server_is_shown_with_its_fingerprint() {
     let shown = |status| {
@@ -306,7 +306,7 @@ fn a_server_is_shown_with_its_fingerprint() {
         let said: Vec<_> = question.text.0.iter().cloned().map(Message::from).collect();
         let said: Vec<_> = said.iter().map(german).collect();
         assert_eq!(said[1..said.len() - 1], *lines);
-        assert!(question.then.is_none());
+        assert!(question.then.is_some());
         assert!(question.choices.iter().all(|choice| choice.destructive));
     }
     // Whoever agreed to one key did not agree to another.

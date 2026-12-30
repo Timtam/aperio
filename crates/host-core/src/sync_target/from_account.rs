@@ -135,7 +135,7 @@ pub struct HostKeyPinInfo {
 /// Which server an account pins host keys for, and what this device has
 /// confirmed for it — WITHOUT touching the network.
 ///
-/// The probe (`preview_sftp_host_key`) answers a different question: what the
+/// The probe (`SyncHost::host_key_of`) answers a different question: what the
 /// server is presenting right now. This one answers what the user already
 /// decided, which is what a screen offering to REVOKE that decision needs — and
 /// asking the network for it would mean a screen that cannot say "you trust

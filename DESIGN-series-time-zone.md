@@ -785,9 +785,10 @@ Desktop-Messungen und einer Bestandsaufnahme beider Editoren:
   (die alten Texte waren Toni unklar): Titel „Welcher Wochentag soll
   gelten?“, Nachricht „In {Uhr} fällt der Beginn auf {Tag}, {Uhrzeit}; die
   Regel sagt {Tage}.“, Knöpfe „Zeitzone nicht ändern“, „{Tage}, wie die Regel
-  sagt (Termine rücken einen Tag vor)“ beziehungsweise „(… zurück)“ und
-  „{Tage}, wo die Termine jetzt liegen“. „Zeitzone nicht ändern“ steht
-  zuerst und hat den Fokus; Tab geht vorwärts zu den Antworten. Am Handy
+  sagt (Termine liegen danach einen Tag früher)“ beziehungsweise „(… später)“
+  (bis 2026-12-30 „rücken … vor“ und „zurück“) und „{Tage}, wo die Termine
+  jetzt liegen“. „Zeitzone nicht ändern“ steht zuerst und hat den Fokus; Tab
+  geht vorwärts zu den Antworten. Am Handy
   (Toni, 2026-11-30) ist die Frage ein Pop-up des Systems (`Alert.alert`):
   „Zeitzone nicht ändern“ ist sein Abbrechen, auf iOS bei drei Knöpfen
   unten; die Wischgeste von VoiceOver, Tippen daneben und Androids Zurück

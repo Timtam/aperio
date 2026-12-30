@@ -46,7 +46,7 @@ impl UserPrefsHostKeyVerifier {
 
     /// Look up the pinned fingerprint for `host_port`, or `None`
     /// if nothing is pinned yet — surfacing a read failure as an
-    /// error. The COMPARING caller (`preview_sftp_host_key`) must
+    /// error. The COMPARING caller (`SyncHost::compared`) must
     /// use this one: see [`Self::peek`] for why `None` is the
     /// wrong answer there.
     pub fn try_peek(&self, host_port: &str) -> crate::user_prefs::UserPrefsResult<Option<String>> {

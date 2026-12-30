@@ -8,7 +8,8 @@ import type { Message } from "./Message";
  */
 export type Question = { id: string, title: Message, text: Message, choices: Array<Choice>, 
 /**
- * It is the last one: put it away once it is answered, and go ahead.
+ * Put it away once it is answered, and go ahead: nothing is left to ask, or it takes a
+ * while to know.
  */
 then?: Ahead, 
 /**

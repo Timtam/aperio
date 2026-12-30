@@ -7,7 +7,7 @@ use crate::attendee_notice::{invitation_locked, NoticeCalendar, NoticeEvent};
 use crate::event_form::EventFormOn;
 use crate::event_zone_form::EditScope;
 use crate::expansion::{occurrence_named, Series};
-use crate::message::{key, Sentence};
+use crate::message::key;
 use crate::question::{Choices, Question};
 use crate::{series_master_id, split_override_id, Calendar, Event, Zone};
 

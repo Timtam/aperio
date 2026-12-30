@@ -481,8 +481,7 @@ impl Form<'_> {
                     true => event_text("recurrence.cannotMove"),
                     false => event_text("recurrence.cannotMoveSeries"),
                 };
-                let reason = format!("dialogs.moveScope.refusal.{}", why.reason());
-                said.with("reason", key(reason))
+                said.with("reason", why.reason())
             }),
             fields: shown.repeat.shown(&self.repeat_given()),
             until_label: self.until_label(view),

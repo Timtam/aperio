@@ -40,10 +40,12 @@ pub struct TypedTime {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TimeRead {
     At(DateTime<Utc>),
-    /// The clock skips it. `before` is the moment it would be without that.
+    /// The clock skips it. `before` is the moment it would be without that, `on_its_day` the
+    /// one beside the gap that is on the day it names.
     Skipped {
         wall: NaiveDateTime,
         before: DateTime<Utc>,
+        on_its_day: DateTime<Utc>,
     },
     /// It is no date and time of day, or not yet.
     Unread,
@@ -68,6 +70,14 @@ impl TimeRead {
             .with("date", Slot::Date { date: wall.date() })
             .with("clock", zone_city(zone.name()));
         Some(gap.into())
+    }
+
+    /// A moment on the day it names, also for a time the clock skips.
+    fn on_its_day(self) -> Option<DateTime<Utc>> {
+        match self {
+            Self::At(at) | Self::Skipped { on_its_day: at, .. } => Some(at),
+            Self::Unread => None,
+        }
     }
 
     /// The moment to measure from, also for a time the clock skips.
@@ -167,10 +177,15 @@ impl TypedTime {
         match zone.reading(wall) {
             Reading::Single(offset) => TimeRead::At(with(offset)),
             Reading::Fold { earlier, .. } => TimeRead::At(with(earlier)),
-            Reading::Gap { before, .. } => TimeRead::Skipped {
-                wall,
-                before: with(before),
-            },
+            Reading::Gap { before, after } => {
+                let before = with(before);
+                let is_on_it = zone.wall(before).date() == wall.date();
+                TimeRead::Skipped {
+                    wall,
+                    before,
+                    on_its_day: if is_on_it { before } else { with(after) },
+                }
+            }
         }
     }
 
@@ -333,13 +348,14 @@ impl TypedTimes {
         [self.start.read_day(), self.end.read_day()]
     }
 
-    /// The moments to measure from, also where a clock skips the time.
+    /// The moments the days of a rule are read from: where a clock skips the time, one on the
+    /// day that is typed.
     #[must_use]
-    pub fn measured(&self, all_day: bool, device: Zone) -> [Option<DateTime<Utc>>; 2] {
+    pub fn on_their_days(&self, all_day: bool, device: Zone) -> [Option<DateTime<Utc>>; 2] {
         if all_day {
             return self.moments(true, device);
         }
-        [ZoneEdge::Start, ZoneEdge::End].map(|edge| self.read(edge, device).measured())
+        [ZoneEdge::Start, ZoneEdge::End].map(|edge| self.read(edge, device).on_its_day())
     }
 
     /// Both later by `long`, but for one that stands for no moment.
