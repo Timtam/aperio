@@ -608,7 +608,7 @@ mod tests {
     }
 
     /// The Rust half of the birthday id contract. Its TypeScript twin is
-    /// `src/state/birthdays.test.ts`, and both read the SAME file: both
+    /// `shared/birthdays.test.ts`, and both read the SAME file: both
     /// frontends recognise a synthesised calendar or event by these prefixes,
     /// and a misspelt one would let a contact-derived event open a form whose
     /// save can only fail.

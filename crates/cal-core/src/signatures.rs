@@ -161,7 +161,7 @@ pub struct SignatureTextInput {
 
 /// The contract with the TypeScript this replaced.
 ///
-/// Its other half is `src/state/signatures.contract.test.ts`, reading this
+/// Its other half is `shared/signatures.contract.test.ts`, reading this
 /// same file through the doors. The fixture was written by running the
 /// TypeScript BEFORE the port, so the port is measured against what was —
 /// byte for byte.

@@ -1309,7 +1309,7 @@ mod tests {
     }
 
     /// The rows both shells read core errors by (`writeOutcome.json`;
-    /// `src/state/eventWriteError.test.ts` hands each `wire` to the core's
+    /// `shared/eventWriteError.test.ts` hands each `wire` to the core's
     /// reader): each error object reads into the error whose log text is
     /// `log`, and crosses as `wire` under `code` — the object as the core
     /// reads it, on one line, whatever its detail holds.
