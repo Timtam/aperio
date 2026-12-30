@@ -18,7 +18,6 @@ import type { HandedError } from './generated/HandedError';
 import type { Landed } from './generated/Landed';
 import type { ShellError } from './generated/ShellError';
 import type { WriteError } from './generated/WriteError';
-import type { WriteLeftover } from './generated/WriteLeftover';
 import type { WriteRefusal } from './generated/WriteRefusal';
 import { say } from './say';
 
