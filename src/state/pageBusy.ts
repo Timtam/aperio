@@ -1,3 +1,5 @@
+import { topDialog } from '../a11y/openDialog';
+
 /**
  * Whether the user is in the middle of something the dialog stack does not
  * know about: a view's own modal, or a text field in use. What the backend
@@ -10,7 +12,7 @@ export function pageBusy(): boolean {
 
 /** A modal dialog is on the page: the stack's own, or a view's. */
 export function modalOpen(): boolean {
-  return document.querySelector('[role="dialog"][aria-modal="true"]') != null;
+  return topDialog() !== null;
 }
 
 /** A text field, select or editable element has focus, such as the

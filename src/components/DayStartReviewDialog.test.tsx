@@ -174,6 +174,19 @@ describe('the focus in the review', () => {
     expect(document.activeElement).toBe(buttons('Heute')[0]);
   });
 
+  it('leaves the focus in another dialog over it', async () => {
+    const { changes } = await open(slipped('Müll', 'Post'));
+    const quits = document.createElement('div');
+    quits.setAttribute('role', 'dialog');
+    quits.setAttribute('aria-modal', 'true');
+    const cancel = quits.appendChild(document.createElement('button'));
+    document.body.append(quits);
+    cancel.focus();
+    await changes(slipped('Post'));
+    expect(document.activeElement).toBe(cancel);
+    quits.remove();
+  });
+
   it('stays at the way out, also once something was decided', async () => {
     decided = async () => GONE;
     const { dialog, changes } = await open(slipped('Müll', 'Post', 'Bad'));
