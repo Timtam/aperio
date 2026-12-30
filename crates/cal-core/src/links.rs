@@ -70,24 +70,40 @@ pub fn may_open(url: &str) -> bool {
             .is_some_and(|host| host.starts_with(|c: char| c.is_alphanumeric() || c == '[')),
         "mailto:" => after.contains('@'),
         "tel:" => after.contains(|c: char| c.is_ascii_digit()),
-        _ => after.starts_with(char::is_alphanumeric),
+        _ => after.starts_with(|c: char| c.is_alphanumeric() || c == '+'),
     };
     names_something && url.len() <= LONGEST_LINK && !url.contains(is_odd)
 }
 
 /// The links in `text`, in their order, each address once.
+///
+/// A frontend asks while it draws, for a text a stranger may have written. So nothing in here
+/// reads a stretch of it again and again: what is no link is passed over whole.
 pub fn links_in(text: &str) -> Vec<TextLink> {
     let mut found: Vec<TextLink> = Vec::new();
-    let mut before = None;
+    let mut before: Option<char> = None;
     let mut at = 0;
     while let Some(here) = text[at..].chars().next() {
-        let Some((link, url)) = link_at(&text[at..], before) else {
-            before = Some(here);
-            at += here.len_utf8();
-            continue;
+        let rest = &text[at..];
+        let begins = here.is_alphanumeric() && !before.is_some_and(char::is_alphanumeric);
+        let scheme = SCHEMES.iter().find(|scheme| behind(rest, scheme).is_some());
+        let (link, url) = match scheme.filter(|_| begins) {
+            // What is none begins like one, so nothing in it is one either.
+            Some(scheme) => link_at(rest, scheme)
+                .map_or((word_at(rest), None), |link| (link, Some(link.to_owned()))),
+            // Not the rest of a path, of an address or of a scheme that is none of ours.
+            None if begins && !before.is_some_and(|c| "_.:/\\-@".contains(c)) => {
+                let mail = address_at(rest).map(|address| (address, format!("mailto:{address}")));
+                mail.or_else(|| page_at(rest).map(|page| (page, format!("http://{page}"))))
+                    .filter(|(_, url)| may_open(url))
+                    .map_or((&rest[..here.len_utf8()], None), |(link, url)| {
+                        (link, Some(url))
+                    })
+            }
+            None => (&rest[..here.len_utf8()], None),
         };
         let end = at + link.len();
-        if !found.iter().any(|known| known.url == url) {
+        if let Some(url) = url.filter(|url| !found.iter().any(|known| known.url == *url)) {
             found.push(TextLink {
                 label: label_of(text, at, end),
                 text: link.to_owned(),
@@ -100,25 +116,25 @@ pub fn links_in(text: &str) -> Vec<TextLink> {
     found
 }
 
-/// The link `rest` begins with, as it is written and as it is opened. `before` is the character
-/// in front of it.
-fn link_at(rest: &str, before: Option<char>) -> Option<(&str, String)> {
-    if before.is_some_and(|c| c.is_alphanumeric() || c == '_') {
-        return None;
-    }
-    let word = url_at(rest);
-    let (link, url) = if SCHEMES.iter().any(|scheme| behind(word, scheme).is_some()) {
-        (word, word.to_owned())
-    } else if before.is_some_and(|c| ".:/\\-@".contains(c)) {
-        // The rest of a path, of an address or of a scheme that is none of ours.
-        return None;
-    } else if let Some(address) = address_at(word) {
-        (address, format!("mailto:{address}"))
-    } else {
-        let page = page_at(word)?;
-        (page, format!("http://{page}"))
+/// The link `rest` begins with, which begins with `scheme`.
+fn link_at<'a>(rest: &'a str, scheme: &str) -> Option<&'a str> {
+    let link = match scheme {
+        "https:" | "http:" => web_at(rest)?,
+        _ => url_at(rest),
     };
-    may_open(&url).then_some((link, url))
+    // `Tel:+49 30 1234567`, `Tel:+49 (0)30 …`: half a number would be dialled.
+    let goes_on = scheme == "tel:"
+        && rest[link.len()..]
+            .strip_prefix([' ', '\u{a0}'])
+            .map(|next| next.strip_prefix(['(', '/', '-']).unwrap_or(next))
+            .is_some_and(|next| next.starts_with(|c: char| c.is_ascii_digit()));
+    (may_open(link) && !goes_on).then_some(link)
+}
+
+/// Everything up to the next blank, or to what surrounds a link in HTML.
+fn word_at(text: &str) -> &str {
+    let ends = |c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"');
+    &text[..text.find(ends).unwrap_or(text.len())]
 }
 
 /// What follows `scheme` in `word`, in capitals or not.
@@ -129,22 +145,42 @@ fn behind<'a>(word: &'a str, scheme: &str) -> Option<&'a str> {
         .then(|| &word[scheme.len()..])
 }
 
-/// The mail address `word` begins with.
-fn address_at(word: &str) -> Option<&str> {
-    let (name, rest) = word.split_once('@')?;
-    let good = |c: char| c.is_ascii_alphanumeric() || "._%+-&=".contains(c);
-    if name.is_empty() || !name.chars().all(good) {
-        return None;
-    }
-    let host = host_at(rest)?;
+/// The mail address `text` begins with.
+fn address_at(text: &str) -> Option<&str> {
+    let good = |c: &u8| c.is_ascii_alphanumeric() || b"._%+-&=".contains(c);
+    // No name in front of the `@` is longer than this.
+    let name = text.bytes().take(65).take_while(good).count();
+    let host = host_at(text[name..].strip_prefix('@')?)?;
     let ending = host.rsplit('.').next()?;
     (ending.chars().count() >= 2 && ending.chars().all(char::is_alphabetic))
-        .then(|| &word[..name.len() + 1 + host.len()])
+        .then(|| &text[..name + 1 + host.len()])
 }
 
-/// The address of a page `word` begins with, written without its scheme.
-fn page_at(word: &str) -> Option<&str> {
-    let host = host_at(word)?;
+/// The address of a page `text` begins with, `https://…` or `http://…`.
+pub(crate) fn web_at(text: &str) -> Option<&str> {
+    let behind_scheme = behind(text, "https://").or_else(|| behind(text, "http://"))?;
+    let begin = text.len() - behind_scheme.len();
+    // An address of numbers stands in brackets: `[::1]`.
+    let numbers = match behind_scheme.starts_with('[') {
+        true => word_at(behind_scheme).find(']')? + 1,
+        false => 0,
+    };
+    let ends = |c: char| c.is_whitespace() || (c.is_ascii_punctuation() && !"-._~%:@".contains(c));
+    let host = behind_scheme[numbers..]
+        .find(ends)
+        .map_or(behind_scheme.len(), |at| numbers + at);
+    if host == 0 {
+        return None;
+    }
+    Some(match behind_scheme[host..].starts_with(['/', '?', '#']) {
+        true => page_of(text),
+        false => page_of(&text[..begin + host]).trim_end_matches(['-', '_', '%', '~', '@']),
+    })
+}
+
+/// The address of a page `text` begins with, written without its scheme.
+fn page_at(text: &str) -> Option<&str> {
+    let host = host_at(text)?;
     let ending = host.rsplit('.').next()?.to_lowercase();
     let is_page = behind(host, "www.").is_some()
         || ENDINGS.contains(&ending.as_str())
@@ -152,7 +188,7 @@ fn page_at(word: &str) -> Option<&str> {
     if !is_page {
         return None;
     }
-    let after = &word[host.len()..];
+    let after = &text[host.len()..];
     let port = after.strip_prefix(':').map_or(0, |digits| {
         let count = digits.bytes().take_while(u8::is_ascii_digit).count();
         if count == 0 {
@@ -162,39 +198,67 @@ fn page_at(word: &str) -> Option<&str> {
         }
     });
     Some(match after[port..].starts_with(['/', '?', '#']) {
-        true => word,
-        false => &word[..host.len() + port],
+        true => page_of(text),
+        false => &text[..host.len() + port],
     })
 }
 
-/// The name of a computer `word` begins with, of two parts at least.
-fn host_at(word: &str) -> Option<&str> {
+/// [`url_at`] for a page, which `**https://…**` or a line of a table may surround.
+fn page_of(text: &str) -> &str {
+    url_at(text).trim_end_matches(|c| c == '*' || c == '|' || ENDS_A_SENTENCE.contains(&c))
+}
+
+/// The name of a computer `text` begins with, of two parts at least.
+fn host_at(text: &str) -> Option<&str> {
     let in_name = |c: char| c.is_alphanumeric() || c == '-' || c == '.';
-    let end = word.find(|c| !in_name(c)).unwrap_or(word.len());
-    if word[end..].starts_with(['_', '@']) {
+    let end = text.find(|c| !in_name(c)).unwrap_or(text.len());
+    if text[end..].starts_with(['_', '@']) {
         return None;
     }
-    let host = word[..end].trim_end_matches(['.', '-']);
+    let host = text[..end].trim_end_matches(['.', '-']);
     let is_part = |part: &str| !part.is_empty() && !part.starts_with('-') && !part.ends_with('-');
     (host.contains('.') && host.split('.').all(is_part)).then_some(host)
 }
 
+/// What belongs to the sentence around a link where it stands at its end.
+const ENDS_A_SENTENCE: [char; 6] = ['.', ',', ';', ':', '!', '?'];
+
+/// What HTML writes for `<`, `>` and `"`.
+const MARKS_IN_HTML: [&str; 3] = ["&lt;", "&gt;", "&quot;"];
+
 /// The address `text` begins with, up to the first character that cannot be in one.
 ///
-/// Punctuation at its end belongs to the sentence. A bracket does only where it has no other
-/// half, so an address that ends in one survives.
-pub(crate) fn url_at(text: &str) -> &str {
-    let ends = |c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'');
-    let mut url = &text[..text.find(ends).unwrap_or(text.len())];
-    let one_sided = |url: &str, open: char, close: char| {
-        url.ends_with(close) && url.matches(open).count() < url.matches(close).count()
-    };
-    while url.ends_with(['.', ',', ';', ':', '!', '?'])
-        || one_sided(url, '(', ')')
-        || one_sided(url, '[', ']')
-    {
-        url = &url[..url.len() - 1];
+/// A bracket is in it only with its other half, so an address that ends in one survives, and
+/// one in brackets, `(https://…)` or `[https://…](https://…)`, ends before theirs.
+fn url_at(text: &str) -> &str {
+    let mut open = Vec::new();
+    let mut end = text.len();
+    let mut rest = text.char_indices().peekable();
+    while let Some((at, c)) = rest.next() {
+        let is_over = match c {
+            '(' | '[' | '{' => {
+                open.push(c);
+                false
+            }
+            ')' => open.pop() != Some('('),
+            ']' => open.pop() != Some('['),
+            '}' => open.pop() != Some('{'),
+            // An apostrophe is in it (`/Joe's+Pizza`), a closing quotation mark is not.
+            '\'' | '’' | '‘' => !rest.peek().is_some_and(|(_, next)| next.is_alphanumeric()),
+            '&' => MARKS_IN_HTML
+                .iter()
+                .any(|mark| text[at..].starts_with(mark)),
+            '<' | '>' | '"' | '`' | '„' | '“' | '”' | '«' | '»' | '‹' | '›' | '…' => {
+                true
+            }
+            _ => c.is_whitespace(),
+        };
+        if is_over {
+            end = at;
+            break;
+        }
     }
+    let url = text[..end].trim_end_matches(ENDS_A_SENTENCE);
     // `<https://…>` percent-encodes its closing bracket in some mailers.
     url.strip_suffix("%3E")
         .or_else(|| url.strip_suffix("%3e"))
@@ -204,13 +268,16 @@ pub(crate) fn url_at(text: &str) -> &str {
 /// What the line calls the link that stands in it from `start` to `end`: the words before a
 /// colon, where nothing else is on the line.
 fn label_of(text: &str, start: usize, end: usize) -> Option<String> {
+    let behind_it = text[end..]
+        .chars()
+        .find(|c| *c == '\n' || !c.is_whitespace());
+    if behind_it.is_some_and(|c| c != '\n') {
+        return None;
+    }
     let line = text[..start].rfind('\n').map_or(0, |at| at + 1);
-    let rest = text[end..].split('\n').next().unwrap_or_default();
     let label = text[line..start].trim_end().strip_suffix(':')?.trim();
-    let names = rest.trim().is_empty()
-        && !label.is_empty()
-        && !label.contains("://")
-        && label.chars().count() <= LONGEST_LABEL;
+    let names =
+        !label.is_empty() && !label.contains("://") && label.chars().count() <= LONGEST_LABEL;
     names.then(|| label.to_owned())
 }
 
@@ -261,6 +328,47 @@ mod tests {
             urls("(https://de.wikipedia.org/wiki/Foo_(Bar))"),
             ["https://de.wikipedia.org/wiki/Foo_(Bar)"]
         );
+    }
+
+    #[test]
+    fn what_stands_around_a_link_is_no_part_of_it() {
+        for text in [
+            "„https://a.de/x“",
+            "»https://a.de/x«",
+            "‘https://a.de/x’",
+            "href='https://a.de/x'>",
+            "https://a.de/x…",
+            "**https://a.de/x**",
+            "**https://a.de/x.**",
+            "| https://a.de/x| b |",
+            "`https://a.de/x`",
+            "&lt;https://a.de/x&gt;",
+            "{https://a.de/x}",
+            "[https://a.de/x](https://a.de/x)",
+            "[Karte](https://a.de/x)hier",
+        ] {
+            assert_eq!(urls(text), ["https://a.de/x"], "{text}");
+            let host = text.replace("/x", "");
+            assert_eq!(urls(&host), ["https://a.de"], "{host}");
+        }
+        assert_eq!(
+            urls("https://a.de,https://b.de;https://c.de(neu)"),
+            ["https://a.de", "https://b.de", "https://c.de"]
+        );
+    }
+
+    #[test]
+    fn what_is_in_an_address_stays_in_it() {
+        for text in [
+            "https://www.google.com/maps/place/Joe's+Pizza/@40.73,-74.0",
+            "https://a.de/x?list[]=1&b={2}&c=3",
+            "https://kim:secret@a.de:8080/x",
+            "https://a.de:8080",
+            "http://[::1]:8080/x",
+            "http://foo_bar.a.de",
+        ] {
+            assert_eq!(urls(text), [text]);
+        }
     }
 
     #[test]
@@ -315,6 +423,61 @@ mod tests {
         );
     }
 
+    /// `Tel:` in front of a number written with blanks is a word, and the link would dial `+49`.
+    #[test]
+    fn half_a_number_is_not_dialled() {
+        for text in ["Tel:+49 30 1234567", "Tel:030 123456", "tel:+49 (0)30 12"] {
+            assert_eq!(urls(text), Vec::<String>::new(), "{text}");
+        }
+        for text in ["tel:+49-30-1234567 (Kim)", "tel:+49-30-1234567 Kim"] {
+            assert_eq!(urls(text), ["tel:+49-30-1234567"], "{text}");
+        }
+    }
+
+    /// A refused link is refused whole: no part of it is offered in its place.
+    #[test]
+    fn nothing_inside_a_refused_link_is_one() {
+        let long = format!(
+            "https://a.de/{}?u=b.de&v=kim@b.de",
+            "a".repeat(LONGEST_LINK)
+        );
+        assert_eq!(urls(&long), Vec::<String>::new());
+        assert_eq!(urls("sip:@kim@a.de c.de"), ["http://c.de"]);
+    }
+
+    /// The text can be a stranger's, and is read while the app draws. What takes longer the
+    /// more often a character repeats would take minutes for these.
+    #[test]
+    fn a_text_made_to_be_slow_is_not() {
+        for piece in [
+            ")",
+            "]",
+            "(",
+            ".",
+            "-",
+            "=",
+            "_",
+            "a.",
+            "a-",
+            "a,",
+            "a&",
+            "a@",
+            "a:",
+            "https:",
+            "https://",
+            "https://a.de,",
+            "https://a.de/x)",
+            "https://a.de/(",
+            "https://[ ",
+            "tel:1 ",
+            "'",
+        ] {
+            let text = piece.repeat(200_000 / piece.len());
+            links_in(&text);
+            links_in(&format!("https://a.de/{text}"));
+        }
+    }
+
     #[test]
     fn nothing_else_is_a_link() {
         assert_eq!(
@@ -341,6 +504,7 @@ mod tests {
             "mailto:user@example.com?subject=Hi",
             "tel:+49-555-0100,,*01*25503113955%23",
             "sip:25503113955@example.webex.com",
+            "sip:+4930123456@example.com",
             "sips:25503113955@example.webex.com",
         ] {
             assert!(may_open(good), "{good}");
