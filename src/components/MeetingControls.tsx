@@ -59,6 +59,9 @@ export function MeetingControls({ on, scope, begin, onLinked }: MeetingControlsP
     [held],
   );
   const { shown, isWorking, error } = useSyncExternalStore(onChange, held.read);
+  // Chosen once, they count for the next one that is made here as well.
+  const [picked, setPicked] = useState('');
+  const [linesIn, setLinesIn] = useState<string | null>(null);
   useEffect(() => held.attend(), [held]);
   useEffect(() => held.look(on, scope, language), [held, on, scope, language]);
 
@@ -101,7 +104,16 @@ export function MeetingControls({ on, scope, begin, onLinked }: MeetingControlsP
       {shown.is === 'to_make' && (
         <Fragment key="to_make">
           {hint(shown.note)}
-          <ToMake make={shown} isWorking={isWorking} act={act} actionRef={actionRef} />
+          <ToMake
+            make={shown}
+            picked={picked}
+            onPick={setPicked}
+            language={linesIn ?? shown.language}
+            onLanguage={setLinesIn}
+            isWorking={isWorking}
+            act={act}
+            actionRef={actionRef}
+          />
         </Fragment>
       )}
       {shown.is === 'there' && (
@@ -136,19 +148,27 @@ export function MeetingControls({ on, scope, begin, onLinked }: MeetingControlsP
 /** Makes one. */
 function ToMake({
   make,
+  picked,
+  onPick,
+  language,
+  onLanguage,
   isWorking,
   act,
   actionRef,
 }: {
   make: MeetingToMake;
+  /** The account that was chosen, by its id. */
+  picked: string;
+  onPick: (account: string) => void;
+  /** That of the lines written into the event. */
+  language: string;
+  onLanguage: (language: string) => void;
   isWorking: boolean;
   act: (act: MeetingAct) => Promise<void>;
   actionRef: React.Ref<HTMLButtonElement>;
 }) {
   const { t, i18n } = useTranslation();
   const words = (said: Sentence) => say([said], t, i18n.language);
-  const [picked, setPicked] = useState('');
-  const [language, setLanguage] = useState(make.language);
   const waitsId = useId();
   const languageId = useId();
   const account = make.accounts.find(({ id }) => id === picked) ?? make.accounts[0];
@@ -165,7 +185,7 @@ function ToMake({
       {make.accounts.length > 1 && (
         <label className="form__field">
           <span className="form__label">{t('conferencing.meetingAccount')}</span>
-          <select value={account.id} onChange={(e) => setPicked(e.target.value)}>
+          <select value={account.id} onChange={(e) => onPick(e.target.value)}>
             {make.accounts.map(({ id, name }) => (
               <option key={id} value={id}>
                 {name}
@@ -192,7 +212,7 @@ function ToMake({
           id={languageId}
           className="form__input"
           value={language}
-          onChange={(e) => setLanguage(e.target.value)}
+          onChange={(e) => onLanguage(e.target.value)}
           aria-describedby={`${languageId}-hint`}
         >
           {make.languages.map(({ code, name }) => (
