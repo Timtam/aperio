@@ -859,6 +859,18 @@ mod an_earlier_event {
     }
 
     #[test]
+    fn brings_no_signature_back_that_was_taken_out() {
+        let given = given(EventFormOn::New);
+        let mut form = new(&given);
+        assert!(signature_in(&form.description).is_some());
+        form.description = String::new();
+        let form = event_form_filled(&form, &earlier(), false, &given).form;
+        assert_eq!(form.description, "Wie immer");
+        let to = EventFormChange::Calendar { to: "home".into() };
+        assert_eq!(changed(&form, to, &given).description, "Wie immer");
+    }
+
+    #[test]
     fn says_why_it_goes_elsewhere() {
         let given = given(EventFormOn::New);
         let of = |calendar: &str| Event {
