@@ -10,7 +10,7 @@ use crate::{
 };
 
 /// The repeat of a task while it is edited. What does not count now keeps its value, so that
-/// a choice can be taken back.
+/// a choice can be taken back; only an interval goes that the list does not keep.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct TaskRepeat {
@@ -215,9 +215,6 @@ impl TaskRepeat {
     /// To another frequency. An interval the list does not keep there goes.
     pub(crate) fn turn(&mut self, to: Option<RecurrenceFrequency>, takes: &RepeatTakes) {
         self.frequency = to;
-        if to != Some(RecurrenceFrequency::Weekly) {
-            self.weekdays.clear();
-        }
         if !takes.keeps_interval(to) {
             self.interval = 1;
         }
@@ -264,7 +261,7 @@ impl TaskRepeat {
                     false => 1,
                 },
                 least,
-                most: MOST_BETWEEN,
+                most: self.interval.max(MOST_BETWEEN),
                 kept: keeps_interval,
             }),
             weekdays: falls(RecurrenceFrequency::Weekly).then_some(FieldShown {
