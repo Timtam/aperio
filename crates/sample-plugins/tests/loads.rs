@@ -26,18 +26,15 @@ const LOADABLE: [(&str, &str, &[u8]); 4] = [
     (VAULT, "loadable_vault", vault::MANIFEST),
 ];
 
-/// The library cargo made of `example`, beside the folder of the tests.
+/// The library cargo made of `example`: in `examples` of the folder this very test was built
+/// in, however deep below that it lies.
 fn library(example: &str) -> PathBuf {
-    let test = std::env::current_exe().unwrap();
-    let built = test.parent().and_then(Path::parent).unwrap();
     let name = format!("{DLL_PREFIX}{example}{DLL_SUFFIX}");
-    let library = built.join("examples").join(name);
-    assert!(
-        library.is_file(),
-        "{} is not there: `cargo test -p sample-plugins` builds it",
-        library.display(),
-    );
-    library
+    let test = std::env::current_exe().unwrap();
+    let mut places = test.ancestors().map(|it| it.join("examples").join(&name));
+    places
+        .find(|it| it.is_file())
+        .unwrap_or_else(|| panic!("{name} is not there: `cargo test -p sample-plugins` builds it"))
 }
 
 /// The folder of each plugin in `at`, as `plugins/user/` holds them.
