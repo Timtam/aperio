@@ -428,7 +428,7 @@ Welche Gäste nach einem Speichern oder Löschen was erfahren sollen, entscheide
 
 `event_answers` sagt zu einem geöffneten Termin, was die Gäste geantwortet haben oder was du selbst antworten kannst (`host_core::event_answers`). Wer du bist, nimmt der Kern aus der Adresse, die er zuletzt von dem Konto kannte, und fragt nur, wenn er noch keine kennt.
 
-- Hast du eingeladen, stehen die Antworten der Gäste einmal da, je Gast eine Zeile, egal ob der Anbieter einlädt oder Aperio per Datei. Vorher standen sie bei einem per Datei eingeladenen Termin manchmal doppelt im Editor.
+- Hast du eingeladen, stehen die Antworten der Gäste einmal da, je Gast eine Zeile, egal ob der Anbieter einlädt oder Aperio per Datei. Vorher standen sie bei einem per Datei eingeladenen Termin manchmal doppelt im Editor. Ein solcher Termin ist immer deiner, dafür wird kein Konto gefragt.
 - Bist du eingeladen, gibt der Kern die drei Antworten mit ihren Knöpfen und die, die gerade gilt.
 - `answer_invitation` bekommt den geöffneten Termin, seinen Platz in der Serie, wie viel von ihr gemeint ist, und deine Antwort. An wen sie geht, entscheidet der Kern, und nie bekommt die Serie die Antwort, die einem Termin galt. „Diesen und alle folgenden“ kann kein Anbieter beantworten; das sagt das Formular (`answer_note`), bevor jemand drückt.
 
