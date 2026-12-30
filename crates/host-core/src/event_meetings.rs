@@ -37,9 +37,15 @@ use crate::reads::ReadHost;
 use crate::registry::meeting_account_not_routable;
 use crate::vc_calendar::account_for_calendar;
 
+mod offered;
+
+pub use offered::{
+    MeetingAccount, MeetingAct, MeetingAsked, MeetingChanged, MeetingInvited, MeetingLanguage,
+    MeetingOffered, MeetingShown, MeetingThere, MeetingToMake,
+};
+
 /// The event a meeting is asked about.
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone)]
 pub struct MeetingEvent {
     /// A series' own id names the meeting of all its dates, that of one date the one of its
     /// own.
@@ -47,28 +53,21 @@ pub struct MeetingEvent {
     pub calendar_id: String,
 }
 
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
-pub struct AttachMeetingRequest {
-    #[serde(flatten)]
+#[derive(Debug)]
+pub(crate) struct AttachMeetingRequest {
     pub at: MeetingEvent,
     /// The account that makes it.
     pub account_id: String,
     /// Link the account's permanent room instead of making a meeting.
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
     pub use_personal_room: bool,
     /// The language of the lines written into the event, English where none is named. It
     /// is the guests' language rather than the app's: the lines land in other people's
     /// calendars, where nothing words them anew.
-    #[serde(default)]
     pub invitation_lang: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct AdoptMeetingRequest {
-    #[serde(flatten)]
+#[derive(Debug)]
+pub(crate) struct AdoptMeetingRequest {
     pub at: MeetingEvent,
     /// The account that knew the link ([`EventMeetings::inspect`]).
     pub account_id: String,
@@ -77,17 +76,15 @@ pub struct AdoptMeetingRequest {
 }
 
 /// An event with the meeting made for it, its link written in.
-#[derive(Debug, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct AttachedMeeting {
+#[derive(Debug)]
+pub(crate) struct AttachedMeeting {
     pub event: Event,
     pub meeting: Meeting,
 }
 
 /// What is known about the meeting on an event.
-#[derive(Debug, Default, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct EventMeetingInspection {
+#[derive(Debug, Default)]
+pub(crate) struct EventMeetingInspection {
     /// Set where the meeting is the event's own, so that Aperio can remove it.
     pub binding: Option<EventMeeting>,
     /// The meeting is that of the series this date belongs to, not one of the date's own.
@@ -130,7 +127,10 @@ impl EventMeetings<'_> {
     ///
     /// One at a time: an editor opened anew while a meeting is being made for its event
     /// would make a second one.
-    pub async fn attach(&self, request: AttachMeetingRequest) -> cal_core::Result<AttachedMeeting> {
+    pub(crate) async fn attach(
+        &self,
+        request: AttachMeetingRequest,
+    ) -> cal_core::Result<AttachedMeeting> {
         let _alone = self.writes.operations.meetings.lock().await;
         let vc = self.account(&request.account_id)?;
         let MeetingEvent {
@@ -228,22 +228,18 @@ impl EventMeetings<'_> {
     /// every account is asked in turn, and the first that knows it answers.
     ///
     /// A meeting that is just being made or removed is waited for.
-    pub async fn inspect(&self, at: MeetingEvent) -> cal_core::Result<EventMeetingInspection> {
+    pub(crate) async fn inspect(
+        &self,
+        at: MeetingEvent,
+    ) -> cal_core::Result<EventMeetingInspection> {
         drop(self.writes.operations.meetings.lock().await);
-        let own = self.own(&at)?;
-        let is_own = own.is_some();
-        let binding = match own {
-            Some(own) => Some(own),
-            None => self.of_series(&at)?,
-        };
-        let of_series = binding.is_some() && !is_own;
-        if let Some(own) = &binding {
+        let known = self.known(&at)?;
+        if let Some(own) = &known.binding {
             if let Some(vc) = self.reads.registry.vc_adapter(&own.account_id) {
                 return Ok(EventMeetingInspection {
                     meeting: vc.get_meeting(&own.meeting_id).await.unwrap_or(None),
                     account_id: Some(own.account_id.clone()),
-                    of_series,
-                    binding,
+                    ..known
                 });
             }
         }
@@ -253,17 +249,27 @@ impl EventMeetings<'_> {
             for (account_id, vc) in self.reads.registry.snapshot_vc_adapters() {
                 if let Ok(Some(meeting)) = vc.resolve_meeting(&link.join_url).await {
                     return Ok(EventMeetingInspection {
-                        binding,
-                        of_series,
                         meeting: Some(meeting),
                         account_id: Some(account_id),
+                        ..known
                     });
                 }
             }
         }
+        Ok(known)
+    }
+
+    /// What is written down here of the event's meeting: whether it is its own, or that of
+    /// its series.
+    fn known(&self, at: &MeetingEvent) -> cal_core::Result<EventMeetingInspection> {
+        let own = self.own(at)?;
+        let of_series = match own {
+            Some(_) => None,
+            None => self.of_series(at)?,
+        };
         Ok(EventMeetingInspection {
-            binding,
-            of_series,
+            of_series: of_series.is_some(),
+            binding: own.or(of_series),
             ..Default::default()
         })
     }
@@ -271,7 +277,7 @@ impl EventMeetings<'_> {
     /// Make a meeting Aperio did not create the event's own, so that it can be removed
     /// here. The event carries the link already and is not written. Where a date of a series
     /// has the link from that, the meeting is that of the series.
-    pub fn adopt(&self, request: AdoptMeetingRequest) -> cal_core::Result<EventMeeting> {
+    pub(crate) fn adopt(&self, request: AdoptMeetingRequest) -> cal_core::Result<EventMeeting> {
         let AdoptMeetingRequest {
             at,
             account_id,
@@ -304,7 +310,7 @@ impl EventMeetings<'_> {
     ///
     /// The meeting goes first. Where that fails nothing is changed, and it stays the
     /// event's own.
-    pub async fn detach(&self, at: MeetingEvent) -> cal_core::Result<Vec<Event>> {
+    pub(crate) async fn detach(&self, at: MeetingEvent) -> cal_core::Result<Vec<Event>> {
         let _alone = self.writes.operations.meetings.lock().await;
         let Some(own) = self.binding(&at)? else {
             return Ok(Vec::new());

@@ -42,17 +42,16 @@
 //! only standards-compliant client is still better than being one more that is
 //! not.
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
+
+use crate::message::{key, words, Sentence};
 
 /// Which service a join link belongs to.
 ///
 /// Used to label the affordance ("Join the Webex meeting") and to decide which
 /// extra details are worth pulling out. `Other` is a first-class answer: a link
 /// we cannot classify is still a link worth offering.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-// camelCase: the wire form is the key the frontends look its name up under.
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConferenceProvider {
     Webex,
     Teams,
@@ -66,11 +65,33 @@ pub enum ConferenceProvider {
     Other,
 }
 
+impl ConferenceProvider {
+    fn word(self) -> &'static str {
+        match self {
+            Self::Webex => "webex",
+            Self::Teams => "teams",
+            Self::Zoom => "zoom",
+            Self::GoogleMeet => "googleMeet",
+            Self::Jitsi => "jitsi",
+            Self::GoToMeeting => "goToMeeting",
+            Self::BigBlueButton => "bigBlueButton",
+            Self::Whereby => "whereby",
+            Self::Dfnconf => "dfnconf",
+            Self::Other => "other",
+        }
+    }
+
+    /// The button that joins a meeting of this service.
+    pub(crate) fn join_label(self) -> Sentence {
+        let provider = key(format!("conferencing.provider.{}", self.word()));
+        key("conferencing.joinNamed").with("provider", provider)
+    }
+}
+
 /// Where a link was found. Kept so the UI can be honest about confidence and so
 /// a bug report says which field to look at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Serialize), serde(rename_all = "camelCase"))]
 pub enum ConferenceSource {
     /// A provider's own structured field — Google `conferenceData`, Graph
     /// `onlineMeeting`. The adapter passed it in; nothing was guessed.
@@ -86,25 +107,19 @@ pub enum ConferenceSource {
 }
 
 /// An online meeting found in an event.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConferenceLink {
     pub join_url: String,
     pub provider: ConferenceProvider,
     pub source: ConferenceSource,
     /// The meeting number / access code, when it could be recovered without
     /// reading prose — from the SIP address or the DTMF sequence.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meeting_number: Option<String>,
     /// The numeric password, from the DTMF sequence.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,
     /// A SIP address for a video system.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sip_address: Option<String>,
     /// A dial-in number, as a `tel:` URI.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phone: Option<String>,
     /// The `label: value` lines the invitation itself puts next to the link,
     /// with the labels exactly as they were written.
@@ -117,22 +132,76 @@ pub struct ConferenceLink {
     /// as DATA and handed on verbatim. A screen reader then reads
     /// "Besprechungs-ID, 27401156686" in the language the invitation actually
     /// arrived in, and Aperio never needed to know what the words mean.
-    #[serde(default)]
     pub labelled_details: Vec<ConferenceDetail>,
 }
 
 /// One `label: value` line, with the label exactly as the invitation wrote it.
-///
-/// A named pair rather than a tuple. Tuples are fine inside Rust and awkward
-/// everywhere else: they serialise as bare arrays, so a reader has to know that
-/// the first slot is the label, and UniFFI records cannot carry them at all.
-/// The frontends' own `ConferenceDetail` is this shape already.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConferenceDetail {
     /// The sender's word, verbatim — this is DATA, not a key to look up.
     pub label: String,
     pub value: String,
+}
+
+/// The online meeting of an event as an editor shows it, whoever made it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct ConferenceShown {
+    /// Where it is joined.
+    pub url: String,
+    /// The button that does.
+    pub join: Sentence,
+    pub details: Vec<ConferenceRow>,
+}
+
+/// One thing somebody needs to get in, such as a password. Each is read by itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct ConferenceRow {
+    pub label: Sentence,
+    pub value: String,
+    /// Both of them, as it is read out.
+    pub line: Sentence,
+}
+
+/// The meeting an event names in its place or its description.
+///
+/// What Aperio recovered itself comes first. The invitation's own lines follow, but for one
+/// that repeats a value: a value read out of the tones of a phone link may be wrong, and only
+/// beside what the sender wrote does anybody notice.
+pub fn conference_shown(location: &str, description: &str) -> Option<ConferenceShown> {
+    let found = detect_conference(&ConferenceSources {
+        location: Some(location),
+        description: Some(description),
+        ..ConferenceSources::default()
+    })?;
+    let row = |label: Sentence, value: String| ConferenceRow {
+        line: key("conferencing.detail")
+            .with("label", label.clone())
+            .with("value", value.as_str()),
+        label,
+        value,
+    };
+    let recovered = [
+        ("conferencing.meetingNumber", found.meeting_number),
+        ("conferencing.password", found.password),
+    ];
+    let mut details: Vec<_> = recovered
+        .into_iter()
+        .filter_map(|(label, value)| Some(row(key(label), value?)))
+        .collect();
+    let known = details.len();
+    for ConferenceDetail { label, value } in found.labelled_details {
+        let is_known = |row: &ConferenceRow| row.value.trim() == value.trim();
+        if !details[..known].iter().any(is_known) {
+            details.push(row(words(label), value));
+        }
+    }
+    Some(ConferenceShown {
+        url: found.join_url,
+        join: found.provider.join_label(),
+        details,
+    })
 }
 
 /// The fields a detector looks at, in the order it prefers them.
@@ -151,39 +220,6 @@ pub struct ConferenceSources<'a> {
     pub vendor_properties: &'a [&'a str],
     pub location: Option<&'a str>,
     pub description: Option<&'a str>,
-}
-
-/// The fields a detector looks at, as a frontend hands them over.
-///
-/// [`ConferenceSources`] borrows, which a deserialiser cannot produce, so this
-/// is its owning twin — the shape that crosses a binding. Absent is the
-/// ordinary state of every one of them; a source that is not text at all is
-/// refused, because the caller built it.
-#[derive(Debug, Default, Clone, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct ConferenceSourcesInput {
-    pub provider_field: Option<String>,
-    pub icalendar_conference: Vec<String>,
-    pub vendor_properties: Vec<String>,
-    pub location: Option<String>,
-    pub description: Option<String>,
-}
-
-impl ConferenceSourcesInput {
-    /// [`detect_conference`] over the sources as they crossed.
-    pub fn detect(&self) -> Option<ConferenceLink> {
-        fn texts(values: &[String]) -> Vec<&str> {
-            values.iter().map(String::as_str).collect()
-        }
-        detect_conference(&ConferenceSources {
-            provider_field: self.provider_field.as_deref(),
-            icalendar_conference: &texts(&self.icalendar_conference),
-            vendor_properties: &texts(&self.vendor_properties),
-            location: self.location.as_deref(),
-            description: self.description.as_deref(),
-        })
-    }
 }
 
 /// Find the meeting, or decide there is none.
@@ -1289,7 +1325,7 @@ mod contract {
                 "{name}: join url",
             );
             assert_eq!(
-                serde_json::to_value(found.provider).expect("a provider serialises"),
+                found.provider.word(),
                 expect["provider"],
                 "{name}: provider",
             );

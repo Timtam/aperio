@@ -82,6 +82,18 @@ fn stores_colours(registry: &AdapterRegistry, cache: &CacheStore, calendar: &str
         .is_some_and(|c| c.supports_event_color)
 }
 
+/// Whether a changed occurrence stays inside its series there. Elsewhere a save makes it an
+/// event of its own.
+pub(crate) fn keeps_changed_dates(
+    registry: &AdapterRegistry,
+    cache: &CacheStore,
+    calendar: &str,
+) -> bool {
+    external(registry, calendar)
+        .and_then(|account| listed(cache, &account, calendar))
+        .is_some_and(|c| c.stores_occurrence_exceptions)
+}
+
 /// Whether this device keeps the colours of a calendar's events, which does not store any.
 pub(crate) fn keeps_colours_here(
     registry: &AdapterRegistry,

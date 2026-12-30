@@ -26,7 +26,6 @@ import {
   fromFile,
   importedAs,
   importList,
-  meetingPlace,
   offerOptions,
   openedRow,
   pendingEditorNote,
@@ -549,12 +548,11 @@ function EventForm({
       {/* The one Aperio makes. */}
       {!isToRead && (
         <MeetingControls
-          place={meetingPlace({
-            row: event,
-            calendar: given.calendars.find((one) => one.id === event?.calendar_id),
-            scope: isOccurrence ? form.scope : 'series',
-          })}
-          onEventChanged={(saved, ofSeries) =>
+          on={on}
+          scope={form.scope}
+          title={form.title}
+          begin={() => beginQuestions(t, language)}
+          onLinked={(saved, ofSeries) =>
             description.keep(
               () => open.link(saved, ofSeries),
               () => open.read().form.description,

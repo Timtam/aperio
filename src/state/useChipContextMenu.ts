@@ -165,8 +165,7 @@ export function useChipContextMenu(
       const items: ContextMenuItemRequest[] = [];
       if (join) {
         // The words of the button in the editor: it does the same.
-        const provider = t(`conferencing.provider.${join.provider}`);
-        items.push({ id: 'join', label: t('conferencing.joinNamed', { provider }) }, SEPARATOR);
+        items.push({ id: 'join', label: say([join.label], t, i18n.language) }, SEPARATOR);
       }
       for (const offer of can) {
         if (offer === 'colour') {

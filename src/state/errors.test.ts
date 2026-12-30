@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   errorMessage,
   eventWriteFailureReason,
-  meetingFailureSentence,
   readErrorMessage,
   readFailureSentence,
   writeErrorMessage,
@@ -129,62 +128,6 @@ describe('writeFailureSentence', () => {
         'Die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist. Prüfe sie und versuche den Rest später noch einmal.',
       );
     }
-  });
-});
-
-describe('meetingFailureSentence', () => {
-  it('says a busy provider in the meeting frame, and to try again later', () => {
-    for (const err of coreCarriers(Facts.busy())) {
-      expect(meetingFailureSentence(err, t)).toBe(
-        'Das Meeting konnte nicht bearbeitet werden: der Anbieter ist gerade ausgelastet. Versuche es später noch einmal.',
-      );
-    }
-  });
-
-  it('says what stands in full when part of it landed', () => {
-    for (const err of coreCarriers(Facts.partlySaved('event', Facts.busy()))) {
-      expect(meetingFailureSentence(err, t)).toBe(
-        'Die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist. Prüfe sie und versuche den Rest später noch einmal.',
-      );
-    }
-  });
-
-  it('says a meeting whose create answer was lost, why, and where to look', () => {
-    const lost = { class: 'network', detail: 'connection reset' } as WriteError;
-    for (const err of coreCarriers(Facts.meetingMayStand(lost))) {
-      expect(meetingFailureSentence(err, t)).toBe(
-        'Bitte sieh beim Anbieter nach, bevor du noch ein Meeting erzeugst: Ob dieses ' +
-          'angelegt wurde, ist unklar, denn die Verbindung zum Anbieter ist gescheitert ' +
-          '(connection reset).',
-      );
-      expect(eventWriteFailureReason(err, t)).toBe(
-        'ob das Meeting beim Anbieter angelegt wurde, ist unklar',
-      );
-    }
-    const { cause: _, ...bare } = Facts.meetingMayStand(lost);
-    expect(meetingFailureSentence(coreError(bare as WriteError), t)).toBe(
-      'Ob das Meeting beim Anbieter angelegt wurde, ist unklar. Bitte sieh dort nach, bevor ' +
-        'du noch eines erzeugst.',
-    );
-  });
-
-  it("keeps the provider's explanation of what it cannot do", () => {
-    // Webex without a personal room: the instruction is the useful part, and
-    // the meeting is no calendar (review round 1 of the read-only package).
-    const err = {
-      code: 'unsupported',
-      message: 'This Webex account has no Personal Meeting Room link.',
-    };
-    expect(meetingFailureSentence(err, t)).toBe(
-      'Das Meeting konnte nicht bearbeitet werden: der Anbieter unterstützt es nicht ' +
-        '(This Webex account has no Personal Meeting Room link.)',
-    );
-  });
-
-  it('says anything else in words, with what the host said', () => {
-    expect(meetingFailureSentence({ code: 'network', message: 'offline' }, t)).toBe(
-      'Das Meeting konnte nicht bearbeitet werden: die Verbindung zum Anbieter ist gescheitert (offline)',
-    );
   });
 });
 

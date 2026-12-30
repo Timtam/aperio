@@ -12,14 +12,12 @@ use host_core::event_carry::{ChangeCarried, ChangeToCarry};
 use host_core::event_drop::EventToDrop;
 use host_core::event_groups::EventGroupsRepo;
 use host_core::event_meetings::{
-    AdoptMeetingRequest, AttachMeetingRequest, AttachedMeeting, EventMeetingInspection,
-    MeetingEvent,
+    MeetingAct, MeetingAsked, MeetingChanged, MeetingOffered, MeetingShown,
 };
 use host_core::event_removal::{EventRemoval, EventRemoved};
 use host_core::event_save::{self, EventCreate};
 use host_core::free_busy::{availability, Availability};
 use host_core::meeting_groups::groups_in_view;
-use host_core::meetings::EventMeeting;
 use host_core::user_prefs::settings;
 use host_core::wire::CalendarRow;
 use plugin_core::FALLBACK_LANG;
@@ -110,20 +108,22 @@ host_calls! { EventCalls, host;
     ) -> Availability =
         host.availability(&calendar_id, &attendees, DateRange::new(start, end)).await;
 
-    /// Make a meeting for an event and write its link into it.
-    Slow attach_meeting(request: AttachMeetingRequest) -> AttachedMeeting =
-        host.meetings().attach(request).await;
-    /// Delete an event's own meeting and take its link out. The event and its
-    /// copies as saved; empty where it has no meeting of its own.
-    Slow detach_meeting(request: MeetingEvent) -> Vec<Event> =
-        host.meetings().detach(request).await;
-    /// Everything known about the meeting of an event.
-    Slow inspect_event_meeting(request: MeetingEvent) -> EventMeetingInspection =
-        host.meetings().inspect(request).await;
-    /// Make a meeting that was not created here the event's own, so that it can
-    /// be deleted here.
-    Write adopt_meeting(request: AdoptMeetingRequest) -> EventMeeting =
-        host.meetings().adopt(request);
+    /// What an editor offers of the meeting of the event it is open on, as far as that is
+    /// known here. None is saved yet without `on`.
+    Read event_meeting(on: Option<MeetingAsked>, language: String) -> MeetingOffered =
+        Ok::<_, HostError>(host.meetings().offered(on.as_ref(), &language));
+    /// What the accounts know of that meeting.
+    Lookup look_for_meeting(on: MeetingAsked, language: String) -> Option<MeetingShown> =
+        Ok::<_, HostError>(host.meetings().looked(&on, &language).await);
+    /// Make a meeting for an event, take one over or remove it: what comes back is the
+    /// question before it, or what became of it.
+    Send change_meeting(
+        on: MeetingAsked,
+        act: MeetingAct,
+        said: Said,
+        language: String,
+    ) -> Step<MeetingChanged> =
+        Ok::<_, HostError>(host.meetings().change(&on, act, &said, &language).await);
 }
 
 impl Host {

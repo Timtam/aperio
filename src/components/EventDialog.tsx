@@ -18,7 +18,6 @@ import {
   fromFile,
   importedAs,
   importList,
-  meetingPlace,
   offerOptions,
   openedRow,
   pendingEditorNote,
@@ -543,14 +542,10 @@ function EventFormDialog({
           {/* The one Aperio makes. */}
           {!isToRead && (
             <MeetingControls
-              place={meetingPlace({
-                row: event,
-                calendar: given.calendars.find((one) => one.id === event?.calendar_id),
-                scope: event && on.opens === 'stored' && on.slot !== null ? form.scope : 'series',
-              })}
-              onEventChanged={(saved, ofSeries) =>
-                keepingCaret(() => open.link(saved, ofSeries))
-              }
+              on={on}
+              scope={form.scope}
+              begin={begin}
+              onLinked={(saved, ofSeries) => keepingCaret(() => open.link(saved, ofSeries))}
             />
           )}
 

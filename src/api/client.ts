@@ -8,12 +8,10 @@ import { invoke } from '@tauri-apps/api/core';
 import {
   hostCall,
   localizeBirthdayCalendarName,
-  noteSavedEvent,
   type CalendarEvent,
   type FeedbackDraft,
   type HostCalls,
   type InvitationToSend,
-  type Meeting,
   type MemberRight,
   type Outcome,
   type Said,
@@ -238,44 +236,6 @@ export const listAccountsMissingCredentials = (lang?: string) =>
 export const listAdapterKinds = (lang?: string) =>
   hostCall('list_adapter_kinds', { lang });
 
-/** Create a meeting for an event, write its link into the event, and record the
- *  binding — one call, because doing the three separately is how an event ends
- *  up linking a meeting nobody can delete. Returns the event as saved. */
-export const attachMeeting = async (request: {
-  event_id: string;
-  calendar_id: string;
-  account_id: string;
-  /** Link the account's permanent room instead of minting a meeting. */
-  use_personal_room?: boolean;
-  /**
-   * Which language the join block is written in. Frozen into the event, so it
-   * is decided per meeting rather than followed from the UI.
-   */
-  invitation_lang?: string;
-}): Promise<{ event: CalendarEvent; meeting: Meeting }> => {
-  const attached = await hostCall('attach_meeting', {
-    request,
-  });
-  // Writing the link is a save, and it may hand the event back under a new id
-  // (Exchange's ChangeKey): whoever holds it by id follows, as after
-  // any other.
-  noteSavedEvent({ id: request.event_id, calendar_id: request.calendar_id }, attached?.event);
-  return attached;
-};
-
-/** Delete the meeting Aperio created for an event and take its link back out.
- *  What was saved: the event first, then its copies. Nothing when the event had
- *  no meeting of ours. */
-export const detachMeeting = async (request: {
-  event_id: string;
-  calendar_id: string;
-}): Promise<CalendarEvent[]> => {
-  const saved = await hostCall('detach_meeting', { request });
-  // Taking the link out is a save too; see `attachMeeting`.
-  noteSavedEvent({ id: request.event_id, calendar_id: request.calendar_id }, saved[0]);
-  return saved;
-};
-
 // ── Event groups (which events mean the same appointment) ──
 //
 // Nothing here reaches a provider: grouping two events changes neither of
@@ -284,24 +244,6 @@ export const detachMeeting = async (request: {
 /** Dissolve a whole group. The events themselves are untouched. */
 export const dissolveEventGroup = (group_id: string) =>
   hostCall('dissolve_event_group', { group_id });
-
-/** Ask about the meeting on an event: is it ours, what does the provider say
- *  about it, and who is really invited. Looks it up by the join link, so it
- *  answers for meetings Aperio did not create. */
-export const inspectEventMeeting = (request: {
-  event_id: string;
-  calendar_id: string;
-}) => hostCall('inspect_event_meeting', { request });
-
-/** Take responsibility for a meeting Aperio did not create, so it can also be
- *  removed. Writes nothing to the event — the link is already there. */
-export const adoptMeeting = (request: {
-  event_id: string;
-  calendar_id: string;
-  account_id: string;
-  meeting_id: string;
-  join_url: string;
-}) => hostCall('adopt_meeting', { request });
 
 // ── User preferences (key/value) ─────────────────────────────────────────
 

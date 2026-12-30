@@ -284,6 +284,12 @@ Siehe DESIGN §4.2.
       - [x] 4-6d: die Einladung als Datei.
       - [x] 4-6e: Einladungen beantworten.
       - [ ] 4-6f: Meetings.
+    - [ ] 4-7: zwei Antworten von Toni (2026-12-30), auf beiden Apps
+      zugleich. Ein geändertes Formular (Termin, Aufgabe, Kontakt) fragt,
+      bevor es ungespeichert schließt, am Handy auch bei der Zurück-Geste;
+      ein unverändertes schließt sofort. Und wer sich selbst oder den
+      Organisator als Gast einträgt, erfährt, dass der ohnehin dabei ist,
+      statt dass die Adresse beim Speichern still entfällt.
   - [ ] Stufe 5: Grenzen im Repository.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
 - [~] **Termin-Wiederholung zieht in den Kern** — neuer Bogen (Toni,

@@ -25,7 +25,7 @@ use serde::{de::DeserializeOwned, Serialize};
 use crate::attendee;
 use crate::backlog::{backlog, BacklogSection, BacklogTask};
 use crate::color::hex_typed;
-use crate::conferencing::{ConferenceLink, ConferenceSourcesInput};
+use crate::conferencing::{conference_shown, ConferenceShown};
 use crate::contact_form::{
     contact_form, photo_refused, ContactForm, ContactFormChange, ContactFormOn,
 };
@@ -247,9 +247,9 @@ rules! {
     hex_typed(text: String) -> Option<String> = Ok(hex_typed(&text));
     /// Where the task list `id` can go among `lists`, all of them.
     places_for(id: String, lists: Vec<ListPlace>) -> ListPlaces = Ok(places_for(&id, &lists));
-    /// The online meeting in an event, `null` when there is none.
-    detect_conference(sources: ConferenceSourcesInput) -> Option<ConferenceLink> =
-        Ok(sources.detect());
+    /// The online meeting an event names in its place or its description.
+    conference_shown(location: String, description: String) -> Option<ConferenceShown> =
+        Ok(conference_shown(&location, &description));
 
     /// The accounts with their calendars, task lists and address books, in order.
     #[cfg(feature = "collation")]

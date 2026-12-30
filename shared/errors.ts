@@ -87,13 +87,3 @@ export function writeFailureSentence(
 ): string {
   return say(coreRule('write_failed_in', frame(key, slot, values), failureOf(err)), t);
 }
-
-/**
- * The sentence for a meeting that could not be created, removed or taken over
- * (decision 273): {@link writeFailureSentence} in the meeting's frame. Where
- * part of it landed — the meeting exists, the event does not carry it — the
- * leftover's own sentence says what stands.
- */
-export function meetingFailureSentence(err: unknown, t: Translate): string {
-  return writeFailureSentence('conferencing.meetingFailed', err, t, 'message');
-}

@@ -8,6 +8,7 @@ import {
   type EventOffer,
   type EventOffers,
   rowToOpen,
+  say,
 } from '@aperio/shared';
 
 import type { CalendarEvent } from '../api/calendar';
@@ -107,8 +108,7 @@ export function useEventActions({
     (event: CalendarEvent, { join, can }: EventOffers): RowActions => {
       const actions: MenuAction[] = [];
       if (join) {
-        const provider = t(`conferencing.provider.${join.provider}`);
-        actions.push({ name: 'join', label: t('conferencing.joinNamed', { provider }) });
+        actions.push({ name: 'join', label: say([join.label], t, i18n.language) });
       }
       for (const offer of can) {
         // One screen moves and copies.

@@ -119,6 +119,16 @@ pub fn learns_caldav(plugins: &PluginManager) {
     registered.unwrap();
 }
 
+/// The same of Webex, which makes meetings.
+pub fn learns_webex(plugins: &PluginManager) {
+    let manifest = PluginManifest::from_bytes(adapter_webex_plugin::MANIFEST);
+    // Leaked as well.
+    let descriptor = unsafe { adapter_webex_plugin::build_descriptor() };
+    let destroy = adapter_webex_plugin::DESTROY_FN;
+    let registered = plugins.register_static(manifest.unwrap(), descriptor, destroy);
+    registered.unwrap();
+}
+
 /// A manager that knows Google, whose manifest says what its lists keep of a task.
 pub fn with_google() -> PluginManager {
     let plugins = PluginManager::new("0.1.0");

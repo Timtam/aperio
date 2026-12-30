@@ -15,7 +15,6 @@ use host_core::pending_words::{
     ToldNews,
 };
 use host_core::user_prefs::settings;
-use host_core::waiting_words::SavedItem;
 use plugin_core::FALLBACK_LANG;
 
 use crate::call::host_calls;
@@ -27,11 +26,6 @@ host_calls! { PendingCalls, host;
     /// told; `lang` names the calendars and contact books that have no name of their own.
     Read pending_changes(device: Option<String>, lang: Option<String>) -> PendingList =
         host.pending_list(device.as_deref(), lang.as_deref()).await;
-    /// What is said beside a save where some of `saved` wait: that they are kept,
-    /// and until when. Nothing where every one arrived. `many`: the action was on
-    /// several.
-    Read waiting_words(saved: Vec<SavedItem>, many: bool) -> Message =
-        Ok::<_, HostError>(host.waiting().of_saved(&saved, many));
     /// What is left of them now.
     Read pending_left() -> PendingLeft = host.pending_left().map(PendingLeft::from);
     /// Send what waits, for at most `within_ms`, and say what is left: for an app
