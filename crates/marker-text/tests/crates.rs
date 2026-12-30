@@ -11,9 +11,8 @@ fn no_production_rust_writes_marker_text_by_hand() {
         .unwrap()
         .flatten()
         .filter(|entry| {
-            !["cal-core", "marker-text"]
-                .map(Into::into)
-                .contains(&entry.file_name())
+            let name = entry.file_name();
+            name != "cal-core" && name != "marker-text"
         })
         .map(|entry| entry.path().join("src"))
         .collect();
