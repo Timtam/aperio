@@ -101,6 +101,9 @@ jobs:
               - 'crates/cal-zone/**'
               - 'crates/rrule/**'
               - 'Cargo.lock'
+              # Its job builds that and takes a few packages from the main folder.
+              - 'package.json'
+              - 'package-lock.json'
               - 'scripts/vitest-in-zones.mjs'
               - '.github/actions/**'
               - '.github/workflows/ci.yml'
