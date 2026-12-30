@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 
 import { DEFAULT_TASK_CAPABILITIES, hostTold } from '@aperio/shared';
 
-import type { Task, TaskList } from '../api/types';
+import type { TaskList } from '../api/types';
 import { CalendarStoreProvider } from '../state/CalendarStore';
 import { Facts, coreError } from '../testing/coreErrors';
 import { aTask } from '../testing/items';
