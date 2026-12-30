@@ -348,6 +348,11 @@ pub struct CacheStore {
     >,
     /// Per account, the last lookup of who you are there ([`own_person`]).
     person_lookups: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, LastLookup>>>,
+    /// Per account, the turn to ask for your address behind an answer
+    /// ([`Self::turn_to_ask_for_address`]).
+    address_turns: std::sync::Arc<
+        std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>,
+    >,
     /// The account gate (stage 1b-1b-4): while a wait the provider named
     /// holds a family of an account, Aperio's own reads of it do not ask
     /// ([`Self::held`]), and decision 271's busy pause gives way to it
@@ -718,6 +723,7 @@ impl CacheStore {
             )),
             own_saves: Default::default(),
             person_lookups: std::sync::Arc::default(),
+            address_turns: std::sync::Arc::default(),
         }
     }
 

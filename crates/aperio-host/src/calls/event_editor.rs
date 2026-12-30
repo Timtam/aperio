@@ -24,6 +24,7 @@ use host_core::calendar_settings::{signatures, CalendarSetting, CalendarSettings
 use host_core::event_actions::refused;
 use host_core::event_edit::{EventSaved, EventToSave, OpenedEvent};
 use host_core::event_reminders::EventRemindersRepo;
+use host_core::reads::ReadHost;
 use host_core::user_prefs::settings;
 use host_core::wire::CalendarRow;
 use serde::{Deserialize, Serialize};
@@ -190,7 +191,11 @@ fn gone() -> Halt {
 }
 
 impl Host {
-    async fn form_calendars(&self, language: &str) -> Result<FormCalendars, Halt> {
+    async fn form_calendars(
+        &self,
+        language: &str,
+        your_address: fn(&ReadHost<'_>, &str) -> Option<String>,
+    ) -> Result<FormCalendars, Halt> {
         let rows = self.reads().calendars(&self.plugin_manager, language).await;
         let rows = rows.map_err(refused)?;
         let stored = self.stored().unwrap_or_else(|err| {
@@ -222,7 +227,7 @@ impl Host {
                 let account = &row.account_id;
                 let known = addresses
                     .entry(account)
-                    .or_insert_with(|| self.reads().address_so_far(account));
+                    .or_insert_with(|| your_address(&self.reads(), account));
                 known.clone()
             });
             FormCalendar {
@@ -249,7 +254,9 @@ impl Host {
         device: Option<String>,
         language: &str,
     ) -> Result<EventEditor, Halt> {
-        let calendars = self.form_calendars(language).await?;
+        let calendars = self
+            .form_calendars(language, ReadHost::address_so_far)
+            .await?;
         let now = Utc::now();
         let today = device_zone(device.as_deref()).wall(now).date();
         let given = |on, listed| EventFormGiven {
@@ -320,7 +327,9 @@ impl Host {
             held,
             invited_last,
         } = save;
-        let mut calendars = self.form_calendars(&language).await?.listed;
+        // Who does not know it by now does not learn it for this save.
+        let known = self.form_calendars(&language, ReadHost::known_address);
+        let mut calendars = known.await?.listed;
         for calendar in &mut calendars {
             if calendar.id == form.calendar_id {
                 calendar.invitation_way = invited_last;

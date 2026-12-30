@@ -249,6 +249,8 @@ function EventForm({
   const [isSaving, setIsSaving] = useState(false);
   const guestEntry = useRef<GuestEntry>(null);
   const [isGuestTyped, setIsGuestTyped] = useState(false);
+  const guestTyped = useRef(isGuestTyped);
+  guestTyped.current = isGuestTyped;
   const isChanged = open.changed(isGuestTyped).is_changed;
   // The notice has its own way out.
   const leave = useUnsaved(isChanged && notice === null);
@@ -702,9 +704,10 @@ function EventForm({
           on={on}
           scope={form.scope}
           note={shown.answer_note && words(shown.answer_note)}
-          // What was changed besides is still to be saved.
+          // What was changed besides is still to be saved, also while it was sent.
           onAnswered={() => {
-            if (!isToRead && !isChanged) navigation.goBack();
+            const isChangedNow = open.changed(guestTyped.current).is_changed;
+            if (!isToRead && !isChangedNow) navigation.goBack();
           }}
         />
       )}

@@ -91,6 +91,10 @@ impl CalendarFeature for Provider {
         }
         Ok(self.events.clone())
     }
+    async fn current_user_email(&self) -> cal_core::Result<Option<String>> {
+        self.note("address".into());
+        Ok(None)
+    }
     fn moves_events(&self) -> bool {
         true
     }
@@ -292,6 +296,19 @@ async fn calendars_come_from_the_store_and_the_cache_and_ask_nobody() {
     assert_eq!(local.as_deref(), Some(LOCAL_ID));
     settled().await;
     assert_eq!(f.provider.asked(), [""; 0], "the snapshot is fresh");
+}
+
+#[tokio::test]
+async fn an_account_that_never_said_your_address_is_asked_once_at_a_time() {
+    let f = Fixture::new("caldav", Provider::default());
+    let reads = f.reads();
+    for round in 1..=2 {
+        for _ in 0..3 {
+            assert_eq!(reads.address_so_far(ACC), None);
+        }
+        settled().await;
+        assert_eq!(f.provider.asked(), vec!["address"; round]);
+    }
 }
 
 #[tokio::test]
