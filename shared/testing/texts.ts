@@ -40,23 +40,46 @@ export const saidTwice = (own: Texts): string[] => {
   return [...flat(own).keys()].filter((key) => ofAll.has(key));
 };
 
+/** Those that name an adapter: its manifest does, so that one Aperio does not bring along has
+ *  a name as well. */
+export const namesOfAdapters = (texts: Texts): string[] =>
+  [...flat(texts).keys()].filter((key) =>
+    /^(dialogs\.accounts\.kindName|syncAccountsConnect\.kind)\./.test(key),
+  );
+
 /** What stands for the parts of a template that are only known as it runs. */
 const PART = '*';
 
+/** A string of the code, and whether it is asked for as a text: `t('…')`, `i18n.t('…')`. */
+interface Named {
+  key: string;
+  asked: boolean;
+}
+
+const asksForText = (node: ts.Node): node is ts.CallExpression =>
+  ts.isCallExpression(node) &&
+  (ts.isPropertyAccessExpression(node.expression)
+    ? node.expression.name.text === 't'
+    : ts.isIdentifier(node.expression) && node.expression.text === 't');
+
 /** Every string of `text`, a template as one with {@link PART} for what is put in. */
-function strings(fileName: string, text: string): string[] {
+function strings(fileName: string, text: string): Named[] {
   const kind = fileName.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const file = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, false, kind);
-  const found: string[] = [];
-  const visit = (node: ts.Node): void => {
-    if (ts.isStringLiteralLike(node)) found.push(node.text);
+  const found: Named[] = [];
+  const visit = (node: ts.Node, asked: boolean): void => {
+    if (ts.isStringLiteralLike(node)) found.push({ key: node.text, asked });
     if (ts.isTemplateExpression(node)) {
       const rest = node.templateSpans.map(({ literal }) => PART + literal.text);
-      found.push(node.head.text + rest.join(''));
+      found.push({ key: node.head.text + rest.join(''), asked });
     }
-    ts.forEachChild(node, visit);
+    ts.forEachChild(node, (child) => {
+      const either = ts.isConditionalExpression(node) && child !== node.condition;
+      const goesOn = asked && (either || ts.isParenthesizedExpression(node));
+      visit(child, goesOn || (asksForText(node) && child === node.arguments[0]));
+    });
   };
-  visit(file);
+  visit(file, false);
   return found;
 }
 
@@ -82,8 +105,8 @@ export function unknownTexts(folder: string, own: Texts = {}): string[] {
     /^[a-z]\w*(\.[\w*]+)+$/i.test(named) && tops.has(named.split('.')[0]);
   const unknown = shippedIn(folder).flatMap(({ file, text }) =>
     strings(file, text)
-      .filter((named) => isKey(named) && !isKnown(named))
-      .map((named) => `${file}: ${named}`),
+      .filter(({ key, asked }) => (asked || isKey(key)) && !isKnown(key))
+      .map(({ key }) => `${file}: ${key}`),
   );
   return [...new Set(unknown)];
 }

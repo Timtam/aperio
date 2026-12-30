@@ -44,6 +44,8 @@ jobs:
               - 'desktop/Cargo.toml'
               - 'desktop/Cargo.lock'
               - 'desktop/.cargo/**'
+              # The menu of the tray says them.
+              - 'desktop/locales/**'
               # The core it is built on, and the plugins the artifacts carry.
               - 'crates/**'
               - 'locales/**'

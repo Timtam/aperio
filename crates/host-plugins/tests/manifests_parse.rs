@@ -582,7 +582,9 @@ fn every_bundled_catalogue_carries_the_english_fallback() {
     );
 }
 
-/// Nothing in the app's own translations names an adapter any more.
+/// Nothing in the app's own translations names an adapter any more. These are
+/// the texts for everybody; each app holds those it alone says to the same
+/// (`namesOfAdapters` in `shared/testing/texts.ts`).
 ///
 /// The other half of the move, and the one that would otherwise rot quietly: a
 /// leftover `kindName` block would still resolve, so the app would go on naming

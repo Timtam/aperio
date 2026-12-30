@@ -101,4 +101,15 @@ mod tests {
             assert_eq!(speaker.say(&all_day).as_deref(), Some(said));
         }
     }
+
+    /// A text that is not there would stand in the menu by its key.
+    #[test]
+    fn the_menu_of_the_tray_has_its_texts() {
+        for language in ["de", "en"] {
+            let own = Texts::read(own(language)).unwrap();
+            for named in ["tray.show", "tray.quit"] {
+                assert_ne!(own.text(named), named, "{language}");
+            }
+        }
+    }
 }
