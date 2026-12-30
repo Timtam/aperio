@@ -696,15 +696,9 @@ async fn apply_one(
 
 /// One guest of a meeting with the answer they gave, as a meeting invited by
 /// file shows it ("Antworten der Gäste").
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuestAnswer {
-    /// The guest entry as the meeting keeps it (`Name <address>` or an
-    /// address).
-    pub guest: String,
     pub address: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
     pub name: Option<String>,
     pub status: AttendeeStatus,
 }
@@ -763,7 +757,6 @@ pub fn guest_answers(
                 .map(|row| row.status)
                 .filter(|status| *status != AttendeeStatus::NeedsAction);
             GuestAnswer {
-                guest: entry.clone(),
                 address,
                 name,
                 status: kept.or(provider).unwrap_or_default(),
