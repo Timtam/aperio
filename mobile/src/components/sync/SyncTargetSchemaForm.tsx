@@ -18,6 +18,7 @@ import {
 } from '@aperio/shared';
 
 import { landSoonOn } from '../../a11y/landOn';
+import { sayAfterFocusMoveEverywhere } from '../../a11y/said';
 import { listAdapterKinds } from '../../api/accounts';
 import { beginQuestions } from '../../state/askQuestion';
 import { useAccountForm } from '../../state/useAccountForm';
@@ -61,8 +62,14 @@ export function SyncTargetSchemaForm({
   const showError = useCallback(
     (why: string, ofPassphrase = false) => {
       setError(why);
-      announce(why);
-      landSoonOn(ofPassphrase ? passphraseRef : errorRef);
+      if (ofPassphrase) {
+        // The field does not say what is wrong with it, and its read-out would cut that off.
+        landSoonOn(passphraseRef);
+        sayAfterFocusMoveEverywhere(why);
+      } else {
+        announce(why);
+        landSoonOn(errorRef);
+      }
     },
     [announce],
   );

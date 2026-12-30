@@ -218,6 +218,8 @@ impl SyncHost<'_> {
         self.orchestrator.configure(wrapped(plain, key));
         select_account(&self.prefs(), Some(&account.id)).map_err(Refusal::internal)?;
         if key.is_some() {
+            // The credentials kept here are not told: they are stamped with now, and those the
+            // dataset holds may be newer. It gets them with the next change or snapshot.
             self.flag_encrypted()?;
         }
         Ok(())
@@ -597,6 +599,9 @@ impl SyncHost<'_> {
     /// itself again at its next round, and this one would at once, so it is refused.
     pub async fn forget_device(&self, device_id: &str) -> Done<()> {
         let device_id = named(device_id, "device id")?;
+        // It writes the whole `meta.json` over: beside a change of the encryption one of the
+        // two would be lost, and with it the key of the dataset.
+        let _hold = self.orchestrator.hold_rounds().await?;
         let adapter = self.configured()?;
         let forgotten = self.onboarding.forget_device(adapter.as_ref(), device_id);
         Ok(forgotten.await?)

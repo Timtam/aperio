@@ -188,8 +188,7 @@ impl From<serde_json::Error> for SyncError {
 mod tests {
     use super::*;
 
-    /// A changed host key is no wrong password, though both are refused sign-ins. The
-    /// surfaces take the server out of the words (`serverToConfirm`).
+    /// A changed host key is no wrong password, though both are refused sign-ins.
     #[test]
     fn a_changed_host_key_has_its_own_code() {
         let changed = SyncError::host_key_changed("nas:22", "SHA256:a", "SHA256:b");

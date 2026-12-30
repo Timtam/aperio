@@ -20,10 +20,13 @@ import {
 } from '@aperio/shared';
 
 import { landSoonOn } from '../../a11y/landOn';
+import { sayAfterFocusMoveEverywhere } from '../../a11y/said';
 import { syncDeviceName } from '../../api/sync';
 import { beginQuestions } from '../../state/askQuestion';
 import { useSyncActions } from '../../state/useSyncActions';
 import { useThemedStyles, type ThemeColors } from '../../theme';
+
+const FORGETTING = 'dialogs.settings.sync.deviceForgetting';
 
 const announce = (message: string) => AccessibilityInfo.announceForAccessibility(message);
 
@@ -123,7 +126,11 @@ export function SyncDevicesPanel({ at }: SyncDevicesPanelProps) {
     const told = await actions.forgetDevice(
       device.id,
       words(device.name),
-      askedBetween(asker, (is) => setBusyId(is ? device.id : null)),
+      askedBetween(asker, (is) => {
+        setBusyId(is ? device.id : null);
+        // It waits for a round that runs, and its button is not where the cursor is.
+        if (is) sayAfterFocusMoveEverywhere(t(FORGETTING, { name: words(device.name) }));
+      }),
     );
     if (told !== null && told.stands === 'nothing') {
       showError(told.said);
@@ -152,7 +159,8 @@ export function SyncDevicesPanel({ at }: SyncDevicesPanelProps) {
     const called = words(device.name);
     const knownAs = words(device.known_as);
     const blocked = busyId !== null;
-    const label = t('dialogs.settings.sync.deviceForget', { name: called });
+    const isGoing = busyId === device.id;
+    const label = t(isGoing ? FORGETTING : 'dialogs.settings.sync.deviceForget', { name: called });
     return (
       <View
         key={device.id}
@@ -181,7 +189,7 @@ export function SyncDevicesPanel({ at }: SyncDevicesPanelProps) {
         {!device.is_this_device && (
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ disabled: blocked }}
+            accessibilityState={{ disabled: blocked, busy: isGoing }}
             accessibilityLabel={label}
             disabled={blocked}
             onPress={() => void forget(device)}

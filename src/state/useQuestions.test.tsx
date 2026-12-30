@@ -47,16 +47,17 @@ describe('the questions of a view', () => {
     const second = begin();
     let taken: Promise<string | null> | undefined;
     act(() => void (taken = second?.ask(SURE)));
-    // The event of the first run has changed, and the core asks once more.
-    expect(await first?.ask(asks('guests', 'Absagen?', { tell: '!Absagen' }))).toBeNull();
+    // The event of the first run has changed, and the core asks once more. It waits.
+    let more: Promise<string | null> | undefined;
+    act(() => void (more = first?.ask(asks('guests', 'Absagen?', { tell: '!Absagen' }))));
     act(() => first?.done());
     fireEvent.click(screen.getByRole('button', { name: 'Löschen' }));
     expect(await taken).toBe('yes');
-    // With nobody asking, it is asked.
-    act(() => second?.done());
-    act(() => void first?.ask(SURE));
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Absagen' })).toBeNull();
+    await act(async () => second?.done());
     expect(begin()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Absagen' }));
+    expect(await more).toBe('tell');
   });
 
   it('wait for the run before them where nobody would start it again', async () => {

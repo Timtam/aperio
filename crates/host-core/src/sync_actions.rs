@@ -534,8 +534,9 @@ fn asks_for_server(refusal: &Refusal) -> bool {
     matches!(refusal.code, "host_key_not_trusted" | "host_key_changed")
 }
 
-/// Whether the server that shows this key is the right one. Another question may follow, so
-/// this is not called the last one.
+/// Whether the server that shows this key is the right one. Another question may follow, but
+/// not before the dataset behind it was looked at, which takes its time: this one is put away
+/// before.
 fn ask_server(server: &HostKeyPreview) -> Question {
     let line = |label: &str, value: &str| {
         said("sftpTrustLine")
@@ -566,7 +567,7 @@ fn ask_server(server: &HostKeyPreview) -> Question {
     // Marked as one that takes something away, so that nobody agrees by pressing Enter twice:
     // whoever trusts the wrong server hands it everything.
     Question {
-        then: None,
+        then: Some(Ahead { in_steps: false }),
         ..ask(SERVER, title, text, taking(accept))
     }
 }
