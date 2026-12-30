@@ -50,7 +50,6 @@ host_calls! { ReminderCalls, host;
     Reminders reminder_overview(with_past: bool) -> ReminderOverview =
         Ok::<_, HostError>(host.reminder_overview(with_past).await);
     /// What a tap on the notification of a reminder, or its row in the list, opens.
-    /// `device` is the zone of this device, for the days of a series.
     Read tap_opens(tap: Tap) -> TapOpens =
         Ok::<_, HostError>(host.tap_opens(tap).await);
     /// Remember which of them were shown, so that none rings again.

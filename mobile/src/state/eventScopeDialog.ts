@@ -43,10 +43,13 @@ export function showEventScopeDialog(cfg: EventScopeDialogConfig): void {
 
 /** A choice as a native alert on both platforms: every option a button,
  *  Cancel at the bottom on iOS, and on Android at the left, or at the bottom
- *  where long buttons stack. For a choice that fits Android's three buttons —
+ *  where long buttons stack. Two long answers go in reversed there: the last
+ *  one stands on top. For a choice that fits Android's three buttons —
  *  at most two options and Cancel; more would be cut. Cancel, a tap outside
  *  and Android's back run `onCancel` alone. */
 export function showNativeChoice(cfg: EventScopeDialogConfig): void {
+  const stacks = Platform.OS === 'android' && cfg.options.some(({ label }) => label.length > 20);
+  const options = stacks ? [...cfg.options].reverse() : cfg.options;
   Alert.alert(
     cfg.title,
     cfg.message,
@@ -55,7 +58,7 @@ export function showNativeChoice(cfg: EventScopeDialogConfig): void {
       // negative, positive), so Cancel stands on its own at the left; iOS
       // puts a cancel button last whatever its place.
       { text: cfg.cancelLabel, style: 'cancel' as const, onPress: cfg.onCancel },
-      ...cfg.options.map((option) => ({
+      ...options.map((option) => ({
         text: option.label,
         style: option.destructive ? ('destructive' as const) : ('default' as const),
         onPress: option.run,

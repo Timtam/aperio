@@ -21,7 +21,7 @@ import { enterGuest, guestOffers, OpenQuestion, say } from '@aperio/shared';
 import type { GuestOffer } from '@aperio/shared';
 
 import { landOn } from '../a11y/landOn';
-import { sayAfterFocusMove, showSaid } from '../a11y/said';
+import { sayAfterFocusMove, sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
 import { useListFocusManager } from '../a11y/useListFocusManager';
 import { useCacheReload } from '../state/cacheObserver';
 import { useThemedStyles, type ThemeColors } from '../theme';
@@ -103,7 +103,10 @@ export function AttendeesEditor({
   };
   const enter = (entry: string) => {
     const why = invite(entry);
-    if (why !== null) showSaid(setError, why);
+    if (why === null) return;
+    // TalkBack hears a line only where it changes.
+    if (why === error) AccessibilityInfo.announceForAccessibility(why);
+    else showSaid(setError, why);
   };
   useImperativeHandle(entryRef, () => ({
     settle() {
@@ -111,7 +114,8 @@ export function AttendeesEditor({
       if (why === null) return true;
       setError(why);
       landOn(inputRef.current);
-      sayAfterFocusMove(why);
+      if (why === error) sayAfterFocusMoveEverywhere(why);
+      else sayAfterFocusMove(why);
       return false;
     },
   }));
