@@ -2,9 +2,8 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { dayOffers, parseDayKey } from '@aperio/shared';
+import { dateWords, dayOffers, parseDayKey } from '@aperio/shared';
 
-import { formatFullDay } from '../intl/dateFormat';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { AppDialog } from './AppDialog';
 import { useSettings } from '../state/useSettings';
@@ -52,7 +51,7 @@ export function QuickDateButton({
           <View style={styles.choices}>
             {offers.map(({ name, day }) => {
               const label = t(`dialogs.quickDate.${name}`, {
-                date: formatFullDay(parseDayKey(day)!, i18n.language),
+                date: dateWords(i18n.language).fullDay(parseDayKey(day)!),
               });
               return (
                 <Pressable

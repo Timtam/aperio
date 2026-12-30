@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { calendarWeeks, readErrorMessage, say } from '@aperio/shared';
+import { calendarWeeks, dateWords, readErrorMessage, say } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -46,7 +46,6 @@ import { JumpToDateButton } from '../components/JumpToDateButton';
 import { PendingGlyph } from '../components/PendingGlyph';
 import { CALENDAR_VIEW_ROUTE } from '../components/calendarViews';
 import { useDeferredLoading } from '../hooks/useDeferredLoading';
-import { formatFullDay } from '../intl/dateFormat';
 import { useCacheReload } from '../state/cacheObserver';
 import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
 import { useHiddenCalendars } from '../state/visibility';
@@ -130,15 +129,7 @@ export default function AgendaScreen({
     setWriteError(null);
   }, [range]);
 
-  const fmtFullDate = useCallback(
-    (d: Date) => formatFullDay(d, i18n.language),
-    [i18n.language],
-  );
-  const fmtShortDate = useCallback(
-    (d: Date) =>
-      d.toLocaleDateString(i18n.language, { year: 'numeric', month: 'long', day: 'numeric' }),
-    [i18n.language],
-  );
+  const { fullDay: fmtFullDate, longDay: fmtShortDate } = dateWords(i18n.language);
   const timeLabel = useCallback(
     ({ dayKey, row }: AgendaRow): string => {
       if (row.event.all_day) return t('views.allDay');

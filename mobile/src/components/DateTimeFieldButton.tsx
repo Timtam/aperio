@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { Platform, Pressable, StyleSheet, Text, type ViewInstance } from 'react-native';
 import { DateTimePicker } from '@expo/ui/community/datetime-picker';
 
+import { dateWords } from '@aperio/shared';
+
 import {
   formatLocalDate,
   formatLocalTime,
@@ -62,11 +64,7 @@ export function DateTimeFieldButton({
   const format = mode === 'date' ? formatLocalDate : formatLocalTime;
   const display =
     mode === 'date'
-      ? parseLocalDate(value).toLocaleDateString(i18n.language, {
-          day: 'numeric',
-          month: 'long',
-          year: 'numeric',
-        })
+      ? dateWords(i18n.language).longDay(parseLocalDate(value))
       : parseLocalTime(value).toLocaleTimeString(i18n.language, {
           hour: '2-digit',
           minute: '2-digit',

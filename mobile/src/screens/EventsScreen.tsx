@@ -4,11 +4,12 @@ import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-nati
 
 import {
   calendarWeekOf,
+  dateWords,
   localDateKey,
   otherPeriod,
   rangeOf,
-  viewDays,
   say,
+  viewDays,
 } from '@aperio/shared';
 
 import { CalendarActions } from '../components/CalendarActions';
@@ -21,7 +22,6 @@ import { CalendarViewSwitcher } from '../components/CalendarViewSwitcher';
 import { JumpToDateButton } from '../components/JumpToDateButton';
 import { SegmentedSelect } from '../components/SegmentedSelect';
 import { CALENDAR_VIEW_ROUTE } from '../components/calendarViews';
-import { formatFullDay } from '../intl/dateFormat';
 import type { RootStackScreenProps } from '../navigation/types';
 import { MagicTapView } from '../components/MagicTapView';
 import { useThemedStyles, type ThemeColors } from '../theme';
@@ -64,7 +64,7 @@ export default function EventsScreen({ navigation, route }: RootStackScreenProps
     return { days: shown, range: rangeOf(shown) };
   }, [day]);
 
-  const dayLabel = formatFullDay(day, i18n.language);
+  const dayLabel = dateWords(i18n.language).fullDay(day);
 
   const { weekStartsOn: weekStart, weekNumbers, dayViewMode } = useSettings();
 

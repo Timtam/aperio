@@ -1,8 +1,7 @@
 import { useTranslation } from 'react-i18next';
 
-import { channelLabelText, parseDayKey, type ContactForm } from '@aperio/shared';
+import { channelLabelText, type ContactForm, dateWords, parseDayKey } from '@aperio/shared';
 
-import { formatLongDate } from '../intl/dateFormat';
 import { ReadOnlyField } from './ReadOnlyField';
 
 /** A contact of a book that can only be read: what there is of it, one stop each. */
@@ -10,7 +9,7 @@ export function ContactToRead({ form, book }: { form: ContactForm; book: string 
   const { t, i18n } = useTranslation();
   const day = (key: string | null) => {
     const parsed = key === null ? null : parseDayKey(key);
-    return parsed ? formatLongDate(parsed, i18n.language) : '';
+    return parsed ? dateWords(i18n.language).longDay(parsed) : '';
   };
   /** "Telefonnummer, Mobil" */
   const named = (what: string, label: string) =>

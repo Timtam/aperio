@@ -2,15 +2,15 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
-  Linking,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 
-import { detectLinks, schemeOf, ALLOWED_LINK_SCHEMES } from '@aperio/shared';
+import { linksIn } from '@aperio/shared';
 
+import { openLink } from '../intl/openLink';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
 /**
@@ -19,11 +19,6 @@ import { useThemedStyles, type ThemeColors } from '../theme';
  * the current text and offers each as a real accessible link button that opens
  * in the OS browser / mail client. The field above stays the editable source of
  * truth; the links update live as the text changes.
- *
- * Opening re-validates the scheme (http/https/mailto/tel/sip) before
- * `Linking.openURL` — descriptions can come from untrusted external invitations,
- * so this is the mobile analogue of the desktop `open_external_url` gate (the
- * shared `detectLinks` already filtered, but we re-check defensively).
  *
  * Renders nothing when the text has no openable links, so callers drop it in
  * unconditionally.
@@ -45,17 +40,15 @@ import { useThemedStyles, type ThemeColors } from '../theme';
 export function DescriptionLinks({ text }: { text: string | null | undefined }) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const links = useMemo(() => detectLinks(text), [text]);
+  const links = useMemo(() => linksIn(text), [text]);
 
   if (links.length === 0) {
     return null;
   }
 
   const open = async (url: string) => {
-    const scheme = schemeOf(url);
-    if (scheme == null || !ALLOWED_LINK_SCHEMES.has(scheme)) return;
     try {
-      await Linking.openURL(url);
+      await openLink(url);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       AccessibilityInfo.announceForAccessibility(

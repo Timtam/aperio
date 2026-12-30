@@ -48,7 +48,7 @@ import { FocusableNote } from '../a11y/FocusableNote';
 import { focusReturned } from '../a11y/focusReturned';
 import { keepingCaret } from '../a11y/keepingCaret';
 import type { CalendarEvent, EventRepeatChange } from '../api/types';
-import { useDateFormat } from '../intl/dateFormat';
+import { useDateWords } from '../intl/dateWords';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
 import { timeInputStep } from '../state/timeStep';
@@ -802,7 +802,7 @@ function EdgeFields({
 }) {
   const { t } = useTranslation();
   const words = useWords();
-  const fmt = useDateFormat();
+  const fmt = useDateWords();
   const { timeStepMinutes } = useSettings();
   const gapId = useId();
   const dateLabel = words(shown.date_label);
@@ -810,7 +810,7 @@ function EdgeFields({
 
   const dayToRead = () => {
     const day = new Date(`${time.date}T00:00:00`);
-    const date = Number.isNaN(day.getTime()) ? time.date : fmt.format(day, 'PPP');
+    const date = Number.isNaN(day.getTime()) ? time.date : fmt.longDay(day);
     return isAllDay ? t('dialogs.event.invitation.allDayValue', { date }) : date;
   };
 

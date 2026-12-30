@@ -1,12 +1,13 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
+  calendarWeekOf,
+  dateWords,
   labelsLookup,
   lastingKey,
-  calendarWeekOf,
+  offersOf,
   readErrorMessage,
   resolveEventColor,
   resolveTaskColor,
-  offersOf,
   say,
 } from '@aperio/shared';
 import {
@@ -87,7 +88,6 @@ import {
 import { listTaskLists } from '../api/client';
 import { listColorLabels } from '../api/colorLabels';
 import { useDeferredLoading } from '../hooks/useDeferredLoading';
-import { formatFullDay } from '../intl/dateFormat';
 import type { RootStackParamList } from '../navigation/types';
 import { ActionsMenu, type ActionsMenuContent, type MenuAction } from './ActionsMenu';
 import { JUMP_GIVE_UP_MS, jumpRowKey, jumpStep } from './jumpFocus';
@@ -496,18 +496,11 @@ export function CalendarDayList({
   );
   const sectionColorById = useSectionColors(view.tasks, labelsById);
 
-  const fmtFullDate = useCallback(
-    (d: Date) => formatFullDay(d, i18n.language),
-    [i18n.language],
+  const { fullDay: fmtFullDate, longDay } = dateWords(i18n.language);
+  const fmtDateOnly = useCallback(
+    (dayKey: string) => longDay(parseDayKey(dayKey) ?? new Date(dayKey)),
+    [longDay],
   );
-  const fmtDateOnly = useMemo(() => {
-    const f = new Intl.DateTimeFormat(i18n.language, {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
-    return (dayKey: string) => f.format(parseDayKey(dayKey) ?? new Date(dayKey));
-  }, [i18n.language]);
   const fmtTime = useCallback(
     (d: Date) =>
       d.toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' }),

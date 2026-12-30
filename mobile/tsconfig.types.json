@@ -9,7 +9,6 @@
       "@aperio/shared": ["../shared/index.ts"],
       "@aperio/shared/*": ["../shared/*"],
       "i18next": ["./node_modules/i18next"],
-      "linkify-it": ["./node_modules/@types/linkify-it"],
       "typescript": ["./node_modules/typescript"],
       "vitest": ["./node_modules/vitest"]
     }

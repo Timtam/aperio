@@ -3,7 +3,6 @@ import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
-  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,11 +12,10 @@ import {
 } from 'react-native';
 
 import {
-  ALLOWED_LINK_SCHEMES,
+  dateWords,
   errorMessage,
   onHostEvent,
   readFailureSentence,
-  schemeOf,
   writeErrorMessage,
 } from '@aperio/shared';
 
@@ -28,6 +26,7 @@ import {
   syncContactsNow,
   type ContactsSyncStatus,
 } from '../api/contacts';
+import { openLink } from '../intl/openLink';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 
 // Contacts settings (§10.5 / §10.6) — the mobile twin of the desktop
@@ -181,10 +180,8 @@ export default function ContactsSettingsScreen() {
 
   const openPolicy = useCallback(
     async (url: string) => {
-      const scheme = schemeOf(url);
-      if (scheme == null || !ALLOWED_LINK_SCHEMES.has(scheme)) return;
       try {
-        await Linking.openURL(url);
+        await openLink(url);
       } catch (err) {
         announce(t('mobile.error', { message: errorMessage(err) }));
       }
@@ -196,11 +193,7 @@ export default function ContactsSettingsScreen() {
     if (!status?.last_synced_at) return t('dialogs.settings.contacts.neverSynced');
     const d = new Date(status.last_synced_at);
     if (Number.isNaN(d.getTime())) return t('dialogs.settings.contacts.neverSynced');
-    const fmt = new Intl.DateTimeFormat(i18n.language, {
-      dateStyle: 'long',
-      timeStyle: 'short',
-    });
-    return t('dialogs.settings.contacts.lastSynced', { time: fmt.format(d) });
+    return t('dialogs.settings.contacts.lastSynced', { time: dateWords(i18n.language).dayAndTime(d) });
   }, [status?.last_synced_at, i18n.language, t]);
 
   return (

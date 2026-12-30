@@ -13,18 +13,19 @@ import {
 
 import {
   askedBetween,
+  type Asker,
   asksIfNeeded,
+  type Became,
+  type CacheRefreshStatus,
+  dateWords,
+  type Message,
   onHostEvent,
   readSyncStanding,
   roundFailedSaid,
   say,
+  type Stands,
   syncStanding,
   writeFailedSaid,
-  type Asker,
-  type Became,
-  type CacheRefreshStatus,
-  type Message,
-  type Stands,
 } from '@aperio/shared';
 import { landSoonOn } from '../a11y/landOn';
 import { sayAfterFocusMove, sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
@@ -34,7 +35,6 @@ import { FormScrollView } from '../components/FormScrollView';
 import { SyncDevicesPanel } from '../components/sync/SyncDevicesPanel';
 import { SyncProtocolSection } from '../components/sync/SyncProtocolSection';
 import { SyncTargetAccountPicker } from '../components/sync/SyncTargetAccountPicker';
-import { formatLongDateTime } from '../intl/dateFormat';
 import { beginQuestions } from '../state/askQuestion';
 import { useRefreshFailures } from '../state/useRefreshFailures';
 import { useSyncActions } from '../state/useSyncActions';
@@ -205,7 +205,7 @@ export default function SyncScreen() {
   const lastSynced =
     status?.last_synced_at != null
       ? t('dialogs.settings.sync.stateLastSynced', {
-          time: formatLongDateTime(new Date(status.last_synced_at), language),
+          time: dateWords(language).dayAndTime(new Date(status.last_synced_at)),
         })
       : t('dialogs.settings.sync.stateNeverSynced');
   /** What this device syncs through, once that is known. */
@@ -216,7 +216,7 @@ export default function SyncScreen() {
     ? t('cacheRefresh.refreshing')
     : cacheStatus?.last_refreshed_at != null
       ? t('cacheRefresh.lastUpdated', {
-          time: formatLongDateTime(new Date(cacheStatus.last_refreshed_at), language),
+          time: dateWords(language).dayAndTime(new Date(cacheStatus.last_refreshed_at)),
         })
       : t('cacheRefresh.never');
 

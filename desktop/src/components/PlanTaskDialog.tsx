@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useAnnouncer } from '../a11y/announcerContext';
 import type { Task } from '../api/types';
 import { dayOffers, parseDayKey, type TaskChange } from '@aperio/shared';
-import { useDateFormat } from '../intl/dateFormat';
+import { useDateWords } from '../intl/dateWords';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import { useSettings } from '../state/useSettings';
 import { useTaskActions } from '../state/useTaskActions';
@@ -42,7 +42,7 @@ export function PlanTaskDialog({
   onPlanned,
 }: PlanTaskDialogProps) {
   const { t } = useTranslation();
-  const fmt = useDateFormat();
+  const fmt = useDateWords();
   const { weekStartsOn } = useSettings();
   const announce = useAnnouncer();
   const { change } = useTaskActions();
@@ -71,7 +71,7 @@ export function PlanTaskDialog({
   const inWords = useCallback(
     (dayKey: string) => {
       const day = parseDayKey(dayKey);
-      return day === null ? dayKey : fmt.format(day, 'PPPP');
+      return day === null ? dayKey : fmt.fullDay(day);
     },
     [fmt],
   );

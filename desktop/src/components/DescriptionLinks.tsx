@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { isCommandError, openExternalUrl } from '../api/client';
-import { detectLinks } from '@aperio/shared';
+import { linksIn } from '@aperio/shared';
 
 /**
  * Clickable link bar shown under a (plain-text, editable) description
@@ -45,7 +45,7 @@ export function DescriptionLinks({
 }) {
   const { t } = useTranslation();
   const announce = useAnnouncer();
-  const links = useMemo(() => detectLinks(text), [text]);
+  const links = useMemo(() => linksIn(text), [text]);
   // Which item Tab lands on. Kept as an index rather than a url so it survives
   // the user editing the description underneath — a stale url would leave the
   // group with no tabbable child at all, and then Tab would skip it entirely.

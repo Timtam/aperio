@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   clockText,
+  dateWords,
   DAY_WINDOW_ENDS,
   DAY_WINDOW_STARTS,
-  settingChoices,
   type DayViewMode,
   type LanguageChoice,
+  settingChoices,
   type Settings,
 } from '@aperio/shared';
 import {
@@ -278,10 +279,10 @@ export default function GeneralSettingsScreen() {
   // Localized full weekday names for the picker. 7 Jan 2024 is a Sunday (index
   // 0 of `weekStartsOn`), so option d maps to that weekday.
   const weekdayOptions = useMemo(() => {
-    const fmt = new Intl.DateTimeFormat(i18n.language, { weekday: 'long' });
+    const { weekday } = dateWords(i18n.language);
     return Array.from({ length: 7 }, (_, d) => ({
       value: d as Settings['weekStartsOn'],
-      label: fmt.format(new Date(2024, 0, 7 + d)),
+      label: weekday(new Date(2024, 0, 7 + d)),
     }));
   }, [i18n.language]);
 

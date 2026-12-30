@@ -111,9 +111,7 @@ dirs = "5"                  # Plattformspezifische Systemverzeichnisse (Fallback
     "react": "^18",
     "@tauri-apps/api": "^2",
     "i18next": "^23",
-    "react-i18next": "^14",
-    "date-fns": "^3",
-    "date-fns-tz": "^3"
+    "react-i18next": "^14"
   }
 }
 ```
@@ -3803,7 +3801,7 @@ Im Event Log:
 
 - **i18next** als i18n-Framework im Frontend
 - Übersetzungsdateien als JSON unter `locales/{lang}/`
-- Datumsformatierung über `date-fns` mit Locale-Unterstützung
+- Wie ein Datum geschrieben wird, sagt für beide Apps `shared/dateWords.ts` (`Intl`)
 - Zahlen- und Zeitformate folgen den Systemeinstellungen (`Intl`-API)
 
 ### 16.2 Startsprachen

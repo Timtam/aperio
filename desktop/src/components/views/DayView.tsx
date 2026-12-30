@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isSameDay } from 'date-fns';
 
 import { useAnnouncer } from '../../a11y/announcerContext';
 import { useAutoFocus } from '../../hooks/useAutoFocus';
 import { useDayStepCue } from '../../hooks/useDayStepCue';
 import { usePageTurnAnnouncement } from '../../hooks/usePageTurnAnnouncement';
 import { useDeferredLoading } from '../../hooks/useDeferredLoading';
-import { useDateFormat } from '../../intl/dateFormat';
+import { useDateWords } from '../../intl/dateWords';
 import { useCalendarStore } from '../../state/calendarStoreContext';
 import {
   EVENT_DND_TYPE,
@@ -41,38 +40,39 @@ import type {
 import {
   assigneeSuffix,
   calendarWeekOf,
+  type DayTaskEntry,
   dropMinute,
   effortSizeModifier,
   effortSuffix,
   eventBlockFactor,
   eventInstanceKey,
   goesBy,
+  type GridSlot,
+  gridSlots,
   groupBadge,
+  isRecurringProjection,
+  isSameDay,
+  itemsOn,
   labelsLookup,
   lastingKey,
   localDateKey,
   MINUTES_PER_DAY,
+  offersOf,
+  parentSuffix,
   pendingSuffix,
-  type GridSlot,
   priorityMarker,
   type PriorityScale,
-  offersOf,
   prioritySuffix,
+  progressSuffix,
+  rangeOf,
   resolveEventColor,
   resolveTaskColor,
   rowOf,
+  say,
   statusI18nKey,
   statusMarker,
-  parentSuffix,
-  progressSuffix,
   taskBehind,
-  gridSlots,
-  rangeOf,
   viewDays,
-  say,
-  isRecurringProjection,
-  itemsOn,
-  type DayTaskEntry,
 } from '@aperio/shared';
 import { clockAt, timesOn } from './clockAt';
 import { placeOnGrid } from './placeOnGrid';
@@ -197,7 +197,7 @@ function OutsideBand({
  */
 export function DayView() {
   const { t } = useTranslation();
-  const fmt = useDateFormat();
+  const fmt = useDateWords();
   const announce = useAnnouncer();
   const { anchor, setAnchor, pageTurn } = useViewState();
   const { weekStartsOn, weekNumbers } = useSettings();
@@ -369,7 +369,7 @@ export function DayView() {
         entry = {
           key: `task-${task.id}`,
           item: task,
-          time: t0 ? fmt.format(new Date(`${dayKey}T${t0}`), 'p') : '',
+          time: t0 ? fmt.clock(new Date(`${dayKey}T${t0}`)) : '',
           colorHex:
             resolveTaskColor(task, taskListById, labelById, sectionColorById)
               .hex ?? undefined,
@@ -510,10 +510,10 @@ export function DayView() {
   const dayWithWeek = (withWeek: boolean) =>
     withWeek
       ? t('views.day.dayWithWeek', {
-          day: fmt.format(anchor, 'PPPP'),
+          day: fmt.fullDay(anchor),
           week: say(dayWeek.name, t),
         })
-      : fmt.format(anchor, 'PPPP');
+      : fmt.fullDay(anchor);
   const dayName = dayWithWeek(weekNumbers && dayStep.crossedWeek);
   // The page turn the day last moved at. Today pressed on today moves
   // nothing; it is said as the date alone, not with the week an older step
@@ -818,7 +818,7 @@ export function DayView() {
   const isToday = isSameDay(today, anchor);
 
   return (
-    <section className="view view--day" aria-label={fmt.format(anchor, 'PPPP')}>
+    <section className="view view--day" aria-label={fmt.fullDay(anchor)}>
       {/* Above the day, and only when there is something to ask: the whole
           proactive surface of event groups is one dismissible row. */}
       <GroupSuggestionNotice pair={view.lookAlikes.get(dayKey)} />
@@ -830,10 +830,10 @@ export function DayView() {
         <h2
           aria-current={isToday ? 'date' : undefined}
           aria-label={
-            daySpoken ? `${fmt.format(anchor, 'PPPP')}. ${daySpoken}` : undefined
+            daySpoken ? `${fmt.fullDay(anchor)}. ${daySpoken}` : undefined
           }
         >
-          {fmt.format(anchor, 'PPPP')}
+          {fmt.fullDay(anchor)}
           {daySymbols && (
             <span className="view__day-markers" aria-hidden="true">
               {' '}
@@ -995,10 +995,10 @@ export function DayView() {
               const timeStr = timeOnDay
                 ? endOnDay
                   ? t('views.timeRange', {
-                      start: fmt.format(new Date(`${dayKey}T${timeOnDay}`), 'p'),
-                      end: fmt.format(new Date(`${dayKey}T${endOnDay}`), 'p'),
+                      start: fmt.clock(new Date(`${dayKey}T${timeOnDay}`)),
+                      end: fmt.clock(new Date(`${dayKey}T${endOnDay}`)),
                     })
-                  : fmt.format(new Date(`${dayKey}T${timeOnDay}`), 'p')
+                  : fmt.clock(new Date(`${dayKey}T${timeOnDay}`))
                 : '';
               const color = resolveTaskColor(
                 task,
@@ -1350,7 +1350,7 @@ export function DayView() {
         isOpen={dayLogOpen}
         onClose={() => setDayLogOpen(false)}
         day={dayKey}
-        dayLabel={fmt.format(anchor, 'PPPP')}
+        dayLabel={fmt.fullDay(anchor)}
       />
     </section>
   );
@@ -1391,7 +1391,7 @@ function DayUntimedTasks({
 }: {
   variant: 'band' | 'section';
   entries: readonly DayTaskEntry[];
-  fmt: ReturnType<typeof useDateFormat>;
+  fmt: ReturnType<typeof useDateWords>;
   t: ReturnType<typeof useTranslation>['t'];
   taskListById: Map<string, TaskList>;
   labelById: Map<string, ColorLabel>;
@@ -1438,7 +1438,7 @@ function DayUntimedTasks({
           // marker, `isDue`, already sits on its own day so it needs none).
           const deadlineBadge =
             !isDue && task.deadline_date
-              ? fmt.format(new Date(`${task.deadline_date}T00:00:00`), 'P')
+              ? fmt.shortDay(new Date(`${task.deadline_date}T00:00:00`))
               : '';
           const color = resolveTaskColor(
             task,
@@ -1530,10 +1530,7 @@ function DayUntimedTasks({
                   t(labelKey, {
                     title: task.title,
                     deadline: task.deadline_date
-                      ? fmt.format(
-                          new Date(`${task.deadline_date}T00:00:00`),
-                          'PPP',
-                        )
+                      ? fmt.longDay(new Date(`${task.deadline_date}T00:00:00`))
                       : '',
                     state,
                     priority: prioritySuffix(t, task.priority, priorityScale),

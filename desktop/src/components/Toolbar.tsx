@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 
 import { calendarWeekOf, localDateKey, say } from '@aperio/shared';
 
-import { useDateFormat } from '../intl/dateFormat';
+import { useDateWords } from '../intl/dateWords';
 import { selectedCalendarDay } from '../state/calendarDay';
 import { useDialogState } from '../state/dialogStateContext';
 import { useSetSetting, useSettings } from '../state/useSettings';
@@ -37,7 +37,7 @@ const VIEW_SHORTCUT: Record<ViewId, string> = {
  */
 export function Toolbar() {
   const { t } = useTranslation();
-  const fmt = useDateFormat();
+  const fmt = useDateWords();
   const { view, setView, anchor, jumpToToday, goPrev, goNext } = useViewState();
   const { weekStartsOn, weekNumbers, dayViewMode } = useSettings();
   const set = useSetSetting();
@@ -152,7 +152,7 @@ export function Toolbar() {
       </div>
 
       <div className="toolbar__anchor" aria-live="off">
-        {fmt.format(anchor, 'PPPP')}
+        {fmt.fullDay(anchor)}
         {week && (
           <>
             {/* "KW 45" for the eye, "Kalenderwoche 45" for the ear: the

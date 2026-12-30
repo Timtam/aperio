@@ -1,14 +1,8 @@
-import { AccessibilityInfo, Alert, Linking } from 'react-native';
+import { AccessibilityInfo, Alert } from 'react-native';
 
-import {
-  ALLOWED_LINK_SCHEMES,
-  errorMessage,
-  noticeRead,
-  noticeWords,
-  schemeOf,
-  type PrivacyNotice,
-} from '@aperio/shared';
+import { errorMessage, noticeRead, noticeWords, type PrivacyNotice } from '@aperio/shared';
 
+import { openLink } from '../intl/openLink';
 import { whenAlertCanShow } from '../state/whenAlertCanShow';
 
 /**
@@ -25,10 +19,8 @@ export async function showPrivacyNotice(
 ): Promise<void> {
   const { title, lines, link, close } = noticeWords(notice, t, language);
   const follow = async (url: string) => {
-    const scheme = schemeOf(url);
-    if (scheme == null || !ALLOWED_LINK_SCHEMES.has(scheme)) return;
     try {
-      await Linking.openURL(url);
+      await openLink(url);
     } catch (err) {
       const message = t('mobile.error', { message: errorMessage(err) });
       AccessibilityInfo.announceForAccessibility(message);

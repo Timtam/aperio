@@ -19,7 +19,7 @@ export default defineConfig({
       '@react-navigation/native': at('./src/testing/stubs/reactNavigation.ts'),
     },
     // What `shared/` and its helpers ask for by name, which has no packages of its own.
-    dedupe: ['linkify-it', 'i18next', 'typescript', 'vitest'],
+    dedupe: ['i18next', 'typescript', 'vitest'],
   },
   test: {
     environment: 'jsdom',

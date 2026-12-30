@@ -23,6 +23,7 @@ import {
   ShownBook,
 } from '../api/contacts';
 import {
+  dateWords,
   lastingKey,
   OpenQuestion,
   pendingSuffix,
@@ -179,11 +180,7 @@ export default function ContactsScreen({
     if (!syncStatus?.last_synced_at) return t('dialogs.settings.contacts.neverSynced');
     const d = new Date(syncStatus.last_synced_at);
     if (Number.isNaN(d.getTime())) return t('dialogs.settings.contacts.neverSynced');
-    const fmt = new Intl.DateTimeFormat(i18n.language, {
-      dateStyle: 'long',
-      timeStyle: 'short',
-    });
-    return t('dialogs.settings.contacts.lastSynced', { time: fmt.format(d) });
+    return t('dialogs.settings.contacts.lastSynced', { time: dateWords(i18n.language).dayAndTime(d) });
   }, [syncStatus?.last_synced_at, i18n.language, t]);
 
   // Live-update the browse groups while focused when an external contact-cache

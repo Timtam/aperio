@@ -11,7 +11,7 @@ import { readErrorMessage, tapOpens, type UpcomingReminder } from '@aperio/share
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { reminderOverview } from '../api/client';
-import { useDateFormat } from '../intl/dateFormat';
+import { useDateWords } from '../intl/dateWords';
 import { useDialogState } from '../state/dialogStateContext';
 import { Modal } from './Modal';
 
@@ -35,7 +35,7 @@ export interface RemindersDialogProps {
 
 export function RemindersDialog({ isOpen, onClose }: RemindersDialogProps) {
   const { t } = useTranslation();
-  const fmt = useDateFormat();
+  const fmt = useDateWords();
   const announce = useAnnouncer();
   const { openEventEditor, openTaskDialog } = useDialogState();
 
@@ -109,7 +109,7 @@ export function RemindersDialog({ isOpen, onClose }: RemindersDialogProps) {
     () =>
       items.map((r) => ({
         ...r,
-        when: fmt.format(new Date(r.trigger_at), 'PPPp'),
+        when: fmt.dayAndTime(new Date(r.trigger_at)),
       })),
     [items, fmt],
   );

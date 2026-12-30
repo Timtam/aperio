@@ -17,8 +17,6 @@ export default defineConfig({
         new URL('../shared/index.ts', import.meta.url),
       ),
     },
-    // What the core's TypeScript asks for comes from here, not from a second install there.
-    dedupe: ['linkify-it'],
   },
 
   // Tauri expects a fixed port and bails out if the dev server moves.

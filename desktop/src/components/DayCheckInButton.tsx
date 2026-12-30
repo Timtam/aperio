@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useDateFormat } from '../intl/dateFormat';
+import { useDateWords } from '../intl/dateWords';
 import { DayLogDialog } from './DayLogDialog';
 
 /**
@@ -30,12 +30,12 @@ export function DayCheckInButton({
   className?: string;
 }) {
   const { t } = useTranslation();
-  const fmt = useDateFormat();
+  const fmt = useDateWords();
   const [open, setOpen] = useState(false);
 
   const label = (() => {
     try {
-      return fmt.format(new Date(`${day}T00:00:00`), 'PPPP');
+      return fmt.fullDay(new Date(`${day}T00:00:00`));
     } catch {
       return day;
     }

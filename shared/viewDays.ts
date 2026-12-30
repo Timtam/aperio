@@ -2,7 +2,7 @@
 // (`cal_core::view_days`), as dates of this device.
 
 import { coreRule } from './core';
-import { localDateKey, parseDayKey } from './dateKey';
+import { addDays, localDateKey, parseDayKey } from './dateKey';
 import type { DatedView } from './generated/DatedView';
 import type { DayOffer } from './generated/DayOffer';
 
@@ -20,9 +20,7 @@ export function viewDays(view: DatedView, day: Date, weekStartsOn: number): Date
   const { first, last } = coreRule('view_days', view, localDateKey(day), weekStartsOn);
   const days = [midnight(first)];
   const end = midnight(last);
-  for (let at = days[0]; at < end; days.push(at)) {
-    at = new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1);
-  }
+  while (days[days.length - 1] < end) days.push(addDays(days[days.length - 1], 1));
   return days;
 }
 

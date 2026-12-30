@@ -2,13 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import {
-  calendarWeeks,
-  localDateKey,
-  rangeOf,
-  viewDays,
-  say,
-} from '@aperio/shared';
+import { calendarWeeks, dateWords, localDateKey, rangeOf, say, viewDays } from '@aperio/shared';
 
 import { CalendarActions } from '../components/CalendarActions';
 import { useNewEventOnDay } from '../components/useNewEventOnDay';
@@ -75,10 +69,7 @@ export default function MonthScreen({ navigation, route }: RootStackScreenProps<
     );
   }, [days, t, weekNumbers, weekStart]);
 
-  const monthLabel = useMemo(
-    () => anchor.toLocaleDateString(i18n.language, { month: 'long', year: 'numeric' }),
-    [anchor, i18n.language],
-  );
+  const monthLabel = dateWords(i18n.language).month(anchor);
 
   // Under the VoiceOver/iOS pager, the pager owns the heading + announcement.
   const pagerOwnsHeading = useCalendarPagerOwnsHeading();
