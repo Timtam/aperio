@@ -93,7 +93,10 @@ impl OpenedEvent {
     /// The row as a view has it: an occurrence by an id of its own.
     fn row(&self) -> Event {
         let mut row = self.shown.clone();
-        if let Some(slot) = self.occurrence.filter(|_| !row.id.contains(OVERRIDE_ID_MARKER)) {
+        if let Some(slot) = self
+            .occurrence
+            .filter(|_| !row.id.contains(OVERRIDE_ID_MARKER))
+        {
             row.id = override_id(&row.id, slot);
         }
         row
@@ -118,7 +121,7 @@ pub struct EventSaved {
     pub to_send: Vec<InvitationOffered>,
 }
 
-/// What was written, for what is asked after it: whether its guests get a file.
+/// What was written.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct EventWritten {
@@ -128,8 +131,10 @@ pub struct EventWritten {
     /// As it stands there now, or waits to.
     pub saved: Event,
     /// What stood there before, from the occurrence on that is meant. `None` for a new event.
+    #[serde(skip)]
     pub stood: Option<Event>,
     /// The occurrence that was meant, by its place in the series.
+    #[serde(skip)]
     pub occurrence: Option<DateTime<Utc>>,
     /// The part before it that stays, as it stands now, where the rest left it: its provider
     /// may have given it a new id. `None` too where nobody knows how it stands.

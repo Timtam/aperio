@@ -25,7 +25,7 @@ mod words;
 mod tests;
 
 pub(crate) use offers::{after_save, tells_by_file};
-pub use words::{mails_handed, not_handed};
+pub use words::mails_handed;
 
 /// What the guests of an event are to be told by mail.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -166,13 +166,28 @@ pub enum Handed {
     /// The same, and nobody says whether one took it.
     Offered,
     /// No mail program took it: the file is kept there.
-    Saved { path: String },
-    Failed { message: String },
+    Saved {
+        path: String,
+    },
+    /// Nothing on this device can take it.
+    Unsupported,
+    Failed {
+        message: String,
+    },
+}
+
+impl Handed {
+    fn is_failure(&self) -> bool {
+        matches!(self, Self::Unsupported | Self::Failed { .. })
+    }
 }
 
 /// `mails` with the question about each: one after the other, each once the one before it
 /// was sent or left.
-pub(crate) fn offered(reads: &ReadHost<'_>, mails: Vec<InvitationToSend>) -> Vec<InvitationOffered> {
+pub(crate) fn offered(
+    reads: &ReadHost<'_>,
+    mails: Vec<InvitationToSend>,
+) -> Vec<InvitationOffered> {
     let question = |mail: InvitationToSend| {
         let guests = match whole(reads, &mail) {
             Ok(event) => addressed(&event.attendees).len(),
@@ -259,9 +274,8 @@ pub async fn write_files(
     let total = mails.len();
     let mut files = Vec::with_capacity(total);
     for (at, made) in mails.into_iter().enumerate() {
-        let not_written = |err: std::io::Error| {
-            failed(Error::Internal(format!("{}: {err}", root.display())))
-        };
+        let not_written =
+            |err: std::io::Error| failed(Error::Internal(format!("{}: {err}", root.display())));
         let path = invitation_folder(&root)
             .map_err(not_written)?
             .join(&made.file_name);

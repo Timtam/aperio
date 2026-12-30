@@ -147,25 +147,16 @@ export function DialogHost() {
     case 'sendInvitation':
       return (
         <SendInvitationDialog
-          // A fresh dialog for every frame: the update after a cancellation
-          // takes the cancellation's place in the same render, and a kept
-          // instance would neither move focus nor speak its question, and
-          // would keep the cancellation's busy and left state (review round
-          // 6).
+          // A fresh dialog for every frame: the next one takes the place of the one before
+          // in the same render, and has to move the focus and say its question.
           key={frameKey(mode)}
           isOpen
-          event={mode.event}
-          offer={mode.offer}
-          to={mode.to}
-          occurrence={mode.occurrence}
-          gone={mode.gone}
-          goneUnread={mode.goneUnread}
+          offered={mode.offers[0]}
           onClose={() => {
-            // The update after a cancellation to removed guests (stage 7),
-            // whether the cancellation went out or not.
-            const then = mode.then ?? null;
+            // Whether this one went out or not.
+            const next = mode.offers.slice(1);
             close();
-            if (then) openSendInvitation(then);
+            if (next.length > 0) openSendInvitation(next);
           }}
         />
       );

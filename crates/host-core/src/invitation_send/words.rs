@@ -2,14 +2,13 @@
 
 use cal_core::failure_words::{write_failed_in, Failure, Frame};
 use cal_core::message::{key, Message, Sentence, Slot};
+use cal_core::outcome::{Outcome, Stands};
 use cal_core::question::{Agree, Ahead, Answers, Halt, Question};
 use cal_core::Error;
 use chrono::{DateTime, Utc};
 
 use super::{Handed, InvitationOffered, InvitationToSend, MailHanded, NextMail, OfferedMail};
-use crate::invitation_mail::{
-    addressed, InvitationError, MailOccurrence, MailPlan, MailRecipient,
-};
+use crate::invitation_mail::{addressed, InvitationError, MailOccurrence, MailPlan, MailRecipient};
 
 pub(super) fn said(word: &str) -> Sentence {
     key(format!("dialogs.sendInvitation.{word}"))
@@ -114,7 +113,9 @@ fn without(mail: &MailPlan) -> Sentence {
 /// out, else the only one for the whole event. `None` where several versions of the series
 /// each leave something out, so that each is named.
 fn main_mail<'a>(mails: impl Iterator<Item = &'a MailPlan>) -> Option<usize> {
-    let wholes = mails.enumerate().filter(|(_, it)| it.occurrences.is_empty());
+    let wholes = mails
+        .enumerate()
+        .filter(|(_, it)| it.occurrences.is_empty());
     let wholes: Vec<_> = wholes.collect();
     let plain = wholes.iter().find(|(_, it)| it.left_out.is_empty());
     match (plain, wholes.as_slice()) {
@@ -190,7 +191,12 @@ fn addressee(mail: &MailPlan) -> Sentence {
 
 /// The `n`th of `total` mails of a send. A cancellation among the mails of an update is
 /// called one.
-pub(super) fn next_mail(send: &InvitationToSend, mail: &MailPlan, n: usize, total: usize) -> NextMail {
+pub(super) fn next_mail(
+    send: &InvitationToSend,
+    mail: &MailPlan,
+    n: usize,
+    total: usize,
+) -> NextMail {
     let is_apart = mail.cancel && send.offer != OfferedMail::Cancel;
     let offer = match mail.cancel {
         true => OfferedMail::Cancel,
@@ -207,9 +213,9 @@ pub(super) fn next_mail(send: &InvitationToSend, mail: &MailPlan, n: usize, tota
 }
 
 /// What became of the mails of a send: the one the question named as it is, every other by
-/// its guests and its occurrence.
+/// its guests and its occurrence. It is to be tried again only where none got anywhere.
 #[must_use]
-pub fn mails_handed(mails: &[MailHanded]) -> Message {
+pub fn mails_handed(mails: &[MailHanded]) -> Outcome {
     let main = main_mail(mails.iter().map(|it| &it.mail));
     let each = mails.iter().enumerate().map(|(at, one)| {
         let sentence = handed(&one.handed, one.mail.cancel);
@@ -221,14 +227,15 @@ pub fn mails_handed(mails: &[MailHanded]) -> Message {
             .with("sentence", sentence)
             .into()
     });
-    each.fold(Message::default(), Message::then)
-}
-
-/// Why none of `mails` got anywhere; `None` where one did.
-#[must_use]
-pub fn not_handed(mails: &[MailHanded]) -> Option<Message> {
-    let is_failed = |it: &MailHanded| matches!(it.handed, Handed::Failed { .. });
-    mails.iter().all(is_failed).then(|| mails_handed(mails))
+    let failed = mails.iter().filter(|it| it.handed.is_failure()).count();
+    Outcome {
+        said: each.fold(Message::default(), Message::then),
+        stands: match failed {
+            0 => Stands::Whole,
+            all if all == mails.len() => Stands::Nothing,
+            _ => Stands::Partly,
+        },
+    }
 }
 
 fn handed(handed: &Handed, is_cancel: bool) -> Message {
@@ -240,6 +247,7 @@ fn handed(handed: &Handed, is_cancel: bool) -> Message {
         Handed::Shared => of_kind("shared", is_cancel),
         Handed::Offered => of_kind("offered", is_cancel),
         Handed::Saved { path } => of_kind("saved", is_cancel).with("path", path.as_str()),
+        Handed::Unsupported => said("noMail"),
         Handed::Failed { message } => {
             return failed(is_cancel, &Error::Internal(message.clone()));
         }

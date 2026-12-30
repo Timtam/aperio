@@ -261,7 +261,8 @@ impl EventMeetings<'_> {
                 let shown = skipped.await?;
                 // Such a deletion never waits: it is out, or it was refused.
                 let series = doomed.series.as_ref();
-                let is_told = series.is_some_and(|it| it.invites_by_file && !it.organized_elsewhere);
+                let is_told =
+                    series.is_some_and(|it| it.invites_by_file && !it.organized_elsewhere);
                 let series = series.filter(|_| is_told && !addressed(&event.attendees).is_empty());
                 let mail = series.map(|series| InvitationToSend {
                     occurrence: Some(OccurrenceCalledOff {
@@ -404,9 +405,11 @@ impl EventMeetings<'_> {
         };
         let mut mails = offered(&self.reads, vec![mail]);
         if is_unread {
-            mails = mails.into_iter().map(InvitationOffered::with_some_unread).collect();
+            mails = mails
+                .into_iter()
+                .map(InvitationOffered::with_some_unread)
+                .collect();
         }
         mails
     }
 }
-

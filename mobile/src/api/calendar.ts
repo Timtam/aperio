@@ -2,7 +2,6 @@
 // (`hostCall`), under the desktop's names so ported logic reads the same.
 
 import {
-  coreRule,
   hostCall,
   localizeBirthdayCalendarName,
   type Answered,
@@ -14,13 +13,9 @@ import {
   type EventRecurrence,
   type GuestAnswer,
   type HostCalls,
-  type InvitationFile,
-  type InvitationToSend,
-  type MailPlan,
   type NewEvent,
 } from '@aperio/shared';
 
-import CalFfi from '../../modules/cal-ffi';
 import i18n from '../../i18n';
 
 export type {
@@ -98,28 +93,6 @@ export const invitationGuestAnswers = async (
   occurrence: string | null,
 ): Promise<GuestAnswer[]> =>
   hostCall('invitation_guest_answers', { event, occurrence });
-
-/** Write the mails for `event` as files for the mail composer: to its
- *  attendees (or `to`), with the answers going to `replyTo`, and for each
- *  changed occurrence a file of its own to its guests who are no guest of
- *  the series (Toni, 2026-11-29); `cancel` makes it a cancellation, of `occurrence` alone where
- *  given. An occurrence's caller passes its series. The desktop's
- *  `send_invitation_mail` up to the hand-off. */
-export const invitationMail = async (
-  mail: InvitationToSend,
-  replyTo: string,
-): Promise<InvitationFile[]> =>
-  hostCall('write_invitation_files', {
-    mail,
-    reply_to: replyTo,
-    dir: CalFfi.cacheDirectory(),
-  });
-
-/** Who each mail of a send goes to, before anything is written: for the
- *  send screen to name a guest of single occurrences. Mirrors the desktop
- *  `invitationMailPlan`. */
-export const invitationMailPlan = async (mail: InvitationToSend): Promise<MailPlan[]> =>
-  hostCall('invitation_mail_plan', { mail });
 
 /** Answer an invitation, or one occurrence of a series of them, with `status`; its
  *  organizer is told. Only valid on external meetings somebody else organizes. `seen`

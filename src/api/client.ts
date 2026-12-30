@@ -14,11 +14,13 @@ import {
   type FeedbackDraft,
   type HostCalls,
   type InvitationToSend,
-  type MailPlan,
   type Meeting,
   type MemberRight,
+  type Outcome,
+  type Said,
   type SearchFilters,
   type SoundConfig,
+  type Step,
   type Tap,
   type Task,
   type TaskSave,
@@ -92,31 +94,11 @@ export const checkAvailability = (
   end: string,
 ) => hostCall('check_availability', { calendar_id: calendarId, attendees, start, end });
 
-/** What became of an invitation sent as a file (`send_invitation_mail`). */
-export type InvitationSent =
-  | { kind: 'handed' }
-  | { kind: 'abandoned' }
-  | { kind: 'saved'; path: string };
-
-/** One mail of a send, and what became of it. */
-export interface SentMail extends MailPlan {
-  sent: InvitationSent;
-}
-
-/** Hand the mails for an event to the default mail program, one after the
- *  other (DESIGN-invitation-file.md, E2): to its guests, or to `to`, with the
- *  answers going to `replyTo`, and for each changed occurrence a mail of its
- *  own to its guests who are no guest of the series. `occurrence` makes a
- *  cancellation one of that occurrence alone; `gone` are changed occurrences a
- *  delete or a cut took, read before it. Where no mail program takes one, the
- *  file is saved, and the answer says where. */
-export const sendInvitationMail = (mail: InvitationToSend, replyTo: string, subject: string) =>
-  invoke<SentMail[]>('send_invitation_mail', { mail, replyTo, subject });
-
-/** Who each mail of a send goes to, before anything is written: for the
- *  send dialog to name a guest of single occurrences. */
-export const invitationMailPlan = (mail: InvitationToSend) =>
-  hostCall('invitation_mail_plan', { mail });
+/** Hand the mails of an invitation to the mail program, one after the other, with the
+ *  answers going to `replyTo` (DESIGN-invitation-file.md, E2). Where it takes one of them
+ *  not, the file is saved, and the answer says where. */
+export const sendInvitationMail = (mail: InvitationToSend, replyTo: string, said: Said) =>
+  invoke<Step<Outcome>>('send_invitation_mail', { mail, replyTo, said });
 
 /** The answers of a meeting's guests, for a meeting invited by file; none
  *  for any other. `occurrence` is the slot of an occurrence expanded from

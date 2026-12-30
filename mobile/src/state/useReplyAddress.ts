@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { hostCall, type ReplyAddress } from '@aperio/shared';
 
 /** Where the answers to an invitation sent as a file go: the address the field starts
@@ -7,8 +7,6 @@ export function useReplyAddress(calendarId: string): {
   /** `null` until read. */
   address: ReplyAddress | null;
   known: readonly string[];
-  /** Offer it first the next time. */
-  rememberUsed: (address: string) => Promise<void>;
 } {
   const [address, setAddress] = useState<ReplyAddress | null>(null);
   const [known, setKnown] = useState<readonly string[]>([]);
@@ -33,13 +31,5 @@ export function useReplyAddress(calendarId: string): {
     };
   }, []);
 
-  const rememberUsed = useCallback(async (used: string) => {
-    try {
-      await hostCall('used_reply_address', { address: used });
-    } catch {
-      // A convenience: it is not offered first the next time.
-    }
-  }, []);
-
-  return { address, known, rememberUsed };
+  return { address, known };
 }

@@ -32,6 +32,7 @@ export const saved = (payload: unknown, more: Partial<EventSaved> = {}): Step<Ev
   may_stand: false,
   written: null,
   carry: null,
+  to_send: [],
   ...more,
 });
 
@@ -44,6 +45,7 @@ export const notSaved = (why: string, more: Partial<EventSaved> = {}): Step<Even
   may_stand: false,
   written: null,
   carry: null,
+  to_send: [],
   ...more,
 });
 
@@ -53,8 +55,7 @@ export function written(
   part: EventWritten['part'],
   change: Partial<CalendarEvent> = {},
 ): EventWritten {
-  const saved = { ...stood, ...change };
-  return { part, sent: saved, saved, stood, occurrence: null, head: null };
+  return { part, saved: { ...stood, ...change }, head: null };
 }
 
 /** Before a save that loses something. */

@@ -1,24 +1,15 @@
+import type { MailHanded } from '@aperio/shared';
+
 /**
- * What became of an invitation the phone handed on (DESIGN-invitation-file.md,
- * stage 5):
- * - `sent`, `draft`, `cancelled`: the mail composer said so (iOS);
- * - `handed`: a mail app took it and says nothing more (Android);
+ * How far the phone knows a mail to have got (DESIGN-invitation-file.md, stage 5):
+ * - `sent`, `draft`, `abandoned`: the mail composer said so (iOS);
+ * - `taken`: a mail app has it and says nothing more (Android);
  * - `shared`: no mail account, the share sheet passed the file on (iOS);
- * - `offered`: no mail account, the share sheet got the file and says
- *   nothing more (Android);
- * - `noMail`: nothing on the device can take it.
- *
- * Pure: the platform pieces come in as `HandOffDeps` (`handInvitation.ts`
- * puts in the native ones), so the rule runs under the desktop's tests.
+ * - `offered`: no mail account, the share sheet got the file and says nothing more (Android);
+ * - `unsupported`: nothing on the device can take it;
+ * - `failed`: the device did not even open what was to take it.
  */
-export type InvitationHanded =
-  | 'sent'
-  | 'draft'
-  | 'cancelled'
-  | 'handed'
-  | 'shared'
-  | 'offered'
-  | 'noMail';
+export type Handed = MailHanded['handed'];
 
 export interface HandOffDeps {
   isMailAvailable: () => Promise<boolean>;
@@ -46,14 +37,26 @@ export function fileUri(path: string): string {
  * share sheet offers the file instead.
  */
 export async function handInvitationWith(
-  file: { path: string; recipients: readonly { address: string }[] },
+  file: { path: string; mail: { recipients: readonly { address: string }[] } },
   subject: string,
   deps: HandOffDeps,
-): Promise<InvitationHanded> {
+): Promise<Handed> {
+  try {
+    return { kind: await handed(file, subject, deps) };
+  } catch (err) {
+    return { kind: 'failed', message: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+async function handed(
+  file: Parameters<typeof handInvitationWith>[0],
+  subject: string,
+  deps: HandOffDeps,
+): Promise<Exclude<Handed['kind'], 'failed' | 'saved'>> {
   const uri = fileUri(file.path);
   if (await deps.isMailAvailable()) {
     const result = await deps.compose({
-      recipients: file.recipients.map((r) => r.address),
+      recipients: file.mail.recipients.map((r) => r.address),
       subject,
       attachments: [uri],
     });
@@ -63,14 +66,14 @@ export async function handInvitationWith(
       case 'saved':
         return 'draft';
       case 'cancelled':
-        return 'cancelled';
+        return 'abandoned';
       default:
-        return 'handed';
+        return 'taken';
     }
   }
   if (await deps.canShare()) {
     const shared = await deps.share({ url: uri, title: subject });
-    return shared === 'shared' ? 'shared' : shared === 'dismissed' ? 'cancelled' : 'offered';
+    return shared === 'shared' ? 'shared' : shared === 'dismissed' ? 'abandoned' : 'offered';
   }
-  return 'noMail';
+  return 'unsupported';
 }

@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use cal_core::message::Message;
+use cal_core::outcome::{Outcome, Stands};
 use cal_core::question::{Halt, Said, Step};
 use cal_core::{Event, InvitationReply};
 use chrono::{DateTime, Utc};
@@ -34,7 +34,7 @@ host_calls! { InvitationCalls, host;
         Ok::<_, HostError>(host.invitation_files(&mail, &reply_to, &dir, &said).await.into());
     /// What to say of the mails once they were handed over. The address the answers go to is
     /// offered first the next time.
-    Short invitation_handed(mails: Vec<MailHanded>, reply_to: String) -> Message =
+    Short invitation_handed(mails: Vec<MailHanded>, reply_to: String) -> Outcome =
         Ok::<_, HostError>(host.invitation_handed(&mails, &reply_to));
     /// How the guests of a meeting answered that was sent out as a file; nothing
     /// for any other. `occurrence` is the slot of an occurrence of its series.
@@ -58,11 +58,15 @@ impl Host {
     }
 
     /// The call `invitation_handed`, for the same.
-    pub fn invitation_handed(&self, mails: &[MailHanded], reply_to: &str) -> Message {
+    pub fn invitation_handed(&self, mails: &[MailHanded], reply_to: &str) -> Outcome {
+        let handed = mails_handed(mails);
+        if handed.stands == Stands::Nothing {
+            return handed;
+        }
         if let Err(err) = self.used_reply_address(reply_to) {
             tracing::warn!(%err, "the address for answers is not offered first the next time");
         }
-        mails_handed(mails)
+        handed
     }
 
     /// Enter the answers a file brought, each at its meeting; what became of each, in order.

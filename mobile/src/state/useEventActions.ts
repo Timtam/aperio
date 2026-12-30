@@ -17,6 +17,7 @@ import type { RootStackParamList } from '../navigation/types';
 import type { AfterWrite } from './afterWrite';
 import { useOpenEditor } from './eventEditors';
 import { askAndDeleteEvent } from './eventRemoval';
+import { askForInvitation } from './sendInvitation';
 import { useDuplicateEvent } from './useDuplicateEvent';
 
 /** What the row of an event does: `actions` for the screen reader's custom actions, and as
@@ -136,7 +137,9 @@ export function useEventActions({
           case 'manage_group':
             return navigation.navigate('EventGroup', { event });
           case 'send_invitation':
-            return navigation.navigate('SendInvitation', { event, offer: 'menu' });
+            return void askForInvitation(event, { t, language: i18n.language }, (params) =>
+              navigation.navigate('SendInvitation', params),
+            );
           case 'colour':
             return chooseColour(event);
           case 'delete':
@@ -151,7 +154,7 @@ export function useEventActions({
       };
       return { actions, run };
     },
-    [t, navigation, duplicate, chooseColour, remove, open],
+    [t, i18n, navigation, duplicate, chooseColour, remove, open],
   );
 
   return useMemo(() => ({ open, ofRow }), [open, ofRow]);

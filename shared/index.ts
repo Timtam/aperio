@@ -77,7 +77,6 @@ export * from './conferencing';
 export * from './earlier';
 export * from './eventActions';
 export * from './eventForm';
-export * from './eventSave';
 export * from './eventGroups';
 export * from './grouping';
 export * from './groupedRow';
