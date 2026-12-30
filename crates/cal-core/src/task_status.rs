@@ -204,7 +204,7 @@ pub fn subtask_progress(tasks: &[ProgressTask]) -> BTreeMap<String, SubtaskProgr
 
 /// The contract with the TypeScript this replaced.
 ///
-/// Its other half is `src/intl/taskStatus.contract.test.ts`, reading this
+/// Its other half is `shared/taskStatus.contract.test.ts`, reading this
 /// same file. The fixture was written by running the TypeScript BEFORE the
 /// port, so the port is measured against what was.
 #[cfg(test)]

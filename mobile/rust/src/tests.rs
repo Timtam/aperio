@@ -33,6 +33,12 @@ fn a_comparison_crosses_as_a_sign() {
     assert_eq!(compare("Kapitel 2", "Kapitel 2"), 0);
 }
 
+#[test]
+fn the_binding_writes_no_marker_text_by_hand() {
+    let sources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    marker_text::none_in(&[sources], 5);
+}
+
 /// `Cargo.toml` builds libraries for size and names the core's crates as built for speed; one
 /// it does not name would be slow without a word.
 #[test]
