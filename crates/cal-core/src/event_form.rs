@@ -41,7 +41,9 @@ mod zones;
 
 pub use linked::{event_form_linked, EventFormLinked};
 pub use opened::{event_form_filled, EventFormFilled, NewEventIn};
-pub use saved::{event_form_changed, event_form_to_save, FormChanged, FormToSave};
+pub use saved::{
+    event_form_changed, event_form_checked, event_form_to_save, FormChanged, FormToSave,
+};
 pub use shown::*;
 
 /// An event while it is edited. A field that does not count now keeps its value, so that a

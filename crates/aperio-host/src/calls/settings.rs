@@ -149,7 +149,7 @@ pub struct CustomSound {
 }
 
 impl Host {
-    fn set_calendar_setting(
+    pub(super) fn set_calendar_setting(
         &self,
         calendar_id: &str,
         change: &CalendarSetting,

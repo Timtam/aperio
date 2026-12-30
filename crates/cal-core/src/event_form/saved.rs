@@ -27,6 +27,8 @@ pub struct FormToSave {
     pub private_reminders: Option<Vec<Reminder>>,
     /// It goes on UTC, as its calendar cannot store the zone of this device.
     pub on_utc: Option<OnUtc>,
+    /// How its guests are invited, where that is to be remembered for its calendar.
+    pub way: Option<InvitationWay>,
 }
 
 /// What became of a form since it was opened.
@@ -65,6 +67,18 @@ pub fn event_form_changed(
         is_changed,
         sends_later: later.map(|why| key(why).into()),
     }
+}
+
+/// `form` once nothing of its own stands against saving it, as the answers left it. What
+/// becomes of it at its provider is asked by the save.
+pub fn event_form_checked(
+    form: &EventForm,
+    given: &EventFormGiven,
+    said: &Said,
+) -> Step<EventForm> {
+    event_form_to_save(form, given, said)
+        .map(|saves| saves.form)
+        .into()
 }
 
 /// `form` as it is saved. It is refused for what is missing, asks what it has to, and leaves
@@ -361,6 +375,7 @@ impl Form<'_> {
                     waits,
                 })
             }),
+            way: self.inviting(|inviting| inviting.chosen(&self.held.attendees)),
         }
     }
 }

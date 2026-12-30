@@ -40,9 +40,9 @@ use crate::container::{
 use crate::day_grid::{day_grid, drop_minute, DayWindow, GridItem, GridSlot};
 #[cfg(feature = "zones")]
 use crate::event_form::{
-    event_form_changed, event_form_filled, event_form_linked, event_form_shown, event_form_with,
-    EventForm, EventFormChange, EventFormFilled, EventFormGiven, EventFormLinked, EventFormShown,
-    EventFormTurn, FormChanged,
+    event_form_changed, event_form_checked, event_form_filled, event_form_linked, event_form_shown,
+    event_form_with, EventForm, EventFormChange, EventFormFilled, EventFormGiven, EventFormLinked,
+    EventFormShown, EventFormTurn, FormChanged,
 };
 #[cfg(feature = "zones")]
 use crate::event_repeat::{
@@ -241,6 +241,11 @@ rules! {
         stays: bool,
         given: EventFormGiven,
     ) -> EventFormFilled = Ok(event_form_filled(&form, &earlier, stays, &given));
+    /// Before a save: what the form is refused for or has to ask, or the form as the answers
+    /// left it.
+    #[cfg(feature = "zones")]
+    event_form_checked(form: EventForm, given: EventFormGiven, said: Said) -> Step<EventForm> =
+        Ok(event_form_checked(&form, &given, &said));
     /// The form once a meeting was made or removed beside it, and `saved` came back.
     #[cfg(feature = "zones")]
     event_form_linked(
