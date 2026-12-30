@@ -19,6 +19,7 @@ import { useDialogState } from '../state/dialogStateContext';
 import { useHomes } from '../state/useHomes';
 import { useTaskActions } from '../state/useTaskActions';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
+import { DayField } from './DayField';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import { Modal } from './Modal';
 import { QuickDateButton } from './QuickDateButton';
@@ -238,11 +239,7 @@ export function QuickAddTaskDialog({
           <span className="form__label">
             {t('dialogs.task.fields.scheduled.legend')}
           </span>
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-          />
+          <DayField value={date} onChange={(day) => setDate(day ?? '')} />
           {/* A task with no date belongs in the backlog, which is the whole
               point of leaving this empty — so the offers sit BESIDE the field
               rather than filling it in for you. */}

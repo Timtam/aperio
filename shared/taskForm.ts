@@ -2,6 +2,7 @@
 // sets itself; what takes others along it asks for here.
 
 import { coreRule } from './core';
+import { typedDayKey } from './dateKey';
 import type { Task, TaskForm, TaskFormChange, TaskFormFilled, TaskFormShown, TaskList } from './types';
 
 const takesOf = (lists: readonly TaskList[], id: string) =>
@@ -18,7 +19,7 @@ export const newTaskForm = (
     opens: 'new',
     list_id,
     title: start.title ?? '',
-    day: start.day || null,
+    day: typedDayKey(start.day ?? ''),
     parent_id: start.parent_id ?? null,
   });
 
