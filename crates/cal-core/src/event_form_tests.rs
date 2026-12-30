@@ -370,6 +370,7 @@ mod an_event_that_is_stored {
             [time("03:20"), time(&was)],
             [true, false].map(|to| EventFormChange::AllDay { to }),
             [reminders(more), reminders(form.reminders.clone())],
+            ["Asia/Tokyo", BERLIN].map(|to| zone(ZoneEdge::Start, Some(to))),
         ] {
             let said = format!("{there:?}");
             let there = changed(&form, there, &given);

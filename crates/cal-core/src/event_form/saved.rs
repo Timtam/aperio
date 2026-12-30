@@ -57,16 +57,22 @@ pub fn event_form_changed(
         }
     };
     let is_repeat_changed = form.repeat.rrule != opened.repeat.rrule;
+    let zones = |held| event_zones_to_save(&Form { held, given }.zone_form());
+    let are_zones_changed = zones(form) != zones(opened);
     // By what is in the fields: what was taken back is as it was. A repeat keeps what does not
-    // count by now, and reminders whose they are.
+    // count by now, reminders whose they are, and a zone that somebody chose it.
     let beside_it = |held: &EventForm| EventForm {
         times: held.times.typed(),
         repeat: opened.repeat.clone(),
+        zones: EventZoneState::default(),
         set: None,
         reminders_from: RemindersFrom::default(),
         ..held.clone()
     };
-    let is_changed = is_guest_typed || is_repeat_changed || beside_it(form) != beside_it(opened);
+    let is_changed = is_guest_typed
+        || is_repeat_changed
+        || are_zones_changed
+        || beside_it(form) != beside_it(opened);
     let way = |held| Form { held, given }.inviting(|inviting| inviting.way());
     // What the file says.
     let is_file_as_it_was = !is_guest_typed
@@ -74,7 +80,7 @@ pub fn event_form_changed(
         && form.times.typed() == opened.times.typed()
         && form.all_day == opened.all_day
         && form.repeat.rrule == opened.repeat.rrule
-        && form.zones == opened.zones
+        && !are_zones_changed
         && form.location == opened.location
         && form.description == opened.description
         && form.attendees == opened.attendees
