@@ -46,6 +46,7 @@ export function AttendeesEditor({
   organizer,
   readOnly = false,
   entryRef,
+  onTyped,
 }: {
   value: string[];
   /** The address of who organizes the event, where that is known. */
@@ -58,6 +59,8 @@ export function AttendeesEditor({
   readOnly?: boolean;
   /** For a save, which takes along what is typed and not entered yet. */
   entryRef?: Ref<GuestEntry>;
+  /** Whether something is typed that was not entered: leaving the editor asks then. */
+  onTyped?: (isTyped: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
@@ -112,6 +115,9 @@ export function AttendeesEditor({
       return false;
     },
   }));
+
+  const isTyped = input.trim() !== '';
+  useEffect(() => onTyped?.(isTyped), [onTyped, isTyped]);
 
   // The contacts that match, looked for once typing pauses. How many there are is said
   // politely, so it does not interrupt it.

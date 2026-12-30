@@ -59,6 +59,8 @@ export interface GuestEntry {
   /** Enter what is typed. Whether nobody is left in the field: else it says why, and has the
    *  focus. */
   settle(): boolean;
+  /** Whether something is typed that was not entered. */
+  isTyped(): boolean;
 }
 
 export function AttendeePicker({
@@ -201,6 +203,7 @@ export function AttendeePicker({
         if (!isSettled) inputRef.current?.focus();
         return isSettled;
       },
+      isTyped: () => query.trim() !== '',
     }),
     [addAttendee, query],
   );

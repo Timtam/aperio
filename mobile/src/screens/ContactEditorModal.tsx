@@ -25,6 +25,7 @@ import {
 import {
   ADDRESS_LABELS,
   type ContactForm,
+  contactFormChanged,
   contactFormOf,
   contactFormWith,
   contactPhotoRefused,
@@ -52,6 +53,7 @@ import { useListFocusManager } from '../a11y/useListFocusManager';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import { useContactActions } from '../state/useContactActions';
+import { useUnsaved } from '../state/useUnsaved';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 
 // Create / edit a contact OR a distribution list (group). Screen-reader-first:
@@ -81,6 +83,7 @@ export default function ContactEditorModal({
 
   const [lists, setLists] = useState<ContactList[]>([]);
   const [form, setForm] = useState(() => newContactForm(listId));
+  const [untouched, setUntouched] = useState(form);
   const update = useCallback(
     <K extends keyof ContactForm>(key: K, value: ContactForm[K]) =>
       setForm((prev) => ({ ...prev, [key]: value })),
@@ -103,6 +106,12 @@ export default function ContactEditorModal({
   // What the editor says in place of the form once a save landed in part:
   // saving again would create the contact or group twice (273).
   const { notice, showNotice } = useCloseOnlyNotice();
+  const isChanged = useMemo(
+    () => photoChange !== null || contactFormChanged(form, untouched),
+    [form, untouched, photoChange],
+  );
+  // The notice has its own way out.
+  const leave = useUnsaved(isChanged && notice === null);
   const closeNotice = useCallback(() => navigation.goBack(), [navigation]);
   // Left while it runs, a save would go on unseen, and what it asks or left behind would
   // never be said.
@@ -131,6 +140,7 @@ export default function ContactEditorModal({
         }
         setOriginal(found);
         setForm(contactFormOf(found));
+        setUntouched(contactFormOf(found));
         if (!found.has_photo) return;
         try {
           const stored = await getContactPhoto(found.id, found.list_id);
@@ -173,9 +183,9 @@ export default function ContactEditorModal({
       showNotice(told.said);
     } else {
       AccessibilityInfo.announceForAccessibility(told.said);
-      navigation.goBack();
+      leave(() => navigation.goBack());
     }
-  }, [begin, form, navigation, original, photoChange, saveForm, showNotice]);
+  }, [begin, form, leave, navigation, original, photoChange, saveForm, showNotice]);
 
   const removePhoto = () => {
     // One that was only chosen is not at the provider yet.

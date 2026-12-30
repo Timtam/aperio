@@ -92,6 +92,7 @@ import { stepWriteWait, waitForRead } from '../state/stepWriteWait';
 import { useSound } from '../state/useCalendarSettings';
 import { useEventAnswers } from '../state/useEventAnswers';
 import { useTitleSuggestions } from '../state/useTitleSuggestions';
+import { useUnsaved } from '../state/useUnsaved';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
 type Navigation = RootStackScreenProps<'EventEditor'>['navigation'];
@@ -247,6 +248,10 @@ function EventForm({
   const [notice, setNotice] = useState<{ said: string; goOn: () => Promise<void> } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const guestEntry = useRef<GuestEntry>(null);
+  const [isGuestTyped, setIsGuestTyped] = useState(false);
+  const isChanged = open.changed().is_changed || isGuestTyped;
+  // The notice has its own way out.
+  const leave = useUnsaved(isChanged && notice === null);
   const scopeButton = useRef<ViewInstance>(null);
   const startZone = useRef<ViewInstance>(null);
   const endZone = useRef<ViewInstance>(null);
@@ -357,8 +362,10 @@ function EventForm({
         if (answer?.carry) await carry(answer.carry);
         if (!isOpen.current) return;
         const offers = answer?.to_send ?? [];
-        if (offers.length > 0) navigation.replace('SendInvitation', { offers });
-        else navigation.goBack();
+        leave(() => {
+          if (offers.length > 0) navigation.replace('SendInvitation', { offers });
+          else navigation.goBack();
+        });
       };
       if (answer?.notice && isOpen.current) {
         setNotice({ said, goOn });
@@ -387,7 +394,7 @@ function EventForm({
       return;
     }
     AccessibilityInfo.announceForAccessibility(removal.said);
-    navigation.goBack();
+    leave(() => navigation.goBack());
   };
 
   // Every way out of the notice goes on as its Close does, once: the header's button, the
@@ -632,6 +639,7 @@ function EventForm({
         onChange={(to, tell) => turn({ set: 'guests', to }, tell)}
         organizer={shown.organizer}
         entryRef={guestEntry}
+        onTyped={setIsGuestTyped}
       />
       {shown.ways.length > 0 && (
         <RadioGroup<InvitationWay>
@@ -696,7 +704,7 @@ function EventForm({
           note={shown.answer_note && words(shown.answer_note)}
           // What was changed besides is still to be saved.
           onAnswered={() => {
-            if (!isToRead && !open.changed().is_changed) navigation.goBack();
+            if (!isToRead && !isChanged) navigation.goBack();
           }}
         />
       )}

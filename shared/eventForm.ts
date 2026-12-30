@@ -200,8 +200,14 @@ export function holdForm(opened: Omit<FormNow, 'shown'>): OpenForm {
     },
     turn(change, by) {
       if (change.set === 'calendar') put({ note: null });
+      const nobodyAsked: Said = { answers: {}, go: false };
+      // What a file's event is in its calendar comes by itself, and nobody has to save it.
+      if (change.set === 'becomes') {
+        const same = coreRule('event_form_with', untouched, change, now.given, nobodyAsked);
+        if (same.step === 'done') untouched = same.form;
+      }
       // At once: a field that is drawn with its old value first loses what is typed in it.
-      const first = ask(change, { answers: {}, go: false });
+      const first = ask(change, nobodyAsked);
       if (first.step === 'done') {
         turned(first, by);
         return;

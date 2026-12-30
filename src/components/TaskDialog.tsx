@@ -27,6 +27,7 @@ import {
   type AssigneePool,
   assigneePoolErrorMessage,
   canEditSections,
+  closeEditor,
   effortSuffix,
   idNow,
   isImportantPriority,
@@ -43,6 +44,7 @@ import {
   say,
   statusI18nKey,
   statusMarker,
+  taskFormChanged,
   taskFormFilled,
   taskFormOf,
   taskFormRepeating,
@@ -111,6 +113,10 @@ export interface TaskDialogProps {
 /** Whether both say the same of the task. Whom it had in lists it left is no part of that. */
 const saySame = (one: TaskForm, other: TaskForm) =>
   JSON.stringify({ ...one, left_on: {} }) === JSON.stringify({ ...other, left_on: {} });
+
+/** A form whose section is gone. */
+const notIn = (gone: string | null) => (form: TaskForm) =>
+  form.section_id === gone ? { ...form, section_id: null } : form;
 
 export function TaskDialog({
   isOpen,
@@ -266,6 +272,8 @@ export function TaskDialog({
   );
 
   const [form, setForm] = useState<TaskForm>(initialState);
+  /** The form as it would be if nobody had typed anything: closing asks about the rest. */
+  const [untouched, setUntouched] = useState<TaskForm>(initialState);
   const formRef = useRef(form);
   formRef.current = form;
   const shown = useMemo(() => taskFormShown(form, task, taskLists), [form, task, taskLists]);
@@ -402,6 +410,7 @@ export function TaskDialog({
       const { left_on } = taskFormWith(prev, { set: 'list', to: initialState.list_id });
       return { ...initialState, left_on };
     });
+    setUntouched(initialState);
     // Whatever the prefill put on top of the baseline is gone with it, so
     // it has to be allowed to land again. Without this the prefill latched
     // itself off after its first run and a SECOND reset simply won.
@@ -458,6 +467,9 @@ export function TaskDialog({
     if (prefillApplied.current === prefillFrom.id) return;
     prefillApplied.current = prefillFrom.id;
     const note = applyTaskPrefill(prefillFrom, targetPinned === true);
+    setUntouched(
+      (prev) => taskFormFilled(prev, prefillFrom, targetPinned === true, taskLists).form,
+    );
     // The fill and the refusal as one sentence, once per opening — see the
     // twin in EventDialog.
     if (note && prefillAnnounced.current !== prefillFrom.id) {
@@ -469,7 +481,7 @@ export function TaskDialog({
     isEdit,
     prefillFrom,
     targetPinned,
-    taskLists.length,
+    taskLists,
     applyTaskPrefill,
     announce,
     t,
@@ -570,6 +582,7 @@ export function TaskDialog({
   useEffect(() => {
     if (isSectionGone(listed, form.section_id ?? '', { own: ownSection, seen: seenSections })) {
       setForm((prev) => ({ ...prev, section_id: null }));
+      setUntouched(notIn(form.section_id));
     }
   }, [form.section_id, listed, ownSection, seenSections]);
 
@@ -658,6 +671,7 @@ export function TaskDialog({
         return;
       }
       setForm((prev) => ({ ...prev, section_id: null }));
+      setUntouched(notIn(section.id));
     }
     // The delete button unmounts once form.section_id clears (the manage
     // buttons hide), so land focus on the stable section <select> — which now
@@ -974,6 +988,7 @@ export function TaskDialog({
       invalidateData();
       const created = taskFormOf(told.task);
       setForm(({ left_on }) => ({ ...created, left_on }));
+      setUntouched(created);
       setCreatedTask(told.task);
       setDraftSubtasks(told.toCreate);
       setError(told.said);
@@ -992,6 +1007,17 @@ export function TaskDialog({
     if (told !== null) finish(told);
   }, [task, submitting, begin, remove, finish]);
 
+  const renamed =
+    sectionMode === 'rename' ? sectionsForList.find(({ id }) => id === form.section_id) : null;
+  const isSectionTyped =
+    sectionMode !== null && sectionDraft.trim() !== '' && sectionDraft !== renamed?.name;
+  // Not while it saves: what became of that would never be said.
+  const close = () => {
+    if (submitting) return;
+    const isChanged = taskFormChanged(form, untouched, [...draftSubtasks, newSubtaskTitle]);
+    closeEditor(isChanged || isSectionTyped, begin, onClose);
+  };
+
   const title = isEdit
     ? t('dialogs.task.editTitle')
     : t('dialogs.task.newTitle');
@@ -1005,7 +1031,7 @@ export function TaskDialog({
     <>
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={close}
       title={title}
       className="modal--form"
       dismissOnBackdrop={false}
@@ -1825,9 +1851,7 @@ export function TaskDialog({
             // disabled: natively disabling the focused Save/Cancel button blurs
             // focus to <body> for the whole save and strands it there when the
             // save fails. The onClick guard preserves "can't cancel mid-save".
-            onClick={() => {
-              if (!submitting) onClose();
-            }}
+            onClick={close}
             aria-disabled={submitting || undefined}
             className="form__action"
           >

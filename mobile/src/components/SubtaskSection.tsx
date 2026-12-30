@@ -73,6 +73,8 @@ export function SubtaskSection({
   onChanged,
   onParentSync,
   endWatchRef,
+  newTitle,
+  onNewTitle,
 }: {
   /** The task whose children this section manages (the loaded editor task). */
   parentTask: Task;
@@ -90,6 +92,9 @@ export function SubtaskSection({
    *  it on every act of the person's outside this section, as the task list
    *  ends its own. */
   endWatchRef?: RefObject<(() => void) | null>;
+  /** The title typed for another subtask, which the editor asks about when it is left. */
+  newTitle: string;
+  onNewTitle: (title: string) => void;
 }) {
   const { t } = useTranslation();
   const { addSubtask, begin, change, press, remove } = useTaskActions();
@@ -98,7 +103,6 @@ export function SubtaskSection({
   // Full owning-list snapshot — the cascade planners walk it for ancestors, and
   // the children are filtered from it for display.
   const [all, setAll] = useState<Task[]>([]);
-  const [newTitle, setNewTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -181,7 +185,7 @@ export function SubtaskSection({
     const { said, stands } = await addSubtask(parentTask, title);
     // One that stands in part leaves the field too, so adding again does not
     // make it twice (decision 277).
-    if (stands !== 'nothing') setNewTitle('');
+    if (stands !== 'nothing') onNewTitle('');
     // Focus on its row would be read over what is missing.
     if (stands === 'whole') onAdd();
     await reload();
@@ -189,7 +193,7 @@ export function SubtaskSection({
     if (stands !== 'whole') setError(said);
     announce(said);
     setBusy(false);
-  }, [newTitle, busy, parentTask, addSubtask, onAdd, reload, onChanged]);
+  }, [newTitle, onNewTitle, busy, parentTask, addSubtask, onAdd, reload, onChanged]);
 
   /** After a write to a subtask, also one that failed: the list reads again, as
    *  one that landed in part is real (decision 277). */
@@ -348,7 +352,7 @@ export function SubtaskSection({
           onChangeText={(text) => {
             // Typing is an act too: a row that goes now takes no focus.
             goneWatch.current = null;
-            setNewTitle(text);
+            onNewTitle(text);
           }}
           placeholder={t('dialogs.task.subtasks.placeholder')}
           accessibilityLabel={t('dialogs.task.subtasks.newAria')}

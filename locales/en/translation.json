@@ -2029,6 +2029,12 @@
       "deleteTaskListMessageWithEvents": "“{{name}}” is a calendar in {{account}} as well. Delete the list with all its tasks and the calendar with all its events? Both are removed at the source for all devices and cannot be restored.",
       "deleteListsBelow": "The lists below it are deleted with their tasks too: {{names}}."
     },
+    "discard": {
+      "title": "Discard changes?",
+      "text": "What you changed has not been saved yet.",
+      "discard": "Discard",
+      "goOn": "Keep editing"
+    },
     "plan": {
       "title": "Schedule \"{{title}}\"",
       "hint": "Pick a date for this task, or move it back to the backlog.",

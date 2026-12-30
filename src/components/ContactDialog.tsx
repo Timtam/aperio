@@ -16,7 +16,9 @@ import { FocusableNote } from '../a11y/FocusableNote';
 import { getContactPhoto } from '../api/client';
 import {
   ADDRESS_LABELS,
+  closeEditor,
   CONTACT_LABELS,
+  contactFormChanged,
   contactFormOf,
   contactFormWith,
   contactPhotoRefused,
@@ -301,7 +303,10 @@ export function ContactDialog({
   // Left while it runs, a move would go on unseen, and what it asks or left behind would
   // never be said.
   const close = () => {
-    if (!submitting) onClose();
+    if (submitting) return;
+    const opened = appliedBaselineRef.current;
+    const isChanged = photoChange !== null || (opened !== null && contactFormChanged(form, opened));
+    closeEditor(isChanged, begin, onClose);
   };
 
   const dialogTitle = t(

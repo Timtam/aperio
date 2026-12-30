@@ -225,3 +225,18 @@ fn a_picture_nobody_takes_is_refused_when_it_is_chosen() {
     let why = "Bitte wähle ein JPEG-, PNG- oder GIF-Bild.";
     assert_eq!(heic.as_deref(), Some(why));
 }
+
+/// Closing the editor then asks.
+#[test]
+fn something_is_lost_with_what_was_typed_alone() {
+    let opened = on(&ada(json!({ "emails": ["ada@example.org"] })));
+    assert!(!opened.is_changed(&opened));
+    let mut form = opened.clone();
+    for of in [ContactRows::Emails, ContactRows::Addresses] {
+        form = form.with(ContactFormChange::Another { of });
+    }
+    assert!(!form.is_changed(&opened), "rows nobody filled in");
+    form.addresses[0].city = "London".into();
+    assert!(form.is_changed(&opened));
+    assert!(named(opened.clone(), NamePart::Given, "Augusta").is_changed(&opened));
+}

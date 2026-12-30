@@ -46,7 +46,13 @@ pub fn event_form_changed(
     opened: &EventForm,
     given: &EventFormGiven,
 ) -> FormChanged {
-    let is_changed = form != opened;
+    // A repeat keeps what does not count by now, so that a choice can be taken back.
+    let is_repeat_changed = form.repeat.rrule != opened.repeat.rrule;
+    let beside_it = EventForm {
+        repeat: opened.repeat.clone(),
+        ..form.clone()
+    };
+    let is_changed = is_repeat_changed || beside_it != *opened;
     let way = |held| Form { held, given }.inviting(|inviting| inviting.way());
     // What the file says.
     let is_file_as_it_was = form.title == opened.title

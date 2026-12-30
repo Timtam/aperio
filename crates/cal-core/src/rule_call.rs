@@ -54,7 +54,7 @@ use crate::message::Message;
 #[cfg(feature = "zones")]
 use crate::new_event::zone_of_new;
 #[cfg(feature = "zones")]
-use crate::question::{Said, Step};
+use crate::question::{Question, Said, Step, Sure};
 use crate::reminder_rows::{
     reminders_shown, reminders_with, ReminderNow, RemindersChange, RemindersOf, RemindersShown,
 };
@@ -229,6 +229,8 @@ rules! {
         opened: EventForm,
         given: EventFormGiven,
     ) -> FormChanged = Ok(event_form_changed(&form, &opened, &given));
+    /// What is asked before an editor closes in which something was typed that is not saved.
+    discard_question() -> Question = Ok(Sure::to_discard());
     /// The form of a task that is opened, or of a new one.
     task_form(on: TaskFormOn) -> TaskForm = Ok(task_form(on));
     /// The form after a change that takes other fields along.
@@ -240,6 +242,9 @@ rules! {
         stays: bool,
         lists: Vec<NamedHome>,
     ) -> TaskFormFilled = Ok(form.filled(earlier, stays, &lists));
+    /// Whether something would be lost with the form, or with the `subtasks` it is to make.
+    task_form_changed(form: TaskForm, opened: TaskForm, subtasks: Vec<String>) -> bool =
+        Ok(form.is_changed(&opened, &subtasks));
     /// What an editor shows of the form.
     task_form_shown(form: TaskForm, given: TaskFormGiven) -> TaskFormShown =
         Ok(form.shown(given));
@@ -335,6 +340,9 @@ rules! {
     /// The form after a change that takes other fields along.
     contact_form_with(form: ContactForm, change: ContactFormChange) -> ContactForm =
         Ok(form.with(change));
+    /// Whether something would be lost with the form.
+    contact_form_changed(form: ContactForm, opened: ContactForm) -> bool =
+        Ok(form.is_changed(&opened));
     /// Why a picture of `bytes` is not taken for a contact; `null` where it is.
     contact_photo_refused(content_type: String, bytes: u64) -> Option<Message> =
         Ok(photo_refused(&content_type, bytes));

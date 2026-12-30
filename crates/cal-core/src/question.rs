@@ -258,6 +258,13 @@ impl Sure {
     pub fn to_delete(title: Sentence, text: Sentence) -> Question {
         Self::ask(title, text).or(Self.taking(key("dialogs.confirm.confirm")))
     }
+
+    /// Before an editor closes in which something was typed that is not saved.
+    pub fn to_discard() -> Question {
+        Self::ask(key("dialogs.discard.title"), key("dialogs.discard.text"))
+            .or(Self.taking(key("dialogs.discard.discard")))
+            .or_leave(key("dialogs.discard.goOn"))
+    }
 }
 
 #[cfg(test)]
@@ -288,6 +295,18 @@ mod tests {
         assert_eq!(Colour::answered(&Answers::new()), None);
         assert_eq!(Colour::answered(&answers("blue")), Some(Colour::Blue));
         assert_eq!(Colour::answered(&answers("green")), None, "asked again");
+    }
+
+    /// The first focus is on what loses nothing.
+    #[test]
+    fn what_was_typed_goes_only_by_a_choice_of_its_own() {
+        let asked = Sure::to_discard();
+        let german = |message: &Message| crate::message::spoken::say("de", message);
+        assert_eq!(german(&asked.title), "Änderungen verwerfen?");
+        assert_eq!(asked.choices.len(), 1);
+        assert_eq!(german(&asked.choices[0].label), "Verwerfen");
+        assert!(asked.choices[0].destructive);
+        assert_eq!(german(asked.leave.as_deref().unwrap()), "Weiter bearbeiten");
     }
 
     #[test]

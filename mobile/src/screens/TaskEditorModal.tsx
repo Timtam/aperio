@@ -43,6 +43,7 @@ import {
   offerOptions,
   pendingEditorNote,
   say,
+  taskFormChanged,
   taskFormFilled,
   taskFormOf,
   taskFormRepeating,
@@ -87,6 +88,7 @@ import { useListedSections, useSeenSections } from '../state/useSections';
 import { useHomes } from '../state/useHomes';
 import { useSettings } from '../state/useSettings';
 import { useTaskActions } from '../state/useTaskActions';
+import { useUnsaved } from '../state/useUnsaved';
 
 // The rich task editor — the RN port of the desktop TaskDialog, with the same
 // fields and the same states of the assignee field (`assigneeField`), plus a
@@ -129,6 +131,8 @@ export default function TaskEditorModal({
       parent_id: parentId,
     }),
   );
+  /** The form as it would be if nobody had typed anything: leaving asks about the rest. */
+  const [untouched, setUntouched] = useState(form);
   const [loaded, setLoaded] = useState<Task | null>(null);
   // The task a save created whose staged subtasks did not all follow: it
   // stands, so the editor edits it from then on — its fields go out as an
@@ -184,6 +188,12 @@ export default function TaskEditorModal({
   }, [navigation, headerTitle]);
   // A Cancel button as the first header element so the user can back out
   // without swiping to the bottom of the form; Close while a notice is up.
+  const isChanged = useMemo(
+    () => taskFormChanged(form, untouched, [...draftSubtasks, newSubtaskTitle]),
+    [form, untouched, draftSubtasks, newSubtaskTitle],
+  );
+  // The notice has its own way out.
+  const leave = useUnsaved(isChanged && notice === null);
   const closeNotice = useCallback(() => navigation.goBack(), [navigation]);
   useCancelHeader(navigation, 'mobile.cancel', {
     close: notice != null ? closeNotice : undefined,
@@ -216,6 +226,7 @@ export default function TaskEditorModal({
         }
         setLoaded(task);
         setForm(taskFormOf(task));
+        setUntouched(taskFormOf(task));
       } catch (err) {
         if (cancelled) return;
         const message = readErrorMessage(err, t);
@@ -422,12 +433,15 @@ export default function TaskEditorModal({
     if (taskLists.length === 0) return;
     prefillApplied.current = true;
     const note = applyTaskPrefill(prefillFrom, targetPinned === true);
+    setUntouched(
+      (prev) => taskFormFilled(prev, prefillFrom, targetPinned === true, taskLists).form,
+    );
     // Queued behind the title field VoiceOver has just been moved to, and
     // behind the quick-add's "filled in", which the phone queues too.
     if (note) {
       AccessibilityInfo.announceForAccessibilityWithOptions(note, { queue: true });
     }
-  }, [taskId, prefillFrom, loading, taskLists.length, targetPinned, applyTaskPrefill]);
+  }, [taskId, prefillFrom, loading, taskLists, targetPinned, applyTaskPrefill]);
 
   const shown = useMemo(() => taskFormShown(form, loaded, taskLists), [form, loaded, taskLists]);
   // What the "Assigned to" field shows: hidden only where the list cannot
@@ -472,6 +486,7 @@ export default function TaskEditorModal({
   useEffect(() => {
     if (isSectionGone(listed, form.section_id ?? '', { own: ownSection, seen: seenSections })) {
       setForm((f) => ({ ...f, section_id: null }));
+      setUntouched((f) => (f.section_id === form.section_id ? { ...f, section_id: null } : f));
     }
   }, [form.section_id, listed, ownSection, seenSections]);
   // The loaded task's OWN list (its children live there) — for the live subtask
@@ -575,6 +590,7 @@ export default function TaskEditorModal({
       // Mirrors the desktop.
       const created = taskFormOf(told.task);
       setForm(({ left_on }) => ({ ...created, left_on }));
+      setUntouched(created);
       setCreatedTask(told.task);
       setLoaded(told.task);
       setDraftSubtasks(told.toCreate);
@@ -583,7 +599,7 @@ export default function TaskEditorModal({
       return;
     }
     AccessibilityInfo.announceForAccessibility(told.said);
-    if (told.stands === 'whole') navigation.goBack();
+    if (told.stands === 'whole') leave(() => navigation.goBack());
     else setError(told.said);
   }, [
     acted,
@@ -592,6 +608,7 @@ export default function TaskEditorModal({
     saveForm,
     form,
     loaded,
+    leave,
     navigation,
     draftSubtasks,
     showNotice,
@@ -923,6 +940,8 @@ export default function TaskEditorModal({
           onChanged={invalidateData}
           onParentSync={syncParent}
           endWatchRef={endSubtaskWatch}
+          newTitle={newSubtaskTitle}
+          onNewTitle={setNewSubtaskTitle}
         />
       )}
 

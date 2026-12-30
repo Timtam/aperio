@@ -2025,6 +2025,12 @@
       "deleteTaskListMessageWithEvents": "„{{name}}“ ist bei {{account}} zugleich ein Kalender. Die Liste mit allen Aufgaben und den Kalender mit allen Terminen löschen? Beides wird an der Quelle für alle Geräte entfernt und kann nicht wiederhergestellt werden.",
       "deleteListsBelow": "Auch die Listen darunter werden mit ihren Aufgaben gelöscht: {{names}}."
     },
+    "discard": {
+      "title": "Änderungen verwerfen?",
+      "text": "Was du geändert hast, ist noch nicht gespeichert.",
+      "discard": "Verwerfen",
+      "goOn": "Weiter bearbeiten"
+    },
     "plan": {
       "title": "„{{title}}\" einplanen",
       "hint": "Datum auswählen oder Aufgabe zurück in den Backlog verschieben.",

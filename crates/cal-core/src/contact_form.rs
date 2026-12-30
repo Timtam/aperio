@@ -198,6 +198,21 @@ impl ContactForm {
         }
     }
 
+    /// Whether something that was typed would be lost with the form, which `opened` was.
+    pub fn is_changed(&self, opened: &Self) -> bool {
+        self.typed() != opened.typed()
+    }
+
+    /// The form without the rows nobody filled in.
+    fn typed(&self) -> Self {
+        let mut form = self.clone();
+        for rows in [&mut form.emails, &mut form.phone_numbers, &mut form.urls] {
+            rows.retain(|row| said(&row.value).is_some());
+        }
+        form.addresses.retain(|row| address(row).is_some());
+        form
+    }
+
     /// Why it cannot be saved yet, over `contact` or as a new one.
     pub fn refused(&self, contact: Option<&Contact>) -> Option<Message> {
         let why = if self.display_name.trim().is_empty() {

@@ -488,6 +488,38 @@ impl TaskForm {
         std::iter::once(same_for_all).chain(each).collect()
     }
 
+    /// Whether something that was typed would be lost with the form: anything that is not as
+    /// it was `opened`, or one of the `subtasks` it is still to make.
+    #[must_use]
+    pub fn is_changed(&self, opened: &Self, subtasks: &[String]) -> bool {
+        // Not chosen it follows the subtasks, which are stored already.
+        let is_status_changed = self.status_chosen && self.status != opened.status;
+        is_status_changed
+            || self.typed() != opened.typed()
+            || subtasks.iter().any(|title| !title.trim().is_empty())
+    }
+
+    /// The form without what is not typed, or does not count.
+    fn typed(&self) -> Self {
+        let day = |typed: &TypedDay| {
+            let (day, time, until) = typed.counts();
+            TypedDay { day, time, until }
+        };
+        let repeats = self.repeat.frequency.is_some();
+        Self {
+            status: TaskStatus::Open,
+            status_chosen: false,
+            unimportant: self.priority,
+            planned: day(&self.planned),
+            deadline: day(&self.deadline),
+            repeat: Some(self.repeat.clone())
+                .filter(|_| repeats)
+                .unwrap_or_default(),
+            left_on: BTreeMap::new(),
+            ..self.clone()
+        }
+    }
+
     /// Why it cannot be saved, with `subtasks` to be created below it.
     #[must_use]
     pub fn refused(&self, takes: &TaskListTakes, subtasks: &[String]) -> Option<Message> {
