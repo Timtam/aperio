@@ -116,8 +116,7 @@ pub fn select_account(prefs: &UserPrefsRepo<'_>, account_id: Option<&str>) -> Us
 /// Three separate facts, because the callers need different ones: the probe
 /// needs the host and the port to dial, the pin store is keyed by the pair, and
 /// a screen offering to revoke the decision needs to know whether there is one.
-#[derive(Debug, Clone, serde::Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone)]
 pub struct HostKeyPinInfo {
     /// The host the row names, empty when it names none.
     pub host: String,
@@ -136,7 +135,7 @@ pub struct HostKeyPinInfo {
 /// Which server an account pins host keys for, and what this device has
 /// confirmed for it — WITHOUT touching the network.
 ///
-/// The probe (`preview_sftp_host_key`) answers a different question: what the
+/// The probe (`SyncHost::host_key_of`) answers a different question: what the
 /// server is presenting right now. This one answers what the user already
 /// decided, which is what a screen offering to REVOKE that decision needs — and
 /// asking the network for it would mean a screen that cannot say "you trust

@@ -2,17 +2,20 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { useTranslation } from 'react-i18next';
 
 import {
+  hostCall,
   onHostEvent,
+  readErrorMessage,
+  roundFailedSaid,
   say,
   syncStanding,
   watchSyncStanding,
+  type SyncPage,
   type SyncRoundReport,
   type SyncStanding,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { syncNow } from '../api/client';
-import { useSyncErrorMessage } from '../components/sync/syncErrorMessage';
 import { nudgeDataReload } from './dataReloadBus';
 import { useDialogState } from './dialogStateContext';
 import { notify } from './notify';
@@ -20,6 +23,46 @@ import { notify } from './notify';
 /** How the sync stands; `null` until that is read. */
 export const useSyncStanding = (): SyncStanding | null =>
   useSyncExternalStore(watchSyncStanding, syncStanding);
+
+/** The page of the sync as it was read last. */
+export interface OpenSyncPage {
+  /** `null` until it is read, and where it cannot be. */
+  page: SyncPage | null;
+  /** Why it cannot. */
+  loadError: string | null;
+  /** Through once what is there now is shown. */
+  readAgain: () => Promise<void>;
+}
+
+/** Where this device syncs, and where it could. It is read again once the sync stands
+ *  otherwise, and once an account or a plugin came or went. */
+export function useSyncPage(): OpenSyncPage {
+  const { t, i18n } = useTranslation();
+  const { language } = i18n;
+  const { dataVersion } = useDialogState();
+  const standing = useSyncStanding();
+  const [read, setRead] = useState<Omit<OpenSyncPage, 'readAgain'>>({
+    page: null,
+    loadError: null,
+  });
+  // A read that a later one overtook is older than what is shown.
+  const begun = useRef(0);
+  const shown = useRef(0);
+  const readAgain = useCallback(async () => {
+    const mine = ++begun.current;
+    const next = await hostCall('sync_page', { lang: language }).then(
+      (page) => ({ page, loadError: null }),
+      (err: unknown) => ({ page: null, loadError: readErrorMessage(err, t) }),
+    );
+    if (mine < shown.current) return;
+    shown.current = mine;
+    setRead(next);
+  }, [language, t]);
+  useEffect(() => {
+    void readAgain();
+  }, [readAgain, dataVersion, standing?.configured, standing?.last_error_code]);
+  return { ...read, readAgain };
+}
 
 /**
  * What follows from a round, whoever started it: it is said, the views read again, and
@@ -87,7 +130,7 @@ export function useSyncRound(): {
   triggering: boolean;
   triggerSync: () => Promise<void>;
 } {
-  const messageForError = useSyncErrorMessage();
+  const { t } = useTranslation();
   const [lastReport, setLastReport] = useState<SyncRoundReport | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [triggering, setTriggering] = useState(false);
@@ -110,11 +153,11 @@ export function useSyncRound(): {
       await syncNow();
     } catch (err) {
       console.warn('sync_now failed', err);
-      setFailure(messageForError(err));
+      setFailure(roundFailedSaid(err, t));
     } finally {
       setTriggering(false);
     }
-  }, [messageForError]);
+  }, [t]);
 
   return { lastReport, failure, triggering, triggerSync };
 }

@@ -6,22 +6,29 @@ use crate::message::{key, words, Message};
 /// The failure in words. One nobody can do anything about keeps the words of the engine: a
 /// general sentence would be shorter and cost the one detail that makes a report useful.
 pub fn sync_failure(code: Option<&str>, message: &str) -> Message {
+    let known = code.and_then(known_sync_failure);
+    known.unwrap_or_else(|| words(message).into())
+}
+
+/// The sentence of a failure somebody can do something about.
+pub fn known_sync_failure(code: &str) -> Option<Message> {
     let known = match code {
-        Some("auth") => "errorAuth",
-        Some("host_key_changed") => "adapterSftpHostKeyMismatch",
-        Some("host_key_not_trusted") => "targetHostKeyUntrusted",
-        Some("io") => "errorIo",
-        Some("network") => "errorNetwork",
-        Some("not_found") => "errorNotFound",
-        Some("plugin_missing") => "targetPluginMissing",
-        Some("encryption_required") => "errorEncryption",
-        Some("encryption_key_mismatch") => "errorKeyMismatch",
-        Some("decryption_failed") => "errorDecryption",
-        Some("schema_too_old") => "errorSchemaTooOld",
-        Some("already_running") => "errorAlreadyRunning",
-        _ => return words(message).into(),
+        "auth" => "errorAuth",
+        "host_key_changed" => "adapterSftpHostKeyMismatch",
+        "host_key_not_trusted" => "targetHostKeyUntrusted",
+        "io" => "errorIo",
+        "network" => "errorNetwork",
+        "not_configured" => "targetStatusNone",
+        "not_found" => "errorNotFound",
+        "plugin_missing" => "targetPluginMissing",
+        "encryption_required" => "errorEncryption",
+        "encryption_key_mismatch" => "errorKeyMismatch",
+        "decryption_failed" => "errorDecryption",
+        "schema_too_old" => "errorSchemaTooOld",
+        "already_running" => "errorAlreadyRunning",
+        _ => return None,
     };
-    key(format!("dialogs.settings.sync.{known}")).into()
+    Some(key(format!("dialogs.settings.sync.{known}")).into())
 }
 
 #[cfg(test)]
@@ -38,6 +45,7 @@ mod tests {
             "host_key_not_trusted",
             "io",
             "network",
+            "not_configured",
             "not_found",
             "plugin_missing",
             "encryption_required",

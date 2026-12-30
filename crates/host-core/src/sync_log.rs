@@ -84,12 +84,10 @@ impl SyncTrigger {
     }
 }
 
-/// One row of the sync log as read back to the frontend. Success
-/// rows carry the four counter fields populated; failure rows
-/// carry `error` instead. Round-trip safe via serde — the
-/// Protokoll component consumes the JSON directly.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+/// One row of the sync log. Success rows carry the four counter
+/// fields populated; failure rows carry `error` instead. A
+/// frontend gets it in words (`crate::sync_actions::SyncLogLine`).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncLogEntry {
     pub id: i64,
     pub recorded_at: DateTime<Utc>,

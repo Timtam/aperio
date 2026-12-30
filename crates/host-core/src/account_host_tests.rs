@@ -13,7 +13,7 @@ use super::*;
 use crate::credential_sync::PREF_E2E_ENABLED;
 use crate::db::DbHandle;
 use crate::startup::{open, Opened};
-use crate::sync_target::select_account;
+use crate::sync_target::{select_account, SyncHost};
 use crate::write_fixture::{learns_caldav, with_google, NoViews};
 
 pub(crate) struct Device {
@@ -90,6 +90,27 @@ impl Device {
             registry: &self.parts.registry,
             event_log: &self.parts.sync.writer,
         }
+    }
+
+    pub(crate) fn sync(&self) -> SyncHost<'_> {
+        SyncHost {
+            db: &self.shared,
+            secrets: self.secrets.as_ref(),
+            plugins: &self.plugins,
+            orchestrator: &self.parts.sync.orchestrator,
+            onboarding: &self.parts.sync.onboarding,
+            event_log: &self.parts.sync.writer,
+        }
+    }
+
+    /// A server for files: its key is not confirmed here, so it cannot be added.
+    pub(crate) fn server(&self) -> Account {
+        let config = json!({
+            "host": "nas", "port": 22, "user": "alice", "auth_method": "password",
+            "path": "/dataset",
+        });
+        let (sftp, config) = (AdapterKind::new("sftp"), config.to_string());
+        self.host().repo().create(sftp, "Work", &config).unwrap()
     }
 
     pub(crate) fn adds(&self, kind: &str, values: Value) -> Result<Account> {

@@ -1,6 +1,8 @@
 use cal_core::message::{spoken, Message};
+use host_core::accounts::AdapterKind;
 use host_core::conflicts::{ConflictKind, ConflictsRepo, NewConflict};
 use host_core::sftp_host_keys::UserPrefsHostKeyVerifier;
+use host_core::sync_log::{SyncLogEntry, SyncLogRepo};
 use host_core::sync_target::select_account;
 
 use super::*;
@@ -57,13 +59,14 @@ impl Device {
         self.ask("get_sync_status", json!({})).unwrap()
     }
 
+    /// What it syncs through, in words; `null` where nothing is chosen.
     fn target(&self) -> Value {
-        self.ask("get_sync_adapter_summary", json!({})).unwrap()
+        let page = self.ask("sync_page", json!({ "lang": "de" })).unwrap();
+        page["through"].clone()
     }
 
-    pub fn log(&self) -> Value {
-        self.ask("list_sync_log_entries", json!({ "limit": 50 }))
-            .unwrap()
+    pub fn log(&self) -> Vec<SyncLogEntry> {
+        SyncLogRepo::new(&self.db.shared()).list(50).unwrap()
     }
 
     pub fn make_list(&self) -> String {
@@ -97,9 +100,18 @@ impl Device {
     }
 }
 
-/// The form of the built-in store, as the wizard fills it in for `folder`.
-fn folder_form(folder: &tempfile::TempDir) -> Value {
-    json!({ "kind": "local", "values": { "remote_root": folder.path() } })
+/// The built-in store in `folder`, as the wizard describes it.
+fn new_in(folder: &tempfile::TempDir, passphrase: Option<&str>) -> Value {
+    let values = json!({ "remote_root": folder.path() });
+    let place = json!({
+        "at": "new", "adapter_kind": "local", "values": values, "device_name": "This device"
+    });
+    json!({ "place": place, "passphrase": passphrase })
+}
+
+/// The built-in store where it is, as the page of the sync chooses it.
+fn own_folder() -> Value {
+    json!({ "place": { "at": "account", "account_id": "local" } })
 }
 
 #[test]
@@ -120,17 +132,17 @@ fn a_new_device_syncs_nowhere_and_has_failed_nothing() {
 fn a_round_is_in_the_log_until_that_is_cleared() {
     let folder = tempfile::tempdir().unwrap();
     let device = Device::into_folder(&folder);
-    assert_eq!(device.log(), json!([]));
+    let log = || device.ask("sync_log", json!({})).unwrap();
+    assert_eq!(log(), json!([]));
     device.round().unwrap();
-    let log = device.log();
-    assert_eq!(log.as_array().unwrap().len(), 1, "{log}");
-    assert_eq!(
-        (&log[0]["trigger"], &log[0]["success"]),
-        (&json!("manual"), &json!(true))
-    );
-    assert!(log[0]["duration_ms"].is_number());
-    device.ask("clear_sync_log", json!({})).unwrap();
-    assert_eq!(device.log(), json!([]));
+    let rows = log();
+    assert_eq!(rows.as_array().unwrap().len(), 1, "{rows}");
+    let by_hand = "dialogs.settings.sync.protocolTriggerManual";
+    assert_eq!(rows[0]["trigger"][0]["key"], by_hand);
+    assert_eq!(rows[0]["success"], true);
+    assert!(rows[0]["took"].is_array());
+    agreeing(&device, "clear_sync_log", json!({}));
+    assert_eq!(log(), json!([]));
 }
 
 /// While a round runs, another one says so and does nothing: no failure to
@@ -151,7 +163,7 @@ fn a_round_beside_a_running_one_is_no_failure() {
     assert_eq!(refused["said"][0]["key"], why, "{refused}");
     assert_eq!(refused["urgent"], true);
     drop(running);
-    assert_eq!(device.log(), json!([]));
+    assert_eq!(device.log(), []);
     assert!(device.status()["last_error_code"].is_null());
 }
 
@@ -196,20 +208,18 @@ fn choosing_the_built_in_store_makes_it_the_target() {
     let device = Device::new();
     let accounts = || device.ask("list_accounts", json!({})).unwrap();
     let before = accounts();
-    let mut form = folder_form(&folder);
-    form["device_name"] = json!("This device");
-    device.ask("adopt_local_dataset_values", form).unwrap();
+    let begun = agreeing(&device, "choose_sync_place", new_in(&folder, None));
+    assert_eq!(
+        (&begun["stands"], &begun["joined"]),
+        (&json!("whole"), &json!(false))
+    );
     assert_eq!(accounts(), before);
-    let target = device.target();
-    assert_eq!(target["account_id"], "local");
-    // Disconnecting would keep it.
-    assert_eq!(target["removes_account"], false);
+    let current = || device.ask("sync_page", json!({})).unwrap()["current"].clone();
+    assert_eq!(current(), "local");
     device.round().unwrap();
     // Chosen again by its id, as the sync screen does.
-    device
-        .ask("select_sync_account", json!({ "account_id": "local" }))
-        .unwrap();
-    assert_eq!(device.target(), target);
+    agreeing(&device, "choose_sync_place", own_folder());
+    assert_eq!(current(), "local");
 }
 
 #[test]
@@ -347,16 +357,14 @@ fn a_disconnected_folder_stays_so_until_it_is_chosen_again() {
     let folder = tempfile::tempdir().unwrap();
     let device = Device::into_folder(&folder).reopened();
     assert_eq!(device.status()["configured"], true, "it is there again");
-    device.ask("disconnect_sync", json!({})).unwrap();
+    agreeing(&device, "disconnect_sync", json!({}));
     assert!(device.target().is_null());
     let accounts = device.ask("list_accounts", json!({})).unwrap();
     assert_eq!(row(&accounts, "local")["adapter_kind"], "local");
 
     let device = device.reopened();
     assert_eq!(device.status()["configured"], false);
-    device
-        .ask("select_sync_account", json!({ "account_id": "local" }))
-        .unwrap();
+    agreeing(&device, "choose_sync_place", own_folder());
     assert_eq!(device.status()["configured"], true);
 }
 
@@ -367,10 +375,12 @@ fn disconnecting_an_account_that_holds_more_keeps_it() {
     let device = Device::new();
     let account_id = with_tasks(&device, "Tasks");
     select_account(&UserPrefsRepo::new(&device.db.shared()), Some(&account_id)).unwrap();
-    let target = device.target();
-    assert_eq!(target["account_id"], json!(account_id));
-    assert_eq!(target["removes_account"], false);
-    device.ask("disconnect_sync", json!({})).unwrap();
+    assert_eq!(device.target()[0]["slots"]["detail"], "Tasks");
+    let said = json!({ "said": { "answers": {}, "go": false } });
+    let asked = device.ask("disconnect_sync", said).unwrap();
+    let it_stays = "dialogs.settings.sync.adapterDisconnectConfirmKeep";
+    assert_eq!(asked["text"][0]["key"], it_stays, "{asked}");
+    agreeing(&device, "disconnect_sync", json!({}));
     assert!(device.target().is_null());
     let accounts = device.ask("list_accounts", json!({})).unwrap();
     assert_eq!(row(&accounts, &account_id)["display_name"], "Tasks");
@@ -397,8 +407,9 @@ fn an_encrypted_dataset_shows_nothing_and_outlives_a_restart() {
     let folder = tempfile::tempdir().unwrap();
     let device = Device::into_folder(&folder);
     device.make_event(TITLE);
-    let passphrase = json!({ "new_passphrase": PASSPHRASE });
-    device.ask("enable_sync_encryption", passphrase).unwrap();
+    let passphrase = json!({ "passphrase": PASSPHRASE });
+    let encrypted = agreeing(&device, "enable_sync_encryption", passphrase);
+    assert_eq!(encrypted["stands"], "whole", "{encrypted}");
     assert_eq!(device.status()["e2e_enabled"], true);
     device.send();
     let sent = bytes_below(folder.path());
@@ -421,19 +432,24 @@ fn a_second_device_joins_an_encrypted_dataset_by_its_passphrase() {
     let folder = tempfile::tempdir().unwrap();
     let a = Device::into_folder(&folder);
     let event = a.make_event("Across encrypted devices");
-    let passphrase = json!({ "new_passphrase": PASSPHRASE });
-    a.ask("enable_sync_encryption", passphrase).unwrap();
+    let passphrase = json!({ "passphrase": PASSPHRASE });
+    let encrypted = agreeing(&a, "enable_sync_encryption", passphrase);
+    assert_eq!(encrypted["stands"], "whole", "{encrypted}");
     a.send();
     let join = |device: &Device, passphrase: &str| {
-        let mut form = folder_form(&folder);
-        form["passphrase"] = json!(passphrase);
-        device.ask("accept_remote_dataset_values", form)
+        let place = new_in(&folder, Some(passphrase));
+        agreeing(device, "choose_sync_place", place)
     };
-    assert!(join(&Device::new(), "not the passphrase").is_err());
+    let refused = join(&Device::new(), "not the passphrase");
+    assert_eq!(
+        (&refused["stands"], &refused["asks_passphrase"]),
+        (&json!("nothing"), &json!(true))
+    );
     let b = Device::new();
     b.told("");
     b.noticed();
-    join(&b, PASSPHRASE).unwrap();
+    let joined = join(&b, PASSPHRASE);
+    assert_eq!(joined["joined"], true, "{joined}");
     // What came with it is read anew where it shows, and rings.
     assert!(b.noticed().contains(&"reminders"));
     let told = b.told("cache_updated");
@@ -460,14 +476,16 @@ fn a_device_goes_along_with_an_encryption_another_switched_on() {
     let folder = tempfile::tempdir().unwrap();
     let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
     let event = a.make_event("Adopt me");
-    let passphrase = json!({ "new_passphrase": PASSPHRASE });
-    a.ask("enable_sync_encryption", passphrase).unwrap();
+    let passphrase = json!({ "passphrase": PASSPHRASE });
+    let encrypted = agreeing(&a, "enable_sync_encryption", passphrase);
+    assert_eq!(encrypted["stands"], "whole", "{encrypted}");
     a.send();
     assert_eq!(b.round().unwrap_err().code, "encryption_required");
     assert_eq!(b.status()["last_error_code"], "encryption_required");
 
     let passphrase = json!({ "passphrase": PASSPHRASE });
-    b.ask("adopt_remote_encryption", passphrase).unwrap();
+    let along = b.ask("adopt_remote_encryption", passphrase).unwrap();
+    assert_eq!(along["stands"], "whole", "{along}");
     // It is asked for no more, also before the round that follows.
     assert!(b.status()["last_error_code"].is_null());
     b.round().unwrap();
@@ -534,27 +552,39 @@ fn a_setting_syncs_only_where_it_is_not_this_devices() {
 }
 
 /// A server is trusted only by its confirmed fingerprint. Without one, nothing
-/// is sent to it, a password least of all.
+/// is sent to it, a password least of all. Here it does not even show one.
 #[test]
 fn a_server_is_trusted_only_once_confirmed() {
     let device = Device::new();
-    let pinned = || UserPrefsHostKeyVerifier::new(device.db.shared()).peek("nas:22");
-    let form = json!({
-        "kind": "sftp",
-        "values": {
-            "host": "nas", "port": 22, "user": "u", "path": "/p",
-            "auth_method": "password", "password": "pw"
-        }
+    let pinned = || UserPrefsHostKeyVerifier::new(device.db.shared()).peek("127.0.0.1:1");
+    let values = json!({
+        "host": "127.0.0.1", "port": 1, "user": "u", "path": "/p",
+        "auth_method": "password", "password": "pw"
     });
-    let refused = device.ask("preview_sync_target_values", form).unwrap_err();
-    assert_eq!(refused.code, "host_key_not_trusted");
+    let place = json!({
+        "at": "new", "adapter_kind": "sftp", "values": values, "device_name": ""
+    });
+    let refused = agreeing(&device, "choose_sync_place", json!({ "place": place }));
+    assert_eq!(refused["stands"], "nothing", "{refused}");
     assert!(device.target().is_null());
+    assert_eq!(pinned(), None);
 
-    let confirmed = json!({ "host_port": "nas:22", "fingerprint": "SHA256:abc" });
-    device.ask("trust_sftp_host_key", confirmed).unwrap();
+    // Nor can an account of its own be added there before.
+    let sync = device.db.shared();
+    let sftp = AdapterKind::new("sftp");
+    let accounts = AccountsRepo::new(&sync);
+    let account = accounts.create(sftp, "NAS", &values.to_string());
+    let account_id = account.unwrap().id;
+    let confirmed = device
+        .sync_target(&sync)
+        .trust_host_key("127.0.0.1:1", "SHA256:abc");
+    confirmed.unwrap();
     assert_eq!(pinned().as_deref(), Some("SHA256:abc"));
-    device
-        .ask("forget_sftp_host_key", json!({ "host_port": "nas:22" }))
-        .unwrap();
+    let forgotten = agreeing(
+        &device,
+        "forget_sync_server",
+        json!({ "account_id": account_id }),
+    );
+    assert_eq!(forgotten["stands"], "whole", "{forgotten}");
     assert_eq!(pinned(), None);
 }

@@ -238,8 +238,24 @@ fn sync_into_folder(host: &Opened, folder: &Path) {
         values.as_object().unwrap(),
     )
     .unwrap();
-    host.ask("select_sync_account", json!({ "account_id": "local" }))
-        .unwrap();
+    let place = json!({ "at": "account", "account_id": "local" });
+    let chosen = agreeing(host, "choose_sync_place", json!({ "place": place }));
+    assert_eq!(chosen["stands"], "whole", "{chosen}");
+}
+
+/// What comes of `call` for whoever agrees to all it asks.
+fn agreeing(host: &Opened, call: &str, mut args: Value) -> Value {
+    args["said"] = json!({ "answers": {}, "go": false });
+    loop {
+        let step = host.ask(call, args.clone()).unwrap();
+        if step["step"] == "ask" {
+            let question = step["id"].as_str().unwrap();
+            args["said"]["answers"][question] = step["choices"][0]["id"].clone();
+        } else if step["step"] != "ready" {
+            return step;
+        }
+        args["said"]["go"] = json!(step["step"] == "ready" || step["then"].is_object());
+    }
 }
 
 /// Adds an account at a task server that is never reached, and answers its id.

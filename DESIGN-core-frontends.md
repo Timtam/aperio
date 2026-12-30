@@ -371,6 +371,17 @@ Was ein Konto braucht, erklärt sein Adapter in seinem Manifest. Der Kern macht 
 - Vor dem Entfernen fragt der Kern, und die Frage nennt, was dort noch nicht angekommen ist.
 - Der Hinweis zu Kontakten kommt mit der Antwort auf das erste Konto, das welche mitbringt. Welche Datenschutzerklärung dazugehört, steht im Manifest des Adapters (`privacy_policy`).
 
+### 3.39 Die Seite der Synchronisation
+
+Wo dieses Gerät synchronisiert, welche Konten dafür taugen, wer teilnimmt und wie die letzten Läufe ausgingen, sagt der Kern in Worten (`host_core::sync_actions`; `shared/syncActions.ts`). Er fragt, schreibt und sagt auch, was daraus wurde. Die Oberflächen zeichnen und setzen den Fokus.
+
+- `sync_page` gibt die Seite: ob dieses Gerät synchronisiert, über welches Konto, und die Konten, die einen Datensatz halten können, nach Art gruppiert. Jedes sagt, was es für die Synchronisation ist, wie der Knopf heißt, der es wählt, und welchen Fingerabdruck seines Servers du bestätigt hast.
+- Einen Ort zu wählen ist ein Aufruf für beide Wege (`choose_sync_place`): ein vorhandenes Konto in den Einstellungen, ein ausgefülltes Formular beim ersten Start. Der Kern fragt der Reihe nach, was er wissen muss: ob du dem Server traust, und ob dieses Gerät einem Datensatz beitreten soll, der dort schon liegt. Fehlt eine Passphrase oder passt sie nicht, sagt er das, bevor er nach dem Beitreten fragt (`asks_passphrase`), und nichts hat sich geändert.
+- Trennen, einen Fingerabdruck verwerfen, die Verschlüsselung ein- oder ausschalten, ein Gerät von der Liste nehmen und das Protokoll leeren fragen vorher, auf beiden Oberflächen mit denselben Worten.
+- Eine Änderung am Datensatz wartet auf einen laufenden Abgleich. Die Frage kommt trotzdem sofort, gewartet wird nach der Antwort.
+- Leerzeichen um eine Passphrase zählen nie.
+- Wie ein Gerät heißen könnte, weiß nur die Oberfläche (der Name des Rechners oder des Telefons). Sie schlägt ihn vor; gespeichert wird er erst, wenn du es willst.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |

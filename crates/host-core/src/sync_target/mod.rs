@@ -57,7 +57,3 @@ pub use restore::restore_sync_target;
 /// losing the ability to rejoin an existing sync at all: a wiped install can
 /// only start a new one.
 pub const SECRET_ACCOUNT_E2E: &str = "sync.adapter.e2e";
-
-/// The SFTP plugin, which both hosts ask for a server's host key before the
-/// user trusts it.
-pub const PLUGIN_ID_SFTP: &str = "com.aperio.sync-adapter-sftp";

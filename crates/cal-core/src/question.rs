@@ -99,7 +99,8 @@ pub struct Question {
     pub title: Message,
     pub text: Message,
     pub choices: Vec<Choice>,
-    /// It is the last one: put it away once it is answered, and go ahead.
+    /// Put it away once it is answered, and go ahead: nothing is left to ask, or it takes a
+    /// while to know.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-export", ts(optional))]
     pub then: Option<Ahead>,

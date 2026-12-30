@@ -276,6 +276,7 @@ Siehe DESIGN §4.2.
     - [x] 4-2: das Formular eines Kontakts.
     - [x] 4-3: die Erinnerungen in den Formularen.
     - [x] 4-4: das Formular eines Kontos, und was man mit Konten macht.
+    - [x] 4-5: die Seite der Synchronisation.
   - [ ] Stufe 5: Grenzen im Repository.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
 - [~] **Termin-Wiederholung zieht in den Kern** — neuer Bogen (Toni,
@@ -1751,12 +1752,20 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
   einem zweiten Import nirgends erkannt; er kommt doppelt, ohne dass Aperio
   fragt (Prüfrunde 7, 2026-11-30; die Anleitung sagt es). Erkennen über UID
   der Serie + RECURRENCE-ID, oder in der Import-Frage nennen.
-- [ ] Sync-Konto wechseln, verschlüsselter Datensatz: Heute fragt Aperio
-  „Zusammenführen?“ und lehnt nach dem Ja ab, wenn der Schlüssel fehlt
+- [x] Sync-Konto wechseln, verschlüsselter Datensatz: Aperio fragte
+  „Zusammenführen?“ und lehnte nach dem Ja ab, wenn der Schlüssel fehlte
   (Toni, 2026-11-30: „Erst fragen, dann ablehnen“, bessere Lösung später).
-  Besser: Die Vorschau (`preview_sync_account`) sagt, ob ein gespeicherter
-  Schlüssel passt; fehlt er, fragt dieselbe Rückfrage gleich nach der
-  Passphrase, statt nach dem Ja abzulehnen.
+  ↳ Mit Stufe 4-5 (2026-12-30): Aperio sieht vor der Frage nach, ob der
+  gespeicherte Schlüssel passt. Fehlt er, steht das Feld für die Passphrase
+  gleich beim Konto; gefragt wird erst, wenn sie passt.
+- [ ] Zugangsdaten beim Wechsel in einen verschlüsselten Datensatz: Wählt ein
+  Gerät ihn in den Einstellungen, erfahren die anderen seine Passwörter erst
+  mit der nächsten Änderung oder dem nächsten Schnappschuss
+  (`SyncHost::select`). Geht es mit der Verschlüsselung eines anderen Geräts
+  mit (`adopt_encryption`), meldet es sie sofort, aber mit der Uhrzeit von
+  jetzt: Ein neueres Passwort im Datensatz würde überschrieben (Prüfrunde
+  2026-12-30). Richtig wäre beides nach dem ersten Lauf, und nur für Konten,
+  zu denen der Datensatz keine Zugangsdaten hat.
 - [ ] 🚩 Einladung per Datei bei Google ungemessen: Sieht ein Gast mit
   Google-Konto den Termin trotz `sendUpdates=none` in seinem Kalender?
   (Dieselbe Frage gilt für Kopieren, Verschieben und Duplizieren eines

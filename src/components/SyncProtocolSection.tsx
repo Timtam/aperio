@@ -1,283 +1,175 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import {
+  askedBetween,
+  hostCall,
+  onHostEvent,
+  readErrorMessage,
+  say,
+  type SyncLogLine,
+} from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
-import { onHostEvent, type SyncLogEntry } from '@aperio/shared';
-import { clearSyncLog, listSyncLogEntries } from '../api/client';
+import { FocusableNote } from '../a11y/FocusableNote';
 import { useDateFormat } from '../intl/dateFormat';
+import { useQuestions } from '../state/useQuestions';
+import { useSyncActions } from '../state/useSyncActions';
 
-/**
- * Settings → Synchronisation → Protokoll section
- * (DESIGN.md §19.9 "Detailliertes Sync-Protokoll").
- *
- * Renders the last N (up to backend's 200-row cap) sync rounds
- * newest-first. Each row shows:
- *
- *   - Timestamp (locale-formatted via `useDateFormat`)
- *   - Trigger badge (manual / periodisch / Erstkontakt / …)
- *   - Outcome — counters for success, error string for failure
- *   - Duration in ms
- *
- * Lives outside the global DialogState stack — the parent
- * SyncPanel embeds it inline. Refreshes on:
- *
- *   - mount
- *   - `sync_log`, which the host tells after every recorded round
- *
- * "Verlauf leeren" button drops every row via the
- * `clear_sync_log` command. Bracketed by a `window.confirm`
- * because it's irreversible.
- */
 export interface SyncProtocolSectionProps {
-  /** ID for the section heading — used by the parent's
-   *  `aria-labelledby` so screen readers announce "Protokoll"
-   *  when focus lands in the section. */
+  /** Of the heading, for whoever comes into the section. */
   headingId: string;
 }
 
+/**
+ * Settings → Synchronisation: how the last rounds went, the newest first (DESIGN.md §19.9).
+ * The host words them and says when one was added.
+ */
 export function SyncProtocolSection({ headingId }: SyncProtocolSectionProps) {
-  const { t } = useTranslation();
-  const fmt = useDateFormat();
+  const { t, i18n } = useTranslation();
+  const { language } = i18n;
   const announce = useAnnouncer();
-  const [entries, setEntries] = useState<SyncLogEntry[]>([]);
-  const [busyClear, setBusyClear] = useState(false);
-  // Keyboard access for the read-only log: the rows were plain <li>s with no
-  // tab stop, so in a focus-mode screen reader (NVDA in the Settings modal)
-  // they were unreachable — you couldn't read the sync history at all. The
-  // list is now a `listbox` with `option` rows: ONE tab stop lands on the
-  // list, then Up/Down/Home/End move the active row (whose full text is its
-  // aria-label). Mirrors the ColorLabels / Accounts panels.
-  const [focusIndex, setFocusIndex] = useState(0);
-  // Gate `aria-activedescendant`/`aria-selected` on real DOM focus — set
-  // unconditionally, NVDA reads the top row aloud the moment the list enters
-  // the a11y tree, even while focus is still on the Settings tab.
-  const [hasFocus, setHasFocus] = useState(false);
-  const idPrefix = useId();
-  const optionId = (i: number) => `${idPrefix}-round-${i}`;
-  const listRef = useRef<HTMLUListElement>(null);
+  const fmt = useDateFormat();
+  const actions = useSyncActions();
+  const { begin, questionDialog } = useQuestions();
+  /** `null` until they are read. */
+  const [lines, setLines] = useState<SyncLogLine[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isClearing, setIsClearing] = useState(false);
+  const emptyRef = useRef<HTMLParagraphElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
 
-  // Clamp the active row when the list shrinks (a new round prepends, a clear
-  // empties it) so the index never dangles past the end.
-  useEffect(() => {
-    if (focusIndex > 0 && focusIndex >= entries.length) {
-      setFocusIndex(Math.max(0, entries.length - 1));
-    }
-  }, [entries.length, focusIndex]);
+  const read = useCallback(() => {
+    hostCall('sync_log').then(
+      (all) => {
+        setLines(all);
+        setError(null);
+      },
+      (err: unknown) => setError(readErrorMessage(err, t)),
+    );
+  }, [t]);
+  useEffect(() => read(), [read]);
+  useEffect(() => onHostEvent('sync_log', read), [read]);
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || entries.length === 0) return;
-    switch (e.key) {
-      case 'ArrowDown':
-        e.preventDefault();
-        setFocusIndex((i) => Math.min(i + 1, entries.length - 1));
-        return;
-      case 'ArrowUp':
-        e.preventDefault();
-        setFocusIndex((i) => Math.max(i - 1, 0));
-        return;
-      case 'Home':
-        e.preventDefault();
-        setFocusIndex(0);
-        return;
-      case 'End':
-        e.preventDefault();
-        setFocusIndex(entries.length - 1);
-        return;
-      default:
+  const clear = async () => {
+    const asker = isClearing ? null : begin();
+    if (asker === null) return;
+    setError(null);
+    const told = await actions.clearLog(askedBetween(asker, setIsClearing));
+    setIsClearing(false);
+    if (told === null) return;
+    const failed = told.stands === 'nothing';
+    // The list and its button are gone, or the reason is to be read: landing on it does.
+    if (failed) setError(told.said);
+    else {
+      setLines([]);
+      announce(told.said);
     }
+    requestAnimationFrame(() => {
+      (failed ? errorRef : emptyRef).current?.focus({ preventScroll: true });
+    });
   };
 
-  const refresh = useCallback(() => {
-    listSyncLogEntries()
-      .then(setEntries)
-      .catch((err) => {
-        console.warn('list_sync_log_entries failed', err);
-      });
-  }, []);
-
-  // Initial load.
+  // One stop for the whole list; the arrow keys go through it. The active row is named only
+  // while the list has the focus: NVDA would read it aloud as soon as the list appears.
+  const [active, setActive] = useState(0);
+  const [hasFocus, setHasFocus] = useState(false);
+  const idPrefix = useId();
+  const optionId = (index: number) => `${idPrefix}-round-${index}`;
+  const count = lines?.length ?? 0;
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    setActive((index) => Math.min(index, Math.max(0, count - 1)));
+  }, [count]);
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || count === 0) return;
+    const goes: Partial<Record<string, number>> = {
+      ArrowDown: Math.min(active + 1, count - 1),
+      ArrowUp: Math.max(active - 1, 0),
+      Home: 0,
+      End: count - 1,
+    };
+    const to = goes[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    setActive(to);
+  };
 
-  // A round wrote a line: the list updates without polling.
-  useEffect(() => onHostEvent('sync_log', refresh), [refresh]);
-
-  const onClear = useCallback(async () => {
-    const confirmed = window.confirm(
-      t('dialogs.settings.sync.protocolClearConfirm'),
+  const row = (line: SyncLogLine, index: number) => {
+    const { id, success } = line;
+    const time = fmt.format(new Date(line.at), 'PPPp');
+    const trigger = say(line.trigger, t, language);
+    const took = line.took ? say(line.took, t, language) : null;
+    const summary = say(line.summary, t, language);
+    const isActive = hasFocus && index === active;
+    return (
+      <li
+        key={id}
+        id={optionId(index)}
+        role="option"
+        aria-selected={isActive}
+        aria-label={[time, trigger, took, summary].filter(Boolean).join(', ')}
+        className={
+          `sync-panel__protocol-row sync-panel__protocol-row--${success ? 'ok' : 'fail'}` +
+          (isActive ? ' sync-panel__protocol-row--active' : '')
+        }
+      >
+        <span aria-hidden="true" className="sync-panel__protocol-glyph">
+          {success ? '✓' : '✗'}
+        </span>
+        <div aria-hidden="true" className="sync-panel__protocol-meta">
+          <span className="sync-panel__protocol-time">{time}</span>
+          <span className="sync-panel__protocol-trigger">{trigger}</span>
+          {took && <span className="sync-panel__protocol-duration">{took}</span>}
+        </div>
+        <p aria-hidden="true" className="sync-panel__protocol-summary">
+          {summary}
+        </p>
+      </li>
     );
-    if (!confirmed) return;
-    setBusyClear(true);
-    try {
-      await clearSyncLog();
-      setEntries([]);
-      announce(t('dialogs.settings.sync.protocolCleared'));
-    } catch (err) {
-      console.warn('clear_sync_log failed', err);
-    } finally {
-      setBusyClear(false);
-    }
-  }, [announce, t]);
+  };
 
   return (
     <section aria-labelledby={headingId} className="sync-panel__protocol">
       <h3 id={headingId}>{t('dialogs.settings.sync.protocolTitle')}</h3>
-      <p>{t('dialogs.settings.sync.protocolBody')}</p>
-      {entries.length === 0 ? (
-        <p className="sync-panel__hint">
+      <FocusableNote>{t('dialogs.settings.sync.protocolBody')}</FocusableNote>
+      {error && (
+        <FocusableNote ref={errorRef} className="sync-panel__error form__error">
+          {error}
+        </FocusableNote>
+      )}
+      {lines !== null && count === 0 && (
+        <FocusableNote ref={emptyRef} className="sync-panel__hint">
           {t('dialogs.settings.sync.protocolEmpty')}
-        </p>
-      ) : (
-        <ul
-          ref={listRef}
-          role="listbox"
-          tabIndex={0}
-          className="sync-panel__protocol-list"
-          aria-label={t('dialogs.settings.sync.protocolListLabel')}
-          aria-activedescendant={hasFocus ? optionId(focusIndex) : undefined}
-          onFocus={() => setHasFocus(true)}
-          onBlur={() => setHasFocus(false)}
-          onKeyDown={handleKeyDown}
-        >
-          {entries.map((e, i) => (
-            <ProtocolRow
-              key={e.id}
-              entry={e}
-              fmt={fmt}
-              id={optionId(i)}
-              selected={hasFocus && i === focusIndex}
-            />
-          ))}
-        </ul>
+        </FocusableNote>
       )}
-      {entries.length > 0 && (
-        <div className="sync-panel__actions">
-          <button
-            type="button"
-            disabled={busyClear}
-            onClick={() => void onClear()}
+      {lines !== null && count > 0 && (
+        <>
+          <ul
+            role="listbox"
+            tabIndex={0}
+            className="sync-panel__protocol-list"
+            aria-label={t('dialogs.settings.sync.protocolListLabel')}
+            aria-activedescendant={hasFocus ? optionId(active) : undefined}
+            onFocus={() => setHasFocus(true)}
+            onBlur={() => setHasFocus(false)}
+            onKeyDown={onKeyDown}
           >
-            {busyClear
-              ? t('dialogs.settings.sync.protocolClearing')
-              : t('dialogs.settings.sync.protocolClear')}
-          </button>
-        </div>
+            {lines.map(row)}
+          </ul>
+          <div className="sync-panel__actions">
+            <button
+              type="button"
+              aria-disabled={isClearing}
+              aria-busy={isClearing}
+              onClick={() => void clear()}
+            >
+              {isClearing
+                ? t('dialogs.settings.sync.protocolClearing')
+                : t('dialogs.settings.sync.protocolClear')}
+            </button>
+          </div>
+        </>
       )}
+      {questionDialog}
     </section>
-  );
-}
-
-/** One row in the protocol list. Extracted so the parent's
- *  render stays light, and so the row's per-entry hooks (the
- *  trigger label resolver) don't leak into the parent's deps. */
-function ProtocolRow({
-  entry,
-  fmt,
-  id,
-  selected,
-}: {
-  entry: SyncLogEntry;
-  fmt: ReturnType<typeof useDateFormat>;
-  /** `option` id the listbox's `aria-activedescendant` points at. */
-  id: string;
-  /** True when this is the active row AND the listbox owns focus. */
-  selected: boolean;
-}) {
-  const { t } = useTranslation();
-  const triggerLabel = (() => {
-    switch (entry.trigger) {
-      case 'manual':
-        return t('dialogs.settings.sync.protocolTriggerManual');
-      case 'periodic':
-        return t('dialogs.settings.sync.protocolTriggerPeriodic');
-      case 'kick':
-        return t('dialogs.settings.sync.protocolTriggerKick');
-      case 'app_start':
-        return t('dialogs.settings.sync.protocolTriggerAppStart');
-      case 'app_exit':
-        return t('dialogs.settings.sync.protocolTriggerAppExit');
-      case 'compaction':
-        return t('dialogs.settings.sync.protocolTriggerCompaction');
-      default:
-        // Forward-compat: an unknown trigger from a newer
-        // backend renders verbatim so we don't hide info.
-        return entry.trigger;
-    }
-  })();
-  const isCompaction = entry.trigger === 'compaction';
-  const timestamp = (() => {
-    try {
-      return fmt.format(new Date(entry.recorded_at), 'PPPp');
-    } catch {
-      return entry.recorded_at;
-    }
-  })();
-  // Compaction rows surface a different summary — there are no
-  // pushed/fetched counters for them, and `applied` carries the
-  // "deleted logs" count instead of "events applied". The
-  // backend writes both shapes via the same sync_log table so
-  // we branch here on `trigger` to render an honest label.
-  const summary = (() => {
-    if (!entry.success) {
-      return t('dialogs.settings.sync.protocolSummaryFailure', {
-        error: entry.error ?? '?',
-      });
-    }
-    if (isCompaction) {
-      return t('dialogs.settings.sync.protocolSummaryCompaction', {
-        deleted: entry.applied ?? 0,
-      });
-    }
-    return t('dialogs.settings.sync.protocolSummarySuccess', {
-      pushed: entry.pushed_logs ?? 0,
-      fetched: entry.fetched_logs ?? 0,
-      applied: entry.applied ?? 0,
-    });
-  })();
-
-  const durationText =
-    typeof entry.duration_ms === 'number'
-      ? t('dialogs.settings.sync.protocolDuration', { ms: entry.duration_ms })
-      : null;
-
-  // The option's accessible NAME — every field folded into one string so a
-  // focus-mode screen reader reads the whole round on arrow. The success/
-  // failure state is carried by `summary` itself (a failure reads
-  // "Fehlgeschlagen: …"), so the ✓/✗ glyph stays decorative. The visible
-  // spans are aria-hidden to avoid NVDA reading them a second time after the
-  // composed label.
-  const rowLabel = [timestamp, triggerLabel, durationText, summary]
-    .filter(Boolean)
-    .join(', ');
-
-  return (
-    <li
-      id={id}
-      role="option"
-      aria-selected={selected}
-      aria-label={rowLabel}
-      className={
-        `sync-panel__protocol-row sync-panel__protocol-row--${
-          entry.success ? 'ok' : 'fail'
-        }` +
-        (isCompaction ? ' sync-panel__protocol-row--compaction' : '') +
-        (selected ? ' sync-panel__protocol-row--active' : '')
-      }
-    >
-      <span aria-hidden="true" className="sync-panel__protocol-glyph">
-        {entry.success ? '✓' : '✗'}
-      </span>
-      <div aria-hidden="true" className="sync-panel__protocol-meta">
-        <span className="sync-panel__protocol-time">{timestamp}</span>
-        <span className="sync-panel__protocol-trigger">{triggerLabel}</span>
-        {durationText && (
-          <span className="sync-panel__protocol-duration">{durationText}</span>
-        )}
-      </div>
-      <p aria-hidden="true" className="sync-panel__protocol-summary">
-        {summary}
-      </p>
-    </li>
   );
 }

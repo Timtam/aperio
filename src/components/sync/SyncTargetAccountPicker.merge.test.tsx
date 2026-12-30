@@ -1,174 +1,154 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { AnnouncerProvider } from '../../a11y/Announcer';
+import '../../i18n';
+import { outcome } from '../../testing/accounts';
+import { asks, words } from '../../testing/removals';
+import { aPage, aPlace, chosen, notChosen } from '../../testing/syncPage';
 import { SyncTargetAccountPicker } from './SyncTargetAccountPicker';
 
 /**
- * Choosing another account as the sync target, where its target already holds
- * a dataset this device is not on: the next round merges this device's data
- * with it. Asked first, naming the account, the dataset's state and devices;
- * nothing is chosen before the answer (Toni, 2026-11-30: "Sync-Konto wechseln
- * fragt", "Zusammenführen erfragen").
+ * Choosing another account as the place of the dataset. What is asked before it is, the host
+ * decides (`host_core::sync_actions`): the fingerprint of its server, and whether to join a
+ * dataset that is already there. Here: that nothing happens without an answer, and where the
+ * focus goes.
  */
 
-const { invokeMock, target } = vi.hoisted(() => {
-  const target: { preview: unknown; untrusted: boolean; changedKey: boolean } = {
-    preview: { kind: 'empty' },
-    untrusted: false,
-    changedKey: false,
-  };
-  const invokeMock = vi.fn((command: string, _payload?: unknown) => {
-    void _payload;
-    switch (command) {
-      case 'list_accounts':
-        return Promise.resolve([
-          { id: 'acc-nc', display_name: 'Nextcloud', adapter_kind: 'webdav' },
-        ]);
-      case 'list_adapter_kinds':
-        return Promise.resolve([
-          { kind: 'webdav', label: 'WebDAV', offered: true, implicit: false, can_sync: true },
-        ]);
-      case 'preview_sync_account':
-        // An SFTP key not confirmed yet refuses the first preview.
-        if (target.untrusted) {
-          target.untrusted = false;
-          return Promise.reject({ code: 'host_key_not_trusted', message: 'not trusted' });
-        }
-        if (target.changedKey) {
-          return Promise.reject({ code: 'host_key_changed', message: 'another key' });
-        }
-        return Promise.resolve(target.preview);
-      case 'preview_sync_account_host_key':
-        if (target.changedKey) {
-          return Promise.resolve({
-            host_port: 'nc.example:22',
-            fingerprint: 'SHA256:new',
-            status: { kind: 'changed', stored: 'SHA256:old' },
-          });
-        }
-        return Promise.resolve({ host_port: 'nc.example:22', status: { kind: 'unchanged' } });
-      case 'select_sync_account':
-        return Promise.resolve(null);
-      default:
-        return Promise.resolve(null);
-    }
-  });
-  return { invokeMock, target };
-});
+const h = vi.hoisted(() => ({ answer: (_: string, __: unknown): unknown => null }));
+const invokeMock = vi.hoisted(() =>
+  vi.fn(async (command: string, taken: unknown) => h.answer(command, taken)),
+);
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: () => Promise.resolve(() => {}),
-  emit: () => Promise.resolve(),
-}));
-vi.mock('../../state/dialogStateContext', () => ({
-  useDialogState: () => ({ openAccounts: () => {}, dataVersion: 0 }),
-}));
-vi.mock('../../state/settingsNavContext', () => ({ useSettingsNav: () => null }));
+const goes = vi.hoisted(() => vi.fn());
+vi.mock('../../state/useGoToSettingsTab', () => ({ useGoToSettingsTab: () => goes }));
 
-const EXISTING = {
-  kind: 'existing',
-  schema_version: 1,
-  min_app_version: '0.1.0',
-  snapshot_timestamp: '2026-11-20T08:00:00Z',
-  e2e_enabled: false,
-  devices: [{ id: 'aaaaaaaa1111', name: 'Laptop', is_this_device: false }],
-  compatibility: { kind: 'ok' },
+interface Choice {
+  passphrase: string;
+  said: { answers: Record<string, string>; go: boolean };
+}
+/** What the host answers to a choice. */
+const choosing = (by: (choice: Choice) => unknown) => {
+  h.answer = (command, taken) =>
+    command === 'choose_sync_place' ? by(taken as Choice) : null;
+};
+const JOIN = {
+  ...asks('join', 'Mit diesem Datensatz zusammenführen?', { yes: 'Verbinden' }),
+  then: { in_steps: false },
 };
 
-const called = (command: string) => invokeMock.mock.calls.filter((c) => c[0] === command);
-
-async function show() {
-  const onChanged = vi.fn();
+function show(place = aPlace()) {
+  const onChanged = vi.fn(async () => {});
   render(
-    <div id="app-root">
-      <AnnouncerProvider>
-        <SyncTargetAccountPicker currentAccountId={null} active={null} onChanged={onChanged} />
-      </AnnouncerProvider>
-    </div>,
+    <AnnouncerProvider>
+      <SyncTargetAccountPicker page={aPage([place])} loadError={null} onChanged={onChanged} />
+    </AnnouncerProvider>,
   );
-  const use = await screen.findByRole('button', { name: /Nextcloud/ });
+  const use = screen.getByRole('button', { name: 'Über Nextcloud synchronisieren' });
+  act(() => use.focus());
   return { use, onChanged };
 }
 
 afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
-  target.preview = { kind: 'empty' };
-  target.untrusted = false;
-  target.changedKey = false;
 });
 
-describe('SyncTargetAccountPicker → a dataset already on the target', () => {
-  it('asks before merging, naming the account, and chooses nothing on Abbrechen', async () => {
-    target.preview = EXISTING;
-    const { use, onChanged } = await show();
+describe('SyncTargetAccountPicker', () => {
+  it('changes nothing where a question is left, and gives the focus back', async () => {
+    choosing(() => JOIN);
+    const { use, onChanged } = show();
     fireEvent.click(use);
-    const question = await screen.findByRole('dialog', {
-      name: 'Mit diesem Datensatz zusammenführen?',
-    });
-    expect(question.textContent).toMatch(/Bei Nextcloud liegt bereits ein Aperio-Datensatz/);
-    expect(called('select_sync_account')).toHaveLength(0);
-    fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(called('select_sync_account')).toHaveLength(0);
-    expect(onChanged).not.toHaveBeenCalled();
-  });
-
-  it('chooses the account once the answer is yes', async () => {
-    target.preview = EXISTING;
-    const { use, onChanged } = await show();
-    fireEvent.click(use);
-    const question = await screen.findByRole('dialog', {
-      name: 'Mit diesem Datensatz zusammenführen?',
-    });
-    fireEvent.click(within(question).getByRole('button', { name: 'Verbinden' }));
-    await waitFor(() => expect(called('select_sync_account')).toHaveLength(1));
-    await waitFor(() => expect(onChanged).toHaveBeenCalled());
-  });
-
-  it('lands on the account after a No that came from the fingerprint gesture', async () => {
-    // The refusal offers the fingerprint check; its return asks, and the
-    // check's button is gone by then: No must not leave the focus nowhere.
-    target.preview = EXISTING;
-    target.untrusted = true;
-    const { use } = await show();
-    fireEvent.click(use);
-    const check = await screen.findByRole('button', { name: 'Fingerabdruck von Nextcloud prüfen' });
-    check.focus();
-    fireEvent.click(check);
-    const question = await screen.findByRole('dialog', {
-      name: 'Mit diesem Datensatz zusammenführen?',
-    });
-    fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: /Nextcloud/ })),
-    );
-    expect(called('select_sync_account')).toHaveLength(0);
-  });
-
-  it('shows the old and the new fingerprint where the key changed', async () => {
-    target.changedKey = true;
-    const { use } = await show();
-    fireEvent.click(use);
-    const check = await screen.findByRole('button', { name: 'Fingerabdruck von Nextcloud prüfen' });
-    fireEvent.click(check);
     const question = await screen.findByRole('dialog');
-    expect(question.textContent).toContain('SHA256:old');
-    expect(question.textContent).toContain('SHA256:new');
-    // Declined: the warning stays, not "never confirmed".
-    fireEvent.click(within(question).getByRole('button', { name: /Abbrechen|Nicht/ }));
+    fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(document.body.textContent).toContain('Der Host-Schlüssel des Servers hat sich');
-    expect(document.body.textContent).not.toContain('noch nicht bestätigt');
-    expect(called('select_sync_account')).toHaveLength(0);
+    await waitFor(() => expect(document.activeElement).toBe(use));
+    expect(onChanged).not.toHaveBeenCalled();
+    expect(use.getAttribute('aria-disabled')).toBe('false');
   });
 
-  it('chooses an empty target without asking', async () => {
-    const { use } = await show();
+  it('lands on the status once this device syncs through it', async () => {
+    choosing(({ said }) =>
+      'join' in said.answers ? chosen('Synchronisiert jetzt.', { joined: true }) : JOIN,
+    );
+    const { use, onChanged } = show();
     fireEvent.click(use);
-    await waitFor(() => expect(called('select_sync_account')).toHaveLength(1));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    const question = await screen.findByRole('dialog');
+    fireEvent.click(within(question).getByRole('button', { name: 'Verbinden' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    const status = screen.getByText('Dieses Gerät synchronisiert über kein Konto.');
+    await waitFor(() => expect(document.activeElement).toBe(status));
+  });
+
+  it('lands on why it cannot, each time', async () => {
+    choosing(() => notChosen('Der Host-Schlüssel hat sich geändert.'));
+    const { use, onChanged } = show();
+    for (const _ of [1, 2]) {
+      act(() => use.focus());
+      fireEvent.click(use);
+      await waitFor(() =>
+        expect(document.activeElement?.textContent).toBe('Der Host-Schlüssel hat sich geändert.'),
+      );
+    }
+    expect(onChanged).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText(/Passphrase/)).toBeNull();
+  });
+
+  it('asks for the passphrase of an encrypted dataset, until one opens it', async () => {
+    const sent: string[] = [];
+    choosing(({ passphrase }) => {
+      sent.push(passphrase);
+      if (passphrase === 'richtig') return chosen('Synchronisiert jetzt.');
+      const why = passphrase === '' ? 'Verschlüsselt.' : 'Falsche Sync-Passphrase.';
+      return notChosen(why, { asks_passphrase: true });
+    });
+    const { use, onChanged } = show();
+    fireEvent.click(use);
+    const field = await screen.findByLabelText('Passphrase des Datensatzes auf diesem Ziel');
+    const open = screen.getByRole('button', { name: 'Diese Passphrase für Nextcloud verwenden' });
+    expect(open.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.change(field, { target: { value: 'falsch' } });
+    fireEvent.click(open);
+    await screen.findByText('Falsche Sync-Passphrase.');
+    expect(field.isConnected).toBe(true);
+    expect((field as HTMLInputElement).value).toBe('');
+    fireEvent.change(field, { target: { value: 'richtig' } });
+    fireEvent.click(open);
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(sent).toEqual(['', 'falsch', 'richtig']);
+    await waitFor(() => expect(field.isConnected).toBe(false));
+  });
+
+  it('forgets the fingerprint of a server once asked', async () => {
+    h.answer = (command, taken) => {
+      if (command !== 'forget_sync_server') return null;
+      const { said } = taken as Choice;
+      return 'sure' in said.answers
+        ? { step: 'done', ...outcome('Fingerprint verworfen.') }
+        : { ...asks('sure', 'Verwerfen?', { yes: '!Ja, verwerfen' }), then: { in_steps: false } };
+    };
+    const { onChanged } = show(aPlace({ fingerprint: words('Gespeicherter Fingerprint: AB') }));
+    screen.getByText('Gespeicherter Fingerprint: AB');
+    fireEvent.click(screen.getByRole('button', { name: 'Pin verwerfen' }));
+    const question = await screen.findByRole('dialog');
+    fireEvent.click(within(question).getByRole('button', { name: 'Ja, verwerfen' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(invokeMock.mock.calls.at(-1)?.[1]).toMatchObject({ account_id: 'acc-nc' });
+  });
+
+  it('lands on the status where this device was let go', async () => {
+    const page = (current: string | null) => (
+      <AnnouncerProvider>
+        <SyncTargetAccountPicker
+          page={aPage([aPlace()], { current })}
+          loadError={null}
+          onChanged={async () => {}}
+        />
+      </AnnouncerProvider>
+    );
+    const { rerender } = render(page('acc-nc'));
+    rerender(page(null));
+    const status = screen.getByText('Dieses Gerät synchronisiert über kein Konto.');
+    await waitFor(() => expect(document.activeElement).toBe(status));
   });
 });

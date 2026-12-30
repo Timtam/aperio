@@ -45,13 +45,9 @@ export interface CommandError {
     // when the plugin id is already loaded — v1 needs a
     // restart to swap libraries safely.
     | 'restart_required'
-    // §19.5 — `select_sync_account` refuses an account whose protocol pins
-    // host keys until this device has confirmed the server's fingerprint.
-    // Its own code because the repair is its own gesture: the sync settings
-    // offer the trust dialog rather than a message the user cannot act on.
+    // §19.5 — the fingerprint of a server is not confirmed on this device.
     | 'host_key_not_trusted'
-    // The server shows another host key than the confirmed one: the same
-    // dialog, with both fingerprints.
+    // The server shows another host key than the confirmed one.
     | 'host_key_changed'
     // `group_events` refuses to merge two existing groups. Its own code
     // because the answer is a sentence only the user can act on ("take one of

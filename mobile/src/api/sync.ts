@@ -12,118 +12,9 @@ import Constants from 'expo-constants';
 import {
   hostCall,
   type CacheRefreshStatus,
-  type CompactionReport,
-  type DeviceSummary,
-  type FormValues,
-  type HostKeyPinInfo,
-  type HostKeyPreview,
-  type OnboardingReport,
-  type Rewritten,
-  type SyncLogEntry,
-  type SyncPreview,
   type SyncRoundReport,
-  type SyncTargetSummary,
   type SyncTrigger,
 } from '@aperio/shared';
-
-
-export type {
-  CacheRefreshStatus,
-  CompactionReport,
-  DeviceSummary,
-  HostKeyPinInfo,
-  HostKeyPreview,
-  OnboardingReport,
-  SyncLogEntry,
-  SyncPreview,
-  SyncRoundReport,
-  SyncTargetSummary,
-  SyncTrigger,
-} from '@aperio/shared';
-
-/** Probe an SFTP server's SHA256 host-key fingerprint and classify it against
- *  the device's pin store (network). On `new`/`changed` show the §19.5 trust
- *  dialog, then {@link trustSftpHostKey}; on `unchanged` go on directly. */
-export const previewSftpHostKey = async (
-  host: string,
-  port: number,
-): Promise<HostKeyPreview> =>
-  hostCall('preview_sftp_host_key', { host_name: host, port });
-
-/** Pin a user-confirmed fingerprint for `hostPort` (first-use or key-change). */
-export const trustSftpHostKey = (
-  hostPort: string,
-  fingerprint: string,
-): Promise<void> => hostCall('trust_sftp_host_key', { host_port: hostPort, fingerprint });
-
-/** Drop the pinned fingerprint for `hostPort` (the next connect re-prompts). */
-export const forgetSftpHostKey = (hostPort: string): Promise<void> =>
-  hostCall('forget_sftp_host_key', { host_port: hostPort });
-
-/** Read the account this device syncs through, or `null`. */
-export const getSyncAdapterSummary = async (): Promise<SyncTargetSummary | null> =>
-  hostCall('get_sync_adapter_summary');
-
-/** Point this device at an account it ALREADY has, and sync through it.
- *
- *  The sync settings' one verb. The account was added under Settings →
- *  Accounts (or arrived with a restored dataset), so nothing here carries a
- *  host, a path or a password — the row already holds them.
- *
- *  Probes the target and checks the dataset's compatibility + encryption before
- *  writing anything down, so a refusal leaves this device syncing exactly where
- *  it did. An account whose protocol pins host keys is refused until this
- *  device has confirmed the server's fingerprint —
- *  {@link previewSyncAccountHostKey} + {@link trustSftpHostKey} are the repair.
- *
- *  `passphrase` answers an `encryption_key_mismatch`: this device holds a key
- *  from an earlier setup that does not open the dataset. */
-export const selectSyncAccount = (accountId: string, passphrase?: string): Promise<void> =>
-  hostCall('select_sync_account', { account_id: accountId, passphrase });
-
-/** What is on the target an account reaches, before it is chosen as the sync
- *  target: empty, or a dataset with its snapshot time and devices. Writes
- *  nothing; refuses as {@link selectSyncAccount} would. Mirrors the desktop
- *  `previewSyncAccount`. */
-export const previewSyncAccount = async (accountId: string): Promise<SyncPreview> =>
-  hostCall('preview_sync_account', { account_id: accountId });
-
-/** The §19.5 probe for an account the user is about to sync through, which
- *  {@link selectSyncAccount} refused with `host_key_not_trusted`.
- *
- *  Takes an account id rather than a host and a port because the sync settings
- *  have neither: the row holds them, and WHICH of its fields they are is the
- *  adapter's own `host_key_pin` declaration.
- *
- *  Accepting commits through the same {@link trustSftpHostKey} as
- *  the connect form: one pin store keyed by `host:port`, so a fingerprint
- *  confirmed on either path is confirmed for both. */
-export const previewSyncAccountHostKey = async (accountId: string): Promise<HostKeyPreview> =>
-  hostCall('preview_sync_account_host_key', { account_id: accountId });
-
-/** What this device has confirmed about an account's server, WITHOUT touching
- *  the network.
- *
- *  The probe above asks what the server is presenting now; this asks what the
- *  user already decided. That is what a screen offering to REVOKE the decision
- *  needs — asking the network for it would mean the trust cannot be withdrawn
- *  while the server is unreachable, which is exactly when withdrawing it
- *  matters.
- *
- *  `null` when the account's adapter pins no host keys. A `host_port` of `null`
- *  inside a value means the row does not say which server — a different thing,
- *  with a different repair. */
-export const syncAccountHostKeyPin = async (
-  accountId: string,
-): Promise<HostKeyPinInfo | null> =>
-  hostCall('sync_account_host_key_pin', { account_id: accountId });
-
-/** Disconnect the configured sync target: stops syncing on this device. A
- *  sync-only account goes with its credentials and its device-local half;
- *  the built-in store keeps its row and its folder, and an account that
- *  also holds calendars stays as it is. The dataset's end-to-end encryption
- *  key is kept — it belongs to the dataset, not to the target. */
-export const disconnectSync = (): Promise<void> => hostCall('disconnect_sync');
 
 /** One round: send what is new here, take over what is new elsewhere. `trigger` tags it in
  *  the log. How it goes, the host tells (`sync_status`). */
@@ -138,23 +29,6 @@ export async function updateNow(): Promise<void> {
   };
   await Promise.allSettled([round(), refreshExternalCache()]);
 }
-
-// ── Sync log (Protokoll) ──
-// Every sync round records a row. The viewer lists recent rounds; clearing scrubs the history.
-
-/** Recent sync-log rows (newest first), capped at `limit` (default 100). */
-export const listSyncLog = async (limit = 100): Promise<SyncLogEntry[]> =>
-  hostCall('list_sync_log_entries', { limit });
-
-/** Clear the sync-log history. */
-export const clearSyncLog = (): Promise<void> => hostCall('clear_sync_log');
-
-/** Run a compaction round now: snapshot the local state + GC log files older
- *  than the new horizon. Rejects when no sync target is configured. Compaction
- *  also runs automatically at the §19.10 thresholds; this is the manual
- *  override. The outcome is also recorded in the sync log. */
-export const compactNow = async (): Promise<CompactionReport> =>
-  hostCall('compact_now');
 
 // ── External cache (SWR) controls ──
 // External reads already serve stale-while-revalidate + self-warm on a
@@ -193,52 +67,6 @@ export const ACCOUNTS_WAIT_MS = 60_000;
 export const accountsRead = (reads: boolean, within_ms = ACCOUNTS_WAIT_MS): Promise<boolean> =>
   hostCall('settle_cache', { reads, within_ms }).catch(() => false);
 
-/** Resume a device flagged stale (`status.stale_device_since` set): re-onboard
- *  from the configured target + clear the stale flag. Returns the
- *  OnboardingReport; rejects when no target is configured. */
-export const resumeStaleDevice = (): Promise<OnboardingReport> =>
-  hostCall('resume_stale_device');
-
-/** Enable end-to-end encryption (§19.7) on the configured sync target: mint a
- *  fresh passphrase-protected key, write the encrypted dataset, and encrypt
- *  every subsequent round. The key is device-local (never synced). Irreversible
- *  without the passphrase — losing it means losing the data. */
-export const enableSyncEncryption = async (passphrase: string): Promise<void> => {
-  await hostCall('enable_sync_encryption', { new_passphrase: passphrase });
-};
-
-/** Adopt encryption a PEER turned on (§19.7): when a sync round fails because
- *  another device enabled E2E (status `last_error_code === 'encryption_required'`),
- *  call this with the dataset passphrase to derive the key, switch this device to
- *  encrypted mode, and unblock syncing. Mirrors the desktop `adopt_remote_encryption`. */
-export const adoptRemoteEncryption = async (passphrase: string): Promise<void> => {
-  await hostCall('adopt_remote_encryption', { passphrase });
-};
-
-/** Disable E2E on the configured (encrypted) target: verify the passphrase, then
- *  rewrite every log + snapshot as plaintext (stripping account secrets), flip
- *  the dataset metadata to plaintext, and drop this device's key. Irreversible
- *  for the cluster — every OTHER device must re-onboard afterwards. */
-export const disableSyncEncryption = async (
-  passphrase: string,
-): Promise<Rewritten> =>
-  hostCall('disable_sync_encryption', { current_passphrase: passphrase });
-
-/** Rotate the E2E passphrase on the configured (encrypted) target: verify the
- *  current passphrase, re-wrap the SAME data key under a fresh new-passphrase
- *  key, and push the updated dataset metadata. The data itself is untouched —
- *  devices already syncing keep working; only devices that JOIN from here on
- *  need the new passphrase. Rejects when the target isn't encrypted. */
-export const changeSyncPassphrase = async (
-  oldPassphrase: string,
-  newPassphrase: string,
-): Promise<void> => {
-  await hostCall('change_sync_passphrase', {
-    old_passphrase: oldPassphrase,
-    new_passphrase: newPassphrase,
-  });
-};
-
 /** What this device calls itself, plus what it would suggest calling itself.
  *  The suggestion is the phone's own name, which only the phone knows. */
 export interface DeviceNameInfo {
@@ -255,74 +83,3 @@ export const syncDeviceName = async (): Promise<DeviceNameInfo> => {
   const configured = await hostCall('sync_device_name');
   return { configured, suggested: Constants.deviceName?.trim() || null };
 };
-
-/** Rename this device; a blank name clears it. Reaches the other devices on
- *  the next sync round, when the heartbeat notices the difference. */
-export const setSyncDeviceName = (name: string): Promise<void> =>
-  hostCall('set_sync_device_name', { name });
-
-/** Every device registered on the dataset this one syncs through. Rejects
- *  with `unsupported` when this device syncs nowhere. */
-export const listSyncDevices = async (): Promise<DeviceSummary[]> =>
-  hostCall('list_sync_devices');
-
-/** Drop a device's registry entry.
- *
- *  Not a revocation: it removes the claim that the device still participates,
- *  which is what lets the compactor collect logs nobody will read. The device's
- *  log files stay, and one that still runs re-registers on its next round.
- *  Rejects for this device's own id. */
-export const forgetSyncDevice = (deviceId: string): Promise<void> =>
-  hostCall('forget_sync_device', { device_id: deviceId });
-
-// ── Onboarding (§19.11), asked with the shared schema form's values ──
-//
-// These take the adapter kind plus the form's own values and commit to an
-// ACCOUNT ROW plus this device's pointer at it: preview, then join or start
-// fresh.
-
-/** Probe a target described by the schema form's values, WITHOUT committing:
- *  returns Empty (fresh) or Existing (a dataset is already present).
- *  Side-effect-free — join when `kind` is existing (asking for the passphrase
- *  first when `e2e_enabled`), start fresh when it is empty. Rejects with the
- *  `host_key_not_trusted` code for a server whose fingerprint this device has
- *  not confirmed; the caller answers that with the fingerprint probe and the
- *  trust gesture rather than with a message. */
-export const previewSyncTargetValues = async (
-  adapter_kind: string,
-  values: FormValues,
-): Promise<SyncPreview> =>
-  hostCall('preview_sync_target_values', { kind: adapter_kind, values });
-
-/** Join the EXISTING dataset on a target described by the form's values. Pass
- *  `passphrase` when the preview said `e2e_enabled` — it is how this device
- *  derives the key, and there is no other way in. */
-export const acceptRemoteDatasetValues = (
-  adapter_kind: string,
-  values: FormValues,
-  deviceName: string | null,
-  passphrase: string | null,
-): Promise<OnboardingReport> =>
-  hostCall('accept_remote_dataset_values', {
-    kind: adapter_kind,
-    values,
-    device_name: deviceName,
-    passphrase,
-  });
-
-/** Start a FRESH dataset on a target described by the form's values: overwrite
- *  its meta.json so it names only this device, minting E2E from `passphrase`
- *  when one is given (null/blank = plaintext). The unified Connect button uses
- *  it to INITIALISE an empty target. */
-export const adoptLocalDatasetValues = async (
-  adapter_kind: string,
-  values: FormValues,
-  deviceName: string | null,
-  passphrase: string | null = null,
-): Promise<OnboardingReport> =>
-  hostCall('adopt_local_dataset_values', {
-    kind: adapter_kind,
-    values,
-    device_name: deviceName,
-    passphrase,
-  });

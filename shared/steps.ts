@@ -33,12 +33,16 @@ export interface Asker {
  */
 export function oneRunAtATime(): (asker: Asker) => Asker | null {
   let running: Asker | null = null;
+  let waiting: (() => void)[] = [];
   return (asker) => {
     if (running !== null) return null;
     const run: Asker = {
-      ask(question) {
-        // The core may ask again after `done`, where the event has changed meanwhile.
-        if (running !== null && running !== run) return Promise.resolve(null);
+      async ask(question) {
+        // The core may ask again after `done`: where the event has changed meanwhile, or once
+        // it has looked at a dataset. Another run that is on by then comes first.
+        while (running !== null && running !== run) {
+          await new Promise<void>((resolve) => waiting.push(resolve));
+        }
         running = run;
         return asker.ask(question);
       },
@@ -46,6 +50,9 @@ export function oneRunAtATime(): (asker: Asker) => Asker | null {
         if (running !== run) return;
         running = null;
         asker.done();
+        const next = waiting;
+        waiting = [];
+        next.forEach((goOn) => goOn());
       },
     };
     running = run;
@@ -65,6 +72,20 @@ export function asksIfNeeded(begin: () => Asker | null): Asker {
     done() {
       run?.done();
       run = null;
+    },
+  };
+}
+
+/** `asker`, where the surface shows that it works on it (`working`): nothing does while a
+ *  question is open, and the button the focus returns to must not say so. */
+export function askedBetween(asker: Asker, working: (is: boolean) => void): Asker {
+  return {
+    ...asker,
+    async ask(question) {
+      working(false);
+      const answer = await asker.ask(question);
+      if (answer !== null) working(true);
+      return answer;
     },
   };
 }

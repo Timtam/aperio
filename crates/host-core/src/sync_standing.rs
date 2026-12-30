@@ -113,11 +113,11 @@ impl SyncStanding {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use cal_core::message::spoken::say;
 
-    fn status() -> SyncStatus {
+    pub(crate) fn status() -> SyncStatus {
         SyncStatus {
             configured: true,
             in_flight: false,

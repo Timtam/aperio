@@ -1,82 +1,62 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-// Mock the command + Tauri-event boundaries so the section renders without a
-// backend. `listen` resolves to a no-op unlisten (the component calls it on
-// mount and unmount).
-vi.mock('../api/client', () => ({
-  listSyncLogEntries: vi.fn(),
-  clearSyncLog: vi.fn(() => Promise.resolve()),
-}));
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: vi.fn(() => Promise.resolve(() => {})),
-}));
+import { hostTold } from '@aperio/shared';
 
-import type { SyncLogEntry } from '@aperio/shared';
-import { listSyncLogEntries } from '../api/client';
 import { AnnouncerProvider } from '../a11y/Announcer';
-import { SyncProtocolSection } from './SyncProtocolSection';
-// Side-effect import initialises the shared i18next instance so the aria
-// labels resolve the dialogs.settings.sync.protocol* keys.
 import '../i18n';
+import { outcome } from '../testing/accounts';
+import { asks, words } from '../testing/removals';
+import { aLine } from '../testing/syncPage';
+import { SyncProtocolSection } from './SyncProtocolSection';
 
-const listMock = listSyncLogEntries as unknown as ReturnType<typeof vi.fn>;
+const h = vi.hoisted(() => ({ lines: [] as unknown, fails: false }));
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: async (command: string, taken: unknown) => {
+    if (h.fails) throw { code: 'internal', message: 'locked' };
+    if (command === 'sync_log') return h.lines;
+    if (command !== 'clear_sync_log') return null;
+    const { answers } = (taken as { said: { answers: object } }).said;
+    if (!('sure' in answers)) {
+      return { ...asks('sure', 'Leeren?', { yes: '!Ja, leeren' }), then: { in_steps: false } };
+    }
+    return { step: 'done', ...outcome('Sync-Protokoll geleert.') };
+  },
+}));
 
-const entry = (over: Partial<SyncLogEntry>): SyncLogEntry => ({
-  id: 1,
-  recorded_at: '2026-07-05T09:00:00Z',
-  trigger: 'periodic',
-  success: true,
-  pushed_logs: 1,
-  fetched_logs: 0,
-  applied: 0,
-  conflicts: 0,
-  duration_ms: 42,
-  error: null,
-  ...over,
-});
-
-function renderSection() {
-  return render(
+const show = () =>
+  render(
     <AnnouncerProvider>
       <SyncProtocolSection headingId="proto-h" />
     </AnnouncerProvider>,
   );
-}
 
+beforeEach(() => {
+  h.fails = false;
+  h.lines = [
+    aLine(2, { trigger: words('Manuell') }),
+    aLine(1, { success: false, summary: words('Fehlgeschlagen: boom') }),
+  ];
+});
 afterEach(() => {
   document.body.innerHTML = '';
-  listMock.mockReset();
 });
 
 describe('SyncProtocolSection', () => {
   it('renders the log as a single-tab-stop listbox of option rows', async () => {
-    listMock.mockResolvedValue([
-      entry({ id: 1, trigger: 'manual' }),
-      entry({ id: 2, trigger: 'kick', success: false, error: 'boom' }),
-    ]);
-    renderSection();
-
+    show();
     const listbox = await screen.findByRole('listbox');
-    // ONE tab stop for the whole list (the fix: rows were unreachable <li>s).
+    // ONE tab stop for the whole list.
     expect(listbox).toHaveAttribute('tabindex', '0');
-    const options = await screen.findAllByRole('option');
+    const options = screen.getAllByRole('option');
     expect(options).toHaveLength(2);
-
-    // Each option folds the whole round into its accessible name, so a
-    // focus-mode screen reader reads it on arrow. The failure row carries
-    // its "Fehlgeschlagen" status in the summary.
-    expect(options[0]).toHaveAccessibleName(/Manuell/);
+    // Each folds its whole round into its name, so that an arrow key reads it.
+    expect(options[0]).toHaveAccessibleName(/, Manuell, 42 ms, 1 gesendet$/);
     expect(options[1]).toHaveAccessibleName(/Fehlgeschlagen: boom/);
   });
 
   it('moves the active option with the arrow keys, gated on focus', async () => {
-    listMock.mockResolvedValue([
-      entry({ id: 1, trigger: 'manual' }),
-      entry({ id: 2, trigger: 'periodic' }),
-    ]);
-    renderSection();
-
+    show();
     const listbox = await screen.findByRole('listbox');
     // Before focus, nothing is active — else NVDA reads row 1 the moment the
     // list enters the a11y tree while focus is still on the Settings tab.
@@ -90,17 +70,39 @@ describe('SyncProtocolSection', () => {
     expect(listbox).toHaveAttribute('aria-activedescendant', options[1].id);
     expect(options[1]).toHaveAttribute('aria-selected', 'true');
 
-    // End/Home jump to the last/first row.
     fireEvent.keyDown(listbox, { key: 'Home' });
     expect(listbox).toHaveAttribute('aria-activedescendant', options[0].id);
   });
 
-  it('shows the empty hint (no listbox) when there are no rounds', async () => {
-    listMock.mockResolvedValue([]);
-    renderSection();
+  it('shows a round as it is added', async () => {
+    show();
+    await screen.findByRole('listbox');
+    h.lines = [aLine(3, { trigger: words('App-Start') }), aLine(2), aLine(1)];
+    act(() => hostTold({ kind: 'sync_log' }));
+    expect(await screen.findByRole('option', { name: /App-Start/ })).toBeTruthy();
+    expect(screen.getAllByRole('option')).toHaveLength(3);
+  });
 
-    await waitFor(() => expect(listMock).toHaveBeenCalled());
+  it('shows the empty hint (no listbox) when there are no rounds', async () => {
+    h.lines = [];
+    show();
+    expect(await screen.findByText('Noch keine Sync-Runden.')).toBeTruthy();
     expect(screen.queryByRole('listbox')).toBeNull();
-    expect(screen.getByText('Noch keine Sync-Runden.')).toBeTruthy();
+  });
+
+  it('says why it cannot be read, rather than that it is empty', async () => {
+    h.fails = true;
+    show();
+    await waitFor(() => expect(document.querySelector('.form__error')).not.toBeNull());
+    expect(screen.queryByText('Noch keine Sync-Runden.')).toBeNull();
+  });
+
+  it('is emptied once asked, and the focus stays in the section', async () => {
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Verlauf leeren' }));
+    const question = await screen.findByRole('dialog');
+    fireEvent.click(within(question).getByRole('button', { name: 'Ja, leeren' }));
+    const empty = await screen.findByText('Noch keine Sync-Runden.');
+    await waitFor(() => expect(document.activeElement).toBe(empty));
   });
 });

@@ -2,141 +2,122 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { AnnouncerProvider } from '../../a11y/Announcer';
-import { SyncTargetSchemaForm } from './SyncTargetSchemaForm';
+import '../../i18n';
 import { accountForm, field } from '../../testing/accounts';
-import { words } from '../../testing/removals';
+import { asks, refused } from '../../testing/removals';
+import { chosen, notChosen } from '../../testing/syncPage';
+import { SyncTargetSchemaForm } from './SyncTargetSchemaForm';
 
 /**
- * The first-launch wizard's sync step: connecting to a target that already
- * holds a dataset joins it, and this device takes over what it holds. Asked
- * first, naming the dataset's state and devices; nothing is written before
- * the answer (Toni, 2026-11-30: "Sync-Datensatz beitreten").
+ * The first-launch wizard's sync step. What is asked before this device joins a dataset that
+ * is already there, the host decides (`host_core::sync_actions`). Here: what is sent, that
+ * nothing happens without an answer, and where the focus goes.
  */
 
-const { invokeMock, target } = vi.hoisted(() => {
-  const target: { preview: unknown; form: unknown; refused: unknown } = {
-    preview: { kind: 'empty' },
-    form: null,
-    refused: null,
-  };
-  const invokeMock = vi.fn((command: string, _payload?: unknown) => {
-    void _payload;
+const h = vi.hoisted(() => ({ form: null as unknown, choice: (_: unknown): unknown => null }));
+const invokeMock = vi.hoisted(() =>
+  vi.fn(async (command: string, taken: unknown) => {
     switch (command) {
       case 'list_adapter_kinds':
-        return Promise.resolve([
-          { kind: 'webdav', label: 'WebDAV', offered: true, implicit: false, can_sync: true },
-        ]);
+        return [
+          { kind: 'webdav', name: 'WebDAV', offered: true, implicit: false, can_sync: true },
+          { kind: 'google', name: 'Google', offered: true, implicit: false, can_sync: false },
+        ];
       case 'account_form':
-        return Promise.resolve(target.form);
-      case 'account_refused':
-        return Promise.resolve(target.refused);
-      case 'preview_sync_target_values':
-        return Promise.resolve(target.preview);
-      case 'accept_remote_dataset_values':
-      case 'adopt_local_dataset_values':
-        return Promise.resolve(null);
-      case 'list_accounts':
-      case 'list_accounts_missing_credentials':
-        return Promise.resolve([]);
+        return h.form;
+      case 'choose_sync_place':
+        return h.choice(taken);
       default:
-        return Promise.resolve(null);
+        return null;
     }
-  });
-  return { invokeMock, target };
-});
-
-target.form = accountForm({ fields: [field('url', 'Adresse', { kind: 'url' })] });
-
+  }),
+);
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: () => Promise.resolve(() => {}),
-  emit: () => Promise.resolve(),
-}));
 
-const EXISTING = {
-  kind: 'existing',
-  schema_version: 1,
-  min_app_version: '0.1.0',
-  snapshot_timestamp: '2026-11-20T08:00:00Z',
-  e2e_enabled: false,
-  devices: [{ id: 'aaaaaaaa1111', name: 'Laptop', is_this_device: false }],
-  compatibility: { kind: 'ok' },
+const answered = (taken: unknown) =>
+  (taken as { said: { answers: Record<string, string> } }).said.answers;
+const JOIN = {
+  ...asks('join', 'Diesem Datensatz beitreten?', { yes: 'Beitreten' }),
+  then: { in_steps: false },
 };
+const PASSPHRASE = 'Passphrase des Datensatzes';
 
-const called = (command: string) => invokeMock.mock.calls.filter((c) => c[0] === command);
-
-async function show(onConnected = vi.fn()) {
+async function show() {
+  h.form = accountForm({ fields: [field('url', 'Adresse', { kind: 'url' })] });
+  const onConnected = vi.fn();
   render(
-    <div id="app-root">
-      <AnnouncerProvider>
-        <SyncTargetSchemaForm onConnected={onConnected} />
-      </AnnouncerProvider>
-    </div>,
+    <AnnouncerProvider>
+      <SyncTargetSchemaForm onConnected={onConnected} />
+    </AnnouncerProvider>,
   );
-  const connect = await screen.findByRole('button', { name: 'Dieses Ziel verbinden' });
   // The adapter's form is in: a press before it does nothing.
-  await screen.findByLabelText('Adresse');
-  return { connect, onConnected };
+  const url = await screen.findByLabelText('Adresse');
+  const connect = screen.getByRole('button', { name: 'Dieses Ziel verbinden' });
+  return { connect, onConnected, url };
 }
 
 afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
-  target.preview = { kind: 'empty' };
-  target.refused = null;
 });
 
-describe('SyncTargetSchemaForm → joining a dataset that is already there', () => {
-  it('asks before joining, and joins nothing on Abbrechen', async () => {
-    target.preview = EXISTING;
+describe('SyncTargetSchemaForm', () => {
+  it('offers only what can hold a dataset', async () => {
+    await show();
+    const kinds = screen.getAllByRole('option').map((it) => it.textContent);
+    expect(kinds).toEqual(['WebDAV']);
+  });
+
+  it('joins nothing where the question is left', async () => {
+    h.choice = () => JOIN;
     const { connect, onConnected } = await show();
     fireEvent.click(connect);
-    const question = await screen.findByRole('dialog', { name: 'Diesem Datensatz beitreten?' });
-    expect(question.textContent).toMatch(/Geräte?: Laptop/);
-    expect(called('accept_remote_dataset_values')).toHaveLength(0);
-    const cancel = within(question).getByRole('button', { name: 'Abbrechen' });
-    await waitFor(() => expect(document.activeElement).toBe(cancel));
-    fireEvent.click(cancel);
-    await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Diesem Datensatz beitreten?' })).toBeNull(),
-    );
-    expect(called('accept_remote_dataset_values')).toHaveLength(0);
+    const question = await screen.findByRole('dialog');
+    fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(onConnected).not.toHaveBeenCalled();
-    // The old warning sentence is gone; what is there stays as information.
-    expect(document.body.textContent).not.toMatch(/Verbinden tritt ihm bei/);
+    expect(screen.getByRole('button', { name: 'Dieses Ziel verbinden' })).toBe(connect);
   });
 
-  it('joins once the answer is yes', async () => {
-    target.preview = EXISTING;
-    const { connect, onConnected } = await show();
+  it('sends the form and joins once the answer is yes', async () => {
+    h.choice = (taken) =>
+      'join' in answered(taken) ? chosen('Beigetreten.', { joined: true }) : JOIN;
+    const { connect, onConnected, url } = await show();
+    fireEvent.change(url, { target: { value: 'https://nc.example' } });
+    fireEvent.change(screen.getByLabelText(/^Gerätename/), { target: { value: 'Laptop' } });
     fireEvent.click(connect);
-    const question = await screen.findByRole('dialog', { name: 'Diesem Datensatz beitreten?' });
+    const question = await screen.findByRole('dialog');
     fireEvent.click(within(question).getByRole('button', { name: 'Beitreten' }));
-    await waitFor(() => expect(called('accept_remote_dataset_values')).toHaveLength(1));
-    await waitFor(() => expect(onConnected).toHaveBeenCalledWith(expect.objectContaining({ joined: true })));
+    await waitFor(() =>
+      expect(onConnected).toHaveBeenCalledWith(expect.objectContaining({ joined: true })),
+    );
+    const sent = invokeMock.mock.calls.filter(([command]) => command === 'choose_sync_place');
+    const place = {
+      at: 'new',
+      adapter_kind: 'webdav',
+      values: { url: 'https://nc.example' },
+      device_name: 'Laptop',
+    };
+    expect(sent.at(-1)?.[1]).toMatchObject({ place, passphrase: '', lang: 'de' });
   });
 
-  it('looks at no target while the form lacks something, and lands on what', async () => {
-    target.refused = words('Bitte fülle „Adresse“ aus.');
+  it('lands on what the form lacks', async () => {
+    h.choice = () => refused('Bitte fülle „Adresse“ aus.');
     const { connect, onConnected } = await show();
     fireEvent.click(connect);
     const why = await screen.findByText('Bitte fülle „Adresse“ aus.');
     await waitFor(() => expect(document.activeElement).toBe(why));
-    const save = {
-      form: { opens: 'new', adapter_kind: 'webdav' },
-      name: null,
-      values: { url: '' },
-    };
-    expect(called('account_refused')).toEqual([['account_refused', { save, lang: 'de' }]]);
-    expect(called('preview_sync_target_values')).toHaveLength(0);
     expect(onConnected).not.toHaveBeenCalled();
   });
 
-  it('starts a new dataset on an empty target without asking', async () => {
-    const { connect, onConnected } = await show();
+  it('lands on the passphrase where that is missing, which says so', async () => {
+    h.choice = () => notChosen('Dieser Datensatz ist verschlüsselt.', { asks_passphrase: true });
+    const { connect } = await show();
     fireEvent.click(connect);
-    await waitFor(() => expect(called('adopt_local_dataset_values')).toHaveLength(1));
-    expect(screen.queryByRole('dialog')).toBeNull();
-    await waitFor(() => expect(onConnected).toHaveBeenCalledWith(expect.objectContaining({ joined: false })));
+    const why = await screen.findByText('Dieser Datensatz ist verschlüsselt.');
+    const passphrase = screen.getByLabelText(new RegExp(`^${PASSPHRASE}`));
+    await waitFor(() => expect(document.activeElement).toBe(passphrase));
+    expect(passphrase.getAttribute('aria-describedby')).toBe(why.id);
+    expect(passphrase.getAttribute('aria-invalid')).toBe('true');
   });
 });

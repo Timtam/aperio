@@ -1,16 +1,13 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { LanguageChoice } from '@aperio/shared';
+import type { LanguageChoice, SyncPlaceChosen } from '@aperio/shared';
 
 import { FocusableNote } from '../a11y/FocusableNote';
 import { useDialogState } from '../state/dialogStateContext';
 import { useSetSetting, useSettings } from '../state/useSettings';
 import { Modal } from './Modal';
 import { NotificationShortcutSection } from './NotificationShortcutSection';
-import {
-  SyncTargetSchemaForm,
-  type SyncConnectOutcome,
-} from './sync/SyncTargetSchemaForm';
+import { SyncTargetSchemaForm } from './sync/SyncTargetSchemaForm';
 
 interface FirstLaunchWizardDialogProps {
   isOpen: boolean;
@@ -76,16 +73,12 @@ export function FirstLaunchWizardDialog({
     headingRef.current?.focus({ preventScroll: true });
   }, [step]);
 
-  // The shared form connected, and storage is the last step either way, so the
-  // wizard is done. What differs is only what comes after: a JOINED dataset can
-  // carry accounts whose credentials are not on this device, and those go to
-  // the §19.11 reconnect dialog.
+  // The last step. Only the accounts of a dataset this device joined may still have to be
+  // signed in to.
   const onSyncConnected = useCallback(
-    (outcome: SyncConnectOutcome) => {
+    ({ signed_out }: SyncPlaceChosen) => {
       onClose();
-      if (outcome.joined && outcome.accountsNeedingConnect.length > 0) {
-        openSyncAccountsConnect(outcome.accountsNeedingConnect);
-      }
+      if (signed_out.length > 0) openSyncAccountsConnect(signed_out);
     },
     [onClose, openSyncAccountsConnect],
   );

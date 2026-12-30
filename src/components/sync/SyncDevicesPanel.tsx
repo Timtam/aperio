@@ -1,351 +1,181 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  canForgetDevice,
-  deviceActivity,
-  shortDeviceId,
-  type DeviceRegistryRow,
-  type DeviceSummary,
+  askedBetween,
+  hostCall,
+  readErrorMessage,
+  say,
+  type Message,
+  type SyncDeviceRow,
+  type SyncDevices,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../../a11y/announcerContext';
 import { FocusableNote } from '../../a11y/FocusableNote';
-import {
-  forgetSyncDevice,
-  isCommandError,
-  listSyncDevices,
-  setSyncDeviceName,
-  syncDeviceName,
-} from '../../api/client';
-import { useDateFormat } from '../../intl/dateFormat';
-import {
-  SettingsSelectorDetail,
-  type SettingsSelectorGroup,
-} from '../SettingsSelectorDetail';
-import { ConfirmDialog } from '../ConfirmDialog';
-import { useSyncErrorMessage } from './syncErrorMessage';
-
-/**
- * Settings → Synchronisation, the devices half: what this machine calls itself,
- * and who else the dataset still counts as a participant.
- *
- * ## Why there is a name field here at all
- *
- * There has only ever been one place to set it — the first-launch wizard's
- * connect form — and after sync targets became accounts, the everyday connect
- * path stopped going through that form. So a device set up from the settings
- * joined the dataset with no name, and every other device listed it as a
- * 32-character hex id with no way to fix it.
- *
- * Putting the field here rather than back in the connect form is deliberate:
- * the name is a property of THIS DEVICE, not of the target it syncs through. It
- * has to survive a change of target, and it has to be correctable without
- * tearing down a working connection.
- *
- * ## What removing a device does, and what it does not
- *
- * It drops the registry entry. That is worth doing for more than tidiness: the
- * compactor floors its GC cutoff at the lowest held horizon across every
- * REGISTERED device, so an entry left behind by a reinstall keeps log files
- * alive that nothing will ever read.
- *
- * It is not a revocation and it does not delete anything the device wrote. A
- * device that still runs re-registers on its next round, and its log files stay
- * until the snapshot covers them. The confirmation says both, because a user
- * looking at a list of eight ids needs to know that guessing wrong is cheap —
- * otherwise the honest response to an ambiguous row is to leave it there
- * forever, which is the state this panel exists to end.
- *
- * ## Accessibility
- *
- * - The list is the shared master/detail listbox
- *   ([`SettingsSelectorDetail`](../SettingsSelectorDetail.tsx)): one tab stop,
- *   arrow keys, selection follows focus. Each option's accessible name carries
- *   the name AND when the device was last here, so arrowing down the list is
- *   enough to find the leftovers — the judgement never requires opening a
- *   detail pane.
- * - Every line of prose is a [`FocusableNote`]. This panel lives inside the
- *   Settings modal, whose body is `role="application"`, where NVDA's focus-mode
- *   traversal skips static text entirely.
- * - Focus after a removal lands on the status note at the top, which is the one
- *   node that survives it — the pressed button is inside the detail pane of a
- *   row that has just stopped existing. Same reasoning as the target picker's.
- * - Failures move focus onto the message as well as announcing, so the reason
- *   is both spoken and re-readable. Imperative rather than in an effect: the
- *   same refusal twice in a row is a no-op re-render, so an effect keyed on the
- *   message would not re-run and the second press would be met with silence.
- */
+import { syncDeviceName } from '../../api/client';
+import { useQuestions } from '../../state/useQuestions';
+import { useSyncActions } from '../../state/useSyncActions';
+import { SettingsSelectorDetail, type SettingsSelectorGroup } from '../SettingsSelectorDetail';
 
 /** Module scope so the memos inside the shared selector stay stable. */
-const deviceId = (device: DeviceSummary): string => device.id;
+const deviceId = (device: SyncDeviceRow): string => device.id;
 
 export interface SyncDevicesPanelProps {
-  /** Whether this device currently has a working target. The registry lives on
-   *  the remote, so there is nothing to list without one — and saying "no other
-   *  devices" then would be a claim the panel cannot support. */
-  configured: boolean;
+  /** The account this device syncs through, `null` for none; missing until it is known. */
+  at: string | null | undefined;
 }
 
-export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
-  const { t } = useTranslation();
+/**
+ * Settings → Synchronisation, the devices: what this one is called, and who takes part.
+ *
+ * The name belongs to this device and outlives a change of target. The list is the
+ * dataset's: a device somebody no longer uses keeps it from being compacted, so it can be
+ * taken off. One that still runs puts itself back.
+ *
+ * What there is to know of a device stands in its line of the list, so that an arrow key
+ * compares two of them. Its whole id is behind the button: nobody looks for it while going
+ * through the list. After one was taken off the focus lands on the status, as its line and
+ * button are gone.
+ */
+export function SyncDevicesPanel({ at }: SyncDevicesPanelProps) {
+  const { t, i18n } = useTranslation();
+  const { language } = i18n;
   const announce = useAnnouncer();
-  const fmt = useDateFormat();
-  const messageForError = useSyncErrorMessage();
+  const actions = useSyncActions();
+  const { begin, questionDialog } = useQuestions();
+  const words = useCallback((message: Message) => say(message, t, language), [t, language]);
 
   const [name, setName] = useState('');
-  /** The host name, offered on a device that has never been named. Never
-   *  written on the user's behalf: a suggestion the user did not accept is not
-   *  a decision, and silently publishing the machine's host name to everyone
-   *  else's device list is not ours to make. */
+  const [savedName, setSavedName] = useState('');
+  /** What the system calls this device, offered and never written by itself. */
   const [suggested, setSuggested] = useState<string | null>(null);
-  const [savedName, setSavedName] = useState<string | null>(null);
-  /** Whether `savedName` has been read yet. Until it has, `null` means "not
-   *  asked", which is not the same as "no name" — and this device's row is
-   *  rendered from `savedName`, so treating the two alike would flash
-   *  "Unnamed (a1b2c3d4…)" over a device that has been named for months. */
-  const [nameLoaded, setNameLoaded] = useState(false);
-  const [savingName, setSavingName] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
-  const [devices, setDevices] = useState<DeviceSummary[]>([]);
-  /** False until the first load has answered. Without it the empty list on the
-   *  first render is stated as a fact, which the user cannot tell from the
-   *  truth. */
-  const [loaded, setLoaded] = useState(false);
+  /** `null` until they are read. */
+  const [read, setRead] = useState<SyncDevices | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [confirmForget, setConfirmForget] = useState<DeviceSummary | null>(
-    null,
-  );
-
-  const statusNoteRef = useRef<HTMLParagraphElement>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
 
-  const showError = useCallback((message: string) => {
-    setError(message);
-    requestAnimationFrame(() => {
-      errorRef.current?.focus({ preventScroll: true });
-    });
-  }, []);
-
-  const loadName = useCallback(async () => {
-    try {
-      const info = await syncDeviceName();
-      setName(info.configured ?? '');
-      setSavedName(info.configured);
-      setSuggested(info.suggested);
-      setNameLoaded(true);
-    } catch (err) {
-      console.warn('reading the device name failed', err);
-    }
-  }, []);
-
-  const loadDevices = useCallback(async () => {
-    if (!configured) {
-      setDevices([]);
-      setLoadError(null);
-      setLoaded(true);
-      return;
-    }
-    try {
-      setDevices(await listSyncDevices());
-      setLoadError(null);
-    } catch (err) {
-      console.warn('listing the sync devices failed', err);
-      // A target that is chosen but not running answers `not_configured`, and
-      // that is a state the panel above already explains — repeating it as an
-      // error here would put a red message under a sentence that has just said
-      // the same thing more calmly.
-      setDevices([]);
-      setLoadError(
-        isCommandError(err) && err.code === 'not_configured'
-          ? null
-          : messageForError(err),
-      );
-    } finally {
-      setLoaded(true);
-    }
-  }, [configured, messageForError]);
+  // Each time, also where the same is refused again. Landing on it reads it.
+  const showError = (why: string) => {
+    setError(why);
+    requestAnimationFrame(() => errorRef.current?.focus({ preventScroll: true }));
+  };
 
   useEffect(() => {
-    void loadName();
-  }, [loadName]);
+    syncDeviceName().then(
+      ({ configured, suggested: offered }) => {
+        setName(configured ?? '');
+        setSavedName(configured ?? '');
+        setSuggested(offered);
+      },
+      (err: unknown) => console.warn('reading the device name failed', err),
+    );
+  }, []);
 
+  // Only the last read counts: the one of the target before may take longer.
+  const reads = useRef(0);
+  const readDevices = useCallback(async () => {
+    const its = ++reads.current;
+    try {
+      const devices = await hostCall('sync_devices');
+      if (its !== reads.current) return;
+      setRead(devices);
+      setLoadError(null);
+    } catch (err) {
+      if (its !== reads.current) return;
+      setRead(null);
+      setLoadError(readErrorMessage(err, t));
+    }
+  }, [t]);
   useEffect(() => {
-    void loadDevices();
-  }, [loadDevices]);
+    if (at !== undefined) void readDevices();
+  }, [at, readDevices]);
 
-  const saveName = useCallback(async () => {
-    if (savingName) return;
-    const trimmed = name.trim();
-    setSavingName(true);
+  const isChanged = name.trim() !== savedName;
+  const saveName = async () => {
+    if (isSaving || !isChanged) return;
+    setIsSaving(true);
     setError(null);
-    try {
-      await setSyncDeviceName(trimmed);
-      setSavedName(trimmed || null);
-      announce(
-        trimmed
-          ? t('dialogs.settings.sync.deviceNameSaved', { name: trimmed })
-          : t('dialogs.settings.sync.deviceNameCleared'),
-      );
-    } catch (err) {
-      showError(messageForError(err));
-    } finally {
-      setSavingName(false);
+    const told = await actions.nameDevice(name);
+    if (told.stands === 'nothing') {
+      showError(told.said);
+    } else {
+      setSavedName(name.trim());
+      announce(told.said);
+      // Its own line is called by it.
+      await readDevices();
     }
-  }, [announce, messageForError, name, savingName, showError, t]);
+    setIsSaving(false);
+  };
 
-  /** When a device was last here, in one phrase.
-   *
-   *  Three cases and no fourth: this device, a relative time, and "unknown".
-   *  The unknown case is a registry written before the stamp existed — it is
-   *  NOT filled in from the content horizon, which is the very confusion the
-   *  stamp was added to end. */
-  const activityPhrase = useCallback(
-    (device: DeviceSummary) => {
-      const activity = deviceActivity(device as DeviceRegistryRow);
-      switch (activity.kind) {
-        case 'self':
-          return t('dialogs.settings.sync.deviceThisOne');
-        case 'seen':
-          // Absolute, like every other timestamp in the app ("Letzter
-          // erfolgreicher Abgleich", the cache's "zuletzt aktualisiert"). A
-          // relative form reads faster but drifts as the panel stays open, and
-          // the question being asked here — is this the device I stopped using
-          // in spring — is answered by a date, not by "vor 4 Monaten".
-          return t('dialogs.settings.sync.deviceLastSeen', {
-            when: fmt.format(activity.at, 'PPPp'),
-          });
-        case 'unknown':
-          return t('dialogs.settings.sync.deviceLastSeenUnknown');
-      }
-    },
-    [fmt, t],
-  );
-
-  /** What to call a device in the list.
-   *
-   *  For THIS device the local preference wins over the registry, and that is
-   *  not a nicety — it is the only correct reading. Renaming writes the
-   *  preference; the registry copy is published by the next heartbeat, which
-   *  can be a quarter of an hour away. Rendering our own row from the registry
-   *  meant saving a name and watching the list go on showing the old one, with
-   *  nothing on screen to say why.
-   *
-   *  So the row states what this device IS called and the hint under the field
-   *  says when the others will hear about it. Note the fallback does not run
-   *  through `device.name` when the local name is empty: clearing a name has to
-   *  show the id straight away, and falling back would have resurrected the
-   *  registry's stale copy of the name just deleted.
-   *
-   *  `nameLoaded` gates the whole thing, because before the read answers,
-   *  `savedName` is `null` for "not asked yet" and would read as "no name". */
-  /** Everything a row has to say, in the option's accessible name.
-   *
-   *  One arrow press, one sentence: when the device was last here, what it is
-   *  running, and whether it has fallen behind. This used to be three separate
-   *  `FocusableNote`s in the detail pane, so learning what a row was cost three
-   *  or four Tab presses per device — on a list whose entire purpose is
-   *  comparing eight rows against each other.
-   *
-   *  The full identifier is deliberately NOT in here. Spoken it is
-   *  thirty-two characters, on every single arrow press, and it is the one
-   *  thing nobody scanning the list is looking for. It lives in the detail
-   *  pane, behind the action rather than in front of it. */
-  const optionSummary = useCallback(
-    (device: DeviceSummary) =>
-      [
-        activityPhrase(device),
-        t('dialogs.settings.sync.deviceAppVersion', {
-          version: device.app_version,
-        }),
-        device.stale ? t('dialogs.settings.sync.deviceStaleNote') : null,
-      ]
-        .filter(Boolean)
-        .join(' '),
-    [activityPhrase, t],
-  );
-
-  const displayName = useCallback(
-    (device: DeviceSummary) => {
-      const local =
-        device.is_this_device && nameLoaded ? (savedName ?? '') : device.name;
-      return (
-        local?.trim() ||
-        t('dialogs.settings.sync.deviceUnnamed', {
-          id: shortDeviceId(device.id),
-        })
-      );
-    },
-    [nameLoaded, savedName, t],
-  );
-
-  /** One group. The selector takes groups because the account pickers need
-   *  them; a registry has no second axis to split on, and inventing one would
-   *  add a level of headings for nothing. */
-  const groups: SettingsSelectorGroup<DeviceSummary>[] = useMemo(
-    () =>
-      devices.length === 0
-        ? []
-        : [
-            {
-              id: 'devices',
-              label: t('dialogs.settings.sync.devicesGroupLabel'),
-              items: devices,
-            },
-          ],
-    [devices, t],
-  );
-
-  const runForget = useCallback(async () => {
-    const device = confirmForget;
-    setConfirmForget(null);
-    if (!device) return;
-    setBusyId(device.id);
+  const forget = async (device: SyncDeviceRow) => {
+    const asker = busyId === null ? begin() : null;
+    if (asker === null) return;
     setError(null);
-    try {
-      await forgetSyncDevice(device.id);
-      await loadDevices();
-      announce(
-        t('dialogs.settings.sync.deviceForgotten', {
-          name: displayName(device),
-        }),
-      );
-      // The pressed button lived in the detail pane of a row that no longer
-      // exists. The status note is the one node that outlives the change, and
-      // its text has by then become the new state.
-      requestAnimationFrame(() => {
-        statusNoteRef.current?.focus({ preventScroll: true });
-      });
-    } catch (err) {
-      console.warn('forget_sync_device failed', err);
-      showError(messageForError(err));
-    } finally {
-      setBusyId(null);
+    const told = await actions.forgetDevice(
+      device.id,
+      words(device.name),
+      askedBetween(asker, (is) => setBusyId(is ? device.id : null)),
+    );
+    if (told !== null && told.stands === 'nothing') {
+      showError(told.said);
+    } else if (told !== null) {
+      await readDevices();
+      announce(told.said);
+      requestAnimationFrame(() => statusRef.current?.focus({ preventScroll: true }));
     }
-  }, [
-    announce,
-    confirmForget,
-    displayName,
-    loadDevices,
-    messageForError,
-    showError,
-    t,
-  ]);
+    setBusyId(null);
+  };
 
-  const otherCount = devices.filter((d) => !d.is_this_device).length;
+  const groups: SettingsSelectorGroup<SyncDeviceRow>[] = useMemo(() => {
+    const items = read?.devices ?? [];
+    const label = t('dialogs.settings.sync.devicesGroupLabel');
+    return items.length === 0 ? [] : [{ id: 'devices', label, items }];
+  }, [read, t]);
 
+  const detail = (device: SyncDeviceRow) => (
+    <>
+      {/* Not to land on: its line in the list just said it. */}
+      {device.facts.map((fact, index) => (
+        <p key={index} className="sync-panel__hint">
+          {words([fact])}
+        </p>
+      ))}
+      {!device.is_this_device && (
+        <div className="sync-panel__actions">
+          <button
+            type="button"
+            aria-disabled={busyId !== null}
+            aria-busy={busyId === device.id}
+            onClick={() => {
+              if (busyId === null) void forget(device);
+            }}
+          >
+            {t(
+              busyId === device.id
+                ? 'dialogs.settings.sync.deviceForgetting'
+                : 'dialogs.settings.sync.deviceForget',
+              { name: words(device.name) },
+            )}
+          </button>
+        </div>
+      )}
+      <FocusableNote className="sync-panel__hint">{words(device.known_as)}</FocusableNote>
+    </>
+  );
+
+  const status = read ? words(read.status) : t('dialogs.accounts.loading');
   return (
     <div className="sync-panel__devices">
       <label className="form__field">
-        <span className="form__label">
-          {t('dialogs.settings.sync.deviceName')}
-        </span>
+        <span className="form__label">{t('dialogs.settings.sync.deviceName')}</span>
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          // The host name as a placeholder, not as a value: it says what the
-          // field would sensibly hold without claiming the user chose it.
           placeholder={suggested ?? ''}
           autoComplete="off"
         />
@@ -356,152 +186,59 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
       <div className="sync-panel__actions">
         <button
           type="button"
-          // aria-disabled, not native `disabled`: a button that disables itself
-          // mid-round-trip loses focus to <body>, which drops NVDA out of the
-          // dialog. Same reasoning as everywhere else on this panel.
-          aria-disabled={savingName || name.trim() === (savedName ?? '')}
-          aria-busy={savingName}
-          onClick={() => {
-            if (!savingName && name.trim() !== (savedName ?? '')) void saveName();
-          }}
+          // Not `disabled`, which would drop the focus while it works.
+          aria-disabled={isSaving || !isChanged}
+          aria-busy={isSaving}
+          onClick={() => void saveName()}
         >
           {t('dialogs.settings.sync.deviceNameSave')}
         </button>
         {suggested && !name.trim() && (
           <button type="button" onClick={() => setName(suggested)}>
-            {t('dialogs.settings.sync.deviceNameUseSuggested', {
-              name: suggested,
-            })}
+            {t('dialogs.settings.sync.deviceNameUseSuggested', { name: suggested })}
           </button>
         )}
       </div>
-
-      <FocusableNote ref={statusNoteRef} className="sync-panel__hint">
-        {!configured
-          ? t('dialogs.settings.sync.devicesNoTarget')
-          : !loaded
-            ? t('dialogs.accounts.loading')
-            : otherCount === 0
-              ? // Its own key rather than a `_zero` plural: German and English
-                // have no zero category in CLDR, so `_zero` would never be
-                // selected and the sentence would be dead in the file.
-                t('dialogs.settings.sync.devicesStatusNone')
-              : t('dialogs.settings.sync.devicesStatus', {
-                  count: otherCount,
-                })}
-      </FocusableNote>
-      <FocusableNote className="sync-panel__hint">
-        {t('dialogs.settings.sync.devicesIntro')}
-      </FocusableNote>
 
       {error && (
         <FocusableNote ref={errorRef} className="sync-panel__error form__error">
           {error}
         </FocusableNote>
       )}
-      {loadError && (
-        <FocusableNote className="sync-panel__error form__error">
-          {t('dialogs.settings.sync.devicesLoadFailed', {
-            message: loadError,
-          })}
-        </FocusableNote>
-      )}
 
-      {configured && loaded && groups.length > 0 && (
-        <SettingsSelectorDetail<DeviceSummary>
+      <FocusableNote
+        ref={statusRef}
+        className={
+          read?.failed || loadError ? 'sync-panel__error form__error' : 'sync-panel__hint'
+        }
+      >
+        {loadError
+          ? t('dialogs.settings.sync.devicesLoadFailed', { message: loadError })
+          : status}
+      </FocusableNote>
+      <FocusableNote className="sync-panel__hint">
+        {t('dialogs.settings.sync.devicesIntro')}
+      </FocusableNote>
+
+      {groups.length > 0 && (
+        <SettingsSelectorDetail<SyncDeviceRow>
           groups={groups}
           getItemId={deviceId}
-          getItemName={displayName}
-          // Everything needed to JUDGE a row rides in its accessible name, so
-          // arrowing down the list is the whole gesture. The detail pane used
-          // to carry it as four focusable notes, which meant three or four Tab
-          // presses per device to learn what one arrow press can say.
-          getItemSummary={optionSummary}
+          getItemName={(device) => words(device.name)}
+          getItemSummary={(device) => words(device.facts)}
           selectorLabel={t('dialogs.settings.sync.devicesSelectorLabel')}
-          optionLabel={({ name: rowName, summary }) =>
-            t('dialogs.settings.sync.deviceOptionLabel', {
-              name: rowName,
-              summary,
-            })
+          optionLabel={({ name: called, summary }) =>
+            t('dialogs.settings.sync.deviceOptionLabel', { name: called, summary })
           }
-          detailHeading={({ name: rowName }) =>
-            t('dialogs.settings.sync.deviceDetailHeading', { name: rowName })
+          detailHeading={({ name: called }) =>
+            t('dialogs.settings.sync.deviceDetailHeading', { name: called })
           }
-          // The panel's own "Geräte" is an <h3>; a second <h3> in the same
-          // section would read as its sibling rather than as the selected
-          // row's detail.
+          // Below the panel's own heading, an <h3>.
           detailHeadingLevel={4}
-          renderDetail={(device) => {
-            const busy = busyId === device.id;
-            // Gate on ANY removal being in flight, not just this row's:
-            // selection follows focus, so arrowing away during a round trip
-            // and pressing another row's button would race two writes of the
-            // same meta.json against each other.
-            const blocked = busyId !== null;
-            return (
-              <>
-                {/* Plain paragraphs, deliberately NOT `FocusableNote`s: this
-                    text is already the selected option's accessible name, so a
-                    screen reader has just spoken it. Making it focusable too
-                    would say it a second time AND put two Tab presses between
-                    the list and the only thing there is to do here. A sighted
-                    user still reads it, which is the whole reason it renders. */}
-                <p className="sync-panel__hint">{activityPhrase(device)}</p>
-                <p className="sync-panel__hint">
-                  {t('dialogs.settings.sync.deviceAppVersion', {
-                    version: device.app_version,
-                  })}
-                </p>
-                {device.stale && (
-                  <p className="sync-panel__hint">
-                    {t('dialogs.settings.sync.deviceStaleNote')}
-                  </p>
-                )}
-                {canForgetDevice(device as DeviceRegistryRow) && (
-                  <div className="sync-panel__actions">
-                    <button
-                      type="button"
-                      aria-disabled={blocked}
-                      aria-busy={busy}
-                      onClick={() => {
-                        if (!blocked) setConfirmForget(device);
-                      }}
-                    >
-                      {t('dialogs.settings.sync.deviceForget', {
-                        name: displayName(device),
-                      })}
-                    </button>
-                  </div>
-                )}
-                {/* The full identifier, AFTER the action rather than before it.
-                    It is reference material — what you read once when matching
-                    this list against another device's settings — while removing
-                    is what the pane is for. In front of the button it was one
-                    more thing to Tab past every single time; behind it, one Tab
-                    from the list reaches Remove and a second reaches this. */}
-                <FocusableNote className="sync-panel__hint">
-                  {t('dialogs.settings.sync.deviceIdFull', { id: device.id })}
-                </FocusableNote>
-              </>
-            );
-          }}
+          renderDetail={detail}
         />
       )}
-
-      <ConfirmDialog
-        isOpen={confirmForget !== null}
-        onClose={() => setConfirmForget(null)}
-        onConfirm={() => void runForget()}
-        title={t('dialogs.settings.sync.deviceForgetTitle')}
-        // States what it does AND what it does not: the entry goes, the data
-        // stays, and a device that still runs comes back. A user pruning eight
-        // ids has to know that guessing wrong is cheap, or the safe move is to
-        // leave every ambiguous row alone forever.
-        message={t('dialogs.settings.sync.deviceForgetConfirm', {
-          name: confirmForget ? displayName(confirmForget) : '',
-        })}
-        confirmLabel={t('dialogs.settings.sync.deviceForgetConfirmLabel')}
-      />
+      {questionDialog}
     </div>
   );
 }

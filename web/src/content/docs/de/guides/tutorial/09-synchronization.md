@@ -42,14 +42,18 @@ nur noch aus, welches deiner Konten den Datensatz hält.
    gespeichert wird – schlägt sie fehl, bleibt alles wie vorher. Liegt dort
    schon ein Datensatz anderer Geräte, fragt Aperio vorher: Dieses Gerät führt
    seine Daten beim nächsten Abgleich mit ihm zusammen, und die anderen Geräte
-   bekommen sie auch.
+   bekommen sie auch. Ist der Datensatz dort verschlüsselt und kennt dieses
+   Gerät seine Passphrase noch nicht, erscheint beim Konto ein Feld dafür.
 5. Richte denselben Speicher auf deinem zweiten Gerät ein. Beide Geräte
    teilen sich nun denselben Stand.
 
 Beim **allerersten Start** fragt der Einrichtungsassistent den Speicherort
 direkt ab. Ist dort schon ein Datensatz, fragt Aperio vor dem Beitreten, ob
 dieses Gerät ihn übernehmen soll, und nennt dazu seinen Stand und die Geräte,
-die ihn schon nutzen; an einem leeren Ziel legt es einen neuen an.
+die ihn schon nutzen; an einem leeren Ziel legt es einen neuen an. Im Feld
+**Passphrase des Datensatzes** gibst du die Passphrase eines verschlüsselten
+Datensatzes ein. Liegt dort noch keiner, wird der neue mit ihr verschlüsselt;
+bleibt das Feld leer, wird er es nicht.
 
 Kann Aperio nach einem Neustart über das gewählte Konto nicht
 synchronisieren – gesperrter Schlüsselbund, fehlende Zugangsdaten, ein auf
@@ -192,9 +196,10 @@ entfernen. Was dabei passiert – und was nicht:
 ## Ende-zu-Ende-Verschlüsselung & Zugangsdaten
 
 In den Synchronisations-Einstellungen kannst du **Ende-zu-Ende-Verschlüsselung**
-mit einem Passwort aktivieren. Der Speicher sieht dann nur noch verschlüsselte
-Daten – das Passwort verlässt nie dein Gerät, und ohne es lassen sich die Daten
-nicht wiederherstellen (bewahre es also sicher auf).
+mit einer Passphrase aktivieren. Der Speicher sieht dann nur noch verschlüsselte
+Daten – die Passphrase verlässt nie dein Gerät, und ohne sie lassen sich die
+Daten nicht wiederherstellen (bewahre sie also sicher auf). Leerzeichen am
+Anfang und am Ende zählen nicht.
 
 Ist die Verschlüsselung aktiv, werden zusätzlich die **Zugangsdaten deiner
 Konten** (Passwörter, Tokens) verschlüsselt mitsynchronisiert. So funktionieren
