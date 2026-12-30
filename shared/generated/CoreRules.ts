@@ -2,13 +2,11 @@
 import type { AccountSources } from "./AccountSources";
 import type { AfterLandedQuestion } from "./AfterLandedQuestion";
 import type { ApplySignatureInput } from "./ApplySignatureInput";
-import type { AssignmentModeInput } from "./AssignmentModeInput";
 import type { AttendeeNotice } from "./AttendeeNotice";
 import type { BacklogSection } from "./BacklogSection";
 import type { BacklogTask } from "./BacklogTask";
 import type { CalendarWeeksInput } from "./CalendarWeeksInput";
 import type { Carried } from "./Carried";
-import type { ClampAssigneesInput } from "./ClampAssigneesInput";
 import type { ClockChangeQuestion } from "./ClockChangeQuestion";
 import type { ColorLabel } from "./ColorLabel";
 import type { ColorSources } from "./ColorSources";
@@ -45,7 +43,7 @@ import type { ListedSource } from "./ListedSource";
 import type { ListedZone } from "./ListedZone";
 import type { Message } from "./Message";
 import type { MovedRow } from "./MovedRow";
-import type { NextOccurrenceInput } from "./NextOccurrenceInput";
+import type { NamedHome } from "./NamedHome";
 import type { NoticeCalendar } from "./NoticeCalendar";
 import type { NoticeEvent } from "./NoticeEvent";
 import type { ParsedAttendee } from "./ParsedAttendee";
@@ -69,7 +67,13 @@ import type { SourceRows } from "./SourceRows";
 import type { SubtaskProgress } from "./SubtaskProgress";
 import type { SubtaskProgressInput } from "./SubtaskProgressInput";
 import type { Tap } from "./Tap";
-import type { TaskAssignment } from "./TaskAssignment";
+import type { Task } from "./Task";
+import type { TaskForm } from "./TaskForm";
+import type { TaskFormChange } from "./TaskFormChange";
+import type { TaskFormFilled } from "./TaskFormFilled";
+import type { TaskFormGiven } from "./TaskFormGiven";
+import type { TaskFormOn } from "./TaskFormOn";
+import type { TaskFormShown } from "./TaskFormShown";
 import type { TaskI18nKeys } from "./TaskI18nKeys";
 import type { TaskOffer } from "./TaskOffer";
 import type { TaskPriority } from "./TaskPriority";
@@ -125,6 +129,27 @@ task_offers: RuleShape<[TaskRowFacts], Array<TaskOffer>>,
  * What the menu of a calendar, a task list or an address book offers, in its order.
  */
 container_offers: RuleShape<[ContainerFacts], Array<ContainerOffer>>, 
+/**
+ * The whole number `text` is, where it lies between `least` and `most`; the biggest for
+ * one that is too big.
+ */
+number_typed: RuleShape<[string, number, number], number | null>, 
+/**
+ * The form of a task that is opened, or of a new one.
+ */
+task_form: RuleShape<[TaskFormOn], TaskForm>, 
+/**
+ * The form after a change that takes other fields along.
+ */
+task_form_with: RuleShape<[TaskForm, TaskFormChange], TaskForm>, 
+/**
+ * The form filled from an earlier task. It `stays` in its list where you put it there.
+ */
+task_form_filled: RuleShape<[TaskForm, Task, boolean, Array<NamedHome>], TaskFormFilled>, 
+/**
+ * What an editor shows of the form.
+ */
+task_form_shown: RuleShape<[TaskForm, TaskFormGiven], TaskFormShown>, 
 /**
  * The colour `text` stands for, as `#rrggbb`; none where it is not one.
  */
@@ -195,18 +220,6 @@ task_i18n_keys: RuleShape<null, TaskI18nKeys>,
  * How many subtasks of each task are done.
  */
 subtask_progress: RuleShape<[SubtaskProgressInput], { [key in string]: SubtaskProgress }>, 
-/**
- * The day a repeating task comes back after `scheduled`.
- */
-next_task_occurrence: RuleShape<[NextOccurrenceInput], string | null>, 
-/**
- * How many people a list's tasks can have.
- */
-task_assignment_mode: RuleShape<[AssignmentModeInput], TaskAssignment>, 
-/**
- * The positions of the assignees a list keeps.
- */
-clamp_assignees: RuleShape<[ClampAssigneesInput], Array<number>>, 
 /**
  * A reminder in words, for a row that is read and not edited.
  */
