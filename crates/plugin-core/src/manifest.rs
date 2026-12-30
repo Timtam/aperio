@@ -35,10 +35,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use cal_core::pace::LONGEST_GAP_MS;
-use cal_core::reminder_rows::KeepsReminders;
 use cal_core::task_form::TaskListTakes;
 use cal_core::task_repeat::RepeatTakes;
-use cal_core::RecurrenceFrequency;
+use cal_core::{KeepsReminders, RecurrenceFrequency};
 use serde::{Deserialize, Serialize};
 
 use crate::account_schema::AccountSchema;
