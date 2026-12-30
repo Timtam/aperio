@@ -318,6 +318,16 @@ Siehe DESIGN §4.2.
     - [x] Dazu eine Liste für Toni: welche GitHub-Secrets jedes neue
       Repository braucht, was hineingehört und woher der Wert kommt
       (übergeben am 2026-12-30).
+    - [ ] Die Website (`web/`) zieht nach `aperio-cal/website`: nach den
+      Adaptern, vor dem Hauptrepository (Toni, 2026-12-30). Alles bleibt eine
+      Seite unter `aperiocal.app` mit denselben Adressen; Entwürfe, diese Liste
+      und die Fehlerberichte bleiben hier. Die Domain ist bei GitHub für Tonis
+      eigenes Konto bestätigt: Vor dem Umschalten bestätigt Toni sie für die
+      Organisation (ein TXT-Eintrag) und lässt `www` auf
+      `aperio-cal.github.io` zeigen. Unmittelbar davor noch einmal fragen,
+      wegen der Google-Prüfung. Danach zeigen „Bearbeiten“ und der Knopf der
+      Startseite dorthin, und ein Pull Request mit einer sichtbaren Änderung
+      nennt seinen für die Hilfe (§24.6).
     - [ ] Der Mac-Bau des Desktops wird signiert (Developer ID Application) und
       von Apple geprüft (notarisiert). Der Ablauf dafür steht
       (`packaging/macos/`); es fehlen die sechs Secrets `MACOS_…`. Toni legt
