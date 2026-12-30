@@ -4,6 +4,7 @@ import { act, render, screen } from '@testing-library/react';
 // The provider reads the calendar store to tell an invitation apart (77a).
 vi.mock('./calendarStoreContext', () => ({ useCalendarStore: () => ({ calendars: [] }) }));
 
+import { payFocus } from '../a11y/openDialog';
 import { DialogStateProvider } from './DialogState';
 import type { DialogStateValue } from './DialogState';
 import { useDialogState } from './dialogStateContext';
@@ -58,6 +59,23 @@ describe('DialogState focus-return keeps the user in the application role', () =
     act(() => apiRef.current!.close());
     // Focus must land inside the view (the listbox), NOT stay on <body>.
     expect(document.activeElement).toBe(screen.getByTestId('grid'));
+  });
+
+  it('waits for a dialog that opened over it, and gives the focus back after that one', () => {
+    const apiRef = renderApi();
+    screen.getByTestId('opener').focus();
+    act(() => apiRef.current!.openQuickAddTask());
+    const question = document.createElement('div');
+    question.setAttribute('role', 'dialog');
+    question.setAttribute('aria-modal', 'true');
+    question.tabIndex = -1;
+    document.body.appendChild(question);
+    question.focus();
+    act(() => apiRef.current!.close());
+    expect(document.activeElement).toBe(question);
+    question.remove();
+    payFocus();
+    expect(document.activeElement).toBe(screen.getByTestId('opener'));
   });
 
   it('falls back to the view when the trigger was unmounted after create', () => {

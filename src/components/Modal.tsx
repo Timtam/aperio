@@ -12,7 +12,13 @@ import {
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
-import { dialogOf, isUnderADialog, topDialog } from '../a11y/openDialog';
+import {
+  dialogOf,
+  isUnderADialog,
+  oweFocus,
+  payFocus,
+  topDialog,
+} from '../a11y/openDialog';
 
 /**
  * Accessible modal dialog.
@@ -161,12 +167,17 @@ export function Modal({
       const target = previouslyFocused.current;
       // Defer past the current React commit so the caller's `inert`
       // cleanup has time to flush.
-      queueMicrotask(() => {
+      const giveBack = () => {
         // The next dialog has opened over the target meanwhile and has the focus.
-        if (target && isUnderADialog(target)) return;
+        if (target && isUnderADialog(target)) {
+          oweFocus(giveBack);
+          return;
+        }
+        oweFocus(null);
         if (target?.isConnected) target.focus({ preventScroll: true });
         else landBehind();
-      });
+      };
+      queueMicrotask(giveBack);
     };
   }, [isOpen, initialFocusRef, returnFocusRef]);
 
@@ -324,7 +335,8 @@ export function Modal({
 /**
  * What a dialog was opened from has gone while it was open. Where another dialog stands behind
  * it, one goes on in there: on the page's body a screen reader has nothing to read, and Escape
- * reaches nobody. Two frames later, so that whoever knows a better place comes first.
+ * reaches nobody. Where that one closed under it, one goes where it would have gone. Two frames
+ * later, so that whoever knows a better place comes first.
  */
 function landBehind(): void {
   requestAnimationFrame(() => {
@@ -332,9 +344,14 @@ function landBehind(): void {
       const at = document.activeElement;
       if (at && at !== document.body) return;
       const behind = topDialog();
-      const body = behind?.querySelector<HTMLElement>('.modal__body') ?? behind;
-      const next = body && getFocusables(body)[0];
-      (next ?? behind)?.focus({ preventScroll: true });
+      if (!behind) {
+        payFocus();
+        return;
+      }
+      const body = behind.querySelector<HTMLElement>('.modal__body') ?? behind;
+      // Of a row of tabs only the open one is a stop.
+      const next = getFocusables(body).find((it) => it.tabIndex >= 0);
+      (next ?? behind).focus({ preventScroll: true });
     });
   });
 }

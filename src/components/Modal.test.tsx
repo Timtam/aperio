@@ -128,6 +128,57 @@ describe('Modal', () => {
     );
   });
 
+  it('goes on at the open one of the tabs of the dialog behind', async () => {
+    const stage = (hasRow: boolean, asks: boolean) => (
+      <>
+        <Modal isOpen onClose={() => {}} title="Settings">
+          <button type="button" role="tab" tabIndex={-1}>
+            general
+          </button>
+          <button type="button" role="tab">
+            plugins
+          </button>
+          {hasRow && <button type="button">remove</button>}
+        </Modal>
+        <Modal isOpen={asks} onClose={() => {}} title="Remove?">
+          <button type="button">yes</button>
+        </Modal>
+      </>
+    );
+    const { rerender } = render(stage(true, false));
+    screen.getByRole('button', { name: 'remove' }).focus();
+    rerender(stage(true, true));
+    rerender(stage(false, false));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'plugins' })),
+    );
+  });
+
+  it('gives back what a dialog that closed under it could not', async () => {
+    const stage = (isOpen: boolean, asks: boolean) => (
+      <>
+        <button type="button">row</button>
+        <Modal isOpen={isOpen} onClose={() => {}} title="Editor">
+          <button type="button">save</button>
+        </Modal>
+        <Modal isOpen={asks} onClose={() => {}} title="Quit?">
+          <button type="button">stay</button>
+        </Modal>
+      </>
+    );
+    const { rerender } = render(stage(false, false));
+    screen.getByRole('button', { name: 'row' }).focus();
+    rerender(stage(true, false));
+    rerender(stage(true, true));
+    rerender(stage(false, true));
+    await Promise.resolve();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'stay' }));
+    rerender(stage(false, false));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'row' })),
+    );
+  });
+
   it('backdrop click closes when dismissOnBackdrop is true', () => {
     const onClose = vi.fn();
     render(
