@@ -964,10 +964,10 @@ export function TaskDialog({
     [announce, onClose, invalidateData, showNotice],
   );
   /** Those to create with a save, also one that is typed and was not added. */
-  const newSubtasks = useMemo(
-    () => [...draftSubtasks, newSubtaskTitle],
-    [draftSubtasks, newSubtaskTitle],
-  );
+  const newSubtasks = useMemo(() => {
+    const typed = newSubtaskTitle.trim();
+    return typed ? [...draftSubtasks, typed] : draftSubtasks;
+  }, [draftSubtasks, newSubtaskTitle]);
   const onSubmit = useCallback(
     async (e: FormEvent) => {
       e.preventDefault();
@@ -976,6 +976,10 @@ export function TaskDialog({
       const asker = begin();
       if (asker === null) return;
       setSubmitting(true);
+      // The typed one is added with that. Left in its field it could be added once more
+      // meanwhile, and it would be hidden where the list takes none.
+      setDraftSubtasks(newSubtasks);
+      setNewSubtaskTitle('');
       const told = await save({ form, task, subtasks: newSubtasks }, asker);
       setSubmitting(false);
       if (told === null) {
@@ -997,7 +1001,6 @@ export function TaskDialog({
       setUntouched(created);
       setCreatedTask(told.task);
       setDraftSubtasks(told.toCreate);
-      setNewSubtaskTitle('');
       setError(told.said);
     },
     [form, submitting, task, newSubtasks, begin, save, finish, invalidateData],
