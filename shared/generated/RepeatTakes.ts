@@ -2,11 +2,19 @@
 import type { RecurrenceFrequency } from "./RecurrenceFrequency";
 
 /**
- * What a list keeps of a repeat: the part of its capabilities
+ * What a list or a calendar keeps of a repeat: the part of its capabilities
  * (`plugin_core::RecurrenceCapabilities`) that is asked here.
  */
 export type RepeatTakes = { frequencies: Array<RecurrenceFrequency>, 
 /**
  * Those that may skip some.
  */
-interval_frequencies: Array<RecurrenceFrequency>, weekly_byday: boolean, monthly_day_of_month: boolean, count: boolean, until: boolean, };
+interval_frequencies: Array<RecurrenceFrequency>, weekly_byday: boolean, monthly_day_of_month: boolean, 
+/**
+ * On "the third Wednesday". No task does.
+ */
+relative_monthly: boolean, relative_yearly: boolean, 
+/**
+ * On "the fifth Wednesday" as well.
+ */
+fifth_weekday: boolean, count: boolean, until: boolean, };

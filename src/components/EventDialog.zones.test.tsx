@@ -54,7 +54,9 @@ function openLate() {
 
 /** Choose the zone the search finds in the picker of `edge`. */
 async function pick(edge: 'Beginn' | 'Ende', zone: string) {
-  fireEvent.click(button(new RegExp(`^Zeitzone ${edge}: `)));
+  const opener = button(new RegExp(`^Zeitzone ${edge}: `));
+  opener.focus();
+  fireEvent.click(opener);
   const picker = await screen.findByRole('dialog', { name: `Zeitzone ${edge}` });
   const search = within(picker).getByRole('combobox');
   expect(document.activeElement).toBe(search);
@@ -73,8 +75,8 @@ describe('choosing a time zone', () => {
     );
     const zone = button(/^Zeitzone Beginn: New York/);
     expect(document.activeElement).toBe(zone);
-    // It counts for what was typed.
-    expect(field('Startzeit (New York)').value).toBe('09:00');
+    // Its moment stays.
+    expect(field('Startzeit (New York)').value).toBe('03:00');
   });
 
   it('changes nothing where the picker is only closed', async () => {

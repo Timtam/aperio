@@ -18,14 +18,14 @@ describe('the door to the core', () => {
     const stop = watchCore((rule, args) => asked.push([rule, args]));
     try {
       coreRule('day_offers', '2026-05-21', 1);
-      coreRule('listed_zone_labels');
+      coreRule('task_i18n_keys');
     } finally {
       stop();
     }
     coreRule('is_important', 'low');
     expect(asked).toEqual([
       ['day_offers', ['2026-05-21', 1]],
-      ['listed_zone_labels', []],
+      ['task_i18n_keys', []],
     ]);
   });
 
@@ -41,18 +41,8 @@ describe('the door to the core', () => {
     const shared = await import('../../shared');
     expect(() => shared.coreRule('is_important', 'high')).toThrow(/installCore/);
     expect(() => shared.compareNames('a', 'b')).toThrow(/installCore/);
-    // Nor may a caller swallow that as "the device has no zone" or as a rule
-    // without a last day.
+    // Nor may a caller swallow that as "the device has no zone".
     expect(() => shared.localTimeZone()).toThrow(/installCore/);
-    expect(() =>
-      shared.lastOccurrenceDayKey({
-        id: 'e',
-        start: '2026-06-15T07:00:00.000Z',
-        end: '2026-06-15T08:00:00.000Z',
-        recurrence: { rrule: 'FREQ=WEEKLY;UNTIL=20261231T235959Z', exceptions: [] },
-        tzid: 'Europe/Berlin',
-      }),
-    ).toThrow(/installCore/);
   });
 
   it('orders in the language the door names at each comparison', async () => {

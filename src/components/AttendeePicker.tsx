@@ -47,9 +47,7 @@ export interface AttendeePickerProps {
   /** What it says by `tell` at once, that the guests now get mail, say, is said together with
    *  who was added or removed: neither cuts the other off. */
   onChange: (next: string[], tell: (words: string) => void) => void;
-  /** Optional id used to label the combobox via `aria-labelledby`.
-   *  EventDialog wraps the picker inside a labelled fieldset, so
-   *  this is normally enough. */
+  /** The id of what names the field. */
   labelledBy?: string;
   /** For a save, which takes along what is typed and not entered yet. */
   entryRef?: Ref<GuestEntry>;
@@ -308,7 +306,7 @@ export function AttendeePicker({
   }, [showPopup, highlightedIndex, optionId]);
 
   return (
-    <div className="attendee-picker" aria-labelledby={labelledBy}>
+    <div className="attendee-picker">
       {value.length > 0 && (
         <ul
           role="list"
@@ -359,6 +357,7 @@ export function AttendeePicker({
           }}
           placeholder={t('dialogs.event.attendees.placeholder')}
           role="combobox"
+          aria-labelledby={labelledBy}
           aria-controls={popupId}
           aria-expanded={showPopup}
           aria-autocomplete="list"

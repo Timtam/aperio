@@ -13,17 +13,14 @@ import type { ChangeCarried } from "./ChangeCarried";
 import type { ChangeToCarry } from "./ChangeToCarry";
 import type { EventBrought } from "./EventBrought";
 import type { EventCreate } from "./EventCreate";
-import type { EventLocalReminders } from "./EventLocalReminders";
 import type { EventMeeting } from "./EventMeeting";
 import type { EventMeetingInspection } from "./EventMeetingInspection";
 import type { EventRemoval } from "./EventRemoval";
 import type { EventRemoved } from "./EventRemoved";
-import type { EventSaved } from "./EventSaved";
 import type { EventToAdd } from "./EventToAdd";
 import type { EventToBring } from "./EventToBring";
 import type { EventToColour } from "./EventToColour";
 import type { EventToDrop } from "./EventToDrop";
-import type { EventToSave } from "./EventToSave";
 import type { MeetingEvent } from "./MeetingEvent";
 import type { Outcome } from "./Outcome";
 import type { Said } from "./Said";
@@ -70,11 +67,6 @@ add_event: CallShape<{ event: EventToAdd, }, Outcome>,
  */
 bring_event: CallShape<{ event: EventToBring, said: Said, }, Step<EventBrought>>, 
 /**
- * Save what an editor holds, a new event or a change of one: what comes back is the
- * question before it, or what became of it.
- */
-save_event: CallShape<{ event: EventToSave, said: Said, }, Step<EventSaved>>, 
-/**
  * Let the other copies of an appointment follow a change of one of them: what comes
  * back is the question before it, or what became of it, and what to go on with.
  */
@@ -115,8 +107,4 @@ inspect_event_meeting: CallShape<{ request: MeetingEvent, }, EventMeetingInspect
  * Make a meeting that was not created here the event's own, so that it can
  * be deleted here.
  */
-adopt_meeting: CallShape<{ request: AdoptMeetingRequest, }, EventMeeting>, 
-/**
- * The reminders Aperio keeps to itself, one entry per event that has some.
- */
-list_event_local_reminders: CallShape<Record<symbol, never>, Array<EventLocalReminders>>, };
+adopt_meeting: CallShape<{ request: AdoptMeetingRequest, }, EventMeeting>, };
