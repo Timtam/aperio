@@ -74,6 +74,23 @@ describe('the questions of a view', () => {
     expect(await more).toBe('tell');
   });
 
+  it('are read out where one takes the place of the last of another run', async () => {
+    show();
+    const first = begin()!;
+    act(() => first.done());
+    const second = begin()!;
+    act(() => void second.ask(SURE));
+    const before = await screen.findByRole('dialog');
+    await act(async () => {
+      void first.ask(asks('sure', 'Absagen?', { yes: '!Absagen' }));
+      second.done();
+    });
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveAccessibleDescription('Absagen?');
+    expect(dialog).not.toBe(before);
+    expect(screen.getByRole('button', { name: 'Absagen' })).toHaveFocus();
+  });
+
   it('wait for the run before them where nobody would start it again', async () => {
     show();
     const started: string[] = [];
