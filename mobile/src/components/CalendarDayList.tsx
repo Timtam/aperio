@@ -118,9 +118,9 @@ import { useSettings, useStoredSettings } from '../state/useSettings';
 // (calendars + palette + lists + the core's calendar window with their tasks)
 // and renders one accessible section per day: a header announcing the day's
 // item count, then that day's all-day events, its timed events + timed tasks
-// merged chronologically (mergeDayItems), then its untimed tasks. Behaviour
+// as the clock goes (`in_order`), then its untimed tasks. Behaviour
 // parity with the desktop comes from the same core (`calendar_window`) and the
-// SAME shared drawing logic (mergeDayItems). Both
+// same drawing logic in `shared/`. Both
 // audiences: coloured dots for sighted users, the bound
 // label's NAME folded into every accessible label (WCAG 1.4.1). Event rows
 // offer edit + delete; task rows complete (shared status cascade) / edit /

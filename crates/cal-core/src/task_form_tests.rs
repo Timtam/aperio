@@ -437,6 +437,18 @@ fn something_is_lost_with_what_was_typed_alone() {
     );
     assert!(!changed(status(TaskStatus::Open, true)), "chosen as it was");
 
+    // To an end on a date and back: the date stays beside it.
+    let mut daily = opened.clone();
+    daily.repeat.frequency = Some(RecurrenceFrequency::Daily);
+    daily.repeat.ends = RepeatEnds::Never;
+    let mut ends = daily.clone();
+    ends.repeat.until = NaiveDate::from_ymd_opt(2027, 1, 31);
+    assert!(!ends.is_changed(&daily, &[]));
+    ends.repeat.ends = RepeatEnds::OnDate;
+    assert!(ends.is_changed(&daily, &[]));
+    ends.repeat.until = None;
+    assert!(ends.is_changed(&daily, &[]), "it has to be named yet");
+
     let fresh = new();
     let mut other = fresh.clone();
     other.deadline.time = at(9, 0);

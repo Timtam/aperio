@@ -120,6 +120,9 @@ export default function ContactEditorModal({
     writing: busy,
   });
 
+  // In another language it is not read again: that would take away what was typed.
+  const words = useRef(t);
+  words.current = t;
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -135,7 +138,7 @@ export default function ContactEditorModal({
         // A miss (e.g. a directory hit the re-enumeration didn't return) must
         // NOT leave a silent blank form that would save as a junk create.
         if (!found) {
-          showSaid(setError, t('dialogs.contact.loadFailed'));
+          showSaid(setError, words.current('dialogs.contact.loadFailed'));
           return;
         }
         setOriginal(found);
@@ -147,16 +150,16 @@ export default function ContactEditorModal({
           if (!cancelled) setStoredPhoto(stored);
         } catch {
           // The editor works without it.
-          if (!cancelled) showSaid(setError, t('dialogs.contact.photoLoadFailed'));
+          if (!cancelled) showSaid(setError, words.current('dialogs.contact.photoLoadFailed'));
         }
       } catch (err) {
-        if (!cancelled) showSaid(setError, readErrorMessage(err, t));
+        if (!cancelled) showSaid(setError, readErrorMessage(err, words.current));
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [contactId, listId, t]);
+  }, [contactId, listId]);
 
   const listOptions = useMemo(
     () => lists.map((l) => ({ value: l.id, label: l.name })),
