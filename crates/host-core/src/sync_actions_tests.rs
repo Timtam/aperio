@@ -194,7 +194,7 @@ async fn an_account_is_merged_with_the_dataset_there() {
     let title = "Mit diesem Datensatz zusammenführen?";
     assert_eq!(german(&question.title), title);
     let text = german(&question.text);
-    assert!(text.starts_with("Bei Lokal liegt bereits"), "{text}");
+    assert!(text.starts_with("Bei Local liegt bereits"), "{text}");
     let merged = done(device.chooses(&own, None, &agreeing(&question)).await);
     assert_eq!(told(&merged.outcome), whole(words));
     assert!(!merged.joined, "it merges with the next round");
