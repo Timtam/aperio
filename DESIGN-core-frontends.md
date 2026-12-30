@@ -495,10 +495,15 @@ Und am 2026-12-30:
 - **Ein geändertes Formular schließen** (Termin, Aufgabe, Kontakt) fragt: „Änderungen verwerfen?“, mit „Weiter bearbeiten“ und „Verwerfen“. Ohne Änderung schließt es sofort.
 - **Sich selbst oder den Organisator einladen** geht nicht: Die Adresse bleibt im Feld, und Aperio sagt, dass der Organisator ohnehin zum Termin gehört.
 
+Und zum Auszug, ebenfalls am 2026-12-30:
+
+- **Die Repositories** `aperio-cal/mobile` und `aperio-cal/desktop` sind öffentlich, mit derselben Lizenz wie dieses, und nehmen die Geschichte ihrer Ordner mit.
+- **Dieses Repository** (Kern, Webseite, Issues, `TODO.md`) zieht als letztes um, nach `aperio-cal/aperio`. Vorher ist zu prüfen, dass aperiocal.app durchgehend erreichbar bleibt; daran hängt die Freigabe bei Google.
+- **Jede App zählt ihre Versionen selbst.** Abgleich und Plugins vergleichen die Version des Kerns (`cal_core::VERSION`). Ist ein Gerät zu alt, sagt Aperio, dass du es dort aktualisieren sollst, und nennt die Version des Kerns als solche.
+
 ## 6. Später zu entscheiden
 
 - Womit der Kern Serien ausrollt: Gemessen wird erst, wie groß das WebAssembly-Modul damit wird.
 - In welcher Reihenfolge beim Speichern geprüft und gefragt wird: Desktop und Handy tun es heute verschieden. Fällt mit dem Speichern in Stufe 3.
 - Geburtstage: Der Host liefert den Namen des Kalenders als Schlüssel plus Listenname.
 - Fürs reMarkable: ob es Plugins lädt, wo Geheimnisse liegen und wie man sich anmeldet.
-- Wie die Oberflächen nach dem Auszug zählen: Abgleich und Plugins vergleichen die Version des Kerns (`cal_core::VERSION`). Der Satz, Aperio sei zu alt, nennt also diese; zählt eine Oberfläche anders, muss er sagen, welche Version von ihr gemeint ist.
