@@ -327,7 +327,7 @@ impl Host {
                 ..
             } => {
                 let opened = OpenedEvent {
-                    shown,
+                    shown: to_save.shown.unwrap_or(shown),
                     occurrence: slot,
                     series: series.filter(|_| form.scope != EditScope::Occurrence),
                     scope: form.scope,

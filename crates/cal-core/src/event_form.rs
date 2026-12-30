@@ -31,6 +31,7 @@ use crate::{
     PlacedReminder, Zone,
 };
 
+mod linked;
 mod opened;
 mod repeats;
 mod saved;
@@ -38,6 +39,7 @@ mod shown;
 mod words;
 mod zones;
 
+pub use linked::{event_form_linked, EventFormLinked};
 pub use opened::{event_form_filled, EventFormFilled, NewEventIn};
 pub use saved::{event_form_changed, event_form_to_save, FormChanged, FormToSave};
 pub use shown::*;

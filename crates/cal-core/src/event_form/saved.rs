@@ -18,6 +18,8 @@ use crate::Reminder;
 pub struct FormToSave {
     /// It as the answers left it.
     pub form: EventForm,
+    /// The stored row its changes are measured from.
+    pub shown: Option<Event>,
     pub edited: EditedEvent,
     /// Nobody chose reminders for something new, so its calendar gives it its own.
     pub use_calendar_defaults: bool,
@@ -306,11 +308,12 @@ impl Form<'_> {
         let own = held.reminders.iter().filter(|row| row.attach);
         let own = own.filter(|_| held.reminders_from != RemindersFrom::Calendar);
         let answered = held.answered.as_ref();
+        let (location, description) = self.texts();
         EditedEvent {
             calendar_id: held.calendar_id.clone(),
             title: held.title.clone(),
-            location: held.location.clone(),
-            description: held.description.clone(),
+            location,
+            description,
             start: times.start,
             end: times.end,
             all_day: held.all_day,
@@ -346,6 +349,7 @@ impl Form<'_> {
         let view = self.zone_view();
         FormToSave {
             form: self.held.clone(),
+            shown: self.opened_on(),
             edited,
             use_calendar_defaults: self.given.shown().is_none()
                 && self.held.reminders_from == RemindersFrom::Calendar,
