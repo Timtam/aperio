@@ -13,7 +13,7 @@ use chrono::{DateTime, Utc};
 use ical_mapping::invitation_file::{
     invitation_file, invitation_sequence, Invitation, InvitationMethod,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::cache::CacheStore;
 use crate::registry::AdapterRegistry;
@@ -96,7 +96,7 @@ pub fn provider_may_cancel(
 }
 
 /// One recipient of the mail.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct MailRecipient {
     /// The name the attendee entry carries, if any.
@@ -154,7 +154,7 @@ pub enum MailSend<'a> {
 /// Who one mail of a send goes to, and the occurrences it is limited to
 /// ([`invitation_plan`]): what the send dialog names before anything is
 /// written.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct MailPlan {
     pub recipients: Vec<MailRecipient>,
@@ -170,7 +170,7 @@ pub struct MailPlan {
 /// One occurrence a mail is limited to: the slot it stands in (its
 /// RECURRENCE-ID), and where it is now, as the surfaces name it — a moved
 /// occurrence by its new time, an all-day one by its day (review round 1).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct MailOccurrence {
     pub slot: DateTime<Utc>,
@@ -207,7 +207,7 @@ struct Planned {
 
 /// The entries of `entries` that carry a mail address (no `@` is bare text
 /// `attendee::parse` takes for one).
-fn addressed(entries: &[String]) -> Vec<String> {
+pub(crate) fn addressed(entries: &[String]) -> Vec<String> {
     entries
         .iter()
         .filter(|entry| cal_core::attendee::parse(entry).1.contains('@'))

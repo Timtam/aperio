@@ -30,8 +30,6 @@ host_calls! { PeopleCalls, host;
     /// The addresses to choose from: those of your accounts first, then those you used
     /// before, each once.
     Lookup known_reply_addresses() -> Vec<String> = host.known_reply_addresses().await;
-    /// Answers go to this address now: it is offered first the next time.
-    Short used_reply_address(address: String) -> () = host.used_reply_address(&address);
 
     /// The people a task of this list can be given to.
     Lookup task_list_members(list_id: String) -> Vec<TaskUser> = host.members(&list_id).await;
@@ -95,7 +93,8 @@ impl Host {
         Ok(each_once(known.map(String::as_str)))
     }
 
-    fn used_reply_address(&self, address: &str) -> HostResult<()> {
+    /// Answers go to this address now: it is offered first the next time.
+    pub(super) fn used_reply_address(&self, address: &str) -> HostResult<()> {
         match used_address_write(&self.stored()?, address) {
             Some((key, text)) => self.set_pref(key, Some(text)),
             None => Ok(()),

@@ -21,7 +21,10 @@ use crate::cache::series_rows;
 use crate::event_actions::refused;
 use crate::event_meetings::{EventMeetings, MeetingEvent, MeetingToo};
 use crate::event_save::{update_event, EventSave};
-use crate::invitation_mail::series_for_invitation;
+use crate::invitation_mail::{addressed, series_for_invitation};
+use crate::invitation_send::{
+    offered, tells_by_file, InvitationOffered, InvitationToSend, OccurrenceCalledOff, OfferedMail,
+};
 use crate::reminders::device_clock;
 use crate::waiting_words::{SavedItem, WaitingFacts};
 
@@ -63,51 +66,10 @@ pub struct EventRemoved {
     /// What to say of it.
     pub said: Message,
     /// What the guests of a meeting are to be told by mail, as they were invited by it.
-    pub to_send: Option<InvitationToOffer>,
+    pub to_send: Vec<InvitationOffered>,
     /// The id of a series that ends sooner now: some providers give it another with
     /// every save.
     pub series_id: Option<String>,
-}
-
-/// A mail with an invitation file that is offered after a deletion.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct InvitationToOffer {
-    /// The meeting, a series as a whole.
-    pub event: Box<Event>,
-    pub offer: OfferedMail,
-    /// Only this occurrence of the series is called off.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub occurrence: Option<OccurrenceCalledOff>,
-    /// The changed occurrences that went along: their own guests never had the file of
-    /// the series, and get the cancellation in the same send.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<Vec<Event>>"))]
-    pub gone: Vec<Event>,
-    /// Those could not be read: their own guests get none.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>"))]
-    pub gone_unread: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "lowercase")]
-pub enum OfferedMail {
-    Cancel,
-    /// The series ends sooner.
-    Update,
-}
-
-/// One occurrence the guests are told is off.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct OccurrenceCalledOff {
-    /// Its place in the series.
-    pub slot: DateTime<Utc>,
-    /// As it stood, with the guests it had.
-    pub row: Box<Event>,
 }
 
 /// The event to delete, as it is read before anything is asked.
@@ -298,20 +260,19 @@ impl EventMeetings<'_> {
                 let skipped = self.skip_occurrence(series_id, slot, calendar, tells, with_meeting);
                 let shown = skipped.await?;
                 // Such a deletion never waits: it is out, or it was refused.
-                let to_send = doomed
-                    .series
-                    .as_ref()
-                    .filter(|series| tells_by_file(series));
-                let to_send = to_send.filter(|_| has_address(event));
+                let series = doomed.series.as_ref();
+                let is_told = series.is_some_and(|it| it.invites_by_file && !it.organized_elsewhere);
+                let series = series.filter(|_| is_told && !addressed(&event.attendees).is_empty());
+                let mail = series.map(|series| InvitationToSend {
+                    occurrence: Some(OccurrenceCalledOff {
+                        slot,
+                        row: Box::new(event.clone()),
+                    }),
+                    ..InvitationToSend::new(series, OfferedMail::Cancel)
+                });
                 Ok(EventRemoved {
                     said: self.said_of(reach, tells, title, shown.as_ref()),
-                    to_send: to_send.map(|series| InvitationToOffer {
-                        occurrence: Some(OccurrenceCalledOff {
-                            slot,
-                            row: Box::new(event.clone()),
-                        }),
-                        ..InvitationToOffer::new(series, OfferedMail::Cancel, (Vec::new(), false))
-                    }),
+                    to_send: offered(&self.reads, mail.into_iter().collect()),
                     series_id: None,
                 })
             }
@@ -326,8 +287,7 @@ impl EventMeetings<'_> {
                 let shown = deleted.await?;
                 Ok(EventRemoved {
                     said: self.said_of(reach, tells, title, shown.as_ref()),
-                    to_send: gone
-                        .map(|gone| InvitationToOffer::new(event, OfferedMail::Cancel, gone)),
+                    to_send: self.to_send(event, OfferedMail::Cancel, gone),
                     series_id: None,
                 })
             }
@@ -374,7 +334,7 @@ impl EventMeetings<'_> {
         }
         Ok(EventRemoved {
             said,
-            to_send: gone.map(|gone| InvitationToOffer::new(&saved, OfferedMail::Update, gone)),
+            to_send: self.to_send(&saved, OfferedMail::Update, gone),
             series_id: Some(saved.id),
         })
     }
@@ -422,29 +382,31 @@ impl EventMeetings<'_> {
         rows.retain(|row| {
             let slot = split_override_id(&row.id).ok().flatten();
             let goes = slot.is_some_and(|(_, slot)| from.is_none_or(|from| slot >= from));
-            goes && !row.cancelled && has_address(row)
+            goes && !row.cancelled && !addressed(&row.attendees).is_empty()
         });
         Some((rows, false))
     }
-}
 
-impl InvitationToOffer {
-    fn new(event: &Event, offer: OfferedMail, (gone, gone_unread): (Vec<Event>, bool)) -> Self {
-        Self {
-            event: Box::new(event.clone()),
-            offer,
-            occurrence: None,
+    /// What the guests of `event` are offered to be sent, with what [`Self::taken_along`]
+    /// read of it.
+    fn to_send(
+        &self,
+        event: &Event,
+        offer: OfferedMail,
+        gone: Option<(Vec<Event>, bool)>,
+    ) -> Vec<InvitationOffered> {
+        let Some((gone, is_unread)) = gone else {
+            return Vec::new();
+        };
+        let mail = InvitationToSend {
             gone,
-            gone_unread,
+            ..InvitationToSend::new(event, offer)
+        };
+        let mut mails = offered(&self.reads, vec![mail]);
+        if is_unread {
+            mails = mails.into_iter().map(InvitationOffered::with_some_unread).collect();
         }
+        mails
     }
 }
 
-/// Whether the guests of `event` hear of it by the mails Aperio offers to send.
-fn tells_by_file(event: &Event) -> bool {
-    event.invites_by_file && !event.attendees.is_empty() && !event.organized_elsewhere
-}
-
-fn has_address(event: &Event) -> bool {
-    event.attendees.iter().any(|entry| entry.contains('@'))
-}
