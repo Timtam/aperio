@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useState, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, Pressable, StyleSheet, Text } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, type ViewInstance } from 'react-native';
 import { DateTimePicker } from '@expo/ui/community/datetime-picker';
 
 import {
@@ -38,6 +38,7 @@ export function DateTimeFieldButton({
   value,
   onChange,
   disabled = false,
+  buttonRef,
 }: {
   /** Full field label, e.g. "Scheduled – day". Folded into the button's
    *  accessibility label together with the current value. */
@@ -47,6 +48,7 @@ export function DateTimeFieldButton({
   value: string;
   onChange: (next: string) => void;
   disabled?: boolean;
+  buttonRef?: Ref<ViewInstance>;
 }) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
@@ -78,6 +80,7 @@ export function DateTimeFieldButton({
   return (
     <>
       <Pressable
+        ref={buttonRef}
         accessibilityRole="button"
         accessibilityLabel={`${label}: ${display}`}
         accessibilityState={{ disabled }}

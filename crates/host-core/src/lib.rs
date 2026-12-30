@@ -26,6 +26,7 @@ pub mod cache;
 pub mod calendar_facts;
 pub mod calendar_settings;
 pub mod conflicts;
+pub mod contact_actions;
 pub mod contact_books;
 pub mod contact_save;
 pub mod contact_sync;

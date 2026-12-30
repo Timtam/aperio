@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useState, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, Text, TextInput } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, type ViewInstance } from 'react-native';
 
 import {
   channelLabelText,
@@ -14,7 +14,7 @@ import { AppDialog } from './AppDialog';
 import { RadioGroup } from './RadioGroup';
 
 // The label on one contact channel (an email address, a phone number, a
-// website), as a button that opens the choice in a dialog — the same shape as
+// website) or on a postal address, as a button that opens the choice in a dialog — the same shape as
 // DateTimeFieldButton.
 //
 // A RadioGroup inline would be the obvious thing, and it is what this dialog
@@ -32,23 +32,26 @@ const NONE = '__none__';
 
 export function ContactLabelButton({
   label,
+  offered = CONTACT_LABELS,
   fieldLabel,
   onChange,
-  disabled = false,
+  buttonRef,
 }: {
-  /** The stored label, or null for an unlabelled channel. */
-  label: string | null;
+  /** Empty where it has none. */
+  label: string;
+  offered?: readonly ContactLabel[];
   /** What this label belongs to, e.g. "Phone number 2" — folded into the
    *  button's accessibility label so the row identifies itself. */
   fieldLabel: string;
-  onChange: (next: string | null) => void;
-  disabled?: boolean;
+  onChange: (next: string) => void;
+  buttonRef?: Ref<ViewInstance>;
 }) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const [open, setOpen] = useState(false);
-  const known = knownLabel(label);
-  const isCustom = label !== null && known === null;
+  const named = knownLabel(label);
+  const known = named && offered.includes(named) ? named : null;
+  const isCustom = label !== '' && known === null;
   // Draft state: the dialog applies on Confirm, so cancelling leaves the
   // channel exactly as it was.
   const [choice, setChoice] = useState<string>(NONE);
@@ -58,7 +61,7 @@ export function ContactLabelButton({
 
   const options = [
     { value: NONE, label: t('dialogs.contact.channelLabelNone') },
-    ...CONTACT_LABELS.map((l: ContactLabel) => ({
+    ...offered.map((l) => ({
       value: l as string,
       label: t(`dialogs.contact.channelLabel.${l}`),
     })),
@@ -68,13 +71,12 @@ export function ContactLabelButton({
   return (
     <>
       <Pressable
+        ref={buttonRef}
         accessibilityRole="button"
         accessibilityLabel={`${fieldLabel}, ${t('dialogs.contact.channelLabelField')}: ${display}`}
-        accessibilityState={{ disabled }}
-        disabled={disabled}
         onPress={() => {
           setChoice(isCustom ? CUSTOM : (known ?? NONE));
-          setCustomText(isCustom ? (label ?? '') : '');
+          setCustomText(isCustom ? label : '');
           setOpen(true);
         }}
         style={({ pressed }) => [styles.button, pressed && styles.pressed]}
@@ -89,8 +91,8 @@ export function ContactLabelButton({
           confirmLabel={t('mobile.applyAction')}
           cancelLabel={t('mobile.cancel')}
           onConfirm={() => {
-            if (choice === NONE) onChange(null);
-            else if (choice === CUSTOM) onChange(customText.trim() || null);
+            if (choice === NONE) onChange('');
+            else if (choice === CUSTOM) onChange(customText.trim());
             else onChange(choice);
             setOpen(false);
           }}

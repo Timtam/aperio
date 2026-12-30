@@ -7,6 +7,9 @@ use super::new_contacts::{picture, with_picture};
 use super::*;
 use crate::contact_save::{contact_losses, contact_photo, create_contact, PhotoChange};
 
+#[path = "contact_actions_tests.rs"]
+mod actions;
+
 const THERE: &str = "acc-g";
 const TO: &str = "book-g";
 

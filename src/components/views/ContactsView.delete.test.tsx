@@ -1,11 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import { writeErrorMessage } from '@aperio/shared';
-
 import type { Contact, ContactListRow } from '../../api/types';
-import i18n from '../../i18n';
+import { contactDone } from '../../testing/contactActions';
 import { aBook } from '../../testing/contactBooks';
+import { asksFirst, question, wentOut } from '../../testing/taskActions';
 
 /**
  * The Contacts view's Delete key, after a delete that failed, reads the list
@@ -15,12 +14,7 @@ import { aBook } from '../../testing/contactBooks';
  */
 
 const { invokeMock, invalidateData, announced } = vi.hoisted(() => ({
-  invokeMock: vi.fn((command: string): Promise<unknown> => {
-    if (command === 'contact_books') return Promise.resolve([aBook([ANNA])]);
-    return command === 'delete_contact'
-      ? Promise.reject({ code: 'network', message: 'connection reset' })
-      : Promise.resolve(null);
-  }),
+  invokeMock: vi.fn(),
   invalidateData: vi.fn(),
   announced: [] as string[],
 }));
@@ -59,9 +53,20 @@ vi.mock('../../state/dialogStateContext', () => ({
   useDialogState: () => ({ openContactDialog: () => {}, invalidateData }),
 }));
 
+const FAILED = 'Das hat nicht geklappt: die Verbindung ist abgebrochen.';
+const deletes = asksFirst(
+  question('sure', 'Kontakt löschen', 'yes', 'Wirklich löschen?'),
+  contactDone(FAILED, { stands: 'nothing' }),
+);
+
+beforeEach(() => {
+  invokeMock.mockReset().mockImplementation(async (command: string, taken: unknown) => {
+    if (command === 'contact_books') return [aBook([ANNA])];
+    return command === 'delete_contact' ? deletes(taken) : null;
+  });
+});
 afterEach(() => {
   document.body.innerHTML = '';
-  invokeMock.mockClear();
   invalidateData.mockClear();
   announced.length = 0;
 });
@@ -73,14 +78,9 @@ describe('ContactsView → the Delete key after a delete that failed (277)', () 
     const list = await screen.findByRole('listbox');
     await screen.findByText(/Anna/);
     fireEvent.keyDown(list, { key: 'Delete' });
-    const confirm = await screen.findAllByRole('button', { name: /^löschen$|^delete$/i });
-    fireEvent.click(confirm[confirm.length - 1]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Bestätigen' }));
     await waitFor(() => expect(invalidateData).toHaveBeenCalledTimes(1));
-    expect(invokeMock.mock.calls.filter((call) => call[0] === 'delete_contact')).toHaveLength(1);
-    const t = (key: string, values?: Record<string, unknown>): string =>
-      i18n.t(key, values as never) as unknown as string;
-    expect(announced).toEqual([
-      writeErrorMessage(Object.assign(new Error('connection reset'), { code: 'network' }), t),
-    ]);
+    expect(wentOut(invokeMock.mock.calls, 'delete_contact')).toHaveLength(1);
+    expect(announced).toEqual([FAILED]);
   });
 });

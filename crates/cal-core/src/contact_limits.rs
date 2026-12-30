@@ -108,8 +108,7 @@ impl ContactLimits {
 }
 
 /// What a book has no place for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContactLoss {
     pub part: ContactPart,
     /// Each of them, as you know it.

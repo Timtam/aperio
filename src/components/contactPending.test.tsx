@@ -3,15 +3,17 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 
 import type { Contact, ContactListRow } from '../api/types';
 import { aBook } from '../testing/contactBooks';
+import { contactDone } from '../testing/contactActions';
 import { aContact } from '../testing/items';
+import { asksFirst, question } from '../testing/taskActions';
 
 /** A contact whose change has not reached its provider: what its row and its
- *  editor say, and what a save or a deletion that waits does. */
+ *  editor say, and what a save or a deletion that waits says. */
 
 const h = vi.hoisted(() => ({
   contacts: [] as unknown[],
-  /** What a save or a deletion leaves of the contact. */
-  left: null as unknown,
+  /** What a save or a deletion answers. */
+  answer: (_taken: unknown): unknown => null,
   invoke: vi.fn(),
   announced: [] as string[],
   dataVersion: 1,
@@ -43,15 +45,14 @@ import { ContactDialog } from './ContactDialog';
 import { ContactsView } from './views/ContactsView';
 
 beforeEach(() => {
-  h.left = null;
   h.dataVersion += 1;
   h.announced = [];
   invalidateData.mockClear();
   h.invoke
     .mockReset()
-    .mockImplementation((command: string) => {
-      if (command === 'contact_books') return Promise.resolve([aBook(h.contacts as Contact[])]);
-      return Promise.resolve(command.endsWith('_contact') ? h.left : null);
+    .mockImplementation(async (command: string, taken: unknown) => {
+      if (command === 'contact_books') return [aBook(h.contacts as Contact[])];
+      return command.endsWith('_contact') ? h.answer(taken) : null;
     });
 });
 afterEach(() => {
@@ -86,22 +87,23 @@ describe('a contact with a pending change', () => {
 
   it('is saved on this device where the provider cannot take it now', async () => {
     const contact = aContact();
-    h.left = { ...contact, notes: 'Turin', pending: 'not_sent' };
+    const said = 'Ada Lovelace gespeichert. Auf diesem Gerät gespeichert.';
+    h.answer = () => contactDone(said, { contact: { ...contact, pending: 'not_sent' } });
     const onClose = showDialog(contact);
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(h.announced).toEqual(['Kontakt Ada Lovelace gespeichert. Wartet.']);
+    expect(h.announced).toEqual([said]);
   });
 
   it('says of a deletion that waits when it goes, from the list and from its editor', async () => {
     const said = '„Ada Lovelace“ geht später.';
     const contact = aContact();
     h.contacts = [contact];
-    h.left = { ...contact, pending: 'deleting' };
-    const confirm = async () => {
-      const buttons = await screen.findAllByRole('button', { name: /^Löschen$/ });
-      fireEvent.click(buttons[buttons.length - 1]);
-    };
+    const sure = question('sure', 'Kontakt löschen', 'yes', 'Wirklich löschen?');
+    const later = contactDone(said, { contact: { ...contact, pending: 'deleting' } });
+    h.answer = asksFirst(sure, later);
+    const confirm = async () =>
+      fireEvent.click(await screen.findByRole('button', { name: 'Bestätigen' }));
     const view = render(<ContactsView />);
     await screen.findByRole('option');
     fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Delete' });

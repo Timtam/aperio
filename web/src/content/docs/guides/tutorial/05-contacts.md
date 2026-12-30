@@ -55,16 +55,18 @@ itself. The search finds people in it either way.
 - **Email addresses**, **phone numbers** and **websites** — any number of each,
   every one with its own label (see below).
 - **Postal addresses** — street, postal code, city, region, country, each with
-  a label.
+  a label: home, work, other or a word of your own.
 - **Birthday** and **anniversary**.
 - **Notes**.
 - A **photo**, which you can set from a file (on the phone from the photo
-  library) and remove again.
+  library) and remove again. It changes only once you save the contact; *Cancel*
+  leaves the old one in place.
 
 A contact can also be a **distribution list**: tick *This is a distribution
 list (group)* and the person fields give way to a member editor — one member
-per line, either `Name <email@example.com>` or a bare email address. A
-distribution list has no photo.
+per line, either `Name <email@example.com>` or a bare email address. If a new
+line has no address, Aperio does not save and tells you which one it is. A
+distribution list has an organization and notes too, but no photo.
 
 If somebody else changed the contact while you had it open, or you did on
 another device, both changes stay: your new number and the new postal address

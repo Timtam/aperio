@@ -8,28 +8,23 @@
 
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
-
 use crate::failure_words::{
     met_busy, partly_saved_reason, provider_is_busy, write_failure_reason, Failure,
 };
 use crate::message::{key, Message, Sentence, Slot};
 use crate::{
-    Event, Landed, LeftOut, OriginalDeletion, OriginalLeft, Task, TaskPart, WriteError,
+    Contact, Event, Landed, LeftOut, OriginalDeletion, OriginalLeft, Task, TaskPart, WriteError,
     WriteRefusal,
 };
 
 /// A row of a move, as its write gave it back.
-#[derive(Clone, Debug, Default, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
-#[serde(default)]
+#[derive(Clone, Debug, Default)]
 pub struct MovedRow {
     pub title: String,
     /// The calendar, the list or the contact book it stands in now.
     pub container: String,
     pub original_left_in: Option<OriginalLeft>,
     /// The parts of a task its copy stands without.
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<Vec<LeftOut>>", optional))]
     pub left_out: Vec<LeftOut>,
 }
 
@@ -50,6 +45,17 @@ impl From<&Event> for MovedRow {
             title: event.title.clone(),
             container: event.calendar_id.clone(),
             original_left_in: event.original_left_in.clone(),
+            left_out: Vec::new(),
+        }
+    }
+}
+
+impl From<&Contact> for MovedRow {
+    fn from(contact: &Contact) -> Self {
+        Self {
+            title: contact.display_name.clone(),
+            container: contact.list_id.clone(),
+            original_left_in: contact.original_left_in.clone(),
             left_out: Vec::new(),
         }
     }

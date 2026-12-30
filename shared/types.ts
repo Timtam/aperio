@@ -40,7 +40,6 @@ export type { TaskListShare } from './generated/TaskListShare';
 
 // A core error as the hosts hand it to the shells and the core reads it
 // (stage 2-3d of DESIGN-write-operations.md)
-export type { AfterLandedQuestion } from './generated/AfterLandedQuestion';
 export type { Busy } from './generated/Busy';
 export type { BusyDetail } from './generated/BusyDetail';
 export type { BusyReach } from './generated/BusyReach';
@@ -62,7 +61,12 @@ export type { PendingMark } from './generated/PendingMark';
 // Contacts
 export type { Contact } from './generated/Contact';
 export type { ContactAddress } from './generated/ContactAddress';
-export type { ContactLoss } from './generated/ContactLoss';
+export type { ContactForm } from './generated/ContactForm';
+export type { ContactFormChange } from './generated/ContactFormChange';
+export type { ContactRows } from './generated/ContactRows';
+export type { NamePart } from './generated/NamePart';
+export type { TypedAddress } from './generated/TypedAddress';
+export type { TypedChannel } from './generated/TypedChannel';
 export type { ContactPart } from './generated/ContactPart';
 export type { GroupMember } from './generated/GroupMember';
 export type { WireContactValue } from './generated/WireContactValue';

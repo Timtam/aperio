@@ -28,8 +28,10 @@ pub mod collation;
 pub mod color;
 pub mod conferencing;
 pub mod contact_diff;
+pub mod contact_form;
 pub mod contact_label;
 pub mod contact_limits;
+pub mod contact_move;
 pub mod container;
 #[cfg(feature = "zones")]
 mod day_drag;
@@ -304,7 +306,7 @@ pub use series_end::{
     SeriesEnd,
 };
 pub use series_shift::{shift_series, SeriesShift, ShiftRefusal};
-pub use shell_error::{read_shell_error, AfterLandedQuestion, HandedError, ShellError};
+pub use shell_error::{read_shell_error, HandedError, ShellError};
 pub use signatures::{
     apply_signature, signature_in, strip_signature, ApplySignatureInput, SignatureTextInput,
     SIGNATURE_MARKER,

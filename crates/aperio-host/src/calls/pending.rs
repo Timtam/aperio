@@ -32,9 +32,6 @@ host_calls! { PendingCalls, host;
     /// several.
     Read waiting_words(saved: Vec<SavedItem>, many: bool) -> Message =
         Ok::<_, HostError>(host.waiting().of_saved(&saved, many));
-    /// What a deletion says where its item stands still, as `shown`.
-    Read waiting_deletion_words(shown: SavedItem) -> Message =
-        Ok::<_, HostError>(host.waiting().of_deletion(&shown));
     /// What is left of them now.
     Read pending_left() -> PendingLeft = host.pending_left().map(PendingLeft::from);
     /// Send what waits, for at most `within_ms`, and say what is left: for an app

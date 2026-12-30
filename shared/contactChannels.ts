@@ -21,12 +21,6 @@ export type { ContactLabel };
 
 type Translate = (key: string) => string;
 
-/** A channel in the shape the editors work with. */
-export interface ContactValue {
-  value: string;
-  label: string | null;
-}
-
 /** Labels Aperio offers in its pickers. They are suggestions, not a closed
  *  set — CardDAV and Google both carry whatever word the user typed, so the
  *  editors keep a free-text option beside these and a custom label survives a
@@ -43,31 +37,12 @@ export const CONTACT_LABELS = [
   'other',
 ] as const satisfies readonly ContactLabel[];
 
-/** Normalise one wire channel into the editor shape. Blank labels become
- *  `null` — "no label" and "a label that is the empty string" are the same
- *  thing to a reader, and only one of them round-trips cleanly. */
-export function toContactValue(raw: WireContactValue): ContactValue {
-  if (typeof raw === 'string') {
-    return { value: raw, label: null };
-  }
-  const label = raw.label?.trim();
-  return { value: raw.value ?? '', label: label ? label : null };
-}
-
-/** Normalise a whole channel list, dropping entries with no value — an empty
- *  row is a UI artefact, not something to store. */
-export function toContactValues(raw: readonly WireContactValue[] | null | undefined): ContactValue[] {
-  return (raw ?? []).map(toContactValue).filter((v) => v.value.trim().length > 0);
-}
-
-/** Back to the wire. Labels stay as typed so a custom one survives; the value
- *  is trimmed because trailing whitespace in a phone number is never meant. */
-export function fromContactValues(values: readonly ContactValue[]): { value: string; label?: string }[] {
-  return values
-    .map((v) => ({ value: v.value.trim(), label: v.label?.trim() ?? '' }))
-    .filter((v) => v.value.length > 0)
-    .map((v) => (v.label ? { value: v.value, label: v.label } : { value: v.value }));
-}
+/** Those of them a postal address may have. */
+export const ADDRESS_LABELS = [
+  'home',
+  'work',
+  'other',
+] as const satisfies readonly ContactLabel[];
 
 /** The first usable value in a channel list, as a plain string — what a list
  *  row or an attendee chip shows when there is only room for one. `null` when

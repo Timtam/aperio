@@ -13,8 +13,6 @@ import {
   type AdapterKind,
   type AttendeeStatus,
   type CalendarEvent,
-  type Contact,
-  type ContactPhoto,
   type EventCreate,
   type FeedbackDraft,
   type HostCalls,
@@ -682,70 +680,11 @@ export const getContacts = (listId: string) =>
 export const searchContacts = (query: string) =>
   hostCall('search_contacts', { query });
 
-export const createContact = (request: HostCalls['create_contact']['arguments']) =>
-  hostCall('create_contact', request);
-
-/** Save an edited contact. `before` is the contact as the editor opened it:
- *  where somebody else changed it since, the edit goes over what stands there
- *  now, unless both changed the same thing. The contact as it is shown from here
- *  on: where its provider cannot take the edit now, it waits, and `pending` says
- *  so.
- *
- *  In another address book than `before` it is moved there: `original_left_in` says where
- *  its original is still in the old one.
- *
- *  `photo` is what the save makes of its photo (`to: null` takes it away). It goes
- *  along only with a contact that is still to be created after the save
- *  (`isToBeCreated`) or that was moved; of any other, `setContactPhoto` writes it
- *  afterwards. */
-export const updateContact = (
-  contact: Contact,
-  before: Contact,
-  photo: { to: ContactPhoto | null } | null = null,
-) => hostCall('update_contact', { contact, before, photo });
-
-/** What the address book `listId` has no place for of `contact`. */
-export const contactLosses = (contact: Contact, before: Contact) =>
-  hostCall('contact_losses', { contact, before });
-
-/** Delete a contact. `listId` is an optional routing hint — the
- *  backend uses it to find the owning account without walking
- *  every contact list. Frontend callers always know the list
- *  (they just rendered the row), so always pass it. The contact as it is shown
- *  until then where the deletion waits; `null` where it is gone. */
-export const deleteContact = (id: string, listId?: string) =>
-  hostCall('delete_contact', {
-    id,
-    list_id: listId,
-  });
-
 /** Pull the avatar bytes for a contact. Returns `null` when the
  *  contact has no photo — the dialog renders the initials
  *  placeholder in that case. */
 export const getContactPhoto = (id: string, listId?: string) =>
   hostCall('get_contact_photo', {
-    id,
-    list_id: listId,
-  });
-
-/** Upload (or replace) the contact's avatar. The bytes travel
- *  base64-encoded inside `photo.data`; on the wire the Rust side
- *  custom-serdes them into `Vec<u8>`. */
-export const setContactPhoto = (
-  id: string,
-  photo: ContactPhoto,
-  listId?: string,
-) =>
-  hostCall('set_contact_photo', {
-    id,
-    list_id: listId,
-    photo,
-  });
-
-/** Clear the avatar without touching any other field. Idempotent
- *  — calling it on a contact without a photo succeeds silently. */
-export const deleteContactPhoto = (id: string, listId?: string) =>
-  hostCall('delete_contact_photo', {
     id,
     list_id: listId,
   });

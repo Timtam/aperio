@@ -30,6 +30,9 @@ use crate::attendee_notice::{
 use crate::backlog::{backlog, BacklogSection, BacklogTask};
 use crate::color::hex_typed;
 use crate::conferencing::{ConferenceLink, ConferenceSourcesInput};
+use crate::contact_form::{
+    contact_form, photo_refused, ContactForm, ContactFormChange, ContactFormOn,
+};
 use crate::contact_label::ContactLabel;
 use crate::container::{
     container_offers, places_for, ContainerFacts, ContainerOffer, ListPlace, ListPlaces,
@@ -45,7 +48,6 @@ use crate::failure_words::{
 use crate::given_series::{GivenClock, GivenRuleMove};
 use crate::home::{home_for_new, homes_offered, Home, NamedHome};
 use crate::message::Message;
-use crate::moved_words::{moved_words, ContainerNames, MovedRow};
 #[cfg(feature = "zones")]
 use crate::reminder_tap::{Carried, Tap};
 use crate::reminder_words::reminder_phrase;
@@ -249,9 +251,6 @@ rules! {
     /// What an event, a task, a calendar or a list is drawn in.
     shown_color(sources: ColorSources, labels: Vec<ColorLabel>) -> ShownColor =
         Ok(shown_color(&sources, &labels));
-    /// What a move says beyond that it was done, `names` by the ids of the places.
-    moved_words(rows: Vec<MovedRow>, names: ContainerNames) -> Message =
-        Ok(moved_words(&rows, &names));
     /// The one day of a task that matters today.
     task_day_words(task: DatedTask, today: NaiveDate) -> Message = Ok(task_day_words(&task, today));
     /// The translation keys of every task word.
@@ -321,6 +320,14 @@ rules! {
     /// Which days a rule repeats on, starting on the day `start` of its own clock; `null`
     /// where it has no words for them.
     repeat_days(rrule: String, start: String) -> Option<Message> = Ok(repeat_days(&rrule, &start));
+    /// The form of a contact that is opened, or of a new one.
+    contact_form(on: ContactFormOn) -> ContactForm = Ok(contact_form(on));
+    /// The form after a change that takes other fields along.
+    contact_form_with(form: ContactForm, change: ContactFormChange) -> ContactForm =
+        Ok(form.with(change));
+    /// Why a picture of `bytes` is not taken for a contact; `null` where it is.
+    contact_photo_refused(content_type: String, bytes: u64) -> Option<Message> =
+        Ok(photo_refused(&content_type, bytes));
     /// The kind a contact's label names, in whatever way its provider writes that.
     known_contact_label(label: String) -> Option<ContactLabel> = Ok(ContactLabel::known(&label));
 
@@ -419,16 +426,6 @@ rules! {
 
     /// What an error a host handed over says: its code and its facts.
     read_shell_error(handed: HandedError) -> ShellError = Ok(read_shell_error(&handed));
-    /// An error of a later write after an earlier one landed.
-    after_landed(question: AfterLandedQuestion) -> HandedError =
-        Ok(shell_error::after_landed(
-            &HandedError {
-                code: question.code,
-                message: question.message,
-            },
-            &question.step,
-            false,
-        ));
 
     /// What to say of a write of an event that failed.
     event_write_failed(failure: Failure) -> Message = Ok(event_write_failed(&failure));

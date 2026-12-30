@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use cal_core::contact_form::{contact_form, ContactFormOn};
 use host_core::cache::SyncScope;
 
 use super::*;
@@ -17,9 +18,37 @@ pub(super) fn new_contact(name: &str, birthday: Option<&str>) -> Value {
     })
 }
 
-pub(super) fn make_contact(host: &Opened, book: &str, contact: Value) -> Value {
-    let new = json!({ "list_id": book, "contact": contact });
-    host.ask("create_contact", new).unwrap()
+/// Saves `contact` over the one it was `before`, and its picture as `photo` says.
+fn save(host: &Opened, contact: &Value, before: &Value, photo: Value) -> Value {
+    let contact = serde_json::from_value(contact.clone()).unwrap();
+    let form = contact_form(ContactFormOn::Contact { contact });
+    let save = json!({ "form": form, "contact": before, "photo": photo });
+    let said = json!({ "answers": {}, "go": false });
+    host.ask("save_contact", json!({ "save": save, "said": said }))
+        .unwrap()
+}
+
+pub(super) fn make_contact(host: &Opened, book: &str, mut contact: Value) -> Value {
+    for (field, value) in [
+        ("id", json!("")),
+        ("list_id", json!(book)),
+        ("created_at", json!("2026-08-01T00:00:00Z")),
+        ("updated_at", json!("2026-08-01T00:00:00Z")),
+    ] {
+        contact[field] = value;
+    }
+    let made = save(host, &contact, &Value::Null, Value::Null);
+    assert_eq!(made["stands"], "whole", "{made}");
+    made["contact"].clone()
+}
+
+fn delete(host: &Opened, contact: &Value) -> Value {
+    let said = json!({ "answers": { "sure": "yes" }, "go": true });
+    host.ask(
+        "delete_contact",
+        json!({ "contact": contact, "said": said }),
+    )
+    .unwrap()
 }
 
 #[test]
@@ -43,17 +72,16 @@ fn a_contact_is_made_found_changed_and_deleted() {
     let view = json!({ "language": "de" });
     assert_eq!(host.ask("contact_books", view).unwrap(), json!([]));
 
+    let before = contact.clone();
     contact["display_name"] = json!("Augusta Ada King");
-    host.ask("update_contact", json!({ "contact": contact }))
-        .unwrap();
+    save(&host, &contact, &before, Value::Null);
     let listed = || {
         host.ask("get_contacts", json!({ "list_id": book }))
             .unwrap()
     };
     assert_eq!(row(&listed(), &id)["display_name"], "Augusta Ada King");
 
-    host.ask("delete_contact", json!({ "id": id, "list_id": book }))
-        .unwrap();
+    assert_eq!(delete(&host, &contact)["stands"], "whole");
     assert!(row(&listed(), &id).is_null());
 }
 
@@ -69,11 +97,9 @@ fn a_contact_has_the_photo_it_was_given() {
 
     // `hello`, as base64.
     let picture = json!({ "content_type": "image/png", "data": "aGVsbG8=" });
-    let mut with_picture = of.clone();
-    with_picture["photo"] = picture.clone();
-    host.ask("set_contact_photo", with_picture).unwrap();
+    save(&host, &contact, &contact, json!({ "to": picture }));
     assert_eq!(photo(), picture);
-    host.ask("delete_contact_photo", of.clone()).unwrap();
+    save(&host, &contact, &contact, json!({ "to": null }));
     assert_eq!(photo(), Value::Null);
 }
 
@@ -110,7 +136,15 @@ struct LostContactWrites;
 #[async_trait::async_trait]
 impl cal_core::ContactsFeature for LostContactWrites {
     async fn list_contact_lists(&self) -> cal_core::Result<Vec<cal_core::ContactList>> {
-        Ok(Vec::new())
+        Ok(vec![cal_core::ContactList {
+            id: "AB1".into(),
+            name: "Work".into(),
+            name_key: None,
+            color: None,
+            color_label: None,
+            read_only: false,
+            limits: Default::default(),
+        }])
     }
     async fn get_contacts(&self, _: &str) -> cal_core::Result<Vec<cal_core::Contact>> {
         Ok(Vec::new())
@@ -125,8 +159,11 @@ impl cal_core::ContactsFeature for LostContactWrites {
     ) -> cal_core::Result<cal_core::Contact> {
         unreachable!("nothing is created")
     }
-    async fn update_contact(&self, _: cal_core::Contact) -> cal_core::Result<cal_core::Contact> {
-        unreachable!("nothing is updated")
+    async fn update_contact(
+        &self,
+        contact: cal_core::Contact,
+    ) -> cal_core::Result<cal_core::Contact> {
+        Ok(contact)
     }
     async fn delete_contact(&self, _: &cal_core::ItemRef) -> cal_core::Result<()> {
         Err(cal_core::Error::Network("connection reset".into()))
@@ -143,11 +180,10 @@ impl cal_core::ContactsFeature for LostContactWrites {
     }
 }
 
-/// A contact whose deletion lost its answer, or whose photo stands in part (the
-/// old picture gone), may have changed at the provider, so its address book is
-/// read again (decision 277).
+/// A contact whose deletion lost its answer may be gone at the provider, so its address book
+/// is read again (decision 277). One saved without its new photo stands all the same.
 #[test]
-fn a_write_that_may_have_landed_has_its_address_book_read_again() {
+fn a_write_that_may_have_landed_says_so() {
     let (_dir, host) = open_host();
     host.registry
         .register_host_contacts("acc-x", Arc::new(LostContactWrites));
@@ -156,16 +192,23 @@ fn a_write_that_may_have_landed_has_its_address_book_read_again() {
         host.cache
             .refresh_generation("acc-x", SyncScope::Contacts, "AB1")
     };
-    let of = json!({ "id": "c-1", "list_id": "AB1" });
-    let mut with_photo = of.clone();
-    with_photo["photo"] = json!({ "content_type": "image/jpeg", "data": "/9j/" });
-    for (call, arguments) in [
-        ("delete_contact", of.clone()),
-        ("set_contact_photo", with_photo),
-        ("delete_contact_photo", of),
+    let mut contact = new_contact("Ada", None);
+    for (field, value) in [
+        ("id", "c-1"),
+        ("list_id", "AB1"),
+        ("created_at", "2026-08-01T00:00:00Z"),
+        ("updated_at", "2026-08-01T00:00:00Z"),
     ] {
-        let before = generation();
-        assert!(host.ask(call, arguments).is_err());
-        assert!(generation() > before, "{call}");
+        contact[field] = json!(value);
     }
+    let picture = json!({ "content_type": "image/jpeg", "data": "/9j/" });
+    for to in [picture, Value::Null] {
+        let saved = save(&host, &contact, &contact, json!({ "to": to }));
+        assert_eq!(saved["stands"], "partly", "{saved}");
+        assert_eq!(saved["contact"]["id"], "c-1");
+    }
+    let before = generation();
+    let lost = delete(&host, &contact);
+    assert_eq!(lost["stands"], "nothing", "{lost}");
+    assert!(generation() > before);
 }
