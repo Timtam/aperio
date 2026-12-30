@@ -216,7 +216,7 @@ async fn a_meeting_is_made_and_removed_in_words() {
     let own = vec!["Meeting entfernen".to_owned(), OWNED.to_owned()];
     assert_eq!(office.shows(&on("ev-1")), (own, true));
     let asked = office.asks_to_remove(&on("ev-1")).await;
-    assert!(asked.contains("löscht es bei Webex"), "{asked}");
+    assert!(asked.contains("löscht es bei Cisco Webex"), "{asked}");
     office.rooms.asked();
 
     let gone = office.does(&on("ev-1"), MeetingAct::Remove).await;

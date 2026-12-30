@@ -47,6 +47,8 @@ fn a_form_names_the_organizer_once_the_account_has_said_who_that_is() {
         serde_json::from_value(row).unwrap()
     });
     host.cache.replace_calendars("acc-x", &calendars).unwrap();
+    // It said nothing once, as Google does where it cannot be reached.
+    host.cache.note_address("acc-x", None).unwrap();
     let organizers = || {
         let given = &open(&host, json!({ "opens": "new" }), &[])["given"];
         let listed = given["calendars"].as_array().unwrap().iter();
