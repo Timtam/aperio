@@ -65,7 +65,7 @@ const CODE_IN_FRONT = /^(?:[a-z_]+)?: /;
  * host's words start: at its start, behind Expo's words, or behind a code,
  * leading space aside.
  */
-export function holdsMarker(literal: string, tokens: readonly string[]): boolean {
+export function holdsMarker(literal: string): boolean {
   const cause = literal.lastIndexOf(EXPO_CAUSE);
   const starts = [literal, cause === -1 ? null : literal.slice(cause + EXPO_CAUSE.length)]
     .filter((start): start is string => start != null)
