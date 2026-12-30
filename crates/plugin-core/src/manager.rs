@@ -41,11 +41,8 @@
 //! host links the adapter `-plugin` rlibs — iOS forbids dlopen —
 //! and hands each one to [`PluginManager::register_linked`].
 //!
-//! The mobile host picks its adapters through `host-plugins`'
-//! per-adapter cargo features, one `dep:` each, and that list is
-//! also what `cargo xtask stage-plugins` checks the desktop's
-//! staging against, so the two platforms cannot drift apart
-//! quietly.
+//! Which adapters there are is each app's own choice: the core
+//! names none.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString};
@@ -1015,7 +1012,9 @@ impl PluginManager {
         self.insert(id, Arc::new(loaded))
     }
 
-    /// Take in a plugin that is built into the app (`<plugin>::linked()`).
+    /// Take in a plugin that is built into the app (`<plugin>::linked()`): no `dlopen`, and no
+    /// [`Library`] to retain (DESIGN.md §20.6). Its optional exports come as functions, where
+    /// the other path looks them up by name.
     pub fn register_linked(&self, plugin: LinkedPlugin) -> PluginResult<()> {
         let manifest = PluginManifest::from_bytes(plugin.manifest)?;
         // Before there is a descriptor somebody would have to destroy.
@@ -1023,61 +1022,24 @@ impl PluginManager {
         // SAFETY: `LinkedPlugin::new` was promised a descriptor this may ask for. The
         // `LoadedPlugin` made of it calls `destroy` once, when it is dropped.
         let descriptor = unsafe { (plugin.create)() };
-        self.register_static_with_hooks(manifest, descriptor, plugin.destroy, plugin.hooks)
-    }
-
-    /// Register a statically-linked plugin (DESIGN.md §20.6 /
-    /// the mobile build path). The descriptor + destroy fn
-    /// come straight from the plugin crate that's part of the
-    /// host binary — no `dlopen`, no [`Library`] to retain.
-    ///
-    /// Register a statically-linked plugin with NO optional hooks — the common
-    /// case (most adapters need only lifecycle + `open_instance`).
-    /// Thin wrapper over [`PluginManager::register_static_with_hooks`].
-    pub fn register_static(
-        &self,
-        manifest: PluginManifest,
-        descriptor: *mut AperioPlugin,
-        destroy_fn: AperioPluginDestroyFn,
-    ) -> PluginResult<()> {
-        self.register_static_with_hooks(manifest, descriptor, destroy_fn, StaticHooks::default())
-    }
-
-    /// Register a statically-linked plugin, carrying its optional auth hooks
-    /// (`interactive_auth_fn` / `discover_fn` / `probe_host_key_fn`). Unlike the
-    /// dlopen path (which resolves these by symbol name from the loaded
-    /// `Library`), a static consumer hands the crate-mangled typed twin
-    /// (`<plugin>::__aperio_*_impl`) straight through; `None` for hooks the
-    /// adapter doesn't expose. This is what lets OAuth (`interactive_auth`),
-    /// Autodiscover (`discover`) and TOFU (`probe_host_key`) adapters work when
-    /// statically embedded (e.g. on mobile), with no behaviour change for the
-    /// many adapters that pass `None`.
-    pub fn register_static_with_hooks(
-        &self,
-        manifest: PluginManifest,
-        descriptor: *mut AperioPlugin,
-        destroy_fn: AperioPluginDestroyFn,
-        hooks: StaticHooks,
-    ) -> PluginResult<()> {
         let StaticHooks {
             interactive_auth_fn,
             discover_fn,
             probe_host_key_fn,
             strings_fn,
             import_file_fn,
-        } = hooks;
-        manifest.compatible_with(&self.app_version)?;
+        } = plugin.hooks;
         warn_unanswered_imports(&manifest, import_file_fn.is_some());
         if descriptor.is_null() {
             return Err(PluginError::Manifest(format!(
-                "static plugin {} descriptor was NULL",
+                "built-in plugin {} descriptor was NULL",
                 manifest.id
             )));
         }
         let loaded = LoadedPlugin {
             manifest,
             plugin_ptr: descriptor,
-            destroy_fn,
+            destroy_fn: plugin.destroy,
             interactive_auth_fn,
             discover_fn,
             probe_host_key_fn,
@@ -1101,7 +1063,7 @@ impl PluginManager {
                 "manifest id {id:?} doesn't match plugin descriptor id {said:?}"
             )));
         }
-        info!(plugin_id = %id, "static plugin registered");
+        info!(plugin_id = %id, "built-in plugin taken in");
         self.insert(id, Arc::new(loaded))
     }
 

@@ -1,5 +1,5 @@
 //! The account gate's observers forward every method of the four adapter
-//! traits (stage 1b-1b-3, `host-core/src/gate_observer.rs`): a method left
+//! traits (stage 1b-1b-3, `gate_observer.rs`): a method left
 //! to its trait default would answer that default instead of asking the
 //! adapter. A busy calendar's `can_list_meetings` answering `false` would
 //! drop a meeting calendar without a word, and an unforwarded write would

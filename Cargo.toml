@@ -18,7 +18,7 @@ members = [
     # Rust synchronously through its Expo module and a native frontend links it
     # directly; the desktop's only road is Tauri's `invoke`, which is IPC and
     # therefore always async — and a React render cannot await. See the crate's
-    # own docs. A cdylib, but NOT a plugin shell (it does not use plugin-sdk).
+    # own docs.
     "crates/cal-core-wasm",
     # iCalendar text to events and back, shared by CalDAV, the iCal feeds and
     # file import, and Exchange's invitations.
@@ -41,57 +41,12 @@ members = [
     "crates/sync-engine",
     "crates/vc-core",
 
-    # Kalender- und Aufgaben-Adapter
-    "adapters/google/adapter-google",
-    "adapters/microsoft-graph/adapter-microsoft-graph",
-    "adapters/ews/adapter-ews",
-    "adapters/caldav/adapter-caldav",
-    "adapters/ical/adapter-ical",
+    # The host's own adapters, part of every app. All others live in repositories of
+    # their own (aperio-cal/<name>), and each app names those it brings.
     "crates/adapter-local",
-    # Device-local calendar + reminders (iOS EventKit / Android CalendarProvider).
-    # Host-internal like adapter-local (no -plugin/-cdylib split): it needs the
-    # native EventStore bridge the phone's host injects, so it is never dlopen-ed.
+    # Device-local calendar + reminders (iOS EventKit / Android CalendarProvider). It
+    # needs the native EventStore bridge the phone's host injects, so it is no plugin.
     "crates/adapter-device-calendar",
-    "adapters/vikunja/adapter-vikunja",
-    "adapters/todoist/adapter-todoist",
-    "adapters/ical/adapter-ical-plugin",
-    "adapters/todoist/adapter-todoist-plugin",
-    "adapters/vikunja/adapter-vikunja-plugin",
-    "adapters/caldav/adapter-caldav-plugin",
-    "adapters/google/adapter-google-plugin",
-    "adapters/microsoft-graph/adapter-microsoft-graph-plugin",
-    "adapters/ews/adapter-ews-plugin",
-
-    # Sync-Adapter
-    "adapters/webdav/adapter-webdav",
-    "adapters/ftp/adapter-ftp",
-    "adapters/sftp/adapter-sftp",
-    "adapters/dropbox/adapter-dropbox",
-    "adapters/webdav/adapter-webdav-plugin",
-    "adapters/ftp/adapter-ftp-plugin",
-    "adapters/sftp/adapter-sftp-plugin",
-    "adapters/dropbox/adapter-dropbox-plugin",
-
-    # Videokonferenz-Adapter
-    "adapters/webex/adapter-webex",
-    "adapters/webex/adapter-webex-plugin",
-
-    # cdylib FFI shells: emit the #[no_mangle] C-ABI exports the desktop
-    # dlopen loader resolves. The -plugin crates are rlib-only so the mobile
-    # build can statically link them all into one binary (dlopen is
-    # impossible on iOS) without colliding on duplicate plugin symbols.
-    "adapters/caldav/adapter-caldav-cdylib",
-    "adapters/ical/adapter-ical-cdylib",
-    "adapters/google/adapter-google-cdylib",
-    "adapters/microsoft-graph/adapter-microsoft-graph-cdylib",
-    "adapters/ews/adapter-ews-cdylib",
-    "adapters/vikunja/adapter-vikunja-cdylib",
-    "adapters/todoist/adapter-todoist-cdylib",
-    "adapters/webdav/adapter-webdav-cdylib",
-    "adapters/ftp/adapter-ftp-cdylib",
-    "adapters/sftp/adapter-sftp-cdylib",
-    "adapters/dropbox/adapter-dropbox-cdylib",
-    "adapters/webex/adapter-webex-cdylib",
 
     # Tauri-free host logic shared by the desktop backend and the mobile
     # UniFFI host (SQLite handle, paths, accounts, secrets, registry, …).
@@ -102,10 +57,6 @@ members = [
 
     # Adapters of nobody, which the core is tested against.
     "crates/sample-plugins",
-
-    # Static plugin registry: links the 12 -plugin rlibs + registers them into
-    # a PluginManager without dlopen (the mobile/iOS path).
-    "crates/host-plugins",
 
     # The whole engine behind one handle, asked by name: what every frontend
     # talks to, whatever binding it has.
@@ -166,17 +117,10 @@ aperio-db = { path = "crates/aperio-db" }
 cal-core = { path = "crates/cal-core" }
 cal-zone = { path = "crates/cal-zone" }
 ical-mapping = { path = "crates/ical-mapping" }
-microsoft-zones = { path = "crates/microsoft-zones" }
-microsoft-patterns = { path = "crates/microsoft-patterns" }
-series-steps = { path = "crates/series-steps" }
-oauth-loopback = { path = "crates/oauth-loopback" }
 builtin-oauth = { path = "crates/builtin-oauth" }
 adapter-local = { path = "crates/adapter-local" }
 adapter-device-calendar = { path = "crates/adapter-device-calendar" }
 host-core = { path = "crates/host-core" }
-# default-features off: the sole consumer (cal-ffi) selects adapters per-feature
-# so the mobile build can drop adapters it does not ship.
-host-plugins = { path = "crates/host-plugins", default-features = false }
 adapter-checks = { path = "crates/adapter-checks" }
 sample-plugins = { path = "crates/sample-plugins" }
 plugin-core = { path = "crates/plugin-core" }

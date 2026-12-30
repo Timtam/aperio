@@ -29,7 +29,7 @@
 //! a meeting looked up by its link (an empty one asks nothing). The rows of
 //! a series and a meeting read by its id always ask, but are rare enough
 //! that they only set the gate. Each method names its own;
-//! `tests/gate_observer.rs` in `host-plugins` checks that every method of
+//! `gate_observer_forward_tests.rs` checks that every method of
 //! the four traits is forwarded here, to the same method, with its trait's
 //! family and with the answer its table there names. Checking an account's
 //! settings before saving (`AdapterRegistry::probe_account`) goes past the
@@ -1377,3 +1377,7 @@ mod tests {
         assert!(a.holds(Family::Calendars));
     }
 }
+
+#[cfg(test)]
+#[path = "gate_observer_forward_tests.rs"]
+mod forward_tests;

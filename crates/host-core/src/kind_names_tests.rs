@@ -14,10 +14,10 @@
 
 use plugin_core::manager::PluginManager;
 
+use super::{all_adapter_kinds, kind_name_for};
+
 fn manager() -> PluginManager {
-    let manager = PluginManager::new("0.1.0");
-    host_plugins::register_all_static(&manager).expect("every bundled plugin registers");
-    manager
+    sample_plugins::with(&sample_plugins::ALL)
 }
 
 #[test]
@@ -25,8 +25,8 @@ fn every_kind_this_build_serves_has_a_name_that_is_not_the_kind() {
     let manager = manager();
     let mut checked = Vec::new();
 
-    for info in host_core::builtin_adapters::all_adapter_kinds(&manager, "en") {
-        let (name, short) = host_core::builtin_adapters::kind_name_for(&manager, &info.kind, "en");
+    for info in all_adapter_kinds(&manager, "en") {
+        let (name, short) = kind_name_for(&manager, &info.kind, "en");
         assert_ne!(
             name, info.kind,
             "{} fell through to its own kind string, so a row would read it out",
@@ -38,10 +38,10 @@ fn every_kind_this_build_serves_has_a_name_that_is_not_the_kind() {
 
     // The device adapter is not in that list — it is offered on the phone's own
     // terms — but it labels account rows exactly like the rest.
-    let (device, _) = host_core::builtin_adapters::kind_name_for(&manager, "device_calendar", "en");
+    let (device, _) = kind_name_for(&manager, "device_calendar", "en");
     assert_ne!(device, "device_calendar");
 
-    for expected in ["local", "caldav", "webdav"] {
+    for expected in ["local", "server", "storage"] {
         assert!(
             checked.iter().any(|k| k == expected),
             "{expected} was not among the kinds walked: {checked:?}",
@@ -58,22 +58,22 @@ fn a_disabled_plugins_accounts_keep_their_name() {
     // Naming is a different question with a different answer: the manager still
     // holds the manifest, so the row keeps its word.
     let manager = manager();
-    let before = host_core::builtin_adapters::kind_name_for(&manager, "caldav", "en");
-    assert_ne!(before.0, "caldav");
+    let before = kind_name_for(&manager, "server", "en");
+    assert_ne!(before.0, "server");
 
     assert!(
-        manager.set_enabled("com.aperio.cal-adapter-caldav", false),
-        "the CalDAV plugin is registered and can be disabled",
+        manager.set_enabled("com.aperio.sample-server", false),
+        "the plugin is registered and can be disabled",
     );
     assert!(
         !manager
             .adapter_kinds("en")
             .iter()
-            .any(|k| k.kind == "caldav"),
+            .any(|k| k.kind == "server"),
         "a disabled plugin is correctly absent from the picker's listing",
     );
 
-    let after = host_core::builtin_adapters::kind_name_for(&manager, "caldav", "en");
+    let after = kind_name_for(&manager, "server", "en");
     assert_eq!(
         after, before,
         "the row's name must not depend on whether the plugin is enabled",
@@ -87,10 +87,10 @@ fn an_adopted_kind_is_named_by_the_adapter_that_took_it_on() {
     // there would hand it the store's capability flags and sprout an empty
     // sidebar branch — so this is the only path that can name it.
     let manager = manager();
-    let (name, _) = host_core::builtin_adapters::kind_name_for(&manager, "local_folder", "en");
+    let (name, _) = kind_name_for(&manager, "local_folder", "en");
     assert_ne!(name, "local_folder");
     assert!(
-        !host_core::builtin_adapters::all_adapter_kinds(&manager, "en")
+        !all_adapter_kinds(&manager, "en")
             .iter()
             .any(|k| k.kind == "local_folder"),
         "an adopted kind is nameable without being listed",
@@ -103,7 +103,7 @@ fn a_kind_no_adapter_serves_is_called_by_its_kind() {
     // manifest with it, so nothing anywhere knows what it called itself. The
     // row that carries the kind says "plugin not installed" in its own words.
     let manager = manager();
-    let (name, short) = host_core::builtin_adapters::kind_name_for(&manager, "acme-gone", "en");
+    let (name, short) = kind_name_for(&manager, "acme-gone", "en");
     assert_eq!(name, "acme-gone");
     assert_eq!(short, "acme-gone");
 }
@@ -111,8 +111,8 @@ fn a_kind_no_adapter_serves_is_called_by_its_kind() {
 #[test]
 fn the_language_asked_for_is_the_language_answered_in() {
     let manager = manager();
-    let (en, _) = host_core::builtin_adapters::kind_name_for(&manager, "local", "en");
-    let (de, _) = host_core::builtin_adapters::kind_name_for(&manager, "local", "de");
+    let (en, _) = kind_name_for(&manager, "local", "en");
+    let (de, _) = kind_name_for(&manager, "local", "de");
     assert_eq!(en, "Local");
     assert_eq!(de, "Lokal");
 }

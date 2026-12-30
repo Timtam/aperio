@@ -1708,7 +1708,7 @@ mod tests {
     /// still comes (stage 1b-1b-3): left to the trait default,
     /// `can_list_meetings` would answer `false`, and the calendar would be
     /// gone without a word. That every surface is put behind the observer
-    /// is checked from the sources (`host-plugins/tests/gate_observer.rs`).
+    /// is checked from the sources (`gate_observer_forward_tests.rs`).
     #[test]
     fn a_watched_videoconference_account_still_brings_its_meetings_calendar() {
         meetings_calendar_of_a_videoconference_account(true);

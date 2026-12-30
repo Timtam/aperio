@@ -541,6 +541,31 @@ mod tests {
         }
     }
 
+    /// "This device" allows one account per database (decision 183).
+    #[test]
+    fn only_the_device_adapter_limits_its_accounts() {
+        let limited = builtin_manifests()
+            .into_iter()
+            .filter(|it| it.single_instance);
+        let limited: Vec<_> = limited.map(|it| it.adapter_kind.clone()).collect();
+        assert_eq!(limited, [Some(AdapterKind::DEVICE_CALENDAR.to_string())]);
+    }
+
+    /// The name of a kind belongs to the manifest of the adapter that owns it. A leftover in
+    /// the translations would still name some adapters, and leave the others without a name.
+    #[test]
+    fn the_translations_carry_no_names_for_adapters() {
+        for text in [
+            include_str!("../../../locales/en/translation.json"),
+            include_str!("../../../locales/de/translation.json"),
+        ] {
+            let all: serde_json::Value = serde_json::from_str(text).expect("it is JSON");
+            for old in ["/dialogs/accounts/kindName", "/syncAccountsConnect/kind"] {
+                assert_eq!(all.pointer(old), None, "{old}");
+            }
+        }
+    }
+
     /// TODO B7 222: "after the start" is offered where it is kept. The local
     /// store keeps it; an account whose adapter declares nothing, or is not
     /// known, keeps nothing more — a provider that refuses it fails the write.
@@ -796,3 +821,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "kind_names_tests.rs"]
+mod kind_names_tests;

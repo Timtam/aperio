@@ -13,12 +13,11 @@ use plugin_sdk::cal_core::{
     self, CalendarFeature, ContactsFeature, ErrorClass, TasksFeature, WriteError,
 };
 use plugin_sdk::plugin_core::{
-    manager::{ImportFileError, StaticHooks},
+    manager::{ImportFileError, LinkedPlugin, StaticHooks},
     AdapterVtable, CalendarVtable, ContactsVtable, DiscoverError, FfiCalendarAdapter,
     FfiContactsAdapter, FfiSyncAdapter, FfiTasksAdapter, FfiVcAdapter, InteractiveAuthError,
     LoadedInstance, OpenInstanceResult, PluginCallResult, PluginError, PluginManager,
-    PluginManifest, ProbeHostKeyError, SyncVtable, TasksVtable, VcVtable, ABI_VERSION,
-    PLUGIN_ERR_INIT,
+    ProbeHostKeyError, SyncVtable, TasksVtable, VcVtable, ABI_VERSION, PLUGIN_ERR_INIT,
 };
 use plugin_sdk::sync_core::{SyncAdapter, SyncError};
 use plugin_sdk::vc_core::{MeetingChange, MeetingWindow, Repeats, VcAdapter};
@@ -198,8 +197,8 @@ unsafe extern "C" fn import_answers(_args: *const u8, _len: usize) -> PluginCall
     answer(&IMPORT_NEXT)
 }
 
-fn manifest(id: &str) -> PluginManifest {
-    serde_json::from_value(serde_json::json!({
+fn manifest(id: &str) -> &'static [u8] {
+    let manifest = serde_json::json!({
         "id": id,
         "name": "Hand-built wire",
         "version": "0.1.0",
@@ -212,32 +211,37 @@ fn manifest(id: &str) -> PluginManifest {
             "name": "Calendar file",
             "extensions": ["ics"],
         }],
-    }))
-    .expect("a valid manifest")
+    });
+    manifest.to_string().into_bytes().leak()
 }
 
 fn manager() -> PluginManager {
     let manager = PluginManager::new("0.1.0");
     manager
-        .register_static_with_hooks(
-            manifest("test.hand-built"),
-            unsafe { global::build_descriptor() },
-            global::DESTROY_FN,
-            StaticHooks {
-                interactive_auth_fn: Some(auth_answers),
-                discover_fn: Some(discover_answers),
-                probe_host_key_fn: Some(probe_answers),
-                strings_fn: None,
-                import_file_fn: Some(import_answers),
-            },
-        )
+        .register_linked(unsafe {
+            LinkedPlugin::new(
+                manifest("test.hand-built"),
+                global::build_descriptor,
+                global::DESTROY_FN,
+                StaticHooks {
+                    interactive_auth_fn: Some(auth_answers),
+                    discover_fn: Some(discover_answers),
+                    probe_host_key_fn: Some(probe_answers),
+                    strings_fn: None,
+                    import_file_fn: Some(import_answers),
+                },
+            )
+        })
         .expect("registers");
     manager
-        .register_static(
-            manifest("test.hand-built-open"),
-            unsafe { refusing::build_descriptor() },
-            refusing::DESTROY_FN,
-        )
+        .register_linked(unsafe {
+            LinkedPlugin::new(
+                manifest("test.hand-built-open"),
+                refusing::build_descriptor,
+                refusing::DESTROY_FN,
+                StaticHooks::default(),
+            )
+        })
         .expect("registers");
     manager
 }

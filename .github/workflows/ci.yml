@@ -37,9 +37,7 @@ jobs:
           filters: |
             rust:
               - 'crates/**'
-              - 'adapters/**'
-              # What decides whether any adapter reaches a build
-              # (`stage-plugins`), and what checks the generated files.
+              # What checks the generated files.
               - 'xtask/**'
               - 'scripts/check-zones.sh'
               # Cross-language wire contracts. Rust `include_str!`s these, so a
@@ -129,20 +127,6 @@ jobs:
         if: needs.changes.outputs.rust == 'true'
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      # Build the workspace BEFORE testing so the plugins' libraries exist, then
-      # stage them: `crates/plugin-core/tests/staged.rs` loads what lies there,
-      # and is red here where nothing does.
-      #
-      # Two invocations, and now for an honest reason: the build makes the
-      # libraries, the xtask copies them. It used to be two BUILDS, the second
-      # existing only to make a build script rerun once the first had finished
-      # producing what it needed — which it silently tolerated not finding.
-      - name: cargo build (workspace + stage plugins)
-        if: needs.changes.outputs.rust == 'true'
-        run: |
-          cargo build --workspace
-          cargo xtask stage-plugins
-
       - name: cargo test
         if: needs.changes.outputs.rust == 'true'
         run: cargo test --workspace
@@ -178,10 +162,7 @@ jobs:
           cargo check -p microsoft-patterns
           cargo check -p series-steps
           cargo check -p oauth-loopback
-          cargo check -p adapter-caldav
-          cargo check -p adapter-google
-          cargo check -p adapter-microsoft-graph
-          cargo check -p adapter-ews
+          cargo check -p adapter-checks
           cargo check -p host-core
 
       # The host with everything below it, for a tablet that runs Linux on ARM
@@ -197,7 +178,7 @@ jobs:
         if: needs.changes.outputs.rust == 'true' && matrix.os == 'ubuntu-latest'
         run: |
           rustup target add aarch64-unknown-linux-gnu
-          cargo check -p aperio-host -p host-plugins --target aarch64-unknown-linux-gnu
+          cargo check -p aperio-host --target aarch64-unknown-linux-gnu
 
       # The frontends parse `shared/generated/`, which is produced from the
       # Rust types rather than mirrored by hand. A Rust field that never
