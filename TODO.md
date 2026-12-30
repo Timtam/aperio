@@ -298,7 +298,7 @@ Siehe DESIGN §4.2.
       diese Tests bei jeder Änderung am Handy laufen.
     - [x] 5-2: Die Tests des Geteilten stehen in `shared/`; was nur das Handy
       braucht, liegt in `mobile/`.
-    - [ ] 5-3: Der Desktop ist der Ordner `desktop/`, mit eigenem Cargo-Workspace,
+    - [x] 5-3: Der Desktop ist der Ordner `desktop/`, mit eigenem Cargo-Workspace,
       eigenen Paketen und eigenem Ablauf auf GitHub.
     - [ ] 5-4: Die Anbindung des Handys an den Kern ist `mobile/rust/`, mit eigenem
       Ablauf auf GitHub.
