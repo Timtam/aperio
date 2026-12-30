@@ -1,18 +1,8 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
-import type {
-  InvitationOffer,
-  InvitationSendOffer,
-  OccurrenceCancel,
-} from '@aperio/shared';
-import type { OpenedFile, Task } from '@aperio/shared';
+import type { InvitationOffered, OpenedFile, Task } from '@aperio/shared';
 import type { CalendarEvent } from '../api/calendar';
 import type { EventEditorParams } from '../state/eventEditors';
-
-/** The invitation offer that follows a save (E11): opened after the group
- *  carry where one is asked first, as on the desktop. A cancellation to
- *  removed guests carries the update after it (stage 7). */
-export type InvitationFollowUp = InvitationSendOffer<CalendarEvent>;
 
 /**
  * The root native-stack route table. Must be a `type` alias (React Navigation
@@ -84,24 +74,9 @@ export type RootStackParamList = {
   // anchor rides in whole: the screen needs its title and start as the
   // signature it stores, and re-fetching would only risk a different answer.
   EventGroup: { event: CalendarEvent };
-  // Send an invitation as a file (DESIGN-invitation-file.md, stage 5): after a
-  // save that has something to tell the guests (`offer`), or from the editor
-  // and the event's actions (`'menu'`). The saved event rides in whole, as
-  // the desktop's dialog gets it.
-  // A cancellation (stage 7) goes to `to` where given — the guests a save
-  // removed — and `then` is the send offered once this one is sent or left.
-  SendInvitation: {
-    event: CalendarEvent;
-    offer: InvitationOffer | 'menu';
-    to?: string[];
-    /** A cancellation of this one occurrence alone (Toni, 2026-11-29). */
-    occurrence?: OccurrenceCancel<CalendarEvent>;
-    /** Changed occurrences a delete or a cut took, read before it. */
-    gone?: CalendarEvent[];
-    /** Those could not be read: their own guests get no cancellation. */
-    goneUnread?: boolean;
-    then?: InvitationFollowUp | null;
-  };
+  // The mails to the guests of a meeting invited by file that are to be sent, one screen after
+  // the other (DESIGN-invitation-file.md, stage 5).
+  SendInvitation: { offers: InvitationOffered[] };
   Lists: undefined;
   ListEditor: { listId: string };
   // Manage a shared list's membership (§9.7) — only reachable for lists whose

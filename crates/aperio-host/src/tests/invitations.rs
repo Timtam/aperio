@@ -1,48 +1,60 @@
+use super::pending::spoken;
 use super::*;
 
-/// The invitation is written into a folder of its own below the one the caller
-/// names, and says who it goes to. One that cannot be written says why, with a
-/// code the screens have a sentence for.
+/// The invitation you ask for is written into a folder of its own below the one the caller
+/// names, and says who it goes to. One that cannot be written says why.
 #[test]
 fn an_invitation_file_lands_in_the_folder_named() {
     let (dir, host) = open_host();
-    let mut request = new_event(&make_calendar(&host), "Planning");
+    let calendar = make_calendar(&host);
+    let mut request = new_event(&calendar, "Planning");
     request["attendees"] = json!(["Ana <ana@example.org>", "Bob"]);
     request["invites_by_file"] = json!(true);
     let event = host
         .ask("create_event", json!({ "request": request }))
         .unwrap();
+    let of = |id: &Value| {
+        let of = json!({ "id": id, "calendar_id": calendar });
+        host.ask("invitation_of", of).unwrap()
+    };
+    let offered = of(&event["id"]);
+    assert_eq!(offered["step"], "done", "{offered}");
+    // Only who has a mail address gets one.
+    assert_eq!(
+        spoken(&offered["question"]),
+        "Einladung zu „Planning“ jetzt an einen Teilnehmer verschicken?"
+    );
+    assert_eq!(of(&json!("ev-x"))["step"], "refused");
+
     let cache = dir.path().join("cache");
     let write = |reply_to: &str| {
-        let mail = json!({ "event": event });
-        host.ask(
-            "write_invitation_files",
-            json!({ "mail": mail, "reply_to": reply_to, "dir": cache }),
-        )
+        let said = json!({ "answers": {}, "go": false });
+        let files = json!({
+            "mail": offered["mail"], "reply_to": reply_to, "dir": cache, "said": said
+        });
+        host.ask("invitation_files", files).unwrap()
     };
-    // Only who has a mail address gets one.
     let ana = json!([{ "name": "Ana", "address": "ana@example.org" }]);
-    let files = write("toni@example.org").unwrap();
-    assert_eq!(files.as_array().map(Vec::len), Some(1), "{files}");
-    let file = &files[0];
-    assert_eq!(file["occurrences"], json!([]));
-    assert_eq!(file["file_name"], "invite.ics");
-    assert_eq!(file["recipients"], ana);
+    let files = write("toni@example.org");
+    assert_eq!(files["files"].as_array().map(Vec::len), Some(1), "{files}");
+    let file = &files["files"][0];
+    let mail = json!({ "recipients": ana, "occurrences": [], "cancel": false, "left_out": [] });
+    assert_eq!(file["mail"], mail);
+    assert_eq!(
+        (&file["file_name"], &file["next"]),
+        (&json!("invite.ics"), &Value::Null)
+    );
     let path = PathBuf::from(file["path"].as_str().unwrap());
     assert!(path.starts_with(cache.join("invitations")), "{path:?}");
     let content = std::fs::read_to_string(&path).unwrap();
     assert!(content.contains("METHOD:REQUEST"), "{content}");
 
-    // Who each mail goes to, without a file.
-    let plan = host.ask(
-        "invitation_mail_plan",
-        json!({ "mail": { "event": event } }),
+    let nowhere = write(" ");
+    assert_eq!(nowhere["step"], "refused", "{nowhere}");
+    assert_eq!(
+        spoken(&nowhere["why"]),
+        "Bitte eine Mail-Adresse eingeben, an die die Antworten gehen."
     );
-    let mail = json!({ "recipients": ana, "occurrences": [], "cancel": false, "left_out": [] });
-    assert_eq!(plan, Ok(json!([mail])));
-
-    let nowhere = write(" ").unwrap_err();
-    assert_eq!(nowhere.code, "invitation_no_reply_address");
 }
 
 /// An imported invitation keeps its organizer and invitees where the calendar

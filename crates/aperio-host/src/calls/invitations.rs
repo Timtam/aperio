@@ -3,34 +3,39 @@
 
 use std::path::Path;
 
+use cal_core::outcome::{Outcome, Stands};
+use cal_core::question::{Halt, Said, Step};
 use cal_core::{Event, InvitationReply};
 use chrono::{DateTime, Utc};
-use host_core::invitation_mail::{
-    invitation_folder, invitation_mails, invitation_plan, rows_for_invitation, MailOccurrence,
-    MailPlan, MailRecipient, MailSend,
-};
 use host_core::invitation_reply::{
     apply_invitation_replies, guest_answers_from, GuestAnswer, PrefAnswerStore, ReplyOutcome,
 };
-use serde::{Deserialize, Serialize};
+use host_core::invitation_send::{
+    asked_for, mails_handed, write_files, InvitationFiles, InvitationOffered, InvitationToSend,
+    MailHanded,
+};
 
 use crate::call::host_calls;
 use crate::{Host, HostError, HostResult};
 
 host_calls! { InvitationCalls, host;
-    /// Who each mail of a send goes to, before anything is written: a guest of
-    /// single occurrences gets a mail of their own.
-    Slow invitation_mail_plan(mail: InvitationToSend) -> Vec<MailPlan> =
-        host.invitation_plan(mail).await;
-    /// Write the file of every mail, each into a new folder below `dir`, with
-    /// the answers to go to `reply_to`. The series' guests come first, then one
-    /// mail per changed occurrence to those who are guests of it alone.
-    Slow write_invitation_files(
+    /// The mail to send about an event, or about the series of an occurrence, because you
+    /// ask for it.
+    Read invitation_of(id: String, calendar_id: String) -> Step<InvitationOffered> =
+        Ok::<_, HostError>(asked_for(&host.reads(), &id, &calendar_id).into());
+    /// Write the file of every mail, each into a new folder below `dir`, with the answers to
+    /// go to `reply_to`.
+    Lookup invitation_files(
         mail: InvitationToSend,
         reply_to: String,
         dir: String,
-    ) -> Vec<InvitationFile> =
-        host.write_invitations(mail, &reply_to, &dir).await;
+        said: Said,
+    ) -> Step<InvitationFiles> =
+        Ok::<_, HostError>(host.invitation_files(&mail, &reply_to, &dir, &said).await.into());
+    /// What to say of the mails once they were handed over. The address the answers go to is
+    /// offered first the next time.
+    Short invitation_handed(mails: Vec<MailHanded>, reply_to: String) -> Outcome =
+        Ok::<_, HostError>(host.invitation_handed(&mails, &reply_to));
     /// How the guests of a meeting answered that was sent out as a file; nothing
     /// for any other. `occurrence` is the slot of an occurrence of its series.
     Short invitation_guest_answers(
@@ -40,142 +45,28 @@ host_calls! { InvitationCalls, host;
         host.guest_answers(&event, occurrence);
 }
 
-/// An invitation or a cancellation to send as a file.
-#[derive(Deserialize)]
-#[cfg_attr(
-    feature = "ts-export",
-    derive(ts_rs::TS),
-    ts(export, optional_fields = nullable)
-)]
-pub struct InvitationToSend {
-    pub event: Event,
-    /// Who it goes to; the event's guests where it is left out.
-    pub to: Option<Vec<String>>,
-    pub cancel: Option<bool>,
-    /// The one occurrence a cancellation is for, where it is one.
-    pub occurrence: Option<OccurrenceCancel>,
-    /// The changed occurrences a delete or a cut took, read before it: their
-    /// own guests get their cancellation in the same send.
-    pub gone: Option<Vec<Event>>,
-}
-
-/// One occurrence a cancellation is for: its slot, and the occurrence as it
-/// stood, whose guests it goes to.
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct OccurrenceCancel {
-    pub slot: DateTime<Utc>,
-    pub row: Event,
-}
-
-/// The file written for a mail and who it goes to.
-#[derive(Debug, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct InvitationFile {
-    pub path: String,
-    pub file_name: String,
-    pub mime_type: String,
-    pub recipients: Vec<MailRecipient>,
-    /// The occurrences it is limited to; empty for the whole appointment.
-    pub occurrences: Vec<MailOccurrence>,
-    /// Whether it is a cancellation: an update also cancels what it cut off to
-    /// its own guests.
-    pub cancel: bool,
-    /// The changed occurrences its series leaves out: its guests were taken off
-    /// them.
-    pub left_out: Vec<MailOccurrence>,
-}
-
-/// An [`InvitationToSend`] with the series as it stands now.
-struct Prepared {
-    event: Event,
-    changed: Vec<Event>,
-    to: Vec<String>,
-    cancel: bool,
-    occurrence: Option<OccurrenceCancel>,
-    gone: Vec<Event>,
-}
-
-impl Prepared {
-    fn send(&self) -> MailSend<'_> {
-        let gone = &self.gone;
-        match (self.cancel, &self.occurrence) {
-            (true, Some(one)) => MailSend::CancelOccurrence {
-                slot: one.slot,
-                row: &one.row,
-            },
-            (true, None) => MailSend::Cancel { gone },
-            (false, _) => MailSend::Invite { gone },
-        }
-    }
-}
-
 impl Host {
-    async fn prepared(&self, mail: InvitationToSend) -> HostResult<Prepared> {
-        let to = mail.to.unwrap_or_else(|| mail.event.attendees.clone());
-        let cancel = mail.cancel.unwrap_or(false);
-        // From the provider where the cache may miss an occurrence. A
-        // cancellation is the event it was offered with: the meeting may be
-        // deleted by then.
-        let (event, changed) =
-            rows_for_invitation(&self.registry, &self.cache, mail.event, cancel).await?;
-        Ok(Prepared {
-            event,
-            changed,
-            to,
-            cancel,
-            occurrence: mail.occurrence,
-            gone: mail.gone.unwrap_or_default(),
-        })
-    }
-
-    async fn invitation_plan(&self, mail: InvitationToSend) -> HostResult<Vec<MailPlan>> {
-        let mail = self.prepared(mail).await?;
-        Ok(invitation_plan(
-            &mail.event,
-            &mail.to,
-            &mail.changed,
-            mail.send(),
-        ))
-    }
-
-    /// The call `write_invitation_files`, for a frontend that hands the files
-    /// over in Rust.
-    pub async fn write_invitations(
+    /// The call `invitation_files`, for a frontend that hands the files over in Rust.
+    pub async fn invitation_files(
         &self,
-        mail: InvitationToSend,
+        mail: &InvitationToSend,
         reply_to: &str,
         dir: &str,
-    ) -> HostResult<Vec<InvitationFile>> {
-        let mail = self.prepared(mail).await?;
-        let mails = invitation_mails(
-            &mail.event,
-            reply_to,
-            &mail.to,
-            &mail.changed,
-            mail.send(),
-            Utc::now(),
-        )?;
-        let root = Path::new(dir).join("invitations");
-        let write = |mail: host_core::invitation_mail::InvitationMail| {
-            let folder = invitation_folder(&root).map_err(|err| {
-                HostError::internal(format!("no folder under {}: {err}", root.display()))
-            })?;
-            let path = folder.join(&mail.file_name);
-            std::fs::write(&path, &mail.content).map_err(|err| {
-                HostError::internal(format!("could not write {}: {err}", path.display()))
-            })?;
-            Ok(InvitationFile {
-                path: path.to_string_lossy().into_owned(),
-                file_name: mail.file_name,
-                mime_type: mail.mime_type,
-                recipients: mail.recipients,
-                occurrences: mail.occurrences,
-                cancel: mail.cancel,
-                left_out: mail.left_out,
-            })
-        };
-        mails.into_iter().map(write).collect()
+        said: &Said,
+    ) -> Result<InvitationFiles, Halt> {
+        write_files(&self.reads(), mail, reply_to, Path::new(dir), said).await
+    }
+
+    /// The call `invitation_handed`, for the same.
+    pub fn invitation_handed(&self, mails: &[MailHanded], reply_to: &str) -> Outcome {
+        let handed = mails_handed(mails);
+        if handed.stands == Stands::Nothing {
+            return handed;
+        }
+        if let Err(err) = self.used_reply_address(reply_to) {
+            tracing::warn!(%err, "the address for answers is not offered first the next time");
+        }
+        handed
     }
 
     /// Enter the answers a file brought, each at its meeting; what became of each, in order.

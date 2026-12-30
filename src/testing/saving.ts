@@ -6,13 +6,11 @@
 import type {
   ChangeToCarry,
   EventSaved,
-  EventWritten,
   HostCalls,
   Question,
   Step,
 } from '@aperio/shared';
 
-import type { CalendarEvent } from '../api/types';
 import { words } from './removals';
 import { question, wentOut } from './taskActions';
 
@@ -32,6 +30,7 @@ export const saved = (payload: unknown, more: Partial<EventSaved> = {}): Step<Ev
   may_stand: false,
   written: null,
   carry: null,
+  to_send: [],
   ...more,
 });
 
@@ -44,18 +43,9 @@ export const notSaved = (why: string, more: Partial<EventSaved> = {}): Step<Even
   may_stand: false,
   written: null,
   carry: null,
+  to_send: [],
   ...more,
 });
-
-/** `stood` as it was written, with what `change` says. */
-export function written(
-  stood: CalendarEvent,
-  part: EventWritten['part'],
-  change: Partial<CalendarEvent> = {},
-): EventWritten {
-  const saved = { ...stood, ...change };
-  return { part, sent: saved, saved, stood, occurrence: null, head: null };
-}
 
 /** Before a save that loses something. */
 export const SAVE_LOSES: Question = {

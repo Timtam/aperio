@@ -4,7 +4,6 @@ use cal_core::Error;
 use host_core::account_host::AccountError;
 use host_core::account_setup::AccountSetupError;
 use host_core::event_groups::EventGroupsError;
-use host_core::invitation_mail::InvitationError;
 use host_core::registry::RegistryError;
 use plugin_core::{DiscoverError, InteractiveAuthError};
 
@@ -90,15 +89,6 @@ fn the_refusals_a_screen_answers_keep_their_codes() {
         (
             EventGroupsError::TooFewMembers.into(),
             "event_group_too_few",
-        ),
-        (InvitationError::NoUid.into(), "invitation_no_uid"),
-        (
-            InvitationError::NoAttendees.into(),
-            "invitation_no_attendees",
-        ),
-        (
-            InvitationError::NoOrganizer.into(),
-            "invitation_no_reply_address",
         ),
     ] {
         assert_eq!(got.code, code);

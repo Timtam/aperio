@@ -132,7 +132,7 @@ export function useChipContextMenu(
     openTaskDialog,
     openMoveCopy,
     openEventGroup,
-    openSendInvitation,
+    askForInvitation,
     openPlanTask,
     invalidateData,
   } = useDialogState();
@@ -220,7 +220,7 @@ export function useChipContextMenu(
         case 'manage_group':
           return openEventGroup(event);
         case 'send_invitation':
-          return openSendInvitation({ event, offer: 'menu' });
+          return void askForInvitation(event);
         case 'delete':
           return requestDelete?.(event);
         case 'cancel_notify':
@@ -237,7 +237,7 @@ export function useChipContextMenu(
       openEventDialog,
       openMoveCopy,
       openEventGroup,
-      openSendInvitation,
+      askForInvitation,
       invalidateData,
       colorLabels,
       requestDelete,

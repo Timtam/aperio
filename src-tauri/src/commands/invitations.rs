@@ -1,120 +1,89 @@
 //! Sending an invitation as a file from the user's own mail program
-//! (DESIGN-invitation-file.md, stage 4): the host builds and writes the files,
-//! each is handed to the default mail program here. Where none takes it, the
-//! file is saved in the downloads folder, and the answer says where.
+//! (DESIGN-invitation-file.md, stage 4): the host asks, builds and writes the files, each is
+//! handed to the default mail program here, and the host says what became of them. Where no
+//! mail program takes one, it is saved in the downloads folder.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use aperio_host::{Host, InvitationFile, InvitationToSend};
-use host_core::invitation_mail::{MailOccurrence, MailRecipient};
-use serde::Serialize;
+use aperio_host::Host;
+use cal_core::outcome::Outcome;
+use cal_core::question::{Said, Step};
+use host_core::invitation_send::{Handed, InvitationFile, InvitationToSend, MailHanded};
 use tauri::State;
 
 use super::{CommandError, CommandResult};
 use crate::mail_handoff::{hand_to_mail_program, Handoff, Recipient};
 
-/// What became of the invitation.
-#[derive(Debug, Serialize, PartialEq, Eq)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum InvitationSent {
-    /// The mail program opened the new mail.
-    Handed,
-    /// The user closed the new mail without sending it.
-    Abandoned,
-    /// No mail program took it: the file is saved at `path`.
-    Saved { path: String },
-}
-
-/// One mail of a send, and what became of it.
-#[derive(Debug, Serialize, PartialEq, Eq)]
-pub struct SentMail {
-    pub recipients: Vec<MailRecipient>,
-    /// The occurrences it was limited to; empty for the whole appointment.
-    pub occurrences: Vec<MailOccurrence>,
-    /// Whether it was a cancellation: an update also cancels what it cut
-    /// off to its own guests.
-    pub cancel: bool,
-    /// The changed occurrences its series left out: its guests were taken
-    /// off them.
-    pub left_out: Vec<MailOccurrence>,
-    pub sent: InvitationSent,
-}
-
-/// Hand the files of `mail` to the mail program, one after the other, with the
-/// answers going to `reply_to`. The host says who gets which
-/// (`write_invitation_files`). `subject` is the window's, as it speaks the
-/// user's language.
+/// Hand the files of `mail` to the mail program, one after the other, with the answers going
+/// to `reply_to`.
 #[tauri::command]
 pub async fn send_invitation_mail(
     host: State<'_, Arc<Host>>,
     mail: InvitationToSend,
     reply_to: String,
-    subject: String,
-) -> CommandResult<Vec<SentMail>> {
-    let root = std::env::temp_dir().join("Aperio");
-    let files = host
-        .write_invitations(mail, &reply_to, &root.to_string_lossy())
-        .await?;
-    let mut sent = Vec::with_capacity(files.len());
-    for file in files {
-        let outcome = hand_one(&subject, &file).await?;
-        sent.push(SentMail {
-            recipients: file.recipients,
-            occurrences: file.occurrences,
-            cancel: file.cancel,
-            left_out: file.left_out,
-            sent: outcome,
+    said: Said,
+) -> CommandResult<Step<Outcome>> {
+    let folder = std::env::temp_dir().join("Aperio").display().to_string();
+    let written = host.invitation_files(&mail, &reply_to, &folder, &said);
+    let written = match written.await {
+        Ok(written) => written,
+        Err(halt) => return Ok(Err(halt).into()),
+    };
+    let mut handed = Vec::with_capacity(written.files.len());
+    for file in written.files {
+        let how = hand_one(&written.subject, &file).await;
+        handed.push(MailHanded {
+            mail: file.mail,
+            handed: how.unwrap_or_else(|err| Handed::Failed {
+                message: err.message,
+            }),
         });
     }
-    Ok(sent)
+    Ok(Step::Done(host.invitation_handed(&handed, &reply_to)))
 }
 
 /// Hand one file to the mail program; where none takes it, save it.
-async fn hand_one(subject: &str, mail: &InvitationFile) -> CommandResult<InvitationSent> {
-    let file = PathBuf::from(&mail.path);
+async fn hand_one(subject: &str, file: &InvitationFile) -> CommandResult<Handed> {
+    let path = PathBuf::from(&file.path);
     let handoff = {
         let subject = subject.to_string();
-        let file = file.clone();
-        let file_name = mail.file_name.clone();
-        let recipients: Vec<(Option<String>, String)> = mail
-            .recipients
-            .iter()
-            .map(|r| (r.name.clone(), r.address.clone()))
-            .collect();
+        let path = path.clone();
+        let file_name = file.file_name.clone();
+        let recipients = file.mail.recipients.clone();
         tokio::task::spawn_blocking(move || {
             let recipients: Vec<Recipient<'_>> = recipients
                 .iter()
-                .map(|(name, address)| Recipient {
-                    name: name.as_deref(),
-                    address,
+                .map(|to| Recipient {
+                    name: to.name.as_deref(),
+                    address: &to.address,
                 })
                 .collect();
-            hand_to_mail_program(&subject, &recipients, &file, &file_name)
+            hand_to_mail_program(&subject, &recipients, &path, &file_name)
         })
         .await
         .unwrap_or_else(|err| Handoff::Unavailable(format!("the hand-off panicked: {err}")))
     };
     match handoff {
-        Handoff::Taken => Ok(InvitationSent::Handed),
-        Handoff::Abandoned => Ok(InvitationSent::Abandoned),
+        Handoff::Taken => Ok(Handed::Taken),
+        Handoff::Abandoned => Ok(Handed::Abandoned),
         Handoff::Unavailable(why) => {
             tracing::info!(
                 target: "aperio::invitations",
                 %why,
                 "no mail program took the invitation; saving the file",
             );
-            saved(subject, &mail.file_name, &file)
+            saved(subject, &file.file_name, &path)
         }
     }
 }
 
 /// Keep `file` where the user finds it ([`save_target`]).
-fn saved(subject: &str, file_name: &str, file: &Path) -> CommandResult<InvitationSent> {
+fn saved(subject: &str, file_name: &str, file: &Path) -> CommandResult<Handed> {
     let target = save_target(subject, file_name)?;
     std::fs::copy(file, &target)
         .map_err(|err| not_saved(format!("could not save {}: {err}", target.display())))?;
-    Ok(InvitationSent::Saved {
+    Ok(Handed::Saved {
         path: target.display().to_string(),
     })
 }
@@ -210,19 +179,5 @@ mod tests {
         assert_eq!(file_stem("Console").as_deref(), Some("Console"));
         assert_eq!(file_stem("COM10").as_deref(), Some("COM10"));
         assert_eq!(file_stem(&"x".repeat(200)).map(|s| s.len()), Some(80));
-    }
-
-    #[test]
-    fn the_answer_says_what_became_of_it() {
-        let saved = serde_json::to_value(InvitationSent::Saved {
-            path: "C:/Users/x/Downloads/Planung.ics".into(),
-        })
-        .unwrap();
-        assert_eq!(saved["kind"], "saved");
-        assert_eq!(saved["path"], "C:/Users/x/Downloads/Planung.ics");
-        assert_eq!(
-            serde_json::to_value(InvitationSent::Handed).unwrap()["kind"],
-            "handed"
-        );
     }
 }

@@ -5,7 +5,6 @@ use host_core::account_setup::AccountSetupError;
 use host_core::accounts::AccountsError;
 use host_core::conflicts::ConflictsError;
 use host_core::event_groups::EventGroupsError;
-use host_core::invitation_mail::InvitationError;
 use host_core::overrides::OverridesError;
 use host_core::registry::RegistryError;
 use host_core::sound_assets::ImportSoundError;
@@ -173,18 +172,6 @@ impl From<EventGroupsError> for HostError {
             // the user can say what that should become.
             EventGroupsError::ConflictingGroups => "event_group_conflict",
             EventGroupsError::Sqlite(_) | EventGroupsError::Vanished => "internal",
-        };
-        Self::new(code, err.to_string())
-    }
-}
-
-/// Why an event cannot go out as a file.
-impl From<InvitationError> for HostError {
-    fn from(err: InvitationError) -> Self {
-        let code = match err {
-            InvitationError::NoUid => "invitation_no_uid",
-            InvitationError::NoAttendees => "invitation_no_attendees",
-            InvitationError::NoOrganizer => "invitation_no_reply_address",
         };
         Self::new(code, err.to_string())
     }

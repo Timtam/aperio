@@ -4,9 +4,7 @@ import { Platform, Share } from 'react-native';
 
 import type { InvitationFile } from '@aperio/shared';
 
-import { handInvitationWith, type HandOffDeps, type InvitationHanded } from './invitationHandOff';
-
-export type { InvitationHanded } from './invitationHandOff';
+import { handInvitationWith, type Handed, type HandOffDeps } from './invitationHandOff';
 
 /** The device's mail composer and share sheet. iOS shares through React
  *  Native's own sheet, which says whether it was dismissed; Android through
@@ -32,9 +30,6 @@ const nativeDeps: HandOffDeps = {
 };
 
 /** Hand the written invitation to the device (`handInvitationWith`). */
-export function handInvitation(
-  file: InvitationFile,
-  subject: string,
-): Promise<InvitationHanded> {
+export function handInvitation(file: InvitationFile, subject: string): Promise<Handed> {
   return handInvitationWith(file, subject, nativeDeps);
 }

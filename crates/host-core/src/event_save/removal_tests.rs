@@ -8,7 +8,8 @@ use cal_core::question::{Ahead, Answers, Question, Step};
 use cal_core::EventRecurrence;
 
 use super::*;
-use crate::event_removal::{EventRemoval, EventRemoved, OfferedMail};
+use crate::event_removal::{EventRemoval, EventRemoved};
+use crate::invitation_send::OfferedMail;
 
 /// "ev-1" of "cal-a", at that hour of that day of August.
 pub(super) fn august(day: u32, hour: u32) -> DateTime<Utc> {
@@ -175,7 +176,7 @@ async fn an_event_goes_once_you_said_so() {
     let removed = done(step);
     assert_eq!(office.provider.asked(), ["delete ev-1 in cal-a"]);
     assert!(say("de", &removed.said).contains("Standup"));
-    assert_eq!((removed.to_send, removed.series_id), (None, None));
+    assert_eq!((removed.to_send, removed.series_id), (Vec::new(), None));
 }
 
 #[tokio::test]
@@ -309,7 +310,7 @@ async fn a_provider_that_tells_the_guests_leaves_no_mail() {
         let office = Office::holding(&[with_guests(mondays())], Provider::default()).telling();
         let take = [("reach", reach), ("guests", "tell")];
         let (_, step) = office.remove(removal(Some(17)), &take).await;
-        assert!(done(step).to_send.is_none(), "{reach}");
+        assert!(done(step).to_send.is_empty(), "{reach}");
     }
 }
 
@@ -409,7 +410,7 @@ async fn a_meeting_by_file_goes_at_once_or_not_at_all() {
         let (_, step) = office.remove(removal(day), &take).await;
         assert_eq!(office.provider.asked(), [asked]);
         match step {
-            Step::Done(removed) => assert!(sent && removed.to_send.is_some()),
+            Step::Done(removed) => assert!(sent && !removed.to_send.is_empty()),
             Step::Refused { .. } => assert!(!sent),
             step => panic!("nothing is left to ask: {step:?}"),
         }
@@ -514,7 +515,8 @@ async fn the_mail_to_the_guests_is_offered() {
     ] {
         let office = Office::holding(&rows, Provider::default());
         let (_, step) = office.remove(removal(Some(17)), &[("reach", reach)]).await;
-        let mail = done(step).to_send.expect(reach);
+        let [offered] = <[_; 1]>::try_from(done(step).to_send).expect(reach);
+        let mail = offered.mail;
         assert_eq!(
             (mail.event.id.as_str(), mail.offer),
             ("ev-1", offer),
@@ -532,13 +534,13 @@ async fn the_mail_to_the_guests_is_offered() {
     let (_, step) = office
         .remove(removal(Some(24)), &[("reach", "occurrence")])
         .await;
-    assert_eq!(done(step).to_send, None);
+    assert_eq!(done(step).to_send, []);
     // The dates before the cut stay, with their guests.
     let office = Office::holding(&rows, Provider::default());
     let (_, step) = office
         .remove(removal(Some(24)), &[("reach", "this_and_future")])
         .await;
-    assert!(done(step).to_send.unwrap().gone.is_empty());
+    assert!(done(step).to_send[0].mail.gone.is_empty());
 }
 
 /// A meeting of somebody else is not called off by mail.
@@ -550,5 +552,5 @@ async fn nobody_is_written_to_about_somebody_elses_meeting() {
     };
     let office = Office::holding(&[theirs], Provider::default());
     let (_, step) = office.remove(removal(None), &[("sure", "yes")]).await;
-    assert_eq!(done(step).to_send, None);
+    assert_eq!(done(step).to_send, []);
 }

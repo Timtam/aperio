@@ -34,7 +34,6 @@ import {
   SAVE_QUESTION,
   saveEventForm,
   say,
-  sendsAfter,
   type Asker,
   type ChangeToCarry,
   type ColorLabel,
@@ -90,6 +89,7 @@ import { beginQuestions } from '../state/askQuestion';
 import { editorTitle, useOpenedEditor, type EventEditorParams } from '../state/eventEditors';
 import { askAndDeleteEvent } from '../state/eventRemoval';
 import { markImportedFromEditor } from '../state/importProgress';
+import { askForInvitation } from '../state/sendInvitation';
 import { stepWriteWait, waitForRead } from '../state/stepWriteWait';
 import { useSound } from '../state/useCalendarSettings';
 import { useTitleSuggestions } from '../state/useTitleSuggestions';
@@ -356,8 +356,8 @@ function EventForm({
       const goOn = async () => {
         if (answer?.carry) await carry(answer.carry);
         if (!isOpen.current) return;
-        const send = answer?.written && sendsAfter(answer.written, event);
-        if (send) navigation.replace('SendInvitation', send);
+        const offers = answer?.to_send ?? [];
+        if (offers.length > 0) navigation.replace('SendInvitation', { offers });
         else navigation.goBack();
       };
       if (answer?.notice && isOpen.current) {
@@ -665,7 +665,11 @@ function EventForm({
             // The file says what is saved.
             const later = open.changed().sends_later;
             if (later) Alert.alert(t('dialogs.sendInvitation.title'), words(later));
-            else navigation.replace('SendInvitation', { event, offer: 'menu' });
+            else {
+              void askForInvitation(event, { t, language }, (params) => {
+                if (isOpen.current) navigation.replace('SendInvitation', params);
+              });
+            }
           }}
           style={({ pressed }) => [styles.selectButton, pressed && styles.pressed]}
         >

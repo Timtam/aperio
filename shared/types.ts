@@ -234,8 +234,6 @@ export type { Availability } from './generated/Availability';
 export type { ColorSources } from './generated/ColorSources';
 export type { ShownBook } from './generated/ShownBook';
 export type { ShownColor } from './generated/ShownColor';
-export type { InvitationFile } from './generated/InvitationFile';
-export type { InvitationToSend } from './generated/InvitationToSend';
 export type { LiveActivityAnswer } from './generated/LiveActivityAnswer';
 export type { Meeting } from './generated/Meeting';
 export type { MeetingEvent } from './generated/MeetingEvent';

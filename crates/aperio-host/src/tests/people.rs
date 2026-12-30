@@ -119,8 +119,8 @@ fn answers_to_an_invitation_go_where_you_said_or_to_yourself() {
         "Me@example.org",
         "nobody",
     ] {
-        host.ask("used_reply_address", json!({ "address": used }))
-            .unwrap();
+        let sent = json!({ "mails": [], "reply_to": used });
+        host.ask("invitation_handed", sent).unwrap();
     }
     assert_eq!(
         known(),

@@ -38,7 +38,7 @@ vi.mock('./dialogStateContext', () => {
     openTaskDialog: opens('task'),
     openMoveCopy: opens('move or copy'),
     openEventGroup: opens('group'),
-    openSendInvitation: opens('invitation'),
+    askForInvitation: opens('invitation'),
     openPlanTask: opens('plan'),
     invalidateData,
   };
@@ -141,7 +141,7 @@ describe('the menu of an event', () => {
       ['move or copy', moveOrCopy('copy')],
       ['group', EVENT],
       ['group', EVENT],
-      ['invitation', { event: EVENT, offer: 'menu' }],
+      ['invitation', EVENT],
     ]);
     expect(does.requestDuplicate.mock.calls).toEqual([[EVENT]]);
     // The view asks before it deletes; what the entry says of the guests is no question.

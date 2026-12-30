@@ -37,6 +37,7 @@ use crate::event_save::{
     SeriesSplit, SeriesSplitOutcome,
 };
 use crate::event_write::event_at_target;
+use crate::invitation_send::{after_save, offered, InvitationOffered};
 use crate::registry::{calendar_not_routable, LOCAL_ID};
 use crate::series_read::{KeptSeries, WholeSeries};
 use crate::waiting_words::{SavedItem, WaitingFacts};
@@ -75,6 +76,20 @@ pub struct OpenedEvent {
     pub scope: EditScope,
 }
 
+impl OpenedEvent {
+    /// The row as a view has it: an occurrence by an id of its own.
+    fn row(&self) -> Event {
+        let mut row = self.shown.clone();
+        if let Some(slot) = self
+            .occurrence
+            .filter(|_| !row.id.contains(OVERRIDE_ID_MARKER))
+        {
+            row.id = override_id(&row.id, slot);
+        }
+        row
+    }
+}
+
 /// What became of it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
@@ -89,20 +104,25 @@ pub struct EventSaved {
     pub written: Option<EventWritten>,
     /// What may go to the other copies of the appointment, where it has any.
     pub carry: Option<ChangeToCarry>,
+    /// What its guests are offered to be sent, one after the other.
+    pub to_send: Vec<InvitationOffered>,
 }
 
-/// What was written, for what is asked after it: whether its guests get a file.
+/// What was written.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct EventWritten {
     pub part: WrittenPart,
     /// As it was sent.
+    #[serde(skip)]
     pub sent: Event,
     /// As it stands there now, or waits to.
     pub saved: Event,
     /// What stood there before, from the occurrence on that is meant. `None` for a new event.
+    #[serde(skip)]
     pub stood: Option<Event>,
     /// The occurrence that was meant, by its place in the series.
+    #[serde(skip)]
     pub occurrence: Option<DateTime<Utc>>,
     /// The part before it that stays, as it stands now, where the rest left it: its provider
     /// may have given it a new id. `None` too where nobody knows how it stands.
@@ -252,8 +272,11 @@ impl EventMoves<'_> {
         }
         self.agreed(self.loses(save, &ready, &between), ready.in_steps, said)?;
         let mut saved = self.written(save, &between, ready, said, &names).await?;
-        let written = saved.written.as_ref();
-        saved.carry = written.and_then(|written| self.to_carry(save, written));
+        if let Some(written) = &saved.written {
+            let row = save.opened.as_ref().map(OpenedEvent::row);
+            saved.to_send = offered(&self.reads, after_save(written, row.as_ref()));
+            saved.carry = self.to_carry(save, written);
+        }
         Ok(saved)
     }
 
@@ -387,6 +410,7 @@ impl EventMoves<'_> {
             may_stand: false,
             written: None,
             carry: None,
+            to_send: Vec::new(),
         })
     }
 
@@ -789,6 +813,7 @@ impl EventMoves<'_> {
             may_stand: false,
             written: Some(written),
             carry: None,
+            to_send: Vec::new(),
         }
     }
 
@@ -816,6 +841,7 @@ impl EventMoves<'_> {
             may_stand: true,
             written: None,
             carry: None,
+            to_send: Vec::new(),
         };
         let outcome = match split_series(&self.writes, split).await {
             Ok(outcome) => outcome,
@@ -846,6 +872,7 @@ impl EventMoves<'_> {
                     may_stand: false,
                     written: Some(written(*tail, Some(*head))),
                     carry: None,
+                    to_send: Vec::new(),
                 }
             }
             SeriesSplitOutcome::Unsure { tail, failure } => {
@@ -860,6 +887,7 @@ impl EventMoves<'_> {
                     may_stand: false,
                     written: Some(written(*tail, None)),
                     carry: None,
+                    to_send: Vec::new(),
                 }
             }
             SeriesSplitOutcome::TailUnsure { failure } => match failure.leftover {
@@ -1040,6 +1068,7 @@ fn failed(err: &Error) -> EventSaved {
         outcome,
         written: None,
         carry: None,
+        to_send: Vec::new(),
     }
 }
 
@@ -1054,5 +1083,6 @@ fn failed_as(facts: &WriteError) -> EventSaved {
         outcome,
         written: None,
         carry: None,
+        to_send: Vec::new(),
     }
 }

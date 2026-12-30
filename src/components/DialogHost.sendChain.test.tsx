@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from '@testing-library/react';
+import type { InvitationOffered } from '@aperio/shared';
 
-import type { CalendarEvent } from '../api/types';
+import { offered } from '../testing/invitationSend';
 
 // Imported up front, not inside a test: the first test would otherwise pay
 // for loading the whole dialog (1-3 s alone, many times that while the
@@ -11,11 +12,9 @@ import type { CalendarEvent } from '../api/types';
 import { DialogHost } from './DialogHost';
 
 /**
- * A cancellation to removed guests is followed by the update to the others
- * (DESIGN-invitation-file.md, stage 7). The update takes the cancellation's
- * place in the same render, and must be a dialog of its own: a kept instance
- * neither moved focus nor spoke its question, and kept the cancellation's
- * busy and left state (review round 6).
+ * Several mails to the guests are offered one after the other. The next one takes the place
+ * of the one before in the same render, and must be a dialog of its own: a kept instance
+ * neither moved the focus nor said its question.
  */
 
 const { state, mounts, closers } = vi.hoisted(() => ({
@@ -37,14 +36,20 @@ vi.mock('../state/dialogStateContext', () => ({
   }),
 }));
 vi.mock('./SendInvitationDialog', () => ({
-  SendInvitationDialog: ({ offer, onClose }: { offer: string; onClose: () => void }) => {
+  SendInvitationDialog: ({
+    offered: { mail },
+    onClose,
+  }: {
+    offered: InvitationOffered;
+    onClose: () => void;
+  }) => {
     // Once per mount, on purpose: a kept instance must not count again.
     useEffect(() => {
-      mounts.push(offer);
+      mounts.push(mail.offer);
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
     closers.push(onClose);
-    return <p>{offer}</p>;
+    return <p>{mail.offer}</p>;
   },
 }));
 
@@ -55,22 +60,27 @@ afterEach(() => {
   closers.length = 0;
 });
 
-const LANDED = { id: 'S:IID|CK2', calendar_id: 'cal-ex' } as unknown as CalendarEvent;
+const CANCELLATION = offered('Bo ist nicht mehr eingeladen.', { offer: 'cancel' });
+const UPDATE = offered('Aktualisierung verschicken?', { offer: 'update' });
 
-describe('DialogHost → the cancellation, then the update', () => {
-  it('offers the update once the cancellation is sent or left', async () => {
-    const then = { event: LANDED, offer: 'update' };
-    state.mode = { kind: 'sendInvitation', event: LANDED, offer: 'cancel', to: ['bo@x.org'], then };
-    render(<DialogHost />);
-    closers[closers.length - 1]();
+describe('DialogHost: the mails to the guests', () => {
+  it('offers the next once one was sent or left, and nothing after the last', () => {
+    state.mode = { kind: 'sendInvitation', offers: [CANCELLATION, UPDATE] };
+    const view = render(<DialogHost />);
+    closers.at(-1)?.();
     expect(state.close).toHaveBeenCalledTimes(1);
-    expect(state.openSendInvitation).toHaveBeenCalledWith(then);
+    expect(state.openSendInvitation.mock.calls).toEqual([[[UPDATE]]]);
+    state.mode = { kind: 'sendInvitation', offers: [UPDATE] };
+    view.rerender(<DialogHost />);
+    closers.at(-1)?.();
+    expect(state.close).toHaveBeenCalledTimes(2);
+    expect(state.openSendInvitation).toHaveBeenCalledTimes(1);
   });
 
-  it('mounts a fresh dialog for the next frame', async () => {
-    state.mode = { kind: 'sendInvitation', event: LANDED, offer: 'cancel', to: ['bo@x.org'] };
+  it('mounts a fresh dialog for each', () => {
+    state.mode = { kind: 'sendInvitation', offers: [CANCELLATION, UPDATE] };
     const view = render(<DialogHost />);
-    state.mode = { kind: 'sendInvitation', event: LANDED, offer: 'update' };
+    state.mode = { kind: 'sendInvitation', offers: [UPDATE] };
     view.rerender(<DialogHost />);
     expect(mounts).toEqual(['cancel', 'update']);
   });

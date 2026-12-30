@@ -248,13 +248,12 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
    - Noch nicht: Angebot nach dem Ändern eines einzelnen Vorkommens oder
      eines Teils einer Serie (Stufe 7).
 5. **Versand Handy:** Mail-Verfasser, Teilen als Rückfall. Gebaut:
-   - `write_invitation_files` im Host schreibt die Dateien wie der Desktop
+   - `invitation_files` im Host schreibt die Dateien wie der Desktop
      (`series_for_invitation`, `invitation_mails`), jede in einen eigenen Ordner
      unter dem Cache-Ordner der App (`invitation_folder`, gemeinsam mit dem
      Desktop: Ordner älter als eine Woche gehen). Den Ordner nennt das native
      Modul (Android `cacheDir`, iOS `cachesDirectory`); dort holt
-     `expo-mail-composer` den Anhang ab. Fehler tragen die Codes des
-     Desktops.
+     `expo-mail-composer` den Anhang ab.
    - Bildschirm „Einladung verschicken“ (`SendInvitationModal`), der Zwilling
      des Desktop-Dialogs: Frage, Hinweis, „Antworten an“ als Textfeld mit den
      bekannten Adressen darunter (E9), „Verschicken“ in der Kopfzeile (seit
@@ -322,7 +321,7 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
    - **Entfernte Gäste:** Nimmt ein Speichern einem selbst eingeladenen
      Termin Gäste weg (nach Adresse), bietet der Editor zuerst eine Absage nur
      an sie an (`METHOD:CANCEL`, die Datei nennt nur sie), danach die
-     Aktualisierung an die übrigen (`sendsAfterSave`). Auch wenn der letzte
+     Aktualisierung an die übrigen (`host_core::invitation_send`). Auch wenn der letzte
      Gast geht. Ein Gast, der nur aus einem Vorkommen entfernt wird, bekommt
      seit 2026-11-30 die Absage dieses Vorkommens und eine eigene Fassung der
      Serie ohne es: siehe „Restlücken (2026-11-30)“.
@@ -712,12 +711,10 @@ Toni: „Zweite Mail im selben Versand“ und „Absage nur dieses Vorkommens“
   Gäste teilen (`host_core::invitation_mail::invitation_mails`). Ein Gast
   zweier Vorkommen bekommt zwei Mails, denn Outlook legt aus einer Mail nur
   einen Termin an, und ohne Serienkopf ginge der zweite verloren
-  (Prüfrunde 1). Der Sende-Dialog nennt sie vorher (`invitation_plan`, Satz
-  `ownMailsSentence`), das Vorkommen dort, wo es jetzt steht (verschoben mit
-  der neuen Zeit, ganztägig nur mit dem Tag; `MailOccurrence`). Weil der
-  Fokus auf „Verschicken“ liegt, bevor der Plan da ist, nennt der erste
-  Druck sie, erst der zweite verschickt. Danach sagt Aperio jede Mail
-  (`sentMailsSentence`). Der Desktop gibt die Mails nacheinander an das
+  (Prüfrunde 1). Aperio nennt sie in einer eigenen Frage, bevor etwas
+  hinausgeht (`invitation_plan`, `host_core::invitation_send`), das Vorkommen
+  dort, wo es jetzt steht (verschoben mit der neuen Zeit, ganztägig nur mit
+  dem Tag; `MailOccurrence`). Danach sagt Aperio jede Mail. Der Desktop gibt die Mails nacheinander an das
   Mailprogramm; das Handy öffnet den Mail-Verfasser nacheinander (iOS
   meldet erst nach dem Schließen zurück) und nennt bei mehreren vor jeder in
   einem nativen Hinweis, an wen und bei einem Vorkommen für welches sie
@@ -745,8 +742,8 @@ Toni: „Zweite Mail im selben Versand“ und „Absage nur dieses Vorkommens“
   Gäste der Serie und, im selben Versand, jedem Gast nur eines solchen
   Vorkommens eine eigene Absage dieses Vorkommens (`METHOD:CANCEL` mit
   `RECURRENCE-ID`), eine Mail je Vorkommen wie bei den Einladungen. Der
-  Dialog nennt sie vorher („Dazu eine eigene Absage an …“), der erste Druck
-  sagt sie, der zweite verschickt.
+  Aperio nennt sie vorher in einer eigenen Frage („Dazu eine eigene Absage
+  an …“).
 - **„Dieses und alle folgenden löschen“:** Die Aktualisierung der gekürzten
   Serie trägt die geänderten Vorkommen ab dem Schnitt als `gone`
   (`MailSend::Invite { gone }`), vor dem Schnitt gelesen wie oben: Ihre
@@ -755,7 +752,7 @@ Toni: „Zweite Mail im selben Versand“ und „Absage nur dieses Vorkommens“
   absagt (`cancel` in Plan und Ergebnis), und wird so angesagt; am Handy
   heißt der Hinweis vor einer solchen Mail „Absage verschicken“ und nennt
   sie als Absage.
-- **Gast nur aus einem Vorkommen entfernt:** `occurrenceUpdateOffer` bietet
+- **Gast nur aus einem Vorkommen entfernt:** Aperio bietet
   ihm zuerst die Absage dieses Vorkommens an („Ein Teilnehmer ist nicht mehr
   zu „…“ am … eingeladen. Ihm eine Absage für diesen Termin verschicken?“),
   danach die Aktualisierung der Serie. Die Absage geht unter der Serie
@@ -778,16 +775,16 @@ Toni: „Zweite Mail im selben Versand“ und „Absage nur dieses Vorkommens“
   ohne den Termin am …“; lassen alle Gäste denselben Termin aus: „Die Serie
   geht ohne den Termin am … hinaus.“) und danach („An Ana, ohne den Termin am
   …: …“). Ohne Fassung, die nichts auslässt, nennt er jede (Prüfrunde 2).
-  Mehrere ausgelassene Termine heißen „ohne die Termine am … und …“; bei nur
-  einer Mail sagt der erste Druck „um zu verschicken“, nicht „die Mails
-  nacheinander“ (Prüfrunde 3). Nach Runde 3 Schluss nach der Abbruchregel:
+  Mehrere ausgelassene Termine heißen „ohne die Termine am … und …“; dass
+  sich die Mails nacheinander öffnen, sagt Aperio nur bei mehreren
+  (Prüfrunde 3). Nach Runde 3 Schluss nach der Abbruchregel:
   Runden 2 und 3 brachten nur Folgen der Runde davor.
-- **Hinweis vor dem zweiten Druck:** Er nennt den Knopf, wie er heißt
-  („Absage verschicken“ bei einer Absage).
+- **Die eigene Frage:** Ihr Knopf heißt wie der im Dialog („Absage
+  verschicken“ bei einer Absage). Die Absage eines einzelnen Vorkommens ist
+  eine einzige Mail, nach der schon gefragt wurde; dort kommt keine zweite
+  Frage.
 - **Zahl in der Frage:** Bei der Aktualisierung eines Vorkommens zählt die
-  Frage die Gäste der Serie, an die die Mail geht; der Dialog liest die Serie
-  mit dem Plan. Hat sich die Frage dadurch seit dem Öffnen geändert, sagt der
-  erste Druck sie neu, erst der zweite verschickt.
+  Frage die Gäste der Serie, an die die Mail geht.
 
 ## Weitere Entscheidungen (Toni, 2026-11-28)
 

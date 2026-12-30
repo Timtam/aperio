@@ -26,7 +26,6 @@ import {
   SAVE_QUESTION,
   saveEventForm,
   say,
-  sendsAfter,
   type Asker,
   type CameIn,
   type ChangeToCarry,
@@ -180,7 +179,7 @@ function EventFormDialog({
   const { language } = i18n;
   const words = useWords();
   const announce = useAnnouncer();
-  const { openSendInvitation, invalidateData } = useDialogState();
+  const { openSendInvitation, askForInvitation, invalidateData } = useDialogState();
   const { colorLabels } = useCalendarStore();
   const { form, given, shown, note } = useSyncExternalStore(open.onChange, open.read);
   const { on } = given;
@@ -319,8 +318,7 @@ function EventFormDialog({
       const goOn = async () => {
         if (answer?.carry) await carry(answer.carry);
         onClose();
-        const send = answer?.written && sendsAfter(answer.written, event);
-        if (send) openSendInvitation(send);
+        if (answer && answer.to_send.length > 0) openSendInvitation(answer.to_send);
       };
       if (!answer?.notice) {
         announce(said);
@@ -614,7 +612,7 @@ function EventFormDialog({
                   // The line is read only where it changes.
                   if (why === error) announce(why);
                   else setError(why);
-                } else openSendInvitation({ event, offer: 'menu' });
+                } else void askForInvitation(event);
               }}
             >
               {t('dialogs.sendInvitation.menu')}

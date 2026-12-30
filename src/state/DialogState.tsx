@@ -12,6 +12,7 @@ import {
   followSavedEventId,
   filledNote,
   importList,
+  invitationOf,
   onInvitationSendOffer,
   onSavedEventIdChange,
   openEvent,
@@ -25,9 +26,7 @@ import type {
   EventToOpen,
   Filled,
   ImportList,
-  InvitationOffer,
-  InvitationSendOffer,
-  OccurrenceCancel,
+  InvitationOffered,
   OpenEditor,
   OpenedFile,
 } from '@aperio/shared';
@@ -110,22 +109,10 @@ export type DialogMode =
       event: CalendarEvent;
     }
   | {
-      // "Send the invitation now?" — a meeting whose invitations the user
-      // sends as a file, after a save or from a menu
-      // (DESIGN-invitation-file.md, E11).
+      // The mails to the guests of a meeting invited by file that are to be sent, one
+      // dialog after the other (DESIGN-invitation-file.md).
       kind: 'sendInvitation';
-      event: CalendarEvent;
-      offer: InvitationOffer | 'menu';
-      /** A cancellation to these guests only (stage 7). */
-      to?: string[];
-      /** A cancellation of this one occurrence alone (Toni, 2026-11-29). */
-      occurrence?: OccurrenceCancel<CalendarEvent>;
-      /** Changed occurrences a delete or a cut took, read before it. */
-      gone?: CalendarEvent[];
-      /** Those could not be read: their own guests get no cancellation. */
-      goneUnread?: boolean;
-      /** The send to offer once this one is sent or left. */
-      then?: InvitationSendOffer<CalendarEvent> | null;
+      offers: InvitationOffered[];
     }
   | { kind: 'planTask'; task: Task }
   | { kind: 'sectionEdit'; listId: string; section: Section | null }
@@ -271,11 +258,10 @@ export interface DialogStateValue {
   openMoveCopy: (target: MoveCopyTarget) => void;
   /** Open the event-group dialog for one event. */
   openEventGroup: (event: CalendarEvent) => void;
-  /** Offer to send a meeting's invitation as a file (E11), an update, or a
-   *  cancellation (stage 7). */
-  openSendInvitation: (
-    payload: InvitationSendOffer<CalendarEvent> | { event: CalendarEvent; offer: 'menu' },
-  ) => void;
+  /** Offer mails to the guests of a meeting invited by file, one after the other. */
+  openSendInvitation: (offers: InvitationOffered[]) => void;
+  /** Offer to send the invitation of `event`, as you ask for it. */
+  askForInvitation: (event: CalendarEvent) => Promise<void>;
   openPlanTask: (task: Task) => void;
   /** Open the create/rename section dialog. Pass `section=null` (or omit)
    *  to create a new section in `listId`; pass an existing Section to
@@ -583,9 +569,24 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
     [push],
   );
   const openSendInvitation = useCallback(
-    (payload: InvitationSendOffer<CalendarEvent> | { event: CalendarEvent; offer: 'menu' }) =>
-      push({ kind: 'sendInvitation', ...payload }),
+    (offers: InvitationOffered[]) => push({ kind: 'sendInvitation', offers }),
     [push],
+  );
+  const askForInvitation = useCallback(
+    async (event: CalendarEvent) => {
+      // Pressed twice, it is asked for once.
+      const asker = begin();
+      if (asker === null) return;
+      const trigger = triggerNow();
+      const asked = await invitationOf(event, t, language);
+      if ('offers' in asked) push({ kind: 'sendInvitation', offers: asked.offers }, trigger);
+      else {
+        const title = t('dialogs.sendInvitation.title');
+        push({ kind: 'notice', title, sentence: asked.why }, trigger);
+      }
+      asker.done();
+    },
+    [begin, push, t, language],
   );
   // A delete the user asked for offers the cancellation of a meeting invited
   // by file once it landed, from wherever it was started (stage 7).
@@ -804,6 +805,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
       openMoveCopy,
       openEventGroup,
       openSendInvitation,
+      askForInvitation,
       openPlanTask,
       openSectionDialog,
       openTaskMembers,
@@ -839,6 +841,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
       openMoveCopy,
       openEventGroup,
       openSendInvitation,
+      askForInvitation,
       openPlanTask,
       openSectionDialog,
       openTaskMembers,

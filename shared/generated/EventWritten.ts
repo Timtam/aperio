@@ -3,25 +3,13 @@ import type { CalendarEvent } from "./CalendarEvent";
 import type { WrittenPart } from "./WrittenPart";
 
 /**
- * What was written, for what is asked after it: whether its guests get a file.
+ * What was written.
  */
 export type EventWritten = { part: WrittenPart, 
-/**
- * As it was sent.
- */
-sent: CalendarEvent, 
 /**
  * As it stands there now, or waits to.
  */
 saved: CalendarEvent, 
-/**
- * What stood there before, from the occurrence on that is meant. `None` for a new event.
- */
-stood: CalendarEvent | null, 
-/**
- * The occurrence that was meant, by its place in the series.
- */
-occurrence: string | null, 
 /**
  * The part before it that stays, as it stands now, where the rest left it: its provider
  * may have given it a new id. `None` too where nobody knows how it stands.

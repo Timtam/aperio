@@ -5,7 +5,7 @@ import { eventWriteErrorMessage } from './eventWriteError';
 import type { EventRemoved } from './generated/EventRemoved';
 import type { RemovalReach } from './generated/RemovalReach';
 import { hostCall } from './hostCall';
-import type { InvitationSendOffer } from './invitationSend';
+import type { InvitationOffered } from './invitationSend';
 import { occurrenceIsoOf, seriesIdOf } from './recurrence';
 import { noteSavedEvent } from './savedEventIds';
 import { say } from './say';
@@ -15,8 +15,7 @@ import type { CalendarEvent } from './types';
 export type { EventRemoved, RemovalReach };
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
-type Offer = InvitationSendOffer<CalendarEvent>;
-type Listener = (offer: Offer) => void;
+type Listener = (offers: InvitationOffered[]) => void;
 
 const listeners = new Set<Listener>();
 
@@ -73,10 +72,10 @@ export async function askAndRemoveEvent(
     );
     if (step == null) return null;
     if (step.step === 'refused') return { removed: false, said: say(step.why, t, language) };
-    const { to_send: offer, series_id: series } = step;
+    const { to_send: offers, series_id: series } = step;
     const { event_id: id, calendar_id } = removal;
     if (series != null) noteSavedEvent({ id, calendar_id }, { id: series, calendar_id });
-    if (offer) setTimeout(() => listeners.forEach((listener) => listener(offer)), 0);
+    if (offers.length > 0) setTimeout(() => listeners.forEach((tell) => tell(offers)), 0);
     return { removed: true, said: say(step.said, t, language) };
   } catch (err) {
     return { removed: false, said: eventWriteErrorMessage(err, t) };

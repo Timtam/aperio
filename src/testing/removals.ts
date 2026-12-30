@@ -33,7 +33,7 @@ export function asks(
 export const removed = (said: string, more: Partial<EventRemoved> = {}): Step<EventRemoved> => ({
   step: 'done',
   said: words(said),
-  to_send: null,
+  to_send: [],
   series_id: null,
   ...more,
 });

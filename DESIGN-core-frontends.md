@@ -284,7 +284,7 @@ Der Editor schickt, was er geöffnet hat und was jetzt in seinen Feldern steht (
 - Vor dem Schreiben gibt es höchstens eine Frage. Sie nennt alle Gründe zusammen: was eine Datei betrifft, was beim Kalenderwechsel oder Teilen verloren geht, eine Zeitzone, die der Kalender nicht speichern kann, Erinnerungen, die er nicht kennt (`cal_core::save_question`). Die Frage, ob der Anbieter Termine der Serie verlieren darf, kommt wie beim Ziehen erst nach seiner Absage.
 - Ein fremder oder nur lesbarer Termin wird nicht geprüft. Geschrieben werden seine Erinnerungen und seine Farbe, sonst nichts.
 - Die Antwort sagt, was gesprochen wird, ob es auch zu lesen ist, bevor der Editor schließt (`notice`), und ob nach einem Fehler trotzdem etwas stehen kann (`may_stand`). Dann lässt sich der Editor nur schließen: Noch einmal speichern ergäbe einen zweiten Termin.
-- Die Antwort nennt auch, was wo geschrieben wurde. Daraus fragt die Oberfläche, ob die Gäste eine Datei bekommen (`sendsAfter` in `shared/eventSave.ts`). Steht der Termin auch in anderen Kalendern, gibt die Antwort mit, was dorthin mitgehen kann (3.32).
+- Die Antwort nennt auch, was wo geschrieben wurde, und welche Mails an die Gäste jetzt anstehen (3.43). Steht der Termin auch in anderen Kalendern, gibt die Antwort mit, was dorthin mitgehen kann (3.32).
 - In den Oberflächen bleiben bis Stufe 4 die Prüfungen der Felder und die Fragen zur Zeitzone. Sie laufen vor dem Aufruf.
 
 ### 3.32 Die anderen Kopien einer Verabredung mitziehen
@@ -414,6 +414,15 @@ Der Editor hält ein Formular (`EventForm`), und der Kern rechnet, was ein Feld 
 - **Speichern** ist ein Aufruf (`save_event`) mit dem Formular. Der Kern prüft zuerst und sagt den ersten Grund, der dagegen spricht; dann kommen die Fragen zur Zeitzone und zu dem, was der Kalender nicht behalten kann.
 - **Während der Editor offen ist**, kann der Termin einen Link zu einem Meeting bekommen. `event_form_linked` trägt ihn ein und lässt stehen, was du inzwischen getippt hast.
 - Bei der Oberfläche bleibt: wann eine Änderung angesagt wird (die Pfeiltasten in der Wiederholung ändern jedes Mal etwas, gesagt wird es beim Verlassen), wohin der Fokus geht, wenn ein Feld ein anderes wird, und wie der offene Editor überlebt, wenn ein anderer Dialog darüber liegt.
+
+### 3.43 Die Einladung als Datei
+
+Welche Gäste nach einem Speichern oder Löschen was erfahren sollen, entscheidet der Kern (`host_core::invitation_send`): eine Einladung, eine Aktualisierung oder eine Absage, an alle oder nur an die, die jemand herausgenommen hat. Die Antworten von `save_event` und `remove_event` bringen diese Mails mit, jede mit ihrer Frage und ihren Knöpfen, in der Reihenfolge, in der sie angeboten werden. Bittest du selbst darum, gibt `invitation_of` sie.
+
+- `invitation_files` schreibt die Dateien. Bekommt jemand eine eigene Mail, weil er nur zu einzelnen Terminen der Serie eingeladen ist, fragt der Kern vorher und nennt ihn.
+- Übergeben wird auf jeder Oberfläche anders: am Desktop an das Mailprogramm, auf dem Handy an den Mail-Verfasser oder das Teilen-Menü. Sie sagt dem Kern, wie weit jede Mail kam (`invitation_handed`), und er macht daraus den Satz.
+- Noch einmal verschicken lässt sich nur, was gar nicht hinausging. Kam ein Teil an, bekämen ihn die Gäste sonst doppelt; der Dialog schließt dann, und Aperio sagt, welche Mail fehlt.
+- Eine Serie liest der Kern beim Verschicken neu. Was gelöscht wurde, geht so hinaus, wie es zuletzt stand.
 
 ## 4. Stufen
 

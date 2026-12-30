@@ -1,141 +1,73 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AccessibilityInfo, Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import {
-  isMailAddress,
-  isSeriesOccurrence,
-  mailAddressee,
-  ownMailsSentence,
-  replyAddressOffers,
-  sentMailsSentence,
-  seriesIdOf,
-  writeFailureSentence,
-  type MailPlan,
-} from '@aperio/shared';
+import { AccessibilityInfo, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { askedBetween, replyAddressOffers, say, type Message } from '@aperio/shared';
 
-import {
-  getEventById,
-  invitationMail,
-  invitationMailPlan,
-  type CalendarEvent,
-} from '../api/calendar';
-import { formatLongDate, formatLongDateTime } from '../intl/dateFormat';
+import { showSaid } from '../a11y/said';
 import { FormScrollView } from '../components/FormScrollView';
 import { TitleSuggestions, type SuggestionSpeech } from '../components/TitleSuggestions';
 import { useActionHeader } from '../components/useActionHeader';
 import { useCancelHeader } from '../components/useCancelHeader';
 import type { RootStackScreenProps } from '../navigation/types';
-import { handInvitation, type InvitationHanded } from '../state/handInvitation';
+import { beginQuestions } from '../state/askQuestion';
+import { sendInvitation } from '../state/sendInvitation';
 import { useReplyAddress } from '../state/useReplyAddress';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
-/** What each outcome of the hand-off says; `noMail` stays on the screen. */
-const HANDED_SENTENCE: Record<Exclude<InvitationHanded, 'noMail'>, string> = {
-  sent: 'dialogs.sendInvitation.sent',
-  draft: 'dialogs.sendInvitation.draft',
-  cancelled: 'dialogs.sendInvitation.abandoned',
-  handed: 'dialogs.sendInvitation.handed',
-  shared: 'dialogs.sendInvitation.shared',
-  offered: 'dialogs.sendInvitation.offered',
-};
-
-/** The same for a cancellation (stage 7). */
-const HANDED_CANCEL_SENTENCE: Record<Exclude<InvitationHanded, 'noMail'>, string> = {
-  sent: 'dialogs.sendInvitation.sentCancel',
-  draft: 'dialogs.sendInvitation.draft',
-  cancelled: 'dialogs.sendInvitation.abandoned',
-  handed: 'dialogs.sendInvitation.handedCancel',
-  shared: 'dialogs.sendInvitation.sharedCancel',
-  offered: 'dialogs.sendInvitation.offeredCancel',
-};
-
 /**
- * Sending an invitation as a file from the phone (DESIGN-invitation-file.md,
- * E2, E9, stage 5) — the twin of the desktop `SendInvitationDialog`: after a
- * save that has something to tell the guests (`offer`), or from the editor
- * and the event's actions (`'menu'`). The core writes the file; the mail
- * composer opens a new mail to the guests with it attached and the title as
- * subject, and the user writes the text there. "Reply to" is where the
- * answers go: the calendar's own setting, changeable for this one mail, with
- * the known addresses under the field (E9).
- *
- * A cancellation (stage 7) goes to `to` — the guests a save removed — or to
- * all of a deleted meeting's guests, made from the row read before the
- * delete; `occurrence` makes it the cancellation of that one occurrence, to
- * its guests (Toni, 2026-11-29). `then` (the update after it) takes this
- * screen's place once it is sent or left.
- *
- * The guests of a changed occurrence who are no guests of the series get a
- * mail of their own with that occurrence alone, one mail per occurrence,
- * after the series' mails; a guest of the series taken off a changed
- * occurrence gets a series of their own without it (Toni, 2026-11-30). The
- * screen names every such mail before anything is sent. Mirrors the desktop.
+ * Sending an invitation as a file (DESIGN-invitation-file.md): after a save or a deletion
+ * that has something to tell the guests, or because you ask for it. The core says what it is
+ * about, asks where somebody gets a mail of their own, and writes the files; the phone's mail
+ * composer opens a new mail with each. "Reply to" is where the answers come back to: the
+ * calendar's own setting, changeable for this one mail, with the known addresses below the
+ * field. The next of several offers takes the place of this screen once it is sent or left.
+ * Mirrors the desktop's `SendInvitationDialog`.
  */
 export default function SendInvitationModal({
   route,
   navigation,
 }: RootStackScreenProps<'SendInvitation'>) {
-  const { event, offer, to, occurrence, gone, goneUnread, then } = route.params;
+  const [offered, ...next] = route.params.offers;
   const { t, i18n } = useTranslation();
-  // An occurrence where it is now: a moved one by its new time, an all-day
-  // one by its day alone (review round 1). Mirrors the desktop.
-  const when = useCallback(
-    (occurrence: { start: string; all_day: boolean }) =>
-      (occurrence.all_day ? formatLongDate : formatLongDateTime)(
-        new Date(occurrence.start),
-        i18n.language,
-      ),
-    [i18n.language],
-  );
+  const { language } = i18n;
+  const words = (message: Message) => say(message, t, language);
   const styles = useThemedStyles(makeStyles);
-  const { address: offered, known, rememberUsed } = useReplyAddress(event.calendar_id);
-  const [replyTo, setReplyTo] = useState('');
-  const [touched, setTouched] = useState(false);
+  const { address, known } = useReplyAddress(offered.mail.event.calendar_id);
+  /** What is typed; `null` until something is. */
+  const [typed, setTyped] = useState<string | null>(null);
+  const replyTo = typed ?? address?.first ?? '';
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const live = useRef(true);
-  useEffect(() => {
-    // Again on a remount: StrictMode runs the cleanup once in development
-    // (review round 1). Mirrors the desktop.
-    live.current = true;
-    return () => {
-      live.current = false;
-    };
-  }, []);
+  const isLeft = useRef(false);
+  useEffect(
+    () => () => {
+      isLeft.current = true;
+    },
+    [],
+  );
 
+  const title = words(offered.title);
+  useLayoutEffect(() => navigation.setOptions({ title }), [navigation, title]);
 
-  const update = offer === 'update';
-  const cancel = offer === 'cancel';
-  useLayoutEffect(() => {
-    navigation.setOptions({
-      title: t(
-        cancel
-          ? 'dialogs.sendInvitation.cancelTitle'
-          : update
-            ? 'dialogs.sendInvitation.updateTitle'
-            : 'dialogs.sendInvitation.title',
-      ),
-    });
-  }, [navigation, t, update, cancel]);
-
-  // Sent or left: the next send takes this screen's place, else back.
+  // Every way out offers the next send too: the header button, the swipe, Android's back
+  // button, VoiceOver's escape. The replacement itself passes, marked by `leaving`.
   const leaving = useRef(false);
-  const leave = useCallback(() => {
+  const goOn = useRef(() => {});
+  goOn.current = () => {
     leaving.current = true;
-    if (then) navigation.replace('SendInvitation', { ...then });
+    if (next.length > 0) navigation.replace('SendInvitation', { offers: next });
     else navigation.goBack();
-  }, [navigation, then]);
-  // Every other way out offers the next send too: the header button, the
-  // swipe, Android's back button, VoiceOver's escape (review round 6), as
-  // the carry screen does. The replace itself passes, marked by `leaving`.
+  };
+  const leave = useCallback(() => goOn.current(), []);
+  const hasNext = next.length > 0;
   useEffect(() => {
-    if (!then) return;
+    if (!hasNext) return;
     return navigation.addListener('beforeRemove', (event) => {
       if (leaving.current) return;
       event.preventDefault();
       leave();
     });
-  }, [then, navigation, leave]);
+  }, [hasNext, navigation, leave]);
   const header = useMemo(
     () => ({
       setOptions: (options: Parameters<typeof navigation.setOptions>[0]) =>
@@ -146,264 +78,49 @@ export default function SendInvitationModal({
   );
   useCancelHeader(header, 'mobile.cancel', { writing: busy });
 
-  useEffect(() => {
-    if (offered != null && !touched) setReplyTo(offered.first);
-  }, [offered, touched]);
-
-  // Who gets a mail of their own: the guests of single changed occurrences,
-  // and guests taken off one, named before anything is sent. The plan reads
-  // the series as the send will; until it is there, and where it fails, the
-  // question stands alone.
-  const [plan, setPlan] = useState<MailPlan[]>([]);
-  // The plan as it will be, for a press of Send before it is there: the send
-  // waits for it. The first press names those guests, the second sends
-  // (review round 1). Mirrors the desktop.
-  // `null` where it failed: the send plans again (review round 2).
-  const planned = useRef<Promise<MailPlan[] | null>>(Promise.resolve([]));
-  const named = useRef(false);
-  // The series an occurrence's send goes to, read with the plan: the
-  // question counts its guests, whom the mail goes to. Mirrors the desktop.
-  const [series, setSeries] = useState<CalendarEvent | null>(null);
-  const question = occurrence
-    ? t(
-        to
-          ? 'dialogs.sendInvitation.askCancelRemovedOccurrence'
-          : 'dialogs.sendInvitation.askCancelOccurrence',
-        {
-          title: event.title,
-          when: when(occurrence.row),
-          count: occurrence.row.attendees.length,
-        },
-      )
-    : t(
-        cancel
-          ? to
-            ? 'dialogs.sendInvitation.askCancelRemoved'
-            : 'dialogs.sendInvitation.askCancel'
-          : update
-            ? 'dialogs.sendInvitation.askUpdate'
-            : 'dialogs.sendInvitation.ask',
-        { title: event.title, count: (to ?? (series ?? event).attendees).length },
-      );
-  // The question as the screen first said it: one the series' count changed
-  // since is said again on the first press, before anything is sent.
-  const [askedFirst] = useState(question);
-  // A cancellation plans only where gone occurrences add mails of their own.
-  const plans = !cancel || (gone?.length ?? 0) > 0;
-  useEffect(() => {
-    if (!plans) return;
-    let current = true;
-    const loading = (async () => {
-      try {
-        const whole = isSeriesOccurrence(event)
-          ? await getEventById(seriesIdOf(event), event.calendar_id)
-          : event;
-        if (whole != null && whole !== event && current && live.current) setSeries(whole);
-        return whole == null
-          ? null
-          : await invitationMailPlan({ event: whole, to, cancel, gone });
-      } catch (err) {
-        console.warn('invitation mail plan failed', err);
-        return null;
-      }
-    })();
-    planned.current = loading;
-    void loading.then((ready) => {
-      if (ready != null && current && live.current) setPlan(ready);
-    });
-    return () => {
-      current = false;
-    };
-  }, [plans, cancel, event, to, gone]);
-
-  // The button a second press goes to, named in the sentence the first
-  // says. Mirrors the desktop.
-  const sendLabel = t(cancel ? 'dialogs.sendInvitation.sendCancel' : 'dialogs.sendInvitation.send');
-  // The further mails, named before anything is sent: guests of single
-  // occurrences, and series of their own.
-  const ownMails = ownMailsSentence(plan, update, t, when);
-
-  // One mail of several: open it, or skip it. A cancellation among an
-  // update's mails (what a cut took) is titled as one (review round 1).
-  const askNextMail = useCallback(
-    (message: string, cancelling: boolean) =>
-      new Promise<boolean>((resolve) => {
-        Alert.alert(
-          t(
-            cancel || cancelling
-              ? 'dialogs.sendInvitation.cancelTitle'
-              : update
-                ? 'dialogs.sendInvitation.updateTitle'
-                : 'dialogs.sendInvitation.title',
-          ),
-          message,
-          [
-            { text: t('dialogs.sendInvitation.skipMail'), style: 'cancel', onPress: () => resolve(false) },
-            { text: t('dialogs.sendInvitation.openMail'), onPress: () => resolve(true) },
-          ],
-          { cancelable: true, onDismiss: () => resolve(false) },
-        );
-      }),
-    [t, cancel, update],
-  );
-
-  const fail = useCallback((message: string) => {
-    setError(message);
-    AccessibilityInfo.announceForAccessibility(message);
-  }, []);
-
-  const send = useCallback(async () => {
-    if (busy) return;
-    const address = replyTo.trim();
-    if (!isMailAddress(address)) {
-      fail(t('dialogs.sendInvitation.replyToInvalid'));
-      return;
-    }
+  const send = async () => {
+    const asker = busy ? null : beginQuestions(t, language);
+    if (asker === null) return;
     setError(null);
     setBusy(true);
-    try {
-      let ready = !plans || named.current ? [] : await planned.current;
-      if (!live.current) return;
-      // An occurrence stands for its series: the file invites to the whole
-      // of it, under the series' UID. A cancellation is made from the row it
-      // was offered with: a deleted meeting cannot be read again. Mirrors the
-      // desktop.
-      // A series is sent as offered: the row a save returned, which the
-      // cache may not hold yet (review round 8). An occurrence is read as its
-      // series, and never sent as itself (round 6). Mirrors the desktop.
-      // The cancellation of one occurrence goes out under its series too: the
-      // row it was offered with may be the occurrence. Mirrors the desktop.
-      const whole =
-        (!cancel || occurrence != null) && isSeriesOccurrence(event)
-          ? await getEventById(seriesIdOf(event), event.calendar_id)
-          : event;
-      if (!live.current) return;
-      if (whole == null) {
-        fail(t('dialogs.sendInvitation.seriesUnreadable', { title: event.title }));
-        return;
-      }
-      if (ready == null) {
-        // The plan failed on open: again, on the series this send reads.
-        ready = await invitationMailPlan({ event: whole, to, cancel, gone }).catch(() => []);
-        if (!live.current) return;
-      }
-      const ahead = named.current ? '' : ownMailsSentence(ready, update, t, when);
-      // A question that changed since it was first said (the series' count)
-      // is said again before anything is sent. Mirrors the desktop.
-      const restate = !named.current && question !== askedFirst;
-      if (ahead || restate) {
-        named.current = true;
-        setPlan(ready);
-        const sentence = [restate ? question : '', ahead].filter(Boolean).join(' ');
-        AccessibilityInfo.announceForAccessibility(
-          // "Die Mails nacheinander" only where there are several (review
-          // round 3).
-          t(ahead && ready.length > 1 ? 'dialogs.sendInvitation.ownMailsFirst' : 'dialogs.sendInvitation.restated', {
-            sentence,
-            button: sendLabel,
-          }),
-        );
-        return;
-      }
-      // One mail, or several, handed one after the other: the series' (one
-      // per set of changed occurrences its guests are off), then one per
-      // changed occurrence to its guests who are no guests of the series,
-      // then the cancellations of what a delete or a cut took. The composer
-      // answers once it has closed, so the next opens on a free screen.
-      const files = await invitationMail({ event: whole, to, cancel, occurrence, gone }, address);
-      const sent: (MailPlan & { sent: Exclude<InvitationHanded, 'noMail'> })[] = [];
-      for (const [index, file] of files.entries()) {
-        // Which mail opens next, in a native alert the screen reader reads
-        // whole before anything else opens: the share sheet carries no
-        // recipients, the files share a name, and a spoken sentence was cut
-        // off by the sheet (review rounds 1 and 2). The user opens it, or
-        // skips it.
-        if (files.length > 1) {
-          const open = await askNextMail(
-            t(
-              file.cancel && !cancel
-                ? 'dialogs.sendInvitation.nextMailCancel'
-                : 'dialogs.sendInvitation.nextMail',
-              {
-                n: index + 1,
-                total: files.length,
-                addressee: mailAddressee(file, t, when),
-              },
-            ),
-            file.cancel,
-          );
-          if (!live.current) return;
-          if (!open) {
-            sent.push({ ...file, sent: 'cancelled' });
-            continue;
-          }
-        }
-        const handed = await handInvitation(file, whole.title);
-        if (!live.current) return;
-        if (handed === 'noMail') {
-          fail(t('dialogs.sendInvitation.noMail'));
-          return;
-        }
-        sent.push({ ...file, sent: handed });
-      }
-      await rememberUsed(address);
-      AccessibilityInfo.announceForAccessibility(
-        sentMailsSentence(
-          sent,
-          // In a cancellation every mail cancels; an update's own mails may.
-          (handed, cut) =>
-            t((cancel || cut ? HANDED_CANCEL_SENTENCE : HANDED_SENTENCE)[handed]),
-          t,
-          when,
-        ),
-      );
-      leave();
-    } catch (err) {
-      if (!live.current) return;
-      const code = (err as { code?: string } | null)?.code;
-      fail(
-        code === 'invitation_no_uid'
-          ? t('dialogs.sendInvitation.noUid')
-          : code === 'invitation_no_attendees'
-            ? t('dialogs.sendInvitation.noAttendees')
-            : writeFailureSentence(
-                cancel ? 'dialogs.sendInvitation.failedCancel' : 'dialogs.sendInvitation.failed',
-                err,
-                t,
-                'message',
-              ),
-      );
-    } finally {
-      if (live.current) setBusy(false);
-    }
-  }, [busy, replyTo, event, fail, leave, rememberUsed, t, to, cancel, occurrence, gone, plans, question, askedFirst, update, when, askNextMail, sendLabel]);
+    const told = await sendInvitation(
+      offered.mail,
+      replyTo,
+      askedBetween(asker, setBusy),
+      { t, language },
+    );
+    const hasGone = told !== null && told.stands !== 'nothing';
+    if (hasGone) AccessibilityInfo.announceForAccessibility(told.said);
+    if (isLeft.current) return;
+    setBusy(false);
+    if (hasGone) leave();
+    else if (told !== null) showSaid(setError, told.said);
+  };
+  const sending = useRef(send);
+  sending.current = send;
 
   // Send in the header, always on screen: below the reply field, with the
   // keyboard open, VoiceOver did not reach a button at the end of the form
   // (useActionHeader, as the editors and the feedback form since SDK 58).
-  const sendFromHeader = useCallback(() => void send(), [send]);
+  const sendFromHeader = useCallback(() => void sending.current(), []);
   useActionHeader(navigation, {
-    label: sendLabel,
+    label: words(offered.send),
     onPress: sendFromHeader,
     disabled: busy,
   });
 
   const offers = useMemo(
-    () => replyAddressOffers(known, replyTo).map((address) => ({ id: address, title: address })),
+    () => replyAddressOffers(known, replyTo).map((it) => ({ id: it, title: it })),
     [known, replyTo],
   );
   const speech = useMemo<SuggestionSpeech>(
     () => ({
       count: (n) => t('dialogs.sendInvitation.knownBelow', { count: n }),
       acceptHint: t('dialogs.sendInvitation.addressHint'),
-      applied: (address) => t('dialogs.sendInvitation.addressTaken', { address }),
+      applied: (it) => t('dialogs.sendInvitation.addressTaken', { address: it }),
     }),
     [t],
   );
-  const changeReplyTo = useCallback((next: string) => {
-    setTouched(true);
-    setReplyTo(next);
-  }, []);
 
   return (
     <FormScrollView
@@ -412,20 +129,10 @@ export default function SendInvitationModal({
       accessibilityViewIsModal
     >
       <Text style={styles.heading} accessibilityRole="header">
-        {question}
+        {words(offered.question)}
       </Text>
-      {goneUnread === true && (
-        <Text style={styles.hint} accessibilityRole="text">
-          {t('dialogs.sendInvitation.goneUnread')}
-        </Text>
-      )}
-      {ownMails.length > 0 && (
-        <Text style={styles.hint} accessibilityRole="text">
-          {ownMails}
-        </Text>
-      )}
       <Text style={styles.hint} accessibilityRole="text">
-        {t(cancel ? 'dialogs.sendInvitation.howCancel' : 'dialogs.sendInvitation.how')}
+        {words(offered.how)}
       </Text>
       {error != null && (
         <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="assertive">
@@ -439,7 +146,7 @@ export default function SendInvitationModal({
         <TextInput
           style={styles.input}
           value={replyTo}
-          onChangeText={changeReplyTo}
+          onChangeText={setTyped}
           accessibilityLabel={t('dialogs.sendInvitation.replyTo')}
           keyboardType="email-address"
           textContentType="emailAddress"
@@ -448,36 +155,19 @@ export default function SendInvitationModal({
           autoCorrect={false}
           editable={!busy}
           returnKeyType="send"
-          onSubmitEditing={() => void send()}
+          onSubmitEditing={sendFromHeader}
         />
-        <TitleSuggestions
-          options={offers}
-          onAccept={changeReplyTo}
-          editable={!busy}
-          speech={speech}
-        />
+        <TitleSuggestions options={offers} onAccept={setTyped} editable={!busy} speech={speech} />
       </View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={
-          offer === 'menu'
-            ? t('dialogs.confirm.cancel')
-            : cancel
-              ? t('dialogs.sendInvitation.skip')
-              : t('dialogs.sendInvitation.later')
-        }
+        accessibilityLabel={words(offered.leave)}
         accessibilityState={{ disabled: busy }}
         disabled={busy}
         onPress={leave}
         style={({ pressed }) => [styles.ghostButton, pressed && styles.ghostPressed]}
       >
-        <Text style={styles.ghostButtonText}>
-          {offer === 'menu'
-            ? t('dialogs.confirm.cancel')
-            : cancel
-              ? t('dialogs.sendInvitation.skip')
-              : t('dialogs.sendInvitation.later')}
-        </Text>
+        <Text style={styles.ghostButtonText}>{words(offered.leave)}</Text>
       </Pressable>
     </FormScrollView>
   );

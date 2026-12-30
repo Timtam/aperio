@@ -281,7 +281,9 @@ Siehe DESIGN §4.2.
       - [x] 4-6a: die Felder der Wiederholung.
       - [x] 4-6b: die Gäste.
       - [x] 4-6c: das Formular selbst, Öffnen und Speichern.
-      - [ ] 4-6d: Einladungen beantworten, Meetings und die Einladung als Datei.
+      - [x] 4-6d: die Einladung als Datei.
+      - [ ] 4-6e: Einladungen beantworten.
+      - [ ] 4-6f: Meetings.
   - [ ] Stufe 5: Grenzen im Repository.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
 - [~] **Termin-Wiederholung zieht in den Kern** — neuer Bogen (Toni,
@@ -1215,7 +1217,7 @@ Vorschläge sind nicht aufgenommen.
       Ziele beim Verschieben (MoveCopyDialog),
       Personen einer Liste (assigneePool). Aus Prüfrunde 1 von 2-3c
       (2026-12-20).
-- [ ] **Einladung: ein Teil ging hinaus, dann scheiterte eine Mail.** Verschickt
+- [x] **Einladung: ein Teil ging hinaus, dann scheiterte eine Mail.** Verschickt
       Aperio mehrere Mails einer Einladung und scheitert eine spätere, sagt es
       „Die Einladung konnte nicht verschickt werden“, obwohl die früheren schon
       beim Mailprogramm sind; noch einmal Verschicken schickt sie doppelt. Am
@@ -1223,6 +1225,8 @@ Vorschläge sind nicht aufgenommen.
       die schon übergebenen, am Handy verliert die Schleife in
       `SendInvitationModal` ihre Liste `sent`. Der Host oder die Schleife soll
       sagen, was schon hinausging. Aus Prüfrunde 1 von 2-3c (2026-12-20).
+      ↳ Seit Stufe 4-6d (2026-12-30) sagt der Kern zu jeder Mail, was aus ihr
+      wurde. Der Dialog bleibt nur offen, wenn keine einzige hinausging.
 - [ ] **Plugins: Abgleich liest „verboten“ als Anmeldung.** Der Abgleich
       eines Plugins (`plugin-core/src/shim/sync.rs`, `sync_error`)
       macht aus `FORBIDDEN` einen Anmeldefehler, auch wenn die Meldung eine

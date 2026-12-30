@@ -26,8 +26,8 @@ function tabForOffer(): keyof RootTabParamList {
 export function InvitationSendOfferHost(): null {
   useEffect(
     () =>
-      onInvitationSendOffer((offer) =>
-        navigateNested(tabForOffer(), 'SendInvitation', { ...offer }),
+      onInvitationSendOffer((offers) =>
+        navigateNested(tabForOffer(), 'SendInvitation', { offers }),
       ),
     [],
   );
