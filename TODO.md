@@ -300,7 +300,7 @@ Siehe DESIGN §4.2.
       braucht, liegt in `mobile/`.
     - [x] 5-3: Der Desktop ist der Ordner `desktop/`, mit eigenem Cargo-Workspace,
       eigenen Paketen und eigenem Ablauf auf GitHub.
-    - [ ] 5-4: Die Anbindung des Handys an den Kern ist `mobile/rust/`, mit eigenem
+    - [x] 5-4: Die Anbindung des Handys an den Kern ist `mobile/rust/`, mit eigenem
       Ablauf auf GitHub.
     - [ ] 5-5: Was nur eine App sagt, steht in ihren eigenen Texten.
     - [ ] 5-6: Jede App zählt ihre Versionen selbst.
