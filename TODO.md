@@ -294,6 +294,17 @@ Siehe DESIGN §4.2.
       Reihenfolge eines Tages, die Überschriften der Aufgabenliste, wann
       etwas Neues beginnt, ob ein Abschnitt noch da ist.
   - [ ] Stufe 5: Grenzen im Repository.
+    - [x] 5-1: Das Handy testet sich selbst (vitest in `mobile/`), und die CI lässt
+      diese Tests bei jeder Änderung am Handy laufen.
+    - [ ] 5-2: Die Tests des Geteilten stehen in `shared/`; was nur das Handy
+      braucht, liegt in `mobile/`.
+    - [ ] 5-3: Der Desktop ist der Ordner `desktop/`, mit eigenem Cargo-Workspace,
+      eigenen Paketen und eigenem Ablauf auf GitHub.
+    - [ ] 5-4: Die Anbindung des Handys an den Kern ist `mobile/rust/`, mit eigenem
+      Ablauf auf GitHub.
+    - [ ] 5-5: Was nur eine App sagt, steht in ihren eigenen Texten.
+    - [ ] 5-6: Jede App zählt ihre Versionen selbst.
+    - [ ] 5-7: Die Pakete beider Apps bauen auch mit dem Kern als Submodul.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
     - [ ] Dazu eine Liste für Toni: welche GitHub-Secrets jedes neue
       Repository braucht, was hineingehört und woher der Wert kommt.
