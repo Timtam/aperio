@@ -296,7 +296,7 @@ Siehe DESIGN §4.2.
   - [ ] Stufe 5: Grenzen im Repository.
     - [x] 5-1: Das Handy testet sich selbst (vitest in `mobile/`), und die CI lässt
       diese Tests bei jeder Änderung am Handy laufen.
-    - [ ] 5-2: Die Tests des Geteilten stehen in `shared/`; was nur das Handy
+    - [x] 5-2: Die Tests des Geteilten stehen in `shared/`; was nur das Handy
       braucht, liegt in `mobile/`.
     - [ ] 5-3: Der Desktop ist der Ordner `desktop/`, mit eigenem Cargo-Workspace,
       eigenen Paketen und eigenem Ablauf auf GitHub.
