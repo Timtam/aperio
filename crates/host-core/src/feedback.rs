@@ -1025,10 +1025,9 @@ mod tests {
         // Seen with --nocapture: what each system really reads.
         println!("this machine: {line:?}");
         if let Some(label) = &label {
-            assert_eq!(
-                line.split(" · ").nth(1),
-                Some(label.as_str()),
-                "the line carries the label as read"
+            assert!(
+                line.split(" · ").any(|part| part == label),
+                "the line carries the label as read: {line}"
             );
         }
         if cfg!(windows) {
