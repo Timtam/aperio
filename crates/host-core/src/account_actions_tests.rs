@@ -158,8 +158,8 @@ async fn what_a_form_lacks_is_said_by_the_name_of_its_field() {
 
 /// Where a provider cannot be reached or finds nothing at an address, no change is named:
 /// none was tried.
-#[test]
-fn what_a_provider_says_is_said_without_a_change() {
+#[tokio::test]
+async fn what_a_provider_says_is_said_without_a_change() {
     let device = Device::new();
     let why = |err: cal_core::Error| {
         let err = AccountError::Probe(RegistryError::Probe(err));
