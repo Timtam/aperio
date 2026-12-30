@@ -88,7 +88,8 @@ describe('the questions of a view', () => {
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveAccessibleDescription('Absagen?');
     expect(dialog).not.toBe(before);
-    expect(screen.getByRole('button', { name: 'Absagen' })).toHaveFocus();
+    // What is taken away for good starts on the button that leaves it.
+    expect(screen.getByRole('button', { name: 'Abbrechen' })).toHaveFocus();
   });
 
   it('wait for the run before them where nobody would start it again', async () => {

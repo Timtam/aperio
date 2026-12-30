@@ -71,6 +71,9 @@ import {
   rangeOf,
   viewDays,
   say,
+  isRecurringProjection,
+  itemsOn,
+  type DayTaskEntry,
 } from '@aperio/shared';
 
 /** Base block height (rem) a LIST-mode event chip gets at `eventBlockFactor === 1`
