@@ -72,7 +72,8 @@ In the event dialog you can also set:
 >
 > The organizer never counts as an attendee: an appointment you made in
 > Outlook, which Outlook lists with you as its only attendee, has no
-> attendees in Aperio. For a meeting someone else organizes, only they can
+> attendees in Aperio. If you enter the organizer yourself, Aperio says that
+> they are part of the event anyway. For a meeting someone else organizes, only they can
 > send updates, so neither the checkbox nor the sentence appears there. If
 > you remove the last attendee, the checkbox or the sentence stays, so the
 > person you removed can get a cancellation. When you only change the title

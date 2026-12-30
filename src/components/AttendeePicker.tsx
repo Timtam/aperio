@@ -47,6 +47,8 @@ export interface AttendeePickerProps {
   /** What it says by `tell` at once, that the guests now get mail, say, is said together with
    *  who was added or removed: neither cuts the other off. */
   onChange: (next: string[], tell: (words: string) => void) => void;
+  /** The address of who organizes the event, where that is known. */
+  organizer: string | null;
   /** The id of what names the field. */
   labelledBy?: string;
   /** For a save, which takes along what is typed and not entered yet. */
@@ -62,6 +64,7 @@ export interface GuestEntry {
 export function AttendeePicker({
   value,
   onChange,
+  organizer,
   labelledBy,
   entryRef,
 }: AttendeePickerProps) {
@@ -170,7 +173,7 @@ export function AttendeePicker({
   const addAttendee = useCallback(
     (entry: string): boolean => {
       if (!entry.trim()) return true;
-      const { guests, said, is_refused } = enterGuest(value, entry);
+      const { guests, said, is_refused } = enterGuest(value, entry, organizer);
       const words = say(said, t, i18n.language);
       if (is_refused) {
         setRefusal(words);
@@ -187,7 +190,7 @@ export function AttendeePicker({
       setHighlightedIndex(-1);
       return true;
     },
-    [value, change, announce, t, i18n.language],
+    [value, organizer, change, announce, t, i18n.language],
   );
 
   useImperativeHandle(

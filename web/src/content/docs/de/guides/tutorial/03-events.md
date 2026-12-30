@@ -78,7 +78,8 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
 >
 > Der Organisator zählt nie als Teilnehmer: Ein Termin, den du in Outlook
 > angelegt hast und bei dem Outlook dich als einzigen Teilnehmer führt, hat in
-> Aperio keine Teilnehmer. Bei einer Besprechung, die jemand anderes
+> Aperio keine Teilnehmer. Trägst du ihn selbst ein, sagt Aperio, dass er
+> ohnehin zum Termin gehört. Bei einer Besprechung, die jemand anderes
 > organisiert, kann nur diese Person Aktualisierungen verschicken; dort
 > erscheinen weder das Kontrollkästchen noch der Satz. Entfernst du den
 > letzten Teilnehmer, bleiben Kontrollkästchen oder Satz stehen, damit er

@@ -101,6 +101,8 @@ pub fn map_calendar(entry: CalendarListEntry) -> Calendar {
         end_zone: true,
         occurrence_zone: true,
         clears_zone: true,
+        // Another calendar organizes its events itself, and the account can be a guest there.
+        organized_by_account: entry.primary,
     }
 }
 
@@ -2101,6 +2103,16 @@ mod tests {
         };
         let cal = map_calendar(entry);
         assert!(cal.color.is_none());
+    }
+
+    #[test]
+    fn only_the_primary_calendar_is_organized_by_the_account() {
+        let is_own = |entry: &str| {
+            let entry = serde_json::from_str(entry).unwrap();
+            map_calendar(entry).organized_by_account
+        };
+        assert!(is_own(r#"{"id":"me@example.com","summary":"Me","primary":true}"#));
+        assert!(!is_own(r#"{"id":"x@group.example.com","summary":"Family"}"#));
     }
 
     #[test]

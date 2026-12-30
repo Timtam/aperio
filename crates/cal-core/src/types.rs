@@ -182,6 +182,13 @@ pub struct Calendar {
     /// said so.
     #[serde(default = "zone_clearable")]
     pub clears_zone: bool,
+    /// Whether the account's own address organizes what is made here. Whoever enters it as a
+    /// guest then names somebody who is part of it anyway. Google says so of its primary
+    /// calendar alone: any other one is an organizer of its own, and the account can well be a
+    /// guest there. `#[serde(default)]` reads older payloads as no, where every address can be
+    /// a guest.
+    #[serde(default)]
+    pub organized_by_account: bool,
 }
 
 /// [`Calendar::end_zone`]'s default for a payload that does not say it.

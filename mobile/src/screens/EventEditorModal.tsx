@@ -630,6 +630,7 @@ function EventForm({
         readOnly={isToRead}
         value={form.attendees}
         onChange={(to, tell) => turn({ set: 'guests', to }, tell)}
+        organizer={shown.organizer}
         entryRef={guestEntry}
       />
       {shown.ways.length > 0 && (

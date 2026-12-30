@@ -46,6 +46,9 @@ pub struct CalendarListEntry {
     /// that to `Calendar.read_only`.
     #[serde(default, rename = "canEdit")]
     pub can_edit: Option<bool>,
+    /// The account's own one.
+    #[serde(default, rename = "isDefaultCalendar")]
+    pub is_default: bool,
 }
 
 pub fn map_calendar(entry: CalendarListEntry) -> Calendar {
@@ -83,6 +86,8 @@ pub fn map_calendar(entry: CalendarListEntry) -> Calendar {
         end_zone: true,
         occurrence_zone: false,
         clears_zone: true,
+        // One that is shared with the account is organized by its owner.
+        organized_by_account: entry.is_default,
     }
 }
 
@@ -1731,6 +1736,14 @@ mod tests {
         assert_eq!(cal.time_zones, cal_core::CalendarZones::Every);
         assert!(cal.end_zone);
         assert!(!cal.occurrence_zone);
+        assert!(!cal.organized_by_account);
+    }
+
+    #[test]
+    fn only_the_accounts_own_calendar_is_organized_by_it() {
+        let entry = r#"{"id":"abc","name":"Calendar","isDefaultCalendar":true}"#;
+        let own = map_calendar(serde_json::from_str(entry).unwrap());
+        assert!(own.organized_by_account);
     }
 
     #[test]

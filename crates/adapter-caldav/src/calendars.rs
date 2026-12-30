@@ -168,6 +168,8 @@ fn to_calendar(home_url: &Url, entry: ResponseEntry, supports_scheduling: bool) 
         end_zone: true,
         occurrence_zone: true,
         clears_zone: true,
+        // Its server knows the account, which is the ORGANIZER of what it writes.
+        organized_by_account: supports_scheduling,
     }
 }
 

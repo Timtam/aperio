@@ -27,6 +27,7 @@ function calendar(id: string, hex: string | null): Calendar {
   end_zone: true,
   occurrence_zone: false,
   clears_zone: true,
+  organized_by_account: false,
   moves_events: false,
   };
 }

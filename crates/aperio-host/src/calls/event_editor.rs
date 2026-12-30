@@ -1,5 +1,7 @@
 //! The editor of an event: what it opens with, and the save of its form.
 
+use std::collections::BTreeMap;
+
 use cal_core::event_form::{
     event_form_filled, event_form_to_save, EventForm, EventFormGiven, EventFormOn, FormCalendar,
     NewEventIn,
@@ -174,6 +176,7 @@ fn form_calendar(row: &CalendarRow) -> FormCalendar {
         default_reminders: Vec::new(),
         signature: None,
         invitation_way: None,
+        organizer: None,
     }
 }
 
@@ -204,13 +207,22 @@ impl Host {
         let hidden_too = settings(&self.db.shared()).show_hidden_calendar_targets;
         let offered = homes_offered(&homes, hidden_too, None);
         let signatures = signatures(&stored);
+        let mut addresses = BTreeMap::new();
         let listed = rows.iter().map(|row| {
             let set = CalendarSettings::read(&stored, &row.inner.id);
             let own = signatures
                 .iter()
                 .find(|one| Some(&one.id) == set.signature.as_ref());
+            let organizer = row.inner.organized_by_account.then(|| {
+                let account = &row.account_id;
+                let known = addresses
+                    .entry(account)
+                    .or_insert_with(|| self.reads().known_address(account));
+                known.clone()
+            });
             FormCalendar {
                 is_offered: offered.contains(&row.inner.id),
+                organizer: organizer.flatten(),
                 default_reminders: set.default_reminders,
                 signature: own.map(|one| one.body.clone()),
                 invitation_way: set.invitation_way,

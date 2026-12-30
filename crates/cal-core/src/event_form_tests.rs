@@ -888,6 +888,32 @@ mod its_guests {
         assert_eq!(event_form_shown(&by_file, &given).notice, None);
     }
 
+    /// Whoever organizes it is part of it anyway.
+    #[test]
+    fn are_apart_from_the_organizer() {
+        let me = |given: &mut EventFormGiven| {
+            let work = given.calendars.iter_mut().find(|it| it.id == "work");
+            work.unwrap().organizer = Some("me@work.example".into());
+        };
+        let organizer = |form: &EventForm, given| event_form_shown(form, given).organizer;
+        let mut given = given(EventFormOn::New);
+        me(&mut given);
+        let to = |id: &str| EventFormChange::Calendar { to: id.into() };
+        assert_eq!(organizer(&new(&given), &given), None);
+        let at_work = changed(&new(&given), to("work"), &given);
+        assert_eq!(organizer(&at_work, &given).unwrap(), "me@work.example");
+
+        // Another calendar of the account can be who invites, until it goes elsewhere.
+        let mut given = stored(event(json!({
+            "calendar_id": "home", "organizer": "family@group.example",
+        })));
+        me(&mut given);
+        let form = opened(&given, EditScope::Series);
+        assert_eq!(organizer(&form, &given).unwrap(), "family@group.example");
+        let moved = changed(&form, to("work"), &given);
+        assert_eq!(organizer(&moved, &given).unwrap(), "me@work.example");
+    }
+
     #[test]
     fn hear_of_a_cancellation_only_after_you_said_so() {
         let given = stored(event(json!({

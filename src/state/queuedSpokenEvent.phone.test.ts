@@ -60,6 +60,7 @@ const calendar = (id: string, time_zones: 'all' | 'none' | string[]) => ({
   end_zone: true,
   occurrence_zone: true,
   clears_zone: true,
+  organized_by_account: false,
 });
 
 const spoken = (extra: Record<string, unknown>) => ({

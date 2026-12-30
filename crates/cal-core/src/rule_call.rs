@@ -180,8 +180,8 @@ rules! {
     /// What the menu of a calendar, a task list or an address book offers, in its order.
     container_offers(row: ContainerFacts) -> Vec<ContainerOffer> = Ok(container_offers(row));
     /// The guests of an event after `entry` was entered.
-    enter_guest(guests: Vec<String>, entry: String) -> GuestEntered =
-        Ok(enter_guest(guests, &entry));
+    enter_guest(guests: Vec<String>, entry: String, organizer: Option<String>) -> GuestEntered =
+        Ok(enter_guest(guests, &entry, organizer.as_deref()));
     /// The whole number `text` is, where it lies between `least` and `most`; the biggest for
     /// one that is too big.
     number_typed(text: String, least: u32, most: u32) -> Option<u32> =

@@ -580,6 +580,7 @@ function EventFormDialog({
               <AttendeePicker
                 value={form.attendees}
                 onChange={(to, tell) => turn({ set: 'guests', to }, tell)}
+                organizer={shown.organizer}
                 labelledBy={guestsId}
                 entryRef={guestEntry}
               />

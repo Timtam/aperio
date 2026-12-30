@@ -38,6 +38,7 @@ export function aCalendar(more: Partial<FormCalendar> = {}): FormCalendar {
     end_zone: true,
     occurrence_zone: true,
     clears_zone: true,
+    organizer: null,
     stores_occurrence_exceptions: true,
     recurrence: {
       frequencies: [...FREQUENCIES],

@@ -43,10 +43,13 @@ export interface GuestEntry {
 export function AttendeesEditor({
   value,
   onChange,
+  organizer,
   readOnly = false,
   entryRef,
 }: {
   value: string[];
+  /** The address of who organizes the event, where that is known. */
+  organizer: string | null;
   /** What `tell` is given at once is said together with who came or went. */
   onChange: (next: string[], tell: (words: string) => void) => void;
   /** A meeting somebody else organizes: the guests are shown, not edited
@@ -81,7 +84,7 @@ export function AttendeesEditor({
    *  why. */
   const invite = (entry: string): string | null => {
     if (entry.trim() === '') return null;
-    const { guests, said, is_refused } = enterGuest(value, entry);
+    const { guests, said, is_refused } = enterGuest(value, entry, organizer);
     const words = say(said, t, i18n.language);
     if (is_refused) return words;
     if (guests.length > value.length) {

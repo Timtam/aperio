@@ -2447,6 +2447,7 @@
         "alreadyOnList": "Steht bereits auf der Teilnehmerliste.",
         "add": "Teilnehmer hinzufügen",
         "invalid": "Gib eine gültige E-Mail-Adresse ein.",
+        "isOrganizer": "Das ist der Organisator. Er gehört ohnehin zum Termin.",
         "suggestionLabel": "{{name}}, {{email}}",
         "suggestionsCount_one": "1 Kontaktvorschlag. Aktivieren zum Hinzufügen.",
         "suggestionsCount_other": "{{count}} Kontaktvorschläge. Durchgehen und aktivieren zum Hinzufügen."

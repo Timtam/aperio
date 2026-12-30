@@ -80,7 +80,7 @@ const offer = ({ id, list_id, display_name }: Contact, at: number): GuestOffer =
   is_first_choice: at === 0,
 });
 const NO_ONE: string[] = [];
-const picker = () => <AttendeePicker value={NO_ONE} onChange={() => {}} />;
+const picker = () => <AttendeePicker value={NO_ONE} onChange={() => {}} organizer={null} />;
 
 /** The next `dataVersion`, and what the search finds by then. */
 async function booksRead(hits: Contact[], again: () => void): Promise<void> {
@@ -141,7 +141,7 @@ describe('a contact search that is still open when a book comes in', () => {
   it('keeps the highlighted person whom the new hits push out', async () => {
     h.hits = [person('Anna'), { ...person('Anton'), id: 'x|1' }];
     const added = vi.fn();
-    const own = () => <AttendeePicker value={NO_ONE} onChange={added} />;
+    const own = () => <AttendeePicker value={NO_ONE} onChange={added} organizer={null} />;
     const { rerender } = render(own());
     const input = screen.getByRole('combobox');
     act(() => input.focus());

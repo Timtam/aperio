@@ -218,6 +218,7 @@ impl LocalAdapter {
                 end_zone: true,
                 occurrence_zone: false,
                 clears_zone: true,
+                organized_by_account: false,
             });
         }
         Ok(out)
@@ -902,6 +903,7 @@ mod tests {
             end_zone: true,
             occurrence_zone: false,
             clears_zone: true,
+            organized_by_account: false,
         }
     }
 

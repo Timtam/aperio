@@ -45,7 +45,7 @@ function Guests() {
     if (next.length > guests.length) tell('Google schreibt ihnen.');
     setGuests(next);
   };
-  return <AttendeePicker value={guests} onChange={take} />;
+  return <AttendeePicker value={guests} onChange={take} organizer="me@example.com" />;
 }
 
 const field = () => screen.getByRole<HTMLInputElement>('combobox');
@@ -66,6 +66,15 @@ describe('the guests of an event', () => {
     expect(guests()).toEqual([ANN, 'bob@example.com']);
     expect(h.said).toEqual(['bob@example.com hinzugefügt. Google schreibt ihnen.']);
     expect(field().value).toBe('');
+  });
+
+  it('keeps the organizer in the field, and says that they are part of it', () => {
+    render(<Guests />);
+    type('me@example.com');
+    enter();
+    const why = 'Das ist der Organisator. Er gehört ohnehin zum Termin.';
+    expect([guests(), field().value, h.said]).toEqual([[ANN], 'me@example.com', [why]]);
+    expect(field()).toHaveAccessibleDescription(why);
   });
 
   it('keeps what invites nobody, and says why', () => {

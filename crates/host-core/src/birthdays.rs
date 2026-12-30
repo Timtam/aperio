@@ -98,6 +98,7 @@ pub fn synthesise_calendar(contact_list_id: &str, list_name: &str) -> Calendar {
         end_zone: true,
         occurrence_zone: false,
         clears_zone: true,
+        organized_by_account: false,
     }
 }
 

@@ -2447,6 +2447,7 @@
         "alreadyOnList": "Already on the attendee list.",
         "add": "Add attendee",
         "invalid": "Enter a valid email address.",
+        "isOrganizer": "That is the organizer. They are part of the event anyway.",
         "suggestionLabel": "{{name}}, {{email}}",
         "suggestionsCount_one": "1 contact suggestion. Activate to add.",
         "suggestionsCount_other": "{{count}} contact suggestions. Browse and activate to add."

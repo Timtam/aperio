@@ -479,6 +479,7 @@ fn map_calendar(d: DeviceCalendar) -> Calendar {
         // Nothing proves a device row's zone removed (A1, H3): an update that
         // sends none leaves the platform's.
         clears_zone: false,
+        organized_by_account: false,
     }
 }
 
