@@ -230,8 +230,9 @@ fn save_of(
     let list = previous_list_id.as_ref().unwrap_or(&task.list_id);
     let rows = host.cache.shown_tasks(&host.account_of(list), list);
     let shown = rows.unwrap().into_iter().find(|row| row.id == task.id);
+    let kept = || host.local.get_task_by_id(&task.id).unwrap();
     TaskSave {
-        before: shown.unwrap_or_else(|| Task {
+        before: shown.or_else(kept).unwrap_or_else(|| Task {
             list_id: list.clone(),
             ..task.clone()
         }),

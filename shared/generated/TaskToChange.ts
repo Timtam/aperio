@@ -13,4 +13,4 @@ task: Task,
 /**
  * The day it is where it was changed.
  */
-today: string, } & ({ "change": "plan", day: string, } | { "change": "put_on_day", day: string, } | { "change": "put_on_time", day: string, minute: number, } | { "change": "to_backlog" } | { "change": "bring_back" } | { "change": "priority", to: TaskPriority, });
+today: string, } & ({ "change": "plan", day: string, } | { "change": "put_on_day", day: string, } | { "change": "put_on_time", day: string, minute: number, } | { "change": "to_backlog" } | { "change": "due_on", day: string, } | { "change": "undate" } | { "change": "bring_back" } | { "change": "priority", to: TaskPriority, });

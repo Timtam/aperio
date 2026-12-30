@@ -38,7 +38,8 @@ const NOTHING: Held = { said: '', opens: false, day: '' };
  * system rings meanwhile (`scheduler.ts`).
  *
  * Under the lock's cover nothing is said or opened, as the review would stand above it: what
- * is left is held until the unlock, on the same day.
+ * is left is held until the unlock, on the same day. Left while the accounts are read, the day
+ * does not begin before the app is back.
  *
  * Mount once. The review overlays any tab, so it is no screen of the navigation.
  */
@@ -77,8 +78,12 @@ export function useDayStartChecks(): { review: ReviewOnScreen; closeReview: () =
 
   const held = useRef(NOTHING);
   const runs = useRef(false);
+  // Back in front before the last run was through, which may have found nobody there.
+  const runsAgain = useRef(false);
   const run = useCallback(async () => {
-    if (runs.current || lockedNow.current) return;
+    if (lockedNow.current) return;
+    runsAgain.current = runs.current;
+    if (runs.current) return;
     runs.current = true;
     const { said: before, opens: opened, day } = held.current;
     held.current = NOTHING;
@@ -123,6 +128,7 @@ export function useDayStartChecks(): { review: ReviewOnScreen; closeReview: () =
     } else if (all !== '') {
       announceAround(all);
     }
+    if (runsAgain.current) void run();
   }, [t, language, invalidateData, open]);
 
   useEffect(

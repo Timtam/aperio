@@ -346,10 +346,37 @@ fn a_turn_that_cannot_be_moved_alone_is_asked_about() {
     ];
     assert_eq!(carried(&tasks, &lists), ["weekly shelved", "daily", "once"]);
     let [daily, weekly, ..] = &tasks;
-    assert_eq!(day_for(daily, today(), false), today());
-    assert_eq!(day_for(weekly, today(), false), day(21));
-    assert_eq!(day_for(weekly, today(), true), today());
-    assert_eq!(day_for(&planned("once", 17), today(), false), today());
+    assert_eq!(day_for(daily, today(), false), Some(today()));
+    assert_eq!(day_for(weekly, today(), false), Some(day(21)));
+    assert_eq!(day_for(weekly, today(), true), Some(today()));
+    let once = planned("once", 17);
+    assert_eq!(day_for(&once, today(), false), Some(today()));
+}
+
+/// It has no turn today that it could go to.
+#[test]
+fn a_series_that_has_ended_is_asked_about() {
+    let mut lists = lists();
+    for list in lists.values_mut() {
+        list.moves_turns = false;
+    }
+    let ending = |id, end: Value| {
+        let mut task = planned(id, 17).at("T").daily();
+        let rule = task.recurrence.as_mut().unwrap();
+        rule.end = serde_json::from_value(end).unwrap();
+        task
+    };
+    let turns = |turns| json!({ "type": "after", "occurrences": turns });
+    let until = |date| json!({ "type": "on_date", "date": date });
+    // From the 17th to the 20th there are four.
+    let tasks = [
+        ending("three", turns(3)),
+        ending("four", turns(4)),
+        ending("before", until(day(19))),
+        ending("today", until(today())),
+    ];
+    assert_eq!(carried(&tasks, &lists), ["three before", "four today", ""]);
+    assert_eq!(day_for(&tasks[0], today(), false), None);
 }
 
 #[test]
@@ -476,10 +503,15 @@ fn what_comes_up_is_counted() {
         due("later", 25),
     ];
     let lists = lists();
-    let on = |date| DayStart::of(&tasks, &lists, date).comes_up(&within(3));
-    assert_eq!(on(today()), 5);
+    let on = |date, carries| DayStart::of(&tasks, &lists, date).comes_up(&within(3), carries);
+    assert_eq!(on(today(), true), 5);
+    assert_eq!(
+        on(today(), false),
+        6,
+        "what does not go by itself is asked about"
+    );
     // On a day still ahead, by what it is until then.
-    assert_eq!(on(day(22)), 6);
+    assert_eq!(on(day(22), true), 6);
     let quiet = Settings {
         remind_untimed_today: false,
         remind_deadline_arrived: false,
@@ -487,7 +519,7 @@ fn what_comes_up_is_counted() {
         ..within(3)
     };
     let day = DayStart::of(&tasks, &lists, today());
-    assert_eq!(day.comes_up(&quiet), 2);
+    assert_eq!(day.comes_up(&quiet, true), 2);
 }
 
 #[test]
@@ -568,23 +600,24 @@ fn a_day_starts_once_and_not_before_its_time() {
         begun.due(trigger, wall.and_utc(), wall, day(18))
     };
     let new = DaysBegun::default();
-    let both = DayStartDue {
+    let whole = DayStartDue {
         pin: true,
+        carry: true,
         review: true,
     };
     let none = DayStartDue::default();
-    assert_eq!(due(new, "00:00", at(0, 0)), both);
+    assert_eq!(due(new, "00:00", at(0, 0)), whole);
     assert_eq!(due(new, "08:00", at(7, 59)), none);
-    assert_eq!(due(new, "08:00", at(8, 0)), both);
+    assert_eq!(due(new, "08:00", at(8, 0)), whole);
     // It must not stay silent over a setting that makes no sense.
-    assert_eq!(due(new, "later", at(0, 0)), both);
+    assert_eq!(due(new, "later", at(0, 0)), whole);
     let of = |date| DaysBegun {
         pinned: Some(date),
         reviewed: Some(date),
         put_off: None,
     };
     assert_eq!(due(of(today()), "00:00", at(9, 0)), none);
-    assert_eq!(due(of(day(19)), "00:00", at(9, 0)), both);
+    assert_eq!(due(of(day(19)), "00:00", at(9, 0)), whole);
 }
 
 #[test]
@@ -622,15 +655,39 @@ fn a_review_that_was_put_off_comes_later() {
     let whole = begun.due("00:00", wall.and_utc(), wall, today());
     assert!(!begun.has_rung("00:00"));
     // The day began, and its review is open.
-    begun.over(whole, today());
+    begun.over(whole, today(), wall.and_utc());
     let said = begun.put_off(wall.and_utc());
     assert_eq!(say("de", &said), "Erinnerung für 4 Stunden verschoben.");
     let due = |begun: &DaysBegun, at| begun.due("00:00", at, wall, today());
     assert!(!due(&begun, wall.and_utc()).is_any());
     let later = due(&begun, until);
-    assert_eq!((later.pin, later.review), (false, true));
+    assert!(later.review);
+    assert!(!later.pin && !later.carry, "what it did by itself it did");
     assert!(begun.has_rung("00:00"));
-    begun.over(later, today());
+    // As long as the day is being written it can be put off again.
+    let mut again = begun;
+    again.put_off(until);
+    again.over(later, today(), until);
+    assert!(again.is_put_off(until));
+    begun.over(later, today(), until);
     assert!(!due(&begun, until).is_any());
     assert!(!begun.has_rung("00:00"));
+}
+
+#[test]
+fn a_review_put_off_past_midnight_comes_with_the_app_too() {
+    let night = today().and_hms_opt(21, 0, 0).unwrap();
+    let mut begun = DaysBegun {
+        pinned: Some(today()),
+        reviewed: Some(today()),
+        put_off: None,
+    };
+    begun.put_off(night.and_utc());
+    let due = |hours| {
+        let wall = night + Duration::hours(hours);
+        begun.due("app-start", wall.and_utc(), wall, today())
+    };
+    assert!(!due(3).is_any(), "the app was not opened on that day");
+    let comes = due(4);
+    assert!(comes.review && comes.carry, "it is another day's");
 }

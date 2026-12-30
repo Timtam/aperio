@@ -303,28 +303,25 @@ export default function DayStartReviewModal({ visible, onClose, lead }: DayStart
         <Text accessibilityRole="header" style={styles.sectionHeading}>
           {t('dialogs.dayStartReview.reminders.heading')}
         </Text>
-        {reminders.map(({ summary, rows }) => {
-          const words = say(summary, t, language);
-          return (
-            <View key={words} style={styles.reminderGroup}>
-              <Text style={styles.reminderSummary}>{words}</Text>
-              {rows.map((row) => (
-                <Pressable
-                  key={lastingKey(row.task)}
-                  accessibilityRole="button"
-                  accessibilityLabel={rowSaid(row, t, language)}
-                  onPress={() => openTask(row.task)}
-                  style={({ pressed }) => [styles.reminderRow, pressed && styles.actionPressed]}
-                >
-                  <Text style={styles.reminderTaskTitle} importantForAccessibility="no">
-                    <PendingGlyph item={row.task} />
-                    {row.task.title}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          );
-        })}
+        {reminders.map(({ of, summary, rows }) => (
+          <View key={of} style={styles.reminderGroup}>
+            <Text style={styles.reminderSummary}>{say(summary, t, language)}</Text>
+            {rows.map((row) => (
+              <Pressable
+                key={lastingKey(row.task)}
+                accessibilityRole="button"
+                accessibilityLabel={rowSaid(row, t, language)}
+                onPress={() => openTask(row.task)}
+                style={({ pressed }) => [styles.reminderRow, pressed && styles.actionPressed]}
+              >
+                <Text style={styles.reminderTaskTitle} importantForAccessibility="no">
+                  <PendingGlyph item={row.task} />
+                  {row.task.title}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        ))}
       </View>
     );
 

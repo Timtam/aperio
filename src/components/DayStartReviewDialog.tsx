@@ -84,23 +84,22 @@ export function DayStartReviewDialog({ onClose, lead, onLeadSaid }: DayStartRevi
   // A row takes its buttons and the focus along, which would leave the application body. It
   // goes to the next row, or to the intro, which tells what the review shows now. A layout
   // effect comes before the last resort of `Modal`.
-  const hasActed = useRef(false);
-  const act = (acts: () => Promise<ReviewTold | null>) => {
-    hasActed.current = true;
-    void review.act(acts);
-  };
+  const act = (acts: () => Promise<ReviewTold | null>) => void review.act(acts);
+  const wasShown = useRef(false);
   const isAsking = questionDialog !== null;
   const wasAsking = useRef(false);
   useLayoutEffect(() => {
     const askedBefore = wasAsking.current;
     wasAsking.current = isAsking;
-    // While a question is up the focus belongs there.
-    if (isAsking || !hasActed.current) return;
+    const shownBefore = wasShown.current;
+    wasShown.current = left !== null;
+    // On opening it goes to the intro, and while a question is up it belongs there.
+    if (isAsking || !shownBefore) return;
     const repark = () => {
-      const body = introRef.current?.closest('.modal__body') ?? null;
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && body?.contains(active)) return;
-      const next = body?.querySelector<HTMLElement>('.missed-tasks__actions button');
+      // Also its close button is a place to stay at.
+      const dialog = introRef.current?.closest('[role="dialog"]') ?? null;
+      if (dialog?.contains(document.activeElement)) return;
+      const next = dialog?.querySelector<HTMLElement>('.missed-tasks__actions button');
       (next ?? introRef.current)?.focus({ preventScroll: true });
     };
     if (!askedBefore) {
@@ -217,30 +216,27 @@ export function DayStartReviewDialog({ onClose, lead, onLeadSaid }: DayStartRevi
             <h3 className="day-start-review__heading">
               {t('dialogs.dayStartReview.reminders.heading')}
             </h3>
-            {reminders.map(({ summary, rows }) => {
-              const words = say(summary, t, language);
-              return (
-                <div key={words} className="day-start-review__reminder-group">
-                  {/* It names the list: a label on that would have it read twice. */}
-                  <p className="day-start-review__reminder-summary">{words}</p>
-                  <ul className="missed-tasks__list">
-                    {rows.map((row) => (
-                      <li key={lastingKey(row.task)} className="missed-tasks__row">
-                        <button
-                          type="button"
-                          className="day-start-review__reminder-task"
-                          onClick={() => openTaskDialog(row.task)}
-                          aria-label={rowSaid(row, t, language)}
-                        >
-                          <span aria-hidden="true">{row.task.title}</span>
-                          <PendingGlyph item={row.task} />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              );
-            })}
+            {reminders.map(({ of, summary, rows }) => (
+              <div key={of} className="day-start-review__reminder-group">
+                {/* It names the list: a label on that would have it read twice. */}
+                <p className="day-start-review__reminder-summary">{say(summary, t, language)}</p>
+                <ul className="missed-tasks__list">
+                  {rows.map((row) => (
+                    <li key={lastingKey(row.task)} className="missed-tasks__row">
+                      <button
+                        type="button"
+                        className="day-start-review__reminder-task"
+                        onClick={() => openTaskDialog(row.task)}
+                        aria-label={rowSaid(row, t, language)}
+                      >
+                        <span aria-hidden="true">{row.task.title}</span>
+                        <PendingGlyph item={row.task} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
           </section>
         )}
 
