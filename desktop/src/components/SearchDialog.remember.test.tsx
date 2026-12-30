@@ -62,16 +62,12 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-/** The search is debounced 200 ms; the rest of the window is for the full
- *  suite, where the 1 s default expires under parallel load. */
-const APPEARS = { timeout: 8000 };
-
 async function searchFor(term: string) {
   const { SearchDialog } = await import('./SearchDialog');
   const view = render(<SearchDialog isOpen onClose={() => {}} />);
   const field = screen.getByRole('searchbox');
   fireEvent.change(field, { target: { value: term } });
-  await screen.findByText(/Thomas Meeting/, {}, APPEARS);
+  await screen.findByText(/Thomas Meeting/);
   return view;
 }
 
@@ -87,7 +83,7 @@ describe('SearchDialog → coming back after editing a hit', () => {
     expect(screen.getByRole('searchbox')).toHaveValue('thomas');
     // Re-fetched, not restored from a stale list: the row the user just
     // edited has to come back as it is NOW.
-    await screen.findByText(/Thomas Meeting/, {}, APPEARS);
+    await screen.findByText(/Thomas Meeting/);
   }, 20_000);
 
   it('starts clean once the user closes it', async () => {
