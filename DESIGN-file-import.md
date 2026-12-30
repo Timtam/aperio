@@ -354,7 +354,7 @@ Zielkalender über den Zeitraum der Termine.
     behält der Kalender nicht, gehen Organisator und Teilnehmer weg, und der
     Termin wird der eigene. Die Oberfläche unterscheidet je Zielkalender:
     ohne Organisator ein neuer Termin; mit dem Konto als Organisator
-    (`calendarCurrentUserEmail`) das eigene Meeting, wie ein neuer Termin;
+    (`own_address`) das eigene Meeting, wie ein neuer Termin;
     sonst die fremde Einladung, gesperrt wie eine empfangene, mit dem Satz
     des Kalenders. Erkennt die Oberfläche das Konto nicht (eine andere
     Schreibweise), prüft der Adapter beim Anlegen mit allen Adressen des

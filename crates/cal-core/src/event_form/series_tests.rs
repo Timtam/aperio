@@ -843,3 +843,24 @@ fn what_is_chosen_counts_again_where_its_rule_is_not_told_by_it() {
     let rule = rule_shown(&again, &given).expect("a rule");
     assert!(rule.starts_with("FREQ=MONTHLY") && rule != last, "{rule}");
 }
+
+/// Your answer goes to one occurrence or to the series: what says so stands where neither is
+/// meant, before anybody answers.
+#[test]
+fn an_answer_is_not_taken_for_all_following_ones() {
+    let series = evenings();
+    let without_rule = Event {
+        recurrence: None,
+        ..series.clone()
+    };
+    for series in [&series, &without_rule] {
+        let given = at_slot(series, THURSDAY);
+        let note = |scope| event_form_shown(&opened(&given, scope), &given).answer_note;
+        let said = german(&note(TAIL).expect("a note").into());
+        assert!(said.starts_with("Eine Antwort geht an"), "{said}");
+        assert_eq!([note(ONLY), note(WHOLE)], [None, None]);
+    }
+    let whole = stored(series);
+    let shown = event_form_shown(&opened(&whole, TAIL), &whole);
+    assert_eq!(shown.answer_note, None);
+}
