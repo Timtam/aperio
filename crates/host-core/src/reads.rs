@@ -661,18 +661,17 @@ impl ReadHost<'_> {
         self.cache.noted_address(account).ok()??
     }
 
-    /// The same. An account that was never asked is asked behind the answer, for the next
-    /// time.
+    /// The same. An account that has not said it is asked behind the answer, for the next
+    /// time: that it said nothing may be a question that failed.
     pub fn address_so_far(&self, account: &str) -> Option<String> {
-        if let Ok(Some(noted)) = self.cache.noted_address(account) {
-            return noted;
+        if let Some(noted) = self.known_address(account) {
+            return Some(noted);
         }
         let adapter = self.registry.calendar_adapter(account)?;
         let (cache, account) = (Arc::clone(self.cache), account.to_owned());
         self.runtime.spawn(async move {
-            let ask = own_address(&cache, adapter.as_ref(), &account, Lookup::OnlyUnknown);
-            // Not known now either: the next editor asks again.
-            let _ = ask.await;
+            // What goes wrong is asked again by the next editor.
+            let _ = own_address(&cache, adapter.as_ref(), &account, Lookup::Waits).await;
         });
         None
     }
