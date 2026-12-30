@@ -408,13 +408,8 @@ describe('closing it without saving', () => {
   });
 
   it('has its invitation sent only once a typed guest is saved with it', async () => {
-    const event = aMonday({ attendees: ['ann@example.com'] });
-    const editor = anEditor(event, {
-      on: stored(event),
-      form: { way: 'file' },
-      calendars: [aCalendar({ invites_by_file: true })],
-    });
-    await showEditor(editor);
+    const event = aMonday({ attendees: ['ann@example.com'], invites_by_file: true });
+    await showEditor(anEditor(event, { calendars: [aCalendar({ invites_by_file: true })] }));
     const guests = screen.getByRole('combobox', { name: 'Teilnehmer' });
     fireEvent.change(guests, { target: { value: 'kim@example.net' } });
     press('Einladung verschicken …');

@@ -240,7 +240,8 @@ describe('closing a contact without saving', () => {
     const onClose = open(aContact());
     type('Vorname', 'Anna');
     fireEvent.keyDown(screen.getByLabelText('Vorname'), { key: 'Escape' });
-    expect(within(await asked()).getByRole('button', keep)).toHaveFocus();
+    const stays = within(await asked()).getByRole('button', keep);
+    await waitFor(() => expect(stays).toHaveFocus());
     press(keep.name);
     await waitFor(() => expect(screen.queryByRole('button', keep)).toBeNull());
     expect(screen.getByLabelText('Vorname')).toHaveValue('Anna');
