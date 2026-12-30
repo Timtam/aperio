@@ -2134,6 +2134,19 @@ mod tests {
         assert_eq!(repair_slot(&schema), None);
     }
 
+    /// An account counts as signed out where one of these is missing. What the form lets
+    /// people leave out is none of them, and neither is the registration of the app.
+    #[test]
+    fn an_account_needs_what_it_cannot_work_without() {
+        let mut open = basic_schema();
+        assert_eq!(required_slots(&open), [SecretSlot::Password]);
+        for field in &mut open.fields {
+            field.required = false;
+        }
+        assert_eq!(required_slots(&open), []);
+        assert_eq!(required_slots(&oauth_schema()), [SecretSlot::RefreshToken]);
+    }
+
     #[test]
     fn two_secret_fields_refuse_rather_than_guess() {
         let mut two = basic_schema();

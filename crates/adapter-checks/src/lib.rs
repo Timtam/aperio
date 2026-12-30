@@ -3,7 +3,7 @@
 //! An adapter's plugin crate runs all of it with one line in `tests/aperio.rs`:
 //!
 //! ```ignore
-//! adapter_checks::every_check!(adapter_vikunja_plugin, kinds: ["vikunja"]);
+//! adapter_checks::every_check!(adapter_vikunja_plugin, kinds: ["vikunja"], secrets: ["api_token"]);
 //! ```
 //!
 //! An app runs [`together`] over the adapters it takes: each is sound on its own, but only the
@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 
-use plugin_core::account_schema::{AccountActionEntry, AccountFieldKind};
+use plugin_core::account_schema::{AccountActionEntry, AccountFieldKind, AccountSecretSlot};
 use plugin_core::manager::{LinkedPlugin, PluginManager};
 use plugin_core::manifest::PluginManifest;
 use plugin_core::{Capability, PluginType};
@@ -25,11 +25,13 @@ pub use sources::{
 /// Writes one test for each check. `kinds` are those accounts name: the adapter's own first,
 /// then the ones it adopts. They stand here a second time on purpose: a kind is stored with
 /// every account and travels between devices, so a new spelling is no rename but an account
-/// without its adapter. `slow_enough: "why"` stands for an adapter that declares no gap between
+/// without its adapter. `secrets` are the places its credentials are kept in, in the order of the
+/// manifest, `refresh_token` last: another place would leave everybody signed out. `slow_enough: "why"` stands for an adapter that declares no gap between
 /// its calls, and says why it needs none.
 #[macro_export]
 macro_rules! every_check {
-    ($plugin:ident, kinds: [$($kind:literal),+] $(, slow_enough: $why:literal)? $(,)?) => {
+    ($plugin:ident, kinds: [$($kind:literal),+], secrets: [$($secret:literal),*]
+     $(, slow_enough: $why:literal)? $(,)?) => {
         #[test]
         fn it_is_taken_in() {
             $crate::is_taken_in($plugin::linked);
@@ -43,6 +45,11 @@ macro_rules! every_check {
         #[test]
         fn it_answers_to_the_kinds_accounts_have() {
             $crate::answers_to(&$plugin::linked(), &[$($kind),+]);
+        }
+
+        #[test]
+        fn it_finds_the_credentials_accounts_have() {
+            $crate::keeps_its_secrets(&$plugin::linked(), &[$($secret),*]);
         }
 
         #[test]
@@ -169,6 +176,23 @@ pub fn answers_to(plugin: &LinkedPlugin, kinds: &[&str]) {
     let own = manifest.adapter_kind.iter();
     let says: Vec<_> = own.chain(&manifest.adopts_adapter_kinds).collect();
     assert_eq!(says, kinds, "accounts on people's devices name these kinds");
+}
+
+/// The credentials of the adapter's accounts are kept in `secrets`.
+pub fn keeps_its_secrets(plugin: &LinkedPlugin, secrets: &[&str]) {
+    let schema = manifest_of(plugin).account.unwrap_or_default();
+    let typed = schema.fields.iter().filter_map(|field| field.secret_slot);
+    let mut says: Vec<_> = typed.map(|slot| slot.wire_name()).collect();
+    if schema
+        .oauth
+        .is_some_and(|it| it.refresh_token_field.is_some())
+    {
+        says.push(AccountSecretSlot::RefreshToken.wire_name());
+    }
+    assert_eq!(
+        says, secrets,
+        "accounts on people's devices have their credentials there"
+    );
 }
 
 /// Every kind the adapter answers to has a name and a short one of its own, in every language

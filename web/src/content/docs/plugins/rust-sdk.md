@@ -137,7 +137,7 @@ optional exports your crate declares as well, in the same words as in
 dev-dependency, and write one line into `tests/aperio.rs`:
 
 ```rust
-adapter_checks::every_check!(my_plugin, kinds: ["my-service"]);
+adapter_checks::every_check!(my_plugin, kinds: ["my-service"], secrets: ["api_token"]);
 ```
 
 That is a test for each of these: Aperio takes the plugin in; its optional
@@ -145,8 +145,10 @@ exports are the ones its manifest speaks of; its kinds and what it lists have
 names in every language it speaks; its form can be filled in; it says how fast
 it may be asked; every entry point catches its panics; and whatever the adapter
 does beyond the defaults has its slot in the vtable. `kinds` are the names
-accounts are stored with. Once somebody uses your adapter they never change,
-which is why they stand here a second time.
+accounts are stored with, `secrets` the places their credentials are kept in
+(each `secret_slot` of the manifest, and `refresh_token` where people sign in).
+Once somebody uses your adapter neither ever changes, which is why they stand
+here a second time.
 
 ### Reading files for an import
 

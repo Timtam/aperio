@@ -5368,14 +5368,14 @@ die, von denen sein Manifest spricht; seine Kinds und was er auflistet haben
 Namen in jeder Sprache, die er spricht; sein Formular lässt sich ausfüllen; er
 sagt, wie schnell er gefragt werden darf; jeder Eintrittspunkt fängt seine
 Panik; und was er über die Vorgaben seiner Traits hinaus kann, steht in der
-Vtable. Die Kinds stehen dort absichtlich ein zweites Mal: Jedes Konto ist
-unter ihnen gespeichert, eine andere Schreibweise ließe es ohne Adapter zurück.
+Vtable. Die Kinds und die Plätze der Zugangsdaten stehen dort absichtlich ein
+zweites Mal: Jedes Konto ist unter ihnen gespeichert, eine andere Schreibweise
+ließe es ohne Adapter oder ohne Anmeldung zurück.
 Ob sich die Adapter **miteinander** vertragen, weiß erst, wer sie zusammen
 nimmt; das fragt `adapter_checks::together`.
 
 Was der Host von den gebündelten Adaptern wissen muss — welche einen
-Datenbestand halten, wo ihre Zugangsdaten liegen
-— wird gegen die **Registry** geprüft, nicht gegen den Verzeichnisbaum
+Datenbestand halten — wird gegen die **Registry** geprüft, nicht gegen den Verzeichnisbaum
 (`crates/host-plugins/tests/manifests_parse.rs`). Quelle ist ein
 `PluginManager`, den `register_all_static` gefüllt hat, plus
 `host_core::builtin_adapters::builtin_manifests()` für die beiden Adapter, die
