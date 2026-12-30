@@ -50,7 +50,7 @@ members = [
     "crates/adapter-local",
     # Device-local calendar + reminders (iOS EventKit / Android CalendarProvider).
     # Host-internal like adapter-local (no -plugin/-cdylib split): it needs the
-    # native EventStore bridge the cal-ffi host injects, so it is never dlopen-ed.
+    # native EventStore bridge the phone's host injects, so it is never dlopen-ed.
     "crates/adapter-device-calendar",
     "crates/adapter-vikunja",
     "crates/adapter-todoist",
@@ -105,15 +105,12 @@ members = [
     # talks to, whatever binding it has.
     "crates/aperio-host",
 
-    # The phone's binding: UniFFI over aperio-host and the core's rules.
-    "crates/cal-ffi",
-
     # Developer tool: dump this machine's own account credentials so the
     # first-run path can be walked again without regenerating them.
     "crates/dev-secret-export",
 ]
 # Each app is a workspace of its own.
-exclude = ["desktop"]
+exclude = ["desktop", "mobile"]
 
 [workspace.package]
 version = "0.3.0"

@@ -56,7 +56,9 @@ desktop.ini
 .claude/scheduled_tasks.lock
 
 # Aperio mobile — generated UniFFI bindings (regenerated from cal-ffi)
-/crates/cal-ffi/bindings/
+/mobile/rust/bindings/
+# The iOS workflow collects the framework and its bindings here.
+/mobile/rust/out/
 # ts-rs writes here when its export tests run without `cargo xtask ts-types`,
 # which points them at a staging folder and writes shared/generated/.
 /crates/cal-core/bindings/

@@ -62,10 +62,12 @@ import { dirname, join } from 'node:path';
 import { BINDINGS_FILE, generateKotlinBindings } from './kotlin-bindings.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const root = join(here, '..', '..');
+const MOBILE = join(here, '..');
+/** Where the core is, whose contracts the bridges keep. */
+const CORE = join(MOBILE, '..');
 
 /** Every source of cal-ffi, one text: the exports stand beside what they belong to. */
-const CAL_FFI = join(root, 'crates/cal-ffi/src');
+const CAL_FFI = join(MOBILE, 'rust/src');
 const rustSource = readdirSync(CAL_FFI)
   .filter((f) => f.endsWith('.rs') && f !== 'tests.rs')
   .map((f) => readFileSync(join(CAL_FFI, f), 'utf8'))
@@ -73,10 +75,10 @@ const rustSource = readdirSync(CAL_FFI)
 /** Generated, not checked in (TODO 89a) — see the header. */
 const BINDINGS = BINDINGS_FILE;
 const KOTLIN = join(
-  root,
-  'mobile/modules/cal-ffi/android/src/main/java/expo/modules/calffi/CalFfiModule.kt',
+  MOBILE,
+  'modules/cal-ffi/android/src/main/java/expo/modules/calffi/CalFfiModule.kt',
 );
-const SWIFT = join(root, 'mobile/modules/cal-ffi/ios/CalFfiModule.swift');
+const SWIFT = join(MOBILE, 'modules/cal-ffi/ios/CalFfiModule.swift');
 const NATIVE_DIR = { kotlin: dirname(KOTLIN), swift: dirname(SWIFT) };
 /** Every native source of a platform: the module, and what stands beside it. */
 const nativeSources = (language) =>
@@ -84,7 +86,7 @@ const nativeSources = (language) =>
     .filter((f) => f.endsWith(language === 'kotlin' ? '.kt' : '.swift'))
     .map((f) => readFileSync(join(NATIVE_DIR[language], f), 'utf8'));
 /** The functions JavaScript sees, as the module declares them — see `declaredSurface`. */
-const TS_MODULE = join(root, 'mobile/modules/cal-ffi/src/CalFfiModule.ts');
+const TS_MODULE = join(MOBILE, 'modules/cal-ffi/src/CalFfiModule.ts');
 
 /** snake_case as Rust writes it → camelCase as UniFFI emits it. */
 const camel = (name) => name.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
@@ -315,7 +317,7 @@ for (const [name, count] of rustFree) {
   const declaredFree = bindingFreeArity(bindingsText, name);
   if (declaredFree === null) {
     problems.push(
-      `crates/cal-ffi exports the free function ${name}(), which the generated ` +
+      `mobile/rust exports the free function ${name}(), which the generated ` +
         'bindings do not declare — they came from another source, or this check ' +
         'reads the export differently from UniFFI',
     );
@@ -331,7 +333,7 @@ for (const [name, count] of rustFree) {
   if (declaredFree !== count) {
     problems.push(
       `the generated bindings declare ${name}() with ${declaredFree} argument(s), ` +
-        `but crates/cal-ffi declares ${count} — the bindings came from another source`,
+        `but mobile/rust declares ${count} — the bindings came from another source`,
     );
   }
 }
@@ -363,7 +365,7 @@ for (const [name, count] of new Map([...kotlin, ...swift])) {
     const which = kotlin.get(name) === count ? 'Android' : 'iOS';
     problems.push(
       `the ${which} bridge passes ${count} argument(s) to host.${name}(), ` +
-        `but crates/cal-ffi declares ${rust.get(name)}`,
+        `but mobile/rust declares ${rust.get(name)}`,
     );
   }
 }
@@ -373,7 +375,7 @@ for (const [name, count] of declared) {
   if (rust.get(name) !== count) {
     problems.push(
       `the generated bindings declare host.${name}() with ${count} argument(s), ` +
-        `but crates/cal-ffi declares ${rust.get(name)} — the bindings came from another source`,
+        `but mobile/rust declares ${rust.get(name)} — the bindings came from another source`,
     );
   }
 }
@@ -847,7 +849,7 @@ for (const [trait, methods] of traits) {
         } else if (implemented.get(name) !== count) {
           problems.push(
             `the ${label} class ${cls} implements ${trait}.${name}() with ` +
-              `${implemented.get(name)} argument(s), but crates/cal-ffi declares ${count}`,
+              `${implemented.get(name)} argument(s), but mobile/rust declares ${count}`,
           );
         }
       }
@@ -869,7 +871,7 @@ const traitMethods = [...traits.values()].reduce((n, m) => n + m.size, 0);
  * after granting them would be withheld again (decision 187). A key the
  * contract does not know is one Rust does not read either.
  */
-const ACCESS_CONTRACT = join(root, 'shared/contracts/deviceAccessStatus.json');
+const ACCESS_CONTRACT = join(CORE, 'shared/contracts/deviceAccessStatus.json');
 const ACCESS_WRITERS = {
   ios: {
     label: 'iOS',
@@ -1049,7 +1051,7 @@ const accessStatus = accessStatusKeys();
  * word: every device event would lose its zone in Aperio, and a save would
  * leave the platform's zone or write UTC where Aperio knew one.
  */
-const ZONE_CONTRACT = join(root, 'shared/contracts/deviceEventZones.json');
+const ZONE_CONTRACT = join(CORE, 'shared/contracts/deviceEventZones.json');
 const snakeCase = (name) => name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 const ZONE_SITES = [
   {
@@ -1315,7 +1317,7 @@ console.log(
     `parameter count (${onlyOn}); both have a queue for each of the ` +
     `${hostLanes.length} lanes; ` +
     `${kotlin.size} Android and ${swift.size} iOS calls agree ` +
-    `with the generated bindings and with crates/cal-ffi, and its ` +
+    `with the generated bindings and with mobile/rust, and its ` +
     `${rustFree.size} exported free functions ` +
     `(${[...rustFree.keys()].sort().join(', ')}) are all declared there; ` +
     `the ${traits.size} interfaces Rust calls into (${traitMethods} methods) are ` +
