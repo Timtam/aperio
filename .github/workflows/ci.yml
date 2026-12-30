@@ -42,9 +42,9 @@ jobs:
               - 'scripts/check-zones.sh'
               # Cross-language wire contracts. Rust `include_str!`s these, so a
               # commit that touches one and nothing else must compile Rust —
-              # otherwise the halves that pin the contract (host-core's
-              # `wire_contract`, adapter-caldav's) are skipped on exactly the
-              # commit they exist to catch, while the TypeScript twin runs and
+              # otherwise the half that pins the contract (host-core's
+              # `wire_contract`) is skipped on exactly the
+              # commit it exists to catch, while the TypeScript twin runs and
               # reports green.
               - 'shared/contracts/**'
               # The generated TypeScript declarations. `cargo xtask ts-types
@@ -54,9 +54,8 @@ jobs:
               # caught. Only the generated half: the rest of shared/ is
               # ordinary frontend TypeScript.
               - 'shared/generated/**'
-              # `the_app_no_longer_carries_names_for_adapters` READS
-              # locales/{en,de}/translation.json at run time and panics on
-              # invalid JSON. It is the guard that keeps adapter names out of
+              # `the_translations_carry_no_names_for_adapters` reads
+              # locales/{en,de}/translation.json. It is the guard that keeps adapter names out of
               # the app, and a locale-only commit skipped it entirely.
               - 'locales/**'
               - 'Cargo.toml'

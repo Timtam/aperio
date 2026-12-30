@@ -23,9 +23,12 @@ backend, or a video-conferencing integration), read the
   ([aperio-cal/mobile](https://github.com/aperio-cal/mobile)). It is a
   thin, accessible view layer — all persistence and provider logic live in
   the backend.
-- **Core domain + adapters:** a Cargo workspace of ~40 crates under
-  `crates/` — `cal-core` (the shared domain types and traits) plus one
-  crate per provider adapter and per plugin.
+- **Core:** a Cargo workspace under `crates/` — `cal-core` (the shared
+  domain types, traits and rules), the host around it, and what adapters
+  share.
+- **Adapters:** one repository per provider under
+  [aperio-cal](https://github.com/aperio-cal), which each app names in its
+  `Cargo.toml`.
 
 ## How to read this book
 

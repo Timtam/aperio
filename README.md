@@ -73,9 +73,9 @@ code-verified list of what is still open.
 
 ## Building from source
 
-This repository is the core: the engine, the adapters and what both apps share. Each app is a
-repository of its own, with this one in it as the submodule `core/`, and its readme says how to
-build it:
+This repository is the core: the engine and what the apps share. Each app is a repository of
+its own, with this one in it as the submodule `core/`, and its readme says how to build it.
+Each adapter is one too (`aperio-cal/<name>`), and an app names those it brings:
 
 - [aperio-cal/desktop](https://github.com/aperio-cal/desktop): Windows, macOS and Linux
 - [aperio-cal/mobile](https://github.com/aperio-cal/mobile): iOS and Android

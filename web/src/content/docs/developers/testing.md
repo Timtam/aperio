@@ -8,7 +8,7 @@ Every workspace crate carries its own unit tests:
 
 ```sh
 cargo test --workspace            # everything of the core
-cargo test -p adapter-todoist     # one crate
+cargo test -p host-core           # one crate
 cargo test -p host-core cache::   # one module of the host
 ```
 

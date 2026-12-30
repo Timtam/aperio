@@ -113,7 +113,8 @@ Then install it from Settings → Plugins and try it. The
 [`hello-world` example](/plugins/examples/hello-world/) is exactly this, complete.
 
 > Aperio's own bundled adapters are packed the same way, by
-> `cargo xtask pack-plugins` in its repository. Whatever breaks about the format
+> `cargo xtask pack-plugins` in the
+> [desktop's repository](https://github.com/aperio-cal/desktop). Whatever breaks about the format
 > breaks for them first.
 
 ## Where to go next

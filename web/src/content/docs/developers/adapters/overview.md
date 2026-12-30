@@ -543,6 +543,11 @@ starts with a token or names a wait; text built from pieces it cannot see.
 
 ## The adapters
 
+Each one is a repository of its own, [aperio-cal](https://github.com/aperio-cal)`/<name>`,
+which builds and tests alone, against the core. Only the local store and the
+phone's device calendar are part of the core. `crates/adapter-checks` holds what
+Aperio asks of every adapter, as tests it runs itself.
+
 | Adapter | Crate | Capabilities | Protocol |
 |---|---|---|---|
 | [Local store](/developers/adapters/local/) | `adapter-local` | calendars, tasks, contacts | host SQLite (source of truth) |

@@ -84,9 +84,9 @@ The repository is one Cargo workspace. Key members:
   its name, with JSON in and out, over `host-core` and the plugins it is handed.
   Desktop and phone both ask it.
 - **`crates/aperio-db`** — the SQLite schema and its migrations.
-- **`crates/host-plugins`** — links the bundled plugins into a host.
 - **`crates/adapter-checks`** — what Aperio asks of every adapter, as tests each
   adapter runs itself.
+- **`crates/sample-plugins`** — adapters of nobody, which the core is tested against.
 - **`crates/builtin-oauth`** — Aperio's own OAuth clients, put in at build time.
 - **`crates/cal-zone`** and **`crates/rrule`** — time zones and the expansion of
   repeat rules.
@@ -104,9 +104,8 @@ Each app is a repository of its own and has this one in it as the submodule
 workspace, npm packages and build tasks of its own, which reach the core by paths
 (`core/crates/…`, `core/shared`, `core/locales`). `src-tauri/` (crate `aperio`) is
 the app around the host — the window, the tray, notifications, sounds, files,
-plugins and the browser sign-in — and `src/` its React interface. The plugins are
-built by the core's workspace, into the core's `target/`, and staged beside the
-desktop's binary.
+plugins and the browser sign-in — and `src/` its React interface. Each adapter it
+brings is a loadable library from `plugins/<name>/`, staged beside its binary.
 
 **The phone's app** is
 [aperio-cal/mobile](https://github.com/aperio-cal/mobile) and reaches
