@@ -830,7 +830,7 @@ fn a_rule_the_fields_cannot_hold_stays_where_you_choose_what_is_chosen() {
 fn what_is_chosen_counts_again_where_its_rule_is_not_told_by_it() {
     let hourly = stored(series("FREQ=HOURLY", "2026-07-06T14:30:00Z"));
     let form = opened(&hourly, WHOLE);
-    assert_eq!(fields_shown(&form, &hourly).frequency, None);
+    assert_eq!(rule_shown(&form, &hourly).as_deref(), Some("FREQ=HOURLY"));
     let gone = repeats(&form, EventRepeatChange::Frequency(None), &hourly);
     assert_eq!(rule_shown(&gone, &hourly), None);
 
