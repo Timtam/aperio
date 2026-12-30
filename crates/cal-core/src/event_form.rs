@@ -69,7 +69,8 @@ pub struct EventForm {
     pub attendees: Vec<String>,
     /// Whether they are told, where that is a choice.
     pub notify: bool,
-    /// Who invites them, where you chose that for this calendar.
+    /// Who invites them, where you chose that. It holds in every calendar the form goes to
+    /// that can do it.
     pub way: Option<InvitationWay>,
     /// The signature its calendar gave it.
     pub signature: Option<String>,
@@ -83,6 +84,9 @@ pub struct EventForm {
     pub unanswered: Option<Box<Unanswered>>,
     /// What an event from a file goes into this calendar as. None until that is known.
     pub becomes: Option<ImportedAs>,
+    /// What its guests were taken as last. A calendar that takes them as the same leaves them
+    /// as you have them.
+    pub taken_as: Option<ImportedAs>,
 }
 
 /// Whose the reminders of a form are.
@@ -411,8 +415,7 @@ impl<'a> Form<'a> {
             return next;
         }
         next.calendar_id = to;
-        // What was chosen there, and what a file's event is there.
-        next.way = None;
+        // What a file's event is there. Who invites the guests stays as you chose it.
         next.becomes = None;
         self.given.remind_of_calendar(&mut next);
         if matches!(self.given.on, EventFormOn::New) {
@@ -429,8 +432,11 @@ impl<'a> Form<'a> {
         let Some(item) = self.given.file() else {
             return next;
         };
+        let is_same = next.taken_as == Some(to);
         next.becomes = Some(to);
+        next.taken_as = Some(to);
         match to {
+            ImportedAs::New | ImportedAs::SetAside if is_same => {}
             ImportedAs::New => next.attendees.clone_from(&item.attendees),
             ImportedAs::SetAside => next.attendees.clear(),
             ImportedAs::Invitation => {
@@ -439,7 +445,9 @@ impl<'a> Form<'a> {
                     reminders: next.reminders,
                     reminders_from: next.reminders_from,
                     color_label: next.color_label,
+                    way: next.way,
                     becomes: next.becomes,
+                    taken_as: next.taken_as,
                     ..file
                 };
             }

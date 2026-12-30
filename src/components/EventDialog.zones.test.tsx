@@ -103,8 +103,8 @@ describe('choosing a time zone', () => {
     fireEvent.click(safe);
     const zone = button(/^Zeitzone Beginn: UTC/);
     await waitFor(() => expect(document.activeElement).toBe(zone));
-    await settled();
-    expect(told.announced).toEqual([]);
+    await waitFor(() => expect(told.announced).toHaveLength(1));
+    expect(told.announced[0]).toMatch(/^Zeitzone Beginn nicht geändert: UTC/);
     expect(field('Startzeit (UTC)').value).toBe('23:30');
   });
 

@@ -308,7 +308,10 @@ impl TypedTimes {
             .read_day()
             .and_then(|day| day.checked_add_signed(more));
         if let Some(last) = last {
-            self.end.date = day_text(last);
+            self.end = TypedTime {
+                date: day_text(last),
+                ..self.end.typed()
+            };
         }
     }
 

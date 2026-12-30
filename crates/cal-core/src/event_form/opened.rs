@@ -56,6 +56,7 @@ fn blank(calendar_id: &str) -> EventForm {
         answered: None,
         unanswered: None,
         becomes: None,
+        taken_as: None,
     }
 }
 
@@ -128,6 +129,8 @@ pub(super) fn of_file(
         .organizer
         .as_deref()
         .is_some_and(|it| !it.trim().is_empty());
+    // Whose somebody else's meeting is, only its calendar can say.
+    let taken_as = (!is_somebodys).then_some(ImportedAs::New);
     let mut form = EventForm {
         title: item.title.clone(),
         location: item.location.clone().unwrap_or_default(),
@@ -136,8 +139,8 @@ pub(super) fn of_file(
         repeat: rule.map_or_else(Default::default, |rule| of_its_own(rule, &clock)),
         attendees: item.attendees.clone(),
         zones: open_event_zones(Some(&item.into())),
-        // Whose somebody else's meeting is, only its calendar can say.
-        becomes: (!is_somebodys).then_some(ImportedAs::New),
+        becomes: taken_as,
+        taken_as,
         ..blank(calendar_id)
     };
     remind_of(&mut form, &item.reminders, given);
@@ -236,7 +239,6 @@ pub fn event_form_filled(
     let mut next = form.clone();
     if goes == FilledGoes::There && next.calendar_id != earlier.calendar_id {
         next.calendar_id.clone_from(&earlier.calendar_id);
-        next.way = None;
         next.signature = None;
     }
     next.title.clone_from(&earlier.title);
@@ -272,6 +274,8 @@ pub fn event_form_filled(
         let long = (earlier.end - earlier.start).max(chrono::Duration::zero());
         next.times.lasting(long, device);
     }
+    let own = given.calendar(&next.calendar_id);
+    next.sign(own.and_then(|calendar| calendar.signature.as_deref()));
     EventFormFilled {
         note: goes.note(
             "dialogs.event.prefillCalendar",

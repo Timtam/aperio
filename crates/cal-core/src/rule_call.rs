@@ -53,8 +53,10 @@ use crate::home::{home_for_new, homes_offered, Home, NamedHome};
 use crate::message::Message;
 #[cfg(feature = "zones")]
 use crate::new_event::zone_of_new;
+use crate::question::{Question, Sure};
 #[cfg(feature = "zones")]
-use crate::question::{Question, Said, Step, Sure};
+use crate::question::{Said, Step};
+#[cfg(feature = "zones")]
 use crate::reminder_rows::{
     reminders_shown, reminders_with, ReminderNow, RemindersChange, RemindersOf, RemindersShown,
 };

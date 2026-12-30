@@ -461,16 +461,17 @@ impl Form<'_> {
             None => RepeatFieldShown::Unsaid,
         };
         if let Some(item) = self.given.file().filter(|_| self.is_content_locked()) {
-            let rule = item.recurrence.as_ref().map(|stored| {
-                self.rule_words(&Series {
-                    start: item.start,
-                    rrule: &stored.rrule,
-                    exceptions: &stored.exceptions,
-                    all_day: item.all_day,
-                    tzid: item.tzid.as_deref(),
-                })
+            let Some(stored) = &item.recurrence else {
+                return to_read(Some(event_text("recurrence.none").into()));
+            };
+            let words = self.rule_words(&Series {
+                start: item.start,
+                rrule: &stored.rrule,
+                exceptions: &stored.exceptions,
+                all_day: item.all_day,
+                tzid: item.tzid.as_deref(),
             });
-            return to_read(rule.filter(|words| !words.0.is_empty()));
+            return to_read(Some(words).filter(|words| !words.0.is_empty()));
         }
         if self.is_content_locked() {
             return to_read(self.stored_repeat().map(|(words, _)| words));
@@ -517,13 +518,14 @@ impl Form<'_> {
 
     fn beyond_fields(&self, shown: &ShownRepeat) -> Option<LabelledNote> {
         let text = self.repeat_beyond_fields(shown)?;
-        let is_stored =
-            shown.repeat.rrule == self.held.repeat.rrule && self.held.answered.is_none();
+        let is_moved = shown.repeat.rrule != self.held.repeat.rrule || self.held.answered.is_some();
+        let label = match self.repeating_row() {
+            None => "recurrence.exactLabel",
+            Some(_) if is_moved => "recurrence.movedLabel",
+            Some(_) => "recurrence.storedLabel",
+        };
         Some(LabelledNote {
-            label: match is_stored {
-                true => event_text("recurrence.storedLabel"),
-                false => event_text("recurrence.movedLabel"),
-            },
+            label: event_text(label),
             text,
         })
     }
