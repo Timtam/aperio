@@ -211,12 +211,22 @@ export function holdForm(opened: Omit<FormNow, 'shown'>): OpenForm {
         tell(say(first.why, t, language));
         return;
       }
-      const asker = begin();
-      if (asker === null) return;
+      const run = begin();
+      if (run === null) return;
+      let left = '';
+      const asker: Asker = {
+        ...run,
+        async ask(question) {
+          const taken = await run.ask(question);
+          if (taken === null && question.left) left = say(question.left, t, language);
+          return taken;
+        },
+      };
       void through((answers, go) => Promise.resolve(ask(change, { answers, go })), asker).then(
         (step) => {
           if (step?.step === 'done') turned(step, by);
           else if (step?.step === 'refused') tell(say(step.why, t, language));
+          else if (left !== '') tell(left);
         },
       );
     },

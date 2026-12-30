@@ -769,6 +769,42 @@ fn the_same_part_and_the_same_repeat_again_change_nothing() {
     assert_eq!(again, form);
 }
 
+/// A scope alone is nothing to save, also where its times are shown on another clock.
+#[test]
+fn another_part_of_it_is_no_change() {
+    let mut nights = mondays_since_july();
+    (nights.tzid, nights.end_tzid) = (None, None);
+    let given = at_slot(&nights, MONDAY_IN_WINTER);
+    let form = opened(&given, ONLY);
+    let there = |now: &EventForm| event_form_changed(now, &form, &given);
+    let whole = scoped(&form, WHOLE, &given).form;
+    assert_ne!(whole.times, form.times);
+    assert!(!there(&whole).is_changed);
+    assert!(!there(&scoped(&whole, ONLY, &given).form).is_changed);
+    let moved = changed(&whole, start_day("2026-12-08"), &given);
+    assert!(there(&moved).is_changed);
+}
+
+/// Chosen while the time is still typed, it is the day the series begins on so far.
+#[test]
+fn its_days_are_those_of_the_start_it_had_while_that_is_half_typed() {
+    let given = stored(series("FREQ=MONTHLY", "2026-07-06T14:30:00Z"));
+    let form = opened(&given, WHOLE);
+    let form = changed(&form, start_day("2026-07-08"), &given);
+    let half = changed(&form, start_time(""), &given);
+    let days = fields_shown(&half, &given).days;
+    let sixth = days
+        .iter()
+        .position(|day| german(&day.words).contains("6."));
+    let day = days[sixth.expect("the day it began on")].clone();
+    let chosen = repeats(&half, EventRepeatChange::Day(day.day), &given);
+    let whole = changed(&chosen, start_time("16:30"), &given);
+    assert_eq!(
+        rule_shown(&whole, &given).as_deref(),
+        Some("FREQ=MONTHLY;BYMONTHDAY=8")
+    );
+}
+
 /// Its fields show the last Monday, or the day of its start: that is not what it says.
 #[test]
 fn a_rule_the_fields_cannot_hold_stays_where_you_choose_what_is_chosen() {

@@ -22,7 +22,8 @@ export function useQuestions(): {
   inTurn: (run: (asker: Asker) => Promise<unknown>, onUnasked: () => void) => Promise<void>;
   questionDialog: ReactNode;
 } {
-  const [question, setQuestion] = useState<Question | null>(null);
+  /** `turn`: one that is asked again is read out again. */
+  const [shown, setShown] = useState<{ question: Question; turn: number } | null>(null);
   const [takeTurn] = useState(oneRunAtATime);
   const answerRef = useRef<((choice: string | null) => void) | null>(null);
   // Where the focus was before the first question. As the next one opens, the one before
@@ -54,9 +55,9 @@ export function useQuestions(): {
             isFirst = false;
           }
           answerRef.current = resolve;
-          setQuestion(question);
+          setShown((before) => ({ question, turn: (before?.turn ?? 0) + 1 }));
         }),
-      done: () => setQuestion(null),
+      done: () => setShown(null),
     });
   }, [takeTurn]);
 
@@ -85,10 +86,10 @@ export function useQuestions(): {
   return {
     begin,
     inTurn,
-    questionDialog: question && (
+    questionDialog: shown && (
       <QuestionDialog
-        key={question.id}
-        question={question}
+        key={shown.turn}
+        question={shown.question}
         onAnswer={answer}
         returnFocusRef={cameFrom}
       />

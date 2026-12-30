@@ -3,6 +3,7 @@ use serde_json::json;
 use super::*;
 use crate::message::spoken::say;
 use crate::question::Answers;
+use crate::typed_times::TypedTime;
 use crate::Reminder;
 
 #[path = "event_form/series_tests.rs"]
@@ -848,10 +849,9 @@ mod an_earlier_event {
         assert_eq!(form.calendar_id, "work");
         assert_eq!(fields(&form), "2026-12-31 09:00 – 2026-12-31 11:30");
         assert_eq!(form.location, "Raum 3");
-        assert_eq!(
-            form.description, "Wie immer",
-            "no signature of the other calendar"
-        );
+        assert!(form.description.starts_with("Wie immer"));
+        let signature = signature_in(&form.description);
+        assert_eq!(signature.as_deref(), Some("Ada Lovelace, Analyse"));
         assert_eq!(form.reminders, [placed(45, true)]);
         assert!(!form.notify, "nobody decided to write to them");
         let rule = form.repeat.rrule.as_deref();

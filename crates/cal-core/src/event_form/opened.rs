@@ -274,6 +274,8 @@ pub fn event_form_filled(
         let long = (earlier.end - earlier.start).max(chrono::Duration::zero());
         next.times.lasting(long, device);
     }
+    let own = given.calendar(&next.calendar_id);
+    next.sign(own.and_then(|calendar| calendar.signature.as_deref()));
     EventFormFilled {
         note: goes.note(
             "dialogs.event.prefillCalendar",

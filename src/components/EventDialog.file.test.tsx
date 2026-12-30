@@ -82,6 +82,13 @@ describe('an event from a file', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('möglicherweise');
   });
 
+  it('tells the list the same of one that stands in part', async () => {
+    h.becomes = { ...notSaved('Ein Teil steht.', { may_stand: true }), stands: 'partly' };
+    const { came } = await openFile();
+    create();
+    await waitFor(() => expect(came).toEqual(['in_part']));
+  });
+
   it('hands over that the calendar has it already', async () => {
     h.looks = looked([HELD]);
     await openFile();

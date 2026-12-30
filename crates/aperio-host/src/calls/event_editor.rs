@@ -12,7 +12,7 @@ use cal_core::import_into::FromFile;
 use cal_core::invitation_way::InvitationWay;
 use cal_core::message::{key, Message};
 use cal_core::outcome::Stands;
-use cal_core::question::{Choices, Halt, Said, Step};
+use cal_core::question::{Choices, Halt, Question, Said, Step};
 use cal_core::save_question::{Held, ImportedAs};
 use cal_core::visibility::{LastUsed, SourceKind};
 use cal_core::{device_zone, parse_day_key, series_master_id, Event, Reminder};
@@ -423,8 +423,16 @@ impl Host {
                 };
                 let series = match to_open.series_to_read(scope) {
                     Some(id) => Some(read(id)?.ok_or_else(|| {
-                        let failed = key("dialogs.editScope.seriesLoadFailed");
-                        Halt::Refused(failed.with("title", event.title.as_str()).into())
+                        let title = event.title.as_str();
+                        let failed = key("dialogs.editScope.seriesLoadFailed").with("title", title);
+                        // Whoever chose it here can choose again.
+                        match EditScope::answered(&said.answers) {
+                            Some(_) => Halt::Ask(Question {
+                                text: failed.into(),
+                                ..ask_scope(title)
+                            }),
+                            None => Halt::Refused(failed.into()),
+                        }
                     })?),
                     None => None,
                 };

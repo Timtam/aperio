@@ -118,7 +118,10 @@ impl<'a> Form<'a> {
     /// The day its rule starts on.
     pub(super) fn first_day(&self) -> NaiveDate {
         let typed = self.held.times.days_typed()[0];
-        let typed = typed.filter(|_| self.whole_series().is_none());
+        // A rule chosen while the start is half typed is noted where that was (`repeating`).
+        let [start, _] = (self.held.times).on_their_days(self.held.all_day, self.given.device());
+        let is_noted = start.is_none() && self.repeating_row().is_some();
+        let typed = typed.filter(|_| self.whole_series().is_none() && !is_noted);
         let written = || Some(self.day_on_its_clock(self.written_start()?));
         typed.or_else(written).unwrap_or(self.given.today)
     }
