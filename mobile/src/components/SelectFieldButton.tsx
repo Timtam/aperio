@@ -20,7 +20,7 @@ import type { RadioOption } from './RadioGroup';
  * options / onChange / disabled / labelAsHeading), so converting a call site
  * is a component-name swap. Choosing an option applies immediately and closes
  * — the same commit model as a desktop `<select>`; Cancel (or tap-outside)
- * leaves the value untouched, and so does the option that is chosen already.
+ * leaves the value untouched.
  */
 export function SelectFieldButton<T extends string | number>({
   label,
@@ -113,7 +113,7 @@ export function SelectFieldButton<T extends string | number>({
                 accessibilityState={{ selected }}
                 accessibilityLabel={opt.label}
                 onPress={() => {
-                  if (!selected) onChange(opt.value);
+                  onChange(opt.value);
                   setOpen(false);
                 }}
                 style={({ pressed }) => [

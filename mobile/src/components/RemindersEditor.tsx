@@ -23,6 +23,7 @@ import { useListFocusManager, type RowRefCallback } from '../a11y/useListFocusMa
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { DateTimeFieldButton } from './DateTimeFieldButton';
 import { NumberField } from './NumberField';
+import type { RadioOption } from './RadioGroup';
 import { ReadOnlyField } from './ReadOnlyField';
 import { SelectFieldButton } from './SelectFieldButton';
 
@@ -119,6 +120,31 @@ export function RemindersEditor({
   );
 }
 
+/** Choosing what is chosen already changes nothing, as in a select of the desktop: rows nobody
+ *  touched go on following their calendar. */
+function RowPicker<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: RadioOption<T>[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <SelectFieldButton<T>
+      label={label}
+      value={value}
+      options={options}
+      onChange={(to) => {
+        if (to !== value) onChange(to);
+      }}
+    />
+  );
+}
+
 interface FieldsProps {
   /** „Erinnerung 1“: the phone has no groups, so each field to type in says whose it is. */
   name: string;
@@ -151,7 +177,7 @@ function ReminderFields({
         {name}
       </Text>
 
-      <SelectFieldButton<ReminderRowKind>
+      <RowPicker<ReminderRowKind>
         label={t('reminders.kindLabel')}
         value={kind}
         options={kinds.map((offered) => ({ value: offered.kind, label: words(offered.label) }))}
@@ -170,7 +196,7 @@ function ReminderFields({
       )}
 
       {place && (
-        <SelectFieldButton<'local' | 'attach'>
+        <RowPicker<'local' | 'attach'>
           label={t('reminders.placement.label')}
           value={place.is_attached ? 'attach' : 'local'}
           options={[
@@ -227,7 +253,7 @@ function DistanceFields({
           onBlur={() => setTyped(null)}
         />
       </View>
-      <SelectFieldButton<ReminderUnit>
+      <RowPicker<ReminderUnit>
         label={t('reminders.unitLabel')}
         value={unit}
         options={UNITS.map((offered) => ({
@@ -276,7 +302,7 @@ function DayFields({
         </View>
       )}
       {(time !== null || held !== null) && (
-        <SelectFieldButton<'day_start' | 'clock'>
+        <RowPicker<'day_start' | 'clock'>
           label={t('reminders.timeLabel')}
           value={isOwn ? 'clock' : 'day_start'}
           options={[
