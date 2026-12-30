@@ -38,7 +38,6 @@ import type { GroupingInput } from "./GroupingInput";
 import type { GroupingRow } from "./GroupingRow";
 import type { HandedError } from "./HandedError";
 import type { Home } from "./Home";
-import type { ItemKind } from "./ItemKind";
 import type { ListPlace } from "./ListPlace";
 import type { ListPlaces } from "./ListPlaces";
 import type { ListedSource } from "./ListedSource";
@@ -48,9 +47,13 @@ import type { NamedHome } from "./NamedHome";
 import type { NoticeCalendar } from "./NoticeCalendar";
 import type { NoticeEvent } from "./NoticeEvent";
 import type { ParsedAttendee } from "./ParsedAttendee";
+import type { PlacedReminder } from "./PlacedReminder";
 import type { PriorityScale } from "./PriorityScale";
 import type { RecurrenceSummaryQuestion } from "./RecurrenceSummaryQuestion";
-import type { ReminderKind } from "./ReminderKind";
+import type { ReminderNow } from "./ReminderNow";
+import type { RemindersChange } from "./RemindersChange";
+import type { RemindersOf } from "./RemindersOf";
+import type { RemindersShown } from "./RemindersShown";
 import type { RuleShape } from "./RuleShape";
 import type { SeriesClockChange } from "./SeriesClockChange";
 import type { SeriesShift } from "./SeriesShift";
@@ -218,9 +221,17 @@ task_i18n_keys: RuleShape<null, TaskI18nKeys>,
  */
 subtask_progress: RuleShape<[SubtaskProgressInput], { [key in string]: SubtaskProgress }>, 
 /**
- * A reminder in words, for a row that is read and not edited.
+ * The reminders of a form, as they are shown.
  */
-reminder_phrase: RuleShape<[ReminderKind, ItemKind, boolean], Message>, 
+reminders_shown: RuleShape<[Array<PlacedReminder>, RemindersOf, string | null], RemindersShown>, 
+/**
+ * The reminders of a form after a change.
+ */
+reminders_with: RuleShape<[Array<PlacedReminder>, RemindersOf, RemindersChange, ReminderNow], Array<PlacedReminder>>, 
+/**
+ * Those of a calendar's own reminders that go into a new event of it.
+ */
+defaults_attached: RuleShape<[Array<PlacedReminder>, boolean], Array<PlacedReminder>>, 
 /**
  * What the notification a tap was on carried; `null` for one that is not Aperio's.
  */

@@ -348,6 +348,18 @@ Wie bei einer Aufgabe hält der Editor ein Formular (`ContactForm`), und der Ker
 - Das Foto geht mit dem Speichern. Bis dahin ist es nur ausgewählt, und „Abbrechen“ nimmt es zurück. Steht der Kontakt, aber das Foto hat sich nicht geändert, sagt der Kern genau das.
 - Ein Kontakt aus einem Verzeichnis lässt sich nur ansehen. Das Handy zeigt ihn als Liste seiner Angaben, je ein Halt für den Screenreader, der Desktop in gesperrten Feldern.
 
+### 3.37 Die Erinnerungen eines Formulars
+
+Termin, Aufgabe und Kalender-Einstellungen haben denselben Editor für Erinnerungen. Was er zeigt und was eine Änderung daraus macht, rechnet `cal_core::reminder_rows` (`shared/reminders.ts`); die Oberfläche hält nur die Liste.
+
+- `reminders_shown` gibt je Erinnerung eine Zeile: ihre Art, die Arten zur Wahl mit ihren Namen und die Felder dazu (Anzahl und Einheit, Tage, Uhrzeit, fester Zeitpunkt, wo sie gilt). Angeboten wird eine Art nur, wo sie ankommt; eine, die eine Erinnerung schon hat, bleibt immer in der Wahl.
+- `reminders_with` nimmt eine Änderung und gibt die neue Liste. Dieselbe Art noch einmal zu wählen ändert nichts.
+- Ein Kalender, den Aperio nicht beschreiben kann: Seine Erinnerungen kommen als Sätze zum Lesen, eigene lassen sich daneben anlegen. Ein Kalender des Telefons: ein Satz, warum es hier keine gibt, und sonst nichts, auch in seinen Einstellungen.
+- Eine Erinnerung per E-Mail ist eine Art für sich und sagt, wann sie kommt. Vorher stand sie als „Vor Beginn“ da, ohne Zeit.
+- Die Standard-Erinnerungen eines Kalenders schreibt `set_default_reminders`. Der Host fragt nach, bevor eine angehängt wird, die dort nicht ankäme.
+- Bei der Oberfläche bleibt, was mit dem Tippen zu tun hat. „120 Minuten“ werden erst zu zwei Stunden, wenn du das Feld verlässt, und 00:00 als Uhrzeit, für den Kern der ganze Tag, lässt das Feld stehen, in dem du gerade tippst.
+- Eine entfernte Zeile wird angesagt, und der Fokus bleibt im Formular.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |

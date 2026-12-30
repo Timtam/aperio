@@ -43,12 +43,11 @@ pub fn reminder_phrase(kind: &ReminderKind, of: ItemKind, all_day: bool) -> Mess
         _ => counted(if is_task { "afterDue" } else { "afterStart" }, minutes),
     };
     let sentence = match *kind {
-        ReminderKind::Relative { minutes_before } | ReminderKind::Email { minutes_before } => {
-            if all_day {
-                on_all_day(minutes_before)
-            } else {
-                start(minutes_before)
-            }
+        ReminderKind::Relative { minutes_before } if all_day => on_all_day(minutes_before),
+        ReminderKind::Relative { minutes_before } => start(minutes_before),
+        ReminderKind::Email { minutes_before } => {
+            let when = reminder_phrase(&ReminderKind::Relative { minutes_before }, of, all_day);
+            key("reminders.phrase.email").with("when", when)
         }
         ReminderKind::RelativeToEnd { minutes_before } => match minutes_before {
             1.. => counted("beforeEnd", minutes_before),
@@ -153,7 +152,8 @@ mod tests {
             let mail = ReminderKind::Email {
                 minutes_before: minutes,
             };
-            assert_eq!(german(mail, ItemKind::Event, false), said);
+            let by_mail = format!("Per E-Mail: {said}");
+            assert_eq!(german(mail, ItemKind::Event, false), by_mail);
         }
         let hour = reminder_phrase(&relative(60), ItemKind::Event, false);
         assert_eq!(say("en", &hour), "1 hour before the start");

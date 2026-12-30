@@ -207,7 +207,7 @@ pub struct TaskFormFilled {
 const DAYS_BEFORE: [i64; 6] = [1, 2, 3, 5, 7, 14];
 
 /// A time of day as a form has it, to the minute.
-mod minutes {
+pub(crate) mod minutes {
     use chrono::NaiveTime;
     use serde::{de::Error, Deserialize, Deserializer, Serialize, Serializer};
 

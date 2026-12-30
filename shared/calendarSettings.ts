@@ -6,11 +6,13 @@
 
 import type { CalendarSetting } from './generated/CalendarSetting';
 import type { CalendarSettings } from './generated/CalendarSettings';
+import type { PlacedReminder } from './generated/PlacedReminder';
 import type { Signature } from './generated/Signature';
 import type { SoundConfig } from './generated/SoundConfig';
 import type { SoundOf } from './generated/SoundOf';
 import { hostCall } from './hostCall';
 import { kept } from './kept';
+import { type Asker, through } from './steps';
 
 export type { CalendarSetting, CalendarSettings, Signature, SoundOf };
 
@@ -28,6 +30,28 @@ export const setForCalendar = (
     calendar_id,
     (now) => ({ ...now, [change.set]: change.to }),
     () => hostCall('set_calendar_setting', { calendar_id, change }),
+  );
+
+/** Set what a calendar reminds you of. What of it would not arrive is asked about, and
+ *  without an answer it stays as it was. */
+export const setDefaultReminders = (
+  calendar_id: string,
+  to: PlacedReminder[],
+  asker: Asker,
+): Promise<CalendarSettings> =>
+  calendarSettings.change(
+    calendar_id,
+    (now) => ({ ...now, default_reminders: to }),
+    async () => {
+      const set = await through(
+        (answers, go) =>
+          hostCall('set_default_reminders', { calendar_id, to, said: { answers, go } }),
+        asker,
+      );
+      if (set?.step !== 'done') return hostCall('calendar_settings', { calendar_id });
+      const { step: _, ...settings } = set;
+      return settings;
+    },
   );
 
 /** What a sound is set for, as a key of [`sounds`]. */

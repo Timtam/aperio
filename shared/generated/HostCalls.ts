@@ -95,6 +95,7 @@ import type { Outcome } from "./Outcome";
 import type { PassEnd } from "./PassEnd";
 import type { PendingLeft } from "./PendingLeft";
 import type { PendingList } from "./PendingList";
+import type { PlacedReminder } from "./PlacedReminder";
 import type { Redirect } from "./Redirect";
 import type { RefreshFailures } from "./RefreshFailures";
 import type { Regrouped } from "./Regrouped";
@@ -725,6 +726,11 @@ calendar_settings: CallShape<{ calendar_id: string, }, CalendarSettings>,
  * Set one thing of a calendar anew.
  */
 set_calendar_setting: CallShape<{ calendar_id: string, change: CalendarSetting, }, CalendarSettings>, 
+/**
+ * Set what a calendar reminds you of. Asks where some of that would not arrive in its
+ * events.
+ */
+set_default_reminders: CallShape<{ calendar_id: string, to: Array<PlacedReminder>, said: Said, }, Step<CalendarSettings>>, 
 /**
  * The sound set for something; `null` where it takes the one of what it belongs to.
  */

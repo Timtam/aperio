@@ -10,6 +10,12 @@ export type { DayWindow, GridItem, GridSlot };
 
 export const MINUTES_PER_DAY = 24 * 60;
 
+/** "HH:MM" for minutes after midnight. */
+export function clockText(minutes: number): string {
+  const two = (count: number) => String(count).padStart(2, '0');
+  return `${two(Math.floor(minutes / 60))}:${two(minutes % 60)}`;
+}
+
 /** The starts a day window offers, every half hour from 00:00 to 23:30 (24:00
  *  is no start). */
 export const DAY_WINDOW_STARTS: readonly number[] = Array.from({ length: 48 }, (_, i) => i * 30);

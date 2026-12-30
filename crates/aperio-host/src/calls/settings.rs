@@ -5,13 +5,14 @@ use std::path::PathBuf;
 use cal_core::container::ask_signature_deletion;
 use cal_core::message::{key, Message};
 use cal_core::outcome::Outcome;
-use cal_core::question::{Said, Step};
+use cal_core::question::{Halt, Question, Said, Step};
+use cal_core::reminder_rows::ask_defaults;
 use cal_core::settings::{writes, SettingChange, Settings, Stored};
-use cal_core::{CalendarFeature, SoundConfig};
+use cal_core::{CalendarFeature, PlacedReminder, SoundConfig};
 use host_core::accounts::AccountsRepo;
 use host_core::calendar_settings::{
-    calendar_write, signatures, signatures_write, with_signature, CalendarSetting,
-    CalendarSettings, Signature,
+    calendar_write, default_reminders_write, signatures, signatures_write, with_signature,
+    CalendarSetting, CalendarSettings, Signature,
 };
 use host_core::container_actions::named;
 use host_core::feedback::{
@@ -22,6 +23,7 @@ use host_core::sound::SoundOf;
 use host_core::sound_assets::{import_sound, list_local_sounds, local_sound_path};
 use host_core::sync_target::selected_account_id;
 use host_core::user_prefs::UserPrefsRepo;
+use plugin_core::FALLBACK_LANG;
 use serde::Serialize;
 use sync_core::{SettingsPayload, SyncEvent};
 
@@ -46,6 +48,14 @@ host_calls! { SettingCalls, host;
         change: CalendarSetting,
     ) -> CalendarSettings =
         host.set_calendar_setting(&calendar_id, &change);
+    /// Set what a calendar reminds you of. Asks where some of that would not arrive in its
+    /// events.
+    Write set_default_reminders(
+        calendar_id: String,
+        to: Vec<PlacedReminder>,
+        said: Said,
+    ) -> Step<CalendarSettings> =
+        host.set_default_reminders(&calendar_id, &to, &said).await;
     /// The sound set for something; `null` where it takes the one of what it belongs to.
     Short sound_of(sound_of: SoundOf) -> Option<SoundConfig> =
         host.stored().map(|stored| sound_of.read(&stored));
@@ -146,11 +156,55 @@ impl Host {
     ) -> HostResult<CalendarSettings> {
         if let Some((key, text)) = calendar_write(&self.stored()?, calendar_id, change) {
             self.set_pref(key, Some(text))?;
-            if matches!(change, CalendarSetting::DefaultReminders(_)) {
-                self.notice.reminders_changed();
-            }
         }
         Ok(CalendarSettings::read(&self.stored()?, calendar_id))
+    }
+
+    async fn set_default_reminders(
+        &self,
+        calendar_id: &str,
+        to: &[PlacedReminder],
+        said: &Said,
+    ) -> HostResult<Step<CalendarSettings>> {
+        let stored = self.stored()?;
+        let write = default_reminders_write(&stored, calendar_id, to);
+        if write.is_some() {
+            let now = CalendarSettings::read(&stored, calendar_id).default_reminders;
+            let question = self.loses_defaults(calendar_id, &now, to).await?;
+            if let Some(question) = question.filter(|question| !question.is_agreed(&said.answers)) {
+                return Ok(Halt::Ask(question).into());
+            }
+        }
+        if let Err(halt) = said.goes() {
+            return Ok(halt.into());
+        }
+        if let Some((key, text)) = write {
+            self.set_pref(key, Some(text))?;
+            self.notice.reminders_changed();
+        }
+        Ok(Step::Done(CalendarSettings::read(
+            &self.stored()?,
+            calendar_id,
+        )))
+    }
+
+    /// What there is to ask before they are set `to`.
+    async fn loses_defaults(
+        &self,
+        calendar_id: &str,
+        now: &[PlacedReminder],
+        to: &[PlacedReminder],
+    ) -> HostResult<Option<Question>> {
+        if !to.iter().any(|row| row.attach) {
+            return Ok(None);
+        }
+        let reads = self.reads();
+        let calendars = reads.calendars(&self.plugin_manager, FALLBACK_LANG).await?;
+        let calendar = calendars.iter().find(|row| row.inner.id == calendar_id);
+        // Nothing goes into the events of one that can only be read.
+        let calendar = calendar.filter(|row| !row.inner.read_only);
+        Ok(calendar
+            .and_then(|row| ask_defaults(&row.inner.name, row.keeps_of_reminders(), now, to)))
     }
 
     fn set_sound(

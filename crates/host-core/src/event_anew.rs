@@ -10,8 +10,8 @@ use cal_core::operation::Asked;
 use cal_core::outcome::Outcome;
 use cal_core::question::{Ahead, Halt, Said, Step};
 use cal_core::written_anew::{
-    ask_anew, moves_itself, on_its_own, on_its_zones, zones_refused, Anew, Here, RemindersKept,
-    Series, Target, Way,
+    ask_anew, moves_itself, on_its_own, on_its_zones, zones_refused, Anew, Here, Series, Target,
+    Way,
 };
 use cal_core::{Error, Event, EventZoneCalendar, WriteLeftover};
 use chrono::{DateTime, Utc};
@@ -121,18 +121,13 @@ pub(crate) fn zones_of(calendar: &CalendarRow) -> EventZoneCalendar {
 /// `calendar` as something is written into it.
 pub(crate) fn target_of(calendar: &CalendarRow) -> Target {
     let repeats = &calendar.recurrence_capabilities;
-    let reminders = &calendar.reminder_capabilities;
     Target {
         name: calendar.inner.name.clone(),
         zones: zones_of(calendar),
         takes_changed: repeats.takes_changed_occurrences,
         in_steps: repeats.deletions_in_steps,
         takes_no_series: repeats.frequencies.is_empty(),
-        reminders: RemindersKept {
-            after_start: reminders.after_start,
-            from_end: reminders.before_end,
-            one_before_start: reminders.one_before_start,
-        },
+        reminders: calendar.keeps_of_reminders(),
     }
 }
 

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::pending::spoken;
 use super::*;
 
@@ -73,9 +75,9 @@ fn a_calendar_has_settings_of_its_own() {
     let reminder = json!({
         "kind": { "type": "relative", "minutes_before": 15 }, "sound": null, "attach": true,
     });
-    set("default_reminders", json!([reminder]));
+    set_default_reminders(&host, "work", &json!([reminder]));
     assert_eq!(host.noticed(), ["reminders"]);
-    set("default_reminders", json!([reminder]));
+    set_default_reminders(&host, "work", &json!([reminder]));
     assert!(host.noticed().is_empty());
     set("reply_to", json!(" team@example.org "));
     set("invitation_way", json!("file"));
@@ -92,6 +94,60 @@ fn a_calendar_has_settings_of_its_own() {
     assert_eq!(settings("home"), nothing);
     assert_eq!(gone_out(&dir, &host, "calendar.work.defaultReminders"), 1);
     assert_eq!(set("signature", Value::Null)["signature"], Value::Null);
+}
+
+/// What a calendar reminds you of, set `to`, once nothing is left to ask.
+pub(super) fn set_default_reminders(host: &Opened, calendar: &str, to: &Value) -> Value {
+    let said = json!({ "answers": {}, "go": true });
+    let done = host.ask(
+        "set_default_reminders",
+        json!({ "calendar_id": calendar, "to": to, "said": said }),
+    );
+    let done = done.unwrap();
+    assert_eq!(done["step"], "done", "{done}");
+    done
+}
+
+/// Google keeps none after the start in its events: that is asked about before it is set,
+/// and until you agree nothing is.
+#[test]
+fn a_reminder_that_would_not_arrive_is_asked_about() {
+    let (_dir, host) = open_host();
+    let adapter = Arc::new(events::MovesThrough::default());
+    events::serve(&host, "acc-g", "google", &["cal-g"], adapter);
+    let calendar: cal_core::Calendar = serde_json::from_value(json!({
+        "id": "cal-g", "name": "Arbeit", "color": null, "read_only": false,
+        "default_sound": null, "supports_event_color": true
+    }))
+    .unwrap();
+    host.cache.replace_calendars("acc-g", &[calendar]).unwrap();
+
+    let after = |attach: bool| {
+        json!([{
+            "kind": { "type": "relative", "minutes_before": -5 }, "sound": null, "attach": attach,
+        }])
+    };
+    let set = |to: &Value, answers: Value| {
+        let said = json!({ "answers": answers, "go": true });
+        let set = json!({ "calendar_id": "cal-g", "to": to, "said": said });
+        host.ask("set_default_reminders", set).unwrap()
+    };
+    let settings = || {
+        let settings = host.ask("calendar_settings", json!({ "calendar_id": "cal-g" }));
+        settings.unwrap()["default_reminders"].take()
+    };
+    let asked = set(&after(true), json!({}));
+    assert_eq!(asked["step"], "ask", "{asked}");
+    assert_eq!(settings(), json!([]));
+    assert!(host.noticed().is_empty());
+
+    let choice = &asked["choices"][0]["id"];
+    let done = set(&after(true), json!({ "defaults": choice }));
+    assert_eq!(done["step"], "done", "{done}");
+    assert_eq!(settings(), after(true));
+    assert_eq!(host.noticed(), ["reminders"]);
+    // In Aperio alone it rings.
+    set_default_reminders(&host, "cal-g", &after(false));
 }
 
 #[test]

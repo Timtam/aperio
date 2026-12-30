@@ -34,6 +34,7 @@
 //! flat object, and a field added to `cal_core::TaskList` rides along without
 //! anything here changing.
 
+use cal_core::written_anew::RemindersKept;
 use cal_core::{Calendar, ContactList, TaskList};
 use plugin_core::{RecurrenceCapabilities, ReminderCapabilities, TaskCapabilities};
 use serde::Serialize;
@@ -60,6 +61,10 @@ pub struct CalendarRow {
     /// ([`crate::builtin_adapters::reminder_capabilities_for_account`]). A
     /// birthday calendar keeps everything: its reminders never leave Aperio.
     pub reminder_capabilities: ReminderCapabilities,
+    /// One of the device's own: the device reminds of its events, and Aperio never does.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
+    pub is_on_device: bool,
     /// Whether the account moves an event to another of its calendars in one
     /// step that keeps everything
     /// ([`cal_core::CalendarFeature::moves_events`]). Elsewhere it is written
@@ -103,8 +108,19 @@ impl CalendarRow {
             account_id,
             recurrence_capabilities,
             reminder_capabilities,
+            is_on_device: false,
             moves_events,
             birthdays,
+        }
+    }
+
+    /// What the calendar keeps of the reminders of an event written into it.
+    pub fn keeps_of_reminders(&self) -> RemindersKept {
+        let reminders = &self.reminder_capabilities;
+        RemindersKept {
+            after_start: reminders.after_start,
+            from_end: reminders.before_end,
+            one_before_start: reminders.one_before_start,
         }
     }
 }

@@ -45,6 +45,8 @@ export const stored = {
   unread: {} as Record<string, ListedSections['unread']>,
   /** Why the next change cannot be stored. */
   refusal: null as unknown,
+  /** What is asked before a calendar reminds you of something else. */
+  asksBeforeDefaults: null as Question | null,
 };
 
 export function nothingStored(): void {
@@ -59,6 +61,7 @@ export function nothingStored(): void {
     sections: {},
     unread: {},
     refusal: null,
+    asksBeforeDefaults: null,
   });
 }
 
@@ -93,6 +96,19 @@ export const settingsHost = {
     storing();
     stored.calendars[calendar_id] = { ...settingsOf(calendar_id), [change.set]: change.to };
     return settingsOf(calendar_id);
+  },
+  set_default_reminders: ({
+    calendar_id,
+    to,
+    said,
+  }: Taken<'set_default_reminders'>): Step<CalendarSettings> => {
+    const question = stored.asksBeforeDefaults;
+    if (question !== null && said.answers[question.id] === undefined) {
+      return { step: 'ask', ...question };
+    }
+    storing();
+    stored.calendars[calendar_id] = { ...settingsOf(calendar_id), default_reminders: to };
+    return { step: 'done', ...settingsOf(calendar_id) };
   },
   sound_of: ({ sound_of }: Taken<'sound_of'>) => stored.sounds[soundOf(sound_of)] ?? null,
   set_sound: ({ sound_of, sound }: Taken<'set_sound'>) => {

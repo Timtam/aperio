@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import type { DefaultReminder } from '@aperio/shared';
+import type { PlacedReminder } from '@aperio/shared';
 import type { Calendar, CalendarEvent } from '../api/types';
 import { saved, savedBy } from '../testing/saving';
 import { stored } from '../testing/settingsHost';
@@ -72,12 +72,12 @@ const EVENT: CalendarEvent = {
   attendees: [],
 } as unknown as CalendarEvent;
 
-const ATTACHED: DefaultReminder = {
+const ATTACHED: PlacedReminder = {
   kind: { type: 'relative', minutes_before: 60 },
   sound: null,
   attach: true,
 };
-const IN_APERIO: DefaultReminder = {
+const IN_APERIO: PlacedReminder = {
   kind: { type: 'relative', minutes_before: 1440 },
   sound: null,
 };
@@ -111,7 +111,7 @@ afterEach(() => {
 });
 
 async function openEditor(
-  calendarDefaults: DefaultReminder[],
+  calendarDefaults: PlacedReminder[],
   {
     event = EVENT,
     initialScope,
@@ -161,7 +161,7 @@ describe('EventDialog → the calendar defaults it shows', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /Ganztägig|All day/i }));
     await waitFor(() => {
       const kind = within(reminderRows()[0]).getByRole('combobox', { name: /Typ|Type/ });
-      expect((kind as HTMLSelectElement).value).toBe('on_day');
+      expect((kind as HTMLSelectElement).value).toBe('on_the_day');
     });
   });
 
@@ -173,13 +173,13 @@ describe('EventDialog → the calendar defaults it shows', () => {
     await openEditor([ATTACHED], { event: { ...EVENT, all_day: true } });
     await waitFor(() => expect(reminderRows()).toHaveLength(1));
     const kind = within(reminderRows()[0]).getByRole('combobox', { name: /Typ|Type/ });
-    expect((kind as HTMLSelectElement).value).toBe('on_day');
+    expect((kind as HTMLSelectElement).value).toBe('on_the_day');
     expect(within(reminderRows()[0]).queryByLabelText(/Eigene Uhrzeit|Own time/)).toBeNull();
   });
 });
 
 describe('EventDialog → creating an appointment', () => {
-  async function openCreate(calendarDefaults: DefaultReminder[]) {
+  async function openCreate(calendarDefaults: PlacedReminder[]) {
     for (const { id } of CALENDARS) stored.calendars[id] = { default_reminders: calendarDefaults };
     const { EventDialog } = await import('./EventDialog');
     render(
@@ -204,7 +204,7 @@ describe('EventDialog → creating an appointment', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /Ganztägig|All day/i }));
     await waitFor(() => {
       const kind = within(reminderRows()[0]).getByRole('combobox', { name: /Typ|Type/ });
-      expect((kind as HTMLSelectElement).value).toBe('on_day');
+      expect((kind as HTMLSelectElement).value).toBe('on_the_day');
     });
   });
 

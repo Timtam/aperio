@@ -2,16 +2,20 @@ import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ALL_SIGNATURES,
+  asksIfNeeded,
   calendarSettings,
   errorMessage,
+  setDefaultReminders,
   setForCalendar,
   setSound,
   signatures,
   soundKey,
   sounds,
+  type Asker,
   type CalendarSetting,
   type CalendarSettings,
   type Look,
+  type PlacedReminder,
   type Signature,
   type SoundConfig,
   type SoundOf,
@@ -67,6 +71,17 @@ export function useSetForCalendar(): (calendarId: string, change: CalendarSettin
   return useCallback(
     (calendarId, change) => store(setForCalendar(calendarId, change)),
     [store],
+  );
+}
+
+/** Set what a calendar reminds you of; `begin` starts to ask, where it has to. */
+export function useSetDefaultReminders(
+  begin: () => Asker | null,
+): (calendarId: string, to: PlacedReminder[]) => void {
+  const store = useStoring();
+  return useCallback(
+    (calendarId, to) => store(setDefaultReminders(calendarId, to, asksIfNeeded(begin))),
+    [store, begin],
   );
 }
 

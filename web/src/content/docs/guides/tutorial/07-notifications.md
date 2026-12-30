@@ -50,6 +50,10 @@ A reminder you set in another app for the moment of the event, such as "At
 time of event" on the iPhone, shows in Aperio as **At start** and stays that
 way when you save.
 
+A reminder your provider sends by e-mail, Google for example, shows in Aperio as
+**By e-mail** with its time. You can leave it, remove it or make it another
+type, but not add a new one.
+
 ## Notifications on Windows
 
 Windows shows notifications only from programs that have an entry in the
@@ -294,8 +298,9 @@ The calendar on your phone (the **This device** account) is the other way
 round: its alerts belong to the phone's calendar app. Aperio writes
 appointments there, but it neither shows nor writes their alerts, and it rings
 no reminder for them, not even a calendar's default reminder. An alert you set
-in the phone's calendar app stays and rings there. Aperio's editor still shows
-reminder rows for such an appointment, but what you enter there is not kept.
+in the phone's calendar app stays and rings there. That is why Aperio's editor
+shows a note about it for such an appointment instead of its reminders, and so
+do the calendar's settings.
 
 Appointment identities belong to the calendar and change underneath Aperio: a
 re-sync can mint new ones, and some providers do it after every edit. A private

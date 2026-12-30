@@ -49,8 +49,12 @@ use crate::given_series::{GivenClock, GivenRuleMove};
 use crate::home::{home_for_new, homes_offered, Home, NamedHome};
 use crate::message::Message;
 #[cfg(feature = "zones")]
+use crate::reminder_rows::{
+    defaults_attached, reminders_shown, reminders_with, ReminderNow, RemindersChange, RemindersOf,
+    RemindersShown,
+};
+#[cfg(feature = "zones")]
 use crate::reminder_tap::{Carried, Tap};
-use crate::reminder_words::reminder_phrase;
 use crate::row_offers::{sends_by_file, task_offers, TaskOffer, TaskRowFacts};
 #[cfg(feature = "zones")]
 use crate::series_times::{carried_end, times_from_occurrence, EventTimes};
@@ -258,9 +262,25 @@ rules! {
     /// How many subtasks of each task are done.
     subtask_progress(input: SubtaskProgressInput) -> BTreeMap<String, SubtaskProgress> =
         Ok(subtask_progress(&input.tasks));
-    /// A reminder in words, for a row that is read and not edited.
-    reminder_phrase(kind: ReminderKind, of: ItemKind, all_day: bool) -> Message =
-        Ok(reminder_phrase(&kind, of, all_day));
+    /// The reminders of a form, as they are shown.
+    #[cfg(feature = "zones")]
+    reminders_shown(
+        reminders: Vec<PlacedReminder>,
+        of: RemindersOf,
+        device: Option<String>,
+    ) -> RemindersShown = Ok(reminders_shown(&reminders, &of, device.as_deref()));
+    /// The reminders of a form after a change.
+    #[cfg(feature = "zones")]
+    reminders_with(
+        reminders: Vec<PlacedReminder>,
+        of: RemindersOf,
+        change: RemindersChange,
+        at: ReminderNow,
+    ) -> Vec<PlacedReminder> = Ok(reminders_with(reminders, &of, change, &at));
+    /// Those of a calendar's own reminders that go into a new event of it.
+    #[cfg(feature = "zones")]
+    defaults_attached(defaults: Vec<PlacedReminder>, all_day: bool) -> Vec<PlacedReminder> =
+        Ok(defaults_attached(&defaults, all_day));
     /// What the notification a tap was on carried; `null` for one that is not Aperio's.
     #[cfg(feature = "zones")]
     tap_of(carried: Carried) -> Option<Tap> = Ok(Tap::read(carried));

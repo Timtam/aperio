@@ -13,22 +13,23 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import {
-  allDayDefaultKind,
   applySignature,
   askAndRemoveEvent,
   attendeeNotice,
-  changeNoticeWords,
   type AttendeeNotice,
+  type CameIn,
+  changeNoticeWords,
+  defaultsAttached,
   importedAs,
   importList,
   importWaits,
-  type CameIn,
+  type PlacedReminder,
   providerWayLabel,
   savesInvitesByFile,
+  say,
   sendsByFile,
   type ShiftRefusal,
   signatureIn,
-  say,
   switchConfirmation,
 } from '@aperio/shared';
 
@@ -204,7 +205,7 @@ import { useTitleSuggestions } from '../state/useTitleSuggestions';
 import { Modal } from './Modal';
 import { ReadOnlyText } from './ReadOnlyText';
 import { RecurrenceSelector } from './RecurrenceSelector';
-import { RemindersEditor, type EditableReminder } from './RemindersEditor';
+import { RemindersEditor } from './RemindersEditor';
 import { ZonePicker } from './ZonePicker';
 import { SoundPrefField } from './SoundPrefField';
 import { WeekdayQuestionDialog } from './WeekdayQuestionDialog';
@@ -220,14 +221,14 @@ import type { Reminder } from '../api/types';
 /** The rows that ride ON the event — a real reminder the provider stores and
  *  every other client of the calendar sees. The placement flag is Aperio's own
  *  bookkeeping and never goes on the wire. */
-function attachedRows(rows: readonly EditableReminder[]): Reminder[] {
+function attachedRows(rows: readonly PlacedReminder[]): Reminder[] {
   return rows
     .filter((r) => r.attach !== false)
     .map(({ kind, sound }) => ({ kind, sound }));
 }
 
 /** The rows Aperio keeps for this event alone (migration 0043). */
-function privateRows(rows: readonly EditableReminder[]): Reminder[] {
+function privateRows(rows: readonly PlacedReminder[]): Reminder[] {
   return rows
     .filter((r) => r.attach === false)
     .map(({ kind, sound }) => ({ kind, sound }));
@@ -300,8 +301,8 @@ interface FormState {
   /** Each row says where it lives: `attach: true` rides ON the event (a real
    *  VALARM the provider stores and every other client of the calendar sees);
    *  `attach: false` is a reminder Aperio keeps for this event alone. See
-   *  `EditableReminder` and migration 0043. */
-  reminders: EditableReminder[];
+   *  `PlacedReminder` and migration 0043. */
+  reminders: PlacedReminder[];
   /** Free-form attendee strings (DESIGN.md §10.4). The
    *  AttendeePicker stores each pick from the contacts catalog
    *  as `"Name <email>"`; raw free-form entries (typed-in
@@ -562,8 +563,8 @@ export function EventDialog({
   // as an editable row would lie: changing 15 to 30 would not move it, it
   // would add a second reminder at 30 and leave the 15 ringing. That entry
   // belongs to the calendar, and the settings page says so.
-  const attachedDefaults = useMemo(
-    () => (openedSettings?.default_reminders ?? []).filter((d) => d.attach === true),
+  const attachedDefaults = useCallback(
+    (allDay: boolean) => defaultsAttached(openedSettings?.default_reminders ?? [], allDay),
     [openedSettings],
   );
 
@@ -583,7 +584,7 @@ export function EventDialog({
     isEdit &&
     event !== null &&
     (event.reminders ?? []).length === 0 &&
-    attachedDefaults.length > 0;
+    attachedDefaults(event.all_day).length > 0;
 
   // Read once: the editor is not reopened on another file without closing.
   const imported = !isEdit ? (importFrom ?? null) : null;
@@ -600,24 +601,14 @@ export function EventDialog({
     // The event's private reminders sit in the same list, marked as the kind
     // that never reaches the provider. They are the user's decision about this
     // appointment just as much — the difference is only who else gets told.
-    const privateRows: EditableReminder[] = privateSeed.reminders.map(
+    const privateRows: PlacedReminder[] = privateSeed.reminders.map(
       ({ kind, sound }) => ({ kind, sound, attach: false }),
     );
     if (remindersWereFromDefault && event) {
       return {
         ...base,
-        // The placement flag is the calendar's business, never an event's:
-        // only the reminder itself is shown (and, once touched, sent).
-        // On an all-day appointment as the planner rings a default: whole days
-        // at the day-start time (TODO B7 222), so the row says what happens.
-        reminders: [
-          ...attachedDefaults.map(({ kind, sound }) => ({
-            kind: event.all_day ? allDayDefaultKind(kind) : kind,
-            sound,
-            attach: true,
-          })),
-          ...privateRows,
-        ],
+        // As the planner rings them, so the rows say what happens.
+        reminders: [...attachedDefaults(event.all_day), ...privateRows],
       };
     }
     return { ...base, reminders: [...base.reminders, ...privateRows] };
@@ -703,13 +694,6 @@ export function EventDialog({
   // read, because the one above is keyed to the OPENED event and has to exist
   // before `initialState` does — while this one follows the calendar picker.
   const { value: targetSettings } = useCalendarSettings(isEdit ? null : form.calendarId);
-  // Whether the appointment lives on a calendar only Aperio reads. A local
-  // calendar has no other client to tell, so "attached" and "only in Aperio"
-  // would mean the same thing there and the choice is not offered.
-  const targetIsLocal =
-    (calendars.find((c) => c.id === form.calendarId)?.account_id ?? 'local') ===
-    'local';
-
   /**
    * Earlier appointments with this name, offered while a NEW one is typed.
    *
@@ -898,11 +882,7 @@ export function EventDialog({
   // beside them stay as they are.
   useEffect(() => {
     if (!isEdit || !event || !keepRemindersAsDefault || remindersTouchedRef.current) return;
-    const attached = attachedDefaults.map(({ kind, sound }) => ({
-      kind: form.allDay ? allDayDefaultKind(kind) : kind,
-      sound,
-      attach: true,
-    }));
+    const attached = attachedDefaults(form.allDay);
     setForm((prev) => {
       const next = [...attached, ...prev.reminders.filter((r) => r.attach === false)];
       return JSON.stringify(next) === JSON.stringify(prev.reminders)
@@ -1558,7 +1538,7 @@ export function EventDialog({
   /** The reminder rows this editor offered from the calendar's defaults, so a
    *  calendar change can swap them — and so anything the user changed or
    *  deleted is left alone. The signature's twin, for the same reason. */
-  const autoReminders = useRef<EditableReminder[]>([]);
+  const autoReminders = useRef<PlacedReminder[]>([]);
   // What the form resets to: `initialState`, and for the whole series or its
   // tail opened from an occurrence the edges as its series reads them once
   // it is loaded (E9, K8): a changed occurrence may carry other zones than
@@ -1824,22 +1804,11 @@ export function EventDialog({
   // more before it can bail out, which re-runs the effect. A string dependency
   // compares by value and settles.
   const offeredJson = JSON.stringify(
-    isEdit
-      ? []
-      : (targetSettings?.default_reminders ?? [])
-          .filter((d) => d.attach === true)
-          // Into an all-day appointment as the host writes it: whole days
-          // (`apply_default_reminder_policy`, TODO B7 222). Switching all-day
-          // on or off re-offers the untouched rows in the other form.
-          .map(({ kind, sound }) => ({
-            kind: form.allDay ? allDayDefaultKind(kind) : kind,
-            sound,
-            attach: true,
-          })),
+    isEdit ? [] : defaultsAttached(targetSettings?.default_reminders ?? [], form.allDay),
   );
   useEffect(() => {
     if (!isOpen || isEdit || remindersTouchedRef.current) return;
-    const offered = JSON.parse(offeredJson) as EditableReminder[];
+    const offered = JSON.parse(offeredJson) as PlacedReminder[];
     // Read before the updater, not inside it: StrictMode calls an updater
     // twice with the same `prev`, and the first call moves the ref on — the
     // second then saw its own offer as "mine", refused the swap and kept the
@@ -3622,54 +3591,21 @@ export function EventDialog({
         )}
 
         <RemindersEditor
-          // On a calendar Aperio cannot write to, the rows the calendar
-          // brought are read, not edited: a change could never be saved
-          // there (Toni, 2026-11-29). The editable rows are Aperio's own.
-          value={viewOnly ? form.reminders.filter((r) => r.attach === false) : form.reminders}
-          fixed={viewOnly ? form.reminders.filter((r) => r.attach !== false) : undefined}
+          value={form.reminders}
           onChange={(next) => {
-            update(
-              'reminders',
-              viewOnly ? [...form.reminders.filter((r) => r.attach !== false), ...next] : next,
-            );
+            update('reminders', next);
             // The moment the user touches the editor, the entries
             // become real per-event reminders — clear the
             // "keep as default" gate so submit actually sends them.
             setKeepRemindersAsDefault(false);
             remindersTouchedRef.current = true;
           }}
-          mode="event"
-          // Where each reminder lives is a real choice on a calendar somebody
-          // else can read: attached, the provider stores it and every client
-          // of the calendar rings; only in Aperio, it stays here. A LOCAL
-          // calendar has no such audience — its events are Aperio's own — so
-          // the choice would be one without a difference and is not offered.
-          // A calendar Aperio cannot write to keeps no reminder of Aperio's:
-          // every one added there is Aperio's own.
-          placement={!targetIsLocal && !viewOnly}
-          placementSurface={viewOnly ? 'calendar' : 'event'}
-          // The app-start collector reads an entry's own reminders from the
-          // LOCAL store, and no wire format carries the kind — so on an
-          // external calendar it could never fire, attached or private. Same
-          // rule as the calendar defaults: don't offer what stays silent.
-          allowAppStart={targetIsLocal}
-          allDay={form.allDay}
-          // Whether "after the start" reaches this calendar: its adapter's
-          // manifest says (TODO B7 222). A calendar not yet listed keeps
-          // nothing more. On a calendar Aperio cannot write to every row is
-          // Aperio's own and rings here, as the calendar defaults say.
-          afterStartKept={
-            viewOnly ||
-            (calendars.find((c) => c.id === form.calendarId)?.reminder_capabilities
-              ?.after_start ??
-              false)
-          }
-          beforeEndKept={
-            viewOnly ||
-            (calendars.find((c) => c.id === form.calendarId)?.reminder_capabilities
-              ?.before_end ??
-              false)
-          }
+          of={{
+            of: 'event',
+            all_day: form.allDay,
+            calendar: calendars.find((c) => c.id === form.calendarId) ?? null,
+            is_to_read: viewOnly,
+          }}
         />
 
         {/* §14.4 per-event sound override. Edit-only: the key is the

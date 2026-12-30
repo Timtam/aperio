@@ -1,6 +1,6 @@
 {
   "what": "How a calendar's default reminders are stored and synced between the devices. Devices of every version read each other's, so a rename fails a test instead of going silent.",
-  "why": "The Rust reader ends in serde_json::from_str::<Vec<DefaultReminder>>(raw).unwrap_or_default(). One unparsable entry discards the WHOLE list, with no log line and nothing visible: new appointments reach the provider with no alarm, the in-Aperio overlay stops firing, and every birthday calendar goes quiet because an empty list reads as 'the user cleared it'. Nothing but running the real app on a real account would show it — which is exactly the manual test this file exists to retire.",
+  "why": "The Rust reader ends in serde_json::from_str::<Vec<PlacedReminder>>(raw).unwrap_or_default(). One unparsable entry discards the WHOLE list, with no log line and nothing visible: new appointments reach the provider with no alarm, the in-Aperio overlay stops firing, and every birthday calendar goes quiet because an empty list reads as 'the user cleared it'. Nothing but running the real app on a real account would show it — which is exactly the manual test this file exists to retire.",
   "writtenBy": ["crates/host-core/src/calendar_settings.rs (calendar_write)"],
   "readBy": ["crates/host-core/src/reminders.rs (configured_calendar_default_reminders)"],
 

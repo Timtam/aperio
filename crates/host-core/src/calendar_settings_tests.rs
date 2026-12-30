@@ -7,8 +7,8 @@ fn stored(texts: &[(&str, &str)]) -> Stored {
     texts.iter().map(own).collect()
 }
 
-fn before(minutes_before: i64, attach: bool) -> DefaultReminder {
-    DefaultReminder {
+fn before(minutes_before: i64, attach: bool) -> PlacedReminder {
+    PlacedReminder {
         reminder: Reminder {
             kind: ReminderKind::Relative { minutes_before },
             sound: None,
@@ -28,16 +28,17 @@ fn after(mut stored: Stored, calendar: &str, changes: &[CalendarSetting]) -> Sto
 #[test]
 fn what_is_set_for_a_calendar_is_read_back() {
     let changes = [
-        CalendarSetting::DefaultReminders(vec![before(60, true)]),
         CalendarSetting::Signature(Some("s1".into())),
         CalendarSetting::ReplyTo(Some(" me@example.com ".into())),
         CalendarSetting::InvitationWay(InvitationWay::File),
     ];
-    let set = after(Stored::new(), "work", &changes);
+    let hour = [before(60, true)];
+    let mut set = after(Stored::new(), "work", &changes);
+    set.extend(default_reminders_write(&set, "work", &hour));
     assert_eq!(
         CalendarSettings::read(&set, "work"),
         CalendarSettings {
-            default_reminders: vec![before(60, true)],
+            default_reminders: hour.to_vec(),
             signature: Some("s1".into()),
             reply_to: Some("me@example.com".into()),
             invitation_way: Some(InvitationWay::File),
@@ -56,6 +57,7 @@ fn what_is_set_for_a_calendar_is_read_back() {
     let other = CalendarSettings::read(&set, "home");
     assert_eq!(other, CalendarSettings::read(&Stored::new(), "home"));
 
+    assert_eq!(default_reminders_write(&set, "work", &hour), None);
     for change in &changes {
         assert_eq!(calendar_write(&set, "work", change), None, "{change:?}");
     }
@@ -86,11 +88,8 @@ fn a_birthday_calendar_shows_what_it_does_by_itself() {
     let of = |stored: &Stored| CalendarSettings::read(stored, &calendar).default_reminders;
     assert_eq!(of(&Stored::new()), birthday_default_reminders());
 
-    let none = after(
-        Stored::new(),
-        &calendar,
-        &[CalendarSetting::DefaultReminders(Vec::new())],
-    );
+    let none = default_reminders_write(&Stored::new(), &calendar, &[]);
+    let none: Stored = none.into_iter().collect();
     assert_eq!(none.values().collect::<Vec<_>>(), [""]);
     assert_eq!(of(&none), []);
 }

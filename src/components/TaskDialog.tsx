@@ -1554,7 +1554,7 @@ export function TaskDialog({
         <RemindersEditor
           value={form.reminders}
           onChange={(next) => update('reminders', next)}
-          mode="task"
+          of={{ of: 'task' }}
         />
 
         {/* §14.4 per-task sound override. Edit-only — a new task has no

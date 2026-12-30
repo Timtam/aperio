@@ -53,6 +53,22 @@ export function oneRunAtATime(): (asker: Asker) => Asker | null {
   };
 }
 
+/** Asks in a run that `begin` starts only once there is something to ask: for what is stored
+ *  while it is typed, where the next change comes before the last one is through. */
+export function asksIfNeeded(begin: () => Asker | null): Asker {
+  let run: Asker | null = null;
+  return {
+    async ask(question) {
+      run ??= begin();
+      return run === null ? null : run.ask(question);
+    },
+    done() {
+      run?.done();
+      run = null;
+    },
+  };
+}
+
 type Outcome<T> = Exclude<Step<T>, { step: 'ask' } | { step: 'ready' }>;
 
 /**

@@ -1,19 +1,15 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import type { DefaultReminder } from '@aperio/shared';
+import type { PlacedReminder } from '@aperio/shared';
 
 import type { Calendar } from '../api/types';
+import { asks } from '../testing/removals';
 import { stored } from '../testing/settingsHost';
 import { CalendarsPanel } from './CalendarsPanel';
 
-/**
- * A calendar's default reminders save as they change. A change that attaches
- * a default the calendar does not keep — after the start on Exchange, or a
- * second "minutes before" one where only one is kept — asks first, and saves
- * only on yes (Toni, 2026-11-30: "Erinnerung kommt nicht an", "Zweite
- * Exchange-Erinnerung").
- */
+// What a calendar reminds you of by itself is stored as it changes. What of it would not
+// arrive is asked about by the host (`set_default_reminders`).
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(() => Promise.resolve(null)) }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -34,23 +30,31 @@ vi.mock('../state/calendarStoreContext', () => ({
   useCalendarStore: () => ({ calendars: [EXCHANGE], accounts: [] }),
 }));
 
-vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
+const announced = vi.hoisted(() => [] as string[]);
+vi.mock('../a11y/announcerContext', () => ({
+  useAnnouncer: () => (message: string) => announced.push(message),
+}));
 vi.mock('./SoundPrefField', () => ({ SoundPrefField: () => null }));
 vi.mock('./CalendarSignatureField', () => ({ CalendarSignatureField: () => null }));
 vi.mock('./CalendarReplyToField', () => ({ CalendarReplyToField: () => null }));
 
-afterEach(() => {
-  document.body.innerHTML = '';
+const ATTACHED: PlacedReminder = {
+  kind: { type: 'relative', minutes_before: 15 },
+  sound: null,
+  attach: true,
+};
+const IN_APERIO: PlacedReminder = {
+  kind: { type: 'relative', minutes_before: 60 },
+  sound: null,
+  attach: false,
+};
+
+beforeEach(() => {
+  announced.length = 0;
+  stored.calendars['cal-ex'] = { default_reminders: [ATTACHED, IN_APERIO] };
 });
 
-/** Two "minutes before" defaults, the second in Aperio only. */
-function twoBefore() {
-  const default_reminders: DefaultReminder[] = [
-    { kind: { type: 'relative', minutes_before: 15 }, sound: null, attach: true },
-    { kind: { type: 'relative', minutes_before: 60 }, sound: null, attach: false },
-  ];
-  stored.calendars['cal-ex'] = { default_reminders };
-}
+const places = () => screen.findAllByRole<HTMLSelectElement>('combobox', { name: 'Gilt' });
 
 async function attachSecond() {
   render(
@@ -58,40 +62,49 @@ async function attachSecond() {
       <CalendarsPanel />
     </div>,
   );
-  const option = await screen.findByRole('option', { name: /Exchange/ });
-  fireEvent.click(option);
-  const applies = await screen.findAllByRole('combobox', { name: /Gilt|Applies/ });
-  fireEvent.change(applies[1], { target: { value: 'attach' } });
-  return screen.findByRole('dialog', { name: 'Erinnerung so anhängen?' });
+  fireEvent.click(await screen.findByRole('option', { name: /Exchange/ }));
+  fireEvent.change((await places())[1], { target: { value: 'attach' } });
 }
 
-describe('CalendarsPanel → defaults the calendar does not keep', () => {
-  it('asks before attaching a second "minutes before" default, and saves nothing on Abbrechen', async () => {
-    twoBefore();
-    const question = await attachSecond();
-    expect(question.textContent).toMatch(/speichert nur eine Erinnerung vor oder zu Beginn je Termin/);
-    expect(defaults()[1].attach).toBe(false);
-    fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(defaults()[1].attach).toBe(false);
-  });
+const QUESTION = asks('defaults', 'Trotzdem anhängen?', { yes: 'Trotzdem anhängen' });
 
-  it('saves the change once the answer is yes', async () => {
-    twoBefore();
-    const question = await attachSecond();
-    fireEvent.click(within(question).getByRole('button', { name: 'Trotzdem anhängen' }));
+async function answer(button: string) {
+  const question = await screen.findByRole('dialog', { name: 'Trotzdem anhängen? (Titel)' });
+  expect(defaults()).toEqual([ATTACHED, IN_APERIO]);
+  fireEvent.click(within(question).getByRole('button', { name: button }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+}
+
+describe('CalendarsPanel: what a calendar reminds you of', () => {
+  it('stores a change at once', async () => {
+    await attachSecond();
     await waitFor(() => expect(defaults()[1].attach).toBe(true));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText(/^„Gilt“ wählt/)).toBeInTheDocument();
   });
 
-  it('no longer warns about Exchange in the placement hint', async () => {
-    twoBefore();
-    render(
-      <div id="app-root">
-        <CalendarsPanel />
-      </div>,
-    );
-    fireEvent.click(await screen.findByRole('option', { name: /Exchange/ }));
-    await screen.findAllByRole('combobox', { name: /Gilt|Applies/ });
-    expect(document.body.textContent).not.toMatch(/Exchange und Outlook speichern eine einzige/);
+  it('shows a row as it was where the question is answered with no', async () => {
+    stored.asksBeforeDefaults = QUESTION;
+    await attachSecond();
+    expect((await places())[1].value).toBe('attach');
+    await answer('Abbrechen');
+    await waitFor(async () => expect((await places())[1].value).toBe('local'));
+    expect(defaults()).toEqual([ATTACHED, IN_APERIO]);
+    expect(announced).toEqual([]);
+  });
+
+  it('stores it once the answer is yes', async () => {
+    stored.asksBeforeDefaults = QUESTION;
+    await attachSecond();
+    await answer('Trotzdem anhängen');
+    await waitFor(() => expect(defaults()[1].attach).toBe(true));
+    expect((await places())[1].value).toBe('attach');
+  });
+
+  it('says that it could not be stored, and shows it as it was', async () => {
+    stored.refusal = new Error('disk full');
+    await attachSecond();
+    await waitFor(() => expect(announced).toHaveLength(1));
+    expect((await places())[1].value).toBe('local');
   });
 });

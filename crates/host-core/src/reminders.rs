@@ -18,19 +18,20 @@ use std::sync::Arc;
 use cal_core::live_activity::LiveOccurrence;
 use cal_core::message::{words, Message};
 use cal_core::operation::is_leaving;
+use cal_core::reminder_rows::{days_before_end, defaults_attached, nearest_day};
 use cal_core::reminder_tap::Tap;
 use cal_core::reminder_words::{all_day_words, late_words};
 use cal_core::spawn::moved_turn;
 use cal_core::{
     is_mine_or_unassigned, series_master_id, ContactsFeature, DateRange, Event, EventRecurrence,
-    ItemKind, MovedFrom, NewEvent, RecurrenceEnd, RecurrenceFrequency, Reminder, ReminderKind,
-    Series, SoundConfig, Task, TaskRecurrence, TaskStatus, TaskUser, Zone,
+    ItemKind, MovedFrom, NewEvent, PlacedReminder, RecurrenceEnd, RecurrenceFrequency, Reminder,
+    ReminderKind, Series, SoundConfig, Task, TaskRecurrence, TaskStatus, TaskUser, Zone,
 };
 use chrono::{
     DateTime, Duration as ChronoDuration, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc,
 };
 use rusqlite::params;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use tracing::{debug, warn};
 
 use crate::account_traffic::for_something_waited_for;
@@ -1388,7 +1389,7 @@ pub fn mark_app_start_moments(db: &SharedConn, rung: &[AppStartRung]) {
 /// back to, and the callers treat empty as "no defaults configured". It means a
 /// configured default can go unapplied for one scan, so the failure is logged
 /// rather than swallowed; the next pass picks the setting up again.
-pub fn calendar_default_reminders(db: &SharedConn, calendar_id: &str) -> Vec<DefaultReminder> {
+pub fn calendar_default_reminders(db: &SharedConn, calendar_id: &str) -> Vec<PlacedReminder> {
     configured_calendar_default_reminders(db, calendar_id).unwrap_or_default()
 }
 
@@ -1396,7 +1397,7 @@ pub fn calendar_default_reminders(db: &SharedConn, calendar_id: &str) -> Vec<Def
 /// keyed by calendar id — only the calendars with a non-empty list. Read once
 /// per scan, so the event loop can hold the connection lock without a pref
 /// read underneath it (`std::sync::Mutex` isn't reentrant).
-fn local_calendar_default_reminders(db: &SharedConn) -> HashMap<String, Vec<DefaultReminder>> {
+fn local_calendar_default_reminders(db: &SharedConn) -> HashMap<String, Vec<PlacedReminder>> {
     let ids: Vec<String> = match db.lock() {
         Ok(conn) => conn
             .prepare("SELECT DISTINCT calendar_id FROM events")
@@ -1428,7 +1429,7 @@ fn local_calendar_default_reminders(db: &SharedConn) -> HashMap<String, Vec<Defa
 pub fn configured_calendar_default_reminders(
     db: &SharedConn,
     calendar_id: &str,
-) -> Option<Vec<DefaultReminder>> {
+) -> Option<Vec<PlacedReminder>> {
     let key = default_reminders_key(calendar_id);
     let repo = UserPrefsRepo::new(db);
     let raw = match repo.get(&key) {
@@ -1448,7 +1449,7 @@ pub fn configured_calendar_default_reminders(
             return Some(Vec::new());
         }
     };
-    Some(serde_json::from_str::<Vec<DefaultReminder>>(&raw).unwrap_or_default())
+    Some(serde_json::from_str::<Vec<PlacedReminder>>(&raw).unwrap_or_default())
 }
 
 /// What a birthday calendar reminds you of when you have never said.
@@ -1462,8 +1463,8 @@ pub fn configured_calendar_default_reminders(
 /// was the wrong default: it made the feature look broken to exactly the
 /// person who asked for it. The editor still overrules this, including down
 /// to nothing — a list cleared on purpose stays cleared.
-pub fn birthday_default_reminders() -> Vec<DefaultReminder> {
-    vec![DefaultReminder {
+pub fn birthday_default_reminders() -> Vec<PlacedReminder> {
+    vec![PlacedReminder {
         reminder: Reminder {
             kind: ReminderKind::Relative { minutes_before: 0 },
             sound: None,
@@ -1472,58 +1473,15 @@ pub fn birthday_default_reminders() -> Vec<DefaultReminder> {
     }]
 }
 
-/// One entry of a calendar's default-reminder list: the reminder plus WHERE it
-/// lives.
-///
-/// An entry that stays **in Aperio** is an overlay: the scheduler fires it for
-/// every event of the calendar, in addition to the reminders the event carries
-/// itself, and nothing is written into any event. An entry marked **attach**
-/// is written into every NEW appointment created in the calendar as the
-/// appointment's own reminder, so every other client of the calendar — the
-/// iOS Calendar app, a voice assistant reading iCloud — rings too; for an
-/// event that carries no reminders of its own (created elsewhere, or before
-/// the choice existed) the scheduler still applies it here. That is what iOS
-/// does with its own "Default Alert Times", and why an appointment created
-/// there is announced everywhere while one created in Aperio used to be
-/// silent outside Aperio.
-///
-/// Lists stored before the choice existed carry no `attach` field and read as
-/// "in Aperio" — the behaviour they always had.
-///
-/// One kind can never be a default: [`ReminderKind::AppStart`]. It is fired by
-/// [`enumerate_app_start_triggers`], which reads an ENTRY's own reminders from
-/// the local store — no wire format carries the kind, so it could not reach
-/// the external calendars these defaults exist for. Both settings editors
-/// therefore withhold it here rather than save a setting that stays silent; a
-/// list that already carries one keeps it readable and changeable. Making it
-/// fire would mean teaching the app-start collector about calendars, not
-/// widening this type.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct DefaultReminder {
-    #[serde(flatten)]
-    pub reminder: Reminder,
-    /// Written into new appointments as their own reminder.
-    ///
-    /// Optional, as a list stored before the choice existed has none, and as a
-    /// row of an editor that offers no choice has none either.
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
-    pub attach: bool,
-}
-
 /// The entries that stay in Aperio, as plain reminders.
-fn local_defaults(defaults: &[DefaultReminder]) -> impl Iterator<Item = &Reminder> {
+fn local_defaults(defaults: &[PlacedReminder]) -> impl Iterator<Item = &Reminder> {
     defaults.iter().filter(|d| !d.attach).map(|d| &d.reminder)
 }
 
 /// The entries written into new appointments, as plain reminders.
-pub fn attached_defaults(defaults: &[DefaultReminder]) -> Vec<Reminder> {
-    defaults
-        .iter()
-        .filter(|d| d.attach)
-        .map(|d| d.reminder.clone())
-        .collect()
+fn attached_defaults(defaults: &[PlacedReminder], all_day: bool) -> Vec<Reminder> {
+    let attached = defaults_attached(defaults, all_day);
+    attached.into_iter().map(|d| d.reminder).collect()
 }
 
 /// Every event's Aperio-only reminders, keyed by `(calendar_id, series id)`.
@@ -1658,7 +1616,7 @@ pub fn event_local_reminder_map(db: &SharedConn) -> EventLocalReminderMap {
 /// reminder at most once.
 pub fn effective_reminders(
     own: &[Reminder],
-    defaults: &[DefaultReminder],
+    defaults: &[PlacedReminder],
     event_local: &[Reminder],
 ) -> Vec<Reminder> {
     let (mut out, added) = effective_reminders_by_origin(own, defaults, event_local);
@@ -1676,7 +1634,7 @@ pub fn effective_reminders(
 /// reads the two differently (`AllDayReading`).
 pub fn effective_reminders_by_origin(
     own: &[Reminder],
-    defaults: &[DefaultReminder],
+    defaults: &[PlacedReminder],
     event_local: &[Reminder],
 ) -> (Vec<Reminder>, Vec<Reminder>) {
     let mut mine: Vec<Reminder> = own.to_vec();
@@ -1687,7 +1645,7 @@ pub fn effective_reminders_by_origin(
     }
     let mut added: Vec<Reminder> = Vec::new();
     if mine.is_empty() {
-        added.extend(attached_defaults(defaults));
+        added.extend(attached_defaults(defaults, false));
     }
     // Not checked against `mine`: on an all-day appointment the same value
     // rings at another moment as a default than as its own ("15 minutes
@@ -1720,26 +1678,10 @@ pub fn apply_default_reminder_policy(
     if !reminders_unset || !event.reminders.is_empty() {
         return false;
     }
-    let mut attached = attached_defaults(&calendar_default_reminders(db, calendar_id));
+    let defaults = calendar_default_reminders(db, calendar_id);
+    let attached = attached_defaults(&defaults, event.all_day);
     if attached.is_empty() {
         return false;
-    }
-    // Written into an all-day appointment a default becomes its own reminder,
-    // read exactly from midnight; rounded to whole days first, it rings where
-    // the planner rings the same default when it only adds it ("15 minutes
-    // before" on the day, not at 23:45 the evening before; TODO B7 222).
-    if event.all_day {
-        for r in &mut attached {
-            match &mut r.kind {
-                ReminderKind::Relative { minutes_before } => {
-                    *minutes_before = whole_days_of(*minutes_before) * MINUTES_PER_DAY;
-                }
-                ReminderKind::RelativeToEnd { minutes_before } => {
-                    *minutes_before = end_default_days(*minutes_before) * MINUTES_PER_DAY;
-                }
-                _ => {}
-            }
-        }
     }
     event.reminders = attached;
     true
@@ -1761,7 +1703,7 @@ pub fn apply_default_reminder_policy(
 #[allow(clippy::too_many_arguments)]
 fn event_triggers(
     events: &[Event],
-    calendar_defaults: &[DefaultReminder],
+    calendar_defaults: &[PlacedReminder],
     event_local: &EventLocalReminderMap,
     sound_prefs: &SoundPrefs,
     window_start: DateTime<Utc>,
@@ -2368,11 +2310,11 @@ fn all_day_trigger_time(
             // the reference, read as the nearest midnight like the start. An
             // all-day appointment covers at least its start day, however its
             // end is stored.
-            let days = whole_days_of((occ_end? - occ_start).num_minutes()).max(1);
+            let days = nearest_day((occ_end? - occ_start).num_minutes()).max(1);
             // A calendar default counts in whole days from the end, at least
             // one: it rings on the appointment's last day, never after it.
             let minutes = match reading {
-                AllDayReading::WholeDays => end_default_days(*minutes_before) * MINUTES_PER_DAY,
+                AllDayReading::WholeDays => days_before_end(*minutes_before) * MINUTES_PER_DAY,
                 AllDayReading::Exact => *minutes_before,
             };
             (occ_start + ChronoDuration::days(days), minutes)
@@ -2390,26 +2332,6 @@ fn all_day_trigger_time(
 }
 
 const MINUTES_PER_DAY: i64 = 24 * 60;
-
-/// A calendar default's minutes read as whole days, rounded to nearest (12 h →
-/// 1 day, half away from zero): the [`AllDayReading::WholeDays`] day.
-fn whole_days_of(minutes: i64) -> i64 {
-    ((minutes as f64) / MINUTES_PER_DAY as f64).round() as i64
-}
-
-/// A calendar default counted from the END, as an all-day appointment takes
-/// it: whole days before the end, rounded up and at least one, so "15 minutes
-/// before the end" and "at the end" ring on the appointment's last day at the
-/// day-start time rather than the morning after it is over. One after the end
-/// is rounded like any other. Mirrored by `allDayDefaultKind` in
-/// `shared/reminderKinds.ts`.
-fn end_default_days(minutes: i64) -> i64 {
-    if minutes >= 0 {
-        ((minutes + MINUTES_PER_DAY - 1) / MINUTES_PER_DAY).max(1)
-    } else {
-        whole_days_of(minutes)
-    }
-}
 
 /// Pure, zone-parameterised core of [`all_day_trigger_time`]. Generic over the
 /// zone only so tests can pin a fixed offset — production always passes
@@ -2441,7 +2363,7 @@ fn all_day_fire_instant<Tz: TimeZone>(
                 NaiveDateTime::new(event_day, NaiveTime::MIN) - ChronoDuration::minutes(minutes)
             }
             AllDayReading::WholeDays => NaiveDateTime::new(
-                event_day - ChronoDuration::days(whole_days_of(minutes)),
+                event_day - ChronoDuration::days(nearest_day(minutes)),
                 day_start,
             ),
         }
@@ -2621,7 +2543,7 @@ mod tests {
         }]
     }
 
-    fn store_defaults(db: &SharedConn, calendar_id: &str, defaults: &[DefaultReminder]) {
+    fn store_defaults(db: &SharedConn, calendar_id: &str, defaults: &[PlacedReminder]) {
         UserPrefsRepo::new(db)
             .set(
                 &format!("calendar.{calendar_id}.defaultReminders"),
@@ -2631,16 +2553,16 @@ mod tests {
     }
 
     /// A default entry that stays in Aperio (the overlay).
-    fn local(reminder: Reminder) -> DefaultReminder {
-        DefaultReminder {
+    fn local(reminder: Reminder) -> PlacedReminder {
+        PlacedReminder {
             reminder,
             attach: false,
         }
     }
 
     /// A default entry written into new appointments.
-    fn attached(reminder: Reminder) -> DefaultReminder {
-        DefaultReminder {
+    fn attached(reminder: Reminder) -> PlacedReminder {
+        PlacedReminder {
             reminder,
             attach: true,
         }
@@ -3096,8 +3018,7 @@ mod tests {
             {"kind":{"type":"relative","minutes_before":1440},"sound":null},
             {"kind":{"type":"relative","minutes_before":60},"sound":null,"attach":true}
         ]"#;
-        let parsed: Vec<DefaultReminder> =
-            serde_json::from_str(stored).expect("stored list parses");
+        let parsed: Vec<PlacedReminder> = serde_json::from_str(stored).expect("stored list parses");
         assert_eq!(parsed.len(), 2);
         assert!(!parsed[0].attach, "no flag means the entry stays in Aperio");
         assert!(parsed[1].attach);
@@ -3105,11 +3026,14 @@ mod tests {
             parsed[1].reminder.kind,
             ReminderKind::Relative { minutes_before: 60 }
         );
-        assert_eq!(attached_defaults(&parsed), vec![parsed[1].reminder.clone()]);
+        assert_eq!(
+            attached_defaults(&parsed, false),
+            vec![parsed[1].reminder.clone()]
+        );
         // …and what we write is what the UI reads back.
         let written = serde_json::to_string(&parsed).expect("serialises");
         assert_eq!(
-            serde_json::from_str::<Vec<DefaultReminder>>(&written).unwrap(),
+            serde_json::from_str::<Vec<PlacedReminder>>(&written).unwrap(),
             parsed
         );
         assert!(written.contains(r#""attach":true"#));
@@ -3156,7 +3080,7 @@ mod tests {
             for sample in contract()["samples"].as_array().unwrap() {
                 let name = sample["name"].as_str().unwrap();
                 let stored = sample["stored"].as_str().unwrap();
-                let parsed: Vec<DefaultReminder> = serde_json::from_str(stored)
+                let parsed: Vec<PlacedReminder> = serde_json::from_str(stored)
                     .unwrap_or_else(|err| panic!("sample '{name}' no longer parses: {err}"));
                 let entries = sample["entries"].as_array().unwrap();
                 assert_eq!(parsed.len(), entries.len(), "sample '{name}': entry count");
@@ -3209,7 +3133,7 @@ mod tests {
                 let name = sample["name"].as_str().unwrap();
                 let stored = sample["stored"].as_str().unwrap();
                 assert!(
-                    serde_json::from_str::<Vec<DefaultReminder>>(stored).is_err(),
+                    serde_json::from_str::<Vec<PlacedReminder>>(stored).is_err(),
                     "'{name}' parses now — the contract fixture is out of date"
                 );
             }
@@ -3963,7 +3887,7 @@ mod tests {
     /// `crate::sound`'s own unit tests).
     fn ev_triggers(
         events: &[Event],
-        calendar_defaults: &[DefaultReminder],
+        calendar_defaults: &[PlacedReminder],
         window_start: DateTime<Utc>,
         window_end: DateTime<Utc>,
     ) -> Vec<Trigger> {
@@ -4226,7 +4150,7 @@ mod tests {
         let ws = Utc.with_ymd_and_hms(2026, 5, 1, 0, 0, 0).unwrap();
         let we = Utc.with_ymd_and_hms(2026, 6, 1, 0, 0, 0).unwrap();
         let nine = NaiveTime::from_hms_opt(9, 0, 0).unwrap();
-        let rung_at = |ev: Event, defaults: &[DefaultReminder]| {
+        let rung_at = |ev: Event, defaults: &[PlacedReminder]| {
             let triggers = ev_triggers(&[ev], defaults, ws, we);
             assert_eq!(triggers.len(), 1);
             let local = chrono::Local.from_utc_datetime(&triggers[0].trigger_at.naive_utc());
