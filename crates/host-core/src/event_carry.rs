@@ -350,7 +350,6 @@ impl EventMoves<'_> {
         };
         let device = EventZoneDevice {
             zone: asked.device.clone(),
-            unusable: Vec::new(),
         };
         let here = Here {
             zone: device_zone(asked.device.as_deref()),

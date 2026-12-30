@@ -4,7 +4,7 @@
 //! asks and words the answers: which kind of form the editor holds (a single
 //! event or a series, from what is edited), where each edge's choice shows,
 //! which clock each edge's fields stand on (E10, T2, H5), which zone is in
-//! effect at each edge with the defaults (E1, H2, 117a, 22a, 26a), the
+//! effect at each edge with the defaults (E1, H2, 117a, 22a), the
 //! verdicts per edge (E4, T4, H3, 98a, 139a), who waits before a zone choice
 //! (138a), the zones a save writes (E6, E7, 3a, 46a, 47a), and what a pick
 //! and a switch do: the other edge following (E9, 120a), how the fields
@@ -15,10 +15,10 @@
 //! ([`EventZoneForm`]): what is edited, the row it opened (read whole, as a
 //! `CalendarEvent` or a file's appointment), the target calendar (read whole,
 //! with [`crate::Calendar`]'s own defaults), the rule and all-day as they
-//! stand, the device's zone and the names this device's `Intl` refuses, the
-//! instants the fields name, and the E9 state the answers keep.
+//! stand, the device's zone, the instants the fields name, and the E9 state
+//! the answers keep.
 //!
-//! The core reads no device clock and no `Intl` here, and it never moves a
+//! The core reads no device clock here, and it never moves a
 //! field: the shell applies the clocks the answers name
 //! (`shared/clockFields.ts`), and a save judges the instants the fields name
 //! once they landed.
@@ -204,7 +204,6 @@ pub struct EventZoneNow {
     pub calendar_moved: bool,
 }
 
-/// What the device says about zones; only the shell can read it.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
@@ -212,10 +211,6 @@ pub struct EventZoneDevice {
     /// The device's zone as its runtime reports it; `None` for none.
     #[serde(default)]
     pub zone: Option<String>,
-    /// The names this device's `Intl` refuses (old zone data), compared in
-    /// any ASCII case.
-    #[serde(default)]
-    pub unusable: Vec<String>,
 }
 
 /// The instants the fields name, as RFC 3339 text.
@@ -244,8 +239,8 @@ pub struct EventZoneInstants {
     pub baseline_start: Option<String>,
 }
 
-/// A zone chosen in the form, already spelled as this device writes it
-/// (117a); `None` for "no own zone".
+/// A zone chosen in the form, in tzdata's spelling (117a); `None` for "no own
+/// zone".
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct PickedZone {
@@ -426,11 +421,6 @@ pub struct EdgeView {
     pub clock: EdgeClock,
     /// The zone in effect, as a save would write it; the list's current row.
     pub zone: Option<String>,
-    /// The series' zone (its start's), as stored, where this device's `Intl`
-    /// refuses it: the fields of both edges stand on UTC, and changed times
-    /// or a changed rule cannot be saved. An end alone on such a zone is
-    /// read through the core, as a single's (H5).
-    pub unusable: Option<String>,
     /// The zone in effect, canonically, where it was chosen here or the
     /// event moves to another calendar (a line to read only by the move),
     /// and the target calendar cannot keep it (139a, E4); a save is
@@ -448,12 +438,6 @@ pub struct EdgeView {
     pub keeps_zone: bool,
     /// Why a zone choice at this edge waits (138a).
     pub wait: Option<ZoneWait>,
-    /// The list marks the zones this device's `Intl` refuses, and they
-    /// cannot be chosen: a pick here puts the series' start on one, and the
-    /// series would stand on UTC (26a). A series' start, and its end while
-    /// the start follows it (E9); never a single's edge, which the core
-    /// reads on its zone (H5), nor an end on a clock of its own.
-    pub marks_unusable: bool,
 }
 
 /// What the form shows of its zones.
@@ -484,30 +468,11 @@ pub struct EventZoneView {
     pub read_only: Option<ReadOnlyReason>,
 }
 
-/// What changed in this session, for the refusal of a series whose zone
-/// (its start's) this device cannot use, as the editors read it: `times` is
-/// an all-day switch, or fields that name no instant or other instants than
-/// the form opened with; `rule` a rule other than the opened one. What an
-/// answer of the core moved is no change: the shell measures both against
-/// what the form opened with, moved along by each answer (`zoneChangesOf`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct ZoneChanges {
-    #[serde(default)]
-    pub times: bool,
-    #[serde(default)]
-    pub rule: bool,
-}
-
 /// Why a save is refused for its zones, in the order the save checks them.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "reason", rename_all = "snake_case")]
 pub enum ZoneSaveRefusal {
-    /// The series' zone, as stored, which this device cannot use, with
-    /// changed times, rule or all-day: the fields stand on UTC. Another
-    /// zone chosen at the start is the series' zone then.
-    Unusable { zone: String },
     /// The calendar cannot keep the edge's zone (E4, 139a); canonically.
     NotStorable { edge: ZoneEdge, zone: String },
     /// The calendar keeps no end of its own, and the edges are two clocks
@@ -731,11 +696,7 @@ pub enum EventZoneQuestion {
     /// What the form shows: answers an [`EventZoneView`].
     View { form: EventZoneForm },
     /// What a save writes: answers [`SavedZones`].
-    Save {
-        form: EventZoneForm,
-        #[serde(default)]
-        changed: ZoneChanges,
-    },
+    Save { form: EventZoneForm },
     /// The zone a new event gets outside the form (a split's tail turning
     /// timed): answers a [`DeviceDefault`].
     DeviceDefault {
@@ -781,9 +742,7 @@ pub fn event_zone_form(question: &EventZoneQuestion) -> Option<EventZoneAnswer> 
             Some(EventZoneAnswer::Open(open_event_zones(opened.as_ref())))
         }
         EventZoneQuestion::View { form } => event_zone_view(form).map(EventZoneAnswer::View),
-        EventZoneQuestion::Save { form, changed } => {
-            event_zones_to_save(form, *changed).map(EventZoneAnswer::Save)
-        }
+        EventZoneQuestion::Save { form } => event_zones_to_save(form).map(EventZoneAnswer::Save),
         EventZoneQuestion::DeviceDefault { calendar, device } => Some(
             EventZoneAnswer::DeviceDefault(device_default_zone(calendar.as_ref(), device)),
         ),
@@ -869,9 +828,8 @@ pub fn event_zone_view(form: &EventZoneForm) -> Option<EventZoneView> {
 ///   A repeating form no longer writes the start's zone at both edges (E6,
 ///   E7); the rule decides only H2's default at a zoneless edge of a stored
 ///   single.
-/// - The refusals, in order: the series' zone this device cannot use, the
-///   start's zone the calendar cannot keep, then the end's, two clocks
-///   where the calendar keeps no end, a zone taken away where the calendar
+/// - The refusals, in order: the start's zone the calendar cannot keep, then
+///   the end's, two clocks where the calendar keeps no end, a zone taken away where the calendar
 ///   cannot (H3). A line to read is judged where the event moves to another
 ///   calendar or comes from a file (E4, T4).
 /// - The series' clock change a switch left (H8): a series whose start
@@ -886,12 +844,12 @@ pub fn event_zone_view(form: &EventZoneForm) -> Option<EventZoneView> {
 ///   single, a line to read, and a calendar that stores no zones settle
 ///   nothing. The tail of "Dieses und alle folgenden" is asked as the stored
 ///   series it becomes from its start (K8).
-pub fn event_zones_to_save(form: &EventZoneForm, changed: ZoneChanges) -> Option<SavedZones> {
+pub fn event_zones_to_save(form: &EventZoneForm) -> Option<SavedZones> {
     let facts = Facts::of(form)?;
     let tzid = facts.zone_in_effect(ZoneEdge::Start);
     let end_tzid = facts.zone_in_effect(ZoneEdge::End);
     let refusal = if facts.timed {
-        facts.save_refusal(changed)
+        facts.save_refusal()
     } else {
         None
     };
@@ -908,7 +866,7 @@ pub fn event_zones_to_save(form: &EventZoneForm, changed: ZoneChanges) -> Option
 /// a move or a duplicate would write (a series' head; one occurrence as the
 /// single it becomes there), or a file's appointment in the import list. The
 /// rule is the editor's for an event moved to another calendar
-/// ([`event_zones_to_save`] with `calendar_moved`, nothing changed), so both
+/// ([`event_zones_to_save`] with `calendar_moved`), so both
 /// ways judge alike:
 ///
 /// - Each edge writes the zone the row carries, literally (3a). A calendar
@@ -949,16 +907,16 @@ pub fn zones_into_calendar(
         },
         ..EventZoneForm::default()
     };
-    event_zones_to_save(&form, ZoneChanges::default())
+    event_zones_to_save(&form)
 }
 
 /// A pick at one edge (E9).
 ///
 /// - The row of the zone in effect, or the zone in effect as it is spelled:
 ///   nothing changes, nothing unlinks, nothing is asked (120a).
-/// - Any other zone, spelled as this device writes it (117a): the edge has
+/// - Any other zone, in tzdata's spelling (117a): the edge has
 ///   it, chosen by itself. The other edge follows unless it was chosen by
-///   itself; already on that clock in a spelling this device can use, it
+///   itself; already on that clock in any spelling, it
 ///   stays as it is (98a). A second pick at the other edge so separates
 ///   them.
 /// - Every edge whose clock changes moves: a new event keeps its typed times
@@ -995,11 +953,11 @@ pub fn choose_event_zone(
     let EdgePick::Zone { zone } = pick else {
         return Some(unchanged);
     };
-    let picked = zone.as_deref().map(|zone| spelled_zone(zone, &form.device));
+    let picked = zone.as_deref().map(spelled_zone);
     let current = before.zone_in_effect(edge);
-    // The row of the zone in effect, also in another spelling this device
-    // can use, changes nothing and unlinks nothing (120a).
-    if picked == current || kept_on(current.as_deref(), picked.as_deref(), &form.device) {
+    // The row of the zone in effect, also in another spelling, changes
+    // nothing and unlinks nothing (120a).
+    if picked == current || kept_on(current.as_deref(), picked.as_deref()) {
         return Some(unchanged);
     }
     if read_zone(picked.as_deref()).is_none() && before.keeps_zone(edge) {
@@ -1016,7 +974,7 @@ pub fn choose_event_zone(
     let mut follower = None;
     if !form.state.edge(other).alone {
         let theirs = before.zone_in_effect(other);
-        if !kept_on(theirs.as_deref(), picked.as_deref(), &form.device) {
+        if !kept_on(theirs.as_deref(), picked.as_deref()) {
             if picked != theirs {
                 follower = Some(other);
             }
@@ -1087,8 +1045,8 @@ pub fn keep_rule_zone(form: &EventZoneForm) -> Option<ZoneChosen> {
     };
     let rule = change.ask.from_tzid;
     // The edge as the rule's zone puts it: untouched where that is the
-    // rule's clock untouched, by any of its names this device uses, or by
-    // the very name the rule has.
+    // rule's clock untouched, by any of its names, or by the very name the
+    // rule has.
     let back = |state: &EventZoneState, edge: ZoneEdge| {
         let mut untouched = EventZoneForm {
             state: state.clone(),
@@ -1096,8 +1054,7 @@ pub fn keep_rule_zone(form: &EventZoneForm) -> Option<ZoneChosen> {
         };
         untouched.state.edge_mut(edge).chosen = None;
         let untouched = Facts::of(&untouched)?.zone_in_effect(edge);
-        let on_rule =
-            untouched == rule || kept_on(untouched.as_deref(), rule.as_deref(), &form.device);
+        let on_rule = untouched == rule || kept_on(untouched.as_deref(), rule.as_deref());
         Some((!on_rule).then(|| PickedZone { tzid: rule.clone() }))
     };
     let mut state = form.state.clone();
@@ -1105,7 +1062,7 @@ pub fn keep_rule_zone(form: &EventZoneForm) -> Option<ZoneChosen> {
     let mut follower = None;
     if !form.state.end.alone {
         let theirs = before.zone_in_effect(ZoneEdge::End);
-        if !kept_on(theirs.as_deref(), rule.as_deref(), &form.device) {
+        if !kept_on(theirs.as_deref(), rule.as_deref()) {
             if theirs != rule {
                 follower = Some(ZoneEdge::End);
             }
@@ -1295,9 +1252,9 @@ fn edge_moves(before: &Facts, after: &Facts, keep: impl Fn(ZoneEdge) -> KeepMode
     }
 }
 
-/// The zone a new event with a time of day gets (E1): the device's, spelled
-/// as this device writes it (117a). None for a device on UTC or on a name
-/// tzdata does not know (26a), in a calendar that stores no zones, and where
+/// The zone a new event with a time of day gets (E1): the device's, in
+/// tzdata's spelling (117a). None for a device on UTC or on a name
+/// tzdata does not know, in a calendar that stores no zones, and where
 /// the calendar cannot store the device's zone, which `refused` names
 /// canonically (22a).
 pub fn device_default_zone(
@@ -1315,7 +1272,7 @@ pub fn device_default_zone(
     let Some(zone) = series_clock_zone(device.zone.as_deref()) else {
         return none;
     };
-    let spelled = spelled_zone(zone, device);
+    let spelled = spelled_zone(zone);
     if zones.fits(Some(&spelled)) {
         DeviceDefault {
             zone: Some(spelled),
@@ -1329,36 +1286,18 @@ pub fn device_default_zone(
     }
 }
 
-/// A zone as the form writes it (117a): tzdata's spelling, or the name as
-/// given where this device can use that and not tzdata's (old zone data
-/// reports `Europe/Kiev` and refuses `Europe/Kyiv`). A name tzdata does not
-/// know stays as it is.
-fn spelled_zone(name: &str, device: &EventZoneDevice) -> String {
-    let Some(canonical) = canonical_zone(name) else {
-        return name.to_string();
-    };
-    if usable(canonical, device) || !usable(name, device) {
-        canonical.to_string()
-    } else {
-        name.to_string()
-    }
+/// A zone as the form writes it (117a): in tzdata's spelling. A name tzdata
+/// does not know stays as it is.
+fn spelled_zone(name: &str) -> String {
+    canonical_zone(name).unwrap_or(name).to_string()
 }
 
-/// Whether an edge on `current` already stands on the clock of `picked`
-/// in a spelling this device can use: it stays as it is (120a, 98a). A
-/// name tzdata does not know is no spelling of UTC, though the core reads
-/// it so: the UTC row and "Keine eigene Zeitzone" replace it.
-fn kept_on(current: Option<&str>, picked: Option<&str>, device: &EventZoneDevice) -> bool {
-    one_clock(current, picked)
-        && current.is_none_or(|zone| usable(zone, device) && canonical_zone(zone).is_some())
-}
-
-/// Whether this device's `Intl` can use a name.
-fn usable(name: &str, device: &EventZoneDevice) -> bool {
-    !device
-        .unusable
-        .iter()
-        .any(|refused| refused.eq_ignore_ascii_case(name))
+/// Whether an edge on `current` already stands on the clock of `picked`: it
+/// stays as it is (120a, 98a). A name tzdata does not know is no spelling of
+/// UTC, though the core reads it so: the UTC row and "Keine eigene Zeitzone"
+/// replace it.
+fn kept_on(current: Option<&str>, picked: Option<&str>) -> bool {
+    one_clock(current, picked) && current.is_none_or(|zone| canonical_zone(zone).is_some())
 }
 
 fn repeats(rule: Option<&str>) -> bool {
@@ -1575,69 +1514,35 @@ impl<'a> Facts<'a> {
         self.opened_zone(edge).map(str::to_string)
     }
 
-    /// The clock an edge's fields stand on, and the stored name of a zone
-    /// this device's `Intl` refuses where that puts a series edge on UTC.
+    /// The clock an edge's fields stand on.
     ///
     /// - All-day, and a calendar that stores no zones: the device's.
     /// - A single's edge (and "Nur dieser Termin") without a zone, on a UTC
     ///   name or on a name tzdata does not know: the device's (E10); never
     ///   UTC.
-    /// - A single's edge with a zone: that zone's, read through the core,
-    ///   also where `Intl` refuses it (H5).
-    /// - A series edge: its zone's, or UTC where it has none (T2). Where
-    ///   this device's `Intl` refuses the series' zone (its start's), both
-    ///   edges stand on UTC, as the views read the series through `Intl`;
-    ///   an end alone on such a zone is read through the core (H5).
-    fn clock(&self, edge: ZoneEdge) -> (EdgeClock, Option<String>) {
+    /// - A single's edge with a zone: that zone's.
+    /// - A series edge: its zone's, or UTC where it has none (T2).
+    fn clock_at(&self, edge: ZoneEdge) -> EdgeClock {
         if self.placement == EdgePlacement::None {
-            return (EdgeClock::Device, None);
+            return EdgeClock::Device;
         }
         let zone = self.zone_in_effect(edge);
         match self.kind {
-            ZoneFormKind::Single if named_clock(zone.as_deref()).is_none() => {
-                (EdgeClock::Device, None)
-            }
-            ZoneFormKind::Single => (EdgeClock::Zone { tzid: zone }, None),
-            ZoneFormKind::Series => match self.series_unusable() {
-                Some(named) => (EdgeClock::Zone { tzid: None }, Some(named)),
-                None => (EdgeClock::Zone { tzid: zone }, None),
-            },
+            ZoneFormKind::Single if named_clock(zone.as_deref()).is_none() => EdgeClock::Device,
+            _ => EdgeClock::Zone { tzid: zone },
         }
-    }
-
-    /// The series' zone (its start's in effect), as stored, where this
-    /// device's `Intl` refuses it.
-    fn series_unusable(&self) -> Option<String> {
-        let zone = self.zone_in_effect(ZoneEdge::Start);
-        series_clock_zone(zone.as_deref())
-            .filter(|named| !usable(named, &self.form.device))
-            .map(str::to_string)
     }
 
     fn edge_view(&self, edge: ZoneEdge) -> EdgeView {
         let zone = self.zone_in_effect(edge);
-        let (clock, unusable) = self.clock(edge);
         EdgeView {
             placement: self.placement,
-            clock,
+            clock: self.clock_at(edge),
             not_storable: self.not_storable(edge, zone.as_deref()),
             keeps_zone: self.keeps_zone(edge),
             wait: self.wait(edge),
-            marks_unusable: self.marks_unusable(edge),
             zone,
-            unusable,
         }
-    }
-
-    /// Whether the list at an edge marks the zones this device's `Intl`
-    /// refuses: a pick there puts the series' start on one (the start, or
-    /// the end while the start follows it, E9), and the series would stand
-    /// on UTC (26a). A single's edge is read on its zone through the core
-    /// (H5), and so is an end on a clock of its own.
-    fn marks_unusable(&self, edge: ZoneEdge) -> bool {
-        self.placement == EdgePlacement::Picker
-            && self.kind == ZoneFormKind::Series
-            && (edge == ZoneEdge::Start || !self.form.state.start.alone)
     }
 
     /// The zone in effect at an edge, canonically, where it was chosen here
@@ -1834,18 +1739,8 @@ impl<'a> Facts<'a> {
             && (!end_moves || (self.end_at.is_some() && !instants.end_carried))
     }
 
-    /// The clock an edge's fields stand on.
-    fn clock_at(&self, edge: ZoneEdge) -> EdgeClock {
-        self.clock(edge).0
-    }
-
-    fn save_refusal(&self, changed: ZoneChanges) -> Option<ZoneSaveRefusal> {
+    fn save_refusal(&self) -> Option<ZoneSaveRefusal> {
         let edges = [ZoneEdge::Start, ZoneEdge::End];
-        if changed.times || changed.rule {
-            if let (_, Some(zone)) = self.clock(ZoneEdge::Start) {
-                return Some(ZoneSaveRefusal::Unusable { zone });
-            }
-        }
         for edge in edges {
             let zone = self.zone_in_effect(edge);
             if let Some(zone) = self.not_storable(edge, zone.as_deref()) {
@@ -1891,10 +1786,7 @@ mod tests {
     }
 
     fn on_device(name: &str) -> EventZoneDevice {
-        EventZoneDevice {
-            zone: zone(name),
-            unusable: Vec::new(),
-        }
+        EventZoneDevice { zone: zone(name) }
     }
 
     fn row(tzid: Option<&str>, end_tzid: Option<&str>) -> EventZoneOpened {
@@ -1971,7 +1863,7 @@ mod tests {
     }
 
     fn save(form: &EventZoneForm) -> SavedZones {
-        event_zones_to_save(form, ZoneChanges::default()).expect("the instants read")
+        event_zones_to_save(form).expect("the instants read")
     }
 
     fn saved(tzid: Option<&str>, end_tzid: Option<&str>) -> SavedZones {
@@ -2288,7 +2180,6 @@ mod tests {
         assert_eq!(v.kind, ZoneFormKind::Series);
         assert_eq!(v.start.clock, UTC_CLOCK);
         assert_eq!(v.end.clock, UTC_CLOCK);
-        assert_eq!(v.start.unusable, None);
         // A UTC name is carried as stored; the core reads it as UTC.
         let v = view(&stored(series_row(Some("Etc/UTC"), Some("Etc/UTC"))));
         assert_eq!(v.start.clock, on("Etc/UTC"));
@@ -2317,85 +2208,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_series_on_a_zone_this_device_refuses_stands_on_utc_and_names_it() {
-        let mut form = stored(series_row(Some(KYIV), Some(KYIV)));
-        form.device.unusable = vec!["europe/kyiv".to_string()];
-        let v = view(&form);
-        for edge in [&v.start, &v.end] {
-            assert_eq!(edge.clock, UTC_CLOCK);
-            assert_eq!(edge.unusable.as_deref(), Some(KYIV));
-            // The list's current row is the zone as stored.
-            assert_eq!(edge.zone.as_deref(), Some(KYIV));
-        }
-        // The series' zone is its start's: on such a zone, the end stands on
-        // UTC too, whatever its own zone.
-        let mut form = stored(series_row(Some(KYIV), Some(NEW_YORK)));
-        form.device.unusable = vec![KYIV.to_string()];
-        let v = view(&form);
-        assert_eq!(v.start.clock, UTC_CLOCK);
-        assert_eq!(v.end.clock, UTC_CLOCK);
-        assert_eq!(v.end.unusable.as_deref(), Some(KYIV));
-        assert_eq!(v.end.zone.as_deref(), Some(NEW_YORK));
-        // An end alone on such a zone is read through the core, as a
-        // single's (H5), and nothing is refused: the series repeats on its
-        // start's zone.
-        let mut form = stored(series_row(Some(BERLIN), Some(KYIV)));
-        form.device.unusable = vec![KYIV.to_string()];
-        let v = view(&form);
-        assert_eq!(v.start.clock, on(BERLIN));
-        assert_eq!(v.end.clock, on(KYIV));
-        assert_eq!(v.end.unusable, None);
-        let changed = ZoneChanges {
-            times: true,
-            rule: true,
-        };
-        assert_eq!(event_zones_to_save(&form, changed).unwrap().refusal, None);
-    }
-
-    /// H5 decides it (DESIGN 2d, "Ohne Rückfrage"): a single's fields read
-    /// a zone through the core, whatever this device's `Intl` knows. Made a
-    /// series, it stands on UTC there and names the zone, as every series on
-    /// such a zone does, and a changed rule is refused.
-    #[test]
-    fn a_single_on_a_zone_this_device_refuses_stands_on_that_zone() {
-        let mut form = stored(row(Some(KYIV), Some(KYIV)));
-        form.device.unusable = vec![KYIV.to_string()];
-        let v = view(&form);
-        assert_eq!(v.start.clock, on(KYIV));
-        assert_eq!(v.start.unusable, None);
-        let times = ZoneChanges {
-            times: true,
-            rule: false,
-        };
-        let answer = event_zones_to_save(&form, times).unwrap();
-        assert_eq!(answer, saved(Some(KYIV), Some(KYIV)));
-        let mut series = form.clone();
-        series.now.rrule = Some(WEEKLY.to_string());
-        let v = view(&series);
-        assert_eq!(v.start.clock, UTC_CLOCK);
-        assert_eq!(v.start.unusable.as_deref(), Some(KYIV));
-        let rule = ZoneChanges {
-            times: false,
-            rule: true,
-        };
-        assert_eq!(
-            event_zones_to_save(&series, rule).unwrap().refusal,
-            Some(ZoneSaveRefusal::Unusable {
-                zone: KYIV.to_string(),
-            })
-        );
-        // "Nur dieser Termin" stands on its zone too.
-        let mut form = occurrence(
-            series_row(Some(KYIV), Some(KYIV)),
-            EditScope::Occurrence,
-            true,
-        );
-        form.device.unusable = vec![KYIV.to_string()];
-        assert_eq!(view(&form).start.clock, on(KYIV));
-    }
-
-    // --- defaults (E1, H2, 22a, 26a, 46a, 117a) ---
+    // --- defaults (E1, H2, 22a, 46a, 117a) ---
 
     #[test]
     fn a_new_single_gets_the_device_zone_on_both_edges() {
@@ -2516,7 +2329,6 @@ mod tests {
         for name in [None, Some("UTC"), Some("Etc/GMT"), Some("Mars/Olympus")] {
             let device = EventZoneDevice {
                 zone: name.map(str::to_string),
-                unusable: Vec::new(),
             };
             assert_eq!(device_default_zone(None, &device), none, "{name:?}");
             let form = EventZoneForm {
@@ -2530,34 +2342,21 @@ mod tests {
     }
 
     #[test]
-    fn the_default_is_spelled_as_this_device_can_use_it() {
-        let old = EventZoneDevice {
-            zone: zone("Europe/Kiev"),
-            unusable: vec![KYIV.to_string()],
-        };
-        let current = on_device("Europe/Kiev");
-        let default = |device: &EventZoneDevice| device_default_zone(None, device).zone;
-        assert_eq!(default(&old).as_deref(), Some("Europe/Kiev"));
-        assert_eq!(default(&current).as_deref(), Some(KYIV));
-        assert_eq!(
-            default(&on_device("europe/berlin")).as_deref(),
-            Some(BERLIN)
-        );
-        // Neither spelling usable: tzdata's.
-        let neither = EventZoneDevice {
-            zone: zone("Europe/Kiev"),
-            unusable: vec!["europe/kyiv".to_string(), "Europe/Kiev".to_string()],
-        };
-        assert_eq!(default(&neither).as_deref(), Some(KYIV));
-        assert_eq!(spelled_zone("Mars/Olympus", &current), "Mars/Olympus");
-        // The form's default is spelled the same way.
-        let form = EventZoneForm {
-            device: old,
-            ..new_event()
-        };
-        let v = view(&form);
-        assert_eq!(v.start.zone.as_deref(), Some("Europe/Kiev"));
-        assert_eq!(v.start.clock, on("Europe/Kiev"));
+    fn the_default_is_spelled_as_tzdata_spells_it() {
+        for (device, zone) in [("Europe/Kiev", KYIV), ("europe/berlin", BERLIN)] {
+            let device = on_device(device);
+            assert_eq!(
+                device_default_zone(None, &device).zone.as_deref(),
+                Some(zone)
+            );
+            let form = EventZoneForm {
+                device,
+                ..new_event()
+            };
+            let start = view(&form).start;
+            assert_eq!((start.zone.as_deref(), start.clock), (Some(zone), on(zone)));
+        }
+        assert_eq!(spelled_zone("Mars/Olympus"), "Mars/Olympus");
     }
 
     #[test]
@@ -2778,9 +2577,9 @@ mod tests {
         assert_eq!(
             ask(json!({
                 "op": "deviceDefault",
-                "device": {"zone": "Europe/Kiev", "unusable": [KYIV]}
+                "device": {"zone": "Europe/Kiev"}
             })),
-            r#"{"zone":"Europe/Kiev","refused":null}"#
+            r#"{"zone":"Europe/Kyiv","refused":null}"#
         );
         assert_eq!(
             ask(json!({
@@ -3148,23 +2947,8 @@ mod tests {
     }
 
     #[test]
-    fn a_chosen_zone_is_written_as_chosen_and_spelled_for_the_device() {
-        let old = EventZoneDevice {
-            zone: zone("Europe/Kiev"),
-            unusable: vec![KYIV.to_string()],
-        };
-        // The old name, where this device cannot use tzdata's.
-        assert_eq!(spelled_zone("Europe/Kiev", &old), "Europe/Kiev");
-        // tzdata's spelling where neither is usable: nothing better to write.
-        assert_eq!(spelled_zone(KYIV, &old), KYIV);
-        // tzdata's spelling where this device can use it.
-        let current = EventZoneDevice {
-            zone: zone(BERLIN),
-            unusable: Vec::new(),
-        };
-        assert_eq!(spelled_zone("Europe/Kiev", &current), KYIV);
+    fn a_chosen_zone_is_written_as_chosen() {
         let mut form = stored(row(Some(BERLIN), Some(BERLIN)));
-        form.device = old;
         form.state.start.chosen = picked(Some("Europe/Kiev"));
         form.state.end.chosen = picked(Some("Europe/Kiev"));
         assert_eq!(save(&form), saved(Some("Europe/Kiev"), Some("Europe/Kiev")));
@@ -3218,9 +3002,8 @@ mod tests {
     }
 
     #[test]
-    fn the_refusal_order_is_unusable_then_not_storable_start_end_then_end_zone() {
+    fn the_refusal_order_is_not_storable_start_end_then_end_zone() {
         let mut form = stored(series_row(Some(KYIV), Some(NEW_YORK)));
-        form.device.unusable = vec![KYIV.to_string()];
         form.now.calendar_moved = true;
         form.state.end.chosen = picked(Some("Asia/Tokyo"));
         let calendar = |zones: &[&str]| EventZoneCalendar {
@@ -3229,18 +3012,9 @@ mod tests {
             ..only(zones)
         };
         form.calendar = Some(calendar(&[BERLIN]));
-        let refusal = |form: &EventZoneForm, times| {
-            let changed = ZoneChanges { times, rule: false };
-            event_zones_to_save(form, changed).unwrap().refusal
-        };
+        let refusal = |form: &EventZoneForm| save(form).refusal;
         assert_eq!(
-            refusal(&form, true),
-            Some(ZoneSaveRefusal::Unusable {
-                zone: KYIV.to_string(),
-            })
-        );
-        assert_eq!(
-            refusal(&form, false),
+            refusal(&form),
             Some(ZoneSaveRefusal::NotStorable {
                 edge: ZoneEdge::Start,
                 zone: KYIV.to_string(),
@@ -3248,20 +3022,20 @@ mod tests {
         );
         form.calendar = Some(calendar(&[BERLIN, KYIV]));
         assert_eq!(
-            refusal(&form, false),
+            refusal(&form),
             Some(ZoneSaveRefusal::NotStorable {
                 edge: ZoneEdge::End,
                 zone: "Asia/Tokyo".to_string(),
             })
         );
         form.calendar = Some(calendar(&[BERLIN, KYIV, "Asia/Tokyo"]));
-        assert_eq!(refusal(&form, false), Some(ZoneSaveRefusal::EndZone));
+        assert_eq!(refusal(&form), Some(ZoneSaveRefusal::EndZone));
         // In its own calendar, taking the start's zone away comes last (H3).
         form.now.calendar_moved = false;
         form.state.start.chosen = picked(None);
         form.state.end.chosen = picked(None);
         assert_eq!(
-            refusal(&form, false),
+            refusal(&form),
             Some(ZoneSaveRefusal::KeepsZone {
                 edge: ZoneEdge::Start
             })
@@ -3278,38 +3052,7 @@ mod tests {
             chosen: picked(None),
             alone: true,
         };
-        assert_eq!(refusal(&form, false), Some(ZoneSaveRefusal::EndZone));
-    }
-
-    #[test]
-    fn unusable_refuses_only_changed_times_or_rule() {
-        let mut form = stored(series_row(Some(KYIV), Some(KYIV)));
-        form.device.unusable = vec![KYIV.to_string()];
-        let refusal = |form: &EventZoneForm, times, rule| {
-            event_zones_to_save(form, ZoneChanges { times, rule })
-                .unwrap()
-                .refusal
-        };
-        let at_start = Some(ZoneSaveRefusal::Unusable {
-            zone: KYIV.to_string(),
-        });
-        assert_eq!(refusal(&form, false, false), None);
-        assert_eq!(refusal(&form, true, false), at_start);
-        assert_eq!(refusal(&form, false, true), at_start);
-        assert_eq!(save(&form), saved(Some(KYIV), Some(KYIV)));
-        // A zone chosen there may be saved: the fields stand on it.
-        form.state.start.chosen = picked(Some(BERLIN));
-        form.state.end.chosen = picked(Some(BERLIN));
-        assert_eq!(refusal(&form, true, true), None);
-        // The end alone left on that zone stands on it through the core.
-        form.state.end.chosen = None;
-        form.state.end.alone = true;
-        assert_eq!(refusal(&form, true, true), None);
-        assert_eq!(view(&form).end.clock, on(KYIV));
-        // A zone chosen at the end alone leaves the series on its zone.
-        form.state.start.chosen = None;
-        form.state.end.chosen = picked(Some(BERLIN));
-        assert_eq!(refusal(&form, true, false), at_start);
+        assert_eq!(refusal(&form), Some(ZoneSaveRefusal::EndZone));
     }
 
     // --- the door ---
@@ -3351,14 +3094,13 @@ mod tests {
                 "state": {"start": {"alone": true}, "end": {"alone": true}}
             }
         });
-        let edge = |tzid: &str, marks: bool| {
+        let edge = |tzid: &str| {
             format!(
                 concat!(
                     r#"{{"placement":"picker","clock":{{"kind":"zone","tzid":"{0}"}},"#,
-                    r#""zone":"{0}","unusable":null,"notStorable":null,"keepsZone":false,"#,
-                    r#""wait":null,"marksUnusable":{1}}}"#
+                    r#""zone":"{0}","notStorable":null,"keepsZone":false,"wait":null}}"#
                 ),
-                tzid, marks
+                tzid
             )
         };
         assert_eq!(
@@ -3368,8 +3110,8 @@ mod tests {
                     r#"{{"kind":"series","start":{},"end":{},"calendarRefuses":null,"#,
                     r#""endZoneRefused":false,"ruleZone":"Europe/Berlin","readOnly":null}}"#
                 ),
-                edge(BERLIN, true),
-                edge(NEW_YORK, false)
+                edge(BERLIN),
+                edge(NEW_YORK)
             )
         );
         let question = json!({
@@ -3381,8 +3123,7 @@ mod tests {
                 "now": {"rrule": WEEKLY, "calendarMoved": true},
                 "device": {"zone": BERLIN},
                 "state": {"start": {"alone": true}, "end": {"alone": true}}
-            },
-            "changed": {"times": true}
+            }
         });
         assert_eq!(
             crate::rule_call::ask("event_zone_form", &question.to_string()).unwrap(),
@@ -3583,8 +3324,7 @@ mod tests {
             assert_eq!(c.moves, EdgeMoves::default());
             assert_eq!((c.follower, c.ask), (None, None));
         }
-        // The name of the zone in effect as spelled for this device is that
-        // zone (117a).
+        // Another name of the zone in effect is that zone (117a).
         let form = stored(row(Some(KYIV), Some(KYIV)));
         let c = choose(&form, ZoneEdge::End, Some(KIEV));
         assert!(c.unchanged);
@@ -3596,7 +3336,7 @@ mod tests {
 
     #[test]
     fn a_follower_already_on_that_clock_keeps_its_spelling() {
-        // The zone in effect in another spelling this device can use changes
+        // The zone in effect in another spelling changes
         // nothing and unlinks nothing (120a) ...
         let form = stored(row(Some(KIEV), Some(KIEV)));
         let c = choose(&form, ZoneEdge::Start, Some(KYIV));
@@ -3625,25 +3365,6 @@ mod tests {
         assert_eq!(c.moves.end, None);
         assert!(c.moves.start.is_some());
         assert_eq!(save(&after(&form, &c)), saved(Some(KYIV), Some(KIEV)));
-        // Where this device cannot use the stored spelling, the pick
-        // respells it; one clock, so no field moves.
-        let mut form = stored(row(Some(KIEV), Some(KIEV)));
-        form.device.unusable = vec![KIEV.to_string()];
-        let c = choose(&form, ZoneEdge::Start, Some(KYIV));
-        assert!(!c.unchanged);
-        assert_eq!(c.moves, EdgeMoves::default());
-        assert_eq!(save(&after(&form, &c)), saved(Some(KYIV), Some(KYIV)));
-    }
-
-    #[test]
-    fn a_follower_on_an_unusable_spelling_takes_the_picks() {
-        let mut form = stored(row(Some(KIEV), Some(KIEV)));
-        form.device.unusable = vec![KIEV.to_string()];
-        let c = choose(&form, ZoneEdge::Start, Some(KYIV));
-        assert_eq!(c.state.end.chosen, picked(Some(KYIV)));
-        assert!(!c.state.end.alone);
-        assert_eq!(c.follower, Some(ZoneEdge::End));
-        assert_eq!(c.moves, EdgeMoves::default());
     }
 
     #[test]
@@ -3964,7 +3685,7 @@ mod tests {
 
     fn switch(form: &EventZoneForm, to: &EventZoneSituation) -> Settled {
         let s = switch_event_zones(form, to).expect("the instants read");
-        let change = event_zones_to_save(&landed(form, &s, to), ZoneChanges::default())
+        let change = event_zones_to_save(&landed(form, &s, to))
             .expect("the instants read")
             .clock_change;
         let (ask, wait, answered) = match change {
@@ -4852,7 +4573,7 @@ mod tests {
             assert_eq!(s.repeat_clock, None, "{device:?}");
         }
         // A device on a zone tzdata does not know has a clock of its own: the
-        // series it repeats on UTC (26a) is a real change, said.
+        // series it repeats on UTC is a real change, said.
         let mut form = stored(row(None, None));
         form.device.zone = zone("Mars/Olympus_Mons");
         let s = switch(&form, &rule_on(&form));
@@ -5227,45 +4948,6 @@ mod tests {
         new.instants.start_at = Some("tomorrow".to_string());
         assert_eq!(keep_rule_zone(&new), None);
     }
-
-    #[test]
-    fn the_list_marks_unusable_zones_only_where_a_pick_moves_a_series_start() {
-        let marks = |form: &EventZoneForm| {
-            let v = view(form);
-            (v.start.marks_unusable, v.end.marks_unusable)
-        };
-        // A single never: the core reads it on its zone (H5).
-        assert_eq!(marks(&new_event()), (false, false));
-        assert_eq!(
-            marks(&stored(row(Some(BERLIN), Some(NEW_YORK)))),
-            (false, false)
-        );
-        // A series' start, and its end while the start follows it.
-        let mut series = stored(series_row(Some(BERLIN), Some(BERLIN)));
-        assert_eq!(marks(&series), (true, true));
-        series.state.start.alone = true;
-        assert_eq!(marks(&series), (true, false));
-        // An end alone, the start following: the end's pick moves the start.
-        series.state.start.alone = false;
-        series.state.end.alone = true;
-        assert_eq!(marks(&series), (true, true));
-        // The tail is a series of its own (K8).
-        let tail = occurrence(
-            series_row(Some(BERLIN), Some(BERLIN)),
-            EditScope::ThisAndFuture,
-            true,
-        );
-        assert_eq!(marks(&tail), (true, true));
-        // No picker, no list: all-day, a line to read.
-        series.now.all_day = true;
-        assert_eq!(marks(&series), (false, false));
-        let one = occurrence(
-            series_row(Some(BERLIN), Some(BERLIN)),
-            EditScope::Occurrence,
-            false,
-        );
-        assert_eq!(marks(&one), (false, false));
-    }
 }
 
 #[cfg(test)]
@@ -5497,12 +5179,10 @@ mod contract {
         // Anti-silence: the rows the rules turn on, by name.
         for needed in [
             "open-kiev-beside-kyiv-is-linked",
-            "view-a-series-on-a-zone-the-device-refuses-stands-on-utc-at-both-edges",
             "view-a-new-series-in-a-calendar-without-the-device-zone-asks-22a",
             "view-a-stored-series-waits-for-its-moved-start",
             "save-a-moved-tail-the-calendar-cannot-keep-is-refused",
             "save-an-end-zone-comes-before-a-zone-taken-away",
-            "device-default-keeps-kiev-where-the-device-refuses-kyiv",
             "choose-at-the-end-of-a-linked-stored-series-asks",
             "choose-no-zone-where-a-stored-zone-would-go-answers-null",
             "switch-the-whole-series-after-an-occurrence-pick-goes-through",
@@ -5510,7 +5190,6 @@ mod contract {
             "keep-rule-zone-puts-the-start-back-untouched",
             "choose-no-zone-where-the-linked-end-would-lose-its-zone-answers-null",
             "save-after-a-switch-waits-and-names-the-rule-zone",
-            "view-a-separated-series-end-marks-no-unusable-zone",
             "view-a-form-only-shown-names-why-it-is-read",
             "view-the-tail-has-pickers-as-a-series-of-its-own",
             "choose-at-the-tail-asks-from-the-series-zone",

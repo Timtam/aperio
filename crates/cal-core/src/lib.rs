@@ -271,8 +271,8 @@ pub use event_zone_form::{
     EdgeMoves, EdgePick, EdgePlacement, EdgeState, EdgeView, EditScope, EventZoneAnswer,
     EventZoneCalendar, EventZoneDevice, EventZoneEditor, EventZoneForm, EventZoneInstants,
     EventZoneNow, EventZoneOpened, EventZoneQuestion, EventZoneSituation, EventZoneState,
-    EventZoneView, KeepMode, OpenedRule, PickedZone, RepeatClock, SavedZones, ZoneAsk, ZoneChanges,
-    ZoneChosen, ZoneClockChange, ZoneEdge, ZoneFormKind, ZoneSaveRefusal, ZoneSwitched, ZoneWait,
+    EventZoneView, KeepMode, OpenedRule, PickedZone, RepeatClock, SavedZones, ZoneAsk, ZoneChosen,
+    ZoneClockChange, ZoneEdge, ZoneFormKind, ZoneSaveRefusal, ZoneSwitched, ZoneWait,
 };
 #[cfg(feature = "zones")]
 pub use expansion::{

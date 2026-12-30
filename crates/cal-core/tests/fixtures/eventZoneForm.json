@@ -71,11 +71,9 @@
             "tzid": "Europe/Berlin"
           },
           "zone": "Europe/Berlin",
-          "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": null,
-          "marksUnusable": false
+          "wait": null
         },
         "end": {
           "placement": "picker",
@@ -84,11 +82,9 @@
             "tzid": "Europe/Berlin"
           },
           "zone": "Europe/Berlin",
-          "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": null,
-          "marksUnusable": false
+          "wait": null
         },
         "calendarRefuses": null,
         "endZoneRefused": false,
@@ -124,11 +120,9 @@
             "kind": "device"
           },
           "zone": "UTC",
-          "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": null,
-          "marksUnusable": false
+          "wait": null
         },
         "end": {
           "placement": "picker",
@@ -136,85 +130,13 @@
             "kind": "device"
           },
           "zone": null,
-          "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": null,
-          "marksUnusable": false
+          "wait": null
         },
         "calendarRefuses": null,
         "endZoneRefused": false,
         "ruleZone": "UTC",
-        "readOnly": null
-      }
-    },
-    {
-      "name": "view-a-series-on-a-zone-the-device-refuses-stands-on-utc-at-both-edges",
-      "note": "The series zone is its start's; Intl refuses it here, so both edges stand on UTC and name it (H5), even the end on New York.",
-      "question": {
-        "op": "view",
-        "form": {
-          "editor": {
-            "isEdit": true
-          },
-          "opened": {
-            "tzid": "Europe/Kyiv",
-            "end_tzid": "America/New_York",
-            "all_day": false,
-            "recurrence": {
-              "rrule": "FREQ=WEEKLY"
-            }
-          },
-          "now": {
-            "rrule": "FREQ=WEEKLY"
-          },
-          "device": {
-            "zone": "Europe/Berlin",
-            "unusable": [
-              "Europe/Kyiv"
-            ]
-          },
-          "state": {
-            "start": {
-              "alone": true
-            },
-            "end": {
-              "alone": true
-            }
-          }
-        }
-      },
-      "expect": {
-        "kind": "series",
-        "start": {
-          "placement": "picker",
-          "clock": {
-            "kind": "zone",
-            "tzid": null
-          },
-          "zone": "Europe/Kyiv",
-          "unusable": "Europe/Kyiv",
-          "notStorable": null,
-          "keepsZone": false,
-          "wait": null,
-          "marksUnusable": true
-        },
-        "end": {
-          "placement": "picker",
-          "clock": {
-            "kind": "zone",
-            "tzid": null
-          },
-          "zone": "America/New_York",
-          "unusable": "Europe/Kyiv",
-          "notStorable": null,
-          "keepsZone": false,
-          "wait": null,
-          "marksUnusable": false
-        },
-        "calendarRefuses": null,
-        "endZoneRefused": false,
-        "ruleZone": "Europe/Kyiv",
         "readOnly": null
       }
     },
@@ -246,11 +168,9 @@
             "tzid": null
           },
           "zone": null,
-          "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": null,
-          "marksUnusable": true
+          "wait": null
         },
         "end": {
           "placement": "picker",
@@ -259,11 +179,9 @@
             "tzid": null
           },
           "zone": null,
-          "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": null,
-          "marksUnusable": true
+          "wait": null
         },
         "calendarRefuses": "Europe/Berlin",
         "endZoneRefused": false,
@@ -310,11 +228,9 @@
             "tzid": "Europe/Berlin"
           },
           "zone": "Europe/Berlin",
-          "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": "start",
-          "marksUnusable": true
+          "wait": "start"
         },
         "end": {
           "placement": "picker",
@@ -323,78 +239,9 @@
             "tzid": "Europe/Berlin"
           },
           "zone": "Europe/Berlin",
-          "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": "start",
-          "marksUnusable": true
-        },
-        "calendarRefuses": null,
-        "endZoneRefused": false,
-        "ruleZone": "Europe/Berlin",
-        "readOnly": null
-      }
-    },
-    {
-      "name": "view-a-separated-series-end-marks-no-unusable-zone",
-      "note": "A flight series, Berlin to New York, opens separated: the start's list marks the zones this device cannot use, the end's does not, as a pick there moves no series' start (26a, H5).",
-      "question": {
-        "op": "view",
-        "form": {
-          "editor": {
-            "isEdit": true
-          },
-          "opened": {
-            "tzid": "Europe/Berlin",
-            "end_tzid": "America/New_York",
-            "all_day": false,
-            "recurrence": {
-              "rrule": "FREQ=WEEKLY"
-            }
-          },
-          "now": {
-            "rrule": "FREQ=WEEKLY"
-          },
-          "device": {
-            "zone": "Europe/Berlin"
-          },
-          "state": {
-            "start": {
-              "alone": true
-            },
-            "end": {
-              "alone": true
-            }
-          }
-        }
-      },
-      "expect": {
-        "kind": "series",
-        "start": {
-          "placement": "picker",
-          "clock": {
-            "kind": "zone",
-            "tzid": "Europe/Berlin"
-          },
-          "wait": null,
-          "zone": "Europe/Berlin",
-          "unusable": null,
-          "notStorable": null,
-          "keepsZone": false,
-          "marksUnusable": true
-        },
-        "end": {
-          "placement": "picker",
-          "clock": {
-            "kind": "zone",
-            "tzid": "America/New_York"
-          },
-          "wait": null,
-          "zone": "America/New_York",
-          "unusable": null,
-          "notStorable": null,
-          "keepsZone": false,
-          "marksUnusable": false
+          "wait": "start"
         },
         "calendarRefuses": null,
         "endZoneRefused": false,
@@ -438,11 +285,9 @@
             "tzid": "Europe/Berlin"
           },
           "zone": "Europe/Berlin",
-          "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": null,
-          "marksUnusable": false
+          "wait": null
         },
         "end": {
           "placement": "read_only",
@@ -451,11 +296,9 @@
             "tzid": "Europe/Berlin"
           },
           "zone": "Europe/Berlin",
-          "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": null,
-          "marksUnusable": false
+          "wait": null
         },
         "calendarRefuses": null,
         "endZoneRefused": false,
@@ -521,10 +364,6 @@
           "device": {
             "zone": "Europe/Berlin"
           }
-        },
-        "changed": {
-          "times": false,
-          "rule": false
         }
       },
       "expect": {
@@ -585,46 +424,6 @@
       }
     },
     {
-      "name": "save-a-series-on-a-refused-zone-with-changed-times-is-refused",
-      "note": "Changed times on a series whose zone Intl refuses here: refused, naming the zone.",
-      "question": {
-        "op": "save",
-        "form": {
-          "editor": {
-            "isEdit": true
-          },
-          "opened": {
-            "tzid": "Europe/Kyiv",
-            "end_tzid": "Europe/Kyiv",
-            "all_day": false,
-            "recurrence": {
-              "rrule": "FREQ=WEEKLY"
-            }
-          },
-          "now": {
-            "rrule": "FREQ=WEEKLY"
-          },
-          "device": {
-            "zone": "Europe/Berlin",
-            "unusable": [
-              "Europe/Kyiv"
-            ]
-          }
-        },
-        "changed": {
-          "times": true
-        }
-      },
-      "expect": {
-        "tzid": "Europe/Kyiv",
-        "end_tzid": "Europe/Kyiv",
-        "refusal": {
-          "reason": "unusable",
-          "zone": "Europe/Kyiv"
-        }
-      }
-    },
-    {
       "name": "device-default-in-a-calendar-without-it",
       "note": "The calendar cannot keep the device zone: none, and the refused zone canonically (22a).",
       "question": {
@@ -654,23 +453,6 @@
       },
       "expect": {
         "zone": "Europe/Kyiv",
-        "refused": null
-      }
-    },
-    {
-      "name": "device-default-keeps-kiev-where-the-device-refuses-kyiv",
-      "note": "Where Intl refuses the canonical name, the name as the device gives it stays (117a).",
-      "question": {
-        "op": "deviceDefault",
-        "device": {
-          "zone": "Europe/Kiev",
-          "unusable": [
-            "Europe/Kyiv"
-          ]
-        }
-      },
-      "expect": {
-        "zone": "Europe/Kiev",
         "refused": null
       }
     },
@@ -1432,11 +1214,9 @@
             "tzid": "Europe/Berlin"
           },
           "zone": "Europe/Berlin",
-          "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": null,
-          "marksUnusable": false
+          "wait": null
         },
         "end": {
           "placement": "read_only",
@@ -1445,11 +1225,9 @@
             "tzid": "America/New_York"
           },
           "zone": "America/New_York",
-          "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": null,
-          "marksUnusable": false
+          "wait": null
         },
         "calendarRefuses": null,
         "endZoneRefused": false,
@@ -1497,11 +1275,9 @@
             "tzid": "Europe/Berlin"
           },
           "zone": "Europe/Berlin",
-          "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": null,
-          "marksUnusable": true
+          "wait": null
         },
         "end": {
           "placement": "picker",
@@ -1510,11 +1286,9 @@
             "tzid": "Europe/Berlin"
           },
           "zone": "Europe/Berlin",
-          "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": null,
-          "marksUnusable": true
+          "wait": null
         },
         "calendarRefuses": null,
         "endZoneRefused": false,
@@ -1654,10 +1428,6 @@
               }
             }
           }
-        },
-        "changed": {
-          "times": false,
-          "rule": false
         }
       },
       "expect": {
@@ -1736,11 +1506,9 @@
             "tzid": "Europe/Berlin"
           },
           "zone": "Europe/Berlin",
-          "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": "start",
-          "marksUnusable": true
+          "wait": "start"
         },
         "end": {
           "placement": "picker",
@@ -1749,11 +1517,9 @@
             "tzid": "Europe/Berlin"
           },
           "zone": "Europe/Berlin",
-          "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": "start",
-          "marksUnusable": true
+          "wait": "start"
         },
         "calendarRefuses": null,
         "endZoneRefused": false,
@@ -1989,10 +1755,6 @@
               }
             }
           }
-        },
-        "changed": {
-          "times": false,
-          "rule": false
         }
       },
       "expect": {
@@ -2068,11 +1830,9 @@
             "tzid": "Europe/Berlin"
           },
           "zone": "Europe/Berlin",
-          "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": null,
-          "marksUnusable": false
+          "wait": null
         },
         "end": {
           "placement": "picker",
@@ -2081,11 +1841,9 @@
             "tzid": "Europe/Berlin"
           },
           "zone": "Europe/Berlin",
-          "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": null,
-          "marksUnusable": false
+          "wait": null
         },
         "calendarRefuses": null,
         "endZoneRefused": false,

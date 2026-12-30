@@ -32,7 +32,6 @@ pub fn an_hour(
     }
     let on_device = EventZoneDevice {
         zone: device.map(str::to_owned),
-        unusable: Vec::new(),
     };
     let zone = device_default_zone(calendar, &on_device).zone;
     let start = begins(typed, zone.as_deref().or(device))?;

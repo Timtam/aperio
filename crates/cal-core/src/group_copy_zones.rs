@@ -56,7 +56,7 @@ use serde::{Deserialize, Serialize};
 use crate::event_zone_form::{
     device_default_zone, event_zones_to_save, EdgeState, EventZoneCalendar, EventZoneDevice,
     EventZoneEditor, EventZoneForm, EventZoneNow, EventZoneOpened, EventZoneState, PickedZone,
-    ZoneChanges, ZoneEdge, ZoneSaveRefusal,
+    ZoneEdge, ZoneSaveRefusal,
 };
 use crate::group_carry::{CarriedZone, CarryField, ZoneCarryRefusal};
 use crate::{canonical_zone, one_clock, CalendarZones};
@@ -285,7 +285,7 @@ pub fn zones_onto_copy(
         ..EventZoneForm::default()
     };
     // The form names no instant, so the save always answers.
-    let Some(saved) = event_zones_to_save(&form, ZoneChanges::default()) else {
+    let Some(saved) = event_zones_to_save(&form) else {
         return CopyZones::Unchanged;
     };
     match saved.refusal {
@@ -297,10 +297,7 @@ pub fn zones_onto_copy(
             edge: ZoneEdge::End,
             ..
         }) => on_default(ZoneCarryRefusal::EndZoneNotStorable),
-        // `Unusable` never: the question changes no times and no rule.
-        Some(ZoneSaveRefusal::NotStorable { .. } | ZoneSaveRefusal::Unusable { .. }) => {
-            on_default(ZoneCarryRefusal::ZoneNotStorable)
-        }
+        Some(ZoneSaveRefusal::NotStorable { .. }) => on_default(ZoneCarryRefusal::ZoneNotStorable),
         Some(ZoneSaveRefusal::EndZone) => on_default(ZoneCarryRefusal::EndZone),
         // A copy turning timed never: its all-day row's zones do not count.
         Some(ZoneSaveRefusal::KeepsZone { .. }) => refused(ZoneCarryRefusal::KeepsZone),
@@ -747,7 +744,6 @@ mod tests {
     fn device(zone: &str) -> EventZoneDevice {
         EventZoneDevice {
             zone: Some(zone.into()),
-            unusable: Vec::new(),
         }
     }
 

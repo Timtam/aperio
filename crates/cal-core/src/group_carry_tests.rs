@@ -121,7 +121,6 @@ impl Calendar {
 fn device() -> EventZoneDevice {
     EventZoneDevice {
         zone: Some(BERLIN.into()),
-        unusable: Vec::new(),
     }
 }
 

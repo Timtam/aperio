@@ -97,18 +97,15 @@ pub fn on_its_zones(event: Event, calendar: &EventZoneCalendar) -> Result<Event,
 }
 
 /// Why the zones of an event keep it out of the calendar it is to be written into. Nobody
-/// edited them, so it is never refused for one this device does not know, or for one that
-/// was taken away.
+/// edited them, so it is never refused for one that was taken away.
 pub fn zones_refused(refusal: &ZoneSaveRefusal, way: Way) -> Sentence {
     let duplicates = way == Way::Duplicate;
     match refusal {
-        ZoneSaveRefusal::NotStorable { zone, .. } | ZoneSaveRefusal::Unusable { zone } => {
-            key(match duplicates {
-                true => "dialogs.zoneIntoCalendar.duplicate.notStorable",
-                false => "dialogs.zoneIntoCalendar.copy.notStorable",
-            })
-            .with("clock", zone_city(zone))
-        }
+        ZoneSaveRefusal::NotStorable { zone, .. } => key(match duplicates {
+            true => "dialogs.zoneIntoCalendar.duplicate.notStorable",
+            false => "dialogs.zoneIntoCalendar.copy.notStorable",
+        })
+        .with("clock", zone_city(zone)),
         ZoneSaveRefusal::EndZone | ZoneSaveRefusal::KeepsZone { .. } => key(match duplicates {
             true => "dialogs.zoneIntoCalendar.duplicate.endZone",
             false => "dialogs.zoneIntoCalendar.copy.endZone",
