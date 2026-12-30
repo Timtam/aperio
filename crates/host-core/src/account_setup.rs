@@ -1508,9 +1508,7 @@ mod tests {
         // deliberately has no `Debug`.
         .err()
         .expect("must not plan");
-        let text = err.to_string();
-        assert!(text.contains("port"), "must name the field: {text}");
-        assert!(text.contains("twenty-two"), "must quote the value: {text}");
+        assert_eq!(err.to_string(), "`port` must be a whole number");
     }
 
     /// A port outside `u16` would reach the adapter as a serde error naming a

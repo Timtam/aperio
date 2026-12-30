@@ -6,8 +6,6 @@ import { SyncTargetSchemaForm } from './SyncTargetSchemaForm';
 import { accountForm, field } from '../../testing/accounts';
 import { words } from '../../testing/removals';
 
-target.form = accountForm({ fields: [field('url', 'Adresse', { kind: 'url' })] });
-
 /**
  * The first-launch wizard's sync step: connecting to a target that already
  * holds a dataset joins it, and this device takes over what it holds. Asked
@@ -46,6 +44,9 @@ const { invokeMock, target } = vi.hoisted(() => {
   });
   return { invokeMock, target };
 });
+
+target.form = accountForm({ fields: [field('url', 'Adresse', { kind: 'url' })] });
+
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
   listen: () => Promise.resolve(() => {}),

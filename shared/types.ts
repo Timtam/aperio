@@ -55,6 +55,7 @@ export type { WriteRefusal } from './generated/WriteRefusal';
 
 // The pending changes (DESIGN-write-operations.md §9.4.7): see `pendingChanges.ts`.
 export type { Answered } from './generated/Answered';
+export type { Said } from './generated/Said';
 export type { SavedBy } from './generated/SavedBy';
 export type { PendingMark } from './generated/PendingMark';
 
@@ -230,6 +231,7 @@ export type { LiveTriggerKey } from './generated/LiveTriggerKey';
 
 // What the host takes and answers (`hostCall`).
 export type { Account } from './generated/Account';
+export type { AccountOffer } from './generated/AccountOffer';
 export type { AccountRow } from './generated/AccountRow';
 export type { AdapterKind } from './generated/AdapterKind';
 export type { AdapterKindInfo } from './generated/AdapterKindInfo';
