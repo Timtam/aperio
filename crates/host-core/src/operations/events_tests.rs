@@ -71,6 +71,8 @@ struct Diary {
     /// It answers a creation with the UID of the event, and reads that under the address
     /// it is kept at as well, as CalDAV.
     by_address: bool,
+    /// Your address, where it says who you are.
+    knows_you_as: Mutex<Option<&'static str>>,
 }
 
 /// Whether `id` names the event `row`, or the series it belongs to, as its provider knows it.
@@ -182,6 +184,13 @@ impl CalendarFeature for Diary {
         let is_read = self.is_read.load(Ordering::Relaxed);
         assert!(is_read, "nothing here reads a whole calendar");
         Ok(self.rows.lock().unwrap().clone())
+    }
+    async fn current_user_email(&self) -> cal_core::Result<Option<String>> {
+        let you = *self.knows_you_as.lock().unwrap();
+        if you.is_some() {
+            self.ask("who are you".into());
+        }
+        Ok(you.map(String::from))
     }
     async fn get_series_rows(&self, master: &Event) -> cal_core::Result<Vec<Event>> {
         self.ask(format!("read {}", master.id));

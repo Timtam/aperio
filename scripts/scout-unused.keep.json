@@ -16,6 +16,8 @@
   "allow-dead-code|crates/plugin-sdk/src/macros.rs|#[allow(dead_code)] >> fn instance<'a>( #2",
   "allow-dead-code|crates/plugin-sdk/src/macros.rs|#[allow(dead_code)] >> fn instance<'a>( #3",
   "allow-dead-code|crates/rrule/src/core/rruleset.rs|#[allow(unused_variables)] >> ContentLine::ExRule(exrule) => {",
+  "locale-keys|locales/de/translation.json|conferencing.removeMeetingQuestionNamed",
+  "locale-keys|locales/de/translation.json|conferencing.removeSeriesMeetingQuestionNamed",
   "locale-keys|locales/de/translation.json|dialogs.confirm.deleteCalendarMessage",
   "locale-keys|locales/de/translation.json|dialogs.confirm.deleteCalendarTitle",
   "locale-keys|locales/de/translation.json|dialogs.confirm.deleteContactListMessage",
