@@ -22,10 +22,6 @@ pending_changes: CallShape<{ device?: string | null, lang?: string | null, }, Pe
  */
 waiting_words: CallShape<{ saved: Array<SavedItem>, many: boolean, }, Message>, 
 /**
- * What a deletion says where its item stands still, as `shown`.
- */
-waiting_deletion_words: CallShape<{ shown: SavedItem, }, Message>, 
-/**
  * What is left of them now.
  */
 pending_left: CallShape<Record<symbol, never>, PendingLeft>, 

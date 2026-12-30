@@ -252,3 +252,18 @@ async fn a_deletion_asks_first() {
     };
     assert!(german(&why).contains("schreibgeschützt"));
 }
+
+/// A search may find one whose book is not listed. Nobody would find it to delete it.
+#[tokio::test]
+async fn one_of_a_book_that_is_not_listed_stays() {
+    let m = Moves::named().await;
+    let contact = Contact {
+        list_id: "book-elsewhere".into(),
+        ..m.f.shown("Ada").unwrap()
+    };
+    let refused = m.actions().remove(&contact, &Said::default()).await;
+    let Step::Refused { why } = refused else {
+        panic!("{refused:?}");
+    };
+    assert!(german(&why).contains("schreibgeschützt"));
+}

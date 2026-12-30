@@ -1240,6 +1240,7 @@
       "photoUnsupportedType": "Bitte wähle ein JPEG-, PNG- oder GIF-Bild.",
       "photoTooLarge": "Bild ist größer als {{limit}}.",
       "photoNotChanged": "Das Foto ließ sich nicht ändern. Grund: {{reason}}. Versuche es später noch einmal.",
+      "photoInDoubt": "Ob sich das Foto geändert hat, ist unklar. Grund: {{reason}}. Prüfe es, bevor du es noch einmal versuchst.",
       "readOnly": "schreibgeschützt",
       "displayNameLabel": "Anzeigename",
       "givenNameLabel": "Vorname",

@@ -113,10 +113,12 @@ describe('saving a contact', () => {
   });
 
   it('stays open with why nothing was written', async () => {
-    saves(refused('Ein Name fehlt.'));
+    saves(refused('Das Kontaktbuch gibt es nicht mehr.'));
     const onClose = open(null);
+    type('Vorname', 'Anna');
     press('Anlegen');
-    expect(await screen.findByRole('alert')).toHaveTextContent('Ein Name fehlt.');
+    const why = await screen.findByRole('alert');
+    expect(why).toHaveTextContent('Das Kontaktbuch gibt es nicht mehr.');
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Anlegen' })).toBeInTheDocument();
   });
@@ -176,6 +178,9 @@ describe('the photo of a contact', () => {
     choose('image/webp');
     expect((await screen.findByRole('alert')).textContent).not.toBe('');
     expect(screen.queryByRole('button', { name: 'Foto ersetzen' })).toBeNull();
+    // Gone before the next is chosen, or the same words again would go unheard.
+    press('Foto auswählen');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('is not offered for a group', () => {
@@ -183,6 +188,14 @@ describe('the photo of a contact', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Verteilerliste (Gruppe)' }));
     expect(document.querySelector('input[type="file"]')).toBeNull();
   });
+});
+
+it('asks for the parts of a name of a person alone', () => {
+  open(null);
+  expect(screen.getByLabelText('Vorname')).toBeTruthy();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Verteilerliste (Gruppe)' }));
+  expect(screen.queryByLabelText('Vorname')).toBeNull();
+  expect(screen.queryByLabelText('Nachname')).toBeNull();
 });
 
 describe('deleting a contact in its editor', () => {
