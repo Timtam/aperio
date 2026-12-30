@@ -66,9 +66,7 @@ import { ColorLabelSelect } from '../components/ColorLabelSelect';
 import { ConferenceSection } from '../components/ConferenceSection';
 import { DateTimeFieldButton } from '../components/DateTimeFieldButton';
 import { DescriptionLinks } from '../components/DescriptionLinks';
-import { EventRsvp } from '../components/EventRsvp';
 import { FormScrollView } from '../components/FormScrollView';
-import { GuestAnswers } from '../components/GuestAnswers';
 import { MeetingControls } from '../components/MeetingControls';
 import { QuickTimeButton } from '../components/QuickTimeButton';
 import { RadioGroup } from '../components/RadioGroup';
@@ -83,6 +81,7 @@ import { TitleField } from '../components/TitleField';
 import { TitleSuggestions } from '../components/TitleSuggestions';
 import { useActionHeader } from '../components/useActionHeader';
 import { useCancelHeader } from '../components/useCancelHeader';
+import { YourAnswer } from '../components/YourAnswer';
 import { ZonePickerDialog } from '../components/ZonePickerDialog';
 import type { RootStackScreenProps } from '../navigation/types';
 import { beginQuestions } from '../state/askQuestion';
@@ -92,6 +91,7 @@ import { markImportedFromEditor } from '../state/importProgress';
 import { askForInvitation } from '../state/sendInvitation';
 import { stepWriteWait, waitForRead } from '../state/stepWriteWait';
 import { useSound } from '../state/useCalendarSettings';
+import { useEventAnswers } from '../state/useEventAnswers';
 import { useTitleSuggestions } from '../state/useTitleSuggestions';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
@@ -224,6 +224,7 @@ function EventForm({
   const event = useMemo(() => openedRow(on), [on]);
   const isOccurrence = on.opens === 'stored' && on.slot !== null;
   const isToRead = shown.is_to_read;
+  const answers = useEventAnswers(on);
   const title = words(shown.title);
   useHeaderTitle(navigation, title);
 
@@ -654,7 +655,12 @@ function EventForm({
           onToggle={() => open.set({ notify: !form.notify })}
         />
       )}
-      {event && <GuestAnswers event={event} />}
+      {answers.guests && (
+        <ReadOnlyField
+          label={words(answers.guests.label)}
+          value={answers.guests.lines.map(words).join('\n')}
+        />
+      )}
       {event && shown.sends_invitation && (
         <Pressable
           accessibilityRole="button"
@@ -683,12 +689,14 @@ function EventForm({
           takesPlace={shown.takes_place}
         />
       )}
-      {event && !shown.is_view_only && (
-        <EventRsvp
-          event={event}
-          scope={isOccurrence ? form.scope : null}
+      {on.opens === 'stored' && answers.yours && !shown.is_view_only && (
+        <YourAnswer
+          yours={answers.yours}
+          on={on}
+          scope={form.scope}
+          note={shown.answer_note && words(shown.answer_note)}
           // What was changed besides is still to be saved.
-          onResponded={() => {
+          onAnswered={() => {
             if (!isToRead && !open.changed().is_changed) navigation.goBack();
           }}
         />

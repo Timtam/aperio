@@ -16,7 +16,7 @@ const { invokeMock, answers } = vi.hoisted(() => {
   const answers: { next: () => Promise<unknown> } = { next: () => Promise.reject(new Error('unasked')) };
   const invokeMock = vi.fn((command: string) => {
     if (command === 'check_availability') return answers.next();
-    if (command === 'calendar_current_user_email') return Promise.resolve('me@example.com');
+    if (command === 'event_answers') return Promise.resolve(null);
     if (command === 'get_user_pref') return Promise.resolve(null);
     return Promise.resolve([]);
   });

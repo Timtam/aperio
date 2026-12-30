@@ -25,7 +25,7 @@ use cal_core::{
 };
 use chrono::{DateTime, Utc};
 use plugin_core::PluginManager;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use sync_core::{EventPayload, IdPayload, SyncEvent};
 
 use crate::builtin_adapters::takes_changed_occurrences;
@@ -1869,17 +1869,14 @@ pub async fn skip_occurrence(
 }
 
 /// What became of your answer to an invitation.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Answered {
     /// The event as it is shown from here on; `None` where the store has none.
     pub event: Option<Event>,
     pub outcome: AnswerOutcome,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AnswerOutcome {
     /// It is at the provider now.
     Sent,

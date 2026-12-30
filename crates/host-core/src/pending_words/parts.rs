@@ -13,12 +13,13 @@ use cal_core::reminder_words::{reminder_phrase, ItemKind};
 use cal_core::task_diff::TaskField;
 use cal_core::task_priority::PriorityScale;
 use cal_core::{
-    has_no_year, status_i18n_key, task_repeat_words, AttendeeStatus, Contact, ContactAddress,
-    ContactValue, Event, Reminder, Task, TaskEffort, TaskPriority,
+    has_no_year, status_i18n_key, task_repeat_words, Contact, ContactAddress, ContactValue, Event,
+    Reminder, Task, TaskEffort, TaskPriority,
 };
 use chrono::{DateTime, NaiveDate, NaiveTime, Timelike, Utc};
 
 use super::{said, PendingWords};
+use crate::event_answers::answer_word;
 use crate::operations::{PendingChange, PendingEdit, PendingWhat};
 
 /// More members than this are only counted.
@@ -354,13 +355,7 @@ impl Told for Event {
             }
             EventPart::Color => return None,
             // A change that answers holds your answer alone.
-            EventPart::Answer => key(match self.attendee_responses.first()?.status {
-                AttendeeStatus::NeedsAction => "dialogs.event.rsvp.status.needs-action",
-                AttendeeStatus::Accepted => "dialogs.event.rsvp.status.accepted",
-                AttendeeStatus::Declined => "dialogs.event.rsvp.status.declined",
-                AttendeeStatus::Tentative => "dialogs.event.rsvp.status.tentative",
-            })
-            .into(),
+            EventPart::Answer => answer_word(self.attendee_responses.first()?.status).into(),
         })
     }
 }

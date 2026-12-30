@@ -57,6 +57,8 @@ pub struct EventFormShown {
     pub repeat: RepeatFieldShown,
     /// How much of its series is meant.
     pub scope: ScopeShown,
+    /// Why an invitation cannot be answered for what is meant.
+    pub answer_note: Option<Sentence>,
     /// Whose sound is chosen here. None for what nobody created yet.
     pub sound_of: Option<String>,
 }
@@ -240,6 +242,11 @@ impl Form<'_> {
                     .is_none_or(|from| !from.supports_event_color),
             repeat: self.repeat_shown(view.as_ref()),
             scope: self.scope_shown(),
+            // No provider takes one answer for a part of a series. An answer goes by the
+            // occurrence that was opened, also where its series has lost its rule.
+            answer_note: (matches!(self.given.on, EventFormOn::Stored { slot: Some(_), .. })
+                && self.held.scope == EditScope::ThisAndFuture)
+                .then(|| event_text("rsvp.followingNotAnswerable")),
             sound_of: self.sound_of(),
         }
     }

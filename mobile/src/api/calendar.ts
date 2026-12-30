@@ -4,14 +4,11 @@
 import {
   hostCall,
   localizeBirthdayCalendarName,
-  type Answered,
-  type AttendeeResponse,
   type AttendeeStatus,
   type Calendar,
   type CalendarEvent,
   type EventCreate,
   type EventRecurrence,
-  type GuestAnswer,
   type HostCalls,
   type NewEvent,
 } from '@aperio/shared';
@@ -19,7 +16,6 @@ import {
 import i18n from '../../i18n';
 
 export type {
-  AttendeeResponse,
   AttendeeStatus,
   Calendar,
   CalendarEvent,
@@ -74,38 +70,6 @@ export const createEvent = (request: EventCreate): Promise<CalendarEvent> =>
   // T9; a copy and an import the source's, decisions 262 and 136a), so
   // nothing stamps one here. Mirrors the desktop.
   hostCall('create_event', { request });
-
-// ── RSVP (§7.3) ──────────────────────────────────────────────────────────────
-
-/** The connected account's email for `calendarId` — the RSVP "who am I", used
- *  to tell an attendee from the organizer. `null` for local/iCal calendars and
- *  any provider that can't report an identity (which hides the RSVP affordance). */
-export const calendarCurrentUserEmail = async (
-  calendarId: string,
-): Promise<string | null> => hostCall('calendar_current_user_email', { calendar_id: calendarId });
-
-/** The answers of a meeting's guests, for a meeting invited by file; none
- *  for any other. `occurrence` is the slot of an occurrence expanded from
- *  its series, whose own kept answers then count. Mirrors the desktop
- *  `invitationGuestAnswers`. */
-export const invitationGuestAnswers = async (
-  event: CalendarEvent,
-  occurrence: string | null,
-): Promise<GuestAnswer[]> =>
-  hostCall('invitation_guest_answers', { event, occurrence });
-
-/** Answer an invitation, or one occurrence of a series of them, with `status`; its
- *  organizer is told. Only valid on external meetings somebody else organizes. `seen`
- *  is what you had before you (`seenToAnswer`): it is refused as a conflict where that
- *  takes place at another time by now, or not at all. Mirrors the desktop's
- *  `respondToEvent`. */
-export const respondToEvent = async (
-  calendarId: string,
-  eventId: string,
-  status: AttendeeStatus,
-  seen: CalendarEvent,
-): Promise<Answered> =>
-  hostCall('respond_to_event', { calendar_id: calendarId, event_id: eventId, status, seen });
 
 /** Look up attendee availability through the account that owns `calendarId`.
  *  Rejects where it cannot be known (decision 270). `start`/`end` are ISO 8601

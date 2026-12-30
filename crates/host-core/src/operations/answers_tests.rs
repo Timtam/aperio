@@ -2,12 +2,18 @@
 //! word before they go out.
 
 use cal_core::attendee::MailTo;
+use cal_core::event_zone_form::EditScope;
+use cal_core::message::spoken::say;
+use cal_core::message::Sentence;
 use cal_core::operation::OperationKind;
+use cal_core::outcome::Stands;
 use cal_core::AttendeeResponse;
 
 use super::*;
-use crate::cache::has_snapshot;
+use crate::cache::{has_snapshot, RefreshCoordinator};
+use crate::event_answers::{event_answers, give_answer, AnswerToGive, EventAnswers};
 use crate::event_save::{answer_event, AnswerOutcome, Answered};
+use crate::invitation_reply::{answer_key, AnswerStore, HeldAnswer, PrefAnswerStore};
 
 const ADA: &str = "ada@example.org";
 const TENTH: &str = "Standup::rid::2026-08-10T08:00:00Z";
@@ -580,4 +586,238 @@ async fn an_answer_without_mail_or_without_an_address() {
     f.diary.asked();
     f.replies("Call", Accepted).await.unwrap();
     assert_eq!(f.diary.asked(), ["answer Call: Accepted"]);
+}
+
+fn german(sentence: &Sentence) -> String {
+    say("de", &sentence.clone().into())
+}
+
+impl Fixture {
+    async fn answers_of(&self, row: &Event, slot: Option<DateTime<Utc>>) -> EventAnswers {
+        let coord = Arc::new(RefreshCoordinator::new());
+        event_answers(&self.read_host(&coord), row, slot).await
+    }
+
+    /// Answer what an editor shows; what is said, and what stands of it.
+    async fn gives(
+        &self,
+        event: Event,
+        slot: Option<DateTime<Utc>>,
+        scope: EditScope,
+        answer: AttendeeStatus,
+    ) -> (String, Stands) {
+        let given = AnswerToGive {
+            event,
+            slot,
+            scope,
+            answer,
+        };
+        let done = give_answer(&self.host(), given).await;
+        (say("de", &done.said), done.stands)
+    }
+}
+
+/// Your answer is offered where you are invited, and what your guests answered is shown
+/// where you invite: once, however the invitation went out.
+#[tokio::test]
+async fn an_editor_shows_the_answers_of_whoever_you_invited_or_your_own() {
+    let f = Fixture::invitations();
+    let mut row = f.shown("Call").unwrap();
+    replied(&mut row, ADA, Tentative);
+    replied(&mut row, ME, Accepted);
+    let invited = f.answers_of(&row, None).await;
+    assert_eq!(invited.guests, None);
+    let yours = invited.yours.unwrap();
+    assert_eq!(
+        (german(&yours.label).as_str(), yours.given),
+        ("Deine Antwort", Accepted)
+    );
+    let offered = yours.offered.iter();
+    let offered: Vec<_> = offered.map(|it| (it.answer, german(&it.label))).collect();
+    let words = ["Zusagen", "Vorläufig", "Absagen"].map(String::from);
+    let all: Vec<_> = [Accepted, Tentative, Declined]
+        .into_iter()
+        .zip(words)
+        .collect();
+    assert_eq!(offered, all);
+
+    row.organizer = Some(format!("mailto:{}", ME.to_uppercase()));
+    row.attendee_responses[1].name = Some("Ada".into());
+    for by_file in [false, true] {
+        row.invites_by_file = by_file;
+        let inviting = f.answers_of(&row, None).await;
+        assert_eq!(inviting.yours, None);
+        let guests = inviting.guests.unwrap();
+        assert_eq!(german(&guests.label), "Antworten der Gäste");
+        let lines: Vec<_> = guests.lines.iter().map(german).collect();
+        let ada = if by_file { ADA } else { "Ada" };
+        let ada = format!("{ada}: vorläufig zugesagt");
+        assert_eq!(lines, [format!("{ME}: zugesagt"), ada]);
+    }
+
+    row.invites_by_file = false;
+    row.attendee_responses.clear();
+    assert_eq!(f.answers_of(&row, None).await, EventAnswers::default());
+    // An invitation that names neither you nor your address.
+    let mut theirs = f.shown("Call").unwrap();
+    theirs.attendee_responses.remove(0);
+    assert_eq!(f.answers_of(&theirs, None).await, EventAnswers::default());
+}
+
+/// Who you are is asked once, and only where that decides what is shown: with nothing to
+/// answer nobody is asked, nor for a meeting that went out as a file, which is yours.
+#[tokio::test]
+async fn an_account_is_asked_who_you_are_once() {
+    let f = Fixture::new();
+    f.diary.elsewhere("Call", invited);
+    f.reads("Call");
+    *f.diary.knows_you_as.lock().unwrap() = Some(ME);
+    let row = f.shown("Call").unwrap();
+    let nothing_to_answer = Event {
+        attendee_responses: Vec::new(),
+        ..row.clone()
+    };
+    let by_file = Event {
+        invites_by_file: true,
+        ..row.clone()
+    };
+    f.diary.asked();
+    f.answers_of(&nothing_to_answer, None).await;
+    assert!(f.answers_of(&by_file, None).await.guests.is_some());
+    assert!(f.diary.asked().is_empty());
+    for asked in [&["who are you"][..], &[]] {
+        assert!(f.answers_of(&row, None).await.yours.is_some());
+        assert_eq!(f.diary.asked(), asked);
+    }
+}
+
+/// An occurrence without a row of its own shows what was answered to it, not to its series.
+/// What cannot be read is said.
+#[tokio::test]
+async fn what_guests_answered_is_that_of_the_open_occurrence() {
+    let f = Fixture::invitations();
+    let series = Event {
+        ical_uid: Some("uid".into()),
+        invites_by_file: true,
+        ..f.shown("Standup").unwrap()
+    };
+    let slot = Some(at("10T08:00"));
+    let db = f.store.db.shared();
+    let store = PrefAnswerStore {
+        db: &db,
+        event_log: &f.store.log,
+    };
+    for (occurrence, status) in [(None, Accepted), (slot, Declined)] {
+        let held = HeldAnswer {
+            address: ADA.into(),
+            name: None,
+            status,
+            occurrence,
+            sequence: 0,
+            stamp: None,
+            at_provider: false,
+        };
+        let value = serde_json::to_string(&held).unwrap();
+        store
+            .write(&answer_key("uid", ADA, occurrence), &value)
+            .unwrap();
+    }
+    let said = |answers: EventAnswers| {
+        let lines = answers.guests.unwrap().lines;
+        lines.iter().map(german).collect::<Vec<_>>()
+    };
+    let (none, ada) = (format!("{ME}: noch keine Antwort"), format!("{ADA}: "));
+    for (slot, word) in [(None, "zugesagt"), (slot, "abgesagt")] {
+        let lines = said(f.answers_of(&series, slot).await);
+        assert_eq!(lines, [none.clone(), format!("{ada}{word}")]);
+    }
+
+    db.lock()
+        .unwrap()
+        .execute("DROP TABLE user_prefs", [])
+        .unwrap();
+    let lines = said(f.answers_of(&series, None).await);
+    assert_eq!(lines, ["Die Antworten der Gäste ließen sich nicht laden."]);
+}
+
+/// An answer to one occurrence never becomes one to its series, and the series is answered
+/// where it is meant.
+#[tokio::test]
+async fn an_answer_goes_to_what_is_open() {
+    let day = at("10T08:00");
+    let slot = Some(day);
+    // The editor shows the series at the time of the occurrence, or the row it has.
+    let open = |f: &Fixture| {
+        let series = f.shown("Standup").unwrap();
+        let length = series.end - series.start;
+        Event {
+            start: day,
+            end: day + length,
+            ..series
+        }
+    };
+    let own = |f: &Fixture| {
+        f.store
+            .cache
+            .held_and_shown(ACC, CAL, TENTH)
+            .unwrap()
+            .unwrap()
+            .1
+    };
+    for (scope, sent) in [
+        (EditScope::Occurrence, format!("answer {TENTH}: Declined")),
+        (EditScope::Series, "answer Standup: Declined".to_owned()),
+    ] {
+        let rows: [&dyn Fn(&Fixture) -> Event; 2] = [&open, &own];
+        for shown in rows {
+            let f = Fixture::invitations();
+            f.diary.asked();
+            let row = shown(&f);
+            let done = f.gives(row, slot, scope, Declined).await;
+            assert_eq!(done, ("Antwort gesendet: Abgesagt.".into(), Stands::Whole));
+            assert_eq!(f.diary.asked(), [sent.as_str()]);
+        }
+    }
+    let f = Fixture::invitations();
+    f.diary.asked();
+    let (said, stands) = f
+        .gives(open(&f), slot, EditScope::ThisAndFuture, Declined)
+        .await;
+    assert!(said.contains("nicht an alle folgenden"), "{said}");
+    assert_eq!((stands, f.diary.asked()), (Stands::Nothing, Vec::new()));
+}
+
+/// What is said names your answer, and whether it is there.
+#[tokio::test]
+async fn what_became_of_an_answer_is_said() {
+    let f = Fixture::invitations();
+    f.offline();
+    let call = f.shown("Call").unwrap();
+    let whole = EditScope::default();
+    let (said, stands) = f.gives(call.clone(), None, whole, Accepted).await;
+    assert!(said.starts_with("Deine Antwort: Zugesagt. "), "{said}");
+    assert_eq!(stands, Stands::Whole);
+
+    let f = Fixture::invitations();
+    f.answers(Answer::Fails(Error::Unsupported("not here".into())));
+    let (said, stands) = f.gives(call.clone(), None, whole, Accepted).await;
+    assert!(!said.contains("einzelnen Termin"), "{said}");
+    assert_eq!(stands, Stands::Nothing);
+
+    let f = Fixture::invitations();
+    f.answers(Answer::Fails(Error::Unsupported("not here".into())));
+    let slot = Some(at("10T08:00"));
+    let row = f
+        .store
+        .cache
+        .held_and_shown(ACC, CAL, TENTH)
+        .unwrap()
+        .unwrap()
+        .1;
+    let (said, stands) = f.gives(row, slot, EditScope::Occurrence, Accepted).await;
+    assert!(
+        said.starts_with("Diesem einzelnen Termin kann Aperio"),
+        "{said}"
+    );
+    assert_eq!(stands, Stands::Nothing);
 }

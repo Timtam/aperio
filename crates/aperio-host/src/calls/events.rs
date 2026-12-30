@@ -1,10 +1,10 @@
-//! Calendars, their events, and what belongs to an event: its answer, its
+//! Calendars, their events, and what belongs to an event: its
 //! meeting, its group and its private reminders.
 
 use cal_core::outcome::Outcome;
 use cal_core::question::{Said, Step};
 use cal_core::row_offers::ListedCalendar;
-use cal_core::{device_zone, AttendeeStatus, CalendarWindow, DateRange, Event, EventsInView};
+use cal_core::{device_zone, CalendarWindow, DateRange, Event, EventsInView};
 use chrono::{DateTime, Utc};
 use host_core::event_actions::{add_event, colour_event, EventToAdd, EventToColour};
 use host_core::event_anew::{EventBrought, EventToBring};
@@ -16,7 +16,7 @@ use host_core::event_meetings::{
     MeetingEvent,
 };
 use host_core::event_removal::{EventRemoval, EventRemoved};
-use host_core::event_save::{self, Answered, EventCreate};
+use host_core::event_save::{self, EventCreate};
 use host_core::free_busy::{availability, Availability};
 use host_core::meeting_groups::groups_in_view;
 use host_core::meetings::EventMeeting;
@@ -100,22 +100,6 @@ host_calls! { EventCalls, host;
     Send colour_event(colouring: EventToColour) -> Outcome =
         Ok::<_, HostError>(colour_event(&host.reads(), &host.event_writes(), colouring).await);
 
-    /// Answer an invitation, or one occurrence of it; its organizer is told.
-    /// `seen` is what was before you: the event, or the occurrence you opened.
-    Send respond_to_event(
-        calendar_id: String,
-        event_id: String,
-        status: AttendeeStatus,
-        seen: Option<Event>,
-    ) -> Answered =
-        event_save::answer_event(
-            &host.event_writes(),
-            &event_id,
-            &calendar_id,
-            status,
-            seen.as_ref(),
-        )
-        .await;
     /// Whether these guests are free, as the account of the calendar knows it. An error
     /// where it cannot be known, so that nobody reads that as "free" (decision 270).
     Slow check_availability(

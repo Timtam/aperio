@@ -24,7 +24,11 @@ function refusal(error: unknown): { code: string; message: string } {
 const own = { ...waitingHost, ...settingsHost } as Record<string, (taken: unknown) => unknown>;
 
 /** What a call answers that a test says nothing of, where that is not nothing. */
-const none: Record<string, unknown> = { earlier_events: [], earlier_tasks: [] };
+const none: Record<string, unknown> = {
+  earlier_events: [],
+  earlier_tasks: [],
+  event_answers: { guests: null, yours: null },
+};
 
 export const door: HostDoor = async (name, argumentsJson) => {
   const taken = JSON.parse(argumentsJson) as Record<string, unknown>;

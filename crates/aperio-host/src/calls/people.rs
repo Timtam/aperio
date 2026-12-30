@@ -20,11 +20,6 @@ use crate::call::host_calls;
 use crate::{Host, HostError, HostResult};
 
 host_calls! { PeopleCalls, host;
-    /// Your address at the account of the calendar you opened, to tell whether
-    /// you were invited or invite yourself; `null` where it has none.
-    Lookup calendar_current_user_email(calendar_id: String) -> Option<String> =
-        Ok::<_, HostError>(host.own_address(&calendar_id, Lookup::Asks).await);
-
     /// Where answers to a meeting of this calendar go.
     Lookup reply_address(calendar_id: String) -> ReplyAddress = host.reply_address(&calendar_id).await;
     /// The addresses to choose from: those of your accounts first, then those you used

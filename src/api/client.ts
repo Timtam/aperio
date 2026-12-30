@@ -9,7 +9,6 @@ import {
   hostCall,
   localizeBirthdayCalendarName,
   noteSavedEvent,
-  type AttendeeStatus,
   type CalendarEvent,
   type FeedbackDraft,
   type HostCalls,
@@ -99,31 +98,6 @@ export const checkAvailability = (
  *  not, the file is saved, and the answer says where. */
 export const sendInvitationMail = (mail: InvitationToSend, replyTo: string, said: Said) =>
   invoke<Step<Outcome>>('send_invitation_mail', { mail, replyTo, said });
-
-/** The answers of a meeting's guests, for a meeting invited by file; none
- *  for any other. `occurrence` is the slot of an occurrence expanded from
- *  its series, whose own kept answers then count. */
-export const invitationGuestAnswers = (event: CalendarEvent, occurrence: string | null) =>
-  hostCall('invitation_guest_answers', { event, occurrence });
-
-/** The connected account's email for `calendarId`, or null when the
- *  provider can't report one (local/iCal, or an identity lookup that
- *  failed). Drives the RSVP gate: the user can respond only to a meeting
- *  they're an attendee (not the organizer) of. */
-export const calendarCurrentUserEmail = (calendarId: string) =>
-  hostCall('calendar_current_user_email', { calendar_id: calendarId });
-
-/** Answer an invitation, or one occurrence of a series of them, with `status`;
- *  its organizer is told. Only valid on external calendars where somebody else
- *  organizes the meeting. `seen` is what you had before you (`seenToAnswer`): it is
- *  refused as a conflict where that takes place at another time by now, or not at
- *  all. */
-export const respondToEvent = (
-  calendarId: string,
-  eventId: string,
-  status: AttendeeStatus,
-  seen: CalendarEvent,
-) => hostCall('respond_to_event', { calendar_id: calendarId, event_id: eventId, status, seen });
 
 export const getTaskById = (id: string, list_id?: string) =>
   hostCall('get_task_by_id', { id, list_id });

@@ -7,16 +7,15 @@ use cal_core::outcome::{Outcome, Stands};
 use cal_core::question::{Halt, Said, Step};
 use cal_core::{Event, InvitationReply};
 use chrono::{DateTime, Utc};
-use host_core::invitation_reply::{
-    apply_invitation_replies, guest_answers_from, GuestAnswer, PrefAnswerStore, ReplyOutcome,
-};
+use host_core::event_answers::{event_answers, give_answer, AnswerToGive, EventAnswers};
+use host_core::invitation_reply::{apply_invitation_replies, PrefAnswerStore, ReplyOutcome};
 use host_core::invitation_send::{
     asked_for, mails_handed, write_files, InvitationFiles, InvitationOffered, InvitationToSend,
     MailHanded,
 };
 
 use crate::call::host_calls;
-use crate::{Host, HostError, HostResult};
+use crate::{Host, HostError};
 
 host_calls! { InvitationCalls, host;
     /// The mail to send about an event, or about the series of an occurrence, because you
@@ -36,13 +35,13 @@ host_calls! { InvitationCalls, host;
     /// offered first the next time.
     Short invitation_handed(mails: Vec<MailHanded>, reply_to: String) -> Outcome =
         Ok::<_, HostError>(host.invitation_handed(&mails, &reply_to));
-    /// How the guests of a meeting answered that was sent out as a file; nothing
-    /// for any other. `occurrence` is the slot of an occurrence of its series.
-    Short invitation_guest_answers(
-        event: Event,
-        occurrence: Option<DateTime<Utc>>,
-    ) -> Vec<GuestAnswer> =
-        host.guest_answers(&event, occurrence);
+    /// The answers to the invitation of an event: yours, or those of your guests. `slot` is
+    /// the place of an occurrence in its series.
+    Lookup event_answers(event: Event, slot: Option<DateTime<Utc>>) -> EventAnswers =
+        Ok::<_, HostError>(event_answers(&host.reads(), &event, slot).await);
+    /// Answer an invitation, or one occurrence of it. Its organizer is told.
+    Send answer_invitation(given: AnswerToGive) -> Outcome =
+        Ok::<_, HostError>(Box::pin(give_answer(&host.event_writes(), given)).await);
 }
 
 impl Host {
@@ -87,18 +86,5 @@ impl Host {
             self.notice.changed();
         }
         applied.outcomes
-    }
-
-    fn guest_answers(
-        &self,
-        event: &Event,
-        occurrence: Option<DateTime<Utc>>,
-    ) -> HostResult<Vec<GuestAnswer>> {
-        let shared = self.db.shared();
-        let store = PrefAnswerStore {
-            db: &shared,
-            event_log: &self.writer,
-        };
-        guest_answers_from(event, occurrence, &store).map_err(HostError::internal)
     }
 }
