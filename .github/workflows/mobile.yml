@@ -48,6 +48,7 @@ jobs:
               - 'shared/contracts/**'
               - 'Cargo.toml'
               - 'clippy.toml'
+              - 'scripts/check-zones.sh'
               - '.github/workflows/mobile.yml'
             app:
               - 'mobile/**'
@@ -61,13 +62,16 @@ jobs:
               - 'crates/cal-zone/**'
               - 'crates/rrule/**'
               - 'Cargo.lock'
+              # Its script builds that.
+              - 'package.json'
               - '.github/actions/**'
               - '.github/workflows/mobile.yml'
 
   # The binding, and that the Rust, the UniFFI bindings generated from it and the Kotlin and
   # Swift bridges agree about every function and its arity. Nothing else reads the Swift
   # bridge, which no machine here compiles. The check generates the Kotlin bindings first:
-  # they are not in the repository.
+  # they are not in the repository. One system is enough: the binding has no code for a
+  # system of its own, and what it links is built on all three by the core's checks.
   rust:
     name: Mobile Rust
     needs: changes
@@ -86,6 +90,12 @@ jobs:
           workspaces: mobile/rust
           cache-on-failure: true
 
+      # A version nobody chose would be built otherwise, and committed nowhere.
+      - name: The lock file is complete
+        if: needs.changes.outputs.rust == 'true'
+        run: cargo metadata --locked --format-version 1 > /dev/null
+        working-directory: mobile/rust
+
       - name: rustfmt
         if: needs.changes.outputs.rust == 'true'
         run: cargo fmt --all -- --check
@@ -99,6 +109,12 @@ jobs:
       - name: cargo test
         if: needs.changes.outputs.rust == 'true'
         run: cargo test
+        working-directory: mobile/rust
+
+      # Beside the core's own check: what only the phone brings in is in its lock file.
+      - name: Time zones come from cal-zone alone
+        if: needs.changes.outputs.rust == 'true'
+        run: bash ../../scripts/check-zones.sh cal-zone
         working-directory: mobile/rust
 
       - name: Rust, bindings and bridges agree
@@ -129,7 +145,7 @@ jobs:
 
       - name: TypeScript check
         if: needs.changes.outputs.app == 'true'
-        run: npx tsc --noEmit
+        run: npm run types
 
       - name: ESLint
         if: needs.changes.outputs.app == 'true'

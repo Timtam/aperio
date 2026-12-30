@@ -15,7 +15,9 @@ const HOST: &str = env!("CARGO_PKG_VERSION");
 fn staged() -> Option<PathBuf> {
     let test = std::env::current_exe().expect("the test's own path");
     let profile = test.parent().and_then(|deps| deps.parent());
-    let staged = profile.expect("target/<profile>/deps").join(BUNDLED_PLUGINS_DIR);
+    let staged = profile
+        .expect("target/<profile>/deps")
+        .join(BUNDLED_PLUGINS_DIR);
     if staged.is_dir() {
         return Some(staged);
     }
@@ -195,9 +197,7 @@ fn every_staged_plugin_survives_being_packed_and_installed() {
     for id in &ids {
         manager
             .load_from_dir(installed_root.join(id))
-            .unwrap_or_else(|e| {
-                panic!("{id} installed from its archive but will not load: {e}")
-            });
+            .unwrap_or_else(|e| panic!("{id} installed from its archive but will not load: {e}"));
     }
     assert_eq!(
         manager.len(),

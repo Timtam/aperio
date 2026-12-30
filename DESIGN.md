@@ -1587,7 +1587,7 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     `Error::shell_message`), und beide Oberflächen fragen den Kern, was es
     sagt (`cal_core::shell_error`, am Desktop über WASM, am Handy über
     UniFFI). Ein Wächtertest
-    (`crates/host-plugins/tests/no_marker_text.rs`) schlägt an, wo eine
+    (`crates/marker-text`) schlägt an, wo eine
     Zeichenkette im Produktionscode außerhalb des Kerns (auch in
     Attributen wie `#[error("…")]`) mit einer Marke beginnt oder eine
     Wartezeit nennt; aus Stücken zusammengesetzten Text sieht er nicht.

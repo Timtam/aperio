@@ -51,6 +51,7 @@ jobs:
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'clippy.toml'
+              - 'scripts/check-zones.sh'
               - '.github/actions/**'
               - '.github/workflows/desktop.yml'
               - '.github/workflows/build-artifacts.yml'
@@ -68,6 +69,8 @@ jobs:
               - 'crates/cal-zone/**'
               - 'crates/rrule/**'
               - 'Cargo.lock'
+              # Its script builds that.
+              - 'package.json'
               # `useFileImport.test.tsx` holds its size limit to the one named here.
               - 'crates/host-core/src/file_import.rs'
               - '.github/actions/**'
@@ -102,6 +105,12 @@ jobs:
           workspaces: desktop
           cache-on-failure: true
 
+      # A version nobody chose would be built otherwise, and committed nowhere.
+      - name: The lock file is complete
+        if: needs.changes.outputs.rust == 'true'
+        shell: bash
+        run: cargo metadata --locked --format-version 1 > /dev/null
+
       - name: rustfmt
         if: needs.changes.outputs.rust == 'true'
         run: cargo fmt --all -- --check
@@ -113,6 +122,11 @@ jobs:
       - name: cargo test
         if: needs.changes.outputs.rust == 'true'
         run: cargo test --workspace
+
+      # Beside the core's own check: what only the desktop brings in is in its lock file.
+      - name: Time zones come from cal-zone alone
+        if: needs.changes.outputs.rust == 'true' && matrix.os == 'ubuntu-latest'
+        run: bash ../scripts/check-zones.sh cal-zone
 
   frontend:
     name: Desktop frontend

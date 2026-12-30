@@ -5,12 +5,13 @@
 //! A literal that starts with a token, or that names a wait, would put text
 //! where a host reads data, and that error would miss every classifier.
 //!
-//! Parses every Rust file of the workspace's crates and of the desktop host,
-//! but the core's own sources, which hold the token tables and the one
-//! renderer. Test code is skipped: items under a test-only `cfg` (`test`, a
-//! `test-*` feature, `all` naming one, `any` naming only such), files of a
-//! `tests` directory, and `tests.rs` / `*_tests.rs` files, which only a
-//! test-only `mod` reaches. Expected texts in tests stay literal.
+//! [`none_in`] parses every Rust file under the folders it is given. The
+//! core's crates ask it in `tests/crates.rs`, each app of its own sources in a
+//! test there: only a dev-dependency anywhere. Test code is skipped: items
+//! under a test-only `cfg` (`test`, a `test-*` feature, `all` naming one,
+//! `any` naming only such), files of a `tests` directory, and `tests.rs` /
+//! `*_tests.rs` files, which only a test-only `mod` reaches. Expected texts in
+//! tests stay literal.
 //!
 //! It reads literals: strings and byte strings, in code, in macro bodies and
 //! in attribute arguments (`#[error("…")]`), doc comments aside. Text built
@@ -188,43 +189,29 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-#[test]
-fn no_production_rust_writes_marker_text_by_hand() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let core = root.join("crates/cal-core/src");
+/// Panics with every marker text in the production Rust under `folders`, and
+/// where that is not `at_least` this many files: a folder that moved would
+/// pass without a word.
+pub fn none_in(folders: &[PathBuf], at_least: usize) {
     let mut files = Vec::new();
-    for crate_dir in std::fs::read_dir(root.join("crates")).unwrap().flatten() {
-        rust_files(&crate_dir.path().join("src"), &mut files);
+    for folder in folders {
+        rust_files(folder, &mut files);
     }
-    files.retain(|file| !file.starts_with(&core));
-    assert!(
-        files.len() > 200,
-        "the walk found only {} files",
-        files.len()
-    );
+    let read = files.len();
+    assert!(read >= at_least, "the walk found only {read} files");
 
     let tokens = tokens();
     let mut found = Vec::new();
     for file in &files {
         let source = std::fs::read_to_string(file).unwrap();
-        let syntax =
-            syn::parse_file(&source).unwrap_or_else(|err| panic!("{}: {err}", file.display()));
+        let shown = file.display();
+        let syntax = syn::parse_file(&source).unwrap_or_else(|err| panic!("{shown}: {err}"));
         let mut finder = Finder {
             tokens: &tokens,
             found: Vec::new(),
         };
         finder.visit_file(&syntax);
-        let shown = file
-            .strip_prefix(&root)
-            .unwrap_or(file)
-            .display()
-            .to_string();
-        found.extend(
-            finder
-                .found
-                .into_iter()
-                .map(|text| format!("{shown}: {text:?}")),
-        );
+        found.extend(finder.found.iter().map(|text| format!("{shown}: {text:?}")));
     }
     assert!(
         found.is_empty(),
@@ -233,64 +220,69 @@ fn no_production_rust_writes_marker_text_by_hand() {
     );
 }
 
-/// The guard sees what it is for: a token at the start, a wait anywhere, in
-/// a literal and inside a macro; and lets the rest pass.
-#[test]
-fn the_guard_sees_marker_text_and_nothing_else() {
-    let tokens = tokens();
-    for text in [
-        "server-refused: HTTP 403",
-        "reply-only-invitation: {condition}",
-        "provider-busy",
-        "token-refused: {what}",
-        "created-may-stand: {why}",
-        "http-429 wait=600",
-    ] {
-        assert!(is_marker_text(text, &tokens), "{text}");
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The guard sees what it is for: a token at the start, a wait anywhere, in
+    /// a literal and inside a macro; and lets the rest pass.
+    #[test]
+    fn the_guard_sees_marker_text_and_nothing_else() {
+        let tokens = tokens();
+        for text in [
+            "server-refused: HTTP 403",
+            "reply-only-invitation: {condition}",
+            "provider-busy",
+            "token-refused: {what}",
+            "created-may-stand: {why}",
+            "http-429 wait=600",
+        ] {
+            assert!(is_marker_text(text, &tokens), "{text}");
+        }
+        for text in [
+            "server-refused-by-proxy",
+            "the server refused",
+            "provider-busy-elsewhere: x",
+            "",
+        ] {
+            assert!(!is_marker_text(text, &tokens), "{text}");
+        }
+        let syntax: syn::File = syn::parse_str(
+            r#"
+            /// Says `server-refused: HTTP 403` where the server refused.
+            fn production() -> String { format!("server-refused: {}", 1) }
+            const WAIT: &str = "busy wait=5";
+            #[cfg(test)]
+            mod tests { fn t() { let _ = "provider-busy: http-429"; } }
+            #[cfg(all(test, feature = "x"))]
+            fn also_test() { let _ = "uid-taken"; }
+            #[cfg(not(test))]
+            fn production_too() { let _ = "uid-taken: x"; }
+            #[cfg(any(windows, test))]
+            fn production_on_windows() { let _ = "section-full: x"; }
+            #[cfg(any(test, feature = "test-support"))]
+            fn test_helper() { let _ = "uid-taken"; }
+            #[derive(thiserror::Error)]
+            enum E { #[error("server-refused: {0}")] Refused(String) }
+            const BYTES: &[u8] = b"provider-busy: http-429";
+            "#,
+        )
+        .unwrap();
+        let mut finder = Finder {
+            tokens: &tokens,
+            found: Vec::new(),
+        };
+        finder.visit_file(&syntax);
+        assert_eq!(
+            finder.found,
+            [
+                "server-refused: {}",
+                "busy wait=5",
+                "uid-taken: x",
+                "section-full: x",
+                "server-refused: {0}",
+                "provider-busy: http-429",
+            ]
+        );
     }
-    for text in [
-        "server-refused-by-proxy",
-        "the server refused",
-        "provider-busy-elsewhere: x",
-        "",
-    ] {
-        assert!(!is_marker_text(text, &tokens), "{text}");
-    }
-    let syntax: syn::File = syn::parse_str(
-        r#"
-        /// Says `server-refused: HTTP 403` where the server refused.
-        fn production() -> String { format!("server-refused: {}", 1) }
-        const WAIT: &str = "busy wait=5";
-        #[cfg(test)]
-        mod tests { fn t() { let _ = "provider-busy: http-429"; } }
-        #[cfg(all(test, feature = "x"))]
-        fn also_test() { let _ = "uid-taken"; }
-        #[cfg(not(test))]
-        fn production_too() { let _ = "uid-taken: x"; }
-        #[cfg(any(windows, test))]
-        fn production_on_windows() { let _ = "section-full: x"; }
-        #[cfg(any(test, feature = "test-support"))]
-        fn test_helper() { let _ = "uid-taken"; }
-        #[derive(thiserror::Error)]
-        enum E { #[error("server-refused: {0}")] Refused(String) }
-        const BYTES: &[u8] = b"provider-busy: http-429";
-        "#,
-    )
-    .unwrap();
-    let mut finder = Finder {
-        tokens: &tokens,
-        found: Vec::new(),
-    };
-    finder.visit_file(&syntax);
-    assert_eq!(
-        finder.found,
-        [
-            "server-refused: {}",
-            "busy wait=5",
-            "uid-taken: x",
-            "section-full: x",
-            "server-refused: {0}",
-            "provider-busy: http-429",
-        ]
-    );
 }
