@@ -21,10 +21,6 @@ reply_address: CallShape<{ calendar_id: string, }, ReplyAddress>,
  */
 known_reply_addresses: CallShape<Record<symbol, never>, Array<string>>, 
 /**
- * Answers go to this address now: it is offered first the next time.
- */
-used_reply_address: CallShape<{ address: string, }, null>, 
-/**
  * The people a task of this list can be given to.
  */
 task_list_members: CallShape<{ list_id: string, }, Array<TaskUser>>, 
