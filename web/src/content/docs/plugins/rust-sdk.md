@@ -150,11 +150,17 @@ There is a test for each of these:
 - Its optional exports are the ones its manifest speaks of.
 - Its kinds have names, and everything it says is there in every language it
   speaks.
-- Its form can be filled in, and it says how fast it may be asked.
+- Its form can be filled in, and it says how fast it may be asked. A path on
+  this device is marked `device_local`.
+- Its form asks for what the plugin is opened with: every key is a field of
+  the `struct InitConfig` in `src/lib.rs`, and what that cannot do without is
+  required.
 - It does what its capabilities promise, and whatever the adapter does beyond
   the defaults has its slot in the vtable.
 - Every entry point catches its panics.
 - The plugin crate names no Aperio crate but the SDK.
+- Nothing writes the text of a refusal or a wait by hand. Aperio reads those as
+  data, so build them with the constructors of `cal_core::Error`.
 
 `kinds` are the names accounts are stored with, `secrets` the places their
 credentials are kept in (each `secret_slot` of the manifest, and

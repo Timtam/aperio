@@ -24,7 +24,8 @@ pub use plugin_core::TaskAssignment;
 mod sources;
 
 pub use sources::{
-    catches_its_panics, hands_over_what_it_does, names_only_the_sdk, names_what_it_lists,
+    asks_for_what_it_reads, catches_its_panics, hands_over_what_it_does, names_only_the_sdk,
+    names_what_it_lists, writes_no_marker_text,
 };
 
 /// Writes one test for each check.
@@ -86,6 +87,12 @@ macro_rules! every_check {
         }
 
         #[test]
+        fn its_form_asks_for_what_it_reads() {
+            let manifest = $crate::manifest_of(&$plugin::linked());
+            $crate::asks_for_what_it_reads(&manifest, env!("CARGO_MANIFEST_DIR"));
+        }
+
+        #[test]
         fn it_says_how_fast_it_may_be_asked() {
             $crate::says_its_gap(&$crate::manifest_of(&$plugin::linked()), &[$($why)?]);
         }
@@ -104,6 +111,11 @@ macro_rules! every_check {
         #[test]
         fn it_names_only_the_sdk() {
             $crate::names_only_the_sdk(env!("CARGO_MANIFEST_DIR"));
+        }
+
+        #[test]
+        fn it_writes_no_marker_text() {
+            $crate::writes_no_marker_text(env!("CARGO_MANIFEST_DIR"));
         }
     };
 }
@@ -307,7 +319,8 @@ fn untold(manifest: &PluginManifest, named: Vec<String>) -> Vec<String> {
 }
 
 /// The adapter has a form somebody can fill in: whoever holds a dataset asks where, and a
-/// choice has something to choose from.
+/// choice has something to choose from. A file is on one device alone, so its path does not go
+/// to the others with the account.
 pub fn has_a_form(manifest: &PluginManifest) {
     let Some(account) = &manifest.account else {
         assert!(
@@ -336,6 +349,14 @@ pub fn has_a_form(manifest: &PluginManifest) {
         assert!(
             field.kind != AccountFieldKind::Choice || !field.options.is_empty(),
             "`{}` is a choice with nothing to choose from",
+            field.key,
+        );
+        assert!(
+            !matches!(
+                field.kind,
+                AccountFieldKind::File | AccountFieldKind::Directory
+            ) || field.device_local,
+            "`{}` is a path on this device and has to say so (`device_local`)",
             field.key,
         );
     }

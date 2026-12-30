@@ -841,30 +841,6 @@ mod tests {
     }
 
     #[test]
-    fn every_schema_field_is_a_key_the_init_config_actually_reads() {
-        // The schema and `InitConfig` are two descriptions of the same thing,
-        // in two languages, and nothing but this test connects them. A field
-        // the host faithfully collects and merges under a name the plugin does
-        // not deserialise is silently dropped — the account connects, and then
-        // behaves as though the setting were never set.
-        let schema = manifest()
-            .account
-            .expect("CalDAV declares an account schema");
-        let known = ["server_url", "username", "auth_kind", "secret"];
-        for field in &schema.fields {
-            assert!(
-                known.contains(&field.key.as_str()),
-                "schema field `{}` is not read by InitConfig",
-                field.key
-            );
-        }
-        assert!(
-            schema.oauth.is_none(),
-            "CalDAV signs in with a password, so there is no OAuth key to check"
-        );
-    }
-
-    #[test]
     fn the_credential_is_named_for_what_the_plugin_reads_not_for_the_slot() {
         use plugin_sdk::plugin_core::account_schema::{AccountFieldKind, AccountSecretSlot};
         // The old host form called this field `password` and the plugin has

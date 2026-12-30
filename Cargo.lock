@@ -50,6 +50,7 @@ name = "adapter-checks"
 version = "0.3.0"
 dependencies = [
  "cal-core",
+ "marker-text",
  "plugin-core",
  "serde_json",
  "syn 2.0.117",

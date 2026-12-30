@@ -867,28 +867,6 @@ mod tests {
     }
 
     #[test]
-    fn every_schema_field_is_a_key_the_init_config_actually_reads() {
-        // The schema and `InitConfig` are two descriptions of the same thing,
-        // in two languages, and nothing but this test connects them. A field
-        // the host faithfully collects and merges under a name the plugin does
-        // not deserialise is silently dropped — the account connects, and then
-        // behaves as though the setting were never set.
-        let schema = manifest()
-            .account
-            .expect("the EWS adapter declares an account schema");
-        let known = ["endpoint", "username", "password", "state_dir"];
-        for field in &schema.fields {
-            assert!(
-                known.contains(&field.key.as_str()),
-                "schema field `{}` is not read by InitConfig",
-                field.key
-            );
-        }
-        // No OAuth: EWS authenticates with HTTP Basic on every request.
-        assert!(schema.oauth.is_none());
-    }
-
-    #[test]
     fn the_state_directory_is_not_asked_of_the_user() {
         // `state_dir` is a key `InitConfig` reads, but the host computes it off
         // its own data dir — a field for it would ask the user to name a

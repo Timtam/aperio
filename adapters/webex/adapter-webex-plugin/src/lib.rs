@@ -371,48 +371,6 @@ mod tests {
     }
 
     #[test]
-    fn every_schema_field_is_a_key_the_init_config_actually_reads() {
-        // The schema and `InitConfig` are two descriptions of the same thing,
-        // in two languages, and nothing but this test connects them. A field
-        // the host faithfully collects and merges under a name the plugin does
-        // not deserialise is silently dropped — the account connects, and then
-        // behaves as though the setting were never set.
-        let schema = manifest()
-            .account
-            .expect("Webex declares an account schema");
-        let known = [
-            "client_id",
-            "client_secret",
-            "refresh_token",
-            "site_url",
-            "use_personal_room",
-            "send_webex_emails",
-        ];
-        for field in &schema.fields {
-            assert!(
-                known.contains(&field.key.as_str()),
-                "schema field `{}` is not read by InitConfig",
-                field.key
-            );
-        }
-        let oauth = schema.oauth.expect("Webex signs in via OAuth");
-        for key in [
-            Some(oauth.client_id_field.as_str()),
-            oauth.client_secret_field.as_deref(),
-            oauth.refresh_token_field.as_deref(),
-            oauth.access_token_field.as_deref(),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            assert!(
-                known.contains(&key),
-                "oauth key `{key}` is not read by InitConfig"
-            );
-        }
-    }
-
-    #[test]
     fn the_two_credentials_are_routed_away_from_the_account_row() {
         use plugin_sdk::plugin_core::account_schema::AccountSecretSlot;
         let schema = manifest().account.unwrap();

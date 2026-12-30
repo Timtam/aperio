@@ -366,31 +366,6 @@ mod tests {
     }
 
     #[test]
-    fn every_schema_field_is_a_key_the_init_config_actually_reads() {
-        // The schema and `InitConfig` are two descriptions of the same thing,
-        // in two languages, and nothing but this test connects them. A field
-        // the host faithfully collects and merges under a name the plugin does
-        // not deserialise is silently dropped — the account connects, and then
-        // behaves as though the setting were never set.
-        let schema = manifest()
-            .account
-            .expect("Todoist declares an account schema");
-        let known = ["token"];
-        for field in &schema.fields {
-            assert!(
-                known.contains(&field.key.as_str()),
-                "schema field `{}` is not read by InitConfig",
-                field.key
-            );
-        }
-        // Todoist authenticates with a long-lived API token the user pastes in;
-        // there is no flow for the host to run, so declaring one would send it
-        // looking for an `aperio_plugin_interactive_auth` this crate does not
-        // export.
-        assert!(schema.oauth.is_none(), "Todoist has no OAuth flow");
-    }
-
-    #[test]
     fn the_token_is_routed_away_from_the_account_row() {
         use plugin_sdk::plugin_core::account_schema::{AccountFieldKind, AccountSecretSlot};
         let schema = manifest().account.unwrap();

@@ -702,48 +702,6 @@ mod tests {
     }
 
     #[test]
-    fn every_schema_field_is_a_key_the_init_config_actually_reads() {
-        // The schema and `InitConfig` are two descriptions of the same thing,
-        // in two languages, and nothing but this test connects them. A field
-        // the host faithfully collects and merges under a name the plugin does
-        // not deserialise is silently dropped — the account connects, and then
-        // behaves as though the setting were never set.
-        let schema = manifest()
-            .account
-            .expect("Microsoft 365 declares an account schema");
-        let known = [
-            "client_id",
-            "authority",
-            "access_token",
-            "refresh_token",
-            "expires_at",
-            "scope",
-        ];
-        for field in &schema.fields {
-            assert!(
-                known.contains(&field.key.as_str()),
-                "schema field `{}` is not read by InitConfig",
-                field.key
-            );
-        }
-        let oauth = schema.oauth.expect("Microsoft 365 signs in via OAuth");
-        for key in [
-            Some(oauth.client_id_field.as_str()),
-            oauth.client_secret_field.as_deref(),
-            oauth.refresh_token_field.as_deref(),
-            oauth.access_token_field.as_deref(),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            assert!(
-                known.contains(&key),
-                "oauth key `{key}` is not read by InitConfig"
-            );
-        }
-    }
-
-    #[test]
     fn the_tenant_the_form_prefills_is_the_one_the_plugin_falls_back_to() {
         // Two defaults for one setting: the manifest prefills the field, and
         // `InitConfig` fills in for an account that never carried it. They

@@ -5359,10 +5359,12 @@ Was für jeden Adapter gilt, prüft er selbst: `crates/adapter-checks` hält es
 fest, und jede Plugin-Kiste lässt es mit einer Zeile in `tests/aperio.rs`
 laufen (`every_check!`). Aperio nimmt ihn auf; seine freiwilligen Exporte sind
 die, von denen sein Manifest spricht; seine Kinds und was er auflistet haben
-Namen in jeder Sprache, die er spricht; sein Formular lässt sich ausfüllen; er
-sagt, wie schnell er gefragt werden darf und wie viele Personen eine Aufgabe
-bekommen kann; jeder Eintrittspunkt fängt seine Panik; und was er über die
-Vorgaben seiner Traits hinaus kann, steht in der Vtable. Die Kinds und die Plätze der Zugangsdaten stehen dort absichtlich ein
+Namen in jeder Sprache, die er spricht; sein Formular lässt sich ausfüllen und
+fragt genau das ab, womit er geöffnet wird; er sagt, wie schnell er gefragt
+werden darf und wie viele Personen eine Aufgabe bekommen kann; jeder
+Eintrittspunkt fängt seine Panik; was er über die Vorgaben seiner Traits hinaus
+kann, steht in der Vtable; und keinen Text einer Ablehnung schreibt er von Hand
+(`crates/marker-text`). Die Kinds und die Plätze der Zugangsdaten stehen dort absichtlich ein
 zweites Mal: Jedes Konto ist unter ihnen gespeichert, eine andere Schreibweise
 ließe es ohne Adapter oder ohne Anmeldung zurück.
 Ob sich die Adapter **miteinander** vertragen und die Sprachen der App sprechen,

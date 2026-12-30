@@ -403,44 +403,6 @@ mod tests {
     }
 
     #[test]
-    fn every_schema_field_is_a_key_the_init_config_actually_reads() {
-        // The schema and `InitConfig` are two descriptions of the same thing,
-        // in two languages, and nothing but this test connects them. A field
-        // the host faithfully collects and merges under a name the plugin does
-        // not deserialise is silently dropped — the account connects, and then
-        // behaves as though the setting were never set.
-        //
-        // Vikunja is where that is easiest to get wrong: the form has always
-        // called the credential an "API token", but the key `InitConfig`
-        // deserialises is `token`. The wording belongs in the label; the key
-        // has to be what the struct reads.
-        let schema = manifest()
-            .account
-            .expect("Vikunja declares an account schema");
-        let known = ["server_url", "token"];
-        for field in &schema.fields {
-            assert!(
-                known.contains(&field.key.as_str()),
-                "schema field `{}` is not read by InitConfig",
-                field.key
-            );
-        }
-        // Both keys are required by `InitConfig` — it has no `Option` and no
-        // `serde(default)`, so a missing one fails the whole parse and the
-        // instance never opens.
-        for key in known {
-            let field = schema
-                .field(key)
-                .unwrap_or_else(|| panic!("`{key}` must be declared — InitConfig has no default"));
-            assert!(field.required, "`{key}` is not optional to InitConfig");
-        }
-        // A long-lived token the user pastes in; there is no flow for the host
-        // to run, so declaring one would send it looking for an
-        // `aperio_plugin_interactive_auth` this crate does not export.
-        assert!(schema.oauth.is_none(), "Vikunja has no OAuth flow");
-    }
-
-    #[test]
     fn the_token_is_routed_away_from_the_account_row_and_the_url_is_not() {
         use plugin_sdk::plugin_core::account_schema::{AccountFieldKind, AccountSecretSlot};
         let schema = manifest().account.unwrap();
