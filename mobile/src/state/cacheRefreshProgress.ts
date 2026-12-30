@@ -1,4 +1,4 @@
-import type { CacheRefreshStatus } from '../api/sync';
+import type { CacheRefreshStatus } from '@aperio/shared';
 
 // App-wide external-refresh progress, published from the single app-root cache
 // observer (useCacheUpdates) and read by the per-view sync indicator + the Sync

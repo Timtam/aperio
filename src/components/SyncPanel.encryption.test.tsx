@@ -1,10 +1,13 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { hostTold } from '@aperio/shared';
 
 import { AnnouncerProvider } from '../a11y/Announcer';
 import i18n from '../i18n';
+import { outcome } from '../testing/accounts';
+import { asks } from '../testing/removals';
+import { aPage, someDevices } from '../testing/syncPage';
 import { aStanding, newsOf } from '../testing/syncStanding';
 import { SyncPanel } from './SyncPanel';
 
@@ -20,44 +23,61 @@ const status = () => aStanding({ e2e_enabled: h.encrypted });
 
 const h = vi.hoisted(() => ({
   encrypted: false,
+  answer: null as null | ((command: string, taken: unknown) => unknown),
   done: null as null | (() => void),
   refused: null as null | (() => void),
   compactions: 0,
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
-  invoke: (command: string) => {
-    switch (command) {
-      case 'get_sync_status':
-        return Promise.resolve(status());
-      case 'enable_sync_encryption':
-        return new Promise((resolve, reject) => {
-          h.done = () => {
-            h.encrypted = true;
-            resolve({ logs_rewritten: 2, snapshot_rewritten: true });
-          };
-          h.refused = () => reject({ code: 'network', message: 'reset' });
-        });
-      case 'disable_sync_encryption':
-        // Everything is written over but `meta.json`: nothing encrypts here any
-        // more, and the switch failed.
-        h.encrypted = false;
-        return Promise.reject({ code: 'network', message: 'reset' });
-      case 'compact_now':
-        h.compactions += 1;
-        return Promise.resolve({ gc_waiting_for: [], deleted_logs: 0, stale_devices: 0 });
-      case 'list_accounts':
-      case 'list_adapter_kinds':
-      case 'list_sync_devices':
-      case 'list_sync_log_entries':
-        return Promise.resolve([]);
-      case 'sync_device_name':
-        return Promise.resolve('Rechner');
-      default:
-        return Promise.resolve(null);
-    }
-  },
+  invoke: async (command: string, taken: unknown) => h.answer?.(command, taken) ?? null,
 }));
+
+/** Asks first, as the host does. */
+const askedFirst = (taken: unknown, then: () => unknown) => {
+  const { answers } = (taken as { said: { answers: Record<string, string> } }).said;
+  return 'sure' in answers ? then() : asks('sure', 'Wirklich?', { yes: 'Ja, umstellen' });
+};
+
+function answer(command: string, taken: unknown): unknown {
+  switch (command) {
+    case 'get_sync_status':
+      return status();
+    case 'sync_page':
+      return aPage([], { current: 'acc-nc' });
+    case 'sync_devices':
+      return someDevices();
+    case 'sync_log':
+      return [];
+    case 'enable_sync_encryption':
+      return askedFirst(
+        taken,
+        () =>
+          new Promise((resolve) => {
+            h.done = () => {
+              h.encrypted = true;
+              resolve({ step: 'done', ...outcome('Verschlüsselt.') });
+              hostTold({ kind: 'sync_status', of: newsOf(status()) });
+            };
+            h.refused = () =>
+              resolve({ step: 'done', ...outcome('Netzwerkfehler.', 'nothing') });
+          }),
+      );
+    case 'disable_sync_encryption':
+      // Everything is written over but `meta.json`: nothing encrypts here any more, and the
+      // switch failed.
+      return askedFirst(taken, () => {
+        h.encrypted = false;
+        return { step: 'done', ...outcome('Netzwerkfehler.', 'nothing') };
+      });
+    case 'compact_now':
+      h.compactions += 1;
+      return outcome('Kompaktiert.');
+    default:
+      return null;
+  }
+}
+
 vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({
     mode: { kind: 'settings' },
@@ -71,9 +91,14 @@ vi.mock('../state/dialogStateContext', () => ({
 vi.mock('../state/settingsNavContext', () => ({ useSettingsNav: () => null }));
 
 const button = (name: string) => screen.getByRole('button', { name });
+/** Two frames, in which a dialog that closed gives the focus back. */
+const settles = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
 
+/** Presses the button and says yes to the question. */
 async function presses(fieldName: string, buttonName: string) {
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
   render(
     <AnnouncerProvider>
       <SyncPanel />
@@ -84,6 +109,9 @@ async function presses(fieldName: string, buttonName: string) {
   const press = button(buttonName);
   act(() => press.focus());
   fireEvent.click(press);
+  const question = await screen.findByRole('dialog');
+  fireEvent.click(within(question).getByRole('button', { name: 'Ja, umstellen' }));
+  await settles();
   return press;
 }
 
@@ -93,6 +121,7 @@ describe('switching the encryption', () => {
   beforeEach(() => {
     h.encrypted = false;
     h.compactions = 0;
+    h.answer = answer;
   });
 
   it('keeps the focus while it runs, and lets nothing else change meanwhile', async () => {
@@ -104,15 +133,18 @@ describe('switching the encryption', () => {
     expect(h.compactions).toBe(0);
 
     await act(async () => h.refused?.());
+    await settles();
     expect(document.activeElement).toBe(pressed);
+    expect(screen.getByText('Netzwerkfehler.')).toBeTruthy();
     fireEvent.click(compact);
     expect(h.compactions).toBe(1);
-    await act(async () => {});
+    await settles();
   });
 
   it('lands on the line that says how it is now', async () => {
     const pressed = await enabling();
     await act(async () => h.done?.());
+    await settles();
     expect(pressed.isConnected).toBe(false);
     expect(document.activeElement?.textContent).toBe(i18n.t('dialogs.settings.sync.e2eActive'));
   });
@@ -123,12 +155,10 @@ describe('switching the encryption', () => {
       i18n.t('dialogs.settings.sync.passphraseChangeOld'),
       i18n.t('dialogs.settings.sync.disableE2eAction'),
     );
-    await act(async () => 
-      hostTold({ kind: 'sync_status', of: newsOf(status()) }),
-    );
+    await act(async () => hostTold({ kind: 'sync_status', of: newsOf(status()) }));
+    await settles();
     expect(pressed.isConnected).toBe(false);
     expect(document.activeElement?.textContent).toBe(i18n.t('dialogs.settings.sync.e2eInactive'));
-    const error = i18n.t('dialogs.settings.sync.errorNetwork');
-    expect(document.querySelector('.sync-panel__error')?.textContent).toContain(error);
+    expect(document.querySelector('.sync-panel__error')?.textContent).toBe('Netzwerkfehler.');
   });
 });

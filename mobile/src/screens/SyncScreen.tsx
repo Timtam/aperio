@@ -42,16 +42,7 @@ import { useThemedStyles, type ThemeColors } from '../theme';
 
 const announce = (message: string) => AccessibilityInfo.announceForAccessibility(message);
 
-/** What this screen has on its way. */
-type Work =
-  | 'round'
-  | 'compact'
-  | 'disconnect'
-  | 'resume'
-  | 'passphrase'
-  | 'disable'
-  | 'enable'
-  | 'adopt';
+type Work = 'compact' | 'disconnect' | 'resume' | 'passphrase' | 'disable' | 'enable' | 'adopt';
 
 /**
  * Settings → Sync (DESIGN-core-frontends.md §3.39): how the sync stands, which account holds
@@ -83,11 +74,12 @@ export default function SyncScreen() {
   const encryptionLineRef = useRef<TextInstance>(null);
   const adoptBannerRef = useRef<TextInstance>(null);
 
-  // One at a time: a change of the dataset waits for a round that runs, which may take
-  // minutes. While something is asked, nothing is on its way.
+  // One change at a time: it waits for a round that runs, which may take minutes. While
+  // something is asked, nothing is on its way.
   const [working, setWorking] = useState<Work | null>(null);
+  /** The round asked for here. */
+  const [isSyncing, setIsSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const busy = working !== null;
 
   /**
    * One change, said once it is through. `goes` names the line for the cursor where the
@@ -99,7 +91,7 @@ export default function SyncScreen() {
     doing: (asker: Asker) => Promise<Became | null>,
     goes: () => RefObject<TextInstance | null> | null = () => null,
   ) => {
-    const asker = busy ? null : beginQuestions(t, language);
+    const asker = working === null ? beginQuestions(t, language) : null;
     if (asker === null) return;
     setError(null);
     setWorking(work);
@@ -175,9 +167,9 @@ export default function SyncScreen() {
   };
 
   const runSync = async () => {
-    if (busy) return;
+    if (isSyncing) return;
     setError(null);
-    setWorking('round');
+    setIsSyncing(true);
     announce(t('mobile.syncing'));
     try {
       const report = await syncNow();
@@ -196,7 +188,7 @@ export default function SyncScreen() {
       setError(roundFailedSaid(err, t));
       landOnAdoptBanner();
     } finally {
-      setWorking(null);
+      setIsSyncing(false);
     }
   };
 
@@ -221,23 +213,28 @@ export default function SyncScreen() {
   const button = (
     label: string,
     onPress: () => void,
-    { work, running, isMain = false }: { work: Work; running?: string; isMain?: boolean },
+    {
+      work,
+      running,
+      isMain = false,
+    }: { work: Work | 'round'; running?: string; isMain?: boolean },
   ) => {
-    const isRunning = working === work;
+    const isRunning = work === 'round' ? isSyncing : working === work;
+    const isOff = work === 'round' ? isSyncing : working !== null;
     const text = isRunning && running ? running : label;
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ disabled: busy, busy: isRunning }}
+        accessibilityState={{ disabled: isOff, busy: isRunning }}
         accessibilityLabel={text}
-        disabled={busy}
+        disabled={isOff}
         onPress={onPress}
         style={({ pressed }) =>
           isMain
             ? [
                 styles.primaryButton,
                 pressed && styles.primaryPressed,
-                busy && styles.primaryDisabled,
+                isOff && styles.primaryDisabled,
               ]
             : [styles.ghostButton, pressed && styles.pressed]
         }
