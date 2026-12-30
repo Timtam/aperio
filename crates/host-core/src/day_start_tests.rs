@@ -135,6 +135,13 @@ impl Morning {
         }
     }
 
+    /// The titles of what the review asks about.
+    async fn slipped(&self) -> Vec<String> {
+        let review = self.starts().review().await.unwrap();
+        let rows = review.slipped.into_iter().map(|row| row.task.title);
+        rows.collect()
+    }
+
     async fn counts(&self, days: &[(NaiveDate, bool)]) -> Vec<usize> {
         self.starts().comes_up(days).await.unwrap()
     }
@@ -305,30 +312,35 @@ async fn a_day_with_nothing_is_over_once_everything_was_read() {
     assert_eq!(f.begins(WHOLE).await.1, WHOLE);
 }
 
-/// The day waits for who you are. The review is read after each decision, and none of them
-/// waits for a slow account.
-#[tokio::test]
-async fn who_you_are_is_asked_once() {
-    let f = Morning::new();
-    f.you_are("1");
+fn yours_and_theirs() -> [Task; 2] {
     let theirs = Task {
         assignees: vec![person("2")],
         ..planned("theirs", 24)
     };
-    f.read(&[planned("walk", 24), theirs]);
-    let asked = || f.provider.me.lock().unwrap().1;
-    let shown = || async {
-        let review = f.starts().review().await.unwrap();
-        let rows = review.slipped.into_iter().map(|row| row.task.title);
-        rows.collect::<Vec<_>>()
-    };
-    // Until it is known each task counts as yours.
-    assert_eq!(shown().await, ["walk", "theirs"]);
+    [planned("walk", 24), theirs]
+}
+
+/// The day waits for who you are, and the review, which is read after each decision, goes by
+/// what was noted then.
+#[tokio::test]
+async fn who_you_are_is_asked_once() {
+    let f = Morning::new();
+    f.you_are("1");
+    f.read(&yours_and_theirs());
     f.begins(REVIEW).await;
     for _ in 0..2 {
-        assert_eq!(shown().await, ["walk"]);
-        assert_eq!(asked(), 1);
+        assert_eq!(f.slipped().await, ["walk"]);
+        assert_eq!(f.provider.me.lock().unwrap().1, 1);
     }
+}
+
+/// Until it is known each task counts as yours.
+#[tokio::test]
+async fn the_review_does_not_wait_for_who_you_are() {
+    let f = Morning::new();
+    f.you_are("1");
+    f.read(&yours_and_theirs());
+    assert_eq!(f.slipped().await, ["theirs", "walk"]);
 }
 
 #[tokio::test]

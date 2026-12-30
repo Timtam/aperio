@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '../i18n';
 import { Modal } from './Modal';
 
@@ -103,6 +103,29 @@ describe('Modal', () => {
     // Focus restoration is deferred to a microtask (see Modal.tsx).
     await Promise.resolve();
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it('goes on in the dialog behind where what opened it has gone', async () => {
+    const stage = (hasRow: boolean, asks: boolean) => (
+      <>
+        <Modal isOpen onClose={() => {}} title="Review">
+          <button type="button">first</button>
+          {hasRow && <button type="button">row</button>}
+        </Modal>
+        <Modal isOpen={asks} onClose={() => {}} title="Quit?">
+          <button type="button">stay</button>
+        </Modal>
+      </>
+    );
+    const { rerender } = render(stage(true, false));
+    screen.getByRole('button', { name: 'row' }).focus();
+    rerender(stage(true, true));
+    rerender(stage(false, true));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'stay' }));
+    rerender(stage(false, false));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'first' })),
+    );
   });
 
   it('backdrop click closes when dismissOnBackdrop is true', () => {
