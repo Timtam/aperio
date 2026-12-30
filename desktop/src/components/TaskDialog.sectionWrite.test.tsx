@@ -257,7 +257,7 @@ describe('TaskDialog → a section written where none could be read', () => {
 
   it('is not closed over the name of a section that was not made', async () => {
     await openNew();
-    fireEvent.click(screen.getByRole('button', { name: 'Neuer Abschnitt' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Abschnitt' }));
     const cancel = () => fireEvent.click(screen.getAllByRole('button', { name: 'Abbrechen' }).at(-1)!);
     fireEvent.change(screen.getByLabelText('Name des neuen Abschnitts'), {
       target: { value: 'Einkauf' },
