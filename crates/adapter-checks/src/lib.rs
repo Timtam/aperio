@@ -241,22 +241,24 @@ pub fn says_its_gap(plugin: &LinkedPlugin, slow_enough: Option<&str>) {
 /// first.
 pub fn together<'a>(plugins: &PluginManager, host: impl IntoIterator<Item = &'a PluginManifest>) {
     let loaded = plugins.all();
-    let mut ids: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut kinds: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    let all = loaded.iter().map(|it| &it.manifest).chain(host);
-    for manifest in all {
-        *ids.entry(&manifest.id).or_default() += 1;
+    assert!(!loaded.is_empty(), "this app has no adapter at all");
+    let mut ids: BTreeMap<String, usize> = BTreeMap::new();
+    let mut kinds: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut take = |manifest: &PluginManifest| {
+        *ids.entry(manifest.id.clone()).or_default() += 1;
         let own = manifest.adapter_kind.iter();
         for kind in own.chain(&manifest.adopts_adapter_kinds) {
-            kinds.entry(kind).or_default().push(&manifest.id);
+            let who = kinds.entry(kind.clone()).or_default();
+            who.push(manifest.id.clone());
         }
-    }
-    let twice: Vec<_> = ids.iter().filter(|(_, n)| **n > 1).collect();
-    assert!(twice.is_empty(), "two adapters under one id: {twice:?}");
+    };
+    loaded.iter().for_each(|it| take(&it.manifest));
+    host.into_iter().for_each(&mut take);
+    ids.retain(|_, n| *n > 1);
+    assert!(ids.is_empty(), "two adapters under one id: {ids:?}");
     kinds.retain(|_, who| who.len() > 1);
     assert!(
         kinds.is_empty(),
         "more than one adapter answers to a kind: {kinds:?}"
     );
-    assert!(!loaded.is_empty(), "this app has no adapter at all");
 }
