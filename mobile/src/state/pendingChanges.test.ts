@@ -1,28 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { PendingEntry, PendingList } from '@aperio/shared';
+import { installCore, type PendingEntry, type PendingList } from '@aperio/shared';
 import { isReordered, pendingFocusAfter } from './pendingFocus';
 import { hostThat } from '@aperio/shared/testing/host';
 import { anEntry, landed, listOf as listWith } from '@aperio/shared/testing/pendingChanges';
-import { wasmCoreDoor } from '../wasm/coreRules';
 
 /** The phone's side of the pending changes that is no screen: the one list the
  *  whole app reads, and where the focus goes after a button did something. */
+
+const core = installCore(null);
+installCore(core);
 
 const native = vi.hoisted(() => ({
   answers: [] as (() => Promise<PendingList>)[],
 }));
 vi.mock('../../i18n', () => ({ default: { language: 'de' } }));
-
-// By a path the type checker does not follow: the phone's packages are not
-// installed where it runs over the desktop.
-const PHONE = './pendingChanges';
-interface PhoneStore {
-  reloadPendingChanges: () => Promise<void>;
-  watchPendingChanges: () => () => void;
-  pendingListNow: () => PendingList | null;
-  usePendingChanges: () => { list: PendingList | null };
-}
 
 const entries = (...ids: string[]): PendingEntry[] => ids.map((id) => anEntry({ id }));
 const listOf = (...ids: string[]): PendingList => listWith(...entries(...ids));
@@ -31,7 +23,7 @@ const idsOf = (list: PendingList | null) =>
 const answer = (list: PendingList) => () => Promise.resolve(list);
 
 describe('the list the app holds', () => {
-  let store: PhoneStore;
+  let store: typeof import('./pendingChanges');
   let ids: () => string[] | null;
   /** The host tells that the list is another. */
   let changed: () => void;
@@ -39,10 +31,10 @@ describe('the list the app holds', () => {
     vi.resetModules();
     native.answers = [];
     const { hostTold, installCore, installHost } = await import('@aperio/shared');
-    installCore(wasmCoreDoor(() => 'de'));
+    installCore(core);
     changed = () => hostTold({ kind: 'pending_changes' });
     installHost(hostThat({ pending_changes: () => native.answers.shift()?.() }));
-    store = (await import(/* @vite-ignore */ PHONE)) as PhoneStore;
+    store = await import('./pendingChanges');
     const { renderHook } = await import('@testing-library/react');
     const seen = renderHook(() => store.usePendingChanges());
     ids = () => idsOf(seen.result.current.list) ?? null;

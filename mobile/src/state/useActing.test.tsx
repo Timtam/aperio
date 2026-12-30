@@ -32,7 +32,6 @@ const translated = vi.hoisted(() => {
   const t = (key: string, vars?: { message?: string }) => `${key} ${vars?.message ?? ''}`.trim();
   return { useTranslation: () => ({ t, i18n: { language: 'de' } }) };
 });
-vi.mock('react-i18next', async (original) => ({ ...(await original<object>()), ...translated }));
 vi.mock('react-i18next', () => translated);
 
 interface Acting {
@@ -42,10 +41,9 @@ interface Acting {
   act(acting: () => Promise<Became>): Promise<Became | null>;
   ask(acting: (asker: Asker) => Promise<Became | null>): Promise<Became | null>;
 }
-const PATH = './useContainerActions';
 let useActing: () => Acting;
 beforeAll(async () => {
-  ({ useActing } = (await import(/* @vite-ignore */ PATH)) as { useActing: () => Acting });
+  ({ useActing } = await import('./useContainerActions'));
 });
 beforeEach(() => {
   Object.assign(h, { said: [], isAsking: false });

@@ -1,31 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 /**
- * The phone's "Zur aktuellen Aufgabe" (`mobile/src/components/jumpFocus.ts`):
- * once the calendar shows the day of the real row, the screen reader's focus
- * goes onto that row (TODO B14, from #310). The phone has no test runner of
- * its own, so its pure rules run here; the focus move and the speech order
- * are checked by ear with VoiceOver and TalkBack.
+ * The phone's "Zur aktuellen Aufgabe" (`jumpFocus.ts`): once the
+ * calendar shows the day of the real row, the screen reader's focus goes onto that row
+ * (TODO B14, from #310). The focus move and the speech order are checked by ear with
+ * VoiceOver and TalkBack.
  */
 
-/** Through a path the type checker does not follow (see
- *  `useDuplicateEvent.phone.test.tsx`). */
-const PHONE_JUMP = './jumpFocus';
-
-type Step = 'wait' | 'focus' | 'giveUp' | 'drop';
-interface Jump {
-  jumpRowKey(taskId: string, dayKey: string): string;
-  JUMP_GIVE_UP_MS: number;
-  jumpStep(input: {
-    dayKeys: readonly string[];
-    targetDay: string;
-    rowMounted: boolean;
-    settled: boolean;
-    ageMs: number;
-    arrived?: boolean;
-  }): Step;
-}
-const load = () => import(/* @vite-ignore */ PHONE_JUMP) as Promise<Jump>;
+const load = () => import('./jumpFocus');
 
 describe('the phone jump to the current task', () => {
   it('keys a row by its task and its day, as the row is keyed', async () => {

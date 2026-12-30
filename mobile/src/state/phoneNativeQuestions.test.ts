@@ -5,11 +5,9 @@ import i18n from '../../i18n';
 import { asks, words } from '@aperio/shared/testing/removals';
 
 /**
- * Decisions on the phone as native alerts (Toni, 2026-11-30): a question is a native alert
- * on iOS, and on Android the app's own dialog where it has more answers than the three
- * buttons an alert shows there. The phone has no test runner of its own, so its modules
- * run here, with React Native's Alert and Platform replaced (`react-native` is a stub
- * under test, see vitest.config.ts).
+ * Decisions on the phone as native alerts (Toni, 2026-11-30): a question is a native
+ * alert on iOS, and on Android the app's own dialog where it has more answers than the
+ * three buttons an alert shows there.
  */
 
 const { alert, canShow, platform } = vi.hoisted(() => ({
@@ -22,11 +20,6 @@ vi.mock('./whenAlertCanShow', () => ({
   whenAlertCanShow: () => canShow(),
 }));
 
-/** The phone's modules, through paths the type checker does not follow (see
- *  `useDuplicateEvent.phone.test.tsx`). */
-const SCOPE = './eventScopeDialog';
-const ASK = './askQuestion';
-
 type Button = { text: string; style?: string; onPress?: () => void };
 type Config = {
   title: string;
@@ -35,12 +28,6 @@ type Config = {
   cancelLabel: string;
   onCancel?: () => void;
 };
-type ScopeModule = {
-  showEventScopeDialog: (cfg: Config) => void;
-  registerEventScopeDialog: (fn: (cfg: Config) => void) => () => void;
-};
-type AskModule = { beginQuestions: (t: typeof de, language: string) => Asker | null };
-
 const de = i18n.getFixedT('de') as unknown as (key: string, values?: Record<string, unknown>) => string;
 
 /** The buttons of the n-th native alert, by their text. */
@@ -59,7 +46,7 @@ beforeEach(() => {
 
 describe('the scope question', () => {
   it('is a native alert on iOS, Cancel first, each option its own run', async () => {
-    const { showEventScopeDialog } = (await import(/* @vite-ignore */ SCOPE)) as ScopeModule;
+    const { showEventScopeDialog } = await import('./eventScopeDialog');
     const occurrence = vi.fn();
     const series = vi.fn();
     showEventScopeDialog({
@@ -88,9 +75,7 @@ describe('the scope question', () => {
 
   it("stays the app's own dialog on Android", async () => {
     platform.OS = 'android';
-    const { showEventScopeDialog, registerEventScopeDialog } = (await import(
-      /* @vite-ignore */ SCOPE
-    )) as ScopeModule;
+    const { showEventScopeDialog, registerEventScopeDialog } = await import('./eventScopeDialog');
     const host = vi.fn();
     const off = registerEventScopeDialog(host);
     showEventScopeDialog({ title: 'Serie', cancelLabel: 'Abbrechen', options: [] });
@@ -103,7 +88,7 @@ describe('the scope question', () => {
 describe('a question of the core', () => {
   let begin: () => Asker | null;
   beforeAll(async () => {
-    const { beginQuestions } = (await import(/* @vite-ignore */ ASK)) as AskModule;
+    const { beginQuestions } = await import('./askQuestion');
     begin = () => beginQuestions(de, 'de');
   });
   const ask = async (choices: Record<string, string>, leave: string | null = null) => {
@@ -199,7 +184,7 @@ describe('a question of the core', () => {
 
   it("with more choices than Android's alert has room for is the app's own dialog", async () => {
     platform.OS = 'android';
-    const { registerEventScopeDialog } = (await import(/* @vite-ignore */ SCOPE)) as ScopeModule;
+    const { registerEventScopeDialog } = await import('./eventScopeDialog');
     const shown: Config[] = [];
     const off = registerEventScopeDialog((cfg) => shown.push(cfg));
     const taken = ask(THREE);

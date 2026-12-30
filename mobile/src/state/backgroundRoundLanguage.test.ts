@@ -1,21 +1,15 @@
-// @vitest-environment node
-// Node, not jsdom: under jsdom Vite resolves every import of the module under
-// test as it transforms it, and CI's frontend job has no mobile/node_modules,
-// so `react-native` could not be found there even though it is mocked.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { coreRule, installHost, settingsNow } from '@aperio/shared';
-
 import { hostThat } from '@aperio/shared/testing/host';
 
 /**
- * The phone's background round (`mobile/src/state/backgroundSync.ts`) words
- * the reminders, the widget and the Live Activities. A round in a background
- * launch runs without the app's screens (iOS starts React Native without a
- * window there, `modules/background-launch`; Android's headless runs never had
- * one), and only the screens applied the language the user chose. So the
- * round speaks it first, and a failure to do so costs nothing else. The
- * phone has no test runner of its own, so its module runs here.
+ * The phone's background round (`backgroundSync.ts`) words the
+ * reminders, the widget and the Live Activities. A round in a background launch runs
+ * without the app's screens (iOS starts React Native without a window there,
+ * `modules/background-launch`; Android's headless runs never had one), and only the
+ * screens applied the language the user chose. So the round speaks it first, and a
+ * failure to do so costs nothing else.
  */
 
 const state = vi.hoisted(() => ({
@@ -46,16 +40,9 @@ const phonePackages = vi.hoisted(() => ({
   }),
 }));
 
-// The phone's own packages, under both spellings. Where mobile/node_modules
-// is installed (a developer's machine), the module under test resolves them
-// there, which only the path reaches; where it is not (CI's frontend job),
-// neither resolves and the bare name is what matches.
-vi.mock('react-native', phonePackages.reactNative);
 vi.mock('react-native', phonePackages.reactNative);
 vi.mock('@react-native-async-storage/async-storage', phonePackages.asyncStorage);
 vi.mock('expo-background-task', phonePackages.backgroundTask);
-vi.mock('expo-background-task', phonePackages.backgroundTask);
-vi.mock('expo-task-manager', phonePackages.taskManager);
 vi.mock('expo-task-manager', phonePackages.taskManager);
 vi.mock('../../modules/cal-ffi', () => ({
   default: {
@@ -115,13 +102,9 @@ vi.mock('./widgetSnapshot', () => ({
   },
 }));
 
-/** Through a path the type checker does not follow (see
- *  `useDuplicateEvent.phone.test.tsx`). */
-const PHONE_BACKGROUND_SYNC = './backgroundSync';
-
 /** The round the module defines as its background task. */
 async function backgroundRound(): Promise<() => Promise<unknown>> {
-  await import(/* @vite-ignore */ PHONE_BACKGROUND_SYNC);
+  await import('./backgroundSync');
   if (state.handler == null) throw new Error('no background task defined');
   return state.handler;
 }

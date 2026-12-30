@@ -6,19 +6,13 @@ import {
   readSettings,
   type SettingChange,
 } from '@aperio/shared';
-
 import { hostThat } from '@aperio/shared/testing/host';
 import { storedSettings } from '../testing/settings';
 
 /**
- * What the phone says of a setting (`mobile/src/state/useSettings.ts`), and which
- * language it speaks (`mobile/src/settings/language.ts`). The phone has no test runner of
- * its own, so its modules run here.
+ * What the phone says of a setting (`useSettings.ts`), and which
+ * language it speaks (`language.ts`).
  */
-
-/** Through a path the type checker does not follow (see `useDuplicateEvent.phone.test.tsx`). */
-const PHONE_HOOKS = './useSettings';
-const PHONE_LANGUAGE = '../settings/language';
 
 const h = vi.hoisted(() => ({
   said: [] as string[],
@@ -44,9 +38,7 @@ const phone = vi.hoisted(() => ({
   },
 }));
 vi.mock('react-native', phone.reactNative);
-vi.mock('react-native', phone.reactNative);
 vi.mock('@react-navigation/native', phone.navigation);
-vi.mock('react-i18next', phone.i18next);
 vi.mock('react-i18next', phone.i18next);
 vi.mock('../../i18n', () => ({
   default: {
@@ -58,11 +50,7 @@ vi.mock('../../i18n', () => ({
   detectSystemLanguage: () => 'en',
 }));
 
-interface PhoneHooks {
-  useSetSetting: () => (change: SettingChange, done?: string) => void;
-  useSayWhatWasBrought: () => void;
-}
-const hooks = async () => (await import(/* @vite-ignore */ PHONE_HOOKS)) as PhoneHooks;
+const hooks = async () => await import('./useSettings');
 
 const stored = { now: coreRule('unset_settings'), refuses: false };
 
@@ -146,9 +134,7 @@ describe('a setting on the phone', () => {
 
 describe('the language of the phone', () => {
   it('is the one you chose, the one of the device where you chose none', async () => {
-    const { useChosenLanguage } = (await import(/* @vite-ignore */ PHONE_LANGUAGE)) as {
-      useChosenLanguage: () => void;
-    };
+    const { useChosenLanguage } = await import('../settings/language');
     const { unmount } = renderHook(() => useChosenLanguage());
     await pass();
     expect(h.spoken).toBe('en');

@@ -3,15 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import type { StepWriteWait } from '@aperio/shared';
 
 /**
- * The phone's "please wait" bridge (decisions 227, 265), run here because the
- * phone has no test runner: the host is shown while a write in steps runs, and
- * the wait settles only after the host says the dialog is gone — on iOS after
- * its dismissal, so what follows never presents over a dialog still leaving.
- *
- * Loaded through a path the type checker does not follow: the desktop's tsc
- * must not pull the phone's module graph in (CI has no mobile packages).
+ * The phone's "please wait" bridge (decisions 227, 265): the host is shown while a
+ * write in steps runs, and the wait settles only after the host says the dialog is gone
+ * — on iOS after its dismissal, so what follows never presents over a dialog still
+ * leaving.
  */
-const PHONE_MODULE = './stepWriteWait';
 
 interface PhoneBridge {
   registerStepWriteWaitHost: (host: { open: () => void; close: () => Promise<void> }) => () => void;
@@ -20,7 +16,7 @@ interface PhoneBridge {
 }
 
 async function bridge(): Promise<PhoneBridge> {
-  return (await import(/* @vite-ignore */ PHONE_MODULE)) as PhoneBridge;
+  return await import('./stepWriteWait');
 }
 
 /** A host that records what it was asked, and closes when told to. */

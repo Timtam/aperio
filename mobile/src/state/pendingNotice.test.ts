@@ -1,22 +1,15 @@
 // @vitest-environment node
-// Node, not jsdom: see `backgroundRoundLanguage.phone.test.ts`. So React does not
-// run here either; the hook's effects are run by hand.
+// React does not run here: the hook's effects are run by hand.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type PendingLeft } from '@aperio/shared';
-
 import { hostThat } from '@aperio/shared/testing/host';
 
 /**
  * What the phone does with the changes that wait once it is not in front
- * (`mobile/src/state/pendingNotice.ts`; DESIGN-write-operations.md, F14 and
- * E15): it sends what it can, and a notification says what is left. The phone
- * has no test runner of its own, so its hook runs here.
+ * (`pendingNotice.ts`; DESIGN-write-operations.md, F14 and E15): it
+ * sends what it can, and a notification says what is left.
  */
-
-/** Through a path the type checker does not follow (see
- *  `useDuplicateEvent.phone.test.tsx`). */
-const PHONE_NOTICE = './pendingNotice';
 
 type Counts = Omit<PendingLeft, 'forYou'>;
 const NOTHING: Counts = { waiting: [], questions: [], failed: [], signIn: [], goesNow: false };
@@ -111,11 +104,8 @@ const phone = vi.hoisted(() => ({
   }),
 }));
 vi.mock('react', phone.react);
-vi.mock('react', phone.react);
-vi.mock('react-native', phone.reactNative);
 vi.mock('react-native', phone.reactNative);
 vi.mock('@react-native-async-storage/async-storage', phone.storage);
-vi.mock('expo-notifications', phone.notifications);
 vi.mock('expo-notifications', phone.notifications);
 vi.mock('../../i18n', () => ({
   default: {
@@ -161,10 +151,7 @@ const goes = async (state: string) => {
   await settled();
 };
 
-let module: {
-  usePendingInBackground: () => void;
-  noticePendingAfterRound: () => Promise<void>;
-};
+let module: typeof import('./pendingNotice');
 
 beforeEach(async () => {
   Object.assign(h, {
@@ -196,7 +183,7 @@ beforeEach(async () => {
       pending_left: () => said(h.left),
     }),
   );
-  module = await import(PHONE_NOTICE);
+  module = await import('./pendingNotice');
   render();
   await settled();
   h.calls = [];

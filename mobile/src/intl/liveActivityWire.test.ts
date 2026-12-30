@@ -14,8 +14,8 @@ import { activityContent } from '@aperio/shared/liveActivityIos';
 import type { LiveActivityChain } from '@aperio/shared/types';
 
 const ROOT = resolve(__dirname, '../..');
-const APP_COPY = 'mobile/modules/cal-ffi/ios/LiveActivityAttributes.swift';
-const EXTENSION_COPY = 'mobile/targets/widget/LiveActivityAttributes.swift';
+const APP_COPY = 'modules/cal-ffi/ios/LiveActivityAttributes.swift';
+const EXTENSION_COPY = 'targets/widget/LiveActivityAttributes.swift';
 
 const read = (relative: string) => readFileSync(resolve(ROOT, relative), 'utf8');
 
@@ -85,7 +85,7 @@ describe('the Live Activity wire', () => {
   });
 
   it('writes a placeholder pair the extension fills', () => {
-    const view = read('mobile/targets/widget/EventLiveActivity.swift');
+    const view = read('targets/widget/EventLiveActivity.swift');
     expect(CONTENT.words.followUp).toContain('{title}');
     expect(CONTENT.words.followUp).toContain('{time}');
     expect(view).toContain('"{title}"');
@@ -93,7 +93,7 @@ describe('the Live Activity wire', () => {
   });
 
   it('opens the tapped appointment through the address the router reads', () => {
-    const view = read('mobile/targets/widget/EventLiveActivity.swift');
+    const view = read('targets/widget/EventLiveActivity.swift');
     for (const field of ['event_id', 'calendar_id', 'start']) {
       expect(view).toContain(`"${field}=`);
     }

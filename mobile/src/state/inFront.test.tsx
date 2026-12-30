@@ -2,7 +2,6 @@ import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { hostTold, installHost } from '@aperio/shared';
-
 import { hostThat } from '@aperio/shared/testing/host';
 import { storedSettings } from '../testing/settings';
 import { keyed } from '@aperio/shared/testing/removals';
@@ -32,7 +31,6 @@ const native = vi.hoisted(() => ({
   },
 }));
 vi.mock('react-native', () => native);
-vi.mock('react-native', () => native);
 vi.mock('./backgroundSync', () => ({
   initBackgroundSync: () => Promise.resolve(),
   followBackgroundInterval: () => Promise.resolve(void (h.follow += 1)),
@@ -47,12 +45,8 @@ const translated = vi.hoisted(() => {
   const t = (key: string) => key;
   return { useTranslation: () => ({ t, i18n: { language: 'de' } }) };
 });
-vi.mock('react-i18next', async (original) => ({ ...(await original<object>()), ...translated }));
 vi.mock('react-i18next', () => translated);
 
-const IN_FRONT = './useInFront';
-const STANDING = './useSyncStanding';
-const load = <T,>(path: string) => import(/* @vite-ignore */ path) as Promise<T>;
 
 beforeEach(() => {
   Object.assign(h, { state: 'active', asked: [], follow: 0, said: [], reloads: 0 });
@@ -67,7 +61,7 @@ beforeEach(() => {
 
 describe('whether somebody has the app in front', () => {
   const mounted = async () => {
-    const { useInFront } = await load<{ useInFront: () => void }>(IN_FRONT);
+    const { useInFront } = await import('./useInFront');
     return renderHook(() => useInFront());
   };
 
@@ -91,15 +85,11 @@ describe('whether somebody has the app in front', () => {
 });
 
 describe('what the host tells of the sync', () => {
-  type Hooks = {
-    useSyncNews: () => void;
-    useSyncFlag: () => number | '!' | undefined;
-  };
   const tell = (...told: Parameters<typeof newsOf>) =>
     act(async () => hostTold({ kind: 'sync_status', of: newsOf(...told) }));
 
   it('is said where somebody has to know it', async () => {
-    const { useSyncNews } = await load<Hooks>(STANDING);
+    const { useSyncNews } = await import('./useSyncStanding');
     renderHook(() => useSyncNews());
     const said = keyed('syncStatus.announceSynced');
     await tell(aStanding(), { said, report: aReport() });
@@ -118,7 +108,7 @@ describe('what the host tells of the sync', () => {
 
   it('is flagged on the tab, which is not drawn again with every round', async () => {
     h.standing = aStanding();
-    const { useSyncFlag } = await load<Hooks>(STANDING);
+    const { useSyncFlag } = await import('./useSyncStanding');
     let drawn = 0;
     const { result } = renderHook(() => {
       drawn += 1;
@@ -138,7 +128,7 @@ describe('what the host tells of the sync', () => {
 });
 
 it('has the round of the system follow the refresh interval', async () => {
-  const { useInFront } = await load<{ useInFront: () => void }>(IN_FRONT);
+  const { useInFront } = await import('./useInFront');
   await storedSettings({ refreshMinutes: 5 });
   renderHook(() => useInFront());
   await storedSettings({ refreshMinutes: 5, weekStartsOn: 0 });

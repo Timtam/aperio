@@ -2,20 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * Where the phone puts focus after an action failed and its rows read again
- * (`focusAfterFailedAction`): the day-start review's buttons and the task
- * list's Delete. It waits for the re-read's own fetch — rows served before it
- * are older, in whatever array — and then watches for a moment: the refresh
- * that read starts may still take a row away whose write landed after all.
- * While a row the pressed button belongs to shows, focus stays on it — a row
- * button while its own row shows, a bulk button while a row of its batch
- * does — so the failure sentence is heard to its end, as on the desktop; once
- * none shows it moves on, and once the watch is over it stops. The phone has
- * no test runner of its own, so its module runs here.
+ * (`focusAfterFailedAction`): the day-start review's buttons and the task list's Delete.
+ * It waits for the re-read's own fetch — rows served before it are older, in whatever
+ * array — and then watches for a moment: the refresh that read starts may still take a
+ * row away whose write landed after all. While a row the pressed button belongs to
+ * shows, focus stays on it — a row button while its own row shows, a bulk button while a
+ * row of its batch does — so the failure sentence is heard to its end, as on the
+ * desktop; once none shows it moves on, and once the watch is over it stops.
  */
 
-/** Through a path the type checker does not follow (see
- *  `useDuplicateEvent.phone.test.tsx`). */
-const PHONE_REVIEW_FOCUS = './reviewFocus';
 type FailedAction = {
   acted: readonly string[];
   fallback: string | null;
@@ -32,9 +27,7 @@ type FocusAfterFailedAction = (
 async function focusAfterFailedAction(
   ...args: Parameters<FocusAfterFailedAction>
 ): Promise<FocusStep> {
-  const phoneModule = (await import(/* @vite-ignore */ PHONE_REVIEW_FOCUS)) as {
-    focusAfterFailedAction: FocusAfterFailedAction;
-  };
+  const phoneModule = await import('./reviewFocus');
   return phoneModule.focusAfterFailedAction(...args);
 }
 

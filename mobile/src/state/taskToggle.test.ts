@@ -3,28 +3,14 @@ import { expect, it, vi } from 'vitest';
 import type { TaskActions, TaskTold } from '@aperio/shared';
 import { aTask } from '@aperio/shared/testing/items';
 
-/**
- * A press on a check box of the phone. The phone has no test runner of its own, so its
- * module runs here.
- */
+/** * A press on a check box of the phone. */
 
 vi.mock('../api/logs', () => ({ logLine: async () => undefined }));
-
-/** Through a path the type checker does not follow (see
- *  `useDuplicateEvent.phone.test.tsx`). */
-const PHONE_TASK_TOGGLE = './taskToggle';
-type CheckOff = (
-  task: ReturnType<typeof aTask>,
-  actions: Pick<TaskActions, 'press'>,
-  by?: string,
-) => Promise<TaskTold | null>;
 
 it('counts a second tap as the first until that one is through', async () => {
   // The bridge starts the second only once the first has ended: a repeating task would be
   // done for its next turn too.
-  const { checkOff } = (await import(/* @vite-ignore */ PHONE_TASK_TOGGLE)) as {
-    checkOff: CheckOff;
-  };
+  const { checkOff } = await import('./taskToggle');
   const task = aTask({ id: 'root' });
   const told: TaskTold = { said: 'Erledigt.', stands: 'whole', task, toCreate: [] };
   let answer = (_told: TaskTold) => {};

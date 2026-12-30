@@ -1,20 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-/**
- * The phone's `withFollowUp` (`mobile/src/state/followUpRun.ts`), behind the
- * reminder scan: a call during a run used to be dropped, so a scan that read
- * before a check-off kept the task's reminder until the next occasion (TODO
- * B13, 218). The phone has no test runner of its own, so its module runs here.
- */
-
-/** Through a path the type checker does not follow (see
- *  `useDuplicateEvent.phone.test.tsx`). */
-const PHONE_FOLLOW_UP = './followUpRun';
-type WithFollowUp = (run: () => Promise<void>) => () => Promise<void>;
 async function withFollowUp(run: () => Promise<void>): Promise<() => Promise<void>> {
-  const phoneModule = (await import(/* @vite-ignore */ PHONE_FOLLOW_UP)) as {
-    withFollowUp: WithFollowUp;
-  };
+  const phoneModule = await import('./followUpRun');
   return phoneModule.withFollowUp(run);
 }
 

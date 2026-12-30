@@ -4,17 +4,12 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * The zones of an event Siri asked for (E1, DESIGN-event-time-zone.md, 3.1),
- * run here because the phone has no test runner: the intent records the zone
- * the phone was on when the speaker spoke, and the app gives the event the
- * core's default for that zone and the target calendar, at both edges, or
- * none. A request an older build queued has no zone; the phone's zone now
- * stands in for it. The quick add's rule.
- *
- * Loaded through a path the type checker does not follow: the desktop's tsc
- * must not pull the phone's module graph in (CI has no mobile packages).
+ * The zones of an event Siri asked for (E1, DESIGN-event-time-zone.md, 3.1): the
+ * intent records the zone the phone was on when the speaker spoke, and the app gives the
+ * event the core's default for that zone and the target calendar, at both edges, or
+ * none. A request an older build queued has no zone; the phone's zone now stands in for
+ * it. The quick add's rule.
  */
-const QUEUE_MODULE = './queuedActions';
 
 const phone = vi.hoisted(() => ({
   pending: [] as unknown[],
@@ -47,10 +42,7 @@ vi.mock('./requestNotice', () => ({
 }));
 vi.mock('./taskToggle', () => ({ checkOff: async () => null }));
 
-interface Queue {
-  drainQueuedActions: () => Promise<boolean>;
-}
-const queue = async () => (await import(/* @vite-ignore */ QUEUE_MODULE)) as Queue;
+const queue = async () => await import('./queuedActions');
 
 const calendar = (id: string, time_zones: 'all' | 'none' | string[]) => ({
   id,
@@ -141,13 +133,13 @@ describe('the spoken zone crosses from Swift to the app by one name', () => {
   const read = (relative: string) => readFileSync(resolve(process.cwd(), relative), 'utf8');
 
   it('names the zone "zone" in the intent\'s request and in the queue the app reads', () => {
-    const swift = read('mobile/ios-app/AperioShortcuts.swift');
+    const swift = read('ios-app/AperioShortcuts.swift');
     const intent = swift.slice(swift.indexOf('struct CreateEventIntent'), swift.indexOf('struct CreateTaskIntent'));
     // Anchored to the line's start, so a line commented out with `//` does
     // not count.
     expect(intent).toMatch(/^\s*"action": "createEvent",/m);
     expect(intent).toMatch(/^\s*"zone": TimeZone\.current\.identifier,/m);
-    const queue = read('mobile/src/state/queuedActions.ts');
+    const queue = read('src/state/queuedActions.ts');
     expect(queue).toMatch(/\n {2}zone\?: string;/);
     expect(queue).toMatch(/'zone_of_new', keeps, action\.zone/);
   });

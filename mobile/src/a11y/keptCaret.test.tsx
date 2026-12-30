@@ -4,20 +4,9 @@ import { useRef, useState } from 'react';
 
 /**
  * A text that comes into a field while the person types in it leaves the cursor at its
- * letter (`mobile/src/a11y/useKeptCaret.ts`), as on the desktop. The phone has no test
+ * letter (`useKeptCaret.ts`), as on the desktop. The phone has no test
  * runner of its own, so its hook runs here.
  */
-
-/** Through a path the type checker does not follow (see
- *  `useDuplicateEvent.phone.test.tsx`). */
-const PHONE_HOOK = './useKeptCaret';
-
-interface KeptCaret {
-  field: { current: unknown };
-  onSelectionChange: (event: unknown) => void;
-  keep: (change: () => void, read: () => string) => void;
-}
-type Hook = (text: string) => KeptCaret;
 
 const setSelection = vi.fn();
 
@@ -31,9 +20,7 @@ afterEach(() => {
 
 /** A field that says "Agenda", with the cursor behind its third letter. */
 async function agenda(focused: boolean) {
-  const { useKeptCaret } = (await import(/* @vite-ignore */ PHONE_HOOK)) as {
-    useKeptCaret: Hook;
-  };
+  const { useKeptCaret } = await import('./useKeptCaret');
   const { result } = renderHook(() => {
     const [text, setText] = useState('Agenda');
     // The form holds what is typed, and has the next text at once.

@@ -1,22 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * The phone's date and time field carriers (`mobile/src/intl/dateTimeField.ts`).
+ * The phone's date and time field carriers (`dateTimeField.ts`).
  *
- * @expo/ui hands the Android date dialog a Date's millis unchanged, and
- * Material3's date picker reads them as a day in UTC and answers with midnight
- * UTC of the chosen day. A local midnight east of UTC is the day before in UTC,
- * so the dialog preselected the day before and confirming it unchanged saved
- * that day; west of UTC every chosen date read back a day early. The phone has
- * no test runner of its own, so its module runs here.
+ * @expo/ui hands the Android date dialog a Date's millis unchanged, and Material3's date
+ * picker reads them as a day in UTC and answers with midnight UTC of the chosen day. A
+ * local midnight east of UTC is the day before in UTC, so the dialog preselected the day
+ * before and confirming it unchanged saved that day; west of UTC every chosen date read
+ * back a day early.
  *
- * Both hold in any process zone; only one with an offset shows the old fault
- * (the desktop's own zone where this runs locally, UTC on CI).
+ * Both hold in any process zone; only one with an offset shows the old fault (the
+ * desktop's own zone where this runs locally, UTC on CI).
  */
-
-/** Through a path the type checker does not follow (see
- *  `../state/useDuplicateEvent.phone.test.tsx`). */
-const PHONE_FIELD = './dateTimeField';
 
 interface Field {
   parseLocalDate(value: string): Date;
@@ -28,7 +23,7 @@ interface Field {
 }
 
 async function field(): Promise<Field> {
-  return (await import(/* @vite-ignore */ PHONE_FIELD)) as Field;
+  return await import('./dateTimeField');
 }
 
 /** The day Material3 shows for the millis it is given: their UTC day. */

@@ -1,15 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
 /**
- * How the phone hands an invitation file on (DESIGN-invitation-file.md, stage
- * 5), run here because the phone has no test runner: the mail composer with
- * the guests and the file, the share sheet where there is no mail account,
- * and nothing where the device cannot share either.
- *
- * Loaded through a path the type checker does not follow: the desktop's tsc
- * must not pull the phone's module graph in (CI has no mobile packages).
+ * How the phone hands an invitation file on (DESIGN-invitation-file.md, stage 5): the
+ * mail composer with the guests and the file, the share sheet where there is no mail
+ * account, and nothing where the device cannot share either.
  */
-const HAND_OFF_MODULE = './invitationHandOff';
 
 interface Deps {
   isMailAvailable: () => Promise<boolean>;
@@ -21,16 +16,7 @@ interface Deps {
   canShare: () => Promise<boolean>;
   share: (content: { url: string; title: string }) => Promise<'shared' | 'dismissed' | 'unknown'>;
 }
-interface HandOff {
-  handInvitationWith: (
-    file: { path: string; mail: { recipients: { address: string }[] } },
-    subject: string,
-    deps: Deps,
-  ) => Promise<{ kind: string; message?: string }>;
-  fileUri: (path: string) => string;
-}
-
-const handOff = async () => (await import(/* @vite-ignore */ HAND_OFF_MODULE)) as HandOff;
+const handOff = async () => await import('./invitationHandOff');
 
 const FILE = {
   path: '/data/user/0/app/cache/invitations/1/invite.ics',

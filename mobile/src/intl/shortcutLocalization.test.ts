@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 // Siri's German phrases live in a different file from the phrases themselves,
 // and nothing checks that the two agree.
 //
-// `mobile/ios-app/AperioShortcuts.swift` declares the phrases in English — the
+// `ios-app/AperioShortcuts.swift` declares the phrases in English — the
 // development language — and `de.lproj/AppShortcuts.strings` translates them,
 // keyed by the English text VERBATIM. Reword a phrase in the Swift and the key
 // stops matching. That does not fail the build and does not fail at runtime: it
@@ -19,7 +19,7 @@ import { describe, expect, it } from 'vitest';
 
 function iosApp(relative: string): string {
   // Relative to the repo root, which is where vitest runs.
-  return readFileSync(resolve(process.cwd(), 'mobile/ios-app', relative), 'utf8');
+  return readFileSync(resolve(process.cwd(), 'ios-app', relative), 'utf8');
 }
 
 const swift = iosApp('AperioShortcuts.swift');
@@ -160,7 +160,7 @@ describe('the permission prompts have German text', () => {
   // German (decision 173). After a move to a new phone that prompt is the
   // first thing the new build says.
   const english = (
-    JSON.parse(readFileSync(resolve(process.cwd(), 'mobile/app.json'), 'utf8')) as {
+    JSON.parse(readFileSync(resolve(process.cwd(), 'app.json'), 'utf8')) as {
       expo: { ios: { infoPlist: Record<string, unknown> } };
     }
   ).expo.ios.infoPlist;

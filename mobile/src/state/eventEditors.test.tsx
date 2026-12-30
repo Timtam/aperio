@@ -8,14 +8,11 @@ import { aMonday, anEditor, opensAs, stored } from '@aperio/shared/testing/event
 import { asks, refused, words } from '@aperio/shared/testing/removals';
 
 /**
- * How the phone opens the editor of an event (`mobile/src/state/eventEditors.ts`), run here
- * because it has no test runner: what is asked first is asked over the screen you are on, one
- * editor comes however often you tap, and a screen that comes back after a restart reads its
- * event again without asking.
+ * How the phone opens the editor of an event (`eventEditors.ts`):
+ * what is asked first is asked over the screen you are on, one editor comes however
+ * often you tap, and a screen that comes back after a restart reads its event again
+ * without asking.
  */
-
-/** Through a path the type checker does not follow: CI has no packages of the phone. */
-const MODULE = './eventEditors';
 
 const h = vi.hoisted(() => ({
   alert: vi.fn(),
@@ -29,7 +26,6 @@ const translated = vi.hoisted(() => {
   const words = { t: (key: string) => key, i18n: { language: 'de' } };
   return { useTranslation: () => words };
 });
-vi.mock('react-i18next', async (original) => ({ ...(await original<object>()), ...translated }));
 vi.mock('react-i18next', () => translated);
 vi.mock('./whenAlertCanShow', () => ({ whenAlertCanShow: async () => {} }));
 vi.mock('./askQuestion', () => ({
@@ -46,16 +42,7 @@ interface Params {
   token: string;
   importNote?: string | null;
 }
-interface Editors {
-  openEventEditor: (
-    open: EventToOpen,
-    words: { t: unknown; language: string },
-    go: (params: Params) => void,
-    more?: { importNote?: string | null },
-  ) => Promise<Filled>;
-  useOpenedEditor: (params: Params) => Opens | null;
-}
-const editors = async () => (await import(/* @vite-ignore */ MODULE)) as Editors;
+const editors = async () => await import('./eventEditors');
 
 const EVENT = aMonday({ id: 'series' });
 const SLOT = '2026-11-23T08:00:00Z';

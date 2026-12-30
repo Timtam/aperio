@@ -8,8 +8,8 @@ import type { Upcoming, UpcomingItem } from '@aperio/shared';
 import { widgetFile } from './widgetFile';
 
 // The widgets' file crosses a language boundary no compiler sees both sides of: the
-// core and the app write the JSON (`cal_core::upcoming`, `mobile/src/state/widgetFile`),
-// and Swift structs in `mobile/targets/widget/` decode it. Adding a field on one side
+// core and the app write the JSON (`cal_core::upcoming`, `src/state/widgetFile`),
+// and Swift structs in `targets/widget/` decode it. Adding a field on one side
 // and forgetting the other compiles cleanly here, passes every other test, and then
 // fails twenty-five minutes into an iOS build — which is exactly how `strings.complete`
 // shipped to CI missing from the Swift side.
@@ -21,7 +21,7 @@ import { widgetFile } from './widgetFile';
 function swift(relative: string): string {
   // Relative to the repo root, which is where vitest runs. `import.meta.url`
   // does not survive the transform intact here.
-  return readFileSync(resolve(process.cwd(), 'mobile/targets/widget', relative), 'utf8').replaceAll(
+  return readFileSync(resolve(process.cwd(), 'targets/widget', relative), 'utf8').replaceAll(
     '\r\n',
     '\n',
   );
@@ -92,7 +92,7 @@ describe('the widget snapshot decodes on the Swift side', () => {
     readFileSync(
       resolve(
         process.cwd(),
-        'mobile/modules/cal-ffi/android/src/main/java/expo/modules/calffi',
+        'modules/cal-ffi/android/src/main/java/expo/modules/calffi',
         relative,
       ),
       'utf8',

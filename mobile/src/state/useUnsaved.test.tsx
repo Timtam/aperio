@@ -29,13 +29,11 @@ vi.mock('./askQuestion', () => ({
 const translated = vi.hoisted(() => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'de' } }),
 }));
-vi.mock('react-i18next', async (original) => ({ ...(await original<object>()), ...translated }));
 vi.mock('react-i18next', () => translated);
 
-const PATH = './useUnsaved';
 let useUnsaved: (isChanged: boolean) => (leave: () => void) => void;
 beforeAll(async () => {
-  ({ useUnsaved } = (await import(/* @vite-ignore */ PATH)) as { useUnsaved: typeof useUnsaved });
+  ({ useUnsaved } = await import('./useUnsaved'));
 });
 beforeEach(() => Object.assign(h, { asked: 0, went: [], held: null }));
 

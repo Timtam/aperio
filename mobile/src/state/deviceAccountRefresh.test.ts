@@ -1,15 +1,11 @@
-// @vitest-environment node
-// Node, not jsdom: CI's frontend job has no mobile/node_modules (see
-// backgroundRoundLanguage.phone.test.ts).
 import { readFileSync } from 'node:fs';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * After the system granted access to the device's calendars, the phone forces
- * a pass for its device accounts only: a forced pass over every account asked
- * one waiting out a wait its provider named too (stage 1b-1b-5c, G1). The
- * phone has no test runner of its own, so its module runs here.
+ * After the system granted access to the device's calendars, the phone forces a pass
+ * for its device accounts only: a forced pass over every account asked one waiting out a
+ * wait its provider named too (stage 1b-1b-5c, G1).
  */
 
 const state = vi.hoisted(() => ({
@@ -33,14 +29,8 @@ vi.mock('../api/sync', () => ({
   },
 }));
 
-/** Through a path the type checker does not follow: a static import pulls
- *  the phone's sources and the Expo bridge into the desktop's `tsc`, which
- *  runs without the phone's packages (see `useDuplicateEvent.phone.test.tsx`). */
-const PHONE_DEVICE_ACCOUNT_REFRESH = './deviceAccountRefresh';
 async function refreshDeviceAccountCaches(): Promise<void> {
-  const phoneModule = (await import(/* @vite-ignore */ PHONE_DEVICE_ACCOUNT_REFRESH)) as {
-    refreshDeviceAccountCaches: () => Promise<void>;
-  };
+  const phoneModule = await import('./deviceAccountRefresh');
   return phoneModule.refreshDeviceAccountCaches();
 }
 
@@ -81,7 +71,7 @@ describe('the reload after the device calendars were granted (1b-1b-5c)', () => 
     // The check needs React Native to run, so its source is read: every
     // caller of its reload (the start check, the return to the foreground,
     // "Zugriff erlauben…") goes through the helper above.
-    const gate = readFileSync('mobile/src/state/deviceAccessGate.ts', 'utf8');
+    const gate = readFileSync('src/state/deviceAccessGate.ts', 'utf8');
     expect(gate).toMatch(/await refreshDeviceAccountCaches\(\)/);
     expect(gate).not.toMatch(/refreshExternalCache\b/);
     expect(gate).not.toMatch(/refreshAccounts?Cache\b/);
@@ -94,7 +84,7 @@ describe('joining a dataset on the phone (1b-1b-5c)', () => {
   // automatic round (`register_synced_accounts`, tested in aperio-host), and
   // the form forces none.
   it('forces no account', () => {
-    const form = readFileSync('mobile/src/components/sync/SyncTargetSchemaForm.tsx', 'utf8');
+    const form = readFileSync('src/components/sync/SyncTargetSchemaForm.tsx', 'utf8');
     expect(form).toMatch(/actions\.choose\(/);
     expect(form).not.toMatch(/refreshExternalCache\b/);
     expect(form).not.toMatch(/refreshAccounts?Cache\b/);

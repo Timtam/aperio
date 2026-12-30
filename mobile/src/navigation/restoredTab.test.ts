@@ -3,12 +3,8 @@ import { describe, expect, it } from 'vitest';
 /**
  * Opening a screen on the phone from outside, such as by a tapped notification,
  * in a tab that holds what it brought back from the last session and was not
- * shown since (`mobile/src/navigation/restoredTab.ts`).
+ * shown since (`restoredTab.ts`).
  */
-
-/** Through a path the type checker does not follow (see
- *  `useDuplicateEvent.phone.test.tsx`). */
-const RESTORED_TAB = './restoredTab';
 
 interface Tab {
   name: string;
@@ -22,16 +18,7 @@ interface Tabs {
   index: number;
   routes: Tab[];
 }
-type OnRestoredTab = (
-  noted: Tabs,
-  mounted: Pick<Tabs, 'routes'> | undefined,
-  tab: string,
-  screen: { name: string; params?: object },
-) => Tabs | null;
-
-const { onRestoredTab } = (await import(/* @vite-ignore */ RESTORED_TAB)) as {
-  onRestoredTab: OnRestoredTab;
-};
+const { onRestoredTab } = await import('./restoredTab');
 
 const tasks: Tab = {
   name: 'TasksTab',

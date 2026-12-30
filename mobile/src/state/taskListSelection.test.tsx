@@ -5,12 +5,9 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { stored } from '@aperio/shared/testing/settingsHost';
 
 /**
- * Which task lists the phone shows (`mobile/src/state/taskStore.tsx`): one you hid stays
- * hidden, also after a refresh its account did not answer. The phone has no test runner of
- * its own, so its store runs here, through a path the type checker does not follow.
+ * Which task lists the phone shows (`taskStore.tsx`): one you hid
+ * stays hidden, also after a refresh its account did not answer.
  */
-const PHONE_STORE = './taskStore';
-const PHONE_CONTEXT = './taskStoreContext';
 
 const phone = vi.hoisted(() => ({ lists: [] as { id: string; account_id: string }[] }));
 vi.mock('../api/client', () => ({
@@ -21,24 +18,14 @@ vi.mock('./cacheObserver', () => ({ useCacheReload: () => {} }));
 vi.mock('./handOverVisibility', () => ({ handOverVisibility: async () => {} }));
 vi.mock('../a11y/said', () => ({ sayAfterFocusMoveEverywhere: () => {} }));
 
-interface Store {
-  selectedTaskListIds: ReadonlySet<string>;
-  refreshTaskLists: () => Promise<void>;
-  taskListsLoading: boolean;
-}
-
 const HOME = { id: 'home', account_id: 'local' };
 const SHOWN = { id: 'shown', account_id: 'work' };
 const HIDDEN = { id: 'hidden', account_id: 'work' };
 
 describe('the task lists shown on the phone', () => {
   it('leave out a hidden one while its account does not answer, and after', async () => {
-    const { TaskStoreProvider } = (await import(/* @vite-ignore */ PHONE_STORE)) as {
-      TaskStoreProvider: ComponentType<{ children: ReactNode }>;
-    };
-    const { useTaskStore } = (await import(/* @vite-ignore */ PHONE_CONTEXT)) as {
-      useTaskStore: () => Store;
-    };
+    const { TaskStoreProvider } = await import('./taskStore');
+    const { useTaskStore } = await import('./taskStoreContext');
     stored.visibility.tasks = { hidden: false };
     phone.lists = [HOME];
     const { result } = renderHook(() => useTaskStore(), { wrapper: TaskStoreProvider });

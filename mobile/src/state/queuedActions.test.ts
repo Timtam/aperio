@@ -4,14 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { coreError, Facts } from '@aperio/shared/testing/coreErrors';
 
 /**
- * What becomes of a request made elsewhere — a check-off on the home screen's
- * widget, an event or a task asked of Siri — that cannot be carried out: it is
- * never dropped without a word (`mobile/src/state/queuedActions.ts`,
- * `requestNotice.ts`). Run here because the phone has no test runner; loaded
- * through a path the type checker does not follow.
+ * What becomes of a request made elsewhere — a check-off on the home screen's widget,
+ * an event or a task asked of Siri — that cannot be carried out: it is never dropped
+ * without a word (`queuedActions.ts`, `requestNotice.ts`).
  */
-const QUEUE_MODULE = './queuedActions';
-const NOTICE_MODULE = './requestNotice';
 
 const store = vi.hoisted(() => new Map<string, string>());
 const storage = vi.hoisted(() => () => ({
@@ -68,17 +64,14 @@ vi.mock('./whenAlertCanShow', () => ({
 }));
 vi.mock('./taskToggle', () => ({ checkOff: phone.checkOff }));
 
-interface Queue {
-  drainQueuedActions(): Promise<boolean>;
-}
-interface Notice {
-  showRequestNotices(): Promise<void>;
-}
-const queue = async () => (await import(/* @vite-ignore */ QUEUE_MODULE)) as Queue;
+const queue = () => import('./queuedActions');
 const drain = async () => (await queue()).drainQueuedActions();
 /** Aperio was started anew: the notices know only what was stored. */
-const started = async () =>
-  ((await import(/* @vite-ignore */ `${NOTICE_MODULE}?restarted`)) as Notice).showRequestNotices();
+const started = async () => {
+  const anew = './requestNotice?restarted';
+  const notices: typeof import('./requestNotice') = await import(/* @vite-ignore */ anew);
+  notices.showRequestNotices();
+};
 /** What an alert showed, once all that was started is through. */
 const told = async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));

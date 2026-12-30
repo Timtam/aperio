@@ -5,17 +5,10 @@ import i18n from '../../i18n';
 import { inFile } from '@aperio/shared/testing/fileImport';
 
 /**
- * What a calendar file opens on the phone (DESIGN-file-import.md, I5), run
- * here because the phone has no test runner: one appointment in the editor,
- * several in the list, a notice for a file that failed or held nothing; and
- * how the editor tells the list which rows it created.
- *
- * Loaded through paths the type checker does not follow: the desktop's tsc
- * must not pull the phone's module graph in (CI has no mobile packages).
+ * What a calendar file opens on the phone (DESIGN-file-import.md, I5): one appointment
+ * in the editor, several in the list, a notice for a file that failed or held nothing;
+ * and how the editor tells the list which rows it created.
  */
-const FLOW_MODULE = './fileImportFlow';
-const PROGRESS_MODULE = './importProgress';
-const ROUTES_MODULE = '../navigation/routeTokens';
 
 const h = vi.hoisted(() => ({ alert: vi.fn(), openEventEditor: vi.fn() }));
 vi.mock('react-native', () => ({ Alert: { alert: h.alert } }));
@@ -23,27 +16,8 @@ vi.mock('./eventEditors', () => ({ openEventEditor: h.openEventEditor }));
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
-interface Flow {
-  showFile: (
-    file: OpenedFile,
-    words: { t: Translate; language: string },
-    open: (screen: string, params: object) => void,
-  ) => Promise<void>;
-  pathOfPicked: (uri: string) => string;
-  incomingFileOfUrl: (url: string) => { path: string; name: string } | null;
-}
-
-interface Progress {
-  markImportedFromEditor: (token: string, index: number, came: CameIn) => void;
-  onImportedFromEditor: (
-    token: string,
-    listener: (index: number, came: CameIn) => void,
-  ) => () => void;
-  newImportToken: () => string;
-}
-
-const flow = async () => (await import(/* @vite-ignore */ FLOW_MODULE)) as Flow;
-const progress = async () => (await import(/* @vite-ignore */ PROGRESS_MODULE)) as Progress;
+const flow = async () => await import('./fileImportFlow');
+const progress = async () => await import('./importProgress');
 
 const t: Translate = (key, values) => i18n.t(key, values);
 
@@ -117,13 +91,7 @@ describe('the route of an editor', () => {
   // its own, as a tapped reminder does, so it never lands in an editor that
   // is already up.
   it('is one of its own for every tap', async () => {
-    const { newTapToken, taskEditorRouteId, eventEditorRouteId } = (await import(
-      /* @vite-ignore */ ROUTES_MODULE
-    )) as {
-      newTapToken: () => string;
-      eventEditorRouteId: (route: { params: { token: string } }) => string;
-      taskEditorRouteId: (route: { params: Record<string, unknown> }) => string | undefined;
-    };
+    const { newTapToken, taskEditorRouteId, eventEditorRouteId } = await import('../navigation/routeTokens');
     const first = newTapToken();
     const second = newTapToken();
     expect(second).not.toBe(first);

@@ -295,6 +295,8 @@ Siehe DESIGN §4.2.
       etwas Neues beginnt, ob ein Abschnitt noch da ist.
   - [ ] Stufe 5: Grenzen im Repository.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
+    - [ ] Dazu eine Liste für Toni: welche GitHub-Secrets jedes neue
+      Repository braucht, was hineingehört und woher der Wert kommt.
 - [~] **Termin-Wiederholung zieht in den Kern** — neuer Bogen (Toni,
   2026-09-14), mit Entwurfsrunde. Das Ausrollen ist da (2026-12-29,
   `cal_core::expansion`, mit der rrule-Kiste): eine Regel für Ansichten,

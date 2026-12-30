@@ -1,15 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 /**
- * The phone's "on next app start" reminders (`mobile/src/reminders/appStart.ts`):
+ * The phone's "on next app start" reminders (`appStart.ts`):
  * the phone offered this kind and never fired it. Now every opening rings what
  * the core says is due and remembers what it showed. The phone has no test
  * runner of its own, so its module runs here.
  */
-
-/** Through a path the type checker does not follow (see
- *  `useDuplicateEvent.phone.test.tsx`). */
-const PHONE_APP_START = './appStart';
 
 interface Reminder {
   item_id: string;
@@ -21,9 +17,7 @@ interface Deps {
   mark: (shown: Reminder[]) => Promise<void>;
 }
 async function ring(deps: Deps): Promise<number> {
-  const phone = (await import(/* @vite-ignore */ PHONE_APP_START)) as {
-    ringAppStartReminders: (deps: Deps) => Promise<number>;
-  };
+  const phone = await import('./appStart');
   return phone.ringAppStartReminders(deps);
 }
 

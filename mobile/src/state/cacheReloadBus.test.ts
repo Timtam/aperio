@@ -1,18 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * The phone's live-reload coalescer (`mobile/src/state/cacheReloadBus.ts`).
- * During an account refresh every flush used to reload every mounted screen,
- * the app badge, the widget, and start the reminder scan, and all of it
- * queued in front of the reads of the screen the user was paging. Now only
- * the screen in view reloads at a flush, a screen out of view once on its
- * return, and what nobody looks at during a pass waits for its end. The phone
- * has no test runner of its own, so its module runs here.
+ * The phone's live-reload coalescer (`cacheReloadBus.ts`). During an
+ * account refresh every flush used to reload every mounted screen, the app badge, the
+ * widget, and start the reminder scan, and all of it queued in front of the reads of the
+ * screen the user was paging. Now only the screen in view reloads at a flush, a screen
+ * out of view once on its return, and what nobody looks at during a pass waits for its
+ * end.
  */
-
-/** Through a path the type checker does not follow (see
- *  `useDuplicateEvent.phone.test.tsx`). */
-const PHONE_BUS = './cacheReloadBus';
 
 interface ScreenFocus {
   isFocused(): boolean;
@@ -38,7 +33,7 @@ interface Bus {
 /** A fresh module per test: its state is module-level. */
 async function freshBus(): Promise<Bus> {
   vi.resetModules();
-  return (await import(/* @vite-ignore */ PHONE_BUS)) as Bus;
+  return await import('./cacheReloadBus');
 }
 
 /** A screen whose focus the test moves, with its focus listeners. */

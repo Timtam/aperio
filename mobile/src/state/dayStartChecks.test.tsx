@@ -1,16 +1,12 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
-import '../api/host';
-import type { DayBegun } from '@aperio/shared';
+import { installHost, type DayBegun } from '@aperio/shared';
 import { dayBegun } from '@aperio/shared/testing/dayStart';
+import { hostThat } from '@aperio/shared/testing/host';
 import { words } from '@aperio/shared/testing/removals';
 
-/** Begins the day on the phone, where its review is on screen or held back: the phone has no
- *  test runner of its own. */
-
-/** Through a path the type checker does not follow (see `useDuplicateEvent.phone.test.tsx`). */
-const PATH = './useDayStartChecks';
+/** Begins the day on the phone, where its review is on screen or held back. */
 
 const h = vi.hoisted(() => ({
   isDue: true,
@@ -26,15 +22,6 @@ const h = vi.hoisted(() => ({
   requests: null as { open: () => void; close: () => void } | null,
   invalidateData: vi.fn(),
 }));
-vi.mock('@tauri-apps/api/core', () => ({
-  invoke: async (command: string, taken: unknown) => {
-    h.calls.push([command, taken]);
-    if (command === 'day_start_due') return h.isDue;
-    // It is due once a day.
-    h.isDue = false;
-    return h.begins();
-  },
-}));
 const native = vi.hoisted(() => () => ({
   AppState: {
     addEventListener: (_event: string, tell: (state: string) => void) => {
@@ -44,12 +31,10 @@ const native = vi.hoisted(() => () => ({
   },
 }));
 vi.mock('react-native', native);
-vi.mock('react-native', native);
 const translated = vi.hoisted(() => {
   const t = (key: string) => key;
   return { useTranslation: () => ({ t, i18n: { language: 'de' } }) };
 });
-vi.mock('react-i18next', async (original) => ({ ...(await original<object>()), ...translated }));
 vi.mock('react-i18next', () => translated);
 vi.mock('@aperio/shared', async (original) => ({
   ...(await original<object>()),
@@ -80,15 +65,9 @@ vi.mock('./taskStoreContext', () => ({
   useTaskStore: () => ({ invalidateData: h.invalidateData }),
 }));
 
-interface Checks {
-  review: { id: number; isOpen: boolean; lead: string };
-  closeReview: () => void;
-}
-let useDayStartChecks: () => Checks;
+let useDayStartChecks: typeof import('./useDayStartChecks').useDayStartChecks;
 beforeAll(async () => {
-  ({ useDayStartChecks } = (await import(/* @vite-ignore */ PATH)) as {
-    useDayStartChecks: () => Checks;
-  });
+  ({ useDayStartChecks } = await import('./useDayStartChecks'));
 });
 
 const begins = (day: Partial<DayBegun>) => {
@@ -97,7 +76,23 @@ const begins = (day: Partial<DayBegun>) => {
 const begun = () => h.calls.filter(([command]) => command === 'begin_day').length;
 const CHECKING = 'dialogs.dayStartReview.checking';
 
-beforeEach(() => begins({}));
+beforeEach(() => {
+  begins({});
+  installHost(
+    hostThat({
+      day_start_due: (taken) => {
+        h.calls.push(['day_start_due', taken]);
+        return h.isDue;
+      },
+      begin_day: (taken) => {
+        h.calls.push(['begin_day', taken]);
+        // It is due once a day.
+        h.isDue = false;
+        return h.begins();
+      },
+    }),
+  );
+});
 afterEach(() => {
   Object.assign(h, { isDue: true, today: '2026-10-18', isLocked: false, held: null });
   for (const list of [h.calls, h.said, h.notified]) list.length = 0;

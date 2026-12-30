@@ -2,12 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * Whether a tapped notification finds the list of the pending changes open still
- * on the phone, or opens it anew (`mobile/src/navigation/sheetAgain.ts`).
+ * on the phone, or opens it anew (`sheetAgain.ts`).
  */
-
-/** Through a path the type checker does not follow (see
- *  `useDuplicateEvent.phone.test.tsx`). */
-const SHEET_AGAIN = './sheetAgain';
 
 interface Route {
   name: string;
@@ -21,19 +17,7 @@ interface Shown {
   params: { tapToken: string };
   over: readonly string[];
 }
-type SheetAgain = (
-  noted: Tabs | undefined,
-  mounted: Tabs | undefined,
-  tab: string,
-  screen: string,
-  token: string,
-  shown: Shown | null,
-  layered: boolean,
-) => Shown;
-
-const { sheetAgain } = (await import(/* @vite-ignore */ SHEET_AGAIN)) as {
-  sheetAgain: SheetAgain;
-};
+const { sheetAgain } = await import('./sheetAgain');
 
 const SHEET = 'PendingChangesSheet';
 const root = { name: 'Settings', key: 'settings' };

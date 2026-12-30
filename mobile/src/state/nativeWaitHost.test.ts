@@ -1,20 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 
 /**
- * The phone's "please wait" alert is the system's own since 2026-12-01
- * (Toni): when it opens and closes is `nativeWaitHost`, apart from the
- * alert itself. Its close settles only once the alert is gone, waits for an
- * alert still showing, never opens or closes under the app lock's cover, and
- * a dismissal the system never reports does not hold the save forever. The
- * phone has no test runner of its own, so its module runs here.
+ * The phone's "please wait" alert is the system's own since 2026-12-01 (Toni): when it
+ * opens and closes is `nativeWaitHost`, apart from the alert itself. Its close settles
+ * only once the alert is gone, waits for an alert still showing, never opens or closes
+ * under the app lock's cover, and a dismissal the system never reports does not hold the
+ * save forever.
  */
 
-/** The phone's module, through a path the type checker does not follow (see
- *  `useDuplicateEvent.phone.test.tsx`). */
-const HOST = './nativeWaitHost';
-
 type Texts = { title: string; body: string };
-type Host = { open: (texts?: Texts) => void; close: () => Promise<void>; dispose: () => void };
 type Deps = {
   show: (texts: Texts | undefined) => Promise<void>;
   hide: () => Promise<void>;
@@ -23,14 +17,7 @@ type Deps = {
   whenReleased: () => Promise<boolean>;
   delay: (ms: number) => Promise<void>;
 };
-type HostModule = {
-  nativeWaitHost: (deps: Deps) => Host;
-  SHOW_TIMEOUT_MS: number;
-  DISMISS_TIMEOUT_MS: number;
-  ANNOUNCE_DELAY_MS: number;
-};
-
-const load = async () => (await import(/* @vite-ignore */ HOST)) as HostModule;
+const load = () => import('./nativeWaitHost');
 
 /** A promise settled from outside. */
 function gate<T = void>() {

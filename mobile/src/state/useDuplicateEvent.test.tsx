@@ -5,10 +5,7 @@ import '../api/host';
 import { LOSES, asksFirst, brought, broughtBy } from '@aperio/shared/testing/bringing';
 import { anEvent } from '@aperio/shared/testing/items';
 
-/**
- * "Duplicate" on an event in the phone's lists (`mobile/src/state/useDuplicateEvent.ts`).
- * The phone has no test runner of its own, so its hook runs here.
- */
+/** * "Duplicate" on an event in the phone's lists (`useDuplicateEvent.ts`). */
 
 const h = vi.hoisted(() => ({
   invoke: vi.fn<[string, unknown?], Promise<unknown>>(),
@@ -22,12 +19,10 @@ const reactNative = vi.hoisted(() => () => ({
   Platform: { OS: 'ios' },
 }));
 vi.mock('react-native', reactNative);
-vi.mock('react-native', reactNative);
 const translated = vi.hoisted(() => {
   const t = (key: string) => key;
   return { useTranslation: () => ({ t, i18n: { language: 'de' } }) };
 });
-vi.mock('react-i18next', async (original) => ({ ...(await original<object>()), ...translated }));
 vi.mock('react-i18next', () => translated);
 vi.mock('./whenAlertCanShow', () => ({
   whenAlertCanShow: () => h.inFront(),
@@ -43,16 +38,10 @@ type After = {
   failed: (message: string) => void;
 };
 type Button = { text: string; onPress?: () => void };
-/**
- * The phone's module, loaded through a path the type checker does not follow: a static
- * import pulls the phone's sources, and through them the Expo bridge, into the desktop's
- * `tsc`, which runs without the phone's packages. The test runner resolves it at run time.
- */
-const PHONE = '.';
 let useDuplicateEvent: (after: After) => (event: unknown) => void;
 let useAfterWrite: (list: After) => After;
 beforeAll(async () => {
-  const load = (name: string) => import(/* @vite-ignore */ `${PHONE}/${name}`);
+  const load = (name: string) => import(`./${name}`);
   ({ useDuplicateEvent } = (await load('useDuplicateEvent')) as {
     useDuplicateEvent: typeof useDuplicateEvent;
   });

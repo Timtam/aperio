@@ -1,12 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * A system alert that opens by itself on the phone (the close-only notice,
- * the contacts privacy notice) waits until the app is in front, unlocked and
- * the lock's cover gone, a moment longer after a cover, and looks again if
- * the app left the front during that moment (review of 2026-12-01). The
- * phone has no test runner of its own, so its module runs here, with React
- * Native's AppState and the app lock replaced.
+ * A system alert that opens by itself on the phone (the close-only notice, the
+ * contacts privacy notice) waits until the app is in front, unlocked and the lock's
+ * cover gone, a moment longer after a cover, and looks again if the app left the front
+ * during that moment (review of 2026-12-01).
  */
 
 const { appState, lock } = vi.hoisted(() => {
@@ -52,11 +50,6 @@ vi.mock('./appLock', () => ({
   whenAppLockReleased: lock.whenReleased,
 }));
 
-/** The phone's module, through a path the type checker does not follow (see
- *  `useDuplicateEvent.phone.test.tsx`). */
-const MODULE = './whenAlertCanShow';
-type AlertModule = { whenAlertCanShow: () => Promise<boolean>; AFTER_COVER_MS: number };
-
 /** Whether the promise has settled, without waiting for it. */
 function track(promise: Promise<boolean>) {
   const state = { done: false, waited: false };
@@ -79,14 +72,14 @@ afterEach(() => {
 
 describe('when a system alert may open by itself', () => {
   it('opens at once with the app in front and no lock', async () => {
-    const { whenAlertCanShow } = (await import(/* @vite-ignore */ MODULE)) as AlertModule;
+    const { whenAlertCanShow } = await import('./whenAlertCanShow');
     const ready = track(whenAlertCanShow());
     await vi.advanceTimersByTimeAsync(0);
     expect(ready).toEqual({ done: true, waited: false });
   });
 
   it('says that you came back, also without a lock', async () => {
-    const { whenAlertCanShow } = (await import(/* @vite-ignore */ MODULE)) as AlertModule;
+    const { whenAlertCanShow } = await import('./whenAlertCanShow');
     appState.currentState = 'background';
     const ready = track(whenAlertCanShow());
     await vi.advanceTimersByTimeAsync(1000);
@@ -96,7 +89,7 @@ describe('when a system alert may open by itself', () => {
   });
 
   it('waits for the return to the front, and a moment more after the cover, even when the cover is gone first', async () => {
-    const { whenAlertCanShow, AFTER_COVER_MS } = (await import(/* @vite-ignore */ MODULE)) as AlertModule;
+    const { whenAlertCanShow, AFTER_COVER_MS } = await import('./whenAlertCanShow');
     appState.currentState = 'background';
     lock.cover = true;
     const ready = track(whenAlertCanShow());
@@ -113,7 +106,7 @@ describe('when a system alert may open by itself', () => {
   });
 
   it('waits for the unlock when the return locked the app', async () => {
-    const { whenAlertCanShow, AFTER_COVER_MS } = (await import(/* @vite-ignore */ MODULE)) as AlertModule;
+    const { whenAlertCanShow, AFTER_COVER_MS } = await import('./whenAlertCanShow');
     appState.currentState = 'background';
     lock.cover = true;
     const ready = track(whenAlertCanShow());
@@ -128,7 +121,7 @@ describe('when a system alert may open by itself', () => {
   });
 
   it('looks again when the app left the front during the pause', async () => {
-    const { whenAlertCanShow, AFTER_COVER_MS } = (await import(/* @vite-ignore */ MODULE)) as AlertModule;
+    const { whenAlertCanShow, AFTER_COVER_MS } = await import('./whenAlertCanShow');
     appState.currentState = 'background';
     lock.cover = true;
     const ready = track(whenAlertCanShow());

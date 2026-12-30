@@ -2,22 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
 import { hostTold, installHost, type ToldNews } from '@aperio/shared';
-
 import { hostThat } from '@aperio/shared/testing/host';
 import { words } from '@aperio/shared/testing/removals';
 
 /**
  * The phone says once what became of the changes that waited
- * (`mobile/src/state/usePendingNews.ts`), as the desktop does: collected, and
- * only while somebody hears it. The phone has no test runner of its own, so its
- * hook runs here.
+ * (`usePendingNews.ts`), as the desktop does: collected, and only while
+ * somebody hears it.
  */
-
-/** Through a path the type checker does not follow (see
- *  `useDuplicateEvent.phone.test.tsx`). */
-const PHONE_HOOK = './usePendingNews';
-const PHONE_SPEECH = '../a11y/speechHold';
-const PHONE_NOTICE = './requestNotice';
 
 const h = vi.hoisted(() => ({
   app: { currentState: 'active' },
@@ -64,7 +56,6 @@ const phone = vi.hoisted(() => ({
   }),
 }));
 vi.mock('react-native', phone.reactNative);
-vi.mock('react-native', phone.reactNative);
 vi.mock('../../i18n', () => ({ default: { t: (key: string) => key, language: 'de' } }));
 vi.mock('../../modules/cal-ffi', () => ({
   default: {},
@@ -90,9 +81,7 @@ vi.mock('@react-native-async-storage/async-storage', storage);
 const changed = () => hostTold({ kind: 'pending_changes' });
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 async function start() {
-  const { usePendingNews } = (await import(/* @vite-ignore */ PHONE_HOOK)) as {
-    usePendingNews: () => void;
-  };
+  const { usePendingNews } = await import('./usePendingNews');
   return renderHook(() => usePendingNews());
 }
 
@@ -125,9 +114,7 @@ afterEach(async () => {
 
 describe('the news of the changes that waited, on the phone', () => {
   it('shows in an alert what was asked of Siri and turned away', async () => {
-    const { noteRequest } = (await import(/* @vite-ignore */ PHONE_NOTICE)) as {
-      noteRequest: (asked: string, made: { id: string; pending?: unknown }) => void;
-    };
+    const { noteRequest } = await import('./requestNotice');
     noteRequest('event', { id: 'Zahnarzt', pending: 'not_sent' });
     noteRequest('task', { id: 'Milch', pending: 'not_saved' });
     noteRequest('task', { id: 'Brot', pending: 'not_sent' });
@@ -181,9 +168,7 @@ describe('the news of the changes that waited, on the phone', () => {
   });
 
   it('is heard whole: what a refresh says waits until VoiceOver is through with it', async () => {
-    const { announceAround, whenNothingHeld } = (await import(
-      /* @vite-ignore */ PHONE_SPEECH
-    )) as { announceAround: (message: string) => void; whenNothingHeld: () => Promise<void> };
+    const { announceAround, whenNothingHeld } = await import('../a11y/speechHold');
     const over = vi.fn();
     await whenNothingHeld().then(over);
     expect(over).toHaveBeenCalledTimes(1);

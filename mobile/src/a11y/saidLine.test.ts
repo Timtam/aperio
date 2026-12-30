@@ -1,27 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 /**
- * The rule of the phone's said lines (`mobile/src/a11y/saidLine.ts`, used by
- * `SaidText`). `accessibilityLiveRegion` is Android only; on iOS VoiceOver
- * hears such a line only through this rule. The phone has no test runner of
- * its own, so its module runs here.
+ * The rule of the phone's said lines (`saidLine.ts`, used by
+ * `SaidText`). `accessibilityLiveRegion` is Android only; on iOS VoiceOver hears such a
+ * line only through this rule.
  */
 
-/** Through a path the type checker does not follow (see
- *  `useDuplicateEvent.phone.test.tsx`). */
-const PHONE_RULE = './saidLine';
-
 type Live = 'assertive' | 'polite';
-interface Rule {
-  lineSpeech(
-    last: string | null,
-    text: string,
-    live: Live,
-    quiet: boolean,
-  ): { say: string | null; queued: boolean; last: string | null };
-}
-
-const load = () => import(/* @vite-ignore */ PHONE_RULE) as Promise<Rule>;
+const load = () => import('./saidLine');
 
 /** What the line says, step by step, for the texts it shows in turn. */
 async function said(steps: { text: string; quiet?: boolean }[], live: Live = 'polite', first: string | null = null) {
