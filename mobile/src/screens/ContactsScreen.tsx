@@ -233,6 +233,8 @@ export default function ContactsScreen({
     async (c: Contact) => {
       const asker = begin();
       if (asker === null) return;
+      // The same reason twice is said twice.
+      setWriteError(null);
       const told = await remove(c, asker);
       if (told === null) return;
       if (told.stands === 'nothing') {

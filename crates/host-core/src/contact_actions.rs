@@ -12,7 +12,7 @@ use cal_core::moved_words::ContainerNames;
 use cal_core::operation::is_own_name;
 use cal_core::outcome::Outcome;
 use cal_core::question::{Halt, Said, Step, Sure};
-use cal_core::{Contact, ContactPhoto, Error, PHOTO_STEP};
+use cal_core::{Contact, ContactPhoto, Error, Landed, PHOTO_STEP};
 use serde::{Deserialize, Serialize};
 
 use crate::contact_save::{
@@ -147,7 +147,7 @@ impl ContactActions<'_> {
                 let Some(cause) = facts.cause.filter(|_| of_photo) else {
                     return ContactDone::failed(&err);
                 };
-                let said = Message::from(done).then(not_changed(&Error::from(*cause)));
+                let said = Message::from(done).then(photo_failed(&Error::from(*cause)));
                 return ContactDone::of(Outcome::partly(said), None);
             }
         };
@@ -164,7 +164,7 @@ impl ContactActions<'_> {
             None => None,
         };
         let outcome = match failed {
-            Some(err) => Outcome::partly(said.then(not_changed(&err))),
+            Some(err) => Outcome::partly(said.then(photo_failed(&err))),
             None => Outcome::whole(said),
         };
         ContactDone::of(outcome, Some(saved))
@@ -185,7 +185,10 @@ impl ContactActions<'_> {
 
     async fn asked_and_removed(&self, contact: &Contact, said: &Said) -> Result<ContactDone, Halt> {
         let book = contact.list_id.as_str();
-        if read_only(&self.books().await, [book]).is_some() {
+        let books = self.books().await;
+        // A search finds some of a book no account lists. Nobody knows where to delete those.
+        let is_listed = books.is_empty() || books.iter().any(|row| row.inner.id == book);
+        if !is_listed || read_only(&books, [book]).is_some() {
             return Err(Halt::Refused(key("views.contacts.deleteReadOnly").into()));
         }
         let name = contact.display_name.as_str();
@@ -238,8 +241,43 @@ fn read_only<'a>(
     Some(&book.inner.name)
 }
 
-/// Behind the sentence of a contact that stands: that its picture is the one it was.
-fn not_changed(err: &Error) -> Sentence {
-    let reason = write_failure_reason(&Failure::from(err));
-    key("dialogs.contact.photoNotChanged").with("reason", reason)
+/// Behind the sentence of a contact that stands: that its picture is the one it was, or that
+/// nobody knows. One is taken away before the next is sent, and an answer may get lost.
+fn photo_failed(err: &Error) -> Sentence {
+    let word = match err.landed() {
+        Landed::Never => "photoNotChanged",
+        Landed::Maybe | Landed::Partly => "photoInDoubt",
+    };
+    let facts = err.to_write_error();
+    let cause = facts.cause.filter(|_| facts.leftover.is_some());
+    let reason = match cause {
+        Some(cause) => write_failure_reason(&Failure::from(*cause)),
+        None => write_failure_reason(&Failure::from(err)),
+    };
+    key(format!("dialogs.contact.{word}")).with("reason", reason)
+}
+
+#[cfg(test)]
+mod tests {
+    use cal_core::message::spoken::say;
+
+    use super::*;
+
+    #[test]
+    fn a_picture_that_may_have_changed_is_not_said_to_be_the_old_one() {
+        let said = |err: &Error| say("de", &photo_failed(err).into());
+        let reason = |said: &str| {
+            let from = said.split_once("Grund: ").unwrap().1;
+            from.split_once(". ").unwrap().0.to_owned()
+        };
+        let unchanged = said(&Error::Authentication("no".into()));
+        assert!(unchanged.starts_with("Das Foto ließ sich nicht ändern. Grund: "));
+        let unknown = "Ob sich das Foto geändert hat, ist unklar. Grund: ";
+        let lost = said(&Error::Network("timeout".into()));
+        assert!(lost.starts_with(unknown), "{lost}");
+        // The old one was taken away, and the new one did not arrive.
+        let half = said(&Error::Authentication("no".into()).after_landed(PHOTO_STEP));
+        assert!(half.starts_with(unknown), "{half}");
+        assert_eq!(reason(&half), reason(&unchanged));
+    }
 }
