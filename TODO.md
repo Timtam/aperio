@@ -280,6 +280,8 @@ Siehe DESIGN §4.2.
     - [ ] 4-6: das Formular eines Termins.
       - [x] 4-6a: die Felder der Wiederholung.
       - [x] 4-6b: die Gäste.
+      - [x] 4-6c: das Formular selbst, Öffnen und Speichern.
+      - [ ] 4-6d: Einladungen beantworten, Meetings und die Einladung als Datei.
   - [ ] Stufe 5: Grenzen im Repository.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
 - [~] **Termin-Wiederholung zieht in den Kern** — neuer Bogen (Toni,

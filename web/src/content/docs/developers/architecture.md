@@ -222,23 +222,15 @@ operating system. CI checks that the WebAssembly door carries cal-zone and
 stays without rrule and chrono-tz, that chrono-tz stays out of the build,
 and that only cal-zone depends on jiff.
 
-Both event editors hold their date and time fields through one shared form
-model: `shared/clockFields.ts` (a pair of fields, each edge on its own clock,
-holding the stored instants while untouched) and `shared/zoneFormText.ts`
-(the labels that name a clock, the times on this device and the gap
-message). Each edge has a zone of its own (stage 2 of
-DESIGN-event-time-zone.md): `shared/eventZoneForm.ts` is the shell around
-`cal_core::event_zone_form`, building its questions from what an editor holds
-and sequencing the answers (a pick asks at once, a save settles the series'
-clock), and `shared/zoneEdgeText.ts` has the words for each edge.
-`shared/seriesZoneForm.ts` keeps what stays beside the core (the zones a
-calendar stores, what a save writes and moved, what an answer of the core
-does to the fields of the forms it answers). Which clock the fields stand
-on and which zones a save writes, every form asks the core: the desktop
-since stage 2g-2d, the phone since 2g-3e.
-`shared/ruleSetAt.ts` notes the start the user set a repeat rule at and reads
-it in the frame of the scope a save writes (the desktop since stage 2g-2d, the
-phone since 2g-3d), so a new date moves the rule from there.
+Both event editors hold one form of the core (`cal_core::event_form`, wrapped
+by `shared/eventForm.ts`). The host opens it (`open_event`), every change goes
+through one rule that answers the next form and what to say of it
+(`event_form_with`), another says what the form shows (`event_form_shown`),
+and a save hands the form back (`save_event`). Inside it,
+`cal_core::typed_times` holds the date and time fields as they were typed,
+each edge on its own clock, and keeps the stored instants while nobody types;
+`cal_core::event_zone_form` knows the zone of each edge, which ones a calendar
+takes and what a pick asks (DESIGN-event-time-zone.md).
 
 **A module behind an optional feature needs `#[cfg(feature = "…")]` on both
 the `pub mod` and its `pub use`.** `cargo build --workspace` will not tell you

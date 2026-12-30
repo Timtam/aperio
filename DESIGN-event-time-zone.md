@@ -1,5 +1,9 @@
 # Zeitzone jedes Termins — Entwurf
 
+Seit dem 30. Dezember 2026 hält der Kern das ganze Formular eines Termins
+(DESIGN-core-frontends.md §3.42). Was unten Dateien in `shared/` und in den
+Editoren nennt, beschreibt den Weg dorthin.
+
 Status: **entschieden (2026-12-01), Stufe 1 gebaut (2026-12-06), Stufe 2
 gebaut (2026-12-14), Stufe 3 entschieden (K1 bis K7, 2026-12-14; K8 bis K13,
 2026-12-15) und gebaut (2026-12-15), Live-Messungen offen.** Erledigt: T11 (die

@@ -384,9 +384,9 @@ Wo dieses Gerät synchronisiert, welche Konten dafür taugen, wer teilnimmt und 
 
 ### 3.40 Die Wiederholung eines Termins
 
-Was die Felder der Wiederholung halten, rechnet der Kern (`cal_core::event_repeat`; `shared/eventRepeat.ts`). Die Oberflächen zeichnen sie, und beide benutzen dieselben Regeln.
+Was die Felder der Wiederholung halten, rechnet der Kern (`cal_core::event_repeat`); sie gehören zum Formular des Termins (§3.42). Die Oberflächen zeichnen sie, und beide benutzen dieselben Regeln.
 
-- `EventRepeat` hält die Auswahl und dazu die Regel, für die sie steht. Solange niemand etwas ändert, bleibt die Regel wörtlich, auch eine, die die Felder nicht ganz zeigen können. Dann sagt der Editor sie in Worten (`event_repeat_is_whole`).
+- `EventRepeat` hält die Auswahl und dazu die Regel, für die sie steht. Solange niemand etwas ändert, bleibt die Regel wörtlich, auch eine, die die Felder nicht ganz zeigen können. Dann sagt der Editor sie in Worten.
 - Eine Änderung schreibt die Regel neu. Den Tag im Monat oder im Jahr, den sie offen ließ, nennt sie danach selbst. Ein Ende, das niemand angefasst hat, bleibt, wie es geschrieben war.
 - „Wiederholen am“ bietet die Tage an, die der Beginn hergibt (der 24., der vierte Dienstag, in der letzten Woche auch der letzte), und den Tag der Regel, wenn er ein anderer ist. Die Worte sind dieselben, mit denen Aperio eine Wiederholung sonst beschreibt.
 - Was der Kalender nicht speichern kann, steht in `EventRepeatShown`: am Desktop ausgegraut, am Handy weggelassen, die eigene Auswahl bleibt auf beiden zu sehen.
@@ -401,6 +401,19 @@ Wen du einlädst, prüft der Kern schon beim Eintragen (`cal_core::guests`; `sha
 - Niemand steht zweimal auf der Liste: Verglichen wird die Adresse, ohne Groß und Klein.
 - `guest_offers` bietet höchstens acht passende Kontakte an, nur solche mit Adresse, und keinen, der schon eingeladen ist.
 - Der erste Vorschlag ist der, mit dem es weitergeht. Hast du eine ganze Adresse getippt, ist es nur der mit genau dieser Adresse; sonst zählt, was du getippt hast.
+
+### 3.42 Das Formular eines Termins
+
+Der Editor hält ein Formular (`EventForm`), und der Kern rechnet, was ein Feld mitnimmt, was gezeigt wird und was ein Speichern schreibt (`cal_core::event_form`; `shared/eventForm.ts`). Die Oberflächen zeichnen Felder, setzen den Fokus und sagen an.
+
+- **Öffnen** ist ein Aufruf an den Host (`open_event`), für einen neuen Termin, einen aus einer Datei und die Zeile einer Ansicht. Bei einer Serie fragt er zuerst, wie viel davon du meinst, und liest dann, was dazugehört. Wer aus einer Erinnerung kommt, wird nicht gefragt; das Formular zeigt dann „Anwenden auf“. Gibt es den Termin nicht mehr, sagt er das, und kein leerer Editor geht auf.
+- **Ändern** ist eine Regel (`event_form_with`): Sie nimmt das Formular und eine Änderung und gibt das neue Formular mit dem, was dazu anzusagen ist. Wo sie erst etwas wissen muss, etwa welcher Wochentag nach einem Wechsel der Zeitzone gilt, fragt sie. Titel, Ort, Beschreibung, Farbe und „Teilnehmer benachrichtigen“ nehmen nichts mit; die setzt die Oberfläche selbst.
+- **Zeigen**: `event_form_shown` sagt, welche Felder es gibt, wie sie heißen, was daneben steht und was nur zu lesen ist. Beide Oberflächen haben dieselben Hinweise in derselben Reihenfolge.
+- **Datum und Uhrzeit** hält der Kern, wie sie getippt sind, je Rand auf seiner Uhr (`cal_core::typed_times`). Solange niemand tippt, bleibt der gespeicherte Zeitpunkt. Eine Uhrzeit, die es wegen der Zeitumstellung nicht gibt, steht als Satz am Feld, auf jeder Uhr.
+- **Die Zeitzonen** wählst du aus einer Liste, die der Kern sucht, gruppiert und beschriftet (`zone_picker`).
+- **Speichern** ist ein Aufruf (`save_event`) mit dem Formular. Der Kern prüft zuerst und sagt den ersten Grund, der dagegen spricht; dann kommen die Fragen zur Zeitzone und zu dem, was der Kalender nicht behalten kann.
+- **Während der Editor offen ist**, kann der Termin einen Link zu einem Meeting bekommen. `event_form_linked` trägt ihn ein und lässt stehen, was du inzwischen getippt hast.
+- Bei der Oberfläche bleibt: wann eine Änderung angesagt wird (die Pfeiltasten in der Wiederholung ändern jedes Mal etwas, gesagt wird es beim Verlassen), wohin der Fokus geht, wenn ein Feld ein anderes wird, und wie der offene Editor überlebt, wenn ein anderer Dialog darüber liegt.
 
 ## 4. Stufen
 
