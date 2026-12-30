@@ -28,6 +28,10 @@ import { SelectFieldButton } from './SelectFieldButton';
 
 const UNITS: readonly ReminderUnit[] = ['minutes', 'hours', 'days'];
 
+const MINUTES: Record<ReminderUnit, number> = { minutes: 1, hours: 60, days: 24 * 60 };
+
+const inMinutes = ({ count, unit }: ReminderDistance) => count * MINUTES[unit];
+
 /**
  * The reminders of an event, a task or a calendar. What a row may be and what a change makes
  * of it is the core's (`shared/reminders.ts`); whoever shows this keeps them. Mirrors the
@@ -197,9 +201,12 @@ function DistanceFields({
 }: FieldsProps & { distance: ReminderDistance }) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  /** What is typed in, until the field is left: 120 minutes read as two hours only then. */
-  const [typedIn, setTypedIn] = useState<ReminderUnit | null>(null);
-  const unit = typedIn ?? distance.unit;
+  /** As it was typed, until the field is left: 120 minutes read as two hours only then. The
+   *  number changed under the cursor otherwise, and the next digit made another one of it.
+   *  Another kind can make it another distance without the field being left. */
+  const [typed, setTyped] = useState<ReminderDistance | null>(null);
+  const isAsTyped = typed !== null && inMinutes(typed) === inMinutes(distance);
+  const { count, unit } = isAsTyped ? typed : distance;
 
   return (
     <View style={styles.fields}>
@@ -209,14 +216,15 @@ function DistanceFields({
         </Text>
         <NumberField
           label={`${name} – ${t('reminders.amountLabel')}`}
-          value={distance.count}
+          value={count}
           least={1}
           most={9999}
-          onChange={(count) => {
-            setTypedIn(unit);
-            onChange({ set: 'distance', to: { count, unit } });
+          onChange={(next) => {
+            const to = { count: next, unit };
+            setTyped(to);
+            onChange({ set: 'distance', to });
           }}
-          onBlur={() => setTypedIn(null)}
+          onBlur={() => setTyped(null)}
         />
       </View>
       <SelectFieldButton<ReminderUnit>
@@ -228,8 +236,8 @@ function DistanceFields({
         }))}
         onChange={(to) => {
           // The number may still have the keyboard.
-          setTypedIn(null);
-          onChange({ set: 'distance', to: { count: distance.count, unit: to } });
+          setTyped(null);
+          onChange({ set: 'distance', to: { count, unit: to } });
         }}
       />
     </View>
