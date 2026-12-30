@@ -161,6 +161,78 @@ fn a_list_two_accounts_have_shows_its_tasks_once() {
     assert_eq!(titles_of(&host, &["V1"]), ["Post"]);
 }
 
+/// A server that says who you are, and nothing else.
+struct Says(&'static str);
+
+#[async_trait::async_trait]
+impl TasksFeature for Says {
+    async fn list_task_lists(&self) -> cal_core::Result<Vec<TaskList>> {
+        unreachable!("the lists are there")
+    }
+    async fn get_tasks(&self, _: &str) -> cal_core::Result<Vec<Task>> {
+        unreachable!("only its person is asked for")
+    }
+    async fn current_user(&self) -> cal_core::Result<Option<TaskUser>> {
+        let me = json!({ "id": self.0, "name": self.0, "email": null });
+        Ok(Some(serde_json::from_value(me).unwrap()))
+    }
+    async fn create_task(&self, _: &str, _: NewTask) -> cal_core::Result<Task> {
+        unreachable!("only read")
+    }
+    async fn update_task(&self, _: Task) -> cal_core::Result<Task> {
+        unreachable!("only read")
+    }
+    async fn delete_task(&self, _: &ItemRef) -> cal_core::Result<()> {
+        unreachable!("only read")
+    }
+}
+
+/// A view may ask before anybody listed anything since the start. A list that two accounts
+/// have goes by the one that serves it, and what an editor found out is told to the views.
+#[test]
+fn who_you_are_in_every_list_is_known_from_the_start() {
+    let (_dir, host) = open_host();
+    let list = |id: &str| json!({ "id": id, "name": id, "read_only": false });
+    for (account, own) in [("acc-a", "A5"), ("acc-b", "B2")] {
+        tasks::serve(&host, account, "vikunja", &[], Arc::new(Says(account)));
+        let lists = json!([list("shared"), list(own)]);
+        let lists: Vec<TaskList> = serde_json::from_value(lists).unwrap();
+        host.cache.replace_task_lists(account, &lists).unwrap();
+    }
+    let people = || {
+        let people = host.ask("own_people", json!({})).unwrap();
+        let mut who: Vec<_> = people.as_object().unwrap().iter().collect::<Vec<_>>();
+        who.sort_by_key(|(list, _)| *list);
+        let who = who.into_iter();
+        who.map(|(list, me)| format!("{list} {}", me["id"].as_str().unwrap()))
+            .collect::<Vec<_>>()
+    };
+    assert!(people().is_empty(), "nobody is waited for");
+    let long = std::time::Duration::from_secs(20);
+    assert!(within(long, || people().len() == 3));
+    for serves in ["acc-a", "acc-b"] {
+        host.registry.note_task_list_route("shared", serves);
+        let expected = ["A5 acc-a", "B2 acc-b", &format!("shared {serves}")];
+        assert_eq!(people(), expected);
+    }
+
+    // At another account now, the editor is the first to hear of it.
+    host.registry.note_task_list_route("A5", "acc-a");
+    let other = json!({ "id": "9", "name": "9", "email": null });
+    let other: TaskUser = serde_json::from_value(other).unwrap();
+    host.cache.note_person("acc-a", Some(&other)).unwrap();
+    let opened = || {
+        let me = host.ask("task_current_user", json!({ "list_id": "A5" }));
+        assert_eq!(me.unwrap()["id"], "acc-a");
+        // What the views asked behind their answers is told of the first list.
+        let told = host.told("cache_updated").into_iter();
+        let here = told.filter(|of| of["container_id"] == "A5");
+        here.map(|of| of["scope"].clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(opened(), ["tasks"]);
+    assert!(opened().is_empty(), "that is no news");
+}
+
 /// The days are there before the account said who you are. Once it did, they are told
 /// anew, and what is somebody else's is gone.
 #[test]

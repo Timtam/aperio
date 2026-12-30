@@ -222,7 +222,7 @@ impl Host {
                 let account = &row.account_id;
                 let known = addresses
                     .entry(account)
-                    .or_insert_with(|| self.reads().known_address(account));
+                    .or_insert_with(|| self.reads().address_so_far(account));
                 known.clone()
             });
             FormCalendar {

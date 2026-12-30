@@ -13,7 +13,7 @@
   "notInThisTable": {
     "isMineOrUnassigned": "already the core’s (cal_core::is_mine_or_unassigned), pinned by shared/contracts/taskOwnership.json; its last TypeScript copy went when the day-start rules moved into the core (cal_core::day_start)",
     "classifyDoneByMe": "no caller since the grouping moved into the core (#42); deleted with the port",
-    "currentUserForList": "who \"me\" is for a list is the platform’s (a session-cached adapter call); the rule takes it as an input",
+    "who you are": "asked of the account of the list and noted (host_core::reads::ReadHost::own_people); the rule takes it as an input",
     "the Settings toggle": "whether the auto-assign is on travels in as `enabled`"
   },
   "shape": {
