@@ -2,22 +2,30 @@
 import type { CalendarEvent } from "./CalendarEvent";
 import type { CallShape } from "./CallShape";
 import type { GuestAnswer } from "./GuestAnswer";
-import type { InvitationFile } from "./InvitationFile";
+import type { InvitationFiles } from "./InvitationFiles";
+import type { InvitationOffered } from "./InvitationOffered";
 import type { InvitationToSend } from "./InvitationToSend";
-import type { MailPlan } from "./MailPlan";
+import type { MailHanded } from "./MailHanded";
+import type { Outcome } from "./Outcome";
+import type { Said } from "./Said";
+import type { Step } from "./Step";
 
 export type InvitationCalls = { 
 /**
- * Who each mail of a send goes to, before anything is written: a guest of
- * single occurrences gets a mail of their own.
+ * The mail to send about an event, or about the series of an occurrence, because you
+ * ask for it.
  */
-invitation_mail_plan: CallShape<{ mail: InvitationToSend, }, Array<MailPlan>>, 
+invitation_of: CallShape<{ id: string, calendar_id: string, }, Step<InvitationOffered>>, 
 /**
- * Write the file of every mail, each into a new folder below `dir`, with
- * the answers to go to `reply_to`. The series' guests come first, then one
- * mail per changed occurrence to those who are guests of it alone.
+ * Write the file of every mail, each into a new folder below `dir`, with the answers to
+ * go to `reply_to`.
  */
-write_invitation_files: CallShape<{ mail: InvitationToSend, reply_to: string, dir: string, }, Array<InvitationFile>>, 
+invitation_files: CallShape<{ mail: InvitationToSend, reply_to: string, dir: string, said: Said, }, Step<InvitationFiles>>, 
+/**
+ * What to say of the mails once they were handed over. The address the answers go to is
+ * offered first the next time.
+ */
+invitation_handed: CallShape<{ mails: Array<MailHanded>, reply_to: string, }, Outcome>, 
 /**
  * How the guests of a meeting answered that was sent out as a file; nothing
  * for any other. `occurrence` is the slot of an occurrence of its series.
