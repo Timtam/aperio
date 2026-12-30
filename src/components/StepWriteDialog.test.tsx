@@ -11,7 +11,7 @@ vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => store 
 import { DialogStateProvider } from '../state/DialogState';
 import { useDialogState } from '../state/dialogStateContext';
 import { StepWriteDialog } from './StepWriteWait';
-import { Facts, phoneError } from '../testing/coreErrors';
+import { Facts, phoneError } from '@aperio/shared/testing/coreErrors';
 
 /**
  * The "please wait" dialog of a surface without a dialog of its own — a drop

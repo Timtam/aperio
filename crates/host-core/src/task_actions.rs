@@ -92,8 +92,6 @@ pub struct TaskDone {
     /// The titles of the new subtasks that are still to be created. An editor goes on
     /// with them as the one of `task`.
     pub to_create: Vec<String>,
-    /// An account was asked for it who you are there, and it is known since.
-    pub person_found: bool,
 }
 
 /// What you do with tasks.
@@ -108,7 +106,6 @@ impl TaskDone {
             outcome,
             task,
             to_create: Vec::new(),
-            person_found: false,
         }
     }
 
@@ -633,7 +630,6 @@ fn pressed(shown: Task, changed: StatusChanged, waiting: &WaitingFacts) -> TaskD
         saved,
         own_failure: own,
         failures,
-        person_found,
     } = written;
     let title = shown.title.as_str();
     let done = Message::from(status_words(status, title));
@@ -666,16 +662,8 @@ fn pressed(shown: Task, changed: StatusChanged, waiting: &WaitingFacts) -> TaskD
             Some(own.unwrap_or(Task { status, ..shown }))
         }
     };
-    TaskDone {
-        person_found,
-        ..TaskDone::of(
-            Outcome {
-                said: said.then(waits),
-                stands,
-            },
-            task,
-        )
-    }
+    let said = said.then(waits);
+    TaskDone::of(Outcome { said, stands }, task)
 }
 
 /// Behind what was done with a task: that `others` went along.
@@ -706,10 +694,7 @@ fn subtask_added(created: SubtaskCreated, waiting: &WaitingFacts) -> TaskDone {
         .then(family_behind(&above.failures))
         .then(waiting.of_saved(&saved, saved.len() > 1));
     let stands = stands_with(above.failures.is_empty());
-    TaskDone {
-        person_found: above.person_found,
-        ..TaskDone::of(Outcome { said, stands }, Some(task))
-    }
+    TaskDone::of(Outcome { said, stands }, Some(task))
 }
 
 /// What a deletion says: `gone`, or that it waits, and what became of the tasks above.
@@ -723,10 +708,7 @@ fn removed(gone: Sentence, deleted: TaskDeleted, waiting: &WaitingFacts) -> Task
         .then(family_behind(&above.failures))
         .then(waiting.of_saved(&items(&above.saved), true));
     let stands = stands_with(above.failures.is_empty());
-    TaskDone {
-        person_found: above.person_found,
-        ..TaskDone::of(Outcome { said, stands }, waits)
-    }
+    TaskDone::of(Outcome { said, stands }, waits)
 }
 
 /// What a family that came to stand somewhere says: `more`, which has to be read, else
@@ -811,7 +793,6 @@ fn edited(
     };
     TaskDone {
         to_create,
-        person_found: followed.person_found,
         ..TaskDone::of(
             Outcome {
                 said,

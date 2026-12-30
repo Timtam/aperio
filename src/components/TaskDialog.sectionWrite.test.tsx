@@ -1,15 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import { DEFAULT_TASK_CAPABILITIES, hostTold } from '@aperio/shared';
+import { hostTold } from '@aperio/shared';
 
 import type { TaskList } from '../api/types';
 import { CalendarStoreProvider } from '../state/CalendarStore';
-import { Facts, coreError } from '../testing/coreErrors';
-import { aTask } from '../testing/items';
-import { stored } from '../testing/settingsHost';
-import { asksFirst, isDone, sectionSaved, SURE, wentOut } from '../testing/taskActions';
+import { Facts, coreError } from '@aperio/shared/testing/coreErrors';
+import { aTask } from '@aperio/shared/testing/items';
+import { stored } from '@aperio/shared/testing/settingsHost';
+import { asksFirst, isDone, sectionSaved, SURE, wentOut } from '@aperio/shared/testing/taskActions';
 import { storedSettings } from '../testing/settings';
+import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared/testing/capabilities';
 
 /**
  * The task editor's inline section writes against the real store (decision
@@ -252,6 +253,17 @@ describe('TaskDialog → a section written where none could be read', () => {
     await waitFor(() => expect(picker.value).toBe('s1'));
     expect((await screen.findByRole('alert')).textContent).toBe(half);
     expect(screen.queryByLabelText('Name des neuen Abschnitts')).toBeNull();
+  });
+
+  it('is not closed over the name of a section that was not made', async () => {
+    await openNew();
+    fireEvent.click(screen.getByRole('button', { name: '+ Abschnitt' }));
+    const cancel = () => fireEvent.click(screen.getAllByRole('button', { name: 'Abbrechen' }).at(-1)!);
+    fireEvent.change(screen.getByLabelText('Name des neuen Abschnitts'), {
+      target: { value: 'Einkauf' },
+    });
+    cancel();
+    expect(await screen.findByRole('dialog', { name: 'Änderungen verwerfen?' })).toBeTruthy();
   });
 
   it('asks before a section goes, and keeps it where the answer is no', async () => {

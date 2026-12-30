@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
+import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared/testing/capabilities';
 
 import type { Task, TaskList } from '../api/types';
 import { MoveCopyDialog } from './MoveCopyDialog';
-import { WITHOUT_TIME, asksFirst, isDone, wentOut } from '../testing/taskActions';
+import { WITHOUT_TIME, asksFirst, isDone, wentOut } from '@aperio/shared/testing/taskActions';
 
 /**
  * A task moved or copied from its dialog: the core asks, writes and says what became of it.

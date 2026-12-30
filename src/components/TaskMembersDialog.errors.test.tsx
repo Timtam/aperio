@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { Facts, coreError } from '../testing/coreErrors';
+import { Facts, coreError } from '@aperio/shared/testing/coreErrors';
 
 /**
  * The members dialog reads the list's shares and writes them. A read that a

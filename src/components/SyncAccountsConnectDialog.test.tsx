@@ -14,8 +14,8 @@ const announce = vi.hoisted(() => vi.fn());
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => announce }));
 
 import { SyncAccountsConnectDialog } from './SyncAccountsConnectDialog';
-import { accountDone, accountRefused, accountRow, googleRow } from '../testing/accounts';
-import { Facts, coreError } from '../testing/coreErrors';
+import { accountDone, accountRefused, accountRow, googleRow } from '@aperio/shared/testing/accounts';
+import { Facts, coreError } from '@aperio/shared/testing/coreErrors';
 
 const asked = (call: string) =>
   invokeMock.mock.calls.filter(([name]) => name === call).map(([, taken]) => taken);

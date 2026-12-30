@@ -25,11 +25,6 @@ import { useTaskActions, useTellTask } from '../../state/useTaskActions';
 import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useViewState } from '../../state/viewStateContext';
-import {
-  type DayTaskEntry,
-  isRecurringProjection,
-  mergeDayItems,
-} from '../../intl/taskDay';
 import { useSectionColors } from '../../state/useSections';
 import { useSettings } from '../../state/useSettings';
 import { useDuplicateEvent } from '../useDuplicateEvent';
@@ -66,17 +61,18 @@ import {
   resolveEventColor,
   resolveTaskColor,
   rowOf,
-  rowsOn,
   statusI18nKey,
   statusMarker,
   parentSuffix,
   progressSuffix,
   taskBehind,
-  tasksOn,
   gridSlots,
   rangeOf,
   viewDays,
   say,
+  isRecurringProjection,
+  itemsOn,
+  type DayTaskEntry,
 } from '@aperio/shared';
 import { clockAt, timesOn } from './clockAt';
 import { placeOnGrid } from './placeOnGrid';
@@ -280,12 +276,6 @@ export function DayView() {
   // A coloured section colours its tasks here too.
   const sectionColorById = useSectionColors(view.tasks, labelById);
 
-  /** What stands on this day, one row for each appointment. */
-  const dayEvents = useMemo(
-    () => rowsOn(view, localDateKey(anchor)).map((row) => row.event),
-    [view, anchor],
-  );
-
   /** Opening a turn to come opens the task that repeats. */
   const seriesTaskOf = useCallback((task: Task) => taskBehind(view, task), [view]);
 
@@ -334,15 +324,7 @@ export function DayView() {
   // user asked for. Untimed tasks still render in the dedicated
   // section below the listbox.
   const dayKey = useMemo(() => localDateKey(anchor), [anchor]);
-  const { timedItems, untimedTasks } = useMemo(() => {
-    const { timed, untimed } = mergeDayItems(
-      dayEvents,
-      tasksOn(view, dayKey),
-      dayKey,
-      (ev) => new Date(ev.start).getTime(),
-    );
-    return { timedItems: timed, untimedTasks: untimed };
-  }, [dayEvents, view, dayKey]);
+  const { timed: timedItems, untimed: untimedTasks } = itemsOn(view, dayKey);
 
   // Hour-grid placement: each timed item gets an absolute slot (top/height by
   // start + duration, side-by-side on overlap) inside the 24h canvas. Keyed by
@@ -351,11 +333,11 @@ export function DayView() {
   // single day column.
   const slotByIdx = useMemo(
     () =>
-      gridSlots(timedItems, (item) => placeOnGrid(item, view, dayKey), {
+      gridSlots(timedItems, placeOnGrid, {
         startMin: dayStartMin,
         endMin: dayEndMin,
       }),
-    [timedItems, view, dayKey, dayStartMin, dayEndMin],
+    [timedItems, dayStartMin, dayEndMin],
   );
 
   // Items ENTIRELY outside the visible window (placement 'before' / 'after')
@@ -450,7 +432,6 @@ export function DayView() {
         kind: 'task' as const,
         task: entry.task,
         entry,
-        sortKey: Number.POSITIVE_INFINITY,
       })),
     ],
     [timedItems, untimedTasks],
@@ -1409,7 +1390,7 @@ function DayUntimedTasks({
   onContextMenu,
 }: {
   variant: 'band' | 'section';
-  entries: DayTaskEntry[];
+  entries: readonly DayTaskEntry[];
   fmt: ReturnType<typeof useDateFormat>;
   t: ReturnType<typeof useTranslation>['t'];
   taskListById: Map<string, TaskList>;

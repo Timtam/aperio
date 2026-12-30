@@ -38,14 +38,14 @@ const KIM: GuestOffer = {
 };
 const ANN = 'Ann <ann@example.com>';
 
-function Guests() {
+function Guests({ organizer = 'me@example.com' }: { organizer?: string | null }) {
   const [guests, setGuests] = useState([ANN]);
   // The form says what comes of it.
   const take = (next: string[], tell: (words: string) => void) => {
     if (next.length > guests.length) tell('Google schreibt ihnen.');
     setGuests(next);
   };
-  return <AttendeePicker value={guests} onChange={take} />;
+  return <AttendeePicker value={guests} onChange={take} organizer={organizer} />;
 }
 
 const field = () => screen.getByRole<HTMLInputElement>('combobox');
@@ -66,6 +66,25 @@ describe('the guests of an event', () => {
     expect(guests()).toEqual([ANN, 'bob@example.com']);
     expect(h.said).toEqual(['bob@example.com hinzugefügt. Google schreibt ihnen.']);
     expect(field().value).toBe('');
+  });
+
+  it('keeps the organizer in the field, and says that they are part of it', () => {
+    render(<Guests />);
+    type('me@example.com');
+    enter();
+    const why = 'Das ist der Organisator. Er gehört ohnehin zum Termin.';
+    expect([guests(), field().value, h.said]).toEqual([[ANN], 'me@example.com', [why]]);
+    expect(field()).toHaveAccessibleDescription(why);
+  });
+
+  it('lets them in where the event goes to a calendar with another organizer', () => {
+    const { rerender } = render(<Guests />);
+    type('me@example.com');
+    enter();
+    rerender(<Guests organizer={null} />);
+    expect(field().getAttribute('aria-invalid')).toBeNull();
+    enter();
+    expect(guests()).toEqual([ANN, 'me@example.com']);
   });
 
   it('keeps what invites nobody, and says why', () => {

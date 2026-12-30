@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
+import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared/testing/capabilities';
 
 import type { Task, TaskList } from '../api/types';
 import { QuickAddTaskDialog } from './QuickAddTaskDialog';
 import { TaskDialog } from './TaskDialog';
-import { aTask } from '../testing/items';
-import { askedFor, done, isDone } from '../testing/taskActions';
+import { aTask } from '@aperio/shared/testing/items';
+import { askedFor, done, isDone } from '@aperio/shared/testing/taskActions';
 import { storedSettings } from '../testing/settings';
 
 /**

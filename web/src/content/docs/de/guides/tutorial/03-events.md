@@ -36,6 +36,13 @@ Im Termin-Dialog kannst du außerdem festlegen:
 > und dauern eine Stunde. Das gilt auf dem Desktop und in der mobilen App
 > gleichermaßen.
 
+> **Schließen, ohne zu speichern:** Hast du etwas geändert, fragt Aperio beim
+> Schließen „Änderungen verwerfen?“. **Weiter bearbeiten** führt zurück ins
+> Formular, **Verwerfen** schließt es. Ohne Änderung schließt es sofort. Bei
+> Aufgaben und Kontakten ist das genauso. Beim Speichern kommt auch mit, was
+> du getippt, aber noch nicht hinzugefügt hast: ein Teilnehmer oder eine
+> Unteraufgabe.
+
 > **Eigene Farbe:** Neben dem Farb-Label-Auswahlfeld findest du die
 > Schaltfläche **„Andere Farbe…"**. Damit komponierst du spontan eine
 > beliebige Farbe (Hex-Wert oder Farbfeld) und wendest sie direkt an – ohne
@@ -78,7 +85,8 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
 >
 > Der Organisator zählt nie als Teilnehmer: Ein Termin, den du in Outlook
 > angelegt hast und bei dem Outlook dich als einzigen Teilnehmer führt, hat in
-> Aperio keine Teilnehmer. Bei einer Besprechung, die jemand anderes
+> Aperio keine Teilnehmer. Trägst du ihn selbst ein, sagt Aperio, dass er
+> ohnehin zum Termin gehört. Bei einer Besprechung, die jemand anderes
 > organisiert, kann nur diese Person Aktualisierungen verschicken; dort
 > erscheinen weder das Kontrollkästchen noch der Satz. Entfernst du den
 > letzten Teilnehmer, bleiben Kontrollkästchen oder Satz stehen, damit er

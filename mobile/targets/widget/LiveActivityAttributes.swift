@@ -9,7 +9,7 @@ import Foundation
 // share no source, and ActivityKit pairs them by type name and Codable shape:
 // a difference starts activities nothing can draw. src/intl/liveActivityWire
 // .test.ts keeps the copies identical and in step with what
-// shared/liveActivityIos.ts writes.
+// src/liveActivities/iosPlan.ts writes.
 
 struct AperioEventAttributes: ActivityAttributes {
     /// One appointment as the activity shows it. Times are RFC 3339 instants.

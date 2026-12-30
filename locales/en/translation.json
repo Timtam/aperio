@@ -2032,6 +2032,12 @@
       "deleteTaskListMessageWithEvents": "“{{name}}” is a calendar in {{account}} as well. Delete the list with all its tasks and the calendar with all its events? Both are removed at the source for all devices and cannot be restored.",
       "deleteListsBelow": "The lists below it are deleted with their tasks too: {{names}}."
     },
+    "discard": {
+      "title": "Discard changes?",
+      "text": "What you changed has not been saved yet.",
+      "discard": "Discard",
+      "goOn": "Keep editing"
+    },
     "plan": {
       "title": "Schedule \"{{title}}\"",
       "hint": "Pick a date for this task, or move it back to the backlog.",
@@ -2450,6 +2456,7 @@
         "alreadyOnList": "Already on the attendee list.",
         "add": "Add attendee",
         "invalid": "Enter a valid email address.",
+        "isOrganizer": "That is the organizer. They are part of the event anyway.",
         "suggestionLabel": "{{name}}, {{email}}",
         "suggestionsCount_one": "1 contact suggestion. Activate to add.",
         "suggestionsCount_other": "{{count}} contact suggestions. Browse and activate to add."
@@ -3577,7 +3584,7 @@
         "list": "List"
       },
       "empty": "No tasks.",
-      "backlog": "Backlog",
+      "backlog": "Backlog ({{count}})",
       "done": "Done ({{count}})",
       "doneSplit": "Done – {{mine}} by me, {{others}} by others",
       "deferred": "Upcoming ({{count}})",

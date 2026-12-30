@@ -3,7 +3,7 @@
 // entries, which moment, once per device — is the core's
 // (`host_core::reminders::enumerate_app_start_triggers`); this only carries it
 // out, with the platform's parts handed in so it can be tested without them
-// (`src/state/appStartReminders.phone.test.ts`).
+// (`appStartReminders.test.ts`).
 
 import type { UpcomingReminder } from '../api/reminders';
 

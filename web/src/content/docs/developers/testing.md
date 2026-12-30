@@ -44,7 +44,15 @@ which replays the migration SQL so the schema matches a real run.
 
 ```sh
 npm run test    # Vitest — hooks, state reducers, intl/date helpers, a11y
+cd mobile
+npm run test    # the same for the phone
 ```
+
+Each app tests itself, beside the module a test is about. Both ask the real core, built as
+WebAssembly, which both commands build first. What
+both need for a test (events and tasks to start from, a host that answers) is in
+`shared/testing/`. Nothing native runs in the phone's tests: `mobile/src/testing/stubs/`
+stands in for React Native, and a screen is still checked by ear on a device.
 
 These cover pure helpers (date keys, recurrence, colour resolution) and accessibility-sensitive components (the live-region
 announcer, keyboard grid navigation).
@@ -72,14 +80,13 @@ CI runs on every push/PR and is the authority. It mirrors the local gate:
 - `cargo fmt --all -- --check` (fails fast on formatting),
 - `cargo clippy --workspace --all-targets -- -D warnings`,
 - `cargo test --workspace`,
-- `tsc`, ESLint and Vitest on Linux, Vitest three times: in UTC, the
-  runner's zone, then with `TZ` set to `America/New_York` and
-  `Pacific/Auckland`, after a guard proves the zone took,
+- `tsc`, ESLint and Vitest on Linux, for the desktop and for the phone, Vitest three
+  times: in UTC, the runner's zone, then in New York and in Auckland
+  (`scripts/vitest-in-zones.mjs`),
 - the production builds on the supported desktop platforms.
 
 A test that reads the device's clock must hold in every zone: write
 all-day boundaries as local midnights, and read expected days on the
 device's clock rather than as fixed UTC instants. To run the suite in
-another zone locally, set `TZ` from PowerShell (`$env:TZ =
-'Pacific/Auckland'; npx vitest run`); Git Bash drops it. Make the local
-gate green before pushing and CI will follow.
+the other zones locally, call `node scripts/vitest-in-zones.mjs`, from `mobile/`
+with `../` in front. Make the local gate green before pushing and CI will follow.

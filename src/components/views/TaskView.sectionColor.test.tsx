@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
+import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared/testing/capabilities';
 
 import type { Task, TaskList } from '../../api/types';
-import { stored } from '../../testing/settingsHost';
-import { sectionSaved } from '../../testing/taskActions';
+import { stored } from '@aperio/shared/testing/settingsHost';
+import { sectionSaved } from '@aperio/shared/testing/taskActions';
 
 /** A section's colour is stored by the host; what then stands shows, and is said. */
 
@@ -57,7 +57,6 @@ const STORE = {
 };
 vi.mock('../../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 
-vi.mock('../../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));
 vi.mock('../../state/useChipContextMenu', () => ({
   useChipContextMenu: () => ({
     openForEvent: () => Promise.resolve(),

@@ -8,10 +8,10 @@ import {
   type PendingEntry,
   type PendingList,
 } from '@aperio/shared';
-import { hostThat } from '../testing/host';
-import { aContact, anEvent, aTask } from '../testing/items';
-import { anEntry, google, landed, listOf, offers } from '../testing/pendingChanges';
-import { words } from '../testing/removals';
+import { hostThat } from '@aperio/shared/testing/host';
+import { aContact, anEvent, aTask } from '@aperio/shared/testing/items';
+import { anEntry, google, landed, listOf, offers } from '@aperio/shared/testing/pendingChanges';
+import { words } from '@aperio/shared/testing/removals';
 
 /** The page of the pending changes: what its list says, what its buttons do,
  *  and where the focus goes when the list changes under it. The words are the

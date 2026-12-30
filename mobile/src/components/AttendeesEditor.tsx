@@ -43,10 +43,14 @@ export interface GuestEntry {
 export function AttendeesEditor({
   value,
   onChange,
+  organizer,
   readOnly = false,
   entryRef,
+  onTyped,
 }: {
   value: string[];
+  /** The address of who organizes the event, where that is known. */
+  organizer: string | null;
   /** What `tell` is given at once is said together with who came or went. */
   onChange: (next: string[], tell: (words: string) => void) => void;
   /** A meeting somebody else organizes: the guests are shown, not edited
@@ -55,6 +59,8 @@ export function AttendeesEditor({
   readOnly?: boolean;
   /** For a save, which takes along what is typed and not entered yet. */
   entryRef?: Ref<GuestEntry>;
+  /** Whether something is typed that was not entered: leaving the editor asks then. */
+  onTyped?: (isTyped: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
@@ -81,7 +87,7 @@ export function AttendeesEditor({
    *  why. */
   const invite = (entry: string): string | null => {
     if (entry.trim() === '') return null;
-    const { guests, said, is_refused } = enterGuest(value, entry);
+    const { guests, said, is_refused } = enterGuest(value, entry, organizer);
     const words = say(said, t, i18n.language);
     if (is_refused) return words;
     if (guests.length > value.length) {
@@ -113,6 +119,12 @@ export function AttendeesEditor({
       return false;
     },
   }));
+
+  // Another calendar may have another organizer, or none.
+  useEffect(() => setError(null), [organizer]);
+
+  const isTyped = input.trim() !== '';
+  useEffect(() => onTyped?.(isTyped), [onTyped, isTyped]);
 
   // The contacts that match, looked for once typing pauses. How many there are is said
   // politely, so it does not interrupt it.

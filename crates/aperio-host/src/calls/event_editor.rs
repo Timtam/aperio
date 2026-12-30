@@ -1,5 +1,7 @@
 //! The editor of an event: what it opens with, and the save of its form.
 
+use std::collections::BTreeMap;
+
 use cal_core::event_form::{
     event_form_filled, event_form_to_save, EventForm, EventFormGiven, EventFormOn, FormCalendar,
     NewEventIn,
@@ -22,6 +24,7 @@ use host_core::calendar_settings::{signatures, CalendarSetting, CalendarSettings
 use host_core::event_actions::refused;
 use host_core::event_edit::{EventSaved, EventToSave, OpenedEvent};
 use host_core::event_reminders::EventRemindersRepo;
+use host_core::reads::ReadHost;
 use host_core::user_prefs::settings;
 use host_core::wire::CalendarRow;
 use serde::{Deserialize, Serialize};
@@ -179,6 +182,7 @@ fn form_calendar(row: &CalendarRow) -> FormCalendar {
         default_reminders: Vec::new(),
         signature: None,
         invitation_way: None,
+        organizer: None,
     }
 }
 
@@ -187,7 +191,11 @@ fn gone() -> Halt {
 }
 
 impl Host {
-    async fn form_calendars(&self, language: &str) -> Result<FormCalendars, Halt> {
+    async fn form_calendars(
+        &self,
+        language: &str,
+        your_address: fn(&ReadHost<'_>, &str) -> Option<String>,
+    ) -> Result<FormCalendars, Halt> {
         let rows = self.reads().calendars(&self.plugin_manager, language).await;
         let rows = rows.map_err(refused)?;
         let stored = self.stored().unwrap_or_else(|err| {
@@ -209,13 +217,22 @@ impl Host {
         let hidden_too = settings(&self.db.shared()).show_hidden_calendar_targets;
         let offered = homes_offered(&homes, hidden_too, None);
         let signatures = signatures(&stored);
+        let mut addresses = BTreeMap::new();
         let listed = rows.iter().map(|row| {
             let set = CalendarSettings::read(&stored, &row.inner.id);
             let own = signatures
                 .iter()
                 .find(|one| Some(&one.id) == set.signature.as_ref());
+            let organizer = row.inner.organized_by_account.then(|| {
+                let account = &row.account_id;
+                let known = addresses
+                    .entry(account)
+                    .or_insert_with(|| your_address(&self.reads(), account));
+                known.clone()
+            });
             FormCalendar {
                 is_offered: offered.contains(&row.inner.id),
+                organizer: organizer.flatten(),
                 default_reminders: set.default_reminders,
                 signature: own.map(|one| one.body.clone()),
                 invitation_way: set.invitation_way,
@@ -237,7 +254,9 @@ impl Host {
         device: Option<String>,
         language: &str,
     ) -> Result<EventEditor, Halt> {
-        let calendars = self.form_calendars(language).await?;
+        let calendars = self
+            .form_calendars(language, |reads, account| reads.address_so_far(account))
+            .await?;
         let now = Utc::now();
         let today = device_zone(device.as_deref()).wall(now).date();
         let given = |on, listed| EventFormGiven {
@@ -308,7 +327,9 @@ impl Host {
             held,
             invited_last,
         } = save;
-        let mut calendars = self.form_calendars(&language).await?.listed;
+        // Who does not know it by now does not learn it for this save.
+        let known = self.form_calendars(&language, |reads, account| reads.known_address(account));
+        let mut calendars = known.await?.listed;
         for calendar in &mut calendars {
             if calendar.id == form.calendar_id {
                 calendar.invitation_way = invited_last;

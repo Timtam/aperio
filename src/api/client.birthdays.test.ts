@@ -6,7 +6,7 @@ vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(),
 }));
 
-import { DEFAULT_RECURRENCE_CAPABILITIES } from '@aperio/shared';
+import { DEFAULT_RECURRENCE_CAPABILITIES } from '@aperio/shared/testing/capabilities';
 import { invoke } from '@tauri-apps/api/core';
 
 import { listCalendars } from './client';
@@ -36,7 +36,7 @@ beforeEach(() => {
 // The name a birthday calendar is shown with is built on THIS side now: the
 // host names the calendar after its address book and says, on the row, that it
 // is a birthday layer. The shared function is tested in
-// `src/state/birthdays.test.ts`; this pins that the loading boundary every
+// `shared/birthdays.test.ts`; this pins that the loading boundary every
 // desktop consumer reads through actually calls it — a wrapper that forgot to
 // would show "Familie" instead of "Geburtstage – Familie", silently.
 describe('listCalendars — a birthday calendar is named in the UI language', () => {

@@ -240,3 +240,7 @@ export type { Tap } from './generated/Tap';
 export type { TapOpens } from './generated/TapOpens';
 export type { ReminderOverview } from './generated/ReminderOverview';
 export type { UpcomingReminder } from './generated/UpcomingReminder';
+export type { AccessRepair } from './generated/AccessRepair';
+export type { AskFor } from './generated/AskFor';
+export type { OsAccess } from './generated/OsAccess';
+export type { OsAccessReport } from './generated/OsAccessReport';

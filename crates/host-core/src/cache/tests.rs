@@ -231,6 +231,7 @@ pub(crate) fn calendar(id: &str) -> Calendar {
         end_zone: true,
         occurrence_zone: false,
         clears_zone: true,
+        organized_by_account: false,
     }
 }
 
@@ -4642,7 +4643,26 @@ async fn only_who_you_were_never_told_is_asked_in_the_background() {
     assert_eq!(me.asked(), 1);
 }
 
-/// Both apps ask for every list of the account at once: that costs one call, also
+/// A view asks again with every change it hears of. Who opened something does not wait.
+#[tokio::test]
+async fn what_is_drawn_does_not_repeat_a_failed_lookup_at_once() {
+    use super::{own_person, Lookup};
+    let store = setup();
+    let me = Me {
+        fails: true,
+        ..Me::answering()
+    };
+    for _ in 0..3 {
+        let drawn = own_person(&store, &me, ACC, Lookup::OnlyUnknown).await;
+        assert!(drawn.is_err());
+    }
+    assert_eq!(me.asked(), 1);
+    let back = Me::answering();
+    let scanned = own_person(&store, &back, ACC, Lookup::Waits).await;
+    assert_eq!(scanned.unwrap(), Some(person("7", "Toni")));
+}
+
+/// The lists of an account are asked for at once: that costs one call, also
 /// where it fails. Who comes afterwards asks anew, and who opened something does
 /// not wait for another's lookup (stage 4-4).
 #[tokio::test]
@@ -4838,17 +4858,6 @@ async fn the_same_answer_is_not_written_again() {
         store.noted_person(ACC).unwrap(),
         Some(Some(person("8", "Someone else")))
     );
-}
-
-/// Only what the user opened or pressed (the task editor, a status change
-/// while self-assign is on) asks a held account for your person where nothing
-/// is noted; every other read waits (G1, G14; review rounds 1 and 2 of #347).
-/// Both devices' commands take this rule.
-#[test]
-fn only_what_you_open_or_press_asks_a_held_account_for_your_person() {
-    use super::Lookup;
-    assert_eq!(Lookup::for_task_user(true), Lookup::WaitsUnlessUnknown);
-    assert_eq!(Lookup::for_task_user(false), Lookup::Waits);
 }
 
 /// An answer to a lookup that began before the account was edited is

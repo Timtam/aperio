@@ -28,9 +28,9 @@ import java.util.TimeZone
 // with its time, place and what comes next, promoted to a Live Update shortly
 // before the start where Android allows it.
 //
-// JavaScript hands over the plan the core computed (`shared/liveActivityAndroid
-// .ts`) and leaves the reminders it holds out of Expo. From then on this works
-// alone: ONE exact alarm for the next boundary, whose receiver shows what runs
+// JavaScript hands over the plan the core computed (`androidPlan.ts` in
+// `src/liveActivities`) and leaves the reminders it holds out of Expo. From then
+// on this works alone: ONE exact alarm for the next boundary, whose receiver shows what runs
 // and arms the next. It never opens the core — that is expensive, and was
 // refused for exactly such entry points (TODO A7) —, it reads only its files.
 //

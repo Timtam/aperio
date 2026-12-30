@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { coreRule, installHost, readSettings, type Settings } from '@aperio/shared';
 
-import { hostThat } from '../testing/host';
+import { hostThat } from '@aperio/shared/testing/host';
 import { GeneralPanel } from './GeneralPanel';
 
 /**

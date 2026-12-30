@@ -15,7 +15,7 @@ const OFFERED: usize = 8;
 pub struct GuestEntered {
     pub guests: Vec<String>,
     pub said: Message,
-    /// Nobody can be invited by it. It stays in its field.
+    /// Nobody can be invited by it, or it is the organizer. It stays in its field.
     pub is_refused: bool,
 }
 
@@ -47,14 +47,19 @@ fn said(word: &str) -> Sentence {
     key(format!("dialogs.event.attendees.{word}"))
 }
 
-/// `entry` among the guests: a mail address, with a name before it or without.
+/// `entry` among the guests: a mail address, with a name before it or without. The
+/// `organizer` is part of the event anyway.
 #[must_use]
-pub fn enter_guest(mut guests: Vec<String>, entry: &str) -> GuestEntered {
+pub fn enter_guest(mut guests: Vec<String>, entry: &str, organizer: Option<&str>) -> GuestEntered {
     let entry = entry.trim();
     let address = address_of(entry);
-    let is_refused = !is_mail_address(&address);
-    let sentence = if is_refused {
+    let is_nobody = !is_mail_address(&address);
+    let is_organizer = organizer.is_some_and(|organizer| same_address(organizer, &address));
+    let is_refused = is_nobody || is_organizer;
+    let sentence = if is_nobody {
         said("invalid")
+    } else if is_organizer {
+        said("isOrganizer")
     } else if is_among(&guests, &address) {
         said("alreadyOnList")
     } else {

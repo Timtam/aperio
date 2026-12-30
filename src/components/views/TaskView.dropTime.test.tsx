@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
+import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared/testing/capabilities';
 
 import type { Task, TaskList } from '../../api/types';
-import { stored } from '../../testing/settingsHost';
-import { WITHOUT_TIME, asksFirst, isDone, wentOut } from '../../testing/taskActions';
+import { stored } from '@aperio/shared/testing/settingsHost';
+import { WITHOUT_TIME, asksFirst, isDone, wentOut } from '@aperio/shared/testing/taskActions';
 
 /**
  * A task dropped on a section of another list, or of its own: it goes there with its
@@ -74,7 +74,6 @@ const STORE = {
 };
 vi.mock('../../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 
-vi.mock('../../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));
 vi.mock('../../state/useChipContextMenu', () => ({
   useChipContextMenu: () => ({
     openForEvent: () => Promise.resolve(),

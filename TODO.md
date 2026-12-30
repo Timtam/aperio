@@ -44,7 +44,7 @@
 - [ ] Bestätigungsdialog „Version X verfügbar" — Jetzt installieren / Später / Überspringen (§21.1)
 - [ ] Portable-Update-Flow: Binary + `plugins/bundled/` ersetzen, `data/` + `plugins/user/` erhalten, Neustart (§21.1)
 - [ ] Update-Manifest generieren + bereitstellen (version / notes / pub_date / platforms+signature) (§21.2)
-- [ ] Code-Signing in `release.yml`: macOS ad-hoc (`codesign --force --deep -s -`), Linux optional GPG (§21.3, §22.1)
+- [ ] Code-Signing in `release.yml`: macOS mit dem Auszug des Desktops (Stufe 6 des Bogens „Kern und Oberflächen“), Linux optional GPG (§21.3, §22.1)
 - Einstieg: `src-tauri/Cargo.toml`, `.github/workflows/release.yml`, neues `src-tauri/src/commands/update.rs`.
 
 ### A2 · System-Integration: Datei-/URL-Verknüpfungen (§17) — nahezu vollständig offen
@@ -271,7 +271,7 @@ Siehe DESIGN §4.2.
     - [x] 3-7: eine Änderung bei den anderen Kopien einer Verabredung mitziehen.
     - [x] 3-8: Termine aus einer Datei importieren.
     - [x] 3-9: der Beginn eines Tages und seine Übersicht.
-  - [ ] Stufe 4: Formulare.
+  - [x] Stufe 4: Formulare.
     - [x] 4-1: das Formular einer Aufgabe.
     - [x] 4-2: das Formular eines Kontakts.
     - [x] 4-3: die Erinnerungen in den Formularen.
@@ -284,14 +284,35 @@ Siehe DESIGN §4.2.
       - [x] 4-6d: die Einladung als Datei.
       - [x] 4-6e: Einladungen beantworten.
       - [x] 4-6f: Meetings.
-    - [ ] 4-7: zwei Antworten von Toni (2026-12-30), auf beiden Apps
+    - [x] 4-7: zwei Antworten von Toni (2026-12-30), auf beiden Apps
       zugleich. Ein geändertes Formular (Termin, Aufgabe, Kontakt) fragt,
       bevor es ungespeichert schließt, am Handy auch bei der Zurück-Geste;
       ein unverändertes schließt sofort. Und wer sich selbst oder den
       Organisator als Gast einträgt, erfährt, dass der ohnehin dabei ist,
       statt dass die Adresse beim Speichern still entfällt.
+    - [x] 4-8: Reste der Ansichten: wer man in einer Liste ist, die
+      Reihenfolge eines Tages, die Überschriften der Aufgabenliste, wann
+      etwas Neues beginnt, ob ein Abschnitt noch da ist.
   - [ ] Stufe 5: Grenzen im Repository.
+    - [x] 5-1: Das Handy testet sich selbst (vitest in `mobile/`), und die CI lässt
+      diese Tests bei jeder Änderung am Handy laufen.
+    - [x] 5-2: Die Tests des Geteilten stehen in `shared/`; was nur das Handy
+      braucht, liegt in `mobile/`.
+    - [ ] 5-3: Der Desktop ist der Ordner `desktop/`, mit eigenem Cargo-Workspace,
+      eigenen Paketen und eigenem Ablauf auf GitHub.
+    - [ ] 5-4: Die Anbindung des Handys an den Kern ist `mobile/rust/`, mit eigenem
+      Ablauf auf GitHub.
+    - [ ] 5-5: Was nur eine App sagt, steht in ihren eigenen Texten.
+    - [ ] 5-6: Jede App zählt ihre Versionen selbst.
+    - [ ] 5-7: Die Pakete beider Apps bauen auch mit dem Kern als Submodul.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
+    - [ ] Dazu eine Liste für Toni: welche GitHub-Secrets jedes neue
+      Repository braucht, was hineingehört und woher der Wert kommt.
+    - [ ] Mit dem Desktop: Der Mac-Bau wird signiert (Developer ID
+      Application) und von Apple geprüft (notarisiert), wie es RABBIT schon
+      tut (`Timtam/rabbit`, `setup-macos-signing`). Es sind dieselben sechs
+      Secrets `MACOS_…` mit denselben Werten; in die Liste gehört auch, wie
+      man Zertifikat und Schlüssel neu ausstellt.
 - [~] **Termin-Wiederholung zieht in den Kern** — neuer Bogen (Toni,
   2026-09-14), mit Entwurfsrunde. Das Ausrollen ist da (2026-12-29,
   `cal_core::expansion`, mit der rrule-Kiste): eine Regel für Ansichten,
@@ -726,8 +747,7 @@ Siehe DESIGN §4.2.
   🚩 **Wenn der EWS-Adapter das Repository verlässt,** müssen `cldr/`, die
   erzeugte Tabelle und `cargo xtask windows-zones` mitgehen. Sonst fällt die
   Prüfung still weg.
-- [ ] Schritt 3: Darstellung (`eventDateTime`,
-  `taskRecurrence`, `eventKey`) bleibt pro Oberfläche und darf
+- [ ] Schritt 3: Darstellung (`eventKey` und andere) bleibt pro Oberfläche und darf
   auseinanderlaufen.
 
 
@@ -1297,15 +1317,6 @@ Vorschläge sind nicht aufgenommen.
 - [ ] **`DESIGN.md` beschreibt „Unterkante ziehen“** (das Ende eines Termins
       in der Ansicht ziehen), das nicht gebaut ist: bauen oder aus DESIGN
       streichen. Fund der Kartierung zu Stufe 3.
-- [ ] **CI lässt vitest aus, wenn ein PR nur `mobile/` ändert.** Der Filter
-      `frontend` in `.github/workflows/ci.yml` kennt `mobile/**` nicht, und
-      der Handy-Job prüft nur Typen. Die rund 30 `src/**/*.phone.test.ts`
-      importieren aber Handy-Module oder lesen Handy-Quelltext
-      (`queuedSpokenEvent.phone.test.ts`, `searchHitScope.phone.test.ts`):
-      Eine Änderung nur dort bleibt grün, auch wenn sie den Test bricht.
-      `mobile/src/**` in den Filter aufnehmen, wie schon
-      `src-tauri/tauri.conf.json` für `csp.test.ts`; das kostet einen
-      Frontend-Lauf pro Handy-PR. Fund der Prüfrunde 1 von R4.
 - [ ] **Eine Serie ohne Wiederholung, am Handy an einem alten Vorkommen
       geöffnet: Löschen und „Nur diesen Termin“ fragen nicht nach.** Seit
       2g-3c lehnen Zonen-Knöpfe und Speichern unter „Diesen und alle

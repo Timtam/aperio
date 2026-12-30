@@ -1,11 +1,11 @@
-import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Calendar, Task, TaskList } from '../api/types';
-import { anEvent } from '../testing/items';
+import { anEvent } from '@aperio/shared/testing/items';
+import { namingIn } from '@aperio/shared/testing/pendingMark';
 import { storedSettings } from '../testing/settings';
 
 /**
@@ -34,7 +34,10 @@ const h = vi.hoisted(() => ({
   dialogs: { invalidateData: () => {}, dataVersion: 0 },
 }));
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: () => Promise.resolve([]) }));
+vi.mock('@tauri-apps/api/core', () => ({
+  // Everything is empty, and who you are in a list goes by the list.
+  invoke: (name: string) => Promise.resolve(name === 'own_people' ? {} : []),
+}));
 vi.mock('@tauri-apps/api/event', () => ({
   listen: () => Promise.resolve(() => {}),
   emit: () => Promise.resolve(),
@@ -44,12 +47,11 @@ vi.mock('../api/client', async (importOriginal) => ({
 }));
 vi.mock('../state/viewStateContext', () => ({ useViewState: () => h.view }));
 vi.mock('../state/useCalendarView', async () => {
-  const { showing } = await import('../testing/calendarWindow');
+  const { showing } = await import('@aperio/shared/testing/calendarWindow');
   return { useCalendarView: () => showing({ ...h.events, ...h.tasks }) };
 });
 vi.mock('../state/useTasks', () => ({ useTasks: () => h.tasks }));
 
-vi.mock('../state/currentUser', () => ({ useCurrentUserByList: () => ({}) }));
 vi.mock('../state/useTaskStatusToggle', () => ({ useTaskStatusToggle: () => () => {} }));
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => h.store }));
 vi.mock('../state/useChipContextMenu', () => ({ useChipContextMenu: () => ({}) }));
@@ -137,24 +139,9 @@ describe('a task whose change has not arrived', () => {
     }
   });
 
-  /** The phone's rows are built the same way and cannot be rendered here. */
   it('says so on every surface that names a task or event or lists the contacts', () => {
-    const root = join(__dirname, '../..');
-    const files = ['src', 'mobile/src'].flatMap((dir) =>
-      readdirSync(join(root, dir), { recursive: true, encoding: 'utf8' })
-        .filter((file) => file.endsWith('.tsx') && !file.includes('.test.'))
-        .map((file) => join(root, dir, file)),
-    );
-    const names =
-      /prioritySuffix\(|effortSuffix\(|dialogs\.search\.(task|event)Aria|views\.contacts\.searchEmpty|views\.eventCancelledSuffix/;
-    const naming = files.filter((file) => names.test(readFileSync(file, 'utf8')));
-    expect(naming.length).toBeGreaterThanOrEqual(15);
-    const silent = naming.filter((file) => {
-      const source = readFileSync(file, 'utf8');
-      // `rowSaid` says it for the rows of the day-start review.
-      const says = /pendingSuffix\(|rowSaid\(/.test(source);
-      return !says || !source.includes('<PendingGlyph ');
-    });
+    const { naming, silent } = namingIn(join(__dirname, '..'));
+    expect(naming.length).toBeGreaterThanOrEqual(10);
     expect(silent).toEqual([]);
   });
 });

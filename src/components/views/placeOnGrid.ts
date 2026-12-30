@@ -1,20 +1,9 @@
-import {
-  type CalendarView,
-  type DayGridItem,
-  type GridItem,
-  rowOf,
-} from '@aperio/shared';
-
-import type { CalendarEvent } from '../../api/types';
+import type { DayGridItem, GridItem } from '@aperio/shared';
 
 /** What an item of a day takes up on its hour grid. An all-day event has no hour: it is
  *  drawn above the grid, and only the list names it here. */
-export function placeOnGrid(
-  item: DayGridItem<CalendarEvent>,
-  view: CalendarView,
-  dayKey: string,
-): GridItem | null {
+export function placeOnGrid(item: DayGridItem): GridItem | null {
   if (item.kind === 'task') return { time: item.entry.time, endTime: item.entry.endTime };
-  const row = item.event.all_day ? undefined : rowOf(view, item.event, dayKey);
-  return row === undefined ? null : { startMin: row.startMin, endMin: row.endMin };
+  const { event, startMin, endMin } = item.row;
+  return event.all_day ? null : { startMin, endMin };
 }

@@ -874,6 +874,7 @@ mod tests {
                 end_zone: true,
                 occurrence_zone: false,
                 clears_zone: true,
+                organized_by_account: false,
             },
             cal_core::Calendar {
                 color_label: None,
@@ -895,6 +896,7 @@ mod tests {
                 end_zone: true,
                 occurrence_zone: false,
                 clears_zone: true,
+                organized_by_account: false,
             },
         ];
         apply_to_calendars(&repo, &mut cals);
@@ -946,6 +948,7 @@ mod tests {
                 end_zone: true,
                 occurrence_zone: false,
                 clears_zone: true,
+                organized_by_account: false,
             },
             cal_core::Calendar {
                 color_label: None,
@@ -967,6 +970,7 @@ mod tests {
                 end_zone: true,
                 occurrence_zone: false,
                 clears_zone: true,
+                organized_by_account: false,
             },
         ];
         apply_color_to_calendars(&repo, &mut cals);

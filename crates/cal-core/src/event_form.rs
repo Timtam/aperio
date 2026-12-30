@@ -190,6 +190,8 @@ pub struct FormCalendar {
     pub recurrence: RepeatTakes,
     /// It stores the end of a series as a date.
     pub ends_by_date: bool,
+    /// Who organizes what is made here, where that is known.
+    pub organizer: Option<String>,
     pub reminder_capabilities: KeepsReminders,
     /// It stores the colour of an event itself.
     pub supports_event_color: bool,

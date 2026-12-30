@@ -3,9 +3,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 
 import { AnnouncerProvider } from '../../a11y/Announcer';
 import '../../i18n';
-import { outcome } from '../../testing/accounts';
-import { asks, words } from '../../testing/removals';
-import { aPage, aPlace, chosen, notChosen } from '../../testing/syncPage';
+import { outcome } from '@aperio/shared/testing/accounts';
+import { asks, words } from '@aperio/shared/testing/removals';
+import { aPage, aPlace, chosen, notChosen } from '@aperio/shared/testing/syncPage';
 import { SyncTargetAccountPicker } from './SyncTargetAccountPicker';
 
 /**

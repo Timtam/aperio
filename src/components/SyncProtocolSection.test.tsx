@@ -5,9 +5,9 @@ import { hostTold } from '@aperio/shared';
 
 import { AnnouncerProvider } from '../a11y/Announcer';
 import '../i18n';
-import { outcome } from '../testing/accounts';
-import { asks, words } from '../testing/removals';
-import { aLine } from '../testing/syncPage';
+import { outcome } from '@aperio/shared/testing/accounts';
+import { asks, words } from '@aperio/shared/testing/removals';
+import { aLine } from '@aperio/shared/testing/syncPage';
 import { SyncProtocolSection } from './SyncProtocolSection';
 
 const h = vi.hoisted(() => ({ lines: [] as unknown, fails: false }));

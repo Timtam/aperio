@@ -3,8 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { CalendarEvent } from '../api/types';
 import { field, showEditor } from '../testing/eventDialog';
-import { aMonday, anEditor, stored, WEEKLY } from '../testing/eventForm';
-import { meetingDone, there, toMake } from '../testing/meetings';
+import { aMonday, anEditor, stored, WEEKLY } from '@aperio/shared/testing/eventForm';
+import { meetingDone, there, toMake } from '@aperio/shared/testing/meetings';
 
 /**
  * "Meeting erzeugen" writes the link into the stored event while its editor stands open: the
@@ -41,7 +41,7 @@ it('puts the link into the fields', async () => {
   await waitFor(() => expect(field('Ort').value).toBe(LINK));
   expect(field('Beschreibung').value).toBe(TEXTS.description);
   // It is stored, so nothing is left to save.
-  expect(editor.form.changed().is_changed).toBe(false);
+  expect(editor.form.changed(false).is_changed).toBe(false);
 });
 
 it('keeps what was typed while the meeting was being made', async () => {

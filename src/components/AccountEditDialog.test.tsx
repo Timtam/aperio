@@ -14,8 +14,8 @@ const announce = vi.hoisted(() => vi.fn());
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => announce }));
 
 import { AccountEditDialog } from './AccountEditDialog';
-import { accountDone, accountRow, caldavForm, outcome } from '../testing/accounts';
-import { words } from '../testing/removals';
+import { accountDone, accountRow, caldavForm, outcome } from '@aperio/shared/testing/accounts';
+import { words } from '@aperio/shared/testing/removals';
 
 const asked = (call: string) => invokeMock.mock.calls.filter(([name]) => name === call);
 

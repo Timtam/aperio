@@ -25,6 +25,7 @@ import {
 import {
   ADDRESS_LABELS,
   type ContactForm,
+  contactFormChanged,
   contactFormOf,
   contactFormWith,
   contactPhotoRefused,
@@ -52,6 +53,7 @@ import { useListFocusManager } from '../a11y/useListFocusManager';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import { useContactActions } from '../state/useContactActions';
+import { useUnsaved } from '../state/useUnsaved';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 
 // Create / edit a contact OR a distribution list (group). Screen-reader-first:
@@ -81,6 +83,7 @@ export default function ContactEditorModal({
 
   const [lists, setLists] = useState<ContactList[]>([]);
   const [form, setForm] = useState(() => newContactForm(listId));
+  const [untouched, setUntouched] = useState(form);
   const update = useCallback(
     <K extends keyof ContactForm>(key: K, value: ContactForm[K]) =>
       setForm((prev) => ({ ...prev, [key]: value })),
@@ -103,6 +106,12 @@ export default function ContactEditorModal({
   // What the editor says in place of the form once a save landed in part:
   // saving again would create the contact or group twice (273).
   const { notice, showNotice } = useCloseOnlyNotice();
+  const isChanged = useMemo(
+    () => photoChange !== null || contactFormChanged(form, untouched),
+    [form, untouched, photoChange],
+  );
+  // The notice has its own way out.
+  const leave = useUnsaved(isChanged && notice === null);
   const closeNotice = useCallback(() => navigation.goBack(), [navigation]);
   // Left while it runs, a save would go on unseen, and what it asks or left behind would
   // never be said.
@@ -111,6 +120,9 @@ export default function ContactEditorModal({
     writing: busy,
   });
 
+  // In another language it is not read again: that would take away what was typed.
+  const words = useRef(t);
+  words.current = t;
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -126,27 +138,28 @@ export default function ContactEditorModal({
         // A miss (e.g. a directory hit the re-enumeration didn't return) must
         // NOT leave a silent blank form that would save as a junk create.
         if (!found) {
-          showSaid(setError, t('dialogs.contact.loadFailed'));
+          showSaid(setError, words.current('dialogs.contact.loadFailed'));
           return;
         }
         setOriginal(found);
         setForm(contactFormOf(found));
+        setUntouched(contactFormOf(found));
         if (!found.has_photo) return;
         try {
           const stored = await getContactPhoto(found.id, found.list_id);
           if (!cancelled) setStoredPhoto(stored);
         } catch {
           // The editor works without it.
-          if (!cancelled) showSaid(setError, t('dialogs.contact.photoLoadFailed'));
+          if (!cancelled) showSaid(setError, words.current('dialogs.contact.photoLoadFailed'));
         }
       } catch (err) {
-        if (!cancelled) showSaid(setError, readErrorMessage(err, t));
+        if (!cancelled) showSaid(setError, readErrorMessage(err, words.current));
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [contactId, listId, t]);
+  }, [contactId, listId]);
 
   const listOptions = useMemo(
     () => lists.map((l) => ({ value: l.id, label: l.name })),
@@ -173,9 +186,9 @@ export default function ContactEditorModal({
       showNotice(told.said);
     } else {
       AccessibilityInfo.announceForAccessibility(told.said);
-      navigation.goBack();
+      leave(() => navigation.goBack());
     }
-  }, [begin, form, navigation, original, photoChange, saveForm, showNotice]);
+  }, [begin, form, leave, navigation, original, photoChange, saveForm, showNotice]);
 
   const removePhoto = () => {
     // One that was only chosen is not at the provider yet.

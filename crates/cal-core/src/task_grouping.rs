@@ -10,13 +10,9 @@
 //! # What the core answers, and what it deliberately does not
 //!
 //! The answer is a flat list of [`GroupingRow`]s in depth-first order: a real task by
-//! its id, or a synthetic header carrying its [`GroupKind`], its count(s) and
-//! the ids it points at. It never carries a title. "Erledigt (3)" and
-//! "Inbox (2)" are the caller's to build from kind + count + ids — the core
-//! cannot hold the `t` callback that turns a key into words, and it should not
-//! (DESIGN §4.5 a). Neither does it carry the caller's task rows back: the
-//! caller holds them already, and echoing them would double the payload for
-//! nothing. Positions, not rows.
+//! its id, or a synthetic header carrying its [`GroupKind`], its title and the ids it
+//! points at. It does not carry the caller's task rows back: the caller holds them
+//! already, and echoing them would double the payload for nothing. Positions, not rows.
 //!
 //! The synthetic header ids (`__aperio_done_group__`, `grp:bl:list:<list>`,
 //! `grp:sec:bl:<list>:<section>`, …) are part of the contract. Both surfaces
@@ -38,9 +34,7 @@
 //! the wire types are in every build.
 //!
 //! Every answer here is pinned by `tests/fixtures/taskGrouping.json`, measured
-//! by running the TypeScript this replaces; the `contract` module below reads
-//! it, and so does the TypeScript contract test on the other side of the
-//! boundary.
+//! by running the TypeScript this replaces; the `contract` module below reads it.
 //!
 //! # Where this deliberately differs from the TypeScript
 //!
@@ -68,6 +62,11 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "collation")]
 use crate::collation::{compare_names, compare_titles, CollationLanguage};
+use crate::message::Message;
+#[cfg(feature = "collation")]
+use crate::message::{key, words};
+#[cfg(feature = "collation")]
+use crate::moved_words::count;
 #[cfg(feature = "collation")]
 use crate::task_assignment::is_mine_or_unassigned;
 #[cfg(feature = "collation")]
@@ -178,7 +177,7 @@ pub enum GroupKind {
     Cancelled,
 }
 
-/// What it takes to word a header — and to find it again.
+/// What a header says, and what it takes to find it again.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
@@ -195,17 +194,9 @@ pub struct GroupHead {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-export", ts(optional))]
     pub section_id: Option<String>,
-    /// Tasks under this header. The whole subtree for the active groups; the
-    /// top-level items only for the terminal ones (Erledigt, Abgebrochen).
-    pub count: usize,
-    /// Present only when Erledigt splits: done tasks that are mine or nobody's.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
-    pub mine: Option<usize>,
-    /// Present only when Erledigt splits: done tasks assigned to someone else.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
-    pub others: Option<usize>,
+    /// Its name and how many tasks are under it: the whole subtree for the active groups,
+    /// the top-level items only for the terminal ones (Erledigt, Abgebrochen).
+    pub title: Message,
 }
 
 /// One row of the flattened tree, in depth-first order.
@@ -276,8 +267,8 @@ enum Node<'a> {
         list_id: Option<String>,
         section_id: Option<String>,
         count: usize,
-        mine: Option<usize>,
-        others: Option<usize>,
+        /// How many of them somebody else has done.
+        others: usize,
         children: Vec<Node<'a>>,
     },
 }
@@ -319,6 +310,12 @@ impl<'a> Grouping<'a> {
             .get(list_id)
             .cloned()
             .unwrap_or_else(|| list_id.to_string())
+    }
+
+    fn section_name<'s>(&'s self, list_id: &str, section_id: &'s str) -> &'s str {
+        let sections = self.input.sections.get(list_id).into_iter().flatten();
+        let mut named = sections.filter(|section| section.id == section_id);
+        named.next().map_or(section_id, |section| &section.name)
     }
 
     fn by_name(&self, a: &str, b: &str) -> Ordering {
@@ -365,8 +362,7 @@ impl<'a> Grouping<'a> {
                 list_id: Some(list_id.to_string()),
                 section_id: Some(section.id.clone()),
                 count: self.total_under(sec_tasks),
-                mine: None,
-                others: None,
+                others: 0,
                 children: sec_tasks.iter().map(|task| Node::Task(task)).collect(),
             });
         }
@@ -403,8 +399,7 @@ impl<'a> Grouping<'a> {
             children: self.list_children(&list_id, items, scope),
             list_id: Some(list_id),
             section_id: None,
-            mine: None,
-            others: None,
+            others: 0,
         }
     }
 
@@ -416,10 +411,40 @@ impl<'a> Grouping<'a> {
             list_id: None,
             section_id: None,
             count: self.total_under(items),
-            mine: None,
-            others: None,
+            others: 0,
             children: items.iter().map(|task| Node::Task(task)).collect(),
         }
+    }
+
+    /// What the header of a group of `tasks` says, of which somebody else has `others`: only
+    /// what is done is told apart by that.
+    fn title(
+        &self,
+        kind: GroupKind,
+        list: &str,
+        section: &str,
+        tasks: usize,
+        others: usize,
+    ) -> Message {
+        let word = match kind {
+            GroupKind::List => return named(&self.name_of(list), tasks),
+            GroupKind::Section => return named(self.section_name(list, section), tasks),
+            GroupKind::Done if others > 0 => {
+                return key("views.tasks.doneSplit")
+                    .with("mine", count(tasks - others))
+                    .with("others", count(others))
+                    .into();
+            }
+            GroupKind::Backlog => "backlog",
+            GroupKind::Done => "done",
+            GroupKind::Deferred => "deferred",
+            GroupKind::Overdue => "overdue",
+            GroupKind::Today => "today",
+            GroupKind::Cancelled => "cancelled",
+        };
+        key(format!("views.tasks.{word}"))
+            .with("count", count(tasks))
+            .into()
     }
 
     // Depth-first emit. Hidden rows stay in the list so the index space is
@@ -465,10 +490,16 @@ impl<'a> Grouping<'a> {
                 list_id,
                 section_id,
                 count,
-                mine,
                 others,
                 children,
             } => {
+                let title = self.title(
+                    kind,
+                    list_id.as_deref().unwrap_or_default(),
+                    section_id.as_deref().unwrap_or_default(),
+                    count,
+                    others,
+                );
                 rows.push(GroupingRow {
                     id: id.clone(),
                     depth,
@@ -479,9 +510,7 @@ impl<'a> Grouping<'a> {
                         parent_id: parent_id.map(str::to_string),
                         list_id,
                         section_id,
-                        count,
-                        mine,
-                        others,
+                        title,
                     }),
                 });
                 let child_hidden = hidden || self.input.collapsed.contains(&id);
@@ -491,6 +520,12 @@ impl<'a> Grouping<'a> {
             }
         }
     }
+}
+
+/// The header of a group that goes by a name somebody gave it.
+#[cfg(feature = "collation")]
+fn named(name: &str, tasks: usize) -> Message {
+    words(format!("{name} ({tasks})")).into()
 }
 
 #[cfg(feature = "collation")]
@@ -675,8 +710,7 @@ pub fn group_tasks(input: &GroupingInput) -> Vec<GroupingRow> {
                 list_id: None,
                 section_id: None,
                 count: g.total_under(&backlog),
-                mine: None,
-                others: None,
+                others: 0,
                 children: list_nodes,
             });
         }
@@ -708,8 +742,7 @@ pub fn group_tasks(input: &GroupingInput) -> Vec<GroupingRow> {
             list_id: None,
             section_id: None,
             count: done_top.len(),
-            mine: (others > 0).then_some(mine),
-            others: (others > 0).then_some(others),
+            others,
             children: done_top.iter().map(|task| Node::Task(task)).collect(),
         });
     }
@@ -725,8 +758,7 @@ pub fn group_tasks(input: &GroupingInput) -> Vec<GroupingRow> {
             list_id: None,
             section_id: None,
             count: cancelled_top.len(),
-            mine: None,
-            others: None,
+            others: 0,
             children: cancelled_top.iter().map(|task| Node::Task(task)).collect(),
         });
     }
@@ -738,12 +770,9 @@ pub fn group_tasks(input: &GroupingInput) -> Vec<GroupingRow> {
     rows
 }
 
-/// The contract with the TypeScript this replaced.
-///
-/// Its other half is `src/components/views/taskGrouping.contract.test.ts`,
-/// reading this same file. The fixture was written by running the TypeScript
-/// over the table BEFORE the port, so the port is measured against what was,
-/// not against what it thinks should be.
+/// The contract with the TypeScript this replaced: the fixture was written by running it
+/// over the table before the port, so the port is measured against what was, not against
+/// what it thinks should be.
 #[cfg(all(test, feature = "collation"))]
 mod contract {
     use super::*;

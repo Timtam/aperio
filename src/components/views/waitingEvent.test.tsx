@@ -2,9 +2,9 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Calendar } from '../../api/types';
-import { brought, droppedBy } from '../../testing/bringing';
-import { anEvent } from '../../testing/items';
-import { asks, removed } from '../../testing/removals';
+import { brought, droppedBy } from '@aperio/shared/testing/bringing';
+import { anEvent } from '@aperio/shared/testing/items';
+import { asks, removed } from '@aperio/shared/testing/removals';
 import { storedSettings } from '../../testing/settings';
 
 /** An event deleted in a view, or dropped in it: the view says what became of it. */
@@ -47,7 +47,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 }));
 vi.mock('../../state/viewStateContext', () => ({ useViewState: () => h.viewState }));
 vi.mock('../../state/useCalendarView', async () => {
-  const { showing } = await import('../../testing/calendarWindow');
+  const { showing } = await import('@aperio/shared/testing/calendarWindow');
   const lists = { taskListById: new Map() };
   return { useCalendarView: () => showing({ ...h.events, ...lists }) };
 });

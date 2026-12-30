@@ -36,7 +36,9 @@ du die wichtigsten Kürzel kennen. Eine vollständige Liste findest du in der
 - **Tab:** zwischen Seitenleiste, Symbolleiste und Ansicht wechseln; `F6`
   springt zwischen den Bereichen.
 - **Eingabe / Leertaste / Entf:** öffnen / abhaken / löschen.
-- **Esc:** Dialoge und Menüs schließen.
+- **Esc:** Dialoge und Menüs schließen. Hast du in einem Termin, einer Aufgabe
+  oder einem Kontakt etwas geändert, fragt Aperio vorher, ob es die Änderungen
+  verwerfen soll.
 
 > **Screenreader-Hinweis:** Alle Aktionen sind ohne Maus erreichbar.
 > Schaltflächen tragen Beschriftungen, Menüs sind als Menü ausgezeichnet,

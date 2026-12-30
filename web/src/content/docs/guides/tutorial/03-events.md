@@ -33,6 +33,12 @@ In the event dialog you can also set:
 > (09:00 on another day) and run for one hour. This is identical on the desktop
 > and in the mobile app.
 
+> **Closing without saving:** If you changed something, Aperio asks "Discard
+> changes?" as you close the form. **Keep editing** takes you back to it,
+> **Discard** closes it. Without a change it closes at once. Tasks and contacts
+> work the same way. Saving takes along what you typed but did not add yet: a
+> guest or a subtask.
+
 > **Custom color:** Next to the color-label picker there's a **"Custom
 > color…"** button. Use it to compose an arbitrary color on the fly (hex
 > value or swatch) and apply it directly — no detour through the settings.
@@ -72,7 +78,8 @@ In the event dialog you can also set:
 >
 > The organizer never counts as an attendee: an appointment you made in
 > Outlook, which Outlook lists with you as its only attendee, has no
-> attendees in Aperio. For a meeting someone else organizes, only they can
+> attendees in Aperio. If you enter the organizer yourself, Aperio says that
+> they are part of the event anyway. For a meeting someone else organizes, only they can
 > send updates, so neither the checkbox nor the sentence appears there. If
 > you remove the last attendee, the checkbox or the sentence stays, so the
 > person you removed can get a cancellation. When you only change the title

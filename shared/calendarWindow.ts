@@ -48,12 +48,25 @@ export interface DayTaskEntry {
   above: string | null;
 }
 
+/** One of a day that has a time: an appointment, or a task. */
+export type DayGridItem =
+  | { kind: 'event'; event: CalendarEvent; row: WindowRow }
+  | { kind: 'task'; task: Task; entry: DayTaskEntry };
+
+/** What stands on a day: as the clock goes, and what has no time. */
+export interface DayItems {
+  timed: readonly DayGridItem[];
+  untimed: readonly DayTaskEntry[];
+}
+
 /** The days of a view and what stands on them. */
 export interface CalendarView {
   /** The rows of each day something stands on, by its `YYYY-MM-DD` key. */
   days: ReadonlyMap<string, readonly WindowRow[]>;
   /** The tasks of these days, in the order of their priority and title. */
   dayTasks: ReadonlyMap<string, readonly DayTaskEntry[]>;
+  /** The rows and the tasks of these days in one ({@link itemsOn}). */
+  items: ReadonlyMap<string, DayItems>;
   /** The same tasks, each once and as it is stored. */
   tasks: readonly Task[];
   /** The same rows by the event and the day ({@link rowOf}). */
@@ -75,6 +88,7 @@ export type LookAlike = readonly [CalendarEvent, CalendarEvent];
 export const EMPTY_VIEW: CalendarView = {
   days: new Map(),
   dayTasks: new Map(),
+  items: new Map(),
   tasks: [],
   rows: new Map(),
   allDay: [],
@@ -128,11 +142,25 @@ export function calendarView(window: CalendarWindow): CalendarView {
       above,
     };
   };
+  const dayTasks = new Map(
+    days.map(({ day, tasks: ofDay }) => [day, ofDay.map((row) => entry(row, day))]),
+  );
+  const items = days.map(({ day, in_order }): [string, DayItems] => {
+    const [rows, entries] = [byDay.get(day) ?? [], dayTasks.get(day) ?? []];
+    const timed = in_order.map((one): DayGridItem => {
+      if ('row' in one) {
+        const row = rows[one.row];
+        return { kind: 'event', event: row.event, row };
+      }
+      const entry = entries[one.task];
+      return { kind: 'task', task: entry.task, entry };
+    });
+    return [day, { timed, untimed: entries.filter(({ time }) => time === null) }];
+  });
   return {
     days: byDay,
-    dayTasks: new Map(
-      days.map(({ day, tasks: ofDay }) => [day, ofDay.map((row) => entry(row, day))]),
-    ),
+    dayTasks,
+    items: new Map(items),
     tasks: tasks.map(({ task }) => task),
     rows: new Map(
       [...byDay].flatMap(([dayKey, rows]) => rows.map((row) => [rowKey(row.event, dayKey), row])),
@@ -162,6 +190,14 @@ const NO_TASKS: readonly DayTaskEntry[] = [];
 /** The tasks of the day `dayKey`. */
 export function tasksOn(view: CalendarView, dayKey: string): readonly DayTaskEntry[] {
   return view.dayTasks.get(dayKey) ?? NO_TASKS;
+}
+
+const NOTHING: DayItems = { timed: [], untimed: [] };
+
+/** What stands on the day `dayKey`, one after the other: the appointments, and the tasks
+ *  that have a time, as the clock goes. */
+export function itemsOn(view: CalendarView, dayKey: string): DayItems {
+  return view.items.get(dayKey) ?? NOTHING;
 }
 
 /** The task as it is stored: for a turn to come the one that repeats, for any other

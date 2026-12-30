@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
+import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared/testing/capabilities';
 
 import type { Task, TaskList } from '../api/types';
 
@@ -10,11 +10,11 @@ import type { Task, TaskList } from '../api/types';
 // machine is busy) inside its own time limit, and a test that timed out
 // while loading went on to render into the next one.
 import { TaskDialog } from './TaskDialog';
-import { Facts, coreError } from '../testing/coreErrors';
-import { aTask } from '../testing/items';
-import { isDone, wentOut } from '../testing/taskActions';
+import { Facts, coreError } from '@aperio/shared/testing/coreErrors';
+import { aTask } from '@aperio/shared/testing/items';
+import { isDone, wentOut } from '@aperio/shared/testing/taskActions';
 import { storedSettings } from '../testing/settings';
-import { stored } from '../testing/settingsHost';
+import { stored } from '@aperio/shared/testing/settingsHost';
 
 /**
  * The "Assigned to" field says what it knows (decision 130).
@@ -330,14 +330,10 @@ describe('TaskDialog → "Assigned to"', () => {
     await screen.findByText(/niemanden zum Zuweisen|Nobody on this list/);
   });
 
-  it('asks who you are as a dialog you opened, which asks even a waiting account', async () => {
-    // G14: what you open asks; a view's lookup waits (stage 1b-1b-5a).
+  it('asks who you are', async () => {
     await open('list-shared');
     await waitFor(() =>
-      expect(invokeMock).toHaveBeenCalledWith('task_current_user', {
-        list_id: 'list-shared',
-        opened: true,
-      }),
+      expect(invokeMock).toHaveBeenCalledWith('task_current_user', { list_id: 'list-shared' }),
     );
   });
 

@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 import {
   askAndRemoveEvent,
   carryChange,
+  closeEditor,
   fromFile,
   importedAs,
   importList,
@@ -334,6 +335,13 @@ function EventFormDialog({
     }
   };
 
+  const changed = () => open.changed(guestEntry.current?.isTyped() ?? false);
+  // Not while it saves: that would leave a write running with nowhere to say how it ended
+  // (210).
+  const close = () => {
+    if (!submitting) closeEditor(changed().is_changed, begin, onClose);
+  };
+
   const remove = async () => {
     if (!event || submitting) return;
     const asker = begin();
@@ -382,11 +390,7 @@ function EventFormDialog({
     <>
       <Modal
         isOpen
-        // Not while it saves: that would leave a write running with nowhere to say how it
-        // ended (210).
-        onClose={() => {
-          if (!submitting) onClose();
-        }}
+        onClose={close}
         title={words(shown.title)}
         className="modal--form"
         dismissOnBackdrop={false}
@@ -418,9 +422,7 @@ function EventFormDialog({
               scope={form.scope}
               note={shown.answer_note && words(shown.answer_note)}
               // What was changed besides is still to be saved.
-              onAnswered={() =>
-                isToRead || open.changed().is_changed ? invalidateData() : onClose()
-              }
+              onAnswered={() => (isToRead || changed().is_changed ? invalidateData() : onClose())}
             />
           )}
           <div data-part="title" style={{ display: 'contents' }}>
@@ -580,6 +582,7 @@ function EventFormDialog({
               <AttendeePicker
                 value={form.attendees}
                 onChange={(to, tell) => turn({ set: 'guests', to }, tell)}
+                organizer={shown.organizer}
                 labelledBy={guestsId}
                 entryRef={guestEntry}
               />
@@ -609,7 +612,7 @@ function EventFormDialog({
               onClick={() => {
                 // The file says what is saved, and the dialog that sends it takes the place of
                 // this one.
-                const later = open.changed().sends_later;
+                const later = changed().sends_later;
                 if (later) {
                   const why = words(later);
                   // The line is read only where it changes.
@@ -731,9 +734,7 @@ function EventFormDialog({
             )}
             <button
               type="button"
-              onClick={() => {
-                if (!submitting) onClose();
-              }}
+              onClick={close}
               aria-disabled={submitting || undefined}
               className="form__action"
             >

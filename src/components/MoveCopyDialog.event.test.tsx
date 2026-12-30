@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import '../api/host';
 import type { Calendar, CalendarEvent } from '../api/types';
-import { LOSES, asksFirst, brought, broughtBy } from '../testing/bringing';
-import { anEvent } from '../testing/items';
+import { LOSES, asksFirst, brought, broughtBy } from '@aperio/shared/testing/bringing';
+import { anEvent } from '@aperio/shared/testing/items';
 import { MoveCopyDialog } from './MoveCopyDialog';
 
 /**

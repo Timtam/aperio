@@ -2,7 +2,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Task } from '../api/types';
-import { refused } from '../testing/removals';
+import { refused } from '@aperio/shared/testing/removals';
 
 /**
  * A future turn of a recurring task has nothing of its own to delete: the

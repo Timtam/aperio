@@ -57,7 +57,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 }));
 vi.mock('../../state/viewStateContext', () => ({ useViewState: () => h.viewState }));
 vi.mock('../../state/useCalendarView', async () => {
-  const { showing } = await import('../../testing/calendarWindow');
+  const { showing } = await import('@aperio/shared/testing/calendarWindow');
   return {
     useCalendarView: (range: { start: Date; end: Date }) => {
       h.ranges.push(range);

@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Step } from '@aperio/shared';
 
 import '../../api/host';
-import { asksFirst, brought, droppedBy } from '../../testing/bringing';
-import { anEvent } from '../../testing/items';
-import { question } from '../../testing/taskActions';
+import { asksFirst, brought, droppedBy } from '@aperio/shared/testing/bringing';
+import { anEvent } from '@aperio/shared/testing/items';
+import { question } from '@aperio/shared/testing/taskActions';
 
 const h = vi.hoisted(() => ({
   announce: vi.fn(),

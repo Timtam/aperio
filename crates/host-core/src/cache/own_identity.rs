@@ -14,12 +14,12 @@
 
 use std::future::Future;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use cal_core::account_gate::held_answer;
 use cal_core::{CalendarFeature, TaskUser, TasksFeature, WriteError};
 use rusqlite::{params, OptionalExtension};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use super::{to_json, CacheStore, SyncScope};
 use crate::account_traffic::for_something_waited_for;
@@ -32,7 +32,7 @@ pub enum Lookup {
     /// views, the badge, the widgets, the day start): what was noted is good enough, and only an
     /// account that nothing was noted of is asked, unless it is held.
     OnlyUnknown,
-    /// Aperio's own read (the task view, the reminder scan): a held
+    /// Aperio's own read (the reminder scan): a held
     /// account answers what was noted, and the wait where nothing was (G1).
     Waits,
     /// What the user opened or pressed that needs the value to offer or do
@@ -45,24 +45,13 @@ pub enum Lookup {
     Asks,
 }
 
-impl Lookup {
-    /// The lookup of your own person for a task list: what the user
-    /// `opened` or pressed (the task editor, a status change while self-assign
-    /// is on)
-    /// asks where nothing is noted, every other read waits (G1, G14; review
-    /// rounds 1 and 2 of #347). One rule for both devices' commands.
-    pub fn for_task_user(opened: bool) -> Self {
-        if opened {
-            Self::WaitsUnlessUnknown
-        } else {
-            Self::Waits
-        }
-    }
-}
-
 /// Aperio's own last lookup of your person at an account, locked while one is on
 /// its way.
 pub(super) type LastLookup = Arc<Mutex<Option<Answered>>>;
+
+/// How long what is drawn takes a failed lookup for the answer: a view asks again with every
+/// change it hears of.
+const FAILED_STANDS: Duration = Duration::from_secs(10);
 
 /// What an account answered to a lookup of your person.
 pub(super) struct Answered {
@@ -141,6 +130,14 @@ impl CacheStore {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         lookups.entry(account.to_owned()).or_default().clone()
+    }
+
+    /// The turn of who asks `account` for your address without anybody waiting for it; `None`
+    /// while another does.
+    pub(crate) fn turn_to_ask_for_address(&self, account: &str) -> Option<OwnedMutexGuard<()>> {
+        let mut turns = self.address_turns.lock().unwrap_or_else(|e| e.into_inner());
+        let turn = Arc::clone(turns.entry(account.to_owned()).or_default());
+        turn.try_lock_owned().ok()
     }
 
     /// The account row's `updated_at`, which what is noted holds for;
@@ -244,9 +241,9 @@ pub async fn own_person(
 /// scan then reads the rest of the account's tasks from the cache as after
 /// any failed read (stage 1b-1b-5a-2, Q2).
 ///
-/// Both apps ask for every list of the account, many at once. Whoever comes while
-/// a lookup is on its way takes the answer to it, so the lists of one account cost
-/// one call; an adapter that knows no users costs none (stage 4-4).
+/// Whoever comes while a lookup is on its way takes the answer to it, so the lists of
+/// one account cost one call; an adapter that knows no users costs none (stage 4-4).
+/// What is drawn does not ask again for [`FAILED_STANDS`] where that failed.
 pub(crate) async fn own_person_asked(
     cache: &CacheStore,
     ext: &dyn TasksFeature,
@@ -271,7 +268,12 @@ pub(crate) async fn own_person_asked(
     };
     let row = cache.account_row(account);
     let answered = last.as_deref().and_then(Option::as_ref);
-    let answer = match answered.filter(|answered| answered.at >= came && answered.row == row) {
+    let stands = |answered: &&Answered| {
+        let failed = lookup == Lookup::OnlyUnknown && answered.answer.is_err();
+        let just_failed = failed && came.duration_since(answered.at) < FAILED_STANDS;
+        (answered.at >= came || just_failed) && answered.row == row
+    };
+    let answer = match answered.filter(stands) {
         Some(answered) => answered.answer.clone(),
         None => {
             let answer = asked(lookup, &noted, ext.current_user()).await;

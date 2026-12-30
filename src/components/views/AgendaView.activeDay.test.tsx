@@ -80,7 +80,7 @@ vi.mock('../../state/dialogStateContext', () => ({ useDialogState: () => DIALOG_
 /** What the calendar holds now; a test swaps in another stable array. */
 const SHOWN = { events: EVENTS };
 vi.mock('../../state/useCalendarView', async () => {
-  const { showing } = await import('../../testing/calendarWindow');
+  const { showing } = await import('@aperio/shared/testing/calendarWindow');
   return {
     useCalendarView: () =>
       showing({ events: SHOWN.events, calendarById: CALENDAR_BY_ID, loading: false }),

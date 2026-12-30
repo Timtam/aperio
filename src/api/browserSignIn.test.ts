@@ -9,8 +9,8 @@ const invokeMock = vi.hoisted(() =>
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 
 import { browserSignIn } from './browserSignIn';
-import { accountDone, googleRow } from '../testing/accounts';
-import { words } from '../testing/removals';
+import { accountDone, googleRow } from '@aperio/shared/testing/accounts';
+import { words } from '@aperio/shared/testing/removals';
 
 const save = (adapter_kind: string, values: AccountToSave['values']): AccountToSave => ({
   form: { opens: 'new', adapter_kind },

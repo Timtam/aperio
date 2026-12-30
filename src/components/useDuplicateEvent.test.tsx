@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import '../api/host';
-import { LOSES, asksFirst, brought, broughtBy } from '../testing/bringing';
-import { anEvent } from '../testing/items';
+import { LOSES, asksFirst, brought, broughtBy } from '@aperio/shared/testing/bringing';
+import { anEvent } from '@aperio/shared/testing/items';
 import { useDuplicateEvent } from './useDuplicateEvent';
 
 /** Ctrl+D in the views of the calendar. */

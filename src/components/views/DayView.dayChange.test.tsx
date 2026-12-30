@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Calendar, CalendarEvent } from '../../api/types';
-import { LOSES, asksFirst, brought } from '../../testing/bringing';
+import { LOSES, asksFirst, brought } from '@aperio/shared/testing/bringing';
 import { storedSettings } from '../../testing/settings';
 
 /**
@@ -95,7 +95,7 @@ vi.mock('../../state/viewStateContext', async () => {
   return { useViewState: () => useSyncExternalStore(vs.subscribe, snapshot) };
 });
 vi.mock('../../state/useCalendarView', async () => {
-  const { showing } = await import('../../testing/calendarWindow');
+  const { showing } = await import('@aperio/shared/testing/calendarWindow');
   return { useCalendarView: () => showing({ ...h.events.current, ...h.tasks }) };
 });
 vi.mock('../../state/useTaskStatusToggle', () => ({ useTaskStatusToggle: () => () => {} }));

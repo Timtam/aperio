@@ -2,18 +2,16 @@ import { useEffect, useState } from 'react';
 import { Linking, PermissionsAndroid, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { type AskFor, type OsAccess, type OsAccessReport } from '@aperio/shared';
 import {
   answerOutcome,
   gainedAccess,
   grantedOutcome,
   missingStores,
-  type AskFor,
   type AskOutcome,
   type DeviceAccessPair,
   type DeviceStores,
-  type OsAccess,
-  type OsAccessReport,
-} from '@aperio/shared';
+} from './deviceAccess';
 
 import i18n from '../../i18n';
 import {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
+import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared/testing/capabilities';
 
 import type { AccountRow, Calendar, ContactListRow, TaskList } from '../api/types';
 import { buildSidebarTree, flattenLeaves } from './sidebarTree';

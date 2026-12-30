@@ -47,8 +47,8 @@ import {
   accountRow,
   caldavForm,
   outcome,
-} from '../testing/accounts';
-import { asks, words } from '../testing/removals';
+} from '@aperio/shared/testing/accounts';
+import { asks, words } from '@aperio/shared/testing/removals';
 
 const LOCAL = accountRow({
   id: 'local',

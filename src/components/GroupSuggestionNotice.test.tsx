@@ -4,8 +4,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { calendarView, installHost, type LookAlike } from '@aperio/shared';
 
 import type { CalendarEvent } from '../api/types';
-import { windowOf } from '../testing/calendarWindow';
-import { hostThat } from '../testing/host';
+import { windowOf } from '@aperio/shared/testing/calendarWindow';
+import { hostThat } from '@aperio/shared/testing/host';
 
 const h = vi.hoisted(() => ({ announce: vi.fn(), invalidateData: vi.fn() }));
 vi.mock('../state/calendarStoreContext', () => ({
@@ -40,7 +40,9 @@ function offered(): LookAlike {
   for (const one of answer.shown) {
     one.occurrence = { start: '2026-12-11T09:00:00Z', end: '2026-12-11T10:00:00Z' };
   }
-  answer.days = [{ day: '2026-12-11', rows: [], tasks: [], look_alike: [0, 1] }];
+  answer.days = [
+    { day: '2026-12-11', rows: [], tasks: [], in_order: [], look_alike: [0, 1] },
+  ];
   return calendarView(answer).lookAlikes.get('2026-12-11') as LookAlike;
 }
 

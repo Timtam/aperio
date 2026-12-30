@@ -350,7 +350,35 @@ mod an_event_that_is_stored {
         assert_eq!([edited.start, edited.end], [event.start, event.end]);
         assert_eq!(edited.tzid, event.tzid);
         assert_eq!(edited.typed_in.as_deref(), Some(NEW_YORK));
-        assert!(!event_form_changed(&form, &form, &given).is_changed);
+        assert!(!event_form_changed(&form, &form, &given, false).is_changed);
+    }
+
+    #[test]
+    fn is_as_it_was_once_everything_is_taken_back() {
+        let given = stored(event(json!({})));
+        let form = opened(&given, EditScope::Series);
+        let is_changed = |now: &EventForm| event_form_changed(now, &form, &given, false).is_changed;
+        let time = |to: &str| EventFormChange::Time {
+            edge: ZoneEdge::Start,
+            part: TimePart::Time,
+            to: to.into(),
+        };
+        let was = form.times.start.time.clone();
+        let reminders = |to: Vec<PlacedReminder>| EventFormChange::Reminders { to };
+        let more = [form.reminders.clone(), vec![placed(1, true)]].concat();
+        for [there, back] in [
+            [time("03:20"), time(&was)],
+            [true, false].map(|to| EventFormChange::AllDay { to }),
+            [reminders(more), reminders(form.reminders.clone())],
+            ["Asia/Tokyo", BERLIN].map(|to| zone(ZoneEdge::Start, Some(to))),
+        ] {
+            let said = format!("{there:?}");
+            let there = changed(&form, there, &given);
+            assert!(is_changed(&there), "{said}");
+            let back = changed(&there, back, &given);
+            assert!(!is_changed(&back), "{said}: {back:?}");
+        }
+        assert!(event_form_changed(&form, &form, &given, true).is_changed);
     }
 
     #[test]
@@ -409,10 +437,12 @@ mod an_event_that_is_stored {
         let given = stored(event);
         let form = opened(&given, EditScope::Series);
         assert!(event_form_shown(&form, &given).sends_invitation);
-        let later = |form: &EventForm| {
-            let changed = event_form_changed(form, &opened(&given, EditScope::Series), &given);
+        let and_typed = |form: &EventForm, is_guest_typed| {
+            let opened = opened(&given, EditScope::Series);
+            let changed = event_form_changed(form, &opened, &given, is_guest_typed);
             changed.sends_later.map(|why| german(&why))
         };
+        let later = |form: &EventForm| and_typed(form, false);
         assert_eq!(later(&form), None);
         let to = vec![placed(1, true)];
         let reminds = changed(&form, EventFormChange::Reminders { to }, &given);
@@ -421,10 +451,11 @@ mod an_event_that_is_stored {
         assert_eq!(later(&reminds).as_deref(), Some(only));
         let elsewhere = EventForm {
             location: "Raum 2".into(),
-            ..form
+            ..form.clone()
         };
         let offers = "Speichere zuerst. Danach bietet Aperio an, die Einladung mit dem neuen \
                       Stand zu verschicken.";
+        assert_eq!(and_typed(&form, true).as_deref(), Some(offers));
         assert_eq!(later(&elsewhere).as_deref(), Some(offers));
     }
 }
@@ -968,6 +999,32 @@ mod its_guests {
         let to = InvitationWay::File;
         let by_file = changed(&with_kim.form, EventFormChange::Way { to }, &given);
         assert_eq!(event_form_shown(&by_file, &given).notice, None);
+    }
+
+    /// Whoever organizes it is part of it anyway.
+    #[test]
+    fn are_apart_from_the_organizer() {
+        let me = |given: &mut EventFormGiven| {
+            let work = given.calendars.iter_mut().find(|it| it.id == "work");
+            work.unwrap().organizer = Some("me@work.example".into());
+        };
+        let organizer = |form: &EventForm, given| event_form_shown(form, given).organizer;
+        let mut given = given(EventFormOn::New);
+        me(&mut given);
+        let to = |id: &str| EventFormChange::Calendar { to: id.into() };
+        assert_eq!(organizer(&new(&given), &given), None);
+        let at_work = changed(&new(&given), to("work"), &given);
+        assert_eq!(organizer(&at_work, &given).unwrap(), "me@work.example");
+
+        // Another calendar of the account can be who invites, until it goes elsewhere.
+        let mut given = stored(event(json!({
+            "calendar_id": "home", "organizer": "family@group.example",
+        })));
+        me(&mut given);
+        let form = opened(&given, EditScope::Series);
+        assert_eq!(organizer(&form, &given).unwrap(), "family@group.example");
+        let moved = changed(&form, to("work"), &given);
+        assert_eq!(organizer(&moved, &given).unwrap(), "me@work.example");
     }
 
     #[test]

@@ -47,6 +47,8 @@ export interface AttendeePickerProps {
   /** What it says by `tell` at once, that the guests now get mail, say, is said together with
    *  who was added or removed: neither cuts the other off. */
   onChange: (next: string[], tell: (words: string) => void) => void;
+  /** The address of who organizes the event, where that is known. */
+  organizer: string | null;
   /** The id of what names the field. */
   labelledBy?: string;
   /** For a save, which takes along what is typed and not entered yet. */
@@ -57,11 +59,14 @@ export interface GuestEntry {
   /** Enter what is typed. Whether nobody is left in the field: else it says why, and has the
    *  focus. */
   settle(): boolean;
+  /** Whether something is typed that was not entered. */
+  isTyped(): boolean;
 }
 
 export function AttendeePicker({
   value,
   onChange,
+  organizer,
   labelledBy,
   entryRef,
 }: AttendeePickerProps) {
@@ -156,6 +161,9 @@ export function AttendeePicker({
     [id],
   );
 
+  // Another calendar may have another organizer, or none.
+  useEffect(() => setRefusal(null), [organizer]);
+
   /** Change the guests, and say so. */
   const change = useCallback(
     (next: string[], words: string) => {
@@ -170,7 +178,7 @@ export function AttendeePicker({
   const addAttendee = useCallback(
     (entry: string): boolean => {
       if (!entry.trim()) return true;
-      const { guests, said, is_refused } = enterGuest(value, entry);
+      const { guests, said, is_refused } = enterGuest(value, entry, organizer);
       const words = say(said, t, i18n.language);
       if (is_refused) {
         setRefusal(words);
@@ -187,7 +195,7 @@ export function AttendeePicker({
       setHighlightedIndex(-1);
       return true;
     },
-    [value, change, announce, t, i18n.language],
+    [value, organizer, change, announce, t, i18n.language],
   );
 
   useImperativeHandle(
@@ -198,6 +206,7 @@ export function AttendeePicker({
         if (!isSettled) inputRef.current?.focus();
         return isSettled;
       },
+      isTyped: () => query.trim() !== '',
     }),
     [addAttendee, query],
   );

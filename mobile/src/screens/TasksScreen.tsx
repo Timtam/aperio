@@ -27,6 +27,7 @@ import {
   DONE_GROUP_ID,
   effortSizeModifier,
   effortSuffix,
+  ownPeople,
   pendingSuffix,
   prioritySuffix,
   resolveTaskColor,
@@ -47,7 +48,7 @@ import { usePullRefresh } from '../state/usePullRefresh';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
 import { useCacheReload } from '../state/cacheObserver';
 import { hapticLoadBegin, hapticLoadEnd } from '../state/haptics';
-import { useCurrentUserByList } from '../state/currentUser';
+import { useKept } from '../state/useKept';
 import { useTaskStore } from '../state/taskStoreContext';
 import {
   FAILED_FOCUS_WATCH_MS,
@@ -235,7 +236,7 @@ export default function TasksScreen({
   const [menu, setMenu] = useState<ActionsMenuContent | null>(null);
 
   const sectionsByList = useSectionsOfTasks(tasks);
-  const currentUserByList = useCurrentUserByList(tasks);
+  const currentUserByList = useKept(ownPeople, 'all').value;
   const entries = useMemo(
     () =>
       buildEntries(

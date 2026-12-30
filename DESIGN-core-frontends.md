@@ -399,6 +399,7 @@ Wen du einlädst, prüft der Kern schon beim Eintragen (`cal_core::guests`; `sha
 
 - Ein Gast hat eine Mailadresse, allein oder mit Namen davor. Alles andere wird abgewiesen und bleibt im Feld stehen.
 - Niemand steht zweimal auf der Liste: Verglichen wird die Adresse, ohne Groß und Klein.
+- Der Organisator wird abgewiesen, mit dem Satz, dass er ohnehin zum Termin gehört. Bei einem gespeicherten Termin ist es der, den er nennt, sonst deine Adresse bei dem Konto, wo Aperio sie kennt und der Kalender sagt, dass das Konto organisiert (`Calendar::organized_by_account`). Ein zweiter Kalender bei Google organisiert selbst: Dort kannst du Gast sein.
 - `guest_offers` bietet höchstens acht passende Kontakte an, nur solche mit Adresse, und keinen, der schon eingeladen ist.
 - Der erste Vorschlag ist der, mit dem es weitergeht. Hast du eine ganze Adresse getippt, ist es nur der mit genau dieser Adresse; sonst zählt, was du getippt hast.
 
@@ -443,6 +444,27 @@ Was der Editor zum Online-Meeting eines Termins zeigt und tut, kommt aus dem Ker
 - Was erst zurückkommt, wenn der Editor zu ist oder etwas anderes zeigt, landet dort nie in den Feldern. Schlug es fehl, wird es eine Meldung.
 - Bei der Oberfläche bleiben die Felder zum Anlegen (Konto, Sprache) und wohin der Fokus geht, wenn ein Knopf ein anderer wird.
 
+### 3.46 Schließen, ohne zu speichern
+
+Wer in einem Editor (Termin, Aufgabe, Kontakt) etwas getippt hat und ihn schließt, wird gefragt: „Änderungen verwerfen?“ (`Sure::to_discard`, `shared/unsaved.ts`). Der Fokus beginnt auf „Weiter bearbeiten“.
+
+- Ob etwas verloren ginge, sagt der Kern (`event_form_changed`, `task_form_changed`, `contact_form_changed`). Verglichen wird mit dem Formular, wie es wäre, hätte niemand etwas getippt. Was das schnelle Hinzufügen mitgibt, gehört also dazu, ebenso, was von selbst kommt: der Status, der den Unteraufgaben folgt, ein Abschnitt, den es nicht mehr gibt.
+- Was nicht zählt, zählt auch hier nicht: eine leere Zeile für eine Telefonnummer, eine Uhrzeit ohne Tag, das Intervall einer Aufgabe, die sich nicht wiederholt.
+- Was du zurücknimmst, ist wieder, wie es war: Verglichen wird, was in den Feldern steht, nicht der Weg dorthin.
+- Mit zählt, was noch in einem Feld steht und nicht eingetragen ist: ein Gast, eine Unteraufgabe, Name und Farbe eines Abschnitts. Beim Speichern geht eine getippte Unteraufgabe mit, wie der getippte Gast.
+- Wessen Adresse ein Konto hat, wird hinter der Antwort gefragt, wenn es noch niemand weiß (`ReadHost::address_so_far`). Der nächste Editor kennt dann den Organisator.
+- Am Handy gilt das für jeden Weg hinaus, auch die Geste und die Zurück-Taste (`useUnsaved`). Nach dem Speichern oder Löschen fragt nichts.
+
+### 3.47 Reste der Ansichten
+
+- **Wer du in einer Liste bist**, sagt der Host für alle Listen auf einmal (`own_people`, `shared/ownPeople.ts`). Er antwortet mit dem, was notiert ist. Ein Konto, das es nie gesagt hat, fragt er hinter der Antwort. Sobald es antwortet, gilt die Liste als neu gelesen, und die Ansichten lesen nach. Das gilt auch, wenn der Kern es bei etwas anderem erfährt, etwa beim Abhaken. Im Editor einer Aufgabe fragt `task_current_user`, auch bei einem Konto, das wartet.
+- **Die Reihenfolge eines Tages** steht im Kalenderfenster (`WindowDay::in_order`): Termine und Aufgaben mit Uhrzeit, wie die Uhr geht. Beginnt beides zugleich, steht der Termin zuerst.
+- **Die Überschriften der Aufgabenliste** nennt der Kern als Satz (`GroupHead::title`), mit der Anzahl.
+- **Wann etwas Neues beginnt**, das nur nach Tag und Uhrzeit gefragt wird: `first_start`, dieselbe Regel wie im Formular (§3.42).
+- **Ob ein gewählter Abschnitt noch da ist**: `section_is_gone`. Welche Abschnitte die Liste hatte, solange sie zu sehen war, merkt sich die Oberfläche.
+
+Bei den Oberflächen bleibt, was sie zeichnet: Datum und Uhrzeit in der Sprache des Geräts, welcher Tag heute ist, womit ein Feld beginnt und was es zeigt, solange etwas lädt.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |
@@ -470,10 +492,20 @@ Wo Desktop und Handy sich heute verschieden verhalten, gilt nach dem Umzug eines
 - **„Nächste Woche“** beim Planen ist der erste Tag der nächsten Woche nach dem eingestellten Wochenbeginn.
 - **Die Ansage nach dem Speichern** ist überall die kurze: „{{title}} hinzugefügt.“ und „{{title}} gespeichert.“
 
+Und am 2026-12-30:
+
+- **Ein geändertes Formular schließen** (Termin, Aufgabe, Kontakt) fragt: „Änderungen verwerfen?“, mit „Weiter bearbeiten“ und „Verwerfen“. Ohne Änderung schließt es sofort.
+- **Sich selbst oder den Organisator einladen** geht nicht: Die Adresse bleibt im Feld, und Aperio sagt, dass der Organisator ohnehin zum Termin gehört.
+
+Und zum Auszug, ebenfalls am 2026-12-30:
+
+- **Die Repositories** `aperio-cal/mobile` und `aperio-cal/desktop` sind öffentlich, mit derselben Lizenz wie dieses, und nehmen die Geschichte ihrer Ordner mit.
+- **Dieses Repository** (Kern, Webseite, Issues, `TODO.md`) zieht als letztes um, nach `aperio-cal/aperio`. Vorher ist zu prüfen, dass aperiocal.app durchgehend erreichbar bleibt; daran hängt die Freigabe bei Google.
+- **Jede App zählt ihre Versionen selbst.** Abgleich und Plugins vergleichen die Version des Kerns (`cal_core::VERSION`). Ist ein Gerät zu alt, sagt Aperio, dass du es dort aktualisieren sollst, und nennt die Version des Kerns als solche.
+
 ## 6. Später zu entscheiden
 
 - Womit der Kern Serien ausrollt: Gemessen wird erst, wie groß das WebAssembly-Modul damit wird.
 - In welcher Reihenfolge beim Speichern geprüft und gefragt wird: Desktop und Handy tun es heute verschieden. Fällt mit dem Speichern in Stufe 3.
 - Geburtstage: Der Host liefert den Namen des Kalenders als Schlüssel plus Listenname.
 - Fürs reMarkable: ob es Plugins lädt, wo Geheimnisse liegen und wie man sich anmeldet.
-- Wie die Oberflächen nach dem Auszug zählen: Abgleich und Plugins vergleichen die Version des Kerns (`cal_core::VERSION`). Der Satz, Aperio sei zu alt, nennt also diese; zählt eine Oberfläche anders, muss er sagen, welche Version von ihr gemeint ist.

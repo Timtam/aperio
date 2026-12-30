@@ -50,6 +50,8 @@ pub struct EventFormShown {
     pub sends_invitation: bool,
     /// Its guests can be asked for their free time.
     pub checks_availability: bool,
+    /// The address of who organizes it, where that is known. Nobody has to invite them.
+    pub organizer: Option<String>,
     /// When it takes place, as a save would have it. None while a time cannot be read.
     pub takes_place: Option<EventTimes>,
     /// Its colour can be chosen.
@@ -232,6 +234,7 @@ impl Form<'_> {
             sends_invitation: !is_to_read && self.sends_invitation(),
             checks_availability: !guests.is_empty()
                 && calendar.is_some_and(|calendar| calendar.supports_scheduling),
+            organizer: self.organizer(),
             takes_place: self.takes_place(),
             // It is Aperio's own, but for where the provider stores it: there a guest may
             // not write one.
@@ -249,6 +252,17 @@ impl Form<'_> {
                 .then(|| event_text("rsvp.followingNotAnswerable")),
             sound_of: self.sound_of(),
         }
+    }
+
+    /// In another calendar it is organized by whoever organizes what is made there.
+    fn organizer(&self) -> Option<String> {
+        let stored = match &self.given.on {
+            EventFormOn::Stored { shown, .. } if shown.calendar_id == self.held.calendar_id => {
+                shown.organizer.clone()
+            }
+            _ => None,
+        };
+        stored.or_else(|| self.calendar()?.organizer.clone())
     }
 
     fn takes_place(&self) -> Option<EventTimes> {

@@ -53,6 +53,7 @@ use crate::home::{home_for_new, homes_offered, Home, NamedHome};
 use crate::message::Message;
 #[cfg(feature = "zones")]
 use crate::new_event::zone_of_new;
+use crate::question::{Question, Sure};
 #[cfg(feature = "zones")]
 use crate::question::{Said, Step};
 #[cfg(feature = "zones")]
@@ -67,10 +68,13 @@ use crate::settings::{setting_choices, SettingChange, SettingChoices, Settings};
 use crate::sources::{source_tree, AccountSources, SourceRows};
 use crate::sync_failure::sync_failure;
 use crate::task_form::{
-    task_form, TaskForm, TaskFormChange, TaskFormFilled, TaskFormGiven, TaskFormOn, TaskFormShown,
+    task_form, ChosenSection, TaskForm, TaskFormChange, TaskFormFilled, TaskFormGiven, TaskFormOn,
+    TaskFormShown,
 };
 use crate::task_repeat::number_typed;
 use crate::task_words::{task_day_words, DatedTask};
+#[cfg(feature = "zones")]
+use crate::typed_times::{TypedTime, TypedTimes};
 use crate::view_days::{day_offers, other_period, view_days, DatedView, DayOffer, ViewDays};
 use crate::visibility::{ListedSource, SourceKind, Visibility};
 #[cfg(feature = "zones")]
@@ -181,8 +185,8 @@ rules! {
     /// What the menu of a calendar, a task list or an address book offers, in its order.
     container_offers(row: ContainerFacts) -> Vec<ContainerOffer> = Ok(container_offers(row));
     /// The guests of an event after `entry` was entered.
-    enter_guest(guests: Vec<String>, entry: String) -> GuestEntered =
-        Ok(enter_guest(guests, &entry));
+    enter_guest(guests: Vec<String>, entry: String, organizer: Option<String>) -> GuestEntered =
+        Ok(enter_guest(guests, &entry, organizer.as_deref()));
     /// The whole number `text` is, where it lies between `least` and `most`; the biggest for
     /// one that is too big.
     number_typed(text: String, least: u32, most: u32) -> Option<u32> =
@@ -229,7 +233,10 @@ rules! {
         form: EventForm,
         opened: EventForm,
         given: EventFormGiven,
-    ) -> FormChanged = Ok(event_form_changed(&form, &opened, &given));
+        is_guest_typed: bool,
+    ) -> FormChanged = Ok(event_form_changed(&form, &opened, &given, is_guest_typed));
+    /// What is asked before an editor closes in which something was typed that is not saved.
+    discard_question() -> Question = Ok(Sure::to_discard());
     /// The form of a task that is opened, or of a new one.
     task_form(on: TaskFormOn) -> TaskForm = Ok(task_form(on));
     /// The form after a change that takes other fields along.
@@ -241,6 +248,11 @@ rules! {
         stays: bool,
         lists: Vec<NamedHome>,
     ) -> TaskFormFilled = Ok(form.filled(earlier, stays, &lists));
+    /// Whether something would be lost with the form, or with the `subtasks` it is to make.
+    task_form_changed(form: TaskForm, opened: TaskForm, subtasks: Vec<String>) -> bool =
+        Ok(form.is_changed(&opened, &subtasks));
+    /// Whether the section chosen for a task is not in its list any more.
+    section_is_gone(section: ChosenSection) -> bool = Ok(section.is_gone());
     /// What an editor shows of the form.
     task_form_shown(form: TaskForm, given: TaskFormGiven) -> TaskFormShown =
         Ok(form.shown(given));
@@ -295,6 +307,10 @@ rules! {
     #[cfg(feature = "zones")]
     zone_of_new(calendar: EventZoneCalendar, device: Option<String>) -> Option<String> =
         Ok(zone_of_new(Some(&calendar), device.as_deref()));
+    /// When something new begins on `day`, or without one: soon, or at nine on another day.
+    #[cfg(feature = "zones")]
+    first_start(day: Option<NaiveDate>, now: DateTime<Utc>, device: Option<String>) -> TypedTime =
+        Ok(TypedTimes::first_start(day, now, device_zone(device.as_deref())));
     /// The reminders of a form, as they are shown.
     #[cfg(feature = "zones")]
     reminders_shown(
@@ -336,6 +352,9 @@ rules! {
     /// The form after a change that takes other fields along.
     contact_form_with(form: ContactForm, change: ContactFormChange) -> ContactForm =
         Ok(form.with(change));
+    /// Whether something would be lost with the form.
+    contact_form_changed(form: ContactForm, opened: ContactForm) -> bool =
+        Ok(form.is_changed(&opened));
     /// Why a picture of `bytes` is not taken for a contact; `null` where it is.
     contact_photo_refused(content_type: String, bytes: u64) -> Option<Message> =
         Ok(photo_refused(&content_type, bytes));

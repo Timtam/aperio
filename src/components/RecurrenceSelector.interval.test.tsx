@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EventRepeat, EventRepeatChange, EventRepeatShown } from '@aperio/shared';
 
 import '../i18n';
-import { aRepeat, WEEKLY } from '../testing/eventForm';
-import { words } from '../testing/removals';
+import { aRepeat, WEEKLY } from '@aperio/shared/testing/eventForm';
+import { words } from '@aperio/shared/testing/removals';
 import { RecurrenceSelector } from './RecurrenceSelector';
 
 /**

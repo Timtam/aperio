@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import { renderHook, waitFor } from '@testing-library/react';
+import { installHost } from '@aperio/shared';
+
+import { hostThat } from '@aperio/shared/testing/host';
+
+import { useReplyAddress } from './useReplyAddress';
+
+/** The addresses for the answers to an invitation sent as a file. An account that takes
+ *  its time must not hold up what the field starts with, nor the other way round. */
+
+describe('useReplyAddress', () => {
+  it('shows each answer when it is there', async () => {
+    let answer = (_known: string[]) => {};
+    installHost(
+      hostThat({
+        reply_address: ({ calendar_id }) => ({ first: `team@${calendar_id}`, own: 'me@c2' }),
+        known_reply_addresses: () => new Promise((resolve) => (answer = resolve)),
+      }),
+    );
+    const { result } = renderHook(() => useReplyAddress('c2'));
+    expect(result.current.address).toBeNull();
+    await waitFor(() =>
+      expect(result.current.address).toEqual({ first: 'team@c2', own: 'me@c2' }),
+    );
+    expect(result.current.known).toEqual([]);
+    answer(['me@c2', 'me@c4']);
+    await waitFor(() => expect(result.current.known).toEqual(['me@c2', 'me@c4']));
+  });
+
+  it('starts with an empty field where nothing is answered', async () => {
+    installHost(hostThat({}));
+    const { result } = renderHook(() => useReplyAddress('c2'));
+    await waitFor(() => expect(result.current.address).toEqual({ first: '', own: null }));
+  });
+});

@@ -19,6 +19,9 @@ export function localDateKey(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+/** The day it is here. The core never asks for it: it is given the day. */
+export const todayIsoKey = (): string => localDateKey(new Date());
+
 /**
  * The inverse: a `YYYY-MM-DD` key as a local midnight, or `null` when the
  * string is not one.

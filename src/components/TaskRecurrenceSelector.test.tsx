@@ -3,7 +3,6 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import {
-  DEFAULT_TASK_CAPABILITIES,
   newTaskForm,
   taskFormOf,
   taskFormRepeating,
@@ -12,8 +11,9 @@ import {
 } from '@aperio/shared';
 
 import type { TaskCapabilities, TaskForm, TaskList } from '../api/types';
-import { aTask, repeating } from '../testing/items';
+import { aTask, repeating } from '@aperio/shared/testing/items';
 import { TaskRecurrenceSelector } from './TaskRecurrenceSelector';
+import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared/testing/capabilities';
 
 /**
  * How the desktop shows a repeat. What goes with what, and what a list keeps, is tested in

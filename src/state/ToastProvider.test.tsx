@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ToastProvider } from './ToastProvider';
 import { useToast, type ToastInput } from './toastContext';
-import { Facts, coreError } from '../testing/coreErrors';
+import { Facts, coreError } from '@aperio/shared/testing/coreErrors';
 
 // Minimal i18n shim — the provider reaches for translated strings via
 // react-i18next's `useTranslation`. Vitest's jsdom environment doesn't

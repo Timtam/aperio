@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FamilyTarget, Task } from '@aperio/shared';
 
 import '../api/host';
-import { aTask } from '../testing/items';
-import { askedFor, isDone } from '../testing/taskActions';
+import { aTask } from '@aperio/shared/testing/items';
+import { askedFor, isDone } from '@aperio/shared/testing/taskActions';
 import { useTaskDrop } from './useTaskDrop';
 
 const invoke = vi.hoisted(() => vi.fn<[string, unknown?], Promise<unknown>>());

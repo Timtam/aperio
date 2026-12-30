@@ -209,6 +209,15 @@ pub struct TypedTimes {
 }
 
 impl TypedTimes {
+    /// What is in the fields, whatever moments that stood for.
+    pub(crate) fn typed(&self) -> Self {
+        Self {
+            start: self.start.typed(),
+            end: self.end.typed(),
+            ..self.clone()
+        }
+    }
+
     /// The fields that show these two moments.
     #[must_use]
     pub fn showing(
@@ -280,6 +289,13 @@ impl TypedTimes {
         };
         times.lasting(Duration::hours(1), device);
         times
+    }
+
+    /// The start of something new of which nothing else is asked, on the clock of the device.
+    #[must_use]
+    pub fn first_start(day: Option<NaiveDate>, now: DateTime<Utc>, device: Zone) -> TypedTime {
+        let clocks = [EdgeClock::Device, EdgeClock::Device];
+        Self::for_new(day, None, now, clocks, device).start
     }
 
     /// Lets it last that long. Where the start stands for no moment, nothing happens.

@@ -17,11 +17,11 @@ import { useViewState } from '../state/viewStateContext';
 import { timeInputStep } from '../state/timeStep';
 import {
   addEvent,
-  dateInput,
-  defaultNewEventTimes,
+  coreRule,
+  localDateKey,
+  localTimeZone,
   offerOptions,
   pickedOverOffer,
-  timeInput,
 } from '@aperio/shared';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
@@ -341,17 +341,14 @@ function buildInitial(
   anchor: Date,
   defaultDate?: string,
 ): Initial {
-  // Same default-time policy as the full dialog: next :00/:30 slot when
-  // the focused day is today, 09:00 otherwise. An activated calendar day
-  // (`defaultDate`) overrides the view's focused day when present.
-  const { start } = defaultNewEventTimes(
-    defaultDate || dateInput(anchor),
-    new Date(),
-  );
+  // An activated calendar day (`defaultDate`) goes before the one the view is on.
+  const day = defaultDate || localDateKey(anchor);
+  const now = new Date().toISOString();
+  const { date, time } = coreRule('first_start', day, now, localTimeZone());
   return {
     title: '',
-    date: dateInput(start),
-    time: timeInput(start),
+    date,
+    time,
     calendarId,
   };
 }

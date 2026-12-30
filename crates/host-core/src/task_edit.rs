@@ -132,7 +132,6 @@ pub async fn save_task(host: &TaskWriteHost<'_>, edit: TaskEdit) -> cal_core::Re
         _ => None,
     };
     let mut plan = Vec::new();
-    let mut person_found = false;
     let target = host.account_of(&list_id);
     // The days chosen in the editor are those its repeat goes by.
     if !days_only_moved {
@@ -145,7 +144,7 @@ pub async fn save_task(host: &TaskWriteHost<'_>, edit: TaskEdit) -> cal_core::Re
             edited.scheduled_date = Some(day);
         }
         if family.settings.auto_self_assign && target != LOCAL_ID {
-            let me = family.me(&target, &mut person_found).await;
+            let me = family.me(&target, &list_id).await;
             assign(&mut edited, me.as_ref());
         }
         plan = plan_status_cascade(&family.rows(), &id, edited.status, &options);
@@ -156,10 +155,7 @@ pub async fn save_task(host: &TaskWriteHost<'_>, edit: TaskEdit) -> cal_core::Re
         there,
         own_failure: None,
         others,
-        followed: StatusesWritten {
-            person_found,
-            ..StatusesWritten::default()
-        },
+        followed: StatusesWritten::default(),
         subtasks: Vec::new(),
         subtasks_stopped: None,
     };
@@ -291,9 +287,7 @@ pub async fn create_with_subtasks(
 
 impl TaskSaved {
     async fn follow(&mut self, family: &Family<'_>, plan: Vec<StatusWrite>) {
-        let person_found = self.followed.person_found;
         self.followed = family.write(plan, None).await;
-        self.followed.person_found |= person_found;
     }
 
     /// The task keeps the status it was saved with, though they are open below it: it was

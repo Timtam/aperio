@@ -12,8 +12,8 @@ import {
   BERLIN,
   stored,
   WEEKLY,
-} from '../testing/eventForm';
-import { words } from '../testing/removals';
+} from '@aperio/shared/testing/eventForm';
+import { words } from '@aperio/shared/testing/removals';
 
 /**
  * The editor of an event on the page: its fields in their order, by their names, with what
@@ -37,6 +37,7 @@ beforeEach(() => {
   h.invoke.mockReset().mockImplementation(async (command: string) => {
     if (command === 'earlier_events') return h.earlier;
     if (command === 'event_answers') return h.answers;
+    if (command === 'answer_invitation') return { said: words('Zugesagt.'), stands: 'whole' };
     return ['list_accounts', 'guest_offers'].includes(command) ? [] : null;
   });
 });
@@ -158,6 +159,23 @@ describe('the answers to an invitation', () => {
     expect(guests).toHaveValue('Ada: zugesagt');
     expect(guests).toHaveAttribute('aria-readonly', 'true');
     expect(screen.queryByRole('group', { name: 'Deine Antwort' })).toBeNull();
+  });
+
+  it('close it where nothing else is to be saved', async () => {
+    h.answers = { guests: null, yours: YOURS };
+    const accepts = async () => {
+      const told = await showEditor(anEditor(aMonday(), { on: stored(aMonday(), OCCURRENCE) }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Zusagen' }));
+      return told;
+    };
+    const told = await accepts();
+    await waitFor(() => expect(told.closed).toBe(1));
+    cleanup();
+    const stays = accepts();
+    fireEvent.change(field('Ort'), { target: { value: 'Raum 3' } });
+    const { closed } = await stays;
+    await screen.findByRole('button', { name: 'Zusagen', pressed: true });
+    expect([closed, field('Ort').value]).toEqual([0, 'Raum 3']);
   });
 });
 
@@ -353,5 +371,61 @@ describe('the focus', () => {
     await settled();
     expect(document.activeElement).toBe(field('Titel'));
     expect(field('Titel')).toHaveAttribute('readonly');
+  });
+});
+
+describe('closing it without saving', () => {
+  const press = (name: string) => fireEvent.click(button(name));
+  const asked = () => screen.findByRole('dialog', { name: 'Änderungen verwerfen?' });
+
+  it('goes at once where nothing was typed', async () => {
+    const told = await showEditor(aNew());
+    press('Abbrechen');
+    expect(told.closed).toBe(1);
+  });
+
+  it('asks where something was, and stays or goes as you say', async () => {
+    const told = await showEditor(aNew());
+    fireEvent.change(field('Ort'), { target: { value: 'Raum 3' } });
+    press('Abbrechen');
+    expect(within(await asked()).getByRole('button', { name: 'Weiter bearbeiten' })).toHaveFocus();
+    press('Weiter bearbeiten');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Verwerfen' })).toBeNull());
+    expect([told.closed, field('Ort').value]).toEqual([0, 'Raum 3']);
+    fireEvent.keyDown(field('Ort'), { key: 'Escape' });
+    await asked();
+    press('Verwerfen');
+    await waitFor(() => expect(told.closed).toBe(1));
+  });
+
+  it('asks for a guest that is typed and not added', async () => {
+    const told = await showEditor(aNew());
+    const guests = screen.getByRole('combobox', { name: 'Teilnehmer' });
+    fireEvent.change(guests, { target: { value: 'kim@example.net' } });
+    press('Abbrechen');
+    await asked();
+    expect(told.closed).toBe(0);
+  });
+
+  it('has its invitation sent only once a typed guest is saved with it', async () => {
+    const event = aMonday({ attendees: ['ann@example.com'], invites_by_file: true });
+    await showEditor(anEditor(event, { calendars: [aCalendar({ invites_by_file: true })] }));
+    const guests = screen.getByRole('combobox', { name: 'Teilnehmer' });
+    fireEvent.change(guests, { target: { value: 'kim@example.net' } });
+    press('Einladung verschicken …');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Speichere zuerst\./);
+    expect(guests).toHaveValue('kim@example.net');
+  });
+
+  it('does not ask for what its calendar takes the event of a file as', async () => {
+    const item = { ...aMonday(), uid: 'one@example.org', organizer: 'boss@example.org' };
+    const { title, start, end, all_day, reminders, attendees, organizer, uid } = item;
+    const file = { uid, title, start, end, all_day, reminders, attendees, organizer, tzid: BERLIN };
+    const on = { opens: 'file', item: file } as const;
+    const editor = anEditor(aMonday(), { on, form: { becomes: null } });
+    const by = { t: (key: string) => key, language: 'de', begin: () => null, tell: () => {} };
+    editor.form.turn({ set: 'becomes', to: 'invitation' }, by);
+    expect(editor.form.read().form.becomes).toBe('invitation');
+    expect(editor.form.changed(false).is_changed).toBe(false);
   });
 });

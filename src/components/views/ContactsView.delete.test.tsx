@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Contact, ContactListRow } from '../../api/types';
-import { contactDone } from '../../testing/contactActions';
-import { aBook } from '../../testing/contactBooks';
-import { asksFirst, question, wentOut } from '../../testing/taskActions';
+import { contactDone } from '@aperio/shared/testing/contactActions';
+import { aBook } from '@aperio/shared/testing/contactBooks';
+import { asksFirst, question, wentOut } from '@aperio/shared/testing/taskActions';
 
 /**
  * The Contacts view's Delete key, after a delete that failed, reads the list

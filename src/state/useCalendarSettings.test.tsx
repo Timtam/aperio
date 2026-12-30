@@ -1,37 +1,34 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 
-import { stored } from '../testing/settingsHost';
+import { stored } from '@aperio/shared/testing/settingsHost';
 
-/** What both apps show of a calendar's settings, the signatures and the sounds, and what
- *  they say where a change is not stored. */
+import {
+  useBoundSignature,
+  useCalendarSettings,
+  useSetForCalendar,
+  useSettingsOfCalendars,
+  useSound,
+} from './useCalendarSettings';
+
+/** What the app shows of a calendar's settings, the signatures and the sounds, and what it
+ *  says where a change is not stored. */
 
 const h = vi.hoisted(() => ({ said: [] as string[] }));
 const say = vi.hoisted(() => (text: string) => void h.said.push(text));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => say }));
-vi.mock('../../mobile/src/a11y/said', () => ({ sayAfterFocusMoveEverywhere: say }));
 const translated = vi.hoisted(() => {
   const t = (key: string, slots?: object) => [key, ...Object.values(slots ?? {})].join(' ');
   return { useTranslation: () => ({ t }) };
 });
 vi.mock('react-i18next', async (original) => ({ ...(await original<object>()), ...translated }));
-vi.mock('../../mobile/node_modules/react-i18next', () => translated);
-
-const PHONE = '../../mobile/src/state/useCalendarSettings';
 
 beforeEach(() => {
   h.said = [];
 });
 
-describe.each([
-  ['the desktop', './useCalendarSettings'],
-  ['the phone', PHONE],
-])('the settings of a calendar on %s', (_, path) => {
-  const hooks = async () =>
-    (await import(/* @vite-ignore */ path)) as typeof import('./useCalendarSettings');
-
+describe('the settings of a calendar', () => {
   it('show a change at once, everywhere, and one that is not stored no longer', async () => {
-    const { useCalendarSettings, useSettingsOfCalendars, useSetForCalendar } = await hooks();
     stored.calendars.a = { reply_to: 'a@example.org' };
     const { result } = renderHook(() => ({
       one: useCalendarSettings('a'),
@@ -60,7 +57,6 @@ describe.each([
   });
 
   it('stay on screen while another calendar joins them', async () => {
-    const { useSettingsOfCalendars } = await hooks();
     const { result, rerender } = renderHook(({ ids }) => useSettingsOfCalendars(ids), {
       initialProps: { ids: ['a'] },
     });
@@ -71,7 +67,6 @@ describe.each([
   });
 
   it('name the signature of a calendar once both are known', async () => {
-    const { useBoundSignature } = await hooks();
     stored.signatures = [{ id: 's1', name: 'Büro', body: 'Raum 12' }];
     stored.calendars = { a: { signature: 's1' }, b: { signature: 'deleted' } };
     const { result, rerender } = renderHook(({ id }) => useBoundSignature(id), {
@@ -86,7 +81,6 @@ describe.each([
   });
 
   it('keep a sound for what it belongs to', async () => {
-    const { useSound } = await hooks();
     const silent = { source: { type: 'silent' as const }, volume: 50 };
     const { result } = renderHook(() => ({
       item: useSound({ of: 'item', id: 'x' }),

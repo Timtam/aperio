@@ -130,7 +130,7 @@ async fn a_task_begun_in_the_editor_is_on_today_and_yours() {
     f.has("L1", std::slice::from_ref(&task));
     let saved = f.saves(chosen(&task, TaskStatus::InProgress)).await;
     let saved = saved.unwrap();
-    assert!(saved.followed.person_found);
+    assert_eq!(f.store.views.take(), ["L1"]);
     let begun = &saved.there.rows[0].task;
     assert_eq!(begun.scheduled_date, Some(today()));
     assert_eq!(begun.assignees, [person("7")]);

@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { Contact, ContactListRow } from '../api/types';
-import { aBook } from '../testing/contactBooks';
-import { contactDone } from '../testing/contactActions';
-import { aContact } from '../testing/items';
-import { asksFirst, question } from '../testing/taskActions';
+import { aBook } from '@aperio/shared/testing/contactBooks';
+import { contactDone } from '@aperio/shared/testing/contactActions';
+import { aContact } from '@aperio/shared/testing/items';
+import { asksFirst, question } from '@aperio/shared/testing/taskActions';
 
 /** A contact whose change has not reached its provider: what its row and its
  *  editor say, and what a save or a deletion that waits says. */

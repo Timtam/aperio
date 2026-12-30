@@ -32,6 +32,37 @@ pub(super) fn save(host: &Opened, opened: &Value, answers: &[(&str, &str)]) -> V
     host.ask("save_event", asked).unwrap()
 }
 
+/// Whose address is not known yet is asked behind the answer, for the next editor. A calendar
+/// that others organize has none.
+#[test]
+fn a_form_names_the_organizer_once_the_account_has_said_who_that_is() {
+    let (_dir, host) = open_host();
+    let mine = Arc::new(super::people::Mailbox);
+    super::events::serve(&host, "acc-x", "caldav", &["own", "shared"], mine);
+    let calendars = ["own", "shared"].map(|id| -> cal_core::Calendar {
+        let row = json!({
+            "id": id, "name": id, "color": null, "read_only": false, "default_sound": null,
+            "organized_by_account": id == "own",
+        });
+        serde_json::from_value(row).unwrap()
+    });
+    host.cache.replace_calendars("acc-x", &calendars).unwrap();
+    // It said nothing once, as Google does where it cannot be reached.
+    host.cache.note_address("acc-x", None).unwrap();
+    let organizers = || {
+        let given = &open(&host, json!({ "opens": "new" }), &[])["given"];
+        let listed = given["calendars"].as_array().unwrap().iter();
+        ["own", "shared"].map(|id| {
+            let calendar = listed.clone().find(|it| it["id"] == id).unwrap();
+            calendar["organizer"].clone()
+        })
+    };
+    assert_eq!(organizers(), [json!(null), json!(null)]);
+    let long = std::time::Duration::from_secs(20);
+    assert!(within(long, || organizers()[0] != json!(null)));
+    assert_eq!(organizers()[1], json!(null));
+}
+
 /// Save `event` with a reminder that only Aperio knows.
 pub(super) fn with_private(host: &Opened, event: &Value, reminder: &Value) -> Value {
     let mut opened = open(host, of(event), &[]);

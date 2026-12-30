@@ -18,6 +18,7 @@ import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
 import {
   showContextMenu,
+  taskCurrentUser,
   taskListMembers,
   type ContextMenuItemRequest,
 } from '../api/client';
@@ -27,6 +28,7 @@ import {
   type AssigneePool,
   assigneePoolErrorMessage,
   canEditSections,
+  closeEditor,
   effortSuffix,
   idNow,
   isImportantPriority,
@@ -43,6 +45,7 @@ import {
   say,
   statusI18nKey,
   statusMarker,
+  taskFormChanged,
   taskFormFilled,
   taskFormOf,
   taskFormRepeating,
@@ -62,7 +65,6 @@ import type {
 } from '../api/types';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useContainerActions } from '../state/useContainerActions';
-import { currentUserForOpened } from '../state/currentUser';
 import { timeInputStep } from '../state/timeStep';
 import { useDialogState } from '../state/dialogStateContext';
 import { useListedSections, useSeenSections } from '../state/useSections';
@@ -112,6 +114,10 @@ export interface TaskDialogProps {
 const saySame = (one: TaskForm, other: TaskForm) =>
   JSON.stringify({ ...one, left_on: {} }) === JSON.stringify({ ...other, left_on: {} });
 
+/** A form whose section is gone. */
+const notIn = (gone: string | null) => (form: TaskForm) =>
+  form.section_id === gone ? { ...form, section_id: null } : form;
+
 export function TaskDialog({
   isOpen,
   onClose,
@@ -135,12 +141,13 @@ export function TaskDialog({
   const home = homes.forNew(defaultListId) ?? '';
   const { tasks } = useTasks();
   const { invalidateData } = useDialogState();
-  // The task a save created whose staged subtasks did not all follow: it
+  // The task as a save left it whose new subtasks did not all follow: it
   // stands, so the editor edits it from then on — its fields go out as an
   // update, and the next Save makes the drafts still left under it (273;
-  // Toni, 2026-10-24). Creating it again would make two.
-  const [createdTask, setCreatedTask] = useState<Task | null>(null);
-  const opened = taskProp ?? createdTask;
+  // Toni, 2026-10-24). Creating it again would make two, and one that was
+  // moved is no longer where it was opened.
+  const [savedTask, setSavedTask] = useState<Task | null>(null);
+  const opened = savedTask ?? taskProp;
   // By the id its row has now: one made here while its provider could not take
   // it goes by Aperio's own until it stands there, and its subtasks with it.
   const taskId = opened && idNow(opened.id, tasks);
@@ -149,8 +156,8 @@ export function TaskDialog({
     [opened, taskId],
   );
   useEffect(() => {
-    if (!isOpen) setCreatedTask(null);
-  }, [isOpen]);
+    setSavedTask(null);
+  }, [isOpen, taskProp?.id]);
   // Shared status actions — one request to the core, which has the family
   // follow, and the SR announce. Used both for the listbox
   // Space-toggle and the per-row context menu.
@@ -266,6 +273,8 @@ export function TaskDialog({
   );
 
   const [form, setForm] = useState<TaskForm>(initialState);
+  /** The form as it would be if nobody had typed anything: closing asks about the rest. */
+  const [untouched, setUntouched] = useState<TaskForm>(initialState);
   const formRef = useRef(form);
   formRef.current = form;
   const shown = useMemo(() => taskFormShown(form, task, taskLists), [form, task, taskLists]);
@@ -402,6 +411,7 @@ export function TaskDialog({
       const { left_on } = taskFormWith(prev, { set: 'list', to: initialState.list_id });
       return { ...initialState, left_on };
     });
+    setUntouched(initialState);
     // Whatever the prefill put on top of the baseline is gone with it, so
     // it has to be allowed to land again. Without this the prefill latched
     // itself off after its first run and a SECOND reset simply won.
@@ -458,6 +468,9 @@ export function TaskDialog({
     if (prefillApplied.current === prefillFrom.id) return;
     prefillApplied.current = prefillFrom.id;
     const note = applyTaskPrefill(prefillFrom, targetPinned === true);
+    setUntouched(
+      (prev) => taskFormFilled(prev, prefillFrom, targetPinned === true, taskLists).form,
+    );
     // The fill and the refusal as one sentence, once per opening — see the
     // twin in EventDialog.
     if (note && prefillAnnounced.current !== prefillFrom.id) {
@@ -469,7 +482,7 @@ export function TaskDialog({
     isEdit,
     prefillFrom,
     targetPinned,
-    taskLists.length,
+    taskLists,
     applyTaskPrefill,
     announce,
     t,
@@ -488,6 +501,8 @@ export function TaskDialog({
     setForm((f) =>
       f.status_chosen || f.status === liveStatus ? f : { ...f, status: liveStatus },
     );
+    // It is stored: another one chosen now is a change.
+    setUntouched((f) => (f.status === liveStatus ? f : { ...f, status: liveStatus }));
   }, [liveStatus]);
 
   // Which sections are offered is the list's that the form is on now.
@@ -531,7 +546,7 @@ export function TaskDialog({
       .catch((error: unknown) => {
         if (!cancelled) setPool({ status: 'failed', error });
       });
-    void currentUserForOpened(form.list_id)
+    void taskCurrentUser(form.list_id)
       .then((u) => {
         if (!cancelled) setCurrentUserId(u?.id ?? null);
       })
@@ -570,6 +585,7 @@ export function TaskDialog({
   useEffect(() => {
     if (isSectionGone(listed, form.section_id ?? '', { own: ownSection, seen: seenSections })) {
       setForm((prev) => ({ ...prev, section_id: null }));
+      setUntouched(notIn(form.section_id));
     }
   }, [form.section_id, listed, ownSection, seenSections]);
 
@@ -658,6 +674,7 @@ export function TaskDialog({
         return;
       }
       setForm((prev) => ({ ...prev, section_id: null }));
+      setUntouched(notIn(section.id));
     }
     // The delete button unmounts once form.section_id clears (the manage
     // buttons hide), so land focus on the stable section <select> — which now
@@ -735,20 +752,20 @@ export function TaskDialog({
   const addSubtask = useCallback(async () => {
     if (!task) return;
     const trimmed = newSubtaskTitle.trim();
-    if (!trimmed || subtaskBusy) return;
+    // Not while it saves: that may move the task, or close the editor.
+    if (!trimmed || subtaskBusy || submitting) return;
     // Remember which control triggered the add (the input on the Enter path,
     // the button on the click path) so the finally can tell "focus is still
     // where I left it" from "the user tabbed away during the round-trip".
     const focusAtStart = document.activeElement;
     setSubtaskBusy(true);
+    // Free for the next title at once, and nothing a save would create again. The
+    // input stays enabled during the round-trip, so the Enter path never blurs to
+    // <body>.
+    setNewSubtaskTitle('');
     try {
       const { said, stands } = await addSubtaskTo(task, trimmed);
-      // Clear only if the field still holds what we submitted. The input stays
-      // enabled during the round-trip (so the Enter path never blurs to <body>),
-      // so a fast user may have started the next title — don't wipe that.
-      if (stands !== 'nothing') {
-        setNewSubtaskTitle((prev) => (prev.trim() === trimmed ? '' : prev));
-      }
+      if (stands === 'nothing') setNewSubtaskTitle((next) => (next === '' ? trimmed : next));
       invalidateData();
       // Said rather than put in the parent form's error slot.
       announce(said);
@@ -765,17 +782,17 @@ export function TaskDialog({
         subtaskInputRef.current?.focus();
       }
     }
-  }, [task, newSubtaskTitle, subtaskBusy, addSubtaskTo, invalidateData, announce]);
+  }, [task, newSubtaskTitle, subtaskBusy, submitting, addSubtaskTo, invalidateData, announce]);
 
   // Create mode: stage a subtask title on the form. They're created right
   // after the parent on Save (the parent's id doesn't exist yet here).
   const addDraftSubtask = useCallback(() => {
     const trimmed = newSubtaskTitle.trim();
-    if (!trimmed) return;
+    if (!trimmed || submitting) return;
     setDraftSubtasks((d) => [...d, trimmed]);
     setNewSubtaskTitle('');
     announce(t('actions.added', { title: trimmed }));
-  }, [newSubtaskTitle, announce, t]);
+  }, [newSubtaskTitle, submitting, announce, t]);
 
   // Subtask status changes go through the shared hook — that gives
   // us the same cascade (recompute parent, propagate further up) we
@@ -948,6 +965,11 @@ export function TaskDialog({
     },
     [announce, onClose, invalidateData, showNotice],
   );
+  /** Those to create with a save, also one that is typed and was not added. */
+  const newSubtasks = useMemo(() => {
+    const typed = newSubtaskTitle.trim();
+    return typed ? [...draftSubtasks, typed] : draftSubtasks;
+  }, [draftSubtasks, newSubtaskTitle]);
   const onSubmit = useCallback(
     async (e: FormEvent) => {
       e.preventDefault();
@@ -956,7 +978,11 @@ export function TaskDialog({
       const asker = begin();
       if (asker === null) return;
       setSubmitting(true);
-      const told = await save({ form, task, subtasks: draftSubtasks }, asker);
+      // The typed one is added with that. Left in its field it could be added once more
+      // meanwhile, and it would be hidden where the list takes none.
+      setDraftSubtasks(newSubtasks);
+      setNewSubtaskTitle('');
+      const told = await save({ form, task, subtasks: newSubtasks }, asker);
       setSubmitting(false);
       if (told === null) {
         // Not without its times: the way to keep them is another list. A
@@ -974,11 +1000,12 @@ export function TaskDialog({
       invalidateData();
       const created = taskFormOf(told.task);
       setForm(({ left_on }) => ({ ...created, left_on }));
-      setCreatedTask(told.task);
+      setUntouched(created);
+      setSavedTask(told.task);
       setDraftSubtasks(told.toCreate);
       setError(told.said);
     },
-    [form, submitting, task, draftSubtasks, begin, save, finish, invalidateData],
+    [form, submitting, task, newSubtasks, begin, save, finish, invalidateData],
   );
 
   const onDelete = useCallback(async () => {
@@ -991,6 +1018,19 @@ export function TaskDialog({
     setSubmitting(false);
     if (told !== null) finish(told);
   }, [task, submitting, begin, remove, finish]);
+
+  const renamed =
+    sectionMode === 'rename' ? sectionsForList.find(({ id }) => id === form.section_id) : null;
+  const isSectionNamed = sectionDraft.trim() !== '' && sectionDraft !== renamed?.name;
+  const isSectionColoured = sectionColorDraft !== (renamed?.color_label ?? null);
+  const isSectionTyped = sectionMode !== null && (isSectionNamed || isSectionColoured);
+  // Not while it saves: what became of that would never be said.
+  const close = () => {
+    if (submitting) return;
+    // The one of now: a day may have settled in it with the key that closes.
+    const isChanged = taskFormChanged(formRef.current, untouched, newSubtasks);
+    closeEditor(isChanged || isSectionTyped, begin, onClose);
+  };
 
   const title = isEdit
     ? t('dialogs.task.editTitle')
@@ -1005,7 +1045,7 @@ export function TaskDialog({
     <>
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={close}
       title={title}
       className="modal--form"
       dismissOnBackdrop={false}
@@ -1705,11 +1745,11 @@ export function TaskDialog({
                   type="button"
                   // aria-disabled (not native `disabled`) so a click doesn't
                   // drop focus to <body> during the create round-trip; the
-                  // handler re-checks both guard conditions.
+                  // handler has the same conditions.
                   onClick={() => {
-                    if (!subtaskBusy && newSubtaskTitle.trim()) void addSubtask();
+                    void addSubtask();
                   }}
-                  aria-disabled={subtaskBusy || !newSubtaskTitle.trim()}
+                  aria-disabled={subtaskBusy || submitting || !newSubtaskTitle.trim()}
                   aria-busy={subtaskBusy}
                   className="subtasks__add-button"
                 >
@@ -1755,9 +1795,11 @@ export function TaskDialog({
                     <button
                       type="button"
                       className="subtasks__remove"
-                      onClick={() =>
-                        setDraftSubtasks((d) => d.filter((_, j) => j !== i))
-                      }
+                      onClick={() => {
+                        if (submitting) return;
+                        setDraftSubtasks((d) => d.filter((_, j) => j !== i));
+                      }}
+                      aria-disabled={submitting || undefined}
                       aria-label={t('dialogs.task.subtasks.removeAria', {
                         title,
                       })}
@@ -1792,7 +1834,7 @@ export function TaskDialog({
                 <button
                   type="button"
                   onClick={addDraftSubtask}
-                  disabled={!newSubtaskTitle.trim()}
+                  aria-disabled={submitting || !newSubtaskTitle.trim()}
                   className="subtasks__add-button"
                 >
                   {t('dialogs.task.subtasks.addButton')}
@@ -1825,9 +1867,7 @@ export function TaskDialog({
             // disabled: natively disabling the focused Save/Cancel button blurs
             // focus to <body> for the whole save and strands it there when the
             // save fails. The onClick guard preserves "can't cancel mid-save".
-            onClick={() => {
-              if (!submitting) onClose();
-            }}
+            onClick={close}
             aria-disabled={submitting || undefined}
             className="form__action"
           >

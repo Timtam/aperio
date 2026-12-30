@@ -4,9 +4,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import '../api/host';
 import type { DayStartReview } from '@aperio/shared';
 import i18n from '../i18n';
-import { REMINDERS, reviewOf, row, slipped } from '../testing/dayStart';
+import { REMINDERS, reviewOf, row, slipped } from '@aperio/shared/testing/dayStart';
 import { storedSettings } from '../testing/settings';
-import { SURE, asksFirst, isDone } from '../testing/taskActions';
+import { SURE, asksFirst, isDone } from '@aperio/shared/testing/taskActions';
 
 /** The review at the desk: where its focus is, and what it shows. What it says as you go
  *  through it is tested in `state/dayStart.test.ts`. */
@@ -77,7 +77,7 @@ async function open(review: DayStartReview, lead?: string) {
   };
 }
 
-const GONE = { said: [{ words: 'Verschoben.' }], stands: 'whole', gone: ['Müll'], person_found: false };
+const GONE = { said: [{ words: 'Verschoben.' }], stands: 'whole', gone: ['Müll'] };
 const buttons = (name: string) => screen.getAllByRole('button', { name });
 
 describe('the review of the day at the desk', () => {

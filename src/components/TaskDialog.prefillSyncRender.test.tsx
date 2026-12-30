@@ -2,12 +2,12 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
+import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared/testing/capabilities';
 
 import type { Task, TaskList } from '../api/types';
 import { storedSettings } from '../testing/settings';
-import { offered } from '../testing/earlier';
-import { aTask } from '../testing/items';
+import { offered } from '@aperio/shared/testing/earlier';
+import { aTask } from '@aperio/shared/testing/items';
 
 /**
  * The task twin of `EventDialog.prefillSyncRender.test.tsx`: a store the

@@ -48,6 +48,11 @@ export const taskFormFilled = (
     lists.map(({ id, name, read_only }) => ({ id, name, read_only })),
   );
 
+/** Whether something would be lost with it: what is not as it was `opened`, or `subtasks` it is
+ *  still to make. */
+export const taskFormChanged = (form: TaskForm, opened: TaskForm, subtasks: string[]): boolean =>
+  coreRule('task_form_changed', form, opened, subtasks);
+
 /** What an editor shows of it. `task` is the one it was opened with. */
 export const taskFormShown = (
   form: TaskForm,

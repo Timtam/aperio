@@ -384,7 +384,7 @@ er vorbei.
 
 ### Gebaut (Stufe 5)
 
-- **Übergabe:** `shared/liveActivityAndroid.ts` (`androidHandover`, mit vitest
+- **Übergabe:** `mobile/src/liveActivities/androidPlan.ts` (`androidHandover`, mit vitest
   geprüft) macht aus dem Plan eine flache, zeitlich geordnete Liste von
   Abschnitten, Zeitpunkte als Millisekunden, je Abschnitt der Kanal seiner
   Erinnerung und, wenn er eine ist, eine feste Signal-Id. JavaScript
@@ -648,7 +648,7 @@ weggewischt worden sein, und dann bleibt sie weg.
 - Die `ActivityAttributes`-Struktur muss in App und Erweiterung **gleich**
   sein. Es gibt keinen Weg, eine Swift-Datei zwischen dem `CalFfi`-Pod und der
   Erweiterung zu teilen. Deshalb zwei Kopien mit Textwächter, wie bei den
-  Widget-Strukturen (`src/intl/widgetSnapshotWire.test.ts`).
+  Widget-Strukturen (`mobile/src/state/widgetSnapshotWire.test.ts`).
 - Start, Einplanen, Ändern, Beenden und Auflisten als Funktionen in
   `CalFfiModule.swift`; Android bekommt die Gegenstücke für seinen Plan, das
   Brücken-Skript (`mobile/scripts/check-ffi-bridges.mjs`) wacht darüber.
@@ -656,7 +656,7 @@ weggewischt worden sein, und dann bleibt sie weg.
 **Gebaut (Stufe 4):**
 
 - **Die Regeln des Abgleichs** liegen als reine Funktion in
-  `shared/liveActivityIos.ts` (`reconcileIosActivities`, mit vitest geprüft):
+  `mobile/src/liveActivities/iosPlan.ts` (`reconcileIosActivities`, mit vitest geprüft):
   Was ActivityKit meldet und was Aperio sich merkt, geht hinein; Aktionen
   (starten, einplanen, ändern, beenden) und das neue Gedächtnis kommen heraus.
   Swift führt nur aus (`LiveActivityBridge.swift`; JS-Seite
@@ -674,7 +674,7 @@ weggewischt worden sein, und dann bleibt sie weg.
   er die laufende Kette sofort, plant aber nichts ein. Der volle Durchlauf
   gleicht danach ab.
 - **Attribute** zweimal byte-gleich (`LiveActivityAttributes.swift` im Pod und
-  in der Erweiterung), bewacht von `src/intl/liveActivityWire.test.ts`, das
+  in der Erweiterung), bewacht von `mobile/src/intl/liveActivityWire.test.ts`, das
   auch die Felder gegen die geschriebenen JSON-Schlüssel prüft. Zeitpunkte
   reisen als Text.
 - **Einplanen** mit `startDate:` statt `start:`: Apple hat das Etikett nach dem

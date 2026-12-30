@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CalendarEvent } from '../api/types';
 import { button, field, showEditor } from '../testing/eventDialog';
-import { aForm, aMonday, anEditor, stored } from '../testing/eventForm';
+import { aForm, aMonday, anEditor, stored } from '@aperio/shared/testing/eventForm';
 
 /**
  * Choosing a time zone on the page (DESIGN-event-time-zone.md, stage 2): the picker over the

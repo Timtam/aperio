@@ -2521,7 +2521,7 @@ impl Operations {
     }
 
     /// The items of `list` show something else now.
-    fn tell(&self, subject: Subject, account: &str, list: &str) {
+    pub(crate) fn tell(&self, subject: Subject, account: &str, list: &str) {
         self.observer.cache_updated(&CacheUpdatedPayload {
             scope: scope_of(subject).as_str().to_owned(),
             account_id: account.to_owned(),

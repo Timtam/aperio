@@ -17,7 +17,7 @@ fn contact(id: &str, name: &str, emails: &[&str]) -> Contact {
 
 fn entered(guests: &[&str], entry: &str) -> (Vec<String>, String, bool) {
     let guests = guests.iter().map(|guest| (*guest).to_owned()).collect();
-    let entered = enter_guest(guests, entry);
+    let entered = enter_guest(guests, entry, Some("mailto:Me@Example.com"));
     (entered.guests, say("de", &entered.said), entered.is_refused)
 }
 
@@ -64,6 +64,18 @@ fn nobody_is_invited_twice() {
             "{same}"
         );
     }
+}
+
+#[test]
+fn the_organizer_is_no_guest() {
+    for me in ["me@example.com", "Me <ME@example.com>"] {
+        let said = "Das ist der Organisator. Er gehört ohnehin zum Termin.".to_owned();
+        assert_eq!(entered(&["me@example.com"], me).1, said);
+        assert_eq!(entered(&[], me), (vec![], said, true));
+    }
+    // Where nobody knows who organizes it, everybody can be one.
+    let entered = enter_guest(vec![], "me@example.com", None);
+    assert_eq!(entered.guests, ["me@example.com"]);
 }
 
 #[test]

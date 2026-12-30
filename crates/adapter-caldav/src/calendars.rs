@@ -168,6 +168,8 @@ fn to_calendar(home_url: &Url, entry: ResponseEntry, supports_scheduling: bool) 
         end_zone: true,
         occurrence_zone: true,
         clears_zone: true,
+        // Its server knows the account, which is the ORGANIZER of what it writes.
+        organized_by_account: supports_scheduling,
     }
 }
 
@@ -334,6 +336,10 @@ mod tests {
         assert_eq!(cals[0].time_zones, cal_core::CalendarZones::Every);
         assert!(cals[0].end_zone);
         assert!(cals[0].occurrence_zone);
+        // Its account is the organizer where its server invites.
+        assert!(!cals[0].organized_by_account);
+        let inviting = list_calendars(&client(), &home, &creds(&server.url()), true).await;
+        assert!(inviting.unwrap()[0].organized_by_account);
     }
 
     #[tokio::test]

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
+import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared/testing/capabilities';
 
 import type { Task, TaskList } from '../api/types';
 
@@ -10,8 +10,8 @@ import type { Task, TaskList } from '../api/types';
 // machine is busy) inside its own time limit, and a test that timed out
 // while loading went on to render into the next one.
 import { TaskDialog } from './TaskDialog';
-import { aTask } from '../testing/items';
-import { SURE, askedFor, asksFirst, done, isDone, wentOut } from '../testing/taskActions';
+import { aTask } from '@aperio/shared/testing/items';
+import { SURE, askedFor, asksFirst, done, isDone, wentOut } from '@aperio/shared/testing/taskActions';
 import { storedSettings } from '../testing/settings';
 
 /**
@@ -108,10 +108,13 @@ async function openNew(onClose = () => {}) {
   });
 }
 
-function addDraft(title: string) {
+const typeSubtask = (title: string) =>
   fireEvent.change(screen.getByLabelText('Titel der neuen Unteraufgabe'), {
     target: { value: title },
   });
+
+function addDraft(title: string) {
+  typeSubtask(title);
   fireEvent.click(screen.getByRole('button', { name: 'Hinzufügen' }));
 }
 
@@ -245,6 +248,71 @@ describe('TaskDialog → a save', () => {
     ]);
   });
 
+  it('goes on with an edited task as it was saved, where its new subtask is missing', async () => {
+    const OTHER: TaskList = { ...LIST, id: 'L3', name: 'Garten' } as unknown as TaskList;
+    STORE.taskLists = [LIST, OTHER];
+    STORE.selectedTaskListIds = new Set(['L1', 'L3']);
+    const moved = { ...created('t-9', 'Umzug'), list_id: 'L3' } as Task;
+    answers.save_task = [
+      standsWithout(moved, 'Brot'),
+      () => Promise.resolve(isDone('Gespeichert.')),
+    ];
+    const onClose = vi.fn();
+    render(<TaskDialog isOpen onClose={onClose} task={created('t-1', 'Umzug')} />);
+    fireEvent.change(screen.getByRole('combobox', { name: /^liste$/i }), {
+      target: { value: 'L3' },
+    });
+    typeSubtask('Brot');
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    await screen.findByRole('alert');
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    // Not from where it was opened: there it is gone.
+    expect(saves().map(({ task, form, subtasks }) => [task?.id, form.list_id, subtasks])).toEqual([
+      ['t-1', 'L3', ['Brot']],
+      ['t-9', 'L3', ['Brot']],
+    ]);
+  });
+
+  it('adds none while it saves: the editor closes then, and it would be gone', async () => {
+    let end = () => {};
+    const refused = isDone('Das ging nicht.', { stands: 'nothing' });
+    answers.save_task = [() => new Promise((resolve) => (end = () => resolve(refused)))];
+    await openNew();
+    addDraft('Brot');
+    create();
+    announce.mockClear();
+    addDraft('Milch');
+    expect(screen.queryByText('Milch')).toBeNull();
+    expect(announce).not.toHaveBeenCalled();
+    end();
+    await screen.findByRole('alert');
+    expect(screen.getByLabelText('Titel der neuen Unteraufgabe')).toHaveValue('Milch');
+    fireEvent.click(screen.getByRole('button', { name: 'Hinzufügen' }));
+    expect(screen.getByText('Milch')).toBeTruthy();
+  });
+
+  it('takes along a subtask that is typed and was not added, once', async () => {
+    answers.save_task = [
+      () => Promise.resolve(isDone('Das ging nicht.', { stands: 'nothing' })),
+      () => Promise.resolve(isDone('Gespeichert.')),
+    ];
+    render(<TaskDialog isOpen onClose={() => {}} task={created('t-1', 'Umzug')} />);
+    const typed = screen.getByLabelText('Titel der neuen Unteraufgabe');
+    fireEvent.change(typed, { target: { value: ' Brot ' } });
+    const saving = () => fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    saving();
+    // Nothing is left there to add while it is saved.
+    expect(typed).toHaveValue('');
+    await screen.findByRole('alert');
+    // It was not made, and can be seen.
+    const left = screen.getByRole('list', { name: 'Noch nicht angelegte Unteraufgaben' });
+    expect(left).toHaveTextContent('Brot');
+    saving();
+    await waitFor(() => expect(saves()).toHaveLength(2));
+    expect(saves().map(({ subtasks }) => subtasks)).toEqual([['Brot'], ['Brot']]);
+  });
+
   it('says so where the drafts left would go to a list without subtasks', async () => {
     STORE.taskLists = [LIST, FLAT_LIST];
     STORE.selectedTaskListIds = new Set(['L1', 'L2']);
@@ -320,5 +388,75 @@ describe('TaskDialog → a subtask added to a task that stands', () => {
     addDraft('Milch');
     await waitFor(() => expect(announce.mock.calls).toEqual([['Das ging nicht.']]));
     expect(field().value).toBe('Milch');
+  });
+});
+
+describe('TaskDialog → closed without saving', () => {
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  const asked = () => screen.findByRole('dialog', { name: 'Änderungen verwerfen?' });
+
+  it('goes at once where nothing was typed, whatever it was handed', () => {
+    const onClose = vi.fn();
+    const more = { defaultTitle: 'Einkaufen', prefillFrom: created('t-0', 'Einkaufen') };
+    render(<TaskDialog isOpen onClose={onClose} task={null} defaultListId="L1" {...more} />);
+    press('Abbrechen');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows its subtasks without a question', async () => {
+    const onClose = vi.fn();
+    const task = created('p1', 'Umzug');
+    TASKS.current = [{ ...task, status: 'completed' }];
+    render(<TaskDialog isOpen onClose={onClose} task={task} />);
+    await waitFor(() => expect(screen.getByLabelText('Status')).toHaveValue('completed'));
+    press('Abbrechen');
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // Open again is what it was opened with, and not what is stored by now.
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'open' } });
+    press('Abbrechen');
+    await asked();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for a day whose year was typed with two digits', async () => {
+    render(<TaskDialog isOpen onClose={() => {}} task={created('p1', 'Umzug')} />);
+    const day = document.querySelector<HTMLInputElement>('input[type="date"]')!;
+    fireEvent.change(day, { target: { value: '0027-12-31' } });
+    fireEvent.keyDown(day, { key: 'Escape' });
+    await asked();
+    expect(day.value).toBe('2027-12-31');
+  });
+
+  it('asks for a subtask that is staged', async () => {
+    const onClose = vi.fn();
+    render(<TaskDialog isOpen onClose={onClose} task={null} defaultListId="L1" />);
+    addDraft('Milch');
+    press('Abbrechen');
+    await asked();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('asks where something was typed', async () => {
+    const onClose = vi.fn();
+    await openNew(onClose);
+    press('Abbrechen');
+    await asked();
+    press('Weiter bearbeiten');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Verwerfen' })).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+    press('Dialog schließen');
+    await asked();
+    press('Verwerfen');
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('asks for a subtask that is typed and not added', async () => {
+    render(<TaskDialog isOpen onClose={() => {}} task={created('p1', 'Umzug')} />);
+    fireEvent.change(screen.getByLabelText('Titel der neuen Unteraufgabe'), {
+      target: { value: 'Milch' },
+    });
+    press('Abbrechen');
+    await asked();
   });
 });

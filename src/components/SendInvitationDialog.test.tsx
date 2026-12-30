@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { InvitationOffered, InvitationToSend, Said } from '@aperio/shared';
 
-import { offered } from '../testing/invitationSend';
-import { anEvent } from '../testing/items';
-import { asks, words } from '../testing/removals';
-import { stored } from '../testing/settingsHost';
+import { offered } from '@aperio/shared/testing/invitationSend';
+import { anEvent } from '@aperio/shared/testing/items';
+import { asks, words } from '@aperio/shared/testing/removals';
+import { stored } from '@aperio/shared/testing/settingsHost';
 
 /** The dialog that sends an invitation as a file (DESIGN-invitation-file.md): it shows what
  *  the core offers, and hands the mails over with the address the answers go to. */

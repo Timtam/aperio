@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
+import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared/testing/capabilities';
 
 import type { AccountRow, Calendar, TaskList } from '../api/types';
-import { asks, words } from '../testing/removals';
+import { asks, words } from '@aperio/shared/testing/removals';
 
 /** Renaming and deleting a calendar or a list from its row in the sidebar: what stays open,
  *  and where the keyboard is afterwards. */

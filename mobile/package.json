@@ -44,9 +44,13 @@
     "react-dom": "19.3.0"
   },
   "devDependencies": {
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.3",
     "@types/react": "~19.3.0",
+    "jsdom": "^25.0.1",
     "patch-package": "^8.0.1",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "vitest": "^1.6.1"
   },
   "scripts": {
     "start": "expo start",
@@ -54,6 +58,8 @@
     "check:bindings": "node scripts/check-ffi-bridges.mjs",
     "android": "npm run check:bindings && expo run:android",
     "ios": "expo run:ios",
+    "build:wasm": "wasm-pack build ../crates/cal-core-wasm --target web --out-dir pkg",
+    "test": "npm run build:wasm && vitest run",
     "postinstall": "patch-package"
   },
   "private": true

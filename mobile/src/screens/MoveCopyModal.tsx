@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  canAssignSection,
   canEditSections,
   readErrorMessage,
   sectionAtFirst,
@@ -163,7 +162,7 @@ export default function MoveCopyModal({
     [taskLists, targetContainerId],
   );
   const sectionsEnabled =
-    params.kind === 'task' && canAssignSection(targetList);
+    params.kind === 'task' && (targetList?.task_capabilities.sections ?? false);
   const sectionsManageable = sectionsEnabled && canEditSections(targetList);
 
   // A section id means something only inside its own list, so switching the

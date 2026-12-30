@@ -2,9 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../../api/types';
-import { Facts, phoneError } from '../../testing/coreErrors';
-import { LOSES, asksFirst, brought, broughtBy } from '../../testing/bringing';
-import { asks, READY, refused, removed } from '../../testing/removals';
+import { Facts, phoneError } from '@aperio/shared/testing/coreErrors';
+import { LOSES, asksFirst, brought, broughtBy } from '@aperio/shared/testing/bringing';
+import { asks, READY, refused, removed } from '@aperio/shared/testing/removals';
 
 /**
  * The Delete key in a view asks what the core asks, as the editor does, and Ctrl+D
@@ -78,7 +78,7 @@ vi.mock('../../state/calendarStoreContext', () => ({ useCalendarStore: () => STO
 vi.mock('../../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));
 vi.mock('../../state/dialogStateContext', () => ({ useDialogState: () => DIALOG_STATE }));
 vi.mock('../../state/useCalendarView', async () => {
-  const { showing } = await import('../../testing/calendarWindow');
+  const { showing } = await import('@aperio/shared/testing/calendarWindow');
   return {
     useCalendarView: () =>
       showing({ events: EVENTS, calendarById: CALENDAR_BY_ID, loading: false }),

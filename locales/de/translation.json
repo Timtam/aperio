@@ -2028,6 +2028,12 @@
       "deleteTaskListMessageWithEvents": "„{{name}}“ ist bei {{account}} zugleich ein Kalender. Die Liste mit allen Aufgaben und den Kalender mit allen Terminen löschen? Beides wird an der Quelle für alle Geräte entfernt und kann nicht wiederhergestellt werden.",
       "deleteListsBelow": "Auch die Listen darunter werden mit ihren Aufgaben gelöscht: {{names}}."
     },
+    "discard": {
+      "title": "Änderungen verwerfen?",
+      "text": "Was du geändert hast, ist noch nicht gespeichert.",
+      "discard": "Verwerfen",
+      "goOn": "Weiter bearbeiten"
+    },
     "plan": {
       "title": "„{{title}}\" einplanen",
       "hint": "Datum auswählen oder Aufgabe zurück in den Backlog verschieben.",
@@ -2450,6 +2456,7 @@
         "alreadyOnList": "Steht bereits auf der Teilnehmerliste.",
         "add": "Teilnehmer hinzufügen",
         "invalid": "Gib eine gültige E-Mail-Adresse ein.",
+        "isOrganizer": "Das ist der Organisator. Er gehört ohnehin zum Termin.",
         "suggestionLabel": "{{name}}, {{email}}",
         "suggestionsCount_one": "1 Kontaktvorschlag. Aktivieren zum Hinzufügen.",
         "suggestionsCount_other": "{{count}} Kontaktvorschläge. Durchgehen und aktivieren zum Hinzufügen."
@@ -3577,7 +3584,7 @@
         "list": "Liste"
       },
       "empty": "Keine Aufgaben.",
-      "backlog": "Backlog",
+      "backlog": "Backlog ({{count}})",
       "done": "Erledigt ({{count}})",
       "doneSplit": "Erledigt – {{mine}} von mir, {{others}} von anderen",
       "deferred": "Zukünftig ({{count}})",

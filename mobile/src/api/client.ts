@@ -68,17 +68,10 @@ export const taskListMembers = async (listId: string): Promise<TaskUser[]> =>
   hostCall('task_list_members', { list_id: listId });
 
 /** The connected account's identity ("me") for `listId`, to mark "assigned to
- *  me". `null` for local lists / providers without a user concept. `opened`:
- *  for what the user opened or pressed (the task editor, a status change while
- *  self-assign is on),
- *  which asks a waiting account that has nothing noted (G14); every other read
- *  answers its wait (G1, stage 1b-1b-5a). Called through `state/currentUser`,
- *  which remembers the answers. */
-export const taskCurrentUser = async (
-  listId: string,
-  opened = false,
-): Promise<TaskUser | null> =>
-  hostCall('task_current_user', { list_id: listId, opened });
+ *  me". `null` for local lists / providers without a user concept. For a task
+ *  you opened: what is drawn goes by `ownPeople`. */
+export const taskCurrentUser = async (listId: string): Promise<TaskUser | null> =>
+  hostCall('task_current_user', { list_id: listId });
 
 /** The editable membership/shares of `listId` (with rights + pending state).
  *  Empty for local / non-manageable backends. */

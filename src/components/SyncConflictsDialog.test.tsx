@@ -10,7 +10,7 @@ import {
   stillOpen,
 } from '@aperio/shared';
 
-import { hostThat } from '../testing/host';
+import { hostThat } from '@aperio/shared/testing/host';
 
 /**
  * What two devices changed at once: a card for each item, in the host's words. A

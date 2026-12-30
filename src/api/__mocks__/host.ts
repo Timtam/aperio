@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { installHost, type HostDoor } from '@aperio/shared';
 
-import { settingsHost } from '../../testing/settingsHost';
+import { settingsHost } from '@aperio/shared/testing/settingsHost';
 
 // The door to the host in every test (`test-setup.ts`): a call reaches the
 // `invoke` the test stands in with, under its own name and with its own
@@ -27,6 +27,7 @@ const none: Record<string, unknown> = {
   earlier_tasks: [],
   event_answers: { guests: null, yours: null },
   event_meeting: { shown: null, looks: false },
+  own_people: {},
 };
 
 export const door: HostDoor = async (name, argumentsJson) => {

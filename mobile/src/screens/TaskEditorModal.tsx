@@ -43,6 +43,7 @@ import {
   offerOptions,
   pendingEditorNote,
   say,
+  taskFormChanged,
   taskFormFilled,
   taskFormOf,
   taskFormRepeating,
@@ -53,6 +54,7 @@ import {
 
 import {
   getTaskById,
+  taskCurrentUser,
   taskListMembers,
 } from '../api/client';
 import { AssigneePicker } from '../components/AssigneePicker';
@@ -77,7 +79,6 @@ import { sayAfterFocusMove, sayAfterFocusMoveEverywhere } from '../a11y/said';
 import { useCancelHeader } from '../components/useCancelHeader';
 import { useActionHeader } from '../components/useActionHeader';
 import { formatLocalDate, formatLocalTime } from '../intl/dateTimeField';
-import { currentUserForOpened } from '../state/currentUser';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import { useSound } from '../state/useCalendarSettings';
 import { useTaskStore } from '../state/taskStoreContext';
@@ -87,6 +88,7 @@ import { useListedSections, useSeenSections } from '../state/useSections';
 import { useHomes } from '../state/useHomes';
 import { useSettings } from '../state/useSettings';
 import { useTaskActions } from '../state/useTaskActions';
+import { useUnsaved } from '../state/useUnsaved';
 
 // The rich task editor — the RN port of the desktop TaskDialog, with the same
 // fields and the same states of the assignee field (`assigneeField`), plus a
@@ -129,6 +131,8 @@ export default function TaskEditorModal({
       parent_id: parentId,
     }),
   );
+  /** The form as it would be if nobody had typed anything: leaving asks about the rest. */
+  const [untouched, setUntouched] = useState(form);
   const [loaded, setLoaded] = useState<Task | null>(null);
   // The task a save created whose staged subtasks did not all follow: it
   // stands, so the editor edits it from then on — its fields go out as an
@@ -182,9 +186,20 @@ export default function TaskEditorModal({
   useEffect(() => {
     navigation.setOptions({ title: headerTitle });
   }, [navigation, headerTitle]);
+  /** Those to create with a save, also one that is typed and was not added. */
+  const newSubtasks = useMemo(() => {
+    const typed = newSubtaskTitle.trim();
+    return typed ? [...draftSubtasks, typed] : draftSubtasks;
+  }, [draftSubtasks, newSubtaskTitle]);
+  const isChanged = useMemo(
+    () => taskFormChanged(form, untouched, newSubtasks),
+    [form, untouched, newSubtasks],
+  );
+  // The notice has its own way out.
+  const leave = useUnsaved(isChanged && notice === null);
+  const closeNotice = useCallback(() => navigation.goBack(), [navigation]);
   // A Cancel button as the first header element so the user can back out
   // without swiping to the bottom of the form; Close while a notice is up.
-  const closeNotice = useCallback(() => navigation.goBack(), [navigation]);
   useCancelHeader(navigation, 'mobile.cancel', {
     close: notice != null ? closeNotice : undefined,
     writing: saving,
@@ -202,6 +217,9 @@ export default function TaskEditorModal({
   const pendingLoadSay = useRef<string | null>(null);
   /** What the opener handed over to say then (`say`), once. */
   const pendingHandedSay = useRef<string | null>(handedSay ?? null);
+  // In another language it is not read again: that would take away what was typed.
+  const words = useRef(t);
+  words.current = t;
   useEffect(() => {
     if (taskIdParam == null) return;
     let cancelled = false;
@@ -210,15 +228,17 @@ export default function TaskEditorModal({
         const task = await getTaskById(taskIdParam, listId);
         if (cancelled) return;
         if (task == null) {
-          setError(t('mobile.taskMissing'));
-          pendingLoadSay.current = t('mobile.taskMissing');
+          const missing = words.current('mobile.taskMissing');
+          setError(missing);
+          pendingLoadSay.current = missing;
           return;
         }
         setLoaded(task);
         setForm(taskFormOf(task));
+        setUntouched(taskFormOf(task));
       } catch (err) {
         if (cancelled) return;
-        const message = readErrorMessage(err, t);
+        const message = readErrorMessage(err, words.current);
         setError(message);
         pendingLoadSay.current = message;
       } finally {
@@ -228,7 +248,7 @@ export default function TaskEditorModal({
     return () => {
       cancelled = true;
     };
-  }, [taskIdParam, listId, t]);
+  }, [taskIdParam, listId]);
 
   // Move SR focus into the title field once content is ready (a modal must
   // drive focus explicitly or TalkBack lingers on the trigger row).
@@ -281,7 +301,7 @@ export default function TaskEditorModal({
       .catch((error: unknown) => {
         if (!cancelled) setPool({ status: 'failed', error });
       });
-    void currentUserForOpened(list)
+    void taskCurrentUser(list)
       .then((me) => {
         if (!cancelled) setCurrentUserId(me?.id ?? null);
       })
@@ -353,6 +373,8 @@ export default function TaskEditorModal({
     setForm((f) =>
       f.status_chosen || f.status === parent.status ? f : { ...f, status: parent.status },
     );
+    // It is stored: another one chosen now is a change.
+    setUntouched((f) => (f.status === parent.status ? f : { ...f, status: parent.status }));
   }, []);
 
   const clearSlot = useCallback(
@@ -422,12 +444,15 @@ export default function TaskEditorModal({
     if (taskLists.length === 0) return;
     prefillApplied.current = true;
     const note = applyTaskPrefill(prefillFrom, targetPinned === true);
+    setUntouched(
+      (prev) => taskFormFilled(prev, prefillFrom, targetPinned === true, taskLists).form,
+    );
     // Queued behind the title field VoiceOver has just been moved to, and
     // behind the quick-add's "filled in", which the phone queues too.
     if (note) {
       AccessibilityInfo.announceForAccessibilityWithOptions(note, { queue: true });
     }
-  }, [taskId, prefillFrom, loading, taskLists.length, targetPinned, applyTaskPrefill]);
+  }, [taskId, prefillFrom, loading, taskLists, targetPinned, applyTaskPrefill]);
 
   const shown = useMemo(() => taskFormShown(form, loaded, taskLists), [form, loaded, taskLists]);
   // What the "Assigned to" field shows: hidden only where the list cannot
@@ -472,6 +497,7 @@ export default function TaskEditorModal({
   useEffect(() => {
     if (isSectionGone(listed, form.section_id ?? '', { own: ownSection, seen: seenSections })) {
       setForm((f) => ({ ...f, section_id: null }));
+      setUntouched((f) => (f.section_id === form.section_id ? { ...f, section_id: null } : f));
     }
   }, [form.section_id, listed, ownSection, seenSections]);
   // The loaded task's OWN list (its children live there) — for the live subtask
@@ -491,21 +517,21 @@ export default function TaskEditorModal({
     taskId != null &&
     loaded != null &&
     (loadedList?.task_capabilities?.subtasks ?? true);
-  // The drafts a created task's subtasks left stay in its edit, without an
-  // input of their own: the edit's subtask manager adds directly.
-  const showDraftSubtasks =
-    parentId == null &&
-    (taskId == null ? shown.subtasks : draftSubtasks.length > 0);
+  // Staged ones are seen as long as they are there, also where the list takes
+  // none. An edit has no input for them: its subtask manager adds directly.
+  const takesDrafts = taskId == null && shown.subtasks;
+  const showDraftSubtasks = parentId == null && (takesDrafts || draftSubtasks.length > 0);
 
   const addDraftSubtask = useCallback(() => {
     const trimmed = newSubtaskTitle.trim();
-    if (!trimmed) return;
+    // Not while it saves: that closes the editor, and it would be gone.
+    if (!trimmed || saving) return;
     setDraftSubtasks((d) => [...d, trimmed]);
     setNewSubtaskTitle('');
     AccessibilityInfo.announceForAccessibility(
       t('actions.added', { title: trimmed }),
     );
-  }, [newSubtaskTitle, t]);
+  }, [newSubtaskTitle, saving, t]);
 
   const removeDraftSubtask = useCallback(
     (index: number) => {
@@ -559,7 +585,11 @@ export default function TaskEditorModal({
     setError(null);
     const asker = begin();
     if (asker === null) return;
-    const told = await saveForm({ form, task: loaded, subtasks: draftSubtasks }, asker);
+    // The typed one is added with that. Left in its field it could be added once
+    // more meanwhile, and it would be hidden where the list takes none.
+    setDraftSubtasks(newSubtasks);
+    setNewSubtaskTitle('');
+    const told = await saveForm({ form, task: loaded, subtasks: newSubtasks }, asker);
     if (told === null) {
       // Not without its times: the time controls are hidden in such a list, and
       // the way to keep the time is another list (as the desktop lands there).
@@ -575,6 +605,7 @@ export default function TaskEditorModal({
       // Mirrors the desktop.
       const created = taskFormOf(told.task);
       setForm(({ left_on }) => ({ ...created, left_on }));
+      setUntouched(created);
       setCreatedTask(told.task);
       setLoaded(told.task);
       setDraftSubtasks(told.toCreate);
@@ -583,7 +614,7 @@ export default function TaskEditorModal({
       return;
     }
     AccessibilityInfo.announceForAccessibility(told.said);
-    if (told.stands === 'whole') navigation.goBack();
+    if (told.stands === 'whole') leave(() => navigation.goBack());
     else setError(told.said);
   }, [
     acted,
@@ -592,8 +623,9 @@ export default function TaskEditorModal({
     saveForm,
     form,
     loaded,
+    leave,
     navigation,
-    draftSubtasks,
+    newSubtasks,
     showNotice,
   ]);
 
@@ -923,6 +955,9 @@ export default function TaskEditorModal({
           onChanged={invalidateData}
           onParentSync={syncParent}
           endWatchRef={endSubtaskWatch}
+          newTitle={newSubtaskTitle}
+          onNewTitle={setNewSubtaskTitle}
+          isSaving={saving}
         />
       )}
 
@@ -960,6 +995,8 @@ export default function TaskEditorModal({
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={t('dialogs.task.subtasks.removeAria', { title })}
+                    accessibilityState={{ disabled: saving }}
+                    disabled={saving}
                     onPress={() => removeDraftSubtask(i)}
                     style={({ pressed }) => [styles.ghostButton, pressed && styles.ghostPressed]}
                   >
@@ -969,12 +1006,12 @@ export default function TaskEditorModal({
               ))}
             </View>
           )}
-          {taskId != null && !shown.subtasks && (
+          {!shown.subtasks && (
             <Text style={styles.hint} accessibilityRole="text">
               {t('dialogs.task.subtasks.listNoSubtasks')}
             </Text>
           )}
-          {taskId == null && (
+          {takesDrafts && (
             <View style={styles.subtaskAddRow}>
               <TextInput
                 style={[styles.input, styles.subtaskInput]}
@@ -988,8 +1025,8 @@ export default function TaskEditorModal({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t('dialogs.task.subtasks.addButton')}
-                accessibilityState={{ disabled: newSubtaskTitle.trim() === '' }}
-                disabled={newSubtaskTitle.trim() === ''}
+                accessibilityState={{ disabled: saving || newSubtaskTitle.trim() === '' }}
+                disabled={saving || newSubtaskTitle.trim() === ''}
                 onPress={addDraftSubtask}
                 style={({ pressed }) => [styles.ghostButton, pressed && styles.ghostPressed]}
               >

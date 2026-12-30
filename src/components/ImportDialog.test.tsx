@@ -11,8 +11,8 @@ import {
   inFile,
   looked,
   REFUSED,
-} from '../testing/fileImport';
-import { asksFirst } from '../testing/taskActions';
+} from '@aperio/shared/testing/fileImport';
+import { asksFirst } from '@aperio/shared/testing/taskActions';
 
 /**
  * The import dialog (DESIGN-file-import.md): a file of several appointments

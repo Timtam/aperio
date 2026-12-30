@@ -41,12 +41,10 @@ import {
   viewDays,
   say,
   type DayTaskEntry,
+  isRecurringProjection,
 } from '@aperio/shared';
 import { useDateFormat } from '../../intl/dateFormat';
 import { buildAllDayBars } from '../../intl/allDayBars';
-import {
-  isRecurringProjection,
-} from '../../intl/taskDay';
 import { useSectionColors } from '../../state/useSections';
 import { useSettings } from '../../state/useSettings';
 import { DayCheckInButton } from '../DayCheckInButton';

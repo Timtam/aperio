@@ -49,6 +49,7 @@ import {
   EMPTY_VIEW,
   eventInstanceKey,
   groupBadge,
+  itemsOn,
   localTimeZone,
   rowsOn,
   rowTimes,
@@ -64,10 +65,8 @@ import {
   type DayTaskEntry,
   isRecurringProjection,
   localDateKey,
-  mergeDayItems,
   MINUTES_PER_DAY,
   parseDayKey,
-  parseDefaultDate,
   readHiddenCalendars,
   sameIds,
   parentSuffix,
@@ -78,7 +77,6 @@ import {
   statusI18nKey,
   statusMarker,
   taskBehind,
-  tasksOn,
 } from '@aperio/shared';
 
 import {
@@ -120,9 +118,9 @@ import { useSettings, useStoredSettings } from '../state/useSettings';
 // (calendars + palette + lists + the core's calendar window with their tasks)
 // and renders one accessible section per day: a header announcing the day's
 // item count, then that day's all-day events, its timed events + timed tasks
-// merged chronologically (mergeDayItems), then its untimed tasks. Behaviour
+// as the clock goes (`in_order`), then its untimed tasks. Behaviour
 // parity with the desktop comes from the same core (`calendar_window`) and the
-// SAME shared drawing logic (mergeDayItems). Both
+// same drawing logic in `shared/`. Both
 // audiences: coloured dots for sighted users, the bound
 // label's NAME folded into every accessible label (WCAG 1.4.1). Event rows
 // offer edit + delete; task rows complete (shared status cascade) / edit /
@@ -317,8 +315,8 @@ interface DayBucket {
   key: string;
   date: Date;
   allDay: WindowRow[];
-  timed: DayGridItem<WindowRow>[];
-  untimed: DayTaskEntry[];
+  timed: DayGridItem[];
+  untimed: readonly DayTaskEntry[];
   count: number;
 }
 
@@ -830,12 +828,8 @@ export function CalendarDayList({
       const key = dayKeys[i];
       const rows = rowsOn(view, key);
       const allDay = rows.filter((row) => row.event.all_day);
-      const { timed, untimed } = mergeDayItems(
-        rows.filter((row) => !row.event.all_day),
-        tasksOn(view, key),
-        key,
-        (row) => Date.parse(row.event.start),
-      );
+      const { timed: all, untimed } = itemsOn(view, key);
+      const timed = all.filter((item) => item.kind === 'task' || !item.event.all_day);
       return {
         key,
         date,
@@ -1319,7 +1313,7 @@ export function CalendarDayList({
     const seriesTask = projection ? taskBehind(view, task) : undefined;
     const seriesDay =
       seriesTask?.scheduled_date != null
-        ? parseDefaultDate(seriesTask.scheduled_date)
+        ? parseDayKey(seriesTask.scheduled_date)
         : null;
     const jump = onJumpToDay;
     const goToCurrent =
@@ -1481,7 +1475,7 @@ export function CalendarDayList({
       b.timed,
       (item) =>
         item.kind === 'event'
-          ? { startMin: item.event.startMin, endMin: item.event.endMin }
+          ? { startMin: item.row.startMin, endMin: item.row.endMin }
           : { time: item.entry.time, endTime: item.entry.endTime },
       dayWindow,
     );
@@ -1521,11 +1515,11 @@ export function CalendarDayList({
   // listbox option and shows an aria-hidden bar), an RN band row is itself the
   // accessible element, so the screen reader reaches every outside item here.
   const renderOutsideRow = (
-    item: DayGridItem<WindowRow>,
+    item: DayGridItem,
     key: string,
   ): ReactNode =>
     item.kind === 'event'
-      ? renderEventRow(item.event, key)
+      ? renderEventRow(item.row, key)
       : renderTaskRow(item.entry, key);
 
   // Single-day hour-grid: all-day events, then (when the window hides them) a
@@ -1545,9 +1539,9 @@ export function CalendarDayList({
     // relative to the visible window. In-window items keep their canvas slot;
     // before/after items fall into the outside bands above/below the grid. Items
     // with no slot (defensive) are treated as in-window so nothing is dropped.
-    const before: { item: DayGridItem<WindowRow> }[] = [];
-    const inWindow: { item: DayGridItem<WindowRow>; idx: number }[] = [];
-    const after: { item: DayGridItem<WindowRow> }[] = [];
+    const before: { item: DayGridItem }[] = [];
+    const inWindow: { item: DayGridItem; idx: number }[] = [];
+    const after: { item: DayGridItem }[] = [];
     b.timed.forEach((item, idx) => {
       const placement = slots.get(idx)?.placement ?? 'in';
       if (placement === 'before') before.push({ item });
@@ -1630,7 +1624,7 @@ export function CalendarDayList({
             ))}
             {inWindow.map(({ item, idx }) =>
               item.kind === 'event'
-                ? renderEventRow(item.event, b.key, slots.get(idx))
+                ? renderEventRow(item.row, b.key, slots.get(idx))
                 : renderTaskRow(item.entry, b.key, slots.get(idx)),
             )}
           </View>
@@ -1678,7 +1672,7 @@ export function CalendarDayList({
       {b.allDay.map((row) => renderEventRow(row, b.key))}
       {b.timed.map((item) => {
         if (item.kind === 'task') return renderTaskRow(item.entry, b.key);
-        const row = item.event;
+        const row = item.row;
         const height = Math.round(
           eventBlockFactor(row.endMin - row.startMin) * LIST_EVENT_BASE_PX,
         );
@@ -1844,7 +1838,7 @@ export function CalendarDayList({
             for (const item of b.timed) {
               rows.push(
                 item.kind === 'event'
-                  ? renderEventRow(item.event, b.key)
+                  ? renderEventRow(item.row, b.key)
                   : renderTaskRow(item.entry, b.key),
               );
             }

@@ -2,8 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Calendar, CalendarEvent, Task, TaskList } from '../../api/types';
-import { turnsAfter } from '../../testing/calendarWindow';
-import { repeating } from '../../testing/items';
+import { turnsAfter } from '@aperio/shared/testing/calendarWindow';
+import { repeating } from '@aperio/shared/testing/items';
 import { storedSettings } from '../../testing/settings';
 
 /**
@@ -73,7 +73,7 @@ const h = vi.hoisted(() => {
 });
 
 vi.mock('@tauri-apps/api/core', async () => {
-  const { SURE, asksFirst, isDone } = await import('../../testing/taskActions');
+  const { SURE, asksFirst, isDone } = await import('@aperio/shared/testing/taskActions');
   const deletes = asksFirst(SURE, isDone('Gelöscht.'));
   return {
     invoke: async (command: string, args: unknown) =>
@@ -101,7 +101,7 @@ vi.mock('../../state/viewStateContext', async () => {
   return { useViewState: () => useSyncExternalStore(vs.subscribe, snapshot) };
 });
 vi.mock('../../state/useCalendarView', async () => {
-  const { showing } = await import('../../testing/calendarWindow');
+  const { showing } = await import('@aperio/shared/testing/calendarWindow');
   return { useCalendarView: () => showing({ ...h.events.current, ...h.tasks }) };
 });
 vi.mock('../../state/useTaskStatusToggle', () => ({ useTaskStatusToggle: () => () => {} }));

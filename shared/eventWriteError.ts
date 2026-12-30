@@ -18,7 +18,6 @@ import type { HandedError } from './generated/HandedError';
 import type { Landed } from './generated/Landed';
 import type { ShellError } from './generated/ShellError';
 import type { WriteError } from './generated/WriteError';
-import type { WriteRefusal } from './generated/WriteRefusal';
 import { say } from './say';
 
 /**
@@ -182,29 +181,6 @@ export function errorMessageText(err: unknown): string {
   const given = handed(err);
   const facts = readHanded(given).error;
   return facts ? (facts.detail ?? '') : given.message;
-}
-
-/**
- * The refusal an error says, whatever kind carries it: the kind is the path's
- * (an unknown identity is a network error, the server could not be asked),
- * the refusal is the reason. Its detail is what the provider said behind it.
- */
-export function eventWriteRefusal(
-  err: unknown,
-): { refusal: WriteRefusal; detail: string } | null {
-  const facts = writeErrorOf(err);
-  const refusal = facts?.refusal;
-  if (facts == null || refusal == null) return null;
-  return { refusal, detail: (facts.detail ?? '').trim() };
-}
-
-/**
- * Whether the provider turned the request away because it is busy (decision
- * 270), whichever error carries the refusal: nothing was written, and trying
- * again later may work.
- */
-export function isProviderBusy(err: unknown): boolean {
-  return eventWriteRefusal(err)?.refusal === 'provider-busy';
 }
 
 /**

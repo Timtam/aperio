@@ -412,3 +412,75 @@ fn a_form_crosses_with_its_times_to_the_minute() {
     let typed: TaskForm = serde_json::from_value(typed).unwrap();
     assert_eq!((typed.planned.time, typed.deadline.time), (None, at(8, 5)));
 }
+
+/// Closing the editor then asks.
+#[test]
+fn something_is_lost_with_what_was_typed_alone() {
+    let opened = on(odd());
+    let changed = |form: TaskForm| form.is_changed(&opened, &[]);
+    assert!(!changed(opened.clone()));
+    let with = |change: TaskFormChange| opened.clone().with(change);
+
+    // Through every list and back, and a day without its times.
+    let away = with(TaskFormChange::List { to: "M".into() });
+    assert!(changed(away.clone()));
+    assert!(!changed(away.with(TaskFormChange::List { to: "L".into() })));
+    let status = |status, status_chosen| TaskForm {
+        status,
+        status_chosen,
+        ..opened.clone()
+    };
+    assert!(changed(status(TaskStatus::Completed, true)));
+    assert!(
+        !changed(status(TaskStatus::Completed, false)),
+        "its subtasks'"
+    );
+    assert!(!changed(status(TaskStatus::Open, true)), "chosen as it was");
+
+    // To an end on a date and back: the date stays beside it.
+    let mut daily = opened.clone();
+    daily.repeat.frequency = Some(RecurrenceFrequency::Daily);
+    daily.repeat.ends = RepeatEnds::Never;
+    let mut ends = daily.clone();
+    ends.repeat.until = NaiveDate::from_ymd_opt(2027, 1, 31);
+    assert!(!ends.is_changed(&daily, &[]));
+    ends.repeat.ends = RepeatEnds::OnDate;
+    assert!(ends.is_changed(&daily, &[]));
+    ends.repeat.until = None;
+    assert!(ends.is_changed(&daily, &[]), "it has to be named yet");
+
+    let fresh = new();
+    let mut other = fresh.clone();
+    other.deadline.time = at(9, 0);
+    other.repeat.interval = 3;
+    assert!(!other.is_changed(&fresh, &[]), "neither counts by itself");
+    other.repeat.frequency = Some(RecurrenceFrequency::Daily);
+    assert!(other.is_changed(&fresh, &[]));
+
+    assert!(!fresh.is_changed(&fresh, &["  ".into()]));
+    assert!(fresh.is_changed(&fresh, &["Zahlen holen".into()]));
+}
+
+#[test]
+fn a_section_is_gone_once_its_list_had_it() {
+    let list = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect();
+    let gone = |chosen: &str, own: Option<&str>, listed: &[&str], seen: &[&str]| ChosenSection {
+        chosen: chosen.into(),
+        own: own.map(str::to_owned),
+        listed: list(listed),
+        is_whole: true,
+        seen: list(seen),
+    };
+    assert!(gone("s1", None, &["s2"], &[]).is_gone());
+    assert!(!gone("s1", None, &["s1"], &[]).is_gone());
+    assert!(!gone("", None, &["s1"], &[]).is_gone());
+    // The task is newer than what is kept of its list.
+    assert!(!gone("s1", Some("s1"), &[], &[]).is_gone());
+    assert!(gone("s1", Some("s1"), &[], &["s1"]).is_gone());
+    // The list was never read as a whole.
+    let unread = ChosenSection {
+        is_whole: false,
+        ..gone("s1", None, &["s2"], &["s1"])
+    };
+    assert!(!unread.is_gone());
+}

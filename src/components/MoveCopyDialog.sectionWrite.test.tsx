@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
+import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared/testing/capabilities';
 
 import type { Task, TaskList } from '../api/types';
 import { CalendarStoreProvider } from '../state/CalendarStore';
-import { Facts, coreError } from '../testing/coreErrors';
-import { stored } from '../testing/settingsHost';
-import { isDone, sectionSaved } from '../testing/taskActions';
+import { Facts, coreError } from '@aperio/shared/testing/coreErrors';
+import { stored } from '@aperio/shared/testing/settingsHost';
+import { isDone, sectionSaved } from '@aperio/shared/testing/taskActions';
 
 /**
  * Move/Copy's "new section" against the real store (decision 277): a section

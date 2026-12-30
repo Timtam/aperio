@@ -20,7 +20,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use chrono::{DateTime, NaiveDate, NaiveTime, Timelike, Utc};
 use serde::Serialize;
 
 use cal_zone::Zone;
@@ -112,18 +112,65 @@ pub struct WindowDay {
     pub look_alike: Option<(usize, usize)>,
     /// Its tasks: by priority, then by title.
     pub tasks: Vec<TaskRow>,
+    /// Its rows and those of its tasks that have a time, one after the other as the clock
+    /// goes. At the same time the row comes first.
+    pub in_order: Vec<InOrder>,
+}
+
+/// One of a day, by its place in [`WindowDay::rows`] or in [`WindowDay::tasks`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum InOrder {
+    Row(usize),
+    Task(usize),
 }
 
 impl WindowDay {
-    #[cfg(feature = "collation")]
-    pub(crate) fn without_events(day: NaiveDate) -> Self {
+    fn of(day: NaiveDate, rows: Vec<DayRow>, look_alike: Option<(usize, usize)>) -> Self {
         Self {
             day,
-            rows: Vec::new(),
-            look_alike: None,
+            in_order: in_order(&rows, &[]),
+            rows,
+            look_alike,
             tasks: Vec::new(),
         }
     }
+
+    #[cfg(feature = "collation")]
+    pub(crate) fn without_events(day: NaiveDate) -> Self {
+        Self::of(day, Vec::new(), None)
+    }
+
+    #[cfg(feature = "collation")]
+    pub(crate) fn with_tasks(self, tasks: Vec<TaskRow>) -> Self {
+        Self {
+            in_order: in_order(&self.rows, &tasks),
+            tasks,
+            ..self
+        }
+    }
+}
+
+/// The rows keep the order they have, that of their instants: in the hour that comes twice
+/// the clock goes back between them.
+fn in_order(rows: &[DayRow], tasks: &[TaskRow]) -> Vec<InOrder> {
+    let tasks = tasks.iter().enumerate();
+    let timed = tasks.filter_map(|(at, task)| Some((task.time?.num_seconds_from_midnight(), at)));
+    let mut timed: Vec<_> = timed.collect();
+    // Stable: those of the same time keep the order they have.
+    timed.sort_by_key(|(second, _)| *second);
+    let mut timed = timed.into_iter().peekable();
+    let mut all = Vec::with_capacity(rows.len() + timed.len());
+    for (at, row) in rows.iter().enumerate() {
+        let begins = u32::from(row.from_minute) * 60;
+        while let Some((_, task)) = timed.next_if(|(second, _)| *second < begins) {
+            all.push(InOrder::Task(task));
+        }
+        all.push(InOrder::Row(at));
+    }
+    all.extend(timed.map(|(_, task)| InOrder::Task(task)));
+    all
 }
 
 /// One row of a day.
@@ -313,11 +360,9 @@ impl EventsInView {
         let days = self
             .by_day(&groups)
             .into_iter()
-            .map(|(day, here)| WindowDay {
-                day,
-                rows: self.folded(day, &here, &groups),
-                look_alike: declines.and_then(|declines| self.copies(&here, &groups, declines)),
-                tasks: Vec::new(),
+            .map(|(day, here)| {
+                let look_alike = declines.and_then(|them| self.copies(&here, &groups, them));
+                WindowDay::of(day, self.folded(day, &here, &groups), look_alike)
             })
             .collect();
         CalendarWindow {

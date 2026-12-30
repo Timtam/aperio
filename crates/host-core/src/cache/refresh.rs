@@ -2045,6 +2045,7 @@ mod tests {
                     end_zone: true,
                     occurrence_zone: false,
                     clears_zone: true,
+                    organized_by_account: false,
                 })
                 .collect())
         }
@@ -2127,6 +2128,7 @@ mod tests {
                     end_zone: true,
                     occurrence_zone: false,
                     clears_zone: true,
+                    organized_by_account: false,
                 })
                 .collect())
         }
@@ -2519,6 +2521,7 @@ mod tests {
                     end_zone: true,
                     occurrence_zone: false,
                     clears_zone: true,
+                    organized_by_account: false,
                 })
                 .collect())
         }

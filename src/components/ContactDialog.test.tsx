@@ -4,10 +4,10 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import type { Contact, ContactDone, ContactToSave, Step } from '@aperio/shared';
 
 import type { ContactListRow } from '../api/types';
-import { contactDone } from '../testing/contactActions';
-import { aContact } from '../testing/items';
-import { refused } from '../testing/removals';
-import { asksFirst, question, wentOut } from '../testing/taskActions';
+import { contactDone } from '@aperio/shared/testing/contactActions';
+import { aContact } from '@aperio/shared/testing/items';
+import { refused } from '@aperio/shared/testing/removals';
+import { asksFirst, question, wentOut } from '@aperio/shared/testing/taskActions';
 import { ContactDialog } from './ContactDialog';
 
 /** What the contact editor hands over, and what it makes of the core's answer: what it
@@ -221,6 +221,52 @@ describe('deleting a contact in its editor', () => {
     await remove();
     expect(await screen.findByRole('alert')).toHaveTextContent('Das hat nicht geklappt.');
     expect(h.invalidateData).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('closing a contact without saving', () => {
+  const asked = () => screen.findByRole('dialog', { name: 'Änderungen verwerfen?' });
+  const keep = { name: 'Weiter bearbeiten' };
+
+  it('goes at once where nothing was typed', () => {
+    const onClose = open(aContact());
+    press('Telefonnummer hinzufügen');
+    press('Abbrechen');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks where something was, and starts where nothing is lost', async () => {
+    const onClose = open(aContact());
+    // The form takes the focus first.
+    await waitFor(() => expect(document.body).not.toHaveFocus());
+    type('Vorname', 'Anna');
+    fireEvent.keyDown(screen.getByLabelText('Vorname'), { key: 'Escape' });
+    expect(within(await asked()).getByRole('button', keep)).toHaveFocus();
+    press(keep.name);
+    await waitFor(() => expect(screen.queryByRole('button', keep)).toBeNull());
+    expect(screen.getByLabelText('Vorname')).toHaveValue('Anna');
+    expect(onClose).not.toHaveBeenCalled();
+    press('Abbrechen');
+    await asked();
+    press('Verwerfen');
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('asks for a birthday whose year was typed with two digits', async () => {
+    const onClose = open(aContact());
+    const day = screen.getByLabelText('Geburtstag');
+    fireEvent.change(day, { target: { value: '0084-12-31' } });
+    fireEvent.keyDown(day, { key: 'Escape' });
+    await asked();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('asks for a photo that was chosen', async () => {
+    const onClose = open(aContact());
+    await choosePhoto();
+    press('Abbrechen');
+    await asked();
     expect(onClose).not.toHaveBeenCalled();
   });
 });

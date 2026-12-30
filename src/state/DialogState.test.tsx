@@ -4,9 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { occurrenceRow, type Filled } from '@aperio/shared';
 
 import type { Task } from '../api/types';
-import { aMonday, anEditor, opensAs } from '../testing/eventForm';
-import { offered } from '../testing/invitationSend';
-import { asks, refused, words } from '../testing/removals';
+import { aMonday, anEditor, opensAs } from '@aperio/shared/testing/eventForm';
+import { offered } from '@aperio/shared/testing/invitationSend';
+import { asks, refused, words } from '@aperio/shared/testing/removals';
 
 const h = vi.hoisted(() => ({
   /** What the host answers to opening an editor. */

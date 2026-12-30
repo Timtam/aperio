@@ -166,7 +166,8 @@ impl Host {
                             let me = match in_view {
                                 Some(_) => self.reads().person_so_far(id),
                                 None => {
-                                    let asked = self.own_person(id, Lookup::OnlyUnknown).await;
+                                    let reads = self.reads();
+                                    let asked = reads.person(id, Lookup::OnlyUnknown).await;
                                     asked.unwrap_or(None)
                                 }
                             };

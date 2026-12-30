@@ -17,6 +17,10 @@ export const newContactForm = (list_id: string): ContactForm =>
 export const contactFormWith = (form: ContactForm, change: ContactFormChange): ContactForm =>
   coreRule('contact_form_with', form, change);
 
+/** Whether something would be lost with it, which `opened` was. */
+export const contactFormChanged = (form: ContactForm, opened: ContactForm): boolean =>
+  coreRule('contact_form_changed', form, opened);
+
 /** Why a picture of `bytes` cannot be a contact's; `null` where it can. */
 export function contactPhotoRefused(
   contentType: string,

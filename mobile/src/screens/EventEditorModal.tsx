@@ -92,6 +92,7 @@ import { stepWriteWait, waitForRead } from '../state/stepWriteWait';
 import { useSound } from '../state/useCalendarSettings';
 import { useEventAnswers } from '../state/useEventAnswers';
 import { useTitleSuggestions } from '../state/useTitleSuggestions';
+import { useUnsaved } from '../state/useUnsaved';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
 type Navigation = RootStackScreenProps<'EventEditor'>['navigation'];
@@ -247,6 +248,12 @@ function EventForm({
   const [notice, setNotice] = useState<{ said: string; goOn: () => Promise<void> } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const guestEntry = useRef<GuestEntry>(null);
+  const [isGuestTyped, setIsGuestTyped] = useState(false);
+  const guestTyped = useRef(isGuestTyped);
+  guestTyped.current = isGuestTyped;
+  const isChanged = open.changed(isGuestTyped).is_changed;
+  // The notice has its own way out.
+  const leave = useUnsaved(isChanged && notice === null);
   const scopeButton = useRef<ViewInstance>(null);
   const startZone = useRef<ViewInstance>(null);
   const endZone = useRef<ViewInstance>(null);
@@ -357,8 +364,10 @@ function EventForm({
         if (answer?.carry) await carry(answer.carry);
         if (!isOpen.current) return;
         const offers = answer?.to_send ?? [];
-        if (offers.length > 0) navigation.replace('SendInvitation', { offers });
-        else navigation.goBack();
+        leave(() => {
+          if (offers.length > 0) navigation.replace('SendInvitation', { offers });
+          else navigation.goBack();
+        });
       };
       if (answer?.notice && isOpen.current) {
         setNotice({ said, goOn });
@@ -387,7 +396,7 @@ function EventForm({
       return;
     }
     AccessibilityInfo.announceForAccessibility(removal.said);
-    navigation.goBack();
+    leave(() => navigation.goBack());
   };
 
   // Every way out of the notice goes on as its Close does, once: the header's button, the
@@ -630,7 +639,9 @@ function EventForm({
         readOnly={isToRead}
         value={form.attendees}
         onChange={(to, tell) => turn({ set: 'guests', to }, tell)}
+        organizer={shown.organizer}
         entryRef={guestEntry}
+        onTyped={setIsGuestTyped}
       />
       {shown.ways.length > 0 && (
         <RadioGroup<InvitationWay>
@@ -667,7 +678,7 @@ function EventForm({
           disabled={isSaving}
           onPress={() => {
             // The file says what is saved.
-            const later = open.changed().sends_later;
+            const later = open.changed(isGuestTyped).sends_later;
             if (later) Alert.alert(t('dialogs.sendInvitation.title'), words(later));
             else {
               void askForInvitation(event, { t, language }, (params) => {
@@ -693,9 +704,10 @@ function EventForm({
           on={on}
           scope={form.scope}
           note={shown.answer_note && words(shown.answer_note)}
-          // What was changed besides is still to be saved.
+          // What was changed besides is still to be saved, also while it was sent.
           onAnswered={() => {
-            if (!isToRead && !open.changed().is_changed) navigation.goBack();
+            const isChangedNow = open.changed(guestTyped.current).is_changed;
+            if (!isToRead && !isChangedNow) navigation.goBack();
           }}
         />
       )}
