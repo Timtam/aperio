@@ -702,7 +702,7 @@ mod tests {
         let dumped = store.dump_accounts().expect("dump");
 
         assert!(
-            dumped.iter().all(|a| a.adapter_kind != sync_kind),
+            dumped.iter().all(|a| a.adapter_kind != "storage"),
             "a sync target reached the snapshot: {:?}",
             dumped.iter().map(|a| &a.id).collect::<Vec<_>>(),
         );

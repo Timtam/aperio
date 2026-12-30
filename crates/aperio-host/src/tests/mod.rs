@@ -10,7 +10,6 @@ use host_core::cache::SyncScope;
 use host_core::sync_target::LoadedPlugins;
 use host_core::user_prefs::UserPrefsRepo;
 use host_core::write_notice::WriteNotice;
-use plugin_core::PluginManager;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use sync_engine::test_support::FakeSecrets;

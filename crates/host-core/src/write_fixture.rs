@@ -7,7 +7,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use adapter_local::LocalAdapter;
 use cal_core::operation::{Asked, SavedBy};
 use cal_core::{CalendarFeature, ContactsFeature, Event, TasksFeature};
-use plugin_core::{PluginManager, PluginManifest};
+use plugin_core::PluginManager;
 use sync_core::DeviceId;
 use tempfile::TempDir;
 

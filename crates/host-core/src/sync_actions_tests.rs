@@ -159,8 +159,8 @@ async fn a_device_that_starts_begins_a_dataset_or_joins_it() {
 async fn the_accounts_that_came_are_named() {
     let folder = tempfile::tempdir().unwrap();
     let first = Device::new();
-    let caldav = first.adds("server", crate::account_host::tests::caldav());
-    let caldav = caldav.unwrap();
+    let server = first.adds("server", crate::account_host::tests::typed());
+    let server = server.unwrap();
     first.starts_at(folder.path()).await;
 
     let second = Device::new();
@@ -172,7 +172,7 @@ async fn the_accounts_that_came_are_named() {
         .iter()
         .map(|row| &row.account.id)
         .collect();
-    assert_eq!(ids, [&caldav.id]);
+    assert_eq!(ids, [&server.id]);
 }
 
 /// An account this device has keeps what is on the device, so the question is another one.
