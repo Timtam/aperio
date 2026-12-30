@@ -15,8 +15,8 @@ import { useTranslation } from 'react-i18next';
 import {
   dialogOf,
   isUnderADialog,
+  owedBy,
   oweFocus,
-  payFocus,
   topDialog,
 } from '../a11y/openDialog';
 
@@ -174,11 +174,13 @@ export function Modal({
           return;
         }
         if (!target?.isConnected) {
-          landBehind();
+          landBehind(dialog);
           return;
         }
-        oweFocus(null);
         target.focus({ preventScroll: true });
+        // Back in the dialog it opened over, which owes it from now on.
+        const still = owedBy(dialog);
+        if (still) oweFocus(still);
       };
       queueMicrotask(giveBack);
     };
@@ -341,12 +343,14 @@ export function Modal({
  * the page's body a screen reader has nothing to read, and Escape reaches nobody. Two frames
  * later, so that whoever knows a better place comes first.
  */
-function landBehind(): void {
+function landBehind(closed: Element | null): void {
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
-      const at = document.activeElement;
-      if (at && at !== document.body) return;
-      if (payFocus()) return;
+      const isSomewhere = () =>
+        document.activeElement !== null && document.activeElement !== document.body;
+      if (isSomewhere()) return;
+      owedBy(closed)?.();
+      if (isSomewhere()) return;
       const behind = topDialog();
       const body = behind?.querySelector<HTMLElement>('.modal__body') ?? behind;
       // Of a row of tabs only the open one is a stop.
