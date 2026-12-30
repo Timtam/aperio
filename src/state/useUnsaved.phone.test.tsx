@@ -37,7 +37,7 @@ let useUnsaved: (isChanged: boolean) => (leave: () => void) => void;
 beforeAll(async () => {
   ({ useUnsaved } = (await import(/* @vite-ignore */ PATH)) as { useUnsaved: typeof useUnsaved });
 });
-beforeEach(() => Object.assign(h, { asked: 0, went: [], held: null }));
+beforeEach(() => void Object.assign(h, { asked: 0, went: [], held: null }));
 
 const back = () => h.held?.({ data: { action: 'back' } });
 

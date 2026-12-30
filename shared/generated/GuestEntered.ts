@@ -6,6 +6,6 @@ import type { Message } from "./Message";
  */
 export type GuestEntered = { guests: Array<string>, said: Message, 
 /**
- * Nobody can be invited by it. It stays in its field.
+ * Nobody can be invited by it, or it is the organizer. It stays in its field.
  */
 is_refused: boolean, };

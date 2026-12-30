@@ -41,7 +41,7 @@ it('puts the link into the fields', async () => {
   await waitFor(() => expect(field('Ort').value).toBe(LINK));
   expect(field('Beschreibung').value).toBe(TEXTS.description);
   // It is stored, so nothing is left to save.
-  expect(editor.form.changed().is_changed).toBe(false);
+  expect(editor.form.changed(false).is_changed).toBe(false);
 });
 
 it('keeps what was typed while the meeting was being made', async () => {

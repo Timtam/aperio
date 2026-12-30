@@ -431,6 +431,6 @@ describe('closing it without saving', () => {
     const by = { t: (key: string) => key, language: 'de', begin: () => null, tell: () => {} };
     editor.form.turn({ set: 'becomes', to: 'invitation' }, by);
     expect(editor.form.read().form.becomes).toBe('invitation');
-    expect(editor.form.changed().is_changed).toBe(false);
+    expect(editor.form.changed(false).is_changed).toBe(false);
   });
 });
