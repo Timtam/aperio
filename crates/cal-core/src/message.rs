@@ -9,6 +9,8 @@ use chrono::{DateTime, Datelike, NaiveDate, NaiveTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::rrule_parts::WEEKDAYS_FROM_MONDAY;
+
 /// Sentences, one after the other. A frontend puts a space between them, and a
 /// full stop where the one before ends without a mark.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +50,10 @@ pub enum Slot {
     Day { day: NaiveDate },
     /// A day with its year.
     Date { date: NaiveDate },
+    /// A day with its name: "Wednesday, June 24".
+    Named { named: NaiveDate },
+    /// A day with its name and its year.
+    NamedDate { named_date: NaiveDate },
     /// The day and the time of an instant here.
     Moment { moment: DateTime<Utc> },
     /// The time of an instant here, without its day.
@@ -226,6 +232,8 @@ impl Texts {
             }
             Slot::Day { day } => self.day("dates.dayMonth", *day),
             Slot::Date { date } => self.long_day(*date),
+            Slot::Named { named } => self.day("dates.named", *named),
+            Slot::NamedDate { named_date } => self.day("dates.namedDate", *named_date),
             Slot::Moment { moment } => {
                 let moment = here(moment);
                 let (day, time) = (self.long_day(moment.date()), clock(moment.time()));
@@ -243,9 +251,12 @@ impl Texts {
 
     fn day(&self, form: &str, day: NaiveDate) -> String {
         let month = format!("dates.months.{}", day.month());
+        let named = WEEKDAYS_FROM_MONDAY[day.weekday().num_days_from_monday() as usize];
+        let weekday = format!("dates.weekdays.{}", named.word());
         fill(
             self.text(form),
             [
+                ("weekday", self.text(&weekday).to_owned()),
                 ("day", day.day().to_string()),
                 ("month", self.text(&month).to_owned()),
                 ("year", day.year().to_string()),
@@ -408,6 +419,20 @@ mod tests {
                 },
                 "- 24. Juni 2026",
                 "- June 24, 2026",
+            ),
+            (
+                Slot::Named {
+                    named: NaiveDate::from_ymd_opt(2026, 6, 24).unwrap(),
+                },
+                "- Mittwoch, 24. Juni",
+                "- Wednesday, June 24",
+            ),
+            (
+                Slot::NamedDate {
+                    named_date: NaiveDate::from_ymd_opt(2026, 6, 24).unwrap(),
+                },
+                "- Mittwoch, 24. Juni 2026",
+                "- Wednesday, June 24, 2026",
             ),
             (
                 instant(evening).into(),

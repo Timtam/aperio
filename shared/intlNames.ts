@@ -41,6 +41,17 @@ export function formatDayMonth(dayKey: string, language: string): string {
   }).format(new Date(`${dayKey}T00:00:00Z`));
 }
 
+/** A day (`YYYY-MM-DD`) with its name: "Wednesday, June 24", „Mittwoch, 24. Juni“. */
+export function formatNamedDay(dayKey: string, language: string, withYear = false): string {
+  return new Intl.DateTimeFormat(language, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    ...(withYear ? { year: 'numeric' } : {}),
+    timeZone: 'UTC',
+  }).format(new Date(`${dayKey}T00:00:00Z`));
+}
+
 /** The time of an instant on this device. */
 export function formatClock(instant: string, language: string): string {
   return new Intl.DateTimeFormat(language, { timeStyle: 'short' }).format(new Date(instant));

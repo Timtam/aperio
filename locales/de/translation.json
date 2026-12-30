@@ -183,6 +183,9 @@
       "11": "November",
       "12": "Dezember"
     },
+    "named": "{{weekday}}, {{day}}. {{month}}",
+    "namedDate": "{{weekday}}, {{day}}. {{month}} {{year}}",
+    "namedTime": "{{day}}, {{time}}",
     "weekdays": {
       "monday": "Montag",
       "tuesday": "Dienstag",
