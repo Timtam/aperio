@@ -777,10 +777,9 @@ collect_logs: CallShape<{ redact?: boolean | null, }, string>,
 clear_logs: CallShape<Record<symbol, never>, null>, 
 /**
  * Whether this build can send feedback, and the line about the system the
- * form shows. `details` is what only the frontend knows of its device, where
- * it knows anything.
+ * form shows. `details` is what only the frontend knows of itself and its device.
  */
-feedback_info: CallShape<{ details?: HostDetails | null, }, FeedbackInfo>, 
+feedback_info: CallShape<{ details: HostDetails, }, FeedbackInfo>, 
 /**
  * The log a message would take along, without what is private.
  */
@@ -792,7 +791,7 @@ feedback_check: CallShape<{ draft: FeedbackDraft, }, FeedbackFailure | null>,
 /**
  * Send a message. However that ends, the outcome says so.
  */
-send_feedback: CallShape<{ draft: FeedbackDraft, details?: HostDetails | null, }, FeedbackOutcome>, 
+send_feedback: CallShape<{ draft: FeedbackDraft, details: HostDetails, }, FeedbackOutcome>, 
 /**
  * Whether nothing was set up on this device yet: no account but its own, no
  * sync, no list and no calendar. Then the first-launch wizard is offered.
