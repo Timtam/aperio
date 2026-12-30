@@ -24,10 +24,10 @@ title: "Architecture"
                 │  cal_core traits           │  C ABI vtables
                 │  (in-process, local store) │  (FFI, plugins)
 ┌───────────────┴────────────┐  ┌────────────▼──────────────────┐
-│  cal-core (crates/cal-core) │  │  Adapters (crates/adapter-│
-│  Domain types + feature     │  │  *) — Google, CalDAV, Graph,  │
-│  traits (CalendarFeature,   │  │  EWS, Vikunja, Todoist, local │
-│  TasksFeature, …)           │  │  …, each behind a plugin.     │
+│  cal-core (crates/cal-core) │  │  Adapters (adapters/*)        │
+│  Domain types + feature     │  │  Google, CalDAV, Graph, EWS,  │
+│  traits (CalendarFeature,   │  │  Vikunja, Todoist, …,         │
+│  TasksFeature, …)           │  │  each behind a plugin.        │
 └─────────────────────────────┘  └───────────────────────────────┘
 ```
 
@@ -39,12 +39,16 @@ The repository is one Cargo workspace. Key members:
   `Calendar`, `TaskList`, `Contact`, colour types, and the feature traits
   (`CalendarFeature`, `TasksFeature`, `ContactsFeature`). Every
   adapter implements a subset of these; the host speaks only `cal-core`.
-- **`crates/adapter-*`** — one crate per provider (`-local`,
-  `-google`, `-caldav`, `-microsoft-graph`, `-ews`, `-vikunja`,
-  `-todoist`, `-ical`). Each is a normal Rust library implementing the
-  relevant `cal-core` traits. The sync targets (`-webdav`, `-ftp`, `-sftp`,
-  `-dropbox`) implement `sync-core`'s trait, `-webex` implements `vc-core`'s.
-  `-device-calendar` reads the calendars the phone itself holds.
+- **`adapters/<provider>`** — one folder per provider (`google`, `caldav`,
+  `microsoft-graph`, `ews`, `vikunja`, `todoist`, `ical`), with three crates:
+  `adapter-<provider>` is a normal Rust library implementing the relevant
+  `cal-core` traits, `-plugin` a thin wrapper that exposes it over the C ABI as
+  a plugin (see below), and `-cdylib` the same wrapper as a library that can be
+  loaded at run time. The sync targets (`webdav`, `ftp`, `sftp`, `dropbox`)
+  implement `sync-core`'s trait, `webex` implements `vc-core`'s.
+- **`crates/adapter-local`**, **`crates/adapter-device-calendar`** — the
+  calendars Aperio keeps itself and those the phone holds. They are part of the
+  host and no plugins.
 - **`crates/ical-mapping`** — iCalendar text to `cal-core` events and back,
   shared by the CalDAV and iCal adapters and by Exchange's invitations, so
   no adapter depends on another.
@@ -64,9 +68,6 @@ The repository is one Cargo workspace. Key members:
   this computer that the browser is sent back to. Google, Microsoft 365,
   Dropbox and Webex use it; their addresses, scopes and the exchange of the
   code stay in each adapter.
-- **`crates/adapter-*-plugin`** — a thin wrapper that exposes an
-  adapter over the C ABI as a plugin (see below); `adapter-*-cdylib` builds the
-  same wrapper as a library that can be loaded at run time.
 - **`crates/plugin-core`** — the ABI contract: the `#[repr(C)]` vtable
   layouts, the call/marshalling shim, and the C header.
 - **`crates/plugin-sdk`** — helper macros so a plugin author writes safe

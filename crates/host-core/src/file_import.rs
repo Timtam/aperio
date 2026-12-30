@@ -340,7 +340,7 @@ mod tests {
         assert!(formats[0].mime_types.contains(&"text/calendar".to_string()));
 
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../adapter-ical/tests/fixtures/teams-series.ics");
+            .join("../../adapters/ical/adapter-ical/tests/fixtures/teams-series.ics");
         let import = import_file(&manager, &file).await.unwrap();
         assert_eq!(import.events.len(), 2);
         assert_eq!(import.events[0].title, "Jour fixe");

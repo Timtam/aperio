@@ -206,7 +206,7 @@ Zielkalender über den Zeitraum der Termine.
     (`STATUS:CANCELLED`, `METHOD:CANCEL`) und eine Antwort (`METHOD:REPLY`,
     `COUNTER`) fügen nichts hinzu und werden benannt, ebenso Aufgaben,
     Notizen, Frei/Belegt und Unlesbares. Proben in
-    `crates/adapter-ical/tests/fixtures/` (Outlook-Einladung, Teams-Serie,
+    `adapters/ical/adapter-ical/tests/fixtures/` (Outlook-Einladung, Teams-Serie,
     Google-Einladung, Apple-Export, Absage, Antwort).
 - **I3 Desktop** (gebaut). „Importieren …“ in der Werkzeugleiste und Strg+O
   öffnen den Dateidialog mit dem Filter der Registry (`useFileImport`); eine

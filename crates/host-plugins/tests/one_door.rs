@@ -27,25 +27,18 @@
 //! never loaded as plugins at all.
 
 use std::fs;
-use std::path::PathBuf;
+
+mod tree;
 
 /// The crates a plugin crate must reach THROUGH the SDK rather than name.
 const BEHIND_THE_FACADE: [&str; 4] = ["cal-core", "sync-core", "vc-core", "plugin-core"];
-
-fn crates_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("host-plugins lives under crates/")
-        .to_path_buf()
-}
 
 #[test]
 fn a_plugin_crate_names_only_the_sdk() {
     let mut checked = Vec::new();
     let mut offenders = Vec::new();
 
-    for entry in fs::read_dir(crates_dir()).expect("read crates/").flatten() {
-        let dir = entry.path();
+    for dir in tree::crates() {
         let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
         if !name.ends_with("-plugin") && !name.ends_with("-cdylib") {
             continue;

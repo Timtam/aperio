@@ -42,56 +42,56 @@ members = [
     "crates/vc-core",
 
     # Kalender- und Aufgaben-Adapter
-    "crates/adapter-google",
-    "crates/adapter-microsoft-graph",
-    "crates/adapter-ews",
-    "crates/adapter-caldav",
-    "crates/adapter-ical",
+    "adapters/google/adapter-google",
+    "adapters/microsoft-graph/adapter-microsoft-graph",
+    "adapters/ews/adapter-ews",
+    "adapters/caldav/adapter-caldav",
+    "adapters/ical/adapter-ical",
     "crates/adapter-local",
     # Device-local calendar + reminders (iOS EventKit / Android CalendarProvider).
     # Host-internal like adapter-local (no -plugin/-cdylib split): it needs the
     # native EventStore bridge the phone's host injects, so it is never dlopen-ed.
     "crates/adapter-device-calendar",
-    "crates/adapter-vikunja",
-    "crates/adapter-todoist",
-    "crates/adapter-ical-plugin",
-    "crates/adapter-todoist-plugin",
-    "crates/adapter-vikunja-plugin",
-    "crates/adapter-caldav-plugin",
-    "crates/adapter-google-plugin",
-    "crates/adapter-microsoft-graph-plugin",
-    "crates/adapter-ews-plugin",
+    "adapters/vikunja/adapter-vikunja",
+    "adapters/todoist/adapter-todoist",
+    "adapters/ical/adapter-ical-plugin",
+    "adapters/todoist/adapter-todoist-plugin",
+    "adapters/vikunja/adapter-vikunja-plugin",
+    "adapters/caldav/adapter-caldav-plugin",
+    "adapters/google/adapter-google-plugin",
+    "adapters/microsoft-graph/adapter-microsoft-graph-plugin",
+    "adapters/ews/adapter-ews-plugin",
 
     # Sync-Adapter
-    "crates/adapter-webdav",
-    "crates/adapter-ftp",
-    "crates/adapter-sftp",
-    "crates/adapter-dropbox",
-    "crates/adapter-webdav-plugin",
-    "crates/adapter-ftp-plugin",
-    "crates/adapter-sftp-plugin",
-    "crates/adapter-dropbox-plugin",
+    "adapters/webdav/adapter-webdav",
+    "adapters/ftp/adapter-ftp",
+    "adapters/sftp/adapter-sftp",
+    "adapters/dropbox/adapter-dropbox",
+    "adapters/webdav/adapter-webdav-plugin",
+    "adapters/ftp/adapter-ftp-plugin",
+    "adapters/sftp/adapter-sftp-plugin",
+    "adapters/dropbox/adapter-dropbox-plugin",
 
     # Videokonferenz-Adapter
-    "crates/adapter-webex",
-    "crates/adapter-webex-plugin",
+    "adapters/webex/adapter-webex",
+    "adapters/webex/adapter-webex-plugin",
 
     # cdylib FFI shells: emit the #[no_mangle] C-ABI exports the desktop
     # dlopen loader resolves. The -plugin crates are rlib-only so the mobile
     # build can statically link them all into one binary (dlopen is
     # impossible on iOS) without colliding on duplicate plugin symbols.
-    "crates/adapter-caldav-cdylib",
-    "crates/adapter-ical-cdylib",
-    "crates/adapter-google-cdylib",
-    "crates/adapter-microsoft-graph-cdylib",
-    "crates/adapter-ews-cdylib",
-    "crates/adapter-vikunja-cdylib",
-    "crates/adapter-todoist-cdylib",
-    "crates/adapter-webdav-cdylib",
-    "crates/adapter-ftp-cdylib",
-    "crates/adapter-sftp-cdylib",
-    "crates/adapter-dropbox-cdylib",
-    "crates/adapter-webex-cdylib",
+    "adapters/caldav/adapter-caldav-cdylib",
+    "adapters/ical/adapter-ical-cdylib",
+    "adapters/google/adapter-google-cdylib",
+    "adapters/microsoft-graph/adapter-microsoft-graph-cdylib",
+    "adapters/ews/adapter-ews-cdylib",
+    "adapters/vikunja/adapter-vikunja-cdylib",
+    "adapters/todoist/adapter-todoist-cdylib",
+    "adapters/webdav/adapter-webdav-cdylib",
+    "adapters/ftp/adapter-ftp-cdylib",
+    "adapters/sftp/adapter-sftp-cdylib",
+    "adapters/dropbox/adapter-dropbox-cdylib",
+    "adapters/webex/adapter-webex-cdylib",
 
     # Tauri-free host logic shared by the desktop backend and the mobile
     # UniFFI host (SQLite handle, paths, accounts, secrets, registry, …).

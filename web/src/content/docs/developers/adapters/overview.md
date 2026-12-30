@@ -3,9 +3,10 @@ title: "Adapters"
 ---
 
 An **adapter** turns one provider's API into Aperio's `cal-core` vocabulary.
-Each lives in `crates/adapter-<provider>` as a normal Rust library and
-implements the `cal-core` feature traits it can support; a matching
-`crates/adapter-<provider>-plugin` exposes it over the plugin ABI.
+Each has a folder of its own, `adapters/<provider>`. In it,
+`adapter-<provider>` is a normal Rust library that implements the `cal-core`
+feature traits it can support, and `adapter-<provider>-plugin` exposes it over
+the plugin ABI.
 
 ## The capability model
 

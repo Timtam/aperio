@@ -78,7 +78,7 @@ mockito = "1"
 # The registry tests need ONE real plugin to register an account against.
 # iCal is the cheapest: no keychain secret, and opening an instance does no
 # network I/O (the feed is only fetched on the first read).
-adapter-ical-plugin = { path = "../adapter-ical-plugin" }
+adapter-ical-plugin = { path = "../../adapters/ical/adapter-ical-plugin" }
 # The sound-asset sync test drives a real local-filesystem sync target.
 # (the folder mirror is part of `adapter-local` above)
 # `travels_between_devices` has to be asked about a REAL sync-only adapter —
@@ -86,21 +86,21 @@ adapter-ical-plugin = { path = "../adapter-ical-plugin" }
 # hand-written twin would drift from the shipped manifests the way every
 # hand-written twin in this workspace has. WebDAV, because the folder adapter
 # folded into the built-in store and stopped being sync-ONLY in that sense.
-adapter-webdav-plugin = { path = "../adapter-webdav-plugin" }
+adapter-webdav-plugin = { path = "../../adapters/webdav/adapter-webdav-plugin" }
 # "Does a videoconference account contribute its meetings calendar?" is a
 # question about the REAL plugin: whether it exports `list_meetings` at all is
 # what decides it, and a hand-written twin cannot answer that.
-adapter-webex-plugin = { path = "../adapter-webex-plugin" }
+adapter-webex-plugin = { path = "../../adapters/webex/adapter-webex-plugin" }
 # The sync-target connect/migrate tests assert against the field keys the SYNC
 # adapters actually declare, so they read each one's shipped manifest. Same
 # reason as WebDAV above; these four are the remaining kinds those tests cover.
 # The failed-load naming test needs one real manifest to stage; CalDAV is the
 # adapter whose accounts most often outlive a broken library.
-adapter-caldav-plugin = { path = "../adapter-caldav-plugin" }
-adapter-google-plugin = { path = "../adapter-google-plugin" }
-adapter-sftp-plugin = { path = "../adapter-sftp-plugin" }
-adapter-ftp-plugin = { path = "../adapter-ftp-plugin" }
-adapter-dropbox-plugin = { path = "../adapter-dropbox-plugin" }
+adapter-caldav-plugin = { path = "../../adapters/caldav/adapter-caldav-plugin" }
+adapter-google-plugin = { path = "../../adapters/google/adapter-google-plugin" }
+adapter-sftp-plugin = { path = "../../adapters/sftp/adapter-sftp-plugin" }
+adapter-ftp-plugin = { path = "../../adapters/ftp/adapter-ftp-plugin" }
+adapter-dropbox-plugin = { path = "../../adapters/dropbox/adapter-dropbox-plugin" }
 # Re-declare the engine + local adapter with their test-support features so the
 # moved applier/onboarding/sync tests reach FakeSecrets / the in-memory store.
 # Dev-only: the normal (mobile) build never enables these.

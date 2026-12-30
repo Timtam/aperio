@@ -105,7 +105,7 @@ führen: drei leere Crates sind keine Roadmap. WebEx ist echt implementiert
 `cal-core::conferencing` und beide Frontends haben ihre `MeetingControls`.
 - [ ] Zoom / Teams / Meet: je ein Adapter, wenn sie gebraucht werden (§11.1)
 - [ ] (optional) Raumverwaltung als zusätzliche Capability (§11.2)
-- Einstieg: `crates/adapter-webex/src/lib.rs`, `crates/vc-core`, `EventDialog.tsx`.
+- Einstieg: `adapters/webex/adapter-webex/src/lib.rs`, `crates/vc-core`, `EventDialog.tsx`.
 
 ### A5 · Benachrichtigungs-Aktionen (§14.3)
 - [ ] Action-Buttons in Toasts: **Öffnen** / **Snooze** (konfigurierbare Dauer) / **Erledigt** (nur Aufgaben)
@@ -309,6 +309,8 @@ Siehe DESIGN §4.2.
       Benachrichtigungs-Plugins, `jest-dom` am Handy.
     - [ ] 5-7: Die Pakete beider Apps bauen auch mit dem Kern als Submodul.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
+    - [x] Jeder Adapter hat einen Ordner für sich (`adapters/ews/` und so weiter),
+      der später sein Repository wird.
     - [ ] Dazu eine Liste für Toni: welche GitHub-Secrets jedes neue
       Repository braucht, was hineingehört und woher der Wert kommt.
     - [ ] Mit dem Desktop: Der Mac-Bau wird signiert (Developer ID
@@ -701,7 +703,7 @@ Siehe DESIGN §4.2.
   `absoluteMonthly` am 29. bis 31. in kurzen Monaten tut.
   🚩 **Microsoft 365: eine neue Serie mit gelöschten Terminen messen** (PR 9,
   gebaut 2026-12-22 nach der Dokumentation, `series_create.rs` in
-  crates/adapter-microsoft-graph). Zu messen, sobald ein Microsoft-Konto zum
+  adapters/microsoft-graph/adapter-microsoft-graph). Zu messen, sobald ein Microsoft-Konto zum
   Testen da ist, privat und geschäftlich:
   - Behält die Einladung am Ende (PATCH nur mit `attendees`) die Löschungen,
     und was bekommen die Eingeladenen: eine Mail, und fehlen darin die
@@ -728,7 +730,7 @@ Siehe DESIGN §4.2.
   Jahresmuster von Exchange hat kein Intervall, und der Aufgaben-Editor
   bietet es dort nicht an. Eine Aufgabe, die mit so einer Wiederholung aus
   einer anderen Liste kommt, wiederholt sich danach still jedes Jahr
-  (`ews_recurrence_xml` in crates/adapter-ews/src/tasks.rs). Entweder
+  (`ews_recurrence_xml` in adapters/ews/adapter-ews/src/tasks.rs). Entweder
   ablehnen wie bei Terminen (`rule-not-storable`, eigener Satz für
   Aufgaben) oder die Regel in den Aperio-Extras mitnehmen; dann muss auch
   Aperio die nächste Aufgabe anlegen.
@@ -925,7 +927,7 @@ Vorschläge sind nicht aufgenommen.
       E-Mail-Adresse** (Nebenbefund aus Stufe 6-2c der ausstehenden
       Änderungen, geprüft 2026-12-23): Aperio zeigt in einer Gruppe nur
       Personen mit Adresse. Beim Speichern vergleicht `update_contact_group`
-      (crates/adapter-google/src/contacts.rs) die gezeigten Mitglieder mit
+      (adapters/google/adapter-google/src/contacts.rs) die gezeigten Mitglieder mit
       denen bei Google und nimmt alle übrigen heraus, auch wenn du nur den
       Namen geändert hast. Haben zwei Kontakte dieselbe Adresse, kann statt
       des einen der andere in der Gruppe landen. Vorschlag: Mitglieder nur
@@ -975,8 +977,8 @@ Vorschläge sind nicht aufgenommen.
       Ganztägige Serien von der Mitternacht der Uhr aus ausrollen, in den
       Ansichten und bei den Erinnerungen. Bei Google und Microsoft 365 steht
       ein ganztägiger Termin an so einem Tag außerdem am Tag davor:
-      `local_midnight` (crates/adapter-google/src/mapping.rs) und
-      `to_all_day_boundary` (crates/adapter-microsoft-graph/src/mapping.rs)
+      `local_midnight` (adapters/google/adapter-google/src/mapping.rs) und
+      `to_all_day_boundary` (adapters/microsoft-graph/adapter-microsoft-graph/src/mapping.rs)
       nehmen dort die Mitternacht von UTC, statt wie die anderen
       `WallPolicy::EarlierElseHourLater`.
 
@@ -1352,7 +1354,7 @@ Vorschläge sind nicht aufgenommen.
       oder die Tage auf der Uhr der Regel zählen.
 - [ ] **Exchange: ein ganztägiger Termin mit zwei weit auseinander
       liegenden Zonen.** `plan_update_in`
-      (crates/adapter-ews/src/mapping.rs) schreibt Beginn und Ende eines
+      (adapters/ews/adapter-ews/src/mapping.rs) schreibt Beginn und Ende eines
       ganztägigen Termins als Mitternacht ihres Tages, jeden Rand in der
       Zone, in der Exchange ihn speichert (`all_day_boundary`, 47a, 233).
       Speichert Exchange den Beginn westlich und das Ende weit östlich (etwa
@@ -1383,7 +1385,7 @@ Vorschläge sind nicht aufgenommen.
       über alle Zonen in 4e
       (`every_zone_reads_its_spanning_definition_as_tzdata_does`).
 - [ ] **EWS-Ordnerzustand bei einem Fehler behalten.** In
-      crates/adapter-ews/src/lib.rs nehmen `refresh_and_read_events` (~410)
+      adapters/ews/adapter-ews/src/lib.rs nehmen `refresh_and_read_events` (~410)
       und `refresh_events_delta` (~610) den Ordnerzustand mit
       `guard.remove(calendar_id)` heraus. Bei einem Fehler (`Err(err) =>
       return Err(err)` oder `?` beim Neu-Drain) legen sie ihn nicht zurück.
@@ -1459,7 +1461,7 @@ Vorschläge sind nicht aufgenommen.
       Aperio den Beginn, das Ende oder den Ganztags-Status eines
       CalDAV-Serienmasters, werden alle RECURRENCE-ID-Overrides mit ihrer
       alten RECURRENCE-ID zurückgeschrieben. Das geschieht in update_master
-      und merge_with_overrides in crates/adapter-caldav/src/events.rs
+      und merge_with_overrides in adapters/caldav/adapter-caldav/src/events.rs
       (~323-404, ~944-967). Geänderte Vorkommen erscheinen dann doppelt,
       abgesagte verbergen ihren Platz nicht mehr. Die RECURRENCE-ID jedes
       Overrides um dieselbe Verschiebung neu setzen, die der Host auf EXDATEs
@@ -1468,7 +1470,7 @@ Vorschläge sind nicht aufgenommen.
       klären.
 - [ ] **Eine nie gesetzte Aufgabenpriorität bleibt ungesetzt.** Zwei Adapter
       ändern eine nie gesetzte Aufgabenpriorität.
-      crates/adapter-caldav/src/tasks.rs (~672-679) liest PRIORITY:0 (laut RFC
+      adapters/caldav/adapter-caldav/src/tasks.rs (~672-679) liest PRIORITY:0 (laut RFC
       „undefiniert“) als Hoch und schreibt immer eine PRIORITY.
       crates/adapter-device-calendar/src/lib.rs liest in map_priority (~487)
       EventKit 0 als Mittel und schreibt sie in priority_to_ek (~627) als 5
@@ -1634,7 +1636,7 @@ Graph und Apples Gerätekalender haben keine Schnittstelle dafür.
       `web/src/content/docs/developers/adapters/caldav.md` (um Zeile 157)
       sagt, der Kopf einer Serie werde beim Überspringen eines Termins aus
       den Feldern des Kerns neu gebaut. Der Code fügt eine rohe EXDATE-Zeile
-      ein (`crates/adapter-caldav/src/events.rs`, `add_event_exdate`).
+      ein (`adapters/caldav/adapter-caldav/src/events.rs`, `add_event_exdate`).
       Nebenfund der Recherche.
 - [ ] **iCloud: noch einmal speichern nach einer gescheiterten Umstellung.**
       Stellt eine Besprechung von der Datei-Einladung auf Einladungen des
@@ -1687,7 +1689,7 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
       Sync v9 abgeschaltet; beide antworten `410 Gone` (geprüft
       2026-12-19 bei der Kartierung von Stufe 1b-2, ohne Anmeldung), nur
       `/api/v1` antwortet noch. Der Adapter spricht fest REST v2 und
-      Sync v9 (`crates/adapter-todoist/src/api.rs`, `PRODUCTION_BASE_URL`,
+      Sync v9 (`adapters/todoist/adapter-todoist/src/api.rs`, `PRODUCTION_BASE_URL`,
       `PRODUCTION_SYNC_URL`). Jeder Aufruf scheitert also als Protokollfehler
       („Todoist HTTP 410“), bis auf das Lesen der Freigaben einer Liste:
       `list_task_list_shares` verwirft jeden Fehler außer „ausgelastet“ und
@@ -3780,7 +3782,7 @@ Vorteil.
   ↳ **Die Exchange-Zonentabelle aus CLDR (Zeitzonen-Auswahl, Stufe 4,
   2026-09-15):** `cargo xtask windows-zones` erzeugt die Windows-Zonennamen für
   Exchange aus der CLDR-Datei `windowsZones.xml` (release-48-2). Sie liegt mit
-  Lizenz und Prüfsumme in `crates/adapter-ews/cldr/`. Die handgeschriebene
+  Lizenz und Prüfsumme in `adapters/ews/adapter-ews/cldr/`. Die handgeschriebene
   Tabelle ist weg.
   - 311 der 312 Zonen haben einen Windows-Namen, Antarctica/Troll nicht.
   - Scoresbysund, Casey und Vostok stehen in CLDR unter einer Windows-Zone mit
@@ -5940,7 +5942,7 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       Kalender, der die Definition liest, eine Stunde daneben, weil Vancouver
       seit 2026 auf -07 bleibt. Das betrifft jedes Speichern einer Serie
       über CalDAV und iCloud, auch mit geänderten Vorkommen in späteren
-      Jahren: `update_master` (crates/adapter-caldav/src/events.rs) schreibt
+      Jahren: `update_master` (adapters/caldav/adapter-caldav/src/events.rs) schreibt
       die Definition aus `with_vtimezone`, und `with_missing_vtimezones`
       behält sie statt der des Servers; das Schreiben eines Vorkommens lässt
       eine Definition, die die Ressource schon hat, stehen. Nur die
@@ -6273,9 +6275,9 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       Kleinschreibung unterscheidet. Betroffen sind
       crates/ical-mapping/src/mapping.rs (resolve_with_tzid,
       mint_recurrence_id, zoned_datetime über `vtimezone::writable_zone`),
-      crates/adapter-caldav/src/tasks.rs (resolve_in_zone),
+      adapters/caldav/adapter-caldav/src/tasks.rs (resolve_in_zone),
       crates/ical-mapping/src/vtimezone.rs (writable_zone) und
-      crates/adapter-microsoft-graph/src/mapping.rs (to_utc, write_datetime).
+      adapters/microsoft-graph/adapter-microsoft-graph/src/mapping.rs (to_utc, write_datetime).
       Eine Serie mit „europe/berlin“ wiederholt sich in Aperio nach Berlin,
       wird aber als UTC gelesen bzw. geschrieben. Wie bei Google und EWS über
       `cal_core::zone_of` (bzw. `series_clock_zone`/`canonical_zone`)
@@ -6291,12 +6293,12 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       jiff bewusst so gelassen (Parität).
 - [x] **Microsoft 365: eine Zeit in einer Umstellungslücke lässt den ganzen
       Termin scheitern.** `GraphDateTime::to_utc`
-      (crates/adapter-microsoft-graph/src/mapping.rs) meldet für eine Wanduhr
+      (adapters/microsoft-graph/adapter-microsoft-graph/src/mapping.rs) meldet für eine Wanduhr
       in einer Lücke oder Überlappung einen Protokollfehler („ambiguous local
       time“), und der ganze Termin fällt aus dem Abruf. Beim Wechsel auf jiff
       bewusst so gelassen (Parität).
 - [x] **EWS: Zonenkennung einmal getrimmt, einmal nicht.** `boundary_zone`
-      (crates/adapter-ews/src/mapping.rs) gibt die ungetrimmte Kennung an die
+      (adapters/ews/adapter-ews/src/mapping.rs) gibt die ungetrimmte Kennung an die
       CLDR-Tabelle (`read_windows_zone`), die getrimmte an tzdata
       (`tzdata_own_zone`); `id_names_a_clock` trimmt für beide. Eine Kennung
       mit Leerzeichen kann so die Definition daneben verlieren, ohne dass der
@@ -6652,8 +6654,8 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       Setzt man eine Google- oder Microsoft-365-Serie auf „wiederholt sich
       nicht“, erreicht das den Server nie. Die Serie kommt beim nächsten
       Abgleich zurück, obwohl „aktualisiert“ angesagt wurde. Ursache:
-      event_to_body in crates/adapter-google/src/mapping.rs und
-      crates/adapter-microsoft-graph/src/mapping.rs lässt recurrence bei None
+      event_to_body in adapters/google/adapter-google/src/mapping.rs und
+      adapters/microsoft-graph/adapter-microsoft-graph/src/mapping.rs lässt recurrence bei None
       weg (skip_serializing_if). Erst recherchieren, welchen Löschwert jede
       API braucht (Google: [] oder null? Graph: null?). Diesen Wert dann nur
       auf Master/Einzeltermin senden (nie beim PATCH eines Vorkommens), wie

@@ -30,26 +30,14 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod tree;
+
 /// The sanctioned form, spelled out so there is exactly one of it.
 ///
 /// `CARGO_MANIFEST_DIR` rather than a path relative to the source file: the
 /// crate root is where `plugin.json` lives by definition, so the const does not
 /// have to be kept in step with where in the crate it happens to be written.
 const MANIFEST_CONST: &str = r#"pub const MANIFEST: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/plugin.json"));"#;
-
-fn crates_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("host-plugins lives under crates/")
-        .to_path_buf()
-}
-
-fn repo_root() -> PathBuf {
-    crates_dir()
-        .parent()
-        .expect("crates/ lives under the repository root")
-        .to_path_buf()
-}
 
 /// Every `.rs` file under `dir`, recursively. `target/` is skipped: it holds
 /// generated sources that no one edits.
@@ -128,7 +116,7 @@ fn include_arg(text: &str, start: usize) -> Option<String> {
 /// I6). The anchor stays on the adapter, which is what it proves.
 const WALK_ANCHORS: [&str; 2] = [
     "crates/host-plugins/src/lib.rs",
-    "crates/adapter-caldav/src/events.rs",
+    "adapters/caldav/adapter-caldav/src/events.rs",
 ];
 
 /// Does this include reach outside the crate that contains the source file?
@@ -246,9 +234,11 @@ fn crate_root_of(source: &Path) -> Option<PathBuf> {
 
 #[test]
 fn no_crate_embeds_a_file_from_outside_itself() {
-    let root = repo_root();
+    let root = tree::root();
     let mut sources = Vec::new();
-    rust_sources(&crates_dir(), &mut sources);
+    for dir in tree::crates() {
+        rust_sources(&dir, &mut sources);
+    }
 
     // `rust_sources` returns quietly when a directory cannot be read, so a
     // mistyped root would otherwise make this test pass by scanning nothing.
@@ -414,12 +404,10 @@ const KNOWN_REACHES: [(&str, &str); 6] = [
 
 #[test]
 fn every_manifest_owning_crate_exports_its_manifest() {
-    let crates = crates_dir();
     let mut checked = Vec::new();
     let mut missing = Vec::new();
 
-    for entry in fs::read_dir(&crates).expect("read crates/") {
-        let dir = entry.expect("dir entry").path();
+    for dir in tree::crates() {
         if !dir.join("plugin.json").is_file() {
             continue;
         }

@@ -484,8 +484,8 @@ authority nobody requested is authority nobody audited.
 ## Where the host looks
 
 The bundled plugins keep their manifest at
-`crates/adapter-<provider>-plugin/plugin.json` — one crate per provider,
-whatever it serves, because an adapter is no longer a calendar thing or a
-storage thing but whichever of those its capabilities say. A distributed
+`adapters/<provider>/adapter-<provider>-plugin/plugin.json` — one folder per
+provider, whatever it serves, because an adapter is no longer a calendar thing
+or a storage thing but whichever of those its capabilities say. A distributed
 plugin ships the manifest inside its `.aperio` archive alongside the shared
 library.

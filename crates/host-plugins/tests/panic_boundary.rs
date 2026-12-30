@@ -34,6 +34,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod tree;
+
 /// Ways a body can reach a `catch_unwind`.
 ///
 /// Substring matching, deliberately coarse. `dispatch` covers the six helpers
@@ -55,20 +57,12 @@ const GUARDS: [&str; 4] = [
     "_with(",
 ];
 
-fn crates_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("host-plugins lives under crates/")
-        .to_path_buf()
-}
-
 /// The `-plugin` crates: the rlibs that hold an adapter's FFI surface. The
 /// `-cdylib` shells are three lines that expand `declare_cdylib_exports!`,
 /// whose expansion is guarded in the SDK itself.
 fn plugin_crate_sources() -> Vec<PathBuf> {
     let mut found = Vec::new();
-    for entry in fs::read_dir(crates_dir()).expect("read crates/").flatten() {
-        let dir = entry.path();
+    for dir in tree::crates() {
         let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
         if !name.ends_with("-plugin") {
             continue;
@@ -119,7 +113,9 @@ fn every_plugin_entry_point_catches_its_panics() {
     // The walk has to have walked. A mistyped directory would leave `sources`
     // empty and this test would pass having read nothing — which is the failure
     // shape the whole file is about.
-    let anchor = crates_dir()
+    let anchor = tree::root()
+        .join("adapters")
+        .join("caldav")
         .join("adapter-caldav-plugin")
         .join("src")
         .join("lib.rs");

@@ -15,18 +15,18 @@ plugin-core.workspace = true
 # dlopen-ed. Optional + gated behind the `static` feature so a consumer that
 # only wants the dlopen path (the desktop host) can depend on this crate with
 # `default-features = false` and not drag the 12 rlibs into its binary.
-adapter-caldav-plugin = { path = "../adapter-caldav-plugin", optional = true }
-adapter-ical-plugin = { path = "../adapter-ical-plugin", optional = true }
-adapter-google-plugin = { path = "../adapter-google-plugin", optional = true }
-adapter-microsoft-graph-plugin = { path = "../adapter-microsoft-graph-plugin", optional = true }
-adapter-ews-plugin = { path = "../adapter-ews-plugin", optional = true }
-adapter-vikunja-plugin = { path = "../adapter-vikunja-plugin", optional = true }
-adapter-todoist-plugin = { path = "../adapter-todoist-plugin", optional = true }
-adapter-webdav-plugin = { path = "../adapter-webdav-plugin", optional = true }
-adapter-ftp-plugin = { path = "../adapter-ftp-plugin", optional = true }
-adapter-sftp-plugin = { path = "../adapter-sftp-plugin", optional = true }
-adapter-dropbox-plugin = { path = "../adapter-dropbox-plugin", optional = true }
-adapter-webex-plugin = { path = "../adapter-webex-plugin", optional = true }
+adapter-caldav-plugin = { path = "../../adapters/caldav/adapter-caldav-plugin", optional = true }
+adapter-ical-plugin = { path = "../../adapters/ical/adapter-ical-plugin", optional = true }
+adapter-google-plugin = { path = "../../adapters/google/adapter-google-plugin", optional = true }
+adapter-microsoft-graph-plugin = { path = "../../adapters/microsoft-graph/adapter-microsoft-graph-plugin", optional = true }
+adapter-ews-plugin = { path = "../../adapters/ews/adapter-ews-plugin", optional = true }
+adapter-vikunja-plugin = { path = "../../adapters/vikunja/adapter-vikunja-plugin", optional = true }
+adapter-todoist-plugin = { path = "../../adapters/todoist/adapter-todoist-plugin", optional = true }
+adapter-webdav-plugin = { path = "../../adapters/webdav/adapter-webdav-plugin", optional = true }
+adapter-ftp-plugin = { path = "../../adapters/ftp/adapter-ftp-plugin", optional = true }
+adapter-sftp-plugin = { path = "../../adapters/sftp/adapter-sftp-plugin", optional = true }
+adapter-dropbox-plugin = { path = "../../adapters/dropbox/adapter-dropbox-plugin", optional = true }
+adapter-webex-plugin = { path = "../../adapters/webex/adapter-webex-plugin", optional = true }
 
 [dev-dependencies]
 # The credential-layer tests assert what the SHIPPED manifests imply about

@@ -27,14 +27,8 @@ use plugin_core::manager::PluginManager;
 use plugin_core::manifest::PluginManifest;
 use plugin_core::Capability;
 use std::fs;
-use std::path::PathBuf;
 
-fn crates_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("host-plugins lives under crates/")
-        .to_path_buf()
-}
+mod tree;
 
 /// Every adapter this build declares, paired with the plugin id that owns it.
 ///
@@ -173,14 +167,11 @@ fn every_provider_declares_the_gap_between_its_calls() {
 ))]
 #[test]
 fn no_manifest_in_this_repo_is_unaccounted_for() {
-    let crates = crates_dir();
-
     // The walk first, and only then the registry. A manifest that does not
     // parse fails here naming the file; `declared_manifests()` would hit the
     // same bytes through `register_all_static`, whose error carries no path.
     let mut in_tree: Vec<(String, String)> = Vec::new();
-    for entry in fs::read_dir(&crates).expect("read crates/") {
-        let dir = entry.expect("dir entry").path();
+    for dir in tree::crates() {
         let path = dir.join("plugin.json");
         if !path.is_file() {
             continue;
@@ -593,14 +584,9 @@ fn every_bundled_catalogue_carries_the_english_fallback() {
 /// the only adapters anyone tests with are the bundled ones.
 #[test]
 fn the_app_no_longer_carries_names_for_adapters() {
-    let repo_root = crates_dir()
-        .parent()
-        .expect("crates/ lives in the repo root")
-        .to_path_buf();
-
     let mut leftovers = Vec::new();
     for lang in ["en", "de"] {
-        let path = repo_root
+        let path = tree::root()
             .join("locales")
             .join(lang)
             .join("translation.json");

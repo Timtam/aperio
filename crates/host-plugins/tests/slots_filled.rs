@@ -3,7 +3,9 @@
 //! loads and quietly answers less than the adapter could.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+
+mod tree;
 
 /// The traits of `cal_core::adapter`, and the vtables their methods are handed over in.
 const VTABLES: [(&str, &str, &str); 3] = [
@@ -11,10 +13,6 @@ const VTABLES: [(&str, &str, &str); 3] = [
     ("TasksFeature", "TasksVtable", "tasks.rs"),
     ("ContactsFeature", "ContactsVtable", "contacts.rs"),
 ];
-
-fn crates() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
-}
 
 fn parse(path: &Path) -> syn::File {
     let source =
@@ -29,7 +27,11 @@ fn ends_in(ty: &syn::Type, name: &str) -> bool {
 
 /// The slots of the vtable `name`.
 fn slots(name: &str, file: &str) -> BTreeSet<String> {
-    let file = parse(&crates().join("plugin-core/src/vtables").join(file));
+    let file = parse(
+        &tree::root()
+            .join("crates/plugin-core/src/vtables")
+            .join(file),
+    );
     let found = file.items.into_iter().find_map(|item| match item {
         syn::Item::Struct(it) if it.ident == name => Some(it.fields),
         _ => None,
@@ -89,16 +91,16 @@ fn done(dir: &Path, name: &str) -> BTreeSet<String> {
 fn what_an_adapter_does_has_its_slot() {
     let mut seen = BTreeMap::new();
     let mut empty = Vec::new();
-    for entry in std::fs::read_dir(crates()).unwrap() {
-        let name = entry.unwrap().file_name().into_string().unwrap();
+    for folder in tree::crates() {
+        let name = folder.file_name().unwrap().to_str().unwrap();
         let Some(adapter) = name.strip_suffix("-plugin") else {
             continue;
         };
-        let dir = crates().join(adapter);
+        let dir = folder.with_file_name(adapter);
         if !dir.is_dir() {
             continue;
         }
-        let plugin = parse(&crates().join(&name).join("src/lib.rs"));
+        let plugin = parse(&folder.join("src/lib.rs"));
         for (of_trait, vtable, file) in VTABLES {
             let slots = slots(vtable, file);
             let done: BTreeSet<_> = done(&dir, of_trait).intersection(&slots).cloned().collect();
