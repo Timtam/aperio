@@ -104,7 +104,6 @@ export function ContactsView() {
    *  no "searching". */
   const answeredQuery = useRef('');
   const [question] = useState(() => new OpenQuestion());
-  /** The contact the confirmation is currently about. */
   const { begin, questionDialog } = useQuestions();
   const { remove } = useContactActions();
 

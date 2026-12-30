@@ -29,9 +29,10 @@ import type { ColorLabelId } from "./ColorLabelId";
 import type { CompactionReport } from "./CompactionReport";
 import type { ConflictCard } from "./ConflictCard";
 import type { Contact } from "./Contact";
+import type { ContactDone } from "./ContactDone";
 import type { ContactListRow } from "./ContactListRow";
-import type { ContactLoss } from "./ContactLoss";
 import type { ContactPhoto } from "./ContactPhoto";
+import type { ContactToSave } from "./ContactToSave";
 import type { ContactsSyncStatus } from "./ContactsSyncStatus";
 import type { ContainerAt } from "./ContainerAt";
 import type { ContainerMade } from "./ContainerMade";
@@ -86,7 +87,6 @@ import type { MeetingEvent } from "./MeetingEvent";
 import type { MemberRight } from "./MemberRight";
 import type { Message } from "./Message";
 import type { NewAccount } from "./NewAccount";
-import type { NewContact } from "./NewContact";
 import type { NewContainer } from "./NewContainer";
 import type { NewTask } from "./NewTask";
 import type { OnboardingReport } from "./OnboardingReport";
@@ -95,7 +95,7 @@ import type { Outcome } from "./Outcome";
 import type { PassEnd } from "./PassEnd";
 import type { PendingLeft } from "./PendingLeft";
 import type { PendingList } from "./PendingList";
-import type { PhotoChange } from "./PhotoChange";
+import type { PlacedReminder } from "./PlacedReminder";
 import type { Redirect } from "./Redirect";
 import type { RefreshFailures } from "./RefreshFailures";
 import type { Regrouped } from "./Regrouped";
@@ -239,26 +239,20 @@ get_contacts: CallShape<{ list_id: string, }, Array<Contact>>,
 /**
  * The contacts that match, asked of every account that has some.
  */
-search_contacts: CallShape<{ query: string, }, Array<Contact>>, create_contact: CallShape<{ list_id: string, contact: NewContact, }, Contact>, 
+search_contacts: CallShape<{ query: string, }, Array<Contact>>, 
 /**
- * Save a contact. `before` is the contact as the editor opened it: what
- * somebody else changed since stays. `photo` is what the save makes of the
- * picture, where the contact is still to be created.
+ * Save a contact as its editor has it, or create one. A book without a name of
+ * its own is called by its name in `lang`.
  */
-update_contact: CallShape<{ contact: Contact, before?: Contact | null, photo?: PhotoChange | null, }, Contact>, 
+save_contact: CallShape<{ save: ContactToSave, said: Said, lang?: string | null, }, Step<ContactDone>>, 
 /**
- * What `contact` would lose, saved over `before`, by moving to its book.
+ * Delete a contact, once `said` agrees to it.
  */
-contact_losses: CallShape<{ contact: Contact, before: Contact, }, Array<ContactLoss>>, 
-/**
- * Delete a contact of the book `list_id`, or of this device without one.
- * It comes back as it is shown where the deletion waits for its provider.
- */
-delete_contact: CallShape<{ id: string, list_id?: string | null, }, Contact | null>, 
+delete_contact: CallShape<{ contact: Contact, said: Said, }, Step<ContactDone>>, 
 /**
  * The picture of a contact, asked of its provider.
  */
-get_contact_photo: CallShape<{ id: string, list_id?: string | null, }, ContactPhoto | null>, set_contact_photo: CallShape<{ id: string, list_id?: string | null, photo: ContactPhoto, }, null>, delete_contact_photo: CallShape<{ id: string, list_id?: string | null, }, null>, 
+get_contact_photo: CallShape<{ id: string, list_id?: string | null, }, ContactPhoto | null>, 
 /**
  * Read the contacts of every account again, those that cannot be changed
  * too where that is set or asked for here. `false` where a pass was under
@@ -570,10 +564,6 @@ pending_changes: CallShape<{ device?: string | null, lang?: string | null, }, Pe
  */
 waiting_words: CallShape<{ saved: Array<SavedItem>, many: boolean, }, Message>, 
 /**
- * What a deletion says where its item stands still, as `shown`.
- */
-waiting_deletion_words: CallShape<{ shown: SavedItem, }, Message>, 
-/**
  * What is left of them now.
  */
 pending_left: CallShape<Record<symbol, never>, PendingLeft>, 
@@ -736,6 +726,11 @@ calendar_settings: CallShape<{ calendar_id: string, }, CalendarSettings>,
  * Set one thing of a calendar anew.
  */
 set_calendar_setting: CallShape<{ calendar_id: string, change: CalendarSetting, }, CalendarSettings>, 
+/**
+ * Set what a calendar reminds you of. Asks where some of that would not arrive in its
+ * events.
+ */
+set_default_reminders: CallShape<{ calendar_id: string, to: Array<PlacedReminder>, said: Said, }, Step<CalendarSettings>>, 
 /**
  * The sound set for something; `null` where it takes the one of what it belongs to.
  */

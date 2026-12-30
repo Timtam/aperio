@@ -9,6 +9,7 @@ import type { FeedbackInfo } from "./FeedbackInfo";
 import type { FeedbackOutcome } from "./FeedbackOutcome";
 import type { HostDetails } from "./HostDetails";
 import type { Outcome } from "./Outcome";
+import type { PlacedReminder } from "./PlacedReminder";
 import type { Said } from "./Said";
 import type { SettingChange } from "./SettingChange";
 import type { SettingSet } from "./SettingSet";
@@ -35,6 +36,11 @@ calendar_settings: CallShape<{ calendar_id: string, }, CalendarSettings>,
  * Set one thing of a calendar anew.
  */
 set_calendar_setting: CallShape<{ calendar_id: string, change: CalendarSetting, }, CalendarSettings>, 
+/**
+ * Set what a calendar reminds you of. Asks where some of that would not arrive in its
+ * events.
+ */
+set_default_reminders: CallShape<{ calendar_id: string, to: Array<PlacedReminder>, said: Said, }, Step<CalendarSettings>>, 
 /**
  * The sound set for something; `null` where it takes the one of what it belongs to.
  */
