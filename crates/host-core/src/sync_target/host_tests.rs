@@ -184,9 +184,9 @@ async fn an_encrypted_dataset_is_joined_with_its_passphrase() {
 
     let second = Device::new();
     let values = form(folder.path());
-    let look = |passphrase| async {
-        let host = second.host();
-        host.preview_described(at(&values), passphrase).await
+    let look = |passphrase| {
+        let (host, place) = (second.host(), at(&values));
+        async move { host.preview_described(place, passphrase).await }
     };
     let seen = look(Some(PASSPHRASE)).await.unwrap();
     let encrypted = matches!(
@@ -291,9 +291,12 @@ async fn a_key_of_another_dataset_is_told() {
 
     let device = Device::new();
     device.knows(folder.path());
-    let looks = |passphrase| async {
-        let seen = device.host().preview("local", passphrase).await;
-        seen.map(|_| ()).map_err(|refusal| refusal.code)
+    let looks = |passphrase| {
+        let host = device.host();
+        async move {
+            let seen = host.preview("local", passphrase).await;
+            seen.map(|_| ()).map_err(|refusal| refusal.code)
+        }
     };
     assert_eq!(looks(None).await, Err("encryption_required"));
     assert_eq!(device.selects(None).await, Err("encryption_required"));

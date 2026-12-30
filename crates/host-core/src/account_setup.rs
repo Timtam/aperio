@@ -570,6 +570,30 @@ impl NewAccountPlan {
     }
 }
 
+/// The text of a field. One left out or blank stands for the default its adapter declares,
+/// but a required one left blank stays so, and is refused.
+fn typed_or_default(field: &AccountField, supplied: Option<&Value>) -> Result<String> {
+    let is_number = field.kind == AccountFieldKind::Number;
+    let typed = match supplied {
+        Some(Value::String(text)) => Some(text.trim().to_owned()),
+        // The forms hand every value over as text; a caller may have the number itself.
+        Some(Value::Number(number)) if is_number => Some(number.to_string()),
+        None | Some(Value::Null) => None,
+        Some(_) => {
+            let what = if is_number { "a number" } else { "text" };
+            return Err(AccountSetupError::InvalidInput(format!(
+                "`{}` must be {what}",
+                field.key
+            )));
+        }
+    };
+    let typed = typed.filter(|text| field.required || !text.is_empty());
+    Ok(typed.unwrap_or_else(|| match &field.default {
+        Some(AccountFieldDefault::Text(text)) => text.trim().to_owned(),
+        _ => String::new(),
+    }))
+}
+
 /// Split what the user entered into the row and the keychain.
 ///
 /// `values` is keyed by the schema's field keys. `oauth` is the outcome of
@@ -619,23 +643,7 @@ pub fn plan_new_account(
                 }
             }
             AccountFieldKind::Number => {
-                // Both forms hand every value over as a string, so the text
-                // path is the normal one; a JSON number is accepted too, for a
-                // caller that already has one.
-                let text = match supplied {
-                    Some(Value::String(s)) => s.trim().to_string(),
-                    Some(Value::Number(n)) => n.to_string(),
-                    None | Some(Value::Null) => match &field.default {
-                        Some(AccountFieldDefault::Text(t)) => t.trim().to_string(),
-                        _ => String::new(),
-                    },
-                    Some(_) => {
-                        return Err(AccountSetupError::InvalidInput(format!(
-                            "`{}` must be a number",
-                            field.key
-                        )))
-                    }
-                };
+                let text = typed_or_default(field, supplied)?;
                 if text.is_empty() {
                     if field.required {
                         return Err(refused(field, FieldRefusal::Missing));
@@ -664,19 +672,7 @@ pub fn plan_new_account(
                 }
             }
             _ => {
-                let text = match supplied {
-                    Some(Value::String(s)) => s.trim().to_string(),
-                    None | Some(Value::Null) => match &field.default {
-                        Some(AccountFieldDefault::Text(t)) => t.clone(),
-                        _ => String::new(),
-                    },
-                    Some(_) => {
-                        return Err(AccountSetupError::InvalidInput(format!(
-                            "`{}` must be text",
-                            field.key
-                        )))
-                    }
-                };
+                let text = typed_or_default(field, supplied)?;
                 if text.is_empty() {
                     if field.required {
                         return Err(refused(field, FieldRefusal::Missing));
@@ -1359,6 +1355,37 @@ mod tests {
         );
     }
 
+    /// The port of a server: cleared, it is the one the adapter declares.
+    #[test]
+    fn a_blank_field_stands_for_its_default() {
+        let declared = |kind, default: &str| {
+            let mut field = field("it", kind, None, false);
+            field.default = Some(AccountFieldDefault::Text(default.into()));
+            field
+        };
+        let planned = |field: &AccountField, typed: &str| {
+            let schema = AccountSchema {
+                fields: vec![field.clone()],
+                ..Default::default()
+            };
+            let values = Map::from_iter([("it".to_owned(), Value::String(typed.into()))]);
+            let plan = plan_new_account(&schema, &values, None)?;
+            let config: Value = serde_json::from_str(&plan.config_json).unwrap();
+            Result::Ok(config["it"].clone())
+        };
+        let mut port = declared(AccountFieldKind::Number, "22");
+        for (typed, port_of) in [("", 22), (" ", 22), ("2222", 2222)] {
+            assert_eq!(planned(&port, typed).unwrap(), port_of, "{typed:?}");
+        }
+        let folder = declared(AccountFieldKind::Text, "Aperio");
+        assert_eq!(planned(&folder, " ").unwrap(), "Aperio");
+
+        port.required = true;
+        let refused = planned(&port, "").unwrap_err();
+        let missing = FieldRefusal::Missing;
+        assert!(matches!(refused, AccountSetupError::Field { why, .. } if why == missing));
+    }
+
     /// Most adapters mark nothing, and must be unaffected.
     #[test]
     fn an_adapter_that_marks_nothing_is_unchanged() {
@@ -1508,9 +1535,7 @@ mod tests {
         // deliberately has no `Debug`.
         .err()
         .expect("must not plan");
-        let text = err.to_string();
-        assert!(text.contains("port"), "must name the field: {text}");
-        assert!(text.contains("twenty-two"), "must quote the value: {text}");
+        assert_eq!(err.to_string(), "`port` must be a whole number");
     }
 
     /// A port outside `u16` would reach the adapter as a serde error naming a

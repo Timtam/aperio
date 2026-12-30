@@ -2,27 +2,17 @@
 import type { AccountFieldKind } from "./AccountFieldKind";
 import type { AccountFormOption } from "./AccountFormOption";
 
-export type AccountFormField = { key: string, 
+export type AccountFormField = { key: string, kind: AccountFieldKind, label: string, hint: string | null, 
 /**
- * How to present and validate the field. Carried as the manifest's own
- * enum rather than as a string, so the union the two forms switch on is
- * generated from one list instead of retyped beside it.
+ * Whether it cannot stay empty.
  */
-kind: AccountFieldKind, 
+required: boolean, 
 /**
- * Already in the caller's language. The adapter names the field and its
- * own catalogue supplies the words; the frontend renders what it is given.
- */
-label: string, hint: string | null, required: boolean, default_bool: boolean | null, default_text: string | null, 
-/**
- * The choices, for `kind == "choice"`. Empty otherwise — and EMPTY, never
- * absent: the mobile form maps over it without a guard, and an absent key
- * is what took that form down.
+ * The choices of a choice; empty for any other field.
  */
 options: Array<AccountFormOption>, 
 /**
- * Whether this value belongs only to the device that entered it — a
- * filesystem path, typically. Only the adapter can answer it: a host
- * cannot tell a path from a URL by looking.
+ * What it holds as the form opens. A stored password never leaves the host: its field
+ * is empty.
  */
-device_local: boolean, };
+value: string | boolean, };

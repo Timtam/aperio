@@ -103,6 +103,16 @@ impl Device {
         }
     }
 
+    /// A server for files: its key is not confirmed here, so it cannot be added.
+    pub(crate) fn server(&self) -> Account {
+        let config = json!({
+            "host": "nas", "port": 22, "user": "alice", "auth_method": "password",
+            "path": "/dataset",
+        });
+        let (sftp, config) = (AdapterKind::new("sftp"), config.to_string());
+        self.host().repo().create(sftp, "Work", &config).unwrap()
+    }
+
     pub(crate) fn adds(&self, kind: &str, values: Value) -> Result<Account> {
         let kind = AdapterKind::new(kind);
         self.host().connect(kind, " Work ", &object(values), None)

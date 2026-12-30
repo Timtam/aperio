@@ -210,8 +210,7 @@ export function AccountsPanel() {
     }
     announce(said);
     setNotice(answer?.notice ?? null);
-    setDisplayName('');
-    open.reset();
+    if (open.reset()) setDisplayName('');
     showAgain(answer?.account?.holds_data !== false);
   };
 

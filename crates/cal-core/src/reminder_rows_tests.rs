@@ -273,6 +273,7 @@ fn one_sent_by_mail_says_so_and_stays_until_it_is_made_another() {
     let shown = shown(&mail, &of);
     assert_eq!(shown.kind, ReminderRowKind::Email);
     assert_eq!((shown.distance, shown.has_sound), (None, false));
+    assert_eq!(shown.place, None, "Aperio cannot send it");
     let kinds = kinds(&mail, &of);
     assert_eq!(kinds.last().unwrap(), "Per E-Mail: 30 Minuten vor Beginn");
     let to = |kind: &str| after(&mail, &of, &[json!({ "set": "kind", "to": kind })]);

@@ -36,7 +36,9 @@ vi.mock('@tauri-apps/api/core', () => ({
 /** Asks first, as the host does. */
 const askedFirst = (taken: unknown, then: () => unknown) => {
   const { answers } = (taken as { said: { answers: Record<string, string> } }).said;
-  return 'sure' in answers ? then() : asks('sure', 'Wirklich?', { yes: 'Ja, umstellen' });
+  if ('sure' in answers) return then();
+  const question = asks('sure', 'Wirklich?', { yes: 'Ja, umstellen' });
+  return { ...question, then: { in_steps: false } };
 };
 
 function answer(command: string, taken: unknown): unknown {

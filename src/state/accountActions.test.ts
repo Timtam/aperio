@@ -21,7 +21,7 @@ const t = (key: string, values?: Record<string, unknown>) =>
   i18n.t(key, { ...values, lng: 'de' }) as string;
 
 const door = installHost(null);
-afterEach(() => installHost(door));
+afterEach(() => void installHost(door));
 
 const save: AccountToSave = {
   form: { opens: 'new', adapter_kind: 'google' },
