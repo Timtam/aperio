@@ -159,6 +159,8 @@ async fn what_is_due_today_is_planned_for_today() {
 #[tokio::test]
 async fn a_task_left_over_goes_to_the_backlog_and_back() {
     let f = Morning::new();
+    f.has("L1", &[]);
+    f.has("L2", &[]);
     let list = f.local_list("Home");
     f.list_does(&list, "backlog");
     let hour = |hour| chrono::NaiveTime::from_hms_opt(hour, 0, 0);
