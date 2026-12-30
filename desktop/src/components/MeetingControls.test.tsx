@@ -1,7 +1,13 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { EditScope, MeetingChanged, MeetingShown, Step } from '@aperio/shared';
+import {
+  onSavedEventIdChange,
+  type EditScope,
+  type MeetingChanged,
+  type MeetingShown,
+  type Step,
+} from '@aperio/shared';
 
 import { ToastContext } from '../state/toastContext';
 import { anEvent } from '@aperio/shared/testing/items';
@@ -170,6 +176,28 @@ describe('making a meeting', () => {
   });
 });
 
+describe('a meeting made after another was removed', () => {
+  it('begins with the account and the language chosen before', async () => {
+    const accounts = [
+      { id: 'vc', name: 'Webex' },
+      { id: 'work', name: 'Arbeit' },
+    ];
+    const offered = toMake({ accounts });
+    const change = ({ act }: Asked) =>
+      meetingDone('Ist so.', { shown: act.does === 'make' ? there() : offered });
+    await show({ shown: offered, change });
+    const field = (name: string) => screen.getByLabelText<HTMLSelectElement>(name);
+    fireEvent.change(field('Konto für das Meeting'), { target: { value: 'work' } });
+    fireEvent.change(field('Sprache der Einladung'), { target: { value: 'en' } });
+    press('Meeting erzeugen');
+    await waitFor(() => expect(button('Meeting entfernen')).toHaveFocus());
+    press('Meeting entfernen');
+    await waitFor(() => expect(button('Meeting erzeugen')).toHaveFocus());
+    expect(field('Konto für das Meeting').value).toBe('work');
+    expect(field('Sprache der Einladung').value).toBe('en');
+  });
+});
+
 describe('what went wrong with a meeting', () => {
   const failed = (more: Partial<MeetingChanged> = {}) =>
     meetingDone('Das Meeting konnte nicht bearbeitet werden: kaputt', {
@@ -289,6 +317,44 @@ describe('a meeting that is on the event already', () => {
       'series',
     ]);
     expect(onLinked).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not acted upon for another part of the series before that is looked for', async () => {
+    const { answer, come } = late<unknown>();
+    const { becomes } = await show({ shown: toMake(), change: () => meetingDone('Angelegt.') });
+    h.invoke.mockImplementation(() => answer);
+    await becomes({ scope: 'occurrence' });
+    press('Meeting erzeugen');
+    await act(async () => {});
+    expect(calls('change_meeting')).toEqual([]);
+    const [why] = words('Speichere ihn zuerst.');
+    await come({ shown: { is: 'not_yet', why }, looks: false });
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('stays what it became, whatever a look from before finds', async () => {
+    const { answer, come } = late<MeetingShown>();
+    const change = () => meetingDone('Meeting entfernt.', { shown: toMake() });
+    await show({ shown: there(), looks: true, found: () => answer, change });
+    press('Meeting entfernen');
+    await waitFor(() => expect(button('Meeting erzeugen')).toHaveFocus());
+    await come(there());
+    expect(screen.queryByRole('button', { name: 'Meeting entfernen' })).toBeNull();
+  });
+
+  it('tells whoever holds the event by its id that this changed', async () => {
+    const heard = vi.fn();
+    const stop = onSavedEventIdChange(heard);
+    const event = anEvent({ id: 'S:A|ck2' });
+    const change = () => meetingDone('Angelegt.', { event, was: 'S:A|ck1', shown: there() });
+    await show({ shown: toMake(), change });
+    press('Meeting erzeugen');
+    await act(async () => {});
+    const { calendar_id } = event;
+    expect(heard.mock.calls).toEqual([
+      [{ fromCalendar: calendar_id, from: 'S:A|ck1', toCalendar: calendar_id, to: event.id }],
+    ]);
+    stop();
   });
 
   it('shows what was looked for last, whatever comes later', async () => {

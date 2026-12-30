@@ -21,7 +21,8 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
 /**
  * `message` (`cal_core::message`) in words: its keys looked up with `t`, a
  * space between its sentences, and a full stop where one ends without a mark
- * and another follows. One that ends on "the 15th." has only that one.
+ * and another follows. One that ends on "the 15th." has only that one; what fills
+ * a slot keeps the stops it has.
  * `language` writes out the days and times it names.
  */
 export function say(message: Message, t: Translate, language = 'en'): string {
@@ -45,18 +46,14 @@ export function say(message: Message, t: Translate, language = 'en'): string {
   };
   let said = '';
   for (const sentence of message) {
+    const slots = 'words' in sentence ? [] : Object.entries(sentence.slots);
+    const filled = slots.map(([name, slot]) => [name, inWords(slot)] as const);
     const next = (
-      'words' in sentence
-        ? sentence.words
-        : t(
-            sentence.key,
-            Object.fromEntries(
-              Object.entries(sentence.slots).map(([name, slot]) => [name, inWords(slot)]),
-            ),
-          )
+      'words' in sentence ? sentence.words : t(sentence.key, Object.fromEntries(filled))
     ).trim();
     if (said !== '') said += /[.!?\u2026]$/.test(said) ? ' ' : '. ';
-    said += next.replace(/([^.])\.\.$/, '$1.');
+    const isItsOwn = filled.some(([, value]) => String(value).endsWith('..'));
+    said += isItsOwn ? next : next.replace(/([^.])\.\.$/, '$1.');
   }
   return said;
 }
