@@ -34,7 +34,7 @@ describe('the Start menu shortcut status the backend sends', () => {
     for (const status of statuses) {
       if (status.kind === 'unsupported') continue;
       const key = NOTIFICATION_SHORTCUT_STATUS_KEY[status.kind];
-      const text: unknown = i18n.getResource(lng, 'translation', key);
+      const text: unknown = i18n.getResource(lng, 'own', key);
       expect(typeof text === 'string' && text.length > 0, `${lng}: ${key}`).toBe(true);
     }
   });

@@ -1,7 +1,12 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { inOneLanguage, saidTwice, unknownTexts } from '@aperio/shared/testing/texts';
+import {
+  inOneLanguage,
+  namesOfAdapters,
+  saidTwice,
+  unknownTexts,
+} from '@aperio/shared/testing/texts';
 
 import de from '../../locales/de.json';
 import en from '../../locales/en.json';
@@ -13,6 +18,10 @@ describe('the texts only this app says', () => {
 
   it('are not among the texts for everybody', () => {
     expect(saidTwice(de)).toEqual([]);
+  });
+
+  it('leave the names of adapters to their manifests', () => {
+    expect(namesOfAdapters(de)).toEqual([]);
   });
 
   it('hold each that is named here, with those for everybody', () => {
