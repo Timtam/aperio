@@ -18,6 +18,10 @@ export function beginQuestions(
   language: string,
 ): Asker | null {
   const words = (message: Question['text']) => say(message, t, language);
+  // Long ones stand sentence by sentence, as in the desktop's dialog: a fingerprint ends
+  // where its line does.
+  const lines = (message: Question['text']) =>
+    message.length > 3 ? message.map((one) => words([one])).join('\n\n') : words(message);
   return takeTurn({
     ask: async ({ title, text, choices, leave }) => {
       // It comes some time after the tap: the app may have gone to the background, where
@@ -27,7 +31,7 @@ export function beginQuestions(
         const show = choices.length > 2 ? showEventScopeDialog : showNativeChoice;
         show({
           title: words(title),
-          message: words(text),
+          message: lines(text),
           cancelLabel: leave ? words(leave) : t('dialogs.confirm.cancel'),
           onCancel: () => resolve(null),
           options: choices.map(({ id, label, destructive }) => ({

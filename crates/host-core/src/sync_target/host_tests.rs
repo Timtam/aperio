@@ -645,10 +645,15 @@ async fn what_waited_takes_no_target_from_before() {
     let mut compact = pin!(async { code(host.compact().await) });
     let mut change = pin!(async { code(host.change_passphrase(PASSPHRASE, "new").await) });
     let mut resume = pin!(async { code(host.resume().await) });
+    let mut forget = pin!(async { code(host.forget_device("other").await) });
     let hold = device.parts.sync.orchestrator.hold_rounds().await.unwrap();
     let soon = Duration::from_millis(50);
-    let mut waits: [Pin<&mut dyn Future<Output = &'static str>>; 3] =
-        [compact.as_mut(), change.as_mut(), resume.as_mut()];
+    let mut waits: [Pin<&mut dyn Future<Output = &'static str>>; 4] = [
+        compact.as_mut(),
+        change.as_mut(),
+        resume.as_mut(),
+        forget.as_mut(),
+    ];
     for wait in &mut waits {
         assert!(tokio::time::timeout(soon, wait.as_mut()).await.is_err());
     }

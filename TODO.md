@@ -1763,6 +1763,14 @@ zeigt. Die LICENSE-Datei im cal-ffi-Modul bleibt.
   ↳ Mit Stufe 4-5 (2026-12-30): Aperio sieht vor der Frage nach, ob der
   gespeicherte Schlüssel passt. Fehlt er, steht das Feld für die Passphrase
   gleich beim Konto; gefragt wird erst, wenn sie passt.
+- [ ] Zugangsdaten beim Wechsel in einen verschlüsselten Datensatz: Wählt ein
+  Gerät ihn in den Einstellungen, erfahren die anderen seine Passwörter erst
+  mit der nächsten Änderung oder dem nächsten Schnappschuss
+  (`SyncHost::select`). Geht es mit der Verschlüsselung eines anderen Geräts
+  mit (`adopt_encryption`), meldet es sie sofort, aber mit der Uhrzeit von
+  jetzt: Ein neueres Passwort im Datensatz würde überschrieben (Prüfrunde
+  2026-12-30). Richtig wäre beides nach dem ersten Lauf, und nur für Konten,
+  zu denen der Datensatz keine Zugangsdaten hat.
 - [ ] 🚩 Einladung per Datei bei Google ungemessen: Sieht ein Gast mit
   Google-Konto den Termin trotz `sendUpdates=none` in seinem Kalender?
   (Dieselbe Frage gilt für Kopieren, Verschieben und Duplizieren eines
