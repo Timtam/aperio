@@ -89,7 +89,7 @@ impl Office {
     }
 
     /// The button, the notes, and whether the accounts are asked for more.
-    fn offers(&self, on: &MeetingAsked) -> (Vec<String>, bool) {
+    fn shows(&self, on: &MeetingAsked) -> (Vec<String>, bool) {
         let MeetingOffered { shown, looks } = self.served().offered(Some(on), "de");
         (in_words(&shown.unwrap()), looks)
     }
@@ -106,7 +106,7 @@ impl Office {
     }
 
     /// The question before the meeting is removed.
-    async fn asks_first(&self, on: &MeetingAsked) -> String {
+    async fn asks_before(&self, on: &MeetingAsked) -> String {
         let act = MeetingAct::Remove;
         let step = self.served().change(on, act, &Said::default(), "de").await;
         match step {
@@ -141,7 +141,7 @@ fn of(changed: &MeetingChanged) -> (String, Stands) {
 async fn an_event_without_a_link_is_offered_one_at_once() {
     let office = Office::new(Provider::default(), Rooms::default());
     let words = vec!["Meeting erzeugen".to_owned()];
-    assert_eq!(office.offers(&on("ev-1")), (words, false));
+    assert_eq!(office.shows(&on("ev-1")), (words, false));
     let offered = office.served().offered(Some(&on("ev-1")), "en-GB").shown;
     let Some(MeetingShown::ToMake(make)) = offered else {
         panic!("none is offered: {offered:?}");
@@ -172,7 +172,7 @@ async fn an_event_that_is_not_there_yet_says_so() {
     let first = "Speichere den Termin, dann kannst du ein Meeting dafür anlegen.";
     assert_eq!((says, unsaved.looks), (vec![first.to_owned()], false));
 
-    let (says, looks) = office.offers(&on(&own_name("1")));
+    let (says, looks) = office.shows(&on(&own_name("1")));
     assert!(says[0].contains("noch nicht beim Anbieter angekommen"));
     assert_eq!((says.len(), looks), (1, false));
 }
@@ -183,7 +183,7 @@ async fn a_link_of_someone_else_can_be_taken_over() {
     let office = Office::new(Provider::default(), Rooms::default());
     caches(&office.store, &[linked(event("ev-1", "cal-a"))]);
     let looking = vec!["Meeting erzeugen".to_owned(), LOOKING.to_owned()];
-    assert_eq!(office.offers(&on("ev-1")), (looking, true));
+    assert_eq!(office.shows(&on("ev-1")), (looking, true));
 
     let shown = office.served().looked(&on("ev-1"), "de").await.unwrap();
     let words = in_words(&shown);
@@ -214,8 +214,8 @@ async fn a_meeting_is_made_and_removed_in_words() {
 
     // Its own is known here, and shown before its provider says who is invited.
     let own = vec!["Meeting entfernen".to_owned(), OWNED.to_owned()];
-    assert_eq!(office.offers(&on("ev-1")), (own, true));
-    let asked = office.asks_first(&on("ev-1")).await;
+    assert_eq!(office.shows(&on("ev-1")), (own, true));
+    let asked = office.asks_before(&on("ev-1")).await;
     assert!(asked.contains("löscht es bei Webex"), "{asked}");
     office.rooms.asked();
 
@@ -276,7 +276,7 @@ async fn one_that_was_removed_in_part_is_not_there_any_more() {
 async fn a_date_of_a_series_says_for_which_of_them_the_meeting_is() {
     let office = Office::new(Provider::default(), Rooms::default());
     caches(&office.store, &[repeating(&event("ev-1", "cal-a"), WEEKLY)]);
-    let offers = |scope| office.offers(&on_date(10, scope)).0;
+    let offers = |scope| office.shows(&on_date(10, scope)).0;
     let one = EditScope::Occurrence;
 
     office.keeps_dates(true);
@@ -300,9 +300,9 @@ async fn the_meeting_of_a_series_is_named_and_removed_as_that() {
     office.keeps_dates(true);
     let on = on_date(10, EditScope::Occurrence);
     let words = ["Meeting entfernen", OF_SERIES];
-    assert_eq!(office.offers(&on).0, words);
+    assert_eq!(office.shows(&on).0, words);
     assert_eq!(office.finds(&on).await, words);
-    let asked = office.asks_first(&on).await;
+    let asked = office.asks_before(&on).await;
     assert!(asked.starts_with("Das Meeting gehört zur ganzen Serie."));
 
     let gone = office.does(&on, MeetingAct::Remove).await;
@@ -318,7 +318,7 @@ async fn a_date_that_will_be_an_event_of_its_own_shows_the_meeting_of_its_series
     let office = Office::with(&mondays(), Provider::default(), Rooms::default());
     office.keeps_dates(false);
     let on = on_date(10, EditScope::Occurrence);
-    assert_eq!(office.offers(&on).0, ["Meeting entfernen", OF_SERIES]);
+    assert_eq!(office.shows(&on).0, ["Meeting entfernen", OF_SERIES]);
     let gone = office.does(&on, MeetingAct::Remove).await;
     assert_eq!(in_words(&gone.shown.unwrap()), [OWN_EVENT_FIRST]);
 }

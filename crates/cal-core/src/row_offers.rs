@@ -188,6 +188,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::message::spoken::say;
     use EventOffer as O;
 
     fn meeting(more: serde_json::Value) -> Event {
