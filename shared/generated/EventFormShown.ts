@@ -65,6 +65,10 @@ sends_invitation: boolean,
  */
 checks_availability: boolean, 
 /**
+ * The address of who organizes it, where that is known. Nobody has to invite them.
+ */
+organizer: string | null, 
+/**
  * When it takes place, as a save would have it. None while a time cannot be read.
  */
 takes_place: EventTimes | null, 
