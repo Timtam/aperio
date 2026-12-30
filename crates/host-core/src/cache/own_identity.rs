@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use cal_core::account_gate::held_answer;
 use cal_core::{CalendarFeature, TaskUser, TasksFeature, WriteError};
 use rusqlite::{params, OptionalExtension};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use super::{to_json, CacheStore, SyncScope};
 use crate::account_traffic::for_something_waited_for;
@@ -130,6 +130,14 @@ impl CacheStore {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         lookups.entry(account.to_owned()).or_default().clone()
+    }
+
+    /// The turn of who asks `account` for your address without anybody waiting for it; `None`
+    /// while another does.
+    pub(crate) fn turn_to_ask_for_address(&self, account: &str) -> Option<OwnedMutexGuard<()>> {
+        let mut turns = self.address_turns.lock().unwrap_or_else(|e| e.into_inner());
+        let turn = Arc::clone(turns.entry(account.to_owned()).or_default());
+        turn.try_lock_owned().ok()
     }
 
     /// The account row's `updated_at`, which what is noted holds for;

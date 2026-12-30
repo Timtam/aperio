@@ -77,6 +77,7 @@ export function SubtaskSection({
   endWatchRef,
   newTitle,
   onNewTitle,
+  isSaving,
 }: {
   /** The task whose children this section manages (the loaded editor task). */
   parentTask: Task;
@@ -97,6 +98,8 @@ export function SubtaskSection({
   /** The title typed for another subtask, which the editor asks about when it is left. */
   newTitle: string;
   onNewTitle: Dispatch<SetStateAction<string>>;
+  /** While the editor saves nothing is added: that may move the task, or close the editor. */
+  isSaving: boolean;
 }) {
   const { t } = useTranslation();
   const { addSubtask, begin, change, press, remove } = useTaskActions();
@@ -106,6 +109,7 @@ export function SubtaskSection({
   // the children are filtered from it for display.
   const [all, setAll] = useState<Task[]>([]);
   const [busy, setBusy] = useState(false);
+  const cannotAdd = busy || isSaving || newTitle.trim() === '';
   const [error, setError] = useState<string | null>(null);
 
   const subtasks = useMemo(
@@ -179,7 +183,7 @@ export function SubtaskSection({
 
   const add = useCallback(async () => {
     const title = newTitle.trim();
-    if (!title || busy) return;
+    if (!title || busy || isSaving) return;
     // Every action ends the watch after a failed delete, as on the task list.
     goneWatch.current = null;
     setBusy(true);
@@ -197,7 +201,7 @@ export function SubtaskSection({
     if (stands !== 'whole') setError(said);
     announce(said);
     setBusy(false);
-  }, [newTitle, onNewTitle, busy, parentTask, addSubtask, onAdd, reload, onChanged]);
+  }, [newTitle, onNewTitle, busy, isSaving, parentTask, addSubtask, onAdd, reload, onChanged]);
 
   /** After a write to a subtask, also one that failed: the list reads again, as
    *  one that landed in part is real (decision 277). */
@@ -368,13 +372,13 @@ export function SubtaskSection({
           ref={registerAdd}
           accessibilityRole="button"
           accessibilityLabel={t('dialogs.task.subtasks.addButton')}
-          accessibilityState={{ disabled: busy || newTitle.trim() === '' }}
-          disabled={busy || newTitle.trim() === ''}
+          accessibilityState={{ disabled: cannotAdd }}
+          disabled={cannotAdd}
           onPress={() => void add()}
           style={({ pressed }) => [
             styles.addButton,
             pressed && styles.pressed,
-            (busy || newTitle.trim() === '') && styles.addButtonDisabled,
+            cannotAdd && styles.addButtonDisabled,
           ]}
         >
           <Text style={styles.addButtonText}>{t('dialogs.task.subtasks.addButton')}</Text>
