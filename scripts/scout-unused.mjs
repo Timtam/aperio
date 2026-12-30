@@ -253,10 +253,10 @@ function testModules(text) {
 //    and calls of the host it never asks ─────────────────────────────────────
 {
   const desktopTs = files
-    .filter((f) => /^(src|shared)\/.*\.tsx?$/.test(f) && !/\.test\./.test(f))
+    .filter((f) => /^(desktop\/src|shared)\/.*\.tsx?$/.test(f) && !/\.test\./.test(f))
     .map(read)
     .join('\n');
-  for (const f of files.filter((g) => g.startsWith('src-tauri/') && g.endsWith('.rs'))) {
+  for (const f of files.filter((g) => g.startsWith('desktop/src-tauri/') && g.endsWith('.rs'))) {
     const command = /#\[tauri::command[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([a-z_0-9]+)/g;
     for (const m of read(f).matchAll(command)) {
       if (!new RegExp(`['"\`]${m[1]}['"\`]`).test(desktopTs)) add('tauri-commands-never-invoked', { file: f, name: m[1] });
@@ -274,7 +274,7 @@ function testModules(text) {
     .join('\n');
   // Either app may be the one that asks.
   const askers = files
-    .filter((f) => /^src\/.*\.tsx?$/.test(f) && !/\.test\./.test(f))
+    .filter((f) => /^desktop\/src\/.*\.tsx?$/.test(f) && !/\.test\./.test(f))
     .map(read)
     .concat(phoneJs)
     .join('\n');
@@ -306,7 +306,7 @@ function testModules(text) {
         return v && typeof v === 'object' ? flat(v, key) : [key];
       });
     const text = files
-      .filter((f) => /^(src|shared|mobile)\/.*\.(ts|tsx)$/.test(f) || /^(crates|src-tauri)\/.*\.rs$/.test(f) || f.endsWith('plugin.json'))
+      .filter((f) => /^(desktop|shared|mobile)\/.*\.(ts|tsx)$/.test(f) || /^(crates|desktop)\/.*\.rs$/.test(f) || f.endsWith('plugin.json'))
       .map(read)
       .join('\n');
     const strings = new Set([...text.matchAll(/['"`]([A-Za-z0-9_.\-${}]+)['"`]/g)].map((m) => m[1]));
