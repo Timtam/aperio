@@ -31,6 +31,7 @@ import {
 } from './testing/fileImport';
 import { words } from './testing/removals';
 import { settingsHost } from './testing/settingsHost';
+import { soon } from './testing/soon';
 import { asksFirst } from './testing/taskActions';
 
 const t = (key: string, values?: Record<string, unknown>) => i18n.t(key, values);
@@ -193,7 +194,7 @@ describe('importing the chosen ones', () => {
       [0, 'whole'],
       [1, 'in_part'],
     ]);
-    await vi.waitFor(() => expect(lastUsedNow().calendars).toBe('home'));
+    await soon(() => expect(lastUsedNow().calendars).toBe('home'));
     stop();
   });
 

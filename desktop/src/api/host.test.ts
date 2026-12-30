@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { HostEvent } from '@aperio/shared';
+import { soon } from '@aperio/shared/testing/soon';
 
 /**
  * The desktop's one way to the host: every call goes through the command
@@ -70,7 +71,7 @@ describe("the desktop's way to the host", () => {
     tauri.listens = false;
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { hostCall } = await opened();
-    await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+    await soon(() => expect(warn).toHaveBeenCalledTimes(1));
     invokeMock.mockResolvedValue('{"ok":[]}');
     await expect(hostCall('list_calendars')).resolves.toEqual([]);
     warn.mockRestore();

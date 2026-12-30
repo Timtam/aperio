@@ -3,6 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Asker } from '@aperio/shared';
 import i18n from '../../i18n';
 import { asks, words } from '@aperio/shared/testing/removals';
+import { soon } from '@aperio/shared/testing/soon';
 
 /**
  * Decisions on the phone as native alerts (Toni, 2026-11-30): a question is a native
@@ -104,7 +105,7 @@ describe('a question of the core', () => {
   it.each(['ios', 'android'] as const)('is a native alert (%s)', async (os) => {
     platform.OS = os;
     const taken = ask(TWO);
-    await vi.waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+    await soon(() => expect(alert).toHaveBeenCalledTimes(1));
     expect(alert.mock.calls[0].slice(0, 2)).toEqual(['Wie viel davon? (Titel)', 'Wie viel davon?']);
     expect(buttons().map((b) => b.text)).toEqual(['Abbrechen', 'Behalten', 'Löschen']);
     expect(buttons()[2].style).toBe('destructive');
@@ -118,7 +119,7 @@ describe('a question of the core', () => {
     for (const [n, os] of (['ios', 'android'] as const).entries()) {
       platform.OS = os;
       const taken = ask(long);
-      await vi.waitFor(() => expect(alert).toHaveBeenCalledTimes(n + 1));
+      await soon(() => expect(alert).toHaveBeenCalledTimes(n + 1));
       const answers = os === 'ios' ? both : [...both].reverse();
       expect(buttons(n).map((b) => b.text)).toEqual(['Abbrechen', ...answers]);
       press(n, long.rule);
@@ -131,7 +132,7 @@ describe('a question of the core', () => {
     async (os) => {
       platform.OS = os;
       const taken = ask({}, 'Schließen');
-      await vi.waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+      await soon(() => expect(alert).toHaveBeenCalledTimes(1));
       expect(buttons().map((b) => b.text)).toEqual(['Schließen']);
       press(0, 'Schließen');
       expect(await taken).toBeNull();
@@ -143,7 +144,7 @@ describe('a question of the core', () => {
     const lines = ['Stimmt der Server?', 'Host: nas:22', 'Fingerabdruck: SHA256:abc', 'Vergleiche ihn'];
     const text = lines.flatMap(words);
     const taken = asker!.ask({ ...asks('server', 'Server', TWO), text });
-    await vi.waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+    await soon(() => expect(alert).toHaveBeenCalledTimes(1));
     expect(alert.mock.calls[0][1]).toBe(lines.join('\n\n'));
     press(0, 'Behalten');
     expect(await taken).toBe('keep');
@@ -154,10 +155,10 @@ describe('a question of the core', () => {
     let show = (_waited: boolean) => {};
     canShow.mockReturnValueOnce(new Promise((resolve) => (show = resolve)));
     const taken = ask(TWO);
-    await vi.waitFor(() => expect(canShow).toHaveBeenCalled());
+    await soon(() => expect(canShow).toHaveBeenCalled());
     expect(alert).not.toHaveBeenCalled();
     show(true);
-    await vi.waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+    await soon(() => expect(alert).toHaveBeenCalledTimes(1));
     press(0, 'Behalten');
     expect(await taken).toBe('keep');
   });
@@ -173,11 +174,11 @@ describe('a question of the core', () => {
 
   it('is left without an answer by Cancel, and by a tap outside', async () => {
     const cancelled = ask(TWO);
-    await vi.waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+    await soon(() => expect(alert).toHaveBeenCalledTimes(1));
     press(0, 'Abbrechen');
     expect(await cancelled).toBeNull();
     const dismissed = ask(TWO);
-    await vi.waitFor(() => expect(alert).toHaveBeenCalledTimes(2));
+    await soon(() => expect(alert).toHaveBeenCalledTimes(2));
     (alert.mock.calls[1][3] as { onDismiss: () => void }).onDismiss();
     expect(await dismissed).toBeNull();
   });
@@ -188,7 +189,7 @@ describe('a question of the core', () => {
     const shown: Config[] = [];
     const off = registerEventScopeDialog((cfg) => shown.push(cfg));
     const taken = ask(THREE);
-    await vi.waitFor(() => expect(shown).toHaveLength(1));
+    await soon(() => expect(shown).toHaveLength(1));
     expect(alert).not.toHaveBeenCalled();
     expect(shown[0].options.map((o) => o.label)).toEqual([
       'Nur diesen',
@@ -198,7 +199,7 @@ describe('a question of the core', () => {
     shown[0].options[1].run();
     expect(await taken).toBe('rest');
     const cancelled = ask(THREE);
-    await vi.waitFor(() => expect(shown).toHaveLength(2));
+    await soon(() => expect(shown).toHaveLength(2));
     shown[1].onCancel?.();
     expect(await cancelled).toBeNull();
     off();
@@ -206,7 +207,7 @@ describe('a question of the core', () => {
 
   it('is a native alert with all its choices on iOS', async () => {
     const taken = ask(THREE);
-    await vi.waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+    await soon(() => expect(alert).toHaveBeenCalledTimes(1));
     expect(buttons()).toHaveLength(4);
     press(0, 'Ganze Serie');
     expect(await taken).toBe('all');
