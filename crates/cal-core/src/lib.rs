@@ -90,6 +90,8 @@ pub mod home;
 #[cfg(feature = "zones")]
 pub mod import_into;
 pub mod invitation;
+#[cfg(feature = "zones")]
+pub mod invitation_way;
 pub mod live_activity;
 pub mod meeting_events;
 pub mod meeting_link_grouping;

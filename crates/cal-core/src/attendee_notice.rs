@@ -158,7 +158,7 @@ fn service(calendar: Option<&NoticeCalendar>) -> Option<&str> {
 }
 
 /// `base` as it names the service, or as it does without.
-fn by_service(base: &str, calendar: Option<&NoticeCalendar>) -> Sentence {
+pub(crate) fn by_service(base: &str, calendar: Option<&NoticeCalendar>) -> Sentence {
     match service(calendar) {
         Some(name) => key(format!("{base}Named")).with("service", name),
         None => key(base),
