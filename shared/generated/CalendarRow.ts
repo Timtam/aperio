@@ -26,6 +26,10 @@ export type CalendarRow = { account_id: string, recurrence_capabilities: Recurre
  */
 reminder_capabilities: ReminderCapabilities, 
 /**
+ * One of the device's own: the device reminds of its events, and Aperio never does.
+ */
+is_on_device?: boolean, 
+/**
  * Whether the account moves an event to another of its calendars in one
  * step that keeps everything
  * ([`cal_core::CalendarFeature::moves_events`]). Elsewhere it is written

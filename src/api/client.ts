@@ -9,8 +9,6 @@ import {
   hostCall,
   localizeBirthdayCalendarName,
   noteSavedEvent,
-  type Account,
-  type AdapterKind,
   type AttendeeStatus,
   type CalendarEvent,
   type EventCreate,

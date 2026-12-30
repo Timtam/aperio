@@ -39,8 +39,8 @@ vi.mock('@tauri-apps/api/event', () => ({
 }));
 
 const CALENDARS: Calendar[] = [
-  { id: 'cal-local', name: 'Kalender', read_only: false } as unknown as Calendar,
-  { id: 'cal-work', name: 'Arbeit', read_only: false } as unknown as Calendar,
+  { id: 'cal-local', name: 'Kalender', account_id: 'local', read_only: false } as unknown as Calendar,
+  { id: 'cal-work', name: 'Arbeit', account_id: 'local', read_only: false } as unknown as Calendar,
 ];
 
 const SOURCE: CalendarEvent = {

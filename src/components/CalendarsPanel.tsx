@@ -243,7 +243,7 @@ export function CalendarsPanel() {
           getItemId={calendarItemId}
           getItemName={(c) => c.name}
           getItemSummary={(c) => summaryFor(c.id)}
-          getItemBadge={(c) => getDefaultsFor(c.id).length || ''}
+          getItemBadge={(c) => defaultsFor(c.id).length || ''}
           getItemSwatchHex={(c) => c.color?.hex}
           withSwatch
           selectorLabel={t('dialogs.settings.calendars.selectorLabel')}

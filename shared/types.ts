@@ -40,7 +40,6 @@ export type { TaskListShare } from './generated/TaskListShare';
 
 // A core error as the hosts hand it to the shells and the core reads it
 // (stage 2-3d of DESIGN-write-operations.md)
-export type { AfterLandedQuestion } from './generated/AfterLandedQuestion';
 export type { Busy } from './generated/Busy';
 export type { BusyDetail } from './generated/BusyDetail';
 export type { BusyReach } from './generated/BusyReach';

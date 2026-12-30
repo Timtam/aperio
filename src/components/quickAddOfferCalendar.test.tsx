@@ -33,10 +33,10 @@ vi.mock('@tauri-apps/api/event', () => ({
   emit: () => Promise.resolve(),
 }));
 
-const LOCAL = { id: 'cal-local', name: 'Kalender', read_only: false } as unknown as Calendar;
-const WORK = { id: 'cal-work', name: 'Arbeit', read_only: false } as unknown as Calendar;
-const HOME = { id: 'cal-home', name: 'Privat', read_only: false } as unknown as Calendar;
-const FEED = { id: 'cal-feed', name: 'Abo', read_only: true } as unknown as Calendar;
+const LOCAL = { id: 'cal-local', name: 'Kalender', account_id: 'local', read_only: false } as unknown as Calendar;
+const WORK = { id: 'cal-work', name: 'Arbeit', account_id: 'local', read_only: false } as unknown as Calendar;
+const HOME = { id: 'cal-home', name: 'Privat', account_id: 'local', read_only: false } as unknown as Calendar;
+const FEED = { id: 'cal-feed', name: 'Abo', account_id: 'local', read_only: true } as unknown as Calendar;
 
 /** Not 60 minutes and not empty, so a refused fill can never look like the
  *  editor's own baseline (which would hide a refusal behind equality). */

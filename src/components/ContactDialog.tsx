@@ -104,11 +104,12 @@ export function ContactDialog({
   // EWS Global Address List). The dialog stays open so the user
   // can read every field, but inputs are disabled and the Save /
   // Delete buttons go away. The Cancel button morphs into a
-  // Close-only action to match.
+  // Close-only action to match. So does one of a book nobody listed: what
+  // the search found there cannot be written to either.
   const viewOnly = useMemo(() => {
     if (!contact) return false;
     const list = contactLists.find((l) => l.id === contact.list_id);
-    return list?.read_only ?? false;
+    return list?.read_only ?? contactLists.length > 0;
   }, [contact, contactLists]);
 
   const [form, setForm] = useState<ContactForm>(() => newContactForm(''));
@@ -383,7 +384,11 @@ export function ContactDialog({
                       ref={photoButtonRef}
                       type="button"
                       className="form__action"
-                      onClick={() => photoInputRef.current?.click()}
+                      onClick={() => {
+                        // A second photo refused for the same reason is told of again.
+                        setPhotoError(null);
+                        photoInputRef.current?.click();
+                      }}
                       aria-disabled={submitting || photoLoading || undefined}
                     >
                       {photo
@@ -431,67 +436,73 @@ export function ContactDialog({
               required
               readOnly={viewOnly}
             />
-            <span className="form__hint">
-              {t('dialogs.contact.displayNameAutoHint')}
-            </span>
+            {!form.is_group && (
+              <span className="form__hint">
+                {t('dialogs.contact.displayNameAutoHint')}
+              </span>
+            )}
           </label>
 
-          <div className="form__row form__row--two">
-            <label className="form__field">
-              <span className="form__label">
-                {t('dialogs.contact.givenNameLabel')}
-              </span>
-              <input
-                type="text"
-                value={form.given_name}
-                onChange={(e) => setNamePart('given_name', e.target.value)}
-                autoComplete="given-name"
-                readOnly={viewOnly}
-              />
-            </label>
-            <label className="form__field">
-              <span className="form__label">
-                {t('dialogs.contact.familyNameLabel')}
-              </span>
-              <input
-                type="text"
-                value={form.family_name}
-                onChange={(e) => setNamePart('family_name', e.target.value)}
-                autoComplete="family-name"
-                readOnly={viewOnly}
-              />
-            </label>
-          </div>
+          {!form.is_group && (
+            <>
+              <div className="form__row form__row--two">
+                <label className="form__field">
+                  <span className="form__label">
+                    {t('dialogs.contact.givenNameLabel')}
+                  </span>
+                  <input
+                    type="text"
+                    value={form.given_name}
+                    onChange={(e) => setNamePart('given_name', e.target.value)}
+                    autoComplete="given-name"
+                    readOnly={viewOnly}
+                  />
+                </label>
+                <label className="form__field">
+                  <span className="form__label">
+                    {t('dialogs.contact.familyNameLabel')}
+                  </span>
+                  <input
+                    type="text"
+                    value={form.family_name}
+                    onChange={(e) => setNamePart('family_name', e.target.value)}
+                    autoComplete="family-name"
+                    readOnly={viewOnly}
+                  />
+                </label>
+              </div>
 
-          {/* Honorific prefix + suffix — the vCard `N` components Apple calls
-              Prefix/Suffix ("Prof. Dr." … "jun."). Beside the name halves,
-              because that is the name they decorate. */}
-          <div className="form__row form__row--two">
-            <label className="form__field">
-              <span className="form__label">
-                {t('dialogs.contact.namePrefixLabel')}
-              </span>
-              <input
-                type="text"
-                value={form.name_prefix}
-                onChange={(e) => setNamePart('name_prefix', e.target.value)}
-                autoComplete="honorific-prefix"
-                readOnly={viewOnly}
-              />
-            </label>
-            <label className="form__field">
-              <span className="form__label">
-                {t('dialogs.contact.nameSuffixLabel')}
-              </span>
-              <input
-                type="text"
-                value={form.name_suffix}
-                onChange={(e) => setNamePart('name_suffix', e.target.value)}
-                autoComplete="honorific-suffix"
-                readOnly={viewOnly}
-              />
-            </label>
-          </div>
+              {/* Honorific prefix + suffix — the vCard `N` components Apple calls
+                  Prefix/Suffix ("Prof. Dr." … "jun."). Beside the name halves,
+                  because that is the name they decorate. */}
+              <div className="form__row form__row--two">
+                <label className="form__field">
+                  <span className="form__label">
+                    {t('dialogs.contact.namePrefixLabel')}
+                  </span>
+                  <input
+                    type="text"
+                    value={form.name_prefix}
+                    onChange={(e) => setNamePart('name_prefix', e.target.value)}
+                    autoComplete="honorific-prefix"
+                    readOnly={viewOnly}
+                  />
+                </label>
+                <label className="form__field">
+                  <span className="form__label">
+                    {t('dialogs.contact.nameSuffixLabel')}
+                  </span>
+                  <input
+                    type="text"
+                    value={form.name_suffix}
+                    onChange={(e) => setNamePart('name_suffix', e.target.value)}
+                    autoComplete="honorific-suffix"
+                    readOnly={viewOnly}
+                  />
+                </label>
+              </div>
+            </>
+          )}
 
           <label className="form__field">
             <span className="form__label">
