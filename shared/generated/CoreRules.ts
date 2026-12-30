@@ -46,6 +46,7 @@ import type { Message } from "./Message";
 import type { NamedHome } from "./NamedHome";
 import type { PlacedReminder } from "./PlacedReminder";
 import type { PriorityScale } from "./PriorityScale";
+import type { Question } from "./Question";
 import type { RegionName } from "./RegionName";
 import type { ReminderNow } from "./ReminderNow";
 import type { RemindersChange } from "./RemindersChange";
@@ -112,7 +113,7 @@ container_offers: RuleShape<[ContainerFacts], Array<ContainerOffer>>,
 /**
  * The guests of an event after `entry` was entered.
  */
-enter_guest: RuleShape<[Array<string>, string], GuestEntered>, 
+enter_guest: RuleShape<[Array<string>, string, string | null], GuestEntered>, 
 /**
  * The whole number `text` is, where it lies between `least` and `most`; the biggest for
  * one that is too big.
@@ -145,7 +146,11 @@ event_form_linked: RuleShape<[EventForm, CalendarEvent, boolean, EventFormGiven]
  * Whether something was changed since the editor was `opened`, and that saving it sends
  * your invitations.
  */
-event_form_changed: RuleShape<[EventForm, EventForm, EventFormGiven], FormChanged>, 
+event_form_changed: RuleShape<[EventForm, EventForm, EventFormGiven, boolean], FormChanged>, 
+/**
+ * What is asked before an editor closes in which something was typed that is not saved.
+ */
+discard_question: RuleShape<null, Question>, 
 /**
  * The form of a task that is opened, or of a new one.
  */
@@ -158,6 +163,10 @@ task_form_with: RuleShape<[TaskForm, TaskFormChange], TaskForm>,
  * The form filled from an earlier task. It `stays` in its list where you put it there.
  */
 task_form_filled: RuleShape<[TaskForm, Task, boolean, Array<NamedHome>], TaskFormFilled>, 
+/**
+ * Whether something would be lost with the form, or with the `subtasks` it is to make.
+ */
+task_form_changed: RuleShape<[TaskForm, TaskForm, Array<string>], boolean>, 
 /**
  * What an editor shows of the form.
  */
@@ -263,6 +272,10 @@ contact_form: RuleShape<[ContactFormOn], ContactForm>,
  * The form after a change that takes other fields along.
  */
 contact_form_with: RuleShape<[ContactForm, ContactFormChange], ContactForm>, 
+/**
+ * Whether something would be lost with the form.
+ */
+contact_form_changed: RuleShape<[ContactForm, ContactForm], boolean>, 
 /**
  * Why a picture of `bytes` is not taken for a contact; `null` where it is.
  */
