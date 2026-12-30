@@ -3,12 +3,12 @@
 use cal_core::message::spoken::say;
 use cal_core::outcome::Stands;
 use serde_json::{json, Value};
+use sync_engine::SecretSlot;
 
 use super::*;
 use crate::account_host::tests::{caldav, object, Device};
 use crate::account_host::{AccountOffer, AccountRepair};
 use crate::account_setup::has_builtin_client;
-use crate::secrets::SecretSlot;
 use crate::sync_target::select_account;
 use crate::user_prefs::UserPrefsRepo;
 
@@ -224,7 +224,7 @@ async fn a_registration_whose_secret_is_missing_is_asked_for() {
     device.secrets.delete(&google.id, client).unwrap();
     let host = device.host();
     let lacking = host.renewal(&google.id, None).unwrap();
-    let err = lacking.choice().unwrap_err().into();
+    let err = lacking.choice().err().unwrap().into();
     let done = device.actions().failed(&of(&google), err);
     assert!(done.needs_client_secret);
     assert!(german(&done.outcome.said).contains("OAuth-Client-Secret"));

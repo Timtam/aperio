@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::account_form::{field_label, of_served, AccountForm, AccountFormOn, FormValues};
 use crate::account_host::{AccountError, AccountHost, AccountRow};
 use crate::account_setup::{AccountSetupError, FieldRefusal};
-use crate::accounts::{Account, AccountsError, AdapterKind};
+use crate::accounts::{Account, AccountsError};
 use crate::builtin_adapters::kind_name_for;
 use crate::operations::Operations;
 use crate::pending_words::account_removal_question;
@@ -162,7 +162,7 @@ impl AccountActions<'_> {
                 let words = self.of_adapter(form, |_, strings| {
                     resolve_label(Some(strings), key.as_deref(), &message, self.lang).to_owned()
                 });
-                Sentence::Words(words.unwrap_or(message)).into()
+                cal_core::message::words(words.unwrap_or(message)).into()
             }
             AccountError::Cancelled => said("signInCancelled").into(),
             AccountError::NoCode => said("signInNoCode").into(),
@@ -254,7 +254,7 @@ impl AccountActions<'_> {
             Some(resolve_label(Some(strings), of, verbatim, self.lang).to_owned())
         });
         match words.flatten().filter(|words| !words.is_empty()) {
-            Some(words) => Sentence::Words(words).into(),
+            Some(words) => cal_core::message::words(words).into(),
             None => Message::default(),
         }
     }
