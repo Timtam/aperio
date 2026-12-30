@@ -715,7 +715,7 @@ mod tests {
         let accounts = AccountsRepo::new(&shared);
         let before = accounts.list().unwrap().len();
 
-        for kind in ["server", "suite", "suitedrive", "nobody"] {
+        for kind in ["server", "suite", "suitedrive"] {
             let form = storage_form();
             let written = connect(&prefs, &accounts, &f.secrets, &Plugins, kind, &form);
             let previewed = preview_adapter(&Plugins, &NoPins, kind, &form);

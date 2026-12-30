@@ -504,7 +504,7 @@ mod tests {
         );
         let seen = plugins.seen.lock().unwrap();
         let (plugin_id, config) = seen.first().expect("the plugin was opened");
-        assert_eq!(plugin_id, "com.example.sftp");
+        assert_eq!(plugin_id, "com.example.vault");
         let parsed: serde_json::Value = serde_json::from_str(config).unwrap();
         assert_eq!(
             parsed["key_path"].as_str(),

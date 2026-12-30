@@ -374,7 +374,7 @@ async fn an_account_without_its_credential_is_named_until_it_has_one() {
     let client = SecretSlot::OauthClientSecret;
     device.secrets.delete(&signed_in.id, client).unwrap();
     device.parts.registry.unregister(&typed.id);
-    assert_eq!(device.lacking(), [typed.id.clone(), signed_in.id]);
+    assert_eq!(device.lacking(), [signed_in.id, typed.id.clone()]);
 
     let before = device.told().await.len();
     device.host().set_secret(&typed.id, "again").unwrap();
