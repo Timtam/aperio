@@ -104,9 +104,10 @@ npm run build        # tsc --noEmit && vite build (what CI runs)
 
 What both apps share (`shared/`) has its tests, its type check and its lint in the
 main folder: `npm ci` there, then `npm run types`, `npm run lint` and `npm test`.
-The phone's own are in `mobile/`.
+The phone's own are in `mobile/`, by the same names.
 
-Rust, in the main folder for the core and in `desktop/` for the desktop's app:
+Rust, in the main folder for the core, in `desktop/` for the desktop's app and in
+`mobile/rust/` for the phone's binding:
 
 ```sh
 cargo test --workspace

@@ -8,7 +8,7 @@ accessibility-first, and checked with VoiceOver and TalkBack on real devices.
 
 > This folder is separate from the Rust/Tauri workspace. The Cargo workspace
 > lists its members explicitly, so `mobile/` is never part of `cargo build`;
-> the Rust side reaches the app through `crates/cal-ffi` (see "Native core").
+> the Rust side reaches the app through `mobile/rust` (see "Native core").
 
 ## Stack
 
@@ -181,7 +181,7 @@ cargo-ndk, then rebuild the dev client. The Kotlin bindings take care of
 themselves: they are generated, not committed (TODO 89a), into
 `modules/cal-ffi/android/src/main/java/uniffi/` (gitignored), by
 `npm run bindings:android`, by `npm run check:bindings` and therefore by
-`npm run android`, which runs the check first. Each builds `crates/cal-ffi` for
+`npm run android`, which runs the check first. Each builds `mobile/rust` for
 the host and reads the interface out of it, so the bindings come from the same
 source as a `.so` built from the same tree; JNA fails to resolve symbols at
 call time when they do not. The Android workflow generates them next to the
@@ -230,5 +230,5 @@ through the one `hostCall` (`shared/hostCall.ts`), and a new call is an entry in
 a table of `crates/aperio-host`. The rules of the core go through `coreRule` the
 same way.
 
-So a new free function in `crates/cal-ffi` takes three steps: export it,
+So a new free function in `mobile/rust` takes three steps: export it,
 declare it in `CalFfiModule.ts`, and register it in both native modules.

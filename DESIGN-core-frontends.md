@@ -486,9 +486,10 @@ Jeder Ordner baut, prüft und testet mit dem, was in ihm steht, und mit dem Kern
 - **Der Kern** ist der Hauptordner: `crates/`, `locales/`, `shared/` und `xtask/`. Er baut keine App. Seine Pakete für TypeScript braucht er nur, um `shared/` zu prüfen.
 - **Der Desktop** ist `desktop/` mit eigenem Cargo-Workspace, eigenen Paketen und eigenem `xtask`. Seine Crates nennen die des Kerns über den Pfad. Was `shared/` an Paketen braucht, findet es beim Desktop (`dedupe` in `vite.config.ts`, `paths` in `tsconfig.json`), auch wenn im Hauptordner nichts installiert ist.
 - **Die Plugins** baut der Kern in seinem Workspace. `cargo xtask stage-plugins` im Ordner des Desktops bittet ihn darum und nennt den Ordner neben der eigenen Binärdatei. Dass sie sich laden lassen, beweist der Kern (`crates/plugin-core/tests/staged.rs`).
-- **Im Release** baut Cargo Bibliotheken klein, die eigenen Crates schnell. Für den Workspace des Desktops sind die Crates des Kerns Bibliotheken; deshalb nennt `desktop/Cargo.toml` jede einzeln, und ein Test vergleicht die Liste mit der Lockfile.
+- **Das Handy** ist `mobile/` mit eigenen Paketen, eigener Typprüfung und eigenem Lint. Seine Anbindung an den Kern ist `mobile/rust/` (Crate `cal-ffi`), ein eigener Cargo-Workspace; ihre Bibliothek und die daraus erzeugten Bindings landen wie bisher in `mobile/modules/cal-ffi/`. Die Pfade für die Typen dessen, was `shared/` braucht, stehen in `tsconfig.types.json` und nicht in `tsconfig.json`: Metro folgt den Pfaden dort und packte sonst Typen statt Code ein. Die zwei Vereinbarungen über den Gerätekalender (`shared/contracts/device*.json`) bleiben beim Kern, weil er liest, was die Brücken schreiben.
+- **Im Release** baut Cargo Bibliotheken klein, die eigenen Crates schnell. Für den Workspace einer App sind die Crates des Kerns Bibliotheken; deshalb nennen `desktop/Cargo.toml` und `mobile/rust/Cargo.toml` jede einzeln, und je ein Test vergleicht die Liste mit der Lockfile.
 - **Ein Test** steht neben dem, was er prüft: die des Geteilten in `shared/`, die einer App bei ihr. Alle fragen den echten Kern als WebAssembly.
-- **GitHub** prüft den Desktop in einem eigenen Ablauf (`desktop.yml`) und baut nur dort die Pakete.
+- **GitHub** prüft jede App in einem eigenen Ablauf (`desktop.yml`, `mobile.yml`) und baut nur in dem des Desktops Pakete. Der Ablauf des Kerns (`ci.yml`) kennt keine App.
 
 ## 5. Ein Verhalten statt zweier
 

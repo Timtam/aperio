@@ -444,7 +444,7 @@ die Frontends beim Auflisten bekommen, ist nicht der nackte `cal_core`-Typ,
 sondern er plus das, was nur der Host weiß: welches Konto den Behälter besitzt
 und was der zuständige Adapter laut Manifest speichern kann. Diese Zeilen lagen
 zweimal da — einmal in `desktop/src-tauri/src/commands/` für die Tauri-Befehle, einmal
-in `crates/cal-ffi` für die Mobile-Brücke —, von Hand in Schritt
+in `mobile/rust` für die Mobile-Brücke —, von Hand in Schritt
 gehalten und mit Kommentaren „spiegelt den Desktop".
 
 Sie waren auseinandergelaufen, und es hat etwas gekostet. Die mobile

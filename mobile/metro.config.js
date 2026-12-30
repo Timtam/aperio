@@ -35,4 +35,10 @@ config.resolver.nodeModulesPaths = [
   path.resolve(__dirname, 'node_modules'),
 ];
 
+// The Rust binding builds in here, tens of thousands of files Metro would otherwise watch.
+config.resolver.blockList = [
+  ...[config.resolver.blockList ?? []].flat(),
+  /(^|[/\\])rust[/\\]target[/\\]/,
+];
+
 module.exports = config;

@@ -1,0 +1,144 @@
+name: Mobile
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+# Cancel superseded runs on the same ref, but let main finish.
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
+  # As in ci.yml: line tables keep a panic's backtrace readable.
+  CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+  CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
+
+defaults:
+  run:
+    working-directory: mobile
+
+jobs:
+  # What changed, so that the steps of a job are skipped on a commit that cannot change what
+  # it says. The steps are gated, not the jobs: each still reports its check.
+  changes:
+    name: Detect changes (mobile)
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      app: ${{ steps.filter.outputs.app }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            # The binding, the core it is built on, and the two bridges that call it.
+            rust:
+              - 'mobile/rust/**'
+              - 'mobile/modules/cal-ffi/**'
+              - 'mobile/scripts/**'
+              - 'crates/**'
+              - 'locales/**'
+              # What both bridges write and use: the access status and the zone keys.
+              - 'shared/contracts/**'
+              - 'Cargo.toml'
+              - 'clippy.toml'
+              - '.github/workflows/mobile.yml'
+            app:
+              - 'mobile/**'
+              - 'shared/**'
+              - 'locales/**'
+              - 'scripts/vitest-in-zones.mjs'
+              # The rules the app asks while it draws; its tests ask them as WebAssembly,
+              # down to the zones and the occurrences of a series.
+              - 'crates/cal-core-wasm/**'
+              - 'crates/cal-core/**'
+              - 'crates/cal-zone/**'
+              - 'crates/rrule/**'
+              - 'Cargo.lock'
+              - '.github/actions/**'
+              - '.github/workflows/mobile.yml'
+
+  # The binding, and that the Rust, the UniFFI bindings generated from it and the Kotlin and
+  # Swift bridges agree about every function and its arity. Nothing else reads the Swift
+  # bridge, which no machine here compiles. The check generates the Kotlin bindings first:
+  # they are not in the repository.
+  rust:
+    name: Mobile Rust
+    needs: changes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: needs.changes.outputs.rust == 'true'
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+        if: needs.changes.outputs.rust == 'true'
+        with:
+          workspaces: mobile/rust
+          cache-on-failure: true
+
+      - name: rustfmt
+        if: needs.changes.outputs.rust == 'true'
+        run: cargo fmt --all -- --check
+        working-directory: mobile/rust
+
+      - name: clippy
+        if: needs.changes.outputs.rust == 'true'
+        run: cargo clippy --all-targets -- -D warnings
+        working-directory: mobile/rust
+
+      - name: cargo test
+        if: needs.changes.outputs.rust == 'true'
+        run: cargo test
+        working-directory: mobile/rust
+
+      - name: Rust, bindings and bridges agree
+        if: needs.changes.outputs.rust == 'true'
+        run: node scripts/check-ffi-bridges.mjs
+
+  app:
+    name: Mobile
+    needs: changes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        if: needs.changes.outputs.app == 'true'
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: mobile/package-lock.json
+
+      # Alone, without the core's own packages: what is shared finds the ones it asks for here.
+      - name: npm ci
+        if: needs.changes.outputs.app == 'true'
+        run: npm ci
+
+      - uses: ./.github/actions/core-wasm
+        if: needs.changes.outputs.app == 'true'
+
+      - name: TypeScript check
+        if: needs.changes.outputs.app == 'true'
+        run: npx tsc --noEmit
+
+      - name: ESLint
+        if: needs.changes.outputs.app == 'true'
+        run: npm run lint
+
+      - name: Vitest
+        if: needs.changes.outputs.app == 'true'
+        run: npx vitest run
+
+      - name: Vitest in other device zones
+        if: needs.changes.outputs.app == 'true'
+        run: node ../scripts/vitest-in-zones.mjs

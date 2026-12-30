@@ -87,9 +87,8 @@ The repository is one Cargo workspace. Key members:
 - **`crates/builtin-oauth`** — Aperio's own OAuth clients, put in at build time.
 - **`crates/cal-zone`** and **`crates/rrule`** — time zones and the expansion of
   repeat rules.
-- **`crates/cal-core-wasm`** and **`crates/cal-ffi`** — the doors to the two user
-  interfaces: the core's rules as WebAssembly for the desktop's webview, and
-  those rules and `aperio-host` as a UniFFI library for the phone.
+- **`crates/cal-core-wasm`** — the core's rules as WebAssembly: for the desktop's
+  webview, and for the tests of everything written in TypeScript.
 
 Beside the crates: `desktop/` and `mobile/` are the two apps, `shared/` is the
 TypeScript both use, `locales/` holds the texts, and `web/` this documentation
@@ -101,6 +100,10 @@ of its own, which reach the core by paths (`../crates/…`, `../shared`,
 the window, the tray, notifications, sounds, files, plugins and the browser
 sign-in — and `src/` its React interface. The plugins are built by the core's
 workspace, into the core's `target/`, and staged beside the desktop's binary.
+
+**`mobile/`** stands on its own the same way. Its Rust is `mobile/rust/` (crate
+`cal-ffi`, a workspace of its own): the core's rules and `aperio-host` as a UniFFI
+library, with every adapter linked in, as iOS loads none at run time.
 
 ## Frontend ↔ host communication
 

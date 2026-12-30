@@ -46,7 +46,13 @@
   "devDependencies": {
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.3",
+    "@types/linkify-it": "^5.0.0",
     "@types/react": "~19.3.0",
+    "@typescript-eslint/eslint-plugin": "^7",
+    "@typescript-eslint/parser": "^7",
+    "eslint": "^8",
+    "eslint-plugin-react-hooks": "^4",
+    "eslint-plugin-react-refresh": "^0.4",
     "jsdom": "^25.0.1",
     "patch-package": "^8.0.1",
     "typescript": "~6.0.3",
@@ -54,6 +60,8 @@
   },
   "scripts": {
     "start": "expo start",
+    "types": "tsc --noEmit -p tsconfig.types.json",
+    "lint": "eslint . --ext .ts,.tsx",
     "bindings:android": "node scripts/kotlin-bindings.mjs",
     "check:bindings": "node scripts/check-ffi-bridges.mjs",
     "android": "npm run check:bindings && expo run:android",

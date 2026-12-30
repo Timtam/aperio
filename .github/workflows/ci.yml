@@ -29,8 +29,6 @@ jobs:
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
       shared: ${{ steps.filter.outputs.shared }}
-      ffi: ${{ steps.filter.outputs.ffi }}
-      mobile: ${{ steps.filter.outputs.mobile }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -72,46 +70,9 @@ jobs:
               - '.cargo/**'
               - '.github/actions/**'
               - '.github/workflows/ci.yml'
-            # The React Native app. Nothing in CI compiled it: ~45k lines of
-            # TypeScript with a `mobile/tsconfig.json` sitting right there,
-            # and a mobile-only commit reported three green checks having run
-            # nothing. `shared/` and `locales/` are in here too because mobile
-            # resolves both through its own tsconfig `paths`, under its own
-            # `strict` and its own Expo types — the desktop's check does not
-            # answer for them.
-            mobile:
-              - 'mobile/**'
-              - 'shared/**'
-              - 'locales/**'
-              # The core its tests ask, as WebAssembly (see `frontend`).
-              - 'crates/cal-core-wasm/**'
-              - 'crates/cal-core/**'
-              - 'crates/cal-zone/**'
-              - 'crates/rrule/**'
-              - 'Cargo.lock'
-              - 'scripts/vitest-in-zones.mjs'
-              - '.github/actions/**'
-              - '.github/workflows/ci.yml'
-            # The sides of the UniFFI seam. Any of them moving can put a
-            # bridge out of step with the Rust or with the bindings generated
-            # from it — and nothing else in CI reads Kotlin or Swift. The check
-            # is a node script with no npm dependencies; it builds cal-ffi to
-            # generate the Kotlin bindings (TODO 89a).
-            ffi:
-              - 'crates/cal-ffi/**'
-              - 'mobile/modules/cal-ffi/**'
-              - 'mobile/scripts/check-ffi-bridges.mjs'
-              - 'mobile/scripts/kotlin-bindings.mjs'
-              # The access status both bridges write; the check holds them to it.
-              - 'shared/contracts/deviceAccessStatus.json'
-              # The zone keys both bridges use; the check holds them to it (3e).
-              - 'shared/contracts/deviceEventZones.json'
-              - '.github/workflows/ci.yml'
-            # What both apps share, which each of them compiles in, and what reads
-            # it: the lint of the phone's TypeScript runs with it.
+            # What every app shares and compiles in.
             shared:
               - 'shared/**'
-              - 'mobile/**'
               - 'locales/**'
               - 'scripts/**'
               # The rules its tests ask, as WebAssembly, down to the zones and
@@ -335,79 +296,6 @@ jobs:
           echo "jiff-tzdb: $tzdb"
           [ "$jiff" = "cal-zone " ] || { echo "only cal-zone may depend on jiff"; exit 1; }
           [ "$tzdb" = "cal-zone xtask " ] || { echo "only cal-zone and xtask may depend on jiff-tzdb"; exit 1; }
-
-  # The Rust host, the UniFFI bindings generated from it, and the Kotlin + Swift
-  # bridges agree about every method and its arity. Deliberately its own job
-  # rather than a step in `frontend`: it needs no npm install, and it is the
-  # only thing anywhere that reads the Swift bridge, which no machine here
-  # compiles. Since TODO 89a the Kotlin bindings are not committed, so the
-  # check generates them first: a `cargo build` of cal-ffi, cached under its
-  # own key (one crate's dependency tree, not the workspace the `rust` job
-  # builds).
-  ffi-bridges:
-    name: FFI bridges
-    needs: changes
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        if: needs.changes.outputs.ffi == 'true'
-      - uses: Swatinem/rust-cache@v2
-        if: needs.changes.outputs.ffi == 'true'
-        with:
-          key: ffi
-          cache-on-failure: true
-      - name: Rust, bindings and bridges agree
-        if: needs.changes.outputs.ffi == 'true'
-        run: node mobile/scripts/check-ffi-bridges.mjs
-
-  # The phone's app. Its lint runs with what is shared (`shared` below).
-  mobile:
-    name: Mobile
-    needs: changes
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        if: needs.changes.outputs.mobile == 'true'
-        with:
-          node-version: "24"
-          cache: "npm"
-          cache-dependency-path: |
-            package-lock.json
-            mobile/package-lock.json
-
-      # BOTH installs, and the root one is not optional: `shared/*.ts` imports
-      # `linkify-it`, which is declared at the repository root. With only
-      # mobile's own install, tsc cannot resolve it and reports errors in files
-      # that are perfectly fine.
-      - name: npm ci (root, for shared/)
-        if: needs.changes.outputs.mobile == 'true'
-        run: npm ci
-
-      - name: npm ci (mobile)
-        if: needs.changes.outputs.mobile == 'true'
-        run: npm ci
-        working-directory: mobile
-
-      - uses: ./.github/actions/core-wasm
-        if: needs.changes.outputs.mobile == 'true'
-
-      - name: TypeScript check
-        if: needs.changes.outputs.mobile == 'true'
-        run: npx tsc --noEmit
-        working-directory: mobile
-
-      - name: Vitest
-        if: needs.changes.outputs.mobile == 'true'
-        run: npx vitest run
-        working-directory: mobile
-
-      - name: Vitest in other device zones
-        if: needs.changes.outputs.mobile == 'true'
-        run: node ../scripts/vitest-in-zones.mjs
-        working-directory: mobile
 
   shared:
     name: Shared TypeScript

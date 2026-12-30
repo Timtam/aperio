@@ -86,8 +86,8 @@ CI runs on every push/PR and is the authority. It mirrors the local gate:
   (`scripts/vitest-in-zones.mjs`),
 - the production builds on the supported desktop platforms.
 
-The desktop has a workflow of its own (`desktop.yml`), the core, what is shared and the
-phone another (`ci.yml`).
+Each app has a workflow of its own (`desktop.yml`, `mobile.yml`); the core and what is
+shared have `ci.yml`.
 
 A test that reads the device's clock must hold in every zone: write
 all-day boundaries as local midnights, and read expected days on the

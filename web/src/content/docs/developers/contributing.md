@@ -97,8 +97,13 @@ cargo test --workspace
 npx tsc --noEmit && npm run lint && npm test
 
 # The phone
-cd ../mobile
-npx tsc --noEmit && npm test
+cd ../mobile/rust
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cd ..
+npm run check:bindings
+npm run types && npm run lint && npm test
 ```
 
 A green local run here means a green CI run.

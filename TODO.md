@@ -603,7 +603,7 @@ Siehe DESIGN §4.2.
   ✓ **89a erledigt (2026-11-08):** Die Kotlin-Bindings
   (`mobile/modules/cal-ffi/android/src/main/java/uniffi/`) liegen nicht mehr im
   Repo und sind ignoriert, wie die Swift-Bindings. `mobile/scripts/kotlin-bindings.mjs`
-  erzeugt sie aus `crates/cal-ffi` (`npm run bindings:android`);
+  erzeugt sie aus `mobile/rust` (`npm run bindings:android`);
   `check-ffi-bridges.mjs` erzeugt sie vor jeder Prüfung selbst (Entscheidung
   Toni; der CI-Job „FFI bridges“ baut dafür cal-ffi mit eigenem Cache),
   `--use-existing` liest die schon erzeugten. Der Android-Lauf erzeugt sie

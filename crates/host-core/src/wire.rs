@@ -8,10 +8,9 @@
 //!
 //! # Why these live here and not beside each command
 //!
-//! They used to be declared twice: once for the
-//! desktop's Tauri commands, once in `crates/cal-ffi` for the
-//! mobile bridge. Two structs, one wire format, kept in step by hand and by
-//! comments saying "mirrors the desktop `TaskListRow`".
+//! They used to be declared twice: once for the desktop's Tauri commands, once in the
+//! phone's binding. Two structs, one wire format, kept in step by hand and by comments
+//! saying "mirrors the desktop `TaskListRow`".
 //!
 //! They had drifted, and it cost something real. The mobile `TaskListRow`
 //! carried a `recurrence_capabilities` field the desktop's did not, so the two

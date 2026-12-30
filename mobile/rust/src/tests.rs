@@ -33,6 +33,26 @@ fn a_comparison_crosses_as_a_sign() {
     assert_eq!(compare("Kapitel 2", "Kapitel 2"), 0);
 }
 
+/// `Cargo.toml` builds libraries for size and names the core's crates as built for speed; one
+/// it does not name would be slow without a word.
+#[test]
+fn every_crate_of_the_core_is_built_for_speed() {
+    let lock = include_str!("../Cargo.lock");
+    let manifest = include_str!("../Cargo.toml").replace("\r\n", "\n");
+    let of_the_core: Vec<&str> = lock
+        .split("[[package]]")
+        .skip(1)
+        .filter(|package| !package.contains("source = "))
+        .filter_map(|package| package.split('"').nth(1))
+        .filter(|name| *name != "cal-ffi")
+        .collect();
+    assert!(of_the_core.contains(&"cal-core"), "{of_the_core:?}");
+    for name in of_the_core {
+        let entry = format!("[profile.release.package.{name}]\nopt-level = 3\n");
+        assert!(manifest.contains(&entry), "{name} is built for size");
+    }
+}
+
 /// The phone's keychain, in memory.
 #[derive(Default)]
 struct Keychain(Mutex<HashMap<(String, String), String>>);

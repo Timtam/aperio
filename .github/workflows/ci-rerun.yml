@@ -12,7 +12,7 @@ name: CI rerun on runner shortage
 # to this file takes effect once it is on main.
 on:
   workflow_run:
-    workflows: [CI, Desktop]
+    workflows: [CI, Desktop, Mobile]
     types: [completed]
 
 permissions:
