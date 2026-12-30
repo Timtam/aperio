@@ -5,7 +5,7 @@
 import { acting, type Became } from './acting';
 import { isBirthdayEventId } from './birthdays';
 import { coreRule } from './core';
-import { errorMessage } from './errors';
+import { readErrorMessage } from './errors';
 import type { Waits } from './eventActions';
 import type { EdgeShown } from './generated/EdgeShown';
 import type { EdgeZoneShown } from './generated/EdgeZoneShown';
@@ -120,7 +120,7 @@ export async function openEvent(
     const { form, given, note } = step;
     return { editor: { form: holdForm({ form, given, note: note && say(note, t, language) }) } };
   } catch (err) {
-    return { why: errorMessage(err, t) };
+    return { why: readErrorMessage(err, t) };
   }
 }
 
@@ -173,6 +173,8 @@ export interface FormHost {
 export function holdForm(opened: Omit<FormNow, 'shown'>): OpenForm {
   const listeners = new Set<() => void>();
   let now: FormNow = { ...opened, shown: eventFormShown(opened.form, opened.given) };
+  /** The form nobody changed yet. */
+  let untouched = opened.form;
   const put = (next: Partial<FormNow>) => {
     now = { ...now, ...next };
     if (next.form || next.given) now.shown = eventFormShown(now.form, now.given);
@@ -225,10 +227,14 @@ export function holdForm(opened: Omit<FormNow, 'shown'>): OpenForm {
       return note;
     },
     link(saved, ofSeries) {
-      const { form, on } = coreRule('event_form_linked', now.form, saved, ofSeries, now.given);
+      const linked = (form: EventForm) =>
+        coreRule('event_form_linked', form, saved, ofSeries, now.given);
+      // The link is stored, and nothing you still have to save.
+      untouched = linked(untouched).form;
+      const { form, on } = linked(now.form);
       put({ form, given: { ...now.given, on } });
     },
-    changed: () => coreRule('event_form_changed', now.form, opened.form, now.given),
+    changed: () => coreRule('event_form_changed', now.form, untouched, now.given),
     settle: (form) => put({ form }),
   };
 }

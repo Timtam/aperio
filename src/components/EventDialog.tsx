@@ -18,6 +18,7 @@ import {
   fromFile,
   importedAs,
   importList,
+  importWaits,
   offerOptions,
   openedRow,
   pendingEditorNote,
@@ -259,11 +260,23 @@ function EventFormDialog({
     if (said) announce(said);
   };
 
+  /** Whether its calendar has the event of a file already is not known yet. */
+  const isStillAsked = () => {
+    const calendar = given.calendars.find(({ id }) => id === form.calendar_id)?.name ?? '';
+    const why = item && importWaits(importing, calendar, t);
+    if (why === null) return false;
+    setError(why);
+    // Asked once more where that failed.
+    if (form.calendar_id) importing.into(form.calendar_id);
+    return true;
+  };
+
   const save = async () => {
     if (submitting) return;
     sayRepeat();
     setError(null);
     if (guestEntry.current?.settle() === false) return;
+    if (isStillAsked()) return;
     const run = begin();
     if (run === null) return;
     setSubmitting(true);
@@ -300,8 +313,6 @@ function EventFormDialog({
       }
       if (stands === 'nothing') {
         setError(said);
-        // Asked once more where that failed.
-        if (item && open.read().form.becomes === null) importing.into(form.calendar_id);
         return;
       }
       const goOn = async () => {

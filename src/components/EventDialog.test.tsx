@@ -230,7 +230,7 @@ describe('how much of a series is meant', () => {
     await showEditor(anEditor(SERIES, { on, form: { scope: 'occurrence', repeat: WEEKLY } }));
     expect(screen.getByRole('dialog')).toHaveAccessibleName('Nur diesen Termin bearbeiten');
     expect(field('Anwenden auf').value).toBe('Nur diesen Termin');
-    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Anwenden auf' })).toBeNull();
   });
 
   it('is chosen in the form otherwise, and the repeat follows', async () => {

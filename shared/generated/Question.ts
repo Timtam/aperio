@@ -15,4 +15,8 @@ then?: Ahead,
 /**
  * What the button is called that takes none of them; without one it cancels.
  */
-leave?: Message, };
+leave?: Message, 
+/**
+ * The first focus is on that button: each of the choices changes something.
+ */
+leaves_first?: boolean, };

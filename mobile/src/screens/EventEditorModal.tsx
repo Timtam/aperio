@@ -26,6 +26,7 @@ import {
   fromFile,
   importedAs,
   importList,
+  importWaits,
   offerOptions,
   openedRow,
   pendingEditorNote,
@@ -110,7 +111,15 @@ export default function EventEditorModal({
   if ('birthday' in opens.editor) {
     return <Birthday event={opens.editor.birthday} navigation={navigation} />;
   }
-  return <EventForm open={opens.editor.form} {...route.params} navigation={navigation} />;
+  const { importNote, importedFrom } = route.params;
+  return (
+    <EventForm
+      open={opens.editor.form}
+      importNote={importNote}
+      importedFrom={importedFrom}
+      navigation={navigation}
+    />
+  );
 }
 
 /** The title in the header. It is read out when the screen opens. */
@@ -297,10 +306,22 @@ function EventForm({
     if (said) AccessibilityInfo.announceForAccessibility(said);
   };
 
+  /** Whether its calendar has the event of a file already is not known yet. */
+  const isStillAsked = () => {
+    const calendar = given.calendars.find(({ id }) => id === form.calendar_id)?.name ?? '';
+    const why = item && importWaits(importing, calendar, t);
+    if (why === null) return false;
+    showSaid(setError, why, why, true);
+    // Asked once more where that failed.
+    if (form.calendar_id) importing.into(form.calendar_id);
+    return true;
+  };
+
   const save = async () => {
     if (isSaving) return;
     setError(null);
     if (guestEntry.current?.settle() === false) return;
+    if (isStillAsked()) return;
     const run = beginQuestions(t, language);
     if (run === null) return;
     setIsSaving(true);
@@ -330,8 +351,6 @@ function EventForm({
       }
       if (stands === 'nothing') {
         showSaid(setError, said, said, true);
-        // Asked once more where that failed.
-        if (item && open.read().form.becomes === null) importing.into(form.calendar_id);
         return;
       }
       const goOn = async () => {
@@ -563,9 +582,9 @@ function EventForm({
 
       {shown.has_color && (
         <ColorLabelSelect
-          value={form.color_label}
+          value={form.color_label ?? ''}
           labels={colorLabels}
-          onChange={(color_label) => open.set({ color_label })}
+          onChange={(id) => open.set({ color_label: id || null })}
           disabled={isSaving}
         />
       )}

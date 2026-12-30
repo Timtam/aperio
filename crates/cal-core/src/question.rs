@@ -120,6 +120,10 @@ pub struct Question {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-export", ts(optional))]
     pub leave: Option<Box<Message>>,
+    /// The first focus is on that button: each of the choices changes something.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
+    pub leaves_first: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -153,6 +157,7 @@ pub trait Choices: Copy + PartialEq + 'static {
             choices: Vec::new(),
             then: None,
             leave: None,
+            leaves_first: false,
         }
     }
 
@@ -183,6 +188,7 @@ impl Question {
             choices: Vec::new(),
             then: None,
             leave: Some(Box::new(key("dialogs.eventGroupCarry.dismiss").into())),
+            leaves_first: false,
         }
     }
 
@@ -217,6 +223,7 @@ impl Question {
             }],
             then: Some(then),
             leave: None,
+            leaves_first: false,
         }
     }
 

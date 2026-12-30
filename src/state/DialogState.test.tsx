@@ -1,9 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Filled } from '@aperio/shared';
+import { occurrenceRow, type Filled } from '@aperio/shared';
 
-import type { CalendarEvent, Task } from '../api/types';
+import type { Task } from '../api/types';
 import { aMonday, anEditor, opensAs } from '../testing/eventForm';
 import { asks, refused, words } from '../testing/removals';
 
@@ -23,7 +23,7 @@ import { useDialogState } from './dialogStateContext';
 const EVENT = aMonday({ id: 'series' });
 const SLOT = '2026-11-23T08:00:00.000Z';
 /** An occurrence as a view draws it. */
-const OCCURRENCE: CalendarEvent = { ...EVENT, id: `series@${SLOT}`, series_id: 'series' };
+const OCCURRENCE = occurrenceRow(EVENT, new Date(SLOT), new Date('2026-11-23T09:00:00Z'));
 const HOW_MUCH = asks('scope', 'Wie viel?', {
   occurrence: 'Nur diesen Termin',
   series: 'Ganze Serie',
@@ -62,6 +62,7 @@ describe('opening the editor of an event', () => {
   it('asks the host for the row that is shown, by its series and its place in it', async () => {
     const { dialogs, kinds } = begin();
     act(() => dialogs().openEventDialog(OCCURRENCE));
+    await waitFor(() => expect(taken()).toHaveLength(1));
     await settles();
     expect(taken()[0].open).toEqual({
       opens: 'row',

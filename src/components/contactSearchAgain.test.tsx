@@ -153,7 +153,7 @@ describe('a contact search that is still open when a book comes in', () => {
     await booksRead([...many, { ...person('Anton'), id: 'x|2' }], () => rerender(own()));
     expect(screen.getByRole('option', { selected: true }).textContent).toContain('Anton');
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(added).toHaveBeenCalledWith(['Anton <Anton@example.com>']);
+    expect(added.mock.calls[0][0]).toEqual(['Anton <Anton@example.com>']);
   });
 
   it('keeps the highlight where two answers come at once', async () => {
