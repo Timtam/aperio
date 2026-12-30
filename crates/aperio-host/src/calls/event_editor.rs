@@ -255,7 +255,7 @@ impl Host {
         language: &str,
     ) -> Result<EventEditor, Halt> {
         let calendars = self
-            .form_calendars(language, ReadHost::address_so_far)
+            .form_calendars(language, |reads, account| reads.address_so_far(account))
             .await?;
         let now = Utc::now();
         let today = device_zone(device.as_deref()).wall(now).date();
@@ -328,7 +328,7 @@ impl Host {
             invited_last,
         } = save;
         // Who does not know it by now does not learn it for this save.
-        let known = self.form_calendars(&language, ReadHost::known_address);
+        let known = self.form_calendars(&language, |reads, account| reads.known_address(account));
         let mut calendars = known.await?.listed;
         for calendar in &mut calendars {
             if calendar.id == form.calendar_id {
