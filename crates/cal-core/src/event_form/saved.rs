@@ -280,6 +280,7 @@ impl Form<'_> {
             }],
             then: None,
             leave: Some(Box::new(text("no").into())),
+            leaves_first: false,
         }))
     }
 
