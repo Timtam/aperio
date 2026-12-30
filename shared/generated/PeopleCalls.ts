@@ -7,11 +7,6 @@ import type { TaskUser } from "./TaskUser";
 
 export type PeopleCalls = { 
 /**
- * Your address at the account of the calendar you opened, to tell whether
- * you were invited or invite yourself; `null` where it has none.
- */
-calendar_current_user_email: CallShape<{ calendar_id: string, }, string | null>, 
-/**
  * Where answers to a meeting of this calendar go.
  */
 reply_address: CallShape<{ calendar_id: string, }, ReplyAddress>, 
