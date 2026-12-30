@@ -1,313 +1,115 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-
 import {
-  fingerprintDeclined,
-  joinDatasetQuestion,
-  serverToConfirm,
+  askedBetween,
+  readErrorMessage,
   type AdapterKindInfo,
-  type HostKeyPreview,
-  type SyncPreview,
+  type SyncPlaceChosen,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../../a11y/announcerContext';
-import {
-  acceptRemoteDatasetValues,
-  adoptLocalDatasetValues,
-  isCommandError,
-  listAdapterKinds,
-  previewSftpHostKey,
-  previewSyncTargetValues,
-  trustSftpHostKey,
-} from '../../api/client';
-import type { AccountRow } from '../../api/types';
-import { useDateFormat } from '../../intl/dateFormat';
-import { useAccountActions } from '../../state/useAccountActions';
-import { useAccountForm } from '../../state/useAccountForm';
-import { fetchAccountsNeedingConnect } from '../accountsNeedingConnect';
-import { AccountSchemaForm } from '../AccountSchemaForm';
 import { FocusableNote } from '../../a11y/FocusableNote';
-import { SyncSftpTrustDialog } from '../SyncSftpTrustDialog';
-import { ConfirmDialog } from '../ConfirmDialog';
-import { useSyncErrorMessage } from './syncErrorMessage';
-
-/** The snapshot's date in the user's own format, falling back to the raw
- *  timestamp when it cannot be parsed — a malformed date is still information,
- *  and "Invalid Date" is not. */
-function formatSnapshotTime(
-  fmt: ReturnType<typeof useDateFormat>,
-  timestamp: string,
-  pattern = 'PPP',
-): string {
-  try {
-    return fmt.format(new Date(timestamp), pattern);
-  } catch {
-    return timestamp;
-  }
-}
-
-/** The devices already on the dataset, with this one marked — the difference
- *  between "somebody else's data" and "my other machine". */
-function deviceNames(
-  devices: readonly { id: string; name: string | null; is_this_device: boolean }[],
-  t: (key: string) => string,
-): string {
-  return devices
-    .map((d) =>
-      d.is_this_device
-        ? `${d.name ?? d.id} (${t('dialogs.settings.sync.previewThisDevice')})`
-        : (d.name ?? d.id),
-    )
-    .join(', ');
-}
-
-/** What a successful connect produced — handed to the caller so it can decide
- *  what to do next (refresh its summary card, advance a wizard, prompt for
- *  missing account credentials, …). */
-export interface SyncConnectOutcome {
-  /** `true` when we JOINED an existing remote dataset (restore), `false` when
-   *  we initialized a fresh one on an empty target (create). */
-  joined: boolean;
-  /** Accounts whose secrets didn't arrive with a restored dataset and need the
-   *  user to re-enter credentials. Empty for a freshly-created dataset. */
-  accountsNeedingConnect: AccountRow[];
-}
+import { listAdapterKinds } from '../../api/client';
+import { useAccountForm } from '../../state/useAccountForm';
+import { useQuestions } from '../../state/useQuestions';
+import { useSyncActions } from '../../state/useSyncActions';
+import { AccountSchemaForm } from '../AccountSchemaForm';
 
 /**
- * Where the dataset lives, asked once for every backend.
- *
- * The form this replaces rendered a block per kind — a WebDAV block, an SFTP
- * block, an FTP block — 1539 lines of them, and a seventh backend meant a
- * seventh. Here the fields come from the plugin's own account schema, the same
- * one the Add-account dialog renders, so a new backend needs nothing here at
- * all.
- *
- * ## Why this is still its own component
- *
- * Choosing a sync target is not choosing an account. It is two decisions in a
- * row: reach the target, then — depending on whether a dataset is already
- * there — join it or start a fresh one. The second question cannot be asked
- * before the first is answered, and answering the first requires a live
- * connection to something nothing has committed to yet. That is what
- * `previewSyncTargetValues` is for, and it is why the schema form alone is not
- * enough.
- *
- * ## What the caller gets
- *
- * The same [`SyncConnectOutcome`] the older form produced, so a wizard swapping
- * one for the other changes an import and nothing else.
+ * Where the dataset is to be kept, asked of a device that starts: it has no account yet to
+ * choose. The fields are the ones of the adapter's own account form. Whether a dataset is
+ * there already, and what is asked before this device joins it, is the core's
+ * (`host_core::sync_actions`).
  */
 export function SyncTargetSchemaForm({
   onConnected,
 }: {
-  onConnected: (outcome: SyncConnectOutcome) => void;
+  /** This device syncs. Some accounts of a dataset it joined may still have to be signed in
+   *  to. */
+  onConnected: (chosen: SyncPlaceChosen) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const fmt = useDateFormat();
+  const { language } = i18n;
   const announce = useAnnouncer();
-  const messageForError = useSyncErrorMessage();
+  const actions = useSyncActions();
+  const { begin, questionDialog } = useQuestions();
 
   const [kinds, setKinds] = useState<AdapterKindInfo[]>([]);
   const [kind, setKind] = useState('');
   const [deviceName, setDeviceName] = useState('');
   const [passphrase, setPassphrase] = useState('');
-  const [preview, setPreview] = useState<SyncPreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [trust, setTrust] = useState<{
-    hostPort: string;
-    preview: HostKeyPreview;
-  } | null>(null);
-
+  /** The error is about the passphrase. */
+  const [isLocked, setIsLocked] = useState(false);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const passphraseRef = useRef<HTMLInputElement>(null);
+  const errorId = useId();
 
-  // The question before joining a dataset that is already there, answered
-  // inside connect(): the press waits for it.
-  const [joinAsk, setJoinAsk] = useState<{
-    question: { title: string; message: string; confirm: string };
-    answer: (yes: boolean) => void;
-  } | null>(null);
-  const pendingAnswer = useRef<((yes: boolean) => void) | null>(null);
-  // Set once the component is gone: a question asked after that answers No.
-  const left = useRef(false);
-  const askJoin = useCallback(
-    (question: { title: string; message: string; confirm: string }) =>
-      new Promise<boolean>((resolve) => {
-        if (left.current) {
-          resolve(false);
-          return;
-        }
-        const answer = (yes: boolean) => {
-          if (pendingAnswer.current !== answer) return;
-          pendingAnswer.current = null;
-          setJoinAsk(null);
-          resolve(yes);
-        };
-        pendingAnswer.current = answer;
-        setJoinAsk({ question, answer });
-      }),
-    [],
-  );
-  // Left with the question open: no join. And left while
-  // the preview is still out: the question it brings answers No at once
-  // (review round 2), so no promise is left pending.
-  useEffect(() => {
-    left.current = false;
-    return () => {
-      left.current = true;
-      pendingAnswer.current?.(false);
-    };
-  }, []);
-
-  /** Say a refusal once, by landing on it — the node carries the sentence as
-   *  its accessible name, so announcing it as well would speak it twice.
-   *  Imperative rather than an effect: the same message twice in a row is a
-   *  no-op re-render, and an effect would not fire the second time. */
-  const showError = useCallback((message: string) => {
-    setError(message);
+  // Landing on it reads it, each time, also where the same is refused again. What is wrong
+  // with the passphrase is read with its field.
+  const showError = useCallback((why: string, ofPassphrase = false) => {
+    setError(why);
+    setIsLocked(ofPassphrase);
     requestAnimationFrame(() => {
-      errorRef.current?.focus({ preventScroll: true });
+      (ofPassphrase ? passphraseRef : errorRef).current?.focus({ preventScroll: true });
     });
   }, []);
-
-  // Only the adapters that can hold a dataset, from the host's own capability
-  // list. Never a list of names here.
-  useEffect(() => {
-    let cancelled = false;
-    listAdapterKinds(i18n.language)
-      .then((all) => {
-        if (cancelled) return;
-        // `can_sync`, and then either creatable or already there. A kind its
-        // plugin only adopted is neither — no adapter left to make one with —
-        // and its existing accounts are chosen on the sync screen instead,
-        // which is a different question and a different list. The built-in
-        // store IS `implicit`: picking it needs no account created, because the
-        // account is the one every device already has.
-        const usable = all.filter((k) => k.can_sync && (k.offered || k.implicit));
-        setKinds(usable);
-        setKind((current) =>
-          usable.some((k) => k.kind === current)
-            ? current
-            : (usable[0]?.kind ?? ''),
-        );
-      })
-      .catch((err) => showError(messageForError(err)));
-    return () => {
-      cancelled = true;
-    };
-    // Re-run when the language changes: each adapter names its own kinds,
-    // so the answer is only in the language it was asked for.
-  }, [messageForError, showError, i18n.language]);
-
-  // The chosen backend's fields, with their values.
-  const actions = useAccountActions();
   const showRefused = useCallback(
     (why: string | null) => (why === null ? setError(null) : showError(why)),
     [showError],
   );
-  const { form, values, change, typed } = useAccountForm({ kind }, showRefused);
-  useEffect(() => setPreview(null), [kind]);
 
-  const onCheckHostKey = useCallback(
-    async (hostPort: string) => {
-      const [host, port] = hostPort.split(':');
-      setError(null);
-      try {
-        const p = await previewSftpHostKey(host, Number(port) || 22);
-        setTrust({ hostPort, preview: p });
-      } catch (err) {
-        showError(messageForError(err));
-      }
-    },
-    [messageForError, showError],
-  );
+  useEffect(() => {
+    let isGone = false;
+    listAdapterKinds(language).then(
+      (all) => {
+        if (isGone) return;
+        // Also the folder of this device, whose account is always there.
+        const usable = all.filter((it) => it.can_sync && (it.offered || it.implicit));
+        setKinds(usable);
+        setKind((now) =>
+          usable.some((it) => it.kind === now) ? now : (usable[0]?.kind ?? ''),
+        );
+      },
+      (err: unknown) => {
+        if (!isGone) showError(readErrorMessage(err, t));
+      },
+    );
+    return () => {
+      isGone = true;
+    };
+  }, [showError, language, t]);
 
-  const connect = useCallback(async () => {
-    if (!form || busy) return;
-    setBusy(true);
+  const { form, values, change } = useAccountForm({ kind }, showRefused);
+
+  const connect = async () => {
+    const asker = busy || !form ? null : begin();
+    if (asker === null) return;
     setError(null);
-    try {
-      const why = await actions.refused(typed(null));
-      if (why !== '') {
-        showError(why);
-        return;
-      }
-      const p = await previewSyncTargetValues(kind, values);
-      setPreview(p);
-
-      const device = deviceName.trim() || null;
-      const pp = passphrase.trim() || null;
-
-      if (p.kind === 'existing') {
-        // An encrypted dataset cannot be joined without its passphrase, and
-        // refusing here — before anything is written — keeps the failure in
-        // the form the user is looking at.
-        if (p.e2e_enabled && !pp) {
-          showError(t('dialogs.settings.sync.e2eRemoteRequiresPassphrase'));
-          requestAnimationFrame(() => {
-            passphraseRef.current?.focus({ preventScroll: true });
-          });
-          return;
-        }
-        // Joining takes over what the dataset holds: asked first, naming
-        // when it was last compacted and which devices are on it (Toni,
-        // 2026-11-30: "Sync-Datensatz beitreten"). Busy stays on meanwhile,
-        // so a second press asks nothing more.
-        const question = joinDatasetQuestion(p, {
-          mode: 'join',
-          when: (iso) => formatSnapshotTime(fmt, iso, 'PPPp'),
-          t,
-        });
-        if (question && !(await askJoin(question))) return;
-        await acceptRemoteDatasetValues(kind, values, device, pp);
-        const needing = (await fetchAccountsNeedingConnect(i18n.language)) ?? [];
-        announce(t('dialogs.settings.sync.onboardRestoreOk'), 'assertive');
-        onConnected({ joined: true, accountsNeedingConnect: needing });
-        return;
-      }
-
-      await adoptLocalDatasetValues(kind, values, device, pp);
-      announce(t('dialogs.settings.sync.onboardCreateOk'), 'assertive');
-      onConnected({ joined: false, accountsNeedingConnect: [] });
-    } catch (err) {
-      // Not a dead end and not a message: the fingerprint has to be looked at
-      // and accepted, so the gesture is offered right here.
-      const hostPort = isCommandError(err) ? serverToConfirm(err.code, err.message) : null;
-      if (hostPort) {
-        void onCheckHostKey(hostPort);
-        return;
-      }
-      showError(messageForError(err));
-    } finally {
-      setBusy(false);
+    setIsLocked(false);
+    setBusy(true);
+    announce(t('dialogs.settings.sync.adapterConnecting'), 'polite');
+    const told = await actions.choose(
+      { at: 'new', adapter_kind: kind, values, device_name: deviceName },
+      passphrase,
+      askedBetween(asker, setBusy),
+    );
+    setBusy(false);
+    if (told === null) return;
+    const { said, stands, answer } = told;
+    if (stands === 'nothing' || answer === null) {
+      showError(said, answer?.asks_passphrase);
+      return;
     }
-  }, [
-    actions,
-    announce,
-    askJoin,
-    busy,
-    deviceName,
-    fmt,
-    form,
-    kind,
-    messageForError,
-    onCheckHostKey,
-    onConnected,
-    passphrase,
-    showError,
-    t,
-    typed,
-    values,
-    i18n.language,
-  ]);
+    announce(said, 'assertive');
+    onConnected(answer);
+  };
 
   return (
     <div className="sync-target-form">
       <label className="form__field">
-        <span className="form__label">
-          {t('dialogs.settings.sync.adapterKind')}
-        </span>
+        <span className="form__label">{t('dialogs.settings.sync.adapterKind')}</span>
         <select
           value={kind}
           onChange={(e) => setKind(e.target.value)}
@@ -324,9 +126,7 @@ export function SyncTargetSchemaForm({
       {form && <AccountSchemaForm form={form} values={values} onChange={change} />}
 
       <label className="form__field">
-        <span className="form__label">
-          {t('dialogs.settings.sync.deviceName')}
-        </span>
+        <span className="form__label">{t('dialogs.settings.sync.deviceName')}</span>
         <input
           value={deviceName}
           onChange={(e) => setDeviceName(e.target.value)}
@@ -344,36 +144,15 @@ export function SyncTargetSchemaForm({
           value={passphrase}
           onChange={(e) => setPassphrase(e.target.value)}
           autoComplete="current-password"
+          aria-invalid={isLocked || undefined}
+          aria-describedby={isLocked && error ? errorId : undefined}
         />
-        <span className="form__hint">
-          {t('dialogs.settings.sync.connectEmptyReveal')}
-        </span>
+        <span className="form__hint">{t('dialogs.settings.sync.placePassphraseHint')}</span>
       </label>
-
-      {preview?.kind === 'existing' && (
-        <div className="sync-panel__preview">
-          {/* What is actually over there: when it was last compacted, and which
-              devices are already on it. A dataset the user does not recognise is
-              the one thing that should stop them joining, and "a dataset is
-              already there" does not let them tell. */}
-          <FocusableNote className="form__hint">
-            {preview.snapshot_timestamp !== null
-              ? t('dialogs.settings.sync.previewExisting', {
-                  time: formatSnapshotTime(fmt, preview.snapshot_timestamp),
-                })
-              : t('dialogs.settings.sync.previewNeverCompacted')}
-          </FocusableNote>
-          <FocusableNote className="form__hint">
-            {t('dialogs.settings.sync.previewDevices', {
-              count: preview.devices.length,
-              names: deviceNames(preview.devices, (key) => t(key)),
-            })}
-          </FocusableNote>
-        </div>
-      )}
 
       {error && (
         <FocusableNote
+          id={errorId}
           ref={errorRef}
           className="sync-panel__error form__error"
         >
@@ -386,47 +165,14 @@ export function SyncTargetSchemaForm({
           type="button"
           aria-disabled={busy || !form}
           aria-busy={busy}
-          onClick={() => {
-            if (!busy && form) void connect();
-          }}
+          onClick={() => void connect()}
         >
           {busy
             ? t('dialogs.settings.sync.adapterConnecting')
             : t('dialogs.settings.sync.targetConnect')}
         </button>
       </div>
-
-      {joinAsk && (
-        <ConfirmDialog
-          isOpen
-          onClose={() => joinAsk.answer(false)}
-          onConfirm={() => joinAsk.answer(true)}
-          title={joinAsk.question.title}
-          message={joinAsk.question.message}
-          confirmLabel={joinAsk.question.confirm}
-        />
-      )}
-
-      {trust && (
-        <SyncSftpTrustDialog
-          isOpen
-          preview={trust.preview}
-          onAccept={(fingerprint) => {
-            const hostPort = trust.hostPort;
-            setTrust(null);
-            void trustSftpHostKey(hostPort, fingerprint).then(
-              () => connect(),
-              (err) => showError(messageForError(err)),
-            );
-          }}
-          onCancel={() => {
-            setTrust(null);
-            // Restate the reason: the dialog closing is not an answer, and
-            // leaving the form silent would look like the attempt succeeded.
-            showError(fingerprintDeclined(trust.preview.status.kind === 'changed', t));
-          }}
-        />
-      )}
+      {questionDialog}
     </div>
   );
 }

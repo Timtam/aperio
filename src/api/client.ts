@@ -274,7 +274,7 @@ export const listAccounts = (lang?: string) =>
   hostCall('list_accounts', { lang });
 
 /** §19.11 step 8 — accounts whose keychain credentials are
- *  absent on this device. After `acceptRemoteDatasetValues` on a
+ *  absent on this device. After joining a dataset on a
  *  fresh device, the snapshot has populated the `accounts`
  *  table but the OS keychain is empty for every entry (secrets
  *  are device-local). The wizard reads this to drive the
@@ -622,213 +622,14 @@ export const syncDeviceName = async (): Promise<{
   return { configured, suggested };
 };
 
-/** Rename this device; a blank name clears it. Reaches the other devices on
- *  the next sync round — the heartbeat notices the difference and pushes. */
-export const setSyncDeviceName = (name: string) =>
-  hostCall('set_sync_device_name', { name });
-
-/** Every device registered on the dataset this one syncs through. Rejects with
- *  `not_configured` when this device syncs nowhere. */
-export const listSyncDevices = () =>
-  hostCall('list_sync_devices');
-
-/** Drop a device's registry entry.
- *
- *  Not a revocation: it removes the claim that the device is still
- *  participating, and one that still runs re-registers on its next round. It
- *  leaves the device's log files alone — the compactor collects those once the
- *  snapshot covers them. Refuses this device's own id. */
-export const forgetSyncDevice = (deviceId: string) =>
-  hostCall('forget_sync_device', { device_id: deviceId });
-
-// ── Steady-state sync commands ──
-
-export const getSyncAdapterSummary = () =>
-  hostCall('get_sync_adapter_summary');
-
 export const syncNow = () =>
   hostCall('sync_now', { trigger: 'manual' });
-
-/** Stop syncing on this device. A sync-only account goes with its
- *  credentials and its device-local half; the built-in store keeps its row
- *  and its folder, and an account that also holds calendars stays as it is.
- *  Data already on the target stays there, and so does the dataset's
- *  encryption key. */
-export const disconnectSync = () => hostCall('disconnect_sync');
-
-/** Point this device at an account it ALREADY has, and sync through it.
- *
- *  The sync settings' one verb. The account was added under Settings →
- *  Accounts (or arrived with a restored dataset), so nothing here carries a
- *  host, a path or a password — the row already holds them.
- *
- *  Probes the target and checks the dataset's compatibility + encryption
- *  before writing anything down, so a refusal leaves this device syncing
- *  exactly where it did. Rejects with a stable `code`:
- *
- *   - `host_key_not_trusted` — confirm the server's fingerprint first, via
- *     [`previewSyncAccountHostKey`] + [`trustSftpHostKey`].
- *   - `plugin_missing` — no loaded plugin serves this account's adapter.
- *   - `auth` — the credential is not in this device's keychain.
- *   - `encryption_required` — the target holds an encrypted dataset this
- *     device has no key for; joining it is the onboarding flow's job.
- *   - `encryption_key_mismatch` — this device holds a key from an earlier
- *     setup that does not open this dataset. Re-send with `passphrase` to
- *     replace it; without one, nothing is changed.
- *   - `decryption_failed` — a `passphrase` was sent and does not open the
- *     dataset either. */
-export const selectSyncAccount = (accountId: string, passphrase?: string) =>
-  hostCall('select_sync_account', { account_id: accountId, passphrase });
-
-/** What is on the target an account reaches, before it is chosen as the sync
- *  target (`preview_sync_account`): empty, or a dataset with its snapshot
- *  time and devices. Writes nothing; refuses as `selectSyncAccount` would. */
-export const previewSyncAccount = (accountId: string) =>
-  hostCall('preview_sync_account', { account_id: accountId });
-
-/** Manual override for the auto-trigger compaction. The auto path
- *  fires inside `syncNow` whenever the §19.10 thresholds breach. */
-export const compactNow = () =>
-  hostCall('compact_now');
-
-// ── Onboarding flow (§19.11) ──
 
 /** Whether this is a FRESH instance that should be offered the first-launch
  *  wizard: no external account, no sync target configured, and an empty local
  *  store. DATA-based (not a stored flag), so an established install is never
  *  prompted; the frontend pairs it with a device-local "already shown" marker. */
 export const isFreshInstance = () => hostCall('is_fresh_instance');
-
-// The three onboarding calls, asked with an adapter kind and the values the
-// shared schema form produced. What joining and starting fresh leave behind on
-// success is an account row and this device's pointer at it, so a device
-// onboarded through the wizard looks afterwards exactly like one set up later
-// in the settings.
-
-/** Probe a remote without committing anything: returns `{kind: 'empty'}` for a
- *  fresh remote or `{kind: 'existing', ...}` with the device list + snapshot
- *  metadata. Rejects with `host_key_not_trusted` for a target whose fingerprint
- *  this device has not confirmed — answer it with [`previewSftpHostKey`] +
- *  [`trustSftpHostKey`] and try again. */
-export const previewSyncTargetValues = (
-  kind: string,
-  values: Record<string, string | boolean>,
-) => hostCall('preview_sync_target_values', { kind, values });
-
-/** "Datensatz übernehmen" — pull every remote log (and snapshot if
- *  present), apply locally, register this device in meta.json,
- *  configure the orchestrator. Pass `passphrase` when the preview
- *  shows `e2e_enabled = true`; the backend derives the AES key
- *  via Argon2id and stores it in the OS keychain. */
-export const acceptRemoteDatasetValues = (
-  kind: string,
-  values: Record<string, string | boolean>,
-  deviceName: string | null,
-  passphrase: string | null = null,
-) =>
-  hostCall('accept_remote_dataset_values', {
-    kind,
-    values,
-    device_name: deviceName,
-    passphrase,
-  });
-
-/** "Neu beginnen" — start a fresh dataset naming only this device.
- *  The wizard calls it only after the preview found an empty target;
- *  on one that holds a dataset it would delete that dataset's logs.
- *  Pass `passphrase` to enable E2E
- *  encryption on the fresh dataset; the backend mints fresh KDF
- *  params + stores the derived key in the OS keychain. */
-export const adoptLocalDatasetValues = (
-  kind: string,
-  values: Record<string, string | boolean>,
-  deviceName: string | null,
-  passphrase: string | null = null,
-) =>
-  hostCall('adopt_local_dataset_values', {
-    kind,
-    values,
-    device_name: deviceName,
-    passphrase,
-  });
-
-/** §19.7 — rotate the dataset's E2E passphrase. Verifies the
- *  old passphrase via the wrap (or, on legacy v1 datasets, the
- *  direct-derived key), then rewraps the long-term data key
- *  under a new KEK + fresh salt. The blob ciphertext on the
- *  remote stays untouched, so other devices keep syncing
- *  without interruption — they only need the new passphrase
- *  when they re-onboard. Errors collapse to `auth` on a wrong
- *  current passphrase and `not_configured` when E2E isn't on.
- */
-export const changeSyncPassphrase = (
-  oldPassphrase: string,
-  newPassphrase: string,
-) =>
-  hostCall('change_sync_passphrase', {
-    old_passphrase: oldPassphrase,
-    new_passphrase: newPassphrase,
-  });
-
-/** §19.7 — turn off end-to-end encryption on the dataset. In
- *  place: re-uploads every log and the snapshot as plaintext via
- *  the bare adapter, then flips meta.json to e2e_enabled=false.
- *  Verifies the current passphrase first so an accidental click
- *  can't strip encryption. **Other devices need to re-onboard
- *  after this completes** — their keychain still holds the old
- *  DEK and they'll fail to decode the new plaintext. The UI
- *  gates this behind an explicit confirmation. */
-export const disableSyncEncryption = (currentPassphrase: string) =>
-  hostCall('disable_sync_encryption', {
-    current_passphrase: currentPassphrase,
-  });
-
-/** §19.7 — turn on end-to-end encryption for an existing,
- *  previously-unencrypted dataset. Mirror image of
- *  `disableSyncEncryption`: fetches every log + snapshot via
- *  the plain adapter, pushes them back via an encrypting
- *  wrapper, then flips meta.json to `e2e_enabled = true`. The
- *  passphrase becomes the dataset's KEK; other devices on the
- *  same dataset need to re-onboard with it after this
- *  completes. Maps to `conflict` if the dataset is already
- *  encrypted (race against another device). */
-export const enableSyncEncryption = (newPassphrase: string) =>
-  hostCall('enable_sync_encryption', {
-    new_passphrase: newPassphrase,
-  });
-
-/** §19.7 — adopt encryption that was activated on another
- *  device. Pure unlock: derives the DEK from the passphrase +
- *  meta's e2e_params, stashes it locally, swaps the in-memory
- *  adapter over to the encrypting wrapper. Triggered from the
- *  cross-device banner that appears when sync_now fails with
- *  `encryption_required` on a previously-unencrypted dataset.
- *  Returns `auth` on a wrong passphrase. */
-export const adoptRemoteEncryption = (passphrase: string) =>
-  hostCall('adopt_remote_encryption', {
-    passphrase,
-  });
-
-/** §19.10 stale-device resume. Called from the resume dialog
- *  when the user clicks Fortfahren. Re-pulls the current
- *  snapshot, applies it locally, replays post-snapshot logs,
- *  clears the device's `stale` flag. Returns an OnboardingReport
- *  shape so the dialog can show "12 events applied". */
-export const resumeStaleDevice = () =>
-  hostCall('resume_stale_device');
-
-// ── Sync protocol (§19.9 detailed history) ──
-
-/** Read recent sync rounds from the protocol table, newest first.
- *  `limit` caps the returned set; values above the backend's
- *  retention ceiling (200 rows) are silently clamped. */
-export const listSyncLogEntries = (limit?: number) =>
-  hostCall('list_sync_log_entries', {
-    limit,
-  });
-
-/** Drop every row from the protocol table. */
-export const clearSyncLog = () => hostCall('clear_sync_log');
 
 // ── Diagnostics log (Settings → Protokolle) ──
 
@@ -876,59 +677,6 @@ export const feedbackCheck = (draft: FeedbackDraft) =>
 /** Send one message. Every ending is an outcome, never a thrown error. */
 export const sendFeedback = (draft: FeedbackDraft) =>
   hostCall('send_feedback', { draft });
-
-// ── SFTP host-key trust dialog (§19.5) ──
-
-/** Read the server's SHA256 host-key fingerprint without
- *  authenticating or pinning. Used by the SyncPanel before it
- *  configures an SFTP adapter so the user can verify the
- *  fingerprint on first use (or refuse a changed one). */
-export const previewSftpHostKey = (host: string, port: number) =>
-  hostCall('preview_sftp_host_key', { host_name: host, port });
-
-/** The same probe for an account the user is about to sync through, when
- *  [`selectSyncAccount`] refused with `host_key_not_trusted`.
- *
- *  Takes an account id rather than a host and a port because the sync settings
- *  have neither: the row holds them, and WHICH of its fields they are is the
- *  adapter's own `host_key_pin` declaration. Rejects with `invalid_input` for
- *  an account whose protocol does not pin host keys.
- *
- *  Accepting commits through the same [`trustSftpHostKey`] as the connect
- *  form — one pin store, keyed by `host:port`, so a fingerprint confirmed on
- *  either path is confirmed for both. */
-export const previewSyncAccountHostKey = (accountId: string) =>
-  hostCall('preview_sync_account_host_key', { account_id: accountId });
-
-/** What this device has confirmed about an account's server, WITHOUT touching
- *  the network.
- *
- *  The probe above asks what the server is presenting now; this asks what the
- *  user already decided. That is what a screen offering to REVOKE the decision
- *  needs — asking the network for it would mean the trust cannot be withdrawn
- *  while the server is unreachable, which is exactly when withdrawing it
- *  matters.
- *
- *  `null` when the account's adapter pins no host keys. A `host_port` of `null`
- *  inside a value means the row does not say which server — a different thing,
- *  with a different repair. */
-export const syncAccountHostKeyPin = (accountId: string) =>
-  hostCall('sync_account_host_key_pin', { account_id: accountId });
-
-/** Pin a host-key fingerprint after the user has confirmed it
- *  in the trust dialog. Overwrites any prior pin for the same
- *  `host:port`, which is how the "key changed; accept new"
- *  flow commits its decision. */
-export const trustSftpHostKey = (hostPort: string, fingerprint: string) =>
-  hostCall('trust_sftp_host_key', { host_port: hostPort, fingerprint });
-
-/** Drop the pinned fingerprint for a host_port. Used by the
- *  SyncPanel's "Pin vergessen" button — when the user knows the
- *  server's key was rotated, they clear the old pin so the next
- *  connect goes through the first-use trust dialog instead of
- *  firing the mismatch warning. */
-export const forgetSftpHostKey = (hostPort: string) =>
-  hostCall('forget_sftp_host_key', { host_port: hostPort });
 
 // ── Plugins (§20.10) ──────────────────────────────────────────────
 

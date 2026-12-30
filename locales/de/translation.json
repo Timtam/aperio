@@ -1738,7 +1738,7 @@
         "previewNeverCompacted": "Bestehender Datensatz gefunden — noch nicht kompaktiert.",
         "previewDevices": "Bekannte Geräte ({{count}}): {{names}}",
         "previewThisDevice": "Dieses Gerät",
-        "connectEmptyReveal": "Leeres Ziel — hier richtest du einen neuen Datensatz ein. Verschlüsselung optional aktivieren, dann erneut auf „Verbinden\" klicken.",
+        "placePassphraseHint": "Ist der Datensatz dort verschlüsselt, gib hier seine Passphrase ein. Liegt dort noch keiner, wird der neue mit dieser Passphrase verschlüsselt. Ohne Passphrase bleibt er unverschlüsselt.",
         "errorPrefix": "Fehler",
         "errorAuth": "Authentifizierung fehlgeschlagen.",
         "errorIo": "Pfad nicht erreichbar.",

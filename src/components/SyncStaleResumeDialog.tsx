@@ -1,36 +1,17 @@
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
-import { isCommandError, resumeStaleDevice } from '../api/client';
 import { useDateFormat } from '../intl/dateFormat';
+import { useSyncActions } from '../state/useSyncActions';
 import { Modal } from './Modal';
 
 /**
- * "This device was offline for a while" resume dialog
- * (DESIGN.md §19.10).
- *
- * The backend latches `SyncStatus.stale_device_since` when a sync
- * round notices our `meta.devices[me].stale == true`. `useSync`
- * watches that latch and pops this dialog once per latch cycle.
- *
- * Single forward action ("Fortfahren") that triggers the resume
- * command on the backend: re-pull the current snapshot, replay
- * any post-snapshot logs, clear the device's stale flag, advance
- * the cursor. Errors stay visible in the dialog until the user
- * dismisses; the latch persists so the dialog re-opens on the
- * next sync round if they close without resolving.
- *
- * **Local-edit caveat (v1):** `apply_snapshot_dump` is an upsert
- * — rows only in local SQLite (created during the offline
- * window) survive; shared rows get overwritten with the snapshot
- * state, clobbering any local edits made while offline. Pending
- * logs that carry those edits are still on disk and push on the
- * next sync round, so other devices see + merge them. The local
- * UI may briefly show pre-edit values until a follow-up sync
- * round relays the edits back via another device. The dialog
- * body mentions this so the user knows what to expect.
+ * This device was away for so long that the others compacted the dataset without it
+ * (DESIGN.md §19.10). It is brought up to date from there; what was changed here meanwhile
+ * still goes to the others with the next round. Whoever closes the dialog is asked again
+ * after the next one.
  */
 export interface SyncStaleResumeDialogProps {
   isOpen: boolean;
@@ -49,6 +30,7 @@ export function SyncStaleResumeDialog({
   const { t } = useTranslation();
   const fmt = useDateFormat();
   const announce = useAnnouncer();
+  const actions = useSyncActions();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -60,25 +42,19 @@ export function SyncStaleResumeDialog({
     }
   })();
 
-  const onConfirm = useCallback(async () => {
+  const onConfirm = async () => {
+    if (busy) return;
     setBusy(true);
     setError(null);
-    try {
-      const report = await resumeStaleDevice();
-      announce(
-        t('syncStaleResume.doneAnnouncement', {
-          applied: report.applied,
-        }),
-      );
-      onClose();
-    } catch (err) {
-      console.warn('resume_stale_device failed', err);
-      const message = isCommandError(err) ? err.message : String(err);
-      setError(message);
-    } finally {
-      setBusy(false);
+    const { said, stands } = await actions.resume();
+    setBusy(false);
+    if (stands === 'nothing') {
+      setError(said);
+      return;
     }
-  }, [announce, onClose, t]);
+    announce(said);
+    onClose();
+  };
 
   return (
     <Modal
@@ -99,11 +75,16 @@ export function SyncStaleResumeDialog({
       </FocusableNote>
       {error && (
         <p className="sync-stale-resume__error" role="alert">
-          {t('syncStaleResume.errorPrefix')}: {error}
+          {error}
         </p>
       )}
       <div className="sync-stale-resume__actions">
-        <button type="button" onClick={() => void onConfirm()} disabled={busy}>
+        <button
+          type="button"
+          onClick={() => void onConfirm()}
+          aria-disabled={busy}
+          aria-busy={busy}
+        >
           {busy
             ? t('syncStaleResume.applying')
             : t('syncStaleResume.actionContinue')}

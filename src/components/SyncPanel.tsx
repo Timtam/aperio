@@ -142,6 +142,9 @@ export function SyncPanel() {
         time: fmt.format(new Date(status.last_synced_at), 'PPPp'),
       })
     : t('dialogs.settings.sync.stateNeverSynced');
+  /** What this device syncs through, once that is known. */
+  const at = page !== null && status?.configured ? page.current : null;
+  const isKnown = page !== null || loadError !== null;
   const isRunning = triggering || status?.in_flight === true;
   const mayRun = status?.configured === true && !isRunning;
 
@@ -262,7 +265,7 @@ export function SyncPanel() {
           part belongs to the dataset. */}
       <section aria-labelledby={devicesHeadingId}>
         <h3 id={devicesHeadingId}>{t('dialogs.settings.sync.devicesTitle')}</h3>
-        <SyncDevicesPanel at={status?.configured ? (page?.current ?? null) : null} />
+        <SyncDevicesPanel at={isKnown ? at : undefined} />
       </section>
 
       {/* Another device encrypted the dataset. */}

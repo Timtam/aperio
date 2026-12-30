@@ -1741,7 +1741,7 @@
         "previewNeverCompacted": "Existing dataset found — never compacted.",
         "previewDevices": "Known devices ({{count}}): {{names}}",
         "previewThisDevice": "This device",
-        "connectEmptyReveal": "Empty target — you're setting up a new dataset here. Optionally enable encryption, then click \"Connect\" again.",
+        "placePassphraseHint": "If the dataset there is encrypted, enter its passphrase here. If there is none yet, the new one is encrypted with this passphrase. Without a passphrase it stays unencrypted.",
         "errorPrefix": "Error",
         "errorAuth": "Authentication failed.",
         "errorIo": "Path unreachable.",
