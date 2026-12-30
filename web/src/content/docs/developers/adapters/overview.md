@@ -3,7 +3,8 @@ title: "Adapters"
 ---
 
 An **adapter** turns one provider's API into Aperio's `cal-core` vocabulary.
-Each has a repository of its own, `aperio-cal/<provider>`. In it,
+Each has a [repository of its own](/developers/#the-repositories),
+`aperio-cal/<provider>`. In it,
 `adapter-<provider>` is a normal Rust library that implements the `cal-core`
 feature traits it can support, and `adapter-<provider>-plugin` exposes it over
 the plugin ABI.
