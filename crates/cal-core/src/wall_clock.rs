@@ -157,7 +157,7 @@ fn instant_text(at: DateTime<Utc>) -> String {
     at.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
-fn parse_time(text: &str) -> Option<NaiveTime> {
+pub(crate) fn parse_time(text: &str) -> Option<NaiveTime> {
     let bytes = text.as_bytes();
     let shape = bytes.len() == 5
         && bytes[2] == b':'

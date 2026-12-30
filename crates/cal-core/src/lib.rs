@@ -195,6 +195,8 @@ pub mod task_status;
 pub mod task_words;
 #[cfg(all(feature = "collation", feature = "zones"))]
 pub mod tasks_in_view;
+#[cfg(feature = "zones")]
+pub mod typed_times;
 pub mod types;
 // What a widget shows: it lays out series and orders titles.
 #[cfg(all(feature = "collation", feature = "zones"))]
