@@ -3175,6 +3175,7 @@
       "deviceGrantButton": "Zugriff erlauben",
       "deviceAccessDenied": "Der Zugriff wurde nicht erteilt. Du kannst den Kalender- und Erinnerungszugriff für Aperio später in der App „Einstellungen“ aktivieren.",
       "deviceAccessDeniedAndroid": "Der Zugriff auf die Kalender wurde nicht erteilt. Du kannst unter „{{add}}“ mit „{{device}}“ noch einmal fragen lassen oder ihn später in den Android-Einstellungen bei Aperio unter „Berechtigungen“ erlauben.",
+      "serverUnknown": "Dieses Gerät kennt den Server noch nicht. Wähle ihn bei der Synchronisierung als Ziel, dort prüfst du zuerst seinen Fingerabdruck.",
       "clientSecretNeeded": "Dieses Gerät kennt das OAuth-Client-Secret dieses Kontos nicht. Trage es ein und melde dich dann erneut an.",
       "clientSecretLabel": "OAuth-Client-Secret"
     },

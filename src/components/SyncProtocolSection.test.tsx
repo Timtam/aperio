@@ -17,7 +17,9 @@ vi.mock('@tauri-apps/api/core', () => ({
     if (command === 'sync_log') return h.lines;
     if (command !== 'clear_sync_log') return null;
     const { answers } = (taken as { said: { answers: object } }).said;
-    if (!('sure' in answers)) return asks('sure', 'Leeren?', { yes: '!Ja, leeren' });
+    if (!('sure' in answers)) {
+      return { ...asks('sure', 'Leeren?', { yes: '!Ja, leeren' }), then: { in_steps: false } };
+    }
     return { step: 'done', ...outcome('Sync-Protokoll geleert.') };
   },
 }));

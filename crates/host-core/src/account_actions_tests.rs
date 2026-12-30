@@ -3,12 +3,13 @@
 use cal_core::message::spoken::say;
 use cal_core::outcome::Stands;
 use serde_json::{json, Value};
+use sync_engine::SecretSlot;
 
 use super::*;
 use crate::account_host::tests::{caldav, object, Device};
 use crate::account_host::{AccountOffer, AccountRepair};
 use crate::account_setup::has_builtin_client;
-use crate::secrets::SecretSlot;
+use crate::accounts::AdapterKind;
 use crate::sync_target::select_account;
 use crate::user_prefs::UserPrefsRepo;
 
@@ -125,7 +126,8 @@ async fn what_a_form_lacks_is_said_by_the_name_of_its_field() {
     );
 
     let sftp = |port: &str| {
-        let values = json!({ "host": "h", "user": "u", "password": "p", "port": port });
+        let values =
+            json!({ "host": "h", "user": "u", "password": "p", "path": "/a", "port": port });
         refused(AccountToSave {
             name: None,
             ..save(new("sftp"), "", values)
@@ -145,8 +147,45 @@ async fn what_a_form_lacks_is_said_by_the_name_of_its_field() {
     assert!(folder(" ").unwrap().contains("Ordner"));
 
     assert_eq!(sftp("22"), None);
+    assert_eq!(
+        sftp(""),
+        None,
+        "it stands for the port the adapter declares"
+    );
     assert!(sftp("x").unwrap().contains("eine ganze Zahl"));
     assert!(sftp("70000").unwrap().contains("65535"));
+}
+
+/// Its fingerprint is confirmed where the sync is set up.
+#[tokio::test]
+async fn a_server_nobody_confirmed_is_sent_there() {
+    let device = Device::new();
+    let values = json!({
+        "host": "nas", "user": "alice", "auth_method": "password", "password": "hunter2",
+        "path": "/dataset",
+    });
+    let refused = device.adds("sftp", values).unwrap_err();
+    let why = german(&device.actions().why(&new("sftp"), refused));
+    assert!(why.contains("bei der Synchronisierung"), "{why}");
+}
+
+/// Where a provider cannot be reached or finds nothing at an address, no change is named:
+/// none was tried.
+#[tokio::test]
+async fn what_a_provider_says_is_said_without_a_change() {
+    let device = Device::new();
+    let why = |err: cal_core::Error| {
+        let err = AccountError::Probe(RegistryError::Probe(err));
+        german(&device.actions().why(&new("caldav"), err))
+    };
+    assert_eq!(
+        why(cal_core::Error::NotFound("404 /dav".into())),
+        "Das hat nicht geklappt: der Anbieter fand es nicht (404 /dav)."
+    );
+    let unreached = why(cal_core::Error::unreached("no route"));
+    let begins = "Das hat nicht geklappt: Aperio hat den Anbieter nicht erreicht";
+    assert!(unreached.starts_with(begins), "{unreached}");
+    assert!(!unreached.contains("geändert"), "{unreached}");
 }
 
 /// An account that is there needs no password typed again.
@@ -224,7 +263,7 @@ async fn a_registration_whose_secret_is_missing_is_asked_for() {
     device.secrets.delete(&google.id, client).unwrap();
     let host = device.host();
     let lacking = host.renewal(&google.id, None).unwrap();
-    let err = lacking.choice().unwrap_err().into();
+    let err = lacking.choice().err().unwrap().into();
     let done = device.actions().failed(&of(&google), err);
     assert!(done.needs_client_secret);
     assert!(german(&done.outcome.said).contains("OAuth-Client-Secret"));
@@ -281,8 +320,9 @@ async fn an_account_offers_what_can_be_done_with_it() {
     let webex = device
         .signs_in("webex", json!({ "refresh_token": "r" }))
         .unwrap();
-    let sftp = json!({ "host": "h", "user": "u", "password": "p", "path": "/a" });
-    let sftp = device.adds("sftp", sftp).unwrap();
+    // Its key is not trusted yet, so it does not open.
+    let sftp = AdapterKind::new("sftp");
+    let sftp = device.host().repo().create(sftp, "Work", "{}").unwrap();
     let rows = device.host().rows(Some("de")).unwrap();
     let row = |id: &str| rows.iter().find(|row| row.account.id == id).unwrap();
 

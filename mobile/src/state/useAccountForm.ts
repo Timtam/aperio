@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   valuesOf,
@@ -23,8 +23,6 @@ export interface OpenAccountForm {
   form: AccountForm | null;
   values: Values;
   change: (key: string, value: string | boolean) => void;
-  /** As it opened. */
-  reset: () => void;
   /** The account as the form has it, called `name`; `null` where none is asked for. */
   typed: (name: string | null) => AccountToSave;
   /** The button at work: the key of its action, or `TESTING`. */
@@ -43,6 +41,8 @@ export function useAccountForm(
 ): OpenAccountForm {
   const actions = useAccountActions();
   const [form, setForm] = useState<AccountForm | null>(null);
+  /** The form that is open now: what another one asked for finds it gone. */
+  const opened = useRef<AccountForm | null>(null);
   const [values, setValues] = useState<Values>({});
   const [running, setRunning] = useState<string | null>(null);
   const [found, setFound] = useState<string | null>(null);
@@ -53,6 +53,7 @@ export function useAccountForm(
     setForm(null);
     setValues({});
     setFound(null);
+    setRunning(null);
     if (kind === '') return;
     let cancelled = false;
     const on: AccountFormOn =
@@ -61,12 +62,14 @@ export function useAccountForm(
         : { opens: 'account', account_id: id };
     void actions.form(on).then(({ form, said }) => {
       if (cancelled) return;
+      opened.current = form;
       setForm(form);
       if (form === null) setError(said);
       else setValues(valuesOf(form));
     });
     return () => {
       cancelled = true;
+      opened.current = null;
     };
   }, [actions, id, kind, setError]);
 
@@ -88,6 +91,7 @@ export function useAccountForm(
     setFound(null);
     setRunning(button);
     const told = await doing();
+    if (opened.current !== form) return null;
     setRunning(null);
     if (told.stands === 'nothing') {
       setError(told.said);
@@ -102,10 +106,6 @@ export function useAccountForm(
     values,
     change: (key, value) => {
       setValues((held) => ({ ...held, [key]: value }));
-      setFound(null);
-    },
-    reset: () => {
-      setValues(form ? valuesOf(form) : {});
       setFound(null);
     },
     typed,

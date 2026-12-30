@@ -1,4 +1,5 @@
 use cal_core::message::{spoken, Message};
+use host_core::accounts::AdapterKind;
 use host_core::conflicts::{ConflictKind, ConflictsRepo, NewConflict};
 use host_core::event_reminders::EventRemindersRepo;
 use host_core::sftp_host_keys::UserPrefsHostKeyVerifier;
@@ -214,16 +215,12 @@ fn choosing_the_built_in_store_makes_it_the_target() {
         (&json!("whole"), &json!(false))
     );
     assert_eq!(accounts(), before);
-    let current = || {
-        let page = device.ask("sync_page", json!({})).unwrap();
-        let places = page["groups"][0]["places"].as_array().unwrap().clone();
-        places.into_iter().find(|place| place["is_current"] == true)
-    };
-    assert_eq!(current().unwrap()["account_id"], "local");
+    let current = || device.ask("sync_page", json!({})).unwrap()["current"].clone();
+    assert_eq!(current(), "local");
     device.round().unwrap();
     // Chosen again by its id, as the sync screen does.
     agreeing(&device, "choose_sync_place", own_folder());
-    assert_eq!(current().unwrap()["account_id"], "local");
+    assert_eq!(current(), "local");
 }
 
 #[test]
@@ -569,8 +566,12 @@ fn a_server_is_trusted_only_once_confirmed() {
     assert!(device.target().is_null());
     assert_eq!(pinned(), None);
 
-    let account_id = added(&device, "sftp", "NAS", values);
+    // Nor can an account of its own be added there before.
     let sync = device.db.shared();
+    let sftp = AdapterKind::new("sftp");
+    let accounts = AccountsRepo::new(&sync);
+    let account = accounts.create(sftp, "NAS", &values.to_string());
+    let account_id = account.unwrap().id;
     let confirmed = device
         .sync_target(&sync)
         .trust_host_key("127.0.0.1:1", "SHA256:abc");

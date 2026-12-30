@@ -4,7 +4,9 @@
 //! What is written is in [`crate::account_host`] and [`crate::account_update`]. How the page
 //! of a provider is opened is each frontend's; what comes of it is said here.
 
-use cal_core::failure_words::{write_failed_said, Failure};
+use std::collections::BTreeMap;
+
+use cal_core::failure_words::{write_failed_in, write_failed_said, Failure, Frame};
 use cal_core::message::{key, Message, Sentence};
 use cal_core::outcome::Outcome;
 use cal_core::question::{Choices, Question, Said, Step, Sure};
@@ -17,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::account_form::{field_label, of_served, AccountForm, AccountFormOn, FormValues};
 use crate::account_host::{AccountError, AccountHost, AccountRow};
 use crate::account_setup::{AccountSetupError, FieldRefusal};
-use crate::accounts::{Account, AccountsError, AdapterKind};
+use crate::accounts::{Account, AccountsError};
 use crate::builtin_adapters::kind_name_for;
 use crate::operations::Operations;
 use crate::pending_words::account_removal_question;
@@ -158,11 +160,15 @@ impl AccountActions<'_> {
             }
             AccountError::Unserved(_) => said("pluginMissing").into(),
             AccountError::SyncTarget => said("isSyncTarget").into(),
+            AccountError::Probe(RegistryError::HostKeyNotTrusted { .. })
+            | AccountError::Adapter(RegistryError::HostKeyNotTrusted { .. }) => {
+                said("serverUnknown").into()
+            }
             AccountError::Needs { message, key } => {
                 let words = self.of_adapter(form, |_, strings| {
                     resolve_label(Some(strings), key.as_deref(), &message, self.lang).to_owned()
                 });
-                Sentence::Words(words.unwrap_or(message)).into()
+                cal_core::message::words(words.unwrap_or(message)).into()
             }
             AccountError::Cancelled => said("signInCancelled").into(),
             AccountError::NoCode => said("signInNoCode").into(),
@@ -254,7 +260,7 @@ impl AccountActions<'_> {
             Some(resolve_label(Some(strings), of, verbatim, self.lang).to_owned())
         });
         match words.flatten().filter(|words| !words.is_empty()) {
-            Some(words) => Sentence::Words(words).into(),
+            Some(words) => cal_core::message::words(words).into(),
             None => Message::default(),
         }
     }
@@ -318,8 +324,14 @@ impl AccountActions<'_> {
     }
 }
 
+/// The reason alone: no sentence about a change fits an account that cannot be reached.
 fn failed(err: &Error) -> Message {
-    write_failed_said(&Failure::from(err))
+    let frame = Frame {
+        key: "dialogs.event.writeError.failed".into(),
+        reason: "reason".into(),
+        slots: BTreeMap::new(),
+    };
+    write_failed_in(frame, &Failure::from(err))
 }
 
 /// Why a field cannot be taken as it is, but for its name.

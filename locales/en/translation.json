@@ -3175,6 +3175,7 @@
       "deviceGrantButton": "Grant access",
       "deviceAccessDenied": "Access was not granted. You can enable calendar and reminders access for Aperio later in the Settings app.",
       "deviceAccessDeniedAndroid": "Access to the calendars was not granted. You can ask again under \"{{add}}\" with \"{{device}}\", or allow it later for Aperio under \"Permissions\" in the Android settings.",
+      "serverUnknown": "This device does not know the server yet. Choose it as the target of the synchronization, where you check its fingerprint first.",
       "clientSecretNeeded": "This device does not hold this account's OAuth client secret. Enter it, then sign in again.",
       "clientSecretLabel": "OAuth client secret"
     },

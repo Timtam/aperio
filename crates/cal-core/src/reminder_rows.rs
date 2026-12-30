@@ -449,7 +449,8 @@ impl<'a> Rows<'a> {
             },
             hint: hint.map(|hint| key(hint).into()),
             has_sound: !matches!(kind, Is::AppStart | Is::Email),
-            place: self.has_place().then(|| ReminderPlace {
+            // Aperio sends no mail: only the provider's calendar keeps such a one.
+            place: (self.has_place() && kind != Is::Email).then(|| ReminderPlace {
                 is_attached: row.attach,
                 attached: key(attached).into(),
             }),

@@ -185,7 +185,7 @@ async fn an_account_is_merged_with_the_dataset_there() {
     device.starts_at(elsewhere.path()).await;
     let own = account("local");
     let again = done(device.chooses(&own, None, &Said::default()).await);
-    let words = "Dieses Gerät synchronisiert jetzt über das Konto Lokal.";
+    let words = "Dieses Gerät synchronisiert jetzt über das Konto Local.";
     assert_eq!(told(&again.outcome), whole(words));
 
     // Its folder is moved to where the others are.
@@ -205,8 +205,10 @@ async fn an_encrypted_dataset_asks_for_its_passphrase() {
     let folder = tempfile::tempdir().unwrap();
     let first = Device::new();
     let place = new_at(folder.path(), "Desktop");
-    let begun = first.chooses(&place, Some(PASSPHRASE), &Said::default());
-    assert!(done(begun.await).outcome.stands == Stands::Whole);
+    let begun = first
+        .chooses(&place, Some(PASSPHRASE), &Said::default())
+        .await;
+    assert!(done(begun).outcome.stands == Stands::Whole);
 
     let second = Device::new();
     let without = "Dieser Datensatz ist verschlüsselt. Gib das Passwort ein, um die Daten \
@@ -221,12 +223,16 @@ async fn an_encrypted_dataset_asks_for_its_passphrase() {
         assert_eq!(told(&chosen.outcome), refused(words));
         assert!(chosen.asks_passphrase && !second.is_syncing());
     }
-    let step = second.chooses(&place, Some(PASSPHRASE), &Said::default());
-    let question = asked(step.await);
+    let step = second
+        .chooses(&place, Some(PASSPHRASE), &Said::default())
+        .await;
+    let question = asked(step);
     // The blanks around it do not count.
     let typed = format!(" {PASSPHRASE} ");
-    let step = second.chooses(&place, Some(&typed), &agreeing(&question));
-    assert!(done(step.await).joined);
+    let step = second
+        .chooses(&place, Some(&typed), &agreeing(&question))
+        .await;
+    assert!(done(step).joined);
 }
 
 /// Nothing is asked where the answer would lead nowhere: not for the passphrase either.
@@ -259,8 +265,10 @@ async fn a_place_that_cannot_be_is_refused_in_words() {
         panic!("a place without its folder was taken");
     };
     assert!(german(&why).contains("Ordner"), "{}", german(&why));
-    let gone = device.chooses(&account("nope"), None, &Said::default());
-    assert!(matches!(gone.await, Step::Refused { .. }));
+    let gone = device
+        .chooses(&account("nope"), None, &Said::default())
+        .await;
+    assert!(matches!(gone, Step::Refused { .. }));
 }
 
 /// Both questions about a server name it with its fingerprint, and neither is the last one:
@@ -461,11 +469,7 @@ async fn the_sync_ends_after_a_question() {
     assert_eq!(after_asking("Trennen", ends).await, gone);
     assert!(!device.is_syncing());
 
-    let values = json!({
-        "host": "nas", "port": 22, "user": "alice", "auth_method": "password",
-        "password": "hunter2", "path": "/dataset",
-    });
-    let sftp = device.adds("sftp", values).unwrap();
+    let sftp = device.server();
     crate::sync_target::select_account(&device.syncs().prefs(), Some(&sftp.id)).unwrap();
     let question = asked(ends(Said::default()).await);
     let text = german(&question.text);
@@ -477,11 +481,7 @@ async fn the_sync_ends_after_a_question() {
 #[tokio::test]
 async fn a_server_is_forgotten_after_a_question() {
     let device = &Device::new();
-    let values = json!({
-        "host": "nas", "port": 22, "user": "alice", "auth_method": "password",
-        "password": "hunter2", "path": "/dataset",
-    });
-    let sftp = &device.adds("sftp", values).unwrap();
+    let sftp = &device.server();
     let forgets = |said: Said| async move { sync_of(device).forget_server(&sftp.id, &said) };
     let words = whole("Gespeicherter Fingerprint verworfen.");
     // Nothing was confirmed, so there is nothing to ask about.

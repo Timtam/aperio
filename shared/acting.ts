@@ -38,8 +38,12 @@ export interface Acting {
 /** Nothing is ever answered: for a call that is known to ask nothing. */
 export const UNASKED: Asker = { ask: () => Promise.resolve(null), done: () => {} };
 
-/** Its words are in `language`. */
-export function acting(t: Translate, language: string): Acting {
+/** Its words are in `language`. `failedSaid` says why a call never arrived. */
+export function acting(
+  t: Translate,
+  language: string,
+  failedSaid = (err: unknown) => writeFailedSaid(err, t),
+): Acting {
   const became = <T extends Outcome>(answer: T): Became<T> => ({
     said: say(answer.said, t, language),
     stands: answer.stands,
@@ -51,7 +55,7 @@ export function acting(t: Translate, language: string): Acting {
       try {
         return became(await call);
       } catch (err) {
-        return failed(writeFailedSaid(err, t));
+        return failed(failedSaid(err));
       }
     },
     async asked(call, asker) {
@@ -63,7 +67,7 @@ export function acting(t: Translate, language: string): Acting {
         if (step === null) return null;
         return step.step === 'done' ? became(step) : failed(say(step.why, t, language));
       } catch (err) {
-        return failed(writeFailedSaid(err, t));
+        return failed(failedSaid(err));
       }
     },
   };
