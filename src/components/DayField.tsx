@@ -1,4 +1,5 @@
 import { forwardRef, useState, type InputHTMLAttributes } from 'react';
+import { flushSync } from 'react-dom';
 
 import { typedDayKey } from '@aperio/shared';
 
@@ -47,8 +48,9 @@ export const DayField = forwardRef<HTMLInputElement, DayFieldProps>(function Day
       }}
       onBlur={settle}
       onKeyDown={(e) => {
-        // It sends the form before the field is left.
-        if (e.key === 'Enter') settle();
+        // Each comes before the field is left: one sends the form, the other closes it, and
+        // asks at once whether something was typed.
+        if (e.key === 'Enter' || e.key === 'Escape') flushSync(settle);
       }}
     />
   );

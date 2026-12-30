@@ -152,19 +152,25 @@ impl WindowDay {
     }
 }
 
+/// The rows keep the order they have, that of their instants: in the hour that comes twice
+/// the clock goes back between them.
 fn in_order(rows: &[DayRow], tasks: &[TaskRow]) -> Vec<InOrder> {
-    let rows = rows
-        .iter()
-        .enumerate()
-        .map(|(at, row)| (u32::from(row.from_minute) * 60, InOrder::Row(at)));
-    let tasks = tasks.iter().enumerate().filter_map(|(at, task)| {
-        let second = task.time?.num_seconds_from_midnight();
-        Some((second, InOrder::Task(at)))
-    });
-    let mut all: Vec<_> = rows.chain(tasks).collect();
-    // Stable: what begins at the same time keeps the order it has.
-    all.sort_by_key(|(second, _)| *second);
-    all.into_iter().map(|(_, one)| one).collect()
+    let tasks = tasks.iter().enumerate();
+    let timed = tasks.filter_map(|(at, task)| Some((task.time?.num_seconds_from_midnight(), at)));
+    let mut timed: Vec<_> = timed.collect();
+    // Stable: those of the same time keep the order they have.
+    timed.sort_by_key(|(second, _)| *second);
+    let mut timed = timed.into_iter().peekable();
+    let mut all = Vec::with_capacity(rows.len() + timed.len());
+    for (at, row) in rows.iter().enumerate() {
+        let begins = u32::from(row.from_minute) * 60;
+        while let Some((_, task)) = timed.next_if(|(second, _)| *second < begins) {
+            all.push(InOrder::Task(task));
+        }
+        all.push(InOrder::Row(at));
+    }
+    all.extend(timed.map(|(_, task)| InOrder::Task(task)));
+    all
 }
 
 /// One row of a day.

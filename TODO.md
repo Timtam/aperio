@@ -747,8 +747,7 @@ Siehe DESIGN §4.2.
   🚩 **Wenn der EWS-Adapter das Repository verlässt,** müssen `cldr/`, die
   erzeugte Tabelle und `cargo xtask windows-zones` mitgehen. Sonst fällt die
   Prüfung still weg.
-- [ ] Schritt 3: Darstellung (`eventDateTime`,
-  `taskRecurrence`, `eventKey`) bleibt pro Oberfläche und darf
+- [ ] Schritt 3: Darstellung (`eventKey` und andere) bleibt pro Oberfläche und darf
   auseinanderlaufen.
 
 

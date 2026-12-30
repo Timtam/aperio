@@ -201,3 +201,33 @@ fn a_day_goes_by_its_clock() {
         ]
     );
 }
+
+/// On the day the clock goes back, 02:15 comes after 02:30. What began the day before comes
+/// first of all.
+#[test]
+fn a_day_with_an_hour_twice_goes_by_what_happens_first() {
+    let [from, to] = ["2026-10-24T22:00:00Z", "2026-10-25T22:59:59Z"].map(at);
+    let berlin = Zone::named("Europe/Berlin").unwrap();
+    let night = Event {
+        end: at("2026-10-25T00:00:00Z"),
+        ..event("night", "cal", "2026-10-24T20:00:00Z")
+    };
+    let events = vec![
+        night,
+        event("half past two", "cal", "2026-10-25T00:30:00Z"),
+        event("a quarter past", "cal", "2026-10-25T01:15:00Z"),
+    ];
+    let window = EventsInView::of(events, berlin, from, to).with_groups(Vec::new(), None);
+    let planned = |id: &str, time: &str| {
+        let of = json!({"title": id, "scheduled_date": "2026-10-25", "scheduled_time": time});
+        task(id, of)
+    };
+    let tasks = mine(vec![
+        planned("one", "01:00:00"),
+        planned("three", "03:00:00"),
+    ]);
+    let window = window.with_tasks(in_view(tasks, &[]));
+    use InOrder::{Row, Task};
+    let expected = [Row(0), Task(0), Row(1), Row(2), Task(1)];
+    assert_eq!(window.days[0].in_order, expected);
+}
