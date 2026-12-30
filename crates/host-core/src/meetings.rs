@@ -56,8 +56,7 @@ impl Origin {
 }
 
 /// The meeting Aperio created for an event.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EventMeeting {
     /// That of a series names the meeting of all its dates, which repeats as it does; that of
     /// one date the one of its own, which the series' leaves out.
@@ -67,22 +66,18 @@ pub struct EventMeeting {
     pub account_id: String,
     /// Provider-side id. Opaque here.
     pub meeting_id: String,
-    /// What the user actually clicks. Kept alongside so the UI can show the
-    /// binding without a network call.
+    /// What the user actually clicks. Kept alongside so the binding can be
+    /// shown without a network call.
     pub join_url: String,
     /// The title the appointment had when the read path last saw it, the start
     /// it had, and the calendar it lives in — the SIGNATURE that lets the row
     /// find its event again after the provider remints the id (migration
     /// 0045). Written with the binding ([`MeetingsRepo::bind_to`]) and again
     /// whenever the event is read; see [`cal_core::event_anchor`].
-    #[serde(skip)]
     pub title: String,
-    #[serde(skip)]
     pub starts_at: String,
-    #[serde(skip)]
     pub calendar_id: String,
     /// `None` where nobody wrote it down (before migration 0068).
-    #[serde(skip)]
     pub origin: Option<Origin>,
 }
 
