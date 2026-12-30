@@ -186,8 +186,6 @@ export default function TaskEditorModal({
   useEffect(() => {
     navigation.setOptions({ title: headerTitle });
   }, [navigation, headerTitle]);
-  // A Cancel button as the first header element so the user can back out
-  // without swiping to the bottom of the form; Close while a notice is up.
   /** Those to create with a save, also one that is typed and was not added. */
   const newSubtasks = useMemo(() => {
     const typed = newSubtaskTitle.trim();
@@ -200,6 +198,8 @@ export default function TaskEditorModal({
   // The notice has its own way out.
   const leave = useUnsaved(isChanged && notice === null);
   const closeNotice = useCallback(() => navigation.goBack(), [navigation]);
+  // A Cancel button as the first header element so the user can back out
+  // without swiping to the bottom of the form; Close while a notice is up.
   useCancelHeader(navigation, 'mobile.cancel', {
     close: notice != null ? closeNotice : undefined,
     writing: saving,
