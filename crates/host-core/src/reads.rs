@@ -516,30 +516,52 @@ impl ReadHost<'_> {
     pub fn person_so_far(&self, list: &str) -> Option<TaskUser> {
         let account = self.registry.account_for_task_list(list)?;
         let adapter = self.registry.task_adapter(&account)?;
+        self.person_so_far_at(&account, adapter, list)
+    }
+
+    /// The same at an account, with one of its lists to tell of.
+    fn person_so_far_at(
+        &self,
+        account: &str,
+        adapter: Arc<dyn TasksFeature>,
+        list: &str,
+    ) -> Option<TaskUser> {
         if !adapter.offers_current_user() {
             return None;
         }
-        if let Ok(Some(noted)) = self.cache.noted_person(&account) {
+        if let Ok(Some(noted)) = self.cache.noted_person(account) {
             return noted;
         }
         let (cache, observer) = (Arc::clone(self.cache), Arc::clone(&self.observer));
-        let list = list.to_owned();
+        let (account, list) = (account.to_owned(), list.to_owned());
         self.runtime.spawn(async move {
             let of = (account.as_str(), list.as_str());
-            let _ = person_told(&cache, &*observer, &*adapter, of, Lookup::OnlyUnknown).await;
+            // This answer said that nobody is known, whoever has noted somebody since.
+            let lookup = Lookup::OnlyUnknown;
+            let _ = person_told(&cache, &*observer, &*adapter, of, lookup, None).await;
         });
         None
     }
 
-    /// The same of every list that was read, by its id.
+    /// The same of every list that was read, by its id. Also of those nobody has listed since
+    /// the start: a view may ask for this first.
     pub fn own_people(&self) -> HashMap<String, TaskUser> {
         let mut people = HashMap::new();
-        for (account, _) in self.registry.snapshot_task_adapters() {
+        for (account, adapter) in self.registry.snapshot_task_adapters() {
             let lists = self.cache.read_task_lists(&account).unwrap_or_default();
-            let me = lists.first().and_then(|list| self.person_so_far(&list.id));
-            if let Some(me) = me {
-                people.extend(lists.into_iter().map(|list| (list.id, me.clone())));
-            }
+            let Some(first) = lists.first() else {
+                continue;
+            };
+            let Some(me) = self.person_so_far_at(&account, adapter, &first.id) else {
+                continue;
+            };
+            // One that two accounts have is served by one of them.
+            let served = |list: &TaskList| {
+                let by = self.registry.account_for_task_list(&list.id);
+                by.is_none_or(|by| by == account)
+            };
+            let lists = lists.into_iter().filter(served);
+            people.extend(lists.map(|list| (list.id, me.clone())));
         }
         people
     }
@@ -554,7 +576,8 @@ impl ReadHost<'_> {
             return Ok(None);
         };
         let of = (account.as_str(), list);
-        person_told(self.cache, &*self.observer, &*adapter, of, lookup).await
+        let knew = self.cache.noted_person(&account).ok().flatten();
+        person_told(self.cache, &*self.observer, &*adapter, of, lookup, knew).await
     }
 
     /// The sections of one task list, with the colours given to them on this
@@ -1075,19 +1098,19 @@ pub(crate) fn rows_or_logged_empty<T>(
 }
 
 /// Who you are at an account, asked for one of its lists. The views tell your tasks from the
-/// others' by it, so they hear of the list once the account has said something else.
+/// others' by it, so they hear of the list where that is not what they `knew`.
 async fn person_told(
     cache: &CacheStore,
     observer: &dyn CacheObserver,
     adapter: &dyn TasksFeature,
     (account, list): (&str, &str),
     lookup: Lookup,
+    knew: Option<Option<TaskUser>>,
 ) -> cal_core::Result<Option<TaskUser>> {
-    let noted = || cache.noted_person(account).ok().flatten();
-    let before = noted();
     let person = own_person(cache, adapter, account, lookup).await?;
     // What could not be noted is not known the next time either.
-    if person.is_some() && noted() != before {
+    let noted = cache.noted_person(account).ok().flatten();
+    if person.is_some() && noted != knew {
         tell_refreshed(observer, cache, SyncScope::Tasks, account, list);
     }
     Ok(person)

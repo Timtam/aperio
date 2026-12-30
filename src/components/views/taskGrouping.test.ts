@@ -13,11 +13,16 @@ const OTHER: TaskUser = { id: 'u2', name: 'Other', email: null };
 const LISTS = new Map([['L1', { name: 'Eingang' }]]);
 const DOING: Section = { id: 's1', list_id: 'L1', name: 'In Arbeit', color_label: 'c1', order: 1 };
 
+const done = (hour: string) => ({
+  status: 'completed' as const,
+  completed_at: `2026-05-20T${hour}:00:00Z`,
+});
+
 const TASKS = [
   aTask({ id: 'plan', list_id: 'L1', title: 'Plan', section_id: 's1' }),
   aTask({ id: 'step', list_id: 'L1', title: 'Schritt', parent_id: 'plan' }),
-  aTask({ id: 'mine', list_id: 'L1', title: 'Meins', status: 'completed', assignees: [ME] }),
-  aTask({ id: 'theirs', list_id: 'L1', title: 'Anderes', status: 'completed', assignees: [OTHER] }),
+  aTask({ id: 'mine', list_id: 'L1', title: 'Meins', ...done('08'), assignees: [ME] }),
+  aTask({ id: 'theirs', list_id: 'L1', title: 'Anderes', ...done('17'), assignees: [OTHER] }),
 ];
 
 const grouped = (collapsed: string[] = []) =>
