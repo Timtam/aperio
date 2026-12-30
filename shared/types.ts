@@ -55,6 +55,7 @@ export type { WriteRefusal } from './generated/WriteRefusal';
 
 // The pending changes (DESIGN-write-operations.md §9.4.7): see `pendingChanges.ts`.
 export type { Answered } from './generated/Answered';
+export type { Said } from './generated/Said';
 export type { SavedBy } from './generated/SavedBy';
 export type { PendingMark } from './generated/PendingMark';
 
@@ -230,6 +231,7 @@ export type { LiveTriggerKey } from './generated/LiveTriggerKey';
 
 // What the host takes and answers (`hostCall`).
 export type { Account } from './generated/Account';
+export type { AccountOffer } from './generated/AccountOffer';
 export type { AccountRow } from './generated/AccountRow';
 export type { AdapterKind } from './generated/AdapterKind';
 export type { AdapterKindInfo } from './generated/AdapterKindInfo';
@@ -262,17 +264,14 @@ export type { InvitationToSend } from './generated/InvitationToSend';
 export type { LiveActivityAnswer } from './generated/LiveActivityAnswer';
 export type { Meeting } from './generated/Meeting';
 export type { MeetingEvent } from './generated/MeetingEvent';
-export type { NewAccount } from './generated/NewAccount';
 export type { NewContact } from './generated/NewContact';
 export type { OnboardingReport } from './generated/OnboardingReport';
 export type { PlannedReminder } from './generated/PlannedReminder';
-export type { Redirect } from './generated/Redirect';
 export type { ResolutionChoice } from './generated/ResolutionChoice';
 export type { Rewritten } from './generated/Rewritten';
 export type { SearchFilters } from './generated/SearchFilters';
 export type { SearchKind } from './generated/SearchKind';
 export type { SearchResults } from './generated/SearchResults';
-export type { SignInPage } from './generated/SignInPage';
 export type { SyncLogEntry } from './generated/SyncLogEntry';
 export type { SyncPreview } from './generated/SyncPreview';
 export type { SyncRoundReport } from './generated/SyncRoundReport';

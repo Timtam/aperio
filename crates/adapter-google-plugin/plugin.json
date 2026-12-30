@@ -36,6 +36,10 @@
     "delete_lists": true
   },
   "account": {
+    "privacy_policy": {
+      "provider": "Google",
+      "url": "https://policies.google.com/privacy"
+    },
     "fields": [
       {
         "key": "client_id",

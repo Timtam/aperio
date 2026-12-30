@@ -456,6 +456,21 @@ maps the failure to: an error that says more than its kind (a throttled token
 endpoint's busy answer) stays as it is, so the host says the provider is busy
 instead of asking to sign in again; anything else reads `phase: error`.
 
+### `privacy_policy`
+
+```json
+"privacy_policy": {
+  "provider": "Example",
+  "url": "https://example.com/privacy"
+}
+```
+
+Where your provider says what it keeps of the data an account holds. When a user
+adds the first account that brings contacts, Aperio explains once what it stores
+itself, and offers a link to this page. `provider` is the provider's name as the
+user knows it, and `url` must begin with `https://`. Leave the block out where
+the server is the user's own: Aperio then says that the server's policy applies.
+
 ### `host_channel`
 
 ```json

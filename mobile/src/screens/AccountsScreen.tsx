@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import {
@@ -11,34 +11,34 @@ import {
   Text,
   TextInput,
   View,
-  type TextInputInstance,
 } from 'react-native';
 
-import { useThemedStyles, type ThemeColors } from '../theme';
 import {
-  Account,
-  AccountRow,
-  AdapterKind,
-  AdapterKindInfo,
-  accountFormSpec,
-  addDeviceCalendar,
-  listAdapterKinds,
-  deleteAccount,
+  missingStores,
+  type AccountOffer,
+  type AccountTold,
+  type OsAccessReport,
+  readErrorMessage,
+  restrictedStores,
+  settingsStores,
+} from '@aperio/shared';
+
+import { sayAfterFocusMove, sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
+import { sayWhole } from '../a11y/speechHold';
+import {
+  ADAPTER_KIND_DEVICE_CALENDAR,
   listAccounts,
   listAccountsMissingCredentials,
+  listAdapterKinds,
   requestDeviceCalendarAccess,
-  resetAccountSync,
-  runAccountAction,
-  setAccountSecret,
-  updateAccount,
-  testAccountValues,
+  type AccountRow,
+  type AdapterKindInfo,
 } from '../api/accounts';
-import type { AccountFormAction } from '@aperio/shared';
-import { getUserPref, setUserPref } from '../api/prefs';
-import {
-  connectSchemaAccount,
-  reconnectOAuthAccount,
-} from '../api/oauth';
+import { AccountFormDialog, type AccountFormOf } from '../components/AccountFormDialog';
+import { AppDialog } from '../components/AppDialog';
+import { afterModalClosed, askNative } from '../components/askNative';
+import { showPrivacyNotice } from '../components/contactsPrivacyNotice';
+import { FormScrollView } from '../components/FormScrollView';
 import { whenAppLockReleased, whileOsSheetOpen } from '../state/appLock';
 import {
   openDeviceAccessSettings,
@@ -48,42 +48,18 @@ import {
   storesPhrase,
   useDeviceAccessReport,
 } from '../state/deviceAccessGate';
-import { useContainerActions } from '../state/useContainerActions';
+import { useAccountActions } from '../state/useAccountActions';
+import { useActing } from '../state/useContainerActions';
 import { useRefreshFailures } from '../state/useRefreshFailures';
-import {
-  type AccountFormSpec,
-  accountRemovalQuestion,
-  collectValues,
-  errorMessage,
-  firstMissingField,
-  missingStores,
-  type OsAccessReport,
-  readErrorMessage,
-  restrictedStores,
-  settingsStores,
-} from '@aperio/shared';
+import { useThemedStyles, type ThemeColors } from '../theme';
 
-import { AccountSchemaForm } from '../components/AccountSchemaForm';
-
-/// Not an adapter's action — the probe every schema-declaring adapter gets, so
-/// it shares the one busy slot with the declared ones.
-const TEST_ACTION_KEY = '__test__';
-import { AppDialog } from '../components/AppDialog';
-import { askNative } from '../components/askNative';
-import ContactsPrivacyNoticeModal from '../components/ContactsPrivacyNoticeModal';
-import { FormScrollView } from '../components/FormScrollView';
-import { sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
-
-// Accounts management — list + add (credential kinds) + connect (OAuth kinds via
-// the browser sign-in flow) + delete, over the Rust Host (statically-embedded
-// adapter plugins + the keychain-bridged SecretStore). The non-OAuth kinds use
-// the form the adapter itself declares; Google / Microsoft use the host-driven
-// native auth session (see OAuthConnectForm).
+// The accounts: what there is and what can be done with each, a new one, and what an account
+// needs to work again. What an account offers, how it is repaired, the form of its adapter
+// and every sentence come from the core (`host_core::account_actions`).
 //
-// Accessibility: every control is an addressable element with an explicit
-// label; the kind picker is a RadioGroup; deletes are reachable both as a
-// visible button and a custom accessibility action; results are announced and
-// screen-reader focus is moved to the new row after a create/connect.
+// Every control has a label of its own; what the buttons of a row do is also an action of
+// the row, as VoiceOver reaches nothing inside it. What became of something is said, and the
+// focus goes to the row it was about.
 
 /** The device account's badge: which store Aperio may not read. "No access"
  *  when it is all of them (Android has only the calendars). */
@@ -123,15 +99,6 @@ function deviceAccessMessage(
   return policy ? `${settings} ${policy}` : settings;
 }
 
-/** The kinds this screen must not offer through the ordinary form, even
- *  though the host lists them.
- *
- *  Only the device calendar is left: it is added through an OS permission
- *  grant, and gets its own picker entry below. `local` used to be here; the
- *  built-in store declares itself now (`host_core::builtin_adapters`) and
- *  carries `offered: false`, so it drops out for a reason the host stated. */
-const HOST_INTERNAL_KINDS: ReadonlySet<AdapterKind> = new Set(['device_calendar']);
-
 /** After an unlock, how long a sentence waits for the closing prompt and
  *  cover (the device-access sentences wait as long). */
 const AFTER_UNLOCK_SPEECH_MS = 400;
@@ -147,19 +114,6 @@ const ANDROID_PICKER_FADE_MS = 400;
  *  credential form. */
 const DEVICE_KIND_AVAILABLE =
   Platform.OS === 'ios' || Platform.OS === 'android';
-
-/** Adapter kinds whose ContactsFeature pulls remote address-book data — the
- *  ones that trigger the one-shot privacy notice on first connect. Mirrors the
- *  desktop CONTACTS_CAPABLE_KINDS. */
-const CONTACTS_CAPABLE_KINDS: ReadonlySet<AdapterKind> = new Set<AdapterKind>([
-  'google',
-  'microsoft_graph',
-  'ews',
-  'caldav',
-]);
-
-/** Frontend-only flag: once acknowledged, the privacy notice never re-appears. */
-const PREF_PRIVACY_NOTICE_ACK = 'contacts.privacyNoticeAcknowledged';
 
 export default function AccountsScreen() {
   const { t, i18n } = useTranslation();
@@ -188,58 +142,24 @@ export default function AccountsScreen() {
   // device without its device-local secret).
   const [missingIds, setMissingIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const accountsOf = useAccountActions();
+  const { actions, act, ask, error, setError } = useActing();
   // Inline account rename (id being edited + its draft name).
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
-  // Inline credential repair (id being repaired + the new secret draft).
-  const [repairId, setRepairId] = useState<string | null>(null);
-  const [repairSecret, setRepairSecret] = useState('');
-  // The one-shot contacts privacy notice: the kind of the just-connected
-  // contacts-capable account (null = closed). Frontend-only gating.
-  const [privacyNoticeFor, setPrivacyNoticeFor] = useState<AdapterKind | null>(null);
+  // What is typed for an account to work again: its password or token (`signsIn`: no), or
+  // the client secret of a registration of its own, before the next sign-in.
+  const [repair, setRepair] = useState<{ id: string; label: string; signsIn: boolean } | null>(
+    null,
+  );
+  const [secret, setSecret] = useState('');
 
-  // Add-form state.
-  const [displayName, setDisplayName] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  // Which button is running, so exactly one can be busy and the busy one can
-  // rename itself. `null` when nothing is.
-  const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [testMessage, setTestMessage] = useState<string | null>(null);
-  // Add flow: 'list' shows the connected accounts + an "Add account" button;
-  // 'picker' a provider menu; 'credential'/'oauth' the chosen provider's form —
-  // replacing the old always-mounted credential + OAuth forms (one long view).
-  const [mode, setMode] = useState<
-    'list' | 'picker' | 'credential' | 'schema'
-  >('list');
-  // The connect form for a schema-declaring adapter, as that ADAPTER declares
-  // it — plus the values collected for it. Nothing in this screen knows what
-  // any of the fields mean.
-  const [formSpec, setFormSpec] = useState<AccountFormSpec | null>(null);
-  const [formValues, setFormValues] = useState<
-    Record<string, string | boolean>
-  >({});
-  const [schemaKind, setSchemaKind] = useState<AdapterKind | null>(null);
-  // Non-null while the schema form EDITS this existing account (instead of
-  // creating one): submit routes through the host's update path, blank
-  // secret fields keep the stored credential.
-  const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
-  // The edited account's name AT OPEN — the dialog title; the live name
-  // field must not rewrite the dialog's accessible label per keystroke.
-  const [editingAccountName, setEditingAccountName] = useState('');
-  // Monotonic token so only the NEWEST startEdit may commit its state —
-  // two quick Edit taps otherwise let whichever spec fetch resolves LAST
-  // decide which account the dialog edits.
-  const editRequest = useRef(0);
-  // Which adapters this build can connect, straight from the host — the picker
-  // does not carry the list, because installed plugins decide it.
-  const [availableKinds, setAvailableKinds] = useState<AdapterKindInfo[]>([]);
-  /** Everything the host reported, host-internal kinds included.
-   *
-   *  {@link availableKinds} is the half a user can act on; this is the half a
-   *  row is NAMED from. Filtering it here would put the app back in the
-   *  business of knowing what "local" or "this device" is called. */
-  const [namedKinds, setNamedKinds] = useState<AdapterKindInfo[]>([]);
+  // 'list' shows the accounts and the button for a new one, 'picker' what one can be added
+  // for, 'form' the form of one.
+  const [mode, setMode] = useState<'list' | 'picker' | 'form'>('list');
+  const [form, setForm] = useState<AccountFormOf | null>(null);
+  /** Every kind the host knows, named by its adapter. */
+  const [kinds, setKinds] = useState<AdapterKindInfo[]>([]);
   /** The phone's own store, named by its own manifest like every other
    *  adapter. Whether to OFFER it is a question about the OS and a permission,
    *  which `DEVICE_KIND_AVAILABLE` answers; what to CALL it is not.
@@ -248,7 +168,7 @@ export default function AccountsScreen() {
    *  which is why the entry it labels is only drawn once it is here. A button
    *  that announced itself as "device_calendar" would be worse than one the
    *  screen honestly does not offer yet. */
-  const deviceKind = namedKinds.find((k) => k.kind === 'device_calendar');
+  const deviceKind = kinds.find((k) => k.kind === ADAPTER_KIND_DEVICE_CALENDAR);
   // The existing account of a kind that allows one (decision 183): the
   // picker's entry leads to it instead of creating a second. Unknown while
   // the list is loading, when the entry still adds (the core refuses a
@@ -260,49 +180,21 @@ export default function AccountsScreen() {
   /** What the picker does once it has closed (iOS: after its dismissal,
    *  since another modal cannot open while one is dismissing). */
   const afterPicker = useRef<(() => void) | null>(null);
-  // Data-account kinds whose plugin is loaded: only those get the Edit
-  // action (sync-only backends are edited on the Sync screen, and a
-  // missing plugin has no schema to render).
-  const editableKinds = useMemo(
-    () =>
-      new Set(
-        availableKinds
-          .filter((k) => k.owns_containers)
-          .map((k) => k.kind),
-      ),
-    [availableKinds],
-  );
-
-  // The connect form's own name box, so a refused submit can put the cursor
-  // where the problem is instead of only saying so.
-  const nameInput = useRef<TextInputInstance>(null);
   const rowTags = useRef<Record<string, number | null>>({});
   const pendingFocusId = useRef<string | null>(null);
 
-  const { renameAccount } = useContainerActions();
   const announce = useCallback(
     (message: string) => AccessibilityInfo.announceForAccessibility(message),
     [],
   );
 
-  // After connecting a contacts-capable account, show the one-shot privacy
-  // notice unless it's already been acknowledged (frontend-only pref). Mirrors
-  // the desktop AccountsPanel gate.
-  const maybeShowPrivacyNotice = useCallback(async (connectedKind: AdapterKind) => {
-    if (!CONTACTS_CAPABLE_KINDS.has(connectedKind)) return;
-    try {
-      const ack = await getUserPref(PREF_PRIVACY_NOTICE_ACK);
-      if (ack !== 'true') setPrivacyNoticeFor(connectedKind);
-    } catch {
-      // Pref read failed — err on showing the notice (privacy-forward).
-      setPrivacyNoticeFor(connectedKind);
-    }
-  }, []);
-
-  const acknowledgePrivacyNotice = useCallback(() => {
-    void setUserPref(PREF_PRIVACY_NOTICE_ACK, 'true').catch(() => {});
-    setPrivacyNoticeFor(null);
-  }, []);
+  const failed = useCallback(
+    (err: unknown) => {
+      const message = readErrorMessage(err, t);
+      showSaid(setError, message, t('mobile.error', { message }));
+    },
+    [setError, t],
+  );
 
   const load = useCallback(async () => {
     try {
@@ -313,15 +205,13 @@ export default function AccountsScreen() {
       setAccounts(accs);
       setMissingIds(new Set(missing.map((a) => a.id)));
     } catch (err) {
-      const message = readErrorMessage(err, t);
-      setError(message);
-      announce(t('mobile.error', { message }));
+      failed(err);
     } finally {
       setLoading(false);
     }
     // The language is part of the request: each row carries its own
     // adapter's name, resolved by the backend in the language asked for.
-  }, [announce, t, i18n.language]);
+  }, [failed, i18n.language]);
 
   useEffect(() => {
     void load();
@@ -330,21 +220,8 @@ export default function AccountsScreen() {
   useEffect(() => {
     let cancelled = false;
     listAdapterKinds(i18n.language)
-      .then((kinds) => {
-        if (!cancelled) {
-          // Everything the host reported, host-internal kinds included: this is
-          // what a row is NAMED from, and the built-in store and the device
-          // store have rows like any other adapter.
-          setNamedKinds(kinds);
-          // Storage backends belong here too. Deliberately NOT filtered on
-          // `offered`: this list also answers questions ABOUT existing
-          // accounts (the repair mode below), so an account whose kind its
-          // plugin only adopted must stay describable. `offeredKinds` is the
-          // half that may be created. See the desktop twin.
-          setAvailableKinds(
-            kinds.filter((k) => !HOST_INTERNAL_KINDS.has(k.kind)),
-          );
-        }
+      .then((all) => {
+        if (!cancelled) setKinds(all);
       })
       .catch(() => {
         // A failed probe leaves the picker with only the device entry, which is
@@ -366,303 +243,40 @@ export default function AccountsScreen() {
     if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
   }, [accounts]);
 
-  const resetForm = useCallback(() => {
-    setDisplayName('');
-    setFormValues({});
-  }, []);
-
-  // Picker → the chosen provider's form: OAuth kinds open the browser-sign-in
-  // form locked to that provider; the rest open the credential form.
-  const onPickProvider = useCallback(
-    (picked: AdapterKind) => {
-      setError(null);
-      if (picked === 'device_calendar') {
-        // No credentials — the OS permission prompt IS the auth step, after
-        // a native question that says what it asks for (Toni, 2026-11-30:
-        // native pop-ups for decisions), once the picker has gone: iOS from
-        // its onDismiss, Android after its fade (`runAfterPicker`).
-        afterPicker.current = () => void askGrantRef.current();
-        setMode('list');
-        return;
-      }
-      // The adapter's own connect form: it is rendered from the declaration and
-      // connected through the generic path. Asking the host is what keeps this
-      // screen free of per-adapter knowledge.
-      void accountFormSpec(picked, i18n.language)
-        .then((spec) => {
-          if (spec) {
-            setSchemaKind(picked);
-            setFormSpec(spec);
-            setFormValues({});
-            setMode('schema');
-          } else {
-            // No declaration means no plugin serves this kind, so there is
-            // nothing to connect to. Say so rather than opening a form that
-            // would fail on submit.
-            showSaid(setError, t('dialogs.accounts.kindUnavailable'));
-          }
-        })
-        .catch((err) => {
-          showSaid(setError, readErrorMessage(err, t));
-        });
-    },
-    [i18n.language, t],
-  );
-
-  /** Open the schema form prefilled for an EXISTING account: non-secret
-   *  config values verbatim, device-local fields from their prefs slot,
-   *  secrets deliberately blank (blank = keep the stored one). The OAuth
-   *  client pair is dropped — swapping the client is the reconnect flow's
-   *  job — and secret fields lose their required-mark. */
-  const startEdit = useCallback(
-    (account: Account) => {
-      setError(null);
-      setTestMessage(null);
-      const token = (editRequest.current += 1);
-      void accountFormSpec(account.adapter_kind, i18n.language)
-        .then(async (spec) => {
-          if (editRequest.current !== token) return;
-          if (!spec) {
-            showSaid(setError, t('dialogs.accounts.pluginMissing'));
-            return;
-          }
-          const oauthKeys = new Set(
-            [spec.oauth?.client_id_field, spec.oauth?.client_secret_field].filter(
-              (k): k is string => k != null,
-            ),
-          );
-          const editSpec = {
-            ...spec,
-            // No oauth block: an edit never opens a browser, so the sign-in
-            // hints the form renders for one would be lies here.
-            oauth: null,
-            fields: spec.fields
-              .filter((f) => !oauthKeys.has(f.key))
-              .map((f) => (f.kind === 'secret' ? { ...f, required: false } : f)),
-          };
-          let config: Record<string, unknown> = {};
-          try {
-            config = JSON.parse(account.config_json) as Record<string, unknown>;
-          } catch {
-            // Unreadable config seeds an empty form; saving rewrites it.
-          }
-          const seeded: Record<string, string | boolean> = {};
-          for (const field of editSpec.fields) {
-            if (field.kind === 'secret') continue;
-            if (field.device_local) {
-              const raw = await getUserPref(
-                `account.${account.id}.${field.key}`,
-              ).catch(() => null);
-              if (raw != null) {
-                try {
-                  const parsed: unknown = JSON.parse(raw);
-                  if (typeof parsed === 'boolean') seeded[field.key] = parsed;
-                  else if (parsed != null) {
-                    seeded[field.key] = String(parsed as string | number);
-                  }
-                } catch {
-                  seeded[field.key] = raw;
-                }
-              }
-              continue;
-            }
-            const held = config[field.key];
-            if (typeof held === 'boolean') seeded[field.key] = held;
-            else if (held != null) seeded[field.key] = String(held as string | number);
-          }
-          if (editRequest.current !== token) return;
-          setSchemaKind(account.adapter_kind);
-          setFormSpec(editSpec);
-          setFormValues(seeded);
-          setDisplayName(account.display_name);
-          setEditingAccountName(account.display_name);
-          setEditingAccountId(account.id);
-          setMode('schema');
-        })
-        .catch((err) => {
-          if (editRequest.current === token) showSaid(setError, readErrorMessage(err, t));
-        });
-    },
-    [i18n.language, t],
-  );
-
-  /**
-   * Run an action the adapter declared, and merge what it answers back into
-   * the form. The host checks the requirements too — this copy only saves a
-   * round trip and lets the message name the field the user is standing in.
-   */
-  const runDeclaredAction = useCallback(
-    async (action: AccountFormAction) => {
-      if (!schemaKind) return;
-      setError(null);
-      setTestMessage(null);
-      for (const requirement of action.requires) {
-        const value = formValues[requirement.field];
-        if (typeof value !== 'string' || !value.trim()) {
-          setError(requirement.message);
-          announce(requirement.message);
-          return;
-        }
-      }
-      setBusyAction(action.key);
-      try {
-        const filled = await runAccountAction(
-          schemaKind,
-          action.key,
-          formValues,
-        );
-        setFormValues((prev) => ({ ...prev, ...filled }));
-        if (action.success) {
-          setTestMessage(action.success);
-          announce(action.success);
-        }
-      } catch (err) {
-        const message = readErrorMessage(err, t);
-        setError(message);
-        announce(t('mobile.error', { message }));
-      } finally {
-        setBusyAction(null);
-      }
-    },
-    [announce, formValues, schemaKind, t],
-  );
-
-  /**
-   * Probe the entered credentials without saving. The host splits these values
-   * with the same schema the connect call uses, so a test and a connect cannot
-   * disagree about what a field means.
-   */
-  const testSchemaConnection = useCallback(async () => {
-    if (!schemaKind) return;
+  const closeForm = useCallback(() => {
     setError(null);
-    setTestMessage(null);
-    setBusyAction(TEST_ACTION_KEY);
-    try {
-      await testAccountValues(schemaKind, formValues, editingAccountId ?? undefined);
-      const ok = t('dialogs.accounts.testWorks');
-      setTestMessage(ok);
-      announce(ok);
-    } catch (err) {
-      const message = readErrorMessage(err, t);
-      setError(message);
-      announce(t('mobile.error', { message }));
-    } finally {
-      setBusyAction(null);
-    }
-  }, [announce, editingAccountId, formValues, schemaKind, t]);
-
-  /** Connect an adapter that declared its own form. */
-  const addFromSchema = useCallback(async () => {
-    const name = displayName.trim();
-    if (name.length === 0) {
-      setError(t('dialogs.accounts.nameRequired'));
-      announce(t('dialogs.accounts.nameRequired'));
-      // Moving FOCUS is the part that makes this land. The message renders as
-      // plain text, and iOS has no live region — `announceForAccessibility` is
-      // the only channel, and it is routinely swallowed while focus sits on the
-      // button that was just pressed. So the button read as doing nothing at
-      // all. Focusing the box speaks its label and puts the cursor in the one
-      // place the user has to go next.
-      nameInput.current?.focus();
-      return;
-    }
-    if (!formSpec || !schemaKind) return;
-    const missing = firstMissingField(formSpec, formValues);
-    if (missing) {
-      // Already resolved by the host, in the plugin's own words.
-      const message = t('dialogs.accounts.fieldRequired', {
-        field: missing.label,
-      });
-      setError(message);
-      announce(message);
-      return;
-    }
-    setError(null);
-    setSubmitting(true);
-    try {
-      // EDIT: apply to the existing account through the host's update path —
-      // no OAuth exchange, blank secret fields keep the stored credential, and
-      // the change travels (account.updated + E2E credential.set).
-      if (editingAccountId != null) {
-        const updated = await updateAccount(
-          editingAccountId,
-          name,
-          collectValues(formSpec, formValues),
-        );
-        resetForm();
-        setFormValues({});
-        setEditingAccountId(null);
-        setMode('list');
-        await load();
-        pendingFocusId.current = updated.id;
-        announce(t('dialogs.accounts.editSaved', { name }));
-        return;
-      }
-      // A browser sign-in hands the screen to a native auth session, which is a
-      // silent hand-off for a screen reader unless we say so.
-      if (formSpec.oauth != null) announce(t('mobile.oauthConnecting'));
-      const result = await connectSchemaAccount({
-        kind: schemaKind,
-        displayName: name,
-        values: collectValues(formSpec, formValues),
-        hasOauth: formSpec.oauth != null,
-      });
-      if (result.kind === 'cancelled') {
-        // Dismissing the session leaves RN screen-reader focus undefined, so
-        // say what happened rather than returning into silence.
-        announce(t('mobile.oauthCancelled'));
-        return;
-      }
-      resetForm();
-      setFormValues({});
-      setMode('list');
-      await load();
-      pendingFocusId.current = result.account.id;
-      announce(t('dialogs.accounts.created', { name }));
-      await maybeShowPrivacyNotice(schemaKind);
-    } catch (err) {
-      // OAUTH_NO_CODE is a typed sentinel, not a sentence — the deleted form
-      // used to map it and nothing did afterwards, so the user was shown the
-      // token itself.
-      const raw = errorMessage(err);
-      const message =
-        raw === 'OAUTH_NO_CODE' ? t('mobile.oauthNoCode') : readErrorMessage(err, t);
-      setError(message);
-      announce(t('mobile.error', { message }));
-    } finally {
-      setSubmitting(false);
-    }
-  }, [
-    announce,
-    displayName,
-    editingAccountId,
-    formSpec,
-    formValues,
-    load,
-    maybeShowPrivacyNotice,
-    resetForm,
-    schemaKind,
-    t,
-  ]);
-
-  const cancelAdd = useCallback(() => {
-    resetForm();
-    setError(null);
-    setTestMessage(null);
-    setFormSpec(null);
-    setFormValues({});
-    setSchemaKind(null);
-    setEditingAccountId(null);
+    setForm(null);
     setMode('list');
-  }, [resetForm]);
+  }, [setError]);
+  const openForm = useCallback(
+    (of: AccountFormOf) => {
+      setError(null);
+      setForm(of);
+      setMode('form');
+    },
+    [setError],
+  );
 
+  /** An account stands as `told` says: its row takes the focus, and the notice that comes
+   *  with the first contacts follows the sentence. */
+  const stands = useCallback(
+    async ({ said, answer }: AccountTold) => {
+      setForm(null);
+      setMode('list');
+      pendingFocusId.current = answer?.account?.id ?? null;
+      await load();
+      await sayWhole(said);
+      const notice = answer?.notice;
+      if (notice) afterModalClosed(() => void showPrivacyNotice(notice, t, i18n.language));
+    },
+    [i18n.language, load, t],
+  );
 
   // Add the device-local calendar + reminders account: run the OS permission
   // prompt (the adapter's "auth"), then create the row on a grant. No name field
   // — it gets a fixed localized name; the account is device-local (never synced).
   const addDevice = useCallback(async () => {
     setError(null);
-    setSubmitting(true);
     try {
       // iOS routes the grant through the native EventKit prompt (calendars +
       // reminders); Android requests the CalendarProvider runtime permissions.
@@ -687,26 +301,19 @@ export default function AccountsScreen() {
                 device: deviceKind?.name ?? t('dialogs.accounts.deviceDefaultName'),
               })
             : t('dialogs.accounts.deviceAccessDenied');
-        setError(message);
-        announce(message);
+        showSaid(setError, message);
         return;
       }
-      const created = await addDeviceCalendar(t('dialogs.accounts.deviceDefaultName'));
-      setMode('list');
-      await load();
-      pendingFocusId.current = created.id;
-      announce(t('dialogs.accounts.created', { name: created.display_name }));
+      const name = t('dialogs.accounts.deviceDefaultName');
+      const told = await act(() => accountsOf.addDevice(name));
       // This grant is the screen's own, not one the next look should
       // announce as new.
       void refreshDeviceAccessReport();
+      if (told) await stands(told);
     } catch (err) {
-      const message = readErrorMessage(err, t);
-      setError(message);
-      announce(t('mobile.error', { message }));
-    } finally {
-      setSubmitting(false);
+      failed(err);
     }
-  }, [announce, deviceKind, load, t]);
+  }, [accountsOf, act, deviceKind, failed, setError, stands, t]);
 
   // "Allow access…" on the device account: asks where the OS still asks (and
   // says what came of it), or offers the detour the core names.
@@ -737,13 +344,11 @@ export default function AccountsScreen() {
         }
       }
     } catch (err) {
-      const message = readErrorMessage(err, t);
-      setError(message);
-      announce(t('mobile.error', { message }));
+      failed(err);
     } finally {
       accessBusy.current = false;
     }
-  }, [announce, t]);
+  }, [failed, setError, t]);
 
   // The picker's "This device" while one exists: its missing access is
   // repaired, otherwise the existing row is where it leads (decision 182).
@@ -765,8 +370,12 @@ export default function AccountsScreen() {
   }, []);
 
   const pickDevice = useCallback(() => {
+    setError(null);
     if (existingDevice == null || deviceKind == null) {
-      onPickProvider('device_calendar');
+      // The permission of the system stands in for a sign-in: a question says first what it
+      // is asked for (Toni, 2026-11-30: native pop-ups for decisions).
+      afterPicker.current = () => void askGrantRef.current();
+      setMode('list');
       return;
     }
     const target = existingDevice;
@@ -791,7 +400,7 @@ export default function AccountsScreen() {
     deviceKind,
     deviceNeedsAccess,
     existingDevice,
-    onPickProvider,
+    setError,
     t,
   ]);
 
@@ -822,182 +431,122 @@ export default function AccountsScreen() {
       t('mobile.cancel'),
     );
     if (yes) await addDevice();
-    else cancelAdd();
-  }, [addDevice, cancelAdd, deviceKind, t]);
+  }, [addDevice, deviceKind, t]);
   useEffect(() => {
     askGrantRef.current = askGrant;
   }, [askGrant]);
 
-  const remove = useCallback(
-    async (account: Account) => {
-      const question = await accountRemovalQuestion(account, t);
-      // Deleting an account drops its device-local credentials + its synced
-      // containers from view — confirm first (destructive, irreversible bar a
-      // re-add). The swipe action + the row's Delete button both route here.
-      Alert.alert(
-        t('dialogs.accounts.deleteTitle'),
-        question,
-        [
-          { text: t('mobile.cancel'), style: 'cancel' },
-          {
-            text: t('dialogs.accounts.delete'),
-            style: 'destructive',
-            onPress: () => {
-              void (async () => {
-                setError(null);
-                try {
-                  await deleteAccount(account.id);
-                  await load();
-                  announce(t('actions.deleted', { title: account.display_name }));
-                } catch (err) {
-                  const message = readErrorMessage(err, t);
-                  setError(message);
-                  announce(t('mobile.error', { message }));
-                }
-              })();
-            },
-          },
-        ],
-      );
-    },
-    [announce, load, t],
-  );
+  const remove = async (account: AccountRow) => {
+    const told = await ask((asker) => accountsOf.remove(account.id, asker));
+    if (told === null) return;
+    await load();
+    announce(told.said);
+  };
 
-  const startRename = useCallback((account: Account) => {
+  const startRename = (account: AccountRow) => {
     setEditingId(account.id);
     setEditName(account.display_name);
-  }, []);
-
-  const cancelRename = useCallback(() => {
+  };
+  const saveRename = async (account: AccountRow) => {
+    const told = await act(() => actions.renameAccount(account.id, editName));
+    if (told === null) return;
     setEditingId(null);
-    setEditName('');
-  }, []);
+    pendingFocusId.current = account.id;
+    await load();
+    sayAfterFocusMoveEverywhere(told.said);
+  };
 
-  const saveRename = useCallback(
-    async (account: Account) => {
-      setError(null);
-      const { said, stands } = await renameAccount(account.id, editName);
-      if (stands === 'nothing') {
-        showSaid(setError, said);
-        return;
-      }
-      setEditingId(null);
-      pendingFocusId.current = account.id;
-      await load();
-      sayAfterFocusMoveEverywhere(said);
-    },
-    [editName, load, renameAccount],
-  );
+  const resync = async (account: AccountRow) => {
+    const told = await act(() => accountsOf.resync(account.id));
+    if (told) announce(told.said);
+  };
 
-  const startRepair = useCallback((account: Account) => {
-    setRepairId(account.id);
-    setRepairSecret('');
-  }, []);
+  const startRepair = (id: string, label: string, signsIn: boolean) => {
+    setSecret('');
+    setRepair({ id, label, signsIn });
+  };
+  /** The account works again, or the reason why not is said. */
+  const repaired = async (account: AccountRow, doing: () => Promise<AccountTold>) => {
+    let asksForSecret = false;
+    const told = await act(async () => {
+      const told = await doing();
+      asksForSecret = told.answer?.needs_client_secret === true && repair?.id !== account.id;
+      // Then the field for it takes the focus, and the reason is said behind that.
+      return asksForSecret ? { ...told, stands: 'partly' as const } : told;
+    });
+    if (told === null) return;
+    if (asksForSecret) {
+      startRepair(account.id, t('dialogs.accounts.clientSecretLabel'), true);
+      sayAfterFocusMove(told.said);
+      return;
+    }
+    setRepair((open) => (open?.id === account.id ? null : open));
+    pendingFocusId.current = account.id;
+    await load();
+    sayAfterFocusMoveEverywhere(told.said);
+  };
+  const signInAgain = (account: AccountRow, clientSecret: string | null) =>
+    repaired(account, () => accountsOf.signInAgain(account.id, clientSecret));
+  const saveRepair = (account: AccountRow, signsIn: boolean) =>
+    signsIn
+      ? signInAgain(account, secret.trim() || null)
+      : repaired(account, () => accountsOf.enterSecret(account.id, secret));
 
-  const cancelRepair = useCallback(() => {
-    setRepairId(null);
-    setRepairSecret('');
-  }, []);
-
-  // Re-run the provider sign-in for an OAuth account whose token expired — fresh
-  // tokens land under the existing account id (its calendars / overrides stay).
-  // A browser dismiss / declined consent is silent; a real failure surfaces.
-  // A second device may not hold the bring-your-own OAuth client secret. The
-  // exchange then fails with `client_secret_required`; this row's inline field
-  // collects it and the retry passes it along. Typed value lives here, not in
-  // the row, so a re-render never wipes it mid-flow.
-  const [oauthSecretId, setOauthSecretId] = useState<string | null>(null);
-  const [oauthSecret, setOauthSecret] = useState('');
-
-  const reconnectOauth = useCallback(
-    async (account: Account, clientSecret?: string) => {
-      setError(null);
-      try {
-        announce(t('mobile.oauthConnecting'));
-        const result = await reconnectOAuthAccount(account, clientSecret);
-        if (result.kind === 'cancelled') {
-          announce(t('mobile.oauthCancelled'));
-          return;
-        }
-        pendingFocusId.current = account.id;
-        setOauthSecretId(null);
-        setOauthSecret('');
-        await load();
-        announce(
-          t('dialogs.accounts.credentialUpdated', { name: account.display_name }),
-        );
-      } catch (err) {
-        if ((err as { code?: string })?.code === 'client_secret_required') {
-          // Not a dead end: reveal the field and say what is needed.
-          setOauthSecretId(account.id);
-          const message = t('dialogs.accounts.clientSecretNeeded');
-          setError(message);
-          announce(message);
-          return;
-        }
-        const raw = errorMessage(err);
-        const message =
-          raw === 'OAUTH_NO_CODE' ? t('mobile.oauthNoCode') : readErrorMessage(err, t);
-        setError(message);
-        announce(t('mobile.error', { message }));
-      }
-    },
-    [announce, load, t],
-  );
-
-  // Force a full cold re-sync of one external account: clears its delta tokens +
-  // cached window, then kicks a warm pass so each container re-bootstraps from
-  // the provider. The recovery path for a "stuck" external cache (a bootstrap
-  // that cached an incomplete set as complete → events that exist on the device
-  // never show here). Credentials are untouched — no re-auth.
-  const resyncAccount = useCallback(
-    async (account: Account) => {
-      setError(null);
-      try {
-        await resetAccountSync(account.id);
-        announce(
-          t('dialogs.accounts.resyncStarted', { name: account.display_name }),
-        );
-      } catch (err) {
-        const message = readErrorMessage(err, t);
-        setError(message);
-        announce(t('mobile.error', { message }));
-      }
-    },
-    [announce, t],
-  );
-
-  const saveRepair = useCallback(
-    async (account: Account) => {
-      const value = repairSecret.trim();
-      if (value.length === 0) {
-        setError(t('dialogs.accounts.newCredentialLabel'));
-        announce(t('dialogs.accounts.newCredentialLabel'));
-        return;
-      }
-      setError(null);
-      try {
-        await setAccountSecret(account.id, value);
-        setRepairId(null);
-        setRepairSecret('');
-        pendingFocusId.current = account.id;
-        await load();
-        announce(
-          t('dialogs.accounts.credentialUpdated', { name: account.display_name }),
-        );
-      } catch (err) {
-        // The secret stays in place on a registration failure — let the user
-        // retry without re-typing (the field is still open).
-        const message = readErrorMessage(err, t);
-        setError(message);
-        announce(t('mobile.error', { message }));
-      }
-    },
-    [announce, load, repairSecret, t],
-  );
+  /** What can be done with a row, in this order, as buttons and as actions of the row. */
+  const thingsToDo = (account: AccountRow, needsRepair: boolean, noAccess: boolean) => {
+    const { display_name: name, repair: how } = account;
+    const of: Record<AccountOffer, { label: string; long: string; run: () => void }> = {
+      rename: {
+        label: t('mobile.rename'),
+        long: t('dialogs.accounts.renameLabel', { name }),
+        run: () => startRename(account),
+      },
+      edit: {
+        label: t('mobile.edit'),
+        long: t('dialogs.accounts.editAccount', { name }),
+        run: () =>
+          openForm({ id: account.id, title: t('dialogs.accounts.editTitle', { name }), name }),
+      },
+      resync: {
+        label: t('dialogs.accounts.forceResyncShort'),
+        long: t('dialogs.accounts.forceResync', { name }),
+        run: () => void resync(account),
+      },
+      remove: {
+        label: t('dialogs.accounts.delete'),
+        long: `${t('dialogs.accounts.delete')}: ${name}`,
+        run: () => void remove(account),
+      },
+    };
+    return [
+      ...(noAccess
+        ? [
+            {
+              key: 'allowAccess',
+              label: t('mobile.deviceAccess.allow'),
+              long: t('mobile.deviceAccess.allowFor', { name }),
+              run: () => void allowAccess(),
+            },
+          ]
+        : []),
+      ...(needsRepair && how !== null
+        ? [
+            {
+              key: 'reconnect',
+              label: t('dialogs.accounts.reconnect'),
+              long: `${t('dialogs.accounts.reconnect')}: ${name}`,
+              run: () =>
+                how.how === 'sign_in'
+                  ? void signInAgain(account, null)
+                  : startRepair(account.id, how.label, false),
+            },
+          ]
+        : []),
+      ...account.offers.map((offer) => ({ key: offer, ...of[offer] })),
+    ];
+  };
 
   return (
-    <>
     <FormScrollView style={styles.screen} contentContainerStyle={styles.content}>
       {error != null && (
         <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="assertive">
@@ -1021,79 +570,63 @@ export default function AccountsScreen() {
       ) : (
         <View accessibilityRole="list" style={styles.list}>
           {accounts.map((account) => {
-            const isLocal = account.adapter_kind === 'local';
             const kindName = account.kind_name || account.adapter_kind;
             const missing = missingIds.has(account.id);
-            // Whether a repair is a paste or a sign-in is the ADAPTER's
-            // statement, carried on the kind listing. Unknown kinds (a plugin
-            // that was disabled since the account was made) fall to the paste
-            // path, which fails visibly rather than opening a browser at
-            // nothing.
-            const oauth =
-              availableKinds.find((k) => k.kind === account.adapter_kind)
-                ?.declares_oauth === true;
-            // A present-but-WRONG credential (revoked app password, expired
-            // OAuth grant) never lands in `missing` — the refresh-error
-            // surface flags it, and the same Reconnect affordance is the fix.
-            //
-            // Only when the core leads with a login problem (decision 181:
-            // a withheld grant comes first, and no password fixes that), and
-            // only for a kind that has a credential to re-enter at all: the
-            // device's own store has none, and its repair is the OS's grant.
-            const kindInfo = namedKinds.find((k) => k.kind === account.adapter_kind);
-            const credentialed =
-              kindInfo == null || kindInfo.declares_account_schema || kindInfo.declares_oauth;
+            // A password that is there but wrong, or a sign-in that has run out: only a
+            // refresh finds out. Only where the core leads with it (decision 181: a withheld
+            // grant comes first, and no password fixes that), and only for an account with
+            // something to enter again; what the device's own lacks is the grant of its
+            // system.
             const authSuspected =
-              failures.some((f) => f.account_id === account.id && f.cause === 'auth') &&
-              credentialed;
-            const needsReconnect = missing || authSuspected;
-            // The OS withholds the device's own calendars: the repair is the
-            // OS's grant, not a credential.
+              account.repair !== null &&
+              failures.some((f) => f.account_id === account.id && f.cause === 'auth');
             const noAccess =
-              account.adapter_kind === 'device_calendar' &&
+              account.adapter_kind === ADAPTER_KIND_DEVICE_CALENDAR &&
               deviceAccess != null &&
               deviceAccess.repair !== 'none';
             const accessBadge =
               noAccess && deviceAccess != null ? deviceAccessBadge(deviceAccess, t) : '';
-            // Fold the credential state into the row's single SR label; a
-            // "Reconnect" affordance follows for both kinds (OAuth re-runs the
-            // provider sign-in; others reveal the inline secret field).
-            // The same order as everywhere else: what only the system can
-            // grant comes before a login problem.
-            const rowLabel = missing
-              ? `${account.display_name}, ${kindName}, ${t('dialogs.accounts.missingBadge')}`
+            // The row's one sentence, in the same order as everywhere else: what only the
+            // system can grant comes before a login problem.
+            const badge = missing
+              ? t('dialogs.accounts.missingBadge')
               : noAccess
-                ? `${account.display_name}, ${kindName}, ${accessBadge}`
+                ? accessBadge
                 : authSuspected
-                  ? `${account.display_name}, ${kindName}, ${t('dialogs.accounts.refreshErrors.badge')}`
-                  : `${account.display_name}, ${kindName}`;
-            if (repairId === account.id) {
+                  ? t('dialogs.accounts.refreshErrors.badge')
+                  : null;
+            const rowLabel = [account.display_name, kindName, badge]
+              .filter((part) => part !== null)
+              .join(', ');
+            if (repair?.id === account.id) {
+              const saves = repair.signsIn ? t('dialogs.accounts.reconnect') : t('mobile.save');
               return (
                 <View key={account.id} style={styles.row}>
                   <TextInput
                     style={styles.editInput}
-                    value={repairSecret}
-                    onChangeText={setRepairSecret}
-                    accessibilityLabel={t('dialogs.accounts.newCredentialLabel')}
+                    value={secret}
+                    onChangeText={setSecret}
+                    accessibilityLabel={repair.label}
+                    placeholder={repair.label}
                     secureTextEntry
                     autoCapitalize="none"
                     autoCorrect={false}
                     autoFocus
                     returnKeyType="done"
-                    onSubmitEditing={() => void saveRepair(account)}
+                    onSubmitEditing={() => void saveRepair(account, repair.signsIn)}
                   />
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={t('mobile.save')}
-                    onPress={() => void saveRepair(account)}
+                    accessibilityLabel={saves}
+                    onPress={() => void saveRepair(account, repair.signsIn)}
                     style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}
                   >
-                    <Text style={styles.smallButtonText}>{t('mobile.save')}</Text>
+                    <Text style={styles.smallButtonText}>{saves}</Text>
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={t('mobile.cancel')}
-                    onPress={cancelRepair}
+                    onPress={() => setRepair(null)}
                     style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}
                   >
                     <Text style={styles.smallButtonText}>{t('mobile.cancel')}</Text>
@@ -1126,7 +659,7 @@ export default function AccountsScreen() {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={t('mobile.cancel')}
-                    onPress={cancelRename}
+                    onPress={() => setEditingId(null)}
                     style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}
                   >
                     <Text style={styles.smallButtonText}>{t('mobile.cancel')}</Text>
@@ -1134,6 +667,7 @@ export default function AccountsScreen() {
                 </View>
               );
             }
+            const toDo = thingsToDo(account, missing || authSuspected, noAccess);
             return (
               <View
                 key={account.id}
@@ -1143,37 +677,10 @@ export default function AccountsScreen() {
                 accessible
                 accessibilityRole="text"
                 accessibilityLabel={rowLabel}
-                accessibilityActions={
-                  isLocal
-                    ? undefined
-                    : [
-                        ...(noAccess
-                          ? [{ name: 'allowAccess', label: t('mobile.deviceAccess.allow') }]
-                          : []),
-                        ...(needsReconnect
-                          ? [{ name: 'reconnect', label: t('dialogs.accounts.reconnect') }]
-                          : []),
-                        { name: 'rename', label: t('mobile.rename') },
-                        ...(editableKinds.has(account.adapter_kind)
-                          ? [{ name: 'edit', label: t('mobile.edit') }]
-                          : []),
-                        { name: 'resync', label: t('dialogs.accounts.forceResyncShort') },
-                        { name: 'delete', label: t('dialogs.accounts.delete') },
-                      ]
+                accessibilityActions={toDo.map(({ key, label }) => ({ name: key, label }))}
+                onAccessibilityAction={({ nativeEvent }) =>
+                  toDo.find(({ key }) => key === nativeEvent.actionName)?.run()
                 }
-                onAccessibilityAction={(e) => {
-                  if (e.nativeEvent.actionName === 'delete') void remove(account);
-                  else if (e.nativeEvent.actionName === 'rename') startRename(account);
-                  else if (e.nativeEvent.actionName === 'edit') startEdit(account);
-                  else if (e.nativeEvent.actionName === 'resync') void resyncAccount(account);
-                  else if (e.nativeEvent.actionName === 'allowAccess') void allowAccess();
-                  else if (e.nativeEvent.actionName === 'reconnect') {
-                    // OAuth re-runs the provider sign-in; others reveal the
-                    // inline credential field.
-                    if (oauth) void reconnectOauth(account);
-                    else startRepair(account);
-                  }
-                }}
                 // Stacked, not side by side: up to four buttons next to a
                 // flex:1 text block squeezed the NAME to zero width — sighted
                 // users saw two truncated buttons and no account at all. The
@@ -1183,118 +690,33 @@ export default function AccountsScreen() {
                 <View style={styles.rowText}>
                   <Text style={styles.accountName}>{account.display_name}</Text>
                   <Text style={styles.accountKind}>{kindName}</Text>
-                  {missing ? (
+                  {badge !== null && (
                     <Text style={styles.badge} importantForAccessibility="no">
-                      {t('dialogs.accounts.missingBadge')}
+                      {badge}
                     </Text>
-                  ) : noAccess ? (
-                    <Text style={styles.badge} importantForAccessibility="no">
-                      {accessBadge}
-                    </Text>
-                  ) : authSuspected ? (
-                    <Text style={styles.badge} importantForAccessibility="no">
-                      {t('dialogs.accounts.refreshErrors.badge')}
-                    </Text>
-                  ) : null}
+                  )}
                 </View>
-                {!isLocal && (
-                  <View style={styles.rowActions}>
-                    {oauthSecretId === account.id && (
-                      <TextInput
-                        style={styles.editInput}
-                        value={oauthSecret}
-                        onChangeText={setOauthSecret}
-                        accessibilityLabel={t('dialogs.accounts.clientSecretLabel')}
-                        placeholder={t('dialogs.accounts.clientSecretLabel')}
-                        secureTextEntry
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        autoFocus
-                        returnKeyType="done"
-                        onSubmitEditing={() =>
-                          void reconnectOauth(account, oauthSecret)
-                        }
-                      />
-                    )}
-                    {noAccess && (
+                <View style={styles.rowActions}>
+                  {toDo.map(({ key, label, long, run }) => {
+                    const takesAway = key === 'remove';
+                    return (
                       <Pressable
+                        key={key}
                         accessibilityRole="button"
-                        accessibilityLabel={t('mobile.deviceAccess.allowFor', {
-                          name: account.display_name,
-                        })}
-                        onPress={() => void allowAccess()}
-                        style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}
+                        accessibilityLabel={long}
+                        onPress={run}
+                        style={({ pressed }) => [
+                          takesAway ? styles.deleteButton : styles.smallButton,
+                          pressed && styles.pressed,
+                        ]}
                       >
-                        <Text style={styles.smallButtonText}>
-                          {t('mobile.deviceAccess.allow')}
+                        <Text style={takesAway ? styles.deleteButtonText : styles.smallButtonText}>
+                          {label}
                         </Text>
                       </Pressable>
-                    )}
-                    {needsReconnect && (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`${t('dialogs.accounts.reconnect')}: ${account.display_name}`}
-                        onPress={() =>
-                          oauth
-                            ? void reconnectOauth(
-                                account,
-                                oauthSecretId === account.id
-                                  ? oauthSecret
-                                  : undefined,
-                              )
-                            : startRepair(account)
-                        }
-                        style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}
-                      >
-                        <Text style={styles.smallButtonText}>
-                          {t('dialogs.accounts.reconnect')}
-                        </Text>
-                      </Pressable>
-                    )}
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={t('dialogs.accounts.renameLabel', {
-                        name: account.display_name,
-                      })}
-                      onPress={() => startRename(account)}
-                      style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}
-                    >
-                      <Text style={styles.smallButtonText}>{t('mobile.rename')}</Text>
-                    </Pressable>
-                    {editableKinds.has(account.adapter_kind) && (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={t('dialogs.accounts.editAccount', {
-                          name: account.display_name,
-                        })}
-                        onPress={() => startEdit(account)}
-                        style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}
-                      >
-                        <Text style={styles.smallButtonText}>{t('mobile.edit')}</Text>
-                      </Pressable>
-                    )}
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={t('dialogs.accounts.forceResync', {
-                        name: account.display_name,
-                      })}
-                      onPress={() => void resyncAccount(account)}
-                      style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}
-                    >
-                      <Text style={styles.smallButtonText}>
-                        {t('dialogs.accounts.forceResyncShort')}
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`${t('dialogs.accounts.delete')}: ${account.display_name}`}
-                      onPress={() => void remove(account)}
-                      style={({ pressed }) => [styles.deleteButton, pressed && styles.pressed]}
-                    >
-                      <Text style={styles.deleteButtonText}>{t('dialogs.accounts.delete')}</Text>
-                    </Pressable>
-                  </View>
-                )}
+                    );
+                  })}
+                </View>
               </View>
             );
           })}
@@ -1303,9 +725,6 @@ export default function AccountsScreen() {
         </>
       )}
 
-      {/* Add flow — "Add account" → a provider picker → the chosen provider's
-          form. Only one stage renders at a time; the old screen mounted both
-          the credential and OAuth add-forms inline, making it very long. */}
       {mode === 'list' && (
         <Pressable
           accessibilityRole="button"
@@ -1327,32 +746,23 @@ export default function AccountsScreen() {
         visible={mode === 'picker'}
         title={t('dialogs.accounts.addHeading')}
         cancelLabel={t('mobile.cancel')}
-        onCancel={cancelAdd}
+        onCancel={() => setMode('list')}
         onDismiss={Platform.OS === 'ios' ? runAfterPicker : undefined}
       >
-        {/* Whatever the host reported, minus the kinds no plugin can create
-            an account for any more. A bundled adapter gets its translated
-            name; anything else falls back to the plugin's own, which beats a
-            missing-key marker. */}
-        {availableKinds
-          .filter((entry) => entry.offered)
-          .map((entry) => {
-          const label = entry.name;
-          return (
+        {/* What the adapters here offer, named by them. */}
+        {kinds
+          .filter((entry) => entry.offered && entry !== deviceKind)
+          .map((entry) => (
             <Pressable
               key={entry.kind}
               accessibilityRole="button"
-              accessibilityLabel={label}
-              onPress={() => onPickProvider(entry.kind)}
-              style={({ pressed }) => [
-                styles.secondaryButton,
-                pressed && styles.pressed,
-              ]}
+              accessibilityLabel={entry.name}
+              onPress={() => openForm({ kind: entry.kind, title: entry.name, name: '' })}
+              style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
             >
-              <Text style={styles.secondaryButtonText}>{label}</Text>
+              <Text style={styles.secondaryButtonText}>{entry.name}</Text>
             </Pressable>
-          );
-        })}
+          ))}
         {DEVICE_KIND_AVAILABLE && deviceKind && (
           <Pressable
             accessibilityRole="button"
@@ -1368,112 +778,8 @@ export default function AccountsScreen() {
         )}
       </AppDialog>
 
-      {/* An adapter that declares its own connect form renders it straight
-          from the declaration — no branch here, and none needed when the next
-          adapter arrives. */}
-      <AppDialog
-        visible={mode === 'schema' && formSpec != null}
-        title={
-          editingAccountId != null
-            ? t('dialogs.accounts.editTitle', { name: editingAccountName })
-            : schemaKind
-              ? // The kind was picked from the listing a moment ago, so its
-                // entry is there; the empty string is the type's problem, not a
-                // case a user reaches.
-                (namedKinds.find((k) => k.kind === schemaKind)?.name ?? '')
-              : ''
-        }
-        confirmLabel={
-          editingAccountId != null
-            ? t('mobile.save')
-            : t('dialogs.accounts.add')
-        }
-        cancelLabel={t('mobile.cancel')}
-        onConfirm={() => void addFromSchema()}
-        onCancel={cancelAdd}
-        busy={submitting}
-      >
-        <View style={styles.field}>
-          <Text style={styles.label} aria-hidden>{t('dialogs.accounts.nameLabel')}</Text>
-          <TextInput
-            ref={nameInput}
-            style={styles.input}
-            value={displayName}
-            onChangeText={setDisplayName}
-            placeholder={t('dialogs.accounts.namePlaceholder')}
-            accessibilityLabel={t('dialogs.accounts.nameLabel')}
-          />
-        </View>
-        {editingAccountId != null && (
-          <Text style={styles.hint} accessibilityRole="text">
-            {t('dialogs.accounts.editSecretsHint')}
-          </Text>
-        )}
-        {formSpec && (
-          <AccountSchemaForm
-            spec={formSpec}
-            values={formValues}
-            onChange={(key, value) => {
-              setTestMessage(null);
-              setFormValues((prev) => ({ ...prev, [key]: value }));
-            }}
-          />
-        )}
-        {/* One button per action the adapter declared, then the probe every
-            schema-declaring adapter gets. No adapter is named here. */}
-        {(formSpec?.actions ?? []).map((action) => (
-          <Pressable
-            key={action.key}
-            accessibilityRole="button"
-            accessibilityLabel={action.label}
-            accessibilityHint={action.hint ?? undefined}
-            accessibilityState={{ disabled: busyAction != null || submitting }}
-            disabled={busyAction != null || submitting}
-            onPress={() => void runDeclaredAction(action)}
-            style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}
-          >
-            <Text style={styles.addButtonText}>
-              {busyAction === action.key && action.busy_label
-                ? action.busy_label
-                : action.label}
-            </Text>
-          </Pressable>
-        ))}
-        {/* Left out entirely for an adapter with nothing a probe could use.
-            The core answers that — see `supports_credential_test` — because the
-            same rule decides whether the probe refuses. A button that can only
-            fail is worse than no button. */}
-        {formSpec?.supports_credential_test && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('dialogs.accounts.testConnection')}
-            accessibilityState={{ disabled: busyAction != null || submitting }}
-            disabled={busyAction != null || submitting}
-            onPress={() => void testSchemaConnection()}
-            style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}
-          >
-            <Text style={styles.addButtonText}>
-              {busyAction === TEST_ACTION_KEY
-                ? t('dialogs.accounts.testing')
-                : t('dialogs.accounts.testConnection')}
-            </Text>
-          </Pressable>
-        )}
-        {testMessage != null && (
-          <Text style={styles.hint} accessibilityLiveRegion="polite">
-            {testMessage}
-          </Text>
-        )}
-        {error != null && <Text style={styles.error}>{error}</Text>}
-      </AppDialog>
-
+      <AccountFormDialog of={form} onClose={closeForm} onSaved={(told) => void stands(told)} />
     </FormScrollView>
-    {/* One-shot contacts privacy notice (a native alert; renders nothing). */}
-    <ContactsPrivacyNoticeModal
-      adapterKind={privacyNoticeFor}
-      onAcknowledge={acknowledgePrivacyNotice}
-    />
-    </>
   );
 }
 
@@ -1507,7 +813,6 @@ const makeStyles = (c: ThemeColors) =>
     accountName: { fontSize: 18, color: c.textPrimary, fontWeight: '600' },
     accountKind: { fontSize: 14, color: c.textSecondary },
     badge: { fontSize: 13, fontWeight: '700', color: c.danger },
-    hint: { fontSize: 13, color: c.textSecondary, lineHeight: 18 },
     deleteButton: {
       paddingVertical: 10,
       paddingHorizontal: 14,
@@ -1538,18 +843,6 @@ const makeStyles = (c: ThemeColors) =>
     },
     smallButtonText: { fontSize: 15, fontWeight: '600', color: c.accent },
     pressed: { opacity: 0.7 },
-    field: { gap: 6 },
-    label: { fontSize: 15, fontWeight: '600', color: c.textLabel },
-    input: {
-      fontSize: 17,
-      color: c.textPrimary,
-      paddingVertical: 12,
-      paddingHorizontal: 14,
-      borderRadius: 10,
-      borderWidth: 1,
-      borderColor: c.border,
-      backgroundColor: c.surface,
-    },
     addButton: {
       marginTop: 8,
       paddingVertical: 14,
@@ -1569,17 +862,6 @@ const makeStyles = (c: ThemeColors) =>
       alignItems: 'center',
     },
     secondaryButtonText: { fontSize: 16, fontWeight: '600', color: c.link },
-    discoverButton: {
-      paddingVertical: 12,
-      paddingHorizontal: 18,
-      borderRadius: 10,
-      borderWidth: 1,
-      borderColor: c.border,
-      backgroundColor: c.surfaceAlt,
-      alignItems: 'center',
-    },
-    discoverButtonDisabled: { opacity: 0.5 },
-    discoverButtonText: { fontSize: 15, fontWeight: '600', color: c.link },
     muted: { fontSize: 15, color: c.textSecondary },
     error: { fontSize: 15, fontWeight: '600', color: c.danger },
   });

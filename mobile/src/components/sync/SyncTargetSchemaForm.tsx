@@ -13,16 +13,12 @@ import {
 } from 'react-native';
 
 import {
-  collectValues,
   fingerprintDeclined,
-  firstMissingField,
   joinDatasetQuestion,
   serverToConfirm,
-  type AccountFormSpec,
 } from '@aperio/shared';
 
 import {
-  accountFormSpec,
   listAdapterKinds,
   type AdapterKindInfo,
 } from '../../api/accounts';
@@ -37,6 +33,8 @@ import {
 } from '../../api/sync';
 import { syncErrorCode, useSyncErrorMessage } from '../../api/syncErrorMessage';
 import { formatLongDateTime } from '../../intl/dateFormat';
+import { useAccountActions } from '../../state/useAccountActions';
+import { useAccountForm } from '../../state/useAccountForm';
 import { useThemedStyles, type ThemeColors } from '../../theme';
 import { AccountSchemaForm } from '../AccountSchemaForm';
 import { askNative } from '../askNative';
@@ -121,8 +119,6 @@ export function SyncTargetSchemaForm({
 
   const [kinds, setKinds] = useState<AdapterKindInfo[]>([]);
   const [kind, setKind] = useState('');
-  const [spec, setSpec] = useState<AccountFormSpec | null>(null);
-  const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [deviceName, setDeviceName] = useState('');
   const [passphrase, setPassphrase] = useState('');
   const [preview, setPreview] = useState<SyncPreview | null>(null);
@@ -196,35 +192,14 @@ export function SyncTargetSchemaForm({
     // so the answer is only in the language it was asked for.
   }, [messageForError, showError, i18n.language]);
 
-  // The chosen backend's fields. Values reset with the kind: a URL is not a
-  // host, and carrying one across would leave the form describing a target
-  // nobody asked for.
-  useEffect(() => {
-    if (!kind) return;
-    let cancelled = false;
-    setSpec(null);
-    setValues({});
-    setPreview(null);
-    accountFormSpec(kind, i18n.language)
-      .then((s) => {
-        if (!cancelled) setSpec(s);
-      })
-      .catch((err) => {
-        if (!cancelled) showError(messageForError(err));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [i18n.language, kind, messageForError, showError]);
-
-  const onChange = useCallback((key: string, value: string | boolean) => {
-    setValues((prev) => ({ ...prev, [key]: value }));
-  }, []);
-
-  const missing = useMemo(
-    () => (spec ? firstMissingField(spec, values) : null),
-    [spec, values],
+  // The chosen backend's fields, with their values.
+  const actions = useAccountActions();
+  const showRefused = useCallback(
+    (why: string | null) => (why === null ? setError(null) : showError(why)),
+    [showError],
   );
+  const { form, values, change, typed } = useAccountForm({ kind }, showRefused);
+  useEffect(() => setPreview(null), [kind]);
 
   const kindOptions = useMemo(
     () =>
@@ -259,24 +234,20 @@ export function SyncTargetSchemaForm({
   );
 
   const connect = useCallback(async () => {
-    if (!spec || !kind || busy || trustOpen.current) return;
-    if (missing) {
-      showError(
-        t('dialogs.settings.sync.targetFieldRequired', {
-          label: missing.label,
-        }),
-      );
-      return;
-    }
+    if (!form || busy || trustOpen.current) return;
     setBusy(true);
     setError(null);
-    // Say that the probe STARTED: on iOS the button's changed label is not
-    // re-read for the element that already has focus, so without this the whole
-    // test_connection + fetch_meta round trip passed in silence.
-    announce(t('dialogs.settings.sync.adapterConnecting'));
     try {
-      const sent = collectValues(spec, values);
-      const p = await previewSyncTargetValues(kind, sent);
+      const why = await actions.refused(typed(null));
+      if (why !== '') {
+        showError(why);
+        return;
+      }
+      // Say that the probe STARTED: on iOS the button's changed label is not
+      // re-read for the element that already has focus, so without this the whole
+      // test_connection + fetch_meta round trip passed in silence.
+      announce(t('dialogs.settings.sync.adapterConnecting'));
+      const p = await previewSyncTargetValues(kind, values);
       setPreview(p);
 
       const device = deviceName.trim() || null;
@@ -306,13 +277,13 @@ export function SyncTargetSchemaForm({
         // an automatic round (`register_synced_accounts`), as on the desktop:
         // a forced pass would ask every account, also one waiting out a wait
         // its provider named (stage 1b-1b-5c).
-        await acceptRemoteDatasetValues(kind, sent, device, pp);
+        await acceptRemoteDatasetValues(kind, values, device, pp);
         announce(t('dialogs.settings.sync.onboardRestoreOk'));
         onConnected({ joined: true });
         return;
       }
 
-      await adoptLocalDatasetValues(kind, sent, device, pp);
+      await adoptLocalDatasetValues(kind, values, device, pp);
       announce(t('dialogs.settings.sync.onboardCreateOk'));
       onConnected({ joined: false });
     } catch (err) {
@@ -331,20 +302,21 @@ export function SyncTargetSchemaForm({
       setBusy(false);
     }
   }, [
+    actions,
     announce,
     busy,
     deviceName,
     focusOn,
+    form,
     i18n.language,
     kind,
     messageForError,
-    missing,
     onConnected,
     openTrustFor,
     passphrase,
     showError,
-    spec,
     t,
+    typed,
     values,
   ]);
 
@@ -394,9 +366,7 @@ export function SyncTargetSchemaForm({
         onChange={setKind}
       />
 
-      {spec && (
-        <AccountSchemaForm spec={spec} values={values} onChange={onChange} />
-      )}
+      {form && <AccountSchemaForm form={form} values={values} onChange={change} />}
 
       <View style={styles.field}>
         <Text style={styles.label} aria-hidden>
@@ -467,8 +437,8 @@ export function SyncTargetSchemaForm({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={connectLabel}
-        accessibilityState={{ disabled: shownBusy || !spec, busy: shownBusy }}
-        disabled={shownBusy || !spec}
+        accessibilityState={{ disabled: shownBusy || !form, busy: shownBusy }}
+        disabled={shownBusy || !form}
         onPress={() => void connect()}
         style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
       >

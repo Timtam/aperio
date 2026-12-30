@@ -66,8 +66,7 @@ fn the_pending_changes_are_told_when_an_account_goes() {
         news(&host);
         told();
         if here {
-            host.ask("delete_account", json!({ "id": account_id }))
-                .unwrap();
+            super::accounts::remove(&host, &account_id);
         } else {
             AccountsRepo::new(&host.db.shared())
                 .delete(&account_id)
@@ -150,9 +149,8 @@ fn what_is_done_with_a_change_is_answered_in_words() {
         spoken(&stands),
         "Noch nicht gesendet, weil du dieses Konto pausiert hast."
     );
-    let question = json!({ "account_id": "acc-v" });
-    let question = host.ask("account_removal_question", question).unwrap();
-    let question = spoken(&question);
+    let question = super::accounts::delete(&host, "acc-v", json!({}), false);
+    let question = spoken(&question["text"]);
     assert!(
         question.contains("„Work“") && question.contains("1 Änderung"),
         "{question}"

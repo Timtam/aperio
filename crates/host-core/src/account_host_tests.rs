@@ -16,11 +16,11 @@ use crate::startup::{open, Opened};
 use crate::sync_target::select_account;
 use crate::write_fixture::{learns_caldav, with_google, NoViews};
 
-struct Device {
+pub(crate) struct Device {
     parts: Opened,
-    operations: Operations,
-    shared: SharedConn,
-    secrets: Arc<dyn SecretStore>,
+    pub(crate) operations: Operations,
+    pub(crate) shared: SharedConn,
+    pub(crate) secrets: Arc<dyn SecretStore>,
     plugins: Arc<PluginManager>,
     // Last: what is open in it closes before.
     dir: tempfile::TempDir,
@@ -53,7 +53,7 @@ fn plugins() -> PluginManager {
 
 impl Device {
     /// A device that encrypts, so that what it offers of its credentials is in the log.
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::with(Arc::new(FakeSecrets::default()))
     }
 
@@ -82,7 +82,7 @@ impl Device {
         }
     }
 
-    fn host(&self) -> AccountHost<'_> {
+    pub(crate) fn host(&self) -> AccountHost<'_> {
         AccountHost {
             db: &self.shared,
             secrets: self.secrets.as_ref(),
@@ -92,13 +92,13 @@ impl Device {
         }
     }
 
-    fn adds(&self, kind: &str, values: Value) -> Result<Account> {
+    pub(crate) fn adds(&self, kind: &str, values: Value) -> Result<Account> {
         let kind = AdapterKind::new(kind);
         self.host().connect(kind, " Work ", &object(values), None)
     }
 
     /// Adds an account of `kind` with a registration of its own.
-    fn signs_in(&self, kind: &str, tokens: Value) -> Result<Account> {
+    pub(crate) fn signs_in(&self, kind: &str, tokens: Value) -> Result<Account> {
         let values = object(json!({ "client_id": "mine", "client_secret": "s3cret" }));
         let (_, schema) = self.host().served(kind)?;
         let choice = chosen_client(schema.oauth.as_ref().unwrap(), &values)?;
@@ -107,7 +107,7 @@ impl Device {
         self.host().connect(kind, "Work", &values, signed_in)
     }
 
-    fn holds(&self, account: &Account, slot: SecretSlot) -> Option<String> {
+    pub(crate) fn holds(&self, account: &Account, slot: SecretSlot) -> Option<String> {
         self.secrets.retrieve(&account.id, slot).ok()
     }
 
@@ -115,7 +115,7 @@ impl Device {
         self.parts.registry.has_adapter(&account.id)
     }
 
-    fn added(&self) -> usize {
+    pub(crate) fn added(&self) -> usize {
         self.host().repo().list().unwrap().len() - 1
     }
 
@@ -143,7 +143,7 @@ impl Device {
     }
 }
 
-fn object(values: Value) -> Values {
+pub(crate) fn object(values: Value) -> Values {
     match values {
         Value::Object(values) => values,
         other => panic!("{other} is no object"),
@@ -154,7 +154,7 @@ fn ops(told: &[(String, Value)]) -> Vec<&str> {
     told.iter().map(|(op, _)| op.as_str()).collect()
 }
 
-fn caldav() -> Value {
+pub(crate) fn caldav() -> Value {
     json!({
         "server_url": "https://dav.example.invalid/",
         "username": "alice",
@@ -478,12 +478,17 @@ async fn an_account_goes_with_everything_of_it_unless_the_device_syncs_through_i
 async fn a_test_and_an_action_ask_for_what_they_need_first() {
     let device = Device::new();
     let host = device.host();
-    let caldav = AdapterKind::new("caldav");
+    let caldav = AccountFormOn::New {
+        adapter_kind: "caldav".into(),
+    };
     let blank = object(json!({ "server_url": "https://dav.example.invalid/" }));
-    let lacking = host.test(&caldav, None, &blank).await.unwrap_err();
+    let lacking = host.test(&caldav, &blank).await.unwrap_err();
     assert!(matches!(
         lacking,
-        AccountError::Setup(AccountSetupError::InvalidInput(_))
+        AccountError::Setup(AccountSetupError::Field {
+            why: FieldRefusal::Missing,
+            ..
+        })
     ));
     let none = host.run_action(&caldav, "discover", &blank).await;
     assert!(matches!(none.unwrap_err(), AccountError::Unserved(_)));

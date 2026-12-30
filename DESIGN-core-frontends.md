@@ -360,6 +360,17 @@ Termin, Aufgabe und Kalender-Einstellungen haben denselben Editor für Erinnerun
 - Bei der Oberfläche bleibt, was mit dem Tippen zu tun hat. „120 Minuten“ werden erst zu zwei Stunden, wenn du das Feld verlässt, und 00:00 als Uhrzeit, für den Kern der ganze Tag, lässt das Feld stehen, in dem du gerade tippst.
 - Eine entfernte Zeile wird angesagt, und der Fokus bleibt im Formular.
 
+### 3.38 Das Formular eines Kontos
+
+Was ein Konto braucht, erklärt sein Adapter in seinem Manifest. Der Kern macht daraus das Formular, prüft es, schreibt und sagt, was daraus wurde (`host_core::account_form`, `host_core::account_actions`; `shared/accountActions.ts`). Die Oberflächen zeichnen Felder und kennen keinen Anbieter.
+
+- `account_form` gibt das Formular ausgefüllt: für ein neues Konto mit den Vorgaben des Adapters, für ein vorhandenes mit dem, was gespeichert ist, ohne Passwörter. Client-ID und Client-Secret stehen nur darin, wenn dieser Build keine eigenen hat. Auch der Ordner auf diesem Gerät als Sync-Ziel hat so ein Formular.
+- Fehlt etwas oder steht bei einer Zahl keine, sagt der Kern es mit dem Namen des Feldes, bevor etwas geschrieben wird oder eine Anmeldeseite aufgeht (`account_refused`).
+- Eine Anmeldung beim Anbieter öffnet die Oberfläche, weil jedes System das anders macht. Das Handy bekommt die Adresse vom Host und reicht die Antwort so zurück, wie sie kam (`begin_sign_in`, `finish_sign_in`). Der Desktop hat bis zum Umbau seiner Google- und Microsoft-Anmeldung eigene Befehle (`src/api/browserSignIn.ts`).
+- Jede Zeile der Kontenliste sagt selbst, was man mit ihr machen kann (`offers`) und wie sie wieder Zugang bekommt (`repair`: etwas eingeben, mit dem Namen des Feldes, oder neu anmelden).
+- Vor dem Entfernen fragt der Kern, und die Frage nennt, was dort noch nicht angekommen ist.
+- Der Hinweis zu Kontakten kommt mit der Antwort auf das erste Konto, das welche mitbringt. Welche Datenschutzerklärung dazugehört, steht im Manifest des Adapters (`privacy_policy`).
+
 ## 4. Stufen
 
 | Stufe | Inhalt |

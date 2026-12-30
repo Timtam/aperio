@@ -6,28 +6,32 @@
 //! which order, and what travels to the other devices is here.
 
 use plugin_core::account_schema::{AccountActionEntry, AccountOauth, AccountSchema};
-use plugin_core::{DiscoverError, PluginManager};
+use plugin_core::{DiscoverError, InteractiveAuthError, PluginManager};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use sync_core::{AccountPayload, IdPayload, SyncEvent};
 use sync_engine::{EventLogWriter, SecretSlot, SecretStore};
 
+use crate::account_form::{
+    field_label, form_of_manifest, of_served, AccountForm, AccountFormOn, Stored,
+};
 use crate::account_local;
 use crate::account_setup::{
-    choose_oauth_client, missing_own_oauth_client_secret, plan_new_account, repair_slot,
-    required_slots, signs_in_with_oauth, AccountSetupError, OauthClientChoice,
+    choose_oauth_client, has_builtin_client, missing_own_oauth_client_secret, plan_new_account,
+    repair_field, repair_slot, required_slots, signs_in_with_oauth, AccountSetupError,
+    FieldRefusal, OauthClientChoice,
 };
 use crate::account_update::inherit_stored_secrets;
 use crate::accounts::{
     create_account, kind_taken, travels_between_devices, Account, AccountsError, AccountsRepo,
     AdapterKind,
 };
-use crate::builtin_adapters::{holds_data, kind_name_for, takes_new_task_lists};
+use crate::builtin_adapters::{holds_data, kind_name_for, owns_containers, takes_new_task_lists};
 use crate::credential_sync::emit_credential_set;
 use crate::db::SharedConn;
 use crate::operations::Operations;
 use crate::registry::{AdapterRegistry, RegistryError};
-use crate::sync_target::selected_account_id;
+use crate::sync_target::{selected_account_id, LoadedPlugins, SyncPlugins};
 use crate::user_prefs::UserPrefsRepo;
 
 /// The host's parts an account is made of.
@@ -67,6 +71,22 @@ pub enum AccountError {
     /// The action the adapter offers on its form.
     #[error(transparent)]
     Action(DiscoverError),
+    /// A field that action needs is empty; the adapter says so itself.
+    #[error("{message}")]
+    Needs {
+        message: String,
+        /// Of the same in the adapter's own texts.
+        key: Option<String>,
+    },
+    /// The provider or its adapter turned the sign-in down.
+    #[error(transparent)]
+    SignIn(#[from] InteractiveAuthError),
+    /// You closed the provider's page, or said no there.
+    #[error("the sign-in was cancelled")]
+    Cancelled,
+    /// The page came back without what it was opened for.
+    #[error("the sign-in brought no authorization code")]
+    NoCode,
     /// A provider or a plugin answered something else than was agreed.
     #[error("{0}")]
     Protocol(String),
@@ -75,8 +95,32 @@ pub enum AccountError {
 type Result<T> = std::result::Result<T, AccountError>;
 type Values = Map<String, Value>;
 
+/// What can be done with an account.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum AccountOffer {
+    Rename,
+    /// Open its form. One that only keeps a dataset is changed where the sync is.
+    Edit,
+    /// Read everything of it anew.
+    Resync,
+    Remove,
+}
+
+/// How a login that is missing here, or no longer good, is put right.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[serde(tag = "how", rename_all = "snake_case")]
+pub enum AccountRepair {
+    /// Type its password or token again, by what its adapter calls it.
+    Enter { label: String },
+    /// Sign in with its provider again.
+    SignIn,
+}
+
 /// An account as the surfaces list it: the row, and what the loaded plugins say of it.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct AccountRow {
     #[serde(flatten)]
@@ -102,6 +146,10 @@ pub struct AccountRow {
     pub holds_data: bool,
     /// Whether a task list can be created there.
     pub takes_new_task_lists: bool,
+    /// What can be done with it, in the order it is offered.
+    pub offers: Vec<AccountOffer>,
+    /// None where it has no login, or no adapter here that knows it.
+    pub repair: Option<AccountRepair>,
 }
 
 /// What a provider's sign-in brought.
@@ -152,6 +200,14 @@ fn text<'v>(values: &'v Values, key: &str) -> Option<&'v str> {
     values.get(key).and_then(Value::as_str)
 }
 
+fn is_blank(values: &Values, key: &str) -> bool {
+    text(values, key).is_none_or(|text| text.trim().is_empty())
+}
+
+fn unserved(kind: &str) -> AccountError {
+    AccountError::Unserved(format!("no plugin serves adapter kind `{kind}`"))
+}
+
 fn invalid(message: impl Into<String>) -> AccountError {
     AccountSetupError::InvalidInput(message.into()).into()
 }
@@ -189,9 +245,8 @@ impl AccountHost<'_> {
 
     /// The plugin that serves accounts of `kind`, and what it asks for.
     pub fn served(&self, kind: &str) -> Result<(String, AccountSchema)> {
-        let plugin = self.plugins.plugin_for_adapter_kind(kind).ok_or_else(|| {
-            AccountError::Unserved(format!("no plugin serves adapter kind `{kind}`"))
-        })?;
+        let plugin = self.plugins.plugin_for_adapter_kind(kind);
+        let plugin = plugin.ok_or_else(|| unserved(kind))?;
         let schema = plugin.manifest.account.clone().ok_or_else(|| {
             AccountError::Unserved("this adapter declares no account schema".into())
         })?;
@@ -270,14 +325,40 @@ impl AccountHost<'_> {
         Ok(lacking.map(|account| self.row(account, lang)).collect())
     }
 
-    fn row(&self, account: Account, lang: Option<&str>) -> AccountRow {
+    pub(crate) fn row(&self, account: Account, lang: Option<&str>) -> AccountRow {
         let kind = account.adapter_kind.as_str();
         let plugin = self.plugins.plugin_for_adapter_kind(kind);
+        let schema = plugin.as_ref().and_then(|it| it.manifest.account.as_ref());
         let lang = lang.unwrap_or(plugin_core::FALLBACK_LANG);
         let (kind_name, kind_short_name) = kind_name_for(self.plugins, kind, lang);
         let meets = &plugin_core::Capability::Videoconference;
         let plugin_loaded = account.adapter_kind.is_host_internal() || plugin.is_some();
+        let has_containers = plugin_loaded && owns_containers(self.plugins, kind);
+        let is_own = account.adapter_kind.is_host_internal();
+        let is_local = account.adapter_kind.is_local();
+        let offers = [
+            (true, AccountOffer::Rename),
+            (
+                has_containers && !is_own && schema.is_some(),
+                AccountOffer::Edit,
+            ),
+            (has_containers && !is_local, AccountOffer::Resync),
+            (!is_local, AccountOffer::Remove),
+        ];
+        let offers = offers.into_iter().filter(|(holds, _)| *holds);
+        let repair = schema.and_then(|schema| {
+            if signs_in_with_oauth(schema) {
+                return Some(AccountRepair::SignIn);
+            }
+            let key = &repair_field(schema)?.key;
+            let label = of_served(self.plugins, kind, lang, |manifest, strings| {
+                field_label(manifest, strings, key, lang)
+            })?;
+            Some(AccountRepair::Enter { label })
+        });
         AccountRow {
+            offers: offers.map(|(_, offer)| offer).collect(),
+            repair,
             kind_name,
             kind_short_name,
             plugin_loaded,
@@ -286,6 +367,103 @@ impl AccountHost<'_> {
             takes_new_task_lists: plugin_loaded && takes_new_task_lists(self.plugins, kind),
             account,
         }
+    }
+
+    // ── its form ───────────────────────────────────────────────────────────
+
+    /// The kind of the account a form is about.
+    pub fn kind_of(&self, form: &AccountFormOn) -> Result<AdapterKind> {
+        Ok(match form {
+            AccountFormOn::New { adapter_kind } => AdapterKind::new(adapter_kind.as_str()),
+            AccountFormOn::Account { account_id } => self.account(account_id)?.adapter_kind,
+        })
+    }
+
+    /// The form of an account, filled in; none where no adapter here serves it.
+    pub fn form(&self, on: &AccountFormOn, lang: &str) -> Result<Option<AccountForm>> {
+        let account = match on {
+            AccountFormOn::New { .. } => None,
+            AccountFormOn::Account { account_id } => Some(self.account(account_id)?),
+        };
+        let kind = self.kind_of(on)?;
+        let form = of_served(self.plugins, kind.as_str(), lang, |manifest, strings| {
+            let settings = match &account {
+                Some(account) => self.settings_of(account, manifest.account.as_ref()),
+                None => Values::new(),
+            };
+            let stored = account.as_ref().map(|account| Stored {
+                name: &account.display_name,
+                settings: &settings,
+            });
+            form_of_manifest(manifest, strings, lang, stored)
+        });
+        Ok(form.flatten())
+    }
+
+    /// The settings of an account, with the ones only this device has. Ones that cannot be
+    /// read are left out: saving the form writes them anew.
+    fn settings_of(&self, account: &Account, schema: Option<&AccountSchema>) -> Values {
+        let mut settings: Values = serde_json::from_str(&account.config_json).unwrap_or_default();
+        let fields = schema.iter().flat_map(|schema| &schema.fields);
+        let here: Vec<_> = fields
+            .filter(|field| field.device_local && !field.is_secret())
+            .map(|field| field.key.clone())
+            .collect();
+        for field in &here {
+            settings.remove(field);
+        }
+        settings.extend(account_local::load(&self.prefs(), &account.id, &here));
+        settings
+    }
+
+    /// Whether a form can be taken as it is, before anything is written and before a
+    /// provider's page opens. `is_added`: an account is to be added with it, not only the
+    /// place looked at that a dataset is kept at.
+    pub fn check(&self, form: &AccountFormOn, values: &Values, is_added: bool) -> Result<()> {
+        let kind = self.kind_of(form)?;
+        match form {
+            AccountFormOn::New { .. } => {
+                let (_, schema) = match is_added {
+                    true => self.addable(&kind)?,
+                    // Also a folder of this device, for which no plugin is needed.
+                    false => LoadedPlugins(self.plugins)
+                        .resolve(kind.as_str())
+                        .ok_or_else(|| unserved(kind.as_str()))?,
+                };
+                if let Some(oauth) = &schema.oauth {
+                    let mut asked = schema.fields.iter().filter(|field| {
+                        oauth.is_client_field(&field.key) && !has_builtin_client(oauth)
+                    });
+                    let blank = asked.find(|field| is_blank(values, &field.key));
+                    if let Some(field) = blank {
+                        let (key, why) = (field.key.clone(), FieldRefusal::Missing);
+                        return Err(AccountSetupError::Field { key, why }.into());
+                    }
+                    chosen_client(oauth, values)?;
+                }
+                plan_new_account(&schema, values, None)?;
+            }
+            AccountFormOn::Account { .. } => {
+                let (_, schema) = self.served(kind.as_str())?;
+                plan_new_account(&schema, &self.completed(form, &schema, values)?, None)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// `values` with the passwords the form left blank as they are stored.
+    fn completed(
+        &self,
+        form: &AccountFormOn,
+        schema: &AccountSchema,
+        values: &Values,
+    ) -> Result<Values> {
+        Ok(match form {
+            AccountFormOn::New { .. } => values.clone(),
+            AccountFormOn::Account { account_id } => {
+                inherit_stored_secrets(self.secrets, account_id, schema, values)?.0
+            }
+        })
     }
 
     // ── adding one ─────────────────────────────────────────────────────────
@@ -370,6 +548,11 @@ impl AccountHost<'_> {
                 "adapter kind {kind} declares no single credential to replace"
             ))
         })?;
+        let secret = secret.trim();
+        if let (true, Some(field)) = (secret.is_empty(), repair_field(&schema)) {
+            let (key, why) = (field.key.clone(), FieldRefusal::Missing);
+            return Err(AccountSetupError::Field { key, why }.into());
+        }
         self.keeps(account_id, slot, secret)?;
         self.offers(account_id, slot, secret);
         // Where it does not open, the secret stays: the user need not type it again.
@@ -463,25 +646,19 @@ impl AccountHost<'_> {
     // ── the form's helpers ─────────────────────────────────────────────────
 
     /// Tries what was entered, without keeping it. Split as [`Self::connect`] splits it, so
-    /// testing and connecting cannot disagree about a field. With `account_id` a secret left
-    /// blank is the stored one: testing a changed address needs no password typed again.
-    pub async fn test(
-        &self,
-        kind: &AdapterKind,
-        account_id: Option<&str>,
-        values: &Values,
-    ) -> Result<()> {
+    /// testing and connecting cannot disagree about a field. A password left blank in the
+    /// form of an account is the stored one: testing a changed address needs none typed
+    /// again.
+    pub async fn test(&self, form: &AccountFormOn, values: &Values) -> Result<()> {
+        let kind = self.kind_of(form)?;
         let (_, schema) = self.served(kind.as_str())?;
-        let values = match account_id {
-            Some(id) => inherit_stored_secrets(self.secrets, id, &schema, values)?.0,
-            None => values.clone(),
-        };
+        let values = self.completed(form, &schema, values)?;
         // No registration: a test never signs in.
         let plan = plan_new_account(&schema, &values, None)?;
         // One credential at most reaches a test; no adapter has asked for more.
         let secret = plan.secrets.first().map(|(_, value)| value.as_str());
         let config = plan.probe_config_json();
-        let probe = self.registry.probe_account(kind, &config, secret);
+        let probe = self.registry.probe_account(&kind, &config, secret);
         probe.await.map_err(AccountError::Probe)
     }
 
@@ -493,19 +670,21 @@ impl AccountHost<'_> {
     /// fields and results are paired; nothing here knows what the action is.
     pub async fn run_action(
         &self,
-        kind: &AdapterKind,
+        form: &AccountFormOn,
         action_key: &str,
         values: &Values,
     ) -> Result<Values> {
-        let (plugin_id, schema) = self.served(kind.as_str())?;
+        let (plugin_id, schema) = self.served(self.kind_of(form)?.as_str())?;
+        let values = &self.completed(form, &schema, values)?;
         let action = schema
             .action(action_key)
             .ok_or_else(|| AccountError::Unserved("this adapter declares no such action".into()))?;
-        // The form checks this too, to spare a round trip.
-        for needed in &action.requires {
-            if text(values, &needed.field).is_none_or(|text| text.trim().is_empty()) {
-                return Err(invalid(needed.message.clone()));
-            }
+        let mut needs = action.requires.iter();
+        if let Some(needed) = needs.find(|needed| is_blank(values, &needed.field)) {
+            return Err(AccountError::Needs {
+                message: needed.message.clone(),
+                key: needed.message_key.clone(),
+            });
         }
         let inputs = action.inputs.iter();
         let args: Values = inputs
@@ -536,15 +715,24 @@ impl AccountHost<'_> {
         Ok(account)
     }
 
+    /// The account, where it can go: not the store of the device, nor the one this device
+    /// syncs through. It would go on syncing into it, and after the next start not at all.
+    pub fn removable(&self, account_id: &str) -> Result<Account> {
+        let account = self.account(account_id)?;
+        if account.adapter_kind.is_local() {
+            return Err(AccountsError::DeleteLocalForbidden.into());
+        }
+        if selected_account_id(&self.prefs()).as_deref() == Some(account_id) {
+            return Err(AccountError::SyncTarget);
+        }
+        Ok(account)
+    }
+
     /// Removes an account with everything this device holds of it. Its deletion travels.
     pub fn delete(&self, account_id: &str, operations: &Operations) -> Result<()> {
         // The row says whether the deletion travels, so it is read before it goes.
-        let kind = self.account(account_id)?.adapter_kind;
+        let kind = self.removable(account_id)?.adapter_kind;
         let prefs = self.prefs();
-        // The device would go on syncing into it, and after the next start not at all.
-        if selected_account_id(&prefs).as_deref() == Some(account_id) {
-            return Err(AccountError::SyncTarget);
-        }
         self.repo().delete(account_id)?;
         // Nothing else would ever clear these: another device that deletes the account
         // cannot tell this one where its key file was.
@@ -591,4 +779,4 @@ fn tokens_of(oauth: &AccountOauth, tokens: &Value) -> Result<Vec<(SecretSlot, St
 
 #[cfg(test)]
 #[path = "account_host_tests.rs"]
-mod tests;
+pub(crate) mod tests;

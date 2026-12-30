@@ -10,6 +10,7 @@ use std::sync::Arc;
 use adapter_device_calendar::{read_device_access, DeviceAdapter, DeviceCalendarProvider};
 use cal_core::os_access::{ask_on_start, repair_for, AccessRepair, OsAccess, OsAccessReport};
 use cal_core::{CalendarFeature, TasksFeature};
+use host_core::account_actions::AccountDone;
 use host_core::accounts::{Account, AccountsRepo, AdapterKind};
 use host_core::builtin_adapters::device_calendar_kind;
 use host_core::cache::SyncScope;
@@ -20,8 +21,9 @@ use crate::{Host, HostError, HostResult};
 host_calls! { DeviceCalls, host;
     /// Add the device's own calendars as an account. The permission is asked for
     /// before.
-    Short add_device_calendar(display_name: String) -> Account =
-        host.add_device_calendar(&display_name);
+    Short add_device_calendar(display_name: String, lang: Option<String>) -> AccountDone =
+        host.add_device_calendar(&display_name)
+            .map(|added| host.account_actions(&host.db.shared(), lang.as_deref()).added(added));
     /// What the system allows, whether to ask for it now, what "Allow access…"
     /// does, and whether a permission that came needs a reload. Asks nobody.
     Short device_calendar_access() -> OsAccessReport =

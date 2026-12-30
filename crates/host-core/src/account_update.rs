@@ -137,19 +137,14 @@ fn merged_config(
     plan_config_json: &str,
     stored_config_json: &str,
 ) -> String {
-    let oauth_pair: [Option<&str>; 2] = match schema.oauth.as_ref() {
-        Some(o) => [
-            Some(o.client_id_field.as_str()),
-            o.client_secret_field.as_deref(),
-        ],
-        None => [None, None],
-    };
+    let oauth = schema.oauth.as_ref();
+    let is_of_client = |key: &str| oauth.is_some_and(|oauth| oauth.is_client_field(key));
     let declared: std::collections::HashSet<&str> = schema
         .fields
         .iter()
         .filter(|f| !f.is_secret())
         .map(|f| f.key.as_str())
-        .filter(|key| !oauth_pair.iter().any(|p| p == &Some(*key)))
+        .filter(|key| !is_of_client(key))
         .collect();
     let mut config: Map<String, Value> = serde_json::from_str::<Value>(plan_config_json)
         .ok()

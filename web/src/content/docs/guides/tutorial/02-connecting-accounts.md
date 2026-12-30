@@ -96,7 +96,8 @@ OAuth client) is not edited here; use **Reconnect** for that.
 
 You can change an account's display name at any time – either in
 **Settings → Accounts** (select the entry and press **F2**) or via the
-**account row's context menu in the sidebar** (Application key → "Rename").
+**account row's context menu in the sidebar** (Application key → "Rename"),
+or on the phone with **Rename** in the account's row.
 The new name syncs across your devices; the local account can be renamed
 this way too.
 

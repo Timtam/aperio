@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import type { AccountFormSpec } from '@aperio/shared';
+import { accountForm, field } from '../testing/accounts';
 
 /**
  * The browse button beside a `directory` / `file` field.
@@ -16,23 +16,13 @@ import type { AccountFormSpec } from '@aperio/shared';
 const openDialog = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: openDialog }));
 
-const SPEC: AccountFormSpec = {
+const FORM = accountForm({
   fields: [
-    {
-      key: 'path',
-      label: 'Ordner',
-      kind: 'directory',
-      required: true,
-    },
-    {
-      key: 'key_path',
-      label: 'Schlüsseldatei',
-      kind: 'file',
-      required: false,
-    },
-    { key: 'host', label: 'Server', kind: 'text', required: true },
+    field('path', 'Ordner', { kind: 'directory' }),
+    field('key_path', 'Schlüsseldatei', { kind: 'file', required: false }),
+    field('host', 'Server'),
   ],
-} as unknown as AccountFormSpec;
+});
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -42,7 +32,7 @@ afterEach(() => {
 async function form(values: Record<string, string | boolean> = {}) {
   const onChange = vi.fn();
   const { AccountSchemaForm } = await import('./AccountSchemaForm');
-  render(<AccountSchemaForm spec={SPEC} values={values} onChange={onChange} />);
+  render(<AccountSchemaForm form={FORM} values={values} onChange={onChange} />);
   return onChange;
 }
 

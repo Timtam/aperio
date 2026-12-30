@@ -348,8 +348,24 @@ pub struct AccountOauth {
     pub app_redirect_uri: String,
 }
 
+impl AccountOauth {
+    /// Whether the field `key` holds a part of the registration to sign in with.
+    pub fn is_client_field(&self, key: &str) -> bool {
+        self.client_id_field == key || self.client_secret_field.as_deref() == Some(key)
+    }
+}
+
 fn default_app_redirect_uri() -> String {
     "aperio://oauth-callback".to_string()
+}
+
+/// Where the provider says what it keeps of what an account holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrivacyPolicy {
+    /// Whose it is, as its readers know them: "Google".
+    pub provider: String,
+    /// An `https` address.
+    pub url: String,
 }
 
 /// Everything a plugin needs said about its accounts.
@@ -400,6 +416,11 @@ pub struct AccountSchema {
     /// requested is authority nobody audited.
     #[serde(default)]
     pub host_channel: bool,
+
+    /// The provider's privacy policy, named beside the notice about contacts that are kept
+    /// on the device. Absent where that is a matter of the server the user names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privacy_policy: Option<PrivacyPolicy>,
 }
 
 /// Which plugin entry point an action drives.
@@ -537,6 +558,13 @@ impl AccountSchema {
     /// through creating an account.
     pub fn validate(&self) -> PluginResult<()> {
         self.validate_actions()?;
+        if let Some(policy) = &self.privacy_policy {
+            if policy.provider.trim().is_empty() || !policy.url.starts_with("https://") {
+                return Err(PluginError::Manifest(
+                    "account.privacy_policy needs a provider and an https address".into(),
+                ));
+            }
+        }
         for (index, field) in self.fields.iter().enumerate() {
             if field.key.trim().is_empty() {
                 return Err(PluginError::Manifest(format!(

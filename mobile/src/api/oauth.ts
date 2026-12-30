@@ -1,160 +1,17 @@
-// Mobile OAuth flow — the host-driven, two-phase PKCE dance wrapped around a
-// native auth session (the mobile stand-in for the desktop loopback+browser
-// flow). The Rust Host builds the consent URL (begin, pure) and exchanges the
-// code + creates the account (complete, network); this module opens that URL in
-// an ASWebAuthenticationSession (iOS) / Chrome Custom Tab (Android) and shuttles
-// the redirect's `code` + `state` between the two phases.
-//
-// Which OAuth client signs in, the one this build carries or one the user
-// enters on the connect form, the host decides. The redirect URI is the one the
-// adapter declares (by default the app's scheme, `aperio://oauth-callback`);
-// the native session waits for `OAUTH_REDIRECT_URI`, so the two must agree.
+// The page of a provider to sign in at, in the browser sheet of the system. What it is
+// opened with, and what the address it comes back to means, is the host's
+// (`host_core::account_actions`).
 
-import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 
-import {
-  Account,
-  AdapterKind,
-  beginAccountOauth,
-  beginAccountReconnect,
-  completeAccountReconnect,
-  connectAccount,
-} from './accounts';
+/** The address the sheet waits for: the app's own scheme (`app.json`), as the adapters name
+ *  it by default (`redirect_uri` in their manifest) and as it is registered with their
+ *  providers. */
+const REDIRECT_URI = 'aperio://oauth-callback';
 
-/** The custom-scheme redirect the native auth session waits for. Must match the
- *  app's `aperio` scheme (app.json) AND the redirect URI registered on the
- *  user's OAuth client. Kept byte-identical across begin + exchange — the
- *  providers require the exchange redirect to equal the authorize one. */
-export const OAUTH_REDIRECT_URI = 'aperio://oauth-callback';
-
-/** Outcome of {@link reconnectOAuthAccount} and {@link connectSchemaAccount}.
- *  `cancelled` is the user dismissing the browser (not an error); failures (bad
- *  code, exchange/registration error) reject so the caller surfaces the
- *  message. */
-export type OAuthConnectResult =
-  | { kind: 'connected'; account: Account }
-  | { kind: 'cancelled' };
-
-/** Re-run the provider sign-in for an EXISTING account whose grant expired.
- *
- *  Nothing here names a provider. The host reads the account's own stored
- *  client — including the secret it kept in the keychain, or the build's own
- *  registration when the account was connected that way — builds the consent
- *  URL, and writes the fresh tokens back under the same account id, so its
- *  calendars, colours and overrides survive.
- *
- *  The version this replaces derived the provider from the adapter kind with a
- *  two-way branch that fell back to Google, so a Webex account whose grant
- *  expired would have been sent to Google's endpoint. */
-export async function reconnectOAuthAccount(
-  account: Account,
-  /** The bring-your-own OAuth client secret, when this device does not hold
-   *  it — a second device before a sync round delivers it. The authorize URL
-   *  never needs it; the token exchange does, and the host rejects the
-   *  exchange with `client_secret_required` when it is absent, which is the
-   *  caller's cue to ask and retry with it. */
-  clientSecret?: string,
-): Promise<OAuthConnectResult> {
-  const authz = await beginAccountReconnect(account.id);
-  const result = await WebBrowser.openAuthSessionAsync(
-    authz.authorize_url,
-    OAUTH_REDIRECT_URI,
-  );
-  if (result.type !== 'success') {
-    return { kind: 'cancelled' };
-  }
-
-  const params = Linking.parse(result.url).queryParams ?? {};
-  const errorParam = firstString(params.error);
-  if (errorParam != null) {
-    if (errorParam === 'access_denied' || errorParam === 'user_cancelled') {
-      return { kind: 'cancelled' };
-    }
-    throw new Error(errorParam);
-  }
-  const code = firstString(params.code);
-  if (code == null || code.length === 0) {
-    throw new Error('OAUTH_NO_CODE');
-  }
-
-  const reconnected = await completeAccountReconnect(
-    account.id,
-    { ...authz, code, returned_state: firstString(params.state) ?? '' },
-    clientSecret?.trim() || undefined,
-  );
-  return { kind: 'connected', account: reconnected };
-}
-
-/** Expo's `Linking.parse` types query values as `string | string[] | undefined`
- *  (a key can repeat); take the first for the single-valued OAuth params. */
-function firstString(
-  value: string | string[] | undefined,
-): string | undefined {
-  if (value == null) return undefined;
-  return Array.isArray(value) ? value[0] : value;
-}
-
-// ── Schema-driven connect ───────────────────────────────────────────────────
-
-/** Run a connect for any adapter that declares an account schema.
- *
- *  One function for both shapes. An adapter with an OAuth block gets the
- *  two-phase dance around a native auth session; one without goes straight to
- *  the account creation. Which it is comes from the adapter's own declaration,
- *  so this never grows a branch per provider — the whole point of the schema.
- *
- *  The redirect URI is the app's own scheme, which is the only thing a native
- *  auth session can return to. The adapter declares it (defaulting to
- *  `aperio://oauth-callback`) so a plugin registered against a different scheme
- *  can say so. */
-export async function connectSchemaAccount(input: {
-  kind: AdapterKind;
-  displayName: string;
-  values: Record<string, string | boolean>;
-  /** From the adapter's spec: absent means no sign-in step. */
-  hasOauth: boolean;
-}): Promise<OAuthConnectResult> {
-  if (!input.hasOauth) {
-    const account = await connectAccount({
-      adapter_kind: input.kind,
-      display_name: input.displayName,
-      values: input.values,
-    });
-    return { kind: 'connected', account };
-  }
-
-  const authz = await beginAccountOauth(input.kind, input.values);
-  const result = await WebBrowser.openAuthSessionAsync(
-    authz.authorize_url,
-    OAUTH_REDIRECT_URI,
-  );
-  if (result.type !== 'success') {
-    return { kind: 'cancelled' };
-  }
-
-  const params = Linking.parse(result.url).queryParams ?? {};
-  const errorParam = firstString(params.error);
-  if (errorParam != null) {
-    // Declining consent is a cancellation, not a failure — the same reading
-    // `reconnectOAuthAccount` above gives it.
-    if (errorParam === 'access_denied' || errorParam === 'user_cancelled') {
-      return { kind: 'cancelled' };
-    }
-    throw new Error(errorParam);
-  }
-  const code = firstString(params.code);
-  if (code == null || code.length === 0) {
-    throw new Error('OAUTH_NO_CODE');
-  }
-
-  const account = await connectAccount({
-    adapter_kind: input.kind,
-    display_name: input.displayName,
-    // The same values go back: the host re-derives which OAuth client this is
-    // rather than holding one across the round trip.
-    values: input.values,
-    redirect: { ...authz, code, returned_state: firstString(params.state) ?? '' },
-  });
-  return { kind: 'connected', account };
+/** Opens `url` and answers the address it came back to, or `null` where it was closed
+ *  before. */
+export async function openSignInPage(url: string): Promise<string | null> {
+  const result = await WebBrowser.openAuthSessionAsync(url, REDIRECT_URI);
+  return result.type === 'success' ? result.url : null;
 }

@@ -27,6 +27,10 @@
     "ends_by_date": true
   },
   "account": {
+    "privacy_policy": {
+      "provider": "Microsoft",
+      "url": "https://privacy.microsoft.com/privacystatement"
+    },
     "fields": [
       {
         "key": "client_id",

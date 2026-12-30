@@ -1,151 +1,106 @@
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
-import type { AccountFormField, AccountFormSpec } from '@aperio/shared';
+import { say, type AccountForm, type AccountFormField } from '@aperio/shared';
 
 import { RadioGroup } from './RadioGroup';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
+const KEYBOARDS = { url: 'url', number: 'number-pad' } as const;
+
 /**
- * The connect form for an adapter, rendered from what that adapter declared —
- * the mobile twin of the desktop `AccountSchemaForm`.
+ * The fields of an account, drawn in the order the core has them
+ * (`host_core::account_form`), with what is to be known before they are filled in. Which
+ * there are, and what they are called, their adapter declares: no provider is known here.
+ * Mirrors the desktop's `AccountSchemaForm`.
  *
- * Knows no provider. It receives the field list an adapter published in its
- * `plugin.json` and renders it, which is the whole point: adding an adapter
- * must not mean editing either frontend.
- *
- * Labels arrive resolved by the host from the adapter's own catalogue,
- * and from its literal `label` otherwise — so a bundled adapter follows the
- * user's language while a third-party one still reads sensibly.
- *
- * When the build carries credentials for the provider, the two OAuth client
- * fields are not rendered at all: two empty inputs that need not be filled read
- * as "you must supply these", and with a screen reader they are two more stops
- * on the way to the button for nothing.
+ * A path (`directory`, `file`) is typed: no picker of this system hands one back to a field.
  */
 export function AccountSchemaForm({
-  spec,
+  form,
   values,
   onChange,
 }: {
-  spec: AccountFormSpec;
+  form: AccountForm;
+  /** What its fields hold, by their keys (`valuesOf`). */
   values: Record<string, string | boolean>;
   onChange: (key: string, value: string | boolean) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
 
-  const hidden = new Set<string>();
-  if (spec.oauth?.builtin) {
-    hidden.add(spec.oauth.client_id_field);
-    if (spec.oauth.client_secret_field) {
-      hidden.add(spec.oauth.client_secret_field);
+  // The name and the hint go with the control; what is seen of them would be read once more
+  // on the next swipe.
+  const hint = (field: AccountFormField) =>
+    field.hint !== null && (
+      <Text style={styles.hint} aria-hidden>
+        {field.hint}
+      </Text>
+    );
+  const drawn = (field: AccountFormField) => {
+    const { key, kind, label, options } = field;
+    const value = values[key];
+    if (kind === 'bool') {
+      return (
+        <View key={key} style={styles.switchRow}>
+          <View style={styles.switchText}>
+            <Text style={styles.label} aria-hidden>
+              {label}
+            </Text>
+            {hint(field)}
+          </View>
+          <Switch
+            value={value === true}
+            onValueChange={(on) => onChange(key, on)}
+            accessibilityLabel={label}
+            accessibilityHint={field.hint ?? undefined}
+          />
+        </View>
+      );
     }
-  }
-
-  // Labels arrive already in the reader's language: the host resolved them
-  // against the PLUGIN's own catalogue. Nothing to translate here, and nothing
-  // about somebody else's provider in the app's own strings.
-  const label = (field: AccountFormField) => field.label;
-  const hint = (field: AccountFormField) => field.hint;
+    const text = typeof value === 'string' ? value : '';
+    if (kind === 'choice') {
+      return (
+        <View key={key} style={styles.field}>
+          <RadioGroup
+            label={label}
+            value={text}
+            options={options}
+            onChange={(chosen) => onChange(key, chosen)}
+          />
+          {field.hint !== null && <Text style={styles.hint}>{field.hint}</Text>}
+        </View>
+      );
+    }
+    return (
+      <View key={key} style={styles.field}>
+        <Text style={styles.label} aria-hidden>
+          {label}
+        </Text>
+        <TextInput
+          style={styles.input}
+          value={text}
+          onChangeText={(typed) => onChange(key, typed)}
+          secureTextEntry={kind === 'secret'}
+          keyboardType={kind === 'url' || kind === 'number' ? KEYBOARDS[kind] : 'default'}
+          autoCapitalize="none"
+          autoCorrect={false}
+          accessibilityLabel={label}
+          accessibilityHint={field.hint ?? undefined}
+        />
+        {hint(field)}
+      </View>
+    );
+  };
 
   return (
     <View style={styles.group}>
-      {spec.oauth && !spec.oauth.builtin && (
-        <Text style={styles.note}>
-          {t('dialogs.accounts.oauthOwnIntegrationHint')}
+      {form.notes.map((note, index) => (
+        <Text key={index} style={styles.hint} accessibilityRole="text">
+          {say(note, t, i18n.language)}
         </Text>
-      )}
-      {spec.fields
-        .filter((field) => !hidden.has(field.key))
-        .map((field) => {
-          const description = hint(field);
-          if (field.kind === 'bool') {
-            const checked =
-              typeof values[field.key] === 'boolean'
-                ? (values[field.key] as boolean)
-                : (field.default_bool ?? false);
-            return (
-              <View key={field.key} style={styles.switchRow}>
-                <View style={styles.switchText}>
-                  <Text style={styles.label} aria-hidden>{label(field)}</Text>
-                  {/* Name and hint travel with the switch; the visible copies
-                      would be read again on the next swipe. */}
-                  {description && (
-                    <Text style={styles.hint} aria-hidden>
-                      {description}
-                    </Text>
-                  )}
-                </View>
-                <Switch
-                  value={checked}
-                  onValueChange={(next) => onChange(field.key, next)}
-                  accessibilityLabel={label(field)}
-                  accessibilityHint={description ?? undefined}
-                />
-              </View>
-            );
-          }
-          const value =
-            typeof values[field.key] === 'string'
-              ? (values[field.key] as string)
-              : (field.default_text ?? '');
-          if (field.kind === 'choice') {
-            // A real radio group, not a text box with suggestions: the set is
-            // closed and the adapter declared it. RadioGroup already carries
-            // the radiogroup role, a focus stop per option and the selected
-            // state, so this is wiring rather than new behaviour.
-            return (
-              <View key={field.key} style={styles.field}>
-                <RadioGroup
-                  label={label(field)}
-                  value={value}
-                  options={field.options.map((option) => ({
-                    value: option.value,
-                    label: option.label,
-                  }))}
-                  onChange={(next) => onChange(field.key, next)}
-                />
-                {description && <Text style={styles.hint}>{description}</Text>}
-              </View>
-            );
-          }
-          return (
-            <View key={field.key} style={styles.field}>
-              <Text style={styles.label} aria-hidden>{label(field)}</Text>
-              <TextInput
-                style={styles.input}
-                value={value}
-                onChangeText={(next) => onChange(field.key, next)}
-                secureTextEntry={field.kind === 'secret'}
-                keyboardType={
-                  field.kind === 'url'
-                    ? 'url'
-                    : field.kind === 'number'
-                      ? 'number-pad'
-                      : 'default'
-                }
-                // `directory` and `file` render as plain path fields here.
-                // There is no system picker to hand a path back to a text
-                // input on this platform, and the SFTP key path has always
-                // been typed. Autocorrect is already off, which is what would
-                // otherwise mangle a path.
-                autoCapitalize="none"
-                autoCorrect={false}
-                accessibilityLabel={label(field)}
-                accessibilityHint={description ?? undefined}
-              />
-              {description && (
-                <Text style={styles.hint} aria-hidden>
-                  {description}
-                </Text>
-              )}
-            </View>
-          );
-        })}
-      {spec.oauth && (
-        <Text style={styles.note}>{t('dialogs.accounts.oauthFlowHint')}</Text>
-      )}
+      ))}
+      {form.fields.map(drawn)}
     </View>
   );
 }
@@ -156,7 +111,6 @@ const makeStyles = (c: ThemeColors) =>
     field: { gap: 4 },
     label: { fontSize: 15, fontWeight: '600', color: c.textPrimary },
     hint: { fontSize: 13, color: c.textSecondary },
-    note: { fontSize: 13, color: c.textSecondary },
     input: {
       borderWidth: 1,
       borderColor: c.border,

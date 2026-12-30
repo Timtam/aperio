@@ -2,65 +2,39 @@ import {
   useCallback,
   useEffect,
   useId,
-  useMemo,
   useRef,
   useState,
   type FormEvent,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useAnnouncer } from '../a11y/announcerContext';
 import {
-  accountRemovalQuestion,
-  collectValues,
-  firstMissingField,
+  noticeRead,
   readErrorMessage,
   say,
   type AdapterKindInfo,
+  type PrivacyNotice,
 } from '@aperio/shared';
-import type { AccountFormAction } from '@aperio/shared';
 
+import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
 import {
-  accountFormSpec,
-  connectAccount,
-  listAdapterKinds,
-  connectGoogleAccount,
-  connectMicrosoftAccount,
-  deleteAccount,
-  getUserPref,
   listAccounts,
   listAccountsMissingCredentials,
-  resetAccountSync,
-  setUserPref,
-  runAccountAction,
-  testAccount,
+  listAdapterKinds,
 } from '../api/client';
-import type { AccountFormSpec } from '../api/client';
 import type { AccountRow, AdapterKind } from '../api/types';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
+import { useAccountActions } from '../state/useAccountActions';
+import { useAccountForm } from '../state/useAccountForm';
 import { useContainerActions } from '../state/useContainerActions';
+import { useQuestions } from '../state/useQuestions';
 import { useRefreshFailures } from '../state/useRefreshFailures';
 import { AccountEditDialog } from './AccountEditDialog';
+import { AccountFormButtons } from './AccountFormButtons';
 import { AccountSchemaForm } from './AccountSchemaForm';
-import { ConfirmDialog } from './ConfirmDialog';
 import { ContactsPrivacyNoticeModal } from './ContactsPrivacyNoticeModal';
-
-/** `user_prefs` key gating the one-shot privacy notice on the first
- *  contacts-capable account connect (DESIGN.md §10.6). Stored as the
- *  string "true" once acknowledged. */
-const PREF_PRIVACY_NOTICE_ACK = 'contacts.privacyNoticeAcknowledged';
-
-/** Adapter kinds whose ContactsFeature impl pulls remote address-book
- *  data and therefore trigger the privacy notice on first connect.
- *  Local accounts are excluded — no remote pull, no notice. */
-const CONTACTS_CAPABLE_KINDS: ReadonlySet<AdapterKind> = new Set([
-  'google',
-  'microsoft_graph',
-  'ews',
-  'caldav',
-]);
 
 /**
  * Account management panel (DESIGN.md §6.2 / §6.4). Rendered inside
@@ -72,26 +46,6 @@ const CONTACTS_CAPABLE_KINDS: ReadonlySet<AdapterKind> = new Set([
  *   - top: existing accounts with a Delete button each
  *   - bottom: "add account" form
  */
-
-/** The kinds this screen must not offer even though the host lists them.
- *
- *  Only the device calendar is left. It is added by granting an OS permission
- *  rather than by filling in a form, so the mobile screen offers it on its own
- *  terms and this one not at all.
- *
- *  `local` used to be here too. It is now declared like every other adapter
- *  (`host_core::builtin_adapters`) and carries `offered: false`, so the filter
- *  below drops it for a reason the host stated rather than one this file
- *  remembered. */
-const HOST_INTERNAL_KINDS: ReadonlySet<AdapterKind> = new Set(['device_calendar']);
-
-
-
-
-
-
-
-
 
 export function AccountsPanel() {
   const { t, i18n } = useTranslation();
@@ -116,6 +70,8 @@ export function AccountsPanel() {
   // every account whose secret slot is empty on this device.
   const { openSyncAccountsConnect, dataVersion } = useDialogState();
   const { renameAccount } = useContainerActions();
+  const actions = useAccountActions();
+  const { begin, questionDialog } = useQuestions();
 
   const [accounts, setAccounts] = useState<AccountRow[]>([]);
   /** Account ids that don't have a credential in the OS keychain.
@@ -125,57 +81,20 @@ export function AccountsPanel() {
   const [missingIds, setMissingIds] = useState<Set<string>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [confirmTarget, setConfirmTarget] = useState<{
-    account: AccountRow;
-    message: string;
-  } | null>(null);
-  /** When set, render the privacy-notice modal with the new
-   *  account's adapter kind so the body text can mention the
-   *  specific provider. Closed by acknowledging — which writes
-   *  the `contacts.privacyNoticeAcknowledged` flag so future
-   *  connects skip the modal. */
-  const [privacyNoticeFor, setPrivacyNoticeFor] = useState<AdapterKind | null>(
-    null,
-  );
+  /** What Aperio keeps of contacts, shown once after the first account that has some. */
+  const [notice, setNotice] = useState<PrivacyNotice | null>(null);
 
   // Empty until the host answers: the picker cannot preselect an adapter
   // before it knows which exist. Set to the first offered kind once it does.
   const [kind, setKind] = useState<AdapterKind>('');
   const [displayName, setDisplayName] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [runningAction, setRunningAction] = useState<string | null>(null);
-  const [testMessage, setTestMessage] = useState<string | null>(null);
-  // Which adapters this build can connect, straight from the host. Empty until
-  // the first answer arrives; the picker simply has nothing to offer until then,
-  // which is honest — it does not yet know.
-  const [availableKinds, setAvailableKinds] = useState<AdapterKindInfo[]>([]);
+  /** The kinds a new account may be created with, straight from the host. Empty until its
+   *  first answer arrives; the picker has nothing to offer until then. */
+  const [offeredKinds, setOfferedKinds] = useState<AdapterKindInfo[]>([]);
 
-  // Whether an account is repaired by signing in again or by pasting a
-  // credential is the ADAPTER's statement, carried on the kind listing. Naming
-  // google and microsoft_graph here labelled a Webex account's button
-  // "Re-enter password" for what is now a browser sign-in.
-  /** The half of {@link availableKinds} a NEW account may be created with.
-   *
-   *  A kind its plugin only ADOPTED has no adapter left to create one against,
-   *  so it is not offered — but it stays in `availableKinds`, because the
-   *  accounts already carrying it have to remain describable. Mixing the two
-   *  up is what made this screen offer "Re-enter password" for an account that
-   *  signs in through a browser. */
-  const offeredKinds = useMemo(
-    () => availableKinds.filter((k) => k.offered),
-    [availableKinds],
-  );
-
-  const signsInWithProvider = useCallback(
-    (kind: string): boolean =>
-      availableKinds.find((k) => k.kind === kind)?.declares_oauth === true,
-    [availableKinds],
-  );
-  const [formSpec, setFormSpec] = useState<AccountFormSpec | null>(null);
-  const [formValues, setFormValues] = useState<
-    Record<string, string | boolean>
-  >({});
+  /** What the chosen adapter asks for, and what is typed there. */
+  const open = useAccountForm({ kind }, setError);
 
   // The account being edited in the schema-driven edit dialog, or null.
   const [editingAccount, setEditingAccount] = useState<AccountRow | null>(null);
@@ -219,20 +138,13 @@ export function AccountsPanel() {
     listAdapterKinds(i18n.language)
       .then((kinds) => {
         if (cancelled) return;
-        // Everything the host knows, including the storage backends. A sync
-        // target IS an account here — you add it on this screen and then pick
-        // it in the sync settings, which is what `can_sync` is for. Filtering
-        // them out would leave no way to create one.
-        //
-        // Deliberately NOT filtered on `offered`: this list also answers
-        // questions ABOUT existing accounts (see `signsInWithProvider`), and an
-        // account whose kind its plugin only adopted must still be describable.
-        // `offeredKinds` below is the half that may be created.
-        const known = kinds.filter((k) => !HOST_INTERNAL_KINDS.has(k.kind));
-        setAvailableKinds(known);
+        // The storage backends too: a sync target is an account as well, added
+        // here and then picked in the sync settings. Not one its plugin only
+        // adopted, which has no adapter left to create one against.
+        const creatable = kinds.filter((entry) => entry.offered);
+        setOfferedKinds(creatable);
         // Preselect the first one, but never overwrite a choice the user has
         // already made — this effect re-runs whenever a plugin is toggled.
-        const creatable = known.filter((entry) => entry.offered);
         setKind((current) =>
           creatable.some((entry) => entry.kind === current)
             ? current
@@ -246,29 +158,6 @@ export function AccountsPanel() {
       cancelled = true;
     };
   }, [dataVersion, i18n.language]);
-
-  // Fetch the selected adapter's own connect form. Deferred to the moment a
-  // kind is picked rather than fetched on mount: it is a question about one
-  // adapter, and the answer includes whether this build carries credentials for
-  // it, which can change between builds.
-  //
-  // The values reset with the spec, so switching kinds cannot carry a value
-  // from one adapter's field into another adapter's field of the same name.
-  useEffect(() => {
-    let cancelled = false;
-    setFormSpec(null);
-    setFormValues({});
-    accountFormSpec(kind, i18n.language)
-      .then((spec) => {
-        if (!cancelled) setFormSpec(spec);
-      })
-      .catch((err) => {
-        console.warn('account_form_spec failed', err);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [kind, i18n.language]);
 
   // Closing the reconnect wizard bumps `dataVersion`. Re-probe so
   // rows that just got their credentials drop off the banner
@@ -294,233 +183,36 @@ export function AccountsPanel() {
     openSyncAccountsConnect(targets);
   }, [accounts, missingIds, openSyncAccountsConnect]);
 
-  /** Validation for a schema-driven form: the adapter says what is required,
-   *  so this needs no per-adapter branch either. */
-  const validateSchemaForm = useCallback((): string | null => {
-    if (!formSpec) return null;
-    const missing = firstMissingField(formSpec, formValues);
-    if (!missing) return null;
-    // Already resolved by the host, in the plugin's own words.
-    return t('dialogs.accounts.fieldRequired', { field: missing.label });
-  }, [formSpec, formValues, t]);
-
-  const onSubmit = useCallback(
-    async (e: FormEvent) => {
-      e.preventDefault();
-      setTestMessage(null);
-      const name = displayName.trim();
-      if (!name) {
-        setError(t('dialogs.accounts.nameRequired'));
-        return;
-      }
-      if (!offeredKinds.some((entry) => entry.kind === kind)) {
-        // Defence in depth: the picker only offers what the host reported, but
-        // a plugin can be switched off between opening the form and submitting.
-        setError(t('dialogs.accounts.kindUnavailable'));
-        return;
-      }
-      if (formSpec) {
-        const v = validateSchemaForm();
-        if (v) {
-          setError(v);
-          return;
-        }
-      }
-      setSubmitting(true);
-      setError(null);
-      try {
-        let created;
-        if (kind === 'google') {
-          // Google takes its own path: the backend opens the system
-          // browser, runs the PKCE dance and only then writes the
-          // account row + secrets. Returns the same AccountRow shape
-          // as createAccount so the rest of the flow is identical.
-          //
-          // The INPUTS come from whichever form is on screen. Google now
-          // declares a schema, so the generic form owns the two client fields
-          // and the legacy state is never filled; reading it here would send
-          // two empty strings into the sign-in. Moving the whole flow onto
-          // `connectAccount` — which already runs OAuth from the schema, as it
-          // does for Webex — is the next step and wants a live test first.
-          const clientId = String(formValues.client_id ?? '').trim();
-          const clientSecret = String(formValues.client_secret ?? '').trim();
-          created = await connectGoogleAccount(clientId, clientSecret, name);
-        } else if (kind === 'microsoft_graph') {
-          // Same OAuth-then-persist flow as Google, minus the
-          // client_secret (Microsoft honours PKCE for public clients).
-          const clientId = String(formValues.client_id ?? '').trim();
-          const authority = String(formValues.authority ?? '').trim();
-          created = await connectMicrosoftAccount(
-            clientId,
-            name,
-            authority || undefined,
-          );
-        } else if (formSpec) {
-          // The adapter declared its own form, so creating the account is one
-          // generic call. Which values are secrets, where they are kept and
-          // whether an OAuth sign-in runs first are all decided by the schema,
-          // on the Rust side, from what this adapter published.
-          created = await connectAccount({
-            adapter_kind: kind,
-            display_name: name,
-            values: collectValues(formSpec, formValues),
-          });
-        } else {
-          // No schema means no plugin serves this kind, so there is nothing to
-          // connect TO. The picker does not offer it either.
-          throw new Error(`no plugin serves adapter kind ${kind}`);
-        }
-        announce(t('dialogs.accounts.created', { name: created.display_name }));
-        // Privacy notice (DESIGN.md §10.6): show the
-        // one-shot modal the first time the user connects an
-        // account whose ContactsFeature impl will pull remote
-        // address-book data. Skipped on the local kind (no
-        // remote pull) and on subsequent connects (the prefs
-        // flag is sticky once set). The user_pref read happens
-        // here rather than at panel mount because the check is
-        // only meaningful at the moment of a contacts-capable
-        // connect — pre-fetching on mount would mean an extra
-        // Tauri round-trip on every Settings open.
-        if (CONTACTS_CAPABLE_KINDS.has(kind)) {
-          try {
-            const acknowledged = await getUserPref(PREF_PRIVACY_NOTICE_ACK);
-            if (acknowledged !== 'true') {
-              setPrivacyNoticeFor(kind);
-            }
-          } catch (err) {
-            // Treat a failed pref read as "already acknowledged"
-            // so a misbehaving DB doesn't block account creation
-            // with a stuck modal. The notice will surface again
-            // on the next connect if the read recovers.
-            console.warn('privacy notice pref read failed', err);
-          }
-        }
-        setDisplayName('');
-        setFormValues({});
-        refresh();
-        // Re-fetch the calendar / task-list catalog so the sidebar
-        // picks up the new account's containers without the user
-        // having to open another dialog (or restart the app). Errors
-        // here are non-fatal — the account row was already
-        // persisted; a stale sidebar fixes itself on the next normal
-        // store refresh.
-        //
-        // Contacts: the address-book CATALOG is fetched on-demand just
-        // like calendars (the host's `list_contact_lists` has a blocking
-        // cold path), so `refreshContactLists` is what makes the new
-        // account's books appear in the sidebar — without it the sidebar
-        // shows no contacts section until the app restarts. The books'
-        // contents come with the refresh the new account starts
-        // (`trigger_account`, directories included), so opening the
-        // Contacts view is instant without a second, contacts-only pass.
-        //
-        // An account that owns no calendars and no task lists refreshes only
-        // the account list — the two catalog calls have a blocking cold path
-        // and there would be nothing at the end of them. Which adapters those
-        // are comes from the adapter's own declaration, not from a list here.
-        const refreshes: Promise<unknown>[] =
-          formSpec && !formSpec.owns_containers
-            ? [refreshAccounts()]
-            : [refreshAccounts(), refreshCalendars(), refreshTaskLists()];
-        if (CONTACTS_CAPABLE_KINDS.has(kind)) {
-          refreshes.push(refreshContactLists());
-        }
-        void Promise.allSettled(refreshes);
-      } catch (err) {
-        setError(readErrorMessage(err, t));
-      } finally {
-        setSubmitting(false);
-      }
+  /** What the sidebar shows of an account that came, went or has another name. One that
+   *  holds no data has nothing but its own row there. */
+  const showAgain = useCallback(
+    (holdsData: boolean) => {
+      refresh();
+      void Promise.allSettled([
+        refreshAccounts(),
+        ...(holdsData ? [refreshCalendars(), refreshTaskLists(), refreshContactLists()] : []),
+      ]);
     },
-    [
-      offeredKinds,
-      displayName,
-      kind,
-      formSpec,
-      formValues,
-      validateSchemaForm,
-      announce,
-      refresh,
-      refreshAccounts,
-      refreshCalendars,
-      refreshTaskLists,
-      refreshContactLists,
-      t,
-    ],
+    [refresh, refreshAccounts, refreshCalendars, refreshTaskLists, refreshContactLists],
   );
 
-  const onTestConnection = useCallback(async () => {
-    setTestMessage(null);
+  const onSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!open.form || submitting) return;
     setError(null);
-    setTesting(true);
-    // An adapter that declares a schema is tested generically: the host splits
-    // these values with that schema, exactly as the connect call would, and
-    // probes. No arm here, and none needed when the next adapter arrives.
-    if (formSpec) {
-      try {
-        const v = validateSchemaForm();
-        if (v) {
-          setError(v);
-          return;
-        }
-        await testAccount(kind, formValues);
-        setTestMessage(t('dialogs.accounts.testOk'));
-        announce(t('dialogs.accounts.testOk'));
-      } catch (err) {
-        setError(readErrorMessage(err, t));
-      } finally {
-        setTesting(false);
-      }
+    setSubmitting(true);
+    const save = open.typed(displayName);
+    const { said, stands, answer } = await actions.save(save, open.form.signs_in);
+    setSubmitting(false);
+    if (stands === 'nothing') {
+      setError(said);
       return;
     }
-    // No schema means no plugin serves this kind at all, so there is nothing
-    // to probe. The button is not offered in that state either.
-    setTesting(false);
-  }, [announce, formSpec, formValues, kind, t, validateSchemaForm]);
-
-  /**
-   * Run POX-Autodiscover for the e-mail in the username field and
-   * pre-fill the endpoint URL on success. Requires the user to have
-   * typed at least the username + password — the discovery probe
-   * authenticates with Basic auth using the same credentials the
-   * eventual EWS calls will use.
-   *
-   * Failure-mode UX: we set `error` so the existing error region
-   * surfaces it (with focus restored), and we leave the endpoint
-   * field alone so the user can keep typing it manually.
-   */
-  /**
-   * Run an action the adapter declared, and merge what it answers back into the
-   * form. The host checks the requirements too — this copy only saves a round
-   * trip and lets the message name the field the user is standing in.
-   */
-  const runDeclaredAction = useCallback(
-    async (action: AccountFormAction) => {
-      setTestMessage(null);
-      setError(null);
-      for (const requirement of action.requires) {
-        const value = formValues[requirement.field];
-        if (typeof value !== 'string' || !value.trim()) {
-          setError(requirement.message);
-          return;
-        }
-      }
-      setRunningAction(action.key);
-      try {
-        const filled = await runAccountAction(kind, action.key, formValues);
-        setFormValues((prev) => ({ ...prev, ...filled }));
-        if (action.success) {
-          setTestMessage(action.success);
-          announce(action.success);
-        }
-      } catch (err) {
-        setError(readErrorMessage(err, t));
-      } finally {
-        setRunningAction(null);
-      }
-    },
-    [announce, formValues, kind, t],
-  );
+    announce(said);
+    setNotice(answer?.notice ?? null);
+    if (open.reset()) setDisplayName('');
+    showAgain(answer?.account?.holds_data !== false);
+  };
 
   // Armed when the user triggers a delete from the listbox. The
   // post-refresh effect below sees the flag, moves focus back onto
@@ -530,36 +222,22 @@ export function AccountsPanel() {
   // had focused (the Settings tab, the new-account form, …).
   const refocusListAfterReloadRef = useRef(false);
 
-  const performDelete = useCallback(
-    async (acc: AccountRow) => {
+  const remove = useCallback(
+    async (account: AccountRow) => {
+      const asker = begin();
+      if (asker === null) return;
       setError(null);
-      try {
-        await deleteAccount(acc.id);
-        announce(t('dialogs.accounts.deleted', { name: acc.display_name }));
-        refocusListAfterReloadRef.current = true;
-        refresh();
-        // Same as on create: nudge the store so the just-removed
-        // account's calendars, task lists and address books disappear
-        // from the sidebar.
-        void Promise.allSettled([
-          refreshAccounts(),
-          refreshCalendars(),
-          refreshTaskLists(),
-          refreshContactLists(),
-        ]);
-      } catch (err) {
-        setError(readErrorMessage(err, t));
+      const told = await actions.remove(account.id, asker);
+      if (told === null) return;
+      if (told.stands === 'nothing') {
+        setError(told.said);
+        return;
       }
+      announce(told.said);
+      refocusListAfterReloadRef.current = true;
+      showAgain(true);
     },
-    [
-      announce,
-      refresh,
-      refreshAccounts,
-      refreshCalendars,
-      refreshTaskLists,
-      refreshContactLists,
-      t,
-    ],
+    [actions, announce, begin, showAgain],
   );
 
   // Force a full cold re-sync of one external account: clears its delta tokens +
@@ -572,18 +250,15 @@ export function AccountsPanel() {
   const [resyncing, setResyncing] = useState(false);
   const onResetSync = useCallback(
     async (acc: AccountRow) => {
+      if (resyncing) return;
       setError(null);
       setResyncing(true);
-      try {
-        await resetAccountSync(acc.id);
-        announce(t('dialogs.accounts.resyncStarted', { name: acc.display_name }));
-      } catch (err) {
-        setError(readErrorMessage(err, t));
-      } finally {
-        setResyncing(false);
-      }
+      const { said, stands } = await actions.resync(acc.id);
+      setResyncing(false);
+      if (stands === 'nothing') setError(said);
+      else announce(said);
     },
-    [announce, t],
+    [actions, announce, resyncing],
   );
 
   const headingId = useId();
@@ -679,25 +354,17 @@ export function AccountsPanel() {
     }
   }, [error]);
 
-  const isLocalAt = (i: number): boolean => {
-    const acc = accounts[i];
-    return !!acc && acc.adapter_kind === 'local' && acc.id === 'local';
-  };
-
   const tryDelete = useCallback(
     (i: number) => {
       const acc = accounts[i];
       if (!acc) return;
-      if (acc.adapter_kind === 'local' && acc.id === 'local') {
+      if (!acc.offers.includes('remove')) {
         announce(t('dialogs.accounts.localCannotDelete'));
         return;
       }
-      // Read before the question opens: it is spoken as it opens.
-      void accountRemovalQuestion(acc, t).then((message) =>
-        setConfirmTarget({ account: acc, message }),
-      );
+      void remove(acc);
     },
-    [accounts, announce, t],
+    [accounts, announce, remove, t],
   );
 
   const startRename = (i: number) => {
@@ -783,7 +450,11 @@ export function AccountsPanel() {
 
   const sectionTabIndex = accounts.length === 0 && !loading ? 0 : -1;
 
-  const focusedFailure = failures.get(accounts[focusIndex]?.id ?? '');
+  const chosen = accounts[focusIndex] as AccountRow | undefined;
+  const offered = (offer: AccountRow['offers'][number]) => chosen?.offers.includes(offer) === true;
+  const focusedFailure = failures.get(chosen?.id ?? '');
+  // With its provider, or by its password or token.
+  const signsInAgain = chosen?.repair?.how === 'sign_in';
   return (
     <>
       <div className="form">
@@ -877,7 +548,7 @@ export function AccountsPanel() {
               className="accounts-list"
             >
               {accounts.map((acc, i) => {
-                const isLocal = isLocalAt(i);
+                const isLocal = !acc.offers.includes('remove');
                 const focused = i === focusIndex;
                 const needsConnect = missingIds.has(acc.id);
                 const failure = failures.get(acc.id);
@@ -1025,7 +696,7 @@ export function AccountsPanel() {
               {focusedFailure.cause === 'auth' && (
                 <FocusableNote className="accounts-refresh-errors__auth-hint">
                   {t(
-                    signsInWithProvider(accounts[focusIndex].adapter_kind)
+                    signsInAgain
                       ? 'dialogs.accounts.refreshErrors.authHintOauth'
                       : 'dialogs.accounts.refreshErrors.authHint',
                   )}
@@ -1046,14 +717,14 @@ export function AccountsPanel() {
                   );
                 })}
               </ul>
-              {focusedFailure.cause === 'auth' && (
+              {focusedFailure.cause === 'auth' && chosen?.repair && (
                 <button
                   type="button"
                   className="form__action accounts-refresh-errors__reconnect"
-                  onClick={() => openSyncAccountsConnect([accounts[focusIndex]], 'repair')}
+                  onClick={() => openSyncAccountsConnect([chosen], 'repair')}
                 >
                   {t(
-                    signsInWithProvider(accounts[focusIndex].adapter_kind)
+                    signsInAgain
                       ? 'dialogs.accounts.refreshErrors.signInAgain'
                       : 'dialogs.accounts.refreshErrors.reenterPassword',
                   )}
@@ -1061,58 +732,43 @@ export function AccountsPanel() {
               )}
             </section>
           )}
-          {/* Schema-driven EDIT — only for data accounts whose plugin is
-              loaded: sync-only backends are edited on the Sync screen, and a
-              missing plugin has no schema to render. */}
-          {accounts[focusIndex] &&
-            !isLocalAt(focusIndex) &&
-            accounts[focusIndex].plugin_loaded !== false &&
-            availableKinds.find(
-              (k) => k.kind === accounts[focusIndex].adapter_kind,
-            )?.owns_containers === true && (
-              <button
-                type="button"
-                className="form__action accounts-list__edit"
-                onClick={() => setEditingAccount(accounts[focusIndex])}
-              >
-                {t('dialogs.accounts.editAccount', {
-                  name: accounts[focusIndex].display_name,
-                })}
-              </button>
-            )}
+          {chosen && offered('edit') && (
+            <button
+              type="button"
+              className="form__action accounts-list__edit"
+              onClick={() => setEditingAccount(chosen)}
+            >
+              {t('dialogs.accounts.editAccount', { name: chosen.display_name })}
+            </button>
+          )}
           {/* Per-account recovery: force a full cold re-sync of the FOCUSED
               external account. Clears its delta tokens + cached window so the
               next refresh re-bootstraps the whole collection from the provider —
               fixes a "stuck" cache where a bootstrap cached an incomplete set as
               complete (events that exist on the device but never show here).
-              Local accounts have no external cache, so it's offered only for
-              externals; credentials are untouched (no re-auth). */}
-          {accounts[focusIndex] && !isLocalAt(focusIndex) && (
+              Credentials are untouched (no re-auth). */}
+          {chosen && offered('resync') && (
             <button
               type="button"
               className="form__action accounts-list__resync"
-              onClick={() => void onResetSync(accounts[focusIndex])}
+              onClick={() => void onResetSync(chosen)}
               aria-disabled={resyncing || undefined}
             >
               {resyncing
                 ? t('dialogs.accounts.resyncing')
-                : t('dialogs.accounts.forceResync', {
-                    name: accounts[focusIndex].display_name,
-                  })}
+                : t('dialogs.accounts.forceResync', { name: chosen.display_name })}
             </button>
           )}
           {/* Explicit delete affordance for the focused external account — the
               pointer path now that a row click only selects. Keyboard users
               still delete via the Delete key (see the list hint). */}
-          {accounts[focusIndex] && !isLocalAt(focusIndex) && (
+          {chosen && offered('remove') && (
             <button
               type="button"
               className="form__action form__action--danger accounts-list__delete"
               onClick={() => tryDelete(focusIndex)}
             >
-              {t('dialogs.accounts.deleteAccount', {
-                name: accounts[focusIndex].display_name,
-              })}
+              {t('dialogs.accounts.deleteAccount', { name: chosen.display_name })}
             </button>
           )}
         </section>
@@ -1154,136 +810,56 @@ export function AccountsPanel() {
               />
             </label>
 
-            {/* Adapters that declare their own connect form render it
-                straight from the declaration — no branch here, and none needed
-                when the next adapter arrives. */}
-            {formSpec && (
-              <>
-                <AccountSchemaForm
-                  spec={formSpec}
-                  values={formValues}
-                  onChange={(key, value) =>
-                    setFormValues((prev) => ({ ...prev, [key]: value }))
-                  }
-                />
-                {/* The per-kind blocks each carry their own copy of this; on
-                    the schema path there is one, here, for every adapter. */}
-                {testMessage && (
-                  <p
-                    role="status"
-                    aria-live="polite"
-                    className="form__hint accounts-test-ok"
-                  >
-                    {testMessage}
-                  </p>
-                )}
-              </>
+            {open.form && (
+              <AccountSchemaForm
+                form={open.form}
+                values={open.values}
+                onChange={open.change}
+              />
+            )}
+            {open.found && (
+              <p
+                role="status"
+                aria-live="polite"
+                className="form__hint accounts-test-ok"
+              >
+                {open.found}
+              </p>
             )}
 
             <div className="form__actions">
-              {/* One button per action the adapter declared. No adapter is
-                  named here, and the next one with a lookup of its own gets a
-                  button by writing it into its own plugin.json. */}
-              {(formSpec?.actions ?? []).map((action) => (
-                <button
-                  key={action.key}
-                  type="button"
-                  className="form__action"
-                  onClick={() => void runDeclaredAction(action)}
-                  aria-disabled={
-                    runningAction != null || testing || submitting || undefined
-                  }
-                  aria-describedby={
-                    action.hint ? `${headingId}-action-${action.key}` : undefined
-                  }
-                >
-                  {runningAction === action.key && action.busy_label
-                    ? action.busy_label
-                    : action.label}
-                </button>
-              ))}
-                {/* The core decides: an adapter that signs in purely by OAuth
-                  has nothing a probe could use, because its credential is a
-                  token the sign-in produces and the sign-in has not happened.
-                  The kind list that used to stand here is gone — every adapter
-                  that reached it declares a schema now, so it only said the
-                  same thing twice. */}
-              {formSpec?.supports_credential_test && (
-                <button
-                  type="button"
-                  className="form__action"
-                  onClick={onTestConnection}
-                  aria-disabled={
-                    testing || submitting || undefined
-                  }
-                >
-                  {testing
-                    ? t('dialogs.accounts.testing')
-                    : t('dialogs.accounts.testConnection')}
-                </button>
-              )}
+              <AccountFormButtons open={open} busy={submitting} />
               <button
                 type="submit"
                 className="form__action form__action--primary"
-                aria-disabled={
-                  submitting ||
-                  testing ||
-                  !offeredKinds.some((entry) => entry.kind === kind) ||
-                  undefined
-                }
+                aria-disabled={submitting || !open.form || undefined}
               >
                 {t('dialogs.accounts.add')}
               </button>
             </div>
-            {(formSpec?.actions ?? [])
-              .filter((action) => action.hint)
-              .map((action) => (
-                <p
-                  key={action.key}
-                  id={`${headingId}-action-${action.key}`}
-                  className="sr-only"
-                >
-                  {action.hint}
-                </p>
-              ))}
           </form>
         </section>
 
       </div>
 
-      <ConfirmDialog
-        isOpen={confirmTarget !== null}
-        onClose={() => setConfirmTarget(null)}
-        onConfirm={() => {
-          if (confirmTarget) void performDelete(confirmTarget.account);
-        }}
-        title={t('dialogs.accounts.deleteTitle')}
-        message={confirmTarget?.message ?? ''}
-      />
+      {questionDialog}
 
       {editingAccount && (
         <AccountEditDialog
-          isOpen
           account={editingAccount}
           onClose={() => setEditingAccount(null)}
-          onSaved={refresh}
+          onSaved={() => showAgain(false)}
         />
       )}
-      <ContactsPrivacyNoticeModal
-        isOpen={privacyNoticeFor !== null}
-        adapterKind={privacyNoticeFor}
-        onAcknowledge={() => {
-          // Fire-and-forget the pref write: if it fails the
-          // user just sees the modal one more time on the next
-          // connect, which is harmless. Closing the modal
-          // optimistically keeps the UI responsive without a
-          // spinner for a sub-second write.
-          void setUserPref(PREF_PRIVACY_NOTICE_ACK, 'true').catch((err) => {
-            console.warn('privacy notice pref write failed', err);
-          });
-          setPrivacyNoticeFor(null);
-        }}
-      />
+      {notice && (
+        <ContactsPrivacyNoticeModal
+          notice={notice}
+          onClose={() => {
+            noticeRead();
+            setNotice(null);
+          }}
+        />
+      )}
     </>
   );
 }

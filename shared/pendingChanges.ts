@@ -7,7 +7,6 @@ import type { PendingMark } from './generated/PendingMark';
 import type { RequestedItem } from './generated/RequestedItem';
 import { hostCall } from './hostCall';
 import { localTimeZone } from './recurrence';
-import { say } from './say';
 
 export type { OpensItem } from './generated/OpensItem';
 export type { PendingActions } from './generated/PendingActions';
@@ -50,19 +49,6 @@ export const decidePendingChange = (id: string, keepMine: boolean) =>
 /** Stop sending the changes of an account, or go on. */
 export const pausePendingChanges = (accountId: string, paused: boolean) =>
   hostCall('pause_pending_changes', { account_id: accountId, paused });
-
-/** The question before `account` is removed: also what has not arrived there yet. */
-export async function accountRemovalQuestion(
-  account: { id: string; display_name: string },
-  t: Translate,
-): Promise<string> {
-  try {
-    return say(await hostCall('account_removal_question', { account_id: account.id }), t);
-  } catch (err) {
-    console.warn('account_removal_question failed', err);
-    return t('dialogs.accounts.deleteMessage', { name: account.display_name });
-  }
-}
 
 /** A task, contact or event as a surface shows it. */
 interface Marked {

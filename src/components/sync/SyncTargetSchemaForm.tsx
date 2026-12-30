@@ -1,10 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
-  collectValues,
   fingerprintDeclined,
-  firstMissingField,
   joinDatasetQuestion,
   serverToConfirm,
   type AdapterKindInfo,
@@ -15,7 +13,6 @@ import {
 import { useAnnouncer } from '../../a11y/announcerContext';
 import {
   acceptRemoteDatasetValues,
-  accountFormSpec,
   adoptLocalDatasetValues,
   isCommandError,
   listAdapterKinds,
@@ -23,9 +20,10 @@ import {
   previewSyncTargetValues,
   trustSftpHostKey,
 } from '../../api/client';
-import type { AccountFormSpec } from '../../api/client';
 import type { AccountRow } from '../../api/types';
 import { useDateFormat } from '../../intl/dateFormat';
+import { useAccountActions } from '../../state/useAccountActions';
+import { useAccountForm } from '../../state/useAccountForm';
 import { fetchAccountsNeedingConnect } from '../accountsNeedingConnect';
 import { AccountSchemaForm } from '../AccountSchemaForm';
 import { FocusableNote } from '../../a11y/FocusableNote';
@@ -111,8 +109,6 @@ export function SyncTargetSchemaForm({
 
   const [kinds, setKinds] = useState<AdapterKindInfo[]>([]);
   const [kind, setKind] = useState('');
-  const [spec, setSpec] = useState<AccountFormSpec | null>(null);
-  const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [deviceName, setDeviceName] = useState('');
   const [passphrase, setPassphrase] = useState('');
   const [preview, setPreview] = useState<SyncPreview | null>(null);
@@ -204,35 +200,14 @@ export function SyncTargetSchemaForm({
     // so the answer is only in the language it was asked for.
   }, [messageForError, showError, i18n.language]);
 
-  // The chosen backend's fields. Values reset with the kind: a URL is not a
-  // host, and carrying one across would leave the form describing a target
-  // nobody asked for.
-  useEffect(() => {
-    if (!kind) return;
-    let cancelled = false;
-    setSpec(null);
-    setValues({});
-    setPreview(null);
-    accountFormSpec(kind, i18n.language)
-      .then((s) => {
-        if (!cancelled) setSpec(s);
-      })
-      .catch((err) => {
-        if (!cancelled) showError(messageForError(err));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [kind, messageForError, showError, i18n.language]);
-
-  const onChange = useCallback((key: string, value: string | boolean) => {
-    setValues((prev) => ({ ...prev, [key]: value }));
-  }, []);
-
-  const missing = useMemo(
-    () => (spec ? firstMissingField(spec, values) : null),
-    [spec, values],
+  // The chosen backend's fields, with their values.
+  const actions = useAccountActions();
+  const showRefused = useCallback(
+    (why: string | null) => (why === null ? setError(null) : showError(why)),
+    [showError],
   );
+  const { form, values, change, typed } = useAccountForm({ kind }, showRefused);
+  useEffect(() => setPreview(null), [kind]);
 
   const onCheckHostKey = useCallback(
     async (hostPort: string) => {
@@ -249,18 +224,16 @@ export function SyncTargetSchemaForm({
   );
 
   const connect = useCallback(async () => {
-    if (!spec || !kind || busy) return;
-    if (missing) {
-      showError(t('dialogs.settings.sync.targetFieldRequired', {
-        label: missing.label,
-      }));
-      return;
-    }
+    if (!form || busy) return;
     setBusy(true);
     setError(null);
     try {
-      const sent = collectValues(spec, values);
-      const p = await previewSyncTargetValues(kind, sent);
+      const why = await actions.refused(typed(null));
+      if (why !== '') {
+        showError(why);
+        return;
+      }
+      const p = await previewSyncTargetValues(kind, values);
       setPreview(p);
 
       const device = deviceName.trim() || null;
@@ -287,14 +260,14 @@ export function SyncTargetSchemaForm({
           t,
         });
         if (question && !(await askJoin(question))) return;
-        await acceptRemoteDatasetValues(kind, sent, device, pp);
+        await acceptRemoteDatasetValues(kind, values, device, pp);
         const needing = (await fetchAccountsNeedingConnect(i18n.language)) ?? [];
         announce(t('dialogs.settings.sync.onboardRestoreOk'), 'assertive');
         onConnected({ joined: true, accountsNeedingConnect: needing });
         return;
       }
 
-      await adoptLocalDatasetValues(kind, sent, device, pp);
+      await adoptLocalDatasetValues(kind, values, device, pp);
       announce(t('dialogs.settings.sync.onboardCreateOk'), 'assertive');
       onConnected({ joined: false, accountsNeedingConnect: [] });
     } catch (err) {
@@ -310,20 +283,21 @@ export function SyncTargetSchemaForm({
       setBusy(false);
     }
   }, [
+    actions,
     announce,
     askJoin,
     busy,
     deviceName,
     fmt,
+    form,
     kind,
     messageForError,
-    missing,
     onCheckHostKey,
     onConnected,
     passphrase,
     showError,
-    spec,
     t,
+    typed,
     values,
     i18n.language,
   ]);
@@ -347,9 +321,7 @@ export function SyncTargetSchemaForm({
         </select>
       </label>
 
-      {spec && (
-        <AccountSchemaForm spec={spec} values={values} onChange={onChange} />
-      )}
+      {form && <AccountSchemaForm form={form} values={values} onChange={change} />}
 
       <label className="form__field">
         <span className="form__label">
@@ -412,10 +384,10 @@ export function SyncTargetSchemaForm({
       <div className="form__actions">
         <button
           type="button"
-          aria-disabled={busy || !spec}
+          aria-disabled={busy || !form}
           aria-busy={busy}
           onClick={() => {
-            if (!busy && spec) void connect();
+            if (!busy && form) void connect();
           }}
         >
           {busy

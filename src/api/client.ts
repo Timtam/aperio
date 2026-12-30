@@ -9,8 +9,6 @@ import {
   hostCall,
   localizeBirthdayCalendarName,
   noteSavedEvent,
-  type Account,
-  type AdapterKind,
   type AttendeeStatus,
   type CalendarEvent,
   type EventCreate,
@@ -282,106 +280,6 @@ export const listAccounts = (lang?: string) =>
 export const listAccountsMissingCredentials = (lang?: string) =>
   hostCall('list_accounts_missing_credentials', { lang });
 
-/** Attach a password / API token to an existing account row
- *  pulled in via the snapshot. Used by the onboarding wizard
- *  for password-based backends (CalDAV, iCal-with-auth, EWS,
- *  Vikunja, Todoist). OAuth backends use their dedicated
- *  reconnect command instead. */
-export const setAccountSecret = (accountId: string, secret: string) =>
-  hostCall('set_account_secret', { account_id: accountId, secret });
-
-/** Re-run the provider sign-in for an existing account. Opens the system
- *  browser. Works for every adapter that declares an OAuth block — the client,
- *  the tenant and anything else the account was configured with come off the
- *  row and its adapter's schema, host-side. Tokens land in the keychain under
- *  the existing account id, preserving downstream references. */
-export const reconnectAccount = (accountId: string, clientSecret?: string) =>
-  invoke<void>('reconnect_account', {
-    accountId,
-    clientSecret: clientSecret ?? null,
-  });
-
-export const deleteAccount = (id: string) =>
-  hostCall('delete_account', { id });
-
-/**
- * Run one action the adapter declared on its connect form. Returns the values
- * the form should now carry, keyed by FIELD key — a field the action did not
- * produce is simply absent rather than blanked.
- */
-export const runAccountAction = (
-  adapter_kind: AdapterKind,
-  action_key: string,
-  values: Record<string, string | boolean>,
-) =>
-  hostCall('run_account_action', {
-    request: { adapter_kind, action_key, values },
-  });
-
-/**
- * Round-trip the entered credentials without persisting anything, for ANY
- * adapter that declares an account schema. Same values the connect call takes,
- * split by the same schema on the Rust side — so a test and a connect cannot
- * disagree about what a field means.
- */
-export const testAccount = (
-  adapter_kind: AdapterKind,
-  values: Record<string, string | boolean>,
-  /** Edit form: probe with the stored credential when a secret field is
-   *  blank, so testing a changed URL needs no retyped password. */
-  account_id?: string,
-) =>
-  hostCall('test_account', {
-    request: { adapter_kind, values, account_id: account_id ?? null },
-  });
-
-/** Kick off the Google OAuth dance. The backend opens the system
- *  browser to Google's consent screen and blocks until the user
- *  completes the flow (or hits the 5-min timeout). On success the
- *  refresh + access tokens land in the keychain and the new account
- *  is registered with the adapter registry — the resolved
- *  `Account` row is returned just like a `createAccount` call.
- *
- *  `client_id` and `client_secret` are the matching pair from the
- *  user's Desktop-app OAuth client in their Google Cloud Console.
- *  Google requires both on the token endpoint even though PKCE is
- *  in use — their own docs concede the "secret" isn't actually a
- *  secret for installed apps. See AccountsDialog help text for the
- *  setup walkthrough. */
-export const connectGoogleAccount = (
-  client_id: string,
-  client_secret: string,
-  display_name: string,
-) =>
-  invoke<Account>('connect_google_account', {
-    request: { client_id, client_secret, display_name },
-  });
-
-/** Kick off the Microsoft OAuth dance. Same shape as Google, but:
- *  - No client_secret (Microsoft honours PKCE-public-client semantics).
- *  - `authority` selects which Microsoft accounts may sign in:
- *    `common` (any), `consumers` (personal MS accounts only),
- *    `organizations` (work/school only), or a specific tenant
- *    GUID. Defaults to `common` when omitted.
- *  - The Azure portal app registration must have the same
- *    "supported account types" setting as the authority you pass. */
-export const connectMicrosoftAccount = (
-  client_id: string,
-  display_name: string,
-  authority?: string,
-) =>
-  invoke<Account>('connect_microsoft_account', {
-    request: { client_id, display_name, authority: authority ?? null },
-  });
-
-/** The wire shapes for a schema-driven connect form live in `@aperio/shared`:
- *  the mobile app renders the same declaration from the same types. */
-export type {
-  AccountFormField,
-  AccountFormOauth,
-  AccountFormSpec,
-} from '@aperio/shared';
-
 /** Every adapter this build can connect an account for.
  *
  *  Asked of the host rather than written into the UI: which adapters exist is
@@ -394,34 +292,6 @@ export type {
  *  good as the language it was asked in — pass `i18n.language`. */
 export const listAdapterKinds = (lang?: string) =>
   hostCall('list_adapter_kinds', { lang });
-
-/** The connect form an adapter declares, or `null` when it declares none —
- *  as a plugin without accounts does. */
-export const accountFormSpec = (adapter_kind: AdapterKind, lang?: string) =>
-  hostCall('account_form_spec', {
-    adapter_kind,
-    lang,
-  });
-
-/** Create an account for any adapter that declares a schema.
- *
- *  `values` is keyed by the schema's field keys. The backend runs the OAuth
- *  sign-in if the schema has one, keeps every declared secret in the platform
- *  keychain, and puts only the non-secret half in the account row. */
-export const connectAccount = (request: {
-  adapter_kind: AdapterKind;
-  display_name: string;
-  values: Record<string, string | boolean>;
-}) => invoke<Account>('connect_account', { request });
-
-/** Apply the Accounts panel's EDIT form to an existing account: schema-keyed
- *  values, blank secret fields keep the stored credential, and the change
- *  travels (`account.updated` + E2E `credential.set`). */
-export const updateAccount = (request: {
-  account_id: string;
-  display_name: string;
-  values: Record<string, string | boolean>;
-}) => hostCall('update_account', request);
 
 /** Create a meeting for an event, write its link into the event, and record the
  *  binding — one call, because doing the three separately is how an event ends
@@ -734,14 +604,6 @@ export const refreshExternalCache = () =>
 /** Current refresher status — seeds the toolbar indicator on mount. */
 export const getCacheRefreshStatus = () =>
   hostCall('get_cache_refresh_status');
-
-/** Force a FULL cold re-sync of one external account: clear its delta tokens +
- *  cached window across every container, then kick a warm pass so each
- *  re-bootstraps from the provider. Cached rows stay as an offline fallback
- *  until replaced; credentials are untouched. The recovery action for a "stuck"
- *  external cache (a bootstrap that cached an incomplete set as complete). */
-export const resetAccountSync = (accountId: string) =>
-  hostCall('reset_account_sync', { account_id: accountId });
 
 // ── Cross-device sync (DESIGN.md §19) ───────────────────
 

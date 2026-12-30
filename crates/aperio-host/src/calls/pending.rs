@@ -11,8 +11,8 @@ use host_core::accounts::AccountsRepo;
 use host_core::db::DbResult;
 use host_core::operations::{PendingChange, PendingChanges};
 use host_core::pending_words::{
-    account_removal_question, find, Names, NamesWanted, PendingLeft, PendingList, PendingWords,
-    RequestedItem, RetriedChange, ToldNews,
+    find, Names, NamesWanted, PendingLeft, PendingList, PendingWords, RequestedItem, RetriedChange,
+    ToldNews,
 };
 use host_core::user_prefs::settings;
 use host_core::waiting_words::SavedItem;
@@ -58,10 +58,6 @@ host_calls! { PendingCalls, host;
     /// Stop sending the changes of an account, or go on.
     Short pause_pending_changes(account_id: String, paused: bool) -> () =
         host.operations.pause(&account_id, paused).map_err(HostError::internal);
-    /// The question before an account is removed: also what has not arrived there yet and is
-    /// given up with it.
-    Read account_removal_question(account_id: String) -> Message =
-        host.account_removal_question(&account_id);
 }
 
 impl Host {
@@ -188,16 +184,5 @@ impl Host {
             Some(change) if is_done => said(&words, change, &after),
             _ => words.stands_now(id, &after),
         })
-    }
-
-    fn account_removal_question(&self, id: &str) -> HostResult<Message> {
-        let list = self.operations.list();
-        let list = list.inspect_err(|err| {
-            tracing::warn!(%err, "the pending changes could not be read before an account goes");
-        });
-        let accounts = AccountsRepo::new(&self.db.shared()).list()?;
-        let account = accounts.iter().find(|account| account.id == id);
-        let name = account.map_or(id, |account| account.display_name.as_str());
-        Ok(account_removal_question(id, name, list.ok().as_ref()))
     }
 }

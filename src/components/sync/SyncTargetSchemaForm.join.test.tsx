@@ -3,6 +3,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 
 import { AnnouncerProvider } from '../../a11y/Announcer';
 import { SyncTargetSchemaForm } from './SyncTargetSchemaForm';
+import { accountForm, field } from '../../testing/accounts';
+import { words } from '../../testing/removals';
 
 /**
  * The first-launch wizard's sync step: connecting to a target that already
@@ -12,7 +14,11 @@ import { SyncTargetSchemaForm } from './SyncTargetSchemaForm';
  */
 
 const { invokeMock, target } = vi.hoisted(() => {
-  const target: { preview: unknown } = { preview: { kind: 'empty' } };
+  const target: { preview: unknown; form: unknown; refused: unknown } = {
+    preview: { kind: 'empty' },
+    form: null,
+    refused: null,
+  };
   const invokeMock = vi.fn((command: string, _payload?: unknown) => {
     void _payload;
     switch (command) {
@@ -20,25 +26,10 @@ const { invokeMock, target } = vi.hoisted(() => {
         return Promise.resolve([
           { kind: 'webdav', label: 'WebDAV', offered: true, implicit: false, can_sync: true },
         ]);
-      case 'account_form_spec':
-        return Promise.resolve({
-          plugin_id: 'aperio.webdav',
-          fields: [
-            {
-              key: 'url',
-              kind: 'url',
-              label: 'Adresse',
-              hint: null,
-              required: false,
-              default_bool: null,
-              default_text: null,
-              options: [],
-              device_local: false,
-            },
-          ],
-          actions: [],
-          oauth: null,
-        });
+      case 'account_form':
+        return Promise.resolve(target.form);
+      case 'account_refused':
+        return Promise.resolve(target.refused);
       case 'preview_sync_target_values':
         return Promise.resolve(target.preview);
       case 'accept_remote_dataset_values':
@@ -53,6 +44,9 @@ const { invokeMock, target } = vi.hoisted(() => {
   });
   return { invokeMock, target };
 });
+
+target.form = accountForm({ fields: [field('url', 'Adresse', { kind: 'url' })] });
+
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
   listen: () => Promise.resolve(() => {}),
@@ -89,6 +83,7 @@ afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
   target.preview = { kind: 'empty' };
+  target.refused = null;
 });
 
 describe('SyncTargetSchemaForm → joining a dataset that is already there', () => {
@@ -119,6 +114,22 @@ describe('SyncTargetSchemaForm → joining a dataset that is already there', () 
     fireEvent.click(within(question).getByRole('button', { name: 'Beitreten' }));
     await waitFor(() => expect(called('accept_remote_dataset_values')).toHaveLength(1));
     await waitFor(() => expect(onConnected).toHaveBeenCalledWith(expect.objectContaining({ joined: true })));
+  });
+
+  it('looks at no target while the form lacks something, and lands on what', async () => {
+    target.refused = words('Bitte fülle „Adresse“ aus.');
+    const { connect, onConnected } = await show();
+    fireEvent.click(connect);
+    const why = await screen.findByText('Bitte fülle „Adresse“ aus.');
+    await waitFor(() => expect(document.activeElement).toBe(why));
+    const save = {
+      form: { opens: 'new', adapter_kind: 'webdav' },
+      name: null,
+      values: { url: '' },
+    };
+    expect(called('account_refused')).toEqual([['account_refused', { save, lang: 'de' }]]);
+    expect(called('preview_sync_target_values')).toHaveLength(0);
+    expect(onConnected).not.toHaveBeenCalled();
   });
 
   it('starts a new dataset on an empty target without asking', async () => {
