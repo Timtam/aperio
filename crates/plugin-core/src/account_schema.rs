@@ -564,8 +564,10 @@ impl AccountSchema {
     pub fn validate(&self) -> PluginResult<()> {
         self.validate_actions()?;
         if let Some(key) = &self.named_after {
-            // The name is shown and travels, and a secret does neither.
-            if self.field(key).is_none_or(AccountField::is_secret) {
+            // The name is shown and travels: a secret does neither, and what is of this
+            // device alone does not travel.
+            let names = |field: &AccountField| !field.is_secret() && !field.device_local;
+            if !self.field(key).is_some_and(names) {
                 return Err(PluginError::Manifest(format!(
                     "account.named_after names `{key}`, which is no field to be read"
                 )));
@@ -838,13 +840,20 @@ mod tests {
                 secret_slot: Some(AccountSecretSlot::Password),
                 ..Default::default()
             },
+            AccountField {
+                key: "folder".into(),
+                kind: AccountFieldKind::Directory,
+                label: "Folder".into(),
+                device_local: true,
+                ..Default::default()
+            },
         ]);
         let mut taken = |key: &str| {
             schema.named_after = Some(key.into());
             schema.validate().map_err(|err| err.to_string())
         };
         assert_eq!(taken("url"), Ok(()));
-        for key in ["password", "adress"] {
+        for key in ["password", "folder", "adress"] {
             assert!(taken(key).unwrap_err().contains(key));
         }
     }

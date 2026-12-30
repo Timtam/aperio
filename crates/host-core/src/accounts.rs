@@ -188,15 +188,12 @@ pub fn travels_between_devices(manager: &plugin_core::PluginManager, adapter_kin
     if AdapterKind::new(adapter_kind).is_host_internal() {
         return false;
     }
-    // `all()` rather than `adapter_kinds()`, on purpose: that one hides
-    // disabled plugins, and whether an adapter is sync-only is a fact about the
-    // adapter, not about whether the user has it switched on today. Reading it
-    // through the filtered view would make a disabled sync target answer
-    // "unknown kind" and start travelling — the one thing this rule exists to
-    // stop, reachable by a toggle in the settings.
-    manager
-        .any_plugin_for_adapter_kind(adapter_kind)
-        .is_none_or(|p| p.manifest.holds_data())
+    // Whether an adapter is sync-only is a fact about the adapter, not about
+    // whether the user has it switched on today or whether its library opened.
+    // Otherwise such a sync target would answer "unknown kind" and start
+    // travelling — the one thing this rule exists to stop, reachable by a
+    // toggle in the settings or by a quarantined file.
+    crate::builtin_adapters::manifest_of(manager, adapter_kind).is_none_or(|it| it.holds_data())
 }
 
 #[derive(Debug, Error)]

@@ -31,11 +31,7 @@ impl SyncPlugins for LoadedPlugins<'_> {
     }
 
     fn manifest(&self, adapter_kind: &str) -> Option<PluginManifest> {
-        if let Some(own) = builtin_adapters::own_store(adapter_kind) {
-            return Some(own.clone());
-        }
-        let plugin = self.0.any_plugin_for_adapter_kind(adapter_kind)?;
-        Some(plugin.manifest.clone())
+        builtin_adapters::manifest_of(self.0, adapter_kind)
     }
 
     fn open(&self, plugin_id: &str, config_json: String) -> Result<Arc<dyn SyncAdapter>, String> {

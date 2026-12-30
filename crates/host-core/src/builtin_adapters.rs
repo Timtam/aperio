@@ -475,6 +475,16 @@ pub fn adapter_text(
     })?
 }
 
+/// What the adapter behind `adapter_kind` says of itself, whether or not it can be used here:
+/// it may be switched off, and its library may not have opened.
+pub fn manifest_of(
+    manager: &plugin_core::PluginManager,
+    adapter_kind: &str,
+) -> Option<PluginManifest> {
+    let lang = plugin_core::FALLBACK_LANG;
+    of_manifest(manager, adapter_kind, lang, |manifest, _| manifest.clone())
+}
+
 /// `read` of the manifest behind `adapter_kind` and its texts.
 fn of_manifest<T>(
     manager: &plugin_core::PluginManager,
@@ -687,6 +697,27 @@ mod tests {
         let (name, short) = kind_name_for(&manager, "server", "de");
         assert_ne!(name, "server", "a failed load still parsed its manifest");
         assert_eq!(short, "Server");
+        assert!(manifest_of(&manager, "server").is_some());
+    }
+
+    /// What it is does not change because its library is gone: a place for the dataset still
+    /// goes with the sync, and still stays on this device.
+    #[test]
+    fn a_place_whose_library_would_not_open_is_still_one() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let plugin_dir = dir.path().join("com.aperio.sample-storage");
+        std::fs::create_dir_all(&plugin_dir).expect("plugin dir");
+        let manifest = sample_plugins::storage::MANIFEST;
+        std::fs::write(plugin_dir.join("plugin.json"), manifest).expect("write manifest");
+        let manager = plugin_core::PluginManager::new("0.1.0");
+        assert_eq!(manager.scan_dir(dir.path()).len(), 1);
+
+        let plugins = crate::sync_target::LoadedPlugins(&manager);
+        let says = crate::sync_target::SyncPlugins::manifest(&plugins, "storage");
+        assert!(says.is_some_and(|it| it.only_syncs()));
+        assert!(!crate::accounts::travels_between_devices(
+            &manager, "storage"
+        ));
     }
 
     /// The two host-internal kinds are persisted in `accounts.adapter_kind` and

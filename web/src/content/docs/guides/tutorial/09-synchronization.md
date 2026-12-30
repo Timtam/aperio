@@ -54,8 +54,8 @@ it; on an empty target it starts a new one. In the field **Dataset
 passphrase** you enter the passphrase of an encrypted dataset. If there is
 none yet, the new one is encrypted with it; if you leave the field empty, it
 is not. Storage you sign in to in the browser, such as Dropbox or Google Drive,
-needs an account first: skip the step, add the account in the next one, and then
-choose it in the settings under **Sync**.
+needs an account first: skip the step, add the account in the settings under
+**Accounts**, and then choose it there under **Sync**.
 
 If Aperio cannot start syncing through the chosen account after a restart —
 a locked keychain, a credential that is no longer there, a server

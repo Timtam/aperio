@@ -481,11 +481,12 @@ The key of the field that says best which place an account is, for an adapter
 with `sync`. When a device starts, its owner can describe such a place before
 there is an account for it, and nobody asks them for a name. Aperio then calls
 the account after what stands in this field, and after the host where the field is
-a `url`. Without `named_after` it is called by the kind's short name. The field
-must be one of `fields` and no `secret`.
+a `url`. The field must be one of `fields`, no `secret` and not `device_local`,
+as the name travels to the other devices.
 
-An adapter with an `oauth` block needs none: signing in takes an account, which
-the user names.
+Without `named_after` the account is called by the kind's short name.
+`adapter-checks` accepts that only where no field could name it, or where the
+adapter has an `oauth` block: signing in takes an account, which the user names.
 
 ### `host_channel`
 
