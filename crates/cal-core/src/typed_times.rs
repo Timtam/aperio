@@ -267,6 +267,17 @@ impl TypedTimes {
         }
     }
 
+    /// Lets it end `more` after its first day.
+    pub fn lasting_days(&mut self, more: Duration) {
+        let last = self
+            .start
+            .read_day()
+            .and_then(|day| day.checked_add_signed(more));
+        if let Some(last) = last {
+            self.end.date = day_text(last);
+        }
+    }
+
     fn zone(&self, edge: ZoneEdge, device: Zone) -> Zone {
         zone_of(self.clock(edge), device)
     }

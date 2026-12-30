@@ -62,7 +62,10 @@ impl<'a> Form<'a> {
     }
 
     fn times_so_far(&self, shown: &Event) -> EventTimes {
-        let [start, end] = self.held.times.measured(self.held.all_day, self.given.device());
+        let [start, end] = self
+            .held
+            .times
+            .measured(self.held.all_day, self.given.device());
         let start = start.unwrap_or_else(|| self.noted_start(shown));
         EventTimes {
             start,
@@ -94,7 +97,11 @@ impl<'a> Form<'a> {
         Some(EndClock {
             start: self.written_start()?,
             all_day,
-            tzid: if all_day { view.start.zone } else { view.rule_zone },
+            tzid: if all_day {
+                view.start.zone
+            } else {
+                view.rule_zone
+            },
             device: self.given.device.clone(),
         })
     }
@@ -149,7 +156,9 @@ impl<'a> Form<'a> {
             );
         }
         let switched = self.switched(next);
-        let words = self.of(&switched.form).repeat_clock_words(switched.repeat_clock);
+        let words = self
+            .of(&switched.form)
+            .repeat_clock_words(switched.repeat_clock);
         (switched.form, words)
     }
 

@@ -113,6 +113,14 @@ pub(crate) fn parse_interval(value: Option<&str>) -> Option<u32> {
     }
 }
 
+/// How many turns of its frequency lie between two of `rrule`. One it cannot be read from
+/// skips none.
+#[cfg(feature = "zones")]
+pub(crate) fn interval_of(rrule: &str) -> u32 {
+    let parts = parse_parts(rrule).map(|(_, parts)| parse_interval(part(&parts, "INTERVAL")));
+    parts.ok().flatten().unwrap_or(1)
+}
+
 /// One `BYDAY` token: its ordinal, if it has one (`2SU` is the second Sunday,
 /// `-1FR` the last Friday), and the weekday. `None` when it is neither.
 pub(crate) fn parse_weekday_token(token: &str) -> Option<(Option<i8>, Weekday)> {

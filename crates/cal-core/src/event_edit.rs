@@ -808,7 +808,7 @@ pub(crate) fn slot_of(row: &Event) -> Option<DateTime<Utc>> {
     Some(slot)
 }
 
-fn is_override(event: &Event) -> bool {
+pub(crate) fn is_override(event: &Event) -> bool {
     event.id.contains(OVERRIDE_ID_MARKER)
 }
 

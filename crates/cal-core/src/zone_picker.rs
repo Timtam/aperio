@@ -164,6 +164,14 @@ pub(crate) fn unreadable(name: &str, kind: ZoneFormKind) -> Sentence {
     text(entry).with("name", name)
 }
 
+/// The name of a stored zone Aperio cannot read.
+pub(crate) fn unreadable_name(zone: Option<&str>) -> Option<String> {
+    match choice_of(zone, false) {
+        ZoneChoice::Unreadable { name } => Some(name),
+        ZoneChoice::Utc | ZoneChoice::Listed { .. } | ZoneChoice::NotListed { .. } => None,
+    }
+}
+
 /// The zone in effect as the list has it, with its clock at `at`.
 pub(crate) fn zone_entry(zone: Option<&str>, kind: ZoneFormKind, at: DateTime<Utc>) -> Sentence {
     match choice_of(zone, false) {

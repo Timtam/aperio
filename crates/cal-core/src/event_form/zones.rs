@@ -288,7 +288,9 @@ impl<'a> Form<'a> {
             return Err(refused(waits(edge, wait)));
         }
         let Some(chosen) = choose_event_zone(&self.zone_form(), edge, pick) else {
-            return Err(refused(zone_text("keepsZoneSave").with("edge", words::title(edge))));
+            return Err(refused(
+                zone_text("keepsZoneSave").with("edge", words::title(edge)),
+            ));
         };
         if chosen.unchanged {
             return Ok((self.held.clone(), self.unchanged_words(edge)));
@@ -325,7 +327,11 @@ impl<'a> Form<'a> {
         let whole = self.whole_series();
         let start = match whole {
             Some(series) => self.series_start(series),
-            None => self.held.times.read(ZoneEdge::Start, self.given.device()).at()?,
+            None => self
+                .held
+                .times
+                .read(ZoneEdge::Start, self.given.device())
+                .at()?,
         };
         let asked = ClockChangeQuestion {
             rrule: end.map_or(rrule.to_owned(), |_| without_end),

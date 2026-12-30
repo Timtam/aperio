@@ -52,6 +52,8 @@ pub mod event_diff;
 pub mod event_drop;
 #[cfg(feature = "zones")]
 pub mod event_edit;
+#[cfg(feature = "zones")]
+pub mod event_form;
 pub mod event_group;
 pub mod event_group_fold;
 pub mod event_local_reminders;

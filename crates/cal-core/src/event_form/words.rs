@@ -2,6 +2,8 @@
 
 use std::collections::BTreeSet;
 
+use chrono::NaiveDateTime;
+
 use super::zones::{view_of, ClockChange, DaysKept, Switched};
 use super::*;
 use crate::event_zone_form::{
@@ -71,6 +73,25 @@ pub(super) fn refusal(why: ClockChangeRefusal, zone: Option<&str>) -> Sentence {
         ClockChangeRefusal::SkippedTime => said.with("clock", zone_name(zone)),
         _ => said,
     }
+}
+
+/// "Wednesday, June 24, 09:00"
+fn moment(at: NaiveDateTime) -> Sentence {
+    let day = Slot::Named { named: at.date() };
+    key("dates.namedTime")
+        .with("day", day)
+        .with("time", at.time())
+}
+
+/// Both, the day of the end only where it is another one.
+pub(super) fn range(start: NaiveDateTime, end: NaiveDateTime) -> Sentence {
+    let until: Slot = match start.date() == end.date() {
+        true => end.time().into(),
+        false => moment(end).into(),
+    };
+    key("views.timeRange")
+        .with("start", moment(start))
+        .with("end", until)
 }
 
 /// Which days `rrule` is on, for a series that starts on `day`.
@@ -224,32 +245,21 @@ impl ClockChange {
 
 impl Form<'_> {
     /// The date and the time at `edge`, where they stand for a moment.
-    fn day_and_time(&self, edge: ZoneEdge) -> Option<(NaiveDate, chrono::NaiveTime)> {
+    fn day_and_time(&self, edge: ZoneEdge) -> Option<NaiveDateTime> {
         let times = &self.held.times;
         times.read(edge, self.given.device()).at()?;
         let typed = times.edge(edge);
         let day = crate::parse_day_key(&typed.date).ok()?;
-        Some((day, parse_time(&typed.time)?))
+        Some(day.and_time(parse_time(&typed.time)?))
     }
 
-    /// "Wednesday, June 24, 09:00"
-    fn time_words(&self, edge: ZoneEdge) -> Option<Message> {
-        let (named, time) = self.day_and_time(edge)?;
-        let said = key("dates.namedTime").with("day", Slot::Named { named });
-        Some(said.with("time", time).into())
+    fn time_words(&self, edge: ZoneEdge) -> Option<Sentence> {
+        self.day_and_time(edge).map(moment)
     }
 
-    /// Both, the day of the end only where it is another one.
-    fn times_words(&self) -> Option<Message> {
-        let start = self.time_words(ZoneEdge::Start)?;
-        let (first, _) = self.day_and_time(ZoneEdge::Start)?;
-        let (last, until) = self.day_and_time(ZoneEdge::End)?;
-        let end: Slot = match first == last {
-            true => until.into(),
-            false => self.time_words(ZoneEdge::End)?.into(),
-        };
-        let range = key("views.timeRange").with("start", start);
-        Some(range.with("end", end).into())
+    fn times_words(&self) -> Option<Sentence> {
+        let start = self.day_and_time(ZoneEdge::Start)?;
+        Some(range(start, self.day_and_time(ZoneEdge::End)?))
     }
 
     /// `with` the times, or `without` where they stand for no moment.
@@ -333,12 +343,7 @@ impl Form<'_> {
     }
 
     /// Whether the times went on to another moment, or show the same one on another clock.
-    fn moved_words(
-        &self,
-        has_moved: bool,
-        is_series: bool,
-        moves: &EdgeMoves,
-    ) -> Option<Sentence> {
+    fn moved_words(&self, has_moved: bool, is_series: bool, moves: &EdgeMoves) -> Option<Sentence> {
         let start = self.time_words(ZoneEdge::Start).filter(|_| has_moved);
         if let Some(start) = start {
             let said = match is_series {
@@ -415,7 +420,9 @@ impl Form<'_> {
         };
         let edges = [ZoneEdge::Start, ZoneEdge::End].into_iter();
         let named = edges.filter(|edge| is_moved(*edge) || unapplied.contains(edge));
-        let named: Vec<_> = named.map(|edge| (edge, after.zone_slot(&view, edge))).collect();
+        let named: Vec<_> = named
+            .map(|edge| (edge, after.zone_slot(&view, edge)))
+            .collect();
         let picked = |edge: Sentence, clock: &Slot| {
             announce("picked")
                 .with("edge", edge)
@@ -478,7 +485,7 @@ impl Form<'_> {
     fn zone_slot(&self, view: &crate::event_zone_form::EventZoneView, edge: ZoneEdge) -> Slot {
         let shown = view_of(view, edge);
         if let Some(name) = crate::zone_picker::unreadable_name(shown.zone.as_deref()) {
-            return crate::zone_picker::unreadable(name, view.kind).into();
+            return crate::zone_picker::unreadable(&name, view.kind).into();
         }
         clock_slot(&shown.clock, of_series("noOwnZone"))
     }

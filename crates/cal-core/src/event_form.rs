@@ -39,8 +39,8 @@ mod words;
 mod zones;
 
 pub use opened::{event_form_filled, EventFormFilled, NewEventIn};
-pub use saved::{event_form_changed, FormChanged};
-pub use shown::{event_form_shown, EventFormShown};
+pub use saved::{event_form_changed, event_form_to_save, FormChanged, FormToSave};
+pub use shown::*;
 
 /// An event while it is edited. A field that does not count now keeps its value, so that a
 /// choice can be taken back.
@@ -123,7 +123,7 @@ pub struct Unanswered {
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct EventFormGiven {
     pub on: EventFormOn,
-    /// Those it can go to, and the one it is in.
+    /// All that are listed.
     pub calendars: Vec<FormCalendar>,
     /// The zone this device reports.
     pub device: Option<String>,
@@ -138,7 +138,9 @@ pub struct EventFormGiven {
 pub enum EventFormOn {
     New,
     /// An event read from a file.
-    File { item: ImportedEvent },
+    File {
+        item: ImportedEvent,
+    },
     Stored {
         /// An event, a series, or an occurrence of one, changed on its own or not.
         shown: Event,
@@ -148,6 +150,8 @@ pub enum EventFormOn {
         series: Option<Event>,
         /// How much of it is meant was asked before the form opened.
         is_scope_asked: bool,
+        /// The reminders Aperio keeps for it could be read.
+        knows_private: bool,
     },
 }
 
@@ -257,6 +261,18 @@ impl EventFormGiven {
     fn from(&self) -> Option<&FormCalendar> {
         self.calendar(&self.shown()?.calendar_id)
     }
+
+    /// Nobody chose its reminders: they are those of the calendar it is in by now.
+    fn remind_of_calendar(&self, form: &mut EventForm) {
+        if form.reminders_from != RemindersFrom::Calendar {
+            return;
+        }
+        let calendar = self.calendar(&form.calendar_id);
+        let own = calendar.map(|calendar| calendar.default_reminders.as_slice());
+        let own = defaults_attached(own.unwrap_or_default(), form.all_day);
+        let kept = form.reminders.drain(..).filter(|row| !row.attach);
+        form.reminders = own.into_iter().chain(kept.collect::<Vec<_>>()).collect();
+    }
 }
 
 /// A change that takes other fields along.
@@ -342,7 +358,7 @@ impl<'a> Form<'a> {
             EventFormChange::Calendar { to } => (self.in_calendar(to), Message::default()),
             EventFormChange::AllDay { to } => {
                 next.all_day = to;
-                self.remind_of_calendar(&mut next);
+                self.given.remind_of_calendar(&mut next);
                 (self.switched(next).form, Message::default())
             }
             EventFormChange::Time { edge, part, to } => {
@@ -370,7 +386,9 @@ impl<'a> Form<'a> {
             EventFormChange::Becomes { to } => (self.becoming(to), Message::default()),
         };
         let after = self.of(&next);
-        let words = words.then(self.new_gaps(&after)).then(self.new_notice(&after));
+        let words = words
+            .then(self.new_gaps(&after))
+            .then(self.new_notice(&after));
         Ok(EventFormTurn {
             said: words,
             form: next,
@@ -387,24 +405,12 @@ impl<'a> Form<'a> {
         // What was chosen there, and what a file's event is there.
         next.way = None;
         next.becomes = None;
-        self.remind_of_calendar(&mut next);
+        self.given.remind_of_calendar(&mut next);
         if matches!(self.given.on, EventFormOn::New) {
             let own = self.given.calendar(&next.calendar_id);
             next.sign(own.and_then(|calendar| calendar.signature.as_deref()));
         }
         self.switched(next).form
-    }
-
-    /// Nobody chose its reminders: they are those of the calendar it is in by now.
-    fn remind_of_calendar(&self, form: &mut EventForm) {
-        if form.reminders_from != RemindersFrom::Calendar {
-            return;
-        }
-        let calendar = self.given.calendar(&form.calendar_id);
-        let own = calendar.map(|calendar| calendar.default_reminders.as_slice());
-        let own = defaults_attached(own.unwrap_or_default(), form.all_day);
-        let kept = form.reminders.drain(..).filter(|row| !row.attach);
-        form.reminders = own.into_iter().chain(kept.collect::<Vec<_>>()).collect();
     }
 
     /// An event of a file, as its calendar takes it (I6): somebody else's meeting that is
@@ -496,7 +502,8 @@ impl<'a> Form<'a> {
     /// Who hears of it, where a change made that somebody else.
     fn new_notice(&self, after: &Form<'_>) -> Message {
         let now = after.notice_words();
-        now.filter(|_| now != self.notice_words()).unwrap_or_default()
+        now.filter(|_| now != self.notice_words())
+            .unwrap_or_default()
     }
 
     /// The times no clock shows, where they are typed only now.
