@@ -70,6 +70,9 @@ import {
   rangeOf,
   viewDays,
   say,
+  isRecurringProjection,
+  itemsOn,
+  type DayTaskEntry,
 } from '@aperio/shared';
 import { clockAt, timesOn } from './clockAt';
 import { placeOnGrid } from './placeOnGrid';

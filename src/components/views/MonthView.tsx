@@ -41,6 +41,7 @@ import {
   viewDays,
   say,
   type DayTaskEntry,
+  isRecurringProjection,
 } from '@aperio/shared';
 import { useDateFormat } from '../../intl/dateFormat';
 import { buildAllDayBars } from '../../intl/allDayBars';
