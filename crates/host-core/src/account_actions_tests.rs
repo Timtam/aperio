@@ -167,7 +167,7 @@ async fn what_a_provider_says_is_said_without_a_change() {
     };
     assert_eq!(
         why(cal_core::Error::NotFound("404 /dav".into())),
-        "Das hat nicht geklappt: der Anbieter fand es nicht (resource not found: 404 /dav)."
+        "Das hat nicht geklappt: der Anbieter fand es nicht (404 /dav)."
     );
     let unreached = why(cal_core::Error::unreached("no route"));
     let begins = "Das hat nicht geklappt: Aperio hat den Anbieter nicht erreicht";
