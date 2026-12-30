@@ -14,6 +14,7 @@ import { hostThat } from './testing/host';
 import { offered } from './testing/invitationSend';
 import { anEvent } from './testing/items';
 import { asks, READY, refused, removed } from './testing/removals';
+import { soon } from './testing/soon';
 
 /** A deletion between the core and a frontend (`shared/eventRemoval.ts`). */
 
@@ -137,6 +138,6 @@ describe('deleting an event', () => {
     stops.push(onInvitationSendOffer((some) => heard.push(some)));
     await askAndRemoveEvent(anEvent(), { asker: answering(), t, language: 'de' });
     expect(heard).toEqual([]);
-    await vi.waitFor(() => expect(heard).toEqual([offers]));
+    await soon(() => expect(heard).toEqual([offers]));
   });
 });

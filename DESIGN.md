@@ -553,7 +553,7 @@ aktuell?", sondern: **antwortet der Kern, was die Regel sagt?** Zuerst verglich
 ein Paritätstest Rust und TypeScript über den **vollständigen** Eingaberaum
 (drei Prioritäten × zwei Skalen, plus der ausgelassene Default und „nichts
 vorher"). Seit es nur noch die Rust-Regel gibt, ist er gelöscht:
-`desktop/src/test-setup.ts` setzt das frisch gebaute Modul ein, und
+`shared/testing/core.ts` setzt das frisch gebaute Modul ein, und
 `shared/taskPriority.test.ts` geht dieselbe ganze Domäne mit ausgeschriebenen
 Werten durch — keine Stichprobe, und das ist nur möglich, weil die drei Regeln
 bewusst ohne Politik gewählt wurden. Dass ein unbekannter Wert abgelehnt wird,
@@ -732,7 +732,7 @@ zufällig mitbringt. Stattdessen greifen drei:
 1. **Die Regeln selbst**, in `cal_core::collation` — Umlaute, Ziffernläufe,
    Groß-/Kleinschreibung, und dass die Vergleichsfunktion ein sauberes
    Ordnungsverhältnis ist.
-2. **Die Kette**, in `shared/collation.test.ts`: `desktop/src/test-setup.ts`
+2. **Die Kette**, in `shared/collation.test.ts`: `shared/testing/core.ts`
    installiert das echte WebAssembly-Modul über `installCore`, also läuft dort
    der Kern, keine Attrappe — und die zwei Listen, die ein Nutzer am meisten
    liest (Aufgaben, Tagesmarkierungen) kommen in der Reihenfolge heraus, die
