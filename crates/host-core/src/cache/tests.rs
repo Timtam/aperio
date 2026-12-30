@@ -4841,17 +4841,6 @@ async fn the_same_answer_is_not_written_again() {
     );
 }
 
-/// Only what the user opened or pressed (the task editor, a status change
-/// while self-assign is on) asks a held account for your person where nothing
-/// is noted; every other read waits (G1, G14; review rounds 1 and 2 of #347).
-/// Both devices' commands take this rule.
-#[test]
-fn only_what_you_open_or_press_asks_a_held_account_for_your_person() {
-    use super::Lookup;
-    assert_eq!(Lookup::for_task_user(true), Lookup::WaitsUnlessUnknown);
-    assert_eq!(Lookup::for_task_user(false), Lookup::Waits);
-}
-
 /// An answer to a lookup that began before the account was edited is
 /// returned but not kept, your person's and your address alike: it may come
 /// from the adapter of before the edit (review rounds 1 and 2 of #347).

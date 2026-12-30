@@ -33,7 +33,8 @@ host_calls! { PeopleCalls, host;
         host.reads().person(&list_id, Lookup::WaitsUnlessUnknown).await;
     /// Who you are, by the id of each task list, as far as it is known. A list is told of
     /// as one that was updated once its account has said it.
-    Read own_people() -> HashMap<String, TaskUser> = host.reads().own_people();
+    Read own_people() -> HashMap<String, TaskUser> =
+        Ok::<_, HostError>(host.reads().own_people());
     /// With whom this list is shared, and what they may do.
     Lookup task_list_shares(list_id: String) -> Vec<TaskListShare> = host.shares(&list_id).await;
     /// The people at the account of this list that match, to share it with. An
