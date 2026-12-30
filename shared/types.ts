@@ -124,6 +124,13 @@ export type { PriorityKeysByScale } from './generated/PriorityKeysByScale';
 export type { ProgressTask } from './generated/ProgressTask';
 export type { SubtaskProgressInput } from './generated/SubtaskProgressInput';
 export type { SubtaskProgress } from './generated/SubtaskProgress';
+// How an event repeats in an editor, `cal_core::event_repeat`: see `eventRepeat.ts`.
+export type { EventRepeat } from './generated/EventRepeat';
+export type { EventRepeatChange } from './generated/EventRepeatChange';
+export type { EventRepeatShown } from './generated/EventRepeatShown';
+export type { RepeatEndClock } from './generated/RepeatEndClock';
+export type { RepeatGiven } from './generated/RepeatGiven';
+export type { RepeatTakes } from './generated/RepeatTakes';
 // A task in an editor, `cal_core::task_form`: see `taskForm.ts`.
 export type { RepeatEnds } from './generated/RepeatEnds';
 export type { RepeatShown } from './generated/RepeatShown';

@@ -12,7 +12,7 @@ use crate::message::{key, Message, Sentence};
 use crate::recurrence_summary::repeat_day_words;
 use crate::rrule_parts::{
     parse_freq, parse_interval, parse_parts, parse_weekday_token, part, rule_until_text, Freq,
-    WEEKDAYS_FROM_MONDAY, WEEKDAY_TOKENS,
+    WEEKDAY_TOKENS,
 };
 use crate::task_repeat::{
     ends_offered, frequencies_offered, in_order, EndOffered, FieldShown, FrequencyOffered,
@@ -133,8 +133,6 @@ pub struct EventRepeatShown {
     /// What its calendar does not keep of them.
     pub days_note: Option<Sentence>,
     pub ends: Vec<EndOffered>,
-    /// The controls show the rule as it is. Where they do not, a change saves another one.
-    pub is_whole: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -315,8 +313,9 @@ impl EventRepeat {
         Some(parts.join(";"))
     }
 
-    /// Whether its fields hold all of its rule.
-    fn is_whole(&self) -> bool {
+    /// Whether its fields hold all of its rule. Where they do not, a change saves another one.
+    #[must_use]
+    pub fn is_whole(&self) -> bool {
         let is_same = |rrule: &String| {
             let written = self.rule().as_deref().and_then(parts_of);
             written.is_some() && written == parts_of(rrule)
@@ -352,12 +351,13 @@ impl EventRepeat {
     /// It after a change. From then on its rule says the day it falls on itself.
     #[must_use]
     pub fn with(mut self, change: EventRepeatChange, given: &RepeatGiven) -> Self {
+        // Another change in between says that frequency was meant.
+        if !matches!(change, EventRepeatChange::Frequency(_)) {
+            self.passed = None;
+        }
         match change {
             EventRepeatChange::Frequency(to) => self.turn(to, &given.takes),
-            EventRepeatChange::Interval(to) => {
-                self.interval = to.max(1);
-                self.passed = None;
-            }
+            EventRepeatChange::Interval(to) => self.interval = to.max(1),
             EventRepeatChange::Weekdays(mut days) => {
                 in_order(&mut days);
                 self.weekdays = days;
@@ -438,7 +438,6 @@ impl EventRepeat {
                 Some(_) => ends_offered(takes),
                 None => Vec::new(),
             },
-            is_whole: self.is_whole(),
         }
     }
 
@@ -467,7 +466,7 @@ impl EventRepeat {
         };
         let own = self.day_from(given.first, frequency);
         let start = day_parts(given.first);
-        let weekday = weekday_of(&start.weekday);
+        let weekday = start.weekday;
         let on = |nth| FallsOn::Weekday { nth, weekday };
         let mut falls = vec![
             FallsOn::Day {
@@ -522,11 +521,6 @@ fn word(hint: &str) -> Sentence {
 
 fn token(day: Weekday) -> &'static str {
     WEEKDAY_TOKENS[day as usize]
-}
-
-fn weekday_of(token: &str) -> Weekday {
-    let at = WEEKDAY_TOKENS.iter().position(|it| *it == token);
-    WEEKDAYS_FROM_MONDAY[at.unwrap_or_default()]
 }
 
 /// The last day an end reaches: on `clock`, or as its digits say.

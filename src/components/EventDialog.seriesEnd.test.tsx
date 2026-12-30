@@ -166,13 +166,13 @@ async function newDailyInNewYork(time: string) {
     target: { value: 'Abendrunde' },
   });
   fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
-    target: { value: 'DAILY' },
+    target: { value: 'daily' },
   });
   await pick('New York', 'New York');
   fireEvent.change(input(/^startdatum \(new york\)$/i), { target: { value: '2026-11-03' } });
   fireEvent.change(input(/^startzeit \(new york\)$/i), { target: { value: time } });
   fireEvent.change(screen.getByRole('combobox', { name: /^ende$/i }), {
-    target: { value: 'UNTIL' },
+    target: { value: 'on_date' },
   });
   fireEvent.change(endField('new york'), { target: { value: '2026-11-10' } });
   expect(endField('new york').value).toBe('2026-11-10');
@@ -269,10 +269,10 @@ describe('EventDialog → a single event that becomes a series keeps its typed e
    *  end field that names `clock` (none for the device's own). */
   const dailyThroughTenth = (clock: string | null) => {
     fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
-      target: { value: 'DAILY' },
+      target: { value: 'daily' },
     });
     fireEvent.change(screen.getByRole('combobox', { name: /^ende$/i }), {
-      target: { value: 'UNTIL' },
+      target: { value: 'on_date' },
     });
     const field = clock === null ? input(/^ende-datum$/i) : endField(clock);
     fireEvent.change(field, { target: { value: '2026-11-10' } });

@@ -3,12 +3,13 @@ import {
   answeredReference,
   answeredRuleSetAt,
   appliedAnswer,
-  buildRRule,
   calendarZoneFacts,
   changeClockField,
   DEFAULT_RECURRENCE_CAPABILITIES,
   deviceZoneName,
   editedRepeat,
+  eventRepeat,
+  eventRepeatWith,
   edgeClocksOf,
   fieldInstant,
   formInstants,
@@ -20,9 +21,7 @@ import {
   openedZoneReference,
   openedZoneRow,
   ownRuleScope,
-  parseRRule,
   pickEdgeZone,
-  resolveAgainstDay,
   ruleFramesOf,
   ruleSetAtIn,
   seriesAsAnswered,
@@ -42,18 +41,19 @@ import {
   type ClockFields,
   type EditedRepeat,
   type EditedTimes,
+  type EventRepeat,
+  type EventRepeatChange,
   type EventZoneForm,
   type EventZoneState,
   type EventZoneView,
   type FieldClock,
-  type FieldEndFacts,
-  type Freq,
   type ImportedEvent,
-  type ParsedRule,
+  type RepeatEndClock,
   type RuleFacts,
   type RuleFrames,
   type RuleSetAt,
   type SeriesFromOccurrence,
+  type Weekday,
   type ZoneAnswer,
   type ZoneApplied,
   type ZoneEdge,
@@ -403,27 +403,26 @@ async function inForm(series: CalendarEvent, slot: string) {
   };
 
   /** What the repeat field reads the end of a stored rule against
-   *  (`endFacts`): the start the frame writes, or the one the rule is noted
+   *  (`endClock`): the start the frame writes, or the one the rule is noted
    *  at, on the series' zone and kind as the scope saves it. "Nur dieser
    *  Termin" shows no field (H14). */
-  const endFacts = (): FieldEndFacts => {
+  const endClock = (): RepeatEndClock => {
     const { view, fields } = now();
     const read = frames(fields);
     const noted = ruleSetAt !== null && read !== null ? read.noted : null;
     return {
       start: read?.frame?.written ?? noted ?? series.start,
-      allDay: values.allDay,
+      all_day: values.allDay,
       tzid: values.allDay ? view.start.zone : view.ruleZone,
-      deviceZone: values.deviceZone,
+      device: values.deviceZone,
     };
   };
-  /** A change in the repeat field (`RecurrenceSelector`): the rule it shows,
-   *  resolved against the day it derives what a rule leaves to its start
-   *  from, changed, and written whole. */
-  const field = (change: (rule: ParsedRule) => ParsedRule) => {
-    const facts = endFacts();
-    const rule = resolveAgainstDay(parseRRule(form.shownRule(), facts), form.ruleStartDay());
-    form.switch({ rrule: buildRRule(change(rule), facts) });
+  /** A change in the repeat field (`RecurrenceSelector`). */
+  const field = (change: (repeat: EventRepeat) => EventRepeatChange) => {
+    const clock = endClock();
+    const repeat = eventRepeat(form.shownRule(), clock);
+    const first = form.ruleStartDay();
+    form.switch({ rrule: eventRepeatWith(repeat, change(repeat), { first, clock }).rrule });
   };
 
   const form = {
@@ -541,20 +540,20 @@ async function inForm(series: CalendarEvent, slot: string) {
       };
     },
     /** A weekday ticked in the repeat field. */
-    tick(day: string) {
-      field((rule) => ({ ...rule, byDay: WEEK.filter((d) => d === day || rule.byDay.includes(d)) }));
+    tick(day: Weekday) {
+      field(({ weekdays }) => ({ change: 'weekdays', to: [...weekdays, day] }));
     },
     /** A weekday unticked in the repeat field. */
-    untick(day: string) {
-      field((rule) => ({ ...rule, byDay: rule.byDay.filter((d) => d !== day) }));
+    untick(day: Weekday) {
+      field(({ weekdays }) => ({ change: 'weekdays', to: weekdays.filter((d) => d !== day) }));
     },
     /** "Alle wie viele" set in the repeat field. */
     every(interval: number) {
-      field((rule) => ({ ...rule, interval }));
+      field(() => ({ change: 'interval', to: interval }));
     },
     /** The repeat field's frequency chosen. */
-    repeat(freq: Freq) {
-      field((rule) => ({ ...rule, freq, byDay: freq === 'WEEKLY' ? rule.byDay : [] }));
+    repeat(to: EventRepeat['frequency']) {
+      field(() => ({ change: 'frequency', to }));
     },
     type(key: ClockFieldKey, value: string) {
       values = { ...values, fields: changeClockField(now().fields, key, value) };
@@ -638,7 +637,6 @@ function instants(fields: ClockFields) {
   return { start: start.at, end: end.at };
 }
 /** The weekdays as the phone's repeat field lists them. */
-const WEEK = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
 /** The weekdays a rule names (`BYDAY`), in the order it names them. */
 const days = (rrule: string | null | undefined) => /BYDAY=([^;]+)/.exec(rrule ?? '')?.[1] ?? null;
 /** The start date and time the fields show. */
@@ -857,7 +855,7 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     deviceInBerlin();
     const form = await inForm(MO_TH, MO_TH_THURSDAY);
     form.scope('series');
-    form.tick('FR');
+    form.tick('friday');
     expect(days(form.shownRule())).toBe('MO,TH,FR');
     // Read from the occurrence, not moved by the days between the series'
     // start and it.
@@ -872,7 +870,7 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     deviceInBerlin();
     const form = await inForm(MO_TH, MO_TH_THURSDAY);
     form.scope('this_and_future');
-    form.tick('FR');
+    form.tick('friday');
     expect(days(form.shownRule())).toBe('MO,TH,FR');
     form.scope('series');
     expect(days(form.shownRule())).toBe('MO,TH,FR');
@@ -889,7 +887,7 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     // Wednesdays added there are set at Friday 11 December.
     form.type('startDate', '2026-12-11');
     expect(days(form.shownRule())).toBe('TU,FR');
-    form.tick('WE');
+    form.tick('wednesday');
     expect(days(form.shownRule())).toBe('TU,WE,FR');
     // "Nur diesen Termin" writes no rule and keeps the start it was set at,
     // also once the date moved on to Saturday.
@@ -912,7 +910,7 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     form.scope('series');
     // Monthly from Thursday 10 December, for the whole series: it starts on
     // Monday 2 November, so it repeats on the 2nd.
-    form.repeat('MONTHLY');
+    form.repeat('monthly');
     expect(form.ruleStartDay()).toBe('2026-11-02');
     form.every(2);
     expect(form.ruleStartDay()).toBe('2026-11-02');
@@ -925,7 +923,7 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     deviceInBerlin();
     const form = await inForm(MO_TH, MO_TH_THURSDAY);
     form.scope('series');
-    form.repeat('MONTHLY');
+    form.repeat('monthly');
     expect(form.ruleStartDay()).toBe('2026-11-02');
     // The tail reads the rule from the occurrence, the 10th.
     form.scope('this_and_future');
@@ -938,7 +936,7 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     deviceInBerlin();
     const form = await inForm(MO_TH, MO_TH_THURSDAY);
     form.scope('series');
-    form.tick('FR');
+    form.tick('friday');
     // A day later: Tuesdays, Fridays and Saturdays.
     form.type('startDate', '2026-12-11');
     expect(days(form.shownRule())).toBe('TU,FR,SA');
@@ -993,7 +991,7 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     const form = await inForm(UTC_SERIES, '2026-11-25T23:30:00.000Z');
     form.scope('series');
     form.pick('start', 'Asia/Tokyo')!.answer('now');
-    form.repeat('NONE');
+    form.repeat(null);
     form.said.length = 0;
     form.scope('this_and_future');
     expect(form.fields().startClock).toEqual({ kind: 'zone', tzid: 'Asia/Tokyo' });
@@ -1043,7 +1041,7 @@ describe('the phone editor → "Diesen und alle folgenden" chosen in the form at
     // A week later at the same time on that clock, past New York's change
     // and before Berlin's; Fridays set there while timed, then all-day.
     form.type('startDate', '2026-03-09');
-    form.tick('FR');
+    form.tick('friday');
     expect(form.ruleSetAt()).toMatchObject({ at: '2026-03-09T14:00:00.000Z', allDay: false });
     form.switch({ allDay: true });
     expect(form.save().repeat.set).toEqual({ at: '2026-03-09T14:00:00.000Z', all_day: false });
@@ -1142,7 +1140,7 @@ describe('the phone editor → the repeat under "Nur diesen Termin" is a line to
     deviceInBerlin();
     const form = await inForm(MO_TH, MO_TH_THURSDAY);
     form.scope('this_and_future');
-    form.tick('WE');
+    form.tick('wednesday');
     expect(days(form.shownRule())).toBe('MO,WE,TH');
     form.said.length = 0;
     form.scope('occurrence');
@@ -1160,7 +1158,7 @@ describe('the phone editor → the repeat under "Nur diesen Termin" is a line to
     const form = await inForm(MONDAYS, MONDAYS_DECEMBER);
     form.scope('series');
     // Tuesdays added before the answer: taking the answer back keeps them.
-    form.tick('TU');
+    form.tick('tuesday');
     expect(form.pick('start', 'Asia/Tokyo')).toBeNull();
     form.said.length = 0;
     form.scope('occurrence');
@@ -1187,8 +1185,8 @@ describe('the phone editor → the repeat under "Nur diesen Termin" is a line to
     deviceInBerlin();
     const form = await inForm(MO_TH, MO_TH_THURSDAY);
     form.scope('this_and_future');
-    form.tick('WE');
-    form.untick('WE');
+    form.tick('wednesday');
+    form.untick('wednesday');
     form.said.length = 0;
     form.scope('occurrence');
     expect(form.said).toEqual([]);

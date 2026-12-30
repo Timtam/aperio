@@ -6,7 +6,6 @@ import {
   askWallClock,
   instantOf,
   seriesEnd,
-  untilThrough,
   wallOf,
   type WallClockQuestion,
 } from '@aperio/shared';
@@ -67,9 +66,6 @@ describe('wallClock contract', () => {
       seriesEnd('FREQ=DAILY;UNTIL=20261110T235959Z', '2026-11-03T00:00:00Z', false, 'America/New_York', null)
         ?.end,
     ).toMatchObject({ reading: 'instant', guarded: true });
-    expect(untilThrough('2026-11-10', 'FREQ=DAILY', '2026-11-03T00:00:00Z', false, 'America/New_York')?.at).toBe(
-      '2026-11-11T04:59:59Z',
-    );
   });
 });
 

@@ -205,6 +205,10 @@ rules! {
     #[cfg(feature = "zones")]
     event_repeat_shown(repeat: EventRepeat, given: RepeatGiven) -> EventRepeatShown =
         Ok(repeat.shown(&given));
+    /// Whether the controls of a repeat show all of a rule.
+    #[cfg(feature = "zones")]
+    event_repeat_is_whole(rrule: Option<String>) -> bool =
+        Ok(EventRepeat::of(rrule.as_deref(), None).is_whole());
     /// The form of a task that is opened, or of a new one.
     task_form(on: TaskFormOn) -> TaskForm = Ok(task_form(on));
     /// The form after a change that takes other fields along.
@@ -370,8 +374,6 @@ rules! {
     /// The kind a contact's label names, in whatever way its provider writes that.
     known_contact_label(label: String) -> Option<ContactLabel> = Ok(ContactLabel::known(&label));
 
-    /// The parts of a day key, `null` for a key that names no day.
-    day_parts(day_key: String) -> Option<DayParts> = Ok(parse_day_key(&day_key).ok().map(day_parts));
     /// The calendar week of each day.
     calendar_weeks(input: CalendarWeeksInput) -> Vec<DayCalendarWeek> =
         Ok(calendar_weeks(&input.days, input.week_starts_on));
@@ -414,14 +416,6 @@ rules! {
         let rows: Vec<_> = rows.iter().map(GivenRow::read).collect();
         Ok(expand(&rows, device_zone(device.as_deref()), from, to))
     };
-    /// When the nth occurrence of a series' rule starts, counted from 1.
-    #[cfg(feature = "zones")]
-    nth_occurrence(
-        series: GivenSeries,
-        device: Option<String>,
-        nth: usize,
-    ) -> Option<DateTime<Utc>> =
-        Ok(nth_occurrence(&series.read(), device_zone(device.as_deref()), nth));
     /// The day the last occurrence of a series with an end falls on.
     #[cfg(feature = "zones")]
     last_occurrence_day(series: GivenSeries, device: Option<String>) -> Option<NaiveDate> =

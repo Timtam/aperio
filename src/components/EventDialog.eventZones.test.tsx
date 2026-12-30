@@ -253,9 +253,9 @@ describe('EventDialog → a zone button after each time (E2)', () => {
     expectEdgeOrder();
     // The repeat block comes after both, and toggling it moves nothing.
     expect(before(zoneButton('ende'), repeatSelect())).toBe(true);
-    fireEvent.change(repeatSelect(), { target: { value: 'WEEKLY' } });
+    fireEvent.change(repeatSelect(), { target: { value: 'weekly' } });
     expectEdgeOrder();
-    fireEvent.change(repeatSelect(), { target: { value: 'NONE' } });
+    fireEvent.change(repeatSelect(), { target: { value: '' } });
     expectEdgeOrder();
   });
 
@@ -466,7 +466,7 @@ describe("EventDialog → a single without a zone that repeats where the calenda
     await open(SINGLE);
     const select = repeatSelect();
     select.focus();
-    fireEvent.change(select, { target: { value: 'WEEKLY' } });
+    fireEvent.change(select, { target: { value: 'weekly' } });
     expect(input(/^startzeit \(utc\)$/i).value).toBe('08:00');
     expect(announced).toEqual([]);
     repeatSelect().blur();
@@ -884,14 +884,14 @@ describe("EventDialog → the save settles a series' clock change a switch left 
   async function pickedWhileSingle(changeStart?: string) {
     deviceInBerlin();
     await open(UTC_SERIES);
-    fireEvent.change(repeatSelect(), { target: { value: 'NONE' } });
+    fireEvent.change(repeatSelect(), { target: { value: '' } });
     await pick('beginn', 'Berlin', 'Berlin');
     // A single asks nothing.
     expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
     if (changeStart !== undefined) {
       fireEvent.change(input(/^startzeit$/i), { target: { value: changeStart } });
     }
-    fireEvent.change(repeatSelect(), { target: { value: 'WEEKLY' } });
+    fireEvent.change(repeatSelect(), { target: { value: 'weekly' } });
     for (const day of ['So', 'Mi']) {
       fireEvent.click(screen.getByRole('checkbox', { name: day }));
     }

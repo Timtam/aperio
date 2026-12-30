@@ -78,7 +78,6 @@ import {
   endsByDateOf,
   eventPrefillFrom,
   fieldAt,
-  type FieldEndFacts,
   fieldInstant,
   fieldsAt,
   importedAs,
@@ -103,11 +102,11 @@ import {
   openEventZones,
   ownRuleScope,
   pickEdgeZone,
-  pickerMisreadsRule,
   type PlacedReminder,
   prefillTarget,
   providerWayLabel,
   readErrorMessage,
+  type RepeatEndClock,
   repeatClockSentence,
   repeatText,
   ruleFramesOf,
@@ -123,6 +122,7 @@ import {
   seriesRuleScope,
   seriesZoneOf,
   type ShiftRefusal,
+  showsWholeRepeat,
   signatureIn,
   switchConfirmation,
   switchEdgeZones,
@@ -1477,7 +1477,7 @@ export default function EventEditorModal({
   // start. "Nur dieser Termin" shows no field (H14). Mirrors the desktop.
   const storedRule = !!original?.recurrence?.rrule;
   const notedStart = ruleSetAt !== null && ruleFrames !== null ? ruleFrames.noted : null;
-  const endFactsStart = storedRule
+  const endClockStart = storedRule
     ? (ruleFrame?.written ?? notedStart ?? original?.start ?? null)
     : null;
   // The day the repeat field derives the parts a rule leaves to its start
@@ -1485,7 +1485,7 @@ export default function EventEditorModal({
   // as a frame reads days (`movedTailRule`): on the series' clock, or on this
   // device's days where the form's kind is not the series'. Where no frame
   // reads the stored rule, the start it is noted at, read in the scope's
-  // frame as `endFactsStart` reads it, so those parts stay unmoved with the
+  // frame as `endClockStart` reads it, so those parts stay unmoved with the
   // rest of it, and a change writes them at the start the save moves the
   // rule from (`editorRuleStartDay`). Mirrors the desktop (2g-3d).
   const ruleStartDay = editorRuleStartDay({
@@ -1502,13 +1502,18 @@ export default function EventEditorModal({
   // dieser Termin" shows no field, only its line (H14). Mirrors the desktop.
   const repeatEndZone = allDay ? view.start.zone : view.ruleZone;
   const repeatEndAllDay = allDay;
-  const repeatEndFactsTzid = storedRule ? repeatEndZone : null;
-  const endFacts = useMemo(
-    (): FieldEndFacts | null =>
-      endFactsStart === null
+  const repeatEndClockZone = storedRule ? repeatEndZone : null;
+  const endClock = useMemo(
+    (): RepeatEndClock | null =>
+      endClockStart === null
         ? null
-        : { start: endFactsStart, allDay: repeatEndAllDay, tzid: repeatEndFactsTzid, deviceZone },
-    [endFactsStart, repeatEndAllDay, repeatEndFactsTzid, deviceZone],
+        : {
+            start: endClockStart,
+            all_day: repeatEndAllDay,
+            tzid: repeatEndClockZone,
+            device: deviceZone,
+          },
+    [endClockStart, repeatEndAllDay, repeatEndClockZone, deviceZone],
   );
   // The repeat rule in words (84a), because there are no controls to read.
   // Moved with a new date, it is the rule the save writes, from the new start
@@ -1527,7 +1532,7 @@ export default function EventEditorModal({
     if (!rule) return asReceived && !isProviderOverride(original) ? t('dialogs.event.recurrence.none') : '';
     // In the editable editor only where the controls would show another rule
     // than the one stored (87b): otherwise they say it themselves.
-    if (!asReceived && !pickerMisreadsRule(rule)) return '';
+    if (!asReceived && showsWholeRepeat(rule)) return '';
     const series =
       moved || answered
         ? {
@@ -2993,7 +2998,7 @@ export default function EventEditorModal({
             onChange={changeRecurrence}
             startDay={ruleStartDay}
             capabilities={calendars.find((c) => c.id === calId)?.recurrence_capabilities}
-            endFacts={endFacts}
+            endClock={endClock}
             clockName={seriesEndClockName(repeatEndZone, repeatEndAllDay, deviceZone)}
           />
           </>

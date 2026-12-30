@@ -114,15 +114,6 @@ export function allDayFormEndDate(start: Date, end: Date): string {
   return dateInput(lastDay.getTime() < startDay.getTime() ? startDay : lastDay);
 }
 
-/** Parse the form's `YYYY-MM-DD` start string into a local-midnight Date
- *  for the recurrence picker. Falls back to today on an empty/garbled
- *  value. */
-export function recurrenceStartDate(date: string): Date {
-  const [y, m, d] = date.split('-').map(Number);
-  if (!y || !m || !d) return new Date();
-  return new Date(y, m - 1, d);
-}
-
 /** Whether two Dates fall on the same local calendar day. */
 function sameLocalDay(a: Date, b: Date): boolean {
   return (

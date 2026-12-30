@@ -524,7 +524,7 @@ describe('EventDialog → a new series keeps its typed times on the new clock', 
       target: { value: 'Neu' },
     });
     fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
-      target: { value: 'WEEKLY' },
+      target: { value: 'weekly' },
     });
     const typed = {
       date: input(/^startdatum$/i).value,
@@ -828,13 +828,13 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
     // A single asks nothing; repeating again on Mondays and Thursdays, the
     // save asks (H8, H9).
     fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
-      target: { value: 'NONE' },
+      target: { value: '' },
     });
     await pick('Tokyo', 'Tokyo');
     await settle();
     expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
     fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
-      target: { value: 'WEEKLY' },
+      target: { value: 'weekly' },
     });
     for (const day of ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']) {
       if (weekday(day) !== (day === 'Mo' || day === 'Do')) {
@@ -1528,7 +1528,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       await scope(TAIL);
       // A changed occurrence carries no rule of its own: weekly, on Fridays.
       fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
-        target: { value: 'WEEKLY' },
+        target: { value: 'weekly' },
       });
       await settle();
       fireEvent.click(screen.getByRole('checkbox', { name: 'Fr' }));
@@ -1549,7 +1549,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       // Monthly from Thursday 10 December, for the whole series: it starts
       // on Monday 2 November, so it repeats on the 2nd.
       fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
-        target: { value: 'MONTHLY' },
+        target: { value: 'monthly' },
       });
       await settle();
       const on = () =>
@@ -1568,7 +1568,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       await openFromReminder(MO_TH, occurrence(MO_TH, MO_TH_THURSDAY));
       await scope(WHOLE);
       fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
-        target: { value: 'MONTHLY' },
+        target: { value: 'monthly' },
       });
       await settle();
       const on = () =>
@@ -1596,7 +1596,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       fireEvent.change(input(/^startzeit$/i), { target: { value: '' } });
       await settle();
       fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
-        target: { value: 'MONTHLY' },
+        target: { value: 'monthly' },
       });
       await settle();
       const on = () =>
@@ -1617,7 +1617,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       await openFromReminder(MO_TH, occurrence(MO_TH, MO_TH_THURSDAY));
       await scope(WHOLE);
       fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
-        target: { value: 'MONTHLY' },
+        target: { value: 'monthly' },
       });
       await settle();
       const on = () =>
@@ -1648,7 +1648,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       fireEvent.change(input(/^endzeit$/i), { target: { value: '' } });
       await settle();
       fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
-        target: { value: 'MONTHLY' },
+        target: { value: 'monthly' },
       });
       await settle();
       expect(
@@ -1743,7 +1743,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       const { dialog } = await question();
       fireEvent.click(within(dialog).getByRole('button', { name: /wo die termine jetzt liegen$/i }));
       await settle();
-      fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), { target: { value: 'NONE' } });
+      fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), { target: { value: '' } });
       await settle();
       announced.length = 0;
       await scope(TAIL);

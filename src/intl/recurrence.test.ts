@@ -14,7 +14,6 @@ import {
   isSeriesOccurrence,
   localTimeZone,
   movedTailRule,
-  nthOccurrence,
   occurrenceIsoOf,
   occurrenceOfSeries,
   seriesDayKey,
@@ -823,32 +822,6 @@ describe('the day an all-day series is read on', () => {
   });
 });
 
-describe('nthOccurrence reads a rule as expandAll does', () => {
-  // Weekly Monday 09:00 Berlin across the October clock change.
-  const series = {
-    id: 'count',
-    start: '2026-10-05T07:00:00.000Z',
-    end: '2026-10-05T08:00:00.000Z',
-    all_day: false,
-    recurrence: {
-      rrule: 'FREQ=WEEKLY;BYDAY=MO;UNTIL=20261102T080000Z',
-      exceptions: [] as string[],
-    },
-    tzid: 'Europe/Berlin',
-  };
-  const expanded = expandAll([series], {
-    start: new Date('2026-10-01T00:00:00Z'),
-    end: new Date('2026-12-01T00:00:00Z'),
-  }).map((occ) => occ.start);
-
-  it('gives the nth occurrence as the instant the views show', () => {
-    expect(nthOccurrence(series, 1)).toBe(expanded[0]);
-    expect(nthOccurrence(series, 5)).toBe(expanded[4]);
-    expect(nthOccurrence(series, 5)).toBe('2026-11-02T08:00:00.000Z');
-    expect(nthOccurrence(series, 6)).toBeNull();
-  });
-});
-
 describe('an all-day series ends on the day its UNTIL names (201)', () => {
   /** The device in `zone`, whatever zone the test machine is in. */
   const deviceIn = (zone: string) => {
@@ -932,10 +905,8 @@ describe('a series cut in the spring gap (101b)', () => {
   });
   const window = { start: new Date('2026-03-01T00:00:00.000Z'), end: new Date('2026-05-01T00:00:00.000Z') };
 
-  it('counts and names occurrences as the views show them', () => {
+  it('ends where the views show it', () => {
     expect(expandAll([master], window)).toHaveLength(9);
-    expect(nthOccurrence({ start: master.start, recurrence: { rrule }, tzid }, 9)).toBe('2026-03-28T01:30:00.000Z');
-    expect(nthOccurrence({ start: master.start, recurrence: { rrule }, tzid }, 10)).toBeNull();
   });
 
   it('keeps the tail of "this and all following" moved by a day to its four', () => {

@@ -52,7 +52,7 @@ import {
   prefillTarget,
   invitationLocked,
   lastOccurrenceDayKey,
-  pickerMisreadsRule,
+  showsWholeRepeat,
   pendingEditorNote,
   repeatText,
   readFailureSentence,
@@ -101,7 +101,6 @@ import {
   endsByDateOf,
   importedRule,
   seriesEndClockName,
-  type FieldEndFacts,
   calendarZonesOf,
   calendarZoneFacts,
   changeClockField,
@@ -1378,11 +1377,11 @@ export function EventDialog({
   // without a frame, the start the rule was noted at (`noteRuleStart`), read
   // in the scope's frame (`ruleFrames.noted`), or the stored start. "Nur
   // dieser Termin" shows no field (H14).
-  const endFactsSeries = wholeSeriesMaster ?? event;
-  const storedRule = !!endFactsSeries?.recurrence?.rrule;
+  const endClockSeries = wholeSeriesMaster ?? event;
+  const storedRule = !!endClockSeries?.recurrence?.rrule;
   const notedStart = ruleSetAt !== null && ruleFrames !== null ? ruleFrames.noted : null;
-  const endFactsStart = storedRule
-    ? (ruleFrame?.written ?? notedStart ?? endFactsSeries?.start ?? null)
+  const endClockStart = storedRule
+    ? (ruleFrame?.written ?? notedStart ?? endClockSeries?.start ?? null)
     : null;
   // The day the repeat field derives the parts a rule leaves to its start
   // from (a monthly or yearly day it does not name, the end it offers), read
@@ -1392,12 +1391,12 @@ export function EventDialog({
   // series' own start where the whole series opened from an occurrence
   // writes it there; and where the fields name no start a frame reads (a
   // start half typed) the start it is noted at (`noteRuleStart`), read in
-  // the scope's frame as `endFactsStart` reads it. So those parts stay unmoved with the rest of
+  // the scope's frame as `endClockStart` reads it. So those parts stay unmoved with the rest of
   // it, also where the fields stand on another clock, and a change writes
   // them at the start the save moves the rule from.
   const ruleStartDay = (() => {
     if (!isEdit || !event) return fields.start.date;
-    const seriesAllDay = endFactsSeries?.all_day ?? false;
+    const seriesAllDay = endClockSeries?.all_day ?? false;
     // An occurrence whose row carries no rule (a series that no longer
     // repeats, opened at one of its places, H16) names no series zone
     // (`seriesZoneOf`): its own zone stands in.
@@ -1419,13 +1418,18 @@ export function EventDialog({
   // dieser Termin" shows no field, only its line (H14).
   const repeatEndZone = form.allDay ? view.start.zone : view.ruleZone;
   const repeatEndAllDay = form.allDay;
-  const repeatEndFactsTzid = storedRule ? repeatEndZone : null;
-  const endFacts = useMemo(
-    (): FieldEndFacts | null =>
-      endFactsStart === null
+  const repeatEndClockZone = storedRule ? repeatEndZone : null;
+  const endClock = useMemo(
+    (): RepeatEndClock | null =>
+      endClockStart === null
         ? null
-        : { start: endFactsStart, allDay: repeatEndAllDay, tzid: repeatEndFactsTzid, deviceZone },
-    [endFactsStart, repeatEndAllDay, repeatEndFactsTzid, deviceZone],
+        : {
+            start: endClockStart,
+            all_day: repeatEndAllDay,
+            tzid: repeatEndClockZone,
+            device: deviceZone,
+          },
+    [endClockStart, repeatEndAllDay, repeatEndClockZone, deviceZone],
   );
   // The repeat rule in words (84a): there are no controls to read in a locked
   // invitation, and an expanded occurrence carries its series' rule. Moved
@@ -1446,7 +1450,7 @@ export function EventDialog({
     if (!rrule) return asReceived && !isProviderOverride(stored) ? t('dialogs.event.recurrence.none') : '';
     // In the editable editor only where the controls would show another rule
     // than the one stored: otherwise they say it themselves.
-    if (!asReceived && !pickerMisreadsRule(rrule)) return '';
+    if (!asReceived && showsWholeRepeat(rrule)) return '';
     // Read on the zone the series repeats on as the form stands.
     const series =
       moved || answered
@@ -3582,9 +3586,8 @@ export function EventDialog({
               calendars.find((c) => c.id === form.calendarId)
                 ?.recurrence_capabilities
             }
-            endFacts={endFacts}
+            endClock={endClock}
             clockName={seriesEndClockName(repeatEndZone, repeatEndAllDay, deviceZone)}
-            announce={announce}
           />
           </div>
           </>

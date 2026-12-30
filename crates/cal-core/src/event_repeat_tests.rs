@@ -237,7 +237,7 @@ fn an_interval_comes_back_after_a_frequency_that_takes_none() {
     let daily = yearly.clone().with(to(RecurrenceFrequency::Daily), &given);
     assert_eq!(daily.rrule.as_deref(), Some("FREQ=DAILY;INTERVAL=2"));
     let once = yearly
-        .with(EventRepeatChange::Interval(1), &given)
+        .with(EventRepeatChange::Ends(RepeatEnds::Never), &given)
         .with(to(RecurrenceFrequency::Daily), &given);
     assert_eq!(once.rrule.as_deref(), Some("FREQ=DAILY"));
 }
@@ -297,7 +297,7 @@ fn an_end_on_a_date_begins_with_the_tenth_turn() {
 #[test]
 fn the_controls_say_whether_they_show_all_of_a_rule() {
     let given = from("2026-11-02");
-    let whole = |rule| of(rule).shown(&given).is_whole;
+    let whole = |rule| of(rule).is_whole();
     for rule in [
         "FREQ=WEEKLY;WKST=MO;BYDAY=WE,TU",
         "FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,TU;WKST=SU",
@@ -309,7 +309,7 @@ fn the_controls_say_whether_they_show_all_of_a_rule() {
     ] {
         assert!(whole(rule), "{rule}");
     }
-    assert!(EventRepeat::default().shown(&given).is_whole);
+    assert!(EventRepeat::default().is_whole());
     for rule in [
         "FREQ=HOURLY",
         "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1",
@@ -323,7 +323,7 @@ fn the_controls_say_whether_they_show_all_of_a_rule() {
         assert!(!whole(rule), "{rule}");
     }
     let typed = of("FREQ=DAILY").with(EventRepeatChange::Until(day("2026-12-01")), &given);
-    assert!(typed.shown(&given).is_whole);
+    assert!(typed.is_whole());
 }
 
 /// Daily in New York at 19:00 in winter, midnight on UTC: through 10 November is until

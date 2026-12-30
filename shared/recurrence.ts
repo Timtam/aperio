@@ -3,7 +3,7 @@ import type { GivenClock } from './generated/GivenClock';
 import type { GivenRow } from './generated/GivenRow';
 import type { GivenSeries } from './generated/GivenSeries';
 import { seriesClockZone, type ClockChangeAnswer, type SeriesClockChange } from './seriesClock';
-import { seriesEnd, untilThrough, type SeriesEnd } from './wallClock';
+import { seriesEnd, type SeriesEnd } from './wallClock';
 import type { FieldClock } from './clockFields';
 
 // The rows of the core's expander (`cal_core::expansion`), and what the forms
@@ -133,15 +133,6 @@ export function occurrenceRow<E extends RecurringEventLike>(
   };
 }
 
-/**
- * The `nth` occurrence (counted from 1) of a series' rule, as an instant;
- * `null` when it has fewer, or the rule cannot be read.
- */
-export function nthOccurrence(series: SeriesFacts, nth: number): string | null {
-  const at = coreRule('nth_occurrence', given(series), localTimeZone(), nth);
-  return at === null ? null : new Date(at).toISOString();
-}
-
 // `Intl.DateTimeFormat` construction is comparatively costly; memoise one
 // formatter per zone. Constructing it throws `RangeError` for a zone Intl can't
 // resolve, which is how `usableZone` detects one.
@@ -217,11 +208,6 @@ function readEnd(rruleBody: string, facts: SeriesEndFacts, deviceZone: string | 
   if (endReadings.size >= 2000) endReadings.clear();
   endReadings.set(key, reading);
   return reading;
-}
-
-/** `YYYY-MM-DDTHH:MM:SS`, with or without `Z`, as an RRULE's UTC date-time. */
-function ruleDateTime(text: string): string {
-  return `${text.replace(/[-:]/g, '').slice(0, 15)}Z`;
 }
 
 /**
@@ -304,23 +290,6 @@ export function withTypedEnd(change: SeriesClockChange, until: string): SeriesCl
   const typed = (answer: ClockChangeAnswer): ClockChangeAnswer =>
     answer.outcome === 'changed' ? { ...answer, rrule: ruleWithUntil(answer.rrule, until) } : answer;
   return { ...change, asNow: typed(change.asNow), asRule: typed(change.asRule) };
-}
-
-/**
- * The UNTIL, as the rule stores it, that ends a series through `day`
- * (`YYYY-MM-DD`) on its clock (`cal_core::until_through`): `DT235959Z` where
- * that reads through the day on these facts, else the day's last instant on
- * the series' clock. `null` where the core gives no answer: facts that name
- * no instant, or a call that fails (a library older than the op).
- */
-export function untilThroughText(day: string, rrule: string, facts: SeriesEndFacts): string | null {
-  let at: string | undefined;
-  try {
-    at = untilThrough(day, rrule, facts.start, facts.allDay, facts.tzid)?.at;
-  } catch {
-    return null;
-  }
-  return at === undefined ? null : ruleDateTime(at);
 }
 
 /**

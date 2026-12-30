@@ -240,7 +240,7 @@ describe('EventDialog → the repeat field keeps the clock, and says it once whe
     await open(NEW_YORK);
     const select = repeatSelect();
     select.focus();
-    fireEvent.change(select, { target: { value: 'NONE' } });
+    fireEvent.change(select, { target: { value: '' } });
     expect(input(/^startzeit \(new york\)$/i).value).toBe('09:00');
     repeatSelect().blur();
     expect(announced).toEqual([]);
@@ -253,16 +253,16 @@ describe('EventDialog → the repeat field keeps the clock, and says it once whe
     const select = repeatSelect();
     select.focus();
     // Each arrow in the native select is a change.
-    fireEvent.change(select, { target: { value: 'NONE' } });
+    fireEvent.change(select, { target: { value: '' } });
     // On the device's clock at once: the labels lose their clock.
     expect(input(/^startzeit$/i).value).toBe(
       new Intl.DateTimeFormat('de', { hour: '2-digit', minute: '2-digit' }).format(
         new Date(NEW_YORK.start),
       ),
     );
-    fireEvent.change(repeatSelect(), { target: { value: 'DAILY' } });
+    fireEvent.change(repeatSelect(), { target: { value: 'daily' } });
     expect(input(/^startzeit \(utc\)$/i).value).toBe('13:00');
-    fireEvent.change(repeatSelect(), { target: { value: 'NONE' } });
+    fireEvent.change(repeatSelect(), { target: { value: '' } });
     vi.advanceTimersByTime(5000);
     expect(announced).toEqual([]);
 
@@ -284,8 +284,8 @@ describe('EventDialog → the repeat field keeps the clock, and says it once whe
     await open(NEW_YORK);
     const select = repeatSelect();
     select.focus();
-    fireEvent.change(select, { target: { value: 'NONE' } });
-    fireEvent.change(repeatSelect(), { target: { value: 'WEEKLY' } });
+    fireEvent.change(select, { target: { value: '' } });
+    fireEvent.change(repeatSelect(), { target: { value: 'weekly' } });
     repeatSelect().blur();
     expect(announced).toEqual([]);
     // Back on the stored clock, holding the stored instant.
@@ -387,7 +387,7 @@ describe('EventDialog → a new series', () => {
     fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), {
       target: { value: 'Neu' },
     });
-    fireEvent.change(repeatSelect(), { target: { value: 'WEEKLY' } });
+    fireEvent.change(repeatSelect(), { target: { value: 'weekly' } });
     // No warning sentence after the end time any more.
     expect(screen.queryByDisplayValue(/die Serie steht auf UTC/)).toBeNull();
     save(/^anlegen$/i);
@@ -405,7 +405,7 @@ describe('EventDialog → a new series', () => {
     fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), {
       target: { value: 'Neu' },
     });
-    fireEvent.change(repeatSelect(), { target: { value: 'WEEKLY' } });
+    fireEvent.change(repeatSelect(), { target: { value: 'weekly' } });
     asked.first = true;
     save(/^anlegen$/i);
     const question = await screen.findByRole('dialog', { name: 'Trotzdem speichern?' });
@@ -428,7 +428,7 @@ describe('EventDialog → a new series', () => {
     fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), {
       target: { value: 'Neu' },
     });
-    fireEvent.change(repeatSelect(), { target: { value: 'DAILY' } });
+    fireEvent.change(repeatSelect(), { target: { value: 'daily' } });
     save(/^anlegen$/i);
     await waitFor(() => expect(sent()).toHaveLength(1));
     // A series' end runs on its start's zone (DESIGN-event-time-zone.md, T1).

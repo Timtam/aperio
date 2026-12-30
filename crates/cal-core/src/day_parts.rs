@@ -1,28 +1,23 @@
 //! The parts a repeat rule takes from the day a series starts on.
 //!
 //! A rule without BYDAY, BYMONTHDAY or BYMONTH repeats on the weekday, the
-//! day of the month and the month of its start, and the editors offer
+//! day of the month and the month of its start, and an editor offers
 //! "the 24th", "the fourth Tuesday" and, in a month's last seven days,
-//! "the last Tuesday" from that day. The surfaces asked their device's clock
-//! for those parts (`Date.getDay()`, `getDate()`), which named the device's
-//! day; read from the day key itself they name the day the form shows,
-//! whichever clock it stands on (DESIGN-series-time-zone.md, stage 8). Pure
-//! date arithmetic: no zone, no clock.
+//! "the last Tuesday" from that day ([`crate::event_repeat`]). Pure date
+//! arithmetic: no zone, no clock.
 //!
 //! Pinned by `tests/fixtures/dayParts.json`, computed independently with
-//! Python's `datetime`; the surfaces replay the same file through their
-//! doors.
+//! Python's `datetime`.
 
-use chrono::{Datelike, NaiveDate, Weekday};
-use serde::{Deserialize, Serialize};
+use chrono::{Datelike, NaiveDate};
+
+use crate::rrule_parts::WEEKDAYS_FROM_MONDAY;
+use crate::Weekday;
 
 /// The parts of one day a repeat rule can take.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DayParts {
-    /// The weekday as an RRULE code, `MO` … `SU`.
-    pub weekday: String,
+    pub weekday: Weekday,
     /// The day of the month, 1-31.
     pub day_of_month: u32,
     /// Which of the month's weekdays of its kind the day is, 1-5: the 24th
@@ -43,19 +38,6 @@ pub enum DayPartsError {
     NotADay(String),
 }
 
-/// The RRULE code of a weekday.
-fn weekday_code(weekday: Weekday) -> &'static str {
-    match weekday {
-        Weekday::Mon => "MO",
-        Weekday::Tue => "TU",
-        Weekday::Wed => "WE",
-        Weekday::Thu => "TH",
-        Weekday::Fri => "FR",
-        Weekday::Sat => "SA",
-        Weekday::Sun => "SU",
-    }
-}
-
 /// The number of days in `day`'s month.
 fn days_in_month(day: NaiveDate) -> u32 {
     let (year, month) = if day.month() == 12 {
@@ -72,7 +54,7 @@ fn days_in_month(day: NaiveDate) -> u32 {
 pub fn day_parts(day: NaiveDate) -> DayParts {
     let day_of_month = day.day();
     DayParts {
-        weekday: weekday_code(day.weekday()).to_string(),
+        weekday: WEEKDAYS_FROM_MONDAY[day.weekday().num_days_from_monday() as usize],
         day_of_month,
         nth_weekday: (day_of_month - 1) / 7 + 1,
         in_last_week: day_of_month + 7 > days_in_month(day),
@@ -131,23 +113,22 @@ mod contract {
         }
         for row in rows {
             let key = row["day"].as_str().expect("a day");
-            let answer: Value = json_parts(key);
-            assert_eq!(answer, row["expect"], "{key}");
+            let parts = day_parts(parse_day_key(key).expect("a day"));
+            let parts = serde_json::json!({
+                "weekday": crate::rrule_parts::WEEKDAY_TOKENS[parts.weekday as usize],
+                "dayOfMonth": parts.day_of_month,
+                "nthWeekday": parts.nth_weekday,
+                "inLastWeek": parts.in_last_week,
+                "month": parts.month,
+            });
+            assert_eq!(parts, row["expect"], "{key}");
         }
     }
 
-    /// The rule as a frontend asks it: by name, with the key as JSON.
-    fn json_parts(key: &str) -> Value {
-        let asked = serde_json::json!([key]).to_string();
-        let answer = crate::rule_call::call_rule("day_parts", &asked).expect("a rule");
-        serde_json::from_str(&answer).expect("json")
-    }
-
     #[test]
-    fn a_key_that_names_no_day_answers_null() {
+    fn a_key_that_names_no_day_is_refused() {
         for key in fixture()["refused"].as_array().expect("refused") {
             let key = key.as_str().expect("a string");
-            assert_eq!(json_parts(key), Value::Null, "{key:?}");
             assert_eq!(
                 parse_day_key(key),
                 Err(DayPartsError::NotADay(key.to_string())),

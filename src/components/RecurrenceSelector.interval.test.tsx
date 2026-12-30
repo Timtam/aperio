@@ -148,74 +148,57 @@ describe('RecurrenceSelector interval in a calendar that stores less', () => {
     render(<Held />);
     const choose = (freq: string) =>
       fireEvent.change(screen.getAllByRole('combobox')[0]!, { target: { value: freq } });
-    choose('YEARLY');
+    choose('yearly');
     expect(interval().value).toBe('1');
     expect(written.at(-1)).not.toContain('INTERVAL');
-    choose('MONTHLY');
+    choose('monthly');
     expect(interval().value).toBe('2');
     expect(written.at(-1)).toContain('FREQ=MONTHLY;INTERVAL=2');
 
     // An interval set to 1 stays 1.
     fireEvent.change(interval(), { target: { value: '1' } });
-    choose('YEARLY');
-    choose('WEEKLY');
+    choose('yearly');
+    choose('weekly');
     expect(interval().value).toBe('1');
 
     // Another change in between: yearly was meant.
     fireEvent.change(interval(), { target: { value: '3' } });
-    choose('YEARLY');
-    fireEvent.change(screen.getAllByRole('combobox').at(-1)!, { target: { value: 'COUNT' } });
-    choose('MONTHLY');
+    choose('yearly');
+    fireEvent.change(screen.getAllByRole('combobox').at(-1)!, { target: { value: 'after' } });
+    choose('monthly');
     expect(written.at(-1)).toContain('FREQ=MONTHLY');
     expect(written.at(-1)).not.toContain('INTERVAL');
   });
 
   it('offers the last Sunday, not the fifth, and says so where the rule holds the fifth', () => {
-    const repeatOn = () =>
-      screen
-        .getAllByRole('combobox')
-        .find((el) => el.querySelector('option[value="nth"]') !== null) as HTMLSelectElement;
-    const option = (key: string) =>
-      repeatOn().querySelector(`option[value="${key}"]`) as HTMLOptionElement;
-    const renderOn = (
-      value: string,
-      caps: Partial<RecurrenceCapabilities>,
-      // The fifth Sunday of the month.
-      startDay = '2026-11-29',
-    ) =>
+    const onChange = vi.fn();
+    const renderOn = (value: string) =>
       render(
         <RecurrenceSelector
           value={value}
-          onChange={vi.fn()}
-          startDay={startDay}
-          capabilities={{ ...DEFAULT_RECURRENCE_CAPABILITIES, ...caps }}
+          onChange={onChange}
+          // The fifth Sunday of the month.
+          startDay="2026-11-29"
+          capabilities={{ ...DEFAULT_RECURRENCE_CAPABILITIES, ...EXCHANGE }}
         />,
       );
+    const repeatOn = () =>
+      screen.getByRole('combobox', { name: /^Wiederholen am/ }) as HTMLSelectElement;
+    const chosen = () => repeatOn().selectedOptions[0]!;
     const hint = () => screen.queryByText('Vom Konto dieses Kalenders nicht unterstützt.');
 
-    const last = renderOn('FREQ=MONTHLY;BYDAY=-1SU', EXCHANGE);
-    expect(option('nth').disabled).toBe(true);
-    expect(option('last').disabled).toBe(false);
-    expect(hint()).toBeNull();
-    last.unmount();
-
-    const fifth = renderOn('FREQ=MONTHLY;BYDAY=5SU', EXCHANGE);
-    expect(repeatOn().value).toBe('nth');
+    const fifth = renderOn('FREQ=MONTHLY;BYDAY=5SU');
+    expect(chosen().textContent).toBe('am fünften Sonntag');
+    expect(chosen().disabled).toBe(true);
     expect(hint()).not.toBeNull();
+    const last = screen.getByRole('option', { name: 'am letzten Sonntag' }) as HTMLOptionElement;
+    expect(last.disabled).toBe(false);
+    fireEvent.change(repeatOn(), { target: { value: last.value } });
+    expect(onChange).toHaveBeenLastCalledWith('FREQ=MONTHLY;BYDAY=-1SU');
     fifth.unmount();
 
-    // The start moved to the third Sunday; the rule still names the fifth.
-    const moved = renderOn('FREQ=MONTHLY;BYDAY=5SU', EXCHANGE, '2026-11-15');
-    expect(hint()).not.toBeNull();
-    moved.unmount();
-
-    // And the other way round: the third Sunday, from the fifth's date.
-    const third = renderOn('FREQ=MONTHLY;BYDAY=3SU', EXCHANGE);
-    expect(hint()).toBeNull();
-    third.unmount();
-
-    renderOn('FREQ=MONTHLY;BYDAY=5SU', {});
-    expect(option('nth').disabled).toBe(false);
+    renderOn('FREQ=MONTHLY;BYDAY=-1SU');
+    expect(chosen().textContent).toBe('am letzten Sonntag');
     expect(hint()).toBeNull();
   });
 
@@ -241,8 +224,8 @@ describe('RecurrenceSelector end', () => {
     render(<RecurrenceSelector value="FREQ=DAILY" onChange={onChange} startDay="2026-11-02" />);
     const endSelect = screen
       .getAllByRole('combobox')
-      .find((el) => el.querySelector('option[value="UNTIL"]') !== null) as HTMLSelectElement;
-    fireEvent.change(endSelect, { target: { value: 'UNTIL' } });
+      .find((el) => el.querySelector('option[value="on_date"]') !== null) as HTMLSelectElement;
+    fireEvent.change(endSelect, { target: { value: 'on_date' } });
     expect(onChange).toHaveBeenLastCalledWith('FREQ=DAILY;UNTIL=20261111T235959Z');
   });
 });
@@ -292,78 +275,31 @@ describe('RecurrenceSelector end date', () => {
 describe("RecurrenceSelector end on a stored series' clock", () => {
   const NY = {
     start: '2026-11-03T00:00:00Z',
-    allDay: false,
+    all_day: false,
     tzid: 'America/New_York',
-    deviceZone: 'Europe/Berlin',
+    device: 'Europe/Berlin',
   };
-  const NO_START = { ...NY, start: '' };
   const VALUE = 'FREQ=DAILY;UNTIL=20261111T045959Z';
 
   it('names the clock and shows the day the end reaches there', () => {
     render(
-      <RecurrenceSelector value={VALUE} onChange={vi.fn()} startDay="2026-11-02" endFacts={NY} clockName="New York" />,
+      <RecurrenceSelector value={VALUE} onChange={vi.fn()} startDay="2026-11-02" endClock={NY} clockName="New York" />,
     );
     const input = screen.getByLabelText('Ende-Datum (New York)') as HTMLInputElement;
     expect(input.value).toBe('2026-11-10');
   });
 
   it('keeps the plain label where the fields stand on the device clock', () => {
-    render(<RecurrenceSelector value={VALUE} onChange={vi.fn()} startDay="2026-11-02" endFacts={NY} />);
+    render(<RecurrenceSelector value={VALUE} onChange={vi.fn()} startDay="2026-11-02" endClock={NY} />);
     expect((screen.getByLabelText('Ende-Datum') as HTMLInputElement).value).toBe('2026-11-10');
   });
 
   it("spells a typed day on the series' clock", () => {
     const onChange = vi.fn();
     render(
-      <RecurrenceSelector value={VALUE} onChange={onChange} startDay="2026-11-02" endFacts={NY} clockName="New York" />,
+      <RecurrenceSelector value={VALUE} onChange={onChange} startDay="2026-11-02" endClock={NY} clockName="New York" />,
     );
     fireEvent.change(screen.getByLabelText('Ende-Datum (New York)'), { target: { value: '2026-11-12' } });
     expect(onChange).toHaveBeenLastCalledWith('FREQ=DAILY;UNTIL=20261113T045959Z');
-  });
-
-  it('writes nothing and says so where the day cannot be spelled (D6)', () => {
-    const onChange = vi.fn();
-    render(<RecurrenceSelector value={VALUE} onChange={onChange} startDay="2026-11-02" endFacts={NO_START} />);
-    fireEvent.change(screen.getByLabelText('Ende-Datum'), { target: { value: '2026-11-12' } });
-    expect(onChange).not.toHaveBeenCalled();
-    expect(screen.getByText(/^Das Ende-Datum lässt sich auf diesem Gerät nicht schreiben\. /)).toBeTruthy();
-  });
-
-  it('says a refused day aloud once, where the focus stays in the field', () => {
-    const announce = vi.fn();
-    render(
-      <RecurrenceSelector
-        value={VALUE}
-        onChange={vi.fn()}
-        startDay="2026-11-02"
-        endFacts={NO_START}
-        announce={announce}
-      />,
-    );
-    fireEvent.change(screen.getByLabelText('Ende-Datum'), { target: { value: '2026-11-12' } });
-    expect(announce).toHaveBeenCalledTimes(1);
-    expect(announce).toHaveBeenCalledWith(
-      expect.stringMatching(/^Das Ende-Datum lässt sich auf diesem Gerät nicht schreiben\. /),
-    );
-  });
-
-  it('shows and says why "Bis Datum" is refused, with the end select still on "Nie"', () => {
-    const onChange = vi.fn();
-    const announce = vi.fn();
-    render(
-      <RecurrenceSelector
-        value="FREQ=DAILY"
-        onChange={onChange}
-        startDay="2026-11-02"
-        endFacts={NO_START}
-        announce={announce}
-      />,
-    );
-    const end = screen.getByRole('combobox', { name: /^ende$/i }) as HTMLSelectElement;
-    fireEvent.change(end, { target: { value: 'UNTIL' } });
-    expect(onChange).not.toHaveBeenCalled();
-    expect(end.value).toBe('NEVER');
-    expect(screen.getByText(/^Das Ende-Datum lässt sich auf diesem Gerät nicht schreiben\. /)).toBeTruthy();
-    expect(announce).toHaveBeenCalledTimes(1);
   });
 });
