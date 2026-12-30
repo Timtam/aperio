@@ -44,7 +44,7 @@
 - [ ] Bestätigungsdialog „Version X verfügbar" — Jetzt installieren / Später / Überspringen (§21.1)
 - [ ] Portable-Update-Flow: Binary + `plugins/bundled/` ersetzen, `data/` + `plugins/user/` erhalten, Neustart (§21.1)
 - [ ] Update-Manifest generieren + bereitstellen (version / notes / pub_date / platforms+signature) (§21.2)
-- [ ] Code-Signing in `release.yml`: macOS ad-hoc (`codesign --force --deep -s -`), Linux optional GPG (§21.3, §22.1)
+- [ ] Code-Signing in `release.yml`: macOS mit dem Auszug des Desktops (Stufe 6 des Bogens „Kern und Oberflächen“), Linux optional GPG (§21.3, §22.1)
 - Einstieg: `src-tauri/Cargo.toml`, `.github/workflows/release.yml`, neues `src-tauri/src/commands/update.rs`.
 
 ### A2 · System-Integration: Datei-/URL-Verknüpfungen (§17) — nahezu vollständig offen
@@ -297,6 +297,10 @@ Siehe DESIGN §4.2.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
     - [ ] Dazu eine Liste für Toni: welche GitHub-Secrets jedes neue
       Repository braucht, was hineingehört und woher der Wert kommt.
+    - [ ] Mit dem Desktop: Der Mac-Bau wird signiert (Developer ID
+      Application) und von Apple geprüft (notarisiert). Die Secrets dafür
+      stehen nur dort und kommen in die Liste, mit einer Anleitung für das
+      Zertifikat ohne Mac.
 - [~] **Termin-Wiederholung zieht in den Kern** — neuer Bogen (Toni,
   2026-09-14), mit Entwurfsrunde. Das Ausrollen ist da (2026-12-29,
   `cal_core::expansion`, mit der rrule-Kiste): eine Regel für Ansichten,
