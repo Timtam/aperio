@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type PendingLeft } from '@aperio/shared';
 
-import { hostThat } from '../testing/host';
+import { hostThat } from '@aperio/shared/testing/host';
 
 /**
  * What the phone does with the changes that wait once it is not in front

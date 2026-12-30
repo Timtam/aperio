@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 import { installHost } from '@aperio/shared';
 
-import { hostThat } from '../testing/host';
+import { hostThat } from '@aperio/shared/testing/host';
 
 /** The addresses for the answers to an invitation sent as a file. An account that takes
  *  its time must not hold up what the field starts with, nor the other way round. */

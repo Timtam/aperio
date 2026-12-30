@@ -9,7 +9,7 @@ import type {
   HostCalls,
   Question,
   Step,
-} from '@aperio/shared';
+} from '../index';
 
 import { words } from './removals';
 import { question, wentOut } from './taskActions';

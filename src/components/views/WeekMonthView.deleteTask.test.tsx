@@ -2,8 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Task, TaskList } from '../../api/types';
-import { refused } from '../../testing/removals';
-import { SURE, asksFirst, isDone, wentOut } from '../../testing/taskActions';
+import { refused } from '@aperio/shared/testing/removals';
+import { SURE, asksFirst, isDone, wentOut } from '@aperio/shared/testing/taskActions';
 import { storedSettings } from '../../testing/settings';
 
 /**
@@ -49,7 +49,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 }));
 vi.mock('../../state/viewStateContext', () => ({ useViewState: () => h.viewState }));
 vi.mock('../../state/useCalendarView', async () => {
-  const { showing } = await import('../../testing/calendarWindow');
+  const { showing } = await import('@aperio/shared/testing/calendarWindow');
   const nothing = { events: [], calendarById: new Map(), loading: false };
   return {
     useCalendarView: () => showing({ ...nothing, ...h.tasks }),

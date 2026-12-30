@@ -4,8 +4,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { noteSavedEvent } from '@aperio/shared';
 
 import type { CalendarEvent } from '../api/types';
-import { anEditor, opensAs } from '../testing/eventForm';
-import { anEvent } from '../testing/items';
+import { anEditor, opensAs } from '@aperio/shared/testing/eventForm';
+import { anEvent } from '@aperio/shared/testing/items';
 
 /**
  * A group dialog waits under the editor it opened. When the save hands the

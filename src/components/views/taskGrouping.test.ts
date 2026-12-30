@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildEntries } from '@aperio/shared';
 import type { Section, TaskUser } from '../../api/types';
 import i18n from '../../i18n';
-import { aTask } from '../../testing/items';
+import { aTask } from '@aperio/shared/testing/items';
 
 // Which group a task lands in is the core's (`cal_core::task_grouping` and its
 // `taskGrouping.json`). Here: its answer over the tasks a view holds.

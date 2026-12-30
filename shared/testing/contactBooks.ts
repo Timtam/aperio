@@ -1,4 +1,4 @@
-import type { Contact, ShownBook } from '@aperio/shared';
+import type { Contact, ShownBook } from '../index';
 
 /** An address book with `contacts`, as the host lists it. */
 export const aBook = (contacts: Contact[], over: Partial<ShownBook> = {}): ShownBook => ({

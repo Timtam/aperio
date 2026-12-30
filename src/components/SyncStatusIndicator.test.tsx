@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { SyncStanding } from '@aperio/shared';
 
-import { aStanding, failedWith } from '../testing/syncStanding';
+import { aStanding, failedWith } from '@aperio/shared/testing/syncStanding';
 
 const h = vi.hoisted(() => ({
   standing: null as unknown,

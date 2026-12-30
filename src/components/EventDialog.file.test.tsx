@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ImportedEvent } from '../api/types';
 import { button, field, settled, showEditor } from '../testing/eventDialog';
-import { aCalendar, aMonday, anEditor, BERLIN } from '../testing/eventForm';
-import { goes, HELD, imported, looked } from '../testing/fileImport';
-import { words } from '../testing/removals';
-import { notSaved, saved, savedBy } from '../testing/saving';
+import { aCalendar, aMonday, anEditor, BERLIN } from '@aperio/shared/testing/eventForm';
+import { goes, HELD, imported, looked } from '@aperio/shared/testing/fileImport';
+import { words } from '@aperio/shared/testing/removals';
+import { notSaved, saved, savedBy } from '@aperio/shared/testing/saving';
 
 /**
  * The editor of an event from a file (DESIGN-file-import.md): it looks into the calendar

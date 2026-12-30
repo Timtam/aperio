@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { coreRule, installHost, settingsNow } from '@aperio/shared';
 
-import { hostThat } from '../testing/host';
+import { hostThat } from '@aperio/shared/testing/host';
 
 /**
  * The phone's background round (`mobile/src/state/backgroundSync.ts`) words

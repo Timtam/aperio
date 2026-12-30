@@ -7,7 +7,7 @@ import type {
   AccountFormField,
   AccountRow,
   Outcome,
-} from '@aperio/shared';
+} from '../index';
 
 import { words } from './removals';
 

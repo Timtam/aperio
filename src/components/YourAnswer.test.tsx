@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { anEvent } from '../testing/items';
-import { words } from '../testing/removals';
+import { anEvent } from '@aperio/shared/testing/items';
+import { words } from '@aperio/shared/testing/removals';
 
 /** The buttons for your answer to an invitation. Whom it goes to and what is said of it is
  *  tested in `host_core::operations::answers_tests`. */

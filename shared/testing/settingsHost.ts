@@ -16,7 +16,7 @@ import type {
   SoundOf,
   Step,
   Visibility,
-} from '@aperio/shared';
+} from '../index';
 
 import { words } from './removals';
 

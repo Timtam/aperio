@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Asker, EventToOpen, Filled, Opens } from '@aperio/shared';
 
 import i18n from '../i18n';
-import { aMonday, anEditor, opensAs, stored } from '../testing/eventForm';
-import { asks, refused, words } from '../testing/removals';
+import { aMonday, anEditor, opensAs, stored } from '@aperio/shared/testing/eventForm';
+import { asks, refused, words } from '@aperio/shared/testing/removals';
 
 /**
  * How the phone opens the editor of an event (`mobile/src/state/eventEditors.ts`), run here

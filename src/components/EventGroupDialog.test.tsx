@@ -10,7 +10,7 @@ import {
 } from '@aperio/shared';
 
 import type { CalendarEvent } from '../api/types';
-import { hostThat } from '../testing/host';
+import { hostThat } from '@aperio/shared/testing/host';
 
 const h = vi.hoisted(() => ({ announce: vi.fn(), openEventDialog: vi.fn(), dataVersion: 0 }));
 vi.mock('../state/dialogStateContext', () => ({

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 
-import { inFile, opened } from '../testing/fileImport';
+import { inFile, opened } from '@aperio/shared/testing/fileImport';
 
 /**
  * Bringing a file in (DESIGN-file-import.md): the open dialog filters by the

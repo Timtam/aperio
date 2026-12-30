@@ -3,10 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { hostTold, installHost } from '@aperio/shared';
 
-import { hostThat } from '../testing/host';
+import { hostThat } from '@aperio/shared/testing/host';
 import { storedSettings } from '../testing/settings';
-import { keyed } from '../testing/removals';
-import { aReport, aStanding, failedWith, newsOf } from '../testing/syncStanding';
+import { keyed } from '@aperio/shared/testing/removals';
+import { aReport, aStanding, failedWith, newsOf } from '@aperio/shared/testing/syncStanding';
 
 // When the phone tells the host that somebody has it in front, and what it does with what
 // the host tells of the sync.

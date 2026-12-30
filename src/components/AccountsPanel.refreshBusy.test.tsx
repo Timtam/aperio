@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 
-import { keyed } from '../testing/removals';
+import { keyed } from '@aperio/shared/testing/removals';
 
 const answers = vi.hoisted(() => ({}) as Record<string, () => unknown>);
 const invokeMock = vi.hoisted(() => vi.fn(async (cmd: string) => answers[cmd]?.() ?? null));
@@ -49,7 +49,7 @@ vi.mock('../state/useRefreshFailures', () => ({
 }));
 
 import { AccountsPanel } from './AccountsPanel';
-import { accountRow } from '../testing/accounts';
+import { accountRow } from '@aperio/shared/testing/accounts';
 
 answers.list_accounts = () => [accountRow()];
 answers.list_accounts_missing_credentials = () => [];

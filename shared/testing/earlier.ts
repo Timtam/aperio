@@ -1,4 +1,4 @@
-import type { CalendarEvent, Earlier, Message, Task } from '@aperio/shared';
+import type { CalendarEvent, Earlier, Message, Task } from '../index';
 
 type Place = { id: string; name: string; read_only: boolean };
 

@@ -3,8 +3,8 @@ import { act, render } from '@testing-library/react';
 
 import '../api/host';
 import type { DayBegun } from '@aperio/shared';
-import { dayBegun } from '../testing/dayStart';
-import { words } from '../testing/removals';
+import { dayBegun } from '@aperio/shared/testing/dayStart';
+import { words } from '@aperio/shared/testing/removals';
 
 /** Begins the day at the desk, and opens its review where that disturbs nothing. */
 

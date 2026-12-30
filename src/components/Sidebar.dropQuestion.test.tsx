@@ -9,14 +9,14 @@ import {
   within,
 } from '@testing-library/react';
 
-import { DEFAULT_TASK_CAPABILITIES } from '../testing/capabilities';
+import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared/testing/capabilities';
 
 import type { AccountRow, Calendar, CalendarEvent, Task, TaskList } from '../api/types';
 import '../api/host';
-import { LOSES, brought, broughtBy } from '../testing/bringing';
-import { anEvent } from '../testing/items';
-import { stored } from '../testing/settingsHost';
-import { WITHOUT_TIME, asksFirst, isDone, wentOut } from '../testing/taskActions';
+import { LOSES, brought, broughtBy } from '@aperio/shared/testing/bringing';
+import { anEvent } from '@aperio/shared/testing/items';
+import { stored } from '@aperio/shared/testing/settingsHost';
+import { WITHOUT_TIME, asksFirst, isDone, wentOut } from '@aperio/shared/testing/taskActions';
 
 /**
  * What is dropped on a row of the sidebar: the host asks, moves and words it. The question

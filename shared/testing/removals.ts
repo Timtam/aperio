@@ -2,7 +2,7 @@
 // of it. What it asks, and when, is tested where it is decided: in `cal_core::event_removal`
 // and `host_core::event_removal`.
 
-import type { EventRemoved, Message, Question, Step } from '@aperio/shared';
+import type { EventRemoved, Message, Question, Step } from '../index';
 
 /** A message that is said as it stands. */
 export const words = (text: string): Message => [{ words: text }];

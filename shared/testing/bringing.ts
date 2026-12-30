@@ -3,7 +3,7 @@
 // and says is tested where that is decided: in `cal_core::written_anew`,
 // `cal_core::event_drop`, `host_core::event_anew` and `host_core::event_drop`.
 
-import type { EventBrought, EventToBring, EventToDrop, Question, Step } from '@aperio/shared';
+import type { EventBrought, EventToBring, EventToDrop, Question, Step } from '../index';
 
 import { words } from './removals';
 import { question, wentOut } from './taskActions';

@@ -5,10 +5,10 @@ import { writeFailedSaid, type EventOffer, type EventOffers } from '@aperio/shar
 
 import type { TaskList } from '../api/types';
 import i18n from '../i18n';
-import { anEvent, aTask } from '../testing/items';
-import { words } from '../testing/removals';
+import { anEvent, aTask } from '@aperio/shared/testing/items';
+import { words } from '@aperio/shared/testing/removals';
 import { storedSettings } from '../testing/settings';
-import { askedFor, done } from '../testing/taskActions';
+import { askedFor, done } from '@aperio/shared/testing/taskActions';
 
 /**
  * The menu of an event or a task: what the core offers, in its order, and what each entry

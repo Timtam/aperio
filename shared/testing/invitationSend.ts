@@ -2,7 +2,7 @@
 // the surfaces that show and hand them over. Whom it offers which, and what it says, is tested
 // in `host_core::invitation_send`.
 
-import type { InvitationOffered, InvitationToSend } from '@aperio/shared';
+import type { InvitationOffered, InvitationToSend } from '../index';
 
 import { anEvent } from './items';
 import { words } from './removals';

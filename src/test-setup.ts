@@ -13,7 +13,7 @@ void i18n.changeLanguage('de');
 import { afterEach, vi } from 'vitest';
 vi.mock('./api/host');
 
-import { nothingStored } from './testing/settingsHost';
+import { nothingStored } from '@aperio/shared/testing/settingsHost';
 afterEach(nothingStored);
 
 if (typeof window !== 'undefined' && !window.matchMedia) {

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 
-import { stored } from '../testing/settingsHost';
+import { stored } from '@aperio/shared/testing/settingsHost';
 
 /** What both apps show of a calendar's settings, the signatures and the sounds, and what
  *  they say where a change is not stored. */

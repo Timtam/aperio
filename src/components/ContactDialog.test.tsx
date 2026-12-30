@@ -4,10 +4,10 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import type { Contact, ContactDone, ContactToSave, Step } from '@aperio/shared';
 
 import type { ContactListRow } from '../api/types';
-import { contactDone } from '../testing/contactActions';
-import { aContact } from '../testing/items';
-import { refused } from '../testing/removals';
-import { asksFirst, question, wentOut } from '../testing/taskActions';
+import { contactDone } from '@aperio/shared/testing/contactActions';
+import { aContact } from '@aperio/shared/testing/items';
+import { refused } from '@aperio/shared/testing/removals';
+import { asksFirst, question, wentOut } from '@aperio/shared/testing/taskActions';
 import { ContactDialog } from './ContactDialog';
 
 /** What the contact editor hands over, and what it makes of the core's answer: what it

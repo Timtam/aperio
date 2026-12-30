@@ -1,6 +1,6 @@
 // What an adapter that says nothing takes, as `plugin_core::manifest` has it.
 
-import type { RecurrenceCapabilities, TaskCapabilities } from '@aperio/shared';
+import type { RecurrenceCapabilities, TaskCapabilities } from '../index';
 
 /** Mirrors `plugin_core::RecurrenceCapabilities::default()` — full RFC 5545. */
 export const DEFAULT_RECURRENCE_CAPABILITIES: RecurrenceCapabilities = {

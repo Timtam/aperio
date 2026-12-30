@@ -13,7 +13,7 @@ import type { Signature } from '@aperio/shared';
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
 
 import { SignaturesPanel } from './SignaturesPanel';
-import { stored } from '../testing/settingsHost';
+import { stored } from '@aperio/shared/testing/settingsHost';
 
 afterEach(() => {
   document.body.innerHTML = '';

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { hostTold, installHost, OpenDay, watchDayNotes, type DayNote } from '@aperio/shared';
-import { hostThat } from '../testing/host';
+import { hostThat } from '@aperio/shared/testing/host';
 
 /** What the frontends make of the day markers (`shared/dayMarkers.ts`). How a day reads
  *  is tested in `cal_core::day_marker`. */

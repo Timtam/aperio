@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Task, TaskList } from '../api/types';
-import { offered } from '../testing/earlier';
+import { offered } from '@aperio/shared/testing/earlier';
 
 /**
  * The task twin of `QuickAddDialog.suggest.test.tsx`.

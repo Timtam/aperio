@@ -2,7 +2,7 @@
 // review. What is due and when, what is done and how it is said is tested where it is
 // decided: in `cal_core::day_start` and `host_core::day_start`.
 
-import type { DayBegun, DayStartReview, ReviewReminders, ReviewRow, Task } from '@aperio/shared';
+import type { DayBegun, DayStartReview, ReviewReminders, ReviewRow, Task } from '../index';
 
 import { aTask } from './items';
 import { words } from './removals';

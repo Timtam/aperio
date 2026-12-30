@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { resolveEventColor } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent, ColorLabel } from '../api/types';
-import { DEFAULT_RECURRENCE_CAPABILITIES } from '../testing/capabilities';
+import { DEFAULT_RECURRENCE_CAPABILITIES } from '@aperio/shared/testing/capabilities';
 
 function calendar(id: string, hex: string | null): Calendar {
   return {

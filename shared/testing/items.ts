@@ -1,6 +1,6 @@
 // A task, a contact and an event as a store hands them out, for the tests that need one.
 
-import type { CalendarEvent, Contact, Task, TaskRecurrence } from '@aperio/shared';
+import type { CalendarEvent, Contact, Task, TaskRecurrence } from '../index';
 
 export function aTask(over: Partial<Task> = {}): Task {
   return {

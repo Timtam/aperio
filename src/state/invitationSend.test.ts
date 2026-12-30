@@ -3,9 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installHost, invitationOf, isMailAddress, replyAddressOffers } from '@aperio/shared';
 
 import i18n from '../i18n';
-import { offered } from '../testing/invitationSend';
-import { anEvent } from '../testing/items';
-import { refused } from '../testing/removals';
+import { offered } from '@aperio/shared/testing/invitationSend';
+import { anEvent } from '@aperio/shared/testing/items';
+import { refused } from '@aperio/shared/testing/removals';
 
 const t = (key: string, vars?: Record<string, unknown>): string => i18n.t(key, vars);
 

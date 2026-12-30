@@ -13,7 +13,7 @@ import {
 } from '@aperio/shared';
 
 import { storedSettings } from '../testing/settings';
-import { stored } from '../testing/settingsHost';
+import { stored } from '@aperio/shared/testing/settingsHost';
 import { useHomes } from './useHomes';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));

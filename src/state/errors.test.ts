@@ -11,7 +11,7 @@ import {
 } from '@aperio/shared';
 
 import i18n from '../i18n';
-import { Facts, coreError, phoneError } from '../testing/coreErrors';
+import { Facts, coreError, phoneError } from '@aperio/shared/testing/coreErrors';
 
 /**
  * What a person hears when a read or a write failed, whatever carried the

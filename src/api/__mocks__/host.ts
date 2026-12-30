@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { installHost, type HostDoor } from '@aperio/shared';
 
-import { settingsHost } from '../../testing/settingsHost';
+import { settingsHost } from '@aperio/shared/testing/settingsHost';
 
 // The door to the host in every test (`test-setup.ts`): a call reaches the
 // `invoke` the test stands in with, under its own name and with its own

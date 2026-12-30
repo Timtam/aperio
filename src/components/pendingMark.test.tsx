@@ -5,7 +5,7 @@ import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Calendar, Task, TaskList } from '../api/types';
-import { anEvent } from '../testing/items';
+import { anEvent } from '@aperio/shared/testing/items';
 import { storedSettings } from '../testing/settings';
 
 /**
@@ -44,7 +44,7 @@ vi.mock('../api/client', async (importOriginal) => ({
 }));
 vi.mock('../state/viewStateContext', () => ({ useViewState: () => h.view }));
 vi.mock('../state/useCalendarView', async () => {
-  const { showing } = await import('../testing/calendarWindow');
+  const { showing } = await import('@aperio/shared/testing/calendarWindow');
   return { useCalendarView: () => showing({ ...h.events, ...h.tasks }) };
 });
 vi.mock('../state/useTasks', () => ({ useTasks: () => h.tasks }));

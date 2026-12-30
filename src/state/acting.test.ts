@@ -11,8 +11,8 @@ import {
 } from '@aperio/shared';
 
 import i18n from '../i18n';
-import { stored } from '../testing/settingsHost';
-import { asks, words } from '../testing/removals';
+import { stored } from '@aperio/shared/testing/settingsHost';
+import { asks, words } from '@aperio/shared/testing/removals';
 
 /** Whatever you do with the core ends in a sentence and in whether it stands. */
 

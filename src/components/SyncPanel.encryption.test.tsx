@@ -5,10 +5,10 @@ import { hostTold } from '@aperio/shared';
 
 import { AnnouncerProvider } from '../a11y/Announcer';
 import i18n from '../i18n';
-import { outcome } from '../testing/accounts';
-import { asks } from '../testing/removals';
-import { aPage, someDevices } from '../testing/syncPage';
-import { aStanding, newsOf } from '../testing/syncStanding';
+import { outcome } from '@aperio/shared/testing/accounts';
+import { asks } from '@aperio/shared/testing/removals';
+import { aPage, someDevices } from '@aperio/shared/testing/syncPage';
+import { aStanding, newsOf } from '@aperio/shared/testing/syncStanding';
 import { SyncPanel } from './SyncPanel';
 
 /**

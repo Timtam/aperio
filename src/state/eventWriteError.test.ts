@@ -18,7 +18,7 @@ import {
 } from '@aperio/shared';
 import outcome from '../../crates/cal-core/tests/fixtures/writeOutcome.json';
 import i18n from '../i18n';
-import { Facts, coreError, phoneError } from '../testing/coreErrors';
+import { Facts, coreError, phoneError } from '@aperio/shared/testing/coreErrors';
 
 /**
  * What the user hears when a save, a delete or an answer did not happen.

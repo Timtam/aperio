@@ -5,9 +5,9 @@ import type { EditScope } from '@aperio/shared';
 
 import type { CalendarEvent } from '../api/types';
 import { button, showEditor } from '../testing/eventDialog';
-import { aCalendar, anEditor, stored } from '../testing/eventForm';
-import { anEvent } from '../testing/items';
-import { asks, refused, removed } from '../testing/removals';
+import { aCalendar, anEditor, stored } from '@aperio/shared/testing/eventForm';
+import { anEvent } from '@aperio/shared/testing/items';
+import { asks, refused, removed } from '@aperio/shared/testing/removals';
 
 /** Deleting from the editor: the core asks and deletes, the editor shows its questions and
  *  closes once the event is gone. */

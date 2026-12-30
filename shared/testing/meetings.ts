@@ -2,7 +2,7 @@
 // (`change_meeting`), for tests of what the desktop makes of it. Which of it comes when is
 // tested in `host_core::event_meetings`.
 
-import type { MeetingChanged, MeetingShown, Step } from '@aperio/shared';
+import type { MeetingChanged, MeetingShown, Step } from '../index';
 
 import { words } from './removals';
 

@@ -3,8 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { CalendarEvent } from '../api/types';
 import { field, showEditor } from '../testing/eventDialog';
-import { aMonday, anEditor, stored, WEEKLY } from '../testing/eventForm';
-import { meetingDone, there, toMake } from '../testing/meetings';
+import { aMonday, anEditor, stored, WEEKLY } from '@aperio/shared/testing/eventForm';
+import { meetingDone, there, toMake } from '@aperio/shared/testing/meetings';
 
 /**
  * "Meeting erzeugen" writes the link into the stored event while its editor stands open: the

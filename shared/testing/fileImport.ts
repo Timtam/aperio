@@ -13,7 +13,7 @@ import type {
   Question,
   Stands,
   Step,
-} from '@aperio/shared';
+} from '../index';
 
 import { words } from './removals';
 import { question } from './taskActions';

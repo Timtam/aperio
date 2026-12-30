@@ -7,7 +7,7 @@ import {
   type SettingChange,
 } from '@aperio/shared';
 
-import { hostThat } from '../testing/host';
+import { hostThat } from '@aperio/shared/testing/host';
 import { storedSettings } from '../testing/settings';
 
 /**

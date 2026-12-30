@@ -9,9 +9,9 @@ import {
 } from '@aperio/shared';
 
 import '../api/host';
-import { LOSES, asksFirst, brought } from '../testing/bringing';
-import { anEvent } from '../testing/items';
-import { refused } from '../testing/removals';
+import { LOSES, asksFirst, brought } from '@aperio/shared/testing/bringing';
+import { anEvent } from '@aperio/shared/testing/items';
+import { refused } from '@aperio/shared/testing/removals';
 import { useBringEvent } from './useBringEvent';
 
 /**

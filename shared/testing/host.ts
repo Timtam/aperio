@@ -1,6 +1,6 @@
 // A host for tests of what a frontend asks it (`hostCall`).
 
-import type { HostCalls, HostDoor } from '@aperio/shared';
+import type { HostCalls, HostDoor } from '../index';
 
 type Answers = { [Call in keyof HostCalls]?: (taken: HostCalls[Call]['arguments']) => unknown };
 

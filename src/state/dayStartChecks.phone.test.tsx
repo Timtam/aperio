@@ -3,8 +3,8 @@ import { act, renderHook } from '@testing-library/react';
 
 import '../api/host';
 import type { DayBegun } from '@aperio/shared';
-import { dayBegun } from '../testing/dayStart';
-import { words } from '../testing/removals';
+import { dayBegun } from '@aperio/shared/testing/dayStart';
+import { words } from '@aperio/shared/testing/removals';
 
 /** Begins the day on the phone, where its review is on screen or held back: the phone has no
  *  test runner of its own. */

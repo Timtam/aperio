@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from '@testing-library/react';
 import type { InvitationOffered } from '@aperio/shared';
 
-import { offered } from '../testing/invitationSend';
+import { offered } from '@aperio/shared/testing/invitationSend';
 
 // Imported up front, not inside a test: the first test would otherwise pay
 // for loading the whole dialog (1-3 s alone, many times that while the

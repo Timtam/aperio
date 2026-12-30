@@ -4,8 +4,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { calendarView, installHost, type LookAlike } from '@aperio/shared';
 
 import type { CalendarEvent } from '../api/types';
-import { windowOf } from '../testing/calendarWindow';
-import { hostThat } from '../testing/host';
+import { windowOf } from '@aperio/shared/testing/calendarWindow';
+import { hostThat } from '@aperio/shared/testing/host';
 
 const h = vi.hoisted(() => ({ announce: vi.fn(), invalidateData: vi.fn() }));
 vi.mock('../state/calendarStoreContext', () => ({

@@ -4,8 +4,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import type { PlacedReminder } from '@aperio/shared';
 
 import type { Calendar } from '../api/types';
-import { asks } from '../testing/removals';
-import { stored } from '../testing/settingsHost';
+import { asks } from '@aperio/shared/testing/removals';
+import { stored } from '@aperio/shared/testing/settingsHost';
 import { CalendarsPanel } from './CalendarsPanel';
 
 // What a calendar reminds you of by itself is stored as it changes. What of it would not

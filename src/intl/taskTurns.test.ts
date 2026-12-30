@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { isRecurringProjection, recurringSeriesTaskId, turnToCome } from '@aperio/shared';
 
-import { aTask } from '../testing/items';
+import { aTask } from '@aperio/shared/testing/items';
 
 describe('turnToCome / isRecurringProjection / recurringSeriesTaskId', () => {
   it('makes a turn that leads back to its task and waits for nothing', () => {

@@ -9,8 +9,8 @@ vi.mock('./dialogStateContext', () => ({ useDialogState: () => ({ invalidateData
 
 import { invoke } from '@tauri-apps/api/core';
 import { useTaskStatusActions } from './useTaskStatusToggle';
-import { aTask } from '../testing/items';
-import { askedFor, done } from '../testing/taskActions';
+import { aTask } from '@aperio/shared/testing/items';
+import { askedFor, done } from '@aperio/shared/testing/taskActions';
 
 /** A status pressed on the desktop is one call of the core, which says what became of it. */
 

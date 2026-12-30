@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CalendarEvent } from '../api/types';
-import { windowOf } from '../testing/calendarWindow';
+import { windowOf } from '@aperio/shared/testing/calendarWindow';
 import { buildAllDayBars } from './allDayBars';
 
 /** An all-day boundary as Aperio keeps it: the device's local midnight of

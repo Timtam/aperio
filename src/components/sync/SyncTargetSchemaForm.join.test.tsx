@@ -3,9 +3,9 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 
 import { AnnouncerProvider } from '../../a11y/Announcer';
 import '../../i18n';
-import { accountForm, field } from '../../testing/accounts';
-import { asks, refused } from '../../testing/removals';
-import { chosen, notChosen } from '../../testing/syncPage';
+import { accountForm, field } from '@aperio/shared/testing/accounts';
+import { asks, refused } from '@aperio/shared/testing/removals';
+import { chosen, notChosen } from '@aperio/shared/testing/syncPage';
 import { SyncTargetSchemaForm } from './SyncTargetSchemaForm';
 
 /**

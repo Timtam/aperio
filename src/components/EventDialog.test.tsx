@@ -12,7 +12,7 @@ import {
   BERLIN,
   stored,
   WEEKLY,
-} from '../testing/eventForm';
+} from '@aperio/shared/testing/eventForm';
 
 /**
  * The editor of an event on the page: its fields in their order, by their names, with what

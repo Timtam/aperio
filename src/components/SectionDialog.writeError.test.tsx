@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import { sectionSaved } from '../testing/taskActions';
+import { sectionSaved } from '@aperio/shared/testing/taskActions';
 
 /**
  * A section of which only a part was saved stands: the dialog shows what is missing, with

@@ -2,8 +2,8 @@ import { act, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import '../../api/host';
-import { brought, droppedBy } from '../../testing/bringing';
-import { anEvent } from '../../testing/items';
+import { brought, droppedBy } from '@aperio/shared/testing/bringing';
+import { anEvent } from '@aperio/shared/testing/items';
 import { storedSettings } from '../../testing/settings';
 
 // An event let go on a day of the month view, or of the week view without its hours: it keeps
@@ -42,7 +42,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 }));
 vi.mock('../../state/viewStateContext', () => ({ useViewState: () => h.viewState }));
 vi.mock('../../state/useCalendarView', async () => {
-  const { showing } = await import('../../testing/calendarWindow');
+  const { showing } = await import('@aperio/shared/testing/calendarWindow');
   return { useCalendarView: () => showing({ ...h.events, ...h.tasks }) };
 });
 vi.mock('../../state/useTaskStatusToggle', () => ({ useTaskStatusToggle: () => () => {} }));

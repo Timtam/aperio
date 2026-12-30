@@ -29,9 +29,9 @@ import {
   looked,
   opened,
   REFUSED,
-} from '../testing/fileImport';
-import { words } from '../testing/removals';
-import { asksFirst } from '../testing/taskActions';
+} from '@aperio/shared/testing/fileImport';
+import { words } from '@aperio/shared/testing/removals';
+import { asksFirst } from '@aperio/shared/testing/taskActions';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 

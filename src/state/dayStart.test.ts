@@ -13,9 +13,9 @@ import {
 } from '@aperio/shared';
 
 import i18n from '../i18n';
-import { REMINDERS, reviewOf, row, slipped } from '../testing/dayStart';
-import { hostThat } from '../testing/host';
-import { words } from '../testing/removals';
+import { REMINDERS, reviewOf, row, slipped } from '@aperio/shared/testing/dayStart';
+import { hostThat } from '@aperio/shared/testing/host';
+import { words } from '@aperio/shared/testing/removals';
 
 /** What a review says and shows as you go through it, on both apps alike. */
 

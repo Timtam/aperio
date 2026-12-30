@@ -5,7 +5,7 @@ import type { GuestOffer } from '@aperio/shared';
 
 import type { Contact, ContactListRow } from '../api/types';
 import '../i18n';
-import { aBook } from '../testing/contactBooks';
+import { aBook } from '@aperio/shared/testing/contactBooks';
 import { AttendeePicker } from './AttendeePicker';
 import { ContactsView } from './views/ContactsView';
 

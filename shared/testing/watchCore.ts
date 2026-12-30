@@ -1,4 +1,4 @@
-import { installCore } from '@aperio/shared';
+import { installCore } from '../index';
 
 /** For a test: hear every rule asked from here on, with its arguments, until
  *  the function it answers is called. The rules themselves still answer. */

@@ -9,8 +9,8 @@ import {
   type SyncStanding,
 } from '@aperio/shared';
 
-import { hostThat } from '../testing/host';
-import { aStanding, newsOf } from '../testing/syncStanding';
+import { hostThat } from '@aperio/shared/testing/host';
+import { aStanding, newsOf } from '@aperio/shared/testing/syncStanding';
 
 /** What the host answers next, once the test lets it. */
 let answers: ((standing: SyncStanding) => void)[] = [];

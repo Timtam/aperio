@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen } from '@testing-library/react';
 
-import { Facts, coreError } from '../testing/coreErrors';
+import { Facts, coreError } from '@aperio/shared/testing/coreErrors';
 import { button, showEditor } from '../testing/eventDialog';
-import { aCalendar, aMonday, anEditor } from '../testing/eventForm';
+import { aCalendar, aMonday, anEditor } from '@aperio/shared/testing/eventForm';
 
 /**
  * Checking whether the attendees are free (decisions 270, 273): a check the

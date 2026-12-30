@@ -1,7 +1,7 @@
 // The list of the pending changes as the host answers it, for tests of what a frontend
 // makes of it. Its words are tested where they are made (`host_core::pending_words`).
 
-import type { PendingAccountRow, PendingActions, PendingEntry, PendingList } from '@aperio/shared';
+import type { PendingAccountRow, PendingActions, PendingEntry, PendingList } from '../index';
 
 import { words } from './removals';
 

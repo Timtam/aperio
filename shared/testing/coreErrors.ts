@@ -23,7 +23,7 @@ import {
   type SeriesLoss,
   type WriteError,
   type WriteRefusal,
-} from '@aperio/shared';
+} from '../index';
 
 /** A step-wise run's reason and invitees, and the wait the provider named. */
 interface StepWise {

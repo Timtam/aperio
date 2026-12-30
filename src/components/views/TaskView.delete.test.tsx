@@ -5,7 +5,7 @@ import { writeFailedSaid } from '@aperio/shared';
 
 import type { Task, TaskList } from '../../api/types';
 import i18n from '../../i18n';
-import { SURE, askedFor, asksFirst, isDone } from '../../testing/taskActions';
+import { SURE, askedFor, asksFirst, isDone } from '@aperio/shared/testing/taskActions';
 
 /**
  * The Tasks view's own Delete key, after a delete that failed, reads the list

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { readHiddenCalendars } from '@aperio/shared';
 
-import { stored } from '../testing/settingsHost';
+import { stored } from '@aperio/shared/testing/settingsHost';
 
 /** What both apps show of the calendars, task lists and address books, and what becomes of
  *  a choice. */

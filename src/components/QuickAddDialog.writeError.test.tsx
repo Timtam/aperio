@@ -4,8 +4,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { localTimeZone, type Outcome } from '@aperio/shared';
 
 import type { Calendar } from '../api/types';
-import { stored } from '../testing/settingsHost';
-import { words } from '../testing/removals';
+import { stored } from '@aperio/shared/testing/settingsHost';
+import { words } from '@aperio/shared/testing/removals';
 
 /**
  * What the quick-add does with what the host says of the new appointment

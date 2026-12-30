@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import '../api/host';
 import type { Task } from '../api/types';
-import { offered } from '../testing/earlier';
-import { aTask } from '../testing/items';
+import { offered } from '@aperio/shared/testing/earlier';
+import { aTask } from '@aperio/shared/testing/items';
 import { useTitleSuggestions } from './useTitleSuggestions';
 
 /** The answers of the host, for a test to give in its own order. */

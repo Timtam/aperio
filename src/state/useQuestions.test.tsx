@@ -3,7 +3,7 @@ import { StrictMode } from 'react';
 import { describe, expect, it } from 'vitest';
 
 import type { Asker } from '@aperio/shared';
-import { asks } from '../testing/removals';
+import { asks } from '@aperio/shared/testing/removals';
 import { useQuestions } from './useQuestions';
 
 /** How a view asks what the core asks. That the focus stays with the questions is in

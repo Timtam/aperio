@@ -5,7 +5,7 @@ import {
   assigneePoolErrorMessage,
   type AssigneePool,
 } from '@aperio/shared';
-import { Facts, coreError, phoneError } from '../testing/coreErrors';
+import { Facts, coreError, phoneError } from '@aperio/shared/testing/coreErrors';
 
 /** Echoes the key and its values, so a test sees which sentence was chosen. */
 const t = (key: string, values?: Record<string, unknown>) =>

@@ -6,7 +6,7 @@ vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(),
 }));
 
-import { DEFAULT_RECURRENCE_CAPABILITIES } from '../testing/capabilities';
+import { DEFAULT_RECURRENCE_CAPABILITIES } from '@aperio/shared/testing/capabilities';
 import { invoke } from '@tauri-apps/api/core';
 
 import { listCalendars } from './client';

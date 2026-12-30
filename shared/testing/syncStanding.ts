@@ -1,6 +1,6 @@
 // How the sync stands, as the host tells it, for the tests of what shows and says it.
 
-import type { SyncNews, SyncStanding } from '@aperio/shared';
+import type { SyncNews, SyncStanding } from '../index';
 
 import { keyed } from './removals';
 

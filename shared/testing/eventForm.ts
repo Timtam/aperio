@@ -10,9 +10,9 @@ import {
   type FormCalendar,
   type Message,
   type OpenForm,
-} from '@aperio/shared';
+} from '../index';
 
-import type { CalendarEvent, EventRepeat } from '../api/types';
+import type { CalendarEvent, EventRepeat } from '../types';
 import { anEvent } from './items';
 
 /** Where the device is, wherever the tests run. */

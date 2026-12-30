@@ -3,8 +3,8 @@ import { act, renderHook } from '@testing-library/react';
 
 import { hostTold, installHost, type ToldNews } from '@aperio/shared';
 
-import { hostThat } from '../testing/host';
-import { words } from '../testing/removals';
+import { hostThat } from '@aperio/shared/testing/host';
+import { words } from '@aperio/shared/testing/removals';
 
 /**
  * The phone says once what became of the changes that waited

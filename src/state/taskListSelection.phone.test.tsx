@@ -2,7 +2,7 @@ import type { ComponentType, ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 
-import { stored } from '../testing/settingsHost';
+import { stored } from '@aperio/shared/testing/settingsHost';
 
 /**
  * Which task lists the phone shows (`mobile/src/state/taskStore.tsx`): one you hid stays

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CameIn, OpenedFile } from '@aperio/shared';
 
 import i18n from '../i18n';
-import { inFile } from '../testing/fileImport';
+import { inFile } from '@aperio/shared/testing/fileImport';
 
 /**
  * What a calendar file opens on the phone (DESIGN-file-import.md, I5), run

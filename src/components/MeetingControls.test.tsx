@@ -4,9 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EditScope, MeetingChanged, MeetingShown, Step } from '@aperio/shared';
 
 import { ToastContext } from '../state/toastContext';
-import { anEvent } from '../testing/items';
-import { meetingDone, there, toMake } from '../testing/meetings';
-import { asks, words } from '../testing/removals';
+import { anEvent } from '@aperio/shared/testing/items';
+import { meetingDone, there, toMake } from '@aperio/shared/testing/meetings';
+import { asks, words } from '@aperio/shared/testing/removals';
 
 /** The meeting of an event in its editor. What is offered, asked and said is tested in
  *  `host_core::event_meetings`. */

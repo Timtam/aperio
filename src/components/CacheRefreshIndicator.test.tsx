@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { hostTold, type CacheRefreshStatus } from '@aperio/shared';
 
 import i18n from '../i18n';
-import { listOf } from '../testing/pendingChanges';
-import { keyed, words } from '../testing/removals';
+import { listOf } from '@aperio/shared/testing/pendingChanges';
+import { keyed, words } from '@aperio/shared/testing/removals';
 
 /** The button for the external data names what has not reached its provider yet and when it
  *  goes next, as the phone's does (E4). */

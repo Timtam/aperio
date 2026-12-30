@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { installHost, taskActions, type Asker } from '@aperio/shared';
 
 import i18n from '../i18n';
-import { Facts, coreError } from '../testing/coreErrors';
-import { aTask } from '../testing/items';
-import { SURE, askedFor, asksFirst, done, isDone, wentOut } from '../testing/taskActions';
-import { refused } from '../testing/removals';
+import { Facts, coreError } from '@aperio/shared/testing/coreErrors';
+import { aTask } from '@aperio/shared/testing/items';
+import { SURE, askedFor, asksFirst, done, isDone, wentOut } from '@aperio/shared/testing/taskActions';
+import { refused } from '@aperio/shared/testing/removals';
 
 /** What both apps do with a task: the core is asked, and its answer said. */
 

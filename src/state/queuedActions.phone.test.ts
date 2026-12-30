@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { coreError, Facts } from '../testing/coreErrors';
+import { coreError, Facts } from '@aperio/shared/testing/coreErrors';
 
 /**
  * What becomes of a request made elsewhere — a check-off on the home screen's

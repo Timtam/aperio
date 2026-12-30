@@ -10,10 +10,10 @@ import {
   type EventOffers,
   MINUTES_PER_DAY,
   localDateKey,
-} from '@aperio/shared';
+} from '../index';
 
-import type { WindowDay } from '../../shared/generated/WindowDay';
-import type { CalendarEvent, Task } from '../api/types';
+import type { WindowDay } from '../generated/WindowDay';
+import type { CalendarEvent, Task } from '../types';
 
 /** What the row of a plain event offers. */
 const OFFERS: EventOffers = {

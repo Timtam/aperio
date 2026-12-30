@@ -10,7 +10,7 @@ vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => announce }));
 
 import type { AccountFormOn } from '@aperio/shared';
 
-import { accountForm, field, outcome } from '../testing/accounts';
+import { accountForm, field, outcome } from '@aperio/shared/testing/accounts';
 import { useAccountForm } from './useAccountForm';
 
 const setError = vi.fn();

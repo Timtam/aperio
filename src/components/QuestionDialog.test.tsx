@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { Question } from '@aperio/shared';
 
-import { asks, words } from '../testing/removals';
+import { asks, words } from '@aperio/shared/testing/removals';
 import { QuestionDialog } from './QuestionDialog';
 
 function show(choices: Record<string, string>, more: Partial<Question> = {}) {

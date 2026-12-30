@@ -11,10 +11,10 @@ import {
 } from '@aperio/shared';
 
 import i18n from '../i18n';
-import { hostThat } from '../testing/host';
-import { words } from '../testing/removals';
-import { CARRY, COPIES_FOLLOW } from '../testing/saving';
-import { question } from '../testing/taskActions';
+import { hostThat } from '@aperio/shared/testing/host';
+import { words } from '@aperio/shared/testing/removals';
+import { CARRY, COPIES_FOLLOW } from '@aperio/shared/testing/saving';
+import { question } from '@aperio/shared/testing/taskActions';
 
 // Taking the other copies of an appointment along: who is asked when, and what goes back to
 // the core. What it decides, writes and says is tested there (`host_core::event_carry`).

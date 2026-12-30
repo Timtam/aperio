@@ -5,12 +5,12 @@ import { hostTold } from '@aperio/shared';
 
 import type { TaskList } from '../api/types';
 import { CalendarStoreProvider } from '../state/CalendarStore';
-import { Facts, coreError } from '../testing/coreErrors';
-import { aTask } from '../testing/items';
-import { stored } from '../testing/settingsHost';
-import { asksFirst, isDone, sectionSaved, SURE, wentOut } from '../testing/taskActions';
+import { Facts, coreError } from '@aperio/shared/testing/coreErrors';
+import { aTask } from '@aperio/shared/testing/items';
+import { stored } from '@aperio/shared/testing/settingsHost';
+import { asksFirst, isDone, sectionSaved, SURE, wentOut } from '@aperio/shared/testing/taskActions';
 import { storedSettings } from '../testing/settings';
-import { DEFAULT_TASK_CAPABILITIES } from '../testing/capabilities';
+import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared/testing/capabilities';
 
 /**
  * The task editor's inline section writes against the real store (decision

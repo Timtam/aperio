@@ -17,7 +17,7 @@ import type {
   TaskToAdd,
   TaskToDelete,
   TaskToSave,
-} from '@aperio/shared';
+} from '../index';
 import { words } from './removals';
 
 /** What a call to the host carried. */

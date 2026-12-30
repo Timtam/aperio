@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Task, TaskList } from '../api/types';
-import { SURE, asksFirst, isDone, wentOut } from '../testing/taskActions';
+import { SURE, asksFirst, isDone, wentOut } from '@aperio/shared/testing/taskActions';
 
 /**
  * Delete on the backlog's last task (review round 2 of #310): the list

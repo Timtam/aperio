@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { stored } from '../testing/settingsHost';
+import { stored } from '@aperio/shared/testing/settingsHost';
 import { handOverVisibility } from './handOverVisibility';
 
 /** What was hidden before the host kept it stays hidden, in both apps. */

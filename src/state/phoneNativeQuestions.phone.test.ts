@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Asker } from '@aperio/shared';
 import i18n from '../i18n';
-import { asks, words } from '../testing/removals';
+import { asks, words } from '@aperio/shared/testing/removals';
 
 /**
  * Decisions on the phone as native alerts (Toni, 2026-11-30): a question is a native alert

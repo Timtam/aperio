@@ -46,7 +46,7 @@ vi.mock('./useSettings', () => ({
   }),
 }));
 
-import { windowOf } from '../testing/calendarWindow';
+import { windowOf } from '@aperio/shared/testing/calendarWindow';
 import { __resetCalendarViewsForTests, useCalendarView } from './useCalendarView';
 
 const stored = vi.hoisted(() => ({

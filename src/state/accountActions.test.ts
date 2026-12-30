@@ -10,9 +10,9 @@ import {
 } from '@aperio/shared';
 
 import i18n from '../i18n';
-import { accountDone, accountRefused, accountRow, caldavForm } from '../testing/accounts';
-import { hostThat } from '../testing/host';
-import { words } from '../testing/removals';
+import { accountDone, accountRefused, accountRow, caldavForm } from '@aperio/shared/testing/accounts';
+import { hostThat } from '@aperio/shared/testing/host';
+import { words } from '@aperio/shared/testing/removals';
 
 /** What both apps ask of accounts (`shared/accountActions.ts`). What the core makes of it is
  *  tested in `host_core::account_actions`. */

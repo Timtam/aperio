@@ -5,8 +5,8 @@ import type { NewToOpen } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent } from '../api/types';
 import { storedSettings } from '../testing/settings';
-import { stored } from '../testing/settingsHost';
-import { offered } from '../testing/earlier';
+import { stored } from '@aperio/shared/testing/settingsHost';
+import { offered } from '@aperio/shared/testing/earlier';
 
 /**
  * Accepting an offer in the quick-add hands the editor the earlier

@@ -9,7 +9,7 @@ import type {
   SyncPage,
   SyncPlaceChosen,
   SyncPlaceRow,
-} from '@aperio/shared';
+} from '../index';
 
 import { outcome } from './accounts';
 import { words } from './removals';

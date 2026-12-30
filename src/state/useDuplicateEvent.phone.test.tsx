@@ -2,8 +2,8 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import '../api/host';
-import { LOSES, asksFirst, brought, broughtBy } from '../testing/bringing';
-import { anEvent } from '../testing/items';
+import { LOSES, asksFirst, brought, broughtBy } from '@aperio/shared/testing/bringing';
+import { anEvent } from '@aperio/shared/testing/items';
 
 /**
  * "Duplicate" on an event in the phone's lists (`mobile/src/state/useDuplicateEvent.ts`).

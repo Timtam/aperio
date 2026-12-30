@@ -9,11 +9,11 @@ import {
   type Question,
 } from '@aperio/shared';
 import i18n from '../i18n';
-import { Facts, phoneError } from '../testing/coreErrors';
-import { hostThat } from '../testing/host';
-import { offered } from '../testing/invitationSend';
-import { anEvent } from '../testing/items';
-import { asks, READY, refused, removed } from '../testing/removals';
+import { Facts, phoneError } from '@aperio/shared/testing/coreErrors';
+import { hostThat } from '@aperio/shared/testing/host';
+import { offered } from '@aperio/shared/testing/invitationSend';
+import { anEvent } from '@aperio/shared/testing/items';
+import { asks, READY, refused, removed } from '@aperio/shared/testing/removals';
 
 /** A deletion between the core and a frontend (`shared/eventRemoval.ts`). */
 

@@ -3,11 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { focusReturned } from '../a11y/focusReturned';
 import type { CalendarEvent } from '../api/types';
-import { Facts, coreError } from '../testing/coreErrors';
+import { Facts, coreError } from '@aperio/shared/testing/coreErrors';
 import { button, field, settled, showEditor } from '../testing/eventDialog';
-import { aCalendar, aMonday, anEditor, aNew, WEEKLY } from '../testing/eventForm';
-import { offered } from '../testing/invitationSend';
-import { words } from '../testing/removals';
+import { aCalendar, aMonday, anEditor, aNew, WEEKLY } from '@aperio/shared/testing/eventForm';
+import { offered } from '@aperio/shared/testing/invitationSend';
+import { words } from '@aperio/shared/testing/removals';
 import {
   CARRY,
   COPIES_FOLLOW,
@@ -16,8 +16,8 @@ import {
   notSaved,
   saved,
   savedBy,
-} from '../testing/saving';
-import { wentOut } from '../testing/taskActions';
+} from '@aperio/shared/testing/saving';
+import { wentOut } from '@aperio/shared/testing/taskActions';
 
 /**
  * What the editor makes of the answer to a save: the question before one that loses

@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 
 import type { TaskActions, TaskTold } from '@aperio/shared';
-import { aTask } from '../testing/items';
+import { aTask } from '@aperio/shared/testing/items';
 
 /**
  * A press on a check box of the phone. The phone has no test runner of its own, so its

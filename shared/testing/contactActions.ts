@@ -1,7 +1,7 @@
 // What the core answers to something done with a contact, for tests of the surfaces that ask
 // for it. What it asks, writes and says is tested in `host_core::contact_actions`.
 
-import type { ContactDone, Step } from '@aperio/shared';
+import type { ContactDone, Step } from '../index';
 
 import { words } from './removals';
 

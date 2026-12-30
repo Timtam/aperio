@@ -15,7 +15,7 @@ import {
   type Settings,
 } from '@aperio/shared';
 
-import { hostThat } from '../testing/host';
+import { hostThat } from '@aperio/shared/testing/host';
 
 /** What you set, in the one place both apps keep it (`shared/settings.ts`). */
 
