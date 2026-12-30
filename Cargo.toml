@@ -111,10 +111,9 @@ members = [
     # Developer tool: dump this machine's own account credentials so the
     # first-run path can be walked again without regenerating them.
     "crates/dev-secret-export",
-
-    # Tauri-App
-    "src-tauri",
 ]
+# Each app is a workspace of its own.
+exclude = ["desktop"]
 
 [workspace.package]
 version = "0.3.0"
@@ -286,7 +285,7 @@ panic = "abort"
 # statically-linked tokio / reqwest / rustls (+ ring) / std stack, and every
 # one of the 12 plugins carries its own copy. `"*"` matches every dependency
 # but NOT a workspace member (Cargo reference → Profiles → Overrides), so our
-# own code (the host binary, the adapters) keeps `[profile.release]`'s
+# own code (the core, the adapters) keeps `[profile.release]`'s
 # opt-level = 3 and its hot paths (recurrence expansion, rendering) stay
 # speed-optimised. The deps are I/O-bound glue, so size over speed there is
 # a free win. Measured on the caldav plugin (CI fast-release, LTO off): the

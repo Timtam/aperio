@@ -6,7 +6,7 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Aperio — repository automation run as `cargo xtask <task>`: staging and packing the bundled plugins (DESIGN.md section 20.6), and generating the frontends' TypeScript declarations, the core's zone names and the Exchange zone table."
+description = "Aperio — the core's automation, run as `cargo xtask <task>`: staging and packing the bundled plugins (DESIGN.md section 20.6), and generating the frontends' TypeScript declarations, the core's zone names and the Exchange zone table."
 publish = false
 
 [dependencies]
@@ -30,9 +30,6 @@ jiff-tzdb.workspace = true
 cal-core = { workspace = true, features = ["zones"] }
 quick-xml.workspace = true
 sha2.workspace = true
-# `dist --zip` packs the portable folder, with the archive writer the plugin
-# installer's `.aperio` files already use.
-zip.workspace = true
 
 [lints]
 workspace = true

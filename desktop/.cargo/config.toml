@@ -1,0 +1,3 @@
+# `cargo xtask <task>`, from anywhere in the desktop's workspace (`xtask/`).
+[alias]
+xtask = "run --package xtask --"

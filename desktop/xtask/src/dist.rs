@@ -71,22 +71,13 @@ pub(crate) fn dist(args: &[String]) -> Result<String, String> {
         }
     }
 
-    let metadata = super::metadata()?;
-    let root = PathBuf::from(
-        metadata["workspace_root"]
-            .as_str()
-            .ok_or("cargo metadata has no workspace_root")?,
-    );
-    let target_dir = PathBuf::from(
-        metadata["target_directory"]
-            .as_str()
-            .ok_or("cargo metadata has no target_directory")?,
-    );
+    let desktop = super::Desktop::find()?;
+    let (root, target_dir) = (&desktop.root, &desktop.target);
     let started = Instant::now();
     let mut progress = Progress::new(3 + usize::from(build) + usize::from(zip));
 
     if build {
-        println!("{}", baked_report(&root));
+        println!("{}", baked_report(&desktop.core()));
         if !root.join("node_modules").is_dir() {
             return Err(format!(
                 "{} has no node_modules; run `npm ci` there first",
@@ -98,7 +89,7 @@ pub(crate) fn dist(args: &[String]) -> Result<String, String> {
              then the app with the frontend embedded",
         );
         let build_started = Instant::now();
-        run_tauri_build(&root)?;
+        run_tauri_build(root)?;
         println!("dist: the build took {}", took(build_started.elapsed()));
     }
 
@@ -125,7 +116,7 @@ pub(crate) fn dist(args: &[String]) -> Result<String, String> {
     progress.step("checking that the binary carries the frontend");
     println!(
         "{}",
-        super::ui_embedded(&[
+        super::ui_embedded::ui_embedded(&[
             binary.display().to_string(),
             "--dist".into(),
             root.join("dist").display().to_string(),
@@ -134,7 +125,7 @@ pub(crate) fn dist(args: &[String]) -> Result<String, String> {
 
     let version = match dist_version(version.as_deref()) {
         Some(v) => v,
-        None => short_commit(&root)?,
+        None => short_commit(root)?,
     };
     let label = label.unwrap_or_else(|| host_label(std::env::consts::OS, std::env::consts::ARCH));
     let name = format!("Aperio-{version}-{label}");
@@ -249,12 +240,12 @@ fn run_tauri_build(root: &Path) -> Result<(), String> {
 
 /// Which built-in keys the build can bake, and from where: the environment
 /// first, then the clients file, as `builtin-oauth/build.rs` reads them.
-fn baked_report(root: &Path) -> String {
+fn baked_report(core: &Path) -> String {
     let file = std::env::var(CLIENTS_FILE_VAR)
         .ok()
         .filter(|p| !p.trim().is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| root.join(CLIENTS_FILE));
+        .unwrap_or_else(|| core.join(CLIENTS_FILE));
     let in_file = fs::read_to_string(&file)
         .map(|text| names_with_values(&text))
         .unwrap_or_default();

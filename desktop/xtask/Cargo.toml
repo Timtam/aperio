@@ -1,0 +1,18 @@
+[package]
+name = "xtask"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Aperio's desktop — what its build needs, run as `cargo xtask <task>`: the plugins beside the binary, the proof that the interface is in it, the portable folder."
+publish = false
+
+[dependencies]
+serde_json.workspace = true
+# `dist --zip` packs the portable folder.
+zip.workspace = true
+
+[lints]
+workspace = true
