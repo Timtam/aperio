@@ -1,7 +1,7 @@
 //! The checks that read an adapter's sources: what a compiler lets pass and a run would only
 //! show on the day it matters.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use plugin_core::manifest::PluginManifest;
@@ -146,14 +146,19 @@ fn last_is(path: &syn::Path, name: &str) -> bool {
     path.segments.last().is_some_and(|last| last.ident == name)
 }
 
-/// The slots of the vtable `name`.
-fn slots(name: &str, source: &str) -> BTreeSet<String> {
-    let file = syn::parse_file(source).unwrap_or_else(|e| panic!("{name}: {e}"));
+/// The fields of the struct `name`.
+fn fields_of(file: syn::File, name: &str) -> syn::Fields {
     let found = file.items.into_iter().find_map(|item| match item {
         syn::Item::Struct(it) if it.ident == name => Some(it.fields),
         _ => None,
     });
-    let fields = found.unwrap_or_else(|| panic!("no vtable {name}"));
+    found.unwrap_or_else(|| panic!("no `struct {name}`"))
+}
+
+/// The slots of the vtable `name`.
+fn slots(name: &str, source: &str) -> BTreeSet<String> {
+    let file = syn::parse_file(source).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let fields = fields_of(file, name);
     let names = fields.into_iter().filter_map(|field| field.ident);
     names.map(|name| name.to_string()).collect()
 }
@@ -236,6 +241,87 @@ pub fn hands_over_what_it_does(manifest: &PluginManifest, folder: &str) {
         forgotten.is_empty(),
         "the adapter has it, its plugin does not hand it over: {forgotten:?}",
     );
+}
+
+/// What the plugin in `folder` is opened with: the keys of its `InitConfig`, and whether each
+/// can be left out.
+fn opened_with(folder: &str) -> BTreeMap<String, bool> {
+    let file = parse(&Path::new(folder).join("src/lib.rs"));
+    let mut keys = BTreeMap::new();
+    for field in fields_of(file, "InitConfig") {
+        let mut key = field.ident.map(|it| it.to_string()).unwrap_or_default();
+        let mut optional = matches!(&field.ty, syn::Type::Path(it) if last_is(&it.path, "Option"));
+        for attr in field.attrs.iter().filter(|it| it.path().is_ident("serde")) {
+            let read = attr.parse_nested_meta(|it| {
+                optional |= it.path.is_ident("default");
+                if it.input.peek(syn::Token![=]) {
+                    let said: syn::LitStr = it.value()?.parse()?;
+                    if it.path.is_ident("rename") {
+                        key = said.value();
+                    }
+                }
+                Ok(())
+            });
+            read.unwrap_or_else(|e| panic!("{key} in {folder}: {e}"));
+        }
+        keys.insert(key, optional);
+    }
+    keys
+}
+
+/// The form asks for what the plugin in `folder` is opened with. The manifest and `InitConfig`
+/// say the same thing in two languages: a key only the form knows is dropped without a word, and
+/// one the plugin cannot do without, but that somebody may leave out, is an account that never
+/// opens.
+pub fn asks_for_what_it_reads(manifest: &PluginManifest, folder: &str) {
+    let Some(account) = &manifest.account else {
+        return;
+    };
+    let mut asked = BTreeMap::new();
+    // What a sign-in and the question about a host key give.
+    if let Some(oauth) = &account.oauth {
+        asked.insert(oauth.client_id_field.as_str(), true);
+        for given in [
+            &oauth.client_secret_field,
+            &oauth.refresh_token_field,
+            &oauth.access_token_field,
+        ] {
+            asked.extend(given.as_deref().map(|key| (key, true)));
+        }
+    }
+    asked.extend(
+        account
+            .host_key_pin
+            .iter()
+            .map(|it| (it.field.as_str(), true)),
+    );
+    let fields = account.fields.iter();
+    asked.extend(fields.map(|field| (field.key.as_str(), field.required)));
+
+    let reads = opened_with(folder);
+    let unread: Vec<_> = asked
+        .keys()
+        .filter(|key| !reads.contains_key(**key))
+        .collect();
+    assert!(unread.is_empty(), "`InitConfig` does not read {unread:?}");
+    let needed = reads.iter().filter(|(_, optional)| !**optional);
+    let not_asked: Vec<_> = needed
+        .map(|(key, _)| key)
+        .filter(|key| asked.get(key.as_str()) != Some(&true))
+        .collect();
+    assert!(
+        not_asked.is_empty(),
+        "`InitConfig` cannot do without {not_asked:?}, and the form does not require it",
+    );
+}
+
+/// Neither the plugin in `folder` nor its adapter writes the text of a refusal or a wait by hand
+/// (`marker_text`): the app reads those as data, and would take such an error for any other.
+pub fn writes_no_marker_text(folder: &str) {
+    let folders = [Path::new(folder).to_owned(), adapter_beside(folder)];
+    for folder in folders {
+        marker_text::none_in(&[folder.join("src")], 1);
+    }
 }
 
 /// The texts named by a `name_key` in Rust, and how many were named in a way this cannot read.

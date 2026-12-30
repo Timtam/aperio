@@ -437,6 +437,8 @@ the text a log shows. A guard test
 (`crates/marker-text`) fails on any production
 string literal outside `cal-core/src`, attribute arguments included, that
 starts with a token or names a wait; text built from pieces it cannot see.
+The core asks it of its own crates, each adapter of itself (`every_check!`
+of `adapter-checks`), and each app of what it writes.
 
 - **A busy provider** is `cal_core::Error::provider_busy(BusyDetail, BusyReach)`:
   a `forbidden` refused as `provider-busy`. The reach says what

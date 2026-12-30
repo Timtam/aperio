@@ -1,6 +1,6 @@
 //! What the crates of the core's workspace write, but for the core itself, which
 //! holds the token tables and the one renderer, and for the guard, which names
-//! what it looks for.
+//! what it looks for. An adapter asks it of itself (`adapter_checks::every_check!`).
 
 use std::path::{Path, PathBuf};
 
@@ -8,10 +8,7 @@ use std::path::{Path, PathBuf};
 fn no_production_rust_writes_marker_text_by_hand() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let within = |dir: PathBuf| std::fs::read_dir(dir).unwrap().flatten();
-    // Each adapter has a folder of its own.
-    let adapters = within(root.join("adapters")).flat_map(|entry| within(entry.path()));
     let folders: Vec<_> = within(root.join("crates"))
-        .chain(adapters)
         .filter(|entry| {
             let name = entry.file_name();
             name != "cal-core" && name != "marker-text"

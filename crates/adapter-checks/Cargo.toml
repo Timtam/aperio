@@ -13,6 +13,8 @@ description = "Aperio — what every adapter has to keep to, as tests an adapter
 plugin-core.workspace = true
 # Which app version a plugin is taken in by.
 cal-core.workspace = true
+# Finds the texts only the core may write.
+marker-text.workspace = true
 # The slots a plugin fills and the methods its adapter has are read from the sources.
 syn = { version = "2", features = ["full", "visit"] }
 # A manifest names its texts in many places, which are all `…_key` in its JSON.

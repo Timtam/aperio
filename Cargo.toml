@@ -123,6 +123,7 @@ adapter-device-calendar = { path = "crates/adapter-device-calendar" }
 host-core = { path = "crates/host-core" }
 adapter-checks = { path = "crates/adapter-checks" }
 sample-plugins = { path = "crates/sample-plugins" }
+marker-text = { path = "crates/marker-text" }
 plugin-core = { path = "crates/plugin-core" }
 plugin-sdk = { path = "crates/plugin-sdk" }
 sync-core = { path = "crates/sync-core" }
