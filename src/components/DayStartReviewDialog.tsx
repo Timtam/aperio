@@ -19,6 +19,7 @@ import {
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
+import { dialogOf } from '../a11y/openDialog';
 import { useDialogState } from '../state/dialogStateContext';
 import { useQuestions } from '../state/useQuestions';
 import { useSettings } from '../state/useSettings';
@@ -98,9 +99,8 @@ export function DayStartReviewDialog({ onClose, lead, onLeadSaid }: DayStartRevi
     const repark = () => {
       // Also its close button is a place to stay at, and so is another dialog over it: the
       // question on quitting comes at any time.
-      const at = document.activeElement;
-      if (at?.closest('[role="dialog"][aria-modal="true"]')) return;
-      const dialog = introRef.current?.closest('[role="dialog"]');
+      if (dialogOf(document.activeElement)) return;
+      const dialog = dialogOf(introRef.current);
       const next = dialog?.querySelector<HTMLElement>('.missed-tasks__actions button');
       (next ?? introRef.current)?.focus({ preventScroll: true });
     };
