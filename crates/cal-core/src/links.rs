@@ -86,24 +86,30 @@ pub fn links_in(text: &str) -> Vec<TextLink> {
     while let Some(here) = text[at..].chars().next() {
         let rest = &text[at..];
         let begins = here.is_alphanumeric() && !before.is_some_and(char::is_alphanumeric);
-        let scheme = SCHEMES.iter().find(|scheme| behind(rest, scheme).is_some());
-        let (link, url) = match scheme.filter(|_| begins) {
-            // What is none begins like one, so nothing in it is one either.
-            Some(scheme) => link_at(rest, scheme)
-                .map_or((word_at(rest), None), |link| (link, Some(link.to_owned()))),
+        let scheme = SCHEMES
+            .iter()
+            .find(|scheme| begins && behind(rest, scheme).is_some());
+        let link = match scheme {
+            Some(scheme) => link_at(rest, scheme).map(|link| (link, link.to_owned())),
             // Not the rest of a path, of an address or of a scheme that is none of ours.
-            None if begins && !before.is_some_and(|c| "_.:/\\-@".contains(c)) => {
-                let mail = address_at(rest).map(|address| (address, format!("mailto:{address}")));
-                mail.or_else(|| page_at(rest).map(|page| (page, format!("http://{page}"))))
-                    .filter(|(_, url)| may_open(url))
-                    .map_or((&rest[..here.len_utf8()], None), |(link, url)| {
-                        (link, Some(url))
-                    })
-            }
-            None => (&rest[..here.len_utf8()], None),
+            None if begins && !before.is_some_and(|c| "_.:/\\-@".contains(c)) => address_at(rest)
+                .map(|address| (address, format!("mailto:{address}")))
+                .or_else(|| page_at(rest).map(|page| (page, format!("http://{page}"))))
+                .filter(|(_, url)| may_open(url)),
+            None => None,
+        };
+        let Some((link, url)) = link else {
+            // What begins like a link and is none is passed over whole: nothing in it is one.
+            let passed = match scheme {
+                Some(_) => word_at(rest),
+                None => &rest[..here.len_utf8()],
+            };
+            before = passed.chars().last();
+            at += passed.len();
+            continue;
         };
         let end = at + link.len();
-        if let Some(url) = url.filter(|url| !found.iter().any(|known| known.url == *url)) {
+        if !found.iter().any(|known| known.url == url) {
             found.push(TextLink {
                 label: label_of(text, at, end),
                 text: link.to_owned(),
@@ -445,8 +451,8 @@ mod tests {
         assert_eq!(urls("sip:@kim@a.de c.de"), ["http://c.de"]);
     }
 
-    /// The text can be a stranger's, and is read while the app draws. What takes longer the
-    /// more often a character repeats would take minutes for these.
+    /// The text can be a stranger's, and is read while the app draws. Reading a part of it
+    /// again for each link takes minutes with these, so this test fails by not ending.
     #[test]
     fn a_text_made_to_be_slow_is_not() {
         for piece in [
