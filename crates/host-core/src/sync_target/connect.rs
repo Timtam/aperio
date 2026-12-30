@@ -1044,7 +1044,7 @@ mod tests {
         let prefs = UserPrefsRepo::new(&shared);
         let accounts = AccountsRepo::new(&shared);
 
-        let webdav = connect(
+        let storage = connect(
             &prefs,
             &accounts,
             &f.secrets,
@@ -1084,7 +1084,7 @@ mod tests {
         assert_eq!(sync_accounts, vec![vault.clone()]);
         assert_eq!(selected_account_id(&prefs).as_deref(), Some(vault.as_str()));
         assert!(
-            f.secrets.retrieve(&webdav, SecretSlot::Password).is_err(),
+            f.secrets.retrieve(&storage, SecretSlot::Password).is_err(),
             "the target the user left kept a live credential",
         );
     }
@@ -1111,7 +1111,7 @@ mod tests {
             .unwrap();
         select_account(&prefs, Some(&google.id)).unwrap();
 
-        let webdav = connect(
+        let storage = connect(
             &prefs,
             &accounts,
             &f.secrets,
@@ -1123,7 +1123,7 @@ mod tests {
 
         assert_eq!(
             selected_account_id(&prefs).as_deref(),
-            Some(webdav.as_str()),
+            Some(storage.as_str()),
             "{kind}",
         );
         assert!(
