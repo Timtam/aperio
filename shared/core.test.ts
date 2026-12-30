@@ -38,7 +38,7 @@ describe('the door to the core', () => {
   // state a frontend is in that forgets to.
   it('refuses loudly before a frontend installed it', async () => {
     vi.resetModules();
-    const shared = await import('../../shared');
+    const shared = await import('./index');
     expect(() => shared.coreRule('is_important', 'high')).toThrow(/installCore/);
     expect(() => shared.compareNames('a', 'b')).toThrow(/installCore/);
     // Nor may a caller swallow that as "the device has no zone".
@@ -47,7 +47,7 @@ describe('the door to the core', () => {
 
   it('orders in the language the door names at each comparison', async () => {
     vi.resetModules();
-    const shared = await import('../../shared');
+    const shared = await import('./index');
     const tags: string[] = [];
     let language = 'de';
     const door: CoreDoor = {
