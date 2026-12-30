@@ -101,7 +101,9 @@ unsafe extern "C" fn unreached(_: *mut c_void, _: *const u8, _: usize) -> Plugin
 /// Declares the plugin of a module: its id and name, its manifest, its vtable, and what else
 /// it exports.
 macro_rules! sample {
-    ($id:literal, $name:literal, $manifest:literal, open: $open:path $(, $also:ident)*) => {
+    ($id:literal, $name:literal, $manifest:literal, open: $open:ident $(, $also:ident)*) => {
+        use crate::close;
+
         pub const MANIFEST: &[u8] = include_bytes!($manifest);
 
         plugin_sdk::declare_lifecycle! {
@@ -111,7 +113,7 @@ macro_rules! sample {
             plugin_type: "adapter",
             vtable: VTABLE,
             open_instance: $open,
-            close_instance: crate::close,
+            close_instance: close,
         }
 
         plugin_sdk::declare_linked! {
