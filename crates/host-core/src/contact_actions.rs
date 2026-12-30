@@ -251,7 +251,7 @@ fn photo_failed(err: &Error) -> Sentence {
     let facts = err.to_write_error();
     let cause = facts.cause.filter(|_| facts.leftover.is_some());
     let reason = match cause {
-        Some(cause) => write_failure_reason(&Failure::from(*cause)),
+        Some(cause) => write_failure_reason(&Failure::from(&*cause)),
         None => write_failure_reason(&Failure::from(err)),
     };
     key(format!("dialogs.contact.{word}")).with("reason", reason)
