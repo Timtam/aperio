@@ -294,7 +294,7 @@ fn refused_of<'a>(
 fn why_short(refusal: &ZoneSaveRefusal) -> Sentence {
     let into = |word: &str| key(format!("dialogs.zoneIntoCalendar.import.{word}"));
     match refusal {
-        ZoneSaveRefusal::NotStorable { zone, .. } | ZoneSaveRefusal::Unusable { zone } => {
+        ZoneSaveRefusal::NotStorable { zone, .. } => {
             into("notStorable").with("clock", zone_city(zone))
         }
         ZoneSaveRefusal::EndZone | ZoneSaveRefusal::KeepsZone { .. } => into("endZone"),
@@ -309,7 +309,7 @@ fn zones_words<R: Borrow<ZoneSaveRefusal>>(
 ) -> Sentence {
     let titles = refused.iter().map(|(title, refusal)| {
         let said = match refusal.borrow() {
-            ZoneSaveRefusal::NotStorable { zone, .. } | ZoneSaveRefusal::Unusable { zone } => {
+            ZoneSaveRefusal::NotStorable { zone, .. } => {
                 of("zone.rowNotStorable").with("clock", zone_city(zone))
             }
             _ => of("zone.rowEndZone"),

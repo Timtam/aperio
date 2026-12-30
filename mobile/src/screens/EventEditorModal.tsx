@@ -5,3183 +5,906 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type Ref,
   type RefObject,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
   Alert,
-  findNodeHandle,
-  Platform,
   Pressable,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
   type ViewInstance,
 } from 'react-native';
 
-import type {
-  ClockField,
-  ClockFieldKey,
-  ClockFields,
-  ColorLabel,
-  EdgeClocks,
-  EventTimes,
-  EventZoneForm,
-  EventZoneState,
-  EventZoneView,
-  ExpandedOccurrence,
-  FieldClock,
-  ImportedEvent,
-  Reminder,
-  RepeatClock,
-  RuleFacts,
-  RuleScopeFrame,
-  RuleSetAt,
-  ZoneAnswer,
-  ZoneApplied,
-  ZoneEdge,
-  ZonePick,
-  ZonePickStep,
-  ZoneReference,
-  ZoneUnanswered,
-} from '@aperio/shared';
 import {
-  allDayWireEnd,
-  answeredReference,
-  answeredRuleSetAt,
-  appliedAnswer,
-  applyDateTimeChange,
-  applySignature,
-  asTypedEnd,
-  attendeeNotice,
-  type AttendeeNotice,
-  calendarZoneFacts,
-  calendarZonesOf,
-  changeClockField,
-  changeNoticeWords,
-  clockFieldGaps,
-  clockFieldLabel,
-  defaultNewEventTimes,
-  defaultsAttached,
-  DEVICE_CLOCK,
-  deviceZoneName,
-  edgeButtonLabel,
-  edgeClocksOf,
-  edgeListUnusable,
-  edgeRefusedAnnouncement,
-  edgeTitle,
-  edgeUnchangedAnnouncement,
-  edgeWaitAnnouncement,
-  endsByDateOf,
-  eventPrefillFrom,
-  fieldAt,
-  type FieldEndFacts,
-  fieldInstant,
-  fieldsAt,
+  carryChange,
+  formatLongDay,
+  fromFile,
   importedAs,
-  importedRule,
   importList,
   importWaits,
-  invitationLocked,
-  isBirthdayEventId,
-  isToBeCreated,
-  keepRuleZoneQuestion,
-  keepRuleZoneRefusedText,
-  keepRuleZoneStep,
-  lastOccurrenceDayKey,
-  listedZoneLabels,
-  movedTailRule,
-  nextZoneAnswer,
-  notedRuleStart,
-  offerOptions,
-  onEdgeClocks,
-  openedZoneReference,
-  openedZoneRow,
-  openEventZones,
-  ownRuleScope,
-  pickEdgeZone,
-  pickerMisreadsRule,
-  type PlacedReminder,
-  prefillTarget,
-  providerWayLabel,
-  readErrorMessage,
-  repeatClockSentence,
-  repeatText,
-  ruleFramesOf,
-  ruleSetAtIn,
-  sameFieldClock,
-  savesInvitesByFile,
-  say,
-  scopeSwitchAnnouncement,
-  sendsByFile,
-  seriesAsAnswered,
-  seriesDayKey,
-  seriesEndClockName,
-  seriesRuleScope,
-  seriesZoneOf,
-  type ShiftRefusal,
-  signatureIn,
-  switchConfirmation,
-  switchEdgeZones,
-  takesNoSeries,
-  toIso,
-  weekdayQuestion,
-  zoneChangesOf,
-  zoneOffsets,
-  zonePickAnnouncement,
-  zoneSaveRefusalText,
-  zoneSaveStep,
-  zoneScopeAnnouncement,
-  zoneSituationOf,
-} from '@aperio/shared';
-
-import { AttendeesEditor } from '../components/AttendeesEditor';
-import { markImportedFromEditor } from '../state/importProgress';
-import { showSaveWeekdayQuestion, showWeekdayAlert } from '../state/weekdayAlert';
-import { TitleField } from '../components/TitleField';
-import { TitleSuggestions } from '../components/TitleSuggestions';
-import { useTitleSuggestions } from '../state/useTitleSuggestions';
-import { AvailabilityChecker } from '../components/AvailabilityChecker';
-import { ColorLabelSelect } from '../components/ColorLabelSelect';
-import { ConferenceSection } from '../components/ConferenceSection';
-import { MeetingControls } from '../components/MeetingControls';
-import { DateTimeFieldButton } from '../components/DateTimeFieldButton';
-import { QuickTimeButton } from '../components/QuickTimeButton';
-import { DescriptionLinks } from '../components/DescriptionLinks';
-import { GuestAnswers } from '../components/GuestAnswers';
-import { ReadOnlyField } from '../components/ReadOnlyField';
-import { SignatureButton } from '../components/SignatureButton';
-import { useBoundSignature, useCalendarSettings, useSound } from '../state/useCalendarSettings';
-import { useInvitationWay } from '../state/useInvitationWay';
-import { RadioGroup } from '../components/RadioGroup';
-import { EventRsvp } from '../components/EventRsvp';
-// Named apart from the error class below, which carries a sentence to it.
-import { CloseOnlyNotice as CloseOnlyNoticeScreen } from '../components/CloseOnlyNotice';
-import { FormScrollView } from '../components/FormScrollView';
-import { SelectFieldButton } from '../components/SelectFieldButton';
-import { askNative } from '../components/askNative';
-import { RecurrenceSelector } from '../components/RecurrenceSelector';
-import { listEventLocalReminders } from '../api/eventLocalReminders';
-import { RemindersEditor } from '../components/RemindersEditor';
-import { SoundSelect } from '../components/SoundSelect';
-import { ZonePickerDialog } from '../components/ZonePickerDialog';
-import { useCancelHeader } from '../components/useCancelHeader';
-import { useActionHeader } from '../components/useActionHeader';
-import { Calendar, CalendarEvent, getEventById, listCalendars } from '../api/calendar';
-import { listColorLabels } from '../api/colorLabels';
-import {
-  isProviderOverride,
-  linkedSince,
-  type LinkedSince,
   meetingPlace,
-  NOT_LINKED,
-  openedWithLink,
-  placeWithLink,
+  offerOptions,
+  openedRow,
   pendingEditorNote,
-  seriesIdOf,
-  textWithLink,
-  typedForSeries,
   SAVE_QUESTION,
-  carryChange,
-  editedRepeat,
-  fromFile,
-  saveEvent,
+  saveEventForm,
+  say,
   sendsAfter,
-  zoneOfField,
   type Asker,
   type ChangeToCarry,
-  type EditedTimes,
-  type EventInEditor,
-  occurrenceIsoOf,
+  type ColorLabel,
+  type EdgePick,
+  type EdgeShown,
+  type EdgeZoneShown,
+  type EditScope,
+  type EventFormChange,
+  type EventRepeatChange,
+  type InvitationWay,
+  type Message,
+  type OpenForm,
+  type Question,
+  type RepeatFieldShown,
+  type Sentence,
+  type TimePart,
+  type TypedTime,
+  type ZoneEdge,
 } from '@aperio/shared';
-import type { InvitationFollowUp, RootStackScreenProps } from '../navigation/types';
-import { useShown } from '../state/visibility';
-import { beginQuestions } from '../state/askQuestion';
-import { askAndDeleteEvent } from '../state/eventRemoval';
-import { stepWriteWait, waitForRead } from '../state/stepWriteWait';
-import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
+
+import { useLanding } from '../a11y/landOn';
 import { showSaid } from '../a11y/said';
 import { useKeptCaret } from '../a11y/useKeptCaret';
-import {
-  afterEndLines,
-  bothOnClocks,
-  edgeZoneEntry,
-  editorScopeSwitch,
-  editorRepeatLine,
-  editorZoneFormOf,
-  editorZoneSetup,
-  editorZoneView,
-  lockedTimeLines,
-  NO_FIELD,
-  occurrenceBefore,
-  openedFields,
-  pickSubject,
-  seededFields,
-  editorRuleStartDay,
-  seriesFromSlot,
-  seriesGoneRefusal,
-  zoneReadLine,
-  type EditScope,
-  type EditorZoneSetting,
-} from '../state/eventEditorZones';
-import { useHomes } from '../state/useHomes';
+import type { CalendarEvent } from '../api/calendar';
+import { listColorLabels } from '../api/colorLabels';
+import { AttendeesEditor, type GuestEntry } from '../components/AttendeesEditor';
+import { AvailabilityChecker } from '../components/AvailabilityChecker';
+import { CloseOnlyNotice } from '../components/CloseOnlyNotice';
+import { ColorLabelSelect } from '../components/ColorLabelSelect';
+import { ConferenceSection } from '../components/ConferenceSection';
+import { DateTimeFieldButton } from '../components/DateTimeFieldButton';
+import { DescriptionLinks } from '../components/DescriptionLinks';
+import { EventRsvp } from '../components/EventRsvp';
+import { FormScrollView } from '../components/FormScrollView';
+import { GuestAnswers } from '../components/GuestAnswers';
+import { MeetingControls } from '../components/MeetingControls';
+import { QuickTimeButton } from '../components/QuickTimeButton';
+import { RadioGroup } from '../components/RadioGroup';
+import { ReadOnlyField } from '../components/ReadOnlyField';
+import { RecurrenceSelector } from '../components/RecurrenceSelector';
+import { RemindersEditor } from '../components/RemindersEditor';
+import { SelectFieldButton } from '../components/SelectFieldButton';
+import { SignatureButton } from '../components/SignatureButton';
+import { SoundSelect } from '../components/SoundSelect';
+import { SwitchRow } from '../components/SwitchRow';
+import { TitleField } from '../components/TitleField';
+import { TitleSuggestions } from '../components/TitleSuggestions';
+import { useActionHeader } from '../components/useActionHeader';
+import { useCancelHeader } from '../components/useCancelHeader';
+import { ZonePickerDialog } from '../components/ZonePickerDialog';
+import type { RootStackScreenProps } from '../navigation/types';
+import { beginQuestions } from '../state/askQuestion';
+import { editorTitle, useOpenedEditor, type EventEditorParams } from '../state/eventEditors';
+import { askAndDeleteEvent } from '../state/eventRemoval';
+import { markImportedFromEditor } from '../state/importProgress';
+import { stepWriteWait, waitForRead } from '../state/stepWriteWait';
+import { useSound } from '../state/useCalendarSettings';
+import { useTitleSuggestions } from '../state/useTitleSuggestions';
+import { useThemedStyles, type ThemeColors } from '../theme';
 
-// Create / edit a calendar event. Screen-reader-first: every control is an
-// addressable element with an explicit label; the calendar picker is a
-// collapsed picker; all-day is a switch; start/end date + time are accessible
-// DateTimeFieldButtons (always present — an event has a start and end). On edit the
-// loaded event is sent back whole with the edits applied, so recurrence /
-// reminders / attendees / the inline sound field round-trip untouched (the
-// per-event sound OVERRIDE is set apart from it, edited below).
+type Navigation = RootStackScreenProps<'EventEditor'>['navigation'];
 
-/**
- * The form's date and time state: the four fields, the start's two on the
- * start's clock and the end's two on the end's (`ClockFields`), all-day, the
- * zones' state, and the exceptions a zone change moved (`null`: the stored
- * ones). They live in ONE state object because they are coupled: moving the
- * start slides the end along, the end never precedes the start
- * (`changeClockField`, `applyDateTimeChange`), and switching repeat, all-day
- * or the calendar moves the fields to another clock. Mirrors the desktop.
- */
-interface EditorTimes {
-  /** Typed and shown each on the clock the core's view puts its edge on,
-   *  holding a stored instant while nobody typed in them; read on the clocks
-   *  the view names now (`onEdgeClocks`, keeping the instants). */
-  fields: ClockFields;
-  allDay: boolean;
-  /** The zones' state as the core answers it (DESIGN-event-time-zone.md,
-   *  E9, H8): opened from the row, then moved by each pick, switch and
-   *  answer. */
-  zoneState: EventZoneState;
-  /** What this session's changes are measured against (26a): the instants
-   *  and the rule the form opened with, moved along by each answer
-   *  (`answeredReference`). */
-  zoneReference: ZoneReference;
-  exceptions: string[] | null;
-  /** Where the last answer of the core put the start the fields hold
-   *  (`ZoneApplied.baselineStart`): the series' new start, or the
-   *  occurrence's new place where the whole series opened from one of its
-   *  occurrences. `null` while no answer moved it. In this state, so a save
-   *  run again after an answer reads it (`saveAgain`). Mirrors the desktop. */
-  zoneBaseline: string | null;
-  /** The form as it stood before the first answer given while the scope is
-   *  chosen in the form: a switch to another scope takes the answers back
-   *  (H11). `null` while no answer was given there. Mirrors the desktop. */
-  zoneUnanswered: ZoneUnanswered | null;
-}
-
-/** What a switch is about to change of the form (H8) — the repeat, all-day
- *  or the calendar — or, for a pick and an answer, the zones' state and the
- *  fields they leave. */
-interface ZoneFormChange {
-  rrule?: string | null;
-  allDay?: boolean;
-  calendarId?: string;
-  state?: EventZoneState;
-  fields?: ClockFields;
-}
-
-/** The instant a timed field names, `null` where it names none. */
-function instantOrNull(field: ClockField, clock: FieldClock): string | null {
-  const named = fieldInstant(field, clock);
-  return named.kind === 'at' ? named.at : null;
-}
-
-/** The rows that ride ON the event — a real alarm the provider stores and
- *  every other client of the calendar sees. The placement flag is Aperio's own
- *  bookkeeping and never goes on the wire. */
-function attachedRows(rows: readonly PlacedReminder[]): Reminder[] {
-  return rows
-    .filter((r) => r.attach !== false)
-    .map(({ kind, sound }) => ({ kind, sound }));
-}
-
-/** The rows Aperio keeps for this event alone (migration 0043). */
-function privateRows(rows: readonly PlacedReminder[]): Reminder[] {
-  return rows
-    .filter((r) => r.attach === false)
-    .map(({ kind, sound }) => ({ kind, sound }));
-}
-
-/** The editor's title for each scope of a series edit. */
-const SCOPE_TITLE_KEY = {
-  occurrence: 'dialogs.event.editTitleScope.occurrence',
-  this_and_future: 'dialogs.event.editTitleScope.thisAndFuture',
-  series: 'dialogs.event.editTitleScope.series',
-} as const;
-
-/** How long after the zone picker or the weekday question is gone what the
- *  choice did is said: once VoiceOver and TalkBack have begun reading the
- *  zone button the focus moved back to. */
-const ZONE_SAY_DELAY_MS = 400;
-
-/** The same while nothing is read: what follows it must not run anew. */
-const NO_DEFAULTS: readonly PlacedReminder[] = [];
-
+/** Creates an event, changes one, or shows one (DESIGN.md §7.2). The desktop's `EventDialog`. */
 export default function EventEditorModal({
   route,
   navigation,
 }: RootStackScreenProps<'EventEditor'>) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const opens = useOpenedEditor(route.params);
+  const title = editorTitle(route.params.open, t);
+  if (opens === null) return <Awaited title={title} navigation={navigation} />;
+  if ('why' in opens) {
+    return <NotThere title={title} why={opens.why} navigation={navigation} />;
+  }
+  if ('birthday' in opens.editor) {
+    return <Birthday event={opens.editor.birthday} navigation={navigation} />;
+  }
+  const { importNote, importedFrom } = route.params;
+  return (
+    <EventForm
+      open={opens.editor.form}
+      importNote={importNote}
+      importedFrom={importedFrom}
+      navigation={navigation}
+    />
+  );
+}
+
+/** The title in the header. It is read out when the screen opens. */
+function useHeaderTitle(navigation: Navigation, title: string) {
+  useEffect(() => navigation.setOptions({ title }), [navigation, title]);
+}
+
+function Awaited({ title, navigation }: { title: string; navigation: Navigation }) {
+  const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const { colors } = useTheme();
-  const {
-    eventId,
-    calendarId,
-    occurrence,
-    shownOccurrence,
-    anchor,
-    initialTitle,
-    initialTime,
-    initialScope,
-    prefillFrom,
-    targetPinned,
-    importFrom,
-    importNote,
-    importToken,
-    importIndex,
-  } = route.params;
-  const editing = eventId != null;
-  // An appointment read from a file (DESIGN-file-import.md, I5): read once,
-  // the editor is not reopened on another file without leaving.
-  const imported = !editing ? (importFrom ?? null) : null;
-  // A single occurrence of a recurring series was opened (occurrence = its
-  // instant) — offer the edit scope + seed the dates from the occurrence.
-  const isOccurrence = occurrence != null;
-  // "This and all following", asked before the editor opened: its fields
-  // stand on the series' clock, so the series has to load (K8, 135a).
-  const opensFollowing = editing && isOccurrence && initialScope === 'this_and_future';
-  // Seeded from the up-front "this occurrence vs whole series" prompt
-  // (eventEditScope). When the prompt set it, the control below is read-only.
-  const [editScope, setEditScope] = useState<
-    'occurrence' | 'series' | 'this_and_future'
-  >(initialScope ?? 'occurrence');
-  // The header title is read out when the editor opens. It says whether this
-  // is a new event or an edit and, when the up-front prompt chose a scope,
-  // which part of a series the edit reaches, as on the desktop.
-  // The notice after a partial write takes it as its title too.
-  const headerTitle =
-    eventId != null && isBirthdayEventId(eventId)
-      ? t('dialogs.event.birthdayTitle')
-      : !editing
-        ? imported
-          ? t('fileImport.editorTitle')
-          : t('dialogs.event.newTitle')
-        : initialScope != null
-          ? t(SCOPE_TITLE_KEY[editScope])
-          : t('dialogs.event.editTitle');
-  useEffect(() => {
-    navigation.setOptions({ title: headerTitle });
-  }, [navigation, headerTitle]);
+  useHeaderTitle(navigation, title);
+  useCancelHeader(navigation);
+  return (
+    <View style={[styles.screen, styles.content]}>
+      <Text style={styles.hint}>{t('mobile.loading')}</Text>
+    </View>
+  );
+}
 
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  /**
-   * What became of a save where that is to be read and not only heard
-   * (`EventSaved.notice`): it stays up (`CloseOnlyNotice`, a native alert) until it
-   * is closed, and closing it goes on to the other copies, or away. Mirrors
-   * the desktop.
-   */
-  const [splitNotice, setSplitNotice] = useState<{
-    sentence: string;
-    proceed: () => Promise<void>;
-  } | null>(null);
-  // Whether the editor is still on screen: a save the user walked away from
-  // must not put a notice on a screen that is gone.
-  const shown = useRef(true);
-  useEffect(() => {
-    shown.current = true;
-    return () => {
-      shown.current = false;
-    };
-  }, []);
-  // Closing the notice goes on — once. It stays on screen until the editor is
-  // replaced or goes away, so nothing of the form comes back in between.
-  const leavingNotice = useRef(false);
-  // The save of the latest render, for one that waited for something.
-  const saveRef = useRef<() => Promise<void>>(async () => undefined);
-  const closeNotice = useCallback(() => {
-    if (splitNotice == null || leavingNotice.current) return;
-    leavingNotice.current = true;
-    // The copies of its appointment may be written now.
-    setSaving(true);
-    void splitNotice.proceed().finally(() => setSaving(false));
-  }, [splitNotice]);
-  // Every way out of the notice goes on as its Close does, as the desktop's
-  // Escape does: the header button, the swipe and the Android back button.
-  // "Cancel" would also have said the saved split was about to be undone.
-  useEffect(() => {
-    if (splitNotice == null) return;
-    leavingNotice.current = false;
-    return navigation.addListener('beforeRemove', (event) => {
-      if (leavingNotice.current) return;
-      event.preventDefault();
-      closeNotice();
-    });
-  }, [splitNotice, navigation, closeNotice]);
-  // The header: Cancel; Close while the notice is up; and while a save runs
-  // the editor is not left (210), as the desktop's is not closed: a save left
-  // behind would run unseen, and a series it left that may stand would never
-  // be said on screen.
-  useCancelHeader(navigation, 'mobile.cancel', {
-    writing: saving,
-    close: splitNotice != null ? closeNotice : undefined,
-  });
+function NotThere({
+  title,
+  why,
+  navigation,
+}: {
+  title: string;
+  why: string;
+  navigation: Navigation;
+}) {
+  const close = useCallback(() => navigation.goBack(), [navigation]);
+  useHeaderTitle(navigation, title);
+  useCancelHeader(navigation, 'dialogs.close');
+  return <CloseOnlyNotice title={title} sentence={why} onClose={close} />;
+}
 
-  const [calendars, setCalendars] = useState<Calendar[]>([]);
-  const homes = useHomes('calendars', calendars, useShown('calendars', calendars).ids);
-  const [colorLabels, setColorLabels] = useState<ColorLabel[]>([]);
-  const [original, setOriginal] = useState<CalendarEvent | null>(null);
-  /** Its texts since a meeting's link was put into it or taken out. */
-  const linkedRef = useRef<LinkedSince>(NOT_LINKED);
+/** A birthday comes from its contact (DESIGN.md §10.3), so there is nothing to edit. */
+function Birthday({ event, navigation }: { event: CalendarEvent; navigation: Navigation }) {
+  const { t } = useTranslation();
+  const styles = useThemedStyles(makeStyles);
+  useHeaderTitle(navigation, t('dialogs.event.birthdayTitle'));
+  useCancelHeader(navigation, 'dialogs.close');
+  return (
+    <FormScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      <Text style={styles.birthdayName}>{event.title}</Text>
+      {event.description ? (
+        <Text style={styles.hint}>
+          {t('dialogs.event.birthdayAge', { age: event.description })}
+        </Text>
+      ) : null}
+      <Text style={styles.hint}>{t('dialogs.event.birthdayHint')}</Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('dialogs.event.birthdayClose')}
+        onPress={() => navigation.goBack()}
+        style={({ pressed }) => [styles.primaryButton, pressed && styles.primaryPressed]}
+      >
+        <Text style={styles.primaryButtonText}>{t('dialogs.event.birthdayClose')}</Text>
+      </Pressable>
+    </FormScrollView>
+  );
+}
 
-  const [title, setTitle] = useState('');
-  const [calId, setCalId] = useState(calendarId);
-  // The four date/time fields + all-day + the series' zone live in ONE state
-  // object (`EditorTimes`): see there. The maths is the shared, unit-tested
-  // `changeClockField` / `applyDateTimeChange` the desktop EventDialog uses, so
-  // both platforms behave identically (Outlook/Google).
-  const [times, setTimes] = useState<EditorTimes>(() => ({
-    fields: { ...bothOnClocks(DEVICE_CLOCK), start: NO_FIELD, end: NO_FIELD },
-    allDay: false,
-    // What it opens with comes with the load; a new event opens with none.
-    zoneState: openEventZones(null),
-    zoneReference: openedZoneReference(null, null),
-    exceptions: null,
-    zoneBaseline: null,
-    zoneUnanswered: null,
-  }));
-  const { allDay } = times;
-  // The device's zone as its runtime reports it, read once per opening: the
-  // labels, the hint and a new series' default compare against it.
-  const deviceZone = useMemo(() => deviceZoneName(), []);
-  // The RRULE body (without "RRULE:"), or null = non-recurring. The series'
-  // EXDATE exceptions are preserved from the original on save.
-  const [recurrence, setRecurrence] = useState<string | null>(null);
-  // 135a: "this and all following" whose series could not be loaded opens with
-  // that said, and refuses to save; its fields never fall back to the device's
-  // clock.
-  const [seriesLoadFailed, setSeriesLoadFailed] = useState(false);
-  const [location, setLocation] = useState('');
-  /**
-   * Earlier appointments with this name, offered while a NEW one is typed.
-   *
-   * Only while creating: opening an existing event and touching its title must
-   * not offer to overwrite it with an older version of itself.
-   */
-  const titleMatches = useTitleSuggestions(title, 'events', !editing);
-  const titleOptions = useMemo(() => offerOptions(titleMatches, t), [titleMatches, t]);
-  // 77a: someone else's meeting, on a provider that takes only this account's
-  // own reply and reminders. From the calendar the row came FROM — a locked
-  // invitation has no calendar picker to change.
-  const locked = invitationLocked(
-    calendars.find((c) => c.id === original?.calendar_id),
-    original ?? null,
+/** What the core says, in the language of the app. */
+function useWords(): (said: Sentence | Message) => string {
+  const { t, i18n } = useTranslation();
+  const { language } = i18n;
+  return useCallback(
+    (said) => say(Array.isArray(said) ? said : [said], t, language),
+    [t, language],
   );
-  // An appointment on a calendar Aperio cannot write to (an iCal
-  // subscription, a share read-only to this account) opens to be read, like
-  // someone else's invitation: its fields as the provider has them, and only
-  // what Aperio keeps itself — the private reminders and the colour — to
-  // change. Nothing is written to the provider (Toni, 2026-11-23). Mirrors
-  // the desktop.
-  const viewOnly =
-    !locked &&
-    original != null &&
-    calendars.find((c) => c.id === original.calendar_id)?.read_only === true;
-  // Either way the form is the provider's row, shown and not edited.
-  const asReceived = locked || viewOnly;
-  /** The scope is chosen in the form ("Anwenden auf"), a switch like any
-   *  other (2g-3e): an occurrence of a still repeating series opened without
-   *  the scope asked first, from a reminder. Mirrors the desktop. */
-  const scopeInForm =
-    isOccurrence && original?.recurrence != null && initialScope == null && !asReceived;
-  // What the appointment from a file becomes in the calendar picked, asked
-  // again whenever that changes. That the calendar has it already, or cannot
-  // tell, is asked on save (Toni, 2026-11-30), not said here. Someone else's
-  // invitation the calendar keeps (I6) is shown as the file has it and locked
-  // like a received one, also while that is asked. Mirrors the desktop.
-  const importing = useMemo(() => importList(imported ? [imported] : []), [imported]);
-  useEffect(() => {
-    if (imported && calId) importing.into(calId);
-  }, [imported, importing, calId]);
-  const importRow = useSyncExternalStore(importing.onChange, importing.read).rows?.get(0);
-  const importCalendarName = calendars.find((c) => c.id === calId)?.name ?? '';
-  const importAs = imported ? importedAs(importing) : 'new';
-  const importLocked = importAs === null || importAs === 'invitation';
-  // The content as it came: the invitation lock adds to the provider's own.
-  // The calendar, the reminders and the colour stay the person's to choose.
-  const fieldsLocked = asReceived || importLocked;
+}
 
-  /** The core's answers the zone choices applied in this session, as one
-   *  (`nextZoneAnswer`, question 12 of stage 12): the whole-series save
-   *  measures the edit against the series as the answer left it
-   *  (`seriesAsAnswered`), so the answer is never applied a second time,
-   *  and sends how far it moved the occurrences (95a). `null` while no
-   *  answer was applied here. */
-  const [zoneAnswer, setZoneAnswer] = useState<ZoneAnswer | null>(null);
-  // The event's zones (DESIGN-event-time-zone.md, Stufe 2): the core answers
-  // what each edge shows and the clock its fields stand on, and what a pick,
-  // a switch and the save do; a form only shown too, on the event's clocks
-  // with its zones to read (H1), and "Nur dieser Termin" on the occurrence's
-  // own row (T9), with pickers where its calendar keeps an occurrence's zone
-  // and lines to read with the reason where it does not (E11, H6, H13), and
-  // the whole series opened from an occurrence on the occurrence, measured
-  // against where the answers put it (`zoneBaseline`); "this and all
-  // following" and the whole series write the core's zones (2g-3c). A
-  // series that lost its rule on another device, opened at one of its old
-  // occurrences as either, refuses at its zone buttons and its save (H15,
-  // `seriesGone`). The scope chosen in the form is a switch (2g-3e; H8, H11,
-  // H12): each scope is asked as it stands, and nothing is held back. Read on
-  // every render, as a lock or an import's way in can settle after the load.
-  // Mirrors the desktop. What the core is asked lives in `eventEditorZones`,
-  // where the tests reach it.
-  const zoneSetting = useMemo(
-    (): EditorZoneSetting => ({
-      editing,
-      original,
-      imported,
-      isOccurrence,
-      occurrence: occurrence ?? null,
-      editScope,
-      fieldsLocked,
-      zoneAnswer,
-      zoneBaseline: times.zoneBaseline,
-    }),
-    [
-      editing,
-      original,
-      imported,
-      isOccurrence,
-      occurrence,
-      editScope,
-      fieldsLocked,
-      zoneAnswer,
-      times.zoneBaseline,
-    ],
-  );
-  const zoneSetup = useMemo(() => editorZoneSetup(zoneSetting), [zoneSetting]);
-  const onlyTheOccurrence = zoneSetup.onlyTheOccurrence;
-  // H15: an occurrence of a series that lost its rule on another device,
-  // opened as "this and all following" (or the whole series): its zone
-  // buttons and its save say so and write nothing. Mirrors the desktop's
-  // `seriesOfOccurrence === 'gone'`.
-  const seriesGone = seriesGoneRefusal(zoneSetting, t);
-  // The row the core reads as opened: the stored event — for a row of a
-  // series, the series this editor loads — or a file's appointment; none for
-  // a new event.
-  const zoneSource = editing ? original : imported;
-  const zoneOpened = useMemo(() => openedZoneRow(zoneSource), [zoneSource]);
-  /** The form as the core reads it, with what a switch, a pick or an answer
-   *  is about to change. */
-  const zoneFormWith = useCallback(
-    (change: ZoneFormChange = {}): EventZoneForm =>
-      editorZoneFormOf(zoneSetting, {
-        calendars,
-        calendarId: change.calendarId ?? calId,
-        rrule: change.rrule !== undefined ? change.rrule : recurrence,
-        allDay: change.allDay ?? allDay,
-        deviceZone,
-        fields: change.fields ?? times.fields,
-        state: change.state ?? times.zoneState,
-      }),
-    [zoneSetting, calendars, calId, recurrence, allDay, deviceZone, times.fields, times.zoneState],
-  );
-  // The view, asked again only when the question changes: one synchronous
-  // call into the core per change of what it reads, none for a keystroke
-  // anywhere else.
-  const zoneQuestionKey = JSON.stringify(zoneFormWith());
-  const view = useMemo(
-    (): EventZoneView => editorZoneView(JSON.parse(zoneQuestionKey) as EventZoneForm),
-    [zoneQuestionKey],
-  );
-  // The fields on the clocks the view names, by value: they keep their
-  // identity while they and their clocks stay as they are. A switch moves
-  // them in the state itself, as the core says; anything else that moves a
-  // clock, an import's lock settling, keeps the instants.
-  const clockKey = JSON.stringify(edgeClocksOf(view));
-  const fields = useMemo(
-    () => onEdgeClocks(times.fields, JSON.parse(clockKey) as EdgeClocks),
-    [times.fields, clockKey],
-  );
-  /** The zone readers of the latest render, for an answer that comes after
-   *  it (a native alert's). */
-  const zoneNowRef = useRef({ formWith: zoneFormWith, fields });
-  zoneNowRef.current = { formWith: zoneFormWith, fields };
-  /**
-   * The times after a switch of the calendar, all-day, the repeat or a
-   * prefill (H8): it always goes through, with the zones' state and the
-   * fields as the core moves them, from the fields as shown. A clock change
-   * of the series it leaves is settled by the save. `repeatClock` names which
-   * of H2's sentences the switch says, where the repeat moved the fields'
-   * clock. Times the core cannot read (an instant that is not RFC 3339)
-   * keep the fields as shown, which the next render reads on the clock it
-   * then stands on, keeping their instants; the save refuses them. Mirrors
-   * the desktop's `switchedForm`.
-   */
-  const switchedTimes = useCallback(
-    (change: ZoneFormChange): { times: EditorTimes; repeatClock: RepeatClock | null } => {
-      const next: EditorTimes = { ...times, allDay: change.allDay ?? times.allDay };
-      const switched = switchEdgeZones(
-        zoneFormWith(),
-        zoneSituationOf(zoneFormWith(change)),
-        fields,
-      );
-      if (switched === null) return { times: { ...next, fields }, repeatClock: null };
-      return {
-        times: { ...next, zoneState: switched.state, fields: switched.fields },
-        repeatClock: switched.repeatClock,
-      };
-    },
-    [times, zoneFormWith, fields],
-  );
-  const startDate = fields.start.date;
-  const startTime = fields.start.time;
-  const endDate = fields.end.date;
-  const endTime = fields.end.time;
-  // The instants the form names: the device's days for an all-day event (the
-  // end exclusive, see allDayWireEnd), the fields' own on their clock
-  // otherwise; `null` where a field names none (a gap, half a value).
-  const formInstants = useMemo((): { start: string | null; end: string | null } => {
-    if (allDay) {
-      return {
-        start: toIso(fields.start.date, fields.start.time, true),
-        end: allDayWireEnd(fields.end.date),
-      };
-    }
-    return {
-      start: instantOrNull(fields.start, fields.startClock),
-      end: instantOrNull(fields.end, fields.endClock),
-    };
-  }, [allDay, fields]);
-  // The zone the series' rule stands on as the form holds it, for its rule
-  // moved with a new date and for the words of that rule: the core's
-  // (`ruleZone`; a switch can leave the start on another zone until the save
-  // settles it, H8), the stored one where the form is all-day, does not
-  // repeat or edits one occurrence. And the zones the target calendar
-  // stores, which the zone list offers. Mirrors the desktop.
-  const seriesZone =
-    onlyTheOccurrence || allDay || !recurrence?.trim()
-      ? seriesZoneOf(original ?? {})
-      : view.ruleZone;
-  const targetRow = calendars.find((c) => c.id === calId);
-  const targetZones = calendarZonesOf(targetRow);
-  // The target calendar's facts about zones, as the core reads them: a series
-  // that gets a time of day here starts on the default it gives there. One
-  // object per row, so what depends on it runs again only with the row.
-  const targetCalendar = useMemo(() => calendarZoneFacts(targetRow), [targetRow]);
-  // The message of a typed time the series' clock skips, under its field.
-  const gaps = useMemo(
-    () => clockFieldGaps(fields, i18n.language, t),
-    [fields, i18n.language, t],
-  );
-  /** A typed or picked date or time: on the fields' clock for a timed event,
-   *  on the device's days for an all-day one. A time the series' clock skips
-   *  is said once it appears, under its field and, on iOS, aloud. */
-  const setDateTime = (key: ClockFieldKey, value: string) => {
-    if (allDay) {
-      const before: EventTimes = { startDate, startTime, endDate, endTime, allDay: true };
-      const after = applyDateTimeChange(before, key, value);
-      const typed = (date: string, time: string, was: ClockField): ClockField =>
-        date === was.date && time === was.time ? was : { date, time, at: null };
-      setTimes({
-        ...times,
-        fields: {
-          startClock: fields.startClock,
-          endClock: fields.endClock,
-          start: typed(after.startDate, after.startTime, fields.start),
-          end: typed(after.endDate, after.endTime, fields.end),
+/** Behind what the reader says of the control that was just used. */
+const announce = (words: string) =>
+  AccessibilityInfo.announceForAccessibilityWithOptions(words, { queue: true });
+
+/** `asker`, and what is to be done where a question is left without an answer. */
+const orElse = (asker: Asker, onNo: (question: Question) => void): Asker => ({
+  async ask(question) {
+    const choice = await asker.ask(question);
+    if (choice === null) onNo(question);
+    return choice;
+  },
+  done: asker.done,
+});
+
+function EventForm({
+  open,
+  importNote,
+  importedFrom,
+  navigation,
+}: Pick<EventEditorParams, 'importNote' | 'importedFrom'> & {
+  open: OpenForm;
+  navigation: Navigation;
+}) {
+  const { t, i18n } = useTranslation();
+  const { language } = i18n;
+  const words = useWords();
+  const styles = useThemedStyles(makeStyles);
+  const { form, given, shown, note } = useSyncExternalStore(open.onChange, open.read);
+  const { on } = given;
+  const event = useMemo(() => openedRow(on), [on]);
+  const isOccurrence = on.opens === 'stored' && on.slot !== null;
+  const isToRead = shown.is_to_read;
+  const title = words(shown.title);
+  useHeaderTitle(navigation, title);
+
+  const turn = useCallback(
+    (change: EventFormChange, tell = announce, onNo = () => {}) =>
+      open.turn(change, {
+        t,
+        language,
+        tell,
+        begin() {
+          const asker = beginQuestions(t, language);
+          return asker && orElse(asker, onNo);
         },
-      });
-      return;
-    }
-    const next = changeClockField(fields, key, value);
-    if (next === fields) return;
-    setTimes({ ...times, fields: next });
-    sayNewGaps(next);
-  };
-  /** Says a gap message that `next` shows and the fields do not yet, queued
-   *  behind VoiceOver's reading of the control just used. Android reads it
-   *  from the message's live region. */
-  const sayNewGaps = (next: ClockFields) => {
-    if (Platform.OS !== 'ios') return;
-    const nextGaps = clockFieldGaps(next, i18n.language, t);
-    const appeared = [
-      nextGaps.start !== gaps.start ? nextGaps.start : null,
-      nextGaps.end !== gaps.end ? nextGaps.end : null,
-    ].filter((message): message is string => message !== null);
-    if (appeared.length > 0) {
-      AccessibilityInfo.announceForAccessibilityWithOptions(appeared.join(' '), {
-        queue: true,
-      });
-    }
-  };
-
-  /** Said under the calendar picker when an accepted offer's calendar could
-   *  not be used — the same note the desktop shows (decision 161). */
-  const [prefillNote, setPrefillNote] = useState<string | null>(null);
-  /**
-   * Fill the editor from an earlier appointment.
-   *
-   * Split out from the suggestion list because the QUICK-ADD hands one in too:
-   * picking an offer there opens this screen already filled, instead of
-   * filling a one-line capture form the user then has to expand anyway.
-   */
-  const applyEventPrefill = useCallback(
-    (source: CalendarEvent, opts: { keepCalendar?: boolean } = {}): string | null => {
-      const fill = eventPrefillFrom(source);
-      setTitle(fill.title);
-      setDescription(fill.description ?? '');
-      setLocation(fill.location ?? '');
-      // A new event's end is the day it reaches on the earlier one's clock,
-      // settled on its calendar, and spelled when it is saved (`asTypedEnd`,
-      // `settled_end`; DESIGN-series-time-zone.md, 141a). Mirrors the desktop.
-      setRecurrence(
-        asTypedEnd(
-          fill.rrule,
-          {
-            start: source.start,
-            allDay: source.all_day,
-            tzid: seriesZoneOf(source),
-          },
-          endsByDateOf(calendars.find((c) => c.id === source.calendar_id)),
-        ),
-      );
-      setColorLabel(fill.color_label ?? '');
-      setReminders((fill.reminders as Reminder[]).map((r) => ({ ...r, attach: true })));
-      setAttendees(fill.attendees);
-      // Attendees came along, so the invitation toggle goes OFF. Filling a
-      // form from something written once is not the same as deciding to email
-      // people about it, and that decision stays the user's.
-      if (fill.attendees.length > 0) setNotifyAttendees(false);
-      // The reminders are the user's own now, not the calendar's default.
-      setKeepRemindersAsDefault(false);
-      // The calendar the earlier appointment lived on — unless the caller
-      // pinned one, or it takes no new appointments. Accepting an offer in
-      // this screen's own title field never pins; the quick-add pins only
-      // when its picker was left on something other than its default.
-      const target = prefillTarget(
-        fill.calendar_id,
-        calendars,
-        opts.keepCalendar === true,
-      );
-      if (target.kind === 'offer') setCalId(target.id);
-      // The signature this editor put in went with the text it stood in: the
-      // offer replaced it, the user did not take it out. An offer from this
-      // calendar that ends with the same block leaves it standing as this
-      // editor's; one that brings its own calendar brings its text.
-      if (
-        (target.kind === 'offer' && target.id !== calId) ||
-        signatureIn(fill.description ?? '') !== autoSignature.current
-      ) {
-        autoSignature.current = null;
-      }
-      // The DAY stays exactly as it is — only the LENGTH travels, laid onto
-      // whatever day the editor was opened on. The filled form is a switch
-      // (H8): the fields go where the core puts them, as a switch of all-day,
-      // the repeat or the calendar would take them; nothing chosen about the
-      // zone changes: a title fills the rule, not the zone. Mirrors the
-      // desktop.
-      const nextAllDay = fill.all_day === true;
-      const switched = switchedTimes({
-        rrule: fill.rrule,
-        allDay: nextAllDay,
-        calendarId: target.kind === 'offer' ? target.id : calId,
-      }).times;
-      const moved = switched.fields;
-      if (nextAllDay) {
-        setTimes(switched);
-      } else {
-        // A start that names no instant (a gap, half a value) gets no length,
-        // and the form stays as it is, as before.
-        const start = instantOrNull(moved.start, moved.startClock);
-        const end =
-          start === null ? Number.NaN : Date.parse(start) + fill.durationMinutes * 60_000;
-        if (Number.isFinite(end)) {
-          setTimes({
-            ...switched,
-            fields: { ...moved, end: fieldAt(new Date(end).toISOString(), moved.endClock) },
-          });
-        }
-      }
-      // Refused: the offer named one calendar and this one stays — said, and
-      // shown under the picker, naming both (as on the desktop).
-      const kept = calendars.find((c) => c.id === calId)?.name;
-      const note =
-        target.kind === 'readOnly'
-          ? kept
-            ? t('dialogs.event.prefillCalendarReadOnlyInto', {
-                calendar: target.name,
-                target: kept,
-              })
-            : t('dialogs.event.prefillCalendarReadOnly', { calendar: target.name })
-          : target.kind === 'unknown'
-            ? kept
-              ? t('dialogs.event.prefillCalendarUnknownInto', { target: kept })
-              : t('dialogs.event.prefillCalendarUnknown')
-            : null;
-      setPrefillNote(note);
-      return note;
-    },
-    [calendars, calId, t, switchedTimes],
+      }),
+    [open, t, language],
   );
 
-  /**
-   * The form an appointment read from a file fills (DESIGN-file-import.md),
-   * all but the calendar and the reminders: its day and time, its series'
-   * rule (the gaps and zone travel with `importFrom` to the save), and its
-   * invitees. Mirrors the desktop's `formFromImport`.
-   *
-   * The file's appointment counts as a stored one (136a): its fields hold
-   * its instants, which the form shows on the clocks the core's view names,
-   * kept as the file has it (someone else's invitation) too, on its own
-   * clocks, as a locked invitation is (H1). Its edges open as the core reads
-   * it.
-   */
-  const seedFromImport = useCallback((from: ImportedEvent) => {
-    const seeded = seededFields(from.start, from.end, from.all_day);
-    // Its end read once as a day on the file's facts, then a typed day as a
-    // new series' (`importedRule`). Mirrors the desktop.
-    const rrule = importedRule(from);
-    setTimes({
-      fields: seeded,
-      allDay: from.all_day,
-      zoneState: openEventZones(openedZoneRow(from)),
-      zoneReference: openedZoneReference(seeded, rrule),
-      exceptions: null,
-      zoneBaseline: null,
-      zoneUnanswered: null,
-    });
-    setTitle(from.title);
-    setLocation(from.location ?? '');
-    setDescription(from.description ?? '');
-    setRecurrence(rrule);
-    setAttendees(from.attendees);
+  const [error, setError] = useState<string | null>(null);
+  /** What became of a save, where that is to be read and not only heard: closing it goes on
+   *  to the other copies, or away. */
+  const [notice, setNotice] = useState<{ said: string; goOn: () => Promise<void> } | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const guestEntry = useRef<GuestEntry>(null);
+  const scopeButton = useRef<ViewInstance>(null);
+  const startZone = useRef<ViewInstance>(null);
+  const endZone = useRef<ViewInstance>(null);
+  const land = useLanding();
+
+  const [colorLabels, setColorLabels] = useState<ColorLabel[]>([]);
+  useEffect(() => {
+    listColorLabels().then(setColorLabels, () => {});
   }, []);
 
-  const acceptTitleSuggestion = useCallback(
-    (key: string) => {
-      const source = titleMatches.find((offer) => offer.key === key)?.item;
-      return source ? applyEventPrefill(source) : null;
-    },
-    [titleMatches, applyEventPrefill],
-  );
-
-  // A prefill handed in by the quick-add. Once, after the form has its initial
-  // state: the day and the calendar picked over there are already in it, and
-  // the prefill deliberately leaves those alone.
-  const prefillApplied = useRef(false);
+  // Whoever left the editor is not asked any more, and is shown no notice.
+  const isOpen = useRef(true);
   useEffect(() => {
-    if (editing || !prefillFrom || prefillApplied.current || loading) return;
-    prefillApplied.current = true;
-    const note = applyEventPrefill(prefillFrom, {
-      keepCalendar: targetPinned === true,
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+    };
+  }, []);
+
+  // An event of a file: what its calendar takes it as (DESIGN-file-import.md, I6).
+  const item = on.opens === 'file' ? on.item : null;
+  const importing = useMemo(() => importList(item ? [item] : []), [item]);
+  const file = useSyncExternalStore(importing.onChange, importing.read);
+  useEffect(() => {
+    if (item && form.calendar_id) importing.into(form.calendar_id);
+  }, [item, importing, form.calendar_id]);
+  // The list looks into the calendar chosen before, until the effect above has run.
+  const becomes = item && file.calendarId === form.calendar_id ? importedAs(importing) : null;
+  useEffect(() => {
+    if (becomes !== null && becomes !== form.becomes) turn({ set: 'becomes', to: becomes });
+  }, [becomes, form.becomes, turn]);
+  const kept = file.rows?.get(0)?.kept;
+  const keptNote = kept ? words(kept) : null;
+  const saidKept = useRef<string | null>(null);
+  useEffect(() => {
+    if (keptNote && saidKept.current !== keptNote) announce(keptNote);
+    saidKept.current = keptNote;
+  }, [keptNote]);
+
+  const earlier = useTitleSuggestions(form.title, 'events', on.opens === 'new');
+  const offers = useMemo(() => offerOptions(earlier, t), [earlier, t]);
+  // Stable, so that offers that come while it is dictated leave the field alone (`TitleField`).
+  const onTitle = useCallback((typed: string) => open.set({ title: typed }), [open]);
+
+  const description = useKeptCaret(form.description);
+
+  /** Ask whether the other copies of the event follow; the form stays until that is through. */
+  const carry = async (change: ChangeToCarry) => {
+    const asker = isOpen.current ? beginQuestions(t, language) : null;
+    if (asker === null) return;
+    const said = await carryChange(change, t, language, {
+      asker,
+      begins: () =>
+        AccessibilityInfo.announceForAccessibility(t('dialogs.eventGroupCarry.carrying')),
+      wait: stepWriteWait,
     });
-    // Queued behind what VoiceOver reads as the screen opens, and behind the
-    // quick-add's "filled in", which the phone queues too.
-    if (note) {
-      AccessibilityInfo.announceForAccessibilityWithOptions(note, { queue: true });
-    }
-  }, [editing, prefillFrom, loading, targetPinned, applyEventPrefill]);
-  const [description, setDescription] = useState('');
-  const descriptionCaret = useKeptCaret(description, setDescription);
+    if (said) AccessibilityInfo.announceForAccessibility(said);
+  };
 
-  const boundSignature = useBoundSignature(calId);
-  const autoSignature = useRef<string | null>(null);
-  /** Whether the user took out the block this editor had put in: it does not
-   *  put in another one. */
-  const signatureTakenOut = useRef(false);
-  useEffect(() => {
-    if (autoSignature.current !== null && signatureIn(description) === null) {
-      signatureTakenOut.current = true;
-    }
-  }, [description]);
-  // The bound colour-label id ('' = none). Only LOCAL events carry it on their
-  // own row; on an external calendar the colour is a host-local override (the
-  // OverridesRepo path, deferred on mobile), so the picker is gated to local.
-  const [colorLabel, setColorLabel] = useState('');
-  // Reminders (relative-to-start / absolute / app-start), the same Reminder[]
-  // the task editor edits — round-trips through create/update_event unchanged.
-  // Each row says where it lives: attached rides ON the event (a real alarm
-  // the provider stores and every other client of the calendar sees); the
-  // others are reminders Aperio keeps for this appointment alone (migration
-  // 0043). See `PlacedReminder`.
-  const [reminders, setReminders] = useState<PlacedReminder[]>([]);
-  // Whether the stored reminders of this event reached the rows on screen: an
-  // emptied list is a decision only if they were there to be emptied.
-  const privateLandedRef = useRef(false);
-  // True while the rows on screen came from the CALENDAR's default reminders
-  // rather than from the event itself (see the overlay effect below). While it
-  // holds, the save sends `[]` — the default stays a default instead of being
-  // silently promoted to a per-event VALARM on the server. Mirrors the desktop
-  // EventDialog's keepRemindersAsDefault.
-  const [keepRemindersAsDefault, setKeepRemindersAsDefault] = useState(false);
-  /** The start the user set the repeat rule at, once they changed it in the
-   *  field or an answer of the core moved it (`RuleSetAt`), as the frame it
-   *  was set in writes it; `null` while it is the rule the editor was filled
-   *  with. The screen opens anew for every event, so nothing resets it.
-   *  Mirrors the desktop (2g-3d). */
-  const [ruleSetAt, setRuleSetAt] = useState<RuleSetAt | null>(null);
-  // Free-form attendee strings ("Name <email>" / bare email) + whether to send
-  // invitations (only meaningful on an external calendar with attendees).
-  const [attendees, setAttendees] = useState<string[]>([]);
-  const [notifyAttendees, setNotifyAttendees] = useState(true);
-  // Per-event sound OVERRIDE (§14.4 item level) — set apart from
-  // the event, NOT the inline Event.sound (which the reminder resolver ignores). Keyed
-  // by the loaded row's id, the id its reminders fire under: the master's (so
-  // it's per-series), or a provider override's own when one was opened in place.
-  // Edit-only: an event has no id before its provider created it, so it inherits the
-  // container/global default until re-edited (matches the desktop, which hides this
-  // picker until then).
-  const soundItem = original != null && !isToBeCreated(original) ? original.id : null;
-  const itemSound = useSound(soundItem ? { of: 'item', id: soundItem } : null);
+  /** Whether its calendar has the event of a file already is not known yet. */
+  const isStillAsked = () => {
+    const calendar = given.calendars.find(({ id }) => id === form.calendar_id)?.name ?? '';
+    const why = item && importWaits(importing, calendar, t);
+    if (why === null) return false;
+    showSaid(setError, why, why, true);
+    // Asked once more where that failed.
+    if (form.calendar_id) importing.into(form.calendar_id);
+    return true;
+  };
 
-  // Per-calendar default reminders (Settings → Kalender). Two jobs, one read:
-  // while EDITING they re-overlay the opened event's calendar default, since
-  // an entry applied at notification time is never in the event body and the
-  // event would otherwise read as "no reminder" although one demonstrably
-  // fires; while CREATING they are OFFERED for the calendar the appointment is
-  // heading for, so an attached default can be seen, changed or removed before
-  // it is written in.
-  const calendarSettings = useCalendarSettings(
-    editing ? (original?.calendar_id ?? null) : calId,
-  );
-  const calendarDefaults = calendarSettings.value?.default_reminders ?? NO_DEFAULTS;
-  // Guards the one-shot overlay: it must not fire twice for the same event and
-  // must never clobber rows the user already edited (the pref read can resolve
-  // a beat after the editor is usable).
-  const overlaidForRef = useRef<string | null>(null);
-  /** The rows the create offer above last put there, so a calendar change can
-   *  swap them and anything the user changed is left alone. */
-  const offeredRemindersRef = useRef<PlacedReminder[]>([]);
-  const remindersTouchedRef = useRef(false);
-  // The form as it stood once the meeting was loaded and the form now, as
-  // JSON of one object: the editor's "Send the invitation …" compares them
-  // (`sendFromEditor`).
-  const loadedForm = useRef<string | null>(null);
-  const formNowRef = useRef<string | null>(null);
-  // A read-only calendar of the phone's own (holidays, birthdays, a
-  // subscription the OS keeps): Aperio rings nothing for it, so a reminder of
-  // Aperio's own would never arrive, nor a sound chosen for one. Its
-  // reminders are set in the phone's Calendar app (Toni, 2026-11-29).
-  const viewOnDevice = viewOnly && targetRow?.is_on_device === true;
-  /**
-   * The calendar's ATTACHED defaults, offered on a NEW appointment.
-   *
-   * The Host would attach them anyway (`use_calendar_defaults`), but silently:
-   * the editor showed an empty list and the appointment came back carrying
-   * alarms nobody could see, let alone remove or move. A default is an offer,
-   * and an offer has to be on screen to be declined. Follows the calendar
-   * picker while the rows are still untouched and still exactly what this
-   * effect put there — anything the user changed is theirs.
-   */
-  useEffect(() => {
-    if (editing || calendarSettings.loading || remindersTouchedRef.current) return;
-    // Switching all-day on or off offers the untouched rows in the other form.
-    const offered = defaultsAttached(calendarDefaults, allDay);
-    // Read before the updater, not inside it: StrictMode calls an updater
-    // twice with the same `prev`, and the first call moves the ref on — the
-    // second then saw its own offer as "mine" and refused the swap. Captured
-    // here, both calls decide alike.
-    const mine = offeredRemindersRef.current;
-    setReminders((prev) => {
-      // Rows the user (or a prefill from an earlier appointment) put there
-      // stay: only an EMPTY list, or exactly what this effect last offered,
-      // may be replaced by another calendar's offer. Empty has to count on its
-      // own — the editor's own load resets the rows, and a guard that accepted
-      // only `mine` would then see a list it no longer recognises and give up.
-      // Untouched and empty is nothing to lose; a removal sets the touched
-      // flag above and returns before ever reaching here.
-      const adoptable =
-        prev.length === 0 || JSON.stringify(prev) === JSON.stringify(mine);
-      if (!adoptable) return prev;
-      if (JSON.stringify(prev) === JSON.stringify(offered)) return prev;
-      offeredRemindersRef.current = offered;
-      return offered;
-    });
-  }, [editing, calId, calendarSettings.loading, calendarDefaults, allDay]);
-
-  useEffect(() => {
-    if (!editing || original == null || calendarSettings.loading) return;
-    if (overlaidForRef.current === original.id) return;
-    overlaidForRef.current = original.id;
-    if (remindersTouchedRef.current) return;
-    if ((original.reminders ?? []).length > 0) return;
-    // Only an ATTACHED default belongs in these rows. The Host skips it as
-    // soon as the event carries reminders of its own (`effective_reminders`),
-    // so the row the user edits here really is the one that fires. An entry
-    // that stays in Aperio fires ON TOP of the event's own reminders instead,
-    // so showing it as an editable row would lie: changing 15 to 30 would not
-    // move it, it would add a second reminder and leave the 15 ringing. That
-    // entry belongs to the calendar, and the settings page says so.
-    // As the planner rings them, so the rows say what happens.
-    const attached = defaultsAttached(calendarDefaults, original.all_day);
-    if (attached.length === 0) return;
-    // These ARE the calendar's ATTACHED defaults: the moment the user touches
-    // them they ride on the appointment, so each row has to read as attached.
-    // Whatever the private-reminder load already appended stays — that is
-    // stored data, not a default this overlay owns.
-    setReminders((prev) => [...attached, ...prev.filter((r) => r.attach === false)]);
-    setKeepRemindersAsDefault(true);
-  }, [editing, original, calendarSettings.loading, calendarDefaults]);
-
-  // Switched between all-day and timed while the overlaid defaults are
-  // untouched, they follow, so the rows keep saying how the default rings
-  // (TODO B7 222); the private rows beside them stay.
-  useEffect(() => {
-    if (!editing || !keepRemindersAsDefault || remindersTouchedRef.current) return;
-    const attached = defaultsAttached(calendarDefaults, allDay);
-    setReminders((prev) => {
-      const next = [...attached, ...prev.filter((r) => r.attach === false)];
-      return JSON.stringify(next) === JSON.stringify(prev) ? prev : next;
-    });
-    // Only the switch moves them; the rest is read as it stands then.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allDay]);
-
-  useEffect(() => {
-    void (async () => {
-      try {
-        // The palette feeds the colour picker (best-effort — a failure just
-        // hides the picker's named options, never blocks the editor).
-        const [cals, labels] = await Promise.all([
-          listCalendars(),
-          listColorLabels().catch(() => [] as ColorLabel[]),
-        ]);
-        setCalendars(cals);
-        setColorLabels(labels);
-        if (editing && eventId != null) {
-          // Pass the route's calendarId so an EXTERNAL event resolves via the
-          // SWR cache (the local store has no row for it) — otherwise the editor
-          // opens empty + a save would duplicate it.
-          const ev = await getEventById(eventId, calendarId);
-          if (ev != null) {
-            setOriginal(ev);
-            setTitle(ev.title);
-            setCalId(ev.calendar_id);
-            // Editing a single occurrence shows ITS date (the master's start is
-            // the first occurrence); keep the master's time-of-day + duration.
-            // Gate on the freshly-loaded recurrence, not just the route param: if
-            // the series lost its recurrence on another device between list-render
-            // and edit, a stale occurrence param seeds the master's own times,
-            // never moves the master. "This and all following" (or the whole
-            // series) of such a series refuses at its zone buttons and its
-            // save (H15, `seriesGone`), both scopes as the desktop reads them
-            // (`seriesOfOccurrence`, 2g-2c).
-            //
-            // Someone else's meeting, opened from its reminder, shows the
-            // occurrence too (`shownOccurrence`), but only while it IS locked:
-            // then the form is read-only and the save writes the provider's
-            // row with its reminders and nothing else, so the times shown can
-            // move nothing. An editable series seeded this way and saved as
-            // the series would be moved to that occurrence.
-            // A calendar Aperio cannot write to is read-only the same way.
-            const shownCalendar = cals.find((c) => c.id === ev.calendar_id);
-            const seedFrom =
-              occurrence ??
-              (shownOccurrence != null &&
-              (invitationLocked(shownCalendar, ev) || shownCalendar?.read_only === true)
-                ? shownOccurrence
-                : null);
-            // The fields hold the stored instants; the form shows them on
-            // the clocks the core's view names — for "this and all
-            // following" the series' until another is picked (K8;
-            // DESIGN-event-time-zone.md, Stufe 3). Mirrors the desktop.
-            const seeded = openedFields(ev, seedFrom);
-            // The edges open as the core reads the row (E9), measured from
-            // here: the times the fields name and the series' rule.
-            setTimes({
-              fields: seeded,
-              allDay: ev.all_day,
-              zoneState: openEventZones(openedZoneRow(ev)),
-              zoneReference: openedZoneReference(seeded, ev.recurrence?.rrule ?? null),
-              exceptions: null,
-              zoneBaseline: null,
-              zoneUnanswered: null,
-            });
-            setLocation(ev.location ?? '');
-            setDescription(ev.description ?? '');
-            setColorLabel(ev.color_label ?? '');
-            setReminders((ev.reminders ?? []).map((r) => ({ ...r, attach: true })));
-            // The private ones are not part of the event, so they arrive
-            // separately and join the same list, each marked as what it is.
-            void listEventLocalReminders()
-              .then((rows) => {
-                const seriesId = seriesIdOf(ev);
-                const row = rows.find(
-                  (r) => r.calendar_id === ev.calendar_id && r.event_id === seriesId,
-                );
-                // Never over an edit the user already made — and then these
-                // rows are not on screen, so the save must not speak for the
-                // stored ones either: their absence would be ignorance, not a
-                // decision, and writing an empty list would destroy them.
-                if (remindersTouchedRef.current) return;
-                privateLandedRef.current = true;
-                if (!row || row.reminders.length === 0) return;
-                const late = row.reminders.map((r) => ({ ...r, attach: false }));
-                // Into an untouched form the late rows join what it opened
-                // with, by exactly those rows, as the desktop's pristine reset
-                // does: an edit rendered together with them still differs
-                // (review round 4, finding 4; round 5, finding 2).
-                if (loadedForm.current != null && loadedForm.current === formNowRef.current) {
-                  const base = JSON.parse(loadedForm.current) as { reminders: unknown[] };
-                  loadedForm.current = JSON.stringify({
-                    ...base,
-                    reminders: [...base.reminders, ...late],
-                  });
-                }
-                setReminders((prev) => [...prev, ...late]);
-              })
-              .catch(() => {
-                // Host unreachable: the event's own reminders still show, and
-                // the next open tries again.
-              });
-            setRecurrence(ev.recurrence?.rrule ?? null);
-            setAttendees(ev.attendees ?? []);
-          } else if (opensFollowing) {
-            // 135a: the series is not there to stand the fields on.
-            const message = t('dialogs.event.seriesLoadFailedOpen');
-            setSeriesLoadFailed(true);
-            setError(message);
-            AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
-          }
-        } else if (imported) {
-          // An appointment from a file is the form, all but the calendar; its
-          // alarms are the user's own choice, as on the desktop.
-          seedFromImport(imported);
-          setReminders(imported.reminders.map((r) => ({ ...r, attach: true })));
-        } else {
-          // New event: a ONE-HOUR slot whose time-of-day adapts to context —
-          // anchored on today → the next :00/:30 slot, on another day → 09:00,
-          // with no anchor → the next full hour. Identical to the desktop
-          // (shared defaultNewEventTimes); the old code seeded end = start,
-          // so every new mobile event opened zero minutes long and refused to
-          // save until the end was fixed by hand.
-          let { start, end } = defaultNewEventTimes(anchor, new Date());
-          // …unless the quick-add handed a picked start time over ("More
-          // details …"); then honour it and keep the one-hour duration.
-          if (initialTime && /^\d{2}:\d{2}$/.test(initialTime)) {
-            const [h, m] = initialTime.split(':').map(Number);
-            const picked = new Date(start);
-            picked.setHours(h, m, 0, 0);
-            start = picked;
-            end = new Date(picked.getTime() + 60 * 60 * 1000);
-          }
-          // A new event: its fields typed on the device's clock, shown on
-          // the clocks the core's view names (E1).
-          setTimes({
-            fields: fieldsAt(start.toISOString(), end.toISOString(), DEVICE_CLOCK),
-            allDay: false,
-            zoneState: openEventZones(null),
-            zoneReference: openedZoneReference(null, null),
-            exceptions: null,
-            zoneBaseline: null,
-            zoneUnanswered: null,
-          });
-          // `initialTitle` carries the title typed into the event quick-add
-          // before "More details …".
-          if (initialTitle) setTitle(initialTitle);
-        }
-      } catch (err) {
-        // A load: a busy provider says so, never that nothing was changed.
-        // "This and all following" says that the series is missing (135a),
-        // and refuses to save.
-        const message = opensFollowing
-          ? t('dialogs.event.seriesLoadFailedOpen')
-          : readErrorMessage(err, t);
-        if (opensFollowing) setSeriesLoadFailed(true);
-        setError(message);
-        AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, [
-    editing,
-    eventId,
-    calendarId,
-    occurrence,
-    shownOccurrence,
-    anchor,
-    initialTitle,
-    initialTime,
-    imported,
-    seedFromImport,
-    t,
-    deviceZone,
-    initialScope,
-    isOccurrence,
-    opensFollowing,
-  ]);
-
-  const importAsNote = importRow?.kept ? say(importRow.kept, t, i18n.language) : null;
-  // Said once when it appears: it comes after the editor opened.
-  const saidImportNotes = useRef<{ as: string | null }>({ as: null });
-  useEffect(() => {
-    if (importAsNote && saidImportNotes.current.as !== importAsNote) {
-      AccessibilityInfo.announceForAccessibilityWithOptions(importAsNote, { queue: true });
-    }
-    saidImportNotes.current.as = importAsNote;
-  }, [importAsNote]);
-  // Someone else's meeting, as the notice rules read it: nobody to offer to
-  // tell, as for a received invitation. An appointment on a calendar Aperio
-  // cannot write to reads the same: nothing saved there reaches anyone, so
-  // neither "Notify attendees" nor the way the invitations go is offered.
-  // Mirrors the desktop.
-  const noticeOriginal = useMemo(
-    () =>
-      original
-        ? viewOnly
-          ? { ...original, organized_elsewhere: true }
-          : original
-        : importLocked
-          ? { organized_elsewhere: true }
-          : null,
-    [original, importLocked, viewOnly],
-  );
-  // Who sends the invitations: the provider, or the user as a file
-  // (DESIGN-invitation-file.md, E1, E5, E6). Mirrors the desktop. One
-  // occurrence goes its series' way, also a changed one search opens at no
-  // slot (as the zones read it, `onlyTheOccurrence`).
-  const invitation = useInvitationWay({
-    calendarId: calId,
-    calendar: calendars.find((c) => c.id === calId),
-    original: noticeOriginal,
-    attendees,
-    onlyAnOccurrence: onlyTheOccurrence,
-  });
-  const { byFile: invitesByFile, remember: rememberInvitationWay } = invitation;
-  // The form as it stood once the meeting was loaded: "Send the invitation
-  // …" sends the meeting as saved, so a form changed since is saved first —
-  // the save then offers the file itself. Mirrors the desktop (review round
-  // 1, finding 14).
-  // The private reminders arrive after the load; into an untouched form they
-  // move the baseline along rather than read as a change nobody made (review
-  // round 3, finding 12; round 4, finding 4).
-  // What the invitation file carries, apart from the rest the form holds:
-  // a change only outside it saves without anything to tell the guests
-  // (review round 5, finding 3). The zone counts: the file names it (E14).
-  const fileForm = JSON.stringify({
-    title,
-    fields: times.fields,
-    allDay: times.allDay,
-    zone: times.zoneState,
-    recurrence,
-    location,
-    description,
-    attendees,
-    way: invitation.way,
-  });
-  const formNow = JSON.stringify({
-    file: fileForm,
-    calId,
-    colorLabel,
-    // The calendar's own, shown until you touch them, are no change of the event.
-    reminders: keepRemindersAsDefault ? reminders.filter((r) => r.attach === false) : reminders,
-  });
-  useEffect(() => {
-    formNowRef.current = formNow;
-  }, [formNow]);
-  useEffect(() => {
-    if (!loading && original != null && loadedForm.current == null) {
-      loadedForm.current = formNow;
-    }
-  }, [loading, original, formNow]);
-  const sendFromEditor = useCallback(() => {
-    if (original == null) return;
-    if (loadedForm.current !== formNow) {
-      // The save offers the file only when the guests have something to
-      // hear; a change outside the file just asks to save first (review
-      // round 5, finding 3).
-      const loadedFile = (JSON.parse(loadedForm.current ?? '{}') as { file?: string }).file;
-      Alert.alert(
-        t('dialogs.sendInvitation.title'),
-        t(
-          loadedFile === fileForm
-            ? 'dialogs.sendInvitation.saveFirstOnly'
-            : 'dialogs.sendInvitation.saveFirst',
-        ),
-      );
-      return;
-    }
-    navigation.replace('SendInvitation', { event: original, offer: 'menu' });
-  }, [original, formNow, fileForm, navigation, t]);
-
-  // "Send the invitation now?" after a save that has something to tell the
-  // guests of a meeting invited by file (E11, stage 5): the send screen takes
-  // the editor's place, as the desktop's dialog does. Says whether it opened.
-  // Like the carry, only where this stack has the screen.
-  const offerInvitation = useCallback(
-    (followUp: InvitationFollowUp | null): boolean => {
-      if (!followUp) return false;
-      const reachable = navigation.getState()?.routeNames?.includes('SendInvitation');
-      if (!reachable) return false;
-      navigation.replace('SendInvitation', followUp);
-      return true;
-    },
-    [navigation],
-  );
-  // The form follows the way an import goes in (I6): an invitation kept as the
-  // file has it, one set aside without its people, a new appointment with
-  // them. After the load, which seeds the form first.
-  const importAsApplied = useRef<string | null>(null);
-  useEffect(() => {
-    if (!imported || loading || importAs === null) return;
-    if (importAsApplied.current === importAs) return;
-    importAsApplied.current = importAs;
-    if (importAs === 'invitation') seedFromImport(imported);
-    else if (importAs === 'set-aside') setAttendees([]);
-    else setAttendees(imported.attendees);
-  }, [imported, importAs, loading, seedFromImport]);
-
-  // The calendar's own signature, put on a NEW appointment by itself. A
-  // binding is a default, not a button: a calendar that carries one should not
-  // need a press per appointment. An existing event is never touched.
-  //
-  // On a calendar change the block is SWAPPED rather than stacked, and only
-  // while it is still the one this editor put there — text the user wrote, or
-  // a block they deleted, is theirs. Mail clients behave the same way when the
-  // sending account changes.
-  //
-  // An appointment from a file gets none (Toni, 2026-10-26): it keeps the
-  // description it came with, someone else's invitation and the account's own
-  // alike. The Signature button still adds one by hand. The block waits for
-  // the load, which seeds a description and would wipe it.
-  const isFromFile = imported !== null;
-  useEffect(() => {
-    if (editing || loading || signatureTakenOut.current || boundSignature === undefined) return;
-    const target = isFromFile ? null : boundSignature?.body?.trim() || null;
-    // Read before the update, which React may run twice.
-    const mine = autoSignature.current;
-    setDescription((prev) => {
-      const current = signatureIn(prev);
-      if (target === null) {
-        if (current === null || current !== mine) return prev;
-        autoSignature.current = null;
-        return applySignature(prev, '');
-      }
-      if (current === target) {
-        // Already there, whoever put it in: it goes with the calendar.
-        autoSignature.current = target;
-        return prev;
-      }
-      if (current !== null && current !== mine) return prev;
-      autoSignature.current = target;
-      return applySignature(prev, target);
-    });
-  }, [editing, calId, boundSignature, loading, isFromFile]);
-  // Where the rule is moved from and to, read as the save will write it:
-  // "this and all following" from the occurrence's place to the form's start;
-  // the whole series — which moves the same way from its own start (decision
-  // 198) — from that start to the one the edit gives it, an occurrence opened
-  // as the whole series moving it by the days it moved, read against the
-  // series and the occurrence as the answers leave them (`seriesFromSlot`,
-  // 2g-3c), so an answer is never counted twice. A start the clock skips is
-  // read on the day the field shows (`ruleFrameInstant`), so the field moves
-  // the rule there meanwhile. The start the user set the rule at is read in
-  // the same frame (`setAt`, `RuleSetAt`), and so is the start a rule is
-  // noted at while the fields name none (`noted`): the scope decides the
-  // frame, the form's start only where it moves the rule to. Mirrors the
-  // desktop (2g-3d).
-  const ruleFrames = useMemo(() => {
-    if (!editing || !original?.recurrence?.rrule) return null;
-    const scope = ((): RuleScopeFrame | null => {
-      if (isOccurrence && occurrence != null && editScope === 'this_and_future') {
-        return ownRuleScope(occurrence, occurrence);
-      }
-      if (isOccurrence && editScope !== 'series') return null;
-      if (isOccurrence && occurrence != null) {
-        return seriesRuleScope(
-          seriesFromSlot({
-            series: seriesAsAnswered(original, zoneAnswer, times.zoneState.ruleClock),
-            original,
-            slot: occurrence,
-            baseline: times.zoneBaseline,
-            allDay,
-            startClock: fields.startClock,
-          }),
-        );
-      }
-      return ownRuleScope(original.start, original.start);
-    })();
-    return ruleFramesOf({ scope, fields, allDay, ruleSetAt });
-  }, [
-    editing,
-    original,
-    occurrence,
-    isOccurrence,
-    editScope,
-    fields,
-    allDay,
-    zoneAnswer,
-    times.zoneState.ruleClock,
-    times.zoneBaseline,
-    ruleSetAt,
-  ]);
-  const ruleFrame = ruleFrames?.frame ?? null;
-  // For an answer of the core, carried out where nothing else is read
-  // (`applyZoneApplied`): the frame the form stands in, and its kind.
-  const ruleNowRef = useRef({ frame: ruleFrame, allDay });
-  ruleNowRef.current = { frame: ruleFrame, allDay };
-  /** The start the user set the rule at, read in the frame the scope saves
-   *  in (`RuleSetAt`); where no frame reads it, as it was set. */
-  const ruleSetAtHere = ruleSetAtIn(ruleFrame, ruleSetAt);
-  // The rule "this and all following" — or the whole series — writes, shown in
-  // the repeat field as it will be saved (decisions 197, 199): moved with a new
-  // date (decisions 189, 192-194) in `ruleFrame`, or from the start the user
-  // set the rule at, read in that frame. One that cannot move stays as it is,
-  // with the reason (decision 193); saving then says it. Mirrors the desktop.
-  // Whether the series' own calendar stores its end as a date: an end the
-  // 105a guard alone reads as a cut is settled on that before it moves or is
-  // carried (`carriedEnd`, DESIGN-series-time-zone.md, 140a). Mirrors the
-  // desktop.
-  const seriesEndsByDate = endsByDateOf(calendars.find((c) => c.id === original?.calendar_id));
-  const shownRule = useMemo((): {
-    rrule: string | null;
-    refused: ShiftRefusal | null;
-  } => {
-    const unmoved = { rrule: recurrence, refused: null };
-    if (!recurrence || !original?.recurrence || !ruleFrame) return unmoved;
+  const save = async () => {
+    if (isSaving) return;
+    setError(null);
+    if (guestEntry.current?.settle() === false) return;
+    if (isStillAsked()) return;
+    const run = beginQuestions(t, language);
+    if (run === null) return;
+    setIsSaving(true);
     try {
-      const answer = movedTailRule({
-        rrule: recurrence,
-        series: { tzid: seriesZone, all_day: original.all_day, endsByDate: seriesEndsByDate },
-        from: ruleFrame.setAt ?? ruleFrame.from,
-        opened: ruleFrame.setAt ?? ruleFrame.opened,
-        tail: { start: ruleFrame.written, all_day: allDay },
-        calendar: targetCalendar,
+      const ask = async (question: Question) => (isOpen.current ? run.ask(question) : null);
+      const asker = orElse({ ask, done: run.done }, ({ id }) => {
+        // Where the zone was a reason, the way on is another one.
+        const isOfZone =
+          id === 'keep-zone' || (id === SAVE_QUESTION && open.read().shown.is_zone_refused);
+        if (isOfZone) land(startZone);
       });
-      return answer.outcome === 'shifted'
-        ? { rrule: answer.rrule, refused: null }
-        : { rrule: recurrence, refused: answer.reason };
-    } catch {
-      // A door into the core that is missing fails the save loudly;
-      // the field keeps showing the rule meanwhile.
-      return unmoved;
-    }
-  }, [recurrence, allDay, original, ruleFrame, seriesZone, targetCalendar, seriesEndsByDate]);
-  // A stored series' rule: its end field reads and writes its day as the form
-  // will save it (DESIGN-series-time-zone.md, stage 12, part 3), on the zone
-  // it is saved with — the stored or chosen one, which the views, the
-  // providers and every carry read its end on, also where the other fields
-  // stand on another clock (a switch leaves the start on one until the save
-  // settles it, H8) or on UTC. The field's label names that zone
-  // (`seriesEndClockName`). Any other rule — a file's included
-  // (`importedRule`) — keeps the typed day until it is saved (`settled_end`,
-  // 141a), on the zone the save writes. Never the digits of a UTC day for a
-  // timed series on a zone (D6): without a frame, the start the rule was
-  // noted at, read in the scope's frame (`ruleFrames.noted`), or the stored
-  // start. "Nur dieser Termin" shows no field (H14). Mirrors the desktop.
-  const storedRule = !!original?.recurrence?.rrule;
-  const notedStart = ruleSetAt !== null && ruleFrames !== null ? ruleFrames.noted : null;
-  const endFactsStart = storedRule
-    ? (ruleFrame?.written ?? notedStart ?? original?.start ?? null)
-    : null;
-  // The day the repeat field derives the parts a rule leaves to its start
-  // from (a monthly or yearly day it does not name, the end it offers), read
-  // as a frame reads days (`movedTailRule`): on the series' clock, or on this
-  // device's days where the form's kind is not the series'. Where no frame
-  // reads the stored rule, the start it is noted at, read in the scope's
-  // frame as `endFactsStart` reads it, so those parts stay unmoved with the
-  // rest of it, and a change writes them at the start the save moves the
-  // rule from (`editorRuleStartDay`). Mirrors the desktop (2g-3d).
-  const ruleStartDay = editorRuleStartDay({
-    editing,
-    original,
-    frames: ruleFrames,
-    fields,
-    allDay,
-    zone: seriesZone,
-  });
-  // The zone the repeat's end day is read on, the series' own; not the
-  // zone of the event's end edge ("Zeitzone Ende"), which may differ (E7):
-  // the rule's, and for an all-day form the zone its save writes. "Nur
-  // dieser Termin" shows no field, only its line (H14). Mirrors the desktop.
-  const repeatEndZone = allDay ? view.start.zone : view.ruleZone;
-  const repeatEndAllDay = allDay;
-  const repeatEndFactsTzid = storedRule ? repeatEndZone : null;
-  const endFacts = useMemo(
-    (): FieldEndFacts | null =>
-      endFactsStart === null
-        ? null
-        : { start: endFactsStart, allDay: repeatEndAllDay, tzid: repeatEndFactsTzid, deviceZone },
-    [endFactsStart, repeatEndAllDay, repeatEndFactsTzid, deviceZone],
-  );
-  // The repeat rule in words (84a), because there are no controls to read.
-  // Moved with a new date, it is the rule the save writes, from the new start
-  // (197).
-  const repeatSentence = (() => {
-    if (!original) return '';
-    const moved = !asReceived && shownRule.rrule !== recurrence;
-    // A zone answer rewrote the rule the form holds: that is the one saved,
-    // as the desktop says it.
-    const answered = !asReceived && zoneAnswer !== null;
-    const rule = (
-      moved ? shownRule.rrule : answered ? recurrence : original.recurrence?.rrule
-    )?.trim();
-    // A row its provider changed carries no rule of its own, and its series
-    // is not read for it: no line, never „Keine“ (H18).
-    if (!rule) return asReceived && !isProviderOverride(original) ? t('dialogs.event.recurrence.none') : '';
-    // In the editable editor only where the controls would show another rule
-    // than the one stored (87b): otherwise they say it themselves.
-    if (!asReceived && !pickerMisreadsRule(rule)) return '';
-    const series =
-      moved || answered
-        ? {
-            ...original,
-            start: ruleFrame?.written ?? original.start,
-            recurrence: original.recurrence && { ...original.recurrence, rrule: rule },
-          }
-        : original;
-    return repeatText(
-      {
-        rrule: rule,
-        start: seriesDayKey(series.start, seriesZone, original.all_day),
-        last_day: lastOccurrenceDayKey(series),
-      },
-      { t, language: i18n.language },
-    );
-  })();
-  // The same words for an invitation from a file, which there are no controls
-  // for either (I6).
-  const importRepeatSentence = useMemo(() => {
-    if (!imported) return '';
-    const rrule = imported.recurrence?.rrule?.trim();
-    if (!rrule) return t('dialogs.event.recurrence.none');
-    return repeatText(
-      {
-        rrule,
-        start: seriesDayKey(imported.start, seriesZoneOf(imported), imported.all_day),
-        // The series from the file, under no id of any calendar's.
-        last_day: lastOccurrenceDayKey({
-          ...imported,
-          id: '',
-          recurrence: imported.recurrence ?? null,
-        }),
-      },
-      { t, language: i18n.language },
-    );
-  }, [imported, t, i18n.language]);
-  // "Nur dieser Termin" saves no rule: its repeat is a line to read, the
-  // series' rule as stored and where it can be changed (H14, H19); none for
-  // a row its provider changed (H18). Mirrors the desktop.
-  const occurrenceRepeat = useMemo(
-    () => (fieldsLocked ? null : editorRepeatLine(zoneSetting, { t, language: i18n.language })),
-    [fieldsLocked, zoneSetting, t, i18n.language],
-  );
-
-  /** What the weekday question needs of the series as the form holds it. */
-  const ruleFacts = useMemo(
-    (): RuleFacts => ({
-      rrule: recurrence ?? '',
-      exceptions:
-        times.exceptions ?? (original?.recurrence ?? imported?.recurrence)?.exceptions ?? [],
-      endsByDate: seriesEndsByDate,
-      // The whole series opened from an occurrence: its rule is read
-      // against the series' own start as the answers leave it. Mirrors the
-      // desktop.
-      fromOccurrence: zoneSetup.fromOccurrence,
-    }),
-    [recurrence, times.exceptions, original, imported, seriesEndsByDate, zoneSetup.fromOccurrence],
-  );
-  /** What the first answer given while the scope is chosen in the form
-   *  keeps of the form as it stands (H11): read by `applyZoneApplied`, which
-   *  a native alert's answer runs after the render it was asked in. */
-  const unansweredNowRef = useRef({ scopeInForm, fields, recurrence, zoneAnswer, ruleSetAt });
-  unansweredNowRef.current = { scopeInForm, fields, recurrence, zoneAnswer, ruleSetAt };
-  /** An answer of the core, carried out: the zone state, the fields and,
-   *  where it moved the series onto another clock, the rule and the
-   *  exceptions it wrote. The start the answer gives is where the rule now
-   *  stands (question 12 of stage 12), so a date moved afterwards moves the
-   *  rule from there, and only once; what the changes are measured against
-   *  moves along with it (26a). Where the scope is chosen in the form, the
-   *  first answer keeps the form as it stood before it, for a switch to
-   *  another scope that takes the answers back (H11): the fields as shown,
-   *  since no answer comes while the form can change. Mirrors the desktop. */
-  const applyZoneApplied = useCallback((applied: ZoneApplied) => {
-    const { series, answer } = applied;
-    const now = unansweredNowRef.current;
-    const before = now.scopeInForm && answer !== null ? now : null;
-    setTimes((prev) => ({
-      ...prev,
-      zoneState: applied.state,
-      fields: applied.fields,
-      ...(series === null ? {} : { exceptions: series.exceptions }),
-      zoneReference: answeredReference(prev.zoneReference, applied),
-      zoneBaseline: applied.baselineStart ?? prev.zoneBaseline,
-      zoneUnanswered:
-        prev.zoneUnanswered ??
-        (before === null
-          ? null
-          : {
-              fields: before.fields,
-              rrule: before.recurrence,
-              exceptions: prev.exceptions,
-              zoneAnswer: before.zoneAnswer,
-              zoneReference: prev.zoneReference,
-              zoneBaseline: prev.zoneBaseline,
-              ruleSetAt: before.ruleSetAt,
-            }),
-    }));
-    if (series !== null) setRecurrence(series.rrule);
-    if (answer !== null) {
-      setZoneAnswer((prev) => nextZoneAnswer(prev, answer));
-      // Noted as the frame the form stands in writes it (`RuleSetAt`), with
-      // the form's start the answer left. Mirrors the desktop.
-      const now = ruleNowRef.current;
-      setRuleSetAt(
-        answeredRuleSetAt(answer.start, applied.fields, now.allDay, now.frame?.seriesFrame ?? false),
-      );
-    }
-  }, []);
-  /** The save again, from the form an answer left, once that has rendered. */
-  const saveAgain = useCallback(() => {
-    requestAnimationFrame(() => requestAnimationFrame(() => void saveRef.current()));
-  }, []);
-  /** "Zeitzone nicht ändern" at a save, and "Ja" to "Ohne neue Zeitzone
-   *  speichern?" (H9, H10): the start back on the series' zone, the fields
-   *  with it, then the save goes on. The core keeps nothing only where it
-   *  cannot read the times: the save then says so, never nothing. */
-  const keepRuleZoneAndSave = useCallback(() => {
-    const now = zoneNowRef.current;
-    const kept = keepRuleZoneStep(now.formWith(), now.fields);
-    if (kept !== null) applyZoneApplied(kept);
-    saveAgain();
-  }, [applyZoneApplied, saveAgain]);
-
-  /** Ask whether the other copies of the appointment follow, and let them; the form stays
-   *  until that is through. Mirrors the desktop. */
-  const carry = useCallback(
-    async (change: ChangeToCarry) => {
-      const asker = shown.current ? beginQuestions(t, i18n.language) : null;
-      if (asker === null) return;
-      const announce = (said: string) => AccessibilityInfo.announceForAccessibility(said);
-      const said = await carryChange(change, t, i18n.language, {
-        asker,
-        begins: () => announce(t('dialogs.eventGroupCarry.carrying')),
-        wait: stepWriteWait,
+      const reading = {
+        title: t('dialogs.stepWrite.title'),
+        body: t('dialogs.stepWrite.reading'),
+      };
+      const held = fromFile(importing)?.held ?? null;
+      const told = await saveEventForm(open, held, { t, language, asker }, {
+        read: (call) => waitForRead(reading, call),
+        write: stepWriteWait,
       });
-      if (said) announce(said);
-    },
-    [t, i18n.language],
-  );
-  /**
-   * Save the form at the times and in the zones its checks named. The core asks what there
-   * is to ask, writes, and says what became of it (`host_core::event_edit`); then the other
-   * copies of the appointment may follow, and its guests get their file. Mirrors the desktop.
-   */
-  const saveForm = useCallback(
-    async (when: EditedTimes) => {
-      const asker = beginQuestions(t, i18n.language);
-      if (asker === null) return;
-      const announce = (said: string) => AccessibilityInfo.announceForAccessibility(said);
-      setError(null);
-      setSaving(true);
-      try {
-        const isOverride = original !== null && isProviderOverride(original);
-        const slot = isOverride ? occurrenceIsoOf(original) : (occurrence ?? null);
-        const isOfSeries = slot !== null && editScope !== 'occurrence';
-        const isOneOccurrence = slot !== null && !isOfSeries;
-        const linked = linkedRef.current;
-        const typed = { location, description };
-        const texts = original && isOfSeries ? typedForSeries(typed, original, linked) : typed;
-        // This editor loads the series of an occurrence: what it shows is the row at its slot.
-        const row =
-          original && slot !== null && !isOverride ? occurrenceBefore(original, slot) : original;
-        const inAperio = privateRows(reminders);
-        const { calendarRefuses, start } = view;
-        const event: EventInEditor = {
-          opened: row && {
-            shown: openedWithLink(row, isOneOccurrence ? linked.shown : linked.series),
-            occurrence: slot,
-            series:
-              original && isOfSeries && !isOverride
-                ? openedWithLink(original, linked.series)
-                : null,
-            scope: slot === null ? 'series' : editScope,
-          },
-          edited: {
-            ...when,
-            calendar_id: calId,
-            title,
-            location: texts.location,
-            description: texts.description,
-            all_day: allDay,
-            typed_in: zoneOfField(fields.startClock),
-            repeat: editedRepeat({
-              rrule: recurrence,
-              exceptions: times.exceptions,
-              ruleClock: times.zoneState.ruleClock,
-              zoneAnswer,
-              zoneBaseline: times.zoneBaseline,
-              setAt: ruleSetAtHere,
-              ruleSetAt,
-            }),
-            color_label: colorLabel || null,
-            // Untouched they are its calendar's defaults, and stay those.
-            reminders: keepRemindersAsDefault ? [] : attachedRows(reminders),
-            attendees,
-            notify: notifyAttendees,
-            by_file: invitesByFile,
-          },
-          use_calendar_defaults: !editing && !remindersTouchedRef.current,
-          // Nobody chose anything where the stored ones never came into the form.
-          private_reminders: privateLandedRef.current || inAperio.length > 0 ? inAperio : null,
-          on_utc: calendarRefuses ? { zone: calendarRefuses, waits: start.wait !== null } : null,
-          from_file: fromFile(importing),
-        };
-        let choosesZone = false;
-        const asks: Asker = {
-          async ask(question) {
-            // Left while it was read: nobody is there to answer.
-            if (!shown.current) return null;
-            const choice = await asker.ask(question);
-            const isForZone = question.id === SAVE_QUESTION && event.on_utc?.waits === false;
-            choosesZone = choice === null && isForZone;
-            return choice;
-          },
-          done: asker.done,
-        };
-        const reading = {
-          title: t('dialogs.stepWrite.title'),
-          body: t('dialogs.stepWrite.reading'),
-        };
-        const told = await saveEvent(event, t, i18n.language, asks, {
-          read: (call) => waitForRead(reading, call),
-          write: stepWriteWait,
-        });
-        if (told === null) {
-          // No: where the zone was a reason, its button is the way to choose another one.
-          if (choosesZone) afterZoneDialog(startZoneButtonRef, null);
-          return;
-        }
-        const { said, stands, answer } = told;
-        const written = answer?.written ?? null;
-        const mayStand = answer?.may_stand === true;
-        // One from a file that may stand is not offered again by its list.
-        if (importToken != null && importIndex != null && (stands !== 'nothing' || mayStand)) {
-          markImportedFromEditor(importToken, importIndex, mayStand ? 'in_part' : 'whole');
-        }
-        if (stands === 'nothing') {
-          if (shown.current) setError(said);
-          announce(t('mobile.error', { message: said }));
-          return;
-        }
-        void rememberInvitationWay();
-        const goOn = async () => {
-          if (answer?.carry) await carry(answer.carry);
-          let offered = original;
-          if (original?.invites_by_file && written?.part === 'of_its_own') {
-            // A local calendar's file is made from this row: the series with its gap.
-            const { calendar_id } = original;
-            const now = getEventById(seriesIdOf(original), calendar_id).catch(() => null);
-            offered = (await now) ?? original;
-          }
-          if (!offerInvitation(written && sendsAfter(written, offered))) navigation.goBack();
-        };
-        if (!answer?.notice) {
-          announce(said);
-          await goOn();
-        } else if (!shown.current) {
-          // No screen is there to read it on, and nothing opens after somebody has gone.
-          announce(said);
-        } else {
-          leavingNotice.current = false;
-          setSplitNotice({ sentence: said, proceed: goOn });
-        }
-      } finally {
-        // Also where it threw before anything was asked.
-        asker.done();
-        setSaving(false);
+      if (told === null) return;
+      const { said, stands, answer } = told;
+      // One of a file that may stand is not offered again by its list.
+      if (importedFrom && (stands !== 'nothing' || answer?.may_stand)) {
+        const came = answer?.may_stand ? 'in_part' : 'whole';
+        markImportedFromEditor(importedFrom.list, importedFrom.index, came);
       }
-    },
-    [
-      t,
-      i18n.language,
-      original,
-      occurrence,
-      editScope,
-      location,
-      description,
-      reminders,
-      view,
-      calId,
-      title,
-      allDay,
-      fields,
-      recurrence,
-      times.exceptions,
-      times.zoneState,
-      times.zoneBaseline,
-      zoneAnswer,
-      ruleSetAtHere,
-      ruleSetAt,
-      colorLabel,
-      keepRemindersAsDefault,
-      attendees,
-      notifyAttendees,
-      invitesByFile,
-      editing,
-      importing,
-      importToken,
-      importIndex,
-      rememberInvitationWay,
-      carry,
-      offerInvitation,
-      navigation,
-    ],
-  );
+      if (stands === 'nothing') {
+        showSaid(setError, said, said, true);
+        return;
+      }
+      const goOn = async () => {
+        if (answer?.carry) await carry(answer.carry);
+        if (!isOpen.current) return;
+        const send = answer?.written && sendsAfter(answer.written, event);
+        if (send) navigation.replace('SendInvitation', send);
+        else navigation.goBack();
+      };
+      if (answer?.notice && isOpen.current) {
+        setNotice({ said, goOn });
+        return;
+      }
+      AccessibilityInfo.announceForAccessibility(said);
+      await goOn();
+    } finally {
+      run.done();
+      setIsSaving(false);
+    }
+  };
 
-  const save = useCallback(async () => {
-    // 135a: without its series, "this and all following" has no clock to
-    // stand its fields on, so nothing is written. First, before the title:
-    // nothing was loaded, so the title is empty too, and asking for it would
-    // send the person the wrong way.
-    if (seriesLoadFailed) {
-      const message = t('dialogs.event.seriesLoadFailedOpen');
-      setError(message);
-      AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
-      return;
-    }
-    // Shown as received, only what Aperio keeps itself is written, and the reminders of
-    // someone else's invitation: no field is checked. A title its provider left empty, as on
-    // a free/busy share, must not stop a reminder being set. Mirrors the desktop.
-    if (asReceived && original != null) {
-      const { start, end, tzid, end_tzid } = original;
-      await saveForm({ start, end, tzid, end_tzid });
-      return;
-    }
-    if (title.trim().length === 0) {
-      showSaid(setError, t('dialogs.event.titleRequired'));
-      return;
-    }
-    if (calId.trim().length === 0) {
-      showSaid(setError, t('dialogs.event.calendarRequired'));
-      return;
-    }
-    if (imported) {
-      const waits = importWaits(importing, importCalendarName, t);
-      if (waits !== null) {
-        showSaid(setError, waits);
-        // Asked once more where that failed.
-        importing.into(calId);
-        return;
-      }
-    }
-    /** A zone refusal said under the form and aloud on both platforms, as
-     *  before; nothing is written. */
-    const refuse = (message: string) => {
-      setError(message);
-      AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
-    };
-    // H15: "this and all following" (or the whole series) of a series that
-    // lost its rule on another device has nothing to split or rewrite from
-    // there. It used to save the plain event with the first occurrence's
-    // times under the scope's header. Said, and nothing is written, before
-    // any question. After the title and the calendar, as the desktop.
-    if (seriesGone !== null) {
-      refuse(seriesGone);
-      return;
-    }
-    // A repeat in a calendar that takes no series, brought by a change of the
-    // calendar or a file: its adapter refuses it, so nothing about the zone or
-    // the reminders is asked first. Only the phone's own calendars take none.
-    if (
-      !onlyTheOccurrence &&
-      recurrence?.trim() &&
-      takesNoSeries(calendars.find((c) => c.id === calId))
-    ) {
-      refuse(t('dialogs.event.writeError.seriesNotStorable'));
-      return;
-    }
-    // A typed time a clock skips: said under its field, and saving refuses it
-    // with the same words (H5). Mirrors the desktop.
-    const gap = zoneSaveRefusalText({ fields, refusal: undefined, readOnly: null, language: i18n.language, t });
-    if (gap !== null) {
-      refuse(gap);
-      return;
-    }
-    // All-day: start = local midnight of the start day; end = local midnight of
-    // the day AFTER the last picked day (END-EXCLUSIVE, the view convention —
-    // see allDayWireEnd). Timed: the instants the fields name on their clock,
-    // a stored one unchanged while nobody touched its field.
-    const { start, end } = formInstants;
-    if (start == null || end == null) {
-      showSaid(setError, t('dialogs.event.dateInvalid'));
-      return;
-    }
-    // Reject only an end BEFORE the start — a zero-length event is legal (and
-    // the desktop accepts it). The strings are UTC ISO from the same builder,
-    // but compare as instants so a differing sub-second/offset shape can't
-    // flip the verdict.
-    if (new Date(end).getTime() < new Date(start).getTime()) {
-      showSaid(setError, t('dialogs.event.endBeforeStart'));
-      return;
-    }
-    // The zones (H8 to H10): the core refuses, waits, asks the weekday
-    // question about a series' clock change a switch left, or names the
-    // zones to write. An answer, or the start put back on the series' zone,
-    // applies, and the save starts again from the form it leaves. Nothing is
-    // written before. Mirrors the desktop.
-    const step = zoneSaveStep(
-      zoneFormWith(),
-      zoneChangesOf({
-        fields,
-        reference: times.zoneReference,
-        allDay,
-        openedAllDay: zoneOpened?.all_day === true,
-        rrule: recurrence,
-      }),
-      fields,
-      ruleFacts,
-    );
-    switch (step.kind) {
-      case 'none':
-        showSaid(setError, t('dialogs.event.dateInvalid'));
-        return;
-      case 'refused': {
-        const message = zoneSaveRefusalText({
-          fields,
-          refusal: step.refusal,
-          readOnly: step.readOnly,
-          undo: step.undo,
-          language: i18n.language,
-          t,
-        });
-        if (message !== null) refuse(message);
-        return;
-      }
-      case 'keepRefused':
-        refuse(keepRuleZoneRefusedText(step, t));
-        return;
-      case 'wait': {
-        // A wait for valid times is the refusal of the times.
-        if (step.wait === 'times') {
-          showSaid(setError, t('dialogs.event.dateInvalid'));
-          return;
-        }
-        // "Ohne neue Zeitzone speichern?" (H10) in a native alert: "Ja"
-        // keeps the series' zone and saves; "Nein" goes back to the form,
-        // on "Zeitzone Beginn".
-        const question = keepRuleZoneQuestion(step.ruleZone, t, step.refusal);
-        setError(null);
-        if (await askNative(question, question.cancel)) keepRuleZoneAndSave();
-        else afterZoneDialog(startZoneButtonRef, null);
-        return;
-      }
-      case 'ask': {
-        // The weekday question at the save (H9), "Abbrechen" its Cancel,
-        // which saves nothing: a native alert on iOS, the app's dialog on
-        // Android, whose own alert shows only three of its four buttons.
-        const asked = step.question;
-        const text = weekdayQuestion({
-          change: asked.change,
-          start: asked.start,
-          rrule: asked.rrule,
-          zone: step.newZone,
-          language: i18n.language,
-          t,
-          ofSeries: asked.occurrenceOf !== null,
-          atSave: true,
-          keepRefused:
-            step.keepRefusal === null
-              ? null
-              : { refusal: step.keepRefusal, ruleZone: step.ruleZone },
-        });
-        setError(null);
-        showSaveWeekdayQuestion(
-          { ...text, cancel: text.cancel ?? t('dialogs.cancel') },
-          (answer) => {
-            if (answer === 'keep') {
-              keepRuleZoneAndSave();
-              return;
-            }
-            const applied = appliedAnswer(
-              step.state,
-              fields,
-              answer === 'rule' ? asked.change.asRule : asked.change.asNow,
-              asked,
-            );
-            if (applied === null) return;
-            applyZoneApplied(applied);
-            saveAgain();
-          },
-        );
-        return;
-      }
-      case 'apply':
-        applyZoneApplied(step.applied);
-        saveAgain();
-        return;
-      case 'write':
-        await saveForm({ start, end, tzid: step.saved.tzid, end_tzid: step.saved.end_tzid });
-    }
-  }, [
-    seriesLoadFailed,
-    asReceived,
-    original,
-    saveForm,
-    title,
-    calId,
-    imported,
-    importing,
-    importCalendarName,
-    seriesGone,
-    onlyTheOccurrence,
-    recurrence,
-    calendars,
-    fields,
-    formInstants,
-    zoneFormWith,
-    times.zoneReference,
-    allDay,
-    zoneOpened,
-    ruleFacts,
-    applyZoneApplied,
-    saveAgain,
-    keepRuleZoneAndSave,
-    t,
-    i18n.language,
-  ]);
-  // It goes on through the save of the latest render, once something was waited for.
-  saveRef.current = save;
-
-  // Delete as the list rows do: what is asked before, and what is said after,
-  // comes from the core. The loaded `original` is the series MASTER
-  // (getEventById), unless a provider override was opened in place: that row has
-  // no rule and names its own occurrence. The master carries no occurrence
-  // context, so when the editor was opened FROM an occurrence row re-attach the
-  // route's instant — gated on the freshly-loaded recurrence like the edit-scope
-  // UI above (a stale occurrence param degrades to a plain whole-event delete).
-  const remove = useCallback(async () => {
-    if (original == null) return;
-    const target: ExpandedOccurrence<CalendarEvent> | CalendarEvent =
-      isOccurrence && occurrence != null && original.recurrence != null
-        ? { ...original, series_id: original.id, occurrence_start: occurrence }
-        : original;
+  const remove = async () => {
+    if (event === null || isSaving) return;
+    setError(null);
     // A save meanwhile could move the event out of its way.
-    setSaving(true);
-    // The scope this editor reaches, chosen when it opened, is not asked again (Toni,
-    // 2026-11-30: "Umfang übernehmen", as the desktop).
-    const reach = isOccurrence ? editScope : undefined;
-    const removal = await askAndDeleteEvent(target, t, i18n.language, { reach });
-    if (removal?.removed) {
-      AccessibilityInfo.announceForAccessibility(removal.said);
-      navigation.goBack();
+    setIsSaving(true);
+    // How much of its series is meant was said before.
+    const reach = isOccurrence ? form.scope : undefined;
+    const removal = await askAndDeleteEvent(event, t, language, { reach });
+    setIsSaving(false);
+    if (removal === null) return;
+    if (!removal.removed) {
+      showSaid(setError, removal.said, removal.said, true);
       return;
     }
-    setSaving(false);
-    if (removal == null) return;
-    setError(removal.said);
     AccessibilityInfo.announceForAccessibility(removal.said);
-  }, [editScope, isOccurrence, navigation, occurrence, original, t, i18n]);
-
-  // "Notify attendees", or the sentence that says who informs them: the rule
-  // the desktop shares (decisions 70a, 74a, 76a).
-  const noticeFor = (calendarId: string, people: string[]) => {
-    const calendar = calendars.find((c) => c.id === calendarId);
-    const byFile = savesInvitesByFile(invitation.wayFor(calendar, calendarId), people, noticeOriginal);
-    const notice = attendeeNotice({ calendar, attendees: people, original: noticeOriginal, byFile });
-    // Who informs the attendees, or that nobody will (`scheduling_silenced`,
-    // decision 98).
-    return { notice, sentence: say(changeNoticeWords(calendar, notice) ?? [], t) };
-  };
-  /** A notice that shows a sentence rather than a switch. */
-  const saysASentence = (value: AttendeeNotice) => value === 'always' || value === 'silent';
-  const { notice, sentence: noticeSentence } = noticeFor(calId, attendees);
-  // When the sentence appears while editing, it is said once, as part of what
-  // the user just did, as the desktop does: nothing else tells VoiceOver or
-  // TalkBack that saving will now mail the guests. On open it is simply there.
-  // The first guest added says it with "X added" (`AttendeesEditor`); another
-  // calendar chosen says it after VoiceOver has read the picker again.
-  const noticeAfterAdding = (next: string[]): string | null => {
-    const after = noticeFor(calId, next);
-    return !saysASentence(notice) && saysASentence(after.notice) ? after.sentence : null;
-  };
-  const chooseCalendar = (next: string) => {
-    // The user has answered the question the note asked.
-    setPrefillNote(null);
-    setCalId(next);
-    // Another calendar may store other zones: the switch goes through as
-    // the core moves the fields (H8), silently (question 8 of stage 12); the
-    // sentences after the end time say what it means. Mirrors the desktop.
-    // The calendar chosen again is no switch: the picker reports it too,
-    // and the fields would only be spelled anew, which reads as a change
-    // (the invitation's "save first").
-    if (next !== calId) {
-      setTimes(switchedTimes({ calendarId: next }).times);
-      // What a save said about the calendar picked before ("Dieser Kalender
-      // …") no longer speaks of this one, as in the move dialog. Mirrors the
-      // desktop.
-      setError(null);
-    }
-    const after = noticeFor(next, attendees);
-    if (
-      saysASentence(after.notice) &&
-      (!saysASentence(notice) || after.sentence !== noticeSentence)
-    ) {
-      AccessibilityInfo.announceForAccessibilityWithOptions(after.sentence, { queue: true });
-    }
-  };
-  /** A date or time field's name, naming the clock where it is not the
-   *  device's: „Startzeit (New York)“. */
-  const fieldLabel = (key: ClockFieldKey) =>
-    clockFieldLabel(
-      key,
-      key === 'startDate' || key === 'startTime' ? fields.startClock : fields.endClock,
-      deviceZone,
-      t,
-    );
-  // The sentences after the end time: the times on this device where the
-  // fields stand on another clock, then what the core says of the edges'
-  // zones. Mirrors the desktop.
-  const afterEndSentences = afterEndLines(fields, view, deviceZone, i18n.language, t);
-  // All-day is a switch (H8): the dates stay; the times come back as typed
-  // on the clock the form then stands on ("Ganztägig an", "Ganztägig aus"),
-  // and a series made all-day here writes no zone. Mirrors the desktop.
-  const toggleAllDay = () => {
-    const next = switchedTimes({ allDay: !allDay }).times;
-    setTimes(next);
-    // Times typed back onto a clock that skips them say so (all-day has none).
-    if (!next.allDay) sayNewGaps(next.fields);
-  };
-  // Repeat on or off is a switch too (H8): the fields go where the core puts
-  // them. A tap commits once on the phone, so which clock they went to is
-  // said once its choice closed (H2), queued behind VoiceOver's reading of
-  // the field, and only where the start's clock really changed (134a).
-  const changeRecurrence = (next: string | null) => {
-    // The user's rule from here on, at the start it was set at — as it would
-    // be written, or as the field showed it where no frame reads it: a later
-    // new date moves it from there (197). Mirrors the desktop.
-    setRuleSetAt(
-      original
-        ? notedRuleStart(ruleFrame, ruleSetAt, occurrence ?? original.start, original.all_day)
-        : null,
-    );
-    setRecurrence(next);
-    // The rule chosen again is no switch, as the calendar above.
-    if (next === recurrence) return;
-    const switched = switchedTimes({ rrule: next });
-    setTimes(switched.times);
-    if (
-      switched.repeatClock === null ||
-      sameFieldClock(fields.startClock, switched.times.fields.startClock)
-    ) {
-      return;
-    }
-    const said = repeatClockSentence(switched.repeatClock, switched.times.fields, i18n.language, t);
-    if (said !== null) {
-      AccessibilityInfo.announceForAccessibilityWithOptions(said, { queue: true });
-    }
+    navigation.goBack();
   };
 
-  // Choosing each edge's zone (E2, E9): a button after the edge's time opens
-  // the picker; a zone picked moves the fields as the core answers, and for
-  // a stored series its rule and exceptions too, or asks the weekday
-  // question first (138a) in a native alert. A pick asks or waits at once
-  // (H8). The picker is rendered in this screen: a dialog at the app root
-  // does not appear over the editor sheet on iOS. Mirrors the desktop.
-  // Today from the phone's clock, once per opening: the picker's order and
-  // the offsets read the year from it.
-  const zoneToday = useMemo(() => new Date().toISOString(), []);
-  /** Each edge's instant as its fields name it, where the picker's cities
-   *  show their offsets; today where it names none. */
-  const zoneStartAt = formInstants.start ?? zoneToday;
-  const zoneEndAt = formInstants.end ?? zoneToday;
-  const startShown = view.start.placement !== 'none';
-  const endShown = view.end.placement !== 'none';
-  // One synchronous call into the core per edge and instant.
-  const zoneOffsetsAt = useMemo(() => {
-    const at = (shown: boolean, instant: string) => {
-      if (!shown) return null;
-      try {
-        return zoneOffsets(instant, zoneToday);
-      } catch {
-        // Without the core's list there is no entry to name, nor a list to
-        // choose from.
-        return null;
-      }
-    };
-    const start = at(startShown, zoneStartAt);
-    const end =
-      endShown && start !== null && zoneEndAt === zoneStartAt ? start : at(endShown, zoneEndAt);
-    return { start, end };
-  }, [startShown, endShown, zoneStartAt, zoneEndAt, zoneToday]);
-  /** The zone in effect at an edge as its button and its line name it. */
-  const zoneEntryOf = (edge: ZoneEdge): string | null =>
-    edgeZoneEntry(view, edge, zoneOffsetsAt[edge], t);
-  const startZoneButtonRef = useRef<ViewInstance | null>(null);
-  const endZoneButtonRef = useRef<ViewInstance | null>(null);
-  const zoneButtonRef = (edge: ZoneEdge) =>
-    edge === 'start' ? startZoneButtonRef : endZoneButtonRef;
-  const [zonePickerOpen, setZonePickerOpen] = useState(false);
-  /** The edge the picker chooses for, the last one opened. */
-  const [zonePickerEdge, setZonePickerEdge] = useState<ZoneEdge>('start');
-  /** The listed zones the picker marks as refused on this phone, where the
-   *  core says its list marks them (`marksUnusable`). */
-  const pickerEdgeView = view[zonePickerEdge];
-  const zoneUnusable = useMemo(
-    () =>
-      edgeListUnusable(
-        pickerEdgeView,
-        listedZoneLabels().map((label) => label.zone),
-        pickerEdgeView.zone,
-      ),
-    [pickerEdgeView],
-  );
-  const zoneSayTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (zoneSayTimer.current !== null) clearTimeout(zoneSayTimer.current);
-    },
-    [],
-  );
-  /** Once the picker or the question is gone: the focus back on `target`,
-   *  the button that opened it, after the render that relabelled it, and
-   *  what the choice did, said once, queued behind VoiceOver's reading of
-   *  the button. */
-  const afterZoneDialog = (target: RefObject<ViewInstance | null>, said: string | null) => {
-    requestAnimationFrame(() => {
-      const tag = findNodeHandle(target.current);
-      if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
+  // Every way out of the notice goes on as its Close does, once: the header's button, the
+  // swipe, and the back button of Android.
+  const isLeaving = useRef(false);
+  const leaveNotice = useCallback(() => {
+    if (notice === null || isLeaving.current) return;
+    isLeaving.current = true;
+    setIsSaving(true);
+    void notice.goOn().finally(() => setIsSaving(false));
+  }, [notice]);
+  useEffect(() => {
+    if (notice === null) return;
+    return navigation.addListener('beforeRemove', (e) => {
+      if (isLeaving.current) return;
+      e.preventDefault();
+      leaveNotice();
     });
-    if (zoneSayTimer.current !== null) clearTimeout(zoneSayTimer.current);
-    zoneSayTimer.current = null;
-    if (said === null) return;
-    zoneSayTimer.current = setTimeout(() => {
-      zoneSayTimer.current = null;
-      AccessibilityInfo.announceForAccessibilityWithOptions(said, { queue: true });
-    }, ZONE_SAY_DELAY_MS);
-  };
-  /** "Anwenden auf", for the focus after a switch of the scope. */
-  const scopeButtonRef = useRef<ViewInstance | null>(null);
-  /** "Anwenden auf" set to `next` (2g-3e): a switch like the calendar's
-   *  (H8). The core moves the zones and the fields onto the row and the
-   *  clocks of the scope chosen; leaving the whole series or its tail takes
-   *  their answers back (H11, K8) — the fields as they were shown before the
-   *  first, the rule, its deletions, the start it was set at, the answers
-   *  and what the save measures against — and its picks stay for a way
-   *  back. Nothing waits:
-   *  the editor holds the series itself and loads none. One sentence says
-   *  what changed (H12), and that a rule changed elsewhere does not apply
-   *  under "Nur dieser Termin" (H17), once the list is closed, with the
-   *  focus on the field. An untouched form stays untouched (`setsTimes`):
-   *  its fields are read on the clocks of the scope chosen, keeping their
-   *  instants. Mirrors the desktop's `onScopeChange`. */
-  const onScopeChange = (next: EditScope) => {
-    if (next === editScope) return;
-    const { switched, back, view: after, setsTimes, repeatLeft } = editorScopeSwitch({
-      setting: zoneSetting,
-      values: {
-        calendars,
-        calendarId: calId,
-        rrule: recurrence,
-        allDay,
-        deviceZone,
-        fields: times.fields,
-        state: times.zoneState,
-      },
-      shown: fields,
-      next,
-      unanswered: times.zoneUnanswered,
-      untouched: loadedForm.current != null && loadedForm.current === formNowRef.current,
-    });
-    setEditScope(next);
-    // Times the core cannot read: the save refuses them. A rule left behind
-    // is still said (H17).
-    if (switched === null || after === null) {
-      afterZoneDialog(scopeButtonRef, scopeSwitchAnnouncement(null, repeatLeft, t));
-      return;
-    }
-    if (setsTimes) {
-      setTimes({
-        ...times,
-        zoneState: switched.state,
-        fields: switched.fields,
-        ...(back === null
-          ? {}
-          : {
-              exceptions: back.exceptions,
-              zoneReference: back.zoneReference,
-              zoneBaseline: back.zoneBaseline,
-              zoneUnanswered: null,
-            }),
-      });
-    }
-    if (back !== null) {
-      setRecurrence(back.rrule);
-      setZoneAnswer(back.zoneAnswer);
-      setRuleSetAt(back.ruleSetAt);
-    }
-    afterZoneDialog(
-      scopeButtonRef,
-      scopeSwitchAnnouncement(
-        zoneScopeAnnouncement({
-          view: after,
-          switched,
-          // A pick of no zone is named as the list showed it before.
-          pickedIn: view.kind,
-          timesBack: back !== null,
-          allDay,
-          fields: switched.fields,
-          language: i18n.language,
-          t,
-        }),
-        repeatLeft,
-        t,
-      ),
-    );
-  };
-  /** What a pick at `edge` did once it applied, said after the picker or the
-   *  question is gone, with the focus back on the edge's button. `rrule` is
-   *  the rule the pick was asked against. Mirrors the desktop. */
-  const sayZonePick = (
-    edge: ZoneEdge,
-    step: Extract<ZonePickStep, { kind: 'picked' }>,
-    applied: ZoneApplied,
-    rrule: string | null,
-  ) => {
-    const after = applied.series?.rrule ?? rrule;
-    const now = zoneNowRef.current;
-    const shown = editorZoneView(
-      now.formWith({ rrule: after, state: applied.state, fields: applied.fields }),
-    );
-    // The fields hold the series' own start, or one event: for the whole
-    // series opened from an occurrence the occurrence, with the day the
-    // series now starts on where an answer moved it. Mirrors the desktop.
-    const { subject, ruleDay } = pickSubject(zoneSetup, shown.kind, applied, allDay);
-    afterZoneDialog(
-      zoneButtonRef(edge),
-      zonePickAnnouncement({
-        edge,
-        subject,
-        ruleDay,
-        clock: shown[edge].clock,
-        follower: step.follower,
-        moves: step.moves,
-        fields: applied.fields,
-        startMoved: applied.startMoved,
-        rewritten: after !== rrule ? after : null,
-        language: i18n.language,
-        t,
-      }),
-    );
-  };
-  /** The picker's choice for its edge, once it is gone. */
-  const pickZone = (pick: ZonePick | null) => {
-    setZonePickerOpen(false);
-    const edge = zonePickerEdge;
-    const target = zoneButtonRef(edge);
-    if (pick === null) {
-      afterZoneDialog(target, null);
-      return;
-    }
-    const asked = zoneFormWith();
-    const entry = zoneEntryOf(edge) ?? '';
-    const step = pickEdgeZone(asked, edge, pick, fields, ruleFacts);
-    // No pick here: the button said why instead of opening the list.
-    if (step.kind === 'none') {
-      afterZoneDialog(target, null);
-      return;
-    }
-    // The zone in effect again — "Aktuell", its city or its group: nothing
-    // changes, not even its spelling (120a).
-    if (step.kind === 'unchanged') {
-      afterZoneDialog(target, edgeUnchangedAnnouncement(edge, entry, t));
-      return;
-    }
-    // No answer can be written (20a): the zone stays, and why is said.
-    if (step.kind === 'refused') {
-      afterZoneDialog(
-        target,
-        edgeRefusedAnnouncement(edge, step.reason, pick.kind === 'zone' ? pick.zone : null, t),
-      );
-      return;
-    }
-    const rule = recurrence;
-    if (step.applied !== null) {
-      applyZoneApplied(step.applied);
-      sayZonePick(edge, step, step.applied, rule);
-      return;
-    }
-    const question = step.question;
-    if (question === null) {
-      afterZoneDialog(target, null);
-      return;
-    }
-    // The weekday question (138a) in a native alert (`showWeekdayAlert`):
-    // „Zeitzone nicht ändern“ changes nothing.
-    const text = weekdayQuestion({
-      change: question.change,
-      start: question.start,
-      rrule: question.rrule,
-      zone: pick.kind === 'zone' ? pick.zone : null,
-      language: i18n.language,
-      t,
-      ofSeries: question.occurrenceOf !== null,
-    });
-    showWeekdayAlert(text, (answer) => {
-      if (answer === null) {
-        afterZoneDialog(target, edgeUnchangedAnnouncement(edge, entry, t));
-        return;
-      }
-      const applied = appliedAnswer(
-        step.state,
-        step.fields,
-        answer === 'rule' ? question.change.asRule : question.change.asNow,
-        question,
-      );
-      if (applied === null) {
-        afterZoneDialog(target, null);
-        return;
-      }
-      applyZoneApplied(applied);
-      sayZonePick(edge, step, applied, rule);
-    });
-  };
-  /**
-   * An edge's zone after its time (E2, T12): a button "Zeitzone Beginn: …"
-   * like the other select fields, that opens the picker or says why a pick
-   * waits (138a); a line to read where the core shows the zone only (H4,
-   * H13); nothing where it shows none, nor for all-day. A form only shown
-   * never comes here: `lockedTimeLines` reads its zones with the same line
-   * (`zoneReadLine`, H1). Mirrors the desktop.
-   */
-  const zoneControl = (edge: ZoneEdge) => {
-    if (allDay) return null;
-    const edgeView = view[edge];
-    const entry = zoneEntryOf(edge);
-    if (edgeView.placement === 'none' || entry === null) return null;
-    const line = zoneReadLine(edge, view, entry, t);
-    if (line !== null) return <ReadOnlyField label={line.label} value={line.value} />;
-    const ref = zoneButtonRef(edge);
-    return (
-      <View style={styles.field}>
-        {/* Shown; the button says it itself. */}
-        <Text style={styles.label} importantForAccessibility="no" accessibilityElementsHidden>
-          {edgeTitle(edge, t)}
-        </Text>
-        <Pressable
-          ref={ref}
-          accessibilityRole="button"
-          accessibilityLabel={edgeButtonLabel(edge, entry, t)}
-          accessibilityHint={t('mobile.selectFieldHint')}
-          onPress={() => {
-            if (saving) return;
-            // The series no longer repeats (H15): said instead of the list,
-            // as the desktop does.
-            if (seriesGone !== null) {
-              afterZoneDialog(ref, seriesGone);
-              return;
-            }
-            // A start changed before the choice would be lost between the
-            // answer and the save, and times without an instant give the
-            // core nothing to answer: said instead (138a).
-            if (edgeView.wait !== null) {
-              afterZoneDialog(
-                ref,
-                edgeWaitAnnouncement(edge, edgeView.wait, t, view.start.unusable !== null),
-              );
-              return;
-            }
-            setZonePickerEdge(edge);
-            setZonePickerOpen(true);
-          }}
-          style={({ pressed }) => [styles.selectButton, pressed && styles.pressed]}
-        >
-          <Text style={styles.selectButtonText}>{entry}</Text>
-        </Pressable>
-      </View>
-    );
-  };
+  }, [notice, navigation, leaveNotice]);
 
-  // Save in the header, always on screen: below the fold, with the keyboard
-  // open, VoiceOver did not scroll down to it (useActionHeader). Not while
-  // loading, nor for a birthday or a notice, which have nothing to save.
-  const saveFromHeader = useCallback(() => void save(), [save]);
-  useActionHeader(
-    navigation,
-    !loading &&
-      !(eventId != null && isBirthdayEventId(eventId)) &&
-      splitNotice == null
-      ? { label: t('mobile.save'), onPress: saveFromHeader, disabled: saving }
-      : null,
-  );
+  // Not left while it saves: a write would run on with nowhere to say how it ended (210).
+  useCancelHeader(navigation, 'mobile.cancel', {
+    writing: isSaving,
+    close: notice === null ? undefined : leaveNotice,
+  });
+  // On screen all the time: with the keyboard open, VoiceOver did not scroll down to one at the
+  // end of the form.
+  const saveNow = useRef(save);
+  saveNow.current = save;
+  const onSave = useCallback(() => void saveNow.current(), []);
+  const saves = { label: t('mobile.save'), onPress: onSave, disabled: isSaving };
+  useActionHeader(navigation, notice === null ? saves : null);
 
-  if (loading) {
-    return (
-      <View style={styles.screen}>
-        <Text style={styles.muted} accessibilityLabel={t('mobile.loadingLabel')}>
-          {t('mobile.loading')}
-        </Text>
-      </View>
-    );
+  if (notice !== null) {
+    return <CloseOnlyNotice title={title} sentence={notice.said} onClose={leaveNotice} />;
   }
 
-  // Birthday events (DESIGN §10.3) are SYNTHESISED from contacts — there is no
-  // row behind the id, so the load comes back empty and every field would be a
-  // dead end whose save fails at the backend. Short-circuit to a read-only
-  // summary the user can dismiss, exactly like the desktop EventDialog; the
-  // contact is what they edit instead. The name comes from the row that opened
-  // us (`initialTitle`) because the id can't be re-fetched.
-  if (eventId != null && isBirthdayEventId(eventId)) {
-    const name = original?.title ?? initialTitle ?? '';
-    const age = original?.description ?? '';
-    return (
-      <FormScrollView style={styles.screen} contentContainerStyle={styles.content}>
-        {name.length > 0 && <Text style={styles.birthdayName}>{name}</Text>}
-        {age.length > 0 && (
-          <Text style={styles.hint}>
-            {t('dialogs.event.birthdayAge', { age })}
-          </Text>
-        )}
-        <Text style={styles.hint}>{t('dialogs.event.birthdayHint')}</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('dialogs.event.birthdayClose')}
-          onPress={() => navigation.goBack()}
-          style={({ pressed }) => [styles.primaryButton, pressed && styles.primaryPressed]}
-        >
-          <Text style={styles.primaryButtonText}>
-            {t('dialogs.event.birthdayClose')}
-          </Text>
-        </Pressable>
-      </FormScrollView>
-    );
-  }
-
-  if (splitNotice != null) {
-    return (
-      <CloseOnlyNoticeScreen
-        title={headerTitle}
-        sentence={splitNotice.sentence}
-        onClose={closeNotice}
-      />
-    );
-  }
+  const pendingNote = event && pendingEditorNote(t, event, 'event');
+  const calendar = given.calendars.find((one) => one.id === form.calendar_id) ?? null;
+  const edges = (['start', 'end'] as const).map((edge) => (
+    <EdgeFields
+      key={edge}
+      edge={edge}
+      time={form.times[edge]}
+      shown={shown[edge]}
+      isAllDay={form.all_day}
+      isToRead={isToRead}
+      onTime={(part, to) => turn({ set: 'time', edge, part, to })}
+      zoneButton={edge === 'start' ? startZone : endZone}
+      isBusy={isSaving}
+      onZone={(pick) => {
+        const button = edge === 'start' ? startZone : endZone;
+        land(button);
+        if (pick === null) return;
+        turn({ set: 'zone', edge, pick }, (said) => land(button, said), () => land(button));
+      }}
+      onWaits={(why) => land(edge === 'start' ? startZone : endZone, why)}
+    />
+  ));
 
   return (
     <FormScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      {error != null && (
+      {error !== null && (
         <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="assertive">
           {error}
         </Text>
       )}
 
-      {/* What the import left out, how the calendar takes it, and whether it
-          holds it already — before the first field, so they are met first. */}
-      {imported && importNote != null && importNote !== '' && (
-        <Text style={styles.hint} accessibilityRole="text">
-          {importNote}
-        </Text>
-      )}
-      {importAsNote != null && (
-        <Text style={styles.hint} accessibilityRole="text">
-          {importAsNote}
-        </Text>
-      )}
-
-      {/* A change of it that has not arrived, before the first field. */}
-      {original?.pending != null && (
-        <Text style={styles.hint} accessibilityRole="text">
-          {pendingEditorNote(t, original, 'event')}
-        </Text>
-      )}
-
-      {/* Why the fields below cannot be changed, before the first of them. */}
-      {locked && (
+      {/* What is to know before the first field comes first. */}
+      {pendingNote ? <Hint>{pendingNote}</Hint> : null}
+      {shown.hint && (
         <Text style={styles.invitationHint} accessibilityRole="text">
-          {t('dialogs.event.invitation.hint')}
+          {words(shown.hint)}
         </Text>
       )}
-      {viewOnly && (
-        <Text style={styles.invitationHint} accessibilityRole="text">
-          {t(
-            viewOnDevice
-              ? 'dialogs.event.readOnlyCalendar.hintDevice'
-              : 'dialogs.event.readOnlyCalendar.hint',
-          )}
-        </Text>
-      )}
+      {importNote ? <Hint>{importNote}</Hint> : null}
+      {keptNote ? <Hint>{keptNote}</Hint> : null}
 
-      {fieldsLocked ? (
-        <ReadOnlyField label={t('dialogs.event.fields.title')} value={title} />
+      {isToRead ? (
+        <ReadOnlyField label={t('dialogs.event.fields.title')} value={form.title} />
       ) : (
         <View style={styles.field}>
-          <Text style={styles.label} aria-hidden>{t('dialogs.event.fields.title')}</Text>
+          <Text style={styles.label} aria-hidden>
+            {t('dialogs.event.fields.title')}
+          </Text>
           <TitleField
             style={styles.input}
-            value={title}
-            onChangeText={setTitle}
+            value={form.title}
+            onChangeText={onTitle}
             accessibilityLabel={t('dialogs.event.fields.title')}
           />
           <TitleSuggestions
-            options={titleOptions}
-            onAccept={acceptTitleSuggestion}
-            editable={!saving}
+            options={offers}
+            onAccept={(key) => {
+              const source = earlier.find((offer) => offer.key === key)?.item;
+              return source ? open.fill(source, { t, language }) : null;
+            }}
+            editable={!isSaving}
           />
         </View>
       )}
 
-      {asReceived ? (
-        <ReadOnlyField
-          label={t('dialogs.event.fields.calendar')}
-          value={calendars.find((c) => c.id === calId)?.name ?? ''}
-        />
+      {shown.is_calendar_to_read ? (
+        <ReadOnlyField label={t('dialogs.event.fields.calendar')} value={calendar?.name ?? ''} />
       ) : (
-      calendars.length > 0 && (
         <SelectFieldButton<string>
           label={t('dialogs.event.fields.calendar')}
-          value={calId}
-          // Offer only calendars the user can write to AND hasn't hidden (the
-          // Calendars-screen toggles), plus the event's own calendar so editing
-          // one on a read-only / hidden source still shows it.
-          options={homes.offered(calId).map((c) => ({ value: c.id, label: c.name }))}
-          onChange={chooseCalendar}
+          value={form.calendar_id}
+          options={shown.calendars.map(({ id, name }) => ({ value: id, label: name }))}
+          onChange={(to) => {
+            // What a save said of the calendar before does not speak of this one.
+            if (to !== form.calendar_id) setError(null);
+            turn({ set: 'calendar', to });
+          }}
         />
-      )
       )}
-      {!locked && prefillNote != null && (
-        <Text style={styles.hint} accessibilityRole="text">
-          {prefillNote}
-        </Text>
-      )}
+      {note ? <Hint>{note}</Hint> : null}
 
-      {fieldsLocked ? (
-        // The same labels as the editable editor, on the event's clocks; each
-        // zone after its time to read, and the times on this device after
-        // the end's zone (H1). An all-day invitation has no times, exactly
-        // as there. Mirrors the desktop.
-        lockedTimeLines({
-          fields,
-          allDay,
-          view,
-          deviceZone,
-          entryOf: zoneEntryOf,
-          language: i18n.language,
-          t,
-        }).map((line) => (
-          <ReadOnlyField key={`${line.label}:${line.value}`} label={line.label} value={line.value} />
-        ))
-      ) : seriesLoadFailed ? (
-        // 135a: the times have no clock to stand on; this says why they are
-        // missing, where they would be, for as long as the editor is open.
-        <ReadOnlyField
-          label={edgeTitle('start', t)}
-          value={t('dialogs.event.seriesLoadFailedOpen')}
+      {!isToRead && (
+        <SwitchRow
+          label={t('dialogs.event.fields.allDay')}
+          value={form.all_day}
+          onToggle={() => turn({ set: 'all_day', to: !form.all_day })}
         />
-      ) : (
-        <>
-      {/* One switch node for SR (the Pressable carries role + checked + label and
-          handles the tap); the inner Switch is the real visual toggle for
-          sighted users, hidden from SR and non-interactive so the row stays a
-          single accessible control. */}
-      <Pressable
-        accessibilityRole="switch"
-        accessibilityState={{ checked: allDay }}
-        accessibilityLabel={t('dialogs.event.fields.allDay')}
-        onPress={toggleAllDay}
-        style={({ pressed }) => [styles.switchRow, pressed && styles.pressed]}
-      >
-        <Text style={styles.switchLabel} importantForAccessibility="no">
-          {t('dialogs.event.fields.allDay')}
-        </Text>
-        {/* The Switch is purely the visual indicator — the wrapping View's
-            pointerEvents:'none' routes the tap to the Pressable (the one toggle
-            owner), and it's hidden from SR so the row is a single switch node. */}
-        <View style={styles.switchVisual}>
-          <Switch
-            value={allDay}
-            trackColor={{ false: colors.border, true: colors.accent }}
-            importantForAccessibility="no"
-            accessibilityElementsHidden
-          />
-        </View>
-      </Pressable>
-
-      {/* Date/time FIELDS as accessible buttons (value in the label, picker in
-          a dialog — DateTimeFieldButton): the inline compact picker never
-          joined the VoiceOver swipe order. Each visible label is folded into
-          its button's a11y label and hidden from the screen reader, so a field
-          is one swipe stop, not two. */}
-      <View style={styles.field}>
-        <Text
-          style={styles.label}
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-        >
-          {fieldLabel('startDate')}
-        </Text>
-        <DateTimeFieldButton
-          label={fieldLabel('startDate')}
-          mode="date"
-          value={startDate}
-          onChange={(next) => setDateTime('startDate', next)}
-        />
-      </View>
-      {!allDay && (
-        <View style={styles.field}>
-          <Text
-            style={styles.label}
-            accessibilityElementsHidden
-            importantForAccessibility="no"
-          >
-            {fieldLabel('startTime')}
-          </Text>
-          <DateTimeFieldButton
-            label={fieldLabel('startTime')}
-            mode="time"
-            value={startTime}
-            onChange={(next) => setDateTime('startTime', next)}
-          />
-          {gaps.start !== null && (
-            // Under its field, read on the way past it; a save is refused
-            // until another time is picked.
-            <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="polite">
-              {gaps.start}
-            </Text>
-          )}
-          <QuickTimeButton value={startTime} onPick={(next) => setDateTime('startTime', next)} />
-        </View>
       )}
-      {zoneControl('start')}
-
-      <View style={styles.field}>
-        <Text
-          style={styles.label}
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-        >
-          {fieldLabel('endDate')}
-        </Text>
-        <DateTimeFieldButton
-          label={fieldLabel('endDate')}
-          mode="date"
-          value={endDate}
-          onChange={(next) => setDateTime('endDate', next)}
-        />
-      </View>
-      {!allDay && (
-        <View style={styles.field}>
-          <Text
-            style={styles.label}
-            accessibilityElementsHidden
-            importantForAccessibility="no"
-          >
-            {fieldLabel('endTime')}
-          </Text>
-          <DateTimeFieldButton
-            label={fieldLabel('endTime')}
-            mode="time"
-            value={endTime}
-            onChange={(next) => setDateTime('endTime', next)}
-          />
-          {gaps.end !== null && (
-            <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="polite">
-              {gaps.end}
-            </Text>
-          )}
-          <QuickTimeButton value={endTime} onPick={(next) => setDateTime('endTime', next)} />
-        </View>
-      )}
-      {zoneControl('end')}
-      {/* After the end's zone, each sentence about the clock its own field,
-          one swipe stop that reads its label and its value: the times on
-          this device where the fields stand on another clock, then an edge's
-          zone this device cannot use, or the calendar cannot store (22a,
-          139a). */}
-      {afterEndSentences.map((sentence) => (
-        <ReadOnlyField
-          key={`${sentence.label}:${sentence.value}`}
-          label={sentence.label}
-          value={sentence.value}
-        />
+      {edges}
+      {shown.times_notes.map(({ label, text }, at) => (
+        <ReadOnlyField key={at} label={words(label)} value={words(text)} />
       ))}
-        </>
-      )}
 
-      {fieldsLocked ? (
-        location.trim() !== '' && (
-          <ReadOnlyField label={t('dialogs.event.fields.location')} value={location} />
-        )
-      ) : (
+      {!isToRead ? (
         <View style={styles.field}>
-          <Text style={styles.label} aria-hidden>{t('dialogs.event.fields.location')}</Text>
+          <Text style={styles.label} aria-hidden>
+            {t('dialogs.event.fields.location')}
+          </Text>
           <TextInput
             style={styles.input}
-            value={location}
-            onChangeText={setLocation}
+            value={form.location}
+            onChangeText={(location) => open.set({ location })}
             accessibilityLabel={t('dialogs.event.fields.location')}
           />
         </View>
+      ) : (
+        form.location.trim() !== '' && (
+          <ReadOnlyField label={t('dialogs.event.fields.location')} value={form.location} />
+        )
       )}
 
-      {fieldsLocked ? (
-        <>
-          {description.trim() !== '' && (
-            <ReadOnlyField
-              label={t('dialogs.event.fields.description')}
-              value={description}
-            />
-          )}
-          <DescriptionLinks text={description} />
-        </>
-      ) : (
+      {!isToRead ? (
         <View style={styles.field}>
-          <Text style={styles.label} aria-hidden>{t('dialogs.event.fields.description')}</Text>
+          <Text style={styles.label} aria-hidden>
+            {t('dialogs.event.fields.description')}
+          </Text>
           <TextInput
             style={[styles.input, styles.multiline]}
-            ref={descriptionCaret.field}
-            value={description}
-            onChangeText={setDescription}
-            onSelectionChange={descriptionCaret.onSelectionChange}
+            ref={description.field}
+            value={form.description}
+            onChangeText={(typed) => open.set({ description: typed })}
+            onSelectionChange={description.onSelectionChange}
             accessibilityLabel={t('dialogs.event.fields.description')}
             multiline
           />
-          {/* Beside the field, not inside it: a signature is an addition at the
-              end, and the text above stays the user's. */}
           <SignatureButton
-            boundTo={calId}
-            description={description}
-            onChange={setDescription}
+            boundTo={form.calendar_id}
+            description={form.description}
+            onChange={(signed) => open.set({ description: signed })}
           />
-          <DescriptionLinks text={description} />
         </View>
+      ) : (
+        form.description.trim() !== '' && (
+          <ReadOnlyField label={t('dialogs.event.fields.description')} value={form.description} />
+        )
       )}
-
-      {/* Any conference in this event, whoever created it — an Outlook or eM
-          Client invitation as readily as one Aperio made. Detection is shared
-          with the desktop and reads URLs rather than prose, so it does not
-          depend on the invitation's language. */}
-      <ConferenceSection location={location} description={description} />
-      {/* Creating one, as opposed to joining one. Only for a meeting Aperio
-          owns — an event carrying someone else's link gets Join above and no
-          Remove here. */}
-      {!fieldsLocked && (
+      <DescriptionLinks text={form.description} />
+      {/* The meeting it has, whoever made it. */}
+      <ConferenceSection location={form.location} description={form.description} />
+      {/* The one Aperio makes. */}
+      {!isToRead && (
         <MeetingControls
           place={meetingPlace({
-            row: original,
-            occurrence,
-            calendar: calendars.find((c) => c.id === original?.calendar_id),
-            scope: isOccurrence ? editScope : 'series',
+            row: event,
+            calendar: given.calendars.find((one) => one.id === event?.calendar_id),
+            scope: isOccurrence ? form.scope : 'series',
           })}
-          onEventChanged={(saved, ofSeries) => {
-            if (!original) return;
-            const before = linkedRef.current.shown ?? original;
-            linkedRef.current = linkedSince(linkedRef.current, saved, original, ofSeries);
-            const now = linkedRef.current.shown ?? original;
-            setLocation((typed) => placeWithLink(typed, before.location, now.location));
-            descriptionCaret.change((typed) =>
-              textWithLink(typed, before.description, now.description),
-            );
-          }}
+          onEventChanged={(saved, ofSeries) =>
+            description.keep(
+              () => open.link(saved, ofSeries),
+              () => open.read().form.description,
+            )
+          }
         />
       )}
 
-      {/* Colour — every calendar: a local or colour-capable external calendar
-          stores it on the event (color_label); the core keeps that of any
-          other on this device. Real swatches for sighted users + the label
-          name for SR. Not where the provider stores it and an attendee may
-          not write one (77a). */}
-      {(!asReceived ||
-        calendars.find((c) => c.id === calId)?.supports_event_color !== true) && (
-      <ColorLabelSelect
-        value={colorLabel}
-        labels={colorLabels}
-        onChange={setColorLabel}
-        disabled={saving}
-      />
+      {shown.has_color && (
+        <ColorLabelSelect
+          value={form.color_label ?? ''}
+          labels={colorLabels}
+          onChange={(id) => open.set({ color_label: id || null })}
+          disabled={isSaving}
+        />
       )}
 
-      {/* Edit scope — only when a single occurrence of a recurring series was
-          opened. "This occurrence only" excludes it + saves a standalone; "Whole
-          series" edits the master (incl. its recurrence rule). The scope is
-          normally chosen in the up-front prompt (see eventEditScope), so the
-          editor confirms it read-only — one clear choice beats a control a
-          screen-reader user could miss. The segmented control stays as a fallback
-          for any path that opens an occurrence without the prompt. */}
-      {original != null &&
-        // The whole series opens the series itself, no occurrence. A provider
-        // override opened in place has no rule of its own; the scope the user
-        // chose still applies, as on the desktop.
-        (!isOccurrence ||
-          original.recurrence != null ||
-          isProviderOverride(original)) &&
-        initialScope != null && (
-        <Text style={styles.muted}>
-          {t('dialogs.event.scope.label')}:{' '}
-          {t(
-            editScope === 'occurrence'
-              ? 'dialogs.event.scope.occurrence'
-              : editScope === 'this_and_future'
-                ? 'dialogs.event.scope.thisAndFuture'
-                : 'dialogs.event.scope.series',
-          )}
-        </Text>
-      )}
-      {scopeInForm && (
-        <SelectFieldButton<EditScope>
-          buttonRef={scopeButtonRef}
+      {shown.scope.chosen && (
+        <ReadOnlyField
           label={t('dialogs.event.scope.label')}
-          value={editScope}
-          options={[
-            { value: 'occurrence', label: t('dialogs.event.scope.occurrence') },
-            {
-              value: 'this_and_future',
-              label: t('dialogs.event.scope.thisAndFuture'),
-            },
-            { value: 'series', label: t('dialogs.event.scope.series') },
-          ]}
-          onChange={onScopeChange}
+          value={words(shown.scope.chosen)}
         />
       )}
-
-      {/* Editing a whole recurring series: say so, so a change to the times or
-          the rule isn't mistaken for a one-off edit. Mirrors the desktop hint. */}
-      {/* Not beside the scope line above, which says the same. */}
-      {editing && original?.recurrence != null && !isOccurrence && initialScope == null && (
-        <Text style={styles.hint}>
-          {t('dialogs.event.recurrence.editsSeries')}
-        </Text>
-      )}
-
-      {/* Recurrence — RRULE builder (freq / interval / weekly days / monthly
-          mode / end), for new events, a series and its tail. "Nur dieser
-          Termin" saves no rule: a line says the series' rule and where it can
-          be changed (H14, H19); none for a row its provider changed (H18). */}
-      {fieldsLocked ? (
-        (asReceived ? repeatSentence : importRepeatSentence) !== '' && (
-          <ReadOnlyField
-            label={t('dialogs.event.recurrence.label')}
-            value={asReceived ? repeatSentence : importRepeatSentence}
-          />
-        )
-      ) : onlyTheOccurrence ? (
-        occurrenceRepeat !== null && (
-          <ReadOnlyField label={t('dialogs.event.recurrence.label')} value={occurrenceRepeat} />
-        )
-      ) : (
-          <>
-          {repeatSentence !== '' && (
-            // Its own label: the controls below carry `recurrence.label`.
-            <ReadOnlyField
-              label={t(
-                shownRule.rrule !== recurrence || zoneAnswer !== null
-                  ? 'dialogs.event.recurrence.movedLabel'
-                  : 'dialogs.event.recurrence.storedLabel',
-              )}
-              value={repeatSentence}
-            />
-          )}
-          {shownRule.refused !== null && (
-            // Before the controls, so it is read on the way to them: the rule
-            // they show stays as it is, and saving will say so too (193).
-            <Text style={styles.hint}>
-              {t(
-                isOccurrence
-                  ? 'dialogs.event.recurrence.cannotMove'
-                  : 'dialogs.event.recurrence.cannotMoveSeries',
-                { reason: t(`dialogs.moveScope.refusal.${shownRule.refused}`) },
-              )}
-            </Text>
-          )}
-          <RecurrenceSelector
-            value={shownRule.rrule}
-            onChange={changeRecurrence}
-            startDay={ruleStartDay}
-            capabilities={calendars.find((c) => c.id === calId)?.recurrence_capabilities}
-            endFacts={endFacts}
-            clockName={seriesEndClockName(repeatEndZone, repeatEndAllDay, deviceZone)}
-          />
-          </>
-      )}
-
-      {zonePickerOpen && (
-        <ZonePickerDialog
-          title={edgeTitle(zonePickerEdge, t)}
-          at={zonePickerEdge === 'start' ? zoneStartAt : zoneEndAt}
-          today={zoneToday}
-          stored={pickerEdgeView.zone}
-          deviceZone={deviceZone}
-          calendarZones={targetZones}
-          kind={view.kind}
-          keepsZone={pickerEdgeView.keepsZone}
-          unusable={zoneUnusable}
-          onDone={pickZone}
+      {shown.scope.offered.length > 0 && (
+        <SelectFieldButton<EditScope>
+          buttonRef={scopeButton}
+          label={t('dialogs.event.scope.label')}
+          value={form.scope}
+          options={shown.scope.offered.map(({ scope, label }) => ({
+            value: scope,
+            label: words(label),
+          }))}
+          onChange={(to) => turn({ set: 'scope', to }, (said) => land(scopeButton, said))}
         />
       )}
+      {shown.scope.note && <Hint>{words(shown.scope.note)}</Hint>}
+
+      <RepeatField
+        shown={shown.repeat}
+        onChange={(change) => turn({ set: 'repeat', change })}
+      />
 
       <RemindersEditor
-        value={reminders}
-        onChange={(next) => {
-          setReminders(next);
-          // The moment the user touches the editor the rows become REAL
-          // per-event reminders — drop the "keep as default" gate so the save
-          // actually sends them, and block a late-resolving overlay.
-          remindersTouchedRef.current = true;
-          setKeepRemindersAsDefault(false);
-        }}
+        value={form.reminders}
+        onChange={(to) => turn({ set: 'reminders', to })}
         of={{
           of: 'event',
-          all_day: allDay,
-          calendar: targetRow ?? null,
-          is_to_read: viewOnly,
+          all_day: form.all_day,
+          calendar,
+          is_to_read: shown.is_view_only,
         }}
       />
+      {shown.sound_of !== null && <SoundOf id={shown.sound_of} disabled={isSaving} />}
 
-      {/* Per-event sound override (§14.4 item level) — edit-only (a new event has
-          no id to key the pref on yet; it inherits until re-edited). */}
-      {editing && soundItem != null && !viewOnDevice && !itemSound.loading && (
-        <SoundSelect
-          label={t('reminders.sound.label')}
-          value={itemSound.value}
-          allowInherit
-          onChange={itemSound.save}
-          disabled={saving}
-        />
-      )}
-
-      {/* Attendees — free-form people; the notify switch, or the sentence that
-          says who informs them, follows the rule the desktop shares
-          (`attendeeNotice`): a calendar that can invite, an event the account
-          organizes, and someone to tell. */}
       <AttendeesEditor
-        readOnly={fieldsLocked}
-        value={attendees}
-        onChange={setAttendees}
-        notify={notifyAttendees}
-        onNotifyChange={setNotifyAttendees}
-        notice={notice}
-        noticeSentence={noticeSentence}
-        addedNote={noticeAfterAdding}
-        wayChoice={
-          invitation.asks ? (
-            <RadioGroup<'provider' | 'file'>
-              label={t('dialogs.event.invitationWay.legend')}
-              value={invitation.way ?? 'provider'}
-              options={[
-                {
-                  value: 'provider',
-                  label: (() => {
-                    const label = providerWayLabel(calendars.find((c) => c.id === calId));
-                    return t(label.key, label.values);
-                  })(),
-                },
-                { value: 'file', label: t('dialogs.event.invitationWay.byFile') },
-              ]}
-              onChange={(way) => {
-                // A switch the provider answers with a cancellation is asked
-                // first, as a question one cannot read past. Mirrors the
-                // desktop.
-                const ask =
-                  way === 'file'
-                    ? switchConfirmation(
-                        calendars.find((c) => c.id === original?.calendar_id),
-                        noticeOriginal,
-                        'file',
-                      )
-                    : null;
-                if (!ask) {
-                  invitation.choose(way);
-                  return;
-                }
-                Alert.alert(t('dialogs.event.invitationWay.confirmTitle'), t(ask.key, ask.values), [
-                  { text: t('dialogs.event.invitationWay.confirmNo'), style: 'cancel' },
-                  {
-                    text: t('dialogs.event.invitationWay.confirmYes'),
-                    style: 'destructive',
-                    onPress: () => invitation.choose('file'),
-                  },
-                ]);
-              }}
-              disabled={saving}
-            />
-          ) : undefined
-        }
+        readOnly={isToRead}
+        value={form.attendees}
+        onChange={(to, tell) => turn({ set: 'guests', to }, tell)}
+        entryRef={guestEntry}
       />
-      {original != null && (
-        <GuestAnswers
-          event={original}
-          occurrence={occurrence ?? null}
+      {shown.ways.length > 0 && (
+        <RadioGroup<InvitationWay>
+          label={t('dialogs.event.invitationWay.legend')}
+          value={shown.ways.find((one) => one.is_chosen)?.way ?? 'provider'}
+          options={shown.ways.map(({ way, label }) => ({ value: way, label: words(label) }))}
+          onChange={(to) => turn({ set: 'way', to })}
+          disabled={isSaving}
         />
       )}
-      {original != null &&
-        sendsByFile(original, calendars.find((c) => c.id === original.calendar_id)) &&
-        !fieldsLocked && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('dialogs.sendInvitation.menu')}
-            accessibilityState={{ disabled: saving }}
-            disabled={saving}
-            onPress={sendFromEditor}
-            style={({ pressed }) => [styles.selectButton, pressed && styles.pressed]}
-          >
-            <Text style={styles.selectButtonText}>{t('dialogs.sendInvitation.menu')}</Text>
-          </Pressable>
-        )}
-
-      {/* Free/busy — attendee availability over the entered window. Shown only
-          when there are attendees AND the target calendar advertises scheduling
-          (nobody's free time is known to a local calendar, or a provider without it).
-          The window honours the all-day end-exclusive convention. */}
-      {attendees.length > 0 &&
-        (calendars.find((c) => c.id === calId)?.supports_scheduling ?? false) && (
-          <AvailabilityChecker
-            calendarId={calId}
-            attendees={attendees}
-            start={formInstants.start}
-            end={formInstants.end}
-          />
-        )}
-
-      {/* RSVP — only meaningful for an existing meeting that carries per-attendee
-          response data (external, scheduling-capable providers); renders nothing
-          otherwise. A successful response closes the editor so the list refetches
-          the new status. */}
-      {/* Not on a calendar Aperio cannot write to: the answer would be written
-          to it. Mirrors the desktop. */}
-      {editing && original != null && !viewOnly && (
+      {shown.notice && (
+        <Text style={styles.notice} accessibilityRole="text">
+          {words(shown.notice)}
+        </Text>
+      )}
+      {shown.asks_to_notify && (
+        <SwitchRow
+          label={t('dialogs.event.fields.notifyAttendees')}
+          value={form.notify}
+          onToggle={() => open.set({ notify: !form.notify })}
+        />
+      )}
+      {event && <GuestAnswers event={event} />}
+      {event && shown.sends_invitation && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('dialogs.sendInvitation.menu')}
+          accessibilityState={{ disabled: isSaving }}
+          disabled={isSaving}
+          onPress={() => {
+            // The file says what is saved.
+            const later = open.changed().sends_later;
+            if (later) Alert.alert(t('dialogs.sendInvitation.title'), words(later));
+            else navigation.replace('SendInvitation', { event, offer: 'menu' });
+          }}
+          style={({ pressed }) => [styles.selectButton, pressed && styles.pressed]}
+        >
+          <Text style={styles.selectButtonText}>{t('dialogs.sendInvitation.menu')}</Text>
+        </Pressable>
+      )}
+      {shown.checks_availability && (
+        <AvailabilityChecker
+          calendarId={form.calendar_id}
+          guests={form.attendees}
+          takesPlace={shown.takes_place}
+        />
+      )}
+      {event && !shown.is_view_only && (
         <EventRsvp
-          event={original}
-          // The answer goes where the editor was opened: one occurrence or the
-          // series (Toni, 2026-11-30). Mirrors the desktop.
-          scope={isOccurrence ? editScope : null}
-          occurrence={isOccurrence ? occurrence : null}
-          // Answering leaves a locked invitation open: the reminders are the
-          // only thing left to save there, and leaving would throw them away.
+          event={event}
+          scope={isOccurrence ? form.scope : null}
+          // What was changed besides is still to be saved.
           onResponded={() => {
-            if (!locked) navigation.goBack();
+            if (!isToRead && !open.changed().is_changed) navigation.goBack();
           }}
         />
       )}
 
-      {/* Delete — edit-only (a new event has nothing to delete), at the end of
-          the form (Save is in the header) and visually destructive; disabled while a save runs. Hidden on a
-          READ-ONLY calendar: the row surfaces gate their delete action the same
-          way, but Search + Reminders open this editor for ANY event — without
-          the gate the button would just dead-end in a provider rejection. */}
-      {editing &&
-        original != null &&
-        !(calendars.find((c) => c.id === original.calendar_id)?.read_only ?? false) && (
+      {event && !shown.is_view_only && (
         <Pressable
           accessibilityRole="button"
-          accessibilityState={{ disabled: saving }}
-          accessibilityLabel={`${t('dialogs.event.delete')}: ${original.title}`}
-          disabled={saving}
+          accessibilityState={{ disabled: isSaving }}
+          accessibilityLabel={`${t('dialogs.event.delete')}: ${event.title}`}
+          disabled={isSaving}
           onPress={() => void remove()}
           style={({ pressed }) => [
             styles.deleteButton,
             pressed && styles.pressed,
-            saving && styles.deleteDisabled,
+            isSaving && styles.deleteDisabled,
           ]}
         >
           <Text style={styles.deleteButtonText}>{t('dialogs.event.delete')}</Text>
         </Pressable>
       )}
     </FormScrollView>
+  );
+}
+
+function Hint({ children }: { children: string }) {
+  const styles = useThemedStyles(makeStyles);
+  return (
+    <Text style={styles.hint} accessibilityRole="text">
+      {children}
+    </Text>
+  );
+}
+
+/** The sound of the reminders of one event. */
+function SoundOf({ id, disabled }: { id: string; disabled: boolean }) {
+  const { t } = useTranslation();
+  const sound = useSound({ of: 'item', id });
+  if (sound.loading) return null;
+  return (
+    <SoundSelect
+      label={t('reminders.sound.label')}
+      value={sound.value}
+      allowInherit
+      onChange={sound.save}
+      disabled={disabled}
+    />
+  );
+}
+
+/** The day, the time and the zone of the start or the end. */
+function EdgeFields({
+  edge,
+  time,
+  shown,
+  isAllDay,
+  isToRead,
+  isBusy,
+  onTime,
+  zoneButton,
+  onZone,
+  onWaits,
+}: {
+  edge: ZoneEdge;
+  time: TypedTime;
+  shown: EdgeShown;
+  isAllDay: boolean;
+  isToRead: boolean;
+  isBusy: boolean;
+  onTime: (part: TimePart, to: string) => void;
+  zoneButton: RefObject<ViewInstance | null>;
+  /** The choice once its dialog is gone; `null` where nothing was chosen. */
+  onZone: (pick: EdgePick | null) => void;
+  /** Why none can be chosen yet. */
+  onWaits: (why: string) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const words = useWords();
+  const styles = useThemedStyles(makeStyles);
+  const dateLabel = words(shown.date_label);
+  const timeLabel = words(shown.time_label);
+  const field = (label: string, mode: TimePart) => (
+    <>
+      <Text style={styles.label} accessibilityElementsHidden importantForAccessibility="no">
+        {label}
+      </Text>
+      <DateTimeFieldButton
+        label={label}
+        mode={mode}
+        value={time[mode]}
+        onChange={(to) => onTime(mode, to)}
+      />
+    </>
+  );
+  const date = formatLongDay(time.date, i18n.language);
+
+  return (
+    <>
+      {isToRead ? (
+        <>
+          <ReadOnlyField
+            label={dateLabel}
+            value={isAllDay ? t('dialogs.event.invitation.allDayValue', { date }) : date}
+          />
+          {!isAllDay && <ReadOnlyField label={timeLabel} value={time.time} />}
+        </>
+      ) : (
+        <>
+          <View style={styles.field}>{field(dateLabel, 'date')}</View>
+          {!isAllDay && (
+            <View style={styles.field}>
+              {field(timeLabel, 'time')}
+              {shown.gap && (
+                // Said as it appears, on both platforms: no live region besides.
+                <Text style={styles.error} accessibilityRole="text">
+                  {words(shown.gap)}
+                </Text>
+              )}
+              <QuickTimeButton value={time.time} onPick={(to) => onTime('time', to)} />
+            </View>
+          )}
+        </>
+      )}
+      {shown.zone && (
+        <ZoneField
+          key={edge}
+          zone={shown.zone}
+          buttonRef={zoneButton}
+          isBusy={isBusy}
+          onPick={onZone}
+          onWaits={onWaits}
+        />
+      )}
+    </>
+  );
+}
+
+/** A zone to choose, or to read. */
+function ZoneField({
+  zone,
+  buttonRef,
+  isBusy,
+  onPick,
+  onWaits,
+}: {
+  zone: EdgeZoneShown;
+  buttonRef: Ref<ViewInstance>;
+  isBusy: boolean;
+  onPick: (pick: EdgePick | null) => void;
+  onWaits: (why: string) => void;
+}) {
+  const { t } = useTranslation();
+  const words = useWords();
+  const styles = useThemedStyles(makeStyles);
+  const [isPicking, setIsPicking] = useState(false);
+  const label = words(zone.label);
+  if (zone.list === null) return <ReadOnlyField label={label} value={words(zone.zone)} />;
+  return (
+    <View style={styles.field}>
+      {/* Shown; the button says it itself. */}
+      <Text style={styles.label} importantForAccessibility="no" accessibilityElementsHidden>
+        {label}
+      </Text>
+      <Pressable
+        ref={buttonRef}
+        accessibilityRole="button"
+        accessibilityLabel={words(zone.button)}
+        accessibilityHint={t('mobile.selectFieldHint')}
+        onPress={() => {
+          if (isBusy) return;
+          if (zone.waits) onWaits(words(zone.waits));
+          else setIsPicking(true);
+        }}
+        style={({ pressed }) => [styles.selectButton, pressed && styles.pressed]}
+      >
+        <Text style={styles.selectButtonText}>{words(zone.zone)}</Text>
+      </Pressable>
+      {/* In this screen: a dialog at the root of the app does not appear over the sheet of the
+          editor on iOS. */}
+      {isPicking && (
+        <ZonePickerDialog
+          title={label}
+          asked={zone.list}
+          onDone={(pick) => {
+            setIsPicking(false);
+            onPick(pick);
+          }}
+        />
+      )}
+    </View>
+  );
+}
+
+/** How it repeats, to choose or to read. */
+function RepeatField({
+  shown,
+  onChange,
+}: {
+  shown: RepeatFieldShown;
+  onChange: (change: EventRepeatChange) => void;
+}) {
+  const { t } = useTranslation();
+  const words = useWords();
+  if (shown.is === 'unsaid') return null;
+  if (shown.is === 'to_read') {
+    return <ReadOnlyField label={t('dialogs.event.recurrence.label')} value={words(shown.text)} />;
+  }
+  return (
+    <>
+      {shown.beyond && (
+        <ReadOnlyField label={words(shown.beyond.label)} value={words(shown.beyond.text)} />
+      )}
+      {shown.note && <Hint>{words(shown.note)}</Hint>}
+      <RecurrenceSelector
+        repeat={shown.repeat}
+        shown={shown.fields}
+        untilLabel={words(shown.until_label)}
+        onChange={onChange}
+      />
+    </>
   );
 }
 
@@ -3202,18 +925,6 @@ const makeStyles = (c: ThemeColors) =>
       backgroundColor: c.surface,
     },
     multiline: { minHeight: 88, textAlignVertical: 'top' },
-    switchRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      padding: 14,
-      borderRadius: 10,
-      borderWidth: 1,
-      borderColor: c.border,
-      backgroundColor: c.surface,
-    },
-    switchLabel: { fontSize: 16, fontWeight: '600', color: c.textLabel },
-    switchVisual: { pointerEvents: 'none' },
     primaryButton: {
       marginTop: 8,
       paddingVertical: 14,
@@ -3234,9 +945,9 @@ const makeStyles = (c: ThemeColors) =>
     },
     deleteDisabled: { opacity: 0.5 },
     deleteButtonText: { fontSize: 16, fontWeight: '700', color: c.danger },
-    muted: { fontSize: 15, color: c.textSecondary, padding: 16 },
     birthdayName: { fontSize: 22, fontWeight: '700', color: c.textPrimary },
     hint: { fontSize: 15, color: c.textSecondary },
+    notice: { fontSize: 16, color: c.textPrimary },
     pressed: { opacity: 0.7 },
     // The reason a meeting somebody else organizes cannot be changed: a
     // paragraph above the fields it explains, not a field of its own.

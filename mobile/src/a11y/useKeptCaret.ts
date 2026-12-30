@@ -1,20 +1,17 @@
 import { useCallback, useEffect, useRef } from 'react';
-import type { Dispatch, RefObject, SetStateAction } from 'react';
+import type { RefObject } from 'react';
 import type { TextInputInstance, TextInputSelectionChangeEvent } from 'react-native';
 import { caretAfter } from '@aperio/shared';
 
 /**
- * Changes the text of a field that the person did not type, and leaves the cursor at its
- * letter while they type in it: a field whose text is set anew puts its cursor behind
- * what came. The desktop's `keepingCaret`.
+ * Leaves the cursor of a field at its letter where its `text` changes without having been
+ * typed: a field whose text is set anew puts its cursor behind what came. `keep` makes such a
+ * change, `read` says what the field is to hold by then. The desktop's `keepingCaret`.
  */
-export function useKeptCaret(
-  text: string,
-  setText: Dispatch<SetStateAction<string>>,
-): {
+export function useKeptCaret(text: string): {
   field: RefObject<TextInputInstance | null>;
   onSelectionChange: (event: TextInputSelectionChangeEvent) => void;
-  change: (next: (typed: string) => string) => void;
+  keep: (change: () => void, read: () => string) => void;
 } {
   const field = useRef<TextInputInstance>(null);
   const caret = useRef({ start: 0, end: 0 });
@@ -24,24 +21,18 @@ export function useKeptCaret(
     caret.current = event.nativeEvent.selection;
   }, []);
 
-  const change = useCallback(
-    (next: (typed: string) => string) => {
-      const { start, end } = caret.current;
-      setText((typed) => {
-        const after = next(typed);
-        due.current =
-          after === typed
-            ? null
-            : {
-                text: after,
-                start: caretAfter(typed, after, start),
-                end: caretAfter(typed, after, end),
-              };
-        return after;
-      });
-    },
-    [setText],
-  );
+  const keep = useCallback((change: () => void, read: () => string) => {
+    const { start, end } = caret.current;
+    const typed = read();
+    change();
+    const after = read();
+    if (after === typed) return;
+    due.current = {
+      text: after,
+      start: caretAfter(typed, after, start),
+      end: caretAfter(typed, after, end),
+    };
+  }, []);
 
   useEffect(() => {
     const at = due.current;
@@ -53,5 +44,5 @@ export function useKeptCaret(
     return () => cancelAnimationFrame(frame);
   }, [text]);
 
-  return { field, onSelectionChange, change };
+  return { field, onSelectionChange, keep };
 }

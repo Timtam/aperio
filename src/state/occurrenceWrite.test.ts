@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  expandAll,
   isToBeCreated,
+  occurrenceOfSeries,
   occurrenceWrite,
   openedCopy,
   overrideIdFor,
@@ -17,7 +17,7 @@ import {
 const SERIES = 'cal/work.ics|uid-1';
 const SLOT = '2026-06-15T07:00:00.000Z';
 
-/** An occurrence as `expandAll` emits it: its own id, the master as series. */
+/** An occurrence as the views show it: its own id, the master as series. */
 const occurrence = () => ({
   id: `${SERIES}@${SLOT}`,
   series_id: SERIES,
@@ -149,16 +149,16 @@ describe('openedCopy', () => {
     recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
     tzid: null,
   };
-  const days = { start: new Date('2026-06-20'), end: new Date('2026-06-24') };
+  const slot = '2026-06-22T07:00:00.000Z';
 
   it('goes by both names of its series', () => {
-    const [toCome] = expandAll([series], days);
+    const toCome = occurrenceOfSeries(series, slot);
     expect(toCome.id).not.toBe(series.id);
     const { id, was } = openedCopy(toCome);
     expect([id, was]).toEqual([series.id, series.was]);
     expect(isToBeCreated(openedCopy(toCome))).toBe(true);
 
-    const [stands] = expandAll([{ ...series, id: SERIES }], days);
+    const stands = occurrenceOfSeries({ ...series, id: SERIES }, slot);
     const copy = openedCopy(stands);
     expect([copy.id, copy.was]).toEqual([SERIES, series.was]);
   });

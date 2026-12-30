@@ -60,6 +60,9 @@ fn vikunja() -> RepeatTakes {
         interval_frequencies: vec![Daily, Weekly],
         weekly_byday: false,
         monthly_day_of_month: false,
+        relative_monthly: false,
+        relative_yearly: false,
+        fifth_weekday: false,
         count: false,
         until: false,
     }

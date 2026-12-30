@@ -1,7 +1,7 @@
 import { CommonActions, createNavigationContainerRef } from '@react-navigation/native';
 import { Platform } from 'react-native';
 
-import { newTapToken } from './importRouteId';
+import { newTapToken } from './routeTokens';
 import { onRestoredTab } from './restoredTab';
 import { sheetAgain, type ShownSheet } from './sheetAgain';
 import type { RootStackParamList, RootTabParamList } from './types';

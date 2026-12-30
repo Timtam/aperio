@@ -9,8 +9,6 @@ repository.workspace = true
 description = "Aperio — shared types and traits for cross-device sync (DESIGN.md §19)."
 
 [dependencies]
-# TypeScript generation, pulled in only by the `ts-export` feature below.
-ts-rs = { workspace = true, optional = true }
 # Adapters return async results across the network — every sync trait
 # method is `async`, so we need the same dyn-async story the cal-core
 # adapter traits use.
@@ -49,9 +47,6 @@ rand = "0.8"
 # consumers — the app and every plugin cdylib — no longer link tokio
 # through sync-core.
 tokio = { workspace = true }
-
-[features]
-ts-export = ["dep:ts-rs"]
 
 [lints]
 workspace = true

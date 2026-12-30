@@ -10,8 +10,7 @@ use crate::zone_list::zone_city;
 
 /// A new series that goes on UTC, as its calendar cannot store the zone of this device
 /// (22a).
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OnUtc {
     /// The zone it cannot store.
     pub zone: String,

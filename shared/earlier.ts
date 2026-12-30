@@ -78,3 +78,39 @@ export function offerOptions(
     hint: hint ? say(hint, t) : undefined,
   }));
 }
+
+/** What became of an offer that was accepted: a note on what did not come along, such as the
+ *  calendar, or `false` where nothing was filled in after all. */
+export type Filled = string | null | false;
+
+/** Say that an offer was filled in once it was, and the note on it with that: of two
+ *  announcements in a row the second cuts off the first. */
+export function tellFilled(
+  filled: Filled | void | Promise<Filled>,
+  applied: string,
+  tell: (words: string) => void,
+): void {
+  const say = (note: Filled | void) => {
+    if (note !== false) tell(note ? `${applied} ${note}` : applied);
+  };
+  if (filled instanceof Promise) void filled.then(say);
+  else say(filled);
+}
+
+/**
+ * Whether a quick-add's container picker outranks the offer's container
+ * (decision 160): the user moved it AND left it on something other than the
+ * default it showed.
+ *
+ * Moving alone is not a choice. A closed select fires a change on every arrow
+ * key, so a screen-reader user who only listened through the calendars and
+ * came back to the top had "chosen" the top calendar, and an accepted offer
+ * then landed there instead of where the offer said.
+ */
+export function pickedOverOffer(
+  moved: boolean,
+  value: string,
+  shownDefault: string | null | undefined,
+): boolean {
+  return moved && value !== (shownDefault ?? '');
+}

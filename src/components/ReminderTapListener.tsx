@@ -45,7 +45,7 @@ const WAITS = {
 export function ReminderTapListener() {
   const { t } = useTranslation();
   const announce = useAnnouncer();
-  const { mode, openTappedEvent, openTaskDialog, openDayStartReview, openSettings } =
+  const { mode, openEventEditor, openTaskDialog, openDayStartReview, openSettings } =
     useDialogState();
   const { loading } = useCalendarStore();
   const [pending, setPending] = useState<Tap | null>(null);
@@ -156,7 +156,7 @@ export function ReminderTapListener() {
       setPending(null);
       switch (opens.kind) {
         case 'event':
-          openTappedEvent(opens);
+          void openEventEditor({ ...opens, opens: 'row' });
           return;
         case 'task':
           openTaskDialog(opens.task);
@@ -183,7 +183,7 @@ export function ReminderTapListener() {
     focusTick,
     announce,
     t,
-    openTappedEvent,
+    openEventEditor,
     openTaskDialog,
     openDayStartReview,
     openSettings,

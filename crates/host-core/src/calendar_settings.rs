@@ -6,6 +6,7 @@
 //! it at a time.
 
 use cal_core::attendee::is_mail_address;
+use cal_core::invitation_way::InvitationWay;
 use cal_core::settings::Stored;
 use cal_core::PlacedReminder;
 use serde::{Deserialize, Serialize};
@@ -17,17 +18,6 @@ const SIGNATURES: &str = "signatures.list";
 const USED_ADDRESSES: &str = "invitations.replyAddresses";
 /// How many of the addresses used before are kept.
 const MOST_USED_ADDRESSES: usize = 10;
-
-/// Who sends a meeting's invitations.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "lowercase")]
-pub enum InvitationWay {
-    /// The calendar's provider.
-    Provider,
-    /// You, as a file from your own mail program.
-    File,
-}
 
 /// What is set for one calendar.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

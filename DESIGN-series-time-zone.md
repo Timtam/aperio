@@ -785,9 +785,10 @@ Desktop-Messungen und einer Bestandsaufnahme beider Editoren:
   (die alten Texte waren Toni unklar): Titel „Welcher Wochentag soll
   gelten?“, Nachricht „In {Uhr} fällt der Beginn auf {Tag}, {Uhrzeit}; die
   Regel sagt {Tage}.“, Knöpfe „Zeitzone nicht ändern“, „{Tage}, wie die Regel
-  sagt (Termine rücken einen Tag vor)“ beziehungsweise „(… zurück)“ und
-  „{Tage}, wo die Termine jetzt liegen“. „Zeitzone nicht ändern“ steht
-  zuerst und hat den Fokus; Tab geht vorwärts zu den Antworten. Am Handy
+  sagt (Termine liegen danach einen Tag früher)“ beziehungsweise „(… später)“
+  (bis 2026-12-30 „rücken … vor“ und „zurück“) und „{Tage}, wo die Termine
+  jetzt liegen“. „Zeitzone nicht ändern“ steht zuerst und hat den Fokus; Tab
+  geht vorwärts zu den Antworten. Am Handy
   (Toni, 2026-11-30) ist die Frage ein Pop-up des Systems (`Alert.alert`):
   „Zeitzone nicht ändern“ ist sein Abbrechen, auf iOS bei drei Knöpfen
   unten; die Wischgeste von VoiceOver, Tippen daneben und Androids Zurück
@@ -1765,10 +1766,10 @@ Handy im selben PR.
    auch in New York und Auckland, hinter einem Wächter). Gebaut, Schritt 1
    (2026-11-22): Die Teile, die eine Regel vom Tag des Beginns nimmt
    (Wochentag, Tag im Monat, der wievielte Wochentag, letzte Woche, Monat),
-   liest der Kern aus dem Tages-Schlüssel (`cal_core::day_parts`, Tür
-   `shared/dayParts.ts`, Fixture `dayParts.json`), nicht mehr ein `Date` auf
-   der Uhr des Geräts; beide Editoren nehmen dafür eine gemeinsame Regel
-   (`resolveAgainstDay`) statt je einer Kopie. WKST bleibt beim Bearbeiten
+   liest der Kern aus dem Tages-Schlüssel (`cal_core::day_parts`, Fixture
+   `dayParts.json`), nicht mehr ein `Date` auf der Uhr des Geräts; beide
+   Editoren nehmen dafür eine gemeinsame Regel (heute
+   `cal_core::event_repeat`) statt je einer Kopie. WKST bleibt beim Bearbeiten
    erhalten. Gebaut, Schritt 2: die Wanduhr-Regel `cal_core::wall_clock`
    (`wallOf`, `instantOf`: Lücke ohne Zeitpunkt mit den Versätzen
    davor und danach, Doppelstunde die frühere Lesart und die spätere

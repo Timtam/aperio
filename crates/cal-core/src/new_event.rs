@@ -1,11 +1,11 @@
 //! An event made of a title, a day and a time, as a quick add takes it.
 
-use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 
 use crate::event_zone_form::{device_default_zone, EventZoneCalendar, EventZoneDevice};
-use crate::message::{key, Message, Slot};
-use crate::wall_clock::{instant_of, WallReading};
-use crate::zone_list::zone_city;
+use crate::message::{key, Message};
+use crate::typed_times::TypedTime;
+use crate::wall_clock::clock_of;
 use crate::NewEvent;
 
 const MINUTES: i64 = 60;
@@ -30,11 +30,7 @@ pub fn an_hour(
     if title.is_empty() {
         return Err(key("dialogs.event.titleRequired").into());
     }
-    let on_device = EventZoneDevice {
-        zone: device.map(str::to_owned),
-        unusable: Vec::new(),
-    };
-    let zone = device_default_zone(calendar, &on_device).zone;
+    let zone = zone_of_new(calendar, device);
     let start = begins(typed, zone.as_deref().or(device))?;
     Ok(NewEvent {
         title: title.to_owned(),
@@ -46,26 +42,28 @@ pub fn an_hour(
     })
 }
 
+/// The zone of a new event in `calendar`: that of the `device`, or none where the calendar
+/// keeps none, or not this one.
+pub fn zone_of_new(calendar: Option<&EventZoneCalendar>, device: Option<&str>) -> Option<String> {
+    let device = EventZoneDevice {
+        zone: device.map(str::to_owned),
+    };
+    device_default_zone(calendar, &device).zone
+}
+
 fn begins(typed: &Typed<'_>, clock: Option<&str>) -> Result<DateTime<Utc>, Message> {
-    let day = NaiveDate::parse_from_str(typed.day.trim(), "%Y-%m-%d");
-    let time = NaiveTime::parse_from_str(typed.time.trim(), "%H:%M");
-    let (Ok(day), Ok(time)) = (day, time) else {
-        return Err(key("dialogs.event.dateInvalid").into());
+    let (zone, _) = clock_of(clock);
+    let typed = TypedTime {
+        date: typed.day.trim().to_owned(),
+        time: typed.time.trim().to_owned(),
+        ..TypedTime::default()
     };
-    let read = instant_of(day, time, clock);
-    let at = match read.wall {
-        Some(WallReading::Single { at } | WallReading::Fold { at, .. }) => at,
-        // The clocks go forward over it.
-        _ => {
-            let skipped = key("dialogs.event.zone.gap")
-                .with("time", time)
-                .with("date", Slot::Date { date: day })
-                .with("clock", zone_city(read.clock.as_deref().unwrap_or("UTC")));
-            return Err(skipped.into());
-        }
+    let read = typed.read(zone);
+    let unread = || {
+        read.gap(zone)
+            .unwrap_or_else(|| key("dialogs.event.dateInvalid").into())
     };
-    let at = DateTime::parse_from_rfc3339(&at).expect("the clock answers an instant");
-    Ok(at.to_utc())
+    read.at().ok_or_else(unread)
 }
 
 /// An event of which only its time is known.

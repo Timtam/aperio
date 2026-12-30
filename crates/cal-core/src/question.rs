@@ -61,6 +61,18 @@ impl<T> From<Result<T, Halt>> for Step<T> {
     }
 }
 
+impl<T> Step<T> {
+    /// What was done, or what it stopped at.
+    pub fn or_halt(self) -> Result<T, Halt> {
+        match self {
+            Self::Done(done) => Ok(done),
+            Self::Ask(question) => Err(Halt::Ask(question)),
+            Self::Ready(ahead) => Err(Halt::Ready(ahead)),
+            Self::Refused { why } => Err(Halt::Refused(why)),
+        }
+    }
+}
+
 /// The answers given so far: the choice taken, by the question's id.
 pub type Answers = BTreeMap<String, String>;
 
@@ -108,6 +120,14 @@ pub struct Question {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-export", ts(optional))]
     pub leave: Option<Box<Message>>,
+    /// What is said once it was left so, where a frontend does not only go back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub left: Option<Box<Message>>,
+    /// The first focus is on that button: each of the choices changes something.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
+    pub leaves_first: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -141,6 +161,8 @@ pub trait Choices: Copy + PartialEq + 'static {
             choices: Vec::new(),
             then: None,
             leave: None,
+            left: None,
+            leaves_first: false,
         }
     }
 
@@ -171,6 +193,8 @@ impl Question {
             choices: Vec::new(),
             then: None,
             leave: Some(Box::new(key("dialogs.eventGroupCarry.dismiss").into())),
+            left: None,
+            leaves_first: false,
         }
     }
 
@@ -185,6 +209,13 @@ impl Question {
     #[must_use]
     pub fn or_leave(mut self, label: Sentence) -> Self {
         self.leave = Some(Box::new(label.into()));
+        self
+    }
+
+    /// The same with `said` once it was left.
+    #[must_use]
+    pub fn left_with(mut self, said: Message) -> Self {
+        self.left = Some(Box::new(said));
         self
     }
 
@@ -205,6 +236,8 @@ impl Question {
             }],
             then: Some(then),
             leave: None,
+            left: None,
+            leaves_first: false,
         }
     }
 

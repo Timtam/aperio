@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 /**
  * A text that comes into a field while the person types in it leaves the cursor at its
@@ -15,9 +15,9 @@ const PHONE_HOOK = '../../mobile/src/a11y/useKeptCaret';
 interface KeptCaret {
   field: { current: unknown };
   onSelectionChange: (event: unknown) => void;
-  change: (next: (typed: string) => string) => void;
+  keep: (change: () => void, read: () => string) => void;
 }
-type Hook = (text: string, setText: (next: unknown) => void) => KeptCaret;
+type Hook = (text: string) => KeptCaret;
 
 const setSelection = vi.fn();
 
@@ -36,7 +36,18 @@ async function agenda(focused: boolean) {
   };
   const { result } = renderHook(() => {
     const [text, setText] = useState('Agenda');
-    return { text, setText, ...useKeptCaret(text, setText as (next: unknown) => void) };
+    // The form holds what is typed, and has the next text at once.
+    const held = useRef(text);
+    const { field, onSelectionChange, keep } = useKeptCaret(text);
+    const change = (next: (typed: string) => string) =>
+      keep(
+        () => {
+          held.current = next(held.current);
+          setText(held.current);
+        },
+        () => held.current,
+      );
+    return { text, setText, field, onSelectionChange, change };
   });
   result.current.field.current = { isFocused: () => focused, setSelection };
   const selection = { start: 3, end: 3 };

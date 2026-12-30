@@ -3,7 +3,6 @@ import type { CameIn, OpenedFile } from '@aperio/shared';
 
 import i18n from '../i18n';
 import { inFile } from '../testing/fileImport';
-import { stored } from '../testing/settingsHost';
 
 /**
  * What a calendar file opens on the phone (DESIGN-file-import.md, I5), run
@@ -16,18 +15,18 @@ import { stored } from '../testing/settingsHost';
  */
 const FLOW_MODULE = '../../mobile/src/state/fileImportFlow';
 const PROGRESS_MODULE = '../../mobile/src/state/importProgress';
-const ROUTE_ID_MODULE = '../../mobile/src/navigation/importRouteId';
+const ROUTES_MODULE = '../../mobile/src/navigation/routeTokens';
 
-const h = vi.hoisted(() => ({ alert: vi.fn(), calendars: vi.fn() }));
+const h = vi.hoisted(() => ({ alert: vi.fn(), openEventEditor: vi.fn() }));
 vi.mock('react-native', () => ({ Alert: { alert: h.alert } }));
-vi.mock('../../mobile/src/api/calendar', () => ({ listCalendars: h.calendars }));
+vi.mock('../../mobile/src/state/eventEditors', () => ({ openEventEditor: h.openEventEditor }));
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
 interface Flow {
   showFile: (
     file: OpenedFile,
-    t: Translate,
+    words: { t: Translate; language: string },
     open: (screen: string, params: object) => void,
   ) => Promise<void>;
   pathOfPicked: (uri: string) => string;
@@ -48,47 +47,39 @@ const progress = async () => (await import(/* @vite-ignore */ PROGRESS_MODULE)) 
 
 const t: Translate = (key, values) => i18n.t(key, values);
 
+const WORDS = { t, language: 'de' };
+
 beforeEach(() => {
   h.alert.mockClear();
-  h.calendars.mockReset();
-  h.calendars.mockResolvedValue([
-    { id: 'feed', read_only: true },
-    { id: 'home', read_only: false },
-    { id: 'work', read_only: false },
-  ]);
+  h.openEventEditor.mockReset();
 });
 
 describe('showFile', () => {
   const show = async (file: Partial<OpenedFile>) => {
     const { showFile } = await flow();
     const open = vi.fn();
-    await showFile({ events: [], said: '', inVain: false, ...file }, t, open);
+    await showFile({ events: [], said: '', inVain: false, ...file }, WORDS, open);
     return open;
   };
   const [chor, yoga] = [inFile('Chorprobe'), inFile('Yoga')];
 
-  it('opens one appointment in the editor, in the calendar something new goes to', async () => {
-    stored.lastUsed = { calendars: 'work' };
+  it('opens one appointment in the editor, with what there is to say of the file', async () => {
     const open = await show({ events: [chor], said: 'Eine Aufgabe bleibt draußen.' });
-    expect(open).toHaveBeenCalledWith('EventEditor', {
-      eventId: null,
-      calendarId: 'work',
-      importFrom: chor.event,
-      importNote: 'Eine Aufgabe bleibt draußen.',
-      importToken: expect.any(String),
-    });
+    const [toOpen, words, go, more] = h.openEventEditor.mock.calls[0];
+    expect([toOpen, words]).toEqual([{ opens: 'file', item: chor.event }, WORDS]);
+    expect(more).toEqual({ importNote: 'Eine Aufgabe bleibt draußen.' });
+    go({ token: 'one' });
+    expect(open).toHaveBeenCalledWith('EventEditor', { token: 'one' });
     expect(h.alert).not.toHaveBeenCalled();
-    // The editor says itself that there is none to go to.
-    h.calendars.mockRejectedValue(new Error('locked'));
-    const params = (await show({ events: [chor] })).mock.lastCall?.[1];
-    expect(params).toMatchObject({ calendarId: '', importNote: null });
+    await show({ events: [chor] });
+    expect(h.openEventEditor.mock.lastCall?.[3]).toEqual({ importNote: null });
   });
 
   it('opens several in the list, which asks for the calendar itself', async () => {
     const open = await show({ events: [chor, yoga], said: 'Zwei Termine.' });
     const file = { events: [chor, yoga], said: 'Zwei Termine.', inVain: false };
     expect(open.mock.calls).toEqual([['FileImport', { file, token: expect.any(String) }]]);
-    expect(h.calendars).not.toHaveBeenCalled();
+    expect(h.openEventEditor).not.toHaveBeenCalled();
   });
 
   it('says what there is to say of a file without one', async () => {
@@ -121,30 +112,16 @@ describe('incomingFileOfUrl', () => {
   });
 });
 
-describe('importRouteId', () => {
-  it('gives an editor on a file a route of its own, and every other the default', async () => {
-    const { importRouteId } = (await import(/* @vite-ignore */ ROUTE_ID_MODULE)) as {
-      importRouteId: (route: { params: Record<string, unknown> }) => string | undefined;
-    };
-    expect(importRouteId({ params: { eventId: null, calendarId: 'c' } })).toBeUndefined();
-    expect(
-      importRouteId({ params: { eventId: null, calendarId: 'c', importToken: 'import-1' } }),
-    ).toBe('import-1:');
-    expect(
-      importRouteId({
-        params: { eventId: null, calendarId: 'c', importToken: 'import-1', importIndex: 2 },
-      }),
-    ).toBe('import-1:2');
-  });
-
+describe('the route of an editor', () => {
   // Review round 10 of #324: a row the day-start review opens gets a route of
   // its own, as a tapped reminder does, so it never lands in an editor that
   // is already up.
-  it('gives every tap a token of its own, which the task editor takes as its route', async () => {
-    const { newTapToken, taskEditorRouteId } = (await import(
-      /* @vite-ignore */ ROUTE_ID_MODULE
+  it('is one of its own for every tap', async () => {
+    const { newTapToken, taskEditorRouteId, eventEditorRouteId } = (await import(
+      /* @vite-ignore */ ROUTES_MODULE
     )) as {
       newTapToken: () => string;
+      eventEditorRouteId: (route: { params: { token: string } }) => string;
       taskEditorRouteId: (route: { params: Record<string, unknown> }) => string | undefined;
     };
     const first = newTapToken();
@@ -154,6 +131,7 @@ describe('importRouteId', () => {
       first,
     );
     expect(taskEditorRouteId({ params: { taskId: 't1', listId: 'l' } })).toBeUndefined();
+    expect(eventEditorRouteId({ params: { token: first } })).toBe(first);
   });
 });
 

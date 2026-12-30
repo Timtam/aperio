@@ -1,4 +1,5 @@
 use super::*;
+use crate::series_fixture::GivenRow;
 
 use serde_json::Value;
 
@@ -31,7 +32,7 @@ fn starts(series: &Series<'_>, device: Zone, from: &str, to: &str) -> Vec<String
         .collect()
 }
 
-/// A row of the table as a frontend hands it over.
+/// A row of the table.
 fn given(event: &Value) -> GivenRow {
     let text = |key: &str| event[key].as_str().map(str::to_owned);
     let is = |key: &str| event[key].as_bool() == Some(true);

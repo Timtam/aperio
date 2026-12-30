@@ -3,18 +3,19 @@ import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
-  colourEvent,
   type ColorLabel,
+  colourEvent,
   type EventOffer,
   type EventOffers,
+  rowToOpen,
 } from '@aperio/shared';
 
-import type { Calendar, CalendarEvent } from '../api/calendar';
+import type { CalendarEvent } from '../api/calendar';
 import type { ActionsMenuContent, MenuAction } from '../components/ActionsMenu';
 import { openConference } from '../intl/conferencing';
 import type { RootStackParamList } from '../navigation/types';
 import type { AfterWrite } from './afterWrite';
-import { editEventWithScope } from './eventEditScope';
+import { useOpenEditor } from './eventEditors';
 import { askAndDeleteEvent } from './eventRemoval';
 import { useDuplicateEvent } from './useDuplicateEvent';
 
@@ -46,13 +47,11 @@ const DESTRUCTIVE: ReadonlySet<EventOffer> = new Set(['delete', 'cancel_notify',
  */
 export function useEventActions({
   navigation,
-  calendars,
   colorLabels,
   after,
   openMenu,
 }: {
   navigation: Pick<NativeStackNavigationProp<RootStackParamList>, 'navigate'>;
-  calendars: readonly Calendar[];
   colorLabels: readonly ColorLabel[];
   after: AfterWrite;
   openMenu: (menu: ActionsMenuContent) => void;
@@ -64,14 +63,10 @@ export function useEventActions({
   const { t, i18n } = useTranslation();
   const duplicate = useDuplicateEvent(after);
 
+  const openEditor = useOpenEditor(navigation);
   const open = useCallback(
-    (event: CalendarEvent) =>
-      // Asks first how much of a series is meant, and opens the editor for that.
-      editEventWithScope(event, t, (params) => navigation.navigate('EventEditor', params), {
-        // Somebody else's meeting opens to be read, with nothing to choose.
-        calendar: calendars.find((calendar) => calendar.id === event.calendar_id),
-      }),
-    [navigation, t, calendars],
+    (event: CalendarEvent) => openEditor(rowToOpen(event)),
+    [openEditor],
   );
 
   const remove = useCallback(

@@ -40,6 +40,20 @@ describe('the questions of a view', () => {
     expect(begin()).not.toBeNull();
   });
 
+  it('are read out again where the same one is asked again', async () => {
+    show();
+    const asker = begin()!;
+    void asker.ask(SURE);
+    const first = await screen.findByRole('dialog');
+    let again: Promise<string | null>;
+    act(() => void (again = asker.ask(asks('sure', 'Das ging nicht. Löschen?', { yes: '!Löschen' }))));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).not.toBe(first);
+    expect(dialog).toHaveAccessibleDescription('Das ging nicht. Löschen?');
+    fireEvent.click(screen.getByRole('button', { name: 'Löschen' }));
+    expect(await again!).toBe('yes');
+  });
+
   it('leave those of a later run alone', async () => {
     show();
     const first = begin();
@@ -58,6 +72,24 @@ describe('the questions of a view', () => {
     expect(begin()).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Absagen' }));
     expect(await more).toBe('tell');
+  });
+
+  it('are read out where one takes the place of the last of another run', async () => {
+    show();
+    const first = begin()!;
+    act(() => first.done());
+    const second = begin()!;
+    act(() => void second.ask(SURE));
+    const before = await screen.findByRole('dialog');
+    await act(async () => {
+      void first.ask(asks('sure', 'Absagen?', { yes: '!Absagen' }));
+      second.done();
+    });
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveAccessibleDescription('Absagen?');
+    expect(dialog).not.toBe(before);
+    // What is taken away for good starts on the button that leaves it.
+    expect(screen.getByRole('button', { name: 'Abbrechen' })).toHaveFocus();
   });
 
   it('wait for the run before them where nobody would start it again', async () => {

@@ -1,6 +1,7 @@
 use super::*;
-use crate::expansion::GivenRow;
-use crate::series_fixture::{at, cancelled, changed, foreign, mondays, read_rows, repeating, text};
+use crate::series_fixture::{
+    at, cancelled, changed, foreign, mondays, read_rows, repeating, text, GivenRow,
+};
 
 const CUT: &str = "2026-08-24 08:00";
 

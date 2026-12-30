@@ -277,6 +277,11 @@ Siehe DESIGN §4.2.
     - [x] 4-3: die Erinnerungen in den Formularen.
     - [x] 4-4: das Formular eines Kontos, und was man mit Konten macht.
     - [x] 4-5: die Seite der Synchronisation.
+    - [ ] 4-6: das Formular eines Termins.
+      - [x] 4-6a: die Felder der Wiederholung.
+      - [x] 4-6b: die Gäste.
+      - [x] 4-6c: das Formular selbst, Öffnen und Speichern.
+      - [ ] 4-6d: Einladungen beantworten, Meetings und die Einladung als Datei.
   - [ ] Stufe 5: Grenzen im Repository.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
 - [~] **Termin-Wiederholung zieht in den Kern** — neuer Bogen (Toni,
@@ -572,7 +577,7 @@ Siehe DESIGN §4.2.
   - `WKST` zählt nur in der einen Form, in der es die Wochen verschiebt.
   - Die Wiederholungs-Zusammenfassung erscheint auch im normalen Editor, wenn
     die gespeicherte Regel nicht die ist, die der Picker zurückbauen würde
-    (87b, gebaut: `pickerMisreadsRule`). Die Bedienelemente selbst halten
+    (87b, gebaut: `event_repeat_is_whole`). Die Bedienelemente selbst halten
     solche Regeln weiter nicht; wer eines anfasst, speichert die Regel des
     Pickers.
   - iOS-Volltastatur erreicht die schreibgeschützten Zeilen des Handys nicht;
@@ -2628,9 +2633,9 @@ Vorteil.
   ↳ **reMarkable bekommt den VOLLEN Wiederholungs-Editor.** Damit muss
   `shared/rrule.ts` (256 Zeilen, kein Rust-Gegenstück — `cal-core`s
   `recurrence.rs` lässt die relativen Wochentags-Achsen bewusst weg) in den
-  Kern, und die synchrone Bindung ist dort Pflicht, weil `parseRRule` pro
-  Tastendruck läuft. Das ist der größte Einzelposten der Trennung, und er ist
-  jetzt eingeplant statt offen.
+  Kern, und die synchrone Bindung ist dort Pflicht, weil die Regel bei jedem
+  Tastendruck neu gelesen wird. Gebaut mit 4-6a (2026-12-30):
+  `cal_core::event_repeat`, `shared/rrule.ts` ist weg.
   ↳ **Die Glyphen bleiben vorne** (`○ ◐ ● ⊘`, `★`, `!!!`). Der Kern gibt einen
   ZUSTAND zurück, jede Oberfläche wählt ihr Zeichen — eine e-ink-Anzeige will
   plausibel andere. Damit ist auch klar, wie `taskStatus` zerfällt: die acht

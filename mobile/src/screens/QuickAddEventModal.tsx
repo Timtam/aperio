@@ -14,6 +14,7 @@ import {
   addEvent,
   dateInput,
   defaultNewEventTimes,
+  type NewToOpen,
   offerOptions,
   pickedOverOffer,
   timeInput,
@@ -34,6 +35,7 @@ import { useShown } from '../state/visibility';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { useHomes } from '../state/useHomes';
+import { openEventEditor, type EventEditorParams } from '../state/eventEditors';
 
 // One-tap EVENT capture — the RN twin of the desktop QuickAddDialog. Minimal
 // form (title + date + time + calendar); the event runs one hour from the
@@ -79,30 +81,30 @@ export default function QuickAddEventModal({
    */
   const titleMatches = useTitleSuggestions(title, 'events', true);
   const titleOptions = useMemo(() => offerOptions(titleMatches, t), [titleMatches, t]);
+  /** The full editor in place of this form, which must not linger behind it. */
+  const { language } = i18n;
+  const openInstead = useCallback(
+    (more: Pick<NewToOpen, 'title' | 'earlier' | 'stays'>) => {
+      const open = { opens: 'new', calendar_id: calId || null, day: date, time, ...more } as const;
+      const go = (params: EventEditorParams) => navigation.replace('EventEditor', params);
+      return openEventEditor(open, { t, language }, go);
+    },
+    [calId, date, time, navigation, t, language],
+  );
   const acceptSuggestion = useCallback(
     (key: string) => {
       const source = titleMatches.find((offer) => offer.key === key)?.item;
-      if (!source) return;
-      // `replace`, not push: the quick-add must not linger behind the editor.
-      navigation.replace('EventEditor', {
-        eventId: null,
-        calendarId: calId,
-        anchor: date.trim() || undefined,
-        initialTitle: source.title,
-        initialTime: time.trim() || undefined,
-        prefillFrom: source,
+      if (!source) return false;
+      return openInstead({
+        earlier: source,
         // A calendar the user moved this picker to, and left on something
         // other than the default it showed, outranks the one the earlier
         // appointment lived on (decision 160). Picking the shown one again
         // is no choice.
-        targetPinned: pickedOverOffer(
-          calIdTouchedRef.current,
-          calId,
-          shownDefaultRef.current,
-        ),
+        stays: pickedOverOffer(calIdTouchedRef.current, calId, shownDefaultRef.current),
       });
     },
-    [titleMatches, navigation, calId, date, time],
+    [titleMatches, openInstead, calId],
   );
 
   const titleRef = useRef<TextInputInstance | null>(null);
@@ -175,19 +177,7 @@ export default function QuickAddEventModal({
     void onCreate();
   }, [onCreate]);
 
-  // Hand off to the full editor, carrying the title/day/TIME/calendar. Replace
-  // (not push) so the quick-add doesn't linger behind the editor. The picked
-  // time rides along so the editor keeps it instead of re-deriving its own
-  // default slot (the desktop QuickAddDialog does the same via defaultTime).
-  const openFullEditor = useCallback(() => {
-    navigation.replace('EventEditor', {
-      eventId: null,
-      calendarId: calId,
-      anchor: date.trim() || undefined,
-      initialTitle: title.trim() || undefined,
-      initialTime: time.trim() || undefined,
-    });
-  }, [calId, date, navigation, time, title]);
+  const openFullEditor = useCallback(() => openInstead({ title }), [openInstead, title]);
 
   if (notice != null) {
     return (

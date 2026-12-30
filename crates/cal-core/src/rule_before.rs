@@ -46,14 +46,14 @@ pub fn rule_before(series: &Series<'_>, next: DateTime<Utc>, device: Zone) -> St
 fn own_end(rule: &str, series: &Series<'_>, device: Zone) -> Option<(DateTime<Utc>, String)> {
     let (_, parts) = parse_parts(rule).ok()?;
     let written = crate::rrule_parts::part(&parts, "UNTIL")?.to_owned();
-    let read = series_end_on_clock(
+    let end = series_end_on_clock(
         rule,
         series.start,
         series.all_day,
         series.tzid,
         Some(device.name()),
     );
-    let at = read.end.and_then(|end| end.at?.parse().ok());
+    let at = end.and_then(|end| end.at?.parse().ok());
     // One the clock cannot read is taken by its digits.
     let at = at.or_else(|| {
         let digits = written.trim_end_matches(['Z', 'z']);

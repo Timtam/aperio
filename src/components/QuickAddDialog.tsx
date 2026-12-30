@@ -54,7 +54,7 @@ export function QuickAddDialog({
   const { calendars, selectedCalendarIds } = useCalendarStore();
   const { anchor } = useViewState();
   const { timeStepMinutes } = useSettings();
-  const { openEventDialog, invalidateData } = useDialogState();
+  const { openEventEditor, invalidateData } = useDialogState();
   const { notice, showNotice } = useCloseOnlyNotice();
 
   const homes = useHomes('calendars', calendars, selectedCalendarIds);
@@ -189,16 +189,9 @@ export function QuickAddDialog({
     // Hand off by REPLACING the quick-add frame (not close()+push): the editor
     // then inherits the quick-add's trigger, so closing it returns focus to the
     // calendar grid / day the user activated — not the view's first focusable.
-    openEventDialog(null, {
-      calendarId: calendarId || undefined,
-      defaultDate: date || undefined,
-      // Carry the in-progress title AND picked time over so neither is lost on
-      // the hand-off.
-      defaultTime: time || undefined,
-      defaultTitle: title || undefined,
-      replace: true,
-    });
-  }, [openEventDialog, calendarId, date, time, title]);
+    const calendar_id = calendarId || null;
+    void openEventEditor({ opens: 'new', calendar_id, day: date, time, title }, { replace: true });
+  }, [openEventEditor, calendarId, date, time, title]);
 
   if (notice) {
     return (
@@ -227,30 +220,25 @@ export function QuickAddDialog({
           options={titleOptions}
           onAccept={(key) => {
             const source = titleMatches.find((offer) => offer.key === key)?.item;
-            if (!source) return;
+            if (!source) return false;
             // `replace`, like "weitere Details": the editor inherits this
             // dialog's frame, so closing it returns focus where the quick-add
             // was opened from rather than to a dialog that is already gone.
-            openEventDialog(null, {
-              // An empty picker hands over nothing, not '' — the editor would
-              // take '' for a choice and open on its placeholder.
-              calendarId: calendarId || undefined,
-              defaultDate: date,
-              defaultTime: time,
-              defaultTitle: source.title,
-              prefillFrom: source,
-              // A calendar the user moved this dialog's picker to, and left on
-              // something other than the default it showed, outranks the one
-              // the earlier appointment lived on (decision 160). Compared with
-              // the default AS SHOWN: once picked, the baseline stops following
-              // the late defaults (see `calendarPickedRef`).
-              targetPinned: pickedOverOffer(
-                calendarPickedRef.current,
-                calendarId,
-                appliedInitialRef.current?.calendarId,
-              ),
-              replace: true,
-            });
+            // A calendar the user moved this dialog's picker to, and left on
+            // something other than the default it showed, outranks the one
+            // the earlier appointment lived on (decision 160). Compared with
+            // the default AS SHOWN: once picked, the baseline stops following
+            // the late defaults (see `calendarPickedRef`).
+            const stays = pickedOverOffer(
+              calendarPickedRef.current,
+              calendarId,
+              appliedInitialRef.current?.calendarId,
+            );
+            const calendar_id = calendarId || null;
+            return openEventEditor(
+              { opens: 'new', calendar_id, day: date, time, earlier: source, stays },
+              { replace: true },
+            );
           }}
           required
         />

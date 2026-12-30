@@ -2,7 +2,6 @@
 // (`hostCall`), under the desktop's names so ported logic reads the same.
 
 import {
-  coreRule,
   hostCall,
   localizeBirthdayCalendarName,
   type Answered,
@@ -79,13 +78,6 @@ export const createEvent = (request: EventCreate): Promise<CalendarEvent> =>
   // T9; a copy and an import the source's, decisions 262 and 136a), so
   // nothing stamps one here. Mirrors the desktop.
   hostCall('create_event', { request });
-
-/** Parse a free-form attendee entry ("Name <email>" or a bare email) into its
- *  name + email via the shared cal-core parser (synchronous). The parser only
- *  splits on the bracket pair — it does NOT validate, so a bare non-email string
- *  comes back whole as `email`; callers do their own email-shape check. */
-export const parseAttendee = (entry: string): { name: string | null; email: string } =>
-  coreRule('parse_attendee', entry);
 
 // ── RSVP (§7.3) ──────────────────────────────────────────────────────────────
 

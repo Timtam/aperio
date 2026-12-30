@@ -1,36 +1,22 @@
-//! Dates and times on the clock a series repeats on (DESIGN-series-time-zone.md,
-//! stage 8, decision 100a).
+//! How a series ends on the clock it repeats on (DESIGN-series-time-zone.md, stage 8,
+//! decision 100a): the zone its stored name names, or UTC (decisions 13b, 14a, 26a;
+//! [`crate::series_clock_zone`]).
 //!
-//! A series' start and end are typed and shown on its own clock: the zone its
-//! stored name names, or UTC (decisions 13b, 14a, 26a; [`crate::series_clock_zone`]).
-//! The editors hold a date and a time of day as text; this rule turns them
-//! into an instant and back, with the bundled tzdata the adapters write with,
-//! so a typed 09:00 reaches the provider as 09:00.
+//! - A stored `UNTIL` reads on that clock ([`crate::read_series_end`]): through a date, an
+//!   instant, or a wall time (decisions 101b and 105a to 116a).
+//! - "Through day D" is spelled so that no reader needs the 105a guard ([`until_through`]):
+//!   `DT235959Z` where that reads through D on the series' clock, else D's last instant there.
+//! - "Just before an occurrence" is spelled one second before it, or two where one would
+//!   spell the end of a UTC day ([`crate::cut_before`], 106a).
 //!
-//! - A wall time the clock skips (the spring gap) has no instant: the answer
-//!   says so, with the offsets before and after the change, and the editors
-//!   refuse the save with it ("02:30 gibt es am 28. März in Berlin nicht").
-//! - A wall time the clock shows twice (the autumn fold) takes the earlier
-//!   reading; the answer names the later one too.
-//! - A stored `UNTIL` reads on the clock the series repeats on
-//!   ([`crate::read_series_end`]): through a date, an instant, or a wall
-//!   time (decisions 101b and 105a to 116a).
-//! - "Through day D" is spelled so that no reader needs the 105a guard
-//!   ([`until_through`]): `DT235959Z` where that reads through D on the
-//!   series' clock, else D's last instant there.
-//! - "Just before an occurrence" is spelled one second before it, or two
-//!   where one would spell the end of a UTC day ([`crate::cut_before`], 106a).
-//!
-//! [`wall_clock`] answers all five questions. Pinned by
-//! `tests/fixtures/wallClock.json`, computed from tzdata's rules by hand and
-//! checked against Node's ICU data; the surfaces replay the same file.
+//! Pinned by `tests/fixtures/wallClock.json`, computed from tzdata's rules by hand and
+//! checked against Node's ICU data.
 
-use chrono::{
-    DateTime, NaiveDate, NaiveDateTime, NaiveTime, SecondsFormat, TimeZone, Timelike, Utc,
-};
-use serde::{Deserialize, Serialize};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 
 use cal_zone::{Reading, WallPolicy, Zone};
+
+use crate::SeriesEnd;
 
 /// The clock a series' fields stand on: the zone its stored name names, by
 /// the core's one rule, or UTC.
@@ -44,120 +30,7 @@ pub(crate) fn clock_of(tzid: Option<&str>) -> (Zone, Option<&'static str>) {
     }
 }
 
-/// One question about a series' clock.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(tag = "op", rename_all = "camelCase")]
-pub enum WallClockQuestion {
-    /// The date and time of day an instant shows on the clock.
-    #[serde(rename_all = "camelCase")]
-    WallOf {
-        /// An RFC 3339 instant.
-        at: String,
-        /// The series' stored zone name, as stored; `None` for none.
-        tzid: Option<String>,
-    },
-    /// The instant a date and time of day name on the clock.
-    #[serde(rename_all = "camelCase")]
-    InstantOf {
-        /// `YYYY-MM-DD`.
-        date: String,
-        /// `HH:MM`, 24 hours.
-        time: String,
-        tzid: Option<String>,
-    },
-    /// How a series' stored `UNTIL` reads on the clock it repeats on.
-    #[serde(rename_all = "camelCase")]
-    SeriesEnd {
-        /// The series' rule, with or without `RRULE:`.
-        rrule: String,
-        /// The series' start, an RFC 3339 instant.
-        start: String,
-        /// Whether the series is all-day: it then repeats on the
-        /// device's days (decision 48a).
-        all_day: bool,
-        tzid: Option<String>,
-        /// The device's zone as its runtime reports it, read only for a
-        /// series of days; the core reads no clock of its own.
-        device_zone: Option<String>,
-    },
-    /// The `UNTIL` that reads "through `date`" on the series' clock and needs
-    /// no guard ([`until_through`]).
-    #[serde(rename_all = "camelCase")]
-    UntilThrough {
-        /// `YYYY-MM-DD`.
-        date: String,
-        /// The series' rule, with or without `RRULE:`.
-        rrule: String,
-        /// The series' start, an RFC 3339 instant.
-        start: String,
-        all_day: bool,
-        tzid: Option<String>,
-    },
-}
-
-/// How a wall time reads on the clock.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(tag = "reading", rename_all = "camelCase")]
-pub enum WallReading {
-    /// Shown once, at `at`.
-    Single { at: String },
-    /// Shown twice: `at` is the earlier instant, which a typed time takes,
-    /// `later` the second.
-    Fold { at: String, later: String },
-    /// Skipped by a clock change: no instant. The offsets in seconds east of
-    /// UTC before and after the change.
-    #[serde(rename_all = "camelCase")]
-    Gap {
-        offset_before: i32,
-        offset_after: i32,
-    },
-}
-
-/// An answer: the clock it was read on (the canonical zone name, `None` for
-/// UTC) and what it read. `None` as a whole for a question whose text names
-/// no instant, date or time.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
-pub struct WallClockAnswer {
-    /// The canonical zone the fields stand on, `None` for UTC.
-    pub clock: Option<String>,
-    /// For `wallOf`: the date the instant shows.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
-    pub date: Option<String>,
-    /// For `wallOf`: its time of day, `HH:MM`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
-    pub time: Option<String>,
-    /// For `wallOf`: its seconds past the minute, which `HH:MM` leaves out
-    /// (a stored instant need not sit on a whole minute: Paris kept +00:09:21
-    /// until 1911).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
-    pub second: Option<u32>,
-    /// For `instantOf`: how the wall time reads.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
-    pub wall: Option<WallReading>,
-    /// For `untilThrough`: the `UNTIL` as an instant.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
-    pub at: Option<String>,
-    /// For `seriesEnd`: how the end reads; absent for a rule without an
-    /// `UNTIL`, with a `COUNT`, or one that cannot be read.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
-    pub end: Option<crate::SeriesEnd>,
-}
-
-fn instant_text(at: DateTime<Utc>) -> String {
-    at.to_rfc3339_opts(SecondsFormat::Secs, true)
-}
-
-fn parse_time(text: &str) -> Option<NaiveTime> {
+pub(crate) fn parse_time(text: &str) -> Option<NaiveTime> {
     let bytes = text.as_bytes();
     let shape = bytes.len() == 5
         && bytes[2] == b':'
@@ -171,53 +44,6 @@ fn parse_time(text: &str) -> Option<NaiveTime> {
     NaiveTime::parse_from_str(text, "%H:%M").ok()
 }
 
-/// The date and time `at` shows on `tzid`'s clock.
-pub fn wall_of(at: DateTime<Utc>, tzid: Option<&str>) -> WallClockAnswer {
-    let (zone, clock) = clock_of(tzid);
-    let wall = zone.wall(at);
-    WallClockAnswer {
-        clock: clock.map(str::to_string),
-        date: Some(wall.date().format("%Y-%m-%d").to_string()),
-        time: Some(wall.time().format("%H:%M").to_string()),
-        second: Some(wall.time().second()),
-        wall: None,
-        at: None,
-        end: None,
-    }
-}
-
-/// How `date` at `time` reads on `tzid`'s clock.
-pub fn instant_of(date: NaiveDate, time: NaiveTime, tzid: Option<&str>) -> WallClockAnswer {
-    let (zone, clock) = clock_of(tzid);
-    let wall_time = NaiveDateTime::new(date, time);
-    let at = |offset: chrono::FixedOffset| {
-        instant_text(DateTime::<Utc>::from_naive_utc_and_offset(
-            wall_time - chrono::Duration::seconds(i64::from(offset.local_minus_utc())),
-            Utc,
-        ))
-    };
-    let wall = match zone.reading(wall_time) {
-        Reading::Single(offset) => WallReading::Single { at: at(offset) },
-        Reading::Fold { earlier, later } => WallReading::Fold {
-            at: at(earlier),
-            later: at(later),
-        },
-        Reading::Gap { before, after } => WallReading::Gap {
-            offset_before: before.local_minus_utc(),
-            offset_after: after.local_minus_utc(),
-        },
-    };
-    WallClockAnswer {
-        clock: clock.map(str::to_string),
-        date: None,
-        time: None,
-        second: None,
-        wall: Some(wall),
-        at: None,
-        end: None,
-    }
-}
-
 /// How `rrule`'s stored `UNTIL` reads for a series starting at `start`, on
 /// the clock [`crate::expansion_clock`] gives it: its zone, UTC, or for a
 /// series of days the zone `device_zone` names (UTC where it names none
@@ -229,30 +55,21 @@ pub fn series_end_on_clock(
     all_day: bool,
     tzid: Option<&str>,
     device_zone: Option<&str>,
-) -> WallClockAnswer {
+) -> Option<SeriesEnd> {
     let expansion = crate::expansion_clock(all_day, tzid);
-    let (zone, clock) = match expansion {
+    let (zone, _) = match expansion {
         crate::ExpansionClock::DeviceDays => clock_of(device_zone),
         crate::ExpansionClock::Zone => clock_of(tzid),
         crate::ExpansionClock::Utc => (Zone::UTC, None),
     };
-    let end = crate::read_series_end(
+    crate::read_series_end(
         rrule,
         zone.wall(start).time(),
         expansion,
         |at| zone.wall(at),
         |wall| last_at_or_before(zone, wall),
         |wall| zone.to_utc(wall, WallPolicy::Rfc5545),
-    );
-    WallClockAnswer {
-        clock: clock.map(str::to_string),
-        date: None,
-        time: None,
-        second: None,
-        wall: None,
-        at: None,
-        end,
-    }
+    )
 }
 
 /// The `UNTIL` that reads "through `day`" on the clock the series repeats on
@@ -308,7 +125,6 @@ pub fn until_through(
     let day_text = day.format("%Y-%m-%d").to_string();
     let reads = |text: &str, reading: crate::EndReading| {
         series_end_on_clock(&probe(text), start, false, tzid, None)
-            .end
             .is_some_and(|end| end.reading == reading && end.end_day == day_text)
     };
     if reads(&marker_text, crate::EndReading::ThroughDay) {
@@ -368,9 +184,7 @@ pub fn series_end_instant(
     all_day: bool,
     tzid: Option<&str>,
 ) -> Option<DateTime<Utc>> {
-    let at = series_end_on_clock(rrule, start, all_day, tzid, None)
-        .end?
-        .at?;
+    let at = series_end_on_clock(rrule, start, all_day, tzid, None)?.at?;
     DateTime::parse_from_rfc3339(&at)
         .ok()
         .map(|at| at.with_timezone(&Utc))
@@ -425,71 +239,9 @@ fn last_second_before_gap(
     Some(lo)
 }
 
-/// The answer to one question, `None` where its text names no instant, date
-/// or time.
-pub fn wall_clock(question: &WallClockQuestion) -> Option<WallClockAnswer> {
-    match question {
-        WallClockQuestion::WallOf { at, tzid } => {
-            let at = DateTime::parse_from_rfc3339(at).ok()?.with_timezone(&Utc);
-            Some(wall_of(at, tzid.as_deref()))
-        }
-        WallClockQuestion::InstantOf { date, time, tzid } => {
-            let date = crate::parse_day_key(date).ok()?;
-            let time = parse_time(time)?;
-            Some(instant_of(date, time, tzid.as_deref()))
-        }
-        WallClockQuestion::SeriesEnd {
-            rrule,
-            start,
-            all_day,
-            tzid,
-            device_zone,
-        } => {
-            let start = DateTime::parse_from_rfc3339(start)
-                .ok()?
-                .with_timezone(&Utc);
-            Some(series_end_on_clock(
-                rrule,
-                start,
-                *all_day,
-                tzid.as_deref(),
-                device_zone.as_deref(),
-            ))
-        }
-        WallClockQuestion::UntilThrough {
-            date,
-            rrule,
-            start,
-            all_day,
-            tzid,
-        } => {
-            let date = crate::parse_day_key(date).ok()?;
-            let start = DateTime::parse_from_rfc3339(start)
-                .ok()?
-                .with_timezone(&Utc);
-            let tzid = tzid.as_deref();
-            let clock = match crate::expansion_clock(*all_day, tzid) {
-                crate::ExpansionClock::Zone => clock_of(tzid).1.map(str::to_string),
-                _ => None,
-            };
-            Some(WallClockAnswer {
-                clock,
-                date: None,
-                time: None,
-                second: None,
-                wall: None,
-                at: Some(instant_text(until_through(
-                    date, rrule, start, *all_day, tzid,
-                ))),
-                end: None,
-            })
-        }
-    }
-}
-
 #[cfg(test)]
 mod contract {
-    //! The shared fixture.
+    //! The table.
 
     use super::*;
     use serde_json::Value;
@@ -508,13 +260,6 @@ mod contract {
         let rows = doc["rows"].as_array().expect("rows");
         // Anti-silence: the rows the rule turns on, by name.
         for needed in [
-            "berlin-spring-gap",
-            "berlin-autumn-fold",
-            "lord-howe-half-hour-gap",
-            "apia-skipped-day",
-            "paris-1900-seconds",
-            "no-zone-is-utc",
-            "alias-calcutta",
             "end-berlin-0030-summer-marker-through-day",
             "end-new-york-1900-winter-cut-stays-an-instant",
             "end-all-day-marker-by-its-digits",
@@ -529,19 +274,25 @@ mod contract {
             );
         }
         for row in rows {
-            let answer: Value = serde_json::from_str(
-                &crate::rule_call::ask("wall_clock", &row["question"].to_string())
-                    .expect("a question"),
-            )
-            .expect("json");
+            let question = &row["question"];
+            let text = |key: &str| question[key].as_str();
+            let rrule = text("rrule").expect("a rule");
+            let start = text("start").expect("a start").parse().expect("an instant");
+            let all_day = question["allDay"] == true;
+            let answer = match text("date") {
+                Some(day) => {
+                    let day = day.parse().expect("a day");
+                    serde_json::to_value(until_through(day, rrule, start, all_day, text("tzid")))
+                }
+                None => {
+                    let device = text("deviceZone");
+                    let end = series_end_on_clock(rrule, start, all_day, text("tzid"), device);
+                    serde_json::to_value(end)
+                }
+            };
+            let answer = answer.expect("JSON");
             assert_eq!(answer, row["expect"], "{}", row["name"]);
         }
-    }
-
-    #[test]
-    fn text_that_is_no_question_is_an_error() {
-        assert!(crate::rule_call::ask("wall_clock", "{\"op\":\"teleport\"}").is_err());
-        assert!(crate::rule_call::ask("wall_clock", "not json").is_err());
     }
 
     /// Where an adapter drops a cut series' overrides after (116a): the end's
@@ -578,7 +329,7 @@ mod contract {
 
     /// A calendar that stores a series' end as a date writes the day the
     /// views read (`written_end_day`), on every one-time-a-day row of the
-    /// shared fixture; a guarded row is the documented exception, where it
+    /// table; a guarded row is the documented exception, where it
     /// writes the `UNTIL`'s own date (140a, D1).
     #[test]
     fn written_end_day_agrees_with_the_views_on_every_one_time_a_day_row() {
@@ -590,8 +341,8 @@ mod contract {
         let mut own_date: Vec<String> = Vec::new();
         for row in rows {
             let question = &row["question"];
-            let end = &row["expect"]["end"];
-            if question["op"] != "seriesEnd" || question["allDay"] != false || end.is_null() {
+            let end = &row["expect"];
+            if row["asks"] != "seriesEnd" || question["allDay"] != false || end.is_null() {
                 continue;
             }
             let name = row["name"].as_str().expect("a name");
@@ -673,10 +424,8 @@ mod tests {
         s.parse().expect("an instant")
     }
 
-    fn end_of(rrule: &str, start: &str, all_day: bool, tzid: Option<&str>) -> crate::SeriesEnd {
-        series_end_on_clock(rrule, at(start), all_day, tzid, None)
-            .end
-            .expect("an end")
+    fn end_of(rrule: &str, start: &str, all_day: bool, tzid: Option<&str>) -> SeriesEnd {
+        series_end_on_clock(rrule, at(start), all_day, tzid, None).expect("an end")
     }
 
     const NEW_YORK: Option<&str> = Some("America/New_York");
@@ -758,11 +507,16 @@ mod tests {
                     let time = NaiveTime::from_hms_opt(half_hours / 2, (half_hours % 2) * 30, 0)
                         .expect("a time");
                     let first = *d - chrono::Duration::days(7);
-                    let start = match instant_of(first, time, *tzid).wall {
-                        Some(WallReading::Single { at: s })
-                        | Some(WallReading::Fold { at: s, .. }) => at(&s),
-                        _ => continue,
+                    let wall = first.and_time(time);
+                    let (Reading::Single(offset)
+                    | Reading::Fold {
+                        earlier: offset, ..
+                    }) = zone.reading(wall)
+                    else {
+                        continue;
                     };
+                    let past = chrono::Duration::seconds(offset.local_minus_utc().into());
+                    let start = (wall - past).and_utc();
                     let text = crate::rule_until_text(until_through(
                         *d,
                         "FREQ=DAILY",
@@ -771,9 +525,8 @@ mod tests {
                         *tzid,
                     ));
                     let rule = format!("FREQ=DAILY;UNTIL={text}");
-                    let read = series_end_on_clock(&rule, start, false, *tzid, None)
-                        .end
-                        .expect("an end");
+                    let read =
+                        series_end_on_clock(&rule, start, false, *tzid, None).expect("an end");
                     let what = format!("{tzid:?} {d} {time}: {rule}");
                     assert_eq!(read.end_day, d.format("%Y-%m-%d").to_string(), "{what}");
                     assert!(!read.guarded, "{what}");

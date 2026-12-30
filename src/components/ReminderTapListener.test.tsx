@@ -16,12 +16,18 @@ const EVENT_TAP = {
   calendar_id: 'work',
   start: '2026-11-16T09:00:00Z',
 };
-const OPENING = { kind: 'event', event: { id: 'ev-1', calendar_id: 'work', title: 'Standup' } };
+const OPENING = {
+  kind: 'event',
+  id: 'ev-1',
+  calendar_id: 'work',
+  at: '2026-11-16T09:00:00Z',
+  is_to_look_at: true,
+};
 
 const h = vi.hoisted(() => {
   const dialog = {
     mode: { kind: 'none' } as { kind: string },
-    openTappedEvent: vi.fn(),
+    openEventEditor: vi.fn(),
     openTaskDialog: vi.fn(),
     openDayStartReview: vi.fn(),
     openSettings: vi.fn(),
@@ -87,7 +93,7 @@ async function click(data: unknown = EVENT_TAP) {
 // Braces: a function returned from beforeEach runs as its teardown.
 beforeEach(() => {
   h.dialog.mode = { kind: 'none' };
-  h.dialog.openTappedEvent.mockClear();
+  h.dialog.openEventEditor.mockClear();
   h.dialog.openTaskDialog.mockClear();
   h.dialog.openDayStartReview.mockClear();
   h.dialog.openSettings.mockClear();
@@ -105,14 +111,14 @@ beforeEach(() => {
   );
 });
 
-const opened = () => h.dialog.openTappedEvent.mock.calls.length;
+const opened = () => h.dialog.openEventEditor.mock.calls.length;
 const announced = () => h.announce.mock.calls.map((c) => c[0] as string);
 
 describe('a click on a reminder', () => {
   it('opens its event, and the tap is gone after', async () => {
     const view = await mount();
     await click();
-    expect(h.dialog.openTappedEvent).toHaveBeenCalledWith(OPENING);
+    expect(h.dialog.openEventEditor).toHaveBeenCalledWith({ ...OPENING, opens: 'row' });
     view.rerender(<ReminderTapListener />);
     await settle();
     expect(opened()).toBe(1);

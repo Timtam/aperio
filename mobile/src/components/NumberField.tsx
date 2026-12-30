@@ -20,6 +20,7 @@ export interface NumberFieldProps {
   onChange: (next: number) => void;
   /** It is emptied. Without this the number stays, and is there again once you leave. */
   onEmpty?: () => void;
+  onFocus?: () => void;
   onBlur?: () => void;
   editable?: boolean;
   placeholder?: TextInputProps['placeholder'];
@@ -31,7 +32,19 @@ export interface NumberFieldProps {
  * another number; what counts is the last one that was one.
  */
 export const NumberField = forwardRef<TextInputInstance, NumberFieldProps>(function NumberField(
-  { label, value, least, most, onChange, onEmpty, onBlur, editable = true, placeholder, style },
+  {
+    label,
+    value,
+    least,
+    most,
+    onChange,
+    onEmpty,
+    onFocus,
+    onBlur,
+    editable = true,
+    placeholder,
+    style,
+  },
   ref,
 ) {
   const styles = useThemedStyles(makeStyles);
@@ -51,6 +64,7 @@ export const NumberField = forwardRef<TextInputInstance, NumberFieldProps>(funct
         if (number !== null) onChange(number);
         else if (emptied) onEmpty();
       }}
+      onFocus={onFocus}
       onBlur={() => {
         setTyped(null);
         onBlur?.();

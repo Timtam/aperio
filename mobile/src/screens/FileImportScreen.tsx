@@ -34,6 +34,7 @@ import { stepWriteWait } from '../state/stepWriteWait';
 import { useHomes } from '../state/useHomes';
 import { useShown } from '../state/visibility';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { useOpenEditor } from '../state/eventEditors';
 
 const announce = (message: string) => AccessibilityInfo.announceForAccessibility(message);
 
@@ -114,6 +115,7 @@ export default function FileImportScreen({
     });
   }, [notice]);
 
+  const openEditor = useOpenEditor(navigation);
   const edit = (index: number) => {
     if (busy) return;
     if (calendarId === null) {
@@ -122,14 +124,9 @@ export default function FileImportScreen({
     }
     // A notice is about the list as it was, and the editor may change it.
     setNotice(null);
-    navigation.navigate('EventEditor', {
-      eventId: null,
-      calendarId,
-      importFrom: file.events[index].event,
-      importNote: null,
-      importToken: token,
-      importIndex: index,
-    });
+    const { event: item } = file.events[index];
+    const importedFrom = { list: token, index };
+    openEditor({ opens: 'file', item, calendar_id: calendarId }, { importedFrom });
   };
 
   const importThem = async () => {

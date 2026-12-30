@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+import type { NewToOpen } from '@aperio/shared';
+
 import type { Calendar, CalendarEvent } from '../api/types';
 import { storedSettings } from '../testing/settings';
 import { stored } from '../testing/settingsHost';
@@ -8,7 +10,7 @@ import { offered } from '../testing/earlier';
 
 /**
  * Accepting an offer in the quick-add hands the editor the earlier
- * appointment AND says whether its calendar may travel. `targetPinned` means
+ * appointment AND says whether its calendar may travel. `stays` means
  * "the user picked a calendar HERE, don't overrule it" — so an untouched
  * default must never set it.
  */
@@ -47,16 +49,18 @@ const VIEW_STATE = {
   anchor: new Date('2026-06-20T08:00:00'),
 };
 
-const openEventDialog = vi.hoisted(() => vi.fn());
+/** Answers what there is to say of the form it opened. */
+const openEventEditor = vi.hoisted(() => vi.fn(async (): Promise<string | null | false> => null));
+const announce = vi.hoisted(() => vi.fn());
 
 vi.mock('../state/calendarStoreContext', () => ({
   useCalendarStore: () => STORE,
 }));
 vi.mock('../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));
 vi.mock('../state/dialogStateContext', () => ({
-  useDialogState: () => ({ openEventDialog }),
+  useDialogState: () => ({ openEventEditor }),
 }));
-vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
+vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => announce }));
 vi.mock('../state/useTitleSuggestions', async () => {
   const actual = await vi.importActual<
     typeof import('../state/useTitleSuggestions')
@@ -67,10 +71,17 @@ vi.mock('../state/useTitleSuggestions', async () => {
 beforeEach(() => storedSettings());
 afterEach(() => {
   document.body.innerHTML = '';
-  openEventDialog.mockClear();
+  openEventEditor.mockClear();
+  announce.mockClear();
   STORE.calendars = CALENDARS;
   STORE.selectedCalendarIds = new Set(['cal-local', 'cal-work']);
 });
+
+/** What the editor was to open. */
+const handedOver = () => {
+  const [[open]] = openEventEditor.mock.calls as unknown as [[NewToOpen, unknown]];
+  return open;
+};
 
 async function acceptTheOffer() {
   const { QuickAddDialog } = await import('./QuickAddDialog');
@@ -79,17 +90,14 @@ async function acceptTheOffer() {
   fireEvent.change(title, { target: { value: 'thomas' } });
   fireEvent.keyDown(title, { key: 'ArrowDown' });
   fireEvent.keyDown(title, { key: 'Enter' });
-  await waitFor(() => expect(openEventDialog).toHaveBeenCalled());
-  return openEventDialog.mock.calls[0][1] as {
-    prefillFrom?: CalendarEvent;
-    targetPinned?: boolean;
-  };
+  await waitFor(() => expect(openEventEditor).toHaveBeenCalled());
+  return handedOver();
 }
 
 describe('QuickAddDialog → accepting a title offer', () => {
   it('hands the earlier appointment over', async () => {
     const opts = await acceptTheOffer();
-    expect(opts.prefillFrom?.id).toBe('ev-thomas');
+    expect(opts.earlier?.id).toBe('ev-thomas');
   });
 
   it('does NOT pin the calendar when the user never picked one', async () => {
@@ -97,7 +105,7 @@ describe('QuickAddDialog → accepting a title offer', () => {
     // editor kept the local calendar and silently disagreed with the hint the
     // offer had just shown ("Arbeit").
     const opts = await acceptTheOffer();
-    expect(opts.targetPinned).toBe(false);
+    expect(opts.stays).toBe(false);
   });
 
   it('does not pin when the DEFAULT moves under an untouched picker', async () => {
@@ -123,9 +131,9 @@ describe('QuickAddDialog → accepting a title offer', () => {
     fireEvent.change(title, { target: { value: 'thomas' } });
     fireEvent.keyDown(title, { key: 'ArrowDown' });
     fireEvent.keyDown(title, { key: 'Enter' });
-    await waitFor(() => expect(openEventDialog).toHaveBeenCalled());
-    const opts = openEventDialog.mock.calls[0][1] as { targetPinned?: boolean };
-    expect(opts.targetPinned).toBe(false);
+    await waitFor(() => expect(openEventEditor).toHaveBeenCalled());
+    const opts = handedOver();
+    expect(opts.stays).toBe(false);
   });
 
   it("keeps the user's pick even after the default catches up with it", async () => {
@@ -146,9 +154,9 @@ describe('QuickAddDialog → accepting a title offer', () => {
     fireEvent.change(title, { target: { value: 'thomas' } });
     fireEvent.keyDown(title, { key: 'ArrowDown' });
     fireEvent.keyDown(title, { key: 'Enter' });
-    await waitFor(() => expect(openEventDialog).toHaveBeenCalled());
-    const opts = openEventDialog.mock.calls[0][1] as { targetPinned?: boolean };
-    expect(opts.targetPinned).toBe(true);
+    await waitFor(() => expect(openEventEditor).toHaveBeenCalled());
+    const opts = handedOver();
+    expect(opts.stays).toBe(true);
   });
 
   it('does not pin either when the calendars arrive a beat late', async () => {
@@ -168,10 +176,48 @@ describe('QuickAddDialog → accepting a title offer', () => {
     fireEvent.change(title, { target: { value: 'thomas' } });
     fireEvent.keyDown(title, { key: 'ArrowDown' });
     fireEvent.keyDown(title, { key: 'Enter' });
-    await waitFor(() => expect(openEventDialog).toHaveBeenCalled());
-    const opts = openEventDialog.mock.calls[0][1] as { targetPinned?: boolean };
-    expect(opts.targetPinned).toBe(false);
+    await waitFor(() => expect(openEventEditor).toHaveBeenCalled());
+    const opts = handedOver();
+    expect(opts.stays).toBe(false);
   });
+  /** What is said, without how many offers there are. */
+  const said = () =>
+    announce.mock.calls.map(([words]) => words).filter((words) => !/^Ein früherer/.test(words));
+
+  it('says that it was filled in once the editor is there, and why not in its calendar', async () => {
+    openEventEditor.mockResolvedValue('Der Termin kommt in „Kalender“.');
+    await acceptTheOffer();
+    // One announcement: of two in a row the second cuts off the first.
+    await waitFor(() =>
+      expect(said()).toEqual([
+        'Aus „Thomas Meeting" übernommen. Der Tag bleibt, wie er war. ' +
+          'Der Termin kommt in „Kalender“.',
+      ]),
+    );
+  });
+
+  it('says nothing of the kind where no editor came', async () => {
+    openEventEditor.mockResolvedValue(false);
+    await acceptTheOffer();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(said()).toEqual([]);
+  });
+
+  it('does not count arrowing through the picker and back as a choice', async () => {
+    const { QuickAddDialog } = await import('./QuickAddDialog');
+    render(<QuickAddDialog isOpen onClose={() => {}} />);
+    const select = screen.getByRole('combobox', { name: /kalender/i });
+    // A closed select fires a change per arrow key.
+    fireEvent.change(select, { target: { value: 'cal-work' } });
+    fireEvent.change(select, { target: { value: 'cal-local' } });
+    const title = screen.getByRole('combobox', { name: /titel/i });
+    fireEvent.change(title, { target: { value: 'thomas' } });
+    fireEvent.keyDown(title, { key: 'ArrowDown' });
+    fireEvent.keyDown(title, { key: 'Enter' });
+    await waitFor(() => expect(openEventEditor).toHaveBeenCalled());
+    expect(handedOver().stays).toBe(false);
+  });
+
   it('opens on the calendar used last', async () => {
     stored.lastUsed = { calendars: 'cal-work' };
     const { QuickAddDialog } = await import('./QuickAddDialog');

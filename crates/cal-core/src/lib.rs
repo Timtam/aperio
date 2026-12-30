@@ -52,10 +52,17 @@ pub mod event_diff;
 pub mod event_drop;
 #[cfg(feature = "zones")]
 pub mod event_edit;
+#[cfg(feature = "zones")]
+pub mod event_form;
 pub mod event_group;
 pub mod event_group_fold;
 pub mod event_local_reminders;
+#[cfg(feature = "zones")]
+pub mod event_opening;
 pub mod event_removal;
+// Counts the turns of a rule, and ends it on a zone's clock.
+#[cfg(feature = "zones")]
+pub mod event_repeat;
 // The zone part of an event's form (stage 2, H7). It reads no tzdata: a save
 // judges the instants the shell's fields name, so it is in every build.
 pub mod event_zone_form;
@@ -66,8 +73,6 @@ pub mod extras;
 /// What to say of a failure.
 pub mod failure_words;
 pub mod file_import;
-#[cfg(feature = "zones")]
-pub mod given_series;
 #[cfg(feature = "zones")]
 pub mod group_carry;
 #[cfg(feature = "zones")]
@@ -82,10 +87,13 @@ pub mod group_suggestion;
 mod group_zone_carry;
 #[cfg(feature = "zones")]
 pub mod grouping;
+pub mod guests;
 pub mod home;
 #[cfg(feature = "zones")]
 pub mod import_into;
 pub mod invitation;
+#[cfg(feature = "zones")]
+pub mod invitation_way;
 pub mod live_activity;
 pub mod meeting_events;
 pub mod meeting_link_grouping;
@@ -191,6 +199,8 @@ pub mod task_status;
 pub mod task_words;
 #[cfg(all(feature = "collation", feature = "zones"))]
 pub mod tasks_in_view;
+#[cfg(feature = "zones")]
+pub mod typed_times;
 pub mod types;
 // What a widget shows: it lays out series and orders titles.
 #[cfg(all(feature = "collation", feature = "zones"))]
@@ -205,15 +215,17 @@ pub mod wall_clock;
 pub mod write_error;
 pub mod write_leftover;
 pub mod write_refusal;
-// Which tzdata zone runs a clock a provider defines by its rules; it reads
-// offsets, so it is behind the `zones` feature with cal-zone.
 #[cfg(feature = "zones")]
 pub mod written_anew;
+// Which tzdata zone runs a clock a provider defines by its rules; it reads
+// offsets, so it is behind the `zones` feature with cal-zone.
 #[cfg(feature = "zones")]
 pub mod zone_clock;
 // The names and the search are in every build; the offsets are behind the
 // `zones` feature, which pulls in cal-zone (jiff and the bundled tzdata).
 pub mod zone_list;
+#[cfg(feature = "zones")]
+pub mod zone_picker;
 // Anti-silence, as for `collation` above: without the feature the offsets and
 // their tests are compiled out, and a green run would have run none.
 #[cfg(all(test, not(feature = "zones")))]
@@ -258,13 +270,13 @@ pub use event_group::{normalized_title, EventGroup, EventGroupMember};
 pub use event_group_fold::{collapse_event_groups, CollapsedRow, FoldableEvent};
 pub use event_local_reminders::EventLocalReminders;
 pub use event_zone_form::{
-    choose_event_zone, device_default_zone, event_zone_form, event_zone_view, event_zones_to_save,
-    keep_rule_zone, open_event_zones, switch_event_zones, DeviceDefault, EdgeClock, EdgeMove,
-    EdgeMoves, EdgePick, EdgePlacement, EdgeState, EdgeView, EditScope, EventZoneAnswer,
-    EventZoneCalendar, EventZoneDevice, EventZoneEditor, EventZoneForm, EventZoneInstants,
-    EventZoneNow, EventZoneOpened, EventZoneQuestion, EventZoneSituation, EventZoneState,
-    EventZoneView, KeepMode, OpenedRule, PickedZone, RepeatClock, SavedZones, ZoneAsk, ZoneChanges,
-    ZoneChosen, ZoneClockChange, ZoneEdge, ZoneFormKind, ZoneSaveRefusal, ZoneSwitched, ZoneWait,
+    choose_event_zone, device_default_zone, event_zone_view, event_zones_to_save, keep_rule_zone,
+    open_event_zones, switch_event_zones, DeviceDefault, EdgeClock, EdgeMove, EdgeMoves, EdgePick,
+    EdgePlacement, EdgeState, EdgeView, EditScope, EventZoneCalendar, EventZoneDevice,
+    EventZoneEditor, EventZoneForm, EventZoneInstants, EventZoneNow, EventZoneOpened,
+    EventZoneSituation, EventZoneState, EventZoneView, KeepMode, OpenedRule, PickedZone,
+    RepeatClock, SavedZones, ZoneAsk, ZoneChosen, ZoneClockChange, ZoneEdge, ZoneFormKind,
+    ZoneSaveRefusal, ZoneSwitched, ZoneWait,
 };
 #[cfg(feature = "zones")]
 pub use expansion::{
@@ -289,7 +301,9 @@ pub use recurrence::{
 pub use recurrence_summary::{
     repeat_days, repeat_words, task_repeat_words, RecurrenceSummaryQuestion,
 };
-pub use reminder::{PlacedReminder, Reminder, ReminderKind, SoundConfig, SoundSource};
+pub use reminder::{
+    KeepsReminders, PlacedReminder, Reminder, ReminderKind, SoundConfig, SoundSource,
+};
 pub use reminder_words::ItemKind;
 pub use rrule_parts::{at_most_once_a_day, rule_until_text, with_until};
 pub use rule_call::{call_rule, RuleCallError};
@@ -352,10 +366,7 @@ pub use types::{
     YEAR_UNSAID,
 };
 #[cfg(feature = "zones")]
-pub use wall_clock::{
-    instant_of, series_end_instant, series_end_on_clock, until_through, wall_clock, wall_of,
-    WallClockAnswer, WallClockQuestion, WallReading,
-};
+pub use wall_clock::{series_end_instant, series_end_on_clock, until_through};
 pub use write_error::{Busy, BusyReach, ErrorClass, Landed, WriteError};
 pub use write_leftover::WriteLeftover;
 pub use write_refusal::{BusyDetail, SeriesLoss, SeriesRewrite, WriteRefusal};
@@ -372,13 +383,3 @@ pub use cal_zone::{
     tzdata_version, OffsetChange, OffsetInfo, Reading, UnknownZone, WallPolicy, Zone, COVERED_YEARS,
 };
 pub use calendar_zones::CalendarZones;
-pub use zone_list::{
-    listed_zone_labels, zone_choice, zone_search, GroupClock, GroupPick, HeadEntry, HeadKind,
-    ListedOffset, ListedZone, ListingKind, MatchField, OffsetSign, PickSource, RegionName,
-    ZoneAlias, ZoneChoice, ZoneChoiceAnswer, ZoneChoiceQuestion, ZoneGroup, ZoneGroups,
-    ZoneGroupsQuestion, ZoneHit, ZoneOffset, ZoneOffsets, ZoneOffsetsQuestion, ZoneRef,
-    ZoneRefusal, ZoneRegion, ZoneSearchAnswer, ZoneSearchError, ZoneSearchQuestion,
-    GROUP_HORIZON_DAYS, NAMED_CITIES, STANDARD_YEAR_DAYS,
-};
-#[cfg(feature = "zones")]
-pub use zone_list::{zone_groups, zone_offsets};

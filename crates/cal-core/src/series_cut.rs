@@ -101,7 +101,7 @@ fn end_day(series: &Event) -> Option<NaiveDate> {
     let rrule = &series.recurrence.as_ref()?.rrule;
     let (start, zone) = (series.start, series.series_zone());
     let end = series_end_on_clock(rrule, start, series.all_day, zone, None);
-    NaiveDate::parse_from_str(&end.end?.end_day, "%Y-%m-%d").ok()
+    NaiveDate::parse_from_str(&end?.end_day, "%Y-%m-%d").ok()
 }
 
 /// Whether two copies of a series have their occurrences at the same times, up to where

@@ -1,147 +1,121 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
   Pressable,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
+  type TextInputInstance,
 } from 'react-native';
 
-import { formatAttendee, OpenQuestion, primaryChannelValue } from '@aperio/shared';
-import type { AttendeeNotice } from '@aperio/shared';
+import { enterGuest, guestOffers, OpenQuestion, say } from '@aperio/shared';
+import type { GuestOffer } from '@aperio/shared';
 
+import { landOn } from '../a11y/landOn';
+import { sayAfterFocusMove, sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
 import { useListFocusManager } from '../a11y/useListFocusManager';
-import { parseAttendee } from '../api/calendar';
-import { searchContacts, type Contact } from '../api/contacts';
 import { useCacheReload } from '../state/cacheObserver';
-import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
+import { useThemedStyles, type ThemeColors } from '../theme';
 
-// Event attendees editor — the mobile analogue of the desktop AttendeePicker.
-// Attendees are free-form "Name <email>" / bare-email strings (the wire shape);
-// the shared cal-core parser extracts the email (the CN in "Name <email>", else
-// the whole entry — it does NOT validate), so each new entry is then checked for
-// an email shape here and de-duplicated by that email. Screen-reader-first: a
-// labelled add field + button, a contacts typeahead below it (the SR-natural
-// analogue of the desktop combobox — a list of result BUTTONS, not an
-// aria-activedescendant popup, since TalkBack/VoiceOver have no combobox idiom),
-// a list of removable attendees with SR focus moved on add/remove, and a "notify
-// attendees" switch shown only when the calendar can actually invite (RFC-6638
-// scheduling), matching the desktop's gating.
+// The guests of an event, the phone's counterpart of the desktop's AttendeePicker.
+// Who may be invited, whom a contact stands for, and what is said of it comes from the
+// core (`cal_core::guests`). The offers are a list of buttons below the field, not a
+// combobox: TalkBack and VoiceOver know none. The reader's focus moves with an added or
+// removed guest.
 
 const SEARCH_DEBOUNCE_MS = 180;
-const MAX_SUGGESTIONS = 8;
 
-/** A pragmatic "looks like an email" check (cal-core's parser does no
- *  validation). Stricter than the desktop picker, which accepts any non-empty
- *  string — but the UI promises a valid address, so we hold to that. */
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-function emailOf(entry: string): string {
-  try {
-    return parseAttendee(entry).email;
-  } catch {
-    return '';
-  }
+export interface GuestEntry {
+  /** Enter what is typed. Whether nobody is left in the field: else it says why, and has the
+   *  focus. */
+  settle(): boolean;
 }
 
 export function AttendeesEditor({
   value,
   onChange,
-  notify,
-  onNotifyChange,
-  notice,
-  noticeSentence,
-  addedNote,
   readOnly = false,
-  wayChoice,
+  entryRef,
 }: {
   value: string[];
-  onChange: (next: string[]) => void;
-  notify: boolean;
-  onNotifyChange: (next: boolean) => void;
-  /** The shared rule (`attendeeNotice`): `'offer'` shows the "notify
-   *  attendees" switch, `'always'` the sentence that says who informs them
-   *  (decision 76a), `'none'` neither. */
-  notice: AttendeeNotice;
-  /** The sentence shown for `'always'`. */
-  noticeSentence: string;
-  /** A sentence to say right after "X added" about what the new list means,
-   *  or null: the editor's notice when the first guest makes the provider
-   *  mail them (decision 76a). One announcement, so neither cuts the other
-   *  off. */
-  addedNote?: (next: string[]) => string | null;
+  /** What `tell` is given at once is said together with who came or went. */
+  onChange: (next: string[], tell: (words: string) => void) => void;
   /** A meeting somebody else organizes: the guests are shown, not edited
    *  (decision 77a). The list stays readable; nothing that would write it
    *  is rendered. */
   readOnly?: boolean;
-  /** Who sends the invitations (DESIGN-invitation-file.md, E5): shown under
-   *  the guests and before the notice, as on the desktop. */
-  wayChoice?: ReactNode;
+  /** For a save, which takes along what is typed and not entered yet. */
+  entryRef?: Ref<GuestEntry>;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const { colors } = useTheme();
   const [input, setInput] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [suggestions, setSuggestions] = useState<Contact[]>([]);
+  const [suggestions, setSuggestions] = useState<GuestOffer[]>([]);
+  const inputRef = useRef<TextInputInstance>(null);
   // Move SR focus to the new/sibling row after add/remove (RN won't on its own).
   const { registerRow, registerAdd, onAdd, onRemove } = useListFocusManager(value.length);
 
-  /** Append an entry: dedupe by email (or the raw string when no email), move
-   *  SR focus to the new row, announce. `validate` gates the email-shape check
-   *  — on for the free-form field, off for a picked contact (trusted). Returns
-   *  whether the field should clear. */
-  const commitEntry = useCallback(
-    (entry: string, validate: boolean): boolean => {
-      const trimmed = entry.trim();
-      if (trimmed === '') return false;
-      const email = emailOf(trimmed);
-      if (validate && !EMAIL_RE.test(email)) {
-        setError(t('dialogs.event.attendees.invalid'));
-        AccessibilityInfo.announceForAccessibility(t('dialogs.event.attendees.invalid'));
-        return false;
-      }
-      const key = (email || trimmed).toLowerCase();
-      if (value.some((a) => (emailOf(a) || a).toLowerCase() === key)) {
-        setError(null);
-        AccessibilityInfo.announceForAccessibility(t('dialogs.event.attendees.alreadyOnList'));
-        return true;
-      }
-      setError(null);
+  /** Other guests, `said` with what follows from that. */
+  const change = (next: string[], said: string) => {
+    const words = [said];
+    let isAtOnce = true;
+    onChange(next, (more) => {
+      if (isAtOnce) words.push(more);
+      else AccessibilityInfo.announceForAccessibility(more);
+    });
+    isAtOnce = false;
+    AccessibilityInfo.announceForAccessibility(words.join(' '));
+  };
+
+  /** Invite who was typed or picked. What invites nobody stays in the field: the answer is
+   *  why. */
+  const invite = (entry: string): string | null => {
+    if (entry.trim() === '') return null;
+    const { guests, said, is_refused } = enterGuest(value, entry);
+    const words = say(said, t, i18n.language);
+    if (is_refused) return words;
+    if (guests.length > value.length) {
       onAdd();
-      const next = [...value, trimmed];
-      onChange(next);
-      const added = t('dialogs.event.attendees.added', { name: trimmed });
-      const note = addedNote?.(next);
-      AccessibilityInfo.announceForAccessibility(note ? `${added} ${note}` : added);
-      return true;
+      change(guests, words);
+    } else {
+      AccessibilityInfo.announceForAccessibility(words);
+    }
+    setError(null);
+    setInput('');
+    setSuggestions([]);
+    return null;
+  };
+  const enter = (entry: string) => {
+    const why = invite(entry);
+    if (why === null) return;
+    // TalkBack hears a line only where it changes.
+    if (why === error) AccessibilityInfo.announceForAccessibility(why);
+    else showSaid(setError, why);
+  };
+  useImperativeHandle(entryRef, () => ({
+    settle() {
+      const why = invite(input);
+      if (why === null) return true;
+      setError(why);
+      landOn(inputRef.current);
+      if (why === error) sayAfterFocusMoveEverywhere(why);
+      else sayAfterFocusMove(why);
+      return false;
     },
-    [value, onChange, onAdd, addedNote, t],
-  );
+  }));
 
-  const add = () => {
-    if (commitEntry(input, true)) {
-      setInput('');
-      setSuggestions([]);
-    }
-  };
-
-  // Pick a contact from the typeahead — formats it to the "Name <email>" wire
-  // shape and commits (no email-shape validation; the contact is trusted).
-  const pickContact = (contact: Contact) => {
-    if (commitEntry(formatAttendee(contact), false)) {
-      setInput('');
-      setSuggestions([]);
-    }
-  };
-
-  // Contacts typeahead — debounced search over the existing bridge, mirroring
-  // the desktop AttendeePicker: filter out already-listed contacts, cap the
-  // list, and announce the result count politely so the user knows suggestions
-  // appeared without it interrupting their typing.
+  // The contacts that match, looked for once typing pauses. How many there are is said
+  // politely, so it does not interrupt it.
   const lastAnnounced = useRef<number>(-1);
   // A book the search had read in the background comes in: search again.
   const [refreshNonce, setRefreshNonce] = useState(0);
@@ -161,24 +135,17 @@ export function AttendeesEditor({
     }
     const handle = setTimeout(() => {
       const counts = question.ask();
-      void searchContacts(trimmed)
-        .then((rows) => {
+      void guestOffers(trimmed, value)
+        .then((offers) => {
           if (!counts()) return;
-          const taken = new Set(value.map((a) => emailOf(a).toLowerCase()));
-          const filtered = rows
-            .filter((c) => {
-              const email = primaryChannelValue(c.emails)?.toLowerCase();
-              return !email || !taken.has(email);
-            })
-            .slice(0, MAX_SUGGESTIONS);
-          setSuggestions(filtered);
+          setSuggestions(offers);
           // Announce once per settled result set (the debounce already gates
           // this to typing pauses), not on every keystroke.
-          if (filtered.length !== lastAnnounced.current) {
-            lastAnnounced.current = filtered.length;
-            if (filtered.length > 0) {
+          if (offers.length !== lastAnnounced.current) {
+            lastAnnounced.current = offers.length;
+            if (offers.length > 0) {
               AccessibilityInfo.announceForAccessibility(
-                t('dialogs.event.attendees.suggestionsCount', { count: filtered.length }),
+                t('dialogs.event.attendees.suggestionsCount', { count: offers.length }),
               );
             }
           }
@@ -195,20 +162,15 @@ export function AttendeesEditor({
     onRemove(i);
     const out = value.slice();
     out.splice(i, 1);
-    onChange(out);
-    AccessibilityInfo.announceForAccessibility(
-      t('dialogs.event.attendees.removed', { name: removed }),
-    );
+    change(out, t('dialogs.event.attendees.removed', { name: removed }));
   };
 
+  if (readOnly && value.length === 0) return null;
   return (
     <View style={styles.field}>
       {/* A heading over the attendee list and its input, as the task editor's
           date blocks. */}
-      <Text
-        style={styles.label}
-        accessibilityRole={readOnly && value.length === 0 ? undefined : 'header'}
-      >
+      <Text style={styles.label} accessibilityRole="header">
         {t('dialogs.event.fields.attendees')}
       </Text>
 
@@ -249,9 +211,13 @@ export function AttendeesEditor({
       {!readOnly && (
       <View style={styles.addRow}>
         <TextInput
+          ref={inputRef}
           style={styles.input}
           value={input}
-          onChangeText={setInput}
+          onChangeText={(next) => {
+            setInput(next);
+            setError(null);
+          }}
           placeholder={t('dialogs.event.attendees.placeholder')}
           // Not the heading's word again, nor the Add button's: what goes in.
           accessibilityLabel={t('dialogs.event.attendees.inputLabel')}
@@ -259,13 +225,13 @@ export function AttendeesEditor({
           autoCorrect={false}
           keyboardType="email-address"
           returnKeyType="done"
-          onSubmitEditing={add}
+          onSubmitEditing={() => enter(input)}
         />
         <Pressable
           ref={registerAdd}
           accessibilityRole="button"
           accessibilityLabel={t('dialogs.event.attendees.add')}
-          onPress={add}
+          onPress={() => enter(input)}
           style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}
         >
           <Text style={styles.addButtonText}>{t('mobile.add')}</Text>
@@ -279,34 +245,25 @@ export function AttendeesEditor({
           accessibilityLabel={t('dialogs.event.attendees.popupLabel')}
           style={styles.suggestions}
         >
-          {suggestions.map((c) => {
-            const email = primaryChannelValue(c.emails);
-            return (
-              <Pressable
-                key={c.id}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  email
-                    ? t('dialogs.event.attendees.suggestionLabel', {
-                        name: c.display_name,
-                        email,
-                      })
-                    : c.display_name
-                }
-                onPress={() => pickContact(c)}
-                style={({ pressed }) => [styles.suggestion, pressed && styles.pressed]}
-              >
-                <Text style={styles.suggestionName} importantForAccessibility="no">
-                  {c.display_name}
-                </Text>
-                {email != null && (
-                  <Text style={styles.suggestionEmail} importantForAccessibility="no">
-                    {email}
-                  </Text>
-                )}
-              </Pressable>
-            );
-          })}
+          {suggestions.map((offer) => (
+            <Pressable
+              key={`${offer.list_id}/${offer.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={t('dialogs.event.attendees.suggestionLabel', {
+                name: offer.name,
+                email: offer.address,
+              })}
+              onPress={() => enter(offer.entry)}
+              style={({ pressed }) => [styles.suggestion, pressed && styles.pressed]}
+            >
+              <Text style={styles.suggestionName} importantForAccessibility="no">
+                {offer.name}
+              </Text>
+              <Text style={styles.suggestionEmail} importantForAccessibility="no">
+                {offer.address}
+              </Text>
+            </Pressable>
+          ))}
         </View>
       )}
 
@@ -314,36 +271,6 @@ export function AttendeesEditor({
         <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="assertive">
           {error}
         </Text>
-      )}
-
-      {wayChoice}
-
-      {(notice === 'always' || notice === 'silent') && (
-        <Text style={styles.switchLabel} accessible accessibilityRole="text">
-          {noticeSentence}
-        </Text>
-      )}
-
-      {notice === 'offer' && (
-        <Pressable
-          accessibilityRole="switch"
-          accessibilityState={{ checked: notify }}
-          accessibilityLabel={t('dialogs.event.fields.notifyAttendees')}
-          onPress={() => onNotifyChange(!notify)}
-          style={({ pressed }) => [styles.switchRow, pressed && styles.pressed]}
-        >
-          <Text style={styles.switchLabel} importantForAccessibility="no">
-            {t('dialogs.event.fields.notifyAttendees')}
-          </Text>
-          <View pointerEvents="none">
-            <Switch
-              value={notify}
-              trackColor={{ false: colors.border, true: colors.accent }}
-              importantForAccessibility="no"
-              accessibilityElementsHidden
-            />
-          </View>
-        </Pressable>
       )}
     </View>
   );
@@ -407,19 +334,6 @@ const makeStyles = (c: ThemeColors) =>
       backgroundColor: c.dangerBg,
     },
     removeButtonText: { fontSize: 14, fontWeight: '600', color: c.danger },
-    switchRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: 12,
-      paddingVertical: 10,
-      paddingHorizontal: 14,
-      borderRadius: 10,
-      borderWidth: 1,
-      borderColor: c.border,
-      backgroundColor: c.surface,
-    },
-    switchLabel: { flex: 1, fontSize: 16, color: c.textPrimary },
     error: { fontSize: 14, fontWeight: '600', color: c.danger },
     pressed: { opacity: 0.7 },
   });

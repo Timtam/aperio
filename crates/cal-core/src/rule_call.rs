@@ -22,11 +22,7 @@ use chrono::NaiveDate;
 use chrono::{DateTime, Utc};
 use serde::{de::DeserializeOwned, Serialize};
 
-use crate::attendee::{self, ParsedAttendee};
-use crate::attendee_notice::{
-    attendee_notice, change_notice_words, invitation_locked, AttendeeNotice, NoticeCalendar,
-    NoticeEvent,
-};
+use crate::attendee;
 use crate::backlog::{backlog, BacklogSection, BacklogTask};
 use crate::color::hex_typed;
 use crate::conferencing::{ConferenceLink, ConferenceSourcesInput};
@@ -39,25 +35,33 @@ use crate::container::{
 };
 use crate::day_grid::{day_grid, drop_minute, DayWindow, GridItem, GridSlot};
 #[cfg(feature = "zones")]
-use crate::expansion::{GivenRow, GivenSeries};
+use crate::event_form::{
+    event_form_changed, event_form_checked, event_form_filled, event_form_linked, event_form_shown,
+    event_form_with, EventForm, EventFormChange, EventFormFilled, EventFormGiven, EventFormLinked,
+    EventFormShown, EventFormTurn, FormChanged,
+};
+#[cfg(feature = "zones")]
+use crate::event_zone_form::EventZoneCalendar;
+#[cfg(feature = "zones")]
+use crate::expansion::GivenSeries;
 use crate::failure_words::{
     event_write_failed, failure_words, read_failed, read_failed_in, read_refused, write_failed,
     write_failed_in, write_failed_said, write_failure_reason, Failure, Frame,
 };
-#[cfg(feature = "zones")]
-use crate::given_series::{GivenClock, GivenRuleMove};
+use crate::guests::{enter_guest, GuestEntered};
 use crate::home::{home_for_new, homes_offered, Home, NamedHome};
 use crate::message::Message;
 #[cfg(feature = "zones")]
+use crate::new_event::zone_of_new;
+#[cfg(feature = "zones")]
+use crate::question::{Said, Step};
+#[cfg(feature = "zones")]
 use crate::reminder_rows::{
-    defaults_attached, reminders_shown, reminders_with, ReminderNow, RemindersChange, RemindersOf,
-    RemindersShown,
+    reminders_shown, reminders_with, ReminderNow, RemindersChange, RemindersOf, RemindersShown,
 };
 #[cfg(feature = "zones")]
 use crate::reminder_tap::{Carried, Tap};
-use crate::row_offers::{sends_by_file, task_offers, TaskOffer, TaskRowFacts};
-#[cfg(feature = "zones")]
-use crate::series_times::{carried_end, times_from_occurrence, EventTimes};
+use crate::row_offers::{task_offers, TaskOffer, TaskRowFacts};
 use crate::settings::{setting_choices, SettingChange, SettingChoices, Settings};
 #[cfg(feature = "collation")]
 use crate::sources::{source_tree, AccountSources, SourceRows};
@@ -69,6 +73,10 @@ use crate::task_repeat::number_typed;
 use crate::task_words::{task_day_words, DatedTask};
 use crate::view_days::{day_offers, other_period, view_days, DatedView, DayOffer, ViewDays};
 use crate::visibility::{ListedSource, SourceKind, Visibility};
+#[cfg(feature = "zones")]
+use crate::zone_list::RegionName;
+#[cfg(feature = "zones")]
+use crate::zone_picker::{zone_picker, ZonePicker, ZonesAsked};
 use crate::*;
 
 /// A call that names no rule, or whose arguments the rule cannot read. Always
@@ -163,29 +171,65 @@ rules! {
     normal_priority(previous: Option<TaskPriority>) -> TaskPriority =
         Ok(normal_priority(previous));
 
-    /// The name and the address of an attendee entry, `Name <address>` or a
-    /// bare address.
-    parse_attendee(entry: String) -> ParsedAttendee = Ok({
-        let (name, email) = attendee::parse(&entry);
-        ParsedAttendee { name, email }
-    });
     /// Which of these titles of earlier items are shown under what is typed now.
     titles_shown(titles: Vec<String>, typed: String) -> Vec<bool> =
         Ok(earlier::shown(&titles, &typed));
     /// Whether a text is one mail address, and nothing else.
     is_mail_address(text: String) -> bool = Ok(attendee::is_mail_address(&text));
-    /// Whether an event can be sent to its guests as a file. `calendar` is the one it is
-    /// in, `null` where that is not listed.
-    sends_by_file(event: NoticeEvent, calendar: Option<NoticeCalendar>) -> bool =
-        Ok(sends_by_file(&event, calendar.as_ref()));
     /// What the row of a task offers, in the order of a menu.
     task_offers(row: TaskRowFacts) -> Vec<TaskOffer> = Ok(task_offers(row));
     /// What the menu of a calendar, a task list or an address book offers, in its order.
     container_offers(row: ContainerFacts) -> Vec<ContainerOffer> = Ok(container_offers(row));
+    /// The guests of an event after `entry` was entered.
+    enter_guest(guests: Vec<String>, entry: String) -> GuestEntered =
+        Ok(enter_guest(guests, &entry));
     /// The whole number `text` is, where it lies between `least` and `most`; the biggest for
     /// one that is too big.
     number_typed(text: String, least: u32, most: u32) -> Option<u32> =
         Ok(number_typed(&text, least, most));
+    /// The form of an event after a change that takes other fields along: the question
+    /// before it, or the form and what is said of it.
+    #[cfg(feature = "zones")]
+    event_form_with(
+        form: EventForm,
+        change: EventFormChange,
+        given: EventFormGiven,
+        said: Said,
+    ) -> Step<EventFormTurn> = Ok(event_form_with(&form, change, &given, &said));
+    /// What the editor of an event shows beside what the form holds.
+    #[cfg(feature = "zones")]
+    event_form_shown(form: EventForm, given: EventFormGiven) -> EventFormShown =
+        Ok(event_form_shown(&form, &given));
+    /// The form filled from an earlier event. It `stays` in its calendar where you put it
+    /// there.
+    #[cfg(feature = "zones")]
+    event_form_filled(
+        form: EventForm,
+        earlier: Event,
+        stays: bool,
+        given: EventFormGiven,
+    ) -> EventFormFilled = Ok(event_form_filled(&form, &earlier, stays, &given));
+    /// Before a save: what the form is refused for or has to ask, or the form as the answers
+    /// left it.
+    #[cfg(feature = "zones")]
+    event_form_checked(form: EventForm, given: EventFormGiven, said: Said) -> Step<EventForm> =
+        Ok(event_form_checked(&form, &given, &said));
+    /// The form once a meeting was made or removed beside it, and `saved` came back.
+    #[cfg(feature = "zones")]
+    event_form_linked(
+        form: EventForm,
+        saved: Event,
+        of_series: bool,
+        given: EventFormGiven,
+    ) -> EventFormLinked = Ok(event_form_linked(&form, &saved, of_series, &given));
+    /// Whether something was changed since the editor was `opened`, and that saving it sends
+    /// your invitations.
+    #[cfg(feature = "zones")]
+    event_form_changed(
+        form: EventForm,
+        opened: EventForm,
+        given: EventFormGiven,
+    ) -> FormChanged = Ok(event_form_changed(&form, &opened, &given));
     /// The form of a task that is opened, or of a new one.
     task_form(on: TaskFormOn) -> TaskForm = Ok(task_form(on));
     /// The form after a change that takes other fields along.
@@ -204,22 +248,6 @@ rules! {
     hex_typed(text: String) -> Option<String> = Ok(hex_typed(&text));
     /// Where the task list `id` can go among `lists`, all of them.
     places_for(id: String, lists: Vec<ListPlace>) -> ListPlaces = Ok(places_for(&id, &lists));
-    /// Who tells the guests of a save with these attendees. `original` is the
-    /// event as it was opened, `null` for a new one.
-    attendee_notice(
-        calendar: Option<NoticeCalendar>,
-        attendees: Vec<String>,
-        original: Option<NoticeEvent>,
-        by_file: bool,
-    ) -> AttendeeNotice =
-        Ok(attendee_notice(calendar.as_ref(), &attendees, original.as_ref(), by_file));
-    /// What an editor says of who tells the guests; `null` where there is a
-    /// choice, or nobody to tell.
-    change_notice_words(calendar: Option<NoticeCalendar>, notice: AttendeeNotice) -> Option<Message> =
-        Ok(change_notice_words(calendar.as_ref(), notice));
-    /// Whether the provider keeps the event as somebody else's.
-    invitation_locked(calendar: Option<NoticeCalendar>, event: NoticeEvent) -> bool =
-        Ok(invitation_locked(calendar.as_ref(), &event));
     /// The online meeting in an event, `null` when there is none.
     detect_conference(sources: ConferenceSourcesInput) -> Option<ConferenceLink> =
         Ok(sources.detect());
@@ -262,6 +290,11 @@ rules! {
     /// How many subtasks of each task are done.
     subtask_progress(input: SubtaskProgressInput) -> BTreeMap<String, SubtaskProgress> =
         Ok(subtask_progress(&input.tasks));
+    /// The zone of a new event in a calendar: that of the `device`, or none where the calendar
+    /// keeps none, or not this one.
+    #[cfg(feature = "zones")]
+    zone_of_new(calendar: EventZoneCalendar, device: Option<String>) -> Option<String> =
+        Ok(zone_of_new(Some(&calendar), device.as_deref()));
     /// The reminders of a form, as they are shown.
     #[cfg(feature = "zones")]
     reminders_shown(
@@ -277,10 +310,6 @@ rules! {
         change: RemindersChange,
         at: ReminderNow,
     ) -> Vec<PlacedReminder> = Ok(reminders_with(reminders, &of, change, &at));
-    /// Those of a calendar's own reminders that go into a new event of it.
-    #[cfg(feature = "zones")]
-    defaults_attached(defaults: Vec<PlacedReminder>, all_day: bool) -> Vec<PlacedReminder> =
-        Ok(defaults_attached(&defaults, all_day));
     /// What the notification a tap was on carried; `null` for one that is not Aperio's.
     #[cfg(feature = "zones")]
     tap_of(carried: Carried) -> Option<Tap> = Ok(Tap::read(carried));
@@ -302,44 +331,6 @@ rules! {
     apply_signature(input: ApplySignatureInput) -> String =
         Ok(apply_signature(&input.description, &input.body));
 
-    /// The rule of a series from its new start on.
-    #[cfg(feature = "zones")]
-    moved_rule(asked: GivenRuleMove) -> SeriesShift =
-        Ok(match series_tail::moved_rule(&asked.read()) {
-            Ok(rrule) => SeriesShift::Shifted { rrule },
-            Err(reason) => SeriesShift::Refused { reason },
-        });
-    /// The day an instant falls on, on the clock of a series.
-    #[cfg(feature = "zones")]
-    series_day(at: DateTime<Utc>, clock: GivenClock) -> NaiveDate = Ok(clock.read().day(at));
-    /// A stored rule with its end settled on the calendar it is read from.
-    #[cfg(feature = "zones")]
-    carried_end(
-        rrule: String,
-        start: DateTime<Utc>,
-        clock: GivenClock,
-        ends_by_date: bool,
-    ) -> String = Ok(carried_end(&rrule, start, &clock.read(), ends_by_date));
-    /// The times a whole series, which was `all_day` or not, gets from an edit of one
-    /// occurrence. `fields` is the zone the fields stand in, `null` for this device's.
-    #[cfg(feature = "zones")]
-    times_from_occurrence(
-        series: EventTimes,
-        all_day: bool,
-        occurrence: EventTimes,
-        edited: EventTimes,
-        clock: GivenClock,
-        fields: Option<String>,
-    ) -> EventTimes = {
-        let clock = clock.read();
-        let fields = fields.map_or(clock.device, |zone| device_zone(Some(&zone)));
-        Ok(times_from_occurrence(series, all_day, occurrence, edited, &clock, fields))
-    };
-    /// How a series repeats, in words; empty where it does not.
-    repeat_words(question: RecurrenceSummaryQuestion) -> Message = Ok(repeat_words(&question));
-    /// Which days a rule repeats on, starting on the day `start` of its own clock; `null`
-    /// where it has no words for them.
-    repeat_days(rrule: String, start: String) -> Option<Message> = Ok(repeat_days(&rrule, &start));
     /// The form of a contact that is opened, or of a new one.
     contact_form(on: ContactFormOn) -> ContactForm = Ok(contact_form(on));
     /// The form after a change that takes other fields along.
@@ -351,8 +342,6 @@ rules! {
     /// The kind a contact's label names, in whatever way its provider writes that.
     known_contact_label(label: String) -> Option<ContactLabel> = Ok(ContactLabel::known(&label));
 
-    /// The parts of a day key, `null` for a key that names no day.
-    day_parts(day_key: String) -> Option<DayParts> = Ok(parse_day_key(&day_key).ok().map(day_parts));
     /// The calendar week of each day.
     calendar_weeks(input: CalendarWeeksInput) -> Vec<DayCalendarWeek> =
         Ok(calendar_weeks(&input.days, input.week_starts_on));
@@ -373,10 +362,6 @@ rules! {
     /// The minute of the day at which something dropped on the grid begins.
     drop_minute(fraction: f64, window: DayWindow) -> i32 = Ok(drop_minute(fraction, window));
 
-    /// One question about a wall clock; `null` for text that names no instant,
-    /// date or time.
-    #[cfg(feature = "zones")]
-    wall_clock(question: WallClockQuestion) -> Option<WallClockAnswer> = Ok(wall_clock(&question));
     /// The stored name of the zone a series repeats on, `null` when on UTC.
     series_clock_zone(tzid: Option<String>) -> Option<String> =
         Ok(series_clock_zone(tzid.as_deref()).map(str::to_owned));
@@ -384,29 +369,6 @@ rules! {
     /// name.
     canonical_zone(name: String) -> Option<String> =
         Ok(canonical_zone(&name).map(str::to_owned));
-    /// What rows show between two instants, in the order it starts.
-    #[cfg(feature = "zones")]
-    expand(
-        rows: Vec<GivenRow>,
-        device: Option<String>,
-        from: DateTime<Utc>,
-        to: DateTime<Utc>,
-    ) -> Vec<Shown> = {
-        let rows: Vec<_> = rows.iter().map(GivenRow::read).collect();
-        Ok(expand(&rows, device_zone(device.as_deref()), from, to))
-    };
-    /// When the nth occurrence of a series' rule starts, counted from 1.
-    #[cfg(feature = "zones")]
-    nth_occurrence(
-        series: GivenSeries,
-        device: Option<String>,
-        nth: usize,
-    ) -> Option<DateTime<Utc>> =
-        Ok(nth_occurrence(&series.read(), device_zone(device.as_deref()), nth));
-    /// The day the last occurrence of a series with an end falls on.
-    #[cfg(feature = "zones")]
-    last_occurrence_day(series: GivenSeries, device: Option<String>) -> Option<NaiveDate> =
-        Ok(last_occurrence_day(&series.read(), device_zone(device.as_deref())));
     /// The occurrence a slot names, where the series takes place there.
     #[cfg(feature = "zones")]
     occurrence_named(
@@ -416,33 +378,10 @@ rules! {
     ) -> Option<DateTime<Utc>> =
         Ok(occurrence_named(&series.read(), device_zone(device.as_deref()), slot));
 
-    /// Changing the clock a series repeats on; `null` for a start that names no
-    /// instant.
+    /// The list a time zone is chosen from, for what was typed.
     #[cfg(feature = "zones")]
-    series_clock_change(question: ClockChangeQuestion) -> Option<SeriesClockChange> =
-        Ok(series_clock_change(&question));
-    /// Where a series' changed occurrences stand on its new clock; `null` for a
-    /// start that names no instant.
-    #[cfg(feature = "zones")]
-    moved_slots(question: SlotMoveQuestion) -> Option<Vec<SlotMove>> = Ok(moved_slots(&question));
-    /// One question to the zone part of an event's form; `null` where an
-    /// instant is not RFC 3339, or a pick does not go through.
-    event_zone_form(question: EventZoneQuestion) -> Option<EventZoneAnswer> =
-        Ok(event_zone_form(&question));
-
-    /// The zones of the world list, by position.
-    listed_zone_labels() -> Vec<ListedZone> = Ok(listed_zone_labels());
-    /// The zones a search finds.
-    zone_search(question: ZoneSearchQuestion) -> ZoneSearchAnswer =
-        zone_search(&question).map_err(|e| e.to_string());
-    /// The rows above the list: what is stored, and the device's zone.
-    zone_choice(question: ZoneChoiceQuestion) -> ZoneChoiceAnswer = Ok(zone_choice(&question));
-    /// The offsets of the listed zones at a time.
-    #[cfg(feature = "zones")]
-    zone_offsets(question: ZoneOffsetsQuestion) -> ZoneOffsets = Ok(zone_offsets(&question));
-    /// The listed zones that share a clock.
-    #[cfg(feature = "zones")]
-    zone_groups(question: ZoneGroupsQuestion) -> ZoneGroups = Ok(zone_groups(&question));
+    zone_picker(asked: ZonesAsked, query: String, region_names: Vec<RegionName>) -> ZonePicker =
+        zone_picker(&asked, &query, region_names).map_err(|e| e.to_string());
 
     /// What an error a host handed over says: its code and its facts.
     read_shell_error(handed: HandedError) -> ShellError = Ok(read_shell_error(&handed));
@@ -489,12 +428,12 @@ mod tests {
             r#""medium""#
         );
         assert_eq!(
-            call_rule("parse_attendee", r#"["Kim <kim@example.org>"]"#).unwrap(),
-            r#"{"name":"Kim","email":"kim@example.org"}"#
+            call_rule("is_mail_address", r#"["kim@example.org"]"#).unwrap(),
+            "true"
         );
-        assert!(call_rule("listed_zone_labels", "null")
+        assert!(call_rule("unset_settings", "null")
             .unwrap()
-            .contains("Europe/Berlin"));
+            .contains("weekStartsOn"));
     }
 
     /// A value nobody wrote is an error, not a default.

@@ -11,9 +11,9 @@ import { Modal } from './Modal';
  * and one that takes none: whoever cancels leaves everything as it is.
  *
  * The first focus is on a choice that takes nothing away, or on Cancel where there is
- * none, so that nobody deletes by pressing Enter too often. The question itself is read
- * as the dialog opens. One of many sentences, or one that is only there to be read, stands
- * sentence by sentence, each a stop of its own to read it again.
+ * none or the core wants it there, so that nobody deletes by pressing Enter too often. The
+ * question itself is read as the dialog opens. One of many sentences, or one that is only
+ * there to be read, stands sentence by sentence, each a stop of its own to read it again.
  */
 export function QuestionDialog({
   question,
@@ -29,7 +29,9 @@ export function QuestionDialog({
   const { t, i18n } = useTranslation();
   const textId = useId();
   const startRef = useRef<HTMLButtonElement>(null);
-  const start = question.choices.find((choice) => !choice.destructive)?.id ?? null;
+  const start = question.leaves_first
+    ? null
+    : (question.choices.find((choice) => !choice.destructive)?.id ?? null);
   const isLong = question.choices.length > 2;
   const isRead = question.choices.length === 0 || question.text.length > 3;
   const words = (message: Question['text']) => say(message, t, i18n.language);

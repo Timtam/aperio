@@ -32,7 +32,7 @@
 //! `RECURRENCE-ID`s) by it, matched as an exception is (94a, 95a).
 //!
 //! Pinned by `tests/fixtures/seriesClockChange.json` and
-//! `tests/fixtures/movedSlots.json`; the surfaces replay them.
+//! `tests/fixtures/movedSlots.json`.
 
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, Timelike, Utc};
 use serde::{Deserialize, Serialize};
@@ -47,7 +47,6 @@ use crate::{SeriesShift, ShiftRefusal};
 
 /// A question: a series as it is stored, and the zone it is to repeat on.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ClockChangeQuestion {
     /// The series' rule, with or without `RRULE:`.
@@ -72,7 +71,6 @@ pub struct ClockChangeQuestion {
 
 /// Which clock's start the rule's named days fit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub enum RuleFit {
     /// Only the start's day on the old clock.
@@ -89,7 +87,6 @@ pub enum RuleFit {
 
 /// Why an answer cannot be carried out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum ClockChangeRefusal {
     /// The rule, a value in it, the start or an exception cannot be read.
@@ -158,7 +155,6 @@ impl From<ShiftRefusal> for ClockChangeRefusal {
 
 /// One answer to the question.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "outcome", rename_all = "camelCase")]
 pub enum ClockChangeAnswer {
     /// The series as it is written on the new clock.
@@ -184,7 +180,6 @@ pub enum ClockChangeAnswer {
 
 /// What changing a series' clock writes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct SeriesClockChange {
     /// Whether the editors ask which days to keep (15a, 24a).
@@ -990,7 +985,6 @@ pub fn series_clock_change(question: &ClockChangeQuestion) -> Option<SeriesClock
 /// occurrences move ([`ClockChangeAnswer::Changed::moved_minutes`]), and the
 /// slots of its changed occurrences (their `RECURRENCE-ID`s).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct SlotMoveQuestion {
     /// The series' rule, with or without `RRULE:`, as stored on the old
@@ -1017,7 +1011,6 @@ pub struct SlotMoveQuestion {
 /// One slot that moves: from where it was given to where its occurrence now
 /// stands.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct SlotMove {
     /// The slot as it was given.
@@ -1083,6 +1076,8 @@ mod contract {
 
     use serde_json::Value;
 
+    use super::*;
+
     fn fixture() -> Value {
         let text = include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -1113,19 +1108,11 @@ mod contract {
             );
         }
         for row in rows {
-            let answer: Value = serde_json::from_str(
-                &crate::rule_call::ask("series_clock_change", &row["question"].to_string())
-                    .expect("a question"),
-            )
-            .expect("json");
+            let question: ClockChangeQuestion =
+                serde_json::from_value(row["question"].clone()).expect("a question");
+            let answer = serde_json::to_value(series_clock_change(&question)).expect("JSON");
             assert_eq!(answer, row["expect"], "{}", row["name"]);
         }
-    }
-
-    #[test]
-    fn text_that_is_no_question_is_an_error() {
-        assert!(crate::rule_call::ask("series_clock_change", "{\"rrule\":1}").is_err());
-        assert!(crate::rule_call::ask("series_clock_change", "not json").is_err());
     }
 
     fn moved_slots_fixture() -> Value {
@@ -1156,19 +1143,11 @@ mod contract {
             );
         }
         for row in rows {
-            let answer: Value = serde_json::from_str(
-                &crate::rule_call::ask("moved_slots", &row["question"].to_string())
-                    .expect("a question"),
-            )
-            .expect("json");
+            let question: SlotMoveQuestion =
+                serde_json::from_value(row["question"].clone()).expect("a question");
+            let answer = serde_json::to_value(moved_slots(&question)).expect("JSON");
             assert_eq!(answer, row["expect"], "{}", row["name"]);
         }
-    }
-
-    #[test]
-    fn text_that_is_no_slot_question_is_an_error() {
-        assert!(crate::rule_call::ask("moved_slots", "{\"rrule\":1}").is_err());
-        assert!(crate::rule_call::ask("moved_slots", "not json").is_err());
     }
 }
 

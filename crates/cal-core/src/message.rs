@@ -9,6 +9,8 @@ use chrono::{DateTime, Datelike, NaiveDate, NaiveTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::rrule_parts::WEEKDAYS_FROM_MONDAY;
+
 /// Sentences, one after the other. A frontend puts a space between them, and a
 /// full stop where the one before ends without a mark.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,12 +44,18 @@ pub enum Slot {
     Count(u32),
     /// Said in the reader's language itself.
     Message(Message),
+    /// The same where a sentence begins with it: its first letter is a capital one.
+    First { first: Message },
     /// The days these instants are on here, written out and joined as a list.
     Days { days: Vec<DateTime<Utc>> },
     /// A day of a year nobody has to be told: "24 June".
     Day { day: NaiveDate },
     /// A day with its year.
     Date { date: NaiveDate },
+    /// A day with its name: "Wednesday, June 24".
+    Named { named: NaiveDate },
+    /// A day with its name and its year.
+    NamedDate { named_date: NaiveDate },
     /// The day and the time of an instant here.
     Moment { moment: DateTime<Utc> },
     /// The time of an instant here, without its day.
@@ -170,7 +178,8 @@ impl Texts {
     }
 
     /// `message` in words, its instants on the clock of `device`: a space between its
-    /// sentences, and a full stop where one ends without a mark and another follows.
+    /// sentences, and a full stop where one ends without a mark and another follows. One
+    /// that ends on "the 15th." has only that one.
     pub fn say<Tz: TimeZone>(&self, message: &Message, device: &Tz) -> String {
         let mut said = String::new();
         for sentence in &message.0 {
@@ -191,7 +200,9 @@ impl Texts {
                     ". "
                 };
             }
-            said += next.trim();
+            let next = next.trim();
+            let ends_twice = next.ends_with("..") && !next.ends_with("...");
+            said += &next[..next.len() - usize::from(ends_twice)];
         }
         said
     }
@@ -221,11 +232,19 @@ impl Texts {
             Slot::Text(text) => text.clone(),
             Slot::Count(count) => count.to_string(),
             Slot::Message(message) => self.say(message, device),
+            Slot::First { first } => {
+                let said = self.say(first, device);
+                let mut letters = said.chars();
+                let capital = letters.next().into_iter().flat_map(char::to_uppercase);
+                capital.chain(letters).collect()
+            }
             Slot::Days { days } => {
                 self.listed(days.iter().map(|day| self.long_day(here(day).date())))
             }
             Slot::Day { day } => self.day("dates.dayMonth", *day),
             Slot::Date { date } => self.long_day(*date),
+            Slot::Named { named } => self.day("dates.named", *named),
+            Slot::NamedDate { named_date } => self.day("dates.namedDate", *named_date),
             Slot::Moment { moment } => {
                 let moment = here(moment);
                 let (day, time) = (self.long_day(moment.date()), clock(moment.time()));
@@ -243,9 +262,12 @@ impl Texts {
 
     fn day(&self, form: &str, day: NaiveDate) -> String {
         let month = format!("dates.months.{}", day.month());
+        let named = WEEKDAYS_FROM_MONDAY[day.weekday().num_days_from_monday() as usize];
+        let weekday = format!("dates.weekdays.{}", named.word());
         fill(
             self.text(form),
             [
+                ("weekday", self.text(&weekday).to_owned()),
                 ("day", day.day().to_string()),
                 ("month", self.text(&month).to_owned()),
                 ("year", day.year().to_string()),
@@ -334,7 +356,7 @@ pub mod spoken {
 
     fn check_slot(texts: &Texts, slot: &Slot) {
         match slot {
-            Slot::Message(message) => check(texts, message),
+            Slot::Message(message) | Slot::First { first: message } => check(texts, message),
             Slot::List { list } => list.iter().for_each(|one| check_slot(texts, one)),
             _ => {}
         }
@@ -410,6 +432,20 @@ mod tests {
                 "- June 24, 2026",
             ),
             (
+                Slot::Named {
+                    named: NaiveDate::from_ymd_opt(2026, 6, 24).unwrap(),
+                },
+                "- Mittwoch, 24. Juni",
+                "- Wednesday, June 24",
+            ),
+            (
+                Slot::NamedDate {
+                    named_date: NaiveDate::from_ymd_opt(2026, 6, 24).unwrap(),
+                },
+                "- Mittwoch, 24. Juni 2026",
+                "- Wednesday, June 24, 2026",
+            ),
+            (
                 instant(evening).into(),
                 "- 15. März 2026 um 00:30",
                 "- March 15, 2026 at 00:30",
@@ -418,6 +454,23 @@ mod tests {
             assert_eq!(said("de", slot.clone()), german);
             assert_eq!(said("en", slot), english);
         }
+    }
+
+    #[test]
+    fn a_sentence_begins_with_a_capital_and_ends_once() {
+        let texts = r#"{ "on": "{{days}} it repeats", "ends": "It repeats {{days}}." }"#;
+        let texts = Texts::read(texts).unwrap();
+        let said = |message: Message| texts.say(&message, &Utc);
+        let first = |words_: &str| Slot::First {
+            first: words(words_).into(),
+        };
+        let on = |days: &str| said(key("on").with("days", first(days)).into());
+        assert_eq!(on("on Mondays"), "On Mondays it repeats");
+        assert_eq!(on("über Nacht"), "Über Nacht it repeats");
+        assert_eq!(on(""), "it repeats");
+        let ends = |days: &str| said(key("ends").with("days", days).into());
+        assert_eq!(ends("on the 15."), "It repeats on the 15.");
+        assert_eq!(ends("and so on..."), "It repeats and so on....");
     }
 
     #[test]

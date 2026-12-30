@@ -65,7 +65,7 @@ import AgendaScreen from './screens/AgendaScreen';
 import CalendarEditorModal from './screens/CalendarEditorModal';
 import CalendarsScreen from './screens/CalendarsScreen';
 import FileImportScreen from './screens/FileImportScreen';
-import { importRouteId, taskEditorRouteId } from './navigation/importRouteId';
+import { eventEditorRouteId, taskEditorRouteId } from './navigation/routeTokens';
 import EventEditorModal from './screens/EventEditorModal';
 import EventsScreen from './screens/EventsScreen';
 import GeneralSettingsScreen from './screens/GeneralSettingsScreen';
@@ -141,7 +141,7 @@ const SettingsStack = createNativeStackNavigator<RootStackParamList>();
 // must not restore the older ones: the core reads them without what moved
 // (0.3.0: the zone left the repeat, DESIGN-event-time-zone.md, T1). Such a
 // change, or one of a route's params, takes a new key.
-const NAV_STATE_KEY = 'aperio.nav.state.v3';
+const NAV_STATE_KEY = 'aperio.nav.state.v4';
 
 // Screens that keep the native bottom tab bar: the four tab roots PLUS the
 // alternate calendar views (Week/Month/Agenda/Year are siblings of the Day view
@@ -296,7 +296,7 @@ function TasksStackNav() {
         name="EventEditor"
         component={EventEditorModal}
         options={{ presentation: 'modal', title: t('dialogs.event.newTitle') }}
-        getId={importRouteId}
+        getId={eventEditorRouteId}
       />
       <TasksStack.Screen
         name="SendInvitation"
@@ -357,7 +357,7 @@ function CalendarStackNav() {
         name="EventEditor"
         component={EventEditorModal}
         options={{ presentation: 'modal', title: t('dialogs.event.newTitle') }}
-        getId={importRouteId}
+        getId={eventEditorRouteId}
       />
       <CalendarStack.Screen
         name="SendInvitation"
@@ -490,7 +490,7 @@ function SettingsStackNav() {
         name="EventEditor"
         component={EventEditorModal}
         options={{ presentation: 'modal', title: t('dialogs.event.newTitle') }}
-        getId={importRouteId}
+        getId={eventEditorRouteId}
       />
       <SettingsStack.Screen
         name="SendInvitation"

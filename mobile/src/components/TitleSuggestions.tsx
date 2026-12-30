@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { tellFilled, type Filled } from '@aperio/shared';
+
 import { useThemedStyles, type ThemeColors } from '../theme';
 
 /**
@@ -45,12 +47,9 @@ export function TitleSuggestions({
   speech,
 }: {
   options: readonly TitleSuggestionOption[];
-  /**
-   * Fill the rest of the editor from this earlier item. What it returns is
-   * said right after "filled in": a note on what did NOT come along, such as
-   * the calendar (decision 161).
-   */
-  onAccept: (id: string) => string | null | void;
+  /** Fill the rest of the editor from this earlier item. What it returns is said with
+   *  "filled in", in one announcement (decision 161). */
+  onAccept: (id: string) => Filled | void | Promise<Filled>;
   editable?: boolean;
   speech?: SuggestionSpeech;
 }) {
@@ -113,14 +112,10 @@ export function TitleSuggestions({
           accessibilityState={{ disabled: !editable }}
           disabled={!editable}
           onPress={() => {
-            const note = onAccept(option.id);
-            // What the desktop says on accepting, and the note with it: a
-            // second announcement would cut the first off on iOS.
             const applied =
               speech?.applied(option.title) ?? t('suggestions.applied', { title: option.title });
-            AccessibilityInfo.announceForAccessibilityWithOptions(
-              note ? `${applied} ${note}` : applied,
-              { queue: true },
+            tellFilled(onAccept(option.id), applied, (words) =>
+              AccessibilityInfo.announceForAccessibilityWithOptions(words, { queue: true }),
             );
           }}
           style={({ pressed }) => [styles.option, pressed && styles.pressed]}

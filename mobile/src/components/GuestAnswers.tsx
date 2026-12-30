@@ -14,18 +14,11 @@ import { ReadOnlyField } from './ReadOnlyField';
  * line. Nothing for any other meeting, or one without guests. The desktop's
  * twin is `src/components/GuestAnswers.tsx`.
  */
-export function GuestAnswers({
-  event,
-  occurrence = null,
-}: {
-  event: CalendarEvent;
-  /** The occurrence the editor was opened on, by its slot: the editor holds
-   *  the series row then (review round 7). */
-  occurrence?: string | null;
-}) {
+export function GuestAnswers({ event }: { event: CalendarEvent }) {
   const { t } = useTranslation();
   const [answers, setAnswers] = useState<GuestAnswer[] | 'failed' | null>(null);
   const asks = event.invites_by_file === true && event.attendees.length > 0;
+  const occurrence = occurrenceIsoOf(event);
 
   useEffect(() => {
     if (!asks) {
@@ -35,7 +28,7 @@ export function GuestAnswers({
     let current = true;
     // An occurrence of the series, so what is kept for it counts (review
     // round 6).
-    invitationGuestAnswers(event, occurrence ?? occurrenceIsoOf(event)).then(
+    invitationGuestAnswers(event, occurrence).then(
       (read) => {
         if (current) setAnswers(read);
       },

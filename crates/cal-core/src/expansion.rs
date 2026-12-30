@@ -164,8 +164,7 @@ impl Walk {
                 series.all_day,
                 series.tzid,
                 Some(device.name()),
-            )
-            .end?;
+            )?;
             end = read.at.as_deref().and_then(|at| at.parse().ok());
             let bound = match (read.reading, end) {
                 (EndReading::Instant, Some(at)) => zone.wall(at),
@@ -389,8 +388,7 @@ impl<'a> From<&'a Event> for Row<'a> {
 }
 
 /// A row, or one occurrence of it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shown {
     /// Which of the rows, counted from 0.
     pub row: usize,
@@ -493,30 +491,6 @@ impl GivenSeries {
             exceptions: &self.exceptions,
             all_day: self.all_day,
             tzid: self.tzid.as_deref(),
-        }
-    }
-}
-
-/// A row as a frontend hands it over.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct GivenRow {
-    pub id: String,
-    pub start: DateTime<Utc>,
-    pub end: DateTime<Utc>,
-    pub cancelled: bool,
-    /// `None` for a row that does not repeat.
-    pub series: Option<GivenSeries>,
-}
-
-impl GivenRow {
-    pub fn read(&self) -> Row<'_> {
-        Row {
-            id: &self.id,
-            start: self.start,
-            end: self.end,
-            cancelled: self.cancelled,
-            series: self.series.as_ref().map(GivenSeries::read),
         }
     }
 }

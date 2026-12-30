@@ -1,10 +1,6 @@
 import { coreRule } from './core';
-import type { GivenClock } from './generated/GivenClock';
-import type { GivenRow } from './generated/GivenRow';
 import type { GivenSeries } from './generated/GivenSeries';
-import { seriesClockZone, type ClockChangeAnswer, type SeriesClockChange } from './seriesClock';
-import { seriesEnd, untilThrough, type SeriesEnd } from './wallClock';
-import type { FieldClock } from './clockFields';
+import { seriesClockZone } from './seriesClock';
 
 // The rows of the core's expander (`cal_core::expansion`), and what the forms
 // ask about a series. Generic over a minimal `RecurringEventLike`: any event
@@ -43,23 +39,6 @@ export interface RecurringEventLike {
   end_tzid?: string | null;
 }
 
-/** What the series helpers read of an event: whether it repeats, and the zone
- *  of its start. */
-interface ZonedSeriesLike {
-  all_day?: boolean;
-  recurrence?: unknown;
-  tzid?: string | null;
-}
-
-/**
- * The zone a series repeats on: the event's zone where it repeats, none for
- * an event that does not. The core's `Event::series_zone`
- * (DESIGN-event-time-zone.md, T1).
- */
-export function seriesZoneOf(event: { recurrence?: unknown; tzid?: string | null }): string | null {
-  return event.recurrence ? (event.tzid ?? null) : null;
-}
-
 /** An expanded per-occurrence copy of `E`: same fields, but `start`/`end`
  *  shifted to the occurrence, a unique `id`, and the master id kept as
  *  `series_id` so the edit/delete layer can find the underlying row. */
@@ -92,22 +71,6 @@ function given(series: SeriesFacts): GivenSeries {
   };
 }
 
-/** A row as the core reads it. */
-export function givenRow(event: RecurringEventLike): GivenRow {
-  return {
-    id: event.id,
-    start: event.start,
-    end: event.end,
-    cancelled: event.cancelled === true,
-    series: repeats(event) ? given(event) : null,
-  };
-}
-
-/** The clock a series repeats on, as the core reads it. */
-export function givenClock(tzid: string | null | undefined, allDay: boolean): GivenClock {
-  return { all_day: allDay, tzid: tzid ?? null, device: localTimeZone() };
-}
-
 /** An instant of the core as the frontends write it. */
 export function instant(at: string): string {
   return new Date(at).toISOString();
@@ -131,15 +94,6 @@ export function occurrenceRow<E extends RecurringEventLike>(
     start: slot,
     end: end.toISOString(),
   };
-}
-
-/**
- * The `nth` occurrence (counted from 1) of a series' rule, as an instant;
- * `null` when it has fewer, or the rule cannot be read.
- */
-export function nthOccurrence(series: SeriesFacts, nth: number): string | null {
-  const at = coreRule('nth_occurrence', given(series), localTimeZone(), nth);
-  return at === null ? null : new Date(at).toISOString();
 }
 
 // `Intl.DateTimeFormat` construction is comparatively costly; memoise one
@@ -182,251 +136,6 @@ function zoneOffsetMs(instant: Date, tzid: string): number {
     get('second'),
   );
   return asIfUtc - instant.getTime();
-}
-
-/** What the core needs to read a series' end: its start, whether it is
- *  all-day, and the zone name it stores. */
-export interface SeriesEndFacts {
-  start: string;
-  allDay: boolean;
-  tzid: string | null;
-}
-
-/** The facts a stored series' end is read on. */
-export function endFacts(series: { start: string } & ZonedSeriesLike): SeriesEndFacts {
-  return {
-    start: series.start,
-    allDay: series.all_day === true,
-    tzid: seriesZoneOf(series),
-  };
-}
-
-/**
- * The core's reading of a series' end, asked once per series and clock: the
- * views expand every series on screen on every render, and the answer only
- * changes with the rule, the start, the zone or the device's zone. Kept small,
- * since an edited rule asks with every keystroke.
- */
-const endReadings = new Map<string, SeriesEnd | null>();
-function readEnd(rruleBody: string, facts: SeriesEndFacts, deviceZone: string | null): SeriesEnd | null {
-  const key = JSON.stringify([rruleBody, facts.start, facts.allDay, facts.tzid, deviceZone]);
-  const known = endReadings.get(key);
-  if (known !== undefined) return known;
-  const answer = seriesEnd(rruleBody, facts.start, facts.allDay, facts.tzid, deviceZone);
-  const reading = answer?.end ?? null;
-  if (endReadings.size >= 2000) endReadings.clear();
-  endReadings.set(key, reading);
-  return reading;
-}
-
-/** `YYYY-MM-DDTHH:MM:SS`, with or without `Z`, as an RRULE's UTC date-time. */
-function ruleDateTime(text: string): string {
-  return `${text.replace(/[-:]/g, '').slice(0, 15)}Z`;
-}
-
-/**
- * How a series' end reads on the clock it repeats on: the core's answer
- * (`cal_core::read_series_end`), asked once per rule and facts. `deviceZone`
- * is read only for a series of days. `null` where the rule has no `UNTIL` or
- * cannot be read.
- */
-export function seriesEndOf(
-  rrule: string,
-  facts: SeriesEndFacts,
-  deviceZone: string | null,
-): SeriesEnd | null {
-  return readEnd(rrule.trim().replace(/^RRULE:/i, ''), facts, deviceZone);
-}
-
-/** The calendar a series is stored in, as far as how it stores an end goes. */
-export interface EndsByDateCalendar {
-  recurrence_capabilities?: { ends_by_date?: boolean } | null;
-}
-
-/**
- * Whether `calendar` stores a series' end as a date, counted whole on the
- * series' clock (manifest `recurrence.ends_by_date`; DESIGN-series-time-zone.md,
- * 140a). Shared code reads the capability only through this, never by the
- * adapter's name. A calendar not known reads `false`: the 105a reading.
- */
-export function endsByDateOf(calendar: EndsByDateCalendar | null | undefined): boolean {
-  return calendar?.recurrence_capabilities?.ends_by_date === true;
-}
-
-/**
- * Whether `calendar` takes no series at all: its adapter names no frequency it
- * can store, as the phone's own calendars do (decision 138). A calendar not
- * known reads `false`: the adapter then refuses the rule itself
- * (`series-not-storable`), which it does in any case.
- */
-export function takesNoSeries(
-  calendar:
-    | { recurrence_capabilities?: { frequencies?: readonly unknown[] } | null }
-    | null
-    | undefined,
-): boolean {
-  return calendar?.recurrence_capabilities?.frequencies?.length === 0;
-}
-
-/** A rule's UNTIL as written, or `null`. */
-export function untilTextOf(rrule: string): string | null {
-  return /(?:^|[;:])\s*UNTIL=([^;]*)/i.exec(rrule)?.[1]?.trim() ?? null;
-}
-
-/** The rule with its UNTIL written as `value`; a leading `RRULE:` stays. */
-function replacedUntil(rrule: string, value: string): string {
-  return rrule.replace(/((?:^|[;:])\s*UNTIL=)[^;]*/i, `$1${value}`);
-}
-
-/** The rule without its UNTIL: it repeats on for as long as it is read. A
- *  leading `RRULE:` stays. */
-export function ruleWithoutUntil(rrule: string): string {
-  const [, prefix = '', body = ''] = /^(RRULE:)?(.*)$/is.exec(rrule.trim()) ?? [];
-  return (
-    prefix +
-    body
-      .split(';')
-      .filter((part) => part.trim() !== '' && !/^\s*UNTIL=/i.test(part))
-      .join(';')
-  );
-}
-
-/** The rule ending by the UNTIL `value`: its own replaced, or added last
- *  where it names none. A leading `RRULE:` stays. */
-export function ruleWithUntil(rrule: string, value: string): string {
-  return untilTextOf(rrule) === null ? `${rrule};UNTIL=${value}` : replacedUntil(rrule, value);
-}
-
-/** The core's answers about a zone change with a typed end (141a), `until`
- *  as it stood, written back into each rule it wrote: the core was asked
- *  about the rule without it. */
-export function withTypedEnd(change: SeriesClockChange, until: string): SeriesClockChange {
-  const typed = (answer: ClockChangeAnswer): ClockChangeAnswer =>
-    answer.outcome === 'changed' ? { ...answer, rrule: ruleWithUntil(answer.rrule, until) } : answer;
-  return { ...change, asNow: typed(change.asNow), asRule: typed(change.asRule) };
-}
-
-/**
- * The UNTIL, as the rule stores it, that ends a series through `day`
- * (`YYYY-MM-DD`) on its clock (`cal_core::until_through`): `DT235959Z` where
- * that reads through the day on these facts, else the day's last instant on
- * the series' clock. `null` where the core gives no answer: facts that name
- * no instant, or a call that fails (a library older than the op).
- */
-export function untilThroughText(day: string, rrule: string, facts: SeriesEndFacts): string | null {
-  let at: string | undefined;
-  try {
-    at = untilThrough(day, rrule, facts.start, facts.allDay, facts.tzid)?.at;
-  } catch {
-    return null;
-  }
-  return at === undefined ? null : ruleDateTime(at);
-}
-
-/**
- * A stored rule ready to be counted, moved or carried to another calendar, its end settled
- * on the facts of the calendar it is read from (`cal_core::series_times::carried_end`; D1,
- * D4). `endsByDate` is whether that one stores an end as a date.
- */
-export function carriedEnd(rrule: string, facts: SeriesEndFacts, endsByDate: boolean): string {
-  const clock = givenClock(facts.tzid, facts.allDay);
-  return coreRule('carried_end', rrule, facts.start, clock, endsByDate);
-}
-
-/**
- * Whether `rrule` repeats at most once a day, the only rules whose end is a
- * day (DESIGN-series-time-zone.md, part 3 of stage 12): not hourly or faster,
- * and at most one value in each of BYHOUR, BYMINUTE and BYSECOND. The end of
- * any other rule is a moment, and the day state (`{D}T235959Z`) would stretch
- * it to the whole day: such a rule keeps its end as written.
- */
-export function endIsADay(rrule: string): boolean {
-  const freq = /(?:^|[;:])\s*FREQ=([A-Z]+)/i.exec(rrule)?.[1]?.toUpperCase();
-  if (freq === 'HOURLY' || freq === 'MINUTELY' || freq === 'SECONDLY') return false;
-  return ['BYHOUR', 'BYMINUTE', 'BYSECOND'].every((part) => {
-    const value = new RegExp(`(?:^|[;:])\\s*${part}=([^;]*)`, 'i').exec(rrule)?.[1];
-    return value === undefined || !value.includes(',');
-  });
-}
-
-/**
- * A stored rule as a new form holds it (a prefill from another event): its
- * end settled on its source (`carriedEnd`), then turned into the day it
- * reaches on the source's clock, in day state, `{D}T235959Z`, which the save
- * spells on the new event's facts (`settled_end`). All-day rules, rules
- * without an UNTIL, rules with a COUNT and rules whose end is a moment, not a
- * day (`endIsADay`), stay as they are; an end the core gives no day for stays
- * as carried.
- */
-export function asTypedEnd(
-  rrule: string | null,
-  facts: SeriesEndFacts,
-  endsByDate: boolean,
-): string | null {
-  if (rrule === null || facts.allDay) return rrule;
-  // A rule that repeats more than once a day keeps a moment as its end; one
-  // the 105a guard alone reads as a cut is settled on its source first, so
-  // the text keeps its meaning when the start or the zone changes later.
-  if (!endIsADay(rrule)) return carriedEnd(rrule, facts, endsByDate);
-  if (untilTextOf(rrule) === null || /(?:^|[;:])\s*COUNT=/i.test(rrule)) return rrule;
-  const carried = carriedEnd(rrule, facts, endsByDate);
-  const day = seriesEndOf(carried, facts, null)?.endDay;
-  return day ? replacedUntil(carried, `${day.replace(/-/g, '')}T235959Z`) : carried;
-}
-
-/**
- * The rule an editor holds for a series read from a file (136a; DESIGN-
- * series-time-zone.md, stage 12, part 3): its end read ONCE as a day on the
- * file's own facts — its start, its kind and its zone — when the editor is
- * filled (`asTypedEnd`). A file stores no end as a date, so an end the 105a
- * guard alone reads as a cut counts as the day before it. From then on the end
- * is the typed day, `{D}T235959Z`, as a new series' (141a, D3), and the save
- * spells it on the facts it saves (`settled_end`): a time or zone changed in
- * the editor keeps the last day.
- */
-export function importedRule(file: {
-  start: string;
-  all_day?: boolean;
-  recurrence?: { rrule?: string | null } | null;
-  tzid?: string | null;
-}): string | null {
-  return asTypedEnd(file.recurrence?.rrule ?? null, endFacts(file), false);
-}
-
-/** A zone the core accepted, if THIS device's `Intl` can also use it; `null`
- *  otherwise, which expands in UTC rather than dropping the series. The
- *  formatter it probes with is the memoised one every occurrence then uses. */
-function usableZone(zone: string | null): string | null {
-  if (!zone) return null;
-  try {
-    zoneFormatter(zone);
-    return zone;
-  } catch {
-    return null;
-  }
-}
-
-/** Whether this device's `Intl` can use `zone`. A form shows the fields of a
- *  series on a zone that fails it on UTC: the editors tell the core
- *  which zones fail it (`deviceZoneFacts`), and its view names the series'
- *  (`EdgeView.unusable`). */
-export function zoneUsableHere(zone: string): boolean {
-  return usableZone(zone) !== null;
-}
-
-/**
- * The `YYYY-MM-DD` day `iso` falls on in the clock a series recurs in: its zone, the
- * DEVICE's days for an all-day series (48a), or UTC. For a zoned series it can differ from
- * the day the device shows.
- *
- * `allDay` is the series' own flag, and it decides: an all-day series carries no zone.
- */
-export function seriesDayKey(
-  iso: string,
-  tzid: string | null | undefined,
-  allDay: boolean,
-): string {
-  return coreRule('series_day', iso, givenClock(tzid, allDay));
 }
 
 /**
@@ -524,73 +233,6 @@ function zoneReadsClock(zone: string, now: Date, clock: string): boolean {
 }
 
 /**
- * The device's zone name exactly as the runtime reports it (`Asia/Calcutta`,
- * `Europe/Kiev`, `UTC`, `+00:00`), or `null` when it reports none. The zone
- * list reads it so (decision 118a): the core resolves the name itself, and
- * a pick of the device's own zone is written in this spelling where the
- * device cannot use tzdata's (117a). {@link localTimeZone} reads it as a
- * series clock, from a formatter it keeps until `Date`'s clock changes, a
- * second at most.
- *
- * Read afresh on every call, not from {@link localTimeZone}'s memoised
- * formatter: a formatter fixes its zone when it is built, and a new event
- * gets the zone the device is in NOW (E1). Only forms and creates ask, so the
- * cost does not add up.
- */
-export function deviceZoneName(): string | null {
-  try {
-    return new Intl.DateTimeFormat().resolvedOptions().timeZone || null;
-  } catch {
-    return null;
-  }
-}
-
-/** The listed zones this device's clock library refuses, read once. */
-let refusedListed: readonly string[] | null = null;
-
-/**
- * The names this device's clock library refuses, for the zone list's groups
- * (`unusable`, 127a): every listed zone it refuses, read once per session,
- * and the series' stored name in its own spelling when it refuses that (a
- * group keeps the stored zone as it is spelled, 120a). `listed` is the zone
- * list's names by position.
- */
-export function unusableZones(listed: readonly string[], stored: string | null): string[] {
-  refusedListed ??= Object.freeze(listed.filter((zone) => !zoneUsableHere(zone)));
-  const refused = [...refusedListed];
-  if (stored !== null && stored !== '' && !zoneUsableHere(stored) && !refused.includes(stored)) {
-    refused.push(stored);
-  }
-  return refused;
-}
-
-/**
- * The start and end a whole series gets from an edit made on the fields of one of its
- * occurrences (`cal_core::series_times::times_from_occurrence`). `fieldClock` is the clock
- * the form's start fields stand on.
- */
-export function seriesTimesFromOccurrenceEdit(
-  series: { start: string; end: string; all_day?: boolean },
-  tzid: string | null | undefined,
-  occurrence: { start: string; end: string },
-  edited: { start: string; end: string },
-  allDay: boolean,
-  fieldClock: FieldClock = { kind: 'device' },
-): { start: string; end: string } {
-  const times = ({ start, end }: { start: string; end: string }) => ({ start, end });
-  const moved = coreRule(
-    'times_from_occurrence',
-    times(series),
-    series.all_day === true,
-    times(occurrence),
-    times(edited),
-    givenClock(tzid, allDay),
-    fieldClock.kind === 'device' ? null : fieldClock.tzid,
-  );
-  return { start: instant(moved.start), end: instant(moved.end) };
-}
-
-/**
  * Marker in an override instance's id, separating the recurring series'
  * `{href}|{uid}` from the RECURRENCE-ID instant it replaces (e.g.
  * `…|uid::rid::2026-06-14T13:00:00Z`). Mirrors `RECURRENCE_ID_MARKER` in the
@@ -638,16 +280,13 @@ export function overrideIdFor(seriesId: string, occurrenceIso: string): string {
  * 2026-11-30: one occurrence declined from Aperio declined the whole series).
  * The series is answered by its own id. "This and all following" is `null`:
  * no provider answers a run of occurrences.
- *
- * `slot` is the occurrence's slot where the row does not name it itself (the
- * phone's editor holds the series and the slot apart).
  */
 export function answerTargetId<E extends RecurringEventLike>(
   event: E,
   scope: 'series' | 'occurrence' | 'this_and_future' | null | undefined,
-  slot: string | null = occurrenceIsoOf(event),
 ): string | null {
   if (scope === 'this_and_future') return null;
+  const slot = occurrenceIsoOf(event);
   if (scope === 'series' || slot == null) return seriesIdOf(event);
   return overrideIdFor(seriesIdOf(event), slot);
 }
@@ -655,19 +294,11 @@ export function answerTargetId<E extends RecurringEventLike>(
 /**
  * What the user has before them when they answer a meeting, as the host compares it with
  * what stands there by now: the occurrence that was opened, by the id of its slot and at
- * the time it was shown at, or the event itself. `scope` and `slot` as for
- * {@link answerTargetId}.
+ * the time it was shown at, or the event itself.
  */
-export function seenToAnswer<E extends RecurringEventLike>(
-  event: E,
-  scope: 'series' | 'occurrence' | 'this_and_future' | null | undefined,
-  slot: string | null = occurrenceIsoOf(event),
-): E {
-  const own = occurrenceIsoOf(event);
-  const at = scope === 'series' ? own : slot;
-  if (at == null) return event;
-  const seen: E = own == null ? occurrenceOfSeries(event, at) : event;
-  return { ...seen, id: overrideIdFor(seriesIdOf(event), at) };
+export function seenToAnswer<E extends RecurringEventLike>(event: E): E {
+  const slot = occurrenceIsoOf(event);
+  return slot == null ? event : { ...event, id: overrideIdFor(seriesIdOf(event), slot) };
 }
 
 /**
@@ -679,29 +310,6 @@ export function overrideSeriesId<E extends RecurringEventLike>(
 ): string | null {
   const i = event.id.indexOf(RECURRENCE_ID_MARKER);
   return i < 0 ? null : event.id.slice(0, i);
-}
-
-/**
- * What `events` show inside `range`, both ends included, in the order it starts:
- * the core's answer (`cal_core::expand`), as rows.
- *
- * The result is `E[]` (occurrences are assignment-compatible with `E`); callers
- * that need the underlying series read `series_id` via {@link seriesIdOf}. A row
- * that does not repeat, or whose rule cannot be read, comes back as it is. A
- * changed occurrence arrives as a row of its own whose id names the series and
- * the slot it stands in for (`::rid::`); the series leaves that slot out, and a
- * cancelled one leaves it empty.
- */
-export function expandAll<E extends RecurringEventLike>(
-  events: E[],
-  range: { start: Date; end: Date },
-): E[] {
-  const [from, to] = [range.start.toISOString(), range.end.toISOString()];
-  return coreRule('expand', events.map(givenRow), localTimeZone(), from, to).map(({ row, occurrence }) =>
-    occurrence === null
-      ? events[row]
-      : occurrenceRow(events[row], new Date(occurrence.start), new Date(occurrence.end)),
-  );
 }
 
 /** Type guard: a synthetic occurrence vs a regular/master event. */
@@ -808,20 +416,6 @@ export function occurrenceOfSeries<E extends RecurringEventLike>(
   const length = new Date(master.end).getTime() - new Date(master.start).getTime();
   const duration = Number.isFinite(length) ? Math.max(0, length) : 0;
   return occurrenceRow(master, slot, new Date(slot.getTime() + duration));
-}
-
-/**
- * The day the last occurrence of a bounded series falls on, `YYYY-MM-DD` on the
- * series' own clock, or `null` (`cal_core::last_occurrence_day`).
- *
- * `UNTIL` is a BOUND, not an occurrence, and three providers write it three
- * ways: Aperio and Exchange as the end of the day in UTC, Apple as the local
- * end of day expressed in UTC, and a truncation as one second before the cut.
- * Reading the digits would name a day the series does not meet, so the repeat
- * sentence asks what the calendar asks (decision 85a).
- */
-export function lastOccurrenceDayKey(event: RecurringEventLike): string | null {
-  return repeats(event) ? coreRule('last_occurrence_day', given(event), localTimeZone()) : null;
 }
 
 /** When the occurrence of `series` starts that the instant `slot` names, in ms;

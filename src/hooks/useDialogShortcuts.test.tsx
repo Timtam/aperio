@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
   viewState: { view: 'week' as ViewId, anchor: new Date(2026, 11, 16) },
   dialogState: {
     mode: { kind: 'none' },
-    openEventDialog: vi.fn(),
+    openEventEditor: vi.fn(),
     openTaskDialog: vi.fn(),
     openQuickAdd: vi.fn(),
     openQuickAddTask: vi.fn(),
@@ -66,4 +66,13 @@ describe('a new task from the keyboard', () => {
     await press('N', true);
     expect(h.dialogState.openTaskDialog).toHaveBeenCalledWith(null, { defaultDate: undefined });
   });
+});
+
+it('opens the full editor of an event on the selected day (Ctrl+Shift+N)', async () => {
+  const { useDialogShortcuts } = await import('./useDialogShortcuts');
+  const hook = renderHook(() => useDialogShortcuts());
+  fireEvent.keyDown(window, { key: 'N', ctrlKey: true, shiftKey: true });
+  hook.unmount();
+  const open = { opens: 'new', day: '2026-12-16' };
+  expect(h.dialogState.openEventEditor).toHaveBeenCalledWith(open);
 });

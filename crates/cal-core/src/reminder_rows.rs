@@ -18,7 +18,9 @@ use crate::question::{Agree, Ahead, Question};
 use crate::reminder_words::{reminder_phrase, ItemKind};
 use crate::task_form::minutes;
 use crate::written_anew::{reminders_lost, RemindersKept};
-use crate::{PlacedReminder, Reminder, ReminderKind, SoundConfig, WallPolicy, Zone};
+use crate::{
+    KeepsReminders, PlacedReminder, Reminder, ReminderKind, SoundConfig, WallPolicy, Zone,
+};
 
 const HOUR: i64 = 60;
 const DAY: i64 = 24 * HOUR;
@@ -64,15 +66,6 @@ pub struct RemindingCalendar {
     #[serde(default)]
     #[cfg_attr(feature = "ts-export", ts(as = "Option<KeepsReminders>", optional))]
     pub reminder_capabilities: KeepsReminders,
-}
-
-/// Which reminders arrive beside those before the start.
-#[derive(Clone, Copy, Debug, Default, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(default)]
-pub struct KeepsReminders {
-    pub after_start: bool,
-    pub before_end: bool,
 }
 
 /// The kinds a row offers.

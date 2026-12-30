@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { tellFilled, type Filled } from '@aperio/shared';
+
 import { useAnnouncer } from '../a11y/announcerContext';
 
 /**
@@ -41,13 +43,9 @@ export interface TitleSuggestBoxProps {
   onChange: (value: string) => void;
   /** Offers for what is typed. Empty ⇒ a plain text field, no popup. */
   options: readonly TitleSuggestOption[];
-  /**
-   * Fill the rest of the editor from this earlier item. What it returns is
-   * said right after "filled in": a note on what did NOT come along, such as
-   * the calendar. It rides the same announcement because a second one in the
-   * same frame would replace it.
-   */
-  onAccept: (id: string) => string | null | void;
+  /** Fill the rest of the editor from this earlier item. What it returns is said with
+   *  "filled in", in one announcement. */
+  onAccept: (id: string) => Filled | void | Promise<Filled>;
   inputRef?: React.RefObject<HTMLInputElement>;
   required?: boolean;
   /** What the box says, where it offers something other than earlier items
@@ -123,11 +121,10 @@ export function TitleSuggestBox({
       setOpen(false);
       setHighlighted(-1);
       typed.current = false;
-      const note = onAccept(option.id);
       const applied = speech
         ? speech.applied(option.title)
         : t('suggestions.applied', { title: option.title });
-      announce(note ? `${applied} ${note}` : applied);
+      tellFilled(onAccept(option.id), applied, announce);
       ref.current?.focus();
     },
     [options, onAccept, announce, t, ref, speech],

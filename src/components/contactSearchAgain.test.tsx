@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { GuestOffer } from '@aperio/shared';
+
 import type { Contact, ContactListRow } from '../api/types';
 import '../i18n';
 import { aBook } from '../testing/contactBooks';
@@ -23,10 +25,11 @@ const h = vi.hoisted(() => ({
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (command: string) => {
     if (command === 'contact_books') return Promise.resolve([]);
-    if (command !== 'search_contacts' && command !== 'found_contacts') return Promise.resolve(null);
+    if (command !== 'guest_offers' && command !== 'found_contacts') return Promise.resolve(null);
     h.searches += 1;
     const people = h.hits as Contact[];
-    const hits = command === 'found_contacts' ? [aBook(people, { id: 'book' })] : people;
+    const hits =
+      command === 'found_contacts' ? [aBook(people, { id: 'book' })] : people.slice(0, 8).map(offer);
     const { slow } = h;
     return slow ? new Promise((come) => slow.push(() => come(hits))) : Promise.resolve(hits);
   },
@@ -66,6 +69,16 @@ const person = (name: string): Contact =>
     has_photo: false,
     addresses: [],
   }) as unknown as Contact;
+/** That person, as somebody to invite. */
+const offer = ({ id, list_id, display_name }: Contact, at: number): GuestOffer => ({
+  id,
+  list_id,
+  was: null,
+  entry: `${display_name} <${display_name}@example.com>`,
+  name: display_name,
+  address: `${display_name}@example.com`,
+  is_first_choice: at === 0,
+});
 const NO_ONE: string[] = [];
 const picker = () => <AttendeePicker value={NO_ONE} onChange={() => {}} />;
 
@@ -140,7 +153,7 @@ describe('a contact search that is still open when a book comes in', () => {
     await booksRead([...many, { ...person('Anton'), id: 'x|2' }], () => rerender(own()));
     expect(screen.getByRole('option', { selected: true }).textContent).toContain('Anton');
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(added).toHaveBeenCalledWith(['Anton']);
+    expect(added.mock.calls[0][0]).toEqual(['Anton <Anton@example.com>']);
   });
 
   it('keeps the highlight where two answers come at once', async () => {

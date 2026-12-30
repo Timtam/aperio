@@ -3,9 +3,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import { AnnouncerContext } from '../a11y/announcerContext';
 import i18n from '../i18n';
-import { listedZoneLabels, unusableZones } from '@aperio/shared';
-
-import { ZonePicker, type CalendarZones } from './ZonePicker';
+import type { ZonesAsked } from '@aperio/shared';
+import { ZonePicker } from './ZonePicker';
 
 /**
  * The time zone picker on the desktop (stage 11): the search field with
@@ -21,45 +20,25 @@ afterEach(() => {
 
 const t = i18n.getFixedT(i18n.language);
 
-function open({
-  stored = null,
-  deviceZone = 'Europe/Berlin',
-  calendarZones = 'all',
-  title = t('dialogs.event.zone.startTitle'),
-  kind,
-  keepsZone,
-}: {
-  stored?: string | null;
-  deviceZone?: string | null;
-  calendarZones?: CalendarZones;
-  title?: string;
-  kind?: 'single' | 'series';
-  keepsZone?: boolean;
-} = {}) {
+function open(more: Partial<ZonesAsked> = {}) {
   const announce = vi.fn();
   const onPick = vi.fn();
   const onCancel = vi.fn();
   const onSubmit = vi.fn((event: Event) => event.preventDefault());
+  const asked: ZonesAsked = {
+    kind: 'series',
+    at: '2026-11-22T23:30:00Z',
+    today: '2026-11-22T12:00:00Z',
+    stored: null,
+    device: 'Europe/Berlin',
+    calendar_zones: 'all',
+    keeps_zone: false,
+    ...more,
+  };
   render(
     <AnnouncerContext.Provider value={{ announce }}>
       <form onSubmit={(event) => onSubmit(event.nativeEvent)}>
-        <ZonePicker
-          isOpen
-          title={title}
-          at="2026-11-22T23:30:00Z"
-          today="2026-11-22T12:00:00Z"
-          stored={stored}
-          deviceZone={deviceZone}
-          calendarZones={calendarZones}
-          kind={kind}
-          keepsZone={keepsZone}
-          unusable={unusableZones(
-            listedZoneLabels().map((label) => label.zone),
-            stored,
-          )}
-          onPick={onPick}
-          onCancel={onCancel}
-        />
+        <ZonePicker title="Zeitzone Beginn" asked={asked} onPick={onPick} onCancel={onCancel} />
       </form>
     </AnnouncerContext.Provider>,
   );
@@ -73,29 +52,9 @@ function open({
 }
 
 describe('ZonePicker', () => {
-  it('takes its title from the caller', () => {
-    open({ title: 'Zeitzone Ende' });
-    expect(screen.getByRole('dialog')).toHaveAccessibleName('Zeitzone Ende');
-  });
-
-  it('hands the kind and the H3 mark on to the list', () => {
-    const noOwnZone = t('dialogs.seriesTimeZone.noOwnZone');
-    const marked = t('dialogs.seriesTimeZone.mark.keepsZone', { entry: noOwnZone });
-    const { options } = open({ stored: 'Europe/Berlin', kind: 'single', keepsZone: true });
-    const row = options().find((option) => option.textContent === marked);
-    expect(row).toHaveAttribute('aria-disabled', 'true');
-  });
-
-  it("without them, the row without a zone is a series' UTC, and can be chosen", () => {
-    const noOwnZone = t('dialogs.seriesTimeZone.noOwnZone');
-    const { options } = open({ stored: 'Europe/Berlin' });
-    expect(options().some((option) => option.textContent?.startsWith(noOwnZone))).toBe(false);
-    expect(options().every((option) => option.getAttribute('aria-disabled') !== 'true')).toBe(true);
-  });
-
   it('opens on the search field, described by the count line', () => {
     const { search } = open();
-    expect(screen.getByRole('dialog')).toHaveAccessibleName(t('dialogs.event.zone.startTitle'));
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('Zeitzone Beginn');
     expect(document.activeElement).toBe(search);
     expect(search).toHaveAccessibleDescription(t('dialogs.seriesTimeZone.groupCount', { count: 62 }));
     expect(screen.getByRole('listbox')).toHaveAccessibleName(t('dialogs.seriesTimeZone.listLabel'));
@@ -154,7 +113,7 @@ describe('ZonePicker', () => {
   });
 
   it('does not choose a row it marks as refused', () => {
-    const { search, onPick, marked } = open({ calendarZones: 'none' });
+    const { search, onPick, marked } = open({ calendar_zones: 'none' });
     fireEvent.keyDown(search, { key: 'ArrowDown' });
     expect(marked()).toHaveAttribute('aria-disabled', 'true');
     fireEvent.keyDown(search, { key: 'Enter' });

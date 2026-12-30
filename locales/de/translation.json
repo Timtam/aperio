@@ -183,6 +183,9 @@
       "11": "November",
       "12": "Dezember"
     },
+    "named": "{{weekday}}, {{day}}. {{month}}",
+    "namedDate": "{{weekday}}, {{day}}. {{month}} {{year}}",
+    "namedTime": "{{day}}, {{time}}",
     "weekdays": {
       "monday": "Montag",
       "tuesday": "Dienstag",
@@ -2340,6 +2343,7 @@
       },
       "titleRequired": "Bitte gib einen Titel ein.",
       "calendarRequired": "Bitte wähle einen Kalender.",
+      "gone": "Der Termin wurde nicht gefunden. Vielleicht wurde er gelöscht.",
       "dateInvalid": "Das angegebene Datum ist ungültig.",
       "endBeforeStart": "Das Ende muss nach dem Start liegen.",
       "pickCalendar": "Kalender wählen …",
@@ -2348,7 +2352,6 @@
       "updated": "Termin „{{title}}\" wurde aktualisiert.",
       "deleted": "Termin „{{title}}\" wurde gelöscht.",
       "meetingCancelled": "Besprechung „{{title}}\" abgesagt; Teilnehmer benachrichtigt.",
-      "occurrenceUpdated": "Dieser Einzeltermin von „{{title}}\" wurde geändert.",
       "occurrenceDeleted": "Dieser Einzeltermin von „{{title}}\" wurde gelöscht.",
       "occurrenceCancelled": "Dieser Einzeltermin von „{{title}}\" wurde abgesagt; Teilnehmer benachrichtigt.",
       "thisAndFutureDeleted": "„{{title}}\" wurde ab diesem Termin gelöscht; frühere Termine bleiben.",
@@ -2514,22 +2517,8 @@
         "countLabel": "Anzahl Vorkommen",
         "untilLabel": "Ende-Datum",
         "untilLabelWithClock": "Ende-Datum ({{clock}})",
-        "untilUnavailable": "Das Ende-Datum lässt sich auf diesem Gerät nicht schreiben. Aktualisiere Aperio und versuche es noch einmal.",
         "by": {
-          "label": "Wiederholen am",
-          "monthlyOnDay": "am {{day}}.",
-          "monthlyOnWeekday": "am {{position}} {{weekday}}",
-          "monthlyOnLastWeekday": "am letzten {{weekday}}",
-          "yearlyOnDay": "am {{day}}. {{month}}",
-          "yearlyOnWeekday": "am {{position}} {{weekday}} im {{month}}",
-          "yearlyOnLastWeekday": "am letzten {{weekday}} im {{month}}"
-        },
-        "ordinal": {
-          "1": "ersten",
-          "2": "zweiten",
-          "3": "dritten",
-          "4": "vierten",
-          "5": "fünften"
+          "label": "Wiederholen am"
         },
         "unsupportedHint": "Vom Konto dieses Kalenders nicht unterstützt.",
         "intervalOnlyOneHint": "Dieses Konto kann hier nur 1 speichern.",
@@ -2537,6 +2526,7 @@
         "editsSeries": "Bearbeitungen wirken sich auf die gesamte Serie aus.",
         "storedLabel": "Gespeicherte Wiederholung",
         "movedLabel": "Wiederholung ab hier",
+        "exactLabel": "Genaue Wiederholung",
         "cannotMove": "Die Wiederholung kann nicht mit dem neuen Datum oder der neuen Uhrzeit wandern: {{reason}}. Wähle sie selbst neu, oder bearbeite nur diesen Termin.",
         "cannotMoveSeries": "Die Wiederholung kann nicht mit dem neuen Datum oder der neuen Uhrzeit wandern: {{reason}}. Wähle sie selbst neu.",
         "ruleEnds": "{{rule}}.",
@@ -2546,9 +2536,6 @@
       "zone": {
         "deviceHintLabel": "Auf diesem Gerät ({{clock}})",
         "deviceHintLabelPlain": "Auf diesem Gerät",
-        "unusable": "Dieses Gerät kann die Zeitzone {{clock}} nicht verwenden; die Zeiten stehen in UTC.",
-        "unusableSave": "Dieses Gerät kann die Zeitzone {{clock}} nicht verwenden, deshalb lassen sich geänderte Zeiten oder eine geänderte Wiederholung nicht speichern. Wähle eine andere Zeitzone.",
-        "unusableSaveStartWaits": "Dieses Gerät kann die Zeitzone {{clock}} nicht verwenden, deshalb lassen sich geänderte Zeiten oder eine geänderte Wiederholung nicht speichern. Setze zuerst den Beginn zurück, wähle dann eine andere Zeitzone und ändere den Beginn danach.",
         "notStorable": "Dieser Kalender kann die Zeitzone {{clock}} nicht speichern. Wähle eine andere Zeitzone oder einen anderen Kalender.",
         "notStorableReadOnly": "Dieser Kalender kann die Zeitzone {{clock}} nicht speichern. Wähle einen anderen Kalender.",
         "occurrence": "{{clock}}. Dieser Kalender speichert für einen einzelnen Termin keine eigene Zeitzone; ändern lässt sie sich unter „Ganze Serie“ oder „Diesen und alle folgenden“.",
@@ -2579,7 +2566,6 @@
           "no": "Nein",
           "refused": "Auf {{clock}} lässt er sich nicht speichern: {{why}}.",
           "why": {
-            "unusable": "dieses Gerät kann diese Zeitzone nicht verwenden",
             "not_storable": "dieser Kalender kann diese Zeitzone nicht speichern",
             "not_storable_end": "dieser Kalender kann die Zeitzone {{zone}} des Endes nicht speichern",
             "end_zone": "dieser Kalender behält für das Ende keine eigene Zeitzone",
@@ -2607,7 +2593,6 @@
           "unchanged": "{{edge}} nicht geändert: {{entry}}",
           "refused": "{{edge}} nicht geändert, denn die Serie lässt sich so nicht verschieben: {{reason}}.",
           "saveStartFirst": "{{edge}} nicht geändert: Speichere zuerst den geänderten Beginn, dann wähle die Zeitzone.",
-          "startBackFirst": "{{edge}} nicht geändert: Setze zuerst den Beginn zurück, wähle dann die Zeitzone und ändere den Beginn danach.",
           "validTimesFirst": "{{edge}} nicht geändert: Gib zuerst einen gültigen Beginn und ein gültiges Ende ein.",
           "unapplied": "Die gewählte Zeitzone {{clock}} gilt hier nicht.",
           "unappliedNoZone": "Die Wahl „{{choice}}“ gilt hier nicht.",
@@ -3217,7 +3202,7 @@
       "at": "{{when}}",
       "tapWaits": "Die Erinnerung öffnet sich, sobald der offene Dialog geschlossen ist.",
       "tapWaitsField": "Die Erinnerung öffnet sich, sobald du das Eingabefeld verlässt.",
-      "tapNotFound": "Der Termin oder die Aufgabe dieser Erinnerung wurde nicht gefunden. Vielleicht wurde sie gelöscht."
+      "tapNotFound": "Die Aufgabe dieser Erinnerung wurde nicht gefunden. Vielleicht wurde sie gelöscht."
     },
     "search": {
       "title": "Suche",
@@ -3305,18 +3290,14 @@
       "unreadableSingle": "{{name}} (Aperio kann diese Zeitzone nicht lesen; die Zeiten stehen auf der Uhr dieses Geräts)",
       "mark": {
         "calendar": "{{entry}} (dieser Kalender kann diese Zeitzone nicht speichern)",
-        "device": "{{entry}} (dieses Gerät kann die Zeitzone nicht verwenden)",
         "keepsZone": "{{entry}} (dieser Kalender kann einem Termin seine Zeitzone nicht nehmen)",
         "keepsZoneUtc": "{{entry}} (UTC hieße hier keine Zeitzone, und dieser Kalender kann einem Termin seine Zeitzone nicht nehmen)"
       },
       "markGroup": {
-        "calendar": "{{entry}} (dieser Kalender kann keine dieser Zeitzonen speichern)",
-        "device": "{{entry}} (dieses Gerät kann keine dieser Zeitzonen verwenden)"
+        "calendar": "{{entry}} (dieser Kalender kann keine dieser Zeitzonen speichern)"
       },
       "entry": "{{city}}, {{region}}, {{offset}}",
       "entryWithArea": "{{city}} ({{area}}), {{region}}, {{offset}}",
-      "entryNoOffset": "{{city}}, {{region}}",
-      "entryWithAreaNoOffset": "{{city}} ({{area}}), {{region}}",
       "utcEntry": "UTC (ohne Sommerzeit)",
       "offset": "UTC{{sign}}{{hh}}:{{mm}}",
       "offsetSign": {
@@ -3358,21 +3339,21 @@
         "message": "In {{clock}} fällt der Beginn auf {{start}}; die Regel sagt {{days}}.",
         "messageOfSeries": "In {{clock}} fällt der Beginn der Serie auf {{start}}; die Regel sagt {{days}}.",
         "messageNone": "Die Serie lässt sich nicht auf {{clock}} umstellen: {{reasons}}.",
+        "twoReasons": "{{one}}; {{two}}",
         "ownDays": "ihre eigenen Tage",
         "keep": "Zeitzone nicht ändern",
         "asRule": "{{days}}, wie die Regel sagt",
-        "asRuleEarlier_one": "{{days}}, wie die Regel sagt (Termine rücken einen Tag vor)",
-        "asRuleEarlier_other": "{{days}}, wie die Regel sagt (Termine rücken {{count}} Tage vor)",
-        "asRuleLater_one": "{{days}}, wie die Regel sagt (Termine rücken einen Tag zurück)",
-        "asRuleLater_other": "{{days}}, wie die Regel sagt (Termine rücken {{count}} Tage zurück)",
+        "asRuleEarlier_one": "{{days}}, wie die Regel sagt (Termine liegen danach einen Tag früher)",
+        "asRuleEarlier_other": "{{days}}, wie die Regel sagt (Termine liegen danach {{count}} Tage früher)",
+        "asRuleLater_one": "{{days}}, wie die Regel sagt (Termine liegen danach einen Tag später)",
+        "asRuleLater_other": "{{days}}, wie die Regel sagt (Termine liegen danach {{count}} Tage später)",
         "asNow": "{{days}}, wo die Termine jetzt liegen",
         "refused": {
           "rule": "{{days}}, wie die Regel sagt, geht nicht: {{reason}}.",
           "now": "Die Tage, wo die Termine jetzt liegen, gehen nicht: {{reason}}.",
           "keep": "Auf {{clock}} bleiben geht nicht: {{why}}."
         },
-        "otherZone": "Wähle eine andere Zeitzone oder einen anderen Kalender.",
-        "putBack": "Wähle eine andere Zeitzone, oder setze geänderte Zeiten und Wiederholung zurück; dann lässt sich die Serie auf {{clock}} speichern."
+        "otherZone": "Wähle eine andere Zeitzone oder einen anderen Kalender."
       }
     },
     "readOnlyField": "{{label}}: {{value}}",

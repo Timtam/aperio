@@ -37,7 +37,7 @@ import {
 } from '@aperio/shared';
 
 import { FOCUS_SAY_DELAY_MS } from '../a11y/said';
-import { newTapToken } from '../navigation/importRouteId';
+import { newTapToken } from '../navigation/routeTokens';
 import { navigateNested } from '../navigation/navigationRef';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useSettings } from '../state/useSettings';

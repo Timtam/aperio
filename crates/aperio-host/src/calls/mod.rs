@@ -8,6 +8,7 @@ mod contacts;
 mod containers;
 pub(crate) mod day_start;
 mod device;
+pub(crate) mod event_editor;
 mod event_groups;
 mod events;
 mod files;
@@ -29,6 +30,7 @@ pub(crate) const TABLES: &[&[Call]] = &[
     containers::CALLS,
     day_start::CALLS,
     device::CALLS,
+    event_editor::CALLS,
     event_groups::CALLS,
     events::CALLS,
     files::CALLS,
@@ -61,6 +63,8 @@ pub struct HostCalls {
     day_start: day_start::DayStartCalls,
     #[ts(flatten)]
     device: device::DeviceCalls,
+    #[ts(flatten)]
+    event_editor: event_editor::EditorCalls,
     #[ts(flatten)]
     event_groups: event_groups::GroupCalls,
     #[ts(flatten)]

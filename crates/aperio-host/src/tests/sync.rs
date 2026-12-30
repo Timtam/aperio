@@ -1,6 +1,7 @@
 use cal_core::message::{spoken, Message};
 use host_core::accounts::AdapterKind;
 use host_core::conflicts::{ConflictKind, ConflictsRepo, NewConflict};
+use host_core::event_reminders::EventRemindersRepo;
 use host_core::sftp_host_keys::UserPrefsHostKeyVerifier;
 use host_core::sync_log::{SyncLogEntry, SyncLogRepo};
 use host_core::sync_target::select_account;
@@ -252,28 +253,24 @@ fn a_deleted_event_retires_its_private_reminders_on_every_device() {
     let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
     let event = a.make_event("Zahnarzt");
     let reminder = json!({ "kind": { "type": "relative", "minutes_before": 60 }, "sound": null });
-    a.edit(&event, &event, json!([reminder]));
+    event_editor::with_private(&a, &event, &reminder);
+    let calendar = event["calendar_id"].as_str().unwrap();
     let on_b = || {
         a.send();
         b.round().unwrap();
-        let rows = b.ask("list_event_local_reminders", json!({})).unwrap();
-        let mut rows = rows.as_array().unwrap().iter();
-        let of_event = rows.find(|r| r["event_id"] == event["id"]);
-        of_event.cloned().unwrap_or_default()
+        let kept = EventRemindersRepo::new(&b.db.shared()).get(calendar, &id_of(&event));
+        kept.unwrap().unwrap()
     };
     b.noticed();
-    assert_eq!(on_b()["title"], "Zahnarzt");
+    assert_eq!(on_b().title, "Zahnarzt");
     // It rings here too, and what is planned was read without it.
     assert_eq!(b.noticed(), ["reminders"]);
 
-    let done = a.delete_event(&id_of(&event), event["calendar_id"].as_str().unwrap(), None);
+    let done = a.delete_event(&id_of(&event), calendar, None);
     assert_eq!(done["step"], "done", "{done}");
     let retired = on_b();
-    assert_eq!(retired["reminders"], json!([]), "{retired}");
-    assert_eq!(
-        (&retired["title"], &retired["starts_at"]),
-        (&json!(""), &json!(""))
-    );
+    assert!(retired.reminders.is_empty(), "{retired:?}");
+    assert_eq!((&*retired.title, &*retired.starts_at), ("", ""));
 }
 
 /// Once one device has written the dataset anew, another that has everything

@@ -113,6 +113,14 @@ pub(crate) fn parse_interval(value: Option<&str>) -> Option<u32> {
     }
 }
 
+/// How many turns of its frequency lie between two of `rrule`. One it cannot be read from
+/// skips none.
+#[cfg(feature = "zones")]
+pub(crate) fn interval_of(rrule: &str) -> u32 {
+    let parts = parse_parts(rrule).map(|(_, parts)| parse_interval(part(&parts, "INTERVAL")));
+    parts.ok().flatten().unwrap_or(1)
+}
+
 /// One `BYDAY` token: its ordinal, if it has one (`2SU` is the second Sunday,
 /// `-1FR` the last Friday), and the weekday. `None` when it is neither.
 pub(crate) fn parse_weekday_token(token: &str) -> Option<(Option<i8>, Weekday)> {
@@ -157,6 +165,18 @@ pub fn with_until(rrule: &str, value: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(";")
+}
+
+/// `rrule` without its end, and that end, where it is a date.
+#[cfg(feature = "zones")]
+pub(crate) fn split_until(rrule: &str) -> (String, Option<&str>) {
+    let is_end = |part: &&str| {
+        let key = part.split_once('=').map(|(key, _)| key.trim());
+        key.is_some_and(|key| key.eq_ignore_ascii_case("UNTIL"))
+    };
+    let parts = || rrule.trim().split(';');
+    let rest: Vec<_> = parts().filter(|part| !is_end(part)).collect();
+    (rest.join(";"), parts().find(is_end))
 }
 
 /// Whether a rule repeats at most once a day: not by the hour or faster, nor

@@ -290,7 +290,6 @@ export default function AgendaScreen({
 
   const { open: openEvent, ofRow } = useEventActions({
     navigation,
-    calendars,
     colorLabels,
     after,
     openMenu: setMenu,

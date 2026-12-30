@@ -22,11 +22,11 @@
 //! sentence a reader can act on; a wrong sentence is not.
 //!
 //! The core reads no clock and knows no zones, so the day an `UNTIL` rule
-//! last falls on is worked out by the shell, which expands the series anyway,
+//! last falls on is worked out by the caller, which expands the series anyway,
 //! and handed in as [`RecurrenceSummaryQuestion::last_day`] (decision 85a).
 
 use chrono::{Datelike, NaiveDate};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::message::{key, Message, Sentence, Slot};
 use crate::rrule_parts::{
@@ -36,8 +36,7 @@ use crate::rrule_parts::{
 use crate::types::{RecurrenceFrequency, TaskRecurrence, Weekday};
 
 /// Everything the sentence needs.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone)]
 pub struct RecurrenceSummaryQuestion {
     /// The rule, with or without the `RRULE:` prefix. Empty: no repeat.
     pub rrule: String,
@@ -46,11 +45,10 @@ pub struct RecurrenceSummaryQuestion {
     /// the start's day of the month).
     pub start: String,
     /// The day the last occurrence of a bounded rule falls on, same clock,
-    /// when the shell worked it out. `UNTIL` is written three ways by three
+    /// when the caller worked it out. `UNTIL` is written three ways by three
     /// providers, and it is a bound, not an occurrence: only the expander the
     /// views already use can say which day the series really ends on
     /// (decision 85a). Without it the sentence says "with an end date".
-    #[serde(default)]
     pub last_day: Option<String>,
 }
 
@@ -298,6 +296,22 @@ pub fn repeat_days(rrule: &str, start: &str) -> Option<Message> {
         None => named("sentence.every"),
     };
     Some(said.with("every", every.said()).into())
+}
+
+/// The day of its month or its year `rrule` falls on: "on the third Wednesday". None where
+/// it has no such words.
+#[cfg(feature = "zones")]
+pub(crate) fn repeat_day_words(rrule: &str) -> Option<Message> {
+    let question = RecurrenceSummaryQuestion {
+        rrule: rrule.to_owned(),
+        // For what it leaves to its start.
+        start: "2000-01-01".to_owned(),
+        last_day: None,
+    };
+    match describe_recurrence(&question) {
+        RecurrenceSummary::Described { on, .. } => Some(on?.said().into()),
+        RecurrenceSummary::None | RecurrenceSummary::Undescribed { .. } => None,
+    }
 }
 
 fn named(word: &str) -> Sentence {
@@ -1256,26 +1270,10 @@ mod tests {
             }
         }
     }
-
-    #[test]
-    fn the_door_answers_in_json() {
-        let json = crate::rule_call::ask(
-            "repeat_words",
-            r#"{"rrule":"FREQ=WEEKLY;BYDAY=MO","start":"2026-06-15"}"#,
-        )
-        .unwrap();
-        assert!(json.contains("recurrenceSummary.weekly.onDays"), "{json}");
-        assert!(json.contains("dates.weekdays.monday"), "{json}");
-        let none = r#"{"rrule":"","start":"2026-06-15"}"#;
-        assert_eq!(crate::rule_call::ask("repeat_words", none).unwrap(), "[]");
-        assert!(crate::rule_call::ask("repeat_words", "not json").is_err());
-    }
 }
 
-/// The rules of `tests/fixtures/recurrenceSummary.json`, row by row: the same
-/// file the desktop reads through the WASM door
-/// (`src/intl/recurrenceSummary.contract.test.ts`), so a frontend in Rust and
-/// one in TypeScript say the same. Every key this module can emit is in a row.
+/// The rules of `tests/fixtures/recurrenceSummary.json`, row by row. Every key this module can
+/// emit is in a row.
 #[cfg(test)]
 mod contract {
     use super::*;

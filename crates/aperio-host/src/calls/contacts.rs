@@ -1,5 +1,6 @@
 //! Address books and the people in them.
 
+use cal_core::guests::{guest_offers, GuestOffer};
 use cal_core::question::{Said, Step};
 use cal_core::visibility::Visibility;
 use cal_core::{Contact, ContactPhoto};
@@ -30,9 +31,11 @@ host_calls! { ContactCalls, host;
         host.found_contacts(&query, &language).await;
     /// The contacts of one address book.
     Read get_contacts(list_id: String) -> Vec<Contact> = host.reads().contacts(&list_id).await;
-    /// The contacts that match, asked of every account that has some.
-    Lookup search_contacts(query: String) -> Vec<Contact> =
-        host.reads().search_contacts(&query).await;
+    /// The contacts to invite that match what is `typed`, asked of every account that has
+    /// some.
+    Lookup guest_offers(typed: String, guests: Vec<String>) -> Vec<GuestOffer> =
+        (host.reads().search_contacts(&typed).await)
+            .map(|found| guest_offers(&found, &guests, &typed));
     /// Save a contact as its editor has it, or create one. A book without a name of
     /// its own is called by its name in `lang`.
     Send save_contact(save: ContactToSave, said: Said, lang: Option<String>) -> Step<ContactDone> =

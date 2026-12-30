@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { noteSavedEvent } from '@aperio/shared';
 
 import type { CalendarEvent } from '../api/types';
+import { anEditor, opensAs } from '../testing/eventForm';
+import { anEvent } from '../testing/items';
 
 /**
  * A group dialog waits under the editor it opened. When the save hands the
@@ -11,30 +13,19 @@ import type { CalendarEvent } from '../api/types';
  * waiting frame follows: before, the dialog looked its event up by the old id
  * and said it was in no group (Toni's manual round, 2026-11-28).
  */
-const { invokeMock, store } = vi.hoisted(() => ({
-  invokeMock: vi.fn(),
-  store: { calendars: [{ id: 'cal-ews', name: 'Exchange' }] },
+const h = vi.hoisted(() => ({ opens: null as unknown }));
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: async (command: string) => (command === 'open_event' ? h.opens : null),
 }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
-vi.mock('./calendarStoreContext', () => ({ useCalendarStore: () => store }));
 
 import { DialogStateProvider } from './DialogState';
 import { useDialogState } from './dialogStateContext';
 
-const exchangeSeries = {
+const exchangeSeries = anEvent({
   id: 'ews:A|ck1',
-  calendar_id: 'cal-ews',
-  title: '107b Neu',
-  start: '2026-11-04T00:00:00Z',
-  end: '2026-11-04T01:00:00Z',
-  recurrence: { rrule: 'FREQ=DAILY', exceptions: [] },
-} as unknown as CalendarEvent;
-
-const unrelated = {
-  ...exchangeSeries,
-  id: 'ews:B|ck1',
-  recurrence: null,
-} as unknown as CalendarEvent;
+  recurrence: { rrule: 'FREQ=DAILY', exceptions: [] } as CalendarEvent['recurrence'],
+});
+const unrelated = anEvent({ id: 'ews:B|ck1' });
 
 function Probe() {
   const d = useDialogState();
@@ -58,11 +49,11 @@ function Probe() {
 
 afterEach(() => {
   document.body.innerHTML = '';
-  invokeMock.mockReset();
 });
 
 describe('DialogState → a group dialog follows a save that minted a new id', () => {
   it('rewrites the waiting group frame, so it opens on the new id', async () => {
+    h.opens = opensAs(anEditor(unrelated));
     render(
       <DialogStateProvider>
         <Probe />
@@ -71,7 +62,7 @@ describe('DialogState → a group dialog follows a save that minted a new id', (
     fireEvent.click(screen.getByRole('button', { name: 'open-group' }));
     expect(screen.getByTestId('group-event').textContent).toBe('ews:A|ck1');
     fireEvent.click(screen.getByRole('button', { name: 'open-editor' }));
-    expect(screen.getByTestId('kind').textContent).toBe('event');
+    await waitFor(() => expect(screen.getByTestId('kind').textContent).toBe('event'));
 
     act(() => {
       noteSavedEvent(exchangeSeries, { ...exchangeSeries, id: 'ews:A|ck2' });

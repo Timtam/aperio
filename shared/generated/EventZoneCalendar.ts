@@ -2,8 +2,7 @@
 
 /**
  * The target calendar's facts about zones (T8), under
- * [`crate::Calendar`]'s own names and defaults, so the shell passes the
- * calendar row itself.
+ * [`crate::Calendar`]'s own names and defaults.
  */
 export type EventZoneCalendar = { 
 /**

@@ -183,6 +183,9 @@
       "11": "November",
       "12": "December"
     },
+    "named": "{{weekday}}, {{month}} {{day}}",
+    "namedDate": "{{weekday}}, {{month}} {{day}}, {{year}}",
+    "namedTime": "{{day}}, {{time}}",
     "weekdays": {
       "monday": "Monday",
       "tuesday": "Tuesday",
@@ -2340,6 +2343,7 @@
       },
       "titleRequired": "Please enter a title.",
       "calendarRequired": "Please pick a calendar.",
+      "gone": "The appointment was not found. It may have been deleted.",
       "dateInvalid": "The date is invalid.",
       "endBeforeStart": "The end must be after the start.",
       "pickCalendar": "Pick a calendar …",
@@ -2348,7 +2352,6 @@
       "updated": "Event \"{{title}}\" updated.",
       "deleted": "Event \"{{title}}\" deleted.",
       "meetingCancelled": "Meeting \"{{title}}\" cancelled; attendees notified.",
-      "occurrenceUpdated": "This occurrence of \"{{title}}\" was changed.",
       "occurrenceDeleted": "This occurrence of \"{{title}}\" was deleted.",
       "occurrenceCancelled": "This occurrence of \"{{title}}\" was cancelled; attendees notified.",
       "thisAndFutureDeleted": "\"{{title}}\" was deleted from this occurrence on; earlier ones stay.",
@@ -2514,22 +2517,8 @@
         "countLabel": "Number of occurrences",
         "untilLabel": "End date",
         "untilLabelWithClock": "Repeat until ({{clock}})",
-        "untilUnavailable": "The repeat end date can't be written on this device. Update Aperio and try again.",
         "by": {
-          "label": "Repeat on",
-          "monthlyOnDay": "on day {{day}}",
-          "monthlyOnWeekday": "on the {{position}} {{weekday}}",
-          "monthlyOnLastWeekday": "on the last {{weekday}}",
-          "yearlyOnDay": "on {{month}} {{day}}",
-          "yearlyOnWeekday": "on the {{position}} {{weekday}} of {{month}}",
-          "yearlyOnLastWeekday": "on the last {{weekday}} of {{month}}"
-        },
-        "ordinal": {
-          "1": "first",
-          "2": "second",
-          "3": "third",
-          "4": "fourth",
-          "5": "fifth"
+          "label": "Repeat on"
         },
         "unsupportedHint": "Not supported by this calendar's account.",
         "intervalOnlyOneHint": "This account can only store 1 here.",
@@ -2537,6 +2526,7 @@
         "editsSeries": "Changes apply to the entire series.",
         "storedLabel": "Stored repeat",
         "movedLabel": "Repeat from here on",
+        "exactLabel": "Exact repeat",
         "cannotMove": "The repeat cannot move with the new date or time: {{reason}}. Choose it yourself, or edit just this occurrence.",
         "cannotMoveSeries": "The repeat cannot move with the new date or time: {{reason}}. Choose it yourself.",
         "ruleEnds": "{{rule}}.",
@@ -2546,9 +2536,6 @@
       "zone": {
         "deviceHintLabel": "On this device ({{clock}})",
         "deviceHintLabelPlain": "On this device",
-        "unusable": "This device cannot use the time zone {{clock}}; the times are in UTC.",
-        "unusableSave": "This device cannot use the time zone {{clock}}, so changed times or a changed repeat cannot be saved. Choose another time zone.",
-        "unusableSaveStartWaits": "This device cannot use the time zone {{clock}}, so changed times or a changed repeat cannot be saved. Put the start back first, then choose another time zone, and change the start after that.",
         "notStorable": "This calendar cannot store the time zone {{clock}}. Choose another time zone or another calendar.",
         "notStorableReadOnly": "This calendar cannot store the time zone {{clock}}. Choose another calendar.",
         "occurrence": "{{clock}}. This calendar stores no time zone of its own for a single occurrence; you can change it under “Whole series” or “This and all following”.",
@@ -2579,7 +2566,6 @@
           "no": "No",
           "refused": "It cannot be saved on {{clock}}: {{why}}.",
           "why": {
-            "unusable": "this device cannot use that time zone",
             "not_storable": "this calendar cannot store that time zone",
             "not_storable_end": "this calendar cannot store the end's time zone {{zone}}",
             "end_zone": "this calendar keeps no time zone of its own for the end",
@@ -2607,7 +2593,6 @@
           "unchanged": "{{edge}} not changed: {{entry}}",
           "refused": "{{edge}} not changed, because the series cannot move this way: {{reason}}.",
           "saveStartFirst": "{{edge}} not changed: save the changed start first, then choose the time zone.",
-          "startBackFirst": "{{edge}} not changed: put the start back first, then choose the time zone, and change the start after that.",
           "validTimesFirst": "{{edge}} not changed: enter a valid start and end first.",
           "unapplied": "The chosen time zone {{clock}} does not apply here.",
           "unappliedNoZone": "The choice “{{choice}}” does not apply here.",
@@ -3217,7 +3202,7 @@
       "at": "{{when}}",
       "tapWaits": "The reminder opens once the open dialog is closed.",
       "tapWaitsField": "The reminder opens once you leave the text field.",
-      "tapNotFound": "This reminder's appointment or task was not found. It may have been deleted."
+      "tapNotFound": "This reminder's task was not found. It may have been deleted."
     },
     "search": {
       "title": "Search",
@@ -3305,18 +3290,14 @@
       "unreadableSingle": "{{name}} (Aperio cannot read this time zone; the times are on this device's clock)",
       "mark": {
         "calendar": "{{entry}} (this calendar cannot store this time zone)",
-        "device": "{{entry}} (this device cannot use this time zone)",
         "keepsZone": "{{entry}} (this calendar cannot take an event's time zone away)",
         "keepsZoneUtc": "{{entry}} (UTC would mean no time zone here, and this calendar cannot take an event's time zone away)"
       },
       "markGroup": {
-        "calendar": "{{entry}} (this calendar can store none of these time zones)",
-        "device": "{{entry}} (this device can use none of these time zones)"
+        "calendar": "{{entry}} (this calendar can store none of these time zones)"
       },
       "entry": "{{city}}, {{region}}, {{offset}}",
       "entryWithArea": "{{city}} ({{area}}), {{region}}, {{offset}}",
-      "entryNoOffset": "{{city}}, {{region}}",
-      "entryWithAreaNoOffset": "{{city}} ({{area}}), {{region}}",
       "utcEntry": "UTC (no daylight saving time)",
       "offset": "UTC{{sign}}{{hh}}:{{mm}}",
       "offsetSign": {
@@ -3358,6 +3339,7 @@
         "message": "In {{clock}} the start falls on {{start}}; the rule says {{days}}.",
         "messageOfSeries": "In {{clock}} the series' start falls on {{start}}; the rule says {{days}}.",
         "messageNone": "The series cannot be moved onto {{clock}}: {{reasons}}.",
+        "twoReasons": "{{one}}; {{two}}",
         "ownDays": "its own days",
         "keep": "Don't change the time zone",
         "asRule": "{{days}}, as the rule says",
@@ -3371,8 +3353,7 @@
           "now": "The days where the events fall now are not possible: {{reason}}.",
           "keep": "Staying on {{clock}} is not possible: {{why}}."
         },
-        "otherZone": "Choose another time zone or another calendar.",
-        "putBack": "Choose another time zone, or put the changed times and repeat back; then the series can be saved on {{clock}}."
+        "otherZone": "Choose another time zone or another calendar."
       }
     },
     "readOnlyField": "{{label}}: {{value}}",

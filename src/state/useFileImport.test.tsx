@@ -16,7 +16,7 @@ const h = vi.hoisted(() => ({
   answer: null as unknown,
   fails: null as unknown,
   openDialog: vi.fn(),
-  openEventDialog: vi.fn(),
+  openEventEditor: vi.fn(),
   openFileImport: vi.fn(),
 }));
 const FORMATS = vi.hoisted(() => [
@@ -34,7 +34,7 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({ open: h.openDialog }));
 // Its own test covers the focus trace; here it would only write to the output.
 vi.mock('../a11y/focusTrace', () => ({ traceFocus: () => {} }));
 vi.mock('./dialogStateContext', () => ({
-  useDialogState: () => ({ openEventDialog: h.openEventDialog, openFileImport: h.openFileImport }),
+  useDialogState: () => ({ openEventEditor: h.openEventEditor, openFileImport: h.openFileImport }),
 }));
 
 import { IMPORT_MAX_BYTES } from '@aperio/shared';
@@ -63,13 +63,15 @@ describe('useFileImport', () => {
       { name: 'iCalendar-Datei (.ics)', extensions: ['ics', 'ical'] },
     ]);
     expect(files()).toEqual([{ from: { path: 'C:/Downloads/export.ics' } }]);
-    const options = { importFrom: chor.event, importNote: 'Eine Aufgabe bleibt draußen.' };
-    expect(h.openEventDialog).toHaveBeenCalledWith(null, options);
+    expect(h.openEventEditor).toHaveBeenCalledWith(
+      { opens: 'file', item: chor.event },
+      { importNote: 'Eine Aufgabe bleibt draußen.' },
+    );
     expect(h.openFileImport).not.toHaveBeenCalled();
     // Nothing to say is no note.
     h.answer = { ...opened([chor], ''), said: [] };
     await hook().importFromDisk();
-    expect(h.openEventDialog.mock.lastCall?.[1].importNote).toBeNull();
+    expect(h.openEventEditor.mock.lastCall?.[1].importNote).toBeNull();
   });
 
   it('lists several, and says what a file without one held', async () => {
@@ -82,7 +84,7 @@ describe('useFileImport', () => {
     await hook().importFromDisk();
     const none = { events: [], said: 'Kein Termin.', inVain: true };
     expect(h.openFileImport).toHaveBeenLastCalledWith(none);
-    expect(h.openEventDialog).not.toHaveBeenCalled();
+    expect(h.openEventEditor).not.toHaveBeenCalled();
   });
 
   it('says why nothing came of it', async () => {
@@ -108,7 +110,7 @@ describe('useFileImport', () => {
     h.answer = opened([inFile('Chorprobe')], '');
     await hook().importDropped(new File(['BEGIN:VCALENDAR'], 'export.ics'));
     expect(files()).toEqual([{ name: 'export.ics', from: { content: btoa('BEGIN:VCALENDAR') } }]);
-    expect(h.openEventDialog).toHaveBeenCalledTimes(1);
+    expect(h.openEventEditor).toHaveBeenCalledTimes(1);
   });
 
   it('names a dropped file it cannot read', async () => {

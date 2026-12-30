@@ -8,10 +8,9 @@ use cal_core::live_activity::{
     live_activity_plan, LiveActivityInput, LiveActivityPlan, LiveTrigger, LiveTriggerKey,
 };
 use cal_core::message::Message;
-use cal_core::reminder_tap::{event_opening, EventOpening, Tap};
-use cal_core::{device_zone, DateRange, Event, ItemKind, SoundConfig, Task};
+use cal_core::reminder_tap::Tap;
+use cal_core::{DateRange, Event, ItemKind, SoundConfig, Task};
 use chrono::{DateTime, Duration, Utc};
-use host_core::birthdays::is_birthday_calendar_id;
 use host_core::db::SharedConn;
 use host_core::event_groups::EventGroupsRepo;
 use host_core::reminders::{
@@ -20,6 +19,7 @@ use host_core::reminders::{
 };
 use serde::Serialize;
 
+use super::event_editor::RowOfCalendar;
 use super::visibility::hidden_calendars;
 use crate::call::host_calls;
 use crate::{Host, HostError, HostResult};
@@ -50,9 +50,8 @@ host_calls! { ReminderCalls, host;
     Reminders reminder_overview(with_past: bool) -> ReminderOverview =
         Ok::<_, HostError>(host.reminder_overview(with_past).await);
     /// What a tap on the notification of a reminder, or its row in the list, opens.
-    /// `device` is the zone of this device, for the days of a series.
-    Read tap_opens(tap: Tap, device: Option<String>) -> TapOpens =
-        Ok::<_, HostError>(host.tap_opens(tap, device.as_deref()).await);
+    Read tap_opens(tap: Tap) -> TapOpens =
+        Ok::<_, HostError>(host.tap_opens(tap).await);
     /// Remember which of them were shown, so that none rings again.
     Write mark_app_start_rung(rung: Vec<AppStartRung>) -> () =
         Ok::<_, HostError>(mark_app_start_moments(&host.db.shared(), &rung));
@@ -114,13 +113,14 @@ pub struct PlannedReminder {
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TapOpens {
-    Event(Box<EventOpening>),
+    /// Whether there still is one, its editor says.
+    Event(RowOfCalendar),
     Task {
         task: Box<Task>,
     },
     DayStart,
     PendingChanges,
-    /// The appointment or the task is gone, or cannot be read: that is said, and no empty
+    /// The task is gone, or cannot be read: that is said, and no empty
     /// editor opens in its place.
     Gone,
 }
@@ -160,7 +160,7 @@ impl Host {
         found
     }
 
-    async fn tap_opens(&self, tap: Tap, device: Option<&str>) -> TapOpens {
+    async fn tap_opens(&self, tap: Tap) -> TapOpens {
         let opens = match tap {
             Tap::DayStart => return TapOpens::DayStart,
             Tap::PendingChanges => return TapOpens::PendingChanges,
@@ -169,8 +169,13 @@ impl Host {
                 calendar_id,
                 start,
             } => {
-                let opening = self.opening(&event_id, &calendar_id, start, device).await;
-                opening.map(|it| it.map(|it| TapOpens::Event(Box::new(it))))
+                return TapOpens::Event(RowOfCalendar {
+                    id: event_id,
+                    calendar_id,
+                    at: Some(start),
+                    scope: None,
+                    is_to_look_at: true,
+                })
             }
             Tap::Task { task_id, list_id } => {
                 let task = self.tapped_task(&task_id, &list_id).await;
@@ -185,33 +190,14 @@ impl Host {
             .unwrap_or(TapOpens::Gone)
     }
 
-    async fn opening(
-        &self,
-        id: &str,
-        calendar_id: &str,
-        start: DateTime<Utc>,
-        device: Option<&str>,
-    ) -> HostResult<Option<EventOpening>> {
-        // First: as the app starts, an event is only found once its calendar is known.
-        let calendars = self.calendars().await?;
-        let event = match is_birthday_calendar_id(calendar_id) {
-            true => self.birthday(id, calendar_id, start).await?,
-            false => self.reads().event(id, Some(calendar_id))?,
-        };
-        let Some(event) = event else { return Ok(None) };
-        // By the calendar it stands in by now.
-        let calendar = calendars.iter().find(|it| it.id == event.calendar_id);
-        Ok(event_opening(event, start, calendar, device_zone(device)))
-    }
-
     /// A birthday has no row to read by its id: it is made when its calendar is listed, one
     /// for each contact and year.
-    async fn birthday(
+    pub(super) async fn birthday(
         &self,
         id: &str,
         calendar_id: &str,
         start: DateTime<Utc>,
-    ) -> HostResult<Option<Event>> {
+    ) -> cal_core::Result<Option<Event>> {
         let around = DateRange::new(start - Duration::days(1), start + Duration::days(2));
         let events = self.reads().events(calendar_id, around).await?;
         let goes_by = |event: &Event| event.id == id || event.was.as_deref() == Some(id);

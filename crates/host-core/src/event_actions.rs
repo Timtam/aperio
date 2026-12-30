@@ -72,7 +72,7 @@ pub async fn add_event(writes: &EventWriteHost<'_>, asked: EventToAdd) -> Outcom
 }
 
 /// It stops as `err` says.
-pub(crate) fn refused(err: Error) -> Halt {
+pub fn refused(err: Error) -> Halt {
     Halt::Refused(event_write_failed(&Failure::from(&err)))
 }
 

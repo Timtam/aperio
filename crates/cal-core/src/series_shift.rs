@@ -6,8 +6,8 @@
 //! a Tuesday rule), a day of the month moves within the month, and `UNTIL`
 //! moves with the series. Days are counted on the series' own clock — its zone,
 //! or UTC for a series without one — because that is the clock its rule is read
-//! on. The start and the exceptions are instants and move in the shell, which
-//! knows the zone; so does a UTC `UNTIL`, which the shell hands in already
+//! on. The start and the exceptions are instants and move in the caller, which
+//! knows the zone; so does a UTC `UNTIL`, which the caller hands in already
 //! moved. This module rewrites only the rule.
 //!
 //! Some rules cannot move every occurrence by the same number of days without
@@ -28,7 +28,6 @@
 //! repeats on, so only its `UNTIL` moves, and nothing about its days is refused.
 
 use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime};
-use serde::Serialize;
 
 #[cfg(feature = "zones")]
 use crate::message::Sentence;
@@ -38,9 +37,7 @@ use crate::rrule_parts::{
 };
 
 /// Why a rule cannot move by whole days.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShiftRefusal {
     /// The rule, its `FREQ`, a value in it or the start day cannot be read, or
     /// a part is given twice.
@@ -79,9 +76,7 @@ impl ShiftRefusal {
 }
 
 /// What shifting a series by whole days writes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "outcome", rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SeriesShift {
     /// The rule to store with the moved series.
     Shifted { rrule: String },
@@ -140,7 +135,7 @@ pub fn shift_series(
 /// refused where that is (decision 193): "every Monday" moved to a Tuesday
 /// repeats on Tuesdays, and "the second Sunday" cannot be moved by a day. A
 /// rule that takes its days from its start keeps taking them from the new one,
-/// so only its `UNTIL` moves (decision 194) — `until` when the shell moved a
+/// so only its `UNTIL` moves (decision 194) — `until` when the caller moved a
 /// UTC bound, by `days` otherwise — and nothing about its days is refused:
 /// "monthly" from the 25th moved to the 2nd of the next month repeats on the
 /// 2nd, where a drag, which keeps every occurrence's distance, has to refuse.
@@ -285,7 +280,7 @@ fn without_needless_week_start(moved: String, new_start: Option<NaiveDate>) -> S
 }
 
 /// A rule whose days follow its start, with only its `UNTIL` moved: to `until`
-/// when the shell moved a UTC bound, otherwise by `days`. The rule comes back
+/// when the caller moved a UTC bound, otherwise by `days`. The rule comes back
 /// as it was written when it has no bound to move.
 fn moved_bound(rrule: &str, days: i32, until: Option<&str>) -> Result<String, ShiftRefusal> {
     let trimmed = rrule.trim();
@@ -494,7 +489,7 @@ fn leaves_period(freq: &str, a: NaiveDate, b: NaiveDate) -> bool {
     }
 }
 
-/// The moved UTC bound the shell handed in, checked to be one.
+/// The moved UTC bound the caller handed in, checked to be one.
 fn checked_utc_until(moved: &str) -> Result<String, ShiftRefusal> {
     let moved = moved.trim().to_ascii_uppercase();
     if !is_utc_date_time(&moved) || NaiveDateTime::parse_from_str(&moved, "%Y%m%dT%H%M%SZ").is_err()
@@ -1018,7 +1013,7 @@ mod tests {
             shifted_anew("FREQ=MONTHLY;INTERVAL=2;COUNT=4", "2026-08-25", 8, None),
             "FREQ=MONTHLY;INTERVAL=2;COUNT=4"
         );
-        // Its bound moves: a date by days, a UTC one to what the shell moved.
+        // Its bound moves: a date by days, a UTC one to what the caller moved.
         assert_eq!(
             shifted_anew("FREQ=DAILY;UNTIL=20260831", "2026-08-24", 1, None),
             "FREQ=DAILY;UNTIL=20260901"

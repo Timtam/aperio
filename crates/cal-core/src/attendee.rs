@@ -423,15 +423,6 @@ pub fn invitees_of_moved_copy(event: &mut NewEvent) {
     }
 }
 
-/// An attendee entry in its parts, as [`parse`] splits it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-pub struct ParsedAttendee {
-    /// The display name, when the entry carries one.
-    pub name: Option<String>,
-    pub email: String,
-}
-
 /// Split an attendee entry into an optional display name and an email.
 ///
 /// Recognises `"Display Name <email@host>"` (the inner address is taken

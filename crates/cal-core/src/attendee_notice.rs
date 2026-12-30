@@ -7,15 +7,11 @@
 //! `scheduling_silenced`). Who then really gets mail is
 //! [`mail_with`](crate::attendee::mail_with).
 
-use serde::{Deserialize, Serialize};
-
 use crate::message::{key, Message, Sentence};
 use crate::{Calendar, Event};
 
 /// Who tells the guests.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AttendeeNotice {
     /// Nobody is there to tell, or the calendar cannot.
     None,
@@ -38,21 +34,13 @@ impl AttendeeNotice {
 }
 
 /// What a calendar states about its invitations.
-#[derive(Clone, Debug, Default, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields))]
-#[serde(default)]
+#[derive(Clone, Debug, Default)]
 pub struct NoticeCalendar {
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>"))]
     pub supports_scheduling: bool,
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>"))]
     pub always_notifies_attendees: bool,
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>"))]
     pub invitations_reply_only: bool,
-    #[cfg_attr(feature = "ts-export", ts(optional = nullable))]
     pub notifier_name: Option<String>,
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>"))]
     pub invites_by_file: bool,
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>"))]
     pub read_only: bool,
 }
 
@@ -70,19 +58,12 @@ impl From<&Calendar> for NoticeCalendar {
 }
 
 /// What an event states about its guests.
-#[derive(Clone, Debug, Default, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields))]
-#[serde(default)]
+#[derive(Clone, Debug, Default)]
 pub struct NoticeEvent {
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<String>"))]
     pub title: String,
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<Vec<String>>"))]
     pub attendees: Vec<String>,
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>"))]
     pub organized_elsewhere: bool,
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>"))]
     pub scheduling_silenced: bool,
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>"))]
     pub invites_by_file: bool,
 }
 
@@ -158,7 +139,7 @@ fn service(calendar: Option<&NoticeCalendar>) -> Option<&str> {
 }
 
 /// `base` as it names the service, or as it does without.
-fn by_service(base: &str, calendar: Option<&NoticeCalendar>) -> Sentence {
+pub(crate) fn by_service(base: &str, calendar: Option<&NoticeCalendar>) -> Sentence {
     match service(calendar) {
         Some(name) => key(format!("{base}Named")).with("service", name),
         None => key(base),

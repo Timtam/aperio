@@ -37,9 +37,9 @@ pub enum RepeatEnds {
     OnDate,
 }
 
-/// What a list keeps of a repeat: the part of its capabilities
+/// What a list or a calendar keeps of a repeat: the part of its capabilities
 /// (`plugin_core::RecurrenceCapabilities`) that is asked here.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(default)]
 pub struct RepeatTakes {
@@ -48,6 +48,11 @@ pub struct RepeatTakes {
     pub interval_frequencies: Vec<RecurrenceFrequency>,
     pub weekly_byday: bool,
     pub monthly_day_of_month: bool,
+    /// On "the third Wednesday". No task does.
+    pub relative_monthly: bool,
+    pub relative_yearly: bool,
+    /// On "the fifth Wednesday" as well.
+    pub fifth_weekday: bool,
     pub count: bool,
     pub until: bool,
 }
@@ -106,9 +111,9 @@ const FREQUENCIES: [RecurrenceFrequency; 4] = [
     RecurrenceFrequency::Yearly,
 ];
 
-const MOST_BETWEEN: u32 = 365;
+pub(crate) const MOST_BETWEEN: u32 = 365;
 /// So many turns an end is offered after.
-const TURNS: u32 = 10;
+pub(crate) const TURNS: u32 = 10;
 
 impl Default for TaskRepeat {
     fn default() -> Self {
@@ -134,6 +139,9 @@ impl Default for RepeatTakes {
             interval_frequencies: FREQUENCIES.to_vec(),
             weekly_byday: true,
             monthly_day_of_month: true,
+            relative_monthly: true,
+            relative_yearly: true,
+            fifth_weekday: true,
             count: true,
             until: true,
         }
@@ -141,7 +149,7 @@ impl Default for RepeatTakes {
 }
 
 impl RepeatTakes {
-    fn keeps_interval(&self, frequency: Option<RecurrenceFrequency>) -> bool {
+    pub(crate) fn keeps_interval(&self, frequency: Option<RecurrenceFrequency>) -> bool {
         frequency.is_none_or(|it| self.interval_frequencies.contains(&it))
     }
 }
@@ -232,8 +240,7 @@ impl TaskRepeat {
 
     /// On these days of the week, in their order whichever was chosen first.
     pub(crate) fn fall_on(&mut self, mut days: Vec<Weekday>) {
-        days.sort_by_key(|day| *day as u8);
-        days.dedup();
+        in_order(&mut days);
         self.weekdays = days;
     }
 
@@ -241,17 +248,13 @@ impl TaskRepeat {
     /// for the frequencies.
     #[must_use]
     pub fn shown(&self, takes: &RepeatTakes) -> RepeatShown {
-        let frequencies = FREQUENCIES.map(|frequency| FrequencyOffered {
-            frequency,
-            kept: takes.frequencies.contains(&frequency),
-        });
         let goes_by_interval = self.frequency.is_some() && self.fixed_dates.is_empty();
         let is_planned = self.placement == RecurrencePlacement::Schedule;
         let falls = |on| goes_by_interval && is_planned && self.frequency == Some(on);
         let keeps_interval = takes.keeps_interval(self.frequency);
         let least = least_between(self.placement);
         RepeatShown {
-            frequencies: frequencies.to_vec(),
+            frequencies: frequencies_offered(takes),
             interval: goes_by_interval.then(|| IntervalShown {
                 value: match keeps_interval {
                     true => self.interval.max(least),
@@ -267,22 +270,32 @@ impl TaskRepeat {
             day_of_month: falls(RecurrenceFrequency::Monthly).then_some(FieldShown {
                 kept: takes.monthly_day_of_month,
             }),
-            ends: vec![
-                EndOffered {
-                    ends: RepeatEnds::Never,
-                    kept: true,
-                },
-                EndOffered {
-                    ends: RepeatEnds::After,
-                    kept: takes.count,
-                },
-                EndOffered {
-                    ends: RepeatEnds::OnDate,
-                    kept: takes.until,
-                },
-            ],
+            ends: ends_offered(takes),
         }
     }
+}
+
+pub(crate) fn frequencies_offered(takes: &RepeatTakes) -> Vec<FrequencyOffered> {
+    let offered = FREQUENCIES.map(|frequency| FrequencyOffered {
+        frequency,
+        kept: takes.frequencies.contains(&frequency),
+    });
+    offered.to_vec()
+}
+
+pub(crate) fn ends_offered(takes: &RepeatTakes) -> Vec<EndOffered> {
+    let offered = |ends, kept| EndOffered { ends, kept };
+    vec![
+        offered(RepeatEnds::Never, true),
+        offered(RepeatEnds::After, takes.count),
+        offered(RepeatEnds::OnDate, takes.until),
+    ]
+}
+
+/// Days of the week in their order, whichever was chosen first.
+pub(crate) fn in_order(days: &mut Vec<Weekday>) {
+    days.sort_by_key(|day| *day as u8);
+    days.dedup();
 }
 
 fn least_between(placement: RecurrencePlacement) -> u32 {

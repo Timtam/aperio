@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 
 import { localDateKey } from '@aperio/shared';
+
+import { topDialog } from '../a11y/openDialog';
 import { selectedCalendarDay } from '../state/calendarDay';
 import { useDialogState } from '../state/dialogStateContext';
 import { useFileImport } from '../state/useFileImport';
@@ -32,7 +34,7 @@ import { useViewState } from '../state/viewStateContext';
  */
 export function useDialogShortcuts(): void {
   const {
-    openEventDialog,
+    openEventEditor,
     openTaskDialog,
     openQuickAdd,
     openQuickAddTask,
@@ -54,7 +56,7 @@ export function useDialogShortcuts(): void {
     const onKeyDown = (e: KeyboardEvent) => {
       if (isEditableTarget(e.target)) return;
       // If a dialog is already open, don't stack another on top.
-      if (mode.kind !== 'none') return;
+      if (mode.kind !== 'none' || topDialog() !== null) return;
 
       const cmd = e.ctrlKey || e.metaKey;
 
@@ -73,9 +75,7 @@ export function useDialogShortcuts(): void {
       // targets Windows primarily; users can rebind.)
       if (cmd && !e.altKey && e.shiftKey && e.key.toLowerCase() === 'n') {
         e.preventDefault();
-        openEventDialog(null, {
-          defaultDate: localDateKey(anchorRef.current),
-        });
+        void openEventEditor({ opens: 'new', day: localDateKey(anchorRef.current) });
         return;
       }
       if (cmd && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'n') {
@@ -120,7 +120,7 @@ export function useDialogShortcuts(): void {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     mode.kind,
-    openEventDialog,
+    openEventEditor,
     openTaskDialog,
     openQuickAdd,
     openQuickAddTask,

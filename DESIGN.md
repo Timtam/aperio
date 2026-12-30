@@ -1443,8 +1443,8 @@ Besprechung sagte sie dem Gast ab. Jetzt:
   2026-11-23 und 2026-11-29):** Ein iCal-Abo oder eine Freigabe nur zum Lesen
   öffnet ihre Termine wie 77a zum Ansehen (`viewOnly`, mit 77a zusammen
   `asReceived`), auf beiden Plattformen. Ein Vorkommen öffnet die Serie mit
-  `shownOccurrence`, auch aus einer Erinnerung (`event_opening`) und aus der
-  Gruppe. Speichern schreibt nichts zum Anbieter, nur Aperios eigene
+  den Zeiten des Vorkommens, auch aus einer Erinnerung (`event_opening`) und
+  aus der Gruppe. Speichern schreibt nichts zum Anbieter, nur Aperios eigene
   Erinnerungen und die Farbe, und prüft deshalb keinen Inhalt (ein leerer
   Titel einer Frei/Belegt-Freigabe hält es nicht auf). Die Farbe geht nur bei
   einer Änderung und unter der Id der Zeile selbst: Farben werden nach
@@ -2984,30 +2984,15 @@ Bei der Terminerstellung und -bearbeitung können Teilnehmer aus verbundenen Kon
 
 #### Autocomplete-Suche
 
-Das Teilnehmer-Eingabefeld bietet eine Live-Autocomplete-Suche über alle verbundenen Kontaktbücher:
+Das Teilnehmer-Eingabefeld sucht beim Tippen in allen verbundenen Kontaktbüchern, auch in den Verzeichnissen, die ein Anbieter selbst durchsucht (DESIGN-core-frontends.md §3.41):
 
-```
-Teilnehmer hinzufügen: [max_________]
-                        ┌──────────────────────────────┐
-                        │ Max Mustermann               │
-                        │ max@example.com              │
-                        │ ── Google Contacts ──        │
-                        │                              │
-                        │ Maximilian Muster            │
-                        │ m.muster@firma.de            │
-                        │ ── iCloud ──                 │
-                        └──────────────────────────────┘
-```
-
-- Suche erfolgt lokal gegen den SQLite-Kontakt-Cache (keine API-Anfrage pro Tastendruck)
-- Ergebnisse zeigen Name, primäre E-Mail-Adresse und Kontaktbuch-Quelle
-- Mehrere E-Mail-Adressen eines Kontakts werden als separate Einträge angeboten
-- Freie Eingabe einer E-Mail-Adresse bleibt möglich (für Kontakte, die nicht im Kontaktbuch sind)
+- Angeboten werden höchstens acht Kontakte, jeder mit Name und seiner ersten E-Mail-Adresse. Wer keine Adresse hat, lässt sich nicht einladen und fehlt.
+- Eine E-Mail-Adresse, die in keinem Kontaktbuch steht, lässt sich frei eintippen, auch mit Namen davor.
 
 #### Barrierefreiheit
 
 - Eingabefeld hat `role="combobox"` mit `aria-autocomplete="list"`
-- Vorschlagsliste hat `role="listbox"`, jeder Eintrag `role="option"` mit vollständigem `aria-label` (Name + E-Mail + Quelle)
+- Vorschlagsliste hat `role="listbox"`, jeder Eintrag `role="option"` mit Name und E-Mail-Adresse
 - Auswahl per `Enter`, Navigation per Pfeiltasten, Schließen per `Escape`
 - Ausgewählte Teilnehmer erscheinen als entfernbare Tags in einem `role="list"`-Container; jeder Tag hat `role="listitem"` mit einem Button (`aria-label="Max Mustermann entfernen"`) zum Entfernen
 
@@ -3284,9 +3269,9 @@ Gemessen am 2026-10-31 mit Toni auf Windows 11 Insider 26220 (NVDA):
 
 **Handy**: Dort entscheidet die Berechtigung des Betriebssystems. `Einstellungen → Allgemein → Benachrichtigungstöne` zeigt, ob sie erteilt ist (erlaubt; noch nicht erlaubt; nicht erlaubt, nur die Systemeinstellungen können es erlauben; nicht prüfbar), mit „Benachrichtigungen erlauben“ (fragt das Betriebssystem; ein Ja plant die Erinnerungen sofort ein) oder sonst „Systemeinstellungen öffnen“. Neu gelesen, wenn der Bildschirm sichtbar wird und wenn die App in den Vordergrund zurückkehrt (`mobile/src/state/notificationPermission.ts`).
 
-**Antippen (Handy, gebaut).** Ein Tipp auf eine Erinnerung öffnet ihren Termin oder ihre Aufgabe, ein Tipp auf die Tageswechsel-Benachrichtigung die Tageswechsel-Übersicht, auch wenn sie heute schon lief. Ein Serientermin öffnet das Vorkommen der Erinnerung ohne Vorab-Frage (Toni, 2026-11-07); der Umfang bleibt im Editor wählbar. Eine Einzeländerung öffnet sich selbst, die Einladung eines anderen als Serie, wie aus dem Kalender, aber mit den Zeiten des Vorkommens (`shownOccurrence`; nur angezeigt, denn ihr Speichern schreibt nur die Erinnerungen). Jeder Tipp öffnet einen eigenen Editor, auch wenn schon einer offen ist, und schließt eine offene Tageswechsel-Übersicht vorher. Was die Benachrichtigung trägt und was ein Tipp öffnet, entscheidet der Kern (`cal_core::reminder_tap`, gelesen vom Aufruf `tap_opens`), für beide Oberflächen einmal; geöffnet wird erst nach dem Entsperren, weil Editor und Übersicht über der Sperre lägen (`mobile/src/reminders/ReminderTapRouter.tsx`).
+**Antippen (Handy, gebaut).** Ein Tipp auf eine Erinnerung öffnet ihren Termin oder ihre Aufgabe, ein Tipp auf die Tageswechsel-Benachrichtigung die Tageswechsel-Übersicht, auch wenn sie heute schon lief. Ein Serientermin öffnet das Vorkommen der Erinnerung ohne Vorab-Frage (Toni, 2026-11-07); der Umfang bleibt im Editor wählbar. Eine Einzeländerung öffnet sich selbst, die Einladung eines anderen als Serie, wie aus dem Kalender, aber mit den Zeiten des Vorkommens (nur angezeigt, denn ihr Speichern schreibt nur die Erinnerungen). Jeder Tipp öffnet einen eigenen Editor, auch wenn schon einer offen ist, und schließt eine offene Tageswechsel-Übersicht vorher. Was die Benachrichtigung trägt und was ein Tipp öffnet, entscheidet der Kern (`cal_core::reminder_tap`, gelesen vom Aufruf `tap_opens`), für beide Oberflächen einmal; geöffnet wird erst nach dem Entsperren, weil Editor und Übersicht über der Sperre lägen (`mobile/src/reminders/ReminderTapRouter.tsx`).
 
-**Klicken (Desktop, Stufe 1 gebaut, 2026-11-09).** Dieselbe Regel, dieselben Daten: Unter Windows baut Aperio den Toast selbst mit `tauri-winrt-notification` (die Kiste unter dem Plugin; das Plugin 2.3.3 hat am Desktop keinen Klick-Haken) und hängt einen `Activated`-Handler an (`src-tauri/src/toast.rs`). Er zeigt das Fenster, legt die Daten ab (`ReminderTapState`, einmal abholbar, damit ein Neuladen nichts erneut öffnet) und meldet `reminder-tap`. Die Seite (`ReminderTapListener.tsx`) öffnet erst, wenn das Fenster den Fokus hat und die Kalender gelistet sind, und nur, wenn nichts den Nutzer hält: Der Stapel zeigt nur seinen obersten Rahmen, ein Editor darunter verlöre seine Eingaben. Dann wartet der Klick, sagt das einmal an und öffnet nach dem Schließen; hält ihn ein Eingabefeld (das Umbenennen in der Seitenleiste speichert beim Verlassen), nennt die Ansage das Feld statt eines Dialogs, den es nicht gibt. Über der Erinnerungs-Übersicht und der Tageswechsel-Übersicht öffnet er sofort, darüber; beide kommen nach dem Schließen zurück. Anders als am Handy wird die Tageswechsel-Übersicht nicht ersetzt: Sie kann im verborgenen Fenster aufgegangen sein oder während der Klick wartete, ungehört, und wäre dann für den Tag verloren. Öffnet ein Klick die Übersicht, während der stille Übertrag noch schreibt, ist dessen eigenes Öffnen damit verbraucht (`DayStartReviewChecker`), sonst käme sie nach dem Schließen ein zweites Mal. Was öffnet, sagt `tap_opens`: das Vorkommen einer eigenen Serie ohne Vorab-Frage (der Umfang als Feld im Editor), eine Einzeländerung mit Umfang „dieses Vorkommen“, die Einladung eines anderen als Serie mit den Zeiten des Vorkommens (`shownOccurrence` im `EventDialog`, nur solange sie gesperrt ist), ein Geburtstag aus seinem Kalender (er hat keine Zeile, die man per Id liest), eine Aufgabe einer externen Liste aus ihrer Liste. Ein Vorkommen, das die Serie nicht mehr hat (gelöscht, abgeschnitten), gilt als nicht gefunden: Die Erinnerung kann es überleben, und gespeichert käme es zurück. Am Handy ebenso. Was nicht gefunden wird, wird angesagt, auf beiden Oberflächen; nie öffnet an seiner Stelle ein Editor für einen neuen Eintrag, wie es die Erinnerungs-Übersicht früher tat. Eingabe in der Übersicht geht denselben Weg, am Handy ebenso. Ton, Dauer (kurz) und Id (PowerShells bei einem Entwicklungs-Build) entsprechen dem, was notify-rust vorher tat; ein stummer Toast muss `None` ausdrücklich setzen, sonst spielt Windows seinen Standardton. macOS und Linux behalten das Plugin; ein Klick dort öffnet noch nichts.
+**Klicken (Desktop, Stufe 1 gebaut, 2026-11-09).** Dieselbe Regel, dieselben Daten: Unter Windows baut Aperio den Toast selbst mit `tauri-winrt-notification` (die Kiste unter dem Plugin; das Plugin 2.3.3 hat am Desktop keinen Klick-Haken) und hängt einen `Activated`-Handler an (`src-tauri/src/toast.rs`). Er zeigt das Fenster, legt die Daten ab (`ReminderTapState`, einmal abholbar, damit ein Neuladen nichts erneut öffnet) und meldet `reminder-tap`. Die Seite (`ReminderTapListener.tsx`) öffnet erst, wenn das Fenster den Fokus hat und die Kalender gelistet sind, und nur, wenn nichts den Nutzer hält: Der Stapel zeigt nur seinen obersten Rahmen, ein Editor darunter verlöre seine Eingaben. Dann wartet der Klick, sagt das einmal an und öffnet nach dem Schließen; hält ihn ein Eingabefeld (das Umbenennen in der Seitenleiste speichert beim Verlassen), nennt die Ansage das Feld statt eines Dialogs, den es nicht gibt. Über der Erinnerungs-Übersicht und der Tageswechsel-Übersicht öffnet er sofort, darüber; beide kommen nach dem Schließen zurück. Anders als am Handy wird die Tageswechsel-Übersicht nicht ersetzt: Sie kann im verborgenen Fenster aufgegangen sein oder während der Klick wartete, ungehört, und wäre dann für den Tag verloren. Öffnet ein Klick die Übersicht, während der stille Übertrag noch schreibt, ist dessen eigenes Öffnen damit verbraucht (`DayStartReviewChecker`), sonst käme sie nach dem Schließen ein zweites Mal. Was öffnet, sagt `tap_opens`: das Vorkommen einer eigenen Serie ohne Vorab-Frage (der Umfang als Feld im Editor), eine Einzeländerung mit Umfang „dieses Vorkommen“, die Einladung eines anderen als Serie mit den Zeiten des Vorkommens (nur solange sie gesperrt ist), ein Geburtstag aus seinem Kalender (er hat keine Zeile, die man per Id liest), eine Aufgabe einer externen Liste aus ihrer Liste. Ein Vorkommen, das die Serie nicht mehr hat (gelöscht, abgeschnitten), gilt als nicht gefunden: Die Erinnerung kann es überleben, und gespeichert käme es zurück. Am Handy ebenso. Was nicht gefunden wird, wird angesagt, auf beiden Oberflächen; nie öffnet an seiner Stelle ein Editor für einen neuen Eintrag, wie es die Erinnerungs-Übersicht früher tat. Eingabe in der Übersicht geht denselben Weg, am Handy ebenso. Ton, Dauer (kurz) und Id (PowerShells bei einem Entwicklungs-Build) entsprechen dem, was notify-rust vorher tat; ein stummer Toast muss `None` ausdrücklich setzen, sonst spielt Windows seinen Standardton. macOS und Linux behalten das Plugin; ein Klick dort öffnet noch nichts.
 
 Stufe 1 erreicht nur Klicks auf das Banner, solange Aperio läuft. Ein Klick im Benachrichtigungscenter (Win+N), nachdem das Banner verschwunden ist, und jeder Klick nach dem Beenden kommen ohne COM-Aktivator nicht an (Stufe 2, TODO A5): `ToastActivatorCLSID` an der Verknüpfung, `HKCU\Software\Classes\CLSID\{…}\LocalServer32`, `launch`-Daten im Toast.
 
