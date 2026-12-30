@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
-  findNodeHandle,
   Pressable,
   StyleSheet,
   Text,
@@ -11,468 +10,236 @@ import {
   type TextInstance,
 } from 'react-native';
 import {
-  canForgetDevice,
-  deviceActivity,
-  shortDeviceId,
-  type DeviceRegistryRow,
+  askedBetween,
+  hostCall,
+  readErrorMessage,
+  say,
+  type Message,
+  type SyncDeviceRow,
+  type SyncDevices,
 } from '@aperio/shared';
 
-import {
-  forgetSyncDevice,
-  listSyncDevices,
-  setSyncDeviceName,
-  syncDeviceName,
-  type DeviceSummary,
-} from '../../api/sync';
-import { useSyncErrorMessage } from '../../api/syncErrorMessage';
-import { formatLongDateTime } from '../../intl/dateFormat';
+import { landSoonOn } from '../../a11y/landOn';
+import { syncDeviceName } from '../../api/sync';
+import { beginQuestions } from '../../state/askQuestion';
+import { useSyncActions } from '../../state/useSyncActions';
 import { useThemedStyles, type ThemeColors } from '../../theme';
-import { askNative } from '../askNative';
 
-/**
- * Settings → Sync, the devices half: what this phone calls itself, and who else
- * the dataset still counts as a participant.
- *
- * The desktop twin is `src/components/sync/SyncDevicesPanel.tsx` — same
- * behaviour and the same locale keys, different markup. A phone has no
- * master/detail listbox, so what would be a detail pane there rides on the row
- * here, exactly as the target picker next door already does.
- *
- * ## Why the name field is here
- *
- * It used to live in the per-backend connect form, which only the first-launch
- * wizard still uses — so a device set up from the settings joined the dataset
- * nameless and appeared in every other device's list as a 32-character hex id
- * with no screen anywhere to fix it. The name is a property of THIS DEVICE
- * rather than of the target it syncs through: it has to survive a change of
- * target and be correctable without tearing down a working connection.
- *
- * The suggestion is `Constants.deviceName` — what the user called this phone in
- * its own settings — offered, never stored on their behalf.
- *
- * ## What removing a device does
- *
- * It drops the registry entry, which is worth more than tidiness: the compactor
- * floors its GC cutoff at the lowest held horizon across every REGISTERED
- * device, so an entry left behind by a reinstall keeps log files alive that
- * nothing will ever read.
- *
- * It is not a revocation. No data is deleted, the device's log files stay until
- * the snapshot covers them, and a device that still runs re-registers on its
- * next round. The confirmation says all three, because someone looking at a
- * list of hex ids has to know that guessing wrong is cheap — otherwise the
- * rational move is to leave every ambiguous row alone forever, which is the
- * state this panel exists to end.
- *
- * ## Accessibility
- *
- * - Each device is one addressable row whose accessible name carries the name
- *   AND when it was last here, so swiping through the list is enough to find
- *   the leftovers — no row has to be opened to be judged.
- * - Removing is a real button AND a custom accessibility action: on iOS the row
- *   is a single accessible element, so the button inside it is not reachable
- *   and the rotor action is the only way a VoiceOver user can activate it.
- * - Focus after a removal lands on the status note, the one node that outlives
- *   a row that has just stopped existing. Announced too, imperatively in the
- *   handler — `accessibilityState.busy` has no VoiceOver equivalent and a
- *   changed label is not re-read for the element that already has focus.
- * - Refusals are announced AND focused, both carrying the same sentence. Not a
- *   live region: TalkBack would then say it twice, and an effect keyed on the
- *   message never re-runs when the same refusal is set twice.
- */
+const announce = (message: string) => AccessibilityInfo.announceForAccessibility(message);
 
 export interface SyncDevicesPanelProps {
-  /** Whether this device currently has a working target. The registry lives on
-   *  the remote, so there is nothing to list without one — and "no other
-   *  devices" would then be a claim this panel cannot support. */
-  configured: boolean;
+  /** The account this device syncs through, `null` for none; missing until it is known. */
+  at: string | null | undefined;
 }
 
-export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
+/**
+ * Settings → Sync, the devices: what this phone is called, and who takes part. The desktop's
+ * twin, `src/components/sync/SyncDevicesPanel.tsx`, says why one can be taken off the list.
+ *
+ * Each device is one line to swipe to that says when it was last here, and taking it off is a
+ * custom action of that line as well as a button: on iOS nothing inside the line can be
+ * reached. Its whole id is the hint, heard by whoever stays on it. A refusal is announced and
+ * the cursor lands on it; it is no live region, or TalkBack would say it twice.
+ */
+export function SyncDevicesPanel({ at }: SyncDevicesPanelProps) {
   const { t, i18n } = useTranslation();
+  const { language } = i18n;
   const styles = useThemedStyles(makeStyles);
-  const messageForError = useSyncErrorMessage();
+  const actions = useSyncActions();
+  const words = (message: Message) => say(message, t, language);
 
   const [name, setName] = useState('');
+  const [savedName, setSavedName] = useState('');
+  /** What the phone is called in its own settings, offered and never written by itself. */
   const [suggested, setSuggested] = useState<string | null>(null);
-  const [savedName, setSavedName] = useState<string | null>(null);
-  /** Whether `savedName` has been read yet. Until it has, `null` means "not
-   *  asked", which is not the same as "no name" — and this device's row is
-   *  rendered from `savedName`, so treating the two alike would flash
-   *  "Unbenannt (a1b2c3d4…)" over a device that has been named for months. */
-  const [nameLoaded, setNameLoaded] = useState(false);
-  const [savingName, setSavingName] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
-  const [devices, setDevices] = useState<DeviceSummary[]>([]);
-  /** False until the first load has answered — an empty list on the first
-   *  render is a loading state, not a fact about the dataset. */
-  const [loaded, setLoaded] = useState(false);
+  /** `null` until they are read. */
+  const [read, setRead] = useState<SyncDevices | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-
   const statusRef = useRef<TextInstance>(null);
   const errorRef = useRef<TextInstance>(null);
 
-  const announce = useCallback(
-    (message: string) => AccessibilityInfo.announceForAccessibility(message),
-    [],
-  );
-
-  const focusOn = useCallback((node: TextInstance | null) => {
-    const tag = node ? findNodeHandle(node) : null;
-    if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
-  }, []);
-
-  /** Say it and land on it, in that order and both imperatively. */
-  const showError = useCallback(
-    (message: string) => {
-      setError(message);
-      announce(message);
-      requestAnimationFrame(() => focusOn(errorRef.current));
-    },
-    [announce, focusOn],
-  );
-
-  const loadName = useCallback(async () => {
-    try {
-      const info = await syncDeviceName();
-      setName(info.configured ?? '');
-      setSavedName(info.configured);
-      setSuggested(info.suggested);
-      setNameLoaded(true);
-    } catch {
-      // A name that cannot be read is not a failure of this screen — the field
-      // starts empty and saving still works. Reporting it would put an error
-      // over a panel whose real job is fine.
-    }
-  }, []);
-
-  const loadDevices = useCallback(async () => {
-    if (!configured) {
-      setDevices([]);
-      setLoadError(null);
-      setLoaded(true);
-      return;
-    }
-    try {
-      setDevices(await listSyncDevices());
-      setLoadError(null);
-    } catch (err) {
-      setDevices([]);
-      setLoadError(messageForError(err));
-    } finally {
-      setLoaded(true);
-    }
-  }, [configured, messageForError]);
+  // Each time, also where the same is refused again.
+  const showError = (why: string) => {
+    setError(why);
+    announce(why);
+    landSoonOn(errorRef);
+  };
 
   useEffect(() => {
-    void loadName();
-  }, [loadName]);
+    syncDeviceName().then(
+      ({ configured, suggested: offered }) => {
+        setName(configured ?? '');
+        setSavedName(configured ?? '');
+        setSuggested(offered);
+      },
+      (err: unknown) => console.warn('reading the device name failed', err),
+    );
+  }, []);
 
+  // Only the last read counts: the one of the target before may take longer.
+  const reads = useRef(0);
+  const readDevices = useCallback(async () => {
+    const its = ++reads.current;
+    try {
+      const devices = await hostCall('sync_devices');
+      if (its !== reads.current) return;
+      setRead(devices);
+      setLoadError(null);
+    } catch (err) {
+      if (its !== reads.current) return;
+      setRead(null);
+      setLoadError(readErrorMessage(err, t));
+    }
+  }, [t]);
   useEffect(() => {
-    void loadDevices();
-  }, [loadDevices]);
+    if (at !== undefined) void readDevices();
+  }, [at, readDevices]);
 
-  const saveName = useCallback(async () => {
-    if (savingName) return;
-    const trimmed = name.trim();
-    setSavingName(true);
+  const isChanged = name.trim() !== savedName;
+  const saveName = async () => {
+    if (isSaving || !isChanged) return;
+    setIsSaving(true);
     setError(null);
-    try {
-      await setSyncDeviceName(trimmed);
-      setSavedName(trimmed || null);
-      announce(
-        trimmed
-          ? t('dialogs.settings.sync.deviceNameSaved', { name: trimmed })
-          : t('dialogs.settings.sync.deviceNameCleared'),
-      );
-    } catch (err) {
-      showError(messageForError(err));
-    } finally {
-      setSavingName(false);
+    const told = await actions.nameDevice(name);
+    if (told.stands === 'nothing') {
+      showError(told.said);
+    } else {
+      setSavedName(name.trim());
+      announce(told.said);
+      // Its own line is called by it.
+      await readDevices();
     }
-  }, [announce, messageForError, name, savingName, showError, t]);
+    setIsSaving(false);
+  };
 
-  /** When a device was last here, in one phrase. Three cases and no fourth —
-   *  and the unknown case is NOT filled in from the content horizon, which is
-   *  the confusion the wall-clock stamp was added to end. */
-  const activityPhrase = useCallback(
-    (device: DeviceSummary) => {
-      const activity = deviceActivity(device as DeviceRegistryRow);
-      switch (activity.kind) {
-        case 'self':
-          return t('dialogs.settings.sync.deviceThisOne');
-        case 'seen':
-          // Absolute, like every other timestamp on this screen.
-          return t('dialogs.settings.sync.deviceLastSeen', {
-            when: formatLongDateTime(activity.at, i18n.language),
-          });
-        case 'unknown':
-          return t('dialogs.settings.sync.deviceLastSeenUnknown');
-      }
-    },
-    [i18n.language, t],
-  );
-
-  /** What to call a device in the list.
-   *
-   *  For THIS device the local preference wins over the registry, and that is
-   *  the only correct reading rather than a nicety. Renaming writes the
-   *  preference; the registry copy is published by the next heartbeat, which
-   *  can be a quarter of an hour away. Rendering our own row from the registry
-   *  meant saving a name and watching the list go on showing the old one, with
-   *  nothing on screen to explain it.
-   *
-   *  The fallback deliberately does not run through `device.name` when the
-   *  local name is empty: clearing a name has to show the id straight away, and
-   *  falling back would resurrect the registry's stale copy of the name just
-   *  deleted. `nameLoaded` gates it, because before the read answers
-   *  `savedName` is `null` for "not asked" and would read as "no name". */
-  /** Everything a row has to say, in the row's accessible name.
-   *
-   *  The row is ONE accessible element — `accessible` on the wrapper swallows
-   *  its children — so whatever is not in this string is not spoken at all.
-   *  App version and the stale marker were rendered as `Text` inside the row
-   *  and therefore reached nobody using a screen reader. One swipe, one
-   *  sentence, and the judgement the list exists for is complete without
-   *  opening anything.
-   *
-   *  The full identifier stays out: thirty-two characters on every swipe, for
-   *  the one thing nobody scanning the list wants. An unnamed device already
-   *  carries its short id in the NAME, which is what actually tells two
-   *  anonymous rows apart. */
-  const optionSummary = useCallback(
-    (device: DeviceSummary) =>
-      [
-        activityPhrase(device),
-        t('dialogs.settings.sync.deviceAppVersion', {
-          version: device.app_version,
-        }),
-        device.stale ? t('dialogs.settings.sync.deviceStaleNote') : null,
-      ]
-        .filter(Boolean)
-        .join(' '),
-    [activityPhrase, t],
-  );
-
-  const displayName = useCallback(
-    (device: DeviceSummary) => {
-      const local =
-        device.is_this_device && nameLoaded ? (savedName ?? '') : device.name;
-      return (
-        local?.trim() ||
-        t('dialogs.settings.sync.deviceUnnamed', {
-          id: shortDeviceId(device.id),
-        })
-      );
-    },
-    [nameLoaded, savedName, t],
-  );
-
-  const runForget = useCallback(async (device: DeviceSummary) => {
-    setBusyId(device.id);
+  const forget = async (device: SyncDeviceRow) => {
+    const asker = busyId === null ? beginQuestions(t, language) : null;
+    if (asker === null) return;
     setError(null);
-    try {
-      await forgetSyncDevice(device.id);
-      await loadDevices();
-      announce(
-        t('dialogs.settings.sync.deviceForgotten', {
-          name: displayName(device),
-        }),
-      );
-      requestAnimationFrame(() => focusOn(statusRef.current));
-    } catch (err) {
-      showError(messageForError(err));
-    } finally {
-      setBusyId(null);
+    const told = await actions.forgetDevice(
+      device.id,
+      words(device.name),
+      askedBetween(asker, (is) => setBusyId(is ? device.id : null)),
+    );
+    if (told !== null && told.stands === 'nothing') {
+      showError(told.said);
+    } else if (told !== null) {
+      await readDevices();
+      announce(told.said);
+      landSoonOn(statusRef);
     }
-  }, [
-    announce,
-    displayName,
-    focusOn,
-    loadDevices,
-    messageForError,
-    showError,
-    t,
-  ]);
+    setBusyId(null);
+  };
 
-  // States what goes AND what stays (see the component doc), in a native
-  // alert (Toni, 2026-11-30: native pop-ups for decisions).
-  const askForget = useCallback(
-    async (device: DeviceSummary) => {
-      const yes = await askNative(
-        {
-          title: t('dialogs.settings.sync.deviceForgetTitle'),
-          message: t('dialogs.settings.sync.deviceForgetConfirm', { name: displayName(device) }),
-          confirm: t('dialogs.settings.sync.deviceForgetConfirmLabel'),
-        },
-        t('mobile.cancel'),
-        true,
-      );
-      if (yes) await runForget(device);
-    },
-    [displayName, runForget, t],
+  const ghost = (label: string, isOff: boolean, onPress: () => void) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled: isOff }}
+      accessibilityLabel={label}
+      disabled={isOff}
+      onPress={onPress}
+      style={({ pressed }) => [styles.ghostButton, pressed && styles.pressed]}
+    >
+      <Text style={styles.ghostButtonText}>{label}</Text>
+    </Pressable>
   );
 
-  const otherCount = devices.filter((d) => !d.is_this_device).length;
-  const nameDirty = name.trim() !== (savedName ?? '');
+  const row = (device: SyncDeviceRow) => {
+    const called = words(device.name);
+    const knownAs = words(device.known_as);
+    const blocked = busyId !== null;
+    const label = t('dialogs.settings.sync.deviceForget', { name: called });
+    return (
+      <View
+        key={device.id}
+        accessible
+        accessibilityRole="text"
+        accessibilityLabel={t('dialogs.settings.sync.deviceOptionLabel', {
+          name: called,
+          summary: words(device.facts),
+        })}
+        accessibilityHint={knownAs}
+        accessibilityActions={
+          device.is_this_device || blocked ? undefined : [{ name: 'forget', label }]
+        }
+        onAccessibilityAction={(e) => {
+          if (e.nativeEvent.actionName === 'forget') void forget(device);
+        }}
+        style={[styles.row, device.is_this_device && styles.rowSelf]}
+      >
+        <Text style={styles.deviceName}>{called}</Text>
+        {device.facts.map((fact, index) => (
+          <Text key={index} style={styles.rowNote}>
+            {words([fact])}
+          </Text>
+        ))}
+        <Text style={styles.rowNote}>{knownAs}</Text>
+        {!device.is_this_device && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: blocked }}
+            accessibilityLabel={label}
+            disabled={blocked}
+            onPress={() => void forget(device)}
+            style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}
+          >
+            <Text style={styles.smallButtonText}>{label}</Text>
+          </Pressable>
+        )}
+      </View>
+    );
+  };
 
+  const devices = read?.devices ?? [];
+  const status = read ? words(read.status) : t('mobile.loading');
   return (
     <>
-      <Text style={styles.label} aria-hidden nativeID="sync-device-name-label">
+      <Text style={styles.label} aria-hidden>
         {t('dialogs.settings.sync.deviceName')}
       </Text>
       <TextInput
         value={name}
         onChangeText={setName}
-        // The phone's own name as a placeholder, not as a value: it says what
-        // the field would sensibly hold without claiming the user chose it.
         placeholder={suggested ?? ''}
         accessibilityLabel={t('dialogs.settings.sync.deviceName')}
         autoCapitalize="words"
         autoCorrect={false}
         style={styles.input}
       />
-      <Text style={styles.hint}>
-        {t('dialogs.settings.sync.deviceNameHint')}
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ disabled: savingName || !nameDirty }}
-        accessibilityLabel={t('dialogs.settings.sync.deviceNameSave')}
-        disabled={savingName || !nameDirty}
-        onPress={() => void saveName()}
-        style={({ pressed }) => [styles.ghostButton, pressed && styles.pressed]}
-      >
-        <Text style={styles.ghostButtonText}>
-          {t('dialogs.settings.sync.deviceNameSave')}
-        </Text>
-      </Pressable>
-      {suggested != null && !name.trim() && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('dialogs.settings.sync.deviceNameUseSuggested', {
-            name: suggested,
-          })}
-          onPress={() => setName(suggested)}
-          style={({ pressed }) => [
-            styles.ghostButton,
-            pressed && styles.pressed,
-          ]}
-        >
-          <Text style={styles.ghostButtonText}>
-            {t('dialogs.settings.sync.deviceNameUseSuggested', {
-              name: suggested,
-            })}
-          </Text>
-        </Pressable>
+      <Text style={styles.hint}>{t('dialogs.settings.sync.deviceNameHint')}</Text>
+      {ghost(
+        t('dialogs.settings.sync.deviceNameSave'),
+        isSaving || !isChanged,
+        () => void saveName(),
       )}
-
-      <Text ref={statusRef} accessibilityRole="text" style={styles.status}>
-        {!configured
-          ? t('dialogs.settings.sync.devicesNoTarget')
-          : !loaded
-            ? t('mobile.loading')
-            : otherCount === 0
-              ? // Its own key rather than a `_zero` plural: neither German nor
-                // English has a zero category in CLDR, so `_zero` would never
-                // be selected and the sentence would be dead in the file.
-                t('dialogs.settings.sync.devicesStatusNone')
-              : t('dialogs.settings.sync.devicesStatus', {
-                  count: otherCount,
-                })}
-      </Text>
-      <Text style={styles.hint}>
-        {t('dialogs.settings.sync.devicesIntro')}
-      </Text>
+      {suggested != null &&
+        !name.trim() &&
+        ghost(
+          t('dialogs.settings.sync.deviceNameUseSuggested', { name: suggested }),
+          false,
+          () => setName(suggested),
+        )}
 
       {error != null && (
         <Text ref={errorRef} accessibilityRole="text" style={styles.error}>
           {error}
         </Text>
       )}
-      {loadError != null && (
-        <Text accessibilityRole="text" style={styles.error}>
-          {t('dialogs.settings.sync.devicesLoadFailed', { message: loadError })}
-        </Text>
-      )}
-
-      {configured && loaded && devices.length > 0 && (
-        <View style={styles.list}>
-          {devices.map((device) => {
-            const rowName = displayName(device);
-            const summary = optionSummary(device);
-            const removable = canForgetDevice(device as DeviceRegistryRow);
-            // Gate on ANY removal in flight, not just this row's: two
-            // concurrent writes of the same meta.json race each other, and on
-            // iOS the rotor action is the only way to reach this at all, so a
-            // per-row gate would leave exactly those users able to trigger it.
-            const blocked = busyId !== null;
-            const forgetLabel = t('dialogs.settings.sync.deviceForget', {
-              name: rowName,
-            });
-            return (
-              <View
-                key={device.id}
-                accessible
-                accessibilityRole="text"
-                accessibilityLabel={t(
-                  'dialogs.settings.sync.deviceOptionLabel',
-                  { name: rowName, summary },
-                )}
-                accessibilityActions={
-                  removable && !blocked
-                    ? [{ name: 'forget', label: forgetLabel }]
-                    : undefined
-                }
-                onAccessibilityAction={(e) => {
-                  if (e.nativeEvent.actionName === 'forget' && !blocked) {
-                    void askForget(device);
-                  }
-                }}
-                style={[styles.row, device.is_this_device && styles.rowSelf]}
-              >
-                {/* Visually one line per fact, because that is what reads
-                    well; the ACCESSIBLE name above joins them into a single
-                    sentence, because the row is one element and a swipe has to
-                    deliver the whole judgement at once. */}
-                <Text style={styles.deviceName}>{rowName}</Text>
-                <Text style={styles.rowNote}>{activityPhrase(device)}</Text>
-                <Text style={styles.rowNote}>
-                  {t('dialogs.settings.sync.deviceAppVersion', {
-                    version: device.app_version,
-                  })}
-                </Text>
-                <Text style={styles.rowNote}>
-                  {t('dialogs.settings.sync.deviceIdFull', { id: device.id })}
-                </Text>
-                {device.stale && (
-                  <Text style={styles.rowNote}>
-                    {t('dialogs.settings.sync.deviceStaleNote')}
-                  </Text>
-                )}
-                {removable && (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ disabled: blocked }}
-                    accessibilityLabel={forgetLabel}
-                    disabled={blocked}
-                    onPress={() => void askForget(device)}
-                    style={({ pressed }) => [
-                      styles.smallButton,
-                      pressed && styles.pressed,
-                    ]}
-                  >
-                    <Text style={styles.smallButtonText}>{forgetLabel}</Text>
-                  </Pressable>
-                )}
-              </View>
-            );
-          })}
-        </View>
-      )}
-
+      <Text
+        ref={statusRef}
+        accessibilityRole="text"
+        style={read?.failed || loadError != null ? styles.error : styles.status}
+      >
+        {loadError != null
+          ? t('dialogs.settings.sync.devicesLoadFailed', { message: loadError })
+          : status}
+      </Text>
+      <Text style={styles.hint}>{t('dialogs.settings.sync.devicesIntro')}</Text>
+      {devices.length > 0 && <View style={styles.list}>{devices.map(row)}</View>}
     </>
   );
 }

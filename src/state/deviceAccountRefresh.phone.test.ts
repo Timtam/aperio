@@ -95,7 +95,7 @@ describe('joining a dataset on the phone (1b-1b-5c)', () => {
   // the form forces none.
   it('forces no account', () => {
     const form = readFileSync('mobile/src/components/sync/SyncTargetSchemaForm.tsx', 'utf8');
-    expect(form).toMatch(/acceptRemoteDatasetValues\(/);
+    expect(form).toMatch(/actions\.choose\(/);
     expect(form).not.toMatch(/refreshExternalCache\b/);
     expect(form).not.toMatch(/refreshAccounts?Cache\b/);
   });

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
-  findNodeHandle,
   Pressable,
   StyleSheet,
   Text,
@@ -11,133 +10,46 @@ import {
   type TextInputInstance,
   type TextInstance,
 } from 'react-native';
-
 import {
-  fingerprintDeclined,
-  joinDatasetQuestion,
-  serverToConfirm,
+  askedBetween,
+  readErrorMessage,
+  type AdapterKindInfo,
+  type SyncPlaceChosen,
 } from '@aperio/shared';
 
-import {
-  listAdapterKinds,
-  type AdapterKindInfo,
-} from '../../api/accounts';
-import {
-  acceptRemoteDatasetValues,
-  adoptLocalDatasetValues,
-  previewSftpHostKey,
-  previewSyncTargetValues,
-  trustSftpHostKey,
-  type HostKeyPreview,
-  type SyncPreview,
-} from '../../api/sync';
-import { syncErrorCode, useSyncErrorMessage } from '../../api/syncErrorMessage';
-import { formatLongDateTime } from '../../intl/dateFormat';
-import { useAccountActions } from '../../state/useAccountActions';
+import { landSoonOn } from '../../a11y/landOn';
+import { listAdapterKinds } from '../../api/accounts';
+import { beginQuestions } from '../../state/askQuestion';
 import { useAccountForm } from '../../state/useAccountForm';
+import { useSyncActions } from '../../state/useSyncActions';
 import { useThemedStyles, type ThemeColors } from '../../theme';
 import { AccountSchemaForm } from '../AccountSchemaForm';
-import { askNative } from '../askNative';
-import { askHostKeyTrust } from './askHostKeyTrust';
 import { RadioGroup } from '../RadioGroup';
 
-/** The snapshot's date in the user's own format, falling back to the raw
- *  timestamp when it cannot be parsed — a malformed date is still information,
- *  and "Invalid Date" is not. */
-function formatSnapshotTime(timestamp: string, locale: string): string {
-  try {
-    return formatLongDateTime(new Date(timestamp), locale);
-  } catch {
-    return timestamp;
-  }
-}
-
-/** The devices already on the dataset, with this one marked — the difference
- *  between "somebody else's data" and "my other machine". */
-function deviceNames(
-  devices: readonly { id: string; name: string | null; is_this_device: boolean }[],
-  t: (key: string) => string,
-): string {
-  return devices
-    .map((d) =>
-      d.is_this_device
-        ? `${d.name ?? d.id} (${t('dialogs.settings.sync.previewThisDevice')})`
-        : (d.name ?? d.id),
-    )
-    .join(', ');
-}
-
-/** What a successful connect produced — handed to the caller so it can decide
- *  what to do next (refresh its status, advance a wizard, …). */
-export interface SyncConnectOutcome {
-  /** `true` when we JOINED an existing remote dataset (restore); `false` when
-   *  we initialised a fresh one on an empty target (create). */
-  joined: boolean;
-}
-
 /**
- * Where the dataset lives, asked once for every backend — the mobile twin of
- * the desktop `src/components/sync/SyncTargetSchemaForm.tsx`.
+ * Where the dataset is to be kept, asked of a device that starts: it has no account yet to
+ * choose. Mirrors `src/components/sync/SyncTargetSchemaForm.tsx`.
  *
- * The form this replaces rendered a block per kind — a WebDAV block, an SFTP
- * block, an FTP block — 1300 lines of them, and a seventh backend meant a
- * seventh. Here the fields come from the plugin's own account schema, the same
- * one the Add-account screen renders, so a new backend needs nothing here.
- *
- * ## Why this is still its own component
- *
- * Choosing a sync target is not choosing an account. It is two decisions in a
- * row: reach the target, then — depending on whether a dataset is already there
- * — join it or start a fresh one. The second question cannot be asked before
- * the first is answered, and answering the first needs a live connection to
- * something nothing has committed to yet. That is what
- * {@link previewSyncTargetValues} is for, and it is why the schema form alone is
- * not enough.
- *
- * ## Accessibility
- *
- * - The backend is a radio group, every field its own labelled stop, and the
- *   Connect button carries a different NAME while it works: on iOS
- *   `accessibilityState.busy` is not spoken, so a static label left the whole
- *   network round trip silent.
- * - A refusal is announced AND focused, both imperatively in the handler, both
- *   carrying the same sentence. Not a live region: TalkBack reads one of those
- *   on its own and would say the refusal twice, and an effect keyed on the
- *   message never re-runs when the same refusal is set twice — so a second press
- *   against the same dead server left the cursor standing where it was.
- * - An unconfirmed host key opens the trust dialog and says nothing underneath
- *   it: the dialog IS the message and takes focus onto its own title.
+ * A refusal is announced and the cursor lands on it, or on the passphrase where that is what
+ * is missing. It is no live region, or TalkBack would say it twice.
  */
 export function SyncTargetSchemaForm({
   onConnected,
 }: {
-  onConnected: (outcome: SyncConnectOutcome) => void;
+  /** This device syncs. */
+  onConnected: (chosen: SyncPlaceChosen) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const { language } = i18n;
   const styles = useThemedStyles(makeStyles);
-  const messageForError = useSyncErrorMessage();
+  const actions = useSyncActions();
 
   const [kinds, setKinds] = useState<AdapterKindInfo[]>([]);
   const [kind, setKind] = useState('');
   const [deviceName, setDeviceName] = useState('');
   const [passphrase, setPassphrase] = useState('');
-  const [preview, setPreview] = useState<SyncPreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // The fingerprint question (`askTrust`, set below; a ref, as the connect it
-  // follows comes first and the trust's yes connects again).
-  const trustRef = useRef<(hostPort: string, preview: HostKeyPreview) => Promise<void>>(
-    async () => {},
-  );
-  // One fingerprint question at a time: Connect is free again during the
-  // probe before it, and a second question would stack on iOS and, on
-  // Android, close the first, which answers it as Cancel.
-  const trustOpen = useRef(false);
-  // The fingerprint probe before that question, shown as the connect still
-  // under way: the connect that led to it is no longer busy, and a Connect
-  // that read as ready but did nothing would leave the press unanswered.
-  const [probing, setProbing] = useState(false);
-
   const errorRef = useRef<TextInstance>(null);
   const passphraseRef = useRef<TextInputInstance>(null);
 
@@ -145,215 +57,72 @@ export function SyncTargetSchemaForm({
     (message: string) => AccessibilityInfo.announceForAccessibility(message),
     [],
   );
-
-  const focusOn = useCallback((node: TextInstance | TextInputInstance | null) => {
-    const tag = node ? findNodeHandle(node) : null;
-    if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
-  }, []);
-
-  /** Say a refusal once and park focus on it so it stays re-readable. Both
-   *  imperative: setting the SAME refusal twice makes React bail out of the
-   *  re-render, so an effect keyed on it would never fire the second time. */
+  // Each time, also where the same is refused again.
   const showError = useCallback(
-    (message: string) => {
-      setError(message);
-      announce(message);
-      requestAnimationFrame(() => focusOn(errorRef.current));
+    (why: string, ofPassphrase = false) => {
+      setError(why);
+      announce(why);
+      landSoonOn(ofPassphrase ? passphraseRef : errorRef);
     },
-    [announce, focusOn],
+    [announce],
   );
-
-  // Only the adapters that can hold a dataset, from the host's own capability
-  // list. Never a list of names here.
-  useEffect(() => {
-    let cancelled = false;
-    listAdapterKinds(i18n.language)
-      .then((all) => {
-        if (cancelled) return;
-        // `can_sync`, and then either creatable or already there. A kind its
-        // plugin only adopted is neither — no adapter left to make one with —
-        // and its existing accounts are chosen on the sync screen instead,
-        // which is a different question and a different list. The built-in
-        // store IS `implicit`: picking it needs no account created, because the
-        // account is the one every device already has.
-        const usable = all.filter((k) => k.can_sync && (k.offered || k.implicit));
-        setKinds(usable);
-        setKind((current) =>
-          usable.some((k) => k.kind === current)
-            ? current
-            : (usable[0]?.kind ?? ''),
-        );
-      })
-      .catch((err) => showError(messageForError(err)));
-    return () => {
-      cancelled = true;
-    };
-    // Re-run when the language changes: each adapter names its own kinds,
-    // so the answer is only in the language it was asked for.
-  }, [messageForError, showError, i18n.language]);
-
-  // The chosen backend's fields, with their values.
-  const actions = useAccountActions();
   const showRefused = useCallback(
     (why: string | null) => (why === null ? setError(null) : showError(why)),
     [showError],
   );
-  const { form, values, change, typed } = useAccountForm({ kind }, showRefused);
-  useEffect(() => setPreview(null), [kind]);
 
+  useEffect(() => {
+    let isGone = false;
+    listAdapterKinds(language).then(
+      (all) => {
+        if (isGone) return;
+        // Also the folder of this device, whose account is always there.
+        const usable = all.filter((it) => it.can_sync && (it.offered || it.implicit));
+        setKinds(usable);
+        setKind((now) =>
+          usable.some((it) => it.kind === now) ? now : (usable[0]?.kind ?? ''),
+        );
+      },
+      (err: unknown) => {
+        if (!isGone) showError(readErrorMessage(err, t));
+      },
+    );
+    return () => {
+      isGone = true;
+    };
+  }, [showError, language, t]);
   const kindOptions = useMemo(
-    () =>
-      kinds.map((k) => ({
-        value: k.kind as string,
-        label: k.name,
-      })),
+    () => kinds.map((it) => ({ value: it.kind as string, label: it.name })),
     [kinds],
   );
 
-  const openTrustFor = useCallback(
-    async (hostPort: string) => {
-      if (trustOpen.current) return;
-      trustOpen.current = true;
-      // Before the first await: set with the connect's own `busy` going
-      // off, so the button never reads as ready in between.
-      setProbing(true);
-      const [host, port] = hostPort.split(':');
-      setError(null);
-      try {
-        const p = await previewSftpHostKey(host, Number(port) || 22);
-        setProbing(false);
-        await trustRef.current(hostPort, p);
-      } catch (err) {
-        setProbing(false);
-        showError(messageForError(err));
-      } finally {
-        trustOpen.current = false;
-      }
-    },
-    [messageForError, showError],
-  );
+  const { form, values, change } = useAccountForm({ kind }, showRefused);
 
-  const connect = useCallback(async () => {
-    if (!form || busy || trustOpen.current) return;
-    setBusy(true);
+  const connect = async () => {
+    const asker = busy || !form ? null : beginQuestions(t, language);
+    if (asker === null) return;
     setError(null);
-    try {
-      const why = await actions.refused(typed(null));
-      if (why !== '') {
-        showError(why);
-        return;
-      }
-      // Say that the probe STARTED: on iOS the button's changed label is not
-      // re-read for the element that already has focus, so without this the whole
-      // test_connection + fetch_meta round trip passed in silence.
-      announce(t('dialogs.settings.sync.adapterConnecting'));
-      const p = await previewSyncTargetValues(kind, values);
-      setPreview(p);
-
-      const device = deviceName.trim() || null;
-      const pp = passphrase.trim() || null;
-
-      if (p.kind === 'existing') {
-        // An encrypted dataset cannot be joined without its passphrase, and
-        // refusing here — before anything is written — keeps the failure in the
-        // form the user is looking at.
-        if (p.e2e_enabled && !pp) {
-          setError(t('dialogs.settings.sync.e2eRemoteRequiresPassphrase'));
-          announce(t('dialogs.settings.sync.e2eRemoteRequiresPassphrase'));
-          requestAnimationFrame(() => focusOn(passphraseRef.current));
-          return;
-        }
-        // Joining takes over what the dataset holds: asked first in a native
-        // alert, naming when it was last compacted and which devices are on
-        // it (Toni, 2026-11-30: "Sync-Datensatz beitreten"). Busy stays on
-        // meanwhile. Mirrors the desktop.
-        const question = joinDatasetQuestion(p, {
-          mode: 'join',
-          when: (iso) => formatSnapshotTime(iso, i18n.language),
-          t,
-        });
-        if (question && !(await askNative(question, t('dialogs.confirm.cancel')))) return;
-        // The accounts that came with the dataset are warmed by the host, in
-        // an automatic round (`register_synced_accounts`), as on the desktop:
-        // a forced pass would ask every account, also one waiting out a wait
-        // its provider named (stage 1b-1b-5c).
-        await acceptRemoteDatasetValues(kind, values, device, pp);
-        announce(t('dialogs.settings.sync.onboardRestoreOk'));
-        onConnected({ joined: true });
-        return;
-      }
-
-      await adoptLocalDatasetValues(kind, values, device, pp);
-      announce(t('dialogs.settings.sync.onboardCreateOk'));
-      onConnected({ joined: false });
-    } catch (err) {
-      // The one refusal whose repair is a GESTURE rather than a sentence, told
-      // by its code and not by its words.
-      const hostPort = serverToConfirm(
-        syncErrorCode(err),
-        err instanceof Error ? err.message : String(err),
-      );
-      if (hostPort) {
-        void openTrustFor(hostPort);
-        return;
-      }
-      showError(messageForError(err));
-    } finally {
-      setBusy(false);
+    setBusy(true);
+    // A label that changes is not read again where the cursor already is.
+    announce(t('dialogs.settings.sync.adapterConnecting'));
+    const told = await actions.choose(
+      { at: 'new', adapter_kind: kind, values, device_name: deviceName },
+      passphrase,
+      askedBetween(asker, setBusy),
+    );
+    setBusy(false);
+    if (told === null) return;
+    const { said, stands, answer } = told;
+    if (stands === 'nothing' || answer === null) {
+      showError(said, answer?.asks_passphrase);
+      return;
     }
-  }, [
-    actions,
-    announce,
-    busy,
-    deviceName,
-    focusOn,
-    form,
-    i18n.language,
-    kind,
-    messageForError,
-    onConnected,
-    openTrustFor,
-    passphrase,
-    showError,
-    t,
-    typed,
-    values,
-  ]);
+    announce(said);
+    onConnected(answer);
+  };
 
-  const acceptTrust = useCallback(
-    (hostPort: string, preview: HostKeyPreview) => {
-      void trustSftpHostKey(hostPort, preview.fingerprint).then(
-        () => connect(),
-        (err) => showError(messageForError(err)),
-      );
-    },
-    [connect, messageForError, showError],
-  );
-
-  const cancelTrust = useCallback((preview: HostKeyPreview) => {
-    // Declining the fingerprint means the target still cannot be reached, and
-    // the dialog that said so is gone — so say it on the screen, in ONE
-    // sentence carrying both halves (two racing announcements lose one).
-    showError(fingerprintDeclined(preview.status.kind === 'changed', t));
-  }, [showError, t]);
-
-  // §19.5 — the fingerprint question, natively (Toni, 2026-11-30): shared
-  // with the account picker (`askHostKeyTrust`); no app dialog inside the
-  // wizard's. Same pin store as the account picker's, keyed by host:port, so
-  // a fingerprint confirmed on either path is confirmed for both.
-  const askTrust = useCallback(
-    async (hostPort: string, preview: HostKeyPreview) => {
-      if (await askHostKeyTrust(hostPort, preview, t)) acceptTrust(hostPort, preview);
-      else cancelTrust(preview);
-    },
-    [acceptTrust, cancelTrust, t],
-  );
-  useEffect(() => {
-    trustRef.current = askTrust;
-  }, [askTrust]);
-
-  const shownBusy = busy || probing;
-  const connectLabel = shownBusy
+  const isOff = busy || !form;
+  const connectLabel = busy
     ? t('dialogs.settings.sync.adapterConnecting')
     : t('dialogs.settings.sync.targetConnect');
 
@@ -394,40 +163,14 @@ export function SyncTargetSchemaForm({
           secureTextEntry
           autoCapitalize="none"
           autoCorrect={false}
-          accessibilityLabel={t(
-            'dialogs.settings.sync.adoptRemoteE2ePassphraseLabel',
-          )}
-          accessibilityHint={t('dialogs.settings.sync.connectEmptyReveal')}
+          accessibilityLabel={t('dialogs.settings.sync.adoptRemoteE2ePassphraseLabel')}
+          accessibilityHint={t('dialogs.settings.sync.placePassphraseHint')}
         />
         <Text style={styles.hint} aria-hidden>
-          {t('dialogs.settings.sync.connectEmptyReveal')}
+          {t('dialogs.settings.sync.placePassphraseHint')}
         </Text>
       </View>
 
-      {preview?.kind === 'existing' && (
-        <View style={styles.field}>
-          {/* What is actually over there: when it was last compacted, and which
-              devices are already on it. A dataset the user does not recognise is
-              the one thing that should stop them joining, and "a dataset is
-              already there" does not let them tell. */}
-          <Text style={styles.hint} accessibilityRole="text">
-            {preview.snapshot_timestamp !== null
-              ? t('dialogs.settings.sync.previewExisting', {
-                  time: formatSnapshotTime(preview.snapshot_timestamp, i18n.language),
-                })
-              : t('dialogs.settings.sync.previewNeverCompacted')}
-          </Text>
-          <Text style={styles.hint} accessibilityRole="text">
-            {t('dialogs.settings.sync.previewDevices', {
-              count: preview.devices.length,
-              names: deviceNames(preview.devices, (key) => t(key)),
-            })}
-          </Text>
-        </View>
-      )}
-
-      {/* Deliberately NOT a live region: every refusal here is already
-          announced by `showError`, which then lands focus on this node. */}
       {error != null && (
         <Text ref={errorRef} style={styles.error} accessibilityRole="text">
           {error}
@@ -437,8 +180,8 @@ export function SyncTargetSchemaForm({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={connectLabel}
-        accessibilityState={{ disabled: shownBusy || !form, busy: shownBusy }}
-        disabled={shownBusy || !form}
+        accessibilityState={{ disabled: isOff, busy }}
+        disabled={isOff}
         onPress={() => void connect()}
         style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
       >

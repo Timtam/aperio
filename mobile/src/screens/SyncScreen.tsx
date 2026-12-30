@@ -1,10 +1,8 @@
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
-  Alert,
-  findNodeHandle,
   Pressable,
   StyleSheet,
   Text,
@@ -14,241 +12,175 @@ import {
 } from 'react-native';
 
 import {
-  adoptRemoteEncryption,
-  cacheRefreshStatus,
-  changeSyncPassphrase,
-  compactNow,
-  disableSyncEncryption,
-  enableSyncEncryption,
-  refreshExternalCache,
-  resumeStaleDevice,
-  clearSyncLog,
-  listSyncLog,
-  syncNow,
-  disconnectSync,
-  getSyncAdapterSummary,
-  CacheRefreshStatus,
-  SyncTargetSummary,
-  SyncLogEntry,
-} from '../api/sync';
-import { listAccounts } from '../api/accounts';
-import { useSyncErrorMessage } from '../api/syncErrorMessage';
-import { FormScrollView } from '../components/FormScrollView';
-import { SyncDevicesPanel } from '../components/sync/SyncDevicesPanel';
-import { SyncTargetAccountPicker } from '../components/sync/SyncTargetAccountPicker';
-import { formatLongDateTime } from '../intl/dateFormat';
-import {
-  disconnectConfirmKey,
+  askedBetween,
   onHostEvent,
   readSyncStanding,
+  roundFailedSaid,
   say,
   syncStanding,
+  writeFailedSaid,
+  type Asker,
+  type Became,
+  type CacheRefreshStatus,
+  type Message,
 } from '@aperio/shared';
+import { landSoonOn } from '../a11y/landOn';
+import { sayAfterFocusMove, sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
+import { listAccounts } from '../api/accounts';
+import { cacheRefreshStatus, refreshExternalCache, syncNow } from '../api/sync';
+import { FormScrollView } from '../components/FormScrollView';
+import { SyncDevicesPanel } from '../components/sync/SyncDevicesPanel';
+import { SyncProtocolSection } from '../components/sync/SyncProtocolSection';
+import { SyncTargetAccountPicker } from '../components/sync/SyncTargetAccountPicker';
+import { formatLongDateTime } from '../intl/dateFormat';
+import { beginQuestions } from '../state/askQuestion';
 import { useRefreshFailures } from '../state/useRefreshFailures';
+import { useSyncActions } from '../state/useSyncActions';
+import { useSyncPage } from '../state/useSyncPage';
 import { useSyncStanding } from '../state/useSyncStanding';
 import { useThemedStyles, type ThemeColors } from '../theme';
-import { sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
 
-// Cross-device sync — a full desktop peer (same engine, statically-embedded
-// adapters). This screen keeps the status display, a pointer to the one
-// refresh interval under Settings → General, the compaction control, E2E
-// management, the stale-resume + adopt-encryption banners, and the protocol.
-//
-// ## Why there is no connect form here any more
-//
-// It used to ask what KIND of target to use and then for its host, path and
-// password, through the shared `SyncTargetConfigForm`. A sync target is an
-// ACCOUNT now: the user adds it under Settings → Accounts like any other, or it
-// arrives with a restored dataset, and the only decision left for this device is
-// which of them holds the dataset. That is the whole of
-// `SyncTargetAccountPicker`.
-//
-// The form itself is unchanged and still rendered by the first-launch wizard,
-// which is the one place that legitimately has no accounts yet AND has to decide
-// between joining an existing dataset and starting a new one.
+const announce = (message: string) => AccessibilityInfo.announceForAccessibility(message);
 
-/** Moves the screen reader's cursor onto a line. */
-function landOn(line: TextInstance | null) {
-  const tag = line ? findNodeHandle(line) : null;
-  if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
-}
+/** What this screen has on its way. */
+type Work =
+  | 'round'
+  | 'compact'
+  | 'disconnect'
+  | 'resume'
+  | 'passphrase'
+  | 'disable'
+  | 'enable'
+  | 'adopt';
 
+/**
+ * Settings → Sync (DESIGN-core-frontends.md §3.39): how the sync stands, which account holds
+ * the dataset, the devices on it, its encryption, and the log of the rounds. The core asks,
+ * writes and words all of it (`host_core::sync_actions`); the desktop's twin is
+ * `src/components/SyncPanel.tsx`. What the accounts themselves brought is shown here as well.
+ */
 export default function SyncScreen() {
   const { t, i18n } = useTranslation();
-  // Every failure on this screen that came out of the sync engine now carries
-  // its own code, so it can be said in the reader's language instead of the
-  // engine's English. Anything else — a calendar refresh, a store write — has
-  // no code and falls through to its own message, exactly as before.
-  const errorMessage = useSyncErrorMessage();
+  const { language } = i18n;
   const navigation = useNavigation();
   const styles = useThemedStyles(makeStyles);
   const status = useSyncStanding();
-  const [syncLog, setSyncLog] = useState<SyncLogEntry[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [busyCompact, setBusyCompact] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [adapterSummary, setAdapterSummary] = useState<SyncTargetSummary | null>(null);
+  const { page, loadError, readAgain } = useSyncPage();
+  const actions = useSyncActions();
+  const words = (message: Message) => say(message, t, language);
+
   const [cacheStatus, setCacheStatus] = useState<CacheRefreshStatus | null>(null);
   const [hasExternalAccounts, setHasExternalAccounts] = useState(false);
   // Which accounts cannot be read, and what of them.
   const failures = useRefreshFailures();
-  // §19.7 E2E management drafts (only meaningful once a target is configured).
-  const [e2ePassphrase, setE2ePassphrase] = useState(''); // enable-E2E passphrase
-  const [changeOldPp, setChangeOldPp] = useState(''); // rotate: current passphrase
-  const [changeNewPp, setChangeNewPp] = useState(''); // rotate: new passphrase
-  const [disablePp, setDisablePp] = useState(''); // disable: current passphrase
-  const [adoptPp, setAdoptPp] = useState(''); // adopt peer-enabled E2E passphrase
-  const adoptBannerRef = useRef<TextInstance>(null);
-  // Disconnecting unmounts the summary card AND the button that was pressed, so
-  // screen-reader focus would drop to nothing. This line is the one node that
-  // survives it and whose text IS the new state ("not configured"), which is the
-  // same anchor the desktop panel lands on.
+
+  const [firstPassphrase, setFirstPassphrase] = useState('');
+  const [itsPassphrase, setItsPassphrase] = useState('');
+  const [oldPassphrase, setOldPassphrase] = useState('');
+  const [newPassphrase, setNewPassphrase] = useState('');
+
   const statusLineRef = useRef<TextInstance>(null);
+  const encryptionLineRef = useRef<TextInstance>(null);
+  const adoptBannerRef = useRef<TextInstance>(null);
 
-  const announce = useCallback(
-    (message: string) => AccessibilityInfo.announceForAccessibility(message),
-    [],
-  );
+  // One at a time: a change of the dataset waits for a round that runs, which may take
+  // minutes. While something is asked, nothing is on its way.
+  const [working, setWorking] = useState<Work | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const busy = working !== null;
 
-  const onCompact = useCallback(async () => {
-    setBusyCompact(true);
-    try {
-      const report = await compactNow();
-      announce(
-        report.gc_waiting_for.length > 0
-          ? t('dialogs.settings.sync.compactWaiting', {
-              devices: report.gc_waiting_for.join(', '),
-            })
-          : t('dialogs.settings.sync.compactDone', { deleted: report.deleted_logs }),
-      );
-      setSyncLog(await listSyncLog(100).catch(() => []));
-    } catch (err) {
-      announce(t('mobile.error', { message: errorMessage(err) }));
-    } finally {
-      setBusyCompact(false);
+  /**
+   * One change, said once it is through. `goes` names the line for the cursor where the
+   * button it was asked for with is gone by then. Its new text is read first, and what came
+   * of it is said after that, or the read-out would cut it off.
+   */
+  const change = async (
+    work: Work,
+    doing: (asker: Asker) => Promise<Became | null>,
+    goes: () => RefObject<TextInstance | null> | null = () => null,
+  ) => {
+    const asker = busy ? null : beginQuestions(t, language);
+    if (asker === null) return;
+    setError(null);
+    setWorking(work);
+    const told = await doing(askedBetween(asker, (is) => setWorking(is ? work : null)));
+    // For one that asked nothing.
+    asker.done();
+    if (told !== null) {
+      await Promise.all([readSyncStanding().catch(() => {}), readAgain()]);
     }
-  }, [announce, t, errorMessage]);
-
-  const refresh = useCallback(async () => {
-    try {
-      await readSyncStanding();
-      setAdapterSummary(await getSyncAdapterSummary().catch(() => null));
-      setSyncLog(await listSyncLog(100).catch(() => []));
-      setCacheStatus(await cacheRefreshStatus().catch(() => null));
-      const accounts = await listAccounts().catch(() => []);
-      setHasExternalAccounts(accounts.some((a) => a.adapter_kind !== 'local'));
-    } catch (err) {
-      showSaid(setError, errorMessage(err));
+    setWorking(null);
+    if (told === null) return;
+    const { said, stands } = told;
+    const line = navigation.isFocused() ? goes() : null;
+    if (line !== null) landSoonOn(line);
+    if (stands === 'nothing') {
+      // TalkBack reads the line of the error in any case.
+      if (line === null) showSaid(setError, said);
+      else {
+        setError(said);
+        sayAfterFocusMove(said);
+      }
+      return;
     }
-  }, [errorMessage]);
+    if (line === null) announce(said);
+    else sayAfterFocusMoveEverywhere(said);
+    setFirstPassphrase('');
+    setItsPassphrase('');
+    setOldPassphrase('');
+    setNewPassphrase('');
+  };
+  // Switching the encryption swaps its section, also where something fails after that.
+  const changeEncryption = (
+    work: Work,
+    doing: (asker: Asker) => Promise<Became | null>,
+  ) => {
+    const was = status?.e2e_enabled;
+    return change(work, doing, () =>
+      syncStanding()?.e2e_enabled === was ? null : encryptionLineRef,
+    );
+  };
 
   // The cursor goes to the banner that asks for the passphrase where somebody opened this
   // screen, or asked for the round that met it. A round nobody asked for leaves it alone.
   const landOnAdoptBanner = useCallback(() => {
     if (syncStanding()?.last_error_code !== 'encryption_required') return;
-    requestAnimationFrame(() => {
-      if (navigation.isFocused()) landOn(adoptBannerRef.current);
-    });
+    if (navigation.isFocused()) landSoonOn(adoptBannerRef);
   }, [navigation]);
-
-  // Refresh on every focus (not just mount): what the target and the accounts are may
-  // be another since.
   useFocusEffect(
     useCallback(() => {
-      void refresh().then(landOnAdoptBanner);
-    }, [refresh, landOnAdoptBanner]),
+      readSyncStanding().then(landOnAdoptBanner, (err: unknown) =>
+        console.warn('how the sync stands cannot be read', err),
+      );
+      cacheRefreshStatus().then(setCacheStatus, () => setCacheStatus(null));
+      listAccounts().then(
+        (accounts) => setHasExternalAccounts(accounts.some((a) => a.adapter_kind !== 'local')),
+        () => {},
+      );
+    }, [landOnAdoptBanner]),
   );
-
   // How a pass over the accounts goes, while this is in front.
   useFocusEffect(useCallback(() => onHostEvent('cache_refresh', setCacheStatus), []));
 
   // What went wrong at one target says nothing of the next.
   const onTargetChanged = useCallback(async () => {
     setError(null);
-    await refresh();
-  }, [refresh]);
+    await Promise.all([readSyncStanding().catch(() => {}), readAgain()]);
+  }, [readAgain]);
 
-  const refreshCache = useCallback(async () => {
-    try {
-      await refreshExternalCache();
-    } catch (err) {
-      const message = errorMessage(err);
-      setError(message);
-      announce(t('mobile.error', { message }));
-    }
-  }, [announce, t, errorMessage]);
-
-  const clearLog = useCallback(() => {
-    Alert.alert(
-      t('dialogs.settings.sync.protocolClear'),
-      t('dialogs.settings.sync.protocolClearConfirm'),
-      [
-        { text: t('mobile.cancel'), style: 'cancel' },
-        {
-          text: t('dialogs.settings.sync.protocolClear'),
-          style: 'destructive',
-          onPress: () => {
-            void (async () => {
-              try {
-                await clearSyncLog();
-                await refresh();
-                announce(t('dialogs.settings.sync.protocolCleared'));
-              } catch (err) {
-                const message = errorMessage(err);
-                setError(message);
-                announce(t('mobile.error', { message }));
-              }
-            })();
-          },
-        },
-      ],
+  const refreshCache = () => {
+    refreshExternalCache().catch((err: unknown) =>
+      showSaid(setError, writeFailedSaid(err, t)),
     );
-  }, [announce, refresh, t, errorMessage]);
+  };
 
-  const onDisconnect = useCallback(() => {
-    Alert.alert(
-      t('dialogs.settings.sync.adapterDisconnect'),
-      t(disconnectConfirmKey(adapterSummary)),
-      [
-        { text: t('mobile.cancel'), style: 'cancel' },
-        {
-          text: t('dialogs.settings.sync.adapterDisconnect'),
-          style: 'destructive',
-          onPress: () => {
-            void (async () => {
-              setBusy(true);
-              try {
-                await disconnectSync();
-                await onTargetChanged();
-                announce(t('dialogs.settings.sync.adapterDisconnected'));
-                // The pressed button is gone with the card it lived in; land on
-                // the status line, which now says this device is not syncing.
-                // One frame later, so the re-render `refresh` triggered has
-                // committed and the line reads out its NEW text — moving focus
-                // in the same tick landed on the sentence that was there
-                // before the disconnect.
-                requestAnimationFrame(() => landOn(statusLineRef.current));
-              } catch (err) {
-                const message = errorMessage(err);
-                setError(message);
-                announce(t('mobile.error', { message }));
-              } finally {
-                setBusy(false);
-              }
-            })();
-          },
-        },
-      ],
-    );
-  }, [adapterSummary, announce, onTargetChanged, t, errorMessage]);
-
-  const runSync = useCallback(async () => {
+  const runSync = async () => {
+    if (busy) return;
     setError(null);
-    setBusy(true);
+    setWorking('round');
     announce(t('mobile.syncing'));
     try {
       const report = await syncNow();
-      await refresh();
       // What somebody has to decide, or at least to know, the host says (`useSyncNews`),
       // and this would cut it off.
       if (syncStanding()?.needs_you) return;
@@ -261,232 +193,86 @@ export default function SyncScreen() {
       );
     } catch (err) {
       // The host says it.
-      setError(errorMessage(err));
-      await refresh();
+      setError(roundFailedSaid(err, t));
       landOnAdoptBanner();
     } finally {
-      setBusy(false);
+      setWorking(null);
     }
-  }, [announce, refresh, landOnAdoptBanner, t, errorMessage]);
-
-  // Switching the encryption swaps the block below, and the button that did it
-  // goes with the old one. The cursor lands on the line that says how it is now,
-  // one frame later, so it reads the new text. What came of it is said after
-  // that: the read-out would cut it off. Where nothing was switched in the end,
-  // the cursor stays; where this screen is no longer in front, it is only said.
-  const encryptionLineRef = useRef<TextInstance>(null);
-  const encryptionSettled = useCallback(
-    async (was: boolean, outcome: string) => {
-      await refresh();
-      const now = syncStanding();
-      if (now == null || now.e2e_enabled === was) {
-        if (outcome) announce(outcome);
-        return;
-      }
-      requestAnimationFrame(() => {
-        const line = navigation.isFocused() ? encryptionLineRef.current : null;
-        if (line == null) {
-          const state = now.e2e_enabled
-            ? t('dialogs.settings.sync.e2eActive')
-            : t('dialogs.settings.sync.e2eInactive');
-          announce(outcome || state);
-          return;
-        }
-        landOn(line);
-        sayAfterFocusMoveEverywhere(outcome);
-      });
-    },
-    [announce, navigation, refresh, t],
-  );
-
-  // §19.7 — enable E2E (irreversible without the passphrase, gated by a confirm).
-  const runEnableE2e = useCallback(
-    async (pp: string) => {
-      setError(null);
-      setBusy(true);
-      // The line the cursor lands on says all there is to say of a success.
-      let outcome = '';
-      try {
-        await enableSyncEncryption(pp);
-        setE2ePassphrase('');
-      } catch (err) {
-        const message = errorMessage(err);
-        setError(message);
-        outcome = t('mobile.error', { message });
-      } finally {
-        setBusy(false);
-        await encryptionSettled(false, outcome);
-      }
-    },
-    [encryptionSettled, t, errorMessage],
-  );
-
-  const enableE2e = useCallback(() => {
-    const pp = e2ePassphrase.trim();
-    if (pp.length === 0) {
-      setError(t('dialogs.settings.sync.e2ePassphraseRequired'));
-      announce(t('dialogs.settings.sync.e2ePassphraseRequired'));
-      return;
-    }
-    Alert.alert(
-      t('dialogs.settings.sync.e2eEnableLabel'),
-      t('dialogs.settings.sync.e2eIrreversibleWarning'),
-      [
-        { text: t('dialogs.confirm.cancel'), style: 'cancel' },
-        {
-          text: t('dialogs.settings.sync.e2eEnableConfirm'),
-          style: 'destructive',
-          onPress: () => void runEnableE2e(pp),
-        },
-      ],
-    );
-  }, [announce, e2ePassphrase, runEnableE2e, t]);
-
-  // §19.7 — rotate the passphrase (data unchanged; future joins use the new one).
-  const changePassphrase = useCallback(async () => {
-    const oldP = changeOldPp.trim();
-    const newP = changeNewPp.trim();
-    if (oldP.length === 0 || newP.length === 0) {
-      setError(t('dialogs.settings.sync.passphraseChangeErrorEmpty'));
-      announce(t('dialogs.settings.sync.passphraseChangeErrorEmpty'));
-      return;
-    }
-    if (oldP === newP) {
-      setError(t('dialogs.settings.sync.passphraseChangeErrorSame'));
-      announce(t('dialogs.settings.sync.passphraseChangeErrorSame'));
-      return;
-    }
-    setError(null);
-    setBusy(true);
-    try {
-      await changeSyncPassphrase(changeOldPp, changeNewPp);
-      setChangeOldPp('');
-      setChangeNewPp('');
-      announce(t('dialogs.settings.sync.passphraseChangeOk'));
-    } catch (err) {
-      const message = errorMessage(err);
-      setError(message);
-      announce(t('mobile.error', { message }));
-    } finally {
-      setBusy(false);
-    }
-  }, [announce, changeNewPp, changeOldPp, t, errorMessage]);
-
-  const runDisableE2e = useCallback(
-    async (pp: string) => {
-      setError(null);
-      setBusy(true);
-      let outcome = '';
-      try {
-        const report = await disableSyncEncryption(pp);
-        setDisablePp('');
-        outcome = t('dialogs.settings.sync.disableE2eOkAnnouncement', {
-          logs: report.logs_rewritten,
-        });
-      } catch (err) {
-        const message = errorMessage(err);
-        setError(message);
-        outcome = t('mobile.error', { message });
-      } finally {
-        setBusy(false);
-        await encryptionSettled(true, outcome);
-      }
-    },
-    [encryptionSettled, t, errorMessage],
-  );
-
-  const disableE2e = useCallback(() => {
-    const pp = disablePp.trim();
-    if (pp.length === 0) {
-      setError(t('dialogs.settings.sync.disableE2eErrorNeedsPassphrase'));
-      announce(t('dialogs.settings.sync.disableE2eErrorNeedsPassphrase'));
-      return;
-    }
-    Alert.alert(
-      t('dialogs.settings.sync.disableE2eAction'),
-      t('dialogs.settings.sync.disableE2eConfirm'),
-      [
-        { text: t('dialogs.confirm.cancel'), style: 'cancel' },
-        {
-          text: t('dialogs.settings.sync.disableE2eAction'),
-          style: 'destructive',
-          onPress: () => void runDisableE2e(pp),
-        },
-      ],
-    );
-  }, [announce, disablePp, runDisableE2e, t]);
-
-  // §19.7 — adopt encryption a peer turned on.
-  const adoptEncryption = useCallback(async () => {
-    const pp = adoptPp.trim();
-    if (pp.length === 0) {
-      setError(t('dialogs.settings.sync.e2ePassphraseRequired'));
-      announce(t('dialogs.settings.sync.e2ePassphraseRequired'));
-      return;
-    }
-    setError(null);
-    setBusy(true);
-    let outcome = '';
-    try {
-      await adoptRemoteEncryption(adoptPp);
-      setAdoptPp('');
-      outcome = t('dialogs.settings.sync.adoptRemoteE2eOk');
-    } catch (err) {
-      const message = errorMessage(err);
-      setError(message);
-      outcome = t('mobile.error', { message });
-    } finally {
-      setBusy(false);
-      await encryptionSettled(false, outcome);
-    }
-  }, [adoptPp, announce, encryptionSettled, t, errorMessage]);
-
-  // §19.10 — re-onboard a device that fell behind the compaction window.
-  const resumeStale = useCallback(async () => {
-    setError(null);
-    setBusy(true);
-    try {
-      const report = await resumeStaleDevice();
-      announce(t('syncStaleResume.doneAnnouncement', { applied: report.applied }));
-    } catch (err) {
-      const message = errorMessage(err);
-      setError(message);
-      announce(`${t('syncStaleResume.errorPrefix')}: ${message}`);
-    } finally {
-      setBusy(false);
-      await refresh();
-    }
-  }, [announce, refresh, t, errorMessage]);
-
-  const adoptRequired = status?.last_error_code === 'encryption_required';
+  };
 
   const lastSynced =
     status?.last_synced_at != null
-      ? formatLongDateTime(new Date(status.last_synced_at), i18n.language)
-      : t('mobile.syncNever');
+      ? t('dialogs.settings.sync.stateLastSynced', {
+          time: formatLongDateTime(new Date(status.last_synced_at), language),
+        })
+      : t('dialogs.settings.sync.stateNeverSynced');
+  /** What this device syncs through, once that is known. */
+  const at = page !== null && status?.configured ? page.current : null;
+  const isKnown = page !== null || loadError !== null;
 
   const cacheStatusLine = cacheStatus?.refreshing
     ? t('cacheRefresh.refreshing')
     : cacheStatus?.last_refreshed_at != null
       ? t('cacheRefresh.lastUpdated', {
-          time: formatLongDateTime(new Date(cacheStatus.last_refreshed_at), i18n.language),
+          time: formatLongDateTime(new Date(cacheStatus.last_refreshed_at), language),
         })
       : t('cacheRefresh.never');
+
+  const button = (
+    label: string,
+    onPress: () => void,
+    { work, running, isMain = false }: { work: Work; running?: string; isMain?: boolean },
+  ) => {
+    const isRunning = working === work;
+    const text = isRunning && running ? running : label;
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ disabled: busy, busy: isRunning }}
+        accessibilityLabel={text}
+        disabled={busy}
+        onPress={onPress}
+        style={({ pressed }) =>
+          isMain
+            ? [
+                styles.primaryButton,
+                pressed && styles.primaryPressed,
+                busy && styles.primaryDisabled,
+              ]
+            : [styles.ghostButton, pressed && styles.pressed]
+        }
+      >
+        <Text style={isMain ? styles.primaryButtonText : styles.ghostButtonText}>{text}</Text>
+      </Pressable>
+    );
+  };
+  const passphrase = (label: string, value: string, onChangeText: (to: string) => void) => (
+    <>
+      <Text style={styles.label} aria-hidden>
+        {label}
+      </Text>
+      <TextInput
+        style={styles.input}
+        value={value}
+        onChangeText={onChangeText}
+        accessibilityLabel={label}
+        secureTextEntry
+        autoCapitalize="none"
+        autoCorrect={false}
+      />
+    </>
+  );
+  const of = (key: string) => t(`dialogs.settings.sync.${key}`);
 
   return (
     <FormScrollView style={styles.screen} contentContainerStyle={styles.content}>
       {/* No live region: the time in it is another with every round. */}
       <Text ref={statusLineRef} style={styles.status} accessibilityRole="text">
-        {status?.configured
-          ? `${t('mobile.syncStatusConfigured')} ${t('mobile.syncLastSynced', { when: lastSynced })}`
-          : adapterSummary != null
-            ? // A target is chosen and the host did not come up on it — a
-              // start-up restore that refused (locked keychain, missing
-              // credential, unconfirmed host key). Saying "not set up" here
-              // contradicted the picker below, which named the very account
-              // it was set up with.
-              t('dialogs.settings.sync.stateChosenNotRunning')
-            : t('mobile.syncStatusNotConfigured')}
+        {page
+          ? `${words(page.state)} ${lastSynced}`
+          : loadError === null
+            ? t('mobile.loading')
+            : lastSynced}
       </Text>
 
       {error != null && (
@@ -495,38 +281,17 @@ export default function SyncScreen() {
         </Text>
       )}
 
-      {/* Connected-target card + Disconnect. Rendered off the SUMMARY alone,
-          not off the host being configured: a chosen target the host did not
-          come up on still has to be disconnectable, and gating this on
-          `configured` was what left that state with no control at all.
-
-          The kind is deliberately not named here any more. It came from a
-          hard-coded table while the picker below names the same account's
-          protocol from the plugin's own declaration, so one account was read
-          out under two different names on one screen. The detail IS the
-          account's display name, and the picker states the protocol. */}
-      {adapterSummary != null && (
+      {/* Also where nothing syncs through it: it has to be possible to let go of it. */}
+      {page?.through && (
         <View style={styles.field}>
           <Text style={styles.label} accessibilityRole="text">
-            {t(
-              status?.configured
-                ? 'dialogs.settings.sync.connectedSummary'
-                : 'dialogs.settings.sync.connectedSummaryNotRunning',
-              { detail: adapterSummary.detail || '–' },
-            )}
+            {words(page.through)}
           </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('dialogs.settings.sync.adapterDisconnect')}
-            accessibilityState={{ disabled: busy }}
-            disabled={busy}
-            onPress={onDisconnect}
-            style={({ pressed }) => [styles.ghostButton, pressed && { opacity: 0.6 }]}
-          >
-            <Text style={styles.ghostButtonText}>
-              {t('dialogs.settings.sync.adapterDisconnect')}
-            </Text>
-          </Pressable>
+          {button(
+            of('adapterDisconnect'),
+            () => void change('disconnect', actions.disconnect, () => statusLineRef),
+            { work: 'disconnect' },
+          )}
         </View>
       )}
 
@@ -551,7 +316,7 @@ export default function SyncScreen() {
         </View>
       )}
 
-      {/* §19.10 — this device went stale; offer a full re-onboard. */}
+      {/* §19.10 — this device was away for too long. */}
       {status?.stale_device_since != null && (
         <View style={styles.field}>
           <Text style={styles.label} accessibilityRole="header">
@@ -560,99 +325,51 @@ export default function SyncScreen() {
           <Text style={styles.hint} accessibilityRole="text">
             {t('syncStaleResume.mergeHint')}
           </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: busy, busy }}
-            accessibilityLabel={t('syncStaleResume.actionContinue')}
-            disabled={busy}
-            onPress={() => void resumeStale()}
-            style={({ pressed }) => [
-              styles.primaryButton,
-              pressed && styles.primaryPressed,
-              busy && styles.primaryDisabled,
-            ]}
-          >
-            <Text style={styles.primaryButtonText}>
-              {busy ? t('syncStaleResume.applying') : t('syncStaleResume.actionContinue')}
-            </Text>
-          </Pressable>
+          {button(
+            t('syncStaleResume.actionContinue'),
+            () => void change('resume', actions.resume, () => statusLineRef),
+            { work: 'resume', running: t('syncStaleResume.applying'), isMain: true },
+          )}
         </View>
       )}
 
       {/* Why the last round failed, whoever asked for it. */}
       {status != null && status.failure.length > 0 && !error && (
         <Text style={styles.error} accessibilityRole="text">
-          {t('dialogs.settings.sync.errorPrefix')}: {say(status.failure, t, i18n.language)}
+          {of('errorPrefix')}: {words(status.failure)}
         </Text>
       )}
 
-      {/* §19.7 — adopt encryption a peer turned on. */}
-      {adoptRequired && (
+      {/* Another device encrypted the dataset. */}
+      {status?.last_error_code === 'encryption_required' && (
         <View style={styles.field}>
           <Text ref={adoptBannerRef} style={styles.label} accessibilityRole="header">
-            {t('dialogs.settings.sync.adoptRemoteE2eTitle')}
+            {of('adoptRemoteE2eTitle')}
           </Text>
           <Text style={styles.hint} accessibilityRole="text">
-            {t('dialogs.settings.sync.adoptRemoteE2eHint')}
+            {of('adoptRemoteE2eHint')}
           </Text>
-          <Text style={styles.label} aria-hidden>
-            {t('dialogs.settings.sync.adoptRemoteE2ePassphraseLabel')}
-          </Text>
-          <TextInput
-            style={styles.input}
-            value={adoptPp}
-            onChangeText={setAdoptPp}
-            accessibilityLabel={t('dialogs.settings.sync.adoptRemoteE2ePassphraseLabel')}
-            secureTextEntry
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: busy, busy }}
-            accessibilityLabel={t('dialogs.settings.sync.adoptRemoteE2eAction')}
-            disabled={busy}
-            onPress={() => void adoptEncryption()}
-            style={({ pressed }) => [
-              styles.primaryButton,
-              pressed && styles.primaryPressed,
-              busy && styles.primaryDisabled,
-            ]}
-          >
-            <Text style={styles.primaryButtonText}>
-              {busy
-                ? t('dialogs.settings.sync.adoptRemoteE2eRunning')
-                : t('dialogs.settings.sync.adoptRemoteE2eAction')}
-            </Text>
-          </Pressable>
+          {passphrase(of('adoptRemoteE2ePassphraseLabel'), itsPassphrase, setItsPassphrase)}
+          {button(
+            of('adoptRemoteE2eAction'),
+            () => void changeEncryption('adopt', () => actions.goAlong(itsPassphrase)),
+            { work: 'adopt', running: of('adoptRemoteE2eRunning'), isMain: true },
+          )}
         </View>
       )}
 
-      {status?.configured && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: busy }}
-          accessibilityLabel={t('mobile.syncNow')}
-          disabled={busy}
-          onPress={() => void runSync()}
-          style={({ pressed }) => [
-            styles.primaryButton,
-            pressed && styles.primaryPressed,
-            busy && styles.primaryDisabled,
-          ]}
-        >
-          <Text style={styles.primaryButtonText}>
-            {busy ? t('mobile.syncing') : t('mobile.syncNow')}
-          </Text>
-        </Pressable>
-      )}
+      {status?.configured &&
+        button(t('mobile.syncNow'), () => void runSync(), {
+          work: 'round',
+          running: t('mobile.syncing'),
+          isMain: true,
+        })}
 
-      {/* How often the phone syncs is the one refresh interval, under
-          Allgemein (Toni, 2026-11-09): a sentence and the way there, with or
-          without a sync target. */}
+      {/* How often the phone syncs is the one refresh interval, under Allgemein (Toni,
+          2026-11-09): a sentence and the way there, with or without a sync target. */}
       <View style={styles.field}>
         <Text style={styles.hint} accessibilityRole="text">
-          {t('dialogs.settings.sync.intervalMoved')}
+          {of('intervalMoved')}
         </Text>
         <Pressable
           accessibilityRole="button"
@@ -666,23 +383,11 @@ export default function SyncScreen() {
         </Pressable>
       </View>
 
-      {/* Manual compaction (§19.10) — configured-only. */}
-      {status?.configured && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: busyCompact }}
-          accessibilityLabel={t('dialogs.settings.sync.compactNow')}
-          disabled={busyCompact}
-          onPress={() => void onCompact()}
-          style={({ pressed }) => [styles.ghostButton, pressed && styles.pressed]}
-        >
-          <Text style={styles.ghostButtonText}>
-            {busyCompact
-              ? t('dialogs.settings.sync.compacting')
-              : t('dialogs.settings.sync.compactNow')}
-          </Text>
-        </Pressable>
-      )}
+      {status?.configured &&
+        button(of('compactNow'), () => void change('compact', actions.compact), {
+          work: 'compact',
+          running: of('compacting'),
+        })}
 
       {/* Unresolved sync conflicts → the resolution screen. */}
       {status != null && status.conflicts > 0 && (
@@ -701,165 +406,84 @@ export default function SyncScreen() {
         </Pressable>
       )}
 
-      {/* End-to-end encryption (§19.7) — only meaningful once a target is set. */}
+      {/* End-to-end encryption (§19.7), a property of the dataset. */}
       {status?.configured && (
         <Text ref={encryptionLineRef} style={styles.status} accessibilityRole="text">
-          {status.e2e_enabled
-            ? t('dialogs.settings.sync.e2eActive')
-            : t('dialogs.settings.sync.e2eInactive')}
+          {status.e2e_enabled ? of('e2eActive') : of('e2eInactive')}
         </Text>
       )}
-      {status?.configured &&
-        (status.e2e_enabled ? (
-          <>
-            <View style={styles.field}>
-              <Text style={styles.label} accessibilityRole="header">
-                {t('dialogs.settings.sync.passphraseChangeTitle')}
-              </Text>
-              <Text style={styles.hint} accessibilityRole="text">
-                {t('dialogs.settings.sync.passphraseChangeHint')}
-              </Text>
-              <Text style={styles.label} aria-hidden>{t('dialogs.settings.sync.passphraseChangeOld')}</Text>
-              <TextInput
-                style={styles.input}
-                value={changeOldPp}
-                onChangeText={setChangeOldPp}
-                accessibilityLabel={t('dialogs.settings.sync.passphraseChangeOld')}
-                secureTextEntry
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <Text style={styles.label} aria-hidden>{t('dialogs.settings.sync.passphraseChangeNew')}</Text>
-              <TextInput
-                style={styles.input}
-                value={changeNewPp}
-                onChangeText={setChangeNewPp}
-                accessibilityLabel={t('dialogs.settings.sync.passphraseChangeNew')}
-                secureTextEntry
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ disabled: busy }}
-                accessibilityLabel={t('dialogs.settings.sync.passphraseChangeAction')}
-                disabled={busy}
-                onPress={() => void changePassphrase()}
-                style={({ pressed }) => [styles.ghostButton, pressed && styles.pressed]}
-              >
-                <Text style={styles.ghostButtonText}>
-                  {busy
-                    ? t('dialogs.settings.sync.passphraseChangeRunning')
-                    : t('dialogs.settings.sync.passphraseChangeAction')}
-                </Text>
-              </Pressable>
-            </View>
+      {status?.configured && (
+        <Text style={styles.hint} accessibilityRole="text">
+          {status.e2e_enabled ? of('credentialsSyncedNote') : of('credentialsLocalNote')}
+        </Text>
+      )}
+      {status?.configured && status.e2e_enabled && (
+        <View style={styles.field}>
+          <Text style={styles.label} accessibilityRole="header">
+            {of('passphraseChangeTitle')}
+          </Text>
+          <Text style={styles.hint} accessibilityRole="text">
+            {of('passphraseChangeHint')}
+          </Text>
+          {passphrase(of('passphraseChangeOld'), oldPassphrase, setOldPassphrase)}
+          {passphrase(of('passphraseChangeNew'), newPassphrase, setNewPassphrase)}
+          {button(
+            of('passphraseChangeAction'),
+            () =>
+              void change('passphrase', () =>
+                actions.changePassphrase(oldPassphrase, newPassphrase),
+              ),
+            { work: 'passphrase', running: of('passphraseChangeRunning') },
+          )}
+          <Text style={styles.hint} accessibilityRole="text">
+            {of('disableE2eHint')}
+          </Text>
+          {button(
+            of('disableE2eAction'),
+            () =>
+              void changeEncryption('disable', (asker) => actions.decrypt(oldPassphrase, asker)),
+            { work: 'disable', running: of('disableE2eRunning') },
+          )}
+        </View>
+      )}
+      {status?.configured && !status.e2e_enabled && (
+        <View style={styles.field}>
+          <Text style={styles.label} accessibilityRole="header">
+            {of('enableE2eTitle')}
+          </Text>
+          <Text style={styles.hint} accessibilityRole="text">
+            {of('enableE2eHint')}
+          </Text>
+          <Text style={styles.warning} accessibilityRole="text">
+            {of('enableE2eMultiDeviceWarning')}
+          </Text>
+          {passphrase(of('enableE2ePassphraseLabel'), firstPassphrase, setFirstPassphrase)}
+          {button(
+            of('enableE2eAction'),
+            () =>
+              void changeEncryption('enable', (asker) =>
+                actions.encrypt(firstPassphrase, asker),
+              ),
+            { work: 'enable', running: of('enableE2eRunning') },
+          )}
+        </View>
+      )}
 
-            <View style={styles.field}>
-              <Text style={styles.label} accessibilityRole="header">
-                {t('dialogs.settings.sync.disableE2eAction')}
-              </Text>
-              <Text style={styles.hint} accessibilityRole="text">
-                {t('dialogs.settings.sync.disableE2eHint')}
-              </Text>
-              <Text style={styles.label} aria-hidden>{t('dialogs.settings.sync.passphraseChangeOld')}</Text>
-              <TextInput
-                style={styles.input}
-                value={disablePp}
-                onChangeText={setDisablePp}
-                accessibilityLabel={t('dialogs.settings.sync.passphraseChangeOld')}
-                secureTextEntry
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ disabled: busy }}
-                accessibilityLabel={t('dialogs.settings.sync.disableE2eAction')}
-                disabled={busy}
-                onPress={disableE2e}
-                style={({ pressed }) => [styles.ghostButton, pressed && styles.pressed]}
-              >
-                <Text style={styles.ghostButtonText}>
-                  {busy
-                    ? t('dialogs.settings.sync.disableE2eRunning')
-                    : t('dialogs.settings.sync.disableE2eAction')}
-                </Text>
-              </Pressable>
-            </View>
-          </>
-        ) : (
-          <View style={styles.field}>
-            <Text style={styles.label} accessibilityRole="header">
-              {t('dialogs.settings.sync.e2eEnableLabel')}
-            </Text>
-            <Text style={styles.hint} accessibilityRole="text">
-              {t('dialogs.settings.sync.e2eEnableHint')}
-            </Text>
-            <Text style={styles.warning} accessibilityRole="text">
-              {t('dialogs.settings.sync.e2eIrreversibleWarning')}
-            </Text>
-            <Text style={styles.label} aria-hidden>{t('dialogs.settings.sync.e2ePassphrase')}</Text>
-            <TextInput
-              style={styles.input}
-              value={e2ePassphrase}
-              onChangeText={setE2ePassphrase}
-              accessibilityLabel={t('dialogs.settings.sync.e2ePassphrase')}
-              secureTextEntry
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ disabled: busy }}
-              accessibilityLabel={t('dialogs.settings.sync.e2eEnableLabel')}
-              disabled={busy}
-              onPress={enableE2e}
-              style={({ pressed }) => [styles.ghostButton, pressed && styles.pressed]}
-            >
-              <Text style={styles.ghostButtonText}>
-                {t('dialogs.settings.sync.e2eEnableLabel')}
-              </Text>
-            </Pressable>
-          </View>
-        ))}
-
-      {/* WHICH of the user's accounts holds the dataset. Rendered whether or
-          not one is chosen: moving to another account is a swap the host probes
-          before it commits, so making the user disconnect first — which deletes
-          a sync-only account on the way — was never the safer order. It sits exactly
-          where the connect form used to, so nothing else on this screen moved. */}
+      {/* Whether or not one is chosen: the next is looked at before this one is left. */}
       <View style={styles.field}>
         <Text style={styles.label} accessibilityRole="header">
-          {t('dialogs.settings.sync.targetTitle')}
+          {of('targetTitle')}
         </Text>
-        <SyncTargetAccountPicker
-          currentAccountId={adapterSummary?.account_id ?? null}
-          // The HOST's answer, not the stored pointer's — so the picker can
-          // tell "this account holds the dataset" from "this account is
-          // supposed to and nothing is syncing". `null` until the status has
-          // arrived, so it accuses nothing on the first render.
-          // Behind a changed host key nothing syncs either, and trying again
-          // leads to the fingerprint question.
-          active={
-            status != null
-              ? status.configured && status.last_error_code !== 'host_key_changed'
-              : null
-          }
-          onChanged={onTargetChanged}
-        />
+        <SyncTargetAccountPicker page={page} loadError={loadError} onChanged={onTargetChanged} />
       </View>
 
-      {/* §19 device registry — what this device calls itself, and who else the
-          dataset still counts. Its own block rather than part of the target
-          one: the name belongs to this device and survives a change of target,
-          and the registry is a property of the DATASET rather than of the
-          account that happens to hold it. */}
+      {/* What this device is called belongs to it and outlives a change of target; who takes
+          part belongs to the dataset. */}
       <View style={styles.field}>
         <Text style={styles.label} accessibilityRole="header">
-          {t('dialogs.settings.sync.devicesTitle')}
+          {of('devicesTitle')}
         </Text>
-        <SyncDevicesPanel configured={status?.configured ?? false} />
+        <SyncDevicesPanel at={isKnown ? at : undefined} />
       </View>
 
       {/* External data — manual refresh + live status for the external cache. */}
@@ -892,7 +516,7 @@ export default function SyncScreen() {
           {failures.map((account) => (
             <View key={account.account_id} style={styles.refreshErrorBox}>
               <Text style={styles.refreshErrorTitle} accessibilityRole="header">
-                {say(account.heading, t, i18n.language)}
+                {words(account.heading)}
               </Text>
               {account.cause === 'auth' && (
                 <Text style={styles.refreshErrorAuth} accessibilityRole="text">
@@ -901,7 +525,7 @@ export default function SyncScreen() {
               )}
               {account.note.length > 0 && (
                 <Text style={styles.refreshErrorEntry} accessibilityRole="text">
-                  {say(account.note, t, i18n.language)}
+                  {words(account.note)}
                 </Text>
               )}
               {/* The way to a grant the system withholds (decision 184). Worded
@@ -927,7 +551,7 @@ export default function SyncScreen() {
               )}
               {account.entries.map((entry) => (
                 <Text key={entry.key} style={styles.refreshErrorEntry} accessibilityRole="text">
-                  {say(entry.said, t, i18n.language)}
+                  {words(entry.said)}
                 </Text>
               ))}
             </View>
@@ -935,88 +559,7 @@ export default function SyncScreen() {
         </View>
       )}
 
-      {/* Protocol — recent sync rounds (newest first). */}
-      <View style={styles.protocolSection}>
-        <Text style={styles.label} accessibilityRole="header">
-          {t('dialogs.settings.sync.protocolTitle')}
-        </Text>
-        <Text style={styles.hint} accessibilityRole="text">
-          {t('dialogs.settings.sync.protocolBody')}
-        </Text>
-        {syncLog.length === 0 ? (
-          <Text style={styles.hint} accessibilityRole="text">
-            {t('dialogs.settings.sync.protocolEmpty')}
-          </Text>
-        ) : (
-          <View
-            accessibilityRole="list"
-            accessibilityLabel={t('dialogs.settings.sync.protocolListLabel')}
-            style={styles.protocolList}
-          >
-            {syncLog.map((entry) => {
-              const triggerLabel = t(
-                `dialogs.settings.sync.protocolTrigger${
-                  entry.trigger === 'app_start'
-                    ? 'AppStart'
-                    : entry.trigger === 'app_exit'
-                      ? 'AppExit'
-                      : entry.trigger.charAt(0).toUpperCase() + entry.trigger.slice(1)
-                }`,
-                entry.trigger,
-              );
-              const summary = entry.success
-                ? t('dialogs.settings.sync.protocolSummarySuccess', {
-                    pushed: entry.pushed_logs ?? 0,
-                    fetched: entry.fetched_logs ?? 0,
-                    applied: entry.applied ?? 0,
-                  })
-                : t('dialogs.settings.sync.protocolSummaryFailure', {
-                    error: entry.error ?? '',
-                  });
-              const when = formatLongDateTime(new Date(entry.recorded_at), i18n.language);
-              const duration =
-                entry.duration_ms != null
-                  ? t('dialogs.settings.sync.protocolDuration', { ms: entry.duration_ms })
-                  : '';
-              return (
-                <View
-                  key={entry.id}
-                  accessible
-                  accessibilityRole="text"
-                  accessibilityLabel={`${triggerLabel}, ${when}, ${summary}${duration ? `, ${duration}` : ''}`}
-                  style={styles.protocolRow}
-                >
-                  <Text style={styles.protocolRowHead} importantForAccessibility="no">
-                    {`${triggerLabel} · ${when}`}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.protocolRowSummary,
-                      !entry.success && styles.protocolRowError,
-                    ]}
-                    importantForAccessibility="no"
-                  >
-                    {summary}
-                    {duration ? ` · ${duration}` : ''}
-                  </Text>
-                </View>
-              );
-            })}
-          </View>
-        )}
-        {syncLog.length > 0 && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('dialogs.settings.sync.protocolClear')}
-            onPress={clearLog}
-            style={({ pressed }) => [styles.ghostButton, pressed && styles.pressed]}
-          >
-            <Text style={styles.ghostButtonText}>
-              {t('dialogs.settings.sync.protocolClear')}
-            </Text>
-          </Pressable>
-        )}
-      </View>
+      <SyncProtocolSection />
     </FormScrollView>
   );
 }
@@ -1030,18 +573,6 @@ const makeStyles = (c: ThemeColors) =>
     label: { fontSize: 15, fontWeight: '600', color: c.textLabel },
     hint: { fontSize: 13, color: c.textSecondary },
     protocolSection: { gap: 8, marginTop: 8 },
-    protocolList: { gap: 8 },
-    protocolRow: {
-      gap: 2,
-      padding: 12,
-      borderRadius: 10,
-      borderWidth: 1,
-      borderColor: c.border,
-      backgroundColor: c.surfaceAlt,
-    },
-    protocolRowHead: { fontSize: 14, fontWeight: '600', color: c.textPrimary },
-    protocolRowSummary: { fontSize: 13, color: c.textSecondary },
-    protocolRowError: { color: c.danger },
     input: {
       fontSize: 17,
       color: c.textPrimary,
