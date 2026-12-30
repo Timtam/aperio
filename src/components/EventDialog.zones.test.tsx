@@ -54,7 +54,9 @@ function openLate() {
 
 /** Choose the zone the search finds in the picker of `edge`. */
 async function pick(edge: 'Beginn' | 'Ende', zone: string) {
-  fireEvent.click(button(new RegExp(`^Zeitzone ${edge}: `)));
+  const zone = button(new RegExp(`^Zeitzone ${edge}: `));
+  zone.focus();
+  fireEvent.click(zone);
   const picker = await screen.findByRole('dialog', { name: `Zeitzone ${edge}` });
   const search = within(picker).getByRole('combobox');
   expect(document.activeElement).toBe(search);

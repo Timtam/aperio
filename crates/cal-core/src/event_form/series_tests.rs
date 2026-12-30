@@ -154,6 +154,7 @@ mod all_of_it {
         let given = at_slot(&evenings(), MONDAY);
         let form = opened(&given, WHOLE);
         let question = asked(&form, zone(ZoneEdge::Start, Some(TOKYO)), &given);
+        assert!(question.leaves_first);
         let text = german(&question.text);
         let start = "fällt der Beginn der Serie auf Dienstag, 3. November 2026, 05:00";
         assert!(text.contains(start), "{text}");

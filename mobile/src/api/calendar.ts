@@ -2,7 +2,6 @@
 // (`hostCall`), under the desktop's names so ported logic reads the same.
 
 import {
-  coreRule,
   hostCall,
   localizeBirthdayCalendarName,
   type Answered,

@@ -151,36 +151,9 @@ export type { CheckoffMode } from './generated/CheckoffMode';
 export type { DayViewMode } from './generated/DayViewMode';
 export type { LanguageChoice } from './generated/LanguageChoice';
 export type { TaskListOverride } from './generated/TaskListOverride';
-export type { SeriesShift } from './generated/SeriesShift';
-export type { ShiftRefusal } from './generated/ShiftRefusal';
 export type { NameKind } from './generated/NameKind';
-export type { ListedZone } from './generated/ListedZone';
-export type { ListedOffset } from './generated/ListedOffset';
-export type { MatchField } from './generated/MatchField';
-export type { OffsetSign } from './generated/OffsetSign';
 export type { RegionName } from './generated/RegionName';
-export type { ZoneAlias } from './generated/ZoneAlias';
-export type { ZoneChoice } from './generated/ZoneChoice';
-export type { ZoneChoiceAnswer } from './generated/ZoneChoiceAnswer';
-export type { ZoneChoiceQuestion } from './generated/ZoneChoiceQuestion';
-export type { ZoneHit } from './generated/ZoneHit';
-export type { ZoneOffset } from './generated/ZoneOffset';
-export type { ZoneOffsets } from './generated/ZoneOffsets';
-export type { ZoneOffsetsQuestion } from './generated/ZoneOffsetsQuestion';
-export type { ZoneRef } from './generated/ZoneRef';
 export type { ZoneRegion } from './generated/ZoneRegion';
-export type { ZoneSearchAnswer } from './generated/ZoneSearchAnswer';
-export type { ZoneSearchQuestion } from './generated/ZoneSearchQuestion';
-export type { GroupClock } from './generated/GroupClock';
-export type { GroupPick } from './generated/GroupPick';
-export type { HeadEntry } from './generated/HeadEntry';
-export type { HeadKind } from './generated/HeadKind';
-export type { ListingKind } from './generated/ListingKind';
-export type { PickSource } from './generated/PickSource';
-export type { ZoneGroup } from './generated/ZoneGroup';
-export type { ZoneGroups } from './generated/ZoneGroups';
-export type { ZoneGroupsQuestion } from './generated/ZoneGroupsQuestion';
-export type { ZoneRefusal } from './generated/ZoneRefusal';
 
 /**
  * A calendar as the frontends receive it when they LIST them: the

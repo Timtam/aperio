@@ -238,7 +238,11 @@ impl ClockChange {
             true => of_series("question.titleNone"),
             false => of_series("question.title"),
         };
-        let question = DaysKept::ask(named, text);
+        // Each of the answers moves something, so the first focus is on neither (138a).
+        let question = Question {
+            leaves_first: true,
+            ..DaysKept::ask(named, text)
+        };
         choices.into_iter().fold(question, Question::or)
     }
 }

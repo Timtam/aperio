@@ -180,14 +180,19 @@ describe('QuickAddDialog → accepting a title offer', () => {
     const opts = handedOver();
     expect(opts.stays).toBe(false);
   });
+  /** What is said, without how many offers there are. */
+  const said = () =>
+    announce.mock.calls.map(([words]) => words).filter((words) => !/^Ein früherer/.test(words));
+
   it('says that it was filled in once the editor is there, and why not in its calendar', async () => {
     openEventEditor.mockResolvedValue('Der Termin kommt in „Kalender“.');
     await acceptTheOffer();
     // One announcement: of two in a row the second cuts off the first.
-    await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
-    expect(announce).toHaveBeenCalledWith(
-      'Aus „Thomas Meeting" übernommen. Der Tag bleibt, wie er war. ' +
-        'Der Termin kommt in „Kalender“.',
+    await waitFor(() =>
+      expect(said()).toEqual([
+        'Aus „Thomas Meeting" übernommen. Der Tag bleibt, wie er war. ' +
+          'Der Termin kommt in „Kalender“.',
+      ]),
     );
   });
 
@@ -195,7 +200,7 @@ describe('QuickAddDialog → accepting a title offer', () => {
     openEventEditor.mockResolvedValue(false);
     await acceptTheOffer();
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(announce).not.toHaveBeenCalled();
+    expect(said()).toEqual([]);
   });
 
   it('does not count arrowing through the picker and back as a choice', async () => {

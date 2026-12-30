@@ -62,6 +62,7 @@ describe('opening the editor of an event', () => {
   it('asks the host for the row that is shown, by its series and its place in it', async () => {
     const { dialogs, kinds } = begin();
     act(() => dialogs().openEventDialog(OCCURRENCE));
+    await waitFor(() => expect(taken()).toHaveLength(1));
     await settles();
     expect(taken()[0].open).toEqual({
       opens: 'row',
