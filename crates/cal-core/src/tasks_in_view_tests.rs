@@ -5,7 +5,7 @@ use serde_json::json;
 use crate::calendar_window::tests::{at, event};
 use crate::calendar_window::InOrder;
 use crate::upcoming::tests::{person, task};
-use crate::EventsInView;
+use crate::{Event, EventsInView};
 
 fn day(day: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2026, 8, day).expect("a day")
