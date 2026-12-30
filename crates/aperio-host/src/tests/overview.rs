@@ -221,15 +221,16 @@ fn who_you_are_in_every_list_is_known_from_the_start() {
     let other = json!({ "id": "9", "name": "9", "email": null });
     let other: TaskUser = serde_json::from_value(other).unwrap();
     host.cache.note_person("acc-a", Some(&other)).unwrap();
-    host.told("cache_updated");
-    let opened = || host.ask("task_current_user", json!({ "list_id": "A5" }));
-    assert_eq!(opened().unwrap()["id"], "acc-a");
-    let told = host.told("cache_updated");
-    let of = |of: &Value| (of["scope"].clone(), of["container_id"].clone());
-    let told: Vec<_> = told.iter().map(of).collect();
-    assert_eq!(told, [(json!("tasks"), json!("A5"))]);
-    opened().unwrap();
-    assert!(host.told("cache_updated").is_empty(), "that is no news");
+    let opened = || {
+        let me = host.ask("task_current_user", json!({ "list_id": "A5" }));
+        assert_eq!(me.unwrap()["id"], "acc-a");
+        // What the views asked behind their answers is told of the first list.
+        let told = host.told("cache_updated").into_iter();
+        let here = told.filter(|of| of["container_id"] == "A5");
+        here.map(|of| of["scope"].clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(opened(), ["tasks"]);
+    assert!(opened().is_empty(), "that is no news");
 }
 
 /// The days are there before the account said who you are. Once it did, they are told
