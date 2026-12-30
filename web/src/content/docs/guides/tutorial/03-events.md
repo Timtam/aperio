@@ -33,6 +33,11 @@ In the event dialog you can also set:
 > (09:00 on another day) and run for one hour. This is identical on the desktop
 > and in the mobile app.
 
+> **Closing without saving:** If you changed something, Aperio asks "Discard
+> changes?" as you close the form. **Keep editing** takes you back to it,
+> **Discard** closes it. Without a change it closes at once. Tasks and contacts
+> work the same way.
+
 > **Custom color:** Next to the color-label picker there's a **"Custom
 > color…"** button. Use it to compose an arbitrary color on the fly (hex
 > value or swatch) and apply it directly — no detour through the settings.

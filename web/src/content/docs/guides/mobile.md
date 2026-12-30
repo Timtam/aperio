@@ -38,7 +38,8 @@ The app has a **bottom tab bar** with four tabs:
 
 Editors (for a task, an event or a contact) open as **full screens** on top of
 the current tab. Each has a **Save** and a **Cancel** action; use the system
-**Back** gesture or the Cancel button to leave without saving.
+**Back** gesture or the Cancel button to leave without saving. If you changed
+something, Aperio asks first whether to discard the changes.
 
 ## Using a screen reader
 

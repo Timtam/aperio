@@ -324,3 +324,49 @@ describe('the focus', () => {
     expect(field('Titel')).toHaveAttribute('readonly');
   });
 });
+
+describe('closing it without saving', () => {
+  const press = (name: string) => fireEvent.click(button(name));
+  const asked = () => screen.findByRole('dialog', { name: 'Änderungen verwerfen?' });
+
+  it('goes at once where nothing was typed', async () => {
+    const told = await showEditor(aNew());
+    press('Abbrechen');
+    expect(told.closed).toBe(1);
+  });
+
+  it('asks where something was, and stays or goes as you say', async () => {
+    const told = await showEditor(aNew());
+    fireEvent.change(field('Ort'), { target: { value: 'Raum 3' } });
+    press('Abbrechen');
+    expect(within(await asked()).getByRole('button', { name: 'Weiter bearbeiten' })).toHaveFocus();
+    press('Weiter bearbeiten');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Verwerfen' })).toBeNull());
+    expect([told.closed, field('Ort').value]).toEqual([0, 'Raum 3']);
+    fireEvent.keyDown(field('Ort'), { key: 'Escape' });
+    await asked();
+    press('Verwerfen');
+    await waitFor(() => expect(told.closed).toBe(1));
+  });
+
+  it('asks for a guest that is typed and not added', async () => {
+    const told = await showEditor(aNew());
+    const guests = screen.getByRole('combobox', { name: 'Teilnehmer' });
+    fireEvent.change(guests, { target: { value: 'kim@example.net' } });
+    press('Abbrechen');
+    await asked();
+    expect(told.closed).toBe(0);
+  });
+
+  it('does not ask for what its calendar takes the event of a file as', async () => {
+    const item = { ...aMonday(), uid: 'one@example.org', organizer: 'boss@example.org' };
+    const { title, start, end, all_day, reminders, attendees, organizer, uid } = item;
+    const file = { uid, title, start, end, all_day, reminders, attendees, organizer, tzid: BERLIN };
+    const on = { opens: 'file', item: file } as const;
+    const editor = anEditor(aMonday(), { on, form: { becomes: null } });
+    const by = { t: (key: string) => key, language: 'de', begin: () => null, tell: () => {} };
+    editor.form.turn({ set: 'becomes', to: 'invitation' }, by);
+    expect(editor.form.read().form.becomes).toBe('invitation');
+    expect(editor.form.changed().is_changed).toBe(false);
+  });
+});

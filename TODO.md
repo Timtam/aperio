@@ -284,7 +284,7 @@ Siehe DESIGN §4.2.
       - [x] 4-6d: die Einladung als Datei.
       - [x] 4-6e: Einladungen beantworten.
       - [x] 4-6f: Meetings.
-    - [ ] 4-7: zwei Antworten von Toni (2026-12-30), auf beiden Apps
+    - [x] 4-7: zwei Antworten von Toni (2026-12-30), auf beiden Apps
       zugleich. Ein geändertes Formular (Termin, Aufgabe, Kontakt) fragt,
       bevor es ungespeichert schließt, am Handy auch bei der Zurück-Geste;
       ein unverändertes schließt sofort. Und wer sich selbst oder den

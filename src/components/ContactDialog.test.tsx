@@ -224,3 +224,38 @@ describe('deleting a contact in its editor', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 });
+
+describe('closing a contact without saving', () => {
+  const asked = () => screen.findByRole('dialog', { name: 'Änderungen verwerfen?' });
+  const keep = { name: 'Weiter bearbeiten' };
+
+  it('goes at once where nothing was typed', () => {
+    const onClose = open(aContact());
+    press('Telefonnummer hinzufügen');
+    press('Abbrechen');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks where something was, and starts where nothing is lost', async () => {
+    const onClose = open(aContact());
+    type('Vorname', 'Anna');
+    fireEvent.keyDown(screen.getByLabelText('Vorname'), { key: 'Escape' });
+    expect(within(await asked()).getByRole('button', keep)).toHaveFocus();
+    press(keep.name);
+    await waitFor(() => expect(screen.queryByRole('button', keep)).toBeNull());
+    expect(screen.getByLabelText('Vorname')).toHaveValue('Anna');
+    expect(onClose).not.toHaveBeenCalled();
+    press('Abbrechen');
+    await asked();
+    press('Verwerfen');
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('asks for a photo that was chosen', async () => {
+    const onClose = open(aContact());
+    await choosePhoto();
+    press('Abbrechen');
+    await asked();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});

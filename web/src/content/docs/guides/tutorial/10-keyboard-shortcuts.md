@@ -36,7 +36,8 @@ important shortcuts. A complete list is in the
 - **Tab:** switch between sidebar, toolbar and view; `F6` jumps between
   the regions.
 - **Enter / Space / Delete:** open / check off / delete.
-- **Esc:** close dialogs and menus.
+- **Esc:** close dialogs and menus. If you changed something in an event, a
+  task or a contact, Aperio asks first whether to discard the changes.
 
 > **Screen-reader note:** Every action is reachable without a mouse. Buttons
 > carry labels, menus are marked up as menus, and application mode ensures

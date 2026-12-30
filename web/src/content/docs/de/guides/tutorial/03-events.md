@@ -36,6 +36,11 @@ Im Termin-Dialog kannst du außerdem festlegen:
 > und dauern eine Stunde. Das gilt auf dem Desktop und in der mobilen App
 > gleichermaßen.
 
+> **Schließen, ohne zu speichern:** Hast du etwas geändert, fragt Aperio beim
+> Schließen „Änderungen verwerfen?“. **Weiter bearbeiten** führt zurück ins
+> Formular, **Verwerfen** schließt es. Ohne Änderung schließt es sofort. Bei
+> Aufgaben und Kontakten ist das genauso.
+
 > **Eigene Farbe:** Neben dem Farb-Label-Auswahlfeld findest du die
 > Schaltfläche **„Andere Farbe…"**. Damit komponierst du spontan eine
 > beliebige Farbe (Hex-Wert oder Farbfeld) und wendest sie direkt an – ohne

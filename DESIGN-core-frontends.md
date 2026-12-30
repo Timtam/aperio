@@ -444,6 +444,15 @@ Was der Editor zum Online-Meeting eines Termins zeigt und tut, kommt aus dem Ker
 - Was erst zurückkommt, wenn der Editor zu ist oder etwas anderes zeigt, landet dort nie in den Feldern. Schlug es fehl, wird es eine Meldung.
 - Bei der Oberfläche bleiben die Felder zum Anlegen (Konto, Sprache) und wohin der Fokus geht, wenn ein Knopf ein anderer wird.
 
+### 3.46 Schließen, ohne zu speichern
+
+Wer in einem Editor (Termin, Aufgabe, Kontakt) etwas getippt hat und ihn schließt, wird gefragt: „Änderungen verwerfen?“ (`Sure::to_discard`, `shared/unsaved.ts`). Der Fokus beginnt auf „Weiter bearbeiten“.
+
+- Ob etwas verloren ginge, sagt der Kern (`event_form_changed`, `task_form_changed`, `contact_form_changed`). Verglichen wird mit dem Formular, wie es wäre, hätte niemand etwas getippt. Was das schnelle Hinzufügen mitgibt, gehört also dazu, ebenso, was von selbst kommt: der Status, der den Unteraufgaben folgt, ein Abschnitt, den es nicht mehr gibt.
+- Was nicht zählt, zählt auch hier nicht: eine leere Zeile für eine Telefonnummer, eine Uhrzeit ohne Tag, das Intervall einer Aufgabe, die sich nicht wiederholt.
+- Mit zählt, was noch in einem Feld steht und nicht eingetragen ist: ein Gast, eine Unteraufgabe, der Name eines Abschnitts.
+- Am Handy gilt das für jeden Weg hinaus, auch die Geste und die Zurück-Taste (`useUnsaved`). Nach dem Speichern oder Löschen fragt nichts.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |
@@ -470,6 +479,11 @@ Wo Desktop und Handy sich heute verschieden verhalten, gilt nach dem Umzug eines
 - **Die Ansicht** (ausgeblendete Kalender, gewählte Listen, Eingeklapptes, Gruppierung) merkt sich jedes Gerät für sich; der Abgleich trägt sie nicht.
 - **„Nächste Woche“** beim Planen ist der erste Tag der nächsten Woche nach dem eingestellten Wochenbeginn.
 - **Die Ansage nach dem Speichern** ist überall die kurze: „{{title}} hinzugefügt.“ und „{{title}} gespeichert.“
+
+Und am 2026-12-30:
+
+- **Ein geändertes Formular schließen** (Termin, Aufgabe, Kontakt) fragt: „Änderungen verwerfen?“, mit „Weiter bearbeiten“ und „Verwerfen“. Ohne Änderung schließt es sofort.
+- **Sich selbst oder den Organisator einladen** geht nicht: Die Adresse bleibt im Feld, und Aperio sagt, dass der Organisator ohnehin zum Termin gehört.
 
 ## 6. Später zu entscheiden
 

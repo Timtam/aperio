@@ -40,7 +40,8 @@ Die App hat eine **untere Tab-Leiste** mit vier Tabs:
 Editoren (für eine Aufgabe, einen Termin oder einen Kontakt) öffnen sich als
 **Vollbild** über dem aktuellen Tab. Jeder hat eine Aktion **Speichern** und
 **Abbrechen**; mit der System-**Zurück**-Geste oder dem Abbrechen-Knopf verlässt
-du ihn, ohne zu speichern.
+du ihn, ohne zu speichern. Hast du etwas geändert, fragt Aperio vorher, ob es
+die Änderungen verwerfen soll.
 
 ## Mit einem Screenreader arbeiten
 

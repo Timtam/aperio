@@ -322,3 +322,49 @@ describe('TaskDialog → a subtask added to a task that stands', () => {
     expect(field().value).toBe('Milch');
   });
 });
+
+describe('TaskDialog → closed without saving', () => {
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  const asked = () => screen.findByRole('dialog', { name: 'Änderungen verwerfen?' });
+
+  it('goes at once where nothing was typed, whatever it was handed', () => {
+    const onClose = vi.fn();
+    const more = { defaultTitle: 'Einkaufen', prefillFrom: created('t-0', 'Einkaufen') };
+    render(<TaskDialog isOpen onClose={onClose} task={null} defaultListId="L1" {...more} />);
+    press('Abbrechen');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows its subtasks without a question', async () => {
+    const onClose = vi.fn();
+    const task = created('p1', 'Umzug');
+    TASKS.current = [{ ...task, status: 'completed' }];
+    render(<TaskDialog isOpen onClose={onClose} task={task} />);
+    await waitFor(() => expect(screen.getByLabelText('Status')).toHaveValue('completed'));
+    press('Abbrechen');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks where something was typed', async () => {
+    const onClose = vi.fn();
+    await openNew(onClose);
+    press('Abbrechen');
+    await asked();
+    press('Weiter bearbeiten');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Verwerfen' })).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+    press('Dialog schließen');
+    await asked();
+    press('Verwerfen');
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('asks for a subtask that is typed and not added', async () => {
+    render(<TaskDialog isOpen onClose={() => {}} task={created('p1', 'Umzug')} />);
+    fireEvent.change(screen.getByLabelText('Titel der neuen Unteraufgabe'), {
+      target: { value: 'Milch' },
+    });
+    press('Abbrechen');
+    await asked();
+  });
+});
