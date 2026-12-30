@@ -1,5 +1,5 @@
 import * as ImagePicker from 'expo-image-picker';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -156,14 +156,10 @@ export default function ContactEditorModal({
   // A read-only address book (e.g. a directory / GAL): the contact is only read.
   const book = lists.find((l) => l.id === (original ?? form).list_id);
   const viewOnly = editing && (book?.read_only ?? false);
+  /** There is nothing to edit before it has come. A blank form would save as another one. */
+  const isAwaited = editing && original == null;
 
   const save = useCallback(async () => {
-    if (editing && original == null) {
-      // The contact never loaded (a missed directory hit) — refuse to save
-      // (it would otherwise fall through to a junk create).
-      showSaid(setError, t('dialogs.contact.loadFailed'));
-      return;
-    }
     const asker = begin();
     if (asker === null) return;
     setBusy(true);
@@ -179,7 +175,7 @@ export default function ContactEditorModal({
       AccessibilityInfo.announceForAccessibility(told.said);
       navigation.goBack();
     }
-  }, [begin, editing, form, navigation, original, photoChange, saveForm, showNotice, t]);
+  }, [begin, form, navigation, original, photoChange, saveForm, showNotice]);
 
   const removePhoto = () => {
     // One that was only chosen is not at the provider yet.
@@ -194,6 +190,8 @@ export default function ContactEditorModal({
   // Pick an image from the device library; a cancel / denied permission is
   // silent.
   const pickPhoto = async () => {
+    // A second photo refused for the same reason is told of again.
+    setError(null);
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) return;
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -216,7 +214,6 @@ export default function ContactEditorModal({
       return;
     }
     setPhotoChange({ to: picked });
-    setError(null);
     AccessibilityInfo.announceForAccessibility(t('dialogs.contact.photoChosen'));
   };
 
@@ -228,6 +225,7 @@ export default function ContactEditorModal({
   const removeAddress = (index: number) => {
     addressFocus.onRemove(index);
     update('addresses', form.addresses.filter((_, i) => i !== index));
+    sayAfterFocusMoveEverywhere(t('dialogs.contact.addressRemoved', { index: index + 1 }));
   };
 
   const updateAddress = (index: number, field: keyof TypedAddress, value: string) =>
@@ -238,11 +236,11 @@ export default function ContactEditorModal({
 
   // Save in the header, always on screen: below the fold, with the keyboard
   // open, VoiceOver did not scroll down to it (useActionHeader). Not for a
-  // contact shown read-only.
+  // contact shown read-only, nor before there is one.
   const saveFromHeader = useCallback(() => void save(), [save]);
   useActionHeader(
     navigation,
-    notice == null && !viewOnly
+    notice == null && !viewOnly && !isAwaited
       ? { label: t('mobile.save'), onPress: saveFromHeader, disabled: busy }
       : null,
   );
@@ -262,6 +260,14 @@ export default function ContactEditorModal({
       {error}
     </Text>
   );
+  if (isAwaited) {
+    return (
+      <FormScrollView style={styles.screen} contentContainerStyle={styles.content}>
+        {errorLine || <Text style={styles.hint}>{t('mobile.loading')}</Text>}
+      </FormScrollView>
+    );
+  }
+
   const picture = photo != null && (
     <Image
       source={{ uri: `data:${photo.content_type};base64,${photo.data}` }}
@@ -296,7 +302,7 @@ export default function ContactEditorModal({
 
       <Field
         label={t('dialogs.contact.displayNameLabel')}
-        hint={t('dialogs.contact.displayNameAutoHint')}
+        hint={form.is_group ? undefined : t('dialogs.contact.displayNameAutoHint')}
       >
         <TextInput
           style={styles.input}
@@ -500,6 +506,7 @@ export default function ContactEditorModal({
                     {`${t('dialogs.contact.addressesLabel')} ${i + 1}`}
                   </Text>
                   <ContactLabelButton
+                    buttonRef={addressFocus.registerRow(i)}
                     label={addr.label}
                     offered={ADDRESS_LABELS}
                     fieldLabel={`${t('dialogs.contact.addressesLabel')} ${i + 1}`}
@@ -509,7 +516,6 @@ export default function ContactEditorModal({
                     {t('dialogs.contact.addressStreet')}
                   </Text>
                   <TextInput
-                    ref={addressFocus.registerRow(i)}
                     style={[styles.input, styles.multiline]}
                     value={addr.street}
                     onChangeText={(v) => updateAddress(i, 'street', v)}
@@ -615,12 +621,14 @@ const BIRTHDAY_WORDS = {
   hint: 'dialogs.contact.birthdayHint',
   add: 'dialogs.contact.birthdayAdd',
   clear: 'dialogs.contact.birthdayClear',
+  cleared: 'dialogs.contact.birthdayCleared',
 };
 const ANNIVERSARY_WORDS = {
   label: 'dialogs.contact.anniversaryLabel',
   hint: null,
   add: 'dialogs.contact.anniversaryAdd',
   clear: 'dialogs.contact.anniversaryClear',
+  cleared: 'dialogs.contact.anniversaryCleared',
 };
 
 /** A day that may be missing. */
@@ -635,8 +643,11 @@ function DayRow({
 }) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const button = (label: string, onPress: () => void) => (
+  // Each button makes way for another as it is pressed.
+  const focus = useListFocusManager(value === null ? 0 : 1);
+  const button = (label: string, onPress: () => void, ref?: Ref<ViewInstance>) => (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
@@ -648,19 +659,31 @@ function DayRow({
   return (
     <Field label={t(words.label)} hint={words.hint ? t(words.hint) : undefined}>
       {value === null ? (
-        button(t(words.add), () => onChange(formatLocalDate(new Date())))
+        button(
+          t(words.add),
+          () => {
+            focus.onAdd();
+            onChange(formatLocalDate(new Date()));
+          },
+          focus.registerAdd,
+        )
       ) : (
         <View style={styles.pickerRow}>
           {/* Accessible field button (value in the label, picker in a
               dialog) — the inline compact picker never joined the VoiceOver
               swipe order. */}
           <DateTimeFieldButton
+            buttonRef={focus.registerRow(0)}
             label={t(words.label)}
             mode="date"
             value={value}
             onChange={onChange}
           />
-          {button(t(words.clear), () => onChange(null))}
+          {button(t(words.clear), () => {
+            focus.onRemove(0);
+            onChange(null);
+            sayAfterFocusMoveEverywhere(t(words.cleared));
+          })}
         </View>
       )}
     </Field>
@@ -678,6 +701,7 @@ const CHANNEL_KINDS = {
     value: 'dialogs.contact.emailValue',
     remove: 'dialogs.contact.emailRemove',
     removeAria: 'dialogs.contact.emailRemoveAria',
+    removed: 'dialogs.contact.emailRemoved',
     keyboard: 'email-address',
   },
   phone_numbers: {
@@ -687,6 +711,7 @@ const CHANNEL_KINDS = {
     value: 'dialogs.contact.phoneValue',
     remove: 'dialogs.contact.phoneRemove',
     removeAria: 'dialogs.contact.phoneRemoveAria',
+    removed: 'dialogs.contact.phoneRemoved',
     keyboard: 'phone-pad',
   },
   urls: {
@@ -696,6 +721,7 @@ const CHANNEL_KINDS = {
     value: 'dialogs.contact.urlValue',
     remove: 'dialogs.contact.urlRemove',
     removeAria: 'dialogs.contact.urlRemoveAria',
+    removed: 'dialogs.contact.urlRemoved',
     keyboard: 'url',
   },
 } as const;
@@ -761,6 +787,7 @@ function ChannelSection({
                 onPress={() => {
                   focus.onRemove(i);
                   onChange(values.filter((_, j) => j !== i));
+                  sayAfterFocusMoveEverywhere(t(spec.removed, { index: i + 1 }));
                 }}
                 style={({ pressed }) => [
                   styles.removeButton,

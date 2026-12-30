@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useState, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, Text, TextInput } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, type ViewInstance } from 'react-native';
 
 import {
   channelLabelText,
@@ -35,6 +35,7 @@ export function ContactLabelButton({
   offered = CONTACT_LABELS,
   fieldLabel,
   onChange,
+  buttonRef,
 }: {
   /** Empty where it has none. */
   label: string;
@@ -43,6 +44,7 @@ export function ContactLabelButton({
    *  button's accessibility label so the row identifies itself. */
   fieldLabel: string;
   onChange: (next: string) => void;
+  buttonRef?: Ref<ViewInstance>;
 }) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
@@ -69,6 +71,7 @@ export function ContactLabelButton({
   return (
     <>
       <Pressable
+        ref={buttonRef}
         accessibilityRole="button"
         accessibilityLabel={`${fieldLabel}, ${t('dialogs.contact.channelLabelField')}: ${display}`}
         onPress={() => {

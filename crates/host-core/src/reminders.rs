@@ -31,7 +31,7 @@ use chrono::{
     DateTime, Duration as ChronoDuration, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc,
 };
 use rusqlite::params;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use tracing::{debug, warn};
 
 use crate::account_traffic::for_something_waited_for;
@@ -3039,7 +3039,7 @@ mod tests {
         assert!(written.contains(r#""attach":true"#));
     }
 
-    /// How the reminders are stored, as `shared/contracts/calendarPlacedReminders.json`
+    /// How the reminders are stored, as `shared/contracts/calendarDefaultReminders.json`
     /// has it.
     ///
     /// Everything above builds a value here, serialises it here and parses it
@@ -3052,7 +3052,7 @@ mod tests {
         /// crate stops COMPILING. A test that silently skips the contract it
         /// exists to check would be worse than no test.
         const CONTRACT: &str =
-            include_str!("../../../shared/contracts/calendarPlacedReminders.json");
+            include_str!("../../../shared/contracts/calendarDefaultReminders.json");
 
         fn contract() -> serde_json::Value {
             serde_json::from_str(CONTRACT).expect("the contract fixture is valid JSON")
