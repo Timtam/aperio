@@ -402,15 +402,6 @@ mod tests {
             .expect("plugin.json parses and its account schema validates")
     }
 
-    /// A task here takes several people. The editor offers nobody where a manifest says nothing.
-    #[test]
-    fn the_manifest_says_how_many_people_a_task_takes() {
-        assert_eq!(
-            manifest().tasks.task_assignment,
-            plugin_sdk::plugin_core::TaskAssignment::Multiple,
-        );
-    }
-
     #[test]
     fn every_schema_field_is_a_key_the_init_config_actually_reads() {
         // The schema and `InitConfig` are two descriptions of the same thing,
@@ -461,6 +452,7 @@ mod tests {
         // suffix is derived from it — the wrong slot would write the token
         // where nothing ever reads it back.
         assert_eq!(token.secret_slot, Some(AccountSecretSlot::ApiToken));
+        assert!(token.required, "an account without it counts as signed out");
 
         // The server URL is NOT a secret. It has to stay in `config_json`:
         // it is what tells an account which instance it belongs to, and the
@@ -473,32 +465,5 @@ mod tests {
         assert_eq!(schema.fields.len(), 2);
         // No rotating credential to report back, so no capability token.
         assert!(!schema.host_channel);
-    }
-
-    #[test]
-    fn both_declared_languages_carry_every_key_the_schema_names() {
-        let manifest = manifest();
-        let schema = manifest.account.as_ref().unwrap();
-        assert_eq!(manifest.strings.languages(), vec!["de", "en"]);
-        for field in &schema.fields {
-            for key in [field.label_key.as_deref(), field.hint_key.as_deref()]
-                .into_iter()
-                .flatten()
-            {
-                for lang in ["en", "de"] {
-                    let resolved = manifest
-                        .strings
-                        .lookup(key, lang)
-                        .unwrap_or_else(|| panic!("`{key}` is missing in `{lang}`"));
-                    assert!(!resolved.trim().is_empty(), "`{key}` in `{lang}` is empty");
-                }
-                // A German reader must not silently get the English line back.
-                assert_ne!(
-                    manifest.strings.lookup(key, "de"),
-                    manifest.strings.lookup(key, "en"),
-                    "`{key}` falls through to English"
-                );
-            }
-        }
     }
 }

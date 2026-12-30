@@ -5275,16 +5275,10 @@ Zwei Tests halten das fest (`crates/host-plugins/tests/manifest_reach.rs`):
 keine Quelle bindet eine Datei **außerhalb ihrer eigenen Kiste** ein, und keine
 Kiste mit `plugin.json` vergisst, es zu exportieren.
 
-Die erste fragte lange nur nach Manifesten — ihre Regel war
-`arg.contains("plugin.json")`, sie konnte also bei genau einem Dateinamen
-anschlagen und bei keinem anderen. Der Zugriff, den sie deshalb nie sehen
-konnte, war real und lag die ganze Zeit da: `adapter-caldav` bindet die
-Wire-Contract-Fixture der App ein (`shared/contracts/`). Die Frage ist nicht,
-welche Datei gelesen wird, sondern ob eine cargo-Abhängigkeit sie erreichen
-könnte. Die drei bestehenden Zugriffe stehen namentlich in `KNOWN_REACHES`, mit
-Begründung — zwei davon liest die App ihre eigene Datei, der dritte ist Schuld
-und wartet auf die Entscheidung, wie ein ausgelagerter Adapter eingebunden wird
-(Submodul behält den Pfad, cargo-git-Abhängigkeit nicht).
+Die Frage ist nicht, welche Datei gelesen wird, sondern ob eine
+cargo-Abhängigkeit sie erreichen könnte. Die bestehenden Zugriffe stehen
+namentlich in `KNOWN_REACHES`, mit Begründung: Kisten des Kerns lesen die
+Vereinbarungen in `shared/contracts/`, die auch die Oberflächen prüfen.
 
 #### Wie ein Adapter heißt
 
@@ -5366,13 +5360,13 @@ fest, und jede Plugin-Kiste lässt es mit einer Zeile in `tests/aperio.rs`
 laufen (`every_check!`). Aperio nimmt ihn auf; seine freiwilligen Exporte sind
 die, von denen sein Manifest spricht; seine Kinds und was er auflistet haben
 Namen in jeder Sprache, die er spricht; sein Formular lässt sich ausfüllen; er
-sagt, wie schnell er gefragt werden darf; jeder Eintrittspunkt fängt seine
-Panik; und was er über die Vorgaben seiner Traits hinaus kann, steht in der
-Vtable. Die Kinds und die Plätze der Zugangsdaten stehen dort absichtlich ein
+sagt, wie schnell er gefragt werden darf und wie viele Personen eine Aufgabe
+bekommen kann; jeder Eintrittspunkt fängt seine Panik; und was er über die
+Vorgaben seiner Traits hinaus kann, steht in der Vtable. Die Kinds und die Plätze der Zugangsdaten stehen dort absichtlich ein
 zweites Mal: Jedes Konto ist unter ihnen gespeichert, eine andere Schreibweise
 ließe es ohne Adapter oder ohne Anmeldung zurück.
-Ob sich die Adapter **miteinander** vertragen, weiß erst, wer sie zusammen
-nimmt; das fragt `adapter_checks::together`.
+Ob sich die Adapter **miteinander** vertragen und die Sprachen der App sprechen,
+weiß erst, wer sie zusammen nimmt; das fragt `adapter_checks::together`.
 
 Was der Host von den gebündelten Adaptern wissen muss — welche einen
 Datenbestand halten — wird gegen die **Registry** geprüft, nicht gegen den Verzeichnisbaum

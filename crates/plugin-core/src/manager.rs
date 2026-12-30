@@ -39,7 +39,7 @@
 //! HOST it is (DESIGN.md §20.6): the desktop app `dlopen`s staged
 //! cdylibs through [`PluginManager::scan_dir`], while the mobile
 //! host links the adapter `-plugin` rlibs — iOS forbids dlopen —
-//! and hands each one to [`PluginManager::register_static`].
+//! and hands each one to [`PluginManager::register_linked`].
 //!
 //! The mobile host picks its adapters through `host-plugins`'
 //! per-adapter cargo features, one `dep:` each, and that list is
@@ -1013,8 +1013,10 @@ impl PluginManager {
     /// Take in a plugin that is built into the app (`<plugin>::linked()`).
     pub fn register_linked(&self, plugin: LinkedPlugin) -> PluginResult<()> {
         let manifest = PluginManifest::from_bytes(plugin.manifest)?;
-        // SAFETY: `LinkedPlugin::new` was promised a descriptor this may ask for, and the
-        // manager calls `destroy` with it once.
+        // Before there is a descriptor somebody would have to destroy.
+        manifest.compatible_with(&self.app_version)?;
+        // SAFETY: `LinkedPlugin::new` was promised a descriptor this may ask for. The
+        // `LoadedPlugin` made of it calls `destroy` once, when it is dropped.
         let descriptor = unsafe { (plugin.create)() };
         self.register_static_with_hooks(manifest, descriptor, plugin.destroy, plugin.hooks)
     }
@@ -1088,6 +1090,12 @@ impl PluginManager {
         // goes through the type that owns the invariant.
         crate::vtables::check_declared_surfaces(&loaded.manifest, loaded.vtable_ptr())?;
         let id = loaded.manifest.id.clone();
+        let (said, ..) = loaded.descriptor_names();
+        if said != id {
+            return Err(PluginError::Manifest(format!(
+                "manifest id {id:?} doesn't match plugin descriptor id {said:?}"
+            )));
+        }
         info!(plugin_id = %id, "static plugin registered");
         self.insert(id, Arc::new(loaded))
     }

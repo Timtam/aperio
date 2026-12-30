@@ -134,21 +134,34 @@ optional exports your crate declares as well, in the same words as in
 ### 5. Check it
 
 `adapter-checks` holds what Aperio asks of every adapter. Take it as a
-dev-dependency, and write one line into `tests/aperio.rs`:
+dev-dependency of the plugin crate, and write one line into its
+`tests/aperio.rs`:
 
 ```rust
-adapter_checks::every_check!(my_plugin, kinds: ["my-service"], secrets: ["api_token"]);
+adapter_checks::every_check!(my_adapter_plugin, kinds: ["my-service"], secrets: ["api_token"]);
 ```
 
-That is a test for each of these: Aperio takes the plugin in; its optional
-exports are the ones its manifest speaks of; its kinds and what it lists have
-names in every language it speaks; its form can be filled in; it says how fast
-it may be asked; every entry point catches its panics; and whatever the adapter
-does beyond the defaults has its slot in the vtable. `kinds` are the names
-accounts are stored with, `secrets` the places their credentials are kept in
-(each `secret_slot` of the manifest, and `refresh_token` where people sign in).
-Once somebody uses your adapter neither ever changes, which is why they stand
-here a second time.
+The checks read the sources of your adapter too, and find them by name: the
+plugin crate lies in `<adapter>-plugin`, beside the adapter in `<adapter>`.
+
+There is a test for each of these:
+
+- Aperio takes the plugin in, and its capabilities are ones Aperio knows.
+- Its optional exports are the ones its manifest speaks of.
+- Its kinds have names, and everything it says is there in every language it
+  speaks.
+- Its form can be filled in, and it says how fast it may be asked.
+- It does what its capabilities promise, and whatever the adapter does beyond
+  the defaults has its slot in the vtable.
+- Every entry point catches its panics.
+- The plugin crate names no Aperio crate but the SDK.
+
+`kinds` are the names accounts are stored with, `secrets` the places their
+credentials are kept in (each `secret_slot` of the manifest, and
+`refresh_token` where people sign in). Once somebody uses your adapter neither
+ever changes, which is why they stand here a second time. Two more can follow:
+`assigns: Single` or `assigns: Multiple` where a task can be given to people,
+and `slow_enough: "why"` where the adapter needs no gap between its calls.
 
 ### Reading files for an import
 

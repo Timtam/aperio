@@ -807,25 +807,4 @@ mod tests {
         assert_eq!(cfg.expires_at, DateTime::UNIX_EPOCH);
         assert_eq!(cfg.scope, None);
     }
-
-    #[test]
-    fn the_form_speaks_both_languages_the_app_ships() {
-        let strings = manifest().strings;
-        assert_eq!(strings.languages(), vec!["de".to_string(), "en".into()]);
-        assert!(strings.has_fallback());
-        let schema = manifest().account.unwrap();
-        for field in &schema.fields {
-            for key in [field.label_key.as_deref(), field.hint_key.as_deref()]
-                .into_iter()
-                .flatten()
-            {
-                for lang in ["en", "de"] {
-                    assert!(
-                        strings.lookup(key, lang).is_some(),
-                        "`{key}` has no {lang} translation"
-                    );
-                }
-            }
-        }
-    }
 }

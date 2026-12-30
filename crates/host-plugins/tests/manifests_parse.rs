@@ -316,12 +316,14 @@ fn the_device_adapter_allows_one_account_per_database() {
     assert_eq!(limited, vec!["device_calendar".to_string()]);
 }
 
-/// No two adapters share an id or answer to one kind, those of the host included.
+/// No two adapters share an id or answer to one kind, those of the host included, and each
+/// speaks both languages of the apps.
 #[test]
 fn the_adapters_get_along() {
     let manager = PluginManager::new("0.1.0");
     host_plugins::register_all_static(&manager).expect("every bundled plugin registers");
-    adapter_checks::together(&manager, host_core::builtin_adapters::builtin_manifests());
+    let host = host_core::builtin_adapters::builtin_manifests();
+    adapter_checks::together(&manager, host, &["de", "en"]);
 }
 
 /// Nothing in the app's own translations names an adapter any more. These are

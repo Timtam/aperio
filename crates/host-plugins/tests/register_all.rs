@@ -83,9 +83,7 @@ fn every_bundled_adapter_answers_both_picker_questions() {
     //
     // Spelled out rather than counted: a kind here is persisted in
     // `accounts.adapter_kind` and travels in the sync payload, so a rename is
-    // not a rename, it is an orphaned account row on every device. And each
-    // needs a label in both locale files before it can ship, which
-    // `manifests_parse::every_declared_kind_is_named_in_both_locales` checks.
+    // not a rename, it is an orphaned account row on every device.
     // `adapter_kinds()` sorts by kind, so this comparison is order-stable.
     //
     // `google` and `googledrive` are ONE adapter: Drive folded into the Google

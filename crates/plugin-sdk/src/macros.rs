@@ -127,7 +127,7 @@ macro_rules! declare_lifecycle {
 
         /// Internal: shared body behind `build_descriptor`. Spelled
         /// out as a named fn so both the typed Rust accessor below
-        /// (used by `register_static` + static-link hosts that
+        /// (used by `linked()` + static-link hosts that
         /// can't tolerate duplicate `#[no_mangle]` symbols across N
         /// linked plugin crates) and the cdylib shell's
         /// `#[no_mangle] aperio_plugin_create` export — which calls
@@ -164,7 +164,7 @@ macro_rules! declare_lifecycle {
         /// `declare_cdylib_exports!`), so the `-plugin` rlibs can
         /// be statically linked into one binary (the mobile path)
         /// without colliding on the duplicate symbol. This
-        /// crate-mangled accessor is what `register_static` and
+        /// crate-mangled accessor is what `linked()` and
         /// the cdylib shell both call.
         ///
         /// # Safety
@@ -217,7 +217,7 @@ macro_rules! declare_lifecycle {
 /// ```
 ///
 /// The optional lines are those of [`declare_cdylib_exports!`](crate::declare_cdylib_exports),
-/// in the same order.
+/// in the same order, each with `yes`. What the crate does not declare is left out.
 #[macro_export]
 macro_rules! declare_linked {
     (
@@ -897,7 +897,7 @@ mod tests {
         // `#[no_mangle] aperio_plugin_create` now lives in the
         // companion `*-cdylib` crates (via declare_cdylib_exports!),
         // so declare_lifecycle! emits only this crate-mangled
-        // accessor — which is exactly what register_static + the
+        // accessor — which is exactly what linked() + the
         // cdylib shell call.
         // SAFETY: the create + destroy contract — call once,
         // free at the end of the test.

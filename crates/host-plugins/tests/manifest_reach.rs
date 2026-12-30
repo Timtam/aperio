@@ -103,9 +103,8 @@ fn include_arg(text: &str, start: usize) -> Option<String> {
 /// and it is here because the first does not.
 ///
 /// That gap was found by moving the vikunja triple out of `crates/` for an
-/// afternoon. `one_door.rs` failed by name — "the walk missed
-/// adapter-vikunja-plugin" — and `panic_boundary.rs` would have, since both
-/// anchor on an adapter. This file passed, while no longer scanning the adapter
+/// afternoon. Another scan of the tree failed by name — "the walk missed
+/// adapter-vikunja-plugin" — since it anchored on an adapter. This file passed, while no longer scanning the adapter
 /// that had moved: its root was still there, so nothing was wrong as far
 /// as it could tell. A guard whose whole subject is passing by scanning nothing
 /// had exactly that shape.
@@ -344,18 +343,8 @@ fn no_crate_embeds_a_file_from_outside_itself() {
 ///
 /// All of them read `shared/contracts/`, the directory holding the contracts
 /// that BOTH languages check themselves against.
-/// All but the last are the app reading a file in its own checkout and are
-/// correct as they stand.
-///
-/// The last is not, and is recorded here rather than fixed because fixing it
-/// costs different things depending on a decision that has not been made. If
-/// `ical-mapping` — which the CalDAV, iCal and Exchange adapters share — reaches
-/// its own repository as a git SUBMODULE it keeps this
-/// relative path and nothing breaks; as a cargo GIT DEPENDENCY the crate is
-/// copied into cargo's checkout directory and this line stops compiling. The
-/// fix — a crate that owns the contracts and hands out their bytes — is the
-/// same move every `plugin.json` already made, and it is worth making once the
-/// mechanism is chosen rather than twice.
+/// The crates that read them stay in this repository, and cargo hands an
+/// adapter that names one of them the whole checkout.
 const KNOWN_REACHES: [(&str, &str); 6] = [
     // The app reading its own file: the near end of the chain, a stored pref
     // parsing into reminders.
@@ -393,9 +382,9 @@ const KNOWN_REACHES: [(&str, &str); 6] = [
         "crates/aperio-host/src/tests/device.rs",
         "shared/contracts/deviceEventZones.json",
     ),
-    // THE ONE THAT IS DEBT. The far end of the chain — a reminder becoming a
-    // VALARM a CalDAV server stores — asserted from the app's own numbers, by
-    // the iCalendar mapping the adapters meant to leave this repository share.
+    // The far end of the chain: a reminder becoming a VALARM a CalDAV server
+    // stores, asserted from the app's own numbers by the iCalendar mapping the
+    // CalDAV, iCal and Exchange adapters share.
     (
         "crates/ical-mapping/src/mapping.rs",
         "shared/contracts/calendarDefaultReminders.json",

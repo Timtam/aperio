@@ -97,9 +97,11 @@ members = [
     # UniFFI host (SQLite handle, paths, accounts, secrets, registry, …).
     "crates/host-core",
 
+    # What Aperio asks of every adapter, as tests each of them runs itself.
+    "crates/adapter-checks",
+
     # Static plugin registry: links the 12 -plugin rlibs + registers them into
     # a PluginManager without dlopen (the mobile/iOS path).
-    "crates/adapter-checks",
     "crates/host-plugins",
 
     # The whole engine behind one handle, asked by name: what every frontend

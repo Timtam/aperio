@@ -297,35 +297,4 @@ mod tests {
             AccountFieldKind::Url
         );
     }
-
-    #[test]
-    fn every_declared_label_and_hint_resolves_in_both_languages() {
-        // A `label_key` that no catalogue answers degrades to the verbatim
-        // English label — silently, and only for the reader whose language is
-        // missing. Checking both declared languages here is what keeps that
-        // from shipping.
-        let manifest = manifest();
-        let schema = manifest.account.as_ref().unwrap();
-        assert_eq!(
-            manifest.strings.languages(),
-            vec!["de".to_string(), "en".to_string()]
-        );
-        for field in &schema.fields {
-            for lang in ["en", "de"] {
-                // The map directly, NOT `lookup` — that one falls back to
-                // English, so it would answer for a German string that isn't
-                // there and this test would pass on a half-translated form.
-                let catalogue = manifest.strings.0.get(lang).expect("a declared language");
-                for key in [field.label_key.as_deref(), field.hint_key.as_deref()]
-                    .into_iter()
-                    .flatten()
-                {
-                    assert!(
-                        catalogue.contains_key(key),
-                        "`{key}` has no {lang} translation"
-                    );
-                }
-            }
-        }
-    }
 }

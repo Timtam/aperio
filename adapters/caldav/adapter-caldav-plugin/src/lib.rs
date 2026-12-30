@@ -878,6 +878,10 @@ mod tests {
         assert_eq!(secret.kind, AccountFieldKind::Secret);
         assert_eq!(secret.secret_slot, Some(AccountSecretSlot::Password));
         assert!(
+            secret.required,
+            "an account without it counts as signed out"
+        );
+        assert!(
             schema.field("password").is_none(),
             "a `password` key would be collected and then dropped on the floor"
         );
@@ -900,36 +904,5 @@ mod tests {
         )
         .expect("the three declared fields are a complete init config");
         assert_eq!(cfg.auth_kind, AuthKind::Basic);
-    }
-
-    #[test]
-    fn every_declared_label_and_hint_key_has_a_string_in_both_languages() {
-        // Deliberately NOT `lookup`: that falls back to English, so a German
-        // string this catalogue never carried would still "resolve" and the
-        // gap would stay invisible until a German user opened the form. Read
-        // each language's map directly.
-        let m = manifest();
-        let schema = m.account.as_ref().expect("CalDAV declares a schema");
-        for field in &schema.fields {
-            assert!(
-                field.label_key.is_some(),
-                "field `{}` has no label_key",
-                field.key
-            );
-            for key in [field.label_key.as_deref(), field.hint_key.as_deref()]
-                .into_iter()
-                .flatten()
-            {
-                for lang in ["en", "de"] {
-                    let present = m
-                        .strings
-                        .0
-                        .get(lang)
-                        .and_then(|map| map.get(key))
-                        .is_some_and(|s| !s.trim().is_empty());
-                    assert!(present, "`{key}` has no `{lang}` string");
-                }
-            }
-        }
     }
 }

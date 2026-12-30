@@ -4,8 +4,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use plugin_core::manager::LinkedPlugin;
-use plugin_core::vtables;
+use plugin_core::manifest::PluginManifest;
+use plugin_core::{vtables, Capability};
+use syn::visit::Visit;
 
 fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
@@ -87,9 +88,8 @@ pub fn catches_its_panics(folder: &str) {
                 .chars()
                 .take_while(|c| c.is_alphanumeric() || *c == '_')
                 .collect();
-            let Some((body, end)) = body_after(&text, start) else {
-                break;
-            };
+            let (body, end) = body_after(&text, start)
+                .unwrap_or_else(|| panic!("{}: no end to {name}", path.display()));
             checked += 1;
             if !GUARDS.iter().any(|guard| body.contains(guard)) {
                 unguarded.push(format!("{}: {name}", path.display()));
@@ -107,18 +107,38 @@ pub fn catches_its_panics(folder: &str) {
     );
 }
 
-/// The traits of `cal_core::adapter`, and the vtables their methods are handed over in.
-const VTABLES: [(&str, &str, &str); 3] = [
+/// What an adapter can do, the trait it does it with, and the vtable its plugin hands that over
+/// in.
+const FAMILIES: [(Capability, &str, &str, &str); 5] = [
     (
+        Capability::Calendar,
         "CalendarFeature",
         "CalendarVtable",
         vtables::sources::CALENDAR,
     ),
-    ("TasksFeature", "TasksVtable", vtables::sources::TASKS),
     (
+        Capability::Tasks,
+        "TasksFeature",
+        "TasksVtable",
+        vtables::sources::TASKS,
+    ),
+    (
+        Capability::Contacts,
         "ContactsFeature",
         "ContactsVtable",
         vtables::sources::CONTACTS,
+    ),
+    (
+        Capability::Sync,
+        "SyncAdapter",
+        "SyncVtable",
+        vtables::sources::SYNC,
+    ),
+    (
+        Capability::Videoconference,
+        "VcAdapter",
+        "VcVtable",
+        vtables::sources::VIDEOCONFERENCE,
     ),
 ];
 
@@ -179,34 +199,36 @@ fn done(dir: &Path, name: &str) -> BTreeSet<String> {
     done
 }
 
-/// The adapter lies beside its plugin: `adapter-x-plugin` and `adapter-x`.
-fn adapter_beside(folder: &Path) -> PathBuf {
+/// The adapter lies beside its plugin: `x` and `x-plugin`.
+fn adapter_beside(folder: &str) -> PathBuf {
+    let folder = Path::new(folder);
     let name = folder.file_name().and_then(|it| it.to_str()).unwrap();
-    let adapter = name
-        .strip_suffix("-plugin")
-        .unwrap_or_else(|| panic!("{name} is not called `<adapter>-plugin`"));
+    let adapter = name.strip_suffix("-plugin").unwrap_or_else(|| {
+        panic!("{name} is not called `<adapter>-plugin`, after the folder of the adapter beside it")
+    });
     folder.with_file_name(adapter)
 }
 
-/// What the adapter does beyond the defaults of its traits has its slot in the vtable the
-/// plugin in `folder` fills.
+/// The adapter does what its manifest declares, and nothing it does not declare. Whatever it
+/// does beyond the defaults of its traits has its slot in the vtable the plugin in `folder`
+/// fills.
 ///
 /// An empty slot means "the default", so a forgotten one compiles, loads and quietly answers
 /// less than the adapter could.
-pub fn hands_over_what_it_does(folder: &str) {
-    let folder = Path::new(folder);
+pub fn hands_over_what_it_does(manifest: &PluginManifest, folder: &str) {
     let dir = adapter_beside(folder);
-    let plugin = parse(&folder.join("src/lib.rs"));
+    let plugin = parse(&Path::new(folder).join("src/lib.rs"));
     let mut forgotten = Vec::new();
-    for (of_trait, vtable, source) in VTABLES {
-        let slots = slots(vtable, source);
-        let filled = filled(&plugin, vtable);
+    for (capability, of_trait, vtable, source) in FAMILIES {
         let done = done(&dir, of_trait);
-        assert!(
-            done.is_empty() || !filled.is_empty(),
-            "{} has {of_trait}, its plugin has no {vtable}",
+        assert_eq!(
+            manifest.has_capability(&capability),
+            !done.is_empty(),
+            "plugin.json and the `impl {of_trait}` in {} disagree on whether it is there",
             dir.display(),
         );
+        let slots = slots(vtable, source);
+        let filled = filled(&plugin, vtable);
         let missing = done.intersection(&slots).filter(|it| !filled.contains(*it));
         forgotten.extend(missing.map(|it| format!("{vtable}: {it}")));
     }
@@ -216,29 +238,45 @@ pub fn hands_over_what_it_does(folder: &str) {
     );
 }
 
-/// A list, a calendar or an address book the provider has no name for is called by a key of the
-/// plugin's texts (`name_key`). Each key the adapter's sources give is there in every language
-/// the plugin speaks: a missing one would show the English name, or none.
-pub fn names_what_it_lists(plugin: &LinkedPlugin, folder: &str) {
-    let manifest = super::manifest_of(plugin);
-    let mut missing = Vec::new();
-    for path in rust_files(&adapter_beside(Path::new(folder)).join("src")) {
-        for after in read(&path).split("name_key: Some(\"").skip(1) {
-            let key = after.split('"').next().unwrap_or_default();
-            for lang in manifest.strings.languages() {
-                if manifest.strings.lookup(key, &lang).is_none() {
-                    missing.push(format!("{key} in {lang}"));
-                }
-            }
-            if manifest.strings.is_empty() {
-                missing.push(key.to_owned());
+/// The texts named by a `name_key` in Rust, and how many were named in a way this cannot read.
+#[derive(Default)]
+struct NameKeys {
+    found: Vec<String>,
+    unread: usize,
+}
+
+impl<'ast> Visit<'ast> for NameKeys {
+    fn visit_field_value(&mut self, field: &'ast syn::FieldValue) {
+        struct Texts(Vec<String>);
+        impl<'ast> Visit<'ast> for Texts {
+            fn visit_lit_str(&mut self, text: &'ast syn::LitStr) {
+                self.0.push(text.value());
             }
         }
+        if matches!(&field.member, syn::Member::Named(name) if name == "name_key") {
+            let none = matches!(&field.expr, syn::Expr::Path(it) if last_is(&it.path, "None"));
+            let mut texts = Texts(Vec::new());
+            texts.visit_expr(&field.expr);
+            self.unread += usize::from(!none && texts.0.is_empty());
+            self.found.extend(texts.0);
+        }
+        syn::visit::visit_field_value(self, field);
     }
-    assert!(
-        missing.is_empty(),
-        "plugin.json has no text for {missing:?}"
+}
+
+/// A list, a calendar or an address book the provider has no name for is called by a text of
+/// the plugin (`name_key`). Every one the adapter gives is there in every language the plugin
+/// speaks.
+pub fn names_what_it_lists(manifest: &PluginManifest, folder: &str) {
+    let mut keys = NameKeys::default();
+    for path in rust_files(&adapter_beside(folder).join("src")) {
+        keys.visit_file(&parse(&path));
+    }
+    assert_eq!(
+        keys.unread, 0,
+        "write each `name_key` out, or nobody checks it"
     );
+    assert_eq!(super::untold(manifest, keys.found), [""; 0]);
 }
 
 /// The crates a plugin reaches through the SDK instead of naming them.

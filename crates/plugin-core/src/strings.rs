@@ -116,9 +116,8 @@ impl StringCatalogue {
     ///
     /// Not enforced at parse time: a plugin that declares only German is
     /// answering honestly, and refusing to load it would be worse than serving
-    /// its verbatim labels to everyone else. The bundled catalogues are held to
-    /// it by `every_bundled_catalogue_carries_the_english_fallback` in
-    /// `host-plugins/tests/manifests_parse.rs`.
+    /// its verbatim labels to everyone else. An adapter's own tests hold it to
+    /// that (`adapter_checks::says_it_in_every_language`).
     pub fn has_fallback(&self) -> bool {
         self.in_language(FALLBACK_LANG)
             .is_some_and(|m| !m.is_empty())

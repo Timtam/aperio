@@ -61,6 +61,8 @@ pub mod sources {
     pub const CALENDAR: &str = include_str!("calendar.rs");
     pub const TASKS: &str = include_str!("tasks.rs");
     pub const CONTACTS: &str = include_str!("contacts.rs");
+    pub const SYNC: &str = include_str!("sync.rs");
+    pub const VIDEOCONFERENCE: &str = include_str!("vc.rs");
 }
 
 pub use calendar::CalendarVtable;

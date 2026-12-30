@@ -51,6 +51,7 @@ version = "0.3.0"
 dependencies = [
  "cal-core",
  "plugin-core",
+ "serde_json",
  "syn 2.0.117",
 ]
 
@@ -1868,6 +1869,7 @@ name = "host-core"
 version = "0.3.0"
 dependencies = [
  "adapter-caldav-plugin",
+ "adapter-checks",
  "adapter-device-calendar",
  "adapter-dropbox-plugin",
  "adapter-ftp-plugin",

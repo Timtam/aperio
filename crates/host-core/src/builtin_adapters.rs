@@ -529,6 +529,18 @@ mod tests {
     use super::*;
     use crate::accounts::AdapterKind;
 
+    /// The host's own two keep to what every adapter does. Neither asks a provider.
+    #[test]
+    fn the_host_s_own_adapters_keep_to_the_rules_of_all() {
+        for manifest in builtin_manifests() {
+            adapter_checks::names_its_kinds(manifest);
+            adapter_checks::says_it_in_every_language(manifest);
+            adapter_checks::has_a_form(manifest);
+            adapter_checks::assigns(manifest, &[]);
+            adapter_checks::says_its_gap(manifest, &["it asks nobody"]);
+        }
+    }
+
     /// TODO B7 222: "after the start" is offered where it is kept. The local
     /// store keeps it; an account whose adapter declares nothing, or is not
     /// known, keeps nothing more — a provider that refuses it fails the write.

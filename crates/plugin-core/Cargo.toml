@@ -16,7 +16,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 # Dynamic plugin loader, used by the DESKTOP host. The mobile host
 # (cal-ffi) never calls `scan_dir` — it links the adapters through
-# `host-plugins` and registers them with `register_static` — but it
+# `host-plugins` and registers them with `register_linked` — but it
 # does compile this crate, so libloading is on its graph too. Putting
 # the loader behind a feature would be the way to change that, and
 # nothing does today.

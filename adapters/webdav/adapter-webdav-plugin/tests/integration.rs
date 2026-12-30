@@ -2,44 +2,13 @@
 
 use std::sync::Arc;
 
-use plugin_sdk::plugin_core::{
-    abi::AperioPlugin, manager::PluginManager, manifest::PluginManifest, shim::FfiSyncAdapter,
-    Capability, PluginType, ABI_VERSION,
-};
+use plugin_sdk::plugin_core::{manager::PluginManager, shim::FfiSyncAdapter};
 use plugin_sdk::sync_core::SyncAdapter;
 
-fn manifest() -> PluginManifest {
-    PluginManifest {
-        id: "com.aperio.sync-adapter-webdav".into(),
-        name: "Aperio WebDAV".into(),
-        version: "0.1.0".into(),
-        plugin_type: PluginType::Adapter,
-        capabilities: vec![Capability::Sync],
-        abi_version: ABI_VERSION,
-        min_app_version: "0.1.0".into(),
-        author: Some("Aperio Contributors".into()),
-        description: Some("Bundled".into()),
-        recurrence: Default::default(),
-        reminders: Default::default(),
-        tasks: Default::default(),
-        account: None,
-        adapter_kind: None,
-        single_instance: false,
-        min_call_gap_ms: 0,
-        adopts_adapter_kinds: Vec::new(),
-        kind_names: Default::default(),
-        file_imports: Vec::new(),
-        strings: Default::default(),
-    }
-}
-
 fn make_manager() -> PluginManager {
-    let manager = PluginManager::new("0.1.0");
-    let desc: *mut AperioPlugin = unsafe { adapter_webdav_plugin::build_descriptor() };
-    assert!(!desc.is_null());
-    let destroy: unsafe extern "C" fn(*mut AperioPlugin) = adapter_webdav_plugin::DESTROY_FN;
+    let manager = PluginManager::new(plugin_sdk::cal_core::VERSION);
     manager
-        .register_static(manifest(), desc, destroy)
+        .register_linked(adapter_webdav_plugin::linked())
         .expect("register");
     manager
 }

@@ -35,7 +35,7 @@
 //! The desktop loads the bundled plugins and the ones a user installed from
 //! folders ([`plugin_core::PluginManager::scan_dir`]); the phone links the bundled
 //! ones in and registers them with
-//! [`plugin_core::PluginManager::register_static`].
+//! [`plugin_core::PluginManager::register_linked`].
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};

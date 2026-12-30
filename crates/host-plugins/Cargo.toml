@@ -30,8 +30,7 @@ adapter-webex-plugin = { path = "../../adapters/webex/adapter-webex-plugin", opt
 
 [dev-dependencies]
 adapter-checks.workspace = true
-# The credential-layer tests assert what the SHIPPED manifests imply about
-# keychain slots, which is host-core's derivation, not this crate's.
+# The adapters the host links instead of loading, and what it makes of a manifest.
 host-core.workspace = true
 # `FakeSecrets` for the probe test, and a runtime for it: `probe_account` is
 # async. Both are dev-only — the crate itself needs neither.

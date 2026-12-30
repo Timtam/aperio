@@ -1406,24 +1406,4 @@ mod tests {
         assert_eq!(cfg.expires_at, super::assume_expired());
         assert!(cfg.scope.is_none());
     }
-
-    #[test]
-    fn both_form_labels_are_translated_in_both_languages() {
-        let m = manifest();
-        let schema = m.account.as_ref().unwrap();
-        for field in &schema.fields {
-            for lang in ["en", "de"] {
-                // The raw map, not `lookup` — that one falls back to English,
-                // so it would call a missing German string a success.
-                let catalogue = m.strings.0.get(lang).expect("declared language");
-                for key in [field.label_key.as_deref(), field.hint_key.as_deref()]
-                    .into_iter()
-                    .flatten()
-                {
-                    assert!(catalogue.contains_key(key), "`{key}` has no {lang} string");
-                }
-            }
-        }
-        assert!(m.strings.has_fallback());
-    }
 }

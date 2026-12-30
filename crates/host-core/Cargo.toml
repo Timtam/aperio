@@ -68,6 +68,7 @@ windows-version = "0.1"
 winreg = "0.55"
 
 [dev-dependencies]
+adapter-checks.workspace = true
 # What a message says, in the languages of the app.
 cal-core = { workspace = true, features = ["test-support"] }
 # The pace of an account's calls is tested on tokio's own clock, stopped.
