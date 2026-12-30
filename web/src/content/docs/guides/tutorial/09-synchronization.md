@@ -42,14 +42,18 @@ which of your accounts holds the dataset.
    probes the connection before the choice is saved — if it fails, nothing
    changes. If the target already holds a dataset of other devices, Aperio
    asks first: this device merges its data with it on the next sync, and the
-   other devices get it too.
+   other devices get it too. If the dataset there is encrypted and this device
+   does not know its passphrase yet, a field for it appears at the account.
 5. Set up the same storage on your second device. Both devices now share the
    same state.
 
 On the **very first launch** the setup wizard asks for the storage location
 directly. If a dataset is already there, Aperio asks before joining whether
 this device should take it over, naming its state and the devices already on
-it; on an empty target it starts a new one.
+it; on an empty target it starts a new one. In the field **Dataset
+passphrase** you enter the passphrase of an encrypted dataset. If there is
+none yet, the new one is encrypted with it; if you leave the field empty, it
+is not.
 
 If Aperio cannot start syncing through the chosen account after a restart —
 a locked keychain, a credential that is no longer there, a server
@@ -177,9 +181,9 @@ and what does not:
 ## End-to-end encryption & credentials
 
 In the synchronization settings you can turn on **end-to-end encryption** with a
-password. The storage then only ever sees encrypted data – the password never
-leaves your device, and without it the data cannot be recovered (so keep it
-somewhere safe).
+passphrase. The storage then only ever sees encrypted data – the passphrase
+never leaves your device, and without it the data cannot be recovered (so keep
+it somewhere safe). Blanks at its beginning and end do not count.
 
 When encryption is on, your **account credentials** (passwords, tokens) are
 synced encrypted as well, so your accounts work on every device **without**
