@@ -186,7 +186,7 @@ export function splitRelativeMinutes(minutes: number): { amount: number; unit: R
  */
 export function relativeAmount(typed: number): number {
   const whole = Math.trunc(typed);
-  return Number.isFinite(whole) && whole >= 1 ? whole : 1;
+  return Number.isFinite(whole) && whole >= 1 ? Math.min(whole, 9999) : 1;
 }
 
 /**

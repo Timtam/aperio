@@ -42,9 +42,17 @@ pub struct TaskForm {
     pub reminders: Vec<Reminder>,
     pub color_label: Option<ColorLabelId>,
     pub assignees: Vec<TaskUser>,
-    /// Whom it had in each list it left. Arrow keys on a closed picker go through every list
-    /// on the way, and back in one it has them again.
-    pub left_on: BTreeMap<String, Vec<TaskUser>>,
+    /// What it had in each list it left. Arrow keys on a closed picker go through every list
+    /// on the way, and back in one it has that again.
+    pub left_on: BTreeMap<String, LeftInList>,
+}
+
+/// What of a task belongs to its list.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct LeftInList {
+    pub section_id: Option<String>,
+    pub assignees: Vec<TaskUser>,
 }
 
 /// A day of the form, and its times. Without a day the times stand but do not count.
@@ -343,9 +351,11 @@ impl TaskForm {
         }
         let there = self.left_on.get(&list_id).cloned().unwrap_or_default();
         let left = std::mem::replace(&mut self.list_id, list_id);
-        let had = std::mem::replace(&mut self.assignees, there);
+        let had = LeftInList {
+            section_id: std::mem::replace(&mut self.section_id, there.section_id),
+            assignees: std::mem::replace(&mut self.assignees, there.assignees),
+        };
         self.left_on.insert(left, had);
-        self.section_id = None;
     }
 
     fn rank(&mut self, priority: TaskPriority) {
