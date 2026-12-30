@@ -36,7 +36,8 @@ In the event dialog you can also set:
 > **Closing without saving:** If you changed something, Aperio asks "Discard
 > changes?" as you close the form. **Keep editing** takes you back to it,
 > **Discard** closes it. Without a change it closes at once. Tasks and contacts
-> work the same way.
+> work the same way. Saving takes along what you typed but did not add yet: a
+> guest or a subtask.
 
 > **Custom color:** Next to the color-label picker there's a **"Custom
 > color…"** button. Use it to compose an arbitrary color on the fly (hex

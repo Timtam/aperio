@@ -290,7 +290,7 @@ async fn a_task_of_nobody_becomes_yours() {
     let [trip, ..] = trip(&f);
     let written = f.completes(&trip).await;
     // The views show then whose tasks they are.
-    assert_eq!(f.views.take(), ["L1"]);
+    assert_eq!(f.store.views.take(), ["L1"]);
     assert_eq!(written.saved.len(), 4);
     for task in f.sent() {
         assert_eq!(task.assignees, [person("7")], "{}", task.title);
@@ -304,7 +304,7 @@ async fn a_task_of_nobody_becomes_yours() {
     f.has("L1", std::slice::from_ref(&shared));
     let written = f.press(&shared, Some(TaskStatus::Open)).await.written;
     assert_eq!(written.saved[0].assignees, [person("8")]);
-    assert!(f.views.take().is_empty());
+    assert!(f.store.views.take().is_empty());
     assert_eq!(f.provider.me.lock().unwrap().1, 1);
 
     f.says("tasks.autoSelfAssign", "false");

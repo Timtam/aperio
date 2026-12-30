@@ -249,7 +249,7 @@ function EventForm({
   const [isSaving, setIsSaving] = useState(false);
   const guestEntry = useRef<GuestEntry>(null);
   const [isGuestTyped, setIsGuestTyped] = useState(false);
-  const isChanged = open.changed().is_changed || isGuestTyped;
+  const isChanged = open.changed(isGuestTyped).is_changed;
   // The notice has its own way out.
   const leave = useUnsaved(isChanged && notice === null);
   const scopeButton = useRef<ViewInstance>(null);
@@ -676,7 +676,7 @@ function EventForm({
           disabled={isSaving}
           onPress={() => {
             // The file says what is saved.
-            const later = open.changed().sends_later;
+            const later = open.changed(isGuestTyped).sends_later;
             if (later) Alert.alert(t('dialogs.sendInvitation.title'), words(later));
             else {
               void askForInvitation(event, { t, language }, (params) => {
