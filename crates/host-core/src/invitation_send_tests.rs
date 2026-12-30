@@ -565,6 +565,23 @@ fn it_asks_where_somebody_gets_a_mail_of_their_own() {
     }
 }
 
+/// Calling off one occurrence is the one mail that was asked about.
+#[test]
+fn an_occurrence_called_off_is_asked_about_once() {
+    let off = OccurrenceCalledOff {
+        slot: slot(),
+        row: Box::new(occurrence()),
+    };
+    let mail = InvitationToSend {
+        occurrence: Some(off),
+        ..InvitationToSend::new(&series(), OfferedMail::Cancel)
+    };
+    let guests = series().attendees;
+    let plan = invitation_plan(&series(), &guests, &[], mail.send());
+    assert!(!plan[0].occurrences.is_empty(), "{plan:?}");
+    assert!(words::ask_own_mails(&mail, &plan, &Answers::new()).is_ok());
+}
+
 /// Where every version of the series leaves something out, each is named.
 #[test]
 fn no_version_of_a_series_goes_without_a_word() {
@@ -631,7 +648,7 @@ fn each_mail_is_said_by_whom_it_goes_to() {
     );
 }
 
-/// Only where none of them got anywhere it can be tried again as a whole.
+/// Only where one failed and none got anywhere it can be tried again as a whole.
 #[test]
 fn what_failed_can_be_sent_again() {
     let failed = || Handed::Failed {
@@ -645,7 +662,9 @@ fn what_failed_can_be_sent_again() {
     };
     assert_eq!(of([failed(), failed()]), Stands::Nothing);
     assert_eq!(of([failed(), Handed::Unsupported]), Stands::Nothing);
+    assert_eq!(of([Handed::Abandoned, failed()]), Stands::Nothing);
     assert_eq!(of([Handed::Sent, failed()]), Stands::Partly);
+    assert_eq!(of([Handed::Sent, Handed::Abandoned]), Stands::Whole);
     let alone = mails_handed(&[MailHanded {
         mail: to_ana(),
         handed: failed(),
