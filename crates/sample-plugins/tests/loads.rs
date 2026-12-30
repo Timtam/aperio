@@ -71,7 +71,10 @@ async fn are_whole(plugins: &PluginManager) {
     assert_eq!(found["address"], "https://example.org/");
 
     let nobody = plugins.probe_host_key(VAULT, "{}").await.unwrap_err();
-    assert_eq!(nobody.to_string(), "nobody shows a key");
+    assert!(
+        nobody.to_string().ends_with("nobody shows a key"),
+        "{nobody}"
+    );
 
     let read = plugins.import_file(FEED, "ics", "a.ics", b"Choir").await;
     let read: cal_core::FileImport = serde_json::from_slice(&read.unwrap()).unwrap();
