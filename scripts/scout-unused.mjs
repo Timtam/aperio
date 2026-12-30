@@ -60,10 +60,14 @@ for (const it of ELSEWHERE) {
   if (!options[it]) console.warn(`without --${it}: what is used only there is listed too`);
 }
 const under = (name, folder) => tracked(folder).map((f) => `${name}/${f}`);
-const adapters = () =>
-  readdirSync(options.adapters)
-    .filter((name) => existsSync(join(options.adapters, name, '.git')))
-    .flatMap((name) => under(`adapters/${name}`, join(options.adapters, name)));
+const adapters = () => {
+  const has = (name) => existsSync(join(options.adapters, name, '.git'));
+  const names = readdirSync(options.adapters).filter(has);
+  if (names.length === 0) {
+    fail(`no checkout in ${options.adapters}: --adapters names the folder they lie in`);
+  }
+  return names.flatMap((name) => under(`adapters/${name}`, join(options.adapters, name)));
+};
 const files = [
   ...tracked(ROOT),
   ...['desktop', 'mobile'].flatMap((app) => (options[app] ? under(app, options[app]) : [])),

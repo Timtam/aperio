@@ -38,11 +38,15 @@ pub use sources::{
 ///
 /// `assigns: Single` or `Multiple` stands for an adapter whose tasks can be given to somebody,
 /// and `slow_enough: "why"` for one that declares no gap between its calls, and says why it
-/// needs none.
+/// needs none. `travels: "why"` stands for one that holds a dataset and more: its accounts go to
+/// the other devices, those of a mere place for the dataset do not.
 #[macro_export]
 macro_rules! every_check {
-    ($plugin:ident, kinds: [$($kind:literal),+], secrets: [$($secret:literal),*]
-     $(, assigns: $assigns:ident)? $(, slow_enough: $why:literal)? $(,)?) => {
+    // `$folder` is the plugin crate's.
+    (@in $folder:expr; $plugin:ident,
+     kinds: [$($kind:literal),+], secrets: [$($secret:literal),*]
+     $(, assigns: $assigns:ident)? $(, slow_enough: $why:literal)?
+     $(, travels: $because:literal)? $(,)?) => {
         #[test]
         fn it_is_taken_in() {
             $crate::is_taken_in($plugin::linked);
@@ -78,7 +82,7 @@ macro_rules! every_check {
         fn it_says_everything_in_every_language() {
             let manifest = $crate::manifest_of(&$plugin::linked());
             $crate::says_it_in_every_language(&manifest);
-            $crate::names_what_it_lists(&manifest, env!("CARGO_MANIFEST_DIR"));
+            $crate::names_what_it_lists(&manifest, $folder);
         }
 
         #[test]
@@ -89,7 +93,7 @@ macro_rules! every_check {
         #[test]
         fn its_form_asks_for_what_it_reads() {
             let manifest = $crate::manifest_of(&$plugin::linked());
-            $crate::asks_for_what_it_reads(&manifest, env!("CARGO_MANIFEST_DIR"));
+            $crate::asks_for_what_it_reads(&manifest, $folder);
         }
 
         #[test]
@@ -98,25 +102,34 @@ macro_rules! every_check {
         }
 
         #[test]
+        fn a_place_for_the_dataset_travels_for_a_reason() {
+            let manifest = $crate::manifest_of(&$plugin::linked());
+            $crate::says_why_it_travels(&manifest, &[$($because)?]);
+        }
+
+        #[test]
         fn it_catches_its_panics() {
-            $crate::catches_its_panics(env!("CARGO_MANIFEST_DIR"));
+            $crate::catches_its_panics($folder);
         }
 
         #[test]
         fn it_hands_over_what_it_does() {
             let manifest = $crate::manifest_of(&$plugin::linked());
-            $crate::hands_over_what_it_does(&manifest, env!("CARGO_MANIFEST_DIR"));
+            $crate::hands_over_what_it_does(&manifest, $folder);
         }
 
         #[test]
         fn it_names_only_the_sdk() {
-            $crate::names_only_the_sdk(env!("CARGO_MANIFEST_DIR"));
+            $crate::names_only_the_sdk($folder);
         }
 
         #[test]
         fn it_writes_no_marker_text() {
-            $crate::writes_no_marker_text(env!("CARGO_MANIFEST_DIR"));
+            $crate::writes_no_marker_text($folder);
         }
+    };
+    ($plugin:ident, $($asked:tt)*) => {
+        $crate::every_check!(@in env!("CARGO_MANIFEST_DIR"); $plugin, $($asked)*);
     };
 }
 
@@ -377,6 +390,27 @@ pub fn says_its_gap(manifest: &PluginManifest, slow_enough: &[&str]) {
         None => assert!(
             !asks || !silent,
             "{} declares no min_call_gap_ms; where it needs none, say why with `slow_enough`",
+            manifest.id,
+        ),
+    }
+}
+
+/// An adapter that holds a dataset and has more to offer says why its accounts may go to the
+/// other devices. The account of a mere place stays where it was set up, for it names the server
+/// the devices meet at, often by a path of this device; with a calendar beside it, it travels.
+pub fn says_why_it_travels(manifest: &PluginManifest, because: &[&str]) {
+    let holds = manifest.has_capability(&Capability::Sync);
+    let travels = holds && manifest.capabilities.iter().any(|c| *c != Capability::Sync);
+    match because.first() {
+        Some(why) => assert!(
+            travels,
+            "{} needs no `travels` ({why}): it holds no dataset, or nothing else",
+            manifest.id,
+        ),
+        None => assert!(
+            !travels,
+            "{} holds a dataset and more, so its accounts go to the other devices: see that \
+             nothing in them belongs to one device, and say why with `travels`",
             manifest.id,
         ),
     }

@@ -565,14 +565,14 @@ fn a_device_that_starts_is_offered_what_a_form_can_describe() {
 
     // Nor can a form describe one that does nothing but hold a dataset, once it is signed in
     // to in the browser.
-    let vault = sample_plugins::vault::linked;
-    sample_plugins::learns_as(&device.plugin_manager, vault, |manifest| {
+    let plugins = sample_plugins::with(&[sample_plugins::suite::linked]);
+    sample_plugins::learns_as(&plugins, sample_plugins::vault::linked, |manifest| {
         manifest["account"]["oauth"] = json!({
             "builtin_provider": "vault", "client_id_field": "user",
         });
     });
-    let places = device.ask("new_sync_places", json!({ "lang": "de" }));
-    let others = super::pending::spoken(&places.unwrap()["others"]);
+    let places = host_core::sync_actions::new_sync_places(&plugins, "de");
+    let others = super::pending::spoken(&serde_json::to_value(places.others).unwrap());
     assert!(
         others.starts_with("Musterpaket, Mustertresor: "),
         "{others}"

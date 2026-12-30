@@ -185,6 +185,7 @@ mod tests {
         assert_eq!(de[0].name, "Musterdatei (.ics)");
         assert_eq!(import_formats(&manager, "en")[0].name, "Sample file (.ics)");
         assert_eq!(de[0].extensions, ["ics", "ical"]);
+        assert_eq!(de[0].mime_types, ["text/calendar"]);
         // Without a key, the verbatim name.
         let plain = sample_plugins::with(&[]);
         sample_plugins::learns_as(&plain, sample_plugins::feed::linked, |manifest| {

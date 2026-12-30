@@ -41,7 +41,7 @@ backend, or a video-conferencing integration), read the
 | [aperio-cal/ews](https://github.com/aperio-cal/ews) | Adapter: Microsoft Exchange over EWS |
 | [aperio-cal/ftp](https://github.com/aperio-cal/ftp) | Adapter: FTPS, a place for the sync |
 | [aperio-cal/google](https://github.com/aperio-cal/google) | Adapter: Google, and Google Drive as a place for the sync |
-| [aperio-cal/ical](https://github.com/aperio-cal/ical) | Adapter: iCalendar feeds, read only |
+| [aperio-cal/ical](https://github.com/aperio-cal/ical) | Adapter: iCalendar feeds, read only, and .ics files for the import |
 | [aperio-cal/microsoft-graph](https://github.com/aperio-cal/microsoft-graph) | Adapter: Microsoft 365 and Outlook.com |
 | [aperio-cal/sftp](https://github.com/aperio-cal/sftp) | Adapter: SFTP, a place for the sync |
 | [aperio-cal/todoist](https://github.com/aperio-cal/todoist) | Adapter: Todoist |

@@ -17,10 +17,24 @@ serde_json.workspace = true
 [dev-dependencies]
 adapter-checks.workspace = true
 tempfile = "3"
+tokio.workspace = true
 
-# One of them as a library somebody installs: the core's test of what an app loads.
+# Some of them as libraries somebody installs, one for each optional export: the core's test of
+# what an app loads (`tests/loads.rs`).
 [[example]]
-name = "loadable"
+name = "loadable_feed"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "loadable_mailbox"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "loadable_suite"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "loadable_vault"
 crate-type = ["cdylib"]
 
 [lints]

@@ -1,0 +1,263 @@
+//! The checks themselves, on an adapter of nobody: as it is it passes every one, and with one
+//! thing changed the check that is there for it says so.
+
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::Path;
+
+use adapter_checks::*;
+use plugin_core::manager::{LinkedPlugin, PluginManager};
+use plugin_core::PluginManifest;
+use serde_json::{json, Value};
+
+#[path = "tiny/src/lib.rs"]
+mod tiny;
+#[path = "tiny-plugin/src/lib.rs"]
+mod tiny_plugin;
+
+every_check!(
+    @in concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tiny-plugin");
+    tiny_plugin,
+    kinds: ["tiny", "wee"],
+    secrets: ["api_token"],
+);
+
+const ADAPTER: &str = "tiny/src/lib.rs";
+const CARGO: &str = "tiny-plugin/Cargo.toml";
+const PLUGIN: &str = "tiny-plugin/src/lib.rs";
+const SAYS: &str = "tiny-plugin/plugin.json";
+
+/// What `check` says against something.
+fn refused(check: impl FnOnce()) -> String {
+    let said = catch_unwind(AssertUnwindSafe(check)).expect_err("nobody noticed");
+    match said.downcast::<String>() {
+        Ok(text) => *text,
+        Err(said) => said.downcast_ref::<&str>().unwrap().to_string(),
+    }
+}
+
+/// `check` on the tiny adapter, once `from` in one of its files reads `to`.
+#[track_caller]
+fn caught(check: fn(&PluginManifest, &str), file: &str, (from, to): (&str, &str), expected: &str) {
+    let there = tempfile::tempdir().unwrap();
+    for name in [ADAPTER, CARGO, PLUGIN, SAYS] {
+        let ours = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+        let mut text = std::fs::read_to_string(ours.join(name)).unwrap();
+        if name == file {
+            assert_eq!(text.matches(from).count(), 1, "{from}");
+            text = text.replace(from, to);
+        }
+        let copy = there.path().join(name);
+        std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        std::fs::write(copy, text).unwrap();
+    }
+    let folder = there.path().join("tiny-plugin");
+    let manifest = std::fs::read(folder.join("plugin.json")).unwrap();
+    let manifest = PluginManifest::from_bytes(&manifest).unwrap();
+    let said = refused(|| check(&manifest, folder.to_str().unwrap()));
+    assert!(said.contains(expected), "{said}");
+}
+
+/// The tiny plugin, once `change` has been at its manifest.
+fn saying(change: impl FnOnce(&mut Value)) -> LinkedPlugin {
+    let mut manifest = serde_json::from_slice(tiny_plugin::MANIFEST).unwrap();
+    change(&mut manifest);
+    // A manifest is part of the program, so this one lives as long.
+    tiny_plugin::linked().saying(manifest.to_string().into_bytes().leak())
+}
+
+#[test]
+fn a_form_that_asks_for_something_else_is_caught() {
+    let caught = |file, change, expected| caught(asks_for_what_it_reads, file, change, expected);
+    let server = ("    server: String,", "    host: String,");
+    caught(PLUGIN, server, "does not read [\"server\"]");
+    let state = ("_field\": \"state_dir\"", "_field\": \"state\"");
+    caught(SAYS, state, "does not read [\"state\"]");
+    let token = ("\"__aperio_host_token\"", "\"host_token\"");
+    caught(PLUGIN, token, "does not read [\"__aperio_host_token\"]");
+
+    let field = "    state_dir: Option<String>,";
+    let needed = (field, "    state_dir: String,");
+    caught(PLUGIN, needed, "cannot do without [\"state_dir\"]");
+    let unasked = (field, "    state_dir: Option<String>,\n    team: String,");
+    caught(PLUGIN, unasked, "cannot do without [\"team\"]");
+}
+
+/// A key this cannot read is no key that is fine.
+#[test]
+fn what_serde_is_told_otherwise_is_caught() {
+    let caught = |change, expected| caught(asks_for_what_it_reads, PLUGIN, change, expected);
+    let all = "#[serde(rename_all = \"camelCase\")]\nstruct InitConfig";
+    caught(("struct InitConfig", all), "at its fields");
+    let field = "    state_dir: Option<String>,";
+    for told in [
+        "skip",
+        "deserialize_with = \"read\"",
+        "rename(deserialize = \"dir\")",
+    ] {
+        let told = format!("    #[serde({told})]\n{field}");
+        caught((field, &told), "only `default` and `rename = \"…\"`");
+    }
+    caught(
+        ("struct InitConfig", "struct Config"),
+        "no `struct InitConfig`",
+    );
+}
+
+#[test]
+fn an_entry_point_that_can_unwind_is_caught() {
+    let bare = "unsafe extern \"C\" fn bare() {}\n\nstatic CONTACTS:";
+    caught(
+        |_, it| catches_its_panics(it),
+        PLUGIN,
+        ("static CONTACTS:", bare),
+        "lib.rs: bare",
+    );
+}
+
+#[test]
+fn what_is_not_handed_over_or_not_there_is_caught() {
+    let caught = |file, change, expected| caught(hands_over_what_it_does, file, change, expected);
+    let slot = ("    get_contact_photo: Some(nobody),", "");
+    caught(PLUGIN, slot, "ContactsVtable: get_contact_photo");
+    let more = ("[\"contacts\"]", "[\"contacts\", \"tasks\"]");
+    caught(SAYS, more, "`impl TasksFeature`");
+}
+
+#[test]
+fn a_crate_behind_the_sdk_is_caught() {
+    let named = ("[dependencies]", "[dependencies]\ncal-core = \"0.3\"");
+    caught(|_, it| names_only_the_sdk(it), CARGO, named, "cal-core = ");
+}
+
+#[test]
+fn a_refusal_written_by_hand_is_caught() {
+    let check = |_: &PluginManifest, it: &str| writes_no_marker_text(it);
+    let text = ("\"nobody is there\"", "\"provider-busy: http-429\"");
+    caught(check, ADAPTER, text, "provider-busy");
+    caught(check, PLUGIN, text, "provider-busy");
+}
+
+#[test]
+fn a_text_somebody_would_miss_is_caught() {
+    let list = "\"list.all\".into()";
+    caught(
+        names_what_it_lists,
+        ADAPTER,
+        (list, "\"list.none\".into()"),
+        "list.none in de",
+    );
+    caught(
+        names_what_it_lists,
+        ADAPTER,
+        (list, "named()"),
+        "write each `name_key` out",
+    );
+
+    let says = |change, expected| {
+        caught(
+            |it, _| says_it_in_every_language(it),
+            SAYS,
+            change,
+            expected,
+        )
+    };
+    says(
+        ("      \"kind.wee\": \"Winziger Server\",", ""),
+        "kind.wee in de",
+    );
+    says(
+        ("\"label_key\": \"account.token\",", ""),
+        "one language only",
+    );
+    let kinds = ("[\"wee\"]", "[\"wee\", \"bee\"]");
+    caught(
+        |it, _| names_its_kinds(it),
+        SAYS,
+        kinds,
+        "bee has no kind_names entry",
+    );
+}
+
+#[test]
+fn a_path_that_would_go_to_other_devices_is_caught() {
+    let here = ("\"device_local\": true", "\"device_local\": false");
+    caught(
+        |it, _| has_a_form(it),
+        SAYS,
+        here,
+        "`certificate` is a path on this device",
+    );
+}
+
+#[test]
+fn what_needs_a_reason_is_caught_without_one_and_with_an_idle_one() {
+    let gap = ("\"min_call_gap_ms\": 100,", "");
+    caught(
+        |it, _| says_its_gap(it, &[]),
+        SAYS,
+        gap,
+        "declares no min_call_gap_ms",
+    );
+    let both = ("[\"contacts\"]", "[\"contacts\", \"sync\"]");
+    caught(
+        |it, _| says_why_it_travels(it, &[]),
+        SAYS,
+        both,
+        "say why with `travels`",
+    );
+
+    let tiny = manifest_of(&tiny_plugin::linked());
+    let idle = refused(|| says_its_gap(&tiny, &["so"]));
+    assert!(idle.contains("needs no `slow_enough` (so)"), "{idle}");
+    let idle = refused(|| says_why_it_travels(&tiny, &["so"]));
+    assert!(idle.contains("needs no `travels` (so)"), "{idle}");
+}
+
+#[test]
+fn accounts_that_would_not_find_their_adapter_or_their_password_are_caught() {
+    let tiny = manifest_of(&tiny_plugin::linked());
+    let kinds = refused(|| answers_to(&tiny, &["tiny"]));
+    assert!(kinds.contains("name these kinds"), "{kinds}");
+    let secrets = refused(|| keeps_its_secrets(&tiny, &["password"]));
+    assert!(
+        secrets.contains("have their credentials there"),
+        "{secrets}"
+    );
+    let people = refused(|| assigns(&tiny, &[TaskAssignment::Single]));
+    assert!(people.contains("com.example.tiny"), "{people}");
+}
+
+#[test]
+fn a_plugin_that_says_something_else_than_it_is_is_caught() {
+    let quiet = || taken_in(saying(|it| it["account"]["actions"] = json!([])));
+    let said = refused(|| exports_what_it_says(&quiet()));
+    assert!(
+        said.contains("discover: an account.actions entry"),
+        "{said}"
+    );
+
+    let named = || saying(|it| it["name"] = json!("Another"));
+    let said = refused(|| is_taken_in(named));
+    assert!(said.contains("name the plugin differently"), "{said}");
+}
+
+#[test]
+fn adapters_that_do_not_go_together_are_caught() {
+    let app = PluginManager::new(cal_core::VERSION);
+    let said = refused(|| together(&app, [], &["en"]));
+    assert!(said.contains("no adapter at all"), "{said}");
+
+    app.register_linked(tiny_plugin::linked()).unwrap();
+    together(&app, [], &["en", "de"]);
+    let said = refused(|| together(&app, [], &["en", "fr"]));
+    assert!(said.contains("com.example.tiny in fr"), "{said}");
+    let tiny = manifest_of(&tiny_plugin::linked());
+    let said = refused(|| together(&app, [&tiny], &["en"]));
+    assert!(said.contains("two adapters under one id"), "{said}");
+    let other = manifest_of(&saying(|it| it["id"] = json!("com.example.other")));
+    let said = refused(|| together(&app, [&other], &["en"]));
+    assert!(
+        said.contains("more than one adapter answers to a kind"),
+        "{said}"
+    );
+}

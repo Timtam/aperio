@@ -425,7 +425,7 @@ Konsument musste seinen Import ändern.
 
 **Das Feature ist absichtlich standardmäßig aus.** cargo vereinheitlicht
 Features über den ganzen Graphen — wäre `ts-export` an, zöge jede Adapter-Kiste
-`ts-rs` mit, auch die zwölf, die künftig in eigenen Repositories liegen. Aus
+`ts-rs` mit, auch die zwölf in ihren eigenen Repositories. Aus
 demselben Grund ist die Kistenliste in der xtask **keine Liste**: erzeugt wird
 aus jedem Workspace-Mitglied, das ein `ts-export`-Feature deklariert. Deklariert
 es niemand mehr, ist das ein Fehler und kein stiller Erfolg über einem
@@ -5077,8 +5077,8 @@ Plugin zu verbinden.
     { "key": "client_secret", "kind": "secret",
       "secret_slot": "oauth_client_secret", "label": "Client secret",
       "required": true },
-    { "key": "use_personal_room", "kind": "bool",
-      "label": "Persönlichen Raum verwenden", "default": false }
+    { "key": "site_url", "kind": "text", "label": "Webex site",
+      "required": false }
   ],
   "oauth": {
     "builtin_provider": "webex",
@@ -5343,9 +5343,11 @@ Was für jeden Adapter gilt, prüft er selbst: `crates/adapter-checks` hält es
 fest, und jede Plugin-Kiste lässt es mit einer Zeile in `tests/aperio.rs`
 laufen (`every_check!`). Aperio nimmt ihn auf; seine freiwilligen Exporte sind
 die, von denen sein Manifest spricht; seine Kinds und was er auflistet haben
-Namen in jeder Sprache, die er spricht; sein Formular lässt sich ausfüllen und
-fragt genau das ab, womit er geöffnet wird; er sagt, wie schnell er gefragt
-werden darf und wie viele Personen eine Aufgabe bekommen kann; jeder
+Namen in jeder Sprache, die er spricht; sein Formular lässt sich ausfüllen,
+was es abfragt, liest er auch, und worauf er nicht verzichten kann, ist
+Pflicht; er sagt, wie schnell er gefragt werden darf und wie viele Personen
+eine Aufgabe bekommen kann; hält er neben dem Datenbestand noch etwas, sagt er,
+warum seine Konten auf andere Geräte dürfen; jeder
 Eintrittspunkt fängt seine Panik; was er über die Vorgaben seiner Traits hinaus
 kann, steht in der Vtable; und keinen Text einer Ablehnung schreibt er von Hand
 (`crates/marker-text`). Die Kinds und die Plätze der Zugangsdaten stehen dort absichtlich ein

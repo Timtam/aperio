@@ -668,7 +668,7 @@ macro_rules! declare_probe_host_key {
 /// ## Example
 ///
 /// ```ignore
-/// // adapter-google-cdylib/src/lib.rs
+/// // the library around adapter_google_plugin, a crate of its own
 /// plugin_sdk::declare_cdylib_exports! {
 ///     plugin_crate: adapter_google_plugin,
 ///     interactive_auth: yes,

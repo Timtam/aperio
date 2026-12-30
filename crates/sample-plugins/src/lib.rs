@@ -439,11 +439,12 @@ pub mod mailbox {
 mod tests {
     use super::*;
 
-    /// What is asked of the adapters people use: a sample that broke a rule would have the core
-    /// tested against something no app would take in.
+    /// What is asked of the adapters people use, but for the checks of their sources: a sample
+    /// that broke a rule would have the core tested against something no app would take in.
     #[test]
     fn the_samples_keep_to_the_rules_for_adapters() {
         for sample in ALL {
+            adapter_checks::is_taken_in(sample);
             let manifest = adapter_checks::manifest_of(&sample());
             adapter_checks::names_its_kinds(&manifest);
             adapter_checks::says_it_in_every_language(&manifest);

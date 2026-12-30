@@ -154,7 +154,9 @@ There is a test for each of these:
   this device is marked `device_local`.
 - Its form asks for what the plugin is opened with: every key is a field of
   the `struct InitConfig` in `src/lib.rs`, and what that cannot do without is
-  required.
+  required. So are the keys Aperio adds itself (`state_dir_field`,
+  `host_channel`), which the plugin has to do without. Of serde's words only
+  `default` and `rename = "…"` at a field can be read; any other is refused.
 - It does what its capabilities promise, and whatever the adapter does beyond
   the defaults has its slot in the vtable.
 - Every entry point catches its panics.
@@ -165,9 +167,13 @@ There is a test for each of these:
 `kinds` are the names accounts are stored with, `secrets` the places their
 credentials are kept in (each `secret_slot` of the manifest, and
 `refresh_token` where people sign in). Once somebody uses your adapter neither
-ever changes, which is why they stand here a second time. Two more can follow:
-`assigns: Single` or `assigns: Multiple` where a task can be given to people,
-and `slow_enough: "why"` where the adapter needs no gap between its calls.
+ever changes, which is why they stand here a second time. Three more can
+follow, in this order: `assigns: Single` or `assigns: Multiple` where a task
+can be given to people, `slow_enough: "why"` where the adapter needs no gap
+between its calls, and `travels: "why"` where it is a place for the sync and
+offers a calendar, tasks, contacts or meetings as well. The accounts of such an
+adapter go to the user's other devices, so nothing in them may belong to one
+device.
 
 ### Reading files for an import
 

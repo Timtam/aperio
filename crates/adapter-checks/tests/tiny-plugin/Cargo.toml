@@ -1,0 +1,6 @@
+[package]
+name = "tiny-plugin"
+
+[dependencies]
+plugin-sdk = "0.3"
+tiny = { path = "../tiny" }

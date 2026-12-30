@@ -43,9 +43,9 @@ jobs:
               # Cross-language wire contracts. Rust `include_str!`s these, so a
               # commit that touches one and nothing else must compile Rust —
               # otherwise the half that pins the contract (host-core's
-              # `wire_contract`) is skipped on exactly the
-              # commit it exists to catch, while the TypeScript twin runs and
-              # reports green.
+              # `wire_contract`, aperio-host's and ical-mapping's tests) is
+              # skipped on exactly the commit it exists to catch, while the
+              # TypeScript twin runs and reports green.
               - 'shared/contracts/**'
               # The generated TypeScript declarations. `cargo xtask ts-types
               # --check` regenerates them from the Rust types and compares, so
