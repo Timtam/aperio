@@ -55,6 +55,7 @@ use crate::message::Message;
 use crate::new_event::zone_of_new;
 #[cfg(feature = "zones")]
 use crate::question::{Said, Step};
+#[cfg(feature = "zones")]
 use crate::reminder_rows::{
     reminders_shown, reminders_with, ReminderNow, RemindersChange, RemindersOf, RemindersShown,
 };

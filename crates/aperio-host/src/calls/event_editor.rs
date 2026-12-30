@@ -9,9 +9,10 @@ use cal_core::event_zone_form::EditScope;
 use cal_core::file_import::ImportedEvent;
 use cal_core::home::{home_for_new, homes_offered, Home};
 use cal_core::import_into::FromFile;
+use cal_core::invitation_way::InvitationWay;
 use cal_core::message::{key, Message};
 use cal_core::outcome::Stands;
-use cal_core::question::{Choices, Halt, Said, Step};
+use cal_core::question::{Choices, Halt, Question, Said, Step};
 use cal_core::save_question::{Held, ImportedAs};
 use cal_core::visibility::{LastUsed, SourceKind};
 use cal_core::{device_zone, parse_day_key, series_master_id, Event, Reminder};
@@ -123,6 +124,10 @@ pub struct EventInEditor {
     /// What its calendar was found to have of the file's event already.
     #[serde(default)]
     pub held: Option<Held>,
+    /// How its calendar invited last, as the form showed it. One that another device chose
+    /// meanwhile is not what was read there.
+    #[serde(default)]
+    pub invited_last: Option<InvitationWay>,
 }
 
 /// The calendars a form can go to, and which one something new does.
@@ -301,8 +306,14 @@ impl Host {
             on,
             device,
             held,
+            invited_last,
         } = save;
-        let calendars = self.form_calendars(&language).await?.listed;
+        let mut calendars = self.form_calendars(&language).await?.listed;
+        for calendar in &mut calendars {
+            if calendar.id == form.calendar_id {
+                calendar.invitation_way = invited_last;
+            }
+        }
         let today = device_zone(device.as_deref()).wall(Utc::now()).date();
         let given = EventFormGiven {
             on,
@@ -412,8 +423,16 @@ impl Host {
                 };
                 let series = match to_open.series_to_read(scope) {
                     Some(id) => Some(read(id)?.ok_or_else(|| {
-                        let failed = key("dialogs.editScope.seriesLoadFailed");
-                        Halt::Refused(failed.with("title", event.title.as_str()).into())
+                        let title = event.title.as_str();
+                        let failed = key("dialogs.editScope.seriesLoadFailed").with("title", title);
+                        // Whoever chose it here can choose again.
+                        match EditScope::answered(&said.answers) {
+                            Some(_) => Halt::Ask(Question {
+                                text: failed.into(),
+                                ..ask_scope(title)
+                            }),
+                            None => Halt::Refused(failed.into()),
+                        }
                     })?),
                     None => None,
                 };

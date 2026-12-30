@@ -211,12 +211,22 @@ export function holdForm(opened: Omit<FormNow, 'shown'>): OpenForm {
         tell(say(first.why, t, language));
         return;
       }
-      const asker = begin();
-      if (asker === null) return;
+      const run = begin();
+      if (run === null) return;
+      let left = '';
+      const asker: Asker = {
+        ...run,
+        async ask(question) {
+          const taken = await run.ask(question);
+          if (taken === null && question.left) left = say(question.left, t, language);
+          return taken;
+        },
+      };
       void through((answers, go) => Promise.resolve(ask(change, { answers, go })), asker).then(
         (step) => {
           if (step?.step === 'done') turned(step, by);
           else if (step?.step === 'refused') tell(say(step.why, t, language));
+          else if (left !== '') tell(left);
         },
       );
     },
@@ -267,7 +277,9 @@ export async function saveEventForm(
   const shown = on.opens === 'stored' ? on.shown : null;
   const isElsewhere = shown !== null && shown.calendar_id !== settled.calendar_id;
   const readsSeries = isElsewhere || (shown !== null && settled.scope === 'this_and_future');
-  const save = { form: settled, on, device, held };
+  const into = given.calendars.find(({ id }) => id === settled.calendar_id);
+  const invited_last = into?.invitation_way ?? null;
+  const save = { form: settled, on, device, held, invited_last };
   const told = await acting(t, language).asked((said, inSteps) => {
     const call = () => hostCall('save_event', { save, said, language });
     if (said.go) return waits.write(inSteps, call);
