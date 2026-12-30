@@ -11,20 +11,21 @@ use tempfile::TempDir;
 
 const HOST: &str = env!("CARGO_PKG_VERSION");
 
-/// Beside the profile's binaries; a test runs from `deps/` below them.
+/// Beside the profile's binaries. The test itself lies somewhere below them, how deep is
+/// cargo's to say.
 fn staged() -> Option<PathBuf> {
     let test = std::env::current_exe().expect("the test's own path");
-    let profile = test.parent().and_then(|deps| deps.parent());
-    let staged = profile
-        .expect("target/<profile>/deps")
-        .join(BUNDLED_PLUGINS_DIR);
-    if staged.is_dir() {
-        return Some(staged);
+    let staged = test
+        .ancestors()
+        .map(|folder| folder.join(BUNDLED_PLUGINS_DIR))
+        .find(|folder| folder.is_dir());
+    if staged.is_some() {
+        return staged;
     }
     assert!(
         std::env::var_os("CI").is_none(),
-        "nothing is staged in {}",
-        staged.display()
+        "nothing is staged above {}",
+        test.display()
     );
     eprintln!("skipping: nothing is staged; run `cargo xtask stage-plugins --build`");
     None
