@@ -715,9 +715,9 @@ through the Static Forms service; Aperio sends no email itself.
   usually all of the last 14 days, at most 32 MB of text). Before you send, you
   can read exactly the text that goes along: on the computer in the field
   below, on the phone through **Read the logs**.
-- **Always goes along** names the Aperio version, the operating system and its
-  version and the processor architecture, on the phone also the app version
-  and the build number and on Android the device model.
+- **Always goes along** names the version of Aperio and that of its core, the
+  operating system and its version and the processor architecture, on the phone
+  also the build number and on Android the device model.
 
 Nothing is sent until you press **Send**. While it is on its way, a dialog
 "Sending feedback, please wait …" is shown and takes the focus; with the logs

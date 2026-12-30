@@ -50,7 +50,7 @@ pub fn init_mobile_logging(data_dir: &Path) {
         // so they ride the normal log export. A panic inside a #[uniffi::export]
         // method is caught by the scaffolding (the app survives), but this hook
         // fires first and records it. Once-guarded with the rest of init.
-        install_panic_hook(logs_dir.clone(), env!("CARGO_PKG_VERSION"));
+        install_panic_hook(logs_dir.clone(), None);
         let _ = LOG_STATE.set(MobileLogState {
             logs_dir,
             handle,

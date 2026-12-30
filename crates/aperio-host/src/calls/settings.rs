@@ -108,18 +108,17 @@ host_calls! { SettingCalls, host;
     Short clear_logs() -> () = host.log_dir().map(|dir| logging::clear(&dir));
 
     /// Whether this build can send feedback, and the line about the system the
-    /// form shows. `details` is what only the frontend knows of its device, where
-    /// it knows anything.
-    Short feedback_info(details: Option<HostDetails>) -> FeedbackInfo =
-        Ok::<_, HostError>(feedback::info(&details.unwrap_or_default()));
+    /// form shows. `details` is what only the frontend knows of itself and its device.
+    Short feedback_info(details: HostDetails) -> FeedbackInfo =
+        Ok::<_, HostError>(feedback::info(&details));
     /// The log a message would take along, without what is private.
     Lookup feedback_logs() -> String = host.log_dir().map(|dir| feedback::logs(&dir));
     /// What a send would refuse at once; `null` where the draft can go.
     Short feedback_check(draft: FeedbackDraft) -> Option<FeedbackFailure> =
         Ok::<_, HostError>(feedback::check(&draft));
     /// Send a message. However that ends, the outcome says so.
-    Lookup send_feedback(draft: FeedbackDraft, details: Option<HostDetails>) -> FeedbackOutcome =
-        Ok::<_, HostError>(feedback::send(&draft, &details.unwrap_or_default()).await);
+    Lookup send_feedback(draft: FeedbackDraft, details: HostDetails) -> FeedbackOutcome =
+        Ok::<_, HostError>(feedback::send(&draft, &details).await);
 
     /// Whether nothing was set up on this device yet: no account but its own, no
     /// sync, no list and no calendar. Then the first-launch wizard is offered.

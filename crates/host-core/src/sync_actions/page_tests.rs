@@ -116,7 +116,7 @@ async fn the_devices_are_listed_in_words() {
     assert_eq!(german(&there.status), words);
     let own = there.devices.iter().find(|it| it.is_this_device).unwrap();
     assert_eq!(german(&own.name), "Desktop");
-    assert!(german(&own.facts).starts_with("Dieses Gerät. App-Version: "));
+    assert!(german(&own.facts).starts_with("Dieses Gerät. Version des Kerns: "));
     let other = there.devices.iter().find(|it| !it.is_this_device).unwrap();
     let short = &other.id[..8];
     assert_eq!(german(&other.name), format!("Unbenannt ({short}…)"));
@@ -153,11 +153,11 @@ async fn a_device_is_only_said_to_be_seen_where_that_is_known() {
         unknown.starts_with("Zuletzt gesehen: unbekannt"),
         "{unknown}"
     );
-    assert!(unknown.ends_with("App-Version: 0.3.0"), "{unknown}");
+    assert!(unknown.ends_with("Version des Kerns: 0.3.0"), "{unknown}");
     let seen = facts(summary(Some("2026-12-24T09:30:00Z"), true));
     assert!(seen.contains("24. Dezember 2026"), "{seen}");
     assert!(
-        seen.contains("App-Version: 0.3.0. Dieses Gerät liegt hinter"),
+        seen.contains("Version des Kerns: 0.3.0. Dieses Gerät liegt hinter"),
         "{seen}"
     );
     let row = device.syncs().device(&summary(None, false));

@@ -71,10 +71,6 @@
   },
   "syncSchemaTooOld": {
     "title": "Update erforderlich",
-    "body": "Der vorhandene Sync-Datensatz wurde mit einer neueren Version von Aperio erstellt und ist mit dieser Version nicht kompatibel.",
-    "minVersion": "Mindest-Version",
-    "runningVersion": "Deine Version",
-    "hint": "Aktualisiere die App, um wieder synchronisieren zu können. Bis dahin bleiben deine lokalen Daten lesbar, es werden aber keine Änderungen mehr in den Sync-Speicher geschrieben.",
     "actionUpdate": "Jetzt aktualisieren",
     "actionOffline": "Offline fortfahren"
   },
@@ -172,7 +168,7 @@
         "version": "Version {{version}}",
         "author": "Autor",
         "abiVersion": "ABI-Version",
-        "minAppVersion": "Mindest-Aperio-Version",
+        "minAppVersion": "Braucht den Kern von Aperio ab Version",
         "capability": {
           "calendar": "Kalender",
           "tasks": "Aufgaben",
@@ -250,7 +246,7 @@
           "reason": {
             "abiMismatchOlderPlugin": "Dieses Plugin wurde für ein älteres Aperio gebaut (ABI v{{plugin}}; dieses Aperio nutzt ABI v{{host}}). Installiere eine neuere Plugin-Version, die für das aktuelle Aperio gebaut wurde.",
             "abiMismatchNewerPlugin": "Dieses Plugin wurde für ein neueres Aperio gebaut (ABI v{{plugin}}; dieses Aperio nutzt ABI v{{host}}). Aktualisiere Aperio, um dieses Plugin zu verwenden.",
-            "appTooOld": "Dieses Plugin benötigt Aperio {{required}} oder neuer; du nutzt {{running}}. Aktualisiere Aperio und starte neu.",
+            "appTooOld": "Dieses Plugin braucht den Kern von Aperio in Version {{required}} oder neuer, hier läuft Version {{running}}. Aktualisiere Aperio und starte es neu.",
             "manifestInvalid": "Das Manifest des Plugins fehlt, ist fehlerhaft oder deklariert einen unbekannten Plugin-Typ. Installiere es aus einem frischen .aperio-Archiv neu.",
             "libraryLoad": "Aperio konnte die Shared Library des Plugins nicht laden — sie ist möglicherweise beschädigt oder für ein anderes Betriebssystem / eine andere Architektur gebaut. Installiere es aus einem für deine Plattform passenden .aperio-Archiv neu.",
             "other": "Aperio konnte dieses Plugin nicht laden. Siehe die technischen Details unten."

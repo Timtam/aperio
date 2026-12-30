@@ -27,6 +27,7 @@ import type {
   Filled,
   ImportList,
   InvitationOffered,
+  Message,
   OpenEditor,
   OpenedFile,
 } from '@aperio/shared';
@@ -138,7 +139,7 @@ export type DialogMode =
       listId?: string;
     }
   | { kind: 'syncConflicts' }
-  | { kind: 'syncSchemaTooOld'; required: string; running: string }
+  | { kind: 'syncSchemaTooOld'; outdated: Message }
   | { kind: 'syncStaleResume'; snapshotAt: string }
   | {
       kind: 'syncAccountsConnect';
@@ -299,7 +300,7 @@ export interface DialogStateValue {
    *  the user picks "Update" or "Offline fortfahren". Mounted
    *  automatically by `useSync` when the backend latches
    *  `schema_too_old`. */
-  openSyncSchemaTooOld: (required: string, running: string) => void;
+  openSyncSchemaTooOld: (outdated: Message) => void;
   /** §19.10 stale-device resume dialog. Mounted by `useSync`
    *  when the backend latches `status.stale_device_since`. The
    *  user clicks Fortfahren → resume command → latch clears. */
@@ -624,8 +625,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
     [push],
   );
   const openSyncSchemaTooOld = useCallback(
-    (required: string, running: string) =>
-      push({ kind: 'syncSchemaTooOld', required, running }),
+    (outdated: Message) => push({ kind: 'syncSchemaTooOld', outdated }),
     [push],
   );
   const openSyncStaleResume = useCallback(

@@ -71,10 +71,6 @@
   },
   "syncSchemaTooOld": {
     "title": "Update required",
-    "body": "The existing sync dataset was created with a newer version of Aperio and is not compatible with this version.",
-    "minVersion": "Minimum version",
-    "runningVersion": "Your version",
-    "hint": "Update the app to resume syncing. Your local data stays readable in the meantime, but no further changes are written to the sync store.",
     "actionUpdate": "Update now",
     "actionOffline": "Continue offline"
   },
@@ -174,7 +170,7 @@
         "version": "Version {{version}}",
         "author": "Author",
         "abiVersion": "ABI version",
-        "minAppVersion": "Minimum Aperio version",
+        "minAppVersion": "Needs Aperio's core from version",
         "capability": {
           "calendar": "Calendar",
           "tasks": "Tasks",
@@ -252,7 +248,7 @@
           "reason": {
             "abiMismatchOlderPlugin": "This plugin was built for an older Aperio (ABI v{{plugin}}; this Aperio speaks ABI v{{host}}). Install a newer version of the plugin built for the current Aperio.",
             "abiMismatchNewerPlugin": "This plugin was built for a newer Aperio (ABI v{{plugin}}; this Aperio speaks ABI v{{host}}). Update Aperio to use this plugin.",
-            "appTooOld": "This plugin requires Aperio {{required}} or newer; you're running {{running}}. Update Aperio and restart.",
+            "appTooOld": "This plugin needs version {{required}} or newer of Aperio's core; version {{running}} runs here. Update Aperio and restart it.",
             "manifestInvalid": "The plugin's manifest is missing, malformed, or declares an unknown plugin type. Re-install from a fresh .aperio archive.",
             "libraryLoad": "Aperio couldn't load the plugin's shared library — it may be corrupt or built for a different operating system / architecture. Re-install from a fresh .aperio archive for your platform.",
             "other": "Aperio couldn't load this plugin. See the technical details below."

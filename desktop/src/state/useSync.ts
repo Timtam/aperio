@@ -95,18 +95,14 @@ export function useSyncNews(): void {
 
   const { openSyncSchemaTooOld, openSyncStaleResume } = useDialogState();
   const standing = useSyncStanding();
-  const required = standing?.schema_too_old ? standing.min_app_version_required : null;
-  useOpensOnce(
-    required,
-    useCallback((version) => openSyncSchemaTooOld(version, ''), [openSyncSchemaTooOld]),
-  );
+  useOpensOnce(standing?.outdated ?? null, openSyncSchemaTooOld);
   useOpensOnce(standing?.stale_device_since ?? null, openSyncStaleResume);
 }
 
 /** Open a dialog about `what` once, as soon as no other is open: it would take the place
  *  of an editor, and what was typed there. When `what` is over and comes back, it opens
  *  again. */
-function useOpensOnce(what: string | null, open: (what: string) => void): void {
+function useOpensOnce<T>(what: T | null, open: (what: T) => void): void {
   const { mode } = useDialogState();
   const opened = useRef(false);
   const isFree = mode.kind === 'none';

@@ -835,7 +835,8 @@
     "announceConflict_other": "{{count}} Sync-Konflikte benötigen deine Entscheidung.",
     "announceFailure": "Sync fehlgeschlagen: {{message}}",
     "announceAuthFailed": "Sync-Anmeldung fehlgeschlagen. Bitte prüfe die Zugangsdaten in den Sync-Einstellungen.",
-    "announceSchemaTooOld": "Der Sync-Datensatz wurde mit einer neueren Aperio-Version erstellt. Bitte App aktualisieren."
+    "announceSchemaTooOld": "Aktualisiere Aperio auf diesem Gerät: Den Sync-Datensatz hat ein neueres geschrieben.",
+    "outdated": "Aktualisiere Aperio auf diesem Gerät, um wieder zu synchronisieren. Der Sync-Datensatz braucht den Kern von Aperio in Version {{required}} oder neuer, hier läuft Version {{running}}. Bis dahin arbeitest du mit den Daten dieses Geräts weiter, und deine Änderungen bleiben auf ihm."
   },
   "syncStaleResume": {
     "title": "Dieses Gerät war lange offline",
@@ -1331,7 +1332,7 @@
         "deviceUnnamed": "Unbenannt ({{id}}…)",
         "deviceOptionLabel": "{{name}}, {{summary}}",
         "deviceDetailHeading": "{{name}}",
-        "deviceAppVersion": "App-Version: {{version}}",
+        "deviceAppVersion": "Version des Kerns: {{version}}",
         "deviceIdFull": "Kennung: {{id}}",
         "deviceStaleNote": "Dieses Gerät liegt hinter dem Datenstand zurück und muss beim nächsten Start den Snapshot laden.",
         "deviceForget": "{{name}} entfernen",
@@ -1346,7 +1347,7 @@
         "errorIo": "Pfad nicht erreichbar.",
         "errorNetwork": "Netzwerkfehler.",
         "errorNotFound": "Kein Datensatz am Pfad gefunden.",
-        "errorSchemaTooOld": "Sync-Datensatz benötigt eine neuere Aperio-Version.",
+        "errorSchemaTooOld": "Der Sync-Datensatz braucht ein neueres Aperio. Aktualisiere Aperio auf diesem Gerät.",
         "errorEncryption": "Verschlüsselter Datensatz, aber kein Passwort konfiguriert.",
         "targetKeyPassphraseLabel": "Passphrase des Datensatzes auf diesem Ziel",
         "targetKeyPassphraseUse": "Diese Passphrase für {{name}} verwenden",

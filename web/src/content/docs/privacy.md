@@ -79,9 +79,9 @@ you can send the developer a message. This happens only when you press
 shown in the form.
 
 - **What is sent:** your message; your email address, if you give one, so that
-  a reply can reach you; a line with the Aperio version, the operating system
-  and its version and the processor architecture (on the phone also the app
-  version and the build number, on Android the device model), which also
+  a reply can reach you; a line with the version of Aperio and that of its core,
+  the operating system and its version and the processor architecture (on the
+  phone also the build number, on Android the device model), which also
   stands in the notification's subject; if you choose, the app's logs as a ZIP
   file, as much as fits in the message packed (about 4 MB, at most 32 MB of
   text), with email addresses and access tokens replaced by placeholders first.

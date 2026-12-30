@@ -271,7 +271,10 @@ fn the_feedback_form_hears_what_the_frontend_knows_of_its_device() {
         "that is the build's, not the device's"
     );
     let system = info["system"].as_str().unwrap();
-    assert!(system.contains("(app 1.0.0, build 70)"), "{system}");
+    assert!(
+        system.starts_with("Aperio 1.0.0 (build 70) · core "),
+        "{system}"
+    );
     assert!(system.contains(" 18.1 · "), "{system}");
     // It hands over what it has.
     assert!(host.ask("feedback_info", json!({ "details": {} })).is_ok());

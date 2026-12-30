@@ -212,8 +212,7 @@ export function DialogHost() {
         <SyncSchemaTooOldDialog
           isOpen
           onClose={close}
-          required={mode.required}
-          running={mode.running}
+          outdated={mode.outdated}
         />
       );
     case 'syncStaleResume':

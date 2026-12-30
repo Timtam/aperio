@@ -141,12 +141,13 @@ describe('what follows from a round', () => {
     h.standing = aStanding();
     h.mode = { kind: 'event' };
     const { rerender } = renderHook(() => useSyncNews());
-    const tooOld = aStanding({ schema_too_old: true, min_app_version_required: '9.0.0' });
+    const outdated = keyed('syncStatus.outdated');
+    const tooOld = aStanding({ schema_too_old: true, outdated });
     await tell(tooOld);
     expect(h.tooOld).not.toHaveBeenCalled();
     h.mode = { kind: 'none' };
     rerender();
-    expect(h.tooOld).toHaveBeenCalledWith('9.0.0', '');
+    expect(h.tooOld).toHaveBeenCalledWith(outdated);
     // Closed, it stays closed.
     h.mode = { kind: 'about' };
     rerender();

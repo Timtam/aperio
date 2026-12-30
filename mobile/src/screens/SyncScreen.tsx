@@ -309,16 +309,14 @@ export default function SyncScreen() {
       )}
 
       {/* §19.9 — the dataset was written by a newer Aperio; this build can't apply it. */}
-      {status?.schema_too_old === true && (
+      {status?.outdated != null && (
         <View style={styles.field}>
           <Text style={styles.label} accessibilityRole="header">
             {t('syncStatus.schemaTooOld')}
           </Text>
           {/* The host says it as it is met. */}
           <Text style={styles.warning} accessibilityRole="text">
-            {status.min_app_version_required != null
-              ? `${t('syncStatus.announceSchemaTooOld')} (${status.min_app_version_required})`
-              : t('syncStatus.announceSchemaTooOld')}
+            {words(status.outdated)}
           </Text>
         </View>
       )}

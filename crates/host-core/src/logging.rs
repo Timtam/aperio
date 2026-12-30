@@ -136,9 +136,8 @@ pub fn write_crash_report(logs_dir: &Path, report: &str) {
 /// chains to the previously-installed hook so the default stderr message is
 /// preserved.
 ///
-/// `version` is passed in (not `env!` here) so the report carries the *caller's*
-/// version — the desktop app on desktop, the cal-ffi engine on mobile — rather
-/// than host-core's. Catches Rust panics, the common case; a native fault
+/// The report names the core's version, and `app` where the caller knows its own (the
+/// phone's is known outside of Rust). Catches Rust panics, the common case; a native fault
 /// (segfault / Java/Swift exception) bypasses the panic machinery and would need
 /// a separate handler. On mobile a panic inside a `#[uniffi::export]` method is
 /// caught by the scaffolding's `catch_unwind`, but this hook still fires first,
@@ -146,7 +145,12 @@ pub fn write_crash_report(logs_dir: &Path, report: &str) {
 ///
 /// Install ONCE per process (the desktop calls it at startup; the mobile Host
 /// guards it behind a `Once`) — `set_hook` is global.
-pub fn install_panic_hook(logs_dir: PathBuf, version: &'static str) {
+pub fn install_panic_hook(logs_dir: PathBuf, app: Option<&str>) {
+    let core = cal_core::VERSION;
+    let version = match app {
+        Some(app) => format!("{app} (core {core})"),
+        None => format!("core {core}"),
+    };
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         // Payload type is inferred here, dodging the PanicInfo/PanicHookInfo
@@ -168,7 +172,7 @@ pub fn install_panic_hook(logs_dir: PathBuf, version: &'static str) {
 
         let report = format_crash_report(
             &when,
-            version,
+            &version,
             &thread_name,
             &location,
             &message,

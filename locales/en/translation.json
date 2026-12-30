@@ -835,7 +835,8 @@
     "announceConflict_other": "{{count}} sync conflicts need your decision.",
     "announceFailure": "Sync failed: {{message}}",
     "announceAuthFailed": "Sync sign-in failed. Please check your sync credentials in the settings.",
-    "announceSchemaTooOld": "The sync dataset was created by a newer Aperio version. Please update the app."
+    "announceSchemaTooOld": "Update Aperio on this device: a newer one wrote the sync dataset.",
+    "outdated": "Update Aperio on this device to sync again. The sync dataset needs version {{required}} or newer of Aperio's core; version {{running}} runs here. Until then you go on with the data of this device, and your changes stay on it."
   },
   "syncStaleResume": {
     "title": "This device was offline for a while",
@@ -1333,7 +1334,7 @@
         "deviceUnnamed": "Unnamed ({{id}}…)",
         "deviceOptionLabel": "{{name}}, {{summary}}",
         "deviceDetailHeading": "{{name}}",
-        "deviceAppVersion": "App version: {{version}}",
+        "deviceAppVersion": "Version of the core: {{version}}",
         "deviceIdFull": "Identifier: {{id}}",
         "deviceStaleNote": "This device has fallen behind the dataset and has to load the snapshot when it next starts.",
         "deviceForget": "Remove {{name}}",
@@ -1348,7 +1349,7 @@
         "errorIo": "Path unreachable.",
         "errorNetwork": "Network error.",
         "errorNotFound": "No dataset found at the path.",
-        "errorSchemaTooOld": "Sync dataset needs a newer Aperio version.",
+        "errorSchemaTooOld": "The sync dataset needs a newer Aperio. Update Aperio on this device.",
         "errorEncryption": "Encrypted dataset, but no password configured.",
         "targetKeyPassphraseLabel": "Passphrase for the dataset on this target",
         "targetKeyPassphraseUse": "Use this passphrase for {{name}}",

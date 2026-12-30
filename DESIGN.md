@@ -4748,26 +4748,9 @@ anzeigen             │                    │
 
 #### Update-Pflicht-Dialog
 
-Erkennt die App, dass ihre Version kleiner als `min_app_version` ist, wird der Sync blockiert und ein nicht schließbarer Dialog angezeigt:
+Ist der Kern älter als `min_app_version`, wird der Sync blockiert. Was dann zu tun ist, sagt der Kern (`SyncStanding::outdated`), und beide Apps zeigen es: „Aktualisiere Aperio auf diesem Gerät …“ mit der verlangten und der laufenden Version des Kerns, die als solche benannt sind. Am Handy steht es auf der Seite der Synchronisation, am Desktop in einem Dialog mit „Jetzt aktualisieren“ und „Offline fortfahren“:
 
-```
-┌─────────────────────────────────────────────────────┐
-│  Update erforderlich                                │
-│                                                     │
-│  Der vorhandene Datensatz wurde mit einer neueren   │
-│  Version dieser App erstellt und ist nicht          │
-│  kompatibel.                                        │
-│                                                     │
-│  Mindest-Version:  1.2.0                            │
-│  Deine Version:    1.0.4                            │
-│                                                     │
-│  Bitte aktualisiere die App, um fortzufahren.       │
-│                                                     │
-│  [Jetzt aktualisieren]      [Offline fortfahren]    │
-└─────────────────────────────────────────────────────┘
-```
-
-- "Jetzt aktualisieren" öffnet den Update-Dialog (Abschnitt 21)
+- "Jetzt aktualisieren" öffnet die Seite der Releases im Browser, bis es ein Update in der App gibt (Abschnitt 21)
 - "Offline fortfahren" erlaubt die Nutzung der App ohne Sync – lokale Daten bleiben lesbar, kein Schreiben in den Sync-Speicher bis zum Update
 - Der Dialog ist vollständig per Tastatur und Screen Reader bedienbar
 - Auch „Jetzt kompaktieren“ und der schnelle Push nach einer Änderung (`push_now`) prüfen die Mindestversion und die Verschlüsselung des Datensatzes, bevor sie etwas hochladen oder löschen (ab 0.2.0; ein 0.1.0-Build prüft dort noch nicht, siehe `DESIGN-sync-snapshot-coverage.md`)

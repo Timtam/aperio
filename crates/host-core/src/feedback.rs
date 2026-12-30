@@ -70,14 +70,13 @@ const LOGS_ENTRY_NAME: &str = "aperio-logs.txt";
 
 /// What a host knows about itself that the core cannot read on its own.
 ///
-/// Every field is optional. The desktop passes nothing: its version is the
-/// core's, and the core reads the operating system's version itself. The phone
-/// passes its store version and build number, the system version React Native
-/// reports, and on Android the device model.
+/// Every field is optional. The desktop passes its version; the core reads the
+/// operating system's itself. The phone passes its store version and build number,
+/// the system version React Native reports, and on Android the device model.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct HostDetails {
-    /// The app's own version where it is not the core's (the phone app's).
+    /// The app's own version: each app counts its own, beside the core's.
     #[serde(default)]
     pub app_version: Option<String>,
     /// The app's build number.
@@ -237,7 +236,7 @@ fn capped(text: &str, max: usize) -> String {
     format!("{TRUNCATED}{tail}")
 }
 
-/// `Aperio 0.2.0 (app 1.0.0, build 70) · iOS 18.1 · aarch64`, with whatever
+/// `Aperio 1.0.0 (build 70) · core 0.2.0 · iOS 18.1 · aarch64`, with whatever
 /// the host knows. Language-neutral on purpose: the reader is whoever answers
 /// the feedback, whatever language the sender's app is in.
 pub fn system_line(details: &HostDetails) -> String {
@@ -248,16 +247,12 @@ pub fn system_line(details: &HostDetails) -> String {
             .map(str::to_string)
     };
 
-    let mut app = format!("Aperio {}", env!("CARGO_PKG_VERSION"));
-    let extras: Vec<String> = [
-        given(&details.app_version).map(|v| format!("app {v}")),
-        given(&details.build).map(|b| format!("build {b}")),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    if !extras.is_empty() {
-        app.push_str(&format!(" ({})", extras.join(", ")));
+    let mut app = String::from("Aperio");
+    if let Some(version) = given(&details.app_version) {
+        app += &format!(" {version}");
+    }
+    if let Some(build) = given(&details.build) {
+        app += &format!(" (build {build})");
     }
 
     // A phone passes its system version; the desktop reads a whole label
@@ -269,7 +264,8 @@ pub fn system_line(details: &HostDetails) -> String {
         None => own_os_label().unwrap_or_else(|| os.to_string()),
     };
 
-    let mut parts = vec![app, os, std::env::consts::ARCH.to_string()];
+    let core = format!("core {}", cal_core::VERSION);
+    let mut parts = vec![app, core, os, std::env::consts::ARCH.to_string()];
     if let Some(device) = given(&details.device) {
         parts.push(device);
     }
@@ -1013,10 +1009,11 @@ mod tests {
     fn the_system_line_names_version_system_and_architecture() {
         let line = system_line(&HostDetails::default());
         let parts: Vec<&str> = line.split(" · ").collect();
-        assert_eq!(parts.len(), 3, "{line}");
-        assert_eq!(parts[0], format!("Aperio {}", env!("CARGO_PKG_VERSION")));
-        assert!(!parts[1].trim().is_empty(), "{line}");
-        assert_eq!(parts[2], std::env::consts::ARCH);
+        assert_eq!(parts.len(), 4, "{line}");
+        assert_eq!(parts[0], "Aperio");
+        assert_eq!(parts[1], format!("core {}", cal_core::VERSION));
+        assert!(!parts[2].trim().is_empty(), "{line}");
+        assert_eq!(parts[3], std::env::consts::ARCH);
     }
 
     /// The label this machine reads for itself, checked on every CI system:
@@ -1223,8 +1220,8 @@ mod tests {
         assert_eq!(
             line,
             format!(
-                "Aperio {} (app 1.0.0, build 70) · {os} 18.1 · {} · Pixel 8",
-                env!("CARGO_PKG_VERSION"),
+                "Aperio 1.0.0 (build 70) · core {} · {os} 18.1 · {} · Pixel 8",
+                cal_core::VERSION,
                 std::env::consts::ARCH
             )
         );

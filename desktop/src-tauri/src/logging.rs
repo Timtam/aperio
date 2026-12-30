@@ -69,5 +69,5 @@ pub fn init(data_dir: &Path) -> LogState {
 /// passes the desktop app's version (its own `CARGO_PKG_VERSION`) so the crash
 /// report is tagged with the right build.
 pub fn install_panic_hook(logs_dir: PathBuf) {
-    host_core::logging::install_panic_hook(logs_dir, env!("CARGO_PKG_VERSION"));
+    host_core::logging::install_panic_hook(logs_dir, Some(env!("CARGO_PKG_VERSION")));
 }

@@ -27,14 +27,12 @@ export function SyncStatusIndicator() {
   const tone = standing?.tone ?? 'off';
   const label = standing ? say(standing.label, t, i18n.language) : t('syncStatus.off');
 
-  const [leadsTo, open] = {
-    schema_too_old: [
-      'syncStatus.openUpdateRequired',
-      () => openSyncSchemaTooOld(standing?.min_app_version_required ?? '', ''),
-    ] as const,
-    conflict: ['syncStatus.openConflicts', openSyncConflicts] as const,
-    settings: ['syncStatus.openSettings', () => openSettings('sync')] as const,
-  }[tone === 'schema_too_old' || tone === 'conflict' ? tone : 'settings'];
+  const outdated = standing?.outdated;
+  const [leadsTo, open] = (() => {
+    if (outdated) return ['syncStatus.openUpdateRequired', () => openSyncSchemaTooOld(outdated)];
+    if (tone === 'conflict') return ['syncStatus.openConflicts', openSyncConflicts];
+    return ['syncStatus.openSettings', () => openSettings('sync')];
+  })() as [string, () => void];
 
   return (
     <button

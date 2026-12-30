@@ -1,7 +1,6 @@
 {
   "name": "aperio-desktop",
   "private": true,
-  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "build:wasm": "wasm-pack build ../crates/cal-core-wasm --target web --out-dir pkg",

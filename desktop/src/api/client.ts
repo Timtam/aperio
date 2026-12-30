@@ -4,12 +4,14 @@
 // (`src-tauri/src/commands/`): windows, tray, notifications, files, plugins and
 // the sign-in in a browser.
 
+import { getVersion } from '@tauri-apps/api/app';
 import { invoke } from '@tauri-apps/api/core';
 import {
   hostCall,
   localizeBirthdayCalendarName,
   type FeedbackDraft,
   type HostCalls,
+  type HostDetails,
   type InvitationToSend,
   type MemberRight,
   type Outcome,
@@ -532,8 +534,17 @@ export const logsDirPath = () => invoke<string>('logs_dir_path');
 
 // ── Feedback (host_core::feedback) ──
 
+/** What the desktop knows of itself. Its device the core reads. */
+const hostDetails = async (): Promise<HostDetails> => ({
+  app_version: await getVersion().catch(() => null),
+  build: null,
+  os_version: null,
+  device: null,
+});
+
 /** Whether this build can send feedback, and the system line that goes along. */
-export const feedbackInfo = () => hostCall('feedback_info');
+export const feedbackInfo = async () =>
+  hostCall('feedback_info', { details: await hostDetails() });
 
 /** The redacted log text a message would carry, for the form to show. */
 export const feedbackLogs = () => hostCall('feedback_logs');
@@ -544,8 +555,8 @@ export const feedbackCheck = (draft: FeedbackDraft) =>
   hostCall('feedback_check', { draft });
 
 /** Send one message. Every ending is an outcome, never a thrown error. */
-export const sendFeedback = (draft: FeedbackDraft) =>
-  hostCall('send_feedback', { draft });
+export const sendFeedback = async (draft: FeedbackDraft) =>
+  hostCall('send_feedback', { draft, details: await hostDetails() });
 
 // ── Plugins (§20.10) ──────────────────────────────────────────────
 
