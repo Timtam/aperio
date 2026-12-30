@@ -443,7 +443,7 @@ fn every_manifest_owning_crate_exports_its_manifest() {
             checked.iter().any(|c| c == built_in),
             "{built_in} was not among the manifest-owning crates found under {} — \
              the walk is probably wrong (found: {})",
-            crates.display(),
+            tree::root().display(),
             checked.join(", "),
         );
     }
