@@ -156,6 +156,19 @@ async fn what_a_form_lacks_is_said_by_the_name_of_its_field() {
     assert!(sftp("70000").unwrap().contains("65535"));
 }
 
+/// Its fingerprint is confirmed where the sync is set up.
+#[tokio::test]
+async fn a_server_nobody_confirmed_is_sent_there() {
+    let device = Device::new();
+    let values = json!({
+        "host": "nas", "user": "alice", "auth_method": "password", "password": "hunter2",
+        "path": "/dataset",
+    });
+    let refused = device.adds("sftp", values).unwrap_err();
+    let why = german(&device.actions().why(&new("sftp"), refused));
+    assert!(why.contains("bei der Synchronisierung"), "{why}");
+}
+
 /// Where a provider cannot be reached or finds nothing at an address, no change is named:
 /// none was tried.
 #[tokio::test]

@@ -160,6 +160,10 @@ impl AccountActions<'_> {
             }
             AccountError::Unserved(_) => said("pluginMissing").into(),
             AccountError::SyncTarget => said("isSyncTarget").into(),
+            AccountError::Probe(RegistryError::HostKeyNotTrusted { .. })
+            | AccountError::Adapter(RegistryError::HostKeyNotTrusted { .. }) => {
+                said("serverUnknown").into()
+            }
             AccountError::Needs { message, key } => {
                 let words = self.of_adapter(form, |_, strings| {
                     resolve_label(Some(strings), key.as_deref(), &message, self.lang).to_owned()
