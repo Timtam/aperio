@@ -1345,7 +1345,7 @@
         "deviceForgetConfirm": "Remove \"{{name}}\" from the device list? No data is deleted — only the entry that counts this device as a participant. If the device is still running, it registers again on its next round.",
         "deviceForgetConfirmLabel": "Remove",
         "deviceForgotten": "{{name}} removed from the device list.",
-        "placesByAccount": "{{names}}: These need an account first. Skip this step, add the account in the settings under “Accounts”, and then choose it there for the sync.",
+        "placesByAccount": "{{names}}: These need an account first. Skip this step, add the account in the settings under “Accounts”, and then choose it in the sync settings.",
         "placePassphraseHint": "If the dataset there is encrypted, enter its passphrase here. If there is none yet, the new one is encrypted with this passphrase. Without a passphrase it stays unencrypted.",
         "errorPrefix": "Error",
         "errorAuth": "Authentication failed.",

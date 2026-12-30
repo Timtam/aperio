@@ -1343,7 +1343,7 @@
         "deviceForgetConfirm": "„{{name}}\" aus der Geräteliste entfernen? Es werden keine Daten gelöscht — nur der Eintrag, der dieses Gerät als Teilnehmer führt. Läuft das Gerät noch, trägt es sich beim nächsten Durchlauf wieder ein.",
         "deviceForgetConfirmLabel": "Entfernen",
         "deviceForgotten": "{{name}} aus der Geräteliste entfernt.",
-        "placesByAccount": "{{names}}: Dafür brauchst du erst ein Konto. Überspringe diesen Schritt, füge das Konto in den Einstellungen unter „Konten“ hinzu und wähle es danach dort für die Synchronisierung aus.",
+        "placesByAccount": "{{names}}: Dafür brauchst du erst ein Konto. Überspringe diesen Schritt, füge das Konto in den Einstellungen unter „Konten“ hinzu und wähle es danach in den Einstellungen der Synchronisierung aus.",
         "placePassphraseHint": "Ist der Datensatz dort verschlüsselt, gib hier seine Passphrase ein. Liegt dort noch keiner, wird der neue mit dieser Passphrase verschlüsselt. Ohne Passphrase bleibt er unverschlüsselt.",
         "errorPrefix": "Fehler",
         "errorAuth": "Authentifizierung fehlgeschlagen.",
