@@ -27,7 +27,7 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Duration, Month, NaiveDate, NaiveDateTime, Timelike, Utc};
 use rrule::{Frequency, NWeekday, RRule, RRuleSet, RRuleSetIter, Tz};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use cal_zone::{WallPolicy, Zone};
 
@@ -398,7 +398,8 @@ pub struct Shown {
 }
 
 /// When an occurrence takes place.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct ShownOccurrence {
     pub start: DateTime<Utc>,
     pub end: DateTime<Utc>,

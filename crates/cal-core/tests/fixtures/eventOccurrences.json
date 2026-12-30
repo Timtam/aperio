@@ -15,7 +15,7 @@
     "reminder offsets and the fire window": "which reminder fires when (relative offsets, the all-day anchor, catch-up) is host-core’s trigger logic around the expansion; the range here is what a view shows, with what began before it and still runs",
     "the local SQL read": "which columns the local reminder path reads is host-core’s (PR #66 added rrule_tzid, since migration 0053 the event’s tzid); the table starts at the recurrence the path hands on",
     "ids": "the occurrence id (`master@ISO`), `series_id`, `occurrence_start` and the `::rid::` override id are the shell’s encoding; the answer here is which input event and which instant",
-    "writing rules": "parseRRule, buildRRule, truncateRRuleBefore, splitRRuleForEdit and seriesSplit write or cut rules; they get tables of their own",
+    "writing rules": "event_repeat and series_split write or cut rules; they have tests of their own",
     "the EWS instance index": "adapter-ews expands in UTC without exceptions on purpose to count an InstanceIndex — a provider convention, no question of what a series shows",
     "birthdays": "yearly all-day events synthesised without a rule (host-core birthdays.rs)",
     "providers that expand for us": "Graph’s calendarView and the device calendars deliver occurrences; nothing is expanded for them"
@@ -427,7 +427,7 @@
     },
     {
       "name": "yearly-on-the-first-friday-of-march",
-      "note": "The yearly form the editor writes (buildRRule).",
+      "note": "The yearly form the editor writes (event_repeat).",
       "input": {
         "events": [
           {
@@ -1144,7 +1144,7 @@
     },
     {
       "name": "the-editors-until-on-a-timed-series",
-      "note": "buildRRule always writes UNTIL at 23:59:59 UTC; read as that instant, May 3 is kept.",
+      "note": "The editor always writes UNTIL at 23:59:59 UTC; read as that instant, May 3 is kept.",
       "input": {
         "events": [
           {

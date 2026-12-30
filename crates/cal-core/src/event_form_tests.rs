@@ -615,7 +615,13 @@ mod a_series {
             recurrence: None,
             ..mondays()
         };
-        let given = of_series(Some(single));
+        let given = given(EventFormOn::Stored {
+            shown: single.clone(),
+            slot: Some(second().start),
+            series: Some(single),
+            is_scope_asked: false,
+            knows_private: true,
+        });
         let form = opened(&given, EditScope::Occurrence);
         assert_eq!(event_form_shown(&form, &given).scope, ScopeShown::default());
     }
@@ -624,9 +630,11 @@ mod a_series {
 mod another_zone {
     use super::*;
 
-    /// Mondays at one in the night there are Sundays in New York.
+    /// Mondays and Thursdays at one in the night are Sundays and Wednesdays in New York.
     fn nights() -> Event {
+        let recurrence = json!({ "rrule": "FREQ=WEEKLY;BYDAY=MO,TH", "exceptions": [] });
         Event {
+            recurrence: serde_json::from_value(recurrence).unwrap(),
             start: at("2026-12-28T00:00:00Z"),
             end: at("2026-12-28T01:00:00Z"),
             ..mondays()
@@ -654,14 +662,15 @@ mod another_zone {
         let given = stored(nights());
         let form = opened(&given, EditScope::Series);
         let pick = || zone(ZoneEdge::Start, Some(NEW_YORK));
-        let Step::Ask(question) = event_form_with(&form, pick(), &given, &Said::default()) else {
-            panic!("it is another day there");
+        let step = event_form_with(&form, pick(), &given, &Said::default());
+        let Step::Ask(question) = step else {
+            panic!("it is another day there: {step:?}");
         };
         assert_eq!(german(&question.title), "Welcher Wochentag soll gelten?");
         assert_eq!(
             german(&question.text),
             "In New York fällt der Beginn auf Sonntag, 27. Dezember, 19:00; die Regel sagt \
-             jeden Montag."
+             jeden Montag und Donnerstag."
         );
         let labels: Vec<_> = question
             .choices
@@ -671,8 +680,8 @@ mod another_zone {
         assert_eq!(
             labels,
             [
-                "Jeden Montag, wie die Regel sagt (Termine rücken einen Tag zurück)",
-                "Jeden Sonntag, wo die Termine jetzt liegen",
+                "Jeden Montag und Donnerstag, wie die Regel sagt (Termine liegen danach einen Tag später)",
+                "Jeden Mittwoch und Sonntag, wo die Termine jetzt liegen",
             ]
         );
         assert_eq!(
@@ -684,10 +693,10 @@ mod another_zone {
         assert_eq!(fields(&now.form), "2026-12-27 19:00 – 2026-12-27 20:00");
         assert_eq!(
             now.form.repeat.rrule.as_deref(),
-            Some("FREQ=WEEKLY;BYDAY=SU")
+            Some("FREQ=WEEKLY;BYDAY=SU,WE")
         );
         assert!(
-            german(&now.said).ends_with("Wiederholt sich jeden Sonntag."),
+            german(&now.said).ends_with("Wiederholt sich jeden Mittwoch und Sonntag."),
             "{}",
             german(&now.said)
         );
@@ -707,7 +716,8 @@ mod another_zone {
         assert_eq!(fields(&there), "2027-01-04 03:00 – 2027-01-04 04:00");
         let to = EditScope::Occurrence;
         let one = turn(&there, EventFormChange::Scope { to }, &given);
-        assert_eq!(fields(&one.form), "2027-01-04 09:00 – 2027-01-04 10:00");
+        // Its zone counts for that one as well: its calendar keeps one for it.
+        assert_eq!(fields(&one.form), "2027-01-04 03:00 – 2027-01-04 04:00");
         assert_eq!(one.form.answered, None);
         let said = german(&one.said);
         assert!(
@@ -736,13 +746,19 @@ mod another_zone {
 
     #[test]
     fn is_not_saved_where_its_calendar_keeps_none() {
-        let given = given(EventFormOn::New);
+        let mut given = given(EventFormOn::New);
+        given.calendars.push(FormCalendar {
+            time_zones: CalendarZones::Only(vec![BERLIN.into()]),
+            ..calendar("berlin", "Nur Berlin")
+        });
         let form = EventForm {
             title: "Kaffee".into(),
             ..new(&given)
         };
         let there = changed(&form, zone(ZoneEdge::Start, Some(NEW_YORK)), &given);
-        let to = EventFormChange::Calendar { to: "plain".into() };
+        let to = EventFormChange::Calendar {
+            to: "berlin".into(),
+        };
         let there = changed(&there, to, &given);
         let why = "Dieser Kalender kann die Zeitzone New York nicht speichern. Wähle eine andere \
                    Zeitzone oder einen anderen Kalender.";

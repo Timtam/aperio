@@ -4669,7 +4669,7 @@ impl EwsRecurrence {
                 // (`nominal_occurrence_index`). Emit an end-of-day UTC
                 // instant so the rule validates AND the final day's
                 // occurrences stay included (UNTIL is inclusive).
-                // Matches the frontend's `buildRRule` (`…T235959Z`).
+                // `cal_core::event_repeat` writes the end of its fields the same way.
                 // `range_date` again here: an item cached before READ_RULE 3
                 // still holds the date with Exchange's zone appended.
                 let compact: String = range_date(end).chars().filter(|c| *c != '-').collect();

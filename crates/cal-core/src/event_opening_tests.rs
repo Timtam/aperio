@@ -188,7 +188,7 @@ fn somebody_elses_meeting_is_only_read_too() {
 }
 
 #[test]
-fn the_question_names_the_event_and_is_the_last_one() {
+fn the_question_names_the_event() {
     let question = ask_scope("Standup");
     assert_eq!(
         say("de", &question.text),
@@ -198,5 +198,5 @@ fn the_question_names_the_event_and_is_the_last_one() {
     let ids: Vec<_> = question.choices.iter().map(|one| one.id.as_str()).collect();
     assert_eq!(ids, ["occurrence", "this_and_future", "series"]);
     assert!(question.choices.iter().all(|one| !one.destructive));
-    assert!(question.then.is_some());
+    assert!(question.then.is_none(), "the editor comes at once");
 }

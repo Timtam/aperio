@@ -508,8 +508,9 @@ impl<'a> Form<'a> {
 
     /// Who hears of it, where a change made that somebody else.
     fn new_notice(&self, after: &Form<'_>) -> Message {
+        let before = self.notice_words();
         let now = after.notice_words();
-        now.filter(|_| now != self.notice_words())
+        now.filter(|now| Some(now) != before.as_ref())
             .unwrap_or_default()
     }
 
@@ -533,7 +534,7 @@ impl<'a> Form<'a> {
 
     /// Its provider sends the guests a cancellation once you invite them yourself.
     fn before_your_own(&self, to: InvitationWay, said: &Said) -> Result<(), Halt> {
-        let is_new = self.inviting(Inviting::way) != Some(to);
+        let is_new = self.inviting(|inviting| inviting.way()) != Some(to);
         if to != InvitationWay::File || !is_new || Sure::answered(&said.answers).is_some() {
             return Ok(());
         }

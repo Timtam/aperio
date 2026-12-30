@@ -47,7 +47,7 @@ pub fn event_form_changed(
     given: &EventFormGiven,
 ) -> FormChanged {
     let is_changed = form != opened;
-    let way = |held| Form { held, given }.inviting(Inviting::way);
+    let way = |held| Form { held, given }.inviting(|inviting| inviting.way());
     // What the file says.
     let is_file_as_it_was = form.title == opened.title
         && form.times == opened.times
@@ -91,7 +91,7 @@ pub fn event_form_to_save(
     let mut held = form.clone();
     // An answer can put its times on a clock that asks something else.
     for _ in 0..4 {
-        match (Form { held: &held, given }).to_save(said)? {
+        match (Form { held: &held, given }).settled(said)? {
             Turn::Saves(saves) => return Ok(*saves),
             Turn::Again(next) => held = *next,
         }
@@ -118,7 +118,7 @@ fn row_of(row: &PlacedReminder) -> Reminder {
 }
 
 impl Form<'_> {
-    fn to_save(&self, said: &Said) -> Result<Turn, Halt> {
+    fn settled(&self, said: &Said) -> Result<Turn, Halt> {
         let saves =
             |edited: EditedEvent| Ok(Turn::Saves(Box::new(self.with_its_reminders(edited))));
         // Only what Aperio keeps itself is written, and the reminders of an invitation. A

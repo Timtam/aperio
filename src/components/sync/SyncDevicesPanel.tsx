@@ -155,7 +155,12 @@ export function SyncDevicesPanel({ at }: SyncDevicesPanelProps) {
               if (busyId === null) void forget(device);
             }}
           >
-            {t('dialogs.settings.sync.deviceForget', { name: words(device.name) })}
+            {t(
+              busyId === device.id
+                ? 'dialogs.settings.sync.deviceForgetting'
+                : 'dialogs.settings.sync.deviceForget',
+              { name: words(device.name) },
+            )}
           </button>
         </div>
       )}

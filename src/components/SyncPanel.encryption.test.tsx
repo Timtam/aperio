@@ -137,10 +137,25 @@ describe('switching the encryption', () => {
     await act(async () => h.refused?.());
     await settles();
     expect(document.activeElement).toBe(pressed);
-    expect(screen.getByText('Netzwerkfehler.')).toBeTruthy();
+    expect(document.querySelector('.sync-panel__error')?.textContent).toBe('Netzwerkfehler.');
     fireEvent.click(compact);
     expect(h.compactions).toBe(1);
     await settles();
+  });
+
+  it('keeps what is typed for it while something else goes through', async () => {
+    render(
+      <AnnouncerProvider>
+        <SyncPanel />
+      </AnnouncerProvider>,
+    );
+    const field = (await screen.findByLabelText('Neue Passphrase')) as HTMLInputElement;
+    fireEvent.change(field, { target: { value: 'correct horse' } });
+    fireEvent.click(button('Jetzt kompaktieren'));
+    await settles();
+    expect(h.compactions).toBe(1);
+    expect(document.querySelector('.sync-panel__error')).toBeNull();
+    expect(field.value).toBe('correct horse');
   });
 
   it('lands on the line that says how it is now', async () => {
