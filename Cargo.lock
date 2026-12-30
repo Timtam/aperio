@@ -2620,6 +2620,7 @@ dependencies = [
  "plugin-sdk",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
