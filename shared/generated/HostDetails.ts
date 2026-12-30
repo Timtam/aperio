@@ -3,14 +3,13 @@
 /**
  * What a host knows about itself that the core cannot read on its own.
  *
- * Every field is optional. The desktop passes nothing: its version is the
- * core's, and the core reads the operating system's version itself. The phone
- * passes its store version and build number, the system version React Native
- * reports, and on Android the device model.
+ * Every field is optional. The desktop passes its version; the core reads the
+ * operating system's itself. The phone passes its store version and build number,
+ * the system version React Native reports, and on Android the device model.
  */
 export type HostDetails = { 
 /**
- * The app's own version where it is not the core's (the phone app's).
+ * The app's own version: each app counts its own, beside the core's.
  */
 app_version: string | null, 
 /**
