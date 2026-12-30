@@ -2,6 +2,7 @@
 import type { EventForm } from "./EventForm";
 import type { EventFormOn } from "./EventFormOn";
 import type { Held } from "./Held";
+import type { InvitationWay } from "./InvitationWay";
 
 /**
  * The form of an editor, and what it was opened with.
@@ -10,4 +11,9 @@ export type EventInEditor = { form: EventForm, on: EventFormOn, device?: string 
 /**
  * What its calendar was found to have of the file's event already.
  */
-held?: Held | null, };
+held?: Held | null, 
+/**
+ * How its calendar invited last, as the form showed it. One that another device chose
+ * meanwhile is not what was read there.
+ */
+invited_last?: InvitationWay | null, };

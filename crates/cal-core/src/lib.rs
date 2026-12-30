@@ -301,7 +301,9 @@ pub use recurrence::{
 pub use recurrence_summary::{
     repeat_days, repeat_words, task_repeat_words, RecurrenceSummaryQuestion,
 };
-pub use reminder::{PlacedReminder, Reminder, ReminderKind, SoundConfig, SoundSource};
+pub use reminder::{
+    KeepsReminders, PlacedReminder, Reminder, ReminderKind, SoundConfig, SoundSource,
+};
 pub use reminder_words::ItemKind;
 pub use rrule_parts::{at_most_once_a_day, rule_until_text, with_until};
 pub use rule_call::{call_rule, RuleCallError};

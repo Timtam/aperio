@@ -38,7 +38,8 @@ reminders: Array<PlacedReminder>, reminders_from: RemindersFrom, attendees: Arra
  */
 notify: boolean, 
 /**
- * Who invites them, where you chose that for this calendar.
+ * Who invites them, where you chose that. It holds in every calendar the form goes to
+ * that can do it.
  */
 way: InvitationWay | null, 
 /**
@@ -61,4 +62,9 @@ unanswered: Unanswered | null,
 /**
  * What an event from a file goes into this calendar as. None until that is known.
  */
-becomes: ImportedAs | null, };
+becomes: ImportedAs | null, 
+/**
+ * What its guests were taken as last. A calendar that takes them as the same leaves them
+ * as you have them.
+ */
+taken_as: ImportedAs | null, };

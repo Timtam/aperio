@@ -17,6 +17,10 @@ then?: Ahead,
  */
 leave?: Message, 
 /**
+ * What is said once it was left so, where a frontend does not only go back.
+ */
+left?: Message, 
+/**
  * The first focus is on that button: each of the choices changes something.
  */
 leaves_first?: boolean, };
