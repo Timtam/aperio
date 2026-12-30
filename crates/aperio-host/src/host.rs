@@ -29,7 +29,6 @@ use host_core::sync_target::SyncHost;
 use host_core::task_actions::TaskActions;
 use host_core::task_write::TaskWriteHost;
 use host_core::user_prefs::UserPrefsRepo;
-use host_core::waiting_words::WaitingFacts;
 use host_core::write_notice::WriteNotice;
 use host_core::DbHandle;
 use plugin_core::PluginManager;
@@ -364,11 +363,6 @@ impl Host {
             notice: &*self.notice,
             observer: &self.teller,
         }
-    }
-
-    /// What is known of the changes that wait, to say it.
-    pub(crate) fn waiting(&self) -> WaitingFacts {
-        WaitingFacts::read(&self.operations, &self.db.shared())
     }
 
     /// What you do with tasks.

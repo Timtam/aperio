@@ -3959,8 +3959,8 @@ seit 3.9b und 3.9c, der Rest seit 3.9d-1, eine am Rest gewählte Zone seit
   Uhrzeiten bekommt, die Zone eines neuen Termins (`zones_onto_copy`).
 
 Ohne Rückfrage festgelegt (Toni kann es ändern):
-  - **Ob ein Vorkommen in der Serie bleibt, sagt `occurrenceWrite`** in
-    `shared`, wie für jeden anderen Weg, der ein Vorkommen schreibt (79b).
+  - **Ob ein Vorkommen in der Serie bleibt, sagt eine Regel** (damals
+    `occurrenceWrite`), wie für jeden anderen Weg, der ein Vorkommen schreibt (79b).
     Der Kern bekommt nur das Ergebnis, weder `stores_occurrence_exceptions`
     noch die Ids geänderter Termine.
   - **Herausgelöst kommt vor E11.** Ein schon geänderter Termin bei

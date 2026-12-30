@@ -8,6 +8,8 @@ use crate::event_save::detach::{detach_occurrence, Detach};
 
 #[path = "meeting_date_tests.rs"]
 mod dates;
+#[path = "meeting_offers_tests.rs"]
+mod offers;
 #[path = "meeting_split_tests.rs"]
 mod split;
 

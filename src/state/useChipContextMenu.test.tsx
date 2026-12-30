@@ -107,7 +107,7 @@ async function onTask(entry: string | null, task = TASK, options?: Options) {
 
 describe('the menu of an event', () => {
   it('names what is offered, in its order', async () => {
-    const join = { url: 'https://zoom.us/j/1', provider: 'zoom' } as const;
+    const join = { url: 'https://zoom.us/j/1', label: words('Zoom-Meeting beitreten')[0] };
     await onEvent(null, { join, can: ['view', 'copy', 'manage_group', 'colour'] });
     expect(labels()).toEqual([
       'Zoom-Meeting beitreten',

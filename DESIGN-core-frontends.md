@@ -432,6 +432,17 @@ Welche Gäste nach einem Speichern oder Löschen was erfahren sollen, entscheide
 - Bist du eingeladen, gibt der Kern die drei Antworten mit ihren Knöpfen und die, die gerade gilt.
 - `answer_invitation` bekommt den geöffneten Termin, seinen Platz in der Serie, wie viel von ihr gemeint ist, und deine Antwort. An wen sie geht, entscheidet der Kern, und nie bekommt die Serie die Antwort, die einem Termin galt. „Diesen und alle folgenden“ kann kein Anbieter beantworten; das sagt das Formular (`answer_note`), bevor jemand drückt.
 
+### 3.45 Das Meeting eines Termins
+
+Was der Editor zum Online-Meeting eines Termins zeigt und tut, kommt aus dem Kern (`host_core::event_meetings`, `offered.rs`; `shared/eventMeeting.ts`).
+
+- **Beitreten**: `conference_shown` findet das Meeting in Ort und Beschreibung, wer immer es angelegt hat, und nennt den Knopf und die Angaben. Zuerst steht, was Aperio selbst ausliest, dann die Zeilen der Einladung; derselbe Wert steht nicht zweimal da.
+- **Zeigen**: `event_meeting` antwortet gleich mit dem, was hier bekannt ist: noch keines möglich (und warum), eines zu machen oder eines, das da ist. Wissen die Konten mehr, fragt die Oberfläche danach (`look_for_meeting`). Solange das läuft, lässt sich keines anlegen, sonst stünde ein zweites daneben.
+- **Tun** ist ein Aufruf (`change_meeting`) für alle drei: anlegen oder den eigenen Raum verlinken, übernehmen, entfernen. Vor dem Entfernen fragt er. Er antwortet mit dem Satz, dem gespeicherten Termin und dem, was der Editor danach zeigt.
+- Bei einer Serie sagt die Oberfläche, wie viel davon gemeint ist. Zu welcher Zeile das Meeting dann gehört, entscheidet der Kern.
+- Was erst zurückkommt, wenn der Editor zu ist oder etwas anderes zeigt, landet dort nie in den Feldern. Schlug es fehl, wird es eine Meldung.
+- Bei der Oberfläche bleiben die Felder zum Anlegen (Konto, Sprache) und wohin der Fokus geht, wenn ein Knopf ein anderer wird.
+
 ## 4. Stufen
 
 | Stufe | Inhalt |

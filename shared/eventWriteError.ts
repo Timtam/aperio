@@ -18,7 +18,6 @@ import type { HandedError } from './generated/HandedError';
 import type { Landed } from './generated/Landed';
 import type { ShellError } from './generated/ShellError';
 import type { WriteError } from './generated/WriteError';
-import type { WriteLeftover } from './generated/WriteLeftover';
 import type { WriteRefusal } from './generated/WriteRefusal';
 import { say } from './say';
 
@@ -197,42 +196,6 @@ export function eventWriteRefusal(
   const refusal = facts?.refusal;
   if (facts == null || refusal == null) return null;
   return { refusal, detail: (facts.detail ?? '').trim() };
-}
-
-/**
- * What a failed write may have left behind, whatever error carried it: a new
- * series that could neither be completed nor removed again (decisions 203,
- * 210), an online meeting whose create answer was lost, or a save that stands
- * in part (277). It always travels as a network
- * error, never as a refusal — a caller that read it as "nothing landed" would
- * undo the rest of a write whose new part stands.
- */
-export function eventWriteLeftover(err: unknown): {
-  leftover: WriteLeftover;
-  /** Whether a series that may stand may stand in its invitees' calendars
-   *  (228); no other leftover says so. */
-  invited: boolean;
-  /** A step-wise run's reason, a machine word; `''` where it names none. */
-  why: string;
-  /** A save made in part: the step that failed (`cal_core::Error::partly_saved_step`). */
-  step: string;
-  /** A save made in part: why that step failed, as its own error object
-   *  (`Error::after_landed`); a busy provider's too. A meeting that may stand:
-   *  why nobody knows (`Error::meeting_may_stand`). */
-  cause: WriteError | null;
-} | null {
-  const facts = writeErrorOf(err);
-  const leftover = facts?.leftover;
-  if (facts == null || leftover == null) return null;
-  const partly = leftover === 'partly-saved';
-  const series = leftover === 'created-may-stand';
-  return {
-    leftover,
-    invited: series && facts.invited === true,
-    why: facts.why ?? '',
-    step: partly ? (facts.step ?? '') : '',
-    cause: series ? null : (facts.cause ?? null),
-  };
 }
 
 /**

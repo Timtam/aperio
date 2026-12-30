@@ -179,18 +179,19 @@ impl Texts {
 
     /// `message` in words, its instants on the clock of `device`: a space between its
     /// sentences, and a full stop where one ends without a mark and another follows. One
-    /// that ends on "the 15th." has only that one.
+    /// that ends on "the 15th." has only that one; what fills a slot keeps the stops it has.
     pub fn say<Tz: TimeZone>(&self, message: &Message, device: &Tz) -> String {
         let mut said = String::new();
         for sentence in &message.0 {
-            let next = match sentence {
-                Sentence::Words { words } => words.clone(),
+            let (next, is_its_own) = match sentence {
+                Sentence::Words { words } => (words.clone(), false),
                 Sentence::Key { key, slots } => {
                     let form = self.form_of(key, slots);
-                    let filled = |(slot, value): (&'_ String, &Slot)| {
-                        (slot.clone(), self.in_words(value, device))
-                    };
-                    fill(self.text(&form), slots.iter().map(filled))
+                    let filled = slots.iter();
+                    let filled = filled.map(|(slot, it)| (slot.clone(), self.in_words(it, device)));
+                    let filled: Vec<_> = filled.collect();
+                    let is_its_own = filled.iter().any(|(_, value)| value.ends_with(".."));
+                    (fill(self.text(&form), filled), is_its_own)
                 }
             };
             if !said.is_empty() {
@@ -201,7 +202,7 @@ impl Texts {
                 };
             }
             let next = next.trim();
-            let ends_twice = next.ends_with("..") && !next.ends_with("...");
+            let ends_twice = !is_its_own && next.ends_with("..") && !next.ends_with("...");
             said += &next[..next.len() - usize::from(ends_twice)];
         }
         said
@@ -458,7 +459,8 @@ mod tests {
 
     #[test]
     fn a_sentence_begins_with_a_capital_and_ends_once() {
-        let texts = r#"{ "on": "{{days}} it repeats", "ends": "It repeats {{days}}." }"#;
+        let texts = r#"{ "on": "{{days}} it repeats", "ends": "It repeats {{days}}.",
+                        "detail": "Password: {{value}}" }"#;
         let texts = Texts::read(texts).unwrap();
         let said = |message: Message| texts.say(&message, &Utc);
         let first = |words_: &str| Slot::First {
@@ -471,6 +473,8 @@ mod tests {
         let ends = |days: &str| said(key("ends").with("days", days).into());
         assert_eq!(ends("on the 15."), "It repeats on the 15.");
         assert_eq!(ends("and so on..."), "It repeats and so on....");
+        let detail = key("detail").with("value", "abc..");
+        assert_eq!(said(detail.into()), "Password: abc..");
     }
 
     #[test]

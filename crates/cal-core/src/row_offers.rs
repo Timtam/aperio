@@ -6,7 +6,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::attendee_notice::{cancellation_notice, AttendeeNotice, NoticeCalendar, NoticeEvent};
-use crate::conferencing::{detect_conference, ConferenceProvider, ConferenceSources};
+use crate::conferencing::{detect_conference, ConferenceSources};
+use crate::message::Sentence;
 use crate::{Calendar, Event};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -43,7 +44,7 @@ pub enum EventOffer {
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct JoinOffer {
     pub url: String,
-    pub provider: ConferenceProvider,
+    pub label: Sentence,
 }
 
 /// What the row of an event offers.
@@ -106,7 +107,7 @@ pub fn event_offers(
     EventOffers {
         join: link.map(|link| JoinOffer {
             url: link.join_url,
-            provider: link.provider,
+            label: link.provider.join_label(),
         }),
         can,
     }
@@ -187,6 +188,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::message::spoken::say;
     use EventOffer as O;
 
     fn meeting(more: serde_json::Value) -> Event {
@@ -311,8 +313,8 @@ mod tests {
             .join
             .unwrap();
         assert_eq!(
-            (join.url.as_str(), join.provider),
-            (url, ConferenceProvider::Webex)
+            (join.url.as_str(), say("de", &join.label.into())),
+            (url, "Webex-Meeting beitreten".to_owned())
         );
     }
 

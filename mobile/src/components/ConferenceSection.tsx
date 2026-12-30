@@ -1,111 +1,47 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  AccessibilityInfo,
-  Linking,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import {
-  ALLOWED_LINK_SCHEMES,
-  conferenceDetailRows,
-  detectConference,
-  schemeOf,
-} from '@aperio/shared';
+import { conferenceShown, say, type Sentence } from '@aperio/shared';
 
+import { openConference } from '../intl/conferencing';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
 /**
- * The "join this meeting" affordance on an event — the mobile twin of the
- * desktop ConferenceSection.
+ * The meeting an event has, whoever made it: its button to join, and what somebody needs to
+ * get in. Nothing where there is none. The twin of the desktop's.
  *
- * Works for any event with a conference, whoever created it. Detection is the
- * shared implementation and reads URLs rather than prose labels, so it does not
- * care which language the invitation arrived in.
- *
- * Renders nothing when there is no meeting, so callers drop it in
- * unconditionally.
- *
- * Each detail is its own accessible element with its own label. A meeting
- * number and a password concatenated are read as one run-on sentence, and a
- * password is precisely what someone needs to hear on its own. The labels come
- * from the invitation itself where Aperio did not derive them — it does not
- * translate what it cannot interpret.
+ * Each detail is a stop of its own: a number and a password in one text are read out as one
+ * run-on sentence, and a password is what someone needs to hear letter by letter.
  */
 export function ConferenceSection({
   location,
   description,
 }: {
-  location?: string | null;
-  description?: string | null;
+  location: string;
+  description: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const words = (said: Sentence) => say([said], t, i18n.language);
   const styles = useThemedStyles(makeStyles);
   const conference = useMemo(
-    () => detectConference({ location, description }),
+    () => conferenceShown(location, description),
     [location, description],
   );
-
-  if (!conference) {
-    return null;
-  }
-
-  const providerName = t(`conferencing.provider.${conference.provider}`);
-  const derived = [
-    conference.meetingNumber && {
-      label: t('conferencing.meetingNumber'),
-      value: conference.meetingNumber,
-    },
-    conference.password && {
-      label: t('conferencing.password'),
-      value: conference.password,
-    },
-  ].filter((d): d is { label: string; value: string } => !!d);
-  // BOTH, derived first — see the desktop twin and `conferenceDetailRows`.
-  const details = conferenceDetailRows(derived, conference.labelledDetails);
-
-  const open = async () => {
-    // Re-validate the scheme: a description can come from an untrusted external
-    // invitation, and the detector's own filter is not the place to rely on.
-    const scheme = schemeOf(conference.joinUrl);
-    if (scheme == null || !ALLOWED_LINK_SCHEMES.has(scheme)) return;
-    try {
-      await Linking.openURL(conference.joinUrl);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      AccessibilityInfo.announceForAccessibility(
-        t('conferencing.openFailed', { message }),
-      );
-    }
-  };
+  if (!conference) return null;
 
   return (
     <View style={styles.section} accessibilityLabel={t('conferencing.label')}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={t('conferencing.joinNamed', {
-          provider: providerName,
-        })}
-        onPress={() => void open()}
+        accessibilityLabel={words(conference.join)}
+        onPress={() => void openConference(conference.url, t)}
         style={({ pressed }) => [styles.join, pressed && styles.joinPressed]}
       >
-        <Text style={styles.joinText}>
-          {t('conferencing.joinNamed', { provider: providerName })}
-        </Text>
+        <Text style={styles.joinText}>{words(conference.join)}</Text>
       </Pressable>
-      {details.map((detail) => (
-        <View
-          key={`${detail.label}:${detail.value}`}
-          style={styles.detail}
-          accessible
-          accessibilityLabel={t('conferencing.detail', {
-            label: detail.label,
-            value: detail.value,
-          })}
-        >
+      {conference.details.map(({ label, value, line }, at) => (
+        <View key={at} style={styles.detail} accessible accessibilityLabel={words(line)}>
           {/* Hidden from BOTH readers: `importantForAccessibility` is
               Android's, `accessibilityElementsHidden` iOS's. With only the
               first, VoiceOver read the label, the value and the row — three
@@ -115,7 +51,7 @@ export function ConferenceSection({
             importantForAccessibility="no"
             accessibilityElementsHidden
           >
-            {detail.label}
+            {words(label)}
           </Text>
           <Text
             style={styles.detailValue}
@@ -123,7 +59,7 @@ export function ConferenceSection({
             accessibilityElementsHidden
             selectable
           >
-            {detail.value}
+            {value}
           </Text>
         </View>
       ))}

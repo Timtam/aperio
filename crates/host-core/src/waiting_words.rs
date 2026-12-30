@@ -6,28 +6,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use cal_core::message::{key, Message, Sentence};
 use cal_core::operation::{is_leaving, mail_before, Hold, OperationState, PendingMark};
 use cal_core::{Contact, Event, Task, WriteLeftover};
-use serde::Deserialize;
 
 use crate::accounts::AccountsRepo;
 use crate::db::SharedConn;
 use crate::operations::{Operations, PendingChange, PendingChanges, SeriesSince};
 
 /// Something you saved or deleted, as its write gave it back.
-#[derive(Clone, Debug, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
+#[derive(Clone, Debug)]
 pub struct SavedItem {
     pub id: String,
     /// The id it had until its provider named it.
-    #[serde(default)]
     pub was: Option<String>,
     /// Its list, contact book or calendar.
     pub container_id: String,
     pub title: String,
-    #[serde(default)]
     pub pending: Option<PendingMark>,
     /// It is one occurrence of a series, apart from it.
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
     pub is_occurrence: bool,
 }
 
