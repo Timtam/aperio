@@ -257,14 +257,6 @@ function EventForm({
     };
   }, []);
 
-  // Why the calendar of the event it is filled from does not have it: a quick add filled it
-  // before this screen was there to say so.
-  const filledNote = useRef(note);
-  useEffect(() => {
-    if (filledNote.current) announce(filledNote.current);
-    filledNote.current = null;
-  }, []);
-
   // An event of a file: what its calendar takes it as (DESIGN-file-import.md, I6).
   const item = on.opens === 'file' ? on.item : null;
   const importing = useMemo(() => importList(item ? [item] : []), [item]);

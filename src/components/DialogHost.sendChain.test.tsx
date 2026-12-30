@@ -33,7 +33,6 @@ vi.mock('../state/dialogStateContext', () => ({
     mode: state.mode,
     close: state.close,
     invalidateData: () => {},
-    chooseEventEditScope: () => {},
     openSendInvitation: state.openSendInvitation,
   }),
 }));

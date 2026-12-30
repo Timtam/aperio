@@ -220,7 +220,7 @@ export function QuickAddDialog({
           options={titleOptions}
           onAccept={(key) => {
             const source = titleMatches.find((offer) => offer.key === key)?.item;
-            if (!source) return;
+            if (!source) return false;
             // `replace`, like "weitere Details": the editor inherits this
             // dialog's frame, so closing it returns focus where the quick-add
             // was opened from rather than to a dialog that is already gone.
@@ -235,7 +235,7 @@ export function QuickAddDialog({
               appliedInitialRef.current?.calendarId,
             );
             const calendar_id = calendarId || null;
-            void openEventEditor(
+            return openEventEditor(
               { opens: 'new', calendar_id, day: date, time, earlier: source, stays },
               { replace: true },
             );

@@ -94,6 +94,10 @@ export function openedRow(on: EventFormOn): CalendarEvent | null {
 /** An open editor. A birthday nobody keeps an event for is only shown. */
 export type OpenEditor = { form: OpenForm } | { birthday: CalendarEvent };
 
+/** Why the calendar of the event it was filled from does not have it. */
+export const filledNote = (editor: OpenEditor): string | null =>
+  'form' in editor ? editor.form.read().note : null;
+
 /** What an editor opens with, or why there is none. */
 export type Opens = { editor: OpenEditor } | { why: string };
 

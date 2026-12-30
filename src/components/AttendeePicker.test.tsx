@@ -40,9 +40,12 @@ const ANN = 'Ann <ann@example.com>';
 
 function Guests() {
   const [guests, setGuests] = useState([ANN]);
-  return (
-    <AttendeePicker value={guests} onChange={setGuests} addedNote={() => 'Google schreibt ihnen.'} />
-  );
+  // The form says what comes of it.
+  const take = (next: string[], tell: (words: string) => void) => {
+    if (next.length > guests.length) tell('Google schreibt ihnen.');
+    setGuests(next);
+  };
+  return <AttendeePicker value={guests} onChange={take} />;
 }
 
 const field = () => screen.getByRole<HTMLInputElement>('combobox');

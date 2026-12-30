@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 
 import {
   followSavedEventId,
+  filledNote,
   importList,
   onInvitationSendOffer,
   onSavedEventIdChange,
@@ -22,6 +23,7 @@ import {
 import type {
   CameIn,
   EventToOpen,
+  Filled,
   ImportList,
   InvitationOffer,
   InvitationSendOffer,
@@ -234,8 +236,9 @@ export interface DialogStateValue {
   frames?: readonly DialogMode[];
   /** Open an event a view shows. */
   openEventDialog: (event: CalendarEvent) => void;
-  /** Open an editor. How much of a series is meant is asked before it comes up. */
-  openEventEditor: (open: EventToOpen, options?: OpenEditorOptions) => Promise<void>;
+  /** Open an editor. How much of a series is meant is asked before it comes up. Answers the
+   *  note its form opened with, `false` where no editor did. */
+  openEventEditor: (open: EventToOpen, options?: OpenEditorOptions) => Promise<Filled>;
   openTaskDialog: (task?: Task | null, options?: OpenTaskOptions) => void;
   /** Quick-add EVENT. `defaultDate` (YYYY-MM-DD) anchors it to a chosen day
    *  (the day-activation chooser / a calendar day); omit to use the view's
@@ -469,21 +472,23 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
     async (open: EventToOpen, { replace = false, ...imported }: OpenEditorOptions = {}) => {
       // One is asked about already.
       const asker = begin();
-      if (asker === null) return;
+      if (asker === null) return false;
       const under = stackRef.current.at(-1);
       const trigger = triggerNow();
       const opens = await openEvent(open, t, language, asker);
-      if (opens === null) return;
+      if (opens === null) return false;
       const isStillOnTop = stackRef.current.at(-1) === under;
       if ('why' in opens) {
         const title = t('dialogs.event.editTitle');
         push({ kind: 'notice', title, sentence: opens.why });
-        return;
+        return false;
       }
+      // The dialog it was to go on from has been closed.
+      if (replace && !isStillOnTop) return false;
       const next: DialogMode = { kind: 'event', editor: opens.editor, ...imported };
-      if (!replace) push(next, isStillOnTop ? trigger : undefined);
-      // Else the dialog it was to go on from has been closed.
-      else if (isStillOnTop) replaceTop(next);
+      if (replace) replaceTop(next);
+      else push(next, isStillOnTop ? trigger : undefined);
+      return filledNote(opens.editor);
     },
     [begin, push, replaceTop, t, language],
   );

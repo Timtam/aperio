@@ -8,6 +8,8 @@ import {
   type EventFormGiven,
   type EventFormOn,
   type FormCalendar,
+  type Message,
+  type OpenForm,
 } from '@aperio/shared';
 
 import type { CalendarEvent, EventRepeat } from '../api/types';
@@ -172,3 +174,9 @@ export function anEditor(event: CalendarEvent = aMonday(), opened: Opened = {}) 
 /** One of something new. */
 export const aNew = (form: Partial<EventForm> = {}, more: Omit<Opened, 'form' | 'on'> = {}) =>
   anEditor(aMonday({ title: '' }), { on: { opens: 'new' }, form, ...more });
+
+/** What the host answers to the call that opens an editor. */
+export function opensAs({ form }: { form: OpenForm }, note: Message | null = null) {
+  const now = form.read();
+  return { step: 'done', is: 'form', form: now.form, given: now.given, note } as const;
+}

@@ -79,6 +79,24 @@ export function offerOptions(
   }));
 }
 
+/** What became of an offer that was accepted: a note on what did not come along, such as the
+ *  calendar, or `false` where nothing was filled in after all. */
+export type Filled = string | null | false;
+
+/** Say that an offer was filled in once it was, and the note on it with that: of two
+ *  announcements in a row the second cuts off the first. */
+export function tellFilled(
+  filled: Filled | void | Promise<Filled>,
+  applied: string,
+  tell: (words: string) => void,
+): void {
+  const say = (note: Filled | void) => {
+    if (note !== false) tell(note ? `${applied} ${note}` : applied);
+  };
+  if (filled instanceof Promise) void filled.then(say);
+  else say(filled);
+}
+
 /**
  * Whether a quick-add's container picker outranks the offer's container
  * (decision 160): the user moved it AND left it on something other than the

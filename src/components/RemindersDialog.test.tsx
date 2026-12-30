@@ -27,16 +27,16 @@ const ROW = {
 };
 const OPENING = {
   kind: 'event',
-  event: { id: 'series-1' },
-  occurrence: '2026-11-16T09:00:00Z',
-  shown_occurrence: null,
-  scope: null,
+  id: 'series-1',
+  calendar_id: 'work',
+  at: '2026-11-16T09:00:00Z',
+  is_to_look_at: true,
 };
 
 const h = vi.hoisted(() => ({
   opens: vi.fn(),
   more: false,
-  dialog: { openTappedEvent: vi.fn(), openTaskDialog: vi.fn(), openEventDialog: vi.fn() },
+  dialog: { openEventEditor: vi.fn(), openTaskDialog: vi.fn() },
   announce: vi.fn(),
 }));
 
@@ -74,13 +74,11 @@ describe('the reminders overview counts', () => {
 });
 
 describe('the reminders overview opens a row', () => {
-  it('as the host says, the instants spelled as the calendar spells them', async () => {
+  it('as the host says', async () => {
     h.opens.mockReturnValue(OPENING);
     await enterOnFirstRow();
     expect(h.opens.mock.calls[0][0]).toMatchObject({ tap: TAP });
-    expect(h.dialog.openTappedEvent.mock.calls).toEqual([
-      [{ ...OPENING, occurrence: '2026-11-16T09:00:00.000Z' }],
-    ]);
+    expect(h.dialog.openEventEditor.mock.calls).toEqual([[{ ...OPENING, opens: 'row' }]]);
   });
 
   it('and a task in its editor', async () => {
@@ -93,8 +91,7 @@ describe('the reminders overview opens a row', () => {
   it('or says it was not found, and opens no create editor', async () => {
     h.opens.mockReturnValue({ kind: 'gone' });
     await enterOnFirstRow();
-    expect(h.dialog.openTappedEvent).not.toHaveBeenCalled();
-    expect(h.dialog.openEventDialog).not.toHaveBeenCalled();
+    expect(h.dialog.openEventEditor).not.toHaveBeenCalled();
     expect(h.announce).toHaveBeenCalledTimes(1);
   });
 });

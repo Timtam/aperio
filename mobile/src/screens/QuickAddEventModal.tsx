@@ -87,15 +87,15 @@ export default function QuickAddEventModal({
     (more: Pick<NewToOpen, 'title' | 'earlier' | 'stays'>) => {
       const open = { opens: 'new', calendar_id: calId || null, day: date, time, ...more } as const;
       const go = (params: EventEditorParams) => navigation.replace('EventEditor', params);
-      void openEventEditor(open, { t, language }, go);
+      return openEventEditor(open, { t, language }, go);
     },
     [calId, date, time, navigation, t, language],
   );
   const acceptSuggestion = useCallback(
     (key: string) => {
       const source = titleMatches.find((offer) => offer.key === key)?.item;
-      if (!source) return;
-      openInstead({
+      if (!source) return false;
+      return openInstead({
         earlier: source,
         // A calendar the user moved this picker to, and left on something
         // other than the default it showed, outranks the one the earlier

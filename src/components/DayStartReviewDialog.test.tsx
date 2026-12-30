@@ -19,7 +19,6 @@ const { announce, dialogs, held, invokeMock } = vi.hoisted(() => ({
     invalidateData: vi.fn(),
     openTaskDialog: vi.fn(),
     close: vi.fn(),
-    chooseEventEditScope: () => {},
     openSendInvitation: () => {},
   },
   held: { review: null as unknown },

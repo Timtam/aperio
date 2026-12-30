@@ -24,7 +24,7 @@ import { asksFirst } from '../testing/taskActions';
 const h = vi.hoisted(() => ({
   answers: {} as Record<string, (taken: never) => unknown>,
   store: {} as { calendars: unknown[]; selectedCalendarIds: ReadonlySet<string> },
-  openEventDialog: vi.fn(),
+  openEventEditor: vi.fn(),
   invalidateData: vi.fn(),
   announce: vi.fn(),
 }));
@@ -39,7 +39,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => h.store }));
 vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({
-    openEventDialog: h.openEventDialog,
+    openEventEditor: h.openEventEditor,
     invalidateData: h.invalidateData,
   }),
 }));
@@ -172,7 +172,7 @@ describe('ImportDialog → several appointments', () => {
     await press(importButton());
     expect([box('Yoga').checked, into().value]).toEqual([true, 'home']);
     expect(onClose).not.toHaveBeenCalled();
-    expect(h.openEventDialog).not.toHaveBeenCalled();
+    expect(h.openEventEditor).not.toHaveBeenCalled();
     expect(imports()).toHaveLength(1);
     await act(async () => finish());
     await waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -182,8 +182,8 @@ describe('ImportDialog → several appointments', () => {
     const { list } = await open();
     fireEvent.click(box('Chorprobe'));
     fireEvent.click(screen.getByRole('button', { name: /Yoga/ }));
-    const [, options] = h.openEventDialog.mock.calls[0];
-    expect(options).toMatchObject({ calendarId: 'home', importFrom: FILE.events[1].event });
+    const [toOpen, options] = h.openEventEditor.mock.calls[0];
+    expect(toOpen).toEqual({ opens: 'file', item: FILE.events[1].event, calendar_id: 'home' });
     // The editor takes the place of the dialog, which comes back with what it held.
     cleanup();
     options.onImported('whole');

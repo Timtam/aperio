@@ -33,7 +33,7 @@ const VIEW_STATE = {
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 vi.mock('../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));
 vi.mock('../state/dialogStateContext', () => ({
-  useDialogState: () => ({ openEventDialog: () => {}, invalidateData }),
+  useDialogState: () => ({ openEventEditor: async () => null, invalidateData }),
 }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => announce }));
 vi.mock('../state/useTitleSuggestions', async () => {

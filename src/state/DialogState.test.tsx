@@ -1,470 +1,181 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { Filled } from '@aperio/shared';
 
 import type { CalendarEvent, Task } from '../api/types';
+import { aMonday, anEditor, opensAs } from '../testing/eventForm';
+import { asks, refused, words } from '../testing/removals';
 
-const { invokeMock, store } = vi.hoisted(() => ({
-  invokeMock: vi.fn(),
-  // Which calendar a row came from decides whether its editor is read-only
-  // (77a), so the provider reads the calendar store.
-  store: {
-    calendars: [
-      { id: 'cal-1', name: 'Arbeit' },
-      {
-        id: 'cal-icloud',
-        name: 'iCloud',
-        supports_scheduling: true,
-        invitations_reply_only: true,
-      },
-      { id: 'cal-feed', name: 'Feiertage', read_only: true },
-    ],
-  },
+const h = vi.hoisted(() => ({
+  /** What the host answers to opening an editor. */
+  opens: vi.fn<[unknown], unknown>(),
 }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
-vi.mock('./calendarStoreContext', () => ({ useCalendarStore: () => store }));
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: async (command: string, taken: unknown) =>
+    command === 'open_event' ? h.opens(taken) : null,
+}));
 
 import { DialogStateProvider } from './DialogState';
+import type { DialogStateValue } from './DialogState';
 import { useDialogState } from './dialogStateContext';
 
-// A synthetic expanded occurrence carries a `series_id` — that's what
-// isExpandedOccurrence keys on, and what triggers the up-front scope prompt.
-const occurrence = {
-  id: 'evt-1@2026-07-20T08:30:00.000Z',
-  series_id: 'evt-1',
-  calendar_id: 'cal-1',
-  title: 'Tabletten nehmen',
-} as unknown as CalendarEvent;
+const EVENT = aMonday({ id: 'series' });
+const SLOT = '2026-11-23T08:00:00.000Z';
+/** An occurrence as a view draws it. */
+const OCCURRENCE: CalendarEvent = { ...EVENT, id: `series@${SLOT}`, series_id: 'series' };
+const HOW_MUCH = asks('scope', 'Wie viel?', {
+  occurrence: 'Nur diesen Termin',
+  series: 'Ganze Serie',
+});
 
-/** The series the occurrence belongs to, as `get_event_by_id` returns it. */
-const series = {
-  id: 'evt-1',
-  calendar_id: 'cal-1',
-  title: 'Tabletten nehmen',
-  start: '2026-07-01T08:30:00Z',
-  recurrence: { rrule: 'FREQ=DAILY', exceptions: [] },
-} as unknown as CalendarEvent;
+type Taken = { open: unknown; said: { answers: Record<string, string> } };
+const taken = () => h.opens.mock.calls.map(([call]) => call as Taken);
 
-/** An occurrence of a series somebody else organizes, on a provider that
- *  takes only this account's own changes. */
-const invitationOccurrence = {
-  ...occurrence,
-  id: 'evt-3@2026-07-20T08:30:00Z',
-  series_id: 'evt-3',
-  calendar_id: 'cal-icloud',
-  organized_elsewhere: true,
-  title: 'Aperio R6 fremde',
-} as unknown as CalendarEvent;
-
-/** An occurrence of a series on a calendar Aperio cannot write to. */
-const feedOccurrence = {
-  ...occurrence,
-  id: 'evt-4@2026-07-20T08:30:00Z',
-  series_id: 'evt-4',
-  occurrence_start: '2026-07-20T08:30:00.000Z',
-  calendar_id: 'cal-feed',
-  title: 'Schulferien',
-} as unknown as CalendarEvent;
-
-/** One occurrence of `series` the provider keeps as a row of its own: moved
- *  and renamed, with no rule. */
-const override = {
-  id: 'evt-1::rid::2026-07-20T08:30:00Z',
-  calendar_id: 'cal-1',
-  title: 'Tabletten später',
-  start: '2026-07-20T10:00:00Z',
-  end: '2026-07-20T10:15:00Z',
-  recurrence: null,
-} as unknown as CalendarEvent;
-
-// A plain, non-recurring row (no series_id) opens the editor directly.
-const single = {
-  id: 'evt-2',
-  calendar_id: 'cal-1',
-  title: 'Zahnarzt',
-} as unknown as CalendarEvent;
-
-/** What a reminder of the series opens, before the core says how. */
-const opening = { event: series, occurrence: null, shown_occurrence: null, scope: null };
-
-function Probe() {
-  const d = useDialogState();
-  const m = d.mode;
-  return (
-    <div>
-      <span data-testid="kind">{m.kind}</span>
-      <span data-testid="lead">{m.kind === 'dayStartReview' ? (m.lead ?? '') : ''}</span>
-      <span data-testid="scope">
-        {m.kind === 'event' ? (m.initialScope ?? 'none') : ''}
-      </span>
-      <span data-testid="event">{m.kind === 'event' ? (m.event?.id ?? '') : ''}</span>
-      <span data-testid="shown">{m.kind === 'event' ? (m.shownOccurrence ?? '') : ''}</span>
-      <span data-testid="failed">
-        {m.kind === 'eventEditScope' && m.seriesLoadFailed ? String(m.seriesLoadFailed) : ''}
-      </span>
-      <span data-testid="failed-scope">
-        {m.kind === 'eventEditScope' ? (m.seriesLoadFailedScope ?? '') : ''}
-      </span>
-      <button type="button" onClick={() => d.openEventDialog(occurrence)}>
-        open-occ
-      </button>
-      <button type="button" onClick={() => d.openEventDialog(single)}>
-        open-single
-      </button>
-      <button type="button" onClick={() => d.openEventDialog(override)}>
-        open-override
-      </button>
-      <button
-        type="button"
-        onClick={() => d.openEventDialog(invitationOccurrence)}
-      >
-        open-invitation
-      </button>
-      <button type="button" onClick={() => d.openEventDialog(feedOccurrence)}>
-        open-feed
-      </button>
-      <button
-        type="button"
-        onClick={() =>
-          d.openTappedEvent({ ...opening, occurrence: '2026-07-20T08:30:00.000Z' })
-        }
-      >
-        tap-occ
-      </button>
-      <button
-        type="button"
-        onClick={() =>
-          d.openTappedEvent({
-            ...opening,
-            scope: 'series',
-            shown_occurrence: '2026-07-20T08:30:00.000Z',
-          })
-        }
-      >
-        tap-shown
-      </button>
-      <button type="button" onClick={() => d.openDayStartReview()}>
-        open-review
-      </button>
-      <button type="button" onClick={() => d.openDayStartReview('the pass said')}>
-        open-review-lead
-      </button>
-      <button type="button" onClick={() => d.openTappedEvent({ ...opening, event: single })}>
-        tap-single
-      </button>
-      <button type="button" onClick={() => d.chooseEventEditScope('occurrence')}>
-        choose-occ
-      </button>
-      <button type="button" onClick={() => d.chooseEventEditScope('series')}>
-        choose-series
-      </button>
-      <button type="button" onClick={() => d.chooseEventEditScope('this_and_future')}>
-        choose-future
-      </button>
-      <button type="button" onClick={() => d.close()}>
-        cancel
-      </button>
-    </div>
-  );
-}
-
-/** Click, and let the series load that a click may start settle. */
-async function click(label: string) {
-  await act(async () => {
-    screen.getByText(label).click();
-  });
-}
-
-function renderProbe() {
+/** The state of the dialogs, and a button to come from. */
+function begin() {
+  const held: { dialogs: DialogStateValue | null } = { dialogs: null };
+  function Probe() {
+    held.dialogs = useDialogState();
+    return <button type="button">Termin</button>;
+  }
   render(
     <DialogStateProvider>
       <Probe />
     </DialogStateProvider>,
   );
+  const kinds = () => (held.dialogs!.frames ?? []).map(({ kind }) => kind);
+  return { dialogs: () => held.dialogs!, kinds };
 }
+const settles = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+const choose = async (label: string) => {
+  const question = await screen.findByRole('dialog');
+  fireEvent.click(within(question).getByRole('button', { name: label }));
+  await settles();
+};
 
-/** A load the test answers itself, when it chooses. */
-function pendingLoad() {
-  let answer: (value: CalendarEvent | null) => void = () => {};
-  const promise = new Promise<CalendarEvent | null>((resolve) => {
-    answer = resolve;
-  });
-  return { promise, answer: (value: CalendarEvent | null) => answer(value) };
-}
-
-const seriesLoads = () =>
-  invokeMock.mock.calls.filter((call) => call[0] === 'get_event_by_id').length;
-
-afterEach(() => {
-  invokeMock.mockReset();
+beforeEach(() => {
+  h.opens.mockReset().mockReturnValue(opensAs(anEditor(EVENT)));
 });
 
-describe('DialogState recurring-edit scope prompt', () => {
-  it('opening a recurring occurrence shows the scope prompt first', async () => {
-    renderProbe();
-    expect(screen.getByTestId('kind').textContent).toBe('none');
-    await click('open-occ');
-    expect(screen.getByTestId('kind').textContent).toBe('eventEditScope');
-  });
-
-  it('choosing "series" opens the editor on the series itself', async () => {
-    // The occurrence's start is not the series' start; an editor filled from
-    // it moved the whole series to that occurrence when saved.
-    invokeMock.mockResolvedValue(series);
-    renderProbe();
-    await click('open-occ');
-    await click('choose-series');
-    expect(invokeMock).toHaveBeenCalledWith('get_event_by_id', {
-      id: 'evt-1',
+describe('opening the editor of an event', () => {
+  it('asks the host for the row that is shown, by its series and its place in it', async () => {
+    const { dialogs, kinds } = begin();
+    act(() => dialogs().openEventDialog(OCCURRENCE));
+    await settles();
+    expect(taken()[0].open).toEqual({
+      opens: 'row',
+      id: 'series',
       calendar_id: 'cal-1',
+      at: SLOT,
     });
-    expect(screen.getByTestId('kind').textContent).toBe('event');
-    expect(screen.getByTestId('event').textContent).toBe('evt-1');
-    // The choice rides along, so the editor can name it: the series itself is
-    // no occurrence, and nothing else would tell this edit from any other.
-    expect(screen.getByTestId('scope').textContent).toBe('series');
+    expect(kinds()).toEqual(['event']);
+    const { mode } = dialogs();
+    expect(mode.kind === 'event' && 'form' in mode.editor).toBe(true);
   });
 
-  it('keeps the prompt and says so when the series cannot be loaded', async () => {
-    invokeMock.mockResolvedValue(null);
-    renderProbe();
-    await click('open-occ');
-    await click('choose-series');
-    expect(screen.getByTestId('kind').textContent).toBe('eventEditScope');
-    expect(screen.getByTestId('failed').textContent).toBe('1');
+  it('asks first how much of a series is meant', async () => {
+    h.opens.mockImplementation((call) =>
+      'scope' in (call as Taken).said.answers ? opensAs(anEditor(EVENT)) : HOW_MUCH,
+    );
+    const { dialogs, kinds } = begin();
+    act(() => dialogs().openEventDialog(OCCURRENCE));
+    await screen.findByRole('dialog');
+    expect(kinds()).toEqual([]);
+    await choose('Ganze Serie');
+    expect(taken().at(-1)!.said.answers).toEqual({ scope: 'series' });
+    expect(kinds()).toEqual(['event']);
   });
 
-  it('keeps the prompt when loading the series throws', async () => {
-    invokeMock.mockRejectedValue(new Error('offline'));
-    renderProbe();
-    await click('open-occ');
-    await click('choose-series');
-    expect(screen.getByTestId('kind').textContent).toBe('eventEditScope');
-    expect(screen.getByTestId('failed').textContent).toBe('1');
+  it('opens nothing where that is not said', async () => {
+    h.opens.mockReturnValue(HOW_MUCH);
+    const { dialogs, kinds } = begin();
+    const opener = screen.getByRole('button', { name: 'Termin' });
+    opener.focus();
+    act(() => dialogs().openEventDialog(OCCURRENCE));
+    await choose('Abbrechen');
+    expect(kinds()).toEqual([]);
+    await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 
-  it('counts a retry that fails too, so it is announced again', async () => {
-    invokeMock.mockResolvedValue(null);
-    renderProbe();
-    await click('open-occ');
-    await click('choose-series');
-    await click('choose-series');
-    expect(screen.getByTestId('failed').textContent).toBe('2');
+  it('opens one, however often it is pressed', async () => {
+    let answer = (_: unknown) => {};
+    h.opens.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { dialogs, kinds } = begin();
+    act(() => dialogs().openEventDialog(EVENT));
+    act(() => dialogs().openEventDialog(EVENT));
+    await settles();
+    expect(taken()).toHaveLength(1);
+    answer(opensAs(anEditor(EVENT)));
+    await settles();
+    expect(kinds()).toEqual(['event']);
   });
 
-  it('starts no second load while the series is loading', async () => {
-    // Two loads could land in either order; a failure landing first replaced
-    // the prompt, and the success that followed was dropped.
-    const load = pendingLoad();
-    invokeMock.mockReturnValue(load.promise);
-    renderProbe();
-    await click('open-occ');
-    await click('choose-series');
-    await click('choose-series');
-    expect(seriesLoads()).toBe(1);
+  it.each([
+    ['refuses', () => refused('Der Termin wurde nicht gefunden.')],
+    [
+      'fails',
+      () => {
+        throw new Error('Der Termin wurde nicht gefunden.');
+      },
+    ],
+  ])('says why there is none where the host %s', async (_, answer) => {
+    h.opens.mockImplementation(answer);
+    const { dialogs } = begin();
+    let filled: Filled | void;
     await act(async () => {
-      load.answer(series);
+      filled = await dialogs().openEventEditor({ opens: 'new' });
     });
-    expect(screen.getByTestId('kind').textContent).toBe('event');
-    expect(screen.getByTestId('event').textContent).toBe('evt-1');
+    const { mode } = dialogs();
+    expect(mode.kind === 'notice' && mode.sentence).toMatch(/Der Termin wurde nicht gefunden\./);
+    expect(filled!).toBe(false);
   });
 
-  it('a load for a dismissed prompt does not unblock the prompt that replaced it', async () => {
-    const first = pendingLoad();
-    const second = pendingLoad();
-    invokeMock.mockReturnValueOnce(first.promise).mockReturnValue(second.promise);
-    renderProbe();
-    await click('open-occ');
-    await click('choose-series');
-    await click('cancel');
-    await click('open-occ');
-    await click('choose-series');
+  it('answers what there is to say of a form that was filled', async () => {
+    h.opens.mockReturnValue(opensAs(anEditor(EVENT), words('Der Kalender bleibt.')));
+    const { dialogs } = begin();
+    let filled: Filled | void;
     await act(async () => {
-      first.answer(series);
+      filled = await dialogs().openEventEditor({ opens: 'new' });
     });
-    // The first prompt's load landed; the second prompt's is still running.
-    await click('choose-series');
-    expect(seriesLoads()).toBe(2);
-    await act(async () => {
-      second.answer(series);
-    });
-    expect(screen.getByTestId('event').textContent).toBe('evt-1');
-  });
-
-  it('opens nothing when the prompt was cancelled while the series loaded', async () => {
-    const load = pendingLoad();
-    invokeMock.mockReturnValue(load.promise);
-    renderProbe();
-    await click('open-occ');
-    await click('choose-series');
-    await click('cancel');
-    await act(async () => {
-      load.answer(series);
-    });
-    expect(screen.getByTestId('kind').textContent).toBe('none');
-  });
-
-  it('"this and all following" on a provider-kept occurrence opens the series at its slot (126)', async () => {
-    // The row itself carries no rule — the repeat field said "does not
-    // repeat" — and its own title and times are that one occurrence's. The
-    // phone opens the series there; so does the desktop now.
-    invokeMock.mockResolvedValue(series);
-    renderProbe();
-    await click('open-override');
-    await click('choose-future');
-    expect(invokeMock).toHaveBeenCalledWith('get_event_by_id', {
-      id: 'evt-1',
-      calendar_id: 'cal-1',
-    });
-    expect(screen.getByTestId('kind').textContent).toBe('event');
-    expect(screen.getByTestId('event').textContent).toBe('evt-1@2026-07-20T08:30:00.000Z');
-    expect(screen.getByTestId('scope').textContent).toBe('this_and_future');
-  });
-
-  it('keeps the prompt when that series cannot be loaded, and names the choice that failed', async () => {
-    invokeMock.mockResolvedValue(null);
-    renderProbe();
-    await click('open-override');
-    await click('choose-future');
-    expect(screen.getByTestId('kind').textContent).toBe('eventEditScope');
-    expect(screen.getByTestId('failed').textContent).toBe('1');
-    expect(screen.getByTestId('failed-scope').textContent).toBe('this_and_future');
-  });
-
-  it('opens what was chosen last when the choice changes while the series loads', async () => {
-    const load = pendingLoad();
-    invokeMock.mockReturnValue(load.promise);
-    renderProbe();
-    await click('open-override');
-    await click('choose-future');
-    await click('choose-series');
-    expect(seriesLoads()).toBe(1);
-    await act(async () => {
-      load.answer(series);
-    });
-    expect(screen.getByTestId('event').textContent).toBe('evt-1');
-    expect(screen.getByTestId('scope').textContent).toBe('series');
-  });
-
-  it('opens a series that no longer repeats at the slot all the same, for the editor to refuse (H16)', async () => {
-    // The editor loads the series again, finds it gone and says so at the
-    // save, as for an ordinary occurrence and as the phone does (H15); opened
-    // as itself, the plain event was saved without a word.
-    invokeMock.mockResolvedValue({ ...series, recurrence: null });
-    renderProbe();
-    await click('open-override');
-    await click('choose-future');
-    expect(screen.getByTestId('kind').textContent).toBe('event');
-    expect(screen.getByTestId('event').textContent).toBe('evt-1@2026-07-20T08:30:00.000Z');
-    expect(screen.getByTestId('scope').textContent).toBe('this_and_future');
-  });
-
-  it('"this and all following" on an ordinary occurrence opens it as it is', async () => {
-    renderProbe();
-    await click('open-occ');
-    await click('choose-future');
-    expect(seriesLoads()).toBe(0);
-    expect(screen.getByTestId('event').textContent).toBe(occurrence.id);
-    expect(screen.getByTestId('scope').textContent).toBe('this_and_future');
-  });
-
-  it('choosing "this occurrence" hands off scoped to the occurrence', async () => {
-    renderProbe();
-    await click('open-occ');
-    await click('choose-occ');
-    expect(screen.getByTestId('kind').textContent).toBe('event');
-    expect(screen.getByTestId('scope').textContent).toBe('occurrence');
-    expect(invokeMock).not.toHaveBeenCalled();
-  });
-
-  it('cancelling the prompt opens no editor', async () => {
-    renderProbe();
-    await click('open-occ');
-    await click('cancel');
-    expect(screen.getByTestId('kind').textContent).toBe('none');
-  });
-
-  it('a non-recurring event opens the editor directly, no prompt', async () => {
-    renderProbe();
-    await click('open-single');
-    expect(screen.getByTestId('kind').textContent).toBe('event');
-    // No prompt ⇒ no forced scope; the editor falls back to its own default.
-    expect(screen.getByTestId('scope').textContent).toBe('none');
+    expect(filled!).toBe('Der Kalender bleibt.');
   });
 });
 
-describe('DialogState and an invitation somebody else organizes', () => {
-  it('opens the series it will save, with an explicit scope and no prompt (77a)', async () => {
-    // The series as `get_event_by_id` answers: the editor shows ITS date and
-    // rule, so the read-only fields describe the meeting the buttons act on.
-    const invitationSeries = {
-      ...invitationOccurrence,
-      id: 'evt-3',
-      series_id: undefined,
-    } as unknown as CalendarEvent;
-    invokeMock.mockResolvedValueOnce(invitationSeries);
-    renderProbe();
-    await click('open-invitation');
-    // No scope prompt: there is nothing to scope in a read-only editor. And
-    // the scope IS set, so the editor shows it and its Delete acts on it
-    // instead of skipping one occurrence without asking.
-    expect(screen.getByTestId('kind').textContent).toBe('event');
-    expect(screen.getByTestId('scope').textContent).toBe('series');
-    expect(screen.getByTestId('event').textContent).toBe('evt-3');
-  });
-});
-
-describe('DialogState and a calendar Aperio cannot write to', () => {
-  it('opens the series showing the occurrence, with no scope prompt', async () => {
-    // Nothing is saved to the provider, so there is nothing to scope; the
-    // read-only form shows the occurrence that was opened (Toni,
-    // 2026-11-23).
-    const feedSeries = {
-      ...feedOccurrence,
-      id: 'evt-4',
-      series_id: undefined,
-    } as unknown as CalendarEvent;
-    invokeMock.mockResolvedValueOnce(feedSeries);
-    renderProbe();
-    await click('open-feed');
-    expect(screen.getByTestId('kind').textContent).toBe('event');
-    expect(screen.getByTestId('scope').textContent).toBe('series');
-    expect(screen.getByTestId('event').textContent).toBe('evt-4');
-    expect(screen.getByTestId('shown').textContent).toBe('2026-07-20T08:30:00.000Z');
-  });
-});
-
-describe('DialogState and a reminder that was clicked (TODO A5)', () => {
-  it('opens an occurrence with no scope prompt, the scope left to the editor', async () => {
-    renderProbe();
-    await click('tap-occ');
-    expect(screen.getByTestId('kind').textContent).toBe('event');
-    expect(screen.getByTestId('event').textContent).toBe(occurrence.id);
-    expect(screen.getByTestId('scope').textContent).toBe('none');
-    expect(invokeMock).not.toHaveBeenCalled();
+describe('an editor another dialog goes on in', () => {
+  it('takes its place', async () => {
+    const { dialogs, kinds } = begin();
+    act(() => dialogs().openQuickAdd());
+    await act(async () => {
+      await dialogs().openEventEditor({ opens: 'new' }, { replace: true });
+    });
+    expect(kinds()).toEqual(['event']);
   });
 
-  it("carries the occurrence someone else's meeting shows", async () => {
-    renderProbe();
-    await click('tap-shown');
-    expect(screen.getByTestId('event').textContent).toBe('evt-1');
-    expect(screen.getByTestId('scope').textContent).toBe('series');
-    expect(screen.getByTestId('shown').textContent).toBe('2026-07-20T08:30:00.000Z');
+  it('does not come once that one was closed', async () => {
+    let answer = (_: unknown) => {};
+    h.opens.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { dialogs, kinds } = begin();
+    act(() => dialogs().openQuickAdd());
+    let opening: Promise<Filled>;
+    act(() => {
+      opening = dialogs().openEventEditor({ opens: 'new' }, { replace: true });
+    });
+    act(() => dialogs().close());
+    answer(opensAs(anEditor(EVENT)));
+    await act(async () => expect(await opening).toBe(false));
+    expect(kinds()).toEqual([]);
   });
 
-  it("gives the day-start review the pass's sentence", async () => {
-    renderProbe();
-    await click('open-review-lead');
-    expect(screen.getByTestId('kind').textContent).toBe('dayStartReview');
-    expect(screen.getByTestId('lead').textContent).toBe('the pass said');
-  });
-
-  it('opens on top of the day-start review, which comes back when the editor closes', async () => {
-    renderProbe();
-    await click('open-review');
-    await click('tap-single');
-    expect(screen.getByTestId('kind').textContent).toBe('event');
-    await click('cancel');
-    expect(screen.getByTestId('kind').textContent).toBe('dayStartReview');
+  it('comes on top of the review of the day, which is there again after it', async () => {
+    const { dialogs, kinds } = begin();
+    act(() => dialogs().openDayStartReview('the pass said'));
+    act(() => dialogs().openEventDialog(EVENT));
+    await settles();
+    expect(kinds()).toEqual(['dayStartReview', 'event']);
+    act(() => dialogs().close());
+    const { mode } = dialogs();
+    expect(mode.kind === 'dayStartReview' && mode.lead).toBe('the pass said');
   });
 });
 

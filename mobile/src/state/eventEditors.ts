@@ -8,7 +8,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert } from 'react-native';
 
-import { openEvent, type EventToOpen, type OpenEditor, type Opens } from '@aperio/shared';
+import {
+  filledNote,
+  openEvent,
+  type EventToOpen,
+  type Filled,
+  type OpenEditor,
+  type Opens,
+} from '@aperio/shared';
 
 import { newTapToken } from '../navigation/routeTokens';
 import type { RootStackParamList } from '../navigation/types';
@@ -48,15 +55,16 @@ export async function readEditor(
   open: EventToOpen,
   { t, language }: Words,
   more: More = {},
-): Promise<{ params: EventEditorParams } | { why: string } | null> {
+): Promise<{ params: EventEditorParams; editor: OpenEditor } | { why: string } | null> {
   const asks = open.opens === 'row' && !open.is_to_look_at;
   const asker = asks ? beginQuestions(t, language) : NOTHING_ASKED;
   if (asker === null) return null;
   const opens = await openEvent(open, t, language, asker);
   if (opens === null || 'why' in opens) return opens;
   const token = newTapToken();
-  opened.set(token, opens.editor);
-  return { params: { ...more, open: again(open, opens.editor), token } };
+  const { editor } = opens;
+  opened.set(token, editor);
+  return { params: { ...more, open: again(open, editor), token }, editor };
 }
 
 /** Say why there is no editor for `open`. */
@@ -68,20 +76,25 @@ export async function tellWhyNot(open: EventToOpen, why: string, t: Words['t']):
 /** A second tap opens nothing while the first is read. */
 let isOpening = false;
 
-/** Open the editor for `open` with `go`, or say why there is none. */
+/** Open the editor for `open` with `go`, or say why there is none. Answers the note its form
+ *  opened with, `false` where no editor did. */
 export async function openEventEditor(
   open: EventToOpen,
   words: Words,
   go: (params: EventEditorParams) => void,
   more?: More,
-): Promise<void> {
-  if (isOpening) return;
+): Promise<Filled> {
+  if (isOpening) return false;
   isOpening = true;
   try {
-    const editor = await readEditor(open, words, more);
-    if (editor === null) return;
-    if ('params' in editor) go(editor.params);
-    else await tellWhyNot(open, editor.why, words.t);
+    const read = await readEditor(open, words, more);
+    if (read === null) return false;
+    if ('why' in read) {
+      await tellWhyNot(open, read.why, words.t);
+      return false;
+    }
+    go(read.params);
+    return filledNote(read.editor);
   } finally {
     isOpening = false;
   }
