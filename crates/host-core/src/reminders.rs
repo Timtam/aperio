@@ -3274,18 +3274,11 @@ mod tests {
         }
     }
 
-    /// The Rust half of the task-ownership contract.
+    /// Whose task it is, by the cases in the shared file.
     ///
-    /// Its TypeScript twin is `src/state/taskOwnership.contract.test.ts`, and
-    /// both read the SAME file. Unlike the wire contract above, this one pins a
-    /// DECISION rather than a format: each side answers "is this task mine?"
-    /// independently, on the same data, and neither can see the other's answer.
-    ///
-    /// That is what makes a disagreement expensive. Rust answers it before a
-    /// `Trigger` is ever built, so a wrong `true` rings the phone for a task the
-    /// app does not list as mine, and a wrong `false` silences one it does.
-    /// Nothing crashes, nothing logs; it would take days of noticing that one
-    /// surface disagrees with the other.
+    /// The answer is needed before a `Trigger` is ever built: a wrong `true` rings the phone
+    /// for a task the app does not list as mine, and a wrong `false` silences one it does.
+    /// Nothing crashes, nothing logs.
     mod ownership_contract {
         use cal_core::{is_mine_or_unassigned, TaskUser};
 

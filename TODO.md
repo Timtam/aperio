@@ -304,6 +304,9 @@ Siehe DESIGN §4.2.
       Ablauf auf GitHub.
     - [x] 5-5: Was nur eine App sagt, steht in ihren eigenen Texten.
     - [x] 5-6: Jede App zählt ihre Versionen selbst.
+    - [x] 5-8: Npm-Pakete, die kein Teil mehr braucht, sind heraus (Tonis Auftrag vom
+      2026-12-30): `linkify-it`, `date-fns`, die JavaScript-Seite des
+      Benachrichtigungs-Plugins, `jest-dom` am Handy.
     - [ ] 5-7: Die Pakete beider Apps bauen auch mit dem Kern als Submodul.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
     - [ ] Dazu eine Liste für Toni: welche GitHub-Secrets jedes neue

@@ -148,7 +148,7 @@ impl SyncError {
     /// without each caller re-deriving the mapping.
     ///
     /// The strings here MUST stay in lockstep with the
-    /// `CommandError.code` union in `src/api/types.ts`.
+    /// `CommandError.code` union in the desktop's `src/api/types.ts`.
     pub fn code(&self) -> &'static str {
         match self {
             Self::Io(_) => "io",

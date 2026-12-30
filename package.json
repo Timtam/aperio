@@ -11,11 +11,9 @@
     "scout:unused": "node scripts/scout-unused.mjs"
   },
   "dependencies": {
-    "i18next": "^23",
-    "linkify-it": "^5.0.1"
+    "i18next": "^23"
   },
   "devDependencies": {
-    "@types/linkify-it": "^5.0.0",
     "@types/node": "^20",
     "@typescript-eslint/eslint-plugin": "^7",
     "@typescript-eslint/parser": "^7",

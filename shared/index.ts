@@ -19,6 +19,7 @@ export * from './taskTurns';
 export * from './recurrence';
 export * from './caret';
 export * from './dateKey';
+export * from './dateWords';
 export * from './birthdays';
 export * from './contactForm';
 export * from './contactSearch';

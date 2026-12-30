@@ -16,6 +16,7 @@ import {
 } from './index';
 
 import { hostThat } from './testing/host';
+import { soon } from './testing/soon';
 
 /** What you set, in the one place both apps keep it (`shared/settings.ts`). */
 
@@ -91,7 +92,7 @@ describe('what is set', () => {
 
     host.stored = { ...unset, weekNumbers: false } as Settings;
     hostTold({ kind: 'settings', of: ['view.weekNumbers'] });
-    await vi.waitFor(() => expect(settingsNow().weekNumbers).toBe(false));
+    await soon(() => expect(settingsNow().weekNumbers).toBe(false));
     expect(settingsBrought()).toBe(brought + 1);
     expect(heard).toHaveBeenCalled();
   });

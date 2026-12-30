@@ -44,6 +44,7 @@
 
 use serde::Serialize;
 
+use crate::links::url_at;
 use crate::message::{key, words, Sentence};
 
 /// Which service a join link belongs to.
@@ -447,54 +448,20 @@ fn is_detail_line(line: &str) -> bool {
         && !value.trim().is_empty()
 }
 
+/// The web addresses in `text`, wherever they stand.
 pub fn extract_urls(text: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let bytes = text.as_bytes();
-    let mut i = 0usize;
-    while i < text.len() {
-        let rest = &text[i..];
-        let Some(rel) = rest.find("http") else { break };
-        let start = i + rel;
-        let tail = &text[start..];
-        if !(tail.starts_with("http://") || tail.starts_with("https://")) {
-            i = start + 4;
-            continue;
-        }
-        // A URL ends at the first character that cannot be in one.
-        let mut end = start;
-        for (offset, ch) in tail.char_indices() {
-            if ch.is_whitespace() || ch == '<' || ch == '>' || ch == '"' || ch == '\'' {
-                break;
-            }
-            end = start + offset + ch.len_utf8();
-        }
-        let mut url = &text[start..end];
-        // Trailing punctuation belongs to the sentence, not the link. Brackets
-        // only count as trailing when they are unbalanced, so a URL that
-        // legitimately ends in `)` survives.
-        loop {
-            let trimmed = match url.chars().last() {
-                Some(c @ ('.' | ',' | ';' | ':' | '!' | '?')) => &url[..url.len() - c.len_utf8()],
-                Some(')') if url.matches('(').count() < url.matches(')').count() => {
-                    &url[..url.len() - 1]
-                }
-                Some(']') if url.matches('[').count() < url.matches(']').count() => {
-                    &url[..url.len() - 1]
-                }
-                _ => break,
-            };
-            url = trimmed;
-        }
-        // `<https://…>` percent-encodes its closing bracket in some mailers.
-        let url = url
-            .strip_suffix("%3E")
-            .or_else(|| url.strip_suffix("%3e"))
-            .unwrap_or(url);
+    let mut rest = text;
+    while let Some(start) = rest.find("http") {
+        rest = &rest[start..];
+        let url = match rest.starts_with("http://") || rest.starts_with("https://") {
+            true => url_at(rest),
+            false => "",
+        };
         if url.len() > "https://".len() {
             out.push(url.to_string());
         }
-        i = end.max(start + 1);
-        let _ = bytes;
+        rest = &rest[url.len().max("http".len())..];
     }
     out
 }
