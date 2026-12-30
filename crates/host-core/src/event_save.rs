@@ -25,7 +25,7 @@ use cal_core::{
 };
 use chrono::{DateTime, Utc};
 use plugin_core::PluginManager;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use sync_core::{EventPayload, IdPayload, SyncEvent};
 
 use crate::builtin_adapters::takes_changed_occurrences;
