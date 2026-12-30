@@ -20,7 +20,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
-    include: ['src/**/*.{test,spec}.{ts,tsx}'],
+    include: ['{src,shared}/**/*.test.{ts,tsx}'],
     setupFiles: ['src/test-setup.ts'],
     // The dialog tests render whole editors, and the suite runs them in
     // parallel workers: a test that takes ~2 s alone can sit well past the 5 s
