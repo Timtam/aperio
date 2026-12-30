@@ -662,14 +662,16 @@ impl ReadHost<'_> {
     }
 
     /// The same. An account that has not said it is asked behind the answer, for the next
-    /// time: that it said nothing may be a question that failed.
+    /// time: that it said nothing may be a question that failed. One question at a time.
     pub fn address_so_far(&self, account: &str) -> Option<String> {
         if let Some(noted) = self.known_address(account) {
             return Some(noted);
         }
         let adapter = self.registry.calendar_adapter(account)?;
+        let turn = self.cache.turn_to_ask_for_address(account)?;
         let (cache, account) = (Arc::clone(self.cache), account.to_owned());
         self.runtime.spawn(async move {
+            let _turn = turn;
             // What goes wrong is asked again by the next editor.
             let _ = own_address(&cache, adapter.as_ref(), &account, Lookup::Waits).await;
         });
