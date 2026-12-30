@@ -137,13 +137,13 @@ import type { Tap } from "./Tap";
 import type { TapOpens } from "./TapOpens";
 import type { Task } from "./Task";
 import type { TaskDone } from "./TaskDone";
-import type { TaskEdit } from "./TaskEdit";
 import type { TaskListRow } from "./TaskListRow";
 import type { TaskListShare } from "./TaskListShare";
+import type { TaskToAdd } from "./TaskToAdd";
 import type { TaskToChange } from "./TaskToChange";
 import type { TaskToCopy } from "./TaskToCopy";
-import type { TaskToCreate } from "./TaskToCreate";
 import type { TaskToDelete } from "./TaskToDelete";
+import type { TaskToSave } from "./TaskToSave";
 import type { TaskUser } from "./TaskUser";
 import type { ToldNews } from "./ToldNews";
 import type { Upcoming } from "./Upcoming";
@@ -975,11 +975,11 @@ update_task: CallShape<{ task: Task, before: Task, by: SavedBy, }, Task>,
 /**
  * Save a task as its editor has it, with everything that goes along.
  */
-save_task: CallShape<{ edit: TaskEdit, said: Said, }, Step<TaskDone>>, 
+save_task: CallShape<{ save: TaskToSave, said: Said, }, Step<TaskDone>>, 
 /**
- * Create a task as its editor has it, with the subtasks entered there.
+ * Create a task of a title alone.
  */
-create_task_with_subtasks: CallShape<{ new: TaskToCreate, said: Said, }, Step<TaskDone>>, 
+add_task: CallShape<{ new: TaskToAdd, said: Said, }, Step<TaskDone>>, 
 /**
  * Create a subtask, and have the tasks above it follow.
  */
