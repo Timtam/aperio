@@ -29,7 +29,7 @@ const translated = vi.hoisted(() => {
   const words = { t: (key: string) => key, i18n: { language: 'de' } };
   return { useTranslation: () => words };
 });
-vi.mock('react-i18next', () => translated);
+vi.mock('react-i18next', async (original) => ({ ...(await original<object>()), ...translated }));
 vi.mock('./whenAlertCanShow', () => ({ whenAlertCanShow: async () => {} }));
 vi.mock('./askQuestion', () => ({
   beginQuestions: (): Asker | null =>

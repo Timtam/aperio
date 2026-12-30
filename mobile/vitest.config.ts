@@ -10,9 +10,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@aperio/locales': at('../locales'),
-      // What the core answers, for the tests of both apps.
-      '@aperio/shared/testing': at('../shared/testing'),
-      '@aperio/shared': at('../shared/index.ts'),
+      '@aperio/shared': at('../shared'),
       // Nothing native runs here: what a module takes of it is a stand-in, which a test
       // replaces where it has to hear the calls.
       'react-native': at('./src/testing/stubs/reactNative.ts'),

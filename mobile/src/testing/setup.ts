@@ -3,10 +3,11 @@ import '@testing-library/jest-dom/vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { afterEach } from 'vitest';
+import { afterEach, beforeEach } from 'vitest';
 
-import { installCore } from '@aperio/shared';
-import { nothingStored } from '@aperio/shared/testing/settingsHost';
+import { installCore, installHost } from '@aperio/shared';
+import { hostThat } from '@aperio/shared/testing/host';
+import { nothingStored, settingsHost } from '@aperio/shared/testing/settingsHost';
 
 import * as core from '../../../crates/cal-core-wasm/pkg/cal_core_wasm';
 
@@ -21,4 +22,6 @@ installCore({
   languageTag: () => 'de',
 });
 
+// The host answers what is stored on the device, until a test stands in with another.
+beforeEach(() => void installHost(hostThat(settingsHost)));
 afterEach(nothingStored);
