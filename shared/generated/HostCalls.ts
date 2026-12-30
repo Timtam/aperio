@@ -6,12 +6,9 @@ import type { AccountFormOn } from "./AccountFormOn";
 import type { AccountRow } from "./AccountRow";
 import type { AccountToSave } from "./AccountToSave";
 import type { AdapterKindInfo } from "./AdapterKindInfo";
-import type { AdoptMeetingRequest } from "./AdoptMeetingRequest";
 import type { AnswerToGive } from "./AnswerToGive";
 import type { AppStartRung } from "./AppStartRung";
 import type { Asked } from "./Asked";
-import type { AttachMeetingRequest } from "./AttachMeetingRequest";
-import type { AttachedMeeting } from "./AttachedMeeting";
 import type { Availability } from "./Availability";
 import type { CacheRefreshStatus } from "./CacheRefreshStatus";
 import type { CalendarEvent } from "./CalendarEvent";
@@ -48,8 +45,6 @@ import type { EventBrought } from "./EventBrought";
 import type { EventCreate } from "./EventCreate";
 import type { EventEditor } from "./EventEditor";
 import type { EventInEditor } from "./EventInEditor";
-import type { EventMeeting } from "./EventMeeting";
-import type { EventMeetingInspection } from "./EventMeetingInspection";
 import type { EventRemoval } from "./EventRemoval";
 import type { EventRemoved } from "./EventRemoved";
 import type { EventSaved } from "./EventSaved";
@@ -81,7 +76,11 @@ import type { LastUsed } from "./LastUsed";
 import type { ListedSections } from "./ListedSections";
 import type { LiveActivityAnswer } from "./LiveActivityAnswer";
 import type { MailHanded } from "./MailHanded";
-import type { MeetingEvent } from "./MeetingEvent";
+import type { MeetingAct } from "./MeetingAct";
+import type { MeetingAsked } from "./MeetingAsked";
+import type { MeetingChanged } from "./MeetingChanged";
+import type { MeetingOffered } from "./MeetingOffered";
+import type { MeetingShown } from "./MeetingShown";
 import type { MemberRight } from "./MemberRight";
 import type { Message } from "./Message";
 import type { NewContainer } from "./NewContainer";
@@ -104,7 +103,6 @@ import type { ReviewDecided } from "./ReviewDecided";
 import type { ReviewDecision } from "./ReviewDecision";
 import type { Said } from "./Said";
 import type { SavedBy } from "./SavedBy";
-import type { SavedItem } from "./SavedItem";
 import type { SearchFilters } from "./SearchFilters";
 import type { SearchResults } from "./SearchResults";
 import type { Section } from "./Section";
@@ -447,23 +445,19 @@ colour_event: CallShape<{ colouring: EventToColour, }, Outcome>,
  */
 check_availability: CallShape<{ calendar_id: string, attendees: Array<string>, start: string, end: string, }, Availability>, 
 /**
- * Make a meeting for an event and write its link into it.
+ * What an editor offers of the meeting of the event it is open on, as far as that is
+ * known here. None is saved yet without `on`.
  */
-attach_meeting: CallShape<{ request: AttachMeetingRequest, }, AttachedMeeting>, 
+event_meeting: CallShape<{ on?: MeetingAsked | null, language: string, }, MeetingOffered>, 
 /**
- * Delete an event's own meeting and take its link out. The event and its
- * copies as saved; empty where it has no meeting of its own.
+ * What the accounts know of that meeting.
  */
-detach_meeting: CallShape<{ request: MeetingEvent, }, Array<CalendarEvent>>, 
+look_for_meeting: CallShape<{ on: MeetingAsked, language: string, }, MeetingShown | null>, 
 /**
- * Everything known about the meeting of an event.
+ * Make a meeting for an event, take one over or remove it: what comes back is the
+ * question before it, or what became of it.
  */
-inspect_event_meeting: CallShape<{ request: MeetingEvent, }, EventMeetingInspection>, 
-/**
- * Make a meeting that was not created here the event's own, so that it can
- * be deleted here.
- */
-adopt_meeting: CallShape<{ request: AdoptMeetingRequest, }, EventMeeting>, 
+change_meeting: CallShape<{ on: MeetingAsked, act: MeetingAct, said: Said, language: string, }, Step<MeetingChanged>>, 
 /**
  * The files this build can import, named in `lang`.
  */
@@ -565,12 +559,6 @@ left_today: CallShape<{ device?: string | null, }, number>,
  * told; `lang` names the calendars and contact books that have no name of their own.
  */
 pending_changes: CallShape<{ device?: string | null, lang?: string | null, }, PendingList>, 
-/**
- * What is said beside a save where some of `saved` wait: that they are kept,
- * and until when. Nothing where every one arrived. `many`: the action was on
- * several.
- */
-waiting_words: CallShape<{ saved: Array<SavedItem>, many: boolean, }, Message>, 
 /**
  * What is left of them now.
  */
