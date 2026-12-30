@@ -36,7 +36,10 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 
 const answered = (taken: unknown) =>
   (taken as { said: { answers: Record<string, string> } }).said.answers;
-const JOIN = asks('join', 'Diesem Datensatz beitreten?', { yes: 'Beitreten' });
+const JOIN = {
+  ...asks('join', 'Diesem Datensatz beitreten?', { yes: 'Beitreten' }),
+  then: { in_steps: false },
+};
 const PASSPHRASE = 'Passphrase des Datensatzes';
 
 async function show() {

@@ -32,7 +32,10 @@ const choosing = (by: (choice: Choice) => unknown) => {
   h.answer = (command, taken) =>
     command === 'choose_sync_place' ? by(taken as Choice) : null;
 };
-const JOIN = asks('join', 'Mit diesem Datensatz zusammenführen?', { yes: 'Verbinden' });
+const JOIN = {
+  ...asks('join', 'Mit diesem Datensatz zusammenführen?', { yes: 'Verbinden' }),
+  then: { in_steps: false },
+};
 
 function show(place = aPlace()) {
   const onChanged = vi.fn(async () => {});
@@ -122,7 +125,7 @@ describe('SyncTargetAccountPicker', () => {
       const { said } = taken as Choice;
       return 'sure' in said.answers
         ? { step: 'done', ...outcome('Fingerprint verworfen.') }
-        : asks('sure', 'Verwerfen?', { yes: '!Ja, verwerfen' });
+        : { ...asks('sure', 'Verwerfen?', { yes: '!Ja, verwerfen' }), then: { in_steps: false } };
     };
     const { onChanged } = show(aPlace({ fingerprint: words('Gespeicherter Fingerprint: AB') }));
     screen.getByText('Gespeicherter Fingerprint: AB');
