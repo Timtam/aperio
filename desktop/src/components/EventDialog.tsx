@@ -335,12 +335,11 @@ function EventFormDialog({
     }
   };
 
-  const isChanged = () =>
-    open.changed().is_changed || guestEntry.current?.isTyped() === true;
+  const changed = () => open.changed(guestEntry.current?.isTyped() ?? false);
   // Not while it saves: that would leave a write running with nowhere to say how it ended
   // (210).
   const close = () => {
-    if (!submitting) closeEditor(isChanged(), begin, onClose);
+    if (!submitting) closeEditor(changed().is_changed, begin, onClose);
   };
 
   const remove = async () => {
@@ -613,7 +612,7 @@ function EventFormDialog({
               onClick={() => {
                 // The file says what is saved, and the dialog that sends it takes the place of
                 // this one.
-                const later = open.changed().sends_later;
+                const later = changed().sends_later;
                 if (later) {
                   const why = words(later);
                   // The line is read only where it changes.

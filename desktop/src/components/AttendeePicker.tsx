@@ -161,6 +161,9 @@ export function AttendeePicker({
     [id],
   );
 
+  // Another calendar may have another organizer, or none.
+  useEffect(() => setRefusal(null), [organizer]);
+
   /** Change the guests, and say so. */
   const change = useCallback(
     (next: string[], words: string) => {

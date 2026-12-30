@@ -120,6 +120,9 @@ export function AttendeesEditor({
     },
   }));
 
+  // Another calendar may have another organizer, or none.
+  useEffect(() => setError(null), [organizer]);
+
   const isTyped = input.trim() !== '';
   useEffect(() => onTyped?.(isTyped), [onTyped, isTyped]);
 

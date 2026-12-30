@@ -500,6 +500,8 @@ export function TaskDialog({
     setForm((f) =>
       f.status_chosen || f.status === liveStatus ? f : { ...f, status: liveStatus },
     );
+    // It is stored: another one chosen now is a change.
+    setUntouched((f) => (f.status === liveStatus ? f : { ...f, status: liveStatus }));
   }, [liveStatus]);
 
   // Which sections are offered is the list's that the form is on now.
@@ -755,14 +757,13 @@ export function TaskDialog({
     // where I left it" from "the user tabbed away during the round-trip".
     const focusAtStart = document.activeElement;
     setSubtaskBusy(true);
+    // Free for the next title at once, and nothing a save would create again. The
+    // input stays enabled during the round-trip, so the Enter path never blurs to
+    // <body>.
+    setNewSubtaskTitle('');
     try {
       const { said, stands } = await addSubtaskTo(task, trimmed);
-      // Clear only if the field still holds what we submitted. The input stays
-      // enabled during the round-trip (so the Enter path never blurs to <body>),
-      // so a fast user may have started the next title — don't wipe that.
-      if (stands !== 'nothing') {
-        setNewSubtaskTitle((prev) => (prev.trim() === trimmed ? '' : prev));
-      }
+      if (stands === 'nothing') setNewSubtaskTitle((next) => (next === '' ? trimmed : next));
       invalidateData();
       // Said rather than put in the parent form's error slot.
       announce(said);
@@ -962,6 +963,11 @@ export function TaskDialog({
     },
     [announce, onClose, invalidateData, showNotice],
   );
+  /** Those to create with a save, also one that is typed and was not added. */
+  const newSubtasks = useMemo(
+    () => [...draftSubtasks, newSubtaskTitle],
+    [draftSubtasks, newSubtaskTitle],
+  );
   const onSubmit = useCallback(
     async (e: FormEvent) => {
       e.preventDefault();
@@ -970,7 +976,7 @@ export function TaskDialog({
       const asker = begin();
       if (asker === null) return;
       setSubmitting(true);
-      const told = await save({ form, task, subtasks: draftSubtasks }, asker);
+      const told = await save({ form, task, subtasks: newSubtasks }, asker);
       setSubmitting(false);
       if (told === null) {
         // Not without its times: the way to keep them is another list. A
@@ -991,9 +997,10 @@ export function TaskDialog({
       setUntouched(created);
       setCreatedTask(told.task);
       setDraftSubtasks(told.toCreate);
+      setNewSubtaskTitle('');
       setError(told.said);
     },
-    [form, submitting, task, draftSubtasks, begin, save, finish, invalidateData],
+    [form, submitting, task, newSubtasks, begin, save, finish, invalidateData],
   );
 
   const onDelete = useCallback(async () => {
@@ -1009,12 +1016,14 @@ export function TaskDialog({
 
   const renamed =
     sectionMode === 'rename' ? sectionsForList.find(({ id }) => id === form.section_id) : null;
-  const isSectionTyped =
-    sectionMode !== null && sectionDraft.trim() !== '' && sectionDraft !== renamed?.name;
+  const isSectionNamed = sectionDraft.trim() !== '' && sectionDraft !== renamed?.name;
+  const isSectionColoured = sectionColorDraft !== (renamed?.color_label ?? null);
+  const isSectionTyped = sectionMode !== null && (isSectionNamed || isSectionColoured);
   // Not while it saves: what became of that would never be said.
   const close = () => {
     if (submitting) return;
-    const isChanged = taskFormChanged(form, untouched, [...draftSubtasks, newSubtaskTitle]);
+    // The one of now: a day may have settled in it with the key that closes.
+    const isChanged = taskFormChanged(formRef.current, untouched, newSubtasks);
     closeEditor(isChanged || isSectionTyped, begin, onClose);
   };
 
