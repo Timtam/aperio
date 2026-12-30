@@ -39,7 +39,6 @@ fn mondays() -> Event {
 /// Its second one.
 fn second() -> Event {
     Event {
-        id: "s::2026-01-04T08:00:00+00:00".into(),
         start: at("2027-01-04T08:00:00Z"),
         end: at("2027-01-04T09:00:00Z"),
         ..mondays()

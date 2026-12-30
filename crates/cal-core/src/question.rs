@@ -61,6 +61,18 @@ impl<T> From<Result<T, Halt>> for Step<T> {
     }
 }
 
+impl<T> Step<T> {
+    /// What was done, or what it stopped at.
+    pub fn or_halt(self) -> Result<T, Halt> {
+        match self {
+            Self::Done(done) => Ok(done),
+            Self::Ask(question) => Err(Halt::Ask(question)),
+            Self::Ready(ahead) => Err(Halt::Ready(ahead)),
+            Self::Refused { why } => Err(Halt::Refused(why)),
+        }
+    }
+}
+
 /// The answers given so far: the choice taken, by the question's id.
 pub type Answers = BTreeMap<String, String>;
 

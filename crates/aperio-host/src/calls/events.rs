@@ -13,7 +13,6 @@ use host_core::event_actions::{add_event, colour_event, EventToAdd, EventToColou
 use host_core::event_anew::{EventBrought, EventToBring};
 use host_core::event_carry::{ChangeCarried, ChangeToCarry};
 use host_core::event_drop::EventToDrop;
-use host_core::event_edit::{EventSaved, EventToSave};
 use host_core::event_groups::EventGroupsRepo;
 use host_core::event_meetings::{
     AdoptMeetingRequest, AttachMeetingRequest, AttachedMeeting, EventMeetingInspection,
@@ -93,10 +92,6 @@ host_calls! { EventCalls, host;
     /// comes back is the question before it, or what became of it.
     Send bring_event(event: EventToBring, said: Said) -> Step<EventBrought> =
         Ok::<_, HostError>(host.event_moves().bring(&event, &said).await);
-    /// Save what an editor holds, a new event or a change of one: what comes back is the
-    /// question before it, or what became of it.
-    Send save_event(event: EventToSave, said: Said) -> Step<EventSaved> =
-        Ok::<_, HostError>(host.event_moves().save(&event, &said).await);
     /// Let the other copies of an appointment follow a change of one of them: what comes
     /// back is the question before it, or what became of it, and what to go on with.
     Send carry_change(change: ChangeToCarry, said: Said) -> Step<ChangeCarried> =

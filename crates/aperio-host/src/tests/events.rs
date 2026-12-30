@@ -9,6 +9,7 @@ use host_core::event_groups::{EventGroupsRepo, NewMember};
 use host_core::event_save::{update_event, EventSave};
 use host_core::overrides::OverridesRepo;
 
+use super::event_editor::{of, open, save};
 use super::pending::spoken;
 use super::*;
 
@@ -169,28 +170,31 @@ fn a_calendar_is_made_listed_and_deleted() {
 fn an_event_is_made_changed_moved_and_deleted() {
     let (_dir, host) = open_host();
     let (a, b) = (make_calendar(&host), make_calendar(&host));
-    let mut event = create(&host, new_event(&a, "Old"));
+    let event = create(&host, new_event(&a, "Old"));
     let id = id_of(&event);
     // What is not set is not on the wire.
     assert!(event.get("color_hex").is_none() && event.get("send_invitations").is_none());
     assert_eq!(row(&in_june(&host, &a), &id)["title"], "Old");
 
     // Saved from the calendar it was opened in: no move.
-    event["title"] = json!("New");
-    let opened = by_id(&host, &id);
-    assert_eq!(host.edit(&opened, &event, json!([]))["stands"], "whole");
+    let mut opened = open(&host, of(&event), &[]);
+    opened["form"]["title"] = json!("New");
+    assert_eq!(save(&host, &opened, &[])["stands"], "whole");
     assert_eq!(by_id(&host, &id)["title"], "New");
 
-    let opened = by_id(&host, &id);
-    event["calendar_id"] = json!(b);
-    assert_eq!(host.edit(&opened, &event, json!([]))["stands"], "whole");
+    let mut opened = open(&host, of(&event), &[]);
+    opened["form"]["calendar_id"] = json!(b);
+    assert_eq!(save(&host, &opened, &[])["stands"], "whole");
     assert!(row(&in_june(&host, &a), &id).is_null());
-    assert_eq!(row(&in_june(&host, &b), &id)["title"], "New");
+    let there = in_june(&host, &b);
+    assert_eq!(row(&there, &id)["title"], "New");
 
+    let mut opened = open(&host, of(row(&there, &id)), &[]);
     assert_eq!(host.delete_event(&id, &b, None)["step"], "done");
     assert!(by_id(&host, &id).is_null());
     // An editor still open on it.
-    let late = host.edit(&event, &event, json!([]));
+    opened["form"]["title"] = json!("Late");
+    let late = save(&host, &opened, &[]);
     assert_ne!(late["stands"], "whole", "{late}");
     assert!(by_id(&host, &id).is_null());
 }
@@ -252,17 +256,17 @@ fn writes_keep_the_organizer_out_of_the_invitees() {
     new["keeps_invitation"] = json!(true);
     new["organizer"] = json!("boss@example.com");
     new["attendees"] = json!(["The Boss <Boss@Example.com>", "bob@example.com"]);
-    let mut event = create(&host, new);
+    let event = create(&host, new);
     assert_eq!(event["attendees"], json!(["bob@example.com"]));
 
-    let opened = event.clone();
-    assert_eq!(opened["organizer"], "boss@example.com");
-    event["attendees"] = json!([
+    assert_eq!(event["organizer"], "boss@example.com");
+    let mut opened = open(&host, of(&event), &[]);
+    opened["form"]["attendees"] = json!([
         "mailto:BOSS@example.com",
         "bob@example.com",
         "carol@example.com"
     ]);
-    host.edit(&opened, &event, json!([]));
+    save(&host, &opened, &[]);
     assert_eq!(
         by_id(&host, &id_of(&event))["attendees"],
         json!(["bob@example.com", "carol@example.com"])

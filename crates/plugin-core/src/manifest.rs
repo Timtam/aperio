@@ -35,6 +35,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use cal_core::pace::LONGEST_GAP_MS;
+use cal_core::reminder_rows::KeepsReminders;
 use cal_core::task_form::TaskListTakes;
 use cal_core::task_repeat::RepeatTakes;
 use cal_core::RecurrenceFrequency;
@@ -412,6 +413,15 @@ impl Default for TaskCapabilities {
             member_add_by: MemberAddMethod::Search,
             task_assignment: TaskAssignment::None,
             recurrence: RecurrenceCapabilities::default(),
+        }
+    }
+}
+
+impl From<&ReminderCapabilities> for KeepsReminders {
+    fn from(can: &ReminderCapabilities) -> Self {
+        Self {
+            after_start: can.after_start,
+            before_end: can.before_end,
         }
     }
 }

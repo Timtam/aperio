@@ -255,7 +255,7 @@ fn a_deleted_event_retires_its_private_reminders_on_every_device() {
     let [a, b] = [(); 2].map(|()| Device::into_folder(&folder));
     let event = a.make_event("Zahnarzt");
     let reminder = json!({ "kind": { "type": "relative", "minutes_before": 60 }, "sound": null });
-    a.edit(&event, &event, json!([reminder]));
+    event_editor::with_private(&a, &event, &reminder);
     let on_b = || {
         a.send();
         b.round().unwrap();

@@ -2342,6 +2342,7 @@
       },
       "titleRequired": "Please enter a title.",
       "calendarRequired": "Please pick a calendar.",
+      "gone": "The appointment was not found. It may have been deleted.",
       "dateInvalid": "The date is invalid.",
       "endBeforeStart": "The end must be after the start.",
       "pickCalendar": "Pick a calendar …",
@@ -3204,7 +3205,7 @@
       "at": "{{when}}",
       "tapWaits": "The reminder opens once the open dialog is closed.",
       "tapWaitsField": "The reminder opens once you leave the text field.",
-      "tapNotFound": "This reminder's appointment or task was not found. It may have been deleted."
+      "tapNotFound": "This reminder's task was not found. It may have been deleted."
     },
     "search": {
       "title": "Search",

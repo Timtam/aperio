@@ -2342,6 +2342,7 @@
       },
       "titleRequired": "Bitte gib einen Titel ein.",
       "calendarRequired": "Bitte wähle einen Kalender.",
+      "gone": "Der Termin wurde nicht gefunden. Vielleicht wurde er gelöscht.",
       "dateInvalid": "Das angegebene Datum ist ungültig.",
       "endBeforeStart": "Das Ende muss nach dem Start liegen.",
       "pickCalendar": "Kalender wählen …",
@@ -3204,7 +3205,7 @@
       "at": "{{when}}",
       "tapWaits": "Die Erinnerung öffnet sich, sobald der offene Dialog geschlossen ist.",
       "tapWaitsField": "Die Erinnerung öffnet sich, sobald du das Eingabefeld verlässt.",
-      "tapNotFound": "Der Termin oder die Aufgabe dieser Erinnerung wurde nicht gefunden. Vielleicht wurde sie gelöscht."
+      "tapNotFound": "Die Aufgabe dieser Erinnerung wurde nicht gefunden. Vielleicht wurde sie gelöscht."
     },
     "search": {
       "title": "Suche",

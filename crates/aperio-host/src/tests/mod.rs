@@ -24,6 +24,7 @@ mod containers;
 mod day_start;
 mod device;
 mod error;
+mod event_editor;
 mod event_groups;
 mod events;
 mod files;
@@ -81,27 +82,6 @@ impl Opened {
     fn ask_as<T: DeserializeOwned>(&self, name: &str, arguments: Value) -> Result<T, Refused> {
         self.ask(name, arguments)
             .map(|answer| serde_json::from_value(answer).unwrap())
-    }
-
-    /// Save what an editor makes of the event `opened`, whole, with the reminders `private`
-    /// that only Aperio knows.
-    fn edit(&self, opened: &Value, now: &Value, private: Value) -> Value {
-        let text = |field: &str| now[field].as_str().unwrap_or_default();
-        let edited = json!({
-            "calendar_id": now["calendar_id"], "title": now["title"],
-            "location": text("location"), "description": text("description"),
-            "start": now["start"], "end": now["end"], "all_day": now["all_day"],
-            "tzid": now["tzid"], "end_tzid": now["end_tzid"], "repeat": {},
-            "color_label": now["color_label"], "reminders": now["reminders"],
-            "attendees": now["attendees"], "notify": false, "by_file": false,
-        });
-        let event = json!({
-            "opened": { "shown": opened, "scope": "series" }, "edited": edited,
-            "private_reminders": private, "language": "de",
-        });
-        let said = json!({ "answers": {}, "go": true });
-        self.ask("save_event", json!({ "event": event, "said": said }))
-            .unwrap()
     }
 
     /// Delete an event, or its occurrence at `occurrence`, as somebody does who is

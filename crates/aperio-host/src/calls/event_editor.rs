@@ -1,20 +1,24 @@
 //! The editor of an event: what it opens with, and the save of its form.
 
 use cal_core::event_form::{
-    event_form_filled, EventForm, EventFormGiven, EventFormOn, FormCalendar, NewEventIn,
+    event_form_filled, event_form_to_save, EventForm, EventFormGiven, EventFormOn, FormCalendar,
+    NewEventIn,
 };
 use cal_core::event_opening::{ask_scope, RowOpens, RowToOpen};
 use cal_core::event_zone_form::EditScope;
 use cal_core::file_import::ImportedEvent;
 use cal_core::home::{home_for_new, homes_offered, Home};
+use cal_core::import_into::FromFile;
 use cal_core::message::{key, Message};
 use cal_core::question::{Choices, Halt, Said, Step};
+use cal_core::save_question::{Held, ImportedAs};
 use cal_core::visibility::{LastUsed, SourceKind};
 use cal_core::{device_zone, parse_day_key, series_master_id, Event, Reminder};
 use chrono::{DateTime, NaiveTime, Utc};
 use host_core::birthdays::is_birthday_calendar_id;
 use host_core::calendar_settings::{signatures, CalendarSettings};
 use host_core::event_actions::refused;
+use host_core::event_edit::{EventSaved, EventToSave, OpenedEvent};
 use host_core::event_reminders::EventRemindersRepo;
 use host_core::user_prefs::settings;
 use host_core::wire::CalendarRow;
@@ -22,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use super::visibility::{kept, LAST_USED};
 use crate::call::host_calls;
-use crate::{Host, HostError, HostResult};
+use crate::{Host, HostError};
 
 host_calls! { EditorCalls, host;
     /// Open the editor of an event, a new one or one that is there: what comes back is the
@@ -30,6 +34,10 @@ host_calls! { EditorCalls, host;
     Read open_event(open: EventToOpen, said: Said, device: Option<String>, language: String)
         -> Step<EventEditor> =
         Ok::<_, HostError>(host.open_event(open, &said, device, &language).await.into());
+    /// Save the form of an editor, a new event or a change of one: what comes back is the
+    /// question before it, or what became of it.
+    Send save_event(save: EventInEditor, said: Said, language: String) -> Step<EditorSaved> =
+        Ok::<_, HostError>(host.save_event(save, &said, language).await.into());
 }
 
 /// What an editor is to open.
@@ -66,7 +74,7 @@ pub struct NewToOpen {
 }
 
 /// A row, by its ids: what is stored may have changed since it was drawn.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
 pub struct RowOfCalendar {
     /// An event, a series, or an occurrence with a row of its own.
@@ -97,9 +105,31 @@ pub enum EventEditor {
         note: Option<Message>,
     },
     /// Nobody keeps an event for it: it is only shown.
-    Birthday {
-        event: Event,
-    },
+    Birthday { event: Event },
+}
+
+/// The form of an editor, and what it was opened with.
+#[derive(Clone, Debug, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
+pub struct EventInEditor {
+    pub form: EventForm,
+    pub on: EventFormOn,
+    #[serde(default)]
+    pub device: Option<String>,
+    /// What its calendar was found to have of the file's event already.
+    #[serde(default)]
+    pub held: Option<Held>,
+}
+
+/// What became of a form that was saved.
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct EditorSaved {
+    #[serde(flatten)]
+    #[cfg_attr(feature = "ts-export", ts(flatten))]
+    pub saved: EventSaved,
+    /// The form as your answers left it, for an editor that stays open.
+    pub form: EventForm,
 }
 
 /// The calendars a form can go to, and which one something new does.
@@ -182,7 +212,9 @@ impl Host {
         let signatures = signatures(&stored);
         let listed = rows.iter().map(|row| {
             let set = CalendarSettings::read(&stored, &row.inner.id);
-            let own = signatures.iter().find(|one| Some(&one.id) == set.signature.as_ref());
+            let own = signatures
+                .iter()
+                .find(|one| Some(&one.id) == set.signature.as_ref());
             FormCalendar {
                 is_offered: offered.contains(&row.inner.id),
                 default_reminders: set.default_reminders,
@@ -218,10 +250,7 @@ impl Host {
         let (new, item) = match open {
             EventToOpen::New(new) => (new, None),
             EventToOpen::File { item } => (NewToOpen::default(), Some(item)),
-            EventToOpen::Row(row) => {
-                let given = |on, listed| given(on, listed);
-                return self.open_row(row, calendars, said, given).await;
-            }
+            EventToOpen::Row(row) => return self.open_row(row, calendars, said, given).await,
         };
         let last_used: LastUsed = kept(&self.db.shared(), LAST_USED).unwrap_or_default();
         let last_used = last_used.0.get(&SourceKind::Calendars).map(String::as_str);
@@ -261,6 +290,68 @@ impl Host {
         })
     }
 
+    async fn save_event(
+        &self,
+        save: EventInEditor,
+        said: &Said,
+        language: String,
+    ) -> Result<EditorSaved, Halt> {
+        let EventInEditor {
+            form,
+            on,
+            device,
+            held,
+        } = save;
+        let calendars = self.form_calendars(&language).await?.listed;
+        let today = device_zone(device.as_deref()).wall(Utc::now()).date();
+        let given = EventFormGiven {
+            on,
+            calendars,
+            device,
+            today,
+        };
+        let to_save = event_form_to_save(&form, &given, said)?;
+        let form = to_save.form;
+        let (opened, from_file) = match given.on {
+            EventFormOn::New => (None, None),
+            EventFormOn::File { item } => {
+                let into = form.becomes.unwrap_or(ImportedAs::New);
+                let held = held.unwrap_or(Held::Failed);
+                let event = item;
+                (None, Some(FromFile { event, into, held }))
+            }
+            EventFormOn::Stored {
+                shown,
+                slot,
+                series,
+                ..
+            } => {
+                let opened = OpenedEvent {
+                    shown,
+                    occurrence: slot,
+                    series: series.filter(|_| form.scope != EditScope::Occurrence),
+                    scope: form.scope,
+                };
+                (Some(opened), None)
+            }
+        };
+        let save = EventToSave {
+            opened,
+            edited: to_save.edited,
+            use_calendar_defaults: to_save.use_calendar_defaults,
+            private_reminders: to_save.private_reminders,
+            on_utc: to_save.on_utc,
+            from_file,
+            device: given.device,
+            language,
+        };
+        let step = self.event_moves().save(&save, said).await;
+        Ok(EditorSaved {
+            saved: step.or_halt()?,
+            form,
+        })
+    }
+
     async fn open_row(
         &self,
         row: RowOfCalendar,
@@ -271,10 +362,14 @@ impl Host {
         if is_birthday_calendar_id(&row.calendar_id) {
             let at = row.at.ok_or_else(gone)?;
             let event = self.birthday(&row.id, &row.calendar_id, at).await;
-            let event = event.map_err(|err| Halt::Refused(err.said()))?.ok_or_else(gone)?;
+            let event = event.map_err(refused)?.ok_or_else(gone)?;
             return Ok(EventEditor::Birthday { event });
         }
-        let read = |id: &str| self.reads().event(id, Some(&row.calendar_id)).map_err(refused);
+        let read = |id: &str| {
+            self.reads()
+                .event(id, Some(&row.calendar_id))
+                .map_err(refused)
+        };
         let event = read(&row.id)?.ok_or_else(gone)?;
         // The one it stands in by now.
         let calendar = calendars.row(&event.calendar_id);
@@ -317,7 +412,10 @@ impl Host {
                     None => None,
                 };
                 let is_asked = is_asked || to_open.is_changed();
-                (scope, to_open.opened(scope, slot, series.as_ref(), is_asked))
+                (
+                    scope,
+                    to_open.opened(scope, slot, series.as_ref(), is_asked),
+                )
             }
         };
         let (private, on) = self.private_reminders(on);
@@ -342,8 +440,8 @@ impl Host {
             return (Vec::new(), on);
         };
         let shared = self.db.shared();
-        let read = EventRemindersRepo::new(&shared)
-            .get(&shown.calendar_id, series_master_id(&shown.id));
+        let read =
+            EventRemindersRepo::new(&shared).get(&shown.calendar_id, series_master_id(&shown.id));
         if let Err(err) = &read {
             tracing::warn!(%err, "the private reminders of an event cannot be read");
         }

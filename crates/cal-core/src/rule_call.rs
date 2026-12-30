@@ -39,6 +39,11 @@ use crate::container::{
 };
 use crate::day_grid::{day_grid, drop_minute, DayWindow, GridItem, GridSlot};
 #[cfg(feature = "zones")]
+use crate::event_form::{
+    event_form_changed, event_form_filled, event_form_shown, event_form_with, EventForm,
+    EventFormChange, EventFormFilled, EventFormGiven, EventFormShown, EventFormTurn, FormChanged,
+};
+#[cfg(feature = "zones")]
 use crate::event_repeat::{
     EndClock, EventRepeat, EventRepeatChange, EventRepeatShown, RepeatGiven,
 };
@@ -54,6 +59,8 @@ use crate::guests::{enter_guest, GuestEntered};
 use crate::home::{home_for_new, homes_offered, Home, NamedHome};
 use crate::message::Message;
 #[cfg(feature = "zones")]
+#[cfg(feature = "zones")]
+use crate::question::{Said, Step};
 use crate::reminder_rows::{
     defaults_attached, reminders_shown, reminders_with, ReminderNow, RemindersChange, RemindersOf,
     RemindersShown,
@@ -211,6 +218,36 @@ rules! {
     #[cfg(feature = "zones")]
     event_repeat_is_whole(rrule: Option<String>) -> bool =
         Ok(EventRepeat::of(rrule.as_deref(), None).is_whole());
+    /// The form of an event after a change that takes other fields along: the question
+    /// before it, or the form and what is said of it.
+    #[cfg(feature = "zones")]
+    event_form_with(
+        form: EventForm,
+        change: EventFormChange,
+        given: EventFormGiven,
+        said: Said,
+    ) -> Step<EventFormTurn> = Ok(event_form_with(&form, change, &given, &said));
+    /// What the editor of an event shows beside what the form holds.
+    #[cfg(feature = "zones")]
+    event_form_shown(form: EventForm, given: EventFormGiven) -> EventFormShown =
+        Ok(event_form_shown(&form, &given));
+    /// The form filled from an earlier event. It `stays` in its calendar where you put it
+    /// there.
+    #[cfg(feature = "zones")]
+    event_form_filled(
+        form: EventForm,
+        earlier: Event,
+        stays: bool,
+        given: EventFormGiven,
+    ) -> EventFormFilled = Ok(event_form_filled(&form, &earlier, stays, &given));
+    /// Whether something was changed since the editor was `opened`, and that saving it sends
+    /// your invitations.
+    #[cfg(feature = "zones")]
+    event_form_changed(
+        form: EventForm,
+        opened: EventForm,
+        given: EventFormGiven,
+    ) -> FormChanged = Ok(event_form_changed(&form, &opened, &given));
     /// The form of a task that is opened, or of a new one.
     task_form(on: TaskFormOn) -> TaskForm = Ok(task_form(on));
     /// The form after a change that takes other fields along.
@@ -500,7 +537,7 @@ mod tests {
         );
         assert!(call_rule("unset_settings", "null")
             .unwrap()
-            .contains("week_starts_on"));
+            .contains("weekStartsOn"));
     }
 
     /// A value nobody wrote is an error, not a default.

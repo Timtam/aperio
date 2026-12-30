@@ -87,7 +87,11 @@ fn a_date_the_series_does_not_have_any_more_opens_nothing() {
     let own = calendar(false);
     for gone in [at(23), at(17), at(30) + chrono::Duration::days(7)] {
         let series = standup(|_| ());
-        assert_eq!(row(&series, Some(gone), &own).opens(), RowOpens::Gone, "{gone}");
+        assert_eq!(
+            row(&series, Some(gone), &own).opens(),
+            RowOpens::Gone,
+            "{gone}"
+        );
     }
 }
 
