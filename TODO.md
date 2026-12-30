@@ -315,8 +315,9 @@ Siehe DESIGN §4.2.
       und testet mit Muster-Plugins (`DESIGN-core-frontends.md` §4.3). Punkte
       dieser Liste, die einen Adapter nennen, meinen den Ordner in seinem
       Repository.
-    - [ ] Dazu eine Liste für Toni: welche GitHub-Secrets jedes neue
-      Repository braucht, was hineingehört und woher der Wert kommt.
+    - [x] Dazu eine Liste für Toni: welche GitHub-Secrets jedes neue
+      Repository braucht, was hineingehört und woher der Wert kommt
+      (übergeben am 2026-12-30).
     - [ ] Mit dem Desktop: Der Mac-Bau wird signiert (Developer ID
       Application) und von Apple geprüft (notarisiert), wie es RABBIT schon
       tut (`Timtam/rabbit`, `setup-macos-signing`). Es sind dieselben sechs
