@@ -207,4 +207,12 @@ occurrence_zone: boolean,
  * reads older payloads as yes: nothing refused it before the calendars
  * said so.
  */
-clears_zone: boolean, };
+clears_zone: boolean, 
+/**
+ * Whether the account's own address organizes what is made here. Whoever enters it as a
+ * guest then names somebody who is part of it anyway. Google says so of its primary
+ * calendar alone: any other one is an organizer of its own, and the account can well be a
+ * guest there. `#[serde(default)]` reads older payloads as no, where every address can be
+ * a guest.
+ */
+organized_by_account: boolean, };
