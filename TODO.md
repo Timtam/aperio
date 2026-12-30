@@ -303,7 +303,7 @@ Siehe DESIGN §4.2.
     - [x] 5-4: Die Anbindung des Handys an den Kern ist `mobile/rust/`, mit eigenem
       Ablauf auf GitHub.
     - [x] 5-5: Was nur eine App sagt, steht in ihren eigenen Texten.
-    - [ ] 5-6: Jede App zählt ihre Versionen selbst.
+    - [x] 5-6: Jede App zählt ihre Versionen selbst.
     - [ ] 5-7: Die Pakete beider Apps bauen auch mit dem Kern als Submodul.
   - [ ] Stufe 6: Handy und Desktop ziehen aus, danach beginnt das reMarkable.
     - [ ] Dazu eine Liste für Toni: welche GitHub-Secrets jedes neue
