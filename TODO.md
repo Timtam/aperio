@@ -298,9 +298,10 @@ Siehe DESIGN §4.2.
     - [ ] Dazu eine Liste für Toni: welche GitHub-Secrets jedes neue
       Repository braucht, was hineingehört und woher der Wert kommt.
     - [ ] Mit dem Desktop: Der Mac-Bau wird signiert (Developer ID
-      Application) und von Apple geprüft (notarisiert). Die Secrets dafür
-      stehen nur dort und kommen in die Liste, mit einer Anleitung für das
-      Zertifikat ohne Mac.
+      Application) und von Apple geprüft (notarisiert), wie es RABBIT schon
+      tut (`Timtam/rabbit`, `setup-macos-signing`). Es sind dieselben sechs
+      Secrets `MACOS_…` mit denselben Werten; in die Liste gehört auch, wie
+      man Zertifikat und Schlüssel neu ausstellt.
 - [~] **Termin-Wiederholung zieht in den Kern** — neuer Bogen (Toni,
   2026-09-14), mit Entwurfsrunde. Das Ausrollen ist da (2026-12-29,
   `cal_core::expansion`, mit der rrule-Kiste): eine Regel für Ansichten,
