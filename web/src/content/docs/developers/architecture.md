@@ -182,7 +182,8 @@ What a frontend tells the reader comes from the core as well, but never as finis
 text: a `cal_core::Message` names keys of `locales/<language>/translation.json` and
 what fills their slots. `say(message, t)` (`shared/say.ts`) puts it in words. Which
 sentence a failure gets is decided in `cal_core::failure_words`, whose tests read the
-real locale files.
+real locale files. Texts only one app says, for its own buttons and windows, are its own
+(`desktop/locales/`, `mobile/locales/`); i18next looks there after the core's.
 
 The desktop's Content Security Policy (`desktop/src-tauri/tauri.conf.json`) carries
 `'wasm-unsafe-eval'` in `script-src`: a webview compiles WebAssembly only with
