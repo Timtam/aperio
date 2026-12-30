@@ -13,6 +13,7 @@ import {
 
 import {
   askedBetween,
+  asksIfNeeded,
   onHostEvent,
   readSyncStanding,
   roundFailedSaid,
@@ -23,6 +24,7 @@ import {
   type Became,
   type CacheRefreshStatus,
   type Message,
+  type Stands,
 } from '@aperio/shared';
 import { landSoonOn } from '../a11y/landOn';
 import { sayAfterFocusMove, sayAfterFocusMoveEverywhere, showSaid } from '../a11y/said';
@@ -81,30 +83,38 @@ export default function SyncScreen() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // What was typed for a change has gone in with it.
+  const typedFor: Partial<Record<Work, ((text: string) => void)[]>> = {
+    passphrase: [setOldPassphrase, setNewPassphrase],
+    disable: [setOldPassphrase, setNewPassphrase],
+    enable: [setFirstPassphrase],
+    adopt: [setItsPassphrase],
+  };
+
   /**
    * One change, said once it is through. `goes` names the line for the cursor where the
-   * button it was asked for with is gone by then. Its new text is read first, and what came
+   * button it was asked for with has gone. Its new text is read first, and what came
    * of it is said after that, or the read-out would cut it off.
    */
   const change = async (
     work: Work,
     doing: (asker: Asker) => Promise<Became | null>,
-    goes: () => RefObject<TextInstance | null> | null = () => null,
+    goes: (stands: Stands) => RefObject<TextInstance | null> | null = () => null,
   ) => {
-    const asker = working === null ? beginQuestions(t, language) : null;
-    if (asker === null) return;
+    if (working !== null) return;
+    // Most of them ask nothing, and may take minutes: nobody else in the app is kept from
+    // asking by that.
+    const asker = asksIfNeeded(() => beginQuestions(t, language));
     setError(null);
     setWorking(work);
     const told = await doing(askedBetween(asker, (is) => setWorking(is ? work : null)));
-    // For one that asked nothing.
-    asker.done();
     if (told !== null) {
       await Promise.all([readSyncStanding().catch(() => {}), readAgain()]);
     }
     setWorking(null);
     if (told === null) return;
     const { said, stands } = told;
-    const line = navigation.isFocused() ? goes() : null;
+    const line = navigation.isFocused() ? goes(stands) : null;
     if (line !== null) landSoonOn(line);
     if (stands === 'nothing') {
       // TalkBack reads the line of the error in any case.
@@ -117,11 +127,9 @@ export default function SyncScreen() {
     }
     if (line === null) announce(said);
     else sayAfterFocusMoveEverywhere(said);
-    setFirstPassphrase('');
-    setItsPassphrase('');
-    setOldPassphrase('');
-    setNewPassphrase('');
+    typedFor[work]?.forEach((clear) => clear(''));
   };
+  const goneOnceDone = (stands: Stands) => (stands === 'nothing' ? null : statusLineRef);
   // Switching the encryption swaps its section, also where something fails after that.
   const changeEncryption = (
     work: Work,
@@ -286,7 +294,7 @@ export default function SyncScreen() {
           </Text>
           {button(
             of('adapterDisconnect'),
-            () => void change('disconnect', actions.disconnect, () => statusLineRef),
+            () => void change('disconnect', actions.disconnect, goneOnceDone),
             { work: 'disconnect' },
           )}
         </View>
@@ -324,7 +332,7 @@ export default function SyncScreen() {
           </Text>
           {button(
             t('syncStaleResume.actionContinue'),
-            () => void change('resume', actions.resume, () => statusLineRef),
+            () => void change('resume', actions.resume, goneOnceDone),
             { work: 'resume', running: t('syncStaleResume.applying'), isMain: true },
           )}
         </View>

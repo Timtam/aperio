@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { askedBetween, say, type Asker, type Became, type Message } from '@aperio/shared';
+import {
+  askedBetween,
+  asksIfNeeded,
+  say,
+  type Asker,
+  type Became,
+  type Message,
+} from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
@@ -53,6 +60,14 @@ export function SyncPanel() {
   const [firstPassphrase, setFirstPassphrase] = useState('');
   const [itsPassphrase, setItsPassphrase] = useState('');
 
+  // What was typed for a change has gone in with it.
+  const typedFor: Partial<Record<Work, ((text: string) => void)[]>> = {
+    passphrase: [setOldPassphrase, setNewPassphrase],
+    disable: [setOldPassphrase, setNewPassphrase],
+    enable: [setFirstPassphrase],
+    adopt: [setItsPassphrase],
+  };
+
   // One change of the dataset at a time: each waits for a round that runs, which may take
   // minutes.
   const [working, setWorking] = useState<Work | null>(null);
@@ -60,23 +75,17 @@ export function SyncPanel() {
   const [became, setBecame] = useState<{ of: Work; said: string; failed: boolean } | null>(null);
   const change = async (work: Work, doing: (asker: Asker) => Promise<Became | null>) => {
     if (working !== null) return;
-    const asker = begin();
-    if (asker === null) return;
+    // Most of them ask nothing, and may take minutes: what does ask is not kept from it.
+    const asker = asksIfNeeded(begin);
     setBecame(null);
     setWorking(work);
     const told = await doing(askedBetween(asker, (is) => setWorking(is ? work : null)));
-    // For one that asked nothing.
-    asker.done();
     setWorking(null);
     if (told === null) return;
     const failed = told.stands === 'nothing';
     setBecame({ of: work, said: told.said, failed });
     announce(told.said, failed ? 'assertive' : 'polite');
-    if (failed) return;
-    setOldPassphrase('');
-    setNewPassphrase('');
-    setFirstPassphrase('');
-    setItsPassphrase('');
+    if (!failed) typedFor[work]?.forEach((clear) => clear(''));
   };
   const becameOf = (work: Work) =>
     became?.of === work && (
@@ -272,9 +281,12 @@ export function SyncPanel() {
       {status?.configured &&
         !status.e2e_enabled &&
         status.last_error_code === 'encryption_required' && (
-          <section className="sync-panel__remote-e2e-banner" role="alert">
-            <h3>{t('dialogs.settings.sync.adoptRemoteE2eTitle')}</h3>
-            <FocusableNote>{t('dialogs.settings.sync.adoptRemoteE2eHint')}</FocusableNote>
+          <section className="sync-panel__remote-e2e-banner">
+            {/* Without what came of it below, which is announced. */}
+            <div role="alert">
+              <h3>{t('dialogs.settings.sync.adoptRemoteE2eTitle')}</h3>
+              <FocusableNote>{t('dialogs.settings.sync.adoptRemoteE2eHint')}</FocusableNote>
+            </div>
             <Passphrase
               label={t('dialogs.settings.sync.adoptRemoteE2ePassphraseLabel')}
               value={itsPassphrase}

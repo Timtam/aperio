@@ -207,6 +207,7 @@ impl SyncHost<'_> {
             }
             _ => None,
         };
+        let encrypted = e2e_enabled(self.db);
         match &key {
             Some(key) => self.keep_key(key)?,
             // The flag is never up beside a plain adapter: it is what lets credentials into
@@ -219,6 +220,9 @@ impl SyncHost<'_> {
         select_account(&self.prefs(), Some(&account.id)).map_err(Refusal::internal)?;
         if key.is_some() {
             self.flag_encrypted()?;
+            if !encrypted {
+                self.tell_credentials();
+            }
         }
         Ok(())
     }
@@ -597,6 +601,9 @@ impl SyncHost<'_> {
     /// itself again at its next round, and this one would at once, so it is refused.
     pub async fn forget_device(&self, device_id: &str) -> Done<()> {
         let device_id = named(device_id, "device id")?;
+        // It writes the whole `meta.json` over: beside a change of the encryption one of the
+        // two would be lost, and with it the key of the dataset.
+        let _hold = self.orchestrator.hold_rounds().await?;
         let adapter = self.configured()?;
         let forgotten = self.onboarding.forget_device(adapter.as_ref(), device_id);
         Ok(forgotten.await?)

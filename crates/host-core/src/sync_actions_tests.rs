@@ -8,7 +8,7 @@ use cal_core::outcome::Stands;
 use serde_json::json;
 
 use super::*;
-use crate::account_host::tests::{object, Device};
+use crate::account_host::tests::{caldav, object, Device};
 use crate::device_names::local_device_name;
 
 const PASSPHRASE: &str = "correct horse battery";
@@ -200,6 +200,33 @@ async fn an_account_is_merged_with_the_dataset_there() {
     assert!(!merged.joined, "it merges with the next round");
 }
 
+/// The other devices hear of the credentials a device kept to itself, once it goes on with an
+/// encrypted dataset.
+#[tokio::test]
+async fn an_encrypted_dataset_gets_the_credentials_of_who_comes() {
+    let (folder, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let place = new_at(folder.path(), "Desktop");
+    let first = Device::new();
+    let begun = first.chooses(&place, Some(PASSPHRASE), &Said::default());
+    assert_eq!(done(begun.await).outcome.stands, Stands::Whole);
+
+    let device = Device::new();
+    device.starts_at(elsewhere.path()).await;
+    device.adds("caldav", caldav()).unwrap();
+    let tells = || async {
+        let told = device.told().await;
+        told.iter().any(|(op, _)| op == "credential.set")
+    };
+    assert!(!tells().await, "in a plain dataset everybody could read it");
+    device.moves_to(folder.path());
+    let own = account("local");
+    let step = device.chooses(&own, Some(PASSPHRASE), &Said::default());
+    let question = asked(step.await);
+    let step = device.chooses(&own, Some(PASSPHRASE), &agreeing(&question));
+    assert_eq!(done(step.await).outcome.stands, Stands::Whole);
+    assert!(tells().await);
+}
+
 #[tokio::test]
 async fn an_encrypted_dataset_asks_for_its_passphrase() {
     let folder = tempfile::tempdir().unwrap();
@@ -271,8 +298,8 @@ async fn a_place_that_cannot_be_is_refused_in_words() {
     assert!(matches!(gone, Step::Refused { .. }));
 }
 
-/// Both questions about a server name it with its fingerprint, and neither is the last one:
-/// the dataset behind it may ask as well.
+/// Both questions about a server name it with its fingerprint, and are put away before the
+/// dataset behind it is looked at.
 #[test]
 fn a_server_is_shown_with_its_fingerprint() {
     let shown = |status| {
@@ -306,7 +333,7 @@ fn a_server_is_shown_with_its_fingerprint() {
         let said: Vec<_> = question.text.0.iter().cloned().map(Message::from).collect();
         let said: Vec<_> = said.iter().map(german).collect();
         assert_eq!(said[1..said.len() - 1], *lines);
-        assert!(question.then.is_none());
+        assert!(question.then.is_some());
         assert!(question.choices.iter().all(|choice| choice.destructive));
     }
     // Whoever agreed to one key did not agree to another.
