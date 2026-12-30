@@ -209,6 +209,15 @@ pub struct TypedTimes {
 }
 
 impl TypedTimes {
+    /// What is in the fields, whatever moments that stood for.
+    pub(crate) fn typed(&self) -> Self {
+        Self {
+            start: self.start.typed(),
+            end: self.end.typed(),
+            ..self.clone()
+        }
+    }
+
     /// The fields that show these two moments.
     #[must_use]
     pub fn showing(

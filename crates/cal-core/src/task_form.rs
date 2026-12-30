@@ -494,20 +494,19 @@ impl TaskForm {
     pub fn is_changed(&self, opened: &Self, subtasks: &[String]) -> bool {
         // Not chosen it follows the subtasks, which are stored already.
         let is_status_changed = self.status_chosen && self.status != opened.status;
+        let repeats = |form: &Self| (form.repeat.rule(), form.repeat.lacks_its_end());
         is_status_changed
             || self.typed() != opened.typed()
+            || repeats(self) != repeats(opened)
             || subtasks.iter().any(|title| !title.trim().is_empty())
     }
 
-    /// The form without what is not typed, or does not count.
+    /// The form without what is not typed, or does not count, and without its repeat: that
+    /// keeps what does not count by now.
     fn typed(&self) -> Self {
         let day = |typed: &TypedDay| {
             let (day, time, until) = typed.counts();
             TypedDay { day, time, until }
-        };
-        let repeat = match self.repeat.frequency {
-            Some(_) => self.repeat.clone(),
-            None => Default::default(),
         };
         Self {
             status: TaskStatus::Open,
@@ -515,7 +514,7 @@ impl TaskForm {
             unimportant: self.priority,
             planned: day(&self.planned),
             deadline: day(&self.deadline),
-            repeat,
+            repeat: TaskRepeat::default(),
             left_on: BTreeMap::new(),
             ..self.clone()
         }

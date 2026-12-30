@@ -389,6 +389,21 @@ describe('closing it without saving', () => {
     expect(told.closed).toBe(0);
   });
 
+  it('has its invitation sent only once a typed guest is saved with it', async () => {
+    const event = aMonday({ attendees: ['ann@example.com'] });
+    const editor = anEditor(event, {
+      on: stored(event),
+      form: { way: 'file' },
+      calendars: [aCalendar({ invites_by_file: true })],
+    });
+    await showEditor(editor);
+    const guests = screen.getByRole('combobox', { name: 'Teilnehmer' });
+    fireEvent.change(guests, { target: { value: 'kim@example.net' } });
+    press('Einladung verschicken …');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Speichere zuerst\./);
+    expect(guests).toHaveValue('kim@example.net');
+  });
+
   it('does not ask for what its calendar takes the event of a file as', async () => {
     const item = { ...aMonday(), uid: 'one@example.org', organizer: 'boss@example.org' };
     const { title, start, end, all_day, reminders, attendees, organizer, uid } = item;
