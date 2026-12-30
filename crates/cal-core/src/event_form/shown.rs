@@ -245,8 +245,9 @@ impl Form<'_> {
                     .is_none_or(|from| !from.supports_event_color),
             repeat: self.repeat_shown(view.as_ref()),
             scope: self.scope_shown(),
-            // No provider takes one answer for a part of a series.
-            answer_note: (self.given.slot().is_some()
+            // No provider takes one answer for a part of a series. An answer goes by the
+            // occurrence that was opened, also where its series has lost its rule.
+            answer_note: (matches!(self.given.on, EventFormOn::Stored { slot: Some(_), .. })
                 && self.held.scope == EditScope::ThisAndFuture)
                 .then(|| event_text("rsvp.followingNotAnswerable")),
             sound_of: self.sound_of(),

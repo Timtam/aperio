@@ -13,6 +13,7 @@ use super::*;
 use crate::cache::{has_snapshot, RefreshCoordinator};
 use crate::event_answers::{event_answers, give_answer, AnswerToGive, EventAnswers};
 use crate::event_save::{answer_event, AnswerOutcome, Answered};
+use crate::invitation_reply::{answer_key, AnswerStore, HeldAnswer, PrefAnswerStore};
 
 const ADA: &str = "ada@example.org";
 const TENTH: &str = "Standup::rid::2026-08-10T08:00:00Z";
@@ -654,7 +655,6 @@ async fn an_editor_shows_the_answers_of_whoever_you_invited_or_your_own() {
         assert_eq!(lines, [format!("{ME}: zugesagt"), ada]);
     }
 
-    // Nobody is asked who you are where there is nothing to answer.
     row.invites_by_file = false;
     row.attendee_responses.clear();
     assert_eq!(f.answers_of(&row, None).await, EventAnswers::default());
@@ -662,6 +662,81 @@ async fn an_editor_shows_the_answers_of_whoever_you_invited_or_your_own() {
     let mut theirs = f.shown("Call").unwrap();
     theirs.attendee_responses.remove(0);
     assert_eq!(f.answers_of(&theirs, None).await, EventAnswers::default());
+}
+
+/// Who you are is asked once, and only where that decides what is shown: with nothing to
+/// answer nobody is asked, nor for a meeting that went out as a file, which is yours.
+#[tokio::test]
+async fn an_account_is_asked_who_you_are_once() {
+    let f = Fixture::new();
+    f.diary.elsewhere("Call", invited);
+    f.reads("Call");
+    *f.diary.knows_you_as.lock().unwrap() = Some(ME);
+    let row = f.shown("Call").unwrap();
+    let nothing_to_answer = Event {
+        attendee_responses: Vec::new(),
+        ..row.clone()
+    };
+    let by_file = Event {
+        invites_by_file: true,
+        ..row.clone()
+    };
+    f.diary.asked();
+    f.answers_of(&nothing_to_answer, None).await;
+    assert!(f.answers_of(&by_file, None).await.guests.is_some());
+    assert!(f.diary.asked().is_empty());
+    for asked in [&["who are you"][..], &[]] {
+        assert!(f.answers_of(&row, None).await.yours.is_some());
+        assert_eq!(f.diary.asked(), asked);
+    }
+}
+
+/// An occurrence without a row of its own shows what was answered to it, not to its series.
+/// What cannot be read is said.
+#[tokio::test]
+async fn what_guests_answered_is_that_of_the_open_occurrence() {
+    let f = Fixture::invitations();
+    let series = Event {
+        ical_uid: Some("uid".into()),
+        invites_by_file: true,
+        ..f.shown("Standup").unwrap()
+    };
+    let slot = Some(at("10T08:00"));
+    let db = f.store.db.shared();
+    let store = PrefAnswerStore {
+        db: &db,
+        event_log: &f.store.log,
+    };
+    for (occurrence, status) in [(None, Accepted), (slot, Declined)] {
+        let held = HeldAnswer {
+            address: ADA.into(),
+            name: None,
+            status,
+            occurrence,
+            sequence: 0,
+            stamp: None,
+            at_provider: false,
+        };
+        let value = serde_json::to_string(&held).unwrap();
+        store
+            .write(&answer_key("uid", ADA, occurrence), &value)
+            .unwrap();
+    }
+    let said = |answers: EventAnswers| {
+        let lines = answers.guests.unwrap().lines;
+        lines.iter().map(german).collect::<Vec<_>>()
+    };
+    let (none, ada) = (format!("{ME}: noch keine Antwort"), format!("{ADA}: "));
+    for (slot, word) in [(None, "zugesagt"), (slot, "abgesagt")] {
+        let lines = said(f.answers_of(&series, slot).await);
+        assert_eq!(lines, [none.clone(), format!("{ada}{word}")]);
+    }
+
+    let conn = db.lock().unwrap();
+    conn.execute("DROP TABLE user_prefs", []).unwrap();
+    drop(conn);
+    let lines = said(f.answers_of(&series, None).await);
+    assert_eq!(lines, ["Die Antworten der Gäste ließen sich nicht laden."]);
 }
 
 /// An answer to one occurrence never becomes one to its series, and the series is answered

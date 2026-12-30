@@ -77,6 +77,10 @@ has_color: boolean, repeat: RepeatFieldShown,
  */
 scope: ScopeShown, 
 /**
+ * Why an invitation cannot be answered for what is meant.
+ */
+answer_note: Sentence | null, 
+/**
  * Whose sound is chosen here. None for what nobody created yet.
  */
 sound_of: string | null, };
