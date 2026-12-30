@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CameIn, OpenedFile } from '@aperio/shared';
+import type { OpenedFile } from '@aperio/shared';
 
 import i18n from '../../i18n';
 import { inFile } from '@aperio/shared/testing/fileImport';

@@ -1,11 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  coreRule,
-  installHost,
-  readSettings,
-  type SettingChange,
-} from '@aperio/shared';
+import { coreRule, installHost, readSettings } from '@aperio/shared';
 import { hostThat } from '@aperio/shared/testing/host';
 import { storedSettings } from '../testing/settings';
 
