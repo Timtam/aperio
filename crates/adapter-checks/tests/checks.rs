@@ -85,7 +85,9 @@ fn a_form_that_asks_for_something_else_is_caught() {
 /// A key this cannot read is no key that is fine.
 #[test]
 fn what_serde_is_told_otherwise_is_caught() {
-    let caught = |change, expected| caught(asks_for_what_it_reads, PLUGIN, change, expected);
+    let caught = |change: (&str, &str), expected: &str| {
+        caught(asks_for_what_it_reads, PLUGIN, change, expected)
+    };
     let all = "#[serde(rename_all = \"camelCase\")]\nstruct InitConfig";
     caught(("struct InitConfig", all), "at its fields");
     let field = "    state_dir: Option<String>,";
@@ -150,6 +152,15 @@ fn a_text_somebody_would_miss_is_caught() {
         names_what_it_lists,
         ADAPTER,
         (list, "named()"),
+        "write each `name_key` out",
+    );
+
+    // Nor is one that stands where nobody can read it.
+    let torn = ("id: \"all\".into(),", "id: \"all\".into();");
+    caught(
+        names_what_it_lists,
+        ADAPTER,
+        torn,
         "write each `name_key` out",
     );
 

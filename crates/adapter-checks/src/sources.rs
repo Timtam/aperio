@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use plugin_core::manifest::PluginManifest;
 use plugin_core::{vtables, Capability};
+use syn::punctuated::Punctuated;
 use syn::visit::Visit;
 
 fn read(path: &Path) -> String {
@@ -364,6 +365,15 @@ impl<'ast> Visit<'ast> for NameKeys {
             self.found.extend(texts.0);
         }
         syn::visit::visit_field_value(self, field);
+    }
+
+    /// To `syn` what stands in a `vec![…]` is only tokens.
+    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+        let values = Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated;
+        match mac.parse_body_with(values) {
+            Ok(values) => values.iter().for_each(|it| self.visit_expr(it)),
+            Err(_) => self.unread += usize::from(mac.tokens.to_string().contains("name_key")),
+        }
     }
 }
 
