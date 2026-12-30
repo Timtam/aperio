@@ -423,6 +423,9 @@ impl From<&RecurrenceCapabilities> for RepeatTakes {
             interval_frequencies: can.interval_frequencies.clone(),
             weekly_byday: can.weekly_byday,
             monthly_day_of_month: can.monthly_day_of_month,
+            relative_monthly: can.relative_monthly,
+            relative_yearly: can.relative_yearly,
+            fifth_weekday: can.fifth_weekday,
             count: can.count,
             until: can.until,
         }
