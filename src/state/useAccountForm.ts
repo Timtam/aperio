@@ -23,8 +23,9 @@ export interface OpenAccountForm {
   form: AccountForm | null;
   values: Values;
   change: (key: string, value: string | boolean) => void;
-  /** As it opened, unless another form is open by now. */
-  reset: () => void;
+  /** As it opened: another form, which a button still at work does not find. `false` where
+   *  one of another account is open by now. */
+  reset: () => boolean;
   /** The account as the form has it, called `name`; `null` where none is asked for. */
   typed: (name: string | null) => AccountToSave;
   /** The button at work: the key of its action, or `TESTING`. */
@@ -115,9 +116,13 @@ export function useAccountForm(
       setFound(null);
     },
     reset: () => {
-      if (form === null || opened.current !== form) return;
+      if (form === null || opened.current !== form) return false;
+      opened.current = { ...form };
+      setForm(opened.current);
       setValues(valuesOf(form));
       setFound(null);
+      setRunning(null);
+      return true;
     },
     typed,
     running,
