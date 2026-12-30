@@ -304,6 +304,12 @@ impl EventMeetings<'_> {
     ) -> Step<MeetingChanged> {
         let place = self.place_of(on);
         match act {
+            // Its place is the series, and that would get one for all of them.
+            MeetingAct::Make { .. } if place.whose == Whose::DateToBe => {
+                let shown = self.shown(&place, self.known_at(&place), language);
+                let first = Outcome::refused(self::said("saveAsOwnEventFirst"));
+                Step::Done(place.changed(first, None, Some(shown)))
+            }
             MeetingAct::Make {
                 account_id,
                 room,

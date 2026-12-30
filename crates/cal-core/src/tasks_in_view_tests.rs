@@ -3,6 +3,7 @@ use super::*;
 use serde_json::json;
 
 use crate::calendar_window::tests::{at, event};
+use crate::calendar_window::InOrder;
 use crate::upcoming::tests::{person, task};
 use crate::EventsInView;
 

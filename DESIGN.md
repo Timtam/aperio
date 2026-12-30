@@ -1733,7 +1733,7 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     `writeErrorMessage` und `eventWriteErrorMessage` beim Schreiben,
     `readErrorMessage` und `readFailureSentence` beim Lesen,
     `writeFailureSentence` für ein Schreiben im Rahmen des Aufrufers (das
-    Rückgängig im Hinweis, Meetings über `meetingFailureSentence`, das
+    Rückgängig im Hinweis, das
     Verschicken einer Einladung), `errorMessage`, wo ein Fehler allein steht
     (Tagesmarken, Tagesprotokoll, Antwortadresse eines Kalenders, am Handy
     auch Einstellungen und Protokoll). Farben und Signaturen sind
