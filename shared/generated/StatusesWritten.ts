@@ -18,8 +18,4 @@ own_failure: WriteError | null,
 /**
  * Why others did not.
  */
-failures: Array<WriteError>, 
-/**
- * An account was asked for it who you are there, and it is known since.
- */
-person_found: boolean, };
+failures: Array<WriteError>, };
