@@ -120,9 +120,12 @@ fn a_change_keeps_the_rest() {
     }
     // An end nobody changed is not spelled anew, whoever wrote it.
     for until in ["20261102T075959Z", "20261031", "20261031T090000", "soon"] {
-        let rule = format!("FREQ=DAILY;UNTIL={until}");
         assert_eq!(
-            every(&rule, 2),
+            changed(
+                &format!("FREQ=DAILY;UNTIL={until}"),
+                EventRepeatChange::Interval(2),
+                &from("2026-11-24")
+            ),
             format!("FREQ=DAILY;INTERVAL=2;UNTIL={until}")
         );
     }
@@ -194,7 +197,7 @@ fn the_days_offered_are_those_of_the_start_and_its_own() {
 #[test]
 fn what_a_calendar_does_not_keep_is_said() {
     let hint = |note: Option<Sentence>| match note {
-        Some(Sentence::Key(it)) => it.key.rsplit('.').next().map(str::to_owned),
+        Some(Sentence::Key { key, .. }) => key.rsplit('.').next().map(str::to_owned),
         _ => None,
     };
     // Friday, 29 May 2026 is the fifth and the last.
