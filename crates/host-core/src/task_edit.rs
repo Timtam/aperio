@@ -12,7 +12,7 @@ use cal_core::spawn::choose_days;
 use cal_core::task_cascade::{auto_date_on_start, plan_status_cascade, StatusWrite};
 use cal_core::{NewTask, Task, TaskStatus, WriteError};
 use chrono::{NaiveDate, Utc};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::registry::LOCAL_ID;
 use crate::task_family::{

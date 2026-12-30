@@ -4,7 +4,7 @@ import { act, render, screen } from '@testing-library/react';
 // The provider reads the calendar store to tell an invitation apart (77a).
 vi.mock('./calendarStoreContext', () => ({ useCalendarStore: () => ({ calendars: [] }) }));
 
-import { payFocus } from '../a11y/openDialog';
+import { owedBy } from '../a11y/openDialog';
 import { DialogStateProvider } from './DialogState';
 import type { DialogStateValue } from './DialogState';
 import { useDialogState } from './dialogStateContext';
@@ -74,7 +74,7 @@ describe('DialogState focus-return keeps the user in the application role', () =
     act(() => apiRef.current!.close());
     expect(document.activeElement).toBe(question);
     question.remove();
-    payFocus();
+    owedBy(question)?.();
     expect(document.activeElement).toBe(screen.getByTestId('opener'));
   });
 
