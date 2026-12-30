@@ -472,7 +472,7 @@ Bei den Oberflächen bleibt, was sie zeichnet: Datum und Uhrzeit in der Sprache 
 | 2 | Lesen: Ausrollen (erst der Host, dann ohne Warten), Kalenderfenster, Farben, Einstellungen, Sichtbarkeit, Zeitpläne, Listen und Seitenleiste |
 | 3 | Schreiben: Löschen, Speichern und Teilen, Verschieben und Kopieren, Aufgaben, Gruppen-Übertrag, Import, Tagesstart |
 | 4 | Formulare: Aufgabe, Termin, Kontakt, Konto |
-| 5 | Grenzen im Repository: `desktop/` und `mobile/` bauen je nur mit sich und dem Kern, Texte und Typen geteilt, CI je Ordner, ein Wächter gegen Querverweise |
+| 5 | Grenzen im Repository: `desktop/` und `mobile/` bauen je nur mit sich und dem Kern, Texte und Typen geteilt, CI je Ordner |
 | 6 | Auszug: erst das Handy, dann der Desktop, je mit dem Kern als Submodul; dann das reMarkable |
 
 Jeder Umzug löscht im selben Pull Request die alte Fassung mit ihren Tests.
@@ -516,7 +516,5 @@ Und zum Auszug, ebenfalls am 2026-12-30:
 
 ## 6. Später zu entscheiden
 
-- Womit der Kern Serien ausrollt: Gemessen wird erst, wie groß das WebAssembly-Modul damit wird.
-- In welcher Reihenfolge beim Speichern geprüft und gefragt wird: Desktop und Handy tun es heute verschieden. Fällt mit dem Speichern in Stufe 3.
 - Geburtstage: Der Host liefert den Namen des Kalenders als Schlüssel plus Listenname.
 - Fürs reMarkable: ob es Plugins lädt, wo Geheimnisse liegen und wie man sich anmeldet.
