@@ -14,7 +14,6 @@ use crate::event_meetings::{
 use crate::meetings::{EventMeeting, Origin};
 use crate::operations::PendingChange;
 use crate::reads::ReadHost;
-use crate::write_fixture::NoViews;
 
 #[path = "anew_tests.rs"]
 mod anew;
@@ -28,6 +27,8 @@ mod drop;
 mod editor;
 #[path = "meeting_follows_tests.rs"]
 mod follows;
+#[path = "import_tests.rs"]
+mod import;
 #[path = "removal_tests.rs"]
 mod removal;
 
@@ -174,7 +175,7 @@ impl Office {
                 db: &self.store.db,
                 event_log: &self.store.log,
                 runtime: tokio::runtime::Handle::current(),
-                observer: Arc::new(NoViews),
+                observer: self.store.views.clone(),
             },
             writes: host(&self.store),
         }

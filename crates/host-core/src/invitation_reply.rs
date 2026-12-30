@@ -44,6 +44,8 @@
 
 use adapter_local::LocalAdapter;
 use cal_core::attendee::{normalize_address, parse, same_address};
+use cal_core::failure_words::{or_later, write_failure_reason, Failure};
+use cal_core::message::{key, words, Message, Sentence};
 use cal_core::{AttendeeStatus, Event, InvitationReply};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -243,8 +245,7 @@ pub fn held_answers(store: &dyn AnswerStore, uid: &str) -> Result<HeldAnswers, S
 }
 
 /// What became of one guest's answer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReplyOutcome {
     /// The guest as the reply names them: their name, else their address.
     pub guest: String,
@@ -253,21 +254,75 @@ pub struct ReplyOutcome {
     pub address: String,
     pub status: AttendeeStatus,
     /// The occurrence answered, by its slot; absent for the whole meeting.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
     pub occurrence: Option<DateTime<Utc>>,
     /// The meeting's title: the calendar's when the meeting was found, else
     /// the one the reply repeats.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
     pub title: Option<String>,
     pub result: ReplyResult,
 }
 
+impl ReplyOutcome {
+    /// It in one sentence.
+    pub fn said(&self) -> Message {
+        let of = |word: &str| key(format!("fileImport.replies.{word}"));
+        let title = self.title.as_deref().map(str::trim);
+        let title = title.filter(|title| !title.is_empty());
+        let named = |word: &str| {
+            let said = of(word).with("guest", self.guest.as_str());
+            match title {
+                Some(title) => said.with("title", title),
+                None => said.with("title", of("untitled")),
+            }
+        };
+        let at = |said: Sentence| match self.occurrence {
+            Some(slot) => said.with("when", slot),
+            None => said,
+        };
+        let failed = |reason: Message| Message::from(named("failed").with("message", reason));
+        match &self.result {
+            ReplyResult::AtProvider | ReplyResult::InAperio => {
+                let part = match self.occurrence {
+                    Some(_) => "recordedOccurrence",
+                    None => "recorded",
+                };
+                let status = match self.status {
+                    AttendeeStatus::Accepted => "accepted",
+                    AttendeeStatus::Declined => "declined",
+                    // A reply never says that there is no answer yet.
+                    _ => "tentative",
+                };
+                at(named(&format!("{part}.{status}"))).into()
+            }
+            ReplyResult::NoMeeting if title.is_none() => {
+                of("noMeeting").with("guest", self.guest.as_str()).into()
+            }
+            ReplyResult::NoMeeting => named("noMeetingTitled").into(),
+            // One who is invited may have answered from another address.
+            ReplyResult::NotInvited
+                if normalize_address(&self.guest) == normalize_address(&self.address) =>
+            {
+                named("notInvited").into()
+            }
+            ReplyResult::NotInvited => named("notInvitedFrom")
+                .with("address", self.address.as_str())
+                .into(),
+            ReplyResult::ProviderInvites => named("providerInvites").into(),
+            ReplyResult::Older => at(named(match self.occurrence {
+                Some(_) => "olderOccurrence",
+                None => "older",
+            }))
+            .into(),
+            ReplyResult::Failed { message } => failed(words(message.as_str()).into()),
+            ReplyResult::ProviderFailed { error } => {
+                let failure = Failure::from(error);
+                or_later(failed(write_failure_reason(&failure)), &failure)
+            }
+        }
+    }
+}
+
 /// Where an answer went, or why nowhere.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReplyResult {
     /// Entered at the provider, which keeps it.
     AtProvider,
@@ -1529,10 +1584,9 @@ mod tests {
         assert!(store.0.lock().unwrap().is_empty());
     }
 
-    /// A busy provider's refusal reaches the surfaces as the refusal it is,
-    /// never as its log text: they say "the provider is busy" and to try
-    /// again later (stage 2-3e). Nothing is kept in Aperio, and the calendar
-    /// is read again.
+    /// A busy provider's refusal is said as the refusal it is, never as its
+    /// log text: to try again later (stage 2-3e). Nothing is kept in Aperio,
+    /// and the calendar is read again.
     #[tokio::test]
     async fn a_busy_provider_says_so_as_its_error() {
         let store = MapStore::default();
@@ -1562,9 +1616,8 @@ mod tests {
             "{error:?}"
         );
         assert!(cal_core::Error::from(error.clone()).is_provider_busy());
-        let wire = serde_json::to_value(&got.outcomes[0].result).unwrap();
-        assert_eq!(wire["kind"], "provider_failed");
-        assert_eq!(wire["error"]["refusal"], "provider-busy");
+        let said = cal_core::message::spoken::say("de", &got.outcomes[0].said());
+        assert!(said.contains("später"), "{said}");
         assert_eq!(got.written_calendars, [CAL]);
         assert!(store.0.lock().unwrap().is_empty());
     }
@@ -1869,5 +1922,103 @@ mod tests {
             .answers
             .is_empty());
         assert_eq!(UserPrefsRepo::new(&shared).get(&key).unwrap(), None);
+    }
+
+    /// Every outcome in a sentence of its own, so that several are said one after the other.
+    #[test]
+    fn what_became_of_an_answer_is_said() {
+        use cal_core::message::spoken::say;
+        use cal_core::{BusyDetail, BusyReach, Error};
+
+        let outcome = |result| ReplyOutcome {
+            guest: "Lea".into(),
+            address: "lea@example.org".into(),
+            status: AttendeeStatus::Accepted,
+            occurrence: None,
+            title: Some("Jour fixe".into()),
+            result,
+        };
+        let said = |outcome: &ReplyOutcome| {
+            say("en", &outcome.said());
+            say("de", &outcome.said())
+        };
+        for (result, words) in [
+            (
+                ReplyResult::AtProvider,
+                "Zusage von Lea eingetragen: Jour fixe.",
+            ),
+            (
+                ReplyResult::InAperio,
+                "Zusage von Lea eingetragen: Jour fixe.",
+            ),
+            (
+                ReplyResult::NoMeeting,
+                "Zur Antwort von Lea („Jour fixe“) steht kein Termin in den Kalendern, die \
+                 Aperio geladen hat. Nichts geändert.",
+            ),
+            (
+                ReplyResult::NotInvited,
+                "Lea hat von lea@example.org geantwortet; diese Adresse ist zu „Jour fixe“ \
+                 nicht eingeladen. Die Antwort ist nicht eingetragen.",
+            ),
+            (
+                ReplyResult::ProviderInvites,
+                "Die Einladungen zu „Jour fixe“ verschickt der Kalenderserver. Er trägt die \
+                 Antwort von Lea selbst ein; hier ist nichts geändert.",
+            ),
+            (
+                ReplyResult::Older,
+                "Lea hat zu „Jour fixe“ schon eine neuere Antwort gegeben. Diese ältere ist \
+                 nicht eingetragen.",
+            ),
+            (
+                ReplyResult::Failed {
+                    message: "the reply gives no answer".into(),
+                },
+                "Die Antwort von Lea zu „Jour fixe“ ließ sich nicht eintragen: the reply gives \
+                 no answer.",
+            ),
+            (
+                ReplyResult::ProviderFailed {
+                    error: Error::provider_busy(BusyDetail::TooManyRequests, BusyReach::Account)
+                        .to_write_error(),
+                },
+                "Die Antwort von Lea zu „Jour fixe“ ließ sich nicht eintragen: der Anbieter ist \
+                 gerade ausgelastet. Versuche es später noch einmal.",
+            ),
+        ] {
+            assert_eq!(said(&outcome(result)), words);
+        }
+
+        // One occurrence of it, and a meeting without a title.
+        let mut on_the_eighth = outcome(ReplyResult::Older);
+        on_the_eighth.occurrence = at("2026-12-08T09:00:00Z");
+        assert!(said(&on_the_eighth).starts_with("Lea hat für 8. Dezember 2026"));
+        on_the_eighth.result = ReplyResult::AtProvider;
+        on_the_eighth.status = AttendeeStatus::Tentative;
+        on_the_eighth.title = Some(" ".into());
+        let words = said(&on_the_eighth);
+        assert!(
+            words.starts_with("Vorläufige Zusage von Lea für 8. Dezember 2026"),
+            "{words}"
+        );
+        assert!(words.ends_with("Termin ohne Titel."), "{words}");
+
+        // Who has no name is their address.
+        let nameless = |result| ReplyOutcome {
+            guest: "Lea@Example.org".into(),
+            title: None,
+            ..outcome(result)
+        };
+        let uninvited = said(&nameless(ReplyResult::NotInvited));
+        assert!(
+            uninvited.starts_with("Lea@Example.org ist zu "),
+            "{uninvited}"
+        );
+        let nowhere = said(&nameless(ReplyResult::NoMeeting));
+        assert!(
+            nowhere.starts_with("Zur Antwort von Lea@Example.org steht"),
+            "{nowhere}"
+        );
     }
 }

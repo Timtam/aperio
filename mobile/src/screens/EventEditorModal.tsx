@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -27,7 +35,6 @@ import type {
   ExpandedOccurrence,
   FieldClock,
   ImportedEvent,
-  ImportInto,
   Reminder,
   RepeatClock,
   RuleFacts,
@@ -76,9 +83,9 @@ import {
   fieldInstant,
   fieldsAt,
   importedRule,
-  importInto,
-  importIntoSentence,
-  importOwner,
+  importedAs,
+  importList,
+  importWaits,
   invitationLocked,
   isBirthdayEventId,
   isToBeCreated,
@@ -133,8 +140,6 @@ import {
 
 import { AttendeesEditor } from '../components/AttendeesEditor';
 import { markImportedFromEditor } from '../state/importProgress';
-import { useCalendarOwnAddress } from '../state/useCalendarOwnAddress';
-import { useHeldOnImport } from '../state/useHeldOnImport';
 import { showSaveWeekdayQuestion, showWeekdayAlert } from '../state/weekdayAlert';
 import { TitleField } from '../components/TitleField';
 import { TitleSuggestions } from '../components/TitleSuggestions';
@@ -508,35 +513,19 @@ export default function EventEditorModal({
    *  the scope asked first, from a reminder. Mirrors the desktop. */
   const scopeInForm =
     isOccurrence && original?.recurrence != null && initialScope == null && !asReceived;
-  // Whether the calendar picked holds the imported appointment already (I4),
-  // asked again whenever the pick changes: then it is created as a copy.
-  const importedAlone = useMemo(() => (imported ? [imported] : []), [imported]);
-  const importCalendar = calendars.find((c) => c.id === calId);
-  // Not known before the calendars are: asked once they load.
-  const importHeld = useHeldOnImport(
-    imported ? calId : '',
-    importedAlone,
-    calendars.length === 0 ? undefined : importCalendar?.keeps_uid,
-  );
-  const importCalendarName = importCalendar?.name ?? '';
-  // That the calendar holds it already, or cannot tell, is asked on save
-  // (`importConfirmation`; Toni, 2026-11-30), not said here. Mirrors the
-  // desktop.
-  // Whose the imported appointment is, as the calendar picked tells (I6): the
-  // account's own meeting is a new appointment; someone else's an invitation
-  // the calendar keeps — shown as the file has it, locked like a received one,
-  // and locked too while it is still asked — or sets aside, the account's own
-  // without its people.
-  const importOwn = useCalendarOwnAddress(calId, !!imported?.organizer?.trim());
-  const importAs = useMemo((): ImportInto | null => {
-    if (!imported) return null;
-    // Not known before the calendars are: until they load, a calendar that
-    // keeps invitations would read as one that does not, and its sentence
-    // would be said first.
-    if (calendars.length === 0) return { kind: 'checking' };
-    return importInto(importOwner(imported, importOwn), importCalendar);
-  }, [imported, importOwn, importCalendar, calendars.length]);
-  const importLocked = importAs?.kind === 'invitation' || importAs?.kind === 'checking';
+  // What the appointment from a file becomes in the calendar picked, asked
+  // again whenever that changes. That the calendar has it already, or cannot
+  // tell, is asked on save (Toni, 2026-11-30), not said here. Someone else's
+  // invitation the calendar keeps (I6) is shown as the file has it and locked
+  // like a received one, also while that is asked. Mirrors the desktop.
+  const importing = useMemo(() => importList(imported ? [imported] : []), [imported]);
+  useEffect(() => {
+    if (imported && calId) importing.into(calId);
+  }, [imported, importing, calId]);
+  const importRow = useSyncExternalStore(importing.onChange, importing.read).rows?.get(0);
+  const importCalendarName = calendars.find((c) => c.id === calId)?.name ?? '';
+  const importAs = imported ? importedAs(importing) : 'new';
+  const importLocked = importAs === null || importAs === 'invitation';
   // The content as it came: the invitation lock adds to the provider's own.
   // The calendar, the reminders and the colour stay the person's to choose.
   const fieldsLocked = asReceived || importLocked;
@@ -1280,8 +1269,7 @@ export default function EventEditorModal({
     opensFollowing,
   ]);
 
-  const importAsNote =
-    imported && importAs ? importIntoSentence(imported, importAs, importCalendarName, t) : null;
+  const importAsNote = importRow?.kept ? say(importRow.kept, t, i18n.language) : null;
   // Said once when it appears: it comes after the editor opened.
   const saidImportNotes = useRef<{ as: string | null }>({ as: null });
   useEffect(() => {
@@ -1391,16 +1379,15 @@ export default function EventEditorModal({
   // The form follows the way an import goes in (I6): an invitation kept as the
   // file has it, one set aside without its people, a new appointment with
   // them. After the load, which seeds the form first.
-  const importAsKind = importAs?.kind;
   const importAsApplied = useRef<string | null>(null);
   useEffect(() => {
-    if (!imported || loading || !importAsKind || importAsKind === 'checking') return;
-    if (importAsApplied.current === importAsKind) return;
-    importAsApplied.current = importAsKind;
-    if (importAsKind === 'invitation') seedFromImport(imported);
-    else if (importAsKind === 'set-aside') setAttendees([]);
+    if (!imported || loading || importAs === null) return;
+    if (importAsApplied.current === importAs) return;
+    importAsApplied.current = importAs;
+    if (importAs === 'invitation') seedFromImport(imported);
+    else if (importAs === 'set-aside') setAttendees([]);
     else setAttendees(imported.attendees);
-  }, [imported, importAsKind, loading, seedFromImport]);
+  }, [imported, importAs, loading, seedFromImport]);
 
   // The calendar's own signature, put on a NEW appointment by itself. A
   // binding is a default, not a button: a calendar that carries one should not
@@ -1796,7 +1783,7 @@ export default function EventEditorModal({
           // Nobody chose anything where the stored ones never came into the form.
           private_reminders: privateLandedRef.current || inAperio.length > 0 ? inAperio : null,
           on_utc: calendarRefuses ? { zone: calendarRefuses, waits: start.wait !== null } : null,
-          from_file: imported && fromFile(imported, importAs, importHeld),
+          from_file: fromFile(importing),
         };
         let choosesZone = false;
         const asks: Asker = {
@@ -1828,7 +1815,7 @@ export default function EventEditorModal({
         const mayStand = answer?.may_stand === true;
         // One from a file that may stand is not offered again by its list.
         if (importToken != null && importIndex != null && (stands !== 'nothing' || mayStand)) {
-          markImportedFromEditor(importToken, importIndex, mayStand);
+          markImportedFromEditor(importToken, importIndex, mayStand ? 'in_part' : 'whole');
         }
         if (stands === 'nothing') {
           if (shown.current) setError(said);
@@ -1890,9 +1877,7 @@ export default function EventEditorModal({
       notifyAttendees,
       invitesByFile,
       editing,
-      imported,
-      importAs,
-      importHeld,
+      importing,
       importToken,
       importIndex,
       rememberInvitationWay,
@@ -1930,14 +1915,11 @@ export default function EventEditorModal({
       return;
     }
     if (imported) {
-      // Whether the calendar holds it already decides whether it keeps its
-      // UID (I4); whose it is decides what it keeps (I6).
-      if (importHeld.status === 'checking') {
-        showSaid(setError, t('fileImport.held.editorStillChecking', { calendar: importCalendarName }));
-        return;
-      }
-      if (importAs?.kind === 'checking') {
-        showSaid(setError, t('fileImport.invitation.stillChecking'));
+      const waits = importWaits(importing, importCalendarName, t);
+      if (waits !== null) {
+        showSaid(setError, waits);
+        // Asked once more where that failed.
+        importing.into(calId);
         return;
       }
     }
@@ -2097,9 +2079,8 @@ export default function EventEditorModal({
     title,
     calId,
     imported,
-    importHeld,
+    importing,
     importCalendarName,
-    importAs,
     seriesGone,
     onlyTheOccurrence,
     recurrence,

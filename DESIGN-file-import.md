@@ -190,9 +190,9 @@ Zielkalender über den Zeitraum der Termine.
   `PluginManager::import_file`), im SDK `declare_import_file!` und
   `import_file: yes`, statisch `register!(crate, import_file)`;
   `host_core::file_import` (`import_formats`, `format_for`, `import_file`,
-  höchstens 25 MB) und die Befehle beider Hosts (`file_import_formats`,
-  `read_import_file`). Die Typen `FileImport`, `ImportedEvent`,
-  `SkippedPart`, `ImportFormat` kommen generiert nach TS.
+  höchstens 25 MB) und die Aufrufe des Hosts (`file_import_formats`,
+  `open_calendar_file`). Die Typen `ImportedEvent` und `ImportFormat` kommen
+  generiert nach TS.
 - **I2 ICS im iCal-Adapter** (gebaut), in drei Teilen:
   - **I2a** Die CLDR-Tabelle Windows → tzdata zieht aus dem Exchange-Adapter
     in den Kern; Exchange liest sie von dort.
@@ -211,7 +211,7 @@ Zielkalender über den Zeitraum der Termine.
 - **I3 Desktop** (gebaut). „Importieren …“ in der Werkzeugleiste und Strg+O
   öffnen den Dateidialog mit dem Filter der Registry (`useFileImport`); eine
   aufs Fenster gezogene Datei kommt als HTML-Drop ohne Pfad und wird aus
-  ihren Bytes gelesen (`useFileDrop`, `read_import_content`). Ein Termin
+  ihren Bytes gelesen (`useFileDrop`). Ein Termin
   öffnet den Editor (`importFrom`): Tag, Zeit, Ort, Beschreibung,
   Erinnerungen, die Serie mit den Lücken und der Zone der Datei
   (ohne Stempel des Geräts), der Hinweis als erster Halt, der Titel „Termin
@@ -219,12 +219,10 @@ Zielkalender über den Zeitraum der Termine.
   öffnet einen im Editor, „N Termine importieren“ schreibt die angehakten
   nacheinander in den gewählten Kalender, ohne zu benachrichtigen; was nicht
   ankam, wird mit Titel und Grund genannt, was ankam, als „importiert“
-  markiert. Kein Termin, oder ein Fehler, ist ein Satz mit Schließen
-  (`importFailureSentence`; eine zu große Datei an der Leseablehnung
-  `import-too-large`, seit Stufe 2-3f ein Feld des Fehlers statt der Marke
-  vor seinem Text). Die vorläufige Regel `importedForEditor` galt bis I6;
-  seit I6b gelten `importInto` und `importPeople` in der Liste, im Editor
-  `importInto` und beim Speichern der Kern (`cal_core::save_question`).
+  markiert. Kein Termin, oder ein Fehler, ist ein Satz mit Schließen. Was
+  ein Kalender aus den Terminen macht, sagt der Kern
+  (`cal_core::import_into`), im Editor beim Speichern
+  `cal_core::save_question`.
 - **I4 UID**, in drei Teilen:
   - **I4a** Lesen (gebaut): `Event::ical_uid` bei CalDAV, Exchange, Google,
     Graph und lokal, durch Abgleich, Schnappschuss und Zwischenspeicher
@@ -235,57 +233,47 @@ Zielkalender über den Zeitraum der Termine.
     mit. Steht sie schon im Kalender, lehnt CalDAV ab, und Aperio sagt es:
     `WriteRefusal::UidTaken` („Dieser Termin steht schon in diesem
     Kalender“).
-  - **I4c** Doppelte in Liste und Editor (gebaut, Desktop): Beide fragen den
-    gewählten Kalender über den Zeitraum der Termine (`importSpan`, eine
-    Minute weiter) und vergleichen die UIDs (`alreadyHeld`, beides in
-    `shared/fileImport.ts`), wieder bei jedem Kalenderwechsel; eine Antwort
-    trägt ihren Kalender (`useHeldOnImport`). Die Liste lässt Vorhandene
-    abgewählt, nennt sie mit Titel in einem Satz und an der Zeile („steht schon in
-    „Arbeit““), angehakt „wird als Kopie importiert“, ohne UID; ein anderer
-    Kalender hakt wieder an, was er nicht hat. Der Editor sagt „Dieser Termin
-    steht schon in …“ und legt dann eine Kopie an (seit 2026-11-30 als
-    Rückfrage vor dem Anlegen, siehe „Rückfragen statt Sätze“). Solange gefragt wird,
-    schreibt keiner von beiden und sagt warum; wer nicht fragen konnte, sagt
-    es und importiert mit UID (CalDAV lehnt ein Doppel dann ab).
+  - **I4c** Doppelte in Liste und Editor (gebaut): Der Host fragt den
+    gewählten Kalender über den Zeitraum der Termine (eine Minute weiter) und
+    vergleicht die UIDs (`EventMoves::look_into`), wieder bei jedem
+    Kalenderwechsel; eine Antwort gilt nur für ihren Kalender. Die Liste
+    lässt Vorhandene abgewählt, nennt sie mit Titel in einem Satz und an der
+    Zeile („steht schon in „Arbeit““), angehakt „wird als Kopie importiert“,
+    ohne UID; ein anderer Kalender hakt wieder an, was er nicht hat. Der
+    Editor legt eine Kopie an und fragt davor (siehe „Rückfragen statt
+    Sätze“). Solange gefragt wird, schreibt keiner von beiden und sagt
+    warum; konnte der Kalender nicht gefragt werden, steht das da, und
+    importiert wird mit UID (CalDAV lehnt ein Doppel dann ab).
 - **I5 Handy.** „Termine importieren …“ in der Kalenderliste mit
   Dokumentwähler; „Teilen“ und „Öffnen in“: iOS als
   Dokumenttyp mit Rang `Alternate` (Aperio wird angeboten, nicht Standard),
   Android mit Intent-Filtern `VIEW` und `SEND` für `text/calendar`. In vier
   Teilen, wie am Desktop:
-  - **I5a** Brücke (gebaut): `mobile/src/api/fileImport.ts` fragt den Host nach
-    `file_import_formats` und `read_import_file`. Ein
-    Lesefehler kommt mit den Codes des Desktops (`unsupported`,
-    `invalid_input`, `internal`; seit 2-3a als Fehler des Kerns),
-    damit
-    `importFailureSentence` ihn in der Sprache der Person sagt. Die
-    Kotlin-Bindings waren älter als I1 und sind neu erzeugt.
+  - **I5a** Brücke (gebaut): dieselben Aufrufe wie am Desktop
+    (`shared/fileImport.ts`). Warum eine Datei sich nicht lesen ließ, sagt
+    der Kern in der Sprache der Person.
   - **I5b** (gebaut) Einstieg, Dokumentwähler und Liste: „Termine
     importieren …“ unter „Neuer Kalender“ in der Kalenderliste
     (`useFileImport`); der Dokumentwähler filtert nach den MIME-Typen der
     Formate (ungemessen, ob jeder Dateimanager `.ics` als `text/calendar`
-    meldet). Was gelesen wurde, entscheidet `readAndPresent`
-    (`mobile/src/state/fileImportFlow.ts`): ein Termin den Editor, im
-    zuletzt benutzten Kalender, sonst im ersten angebotenen; mehrere den
-    Bildschirm `FileImport`; ein Fehler, eine leere Datei oder kein
-    beschreibbarer Kalender einen Satz. Der Bildschirm ist die Liste des
+    meldet). Was gelesen wurde, entscheidet, was aufgeht (`showFile` in
+    `mobile/src/state/fileImportFlow.ts`): ein Termin den Editor, im
+    Kalender, in den etwas Neues kommt; mehrere den Bildschirm
+    `FileImport`; ein Fehler, eine leere Datei oder kein beschreibbarer
+    Kalender einen Satz. Der Bildschirm ist die Liste des
     Desktops: Kalenderwahl, Doppelte (I4) und Einladungen (I6), eine Zeile
     als Ankreuzfeld mit „Bearbeiten …“ als Aktion (für Sehende ein Knopf
     daneben, wie „Verwalten“ in der Kalenderliste). Was der Editor aus der
     Liste anlegt, meldet er ihr über `importProgress`, weil eine Route keine
-    Rückruffunktion trägt. Die Regeln beider Listen stehen jetzt einmal in
-    `shared/fileImport.ts` (`importedCreate`, `rechosenForHeld`,
-    `heldStatusSentence`, `invitationListSentence`, `importWhen`,
-    `importRowLabel`).
+    Rückruffunktion trägt. Beide Listen halten sich in `shared/fileImport.ts`
+    (`importList`).
   - **I5c** (gebaut) der Editor: `importFrom`, `importNote` und die Liste
     (`importToken`, `importIndex`) als Route-Parameter; Titel „Termin aus
     Datei“, die Hinweise vor dem ersten Feld, eine fremde Einladung
     gesperrt wie eine empfangene (`fieldsLocked`; Kalender, Erinnerungen
     und Farbe bleiben wählbar), die Personen beim Anlegen wie am
     Desktop vom Kern (`host_core::event_edit`), die UID der Datei,
-    die Zone der Datei. Anders als am Desktop lädt das Handy die Kalender
-    erst nach dem Öffnen: Bis dahin gilt eine fremde Einladung als „wird
-    geprüft“, sonst läse ein Kalender, der Einladungen behält, kurz als
-    einer, der es nicht tut. Kein Test rendert die Bildschirme des Handys;
+    die Zone der Datei. Kein Test rendert die Bildschirme des Handys;
     geprüft sind die Regeln (vitest) und `tsc`.
   - **I5d** (gebaut, am Gerät ungemessen) „Teilen“ und „Öffnen in“. iOS:
     ein Dokumenttyp für `com.apple.ical.ics` mit Rang `Alternate` (Aperio
@@ -310,7 +298,7 @@ Zielkalender über den Zeitraum der Termine.
     ist eine Kennung, kein Name. Eine Datei, die sich nicht öffnen oder
     kopieren lässt, ist ein Fehler mit ihrem Namen (`internal`), also ein
     Satz. Gefragt wird beim Start und bei jeder Rückkehr in den Vordergrund.
-    Beides öffnet über `readAndPresent` Editor oder Liste im Kalender-Tab
+    Beides öffnet über `showFile` Editor oder Liste im Kalender-Tab
     (`IncomingFileImport`, neben den anderen App-weiten Hosts), jeder Import
     eine eigene Route (`getId` am Token), damit eine Datei nie einen
     offenen Editor oder eine offene Liste übernimmt. Ein Satz ist eine
@@ -536,10 +524,8 @@ Was das Importieren verändert, sagt der Editor nicht mehr in einem Satz,
 und die Liste nicht mehr, dass Einladungen eigene Termine werden; Aperio
 fragt einmal, bevor es schreibt, und schreibt bei Nein nichts. Was ein
 Kalender hält oder nicht erkennen kann, sagt die Liste weiter unter der
-Kalenderwahl (`heldStatusSentence`), und die Frage nennt es noch einmal.
-`importConfirmation` (`shared/fileImport.ts`) bildet aus den gewählten
-Terminen eine Frage oder `null`; Desktop (`ConfirmDialog`, Fokus auf
-„Abbrechen“) und Handy (`askNative`) zeigen dieselbe.
+Kalenderwahl, und die Frage nennt es noch einmal. Sie kommt aus dem Kern
+(`ask_import` in `cal_core::import_into`); Desktop und Handy zeigen dieselbe.
 
 - **Gründe**, in einer Frage zusammengefasst: eine fremde Einladung, die der
   gewählte Kalender nicht behalten kann (wird der eigene Termin, ohne
@@ -552,19 +538,15 @@ Terminen eine Frage oder `null`; Desktop (`ConfirmDialog`, Fokus auf
   Kennung überall (Google importiert sie im Hauptkalender danach), ein
   Doppel lehnt der Kalender als `uid-taken` ab (Prüfrunde 1, 2026-11-30).
   Dazu in der Liste Erinnerungen aus der Datei, die der Kalender nicht
-  behält (`remindersQuestion`, über alle gewählten Zeilen gezählt, mit
-  `oneQuestion` in dieselbe Frage; Prüfrunde 5). Ist das der einzige Grund,
-  fragt die Liste „Trotzdem importieren?“ mit „Trotzdem importieren“.
+  behält, über alle gewählten Zeilen gezählt (Prüfrunde 5).
 - **Editor**: „Termin anlegen?“ mit „Anlegen“; trifft dort auch die Frage
   „Trotzdem speichern?“ (Erinnerungen, die nicht ankommen; Serie in UTC) zu,
-  fasst `oneQuestion` beide in einen Dialog, nie zwei hintereinander.
+  steht beides in einer Frage, nie in zwei hintereinander.
 - **Liste**: „Termin importieren?“ bzw. „Termine importieren?“ (nach Anzahl) mit „Importieren“; nach dem Ja startet der
   Import erst, wenn der Dialog den Fokus zurückgegeben hat (zwei
   Animationsframes), damit „Vorgang läuft, bitte warten“ nicht während der
   Rückgabe aufgeht.
 - Weggefallen: der Satz `fileImport.invitation.listSetAside` der Liste und
   die Feldhinweise des Editors (Kennung nicht behalten, Prüfung gescheitert,
-  „Dieser Termin steht schon in …“);
-  `importIntoSentence` und `invitationListSentence` geben für „wird der
-  eigene Termin“ keinen Satz mehr. Die Zeile der Liste nennt Vorhandene
+  „Dieser Termin steht schon in …“). Die Zeile der Liste nennt Vorhandene
   weiter („steht schon in …“).

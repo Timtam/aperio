@@ -2830,9 +2830,6 @@
         "cancelledSeriesCopy": "Diese Serie ist abgesagt. Die Kopie ist eine normale Serie, als fände sie statt.",
         "guests": "Der Kalenderserver sagt den Teilnehmern ab, und in „{{calendar}}“ wird niemand neu eingeladen.",
         "guestsNamed": "{{service}} sagt den Teilnehmern ab, und in „{{calendar}}“ wird niemand neu eingeladen.",
-        "titleImport": "Trotzdem importieren?",
-        "askImport": "Trotzdem so importieren?",
-        "yesImport": "Trotzdem importieren",
         "beyondFirst_one": "„{{calendar}}“ speichert nur eine Erinnerung vor oder zu Beginn je Termin: Nur die erste im Termin käme an, eine weitere nicht.",
         "beyondFirst_other": "„{{calendar}}“ speichert nur eine Erinnerung vor oder zu Beginn je Termin: Nur die erste im Termin käme an, {{count}} weitere nicht."
       }
@@ -3849,17 +3846,14 @@
       "providerInvites": "Die Einladungen zu „{{title}}“ verschickt der Kalenderserver. Er trägt die Antwort von {{guest}} selbst ein; hier ist nichts geändert.",
       "older": "{{guest}} hat zu „{{title}}“ schon eine neuere Antwort gegeben. Diese ältere ist nicht eingetragen.",
       "olderOccurrence": "{{guest}} hat für {{when}} zu „{{title}}“ schon eine neuere Antwort gegeben. Diese ältere ist nicht eingetragen.",
-      "failed": "Die Antwort von {{guest}} zu „{{title}}“ ließ sich nicht eintragen: {{message}}",
-      "applyFailed": "Die Antworten in „{{file}}“ ließen sich nicht eintragen. Versuch es später noch einmal."
+      "failed": "Die Antwort von {{guest}} zu „{{title}}“ ließ sich nicht eintragen: {{message}}."
     },
     "invitation": {
       "kept": "Eine Einladung von {{organizer}}: Organisator und Teilnehmer bleiben, und niemand wird benachrichtigt.",
       "keptTentative": "Eine Einladung von {{organizer}}: Organisator und Teilnehmer bleiben, und niemand wird benachrichtigt. Deine Antwort steht danach auf „Mit Vorbehalt“; zu- oder absagen kannst du wie bei jeder Einladung.",
       "setAside": "Eine Einladung von {{organizer}}: In „{{calendar}}“ lassen sich Organisator und Teilnehmer nicht übernehmen, ohne dass jemand benachrichtigt wird. Der Termin wird deshalb dein eigener, ohne Teilnehmer.",
-      "stillChecking": "Aperio prüft noch, ob du diesen Termin selbst organisierst. Versuche es gleich noch einmal.",
       "listKept": "Einladungen von anderen behalten in „{{calendar}}“ Organisator und Teilnehmer, und niemand wird benachrichtigt.",
-      "listKeptTentative": "Einladungen von anderen behalten in „{{calendar}}“ Organisator und Teilnehmer, und niemand wird benachrichtigt. Deine Antwort steht danach auf „Mit Vorbehalt“.",
-      "listStillChecking": "Aperio prüft noch, welche dieser Termine du selbst organisierst. Versuche es gleich noch einmal."
+      "listKeptTentative": "Einladungen von anderen behalten in „{{calendar}}“ Organisator und Teilnehmer, und niemand wird benachrichtigt. Deine Antwort steht danach auf „Mit Vorbehalt“."
     },
     "skipped": {
       "sentence": "Nicht übernommen: {{parts}}.",
@@ -3892,9 +3886,10 @@
       "summary": "In „{{file}}“ stehen {{count}} Termine.",
       "calendar": "In Kalender",
       "listLabel": "Termine aus der Datei",
-      "series": "Serie",
+      "row": "{{title}}, {{when}}",
+      "series": "{{when}}, Serie",
       "allDay": "{{date}}, ganztägig",
-      "timed": "{{date}}, {{time}}",
+      "timed": "{{date}}, {{start}}–{{end}}",
       "edit": "Bearbeiten …",
       "editLabel": "„{{title}}“ im Editor öffnen",
       "imported": "importiert",
@@ -3921,6 +3916,7 @@
       "some": "Schon in „{{calendar}}“: {{titles}}. Abgewählt; wer einen anwählt, importiert ihn als Kopie.",
       "someRefused": "Schon in „{{calendar}}“: {{titles}}. Abgewählt.",
       "alsoRefused": "Auch schon dort und abgewählt: {{titles}}.",
+      "restUnchecked": "Ob noch mehr davon dort steht, konnte Aperio nicht prüfen.",
       "row": "steht schon in „{{calendar}}“",
       "rowCopy": "steht schon in „{{calendar}}“, wird als Kopie importiert",
       "editor": "Dieser Termin steht schon in „{{calendar}}“. Anlegen legt eine Kopie an.",

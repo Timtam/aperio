@@ -42,6 +42,7 @@ pub mod event_carry;
 pub mod event_drop;
 pub mod event_edit;
 pub mod event_groups;
+pub mod event_import;
 pub mod event_links;
 pub mod event_log;
 pub mod event_meetings;

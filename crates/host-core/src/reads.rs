@@ -10,11 +10,12 @@
 //! the first paint, and on the phone every other read behind it. Where the
 //! snapshot is old, missing or does not reach far enough, one deduplicated
 //! refresh is queued, and the host's [`CacheObserver`] says when it brought
-//! something new. Three reads do ask the provider and wait for it: a contact
+//! something new. Four reads do ask the provider and wait for it: a contact
 //! search ([`ReadHost::search_contacts`]) for what a provider finds by itself,
 //! as a company's directory may be too large to keep, a series that is
-//! written anew ([`ReadHost::whole_series`]), and the sections of a list that
-//! was never read ([`ReadHost::listed_sections`]): none would be taken for the
+//! written anew ([`ReadHost::whole_series`]), the sections of a list that
+//! was never read ([`ReadHost::listed_sections`]), and the events of a time
+//! that never was ([`ReadHost::events_once_read`]): none would be taken for the
 //! answer.
 //!
 //! What stays with the hosts: how a command or a JSON call hands the request
@@ -49,9 +50,9 @@ use crate::builtin_adapters::{
     task_capabilities_for_account,
 };
 use crate::cache::{
-    event_self_warm, is_stale, own_person, refresh_contacts, refresh_events, refresh_sections,
-    refresh_tasks, same_contact, spawn_item_refresh, spawn_read_refresh, tell_refreshed,
-    CacheObserver, CacheStore, Lookup, RefreshCoordinator, SyncScope, SWR_TTL_SECS,
+    covers, event_self_warm, is_stale, own_address, own_person, refresh_contacts, refresh_events,
+    refresh_sections, refresh_tasks, same_contact, spawn_item_refresh, spawn_read_refresh,
+    tell_refreshed, CacheObserver, CacheStore, Lookup, RefreshCoordinator, SyncScope, SWR_TTL_SECS,
 };
 use crate::contact_sync::PREF_LAST_SYNCED_AT;
 use crate::db::{DbError, DbHandle, DbResult};
@@ -515,6 +516,66 @@ impl ReadHost<'_> {
         let mut sections = rows_or_logged_empty(rows, "sections", list);
         apply_color_to_sections(&OverridesRepo::new(&self.db.shared()), &mut sections);
         sections
+    }
+
+    /// The events of one calendar as they are shown, once its provider was asked for a time
+    /// it was never read for. Where that cannot be, those known by now, and why.
+    pub async fn events_once_read(
+        &self,
+        calendar: &str,
+        range: DateRange,
+    ) -> (Vec<Event>, Option<cal_core::Error>) {
+        let unread = self.first_read_of_events(calendar, range).await.err();
+        match self.events(calendar, range).await {
+            Ok(events) => (events, unread),
+            Err(err) => (Vec::new(), unread.or(Some(err))),
+        }
+    }
+
+    /// Unless a wait its provider named holds the account (G1): that is the answer then.
+    async fn first_read_of_events(&self, calendar: &str, range: DateRange) -> cal_core::Result<()> {
+        let account = owner(self.registry.account_for_calendar(calendar));
+        let scope = SyncScope::Events;
+        let is_read = || covers(&self.state(&account, scope, calendar), range);
+        if account == LOCAL_ID || is_birthday_calendar_id(calendar) || is_read() {
+            return Ok(());
+        }
+        let Some(adapter) = self.registry.calendar_adapter(&account) else {
+            return Err(crate::registry::calendar_not_routable(calendar));
+        };
+        // Once more where an event written meanwhile had the read thrown away.
+        for _ in 0..3 {
+            if let Some((gate, entry)) = self.cache.held(&account, scope) {
+                return Err(held_answer(gate, &entry));
+            }
+            let read = refresh_events(self.cache, adapter.as_ref(), &account, calendar, range);
+            if for_something_waited_for(read).await? {
+                // A view that reads it after this finds nothing new, and would never hear of it.
+                tell_refreshed(&*self.observer, self.cache, scope, &account, calendar);
+            }
+            if is_read() {
+                return Ok(());
+            }
+        }
+        Err(cal_core::Error::Internal(
+            "the events could not be kept".into(),
+        ))
+    }
+
+    /// Whether it is known who you are at the account of a calendar.
+    pub(crate) fn knows_own_address(&self, calendar: &str) -> bool {
+        let account = self.registry.account_for_calendar(calendar);
+        let noted = account.map(|account| self.cache.noted_address(&account));
+        // One it said nothing of may be a question that failed: Google answers so.
+        matches!(noted, Some(Ok(Some(Some(_)))))
+    }
+
+    /// Your address at the account of a calendar; `None` where it has none, or nobody can say.
+    pub async fn own_address(&self, calendar: &str, lookup: Lookup) -> Option<String> {
+        let account = self.registry.account_for_calendar(calendar)?;
+        let adapter = self.registry.calendar_adapter(&account)?;
+        let address = own_address(self.cache, adapter.as_ref(), &account, lookup).await;
+        address.unwrap_or(None)
     }
 
     /// The sections of one task list as they are shown, by name. Of a list that was never

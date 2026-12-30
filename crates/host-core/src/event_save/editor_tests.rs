@@ -4,6 +4,7 @@
 use cal_core::event_edit::{EditedEvent, EditedRepeat, RuleSet};
 use cal_core::event_zone_form::EditScope;
 use cal_core::file_import::ImportedEvent;
+use cal_core::import_into::FromFile;
 use cal_core::message::spoken::say;
 use cal_core::outcome::Stands;
 use cal_core::question::{Question, Said, Step};
@@ -13,7 +14,7 @@ use cal_core::{InvitationImport, Reminder, ReminderKind};
 use super::removal::{august, done, mondays, row_of, yes};
 use super::*;
 use crate::event_anew::EventMoves;
-use crate::event_edit::{EventSaved, EventToSave, FromFile, OpenedEvent, WrittenPart};
+use crate::event_edit::{EventSaved, EventToSave, OpenedEvent, WrittenPart};
 
 /// `event` in an editor, nothing changed yet.
 fn edited(event: &Event) -> EditedEvent {

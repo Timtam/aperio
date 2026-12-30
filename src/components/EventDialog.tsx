@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type FormEvent,
   type RefObject,
 } from 'react';
@@ -18,9 +19,10 @@ import {
   attendeeNotice,
   changeNoticeWords,
   type AttendeeNotice,
-  importInto,
-  importIntoSentence,
-  importOwner,
+  importedAs,
+  importList,
+  importWaits,
+  type CameIn,
   providerWayLabel,
   savesInvitesByFile,
   sendsByFile,
@@ -58,8 +60,6 @@ import {
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useDialogState } from '../state/dialogStateContext';
 import { useEventLocalReminders } from '../state/useEventLocalReminders';
-import { useCalendarOwnAddress } from '../state/useCalendarOwnAddress';
-import { useHeldOnImport } from '../state/useHeldOnImport';
 import { useQuestions } from '../state/useQuestions';
 import { useHomes } from '../state/useHomes';
 import { useSettings } from '../state/useSettings';
@@ -276,7 +276,7 @@ export interface EventDialogProps {
   /** What the import says beside it, as the dialog's first stop. */
   importNote?: string | null;
   /** Told once the imported appointment was created. */
-  onImported?: (inPart?: boolean) => void;
+  onImported?: (came: CameIn) => void;
 }
 
 interface FormState {
@@ -644,33 +644,22 @@ export function EventDialog({
     formOf: () => null,
     viewOf: () => DEVICE_CLOCK_ZONE_VIEW,
   });
-  // Whether the calendar picked holds the imported appointment already (I4),
-  // asked again whenever the pick changes: then it is created as a copy.
-  const importedAlone = useMemo(() => (imported ? [imported] : []), [imported]);
-  const importCalendar = calendars.find((c) => c.id === form.calendarId);
-  const importHeld = useHeldOnImport(
-    imported ? form.calendarId : '',
-    importedAlone,
-    importCalendar?.keeps_uid,
-  );
-  const importCalendarName = importCalendar?.name ?? '';
-  // That the calendar holds it already, or cannot tell, is asked on
-  // "Anlegen" (`importConfirmation`; Toni, 2026-11-30), not said here.
-  // Whose the imported appointment is, as the calendar picked tells (I6): the
-  // account's own meeting is a new appointment; someone else's an invitation
-  // the calendar keeps — shown as the file has it, locked like a received one,
-  // and locked too while it is still asked — or sets aside, the account's own
-  // without its people.
-  const importOwn = useCalendarOwnAddress(form.calendarId, !!imported?.organizer?.trim());
-  const importAs = useMemo(
-    () => (imported ? importInto(importOwner(imported, importOwn), importCalendar) : null),
-    [imported, importOwn, importCalendar],
-  );
-  const importLocked = importAs?.kind === 'invitation' || importAs?.kind === 'checking';
+  // What the appointment from a file becomes in the calendar picked, asked
+  // again whenever that changes. That the calendar has it already, or cannot
+  // tell, is asked on "Anlegen" (Toni, 2026-11-30), not said here. Someone
+  // else's invitation the calendar keeps (I6) is shown as the file has it and
+  // locked like a received one, also while that is asked.
+  const importing = useMemo(() => importList(imported ? [imported] : []), [imported]);
+  useEffect(() => {
+    if (imported && form.calendarId) importing.into(form.calendarId);
+  }, [imported, importing, form.calendarId]);
+  const importRow = useSyncExternalStore(importing.onChange, importing.read).rows?.get(0);
+  const importCalendarName = calendars.find((c) => c.id === form.calendarId)?.name ?? '';
+  const importAs = imported ? importedAs(importing) : 'new';
+  const importLocked = importAs === null || importAs === 'invitation';
   // The content as it came: the invitation lock adds to the provider's own.
   const fieldsLocked = asReceived || importLocked;
-  const importAsNote =
-    imported && importAs ? importIntoSentence(imported, importAs, importCalendarName, t) : null;
+  const importAsNote = importRow?.kept ? say(importRow.kept, t, i18n.language) : null;
   const saidImportAsNote = useRef<string | null>(null);
   useEffect(() => {
     if (importAsNote && saidImportAsNote.current !== importAsNote) announce(importAsNote);
@@ -1743,23 +1732,22 @@ export function EventDialog({
   // Declared under the reset, as the prefill is (reference: effect order vs.
   // the first hydrate); whose the appointment is arrives after the first
   // commit, so the reset's first run never lands on top of it.
-  const importAsKind = importAs?.kind;
   useEffect(() => {
-    if (!isOpen || !imported || !importAsKind || importAsKind === 'checking') return;
-    if (importAsApplied.current === importAsKind) return;
-    importAsApplied.current = importAsKind;
+    if (!isOpen || !imported || importAs === null) return;
+    if (importAsApplied.current === importAs) return;
+    importAsApplied.current = importAs;
     setForm((prev) => {
-      if (importAsKind === 'invitation') {
+      if (importAs === 'invitation') {
         return {
           ...formFromImport(imported, prev.calendarId),
           reminders: prev.reminders,
           colorLabel: prev.colorLabel,
         };
       }
-      if (importAsKind === 'set-aside') return { ...prev, attendees: [] };
+      if (importAs === 'set-aside') return { ...prev, attendees: [] };
       return { ...prev, attendees: imported.attendees };
     });
-  }, [isOpen, imported, importAsKind]);
+  }, [isOpen, imported, importAs]);
 
   /**
    * The calendar's own signature, put on a NEW appointment by itself.
@@ -2466,7 +2454,7 @@ export function EventDialog({
           use_calendar_defaults: !isEdit && !remindersTouchedRef.current,
           private_reminders: arrived || inAperio.length > 0 ? inAperio : null,
           on_utc: calendarRefuses ? { zone: calendarRefuses, waits: start.wait !== null } : null,
-          from_file: imported && fromFile(imported, importAs, importHeld),
+          from_file: fromFile(importing),
         };
         const asker: Asker = {
           async ask(question) {
@@ -2499,7 +2487,7 @@ export function EventDialog({
           return;
         }
         // One from a file that may stand is not offered again by its list.
-        if (!isEdit && imported) onImported?.(answer?.may_stand);
+        if (!isEdit && imported) onImported?.(answer?.may_stand ? 'in_part' : 'whole');
         if (stands === 'nothing') {
           setError(said);
           return;
@@ -2545,8 +2533,7 @@ export function EventDialog({
       invitesByFile,
       isEdit,
       imported,
-      importAs,
-      importHeld,
+      importing,
       t,
       i18n.language,
       readWait,
@@ -2635,12 +2622,11 @@ export function EventDialog({
       // A file's appointment is asked about only once what the calendar
       // holds and whose it is are known.
       if (!isEdit && imported) {
-        if (importHeld.status === 'checking') {
-          setError(t('fileImport.held.editorStillChecking', { calendar: importCalendarName }));
-          return;
-        }
-        if (importAs?.kind === 'checking') {
-          setError(t('fileImport.invitation.stillChecking'));
+        const waits = importWaits(importing, importCalendarName, t);
+        if (waits !== null) {
+          setError(waits);
+          // Asked once more where that failed.
+          importing.into(form.calendarId);
           return;
         }
       }
@@ -2737,9 +2723,8 @@ export function EventDialog({
       fields,
       isEdit,
       imported,
-      importHeld,
+      importing,
       importCalendarName,
-      importAs,
       zoneFormOf,
       zoneOpened,
       ruleFactsOf,

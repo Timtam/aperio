@@ -15,11 +15,9 @@ import {
   type GuestAnswer,
   type HostCalls,
   type InvitationFile,
-  type InvitationReply,
   type InvitationToSend,
   type MailPlan,
   type NewEvent,
-  type ReplyOutcome,
 } from '@aperio/shared';
 
 import CalFfi from '../../modules/cal-ffi';
@@ -97,14 +95,6 @@ export const parseAttendee = (entry: string): { name: string | null; email: stri
 export const calendarCurrentUserEmail = async (
   calendarId: string,
 ): Promise<string | null> => hostCall('calendar_current_user_email', { calendar_id: calendarId });
-
-/** Enter the guests' answers a reply file brought, each at its meeting
- *  (DESIGN-invitation-file.md, stage 6): what became of each, in order.
- *  Mirrors the desktop `applyInvitationReplies`. */
-export const applyInvitationReplies = async (
-  replies: InvitationReply[],
-): Promise<ReplyOutcome[]> =>
-  hostCall('apply_invitation_replies', { replies });
 
 /** The answers of a meeting's guests, for a meeting invited by file; none
  *  for any other. `occurrence` is the slot of an occurrence expanded from

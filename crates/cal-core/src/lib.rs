@@ -81,6 +81,8 @@ mod group_zone_carry;
 #[cfg(feature = "zones")]
 pub mod grouping;
 pub mod home;
+#[cfg(feature = "zones")]
+pub mod import_into;
 pub mod invitation;
 pub mod live_activity;
 pub mod meeting_events;

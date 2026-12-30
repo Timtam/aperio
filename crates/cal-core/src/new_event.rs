@@ -68,7 +68,8 @@ fn begins(typed: &Typed<'_>, clock: Option<&str>) -> Result<DateTime<Utc>, Messa
     Ok(at.to_utc())
 }
 
-fn nothing_yet(at: DateTime<Utc>) -> NewEvent {
+/// An event of which only its time is known.
+pub(crate) fn nothing_yet(at: DateTime<Utc>) -> NewEvent {
     NewEvent {
         title: String::new(),
         description: None,

@@ -156,8 +156,8 @@ when caching:
 > and otherwise Google and Graph mint their own. Where the calendar already holds
 > the UID, CalDAV refuses the create and Google is asked first
 > (`events.list?iCalUID=`); both answer `cal_core::WriteRefusal::UidTaken`. The
-> local store and Exchange do not check: there the import's own held check
-> (`alreadyHeld`) is the only guard. `Calendar::keeps_uid` says whether a
+> local store and Exchange do not check: there the import's own look at what
+> the calendar has (`cal_core::import_into::look_into`) is the only guard. `Calendar::keeps_uid` says whether a
 > create keeps the UID it asks for (CalDAV, Exchange, the local store); where
 > not (Google's ordinary create, Graph, a device calendar), the import does
 > not ask what the calendar holds, as nothing could be found, and says so. An

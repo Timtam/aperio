@@ -78,8 +78,8 @@ export function DialogHost() {
         <ImportDialog
           isOpen
           onClose={close}
-          fileName={mode.fileName}
-          outcome={mode.outcome}
+          file={mode.file}
+          list={mode.list}
         />
       );
     case 'eventEditScope':

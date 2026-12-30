@@ -764,7 +764,7 @@ pub async fn create_event(
     // Exchange takes a series' rule but not its deleted and changed
     // occurrences: such a series is created bare and they are deleted and
     // written again one by one (decisions 202-213, 225, 263-266). The surfaces
-    // wait for it (`createRunsInSteps`: an invitation kept went in above, its
+    // wait for it (`Ahead::in_steps`: an invitation kept went in above, its
     // deletions with its request).
     let budget = event.settle_budget();
     crate::series_create::create(

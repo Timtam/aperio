@@ -1,93 +1,41 @@
-// What a calendar file opens on the phone (DESIGN-file-import.md, I5): its
-// path read through the plugin for its format, then one appointment in the
-// editor, several in the import list, or a sentence for a file that failed or
-// held nothing to import — or, for a reply file, the guests' answers entered
-// at their meetings and a sentence for each (DESIGN-invitation-file.md,
-// stage 6). No React and no native module here, so the rule is
-// tested as it stands (src/state/fileImportFlow.phone.test.ts); the screens
-// and, later, a shared or opened file hand in what it needs.
+// What a calendar file opens on the phone (DESIGN-file-import.md, I5): the
+// editor for one appointment, the import list for more, a native notice where
+// there is none.
 
-import {
-  errorWireText,
-  importFailureSentence,
-  replyOutcomesSentence,
-  skippedSentence,
-  type FileImport,
-  type ImportedEvent,
-  type InvitationReply,
-  type ReplyOutcome,
-} from '@aperio/shared';
+import { Alert } from 'react-native';
+import { readHomeForNew, type OpenedFile } from '@aperio/shared';
+
+import { listCalendars } from '../api/calendar';
+import type { RootStackParamList } from '../navigation/types';
+import { newImportToken } from './importProgress';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
-export interface ImportPresenter {
-  t: Translate;
-  /** Read the file at a filesystem path (`readImportFile`). */
-  read: (path: string) => Promise<FileImport>;
-  /** The calendar a new appointment from the file goes to first, or `null`
-   *  when there is none Aperio can write to. */
-  target: () => Promise<string | null>;
-  openEditor: (calendarId: string, event: ImportedEvent, note: string | null) => void;
-  openList: (fileName: string, read: FileImport) => void;
-  /** A sentence and nothing else to do: a file that failed, or held nothing. */
-  say: (sentence: string) => void;
-  /** A line for the app's log (`logLine`): what the person is not shown. */
-  log: (message: string) => void;
-  /** Enter a reply file's answers at their meetings
-   *  (`applyInvitationReplies`). */
-  answer: (replies: InvitationReply[]) => Promise<ReplyOutcome[]>;
-  /** An occurrence's slot (an RFC 3339 instant) in the reader's words. */
-  when: (iso: string) => string;
-}
+/** How a screen is opened from where the file came in. */
+export type OpenScreen = (
+  ...to:
+    | [screen: 'EventEditor', params: RootStackParamList['EventEditor']]
+    | [screen: 'FileImport', params: RootStackParamList['FileImport']]
+) => void;
 
-/** Read `path` (the file the person knows as `fileName`) and open what it
- *  holds, as the desktop does. */
-export async function readAndPresent(
-  fileName: string,
-  path: string,
-  p: ImportPresenter,
-): Promise<void> {
-  let read: FileImport;
-  try {
-    read = await p.read(path);
-  } catch (err) {
-    // The sentence names the kind of failure; the plugin's own words, a
-    // parser's English, belong in the log.
-    p.log(`reading a file for an import failed: ${errorWireText(err)}`);
-    p.say(importFailureSentence(fileName, err, p.t));
-    return;
+/** Show what is in a calendar file. */
+export async function showFile(file: OpenedFile, t: Translate, open: OpenScreen): Promise<void> {
+  const [only, ...others] = file.events;
+  const importToken = newImportToken();
+  if (!only) {
+    Alert.alert(t('fileImport.dialogTitle'), file.said, [{ text: t('dialogs.close') }]);
+  } else if (others.length > 0) {
+    open('FileImport', { file, token: importToken });
+  } else {
+    const calendars = await listCalendars().catch(() => []);
+    open('EventEditor', {
+      eventId: null,
+      calendarId: (await readHomeForNew('calendars', calendars)) ?? '',
+      importFrom: only.event,
+      importNote: file.said || null,
+      importToken,
+    });
   }
-  if (read.replies.length > 0) {
-    // A reply file holds answers and no appointment: each is entered at its
-    // meeting first, then said, as on the desktop.
-    let sentence: string;
-    try {
-      sentence = replyOutcomesSentence(await p.answer(read.replies), p.t, p.when);
-    } catch (err) {
-      p.log(`entering the answers of a reply file failed: ${errorWireText(err)}`);
-      sentence = p.t('fileImport.replies.applyFailed', { file: fileName });
-    }
-    p.say([sentence, skippedSentence(read.skipped, p.t)].filter(Boolean).join(' '));
-    return;
-  }
-  if (read.events.length === 0) {
-    p.say(
-      [p.t('fileImport.nothing', { file: fileName }), skippedSentence(read.skipped, p.t)]
-        .filter(Boolean)
-        .join(' '),
-    );
-    return;
-  }
-  if (read.events.length > 1) {
-    p.openList(fileName, read);
-    return;
-  }
-  const calendarId = await p.target();
-  if (calendarId == null) {
-    p.say(p.t('fileImport.noCalendar'));
-    return;
-  }
-  p.openEditor(calendarId, read.events[0], skippedSentence(read.skipped, p.t));
 }
 
 /** The filesystem path behind a picked file's URI: the plugin reads with

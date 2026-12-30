@@ -18,7 +18,6 @@ import {
   type EventCreate,
   type FeedbackDraft,
   type HostCalls,
-  type InvitationReply,
   type InvitationToSend,
   type MailPlan,
   type Meeting,
@@ -57,23 +56,6 @@ export function isCommandError(value: unknown): value is CommandError {
 export async function openExternalUrl(url: string): Promise<void> {
   await invoke('open_external_url', { url });
 }
-
-// ── File import (DESIGN-file-import.md) ───────────────────────────────────
-
-/** The formats the enabled plugins read, named in the UI language: the open
- *  dialog's filter. */
-export const fileImportFormats = () =>
-  hostCall('file_import_formats', { lang: i18n.language });
-
-/** Read the file at `path` through the plugin that reads its format. Nothing
- *  is written. */
-export const readImportFile = (path: string) =>
-  hostCall('read_import_file', { path });
-
-/** Read a file dropped on the window, which brings its name and bytes but no
- *  path. */
-export const readImportContent = (fileName: string, contentBase64: string) =>
-  hostCall('read_import_content', { file_name: fileName, content: contentBase64 });
 
 // ── Calendars ──────────────────────────────────────────────────────────────
 
@@ -150,11 +132,6 @@ export const sendInvitationMail = (mail: InvitationToSend, replyTo: string, subj
  *  send dialog to name a guest of single occurrences. */
 export const invitationMailPlan = (mail: InvitationToSend) =>
   hostCall('invitation_mail_plan', { mail });
-
-/** Enter the guests' answers a reply file brought, each at its meeting
- *  (DESIGN-invitation-file.md, stage 6): what became of each, in order. */
-export const applyInvitationReplies = (replies: InvitationReply[]) =>
-  hostCall('apply_invitation_replies', { replies });
 
 /** The answers of a meeting's guests, for a meeting invited by file; none
  *  for any other. `occurrence` is the slot of an occurrence expanded from

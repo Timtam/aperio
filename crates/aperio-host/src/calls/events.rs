@@ -6,7 +6,7 @@ use cal_core::question::{Said, Step};
 use cal_core::row_offers::ListedCalendar;
 use cal_core::{
     device_zone, AttendeeStatus, CalendarWindow, DateRange, Event, EventLocalReminders,
-    EventsInView, FileImport,
+    EventsInView,
 };
 use chrono::{DateTime, Utc};
 use host_core::event_actions::{add_event, colour_event, EventToAdd, EventToColour};
@@ -22,7 +22,6 @@ use host_core::event_meetings::{
 use host_core::event_reminders::EventRemindersRepo;
 use host_core::event_removal::{EventRemoval, EventRemoved};
 use host_core::event_save::{self, Answered, EventCreate};
-use host_core::file_import::{import_base64, import_file, import_formats, ImportFormat};
 use host_core::free_busy::{availability, Availability};
 use host_core::meeting_groups::groups_in_view;
 use host_core::meetings::EventMeeting;
@@ -154,17 +153,6 @@ host_calls! { EventCalls, host;
     /// The reminders Aperio keeps to itself, one entry per event that has some.
     Read list_event_local_reminders() -> Vec<EventLocalReminders> =
         EventRemindersRepo::new(&host.db.shared()).list().map_err(HostError::internal);
-
-    /// The files this build can import, named in `lang`.
-    Short file_import_formats(lang: String) -> Vec<ImportFormat> =
-        Ok::<_, HostError>(import_formats(&host.plugin_manager, &lang));
-    /// What is in the file at `path`. Nothing is written.
-    Short read_import_file(path: String) -> FileImport =
-        import_file(&host.plugin_manager, std::path::Path::new(&path)).await;
-    /// Read a file whose bytes came without a path, as one dropped on a window
-    /// does. `content` is Base64.
-    Short read_import_content(file_name: String, content: String) -> FileImport =
-        import_base64(&host.plugin_manager, &file_name, &content).await;
 }
 
 impl Host {

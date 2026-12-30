@@ -249,8 +249,9 @@ pub(crate) use series::kept_series_rows;
 pub(crate) use series::prefix_end;
 pub use series::{series_rows, SeriesReach, SeriesRows};
 pub use swr::{
-    event_self_warm, has_snapshot, is_stale, refresh_contacts, refresh_events, refresh_sections,
-    refresh_tasks, spawn_item_refresh, spawn_read_refresh, ReadRefresh, SWR_TTL_SECS,
+    covers, event_self_warm, has_snapshot, is_stale, refresh_contacts, refresh_events,
+    refresh_sections, refresh_tasks, spawn_item_refresh, spawn_read_refresh, ReadRefresh,
+    SWR_TTL_SECS,
 };
 pub(crate) use swr::{reread_contacts, reread_tasks};
 
