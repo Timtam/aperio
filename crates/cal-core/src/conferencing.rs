@@ -44,7 +44,7 @@
 
 use serde::Serialize;
 
-use crate::links::url_at;
+use crate::links::web_at;
 use crate::message::{key, words, Sentence};
 
 /// Which service a join link belongs to.
@@ -454,14 +454,9 @@ pub fn extract_urls(text: &str) -> Vec<String> {
     let mut rest = text;
     while let Some(start) = rest.find("http") {
         rest = &rest[start..];
-        let url = match rest.starts_with("http://") || rest.starts_with("https://") {
-            true => url_at(rest),
-            false => "",
-        };
-        if url.len() > "https://".len() {
-            out.push(url.to_string());
-        }
-        rest = &rest[url.len().max("http".len())..];
+        let url = web_at(rest);
+        out.extend(url.map(str::to_owned));
+        rest = &rest[url.map_or("http".len(), str::len)..];
     }
     out
 }
