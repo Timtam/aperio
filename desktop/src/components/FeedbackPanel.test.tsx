@@ -64,8 +64,8 @@ vi.mock('../a11y/announcerContext', () => ({
   useAnnouncer: () => (text: string) => announced.push(text),
 }));
 
-import de from '../../locales/de/translation.json';
-import en from '../../locales/en/translation.json';
+import de from '@aperio/locales/de/translation.json';
+import en from '@aperio/locales/en/translation.json';
 import { FeedbackPanel } from './FeedbackPanel';
 import { Modal } from './Modal';
 

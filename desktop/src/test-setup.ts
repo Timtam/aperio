@@ -46,12 +46,12 @@ import { resolve } from 'node:path';
 
 import { installCore, installHost } from '@aperio/shared';
 
-import { initSync } from '../crates/cal-core-wasm/pkg/cal_core_wasm';
+import { initSync } from '../../crates/cal-core-wasm/pkg/cal_core_wasm';
 import { markCoreRulesReady, wasmCoreDoor } from './wasm/coreRules';
 
 initSync({
   module: readFileSync(
-    resolve(process.cwd(), 'crates/cal-core-wasm/pkg/cal_core_wasm_bg.wasm'),
+    resolve(process.cwd(), '../crates/cal-core-wasm/pkg/cal_core_wasm_bg.wasm'),
   ),
 });
 markCoreRulesReady();

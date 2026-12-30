@@ -11,16 +11,14 @@ export default defineConfig({
 
   resolve: {
     alias: {
-      // Shared UI translations (also consumed by the mobile app). Kept as a
-      // top-level package so both frontends draw from one source of truth.
-      '@aperio/locales': fileURLToPath(new URL('./locales', import.meta.url)),
-      // Shared, platform-agnostic frontend domain (task types + grouping +
-      // label helpers; more over time). Same source of truth as the mobile
-      // app. Points at the index directly — the package has no main/exports.
+      // The core's: the texts of the app, and what both apps share.
+      '@aperio/locales': fileURLToPath(new URL('../locales', import.meta.url)),
       '@aperio/shared': fileURLToPath(
-        new URL('./shared/index.ts', import.meta.url),
+        new URL('../shared/index.ts', import.meta.url),
       ),
     },
+    // What the core's TypeScript asks for comes from here, not from a second install there.
+    dedupe: ['linkify-it'],
   },
 
   // Tauri expects a fixed port and bails out if the dev server moves.
@@ -38,7 +36,7 @@ export default defineConfig({
       : undefined,
     watch: {
       // Exclude Tauri-side sources from the Vite watcher.
-      ignored: ['**/src-tauri/**', '**/crates/**', '**/target/**'],
+      ignored: ['**/src-tauri/**', '**/target/**'],
     },
   },
 

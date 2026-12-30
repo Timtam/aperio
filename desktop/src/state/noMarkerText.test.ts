@@ -10,7 +10,7 @@ import {
 
 /** Nothing spells the facts of a core error as text (`shared/testing/markerText.ts`). */
 
-const ROOT = join(__dirname, '..', '..');
+const ROOT = join(__dirname, '..', '..', '..');
 const SHARED = join(ROOT, 'shared');
 const TOKENS = markersOf(SHARED);
 

@@ -67,3 +67,33 @@ panic = "abort"
 # hot paths, such as the occurrences of a series, stay built for speed.
 [profile.release.package."*"]
 opt-level = "z"
+[profile.release.package.adapter-device-calendar]
+opt-level = 3
+[profile.release.package.adapter-local]
+opt-level = 3
+[profile.release.package.aperio-db]
+opt-level = 3
+[profile.release.package.aperio-host]
+opt-level = 3
+[profile.release.package.aperio-locales]
+opt-level = 3
+[profile.release.package.builtin-oauth]
+opt-level = 3
+[profile.release.package.cal-core]
+opt-level = 3
+[profile.release.package.cal-zone]
+opt-level = 3
+[profile.release.package.host-core]
+opt-level = 3
+[profile.release.package.ical-mapping]
+opt-level = 3
+[profile.release.package.plugin-core]
+opt-level = 3
+[profile.release.package.rrule]
+opt-level = 3
+[profile.release.package.sync-core]
+opt-level = 3
+[profile.release.package.sync-engine]
+opt-level = 3
+[profile.release.package.vc-core]
+opt-level = 3

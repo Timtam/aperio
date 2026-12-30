@@ -133,7 +133,7 @@ describe('useFileImport', () => {
   });
 
   it('knows the host’s limit', () => {
-    const host = readFileSync('crates/host-core/src/file_import.rs', 'utf8');
+    const host = readFileSync('../crates/host-core/src/file_import.rs', 'utf8');
     const limit = /pub const MAX_IMPORT_BYTES: u64 = (\d+) \* (\d+) \* (\d+);/.exec(host);
     const [a, b, c] = (limit ?? []).slice(1).map(Number);
     expect(a * b * c).toBe(IMPORT_MAX_BYTES);

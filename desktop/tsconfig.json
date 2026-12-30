@@ -19,11 +19,15 @@
     "allowSyntheticDefaultImports": true,
     "baseUrl": ".",
     "paths": {
-      "@aperio/locales/*": ["./locales/*"],
-      "@aperio/shared": ["./shared/index.ts"],
-      "@aperio/shared/testing/*": ["./shared/testing/*"]
+      "@aperio/locales/*": ["../locales/*"],
+      "@aperio/shared": ["../shared/index.ts"],
+      "@aperio/shared/testing/*": ["../shared/testing/*"],
+      "i18next": ["./node_modules/i18next"],
+      "linkify-it": ["./node_modules/@types/linkify-it"],
+      "typescript": ["./node_modules/typescript"],
+      "vitest": ["./node_modules/vitest"]
     }
   },
-  "include": ["src", "vite.config.ts", "locales", "shared"],
-  "exclude": ["node_modules", "dist", "src-tauri", "crates", "target"]
+  "include": ["src", "vite.config.ts", "vitest.config.ts"],
+  "exclude": ["node_modules", "dist", "src-tauri", "target"]
 }

@@ -1,16 +1,15 @@
 {
-  "name": "aperio",
+  "name": "aperio-desktop",
   "private": true,
   "version": "0.3.0",
   "type": "module",
   "scripts": {
-    "build:wasm": "wasm-pack build crates/cal-core-wasm --target web --out-dir pkg",
+    "build:wasm": "wasm-pack build ../crates/cal-core-wasm --target web --out-dir pkg",
     "dev": "npm run build:wasm && vite",
     "build": "npm run build:wasm && tsc --noEmit && vite build",
     "preview": "vite preview",
     "lint": "eslint . --ext .ts,.tsx",
     "test": "npm run build:wasm && vitest run",
-    "scout:unused": "node scripts/scout-unused.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

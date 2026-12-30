@@ -16,7 +16,7 @@ import init, {
   compareTitles,
   coreRule,
   tzdataVersion,
-} from '../../crates/cal-core-wasm/pkg/cal_core_wasm';
+} from '../../../crates/cal-core-wasm/pkg/cal_core_wasm';
 
 import type { CoreDoor } from '@aperio/shared';
 
