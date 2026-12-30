@@ -5,15 +5,20 @@ import { occurrenceRow, type Filled } from '@aperio/shared';
 
 import type { Task } from '../api/types';
 import { aMonday, anEditor, opensAs } from '@aperio/shared/testing/eventForm';
+import { offered } from '@aperio/shared/testing/invitationSend';
 import { asks, refused, words } from '@aperio/shared/testing/removals';
 
 const h = vi.hoisted(() => ({
   /** What the host answers to opening an editor. */
   opens: vi.fn<[unknown], unknown>(),
+  /** What it answers to asking for the invitation of one. */
+  invites: vi.fn<[], unknown>(),
 }));
 vi.mock('@tauri-apps/api/core', () => ({
-  invoke: async (command: string, taken: unknown) =>
-    command === 'open_event' ? h.opens(taken) : null,
+  invoke: async (command: string, taken: unknown) => {
+    if (command === 'invitation_of') return h.invites();
+    return command === 'open_event' ? h.opens(taken) : null;
+  },
 }));
 
 import { DialogStateProvider } from './DialogState';
@@ -140,6 +145,26 @@ describe('opening the editor of an event', () => {
       filled = await dialogs().openEventEditor({ opens: 'new' });
     });
     expect(filled!).toBe('Der Kalender bleibt.');
+  });
+});
+
+describe('sending the invitation of an event', () => {
+  it('is asked about once, however often it is pressed', async () => {
+    let answer = (_: unknown) => {};
+    h.invites.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { dialogs, kinds } = begin();
+    act(() => void dialogs().askForInvitation(EVENT));
+    act(() => void dialogs().askForInvitation(EVENT));
+    await settles();
+    answer({ step: 'done', ...offered('Jetzt verschicken?') });
+    await settles();
+    expect(kinds()).toEqual(['sendInvitation']);
+    // It can be asked for again once that one is closed.
+    act(() => dialogs().close());
+    h.invites.mockReturnValue(refused('Der Termin ist weg.'));
+    act(() => void dialogs().askForInvitation(EVENT));
+    await settles();
+    expect(kinds()).toEqual(['notice']);
   });
 });
 
