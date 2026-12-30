@@ -173,9 +173,12 @@ export function Modal({
           oweFocus(giveBack);
           return;
         }
+        if (!target?.isConnected) {
+          landBehind();
+          return;
+        }
         oweFocus(null);
-        if (target?.isConnected) target.focus({ preventScroll: true });
-        else landBehind();
+        target.focus({ preventScroll: true });
       };
       queueMicrotask(giveBack);
     };
@@ -333,9 +336,9 @@ export function Modal({
 }
 
 /**
- * What a dialog was opened from has gone while it was open. Where another dialog stands behind
- * it, one goes on in there: on the page's body a screen reader has nothing to read, and Escape
- * reaches nobody. Where that one closed under it, one goes where it would have gone. Two frames
+ * What a dialog was opened from has gone while it was open. Where that was a dialog that
+ * closed under it, one goes where that would have gone; else on in the dialog behind it: on
+ * the page's body a screen reader has nothing to read, and Escape reaches nobody. Two frames
  * later, so that whoever knows a better place comes first.
  */
 function landBehind(): void {
@@ -343,15 +346,12 @@ function landBehind(): void {
     requestAnimationFrame(() => {
       const at = document.activeElement;
       if (at && at !== document.body) return;
+      if (payFocus()) return;
       const behind = topDialog();
-      if (!behind) {
-        payFocus();
-        return;
-      }
-      const body = behind.querySelector<HTMLElement>('.modal__body') ?? behind;
+      const body = behind?.querySelector<HTMLElement>('.modal__body') ?? behind;
       // Of a row of tabs only the open one is a stop.
-      const next = getFocusables(body).find((it) => it.tabIndex >= 0);
-      (next ?? behind).focus({ preventScroll: true });
+      const next = body && getFocusables(body).find((it) => it.tabIndex >= 0);
+      (next ?? behind)?.focus({ preventScroll: true });
     });
   });
 }

@@ -26,9 +26,10 @@ export function oweFocus(giveBack: (() => void) | null): void {
   owed = giveBack;
 }
 
-/** Gives back what a dialog that closed under this one could not. */
-export function payFocus(): void {
+/** Gives back what a dialog that closed under this one could not. False where there is none. */
+export function payFocus(): boolean {
   const giveBack = owed;
   owed = null;
   giveBack?.();
+  return giveBack !== null;
 }
