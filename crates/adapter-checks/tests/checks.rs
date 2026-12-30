@@ -85,7 +85,9 @@ fn a_form_that_asks_for_something_else_is_caught() {
 /// A key this cannot read is no key that is fine.
 #[test]
 fn what_serde_is_told_otherwise_is_caught() {
-    let caught = |change, expected| caught(asks_for_what_it_reads, PLUGIN, change, expected);
+    let caught = |change: (&str, &str), expected: &str| {
+        caught(asks_for_what_it_reads, PLUGIN, change, expected)
+    };
     let all = "#[serde(rename_all = \"camelCase\")]\nstruct InitConfig";
     caught(("struct InitConfig", all), "at its fields");
     let field = "    state_dir: Option<String>,";

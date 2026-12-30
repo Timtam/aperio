@@ -2,8 +2,7 @@
 
 use async_trait::async_trait;
 use cal_core::{
-    Contact, ContactLimits, ContactList, ContactPhoto, ContactsFeature, Error, ItemRef, NewContact,
-    Result,
+    Contact, ContactList, ContactPhoto, ContactsFeature, Error, ItemRef, NewContact, Result,
 };
 
 pub struct Tiny;
@@ -22,7 +21,7 @@ impl ContactsFeature for Tiny {
             color: None,
             color_label: None,
             read_only: true,
-            limits: ContactLimits::default(),
+            limits: Default::default(),
         }])
     }
     async fn get_contacts(&self, _: &str) -> Result<Vec<Contact>> {
