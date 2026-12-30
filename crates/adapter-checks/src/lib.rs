@@ -3,16 +3,17 @@
 //! An adapter's plugin crate runs all of it with one line in `tests/aperio.rs`:
 //!
 //! ```ignore
-//! adapter_checks::every_check!(adapter_vikunja_plugin, kinds: ["vikunja"], secrets: ["api_token"]);
+//! adapter_checks::every_check!(my_adapter_plugin, kinds: ["mine"], secrets: ["api_token"]);
 //! ```
 //!
 //! An app runs [`together`] over the adapters it takes: each is sound on its own, but only the
-//! app knows which of them meet.
+//! app knows which of them meet. One that loads them asks [`exports_what_it_says`] of each too.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use plugin_core::account_schema::{AccountActionEntry, AccountFieldKind, AccountSecretSlot};
-use plugin_core::manager::{LinkedPlugin, PluginManager};
+use plugin_core::manager::{LinkedPlugin, LoadedPlugin, PluginManager};
 use plugin_core::manifest::PluginManifest;
 use plugin_core::{Capability, PluginType};
 
@@ -46,7 +47,7 @@ macro_rules! every_check {
 
         #[test]
         fn its_exports_are_those_its_manifest_speaks_of() {
-            $crate::exports_what_it_says(&$plugin::linked());
+            $crate::exports_what_it_says(&$crate::taken_in($plugin::linked()));
         }
 
         #[test]
@@ -111,20 +112,26 @@ pub fn manifest_of(plugin: &LinkedPlugin) -> PluginManifest {
         .unwrap_or_else(|e| panic!("plugin.json is no manifest Aperio can read: {e}"))
 }
 
+/// The plugin as an app has it once it is taken in.
+pub fn taken_in(plugin: LinkedPlugin) -> Arc<LoadedPlugin> {
+    let id = manifest_of(&plugin).id;
+    let manager = PluginManager::new(cal_core::VERSION);
+    manager
+        .register_linked(plugin)
+        .unwrap_or_else(|e| panic!("{id} is refused: {e}"));
+    manager
+        .get(&id)
+        .unwrap_or_else(|| panic!("{id} is not there after it was taken in"))
+}
+
 /// Aperio takes the plugin in, twice, and finds it under the id its manifest names. What the
 /// manifest promises is in the vtable, or the manager refuses it.
 pub fn is_taken_in(linked: fn() -> LinkedPlugin) {
     let manifest = manifest_of(&linked());
-    // A second manager from scratch: a plugin keeps nothing in the process that the first
-    // one used up.
+    // Into a second manager too: a plugin keeps nothing in the process that the first one
+    // used up.
     for _ in 0..2 {
-        let manager = PluginManager::new(cal_core::VERSION);
-        manager
-            .register_linked(linked())
-            .unwrap_or_else(|e| panic!("{} is refused: {e}", manifest.id));
-        let taken = manager
-            .get(&manifest.id)
-            .unwrap_or_else(|| panic!("{} is not there after it was taken in", manifest.id));
+        let taken = taken_in(linked());
         let said = taken.descriptor_names();
         assert_eq!(
             said,
@@ -143,11 +150,11 @@ pub fn is_taken_in(linked: fn() -> LinkedPlugin) {
 }
 
 /// An optional export is there exactly where the manifest leads the app to it: a sign-in, a
-/// "find the server" button, a host key to trust, a file to import.
-pub fn exports_what_it_says(plugin: &LinkedPlugin) {
-    let manifest = manifest_of(plugin);
-    let account = manifest.account.as_ref();
-    let hooks = plugin.hooks();
+/// "find the server" button, a host key to trust, a file to import. Asked of a plugin that is
+/// taken in, so an app that loads its adapters can ask it of what it ships: there the exports
+/// are those of the shell around the adapter.
+pub fn exports_what_it_says(plugin: &LoadedPlugin) {
+    let account = plugin.manifest.account.as_ref();
     let discovers = account.is_some_and(|it| {
         it.actions
             .iter()
@@ -157,27 +164,28 @@ pub fn exports_what_it_says(plugin: &LinkedPlugin) {
         (
             "interactive_auth: account.oauth",
             account.is_some_and(|it| it.oauth.is_some()),
-            hooks.interactive_auth_fn.is_some(),
+            plugin.has_interactive_auth(),
         ),
         (
             "discover: an account.actions entry",
             discovers,
-            hooks.discover_fn.is_some(),
+            plugin.has_discover(),
         ),
         (
             "probe_host_key: account.host_key_pin",
             account.is_some_and(|it| it.host_key_pin.is_some()),
-            hooks.probe_host_key_fn.is_some(),
+            plugin.has_probe_host_key(),
         ),
         (
             "import_file: file_imports",
-            !manifest.file_imports.is_empty(),
-            hooks.import_file_fn.is_some(),
+            !plugin.manifest.file_imports.is_empty(),
+            plugin.has_import_file(),
         ),
     ] {
         assert_eq!(
             says, has,
-            "{what} — the manifest says {says}, `declare_linked!` says {has}",
+            "{}: {what} — the manifest says {says}, the plugin's exports say {has}",
+            plugin.manifest.id,
         );
     }
 }

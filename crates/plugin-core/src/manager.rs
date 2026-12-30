@@ -178,11 +178,6 @@ impl LinkedPlugin {
     pub fn manifest(&self) -> &'static [u8] {
         self.manifest
     }
-
-    /// The optional exports it hands over.
-    pub fn hooks(&self) -> &StaticHooks {
-        &self.hooks
-    }
 }
 
 /// Function-pointer type for the optional
@@ -399,6 +394,11 @@ impl LoadedPlugin {
     /// `aperio_plugin_probe_host_key` symbol.
     pub fn has_probe_host_key(&self) -> bool {
         self.probe_host_key_fn.is_some()
+    }
+
+    /// Whether the plugin exports `aperio_plugin_import_file`.
+    pub fn has_import_file(&self) -> bool {
+        self.import_file_fn.is_some()
     }
 
     /// The file formats this plugin reads for an import: its manifest's
