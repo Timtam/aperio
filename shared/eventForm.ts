@@ -154,8 +154,9 @@ export interface OpenForm {
   fill(earlier: CalendarEvent, by: Pick<FormHost, 't' | 'language'>): string | null;
   /** A meeting was made or removed beside it, and `saved` came back. */
   link(saved: CalendarEvent, ofSeries: boolean): void;
-  /** Whether something was changed since it was opened. */
-  changed(): FormChanged;
+  /** Whether something was changed since it was opened. A guest who `isTyped` and not
+   *  entered counts too. */
+  changed(isGuestTyped: boolean): FormChanged;
   /** The form as answers left it. */
   settle(form: EventForm): void;
 }
@@ -175,6 +176,9 @@ export function holdForm(opened: Omit<FormNow, 'shown'>): OpenForm {
   let now: FormNow = { ...opened, shown: eventFormShown(opened.form, opened.given) };
   /** The form nobody changed yet. */
   let untouched = opened.form;
+  /** The last answer to `changed`, and what it was asked about: a screen asks at every
+   *  drawing. */
+  let answered: { of: unknown[]; is: FormChanged } | null = null;
   const put = (next: Partial<FormNow>) => {
     now = { ...now, ...next };
     if (next.form || next.given) now.shown = eventFormShown(now.form, now.given);
@@ -250,7 +254,15 @@ export function holdForm(opened: Omit<FormNow, 'shown'>): OpenForm {
       const { form, on } = linked(now.form);
       put({ form, given: { ...now.given, on } });
     },
-    changed: () => coreRule('event_form_changed', now.form, untouched, now.given),
+    changed(isGuestTyped) {
+      const { form, given } = now;
+      const of = [form, untouched, given, isGuestTyped];
+      if (!answered?.of.every((one, at) => one === of[at])) {
+        const is = coreRule('event_form_changed', form, untouched, given, isGuestTyped);
+        answered = { of, is };
+      }
+      return answered.is;
+    },
     settle: (form) => put({ form }),
   };
 }

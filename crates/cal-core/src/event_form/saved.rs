@@ -40,11 +40,13 @@ pub struct FormChanged {
     pub sends_later: Option<Message>,
 }
 
+/// `is_guest_typed`: a guest stands in the field and is not entered yet.
 #[must_use]
 pub fn event_form_changed(
     form: &EventForm,
     opened: &EventForm,
     given: &EventFormGiven,
+    is_guest_typed: bool,
 ) -> FormChanged {
     // Another scope alone is nothing to save: its fields are those of that part.
     let opened = &match form.scope == opened.scope {
@@ -54,17 +56,22 @@ pub fn event_form_changed(
             Form { held, given }.in_scope(form.scope).0
         }
     };
-    // A repeat keeps what does not count by now, so that a choice can be taken back.
     let is_repeat_changed = form.repeat.rrule != opened.repeat.rrule;
-    let beside_it = EventForm {
+    // By what is in the fields: what was taken back is as it was. A repeat keeps what does not
+    // count by now, and reminders whose they are.
+    let beside_it = |held: &EventForm| EventForm {
+        times: held.times.typed(),
         repeat: opened.repeat.clone(),
-        ..form.clone()
+        set: None,
+        reminders_from: RemindersFrom::default(),
+        ..held.clone()
     };
-    let is_changed = is_repeat_changed || beside_it != *opened;
+    let is_changed = is_guest_typed || is_repeat_changed || beside_it(form) != beside_it(opened);
     let way = |held| Form { held, given }.inviting(|inviting| inviting.way());
     // What the file says.
-    let is_file_as_it_was = form.title == opened.title
-        && form.times == opened.times
+    let is_file_as_it_was = !is_guest_typed
+        && form.title == opened.title
+        && form.times.typed() == opened.times.typed()
         && form.all_day == opened.all_day
         && form.repeat.rrule == opened.repeat.rrule
         && form.zones == opened.zones

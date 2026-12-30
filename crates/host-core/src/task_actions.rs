@@ -63,7 +63,8 @@ pub struct TaskToSave {
     pub form: TaskForm,
     /// The task as it was opened; none for a new one.
     pub task: Option<Task>,
-    /// The titles of the subtasks to create below it.
+    /// The titles of the subtasks to create below it, also one that is still in its field.
+    /// Blank ones are none.
     pub subtasks: Vec<String>,
     /// The day it is where it is saved.
     pub today: NaiveDate,
@@ -330,6 +331,11 @@ impl TaskActions<'_> {
             subtasks,
             today,
         } = save;
+        let titles = subtasks.iter().map(|title| title.trim());
+        let subtasks: Vec<_> = titles
+            .filter(|it| !it.is_empty())
+            .map(String::from)
+            .collect();
         let takes = self.takes(&form.list_id);
         if let Some(why) = form.refused(&takes, &subtasks) {
             return Step::Done(TaskDone::of(Outcome::refused(why), None));

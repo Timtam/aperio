@@ -616,6 +616,22 @@ impl ReadHost<'_> {
         self.cache.noted_address(account).ok()??
     }
 
+    /// The same. An account that was never asked is asked behind the answer, for the next
+    /// time.
+    pub fn address_so_far(&self, account: &str) -> Option<String> {
+        if let Ok(Some(noted)) = self.cache.noted_address(account) {
+            return noted;
+        }
+        let adapter = self.registry.calendar_adapter(account)?;
+        let (cache, account) = (Arc::clone(self.cache), account.to_owned());
+        self.runtime.spawn(async move {
+            let ask = own_address(&cache, adapter.as_ref(), &account, Lookup::OnlyUnknown);
+            // Not known now either: the next editor asks again.
+            let _ = ask.await;
+        });
+        None
+    }
+
     /// Your address at the account of a calendar; `None` where it has none, or nobody can say.
     pub async fn own_address(&self, calendar: &str, lookup: Lookup) -> Option<String> {
         let account = self.registry.account_for_calendar(calendar)?;

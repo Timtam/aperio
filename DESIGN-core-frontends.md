@@ -450,7 +450,9 @@ Wer in einem Editor (Termin, Aufgabe, Kontakt) etwas getippt hat und ihn schlie�
 
 - Ob etwas verloren ginge, sagt der Kern (`event_form_changed`, `task_form_changed`, `contact_form_changed`). Verglichen wird mit dem Formular, wie es wäre, hätte niemand etwas getippt. Was das schnelle Hinzufügen mitgibt, gehört also dazu, ebenso, was von selbst kommt: der Status, der den Unteraufgaben folgt, ein Abschnitt, den es nicht mehr gibt.
 - Was nicht zählt, zählt auch hier nicht: eine leere Zeile für eine Telefonnummer, eine Uhrzeit ohne Tag, das Intervall einer Aufgabe, die sich nicht wiederholt.
-- Mit zählt, was noch in einem Feld steht und nicht eingetragen ist: ein Gast, eine Unteraufgabe, der Name eines Abschnitts.
+- Was du zurücknimmst, ist wieder, wie es war: Verglichen wird, was in den Feldern steht, nicht der Weg dorthin.
+- Mit zählt, was noch in einem Feld steht und nicht eingetragen ist: ein Gast, eine Unteraufgabe, Name und Farbe eines Abschnitts. Beim Speichern geht eine getippte Unteraufgabe mit, wie der getippte Gast.
+- Wessen Adresse ein Konto hat, wird hinter der Antwort gefragt, wenn es noch niemand weiß (`ReadHost::address_so_far`). Der nächste Editor kennt dann den Organisator.
 - Am Handy gilt das für jeden Weg hinaus, auch die Geste und die Zurück-Taste (`useUnsaved`). Nach dem Speichern oder Löschen fragt nichts.
 
 ## 4. Stufen

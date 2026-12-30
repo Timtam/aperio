@@ -230,7 +230,8 @@ rules! {
         form: EventForm,
         opened: EventForm,
         given: EventFormGiven,
-    ) -> FormChanged = Ok(event_form_changed(&form, &opened, &given));
+        is_guest_typed: bool,
+    ) -> FormChanged = Ok(event_form_changed(&form, &opened, &given, is_guest_typed));
     /// What is asked before an editor closes in which something was typed that is not saved.
     discard_question() -> Question = Ok(Sure::to_discard());
     /// The form of a task that is opened, or of a new one.

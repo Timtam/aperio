@@ -5542,6 +5542,7 @@ mod tests {
         assert!(!cal.read_only);
         // Both ways to invite, the provider's named (DESIGN-invitation-file.md).
         assert!(cal.supports_scheduling && cal.invites_by_file);
+        assert!(cal.organized_by_account);
         assert_eq!(cal.notifier_name.as_deref(), Some("Exchange"));
     }
 

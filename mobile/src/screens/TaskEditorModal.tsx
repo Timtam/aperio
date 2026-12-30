@@ -188,9 +188,14 @@ export default function TaskEditorModal({
   }, [navigation, headerTitle]);
   // A Cancel button as the first header element so the user can back out
   // without swiping to the bottom of the form; Close while a notice is up.
+  /** Those to create with a save, also one that is typed and was not added. */
+  const newSubtasks = useMemo(
+    () => [...draftSubtasks, newSubtaskTitle],
+    [draftSubtasks, newSubtaskTitle],
+  );
   const isChanged = useMemo(
-    () => taskFormChanged(form, untouched, [...draftSubtasks, newSubtaskTitle]),
-    [form, untouched, draftSubtasks, newSubtaskTitle],
+    () => taskFormChanged(form, untouched, newSubtasks),
+    [form, untouched, newSubtasks],
   );
   // The notice has its own way out.
   const leave = useUnsaved(isChanged && notice === null);
@@ -212,6 +217,9 @@ export default function TaskEditorModal({
   const pendingLoadSay = useRef<string | null>(null);
   /** What the opener handed over to say then (`say`), once. */
   const pendingHandedSay = useRef<string | null>(handedSay ?? null);
+  // In another language it is not read again: that would take away what was typed.
+  const words = useRef(t);
+  words.current = t;
   useEffect(() => {
     if (taskIdParam == null) return;
     let cancelled = false;
@@ -220,8 +228,9 @@ export default function TaskEditorModal({
         const task = await getTaskById(taskIdParam, listId);
         if (cancelled) return;
         if (task == null) {
-          setError(t('mobile.taskMissing'));
-          pendingLoadSay.current = t('mobile.taskMissing');
+          const missing = words.current('mobile.taskMissing');
+          setError(missing);
+          pendingLoadSay.current = missing;
           return;
         }
         setLoaded(task);
@@ -229,7 +238,7 @@ export default function TaskEditorModal({
         setUntouched(taskFormOf(task));
       } catch (err) {
         if (cancelled) return;
-        const message = readErrorMessage(err, t);
+        const message = readErrorMessage(err, words.current);
         setError(message);
         pendingLoadSay.current = message;
       } finally {
@@ -239,7 +248,7 @@ export default function TaskEditorModal({
     return () => {
       cancelled = true;
     };
-  }, [taskIdParam, listId, t]);
+  }, [taskIdParam, listId]);
 
   // Move SR focus into the title field once content is ready (a modal must
   // drive focus explicitly or TalkBack lingers on the trigger row).
@@ -364,6 +373,8 @@ export default function TaskEditorModal({
     setForm((f) =>
       f.status_chosen || f.status === parent.status ? f : { ...f, status: parent.status },
     );
+    // It is stored: another one chosen now is a change.
+    setUntouched((f) => (f.status === parent.status ? f : { ...f, status: parent.status }));
   }, []);
 
   const clearSlot = useCallback(
@@ -574,7 +585,7 @@ export default function TaskEditorModal({
     setError(null);
     const asker = begin();
     if (asker === null) return;
-    const told = await saveForm({ form, task: loaded, subtasks: draftSubtasks }, asker);
+    const told = await saveForm({ form, task: loaded, subtasks: newSubtasks }, asker);
     if (told === null) {
       // Not without its times: the time controls are hidden in such a list, and
       // the way to keep the time is another list (as the desktop lands there).
@@ -594,6 +605,7 @@ export default function TaskEditorModal({
       setCreatedTask(told.task);
       setLoaded(told.task);
       setDraftSubtasks(told.toCreate);
+      setNewSubtaskTitle('');
     } else if (told.stands === 'partly') {
       showNotice(told.said);
       return;
@@ -610,7 +622,7 @@ export default function TaskEditorModal({
     loaded,
     leave,
     navigation,
-    draftSubtasks,
+    newSubtasks,
     showNotice,
   ]);
 
