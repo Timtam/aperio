@@ -5,8 +5,9 @@ import type {
   InvitationSendOffer,
   OccurrenceCancel,
 } from '@aperio/shared';
-import type { ImportedEvent, OpenedFile, Task } from '@aperio/shared';
+import type { OpenedFile, Task } from '@aperio/shared';
 import type { CalendarEvent } from '../api/calendar';
+import type { EventEditorParams } from '../state/eventEditors';
 
 /** The invitation offer that follows a save (E11): opened after the group
  *  carry where one is asked first, as on the desktop. A cancellation to
@@ -25,7 +26,7 @@ export type InvitationFollowUp = InvitationSendOffer<CalendarEvent>;
  *   Week        — the anchor week's events + tasks, grouped by day.
  *   Month       — the anchor month's events + tasks, grouped by day.
  *   Agenda      — a ~30-day forward list of events grouped by day.
- *   EventEditor — create (`eventId: null`) or edit an event; presented as a modal.
+ *   EventEditor — create or edit an event (`openEventEditor`); presented as a modal.
  *   Sync        — configure the sync target + run a round + read status.
  *   Settings    — app-config hub: language override + links to Accounts / Sync.
  *   Contacts    — address books + their contacts; add / edit / delete.
@@ -117,57 +118,7 @@ export type RootStackParamList = {
   // A ~12-month overview; each month opens the Month view. `anchor` (ISO) seeds
   // the displayed year from the Day⇄…⇄Year switcher.
   Year: { anchor?: string } | undefined;
-  // `occurrence` (an RFC-3339 instant) marks that a single occurrence of a
-  // recurring series was opened — the editor seeds its dates from it and offers
-  // the "this occurrence vs whole series" edit scope.
-  EventEditor: {
-    eventId: string | null;
-    calendarId: string;
-    occurrence?: string | null;
-    // The occurrence a reminder was for, SHOWN but not edited: only for
-    // someone else's meeting, whose form is read-only and whose save writes
-    // nothing but its reminders. The editor seeds its times from it there,
-    // while delete and scope stay on the series (77a).
-    shownOccurrence?: string;
-    // Set when a tapped reminder opened the editor: a route of its own, so the
-    // tap never lands in an editor that is already up (`importRouteId`).
-    tapToken?: string;
-    // `anchor` (YYYY-MM-DD) seeds a NEW event's date from the tapped calendar
-    // day instead of today (the per-day "+ new event" affordance).
-    anchor?: string;
-    // `initialTitle` seeds a fresh event with the title typed into the
-    // event quick-add before "More details …". It doubles as the name shown in
-    // the read-only summary a SYNTHETIC birthday event opens instead of the
-    // editor — such an id has no fetchable row behind it.
-    initialTitle?: string;
-    // `initialTime` (HH:MM) seeds a fresh event's start time — carries the
-    // quick-add's picked time over the "More details …" hand-off instead of
-    // re-deriving the default slot. Ignored when editing.
-    initialTime?: string;
-    // The scope the up-front edit prompt resolved to (see eventEditScope). Seeds
-    // the editor's edit scope; absent ⇒ 'occurrence'. When set, the editor
-    // confirms the scope read-only instead of showing the segmented control.
-    initialScope?: 'occurrence' | 'series' | 'this_and_future';
-    // An earlier appointment to fill this one from — the quick-add's hand-off
-    // when the user picks one of its offers. Everything but the day travels;
-    // see `eventPrefillFrom`. Create only.
-    prefillFrom?: CalendarEvent;
-    // The caller chose `calendarId` deliberately, so `prefillFrom` must leave
-    // it alone. The quick-add sets it only when its picker was left on
-    // something other than the default it showed (decision 160).
-    targetPinned?: boolean;
-    // An appointment read from a file (DESIGN-file-import.md): the form, all
-    // but the calendar, as the file has it; `importNote` is what there is to
-    // say of the file besides. Create only.
-    importFrom?: ImportedEvent;
-    importNote?: string | null;
-    // The import this appointment came from: a list's token and the row's
-    // place in the file — the editor tells the list once it is created
-    // (`importProgress`) —, or a token of its own for a file of one. Either
-    // makes the editor a route of its own (App.tsx, `importRouteId`).
-    importToken?: string;
-    importIndex?: number;
-  };
+  EventEditor: EventEditorParams;
   // The appointments of a calendar file with more than one (DESIGN-file-
   // import.md): each to open in the editor, or all chosen ones written to one
   // calendar. `token` names this list (`newImportToken`): its route's id, so

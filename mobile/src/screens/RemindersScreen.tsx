@@ -13,11 +13,11 @@ import {
 import { readErrorMessage, say, tapOpens, type ReminderOverview } from '@aperio/shared';
 
 import { reminderOverview, type UpcomingReminder } from '../api/reminders';
-import { openingParams } from '../reminders/openingParams';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { SaidText } from '../components/SaidText';
 import { showSaid } from '../a11y/said';
+import { useOpenEditor } from '../state/eventEditors';
 
 // What rings in the coming months, from the settings. The system is handed only
 // the next days of it (reminders/scheduler.ts). A row opens the appointment or
@@ -77,13 +77,14 @@ export default function RemindersScreen({
     [t, whenLabel],
   );
 
+  const openEditor = useOpenEditor(navigation);
   // A row opens what a tap on its notification opens (TODO A5).
   const openReminder = useCallback(
     async (r: UpcomingReminder) => {
       const opens = await tapOpens(r.tap);
       switch (opens.kind) {
         case 'event':
-          navigation.navigate('EventEditor', openingParams(opens));
+          openEditor({ ...opens, opens: 'row' });
           return;
         case 'task':
           navigation.navigate('TaskEditor', {
@@ -95,7 +96,7 @@ export default function RemindersScreen({
           AccessibilityInfo.announceForAccessibility(t('dialogs.reminders.tapNotFound'));
       }
     },
-    [navigation, t],
+    [navigation, openEditor, t],
   );
 
   return (

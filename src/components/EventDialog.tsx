@@ -180,7 +180,7 @@ function EventFormDialog({
   const words = useWords();
   const announce = useAnnouncer();
   const { openSendInvitation, invalidateData } = useDialogState();
-  const { calendars, colorLabels } = useCalendarStore();
+  const { colorLabels } = useCalendarStore();
   const { form, given, shown, note } = useSyncExternalStore(open.onChange, open.read);
   const { on } = given;
   const event = useMemo(() => openedRow(on), [on]);
@@ -544,7 +544,7 @@ function EventFormDialog({
             <MeetingControls
               place={meetingPlace({
                 row: event,
-                calendar: calendars.find((one) => one.id === event?.calendar_id),
+                calendar: given.calendars.find((one) => one.id === event?.calendar_id),
                 scope: event && on.opens === 'stored' && on.slot !== null ? form.scope : 'series',
               })}
               onEventChanged={(saved, ofSeries) =>

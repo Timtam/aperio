@@ -37,15 +37,12 @@ function normalizeEmail(value: string | null | undefined): string {
 export function EventRsvp({
   event,
   scope,
-  occurrence,
   onResponded,
 }: {
   event: CalendarEvent;
   /** The scope the editor was opened on: an answer goes to that one
    *  occurrence or to the series, never to the series for one occurrence. */
   scope?: 'series' | 'occurrence' | 'this_and_future' | null;
-  /** The occurrence's slot, where `event` is the series the editor holds. */
-  occurrence?: string | null;
   /** Called after a successful response so the host can refresh + close. */
   onResponded: () => void;
 }) {
@@ -121,7 +118,7 @@ export function EventRsvp({
 
   // What the answer goes to: the one occurrence or the series, as opened.
   // Mirrors the desktop EventRsvp.
-  const slot = occurrence ?? occurrenceIsoOf(event);
+  const slot = occurrenceIsoOf(event);
   const target = answerTargetId(event, scope, slot);
   if (target == null) {
     return (

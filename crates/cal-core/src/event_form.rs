@@ -182,6 +182,7 @@ pub struct FormCalendar {
     pub end_zone: bool,
     pub occurrence_zone: bool,
     pub clears_zone: bool,
+    pub stores_occurrence_exceptions: bool,
     pub recurrence: RepeatTakes,
     /// It stores the end of a series as a date.
     pub ends_by_date: bool,
@@ -372,6 +373,8 @@ impl<'a> Form<'a> {
             }
             EventFormChange::Zone { edge, pick } => self.in_zone(edge, &pick, said)?,
             EventFormChange::Repeat { change } => self.repeating(change),
+            // The one chosen already.
+            EventFormChange::Scope { to } if to == next.scope => (next, Message::default()),
             EventFormChange::Scope { to } => self.in_scope(to),
             EventFormChange::Reminders { to } => {
                 next.reminders = to;

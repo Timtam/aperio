@@ -1,88 +1,75 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { readFailureSentence, say, type Availability } from '@aperio/shared';
+import { readFailureSentence, say, type Availability, type EventTimes } from '@aperio/shared';
 
 import { checkAvailability } from '../api/calendar';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
 
-// Attendee free/busy check for the event editor — the mobile twin of the
-// desktop EventDialog's "Check availability". On demand it asks whether the
-// attendees are free in the currently-entered window (through the account that
-// owns the calendar) and shows a per-attendee Busy/Free verdict + a summary.
-// Screen-reader-first: a labelled button,
-// a polite result summary announcement, and each attendee row an addressable
-// element labelled "{email}: {Busy|Free}".
-
+/** Asks whether the guests of an event are free while it takes place, and says who is not. */
 export function AvailabilityChecker({
   calendarId,
-  attendees,
-  start,
-  end,
+  guests,
+  takesPlace,
 }: {
   calendarId: string;
-  /** Free-form attendee entries ("Name <email>" / bare email). */
-  attendees: string[];
-  /** The event window as RFC-3339 instants, or null when unparseable. */
-  start: string | null;
-  end: string | null;
+  guests: string[];
+  /** None while a time cannot be read. */
+  takesPlace: EventTimes | null;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-
-  // The last check's answer, cleared whenever the attendees or window change so
-  // a stale verdict never shows.
-  const [availability, setAvailability] = useState<Availability | null>(null);
-  const [checking, setChecking] = useState(false);
+  const [answer, setAnswer] = useState<Availability | null>(null);
+  const [isAsking, setIsAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const attendeesKey = JSON.stringify(attendees);
+  // An answer is about the guests and the times it was asked for.
+  const asked = JSON.stringify([calendarId, guests, takesPlace]);
+  const isAskedNow = useRef(asked);
+  isAskedNow.current = asked;
   useEffect(() => {
-    setAvailability(null);
+    setAnswer(null);
     setError(null);
-  }, [attendeesKey, start, end, calendarId]);
+  }, [asked]);
 
-  // A failure shown in the line below and said on both platforms.
-  const fail = useCallback((message: string) => showSaid(setError, message), []);
-
-  const check = useCallback(async () => {
-    // An unparseable/empty window: tell the user why nothing happened,
-    // matching the desktop — a silent no-op button is a dead end for a
-    // screen-reader user.
-    if (start == null || end == null) {
-      fail(t('dialogs.event.dateInvalid'));
+  const check = async () => {
+    if (takesPlace === null) {
+      showSaid(setError, t('dialogs.event.dateInvalid'));
       return;
     }
-    setChecking(true);
+    setIsAsking(true);
     setError(null);
     try {
-      const answer = await checkAvailability(calendarId, attendees, start, end);
-      setAvailability(answer);
-      AccessibilityInfo.announceForAccessibility(say(answer.said, t));
+      const { start, end } = takesPlace;
+      const found = await checkAvailability(calendarId, guests, start, end);
+      if (isAskedNow.current !== asked) return;
+      setAnswer(found);
+      AccessibilityInfo.announceForAccessibility(say(found.said, t, i18n.language));
     } catch (err) {
-      // A check that failed says why, and the previous answer goes: "All
-      // attendees are free" must never stand beside it (decision 273).
-      setAvailability(null);
-      fail(readFailureSentence('dialogs.event.availability.failed', err, t));
+      if (isAskedNow.current !== asked) return;
+      // The answer before goes: "All attendees are free" must never stand beside a check that
+      // failed (decision 273).
+      setAnswer(null);
+      showSaid(setError, readFailureSentence('dialogs.event.availability.failed', err, t));
     } finally {
-      setChecking(false);
+      setIsAsking(false);
     }
-  }, [attendees, calendarId, end, fail, start, t]);
+  };
 
   return (
     <View style={styles.field}>
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ disabled: checking }}
+        accessibilityState={{ disabled: isAsking }}
         accessibilityLabel={t('dialogs.event.availability.check')}
-        disabled={checking}
+        disabled={isAsking}
         onPress={() => void check()}
         style={({ pressed }) => [styles.button, pressed && styles.pressed]}
       >
         <Text style={styles.buttonText}>
-          {checking
+          {isAsking
             ? t('dialogs.event.availability.checking')
             : t('dialogs.event.availability.check')}
         </Text>
@@ -94,18 +81,18 @@ export function AvailabilityChecker({
         </Text>
       )}
 
-      {availability != null && (
+      {answer != null && (
         <View style={styles.results}>
           {/* The result is announced once via announceForAccessibility in check()
               (the desktop announce-once pattern); this Text is the navigable
               read-back, so it must NOT also be a live region or TalkBack speaks
               the same summary twice. */}
           <Text style={styles.summary} accessibilityRole="text">
-            {say(availability.said, t)}
+            {say(answer.said, t, i18n.language)}
           </Text>
-          {availability.guests.length > 0 && (
+          {answer.guests.length > 0 && (
             <View accessibilityRole="list" style={styles.list}>
-              {availability.guests.map(({ email, busy }) => {
+              {answer.guests.map(({ email, busy }) => {
                 const status = busy
                   ? t('dialogs.event.availability.busy')
                   : t('dialogs.event.availability.free');

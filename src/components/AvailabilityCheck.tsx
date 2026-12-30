@@ -48,6 +48,7 @@ export function AvailabilityCheck({
       setAnswer(found);
       announce(say(found.said, t, i18n.language));
     } catch (err) {
+      if (isAskedNow.current !== asked) return;
       // The answer before goes: "All attendees are free" must never stand beside a check that
       // failed (decision 273).
       setAnswer(null);

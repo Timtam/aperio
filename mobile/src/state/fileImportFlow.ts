@@ -3,10 +3,10 @@
 // there is none.
 
 import { Alert } from 'react-native';
-import { readHomeForNew, type OpenedFile } from '@aperio/shared';
+import type { OpenedFile } from '@aperio/shared';
 
-import { listCalendars } from '../api/calendar';
 import type { RootStackParamList } from '../navigation/types';
+import { openEventEditor } from './eventEditors';
 import { newImportToken } from './importProgress';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
@@ -19,22 +19,21 @@ export type OpenScreen = (
 ) => void;
 
 /** Show what is in a calendar file. */
-export async function showFile(file: OpenedFile, t: Translate, open: OpenScreen): Promise<void> {
+export async function showFile(
+  file: OpenedFile,
+  words: { t: Translate; language: string },
+  open: OpenScreen,
+): Promise<void> {
+  const { t } = words;
   const [only, ...others] = file.events;
-  const importToken = newImportToken();
   if (!only) {
     Alert.alert(t('fileImport.dialogTitle'), file.said, [{ text: t('dialogs.close') }]);
   } else if (others.length > 0) {
-    open('FileImport', { file, token: importToken });
+    open('FileImport', { file, token: newImportToken() });
   } else {
-    const calendars = await listCalendars().catch(() => []);
-    open('EventEditor', {
-      eventId: null,
-      calendarId: (await readHomeForNew('calendars', calendars)) ?? '',
-      importFrom: only.event,
-      importNote: file.said || null,
-      importToken,
-    });
+    const importNote = file.said || null;
+    const go = (params: RootStackParamList['EventEditor']) => open('EventEditor', params);
+    await openEventEditor({ opens: 'file', item: only.event }, words, go, { importNote });
   }
 }
 

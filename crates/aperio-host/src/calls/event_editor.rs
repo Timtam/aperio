@@ -166,6 +166,7 @@ fn form_calendar(row: &CalendarRow) -> FormCalendar {
         end_zone: calendar.end_zone,
         occurrence_zone: calendar.occurrence_zone,
         clears_zone: calendar.clears_zone,
+        stores_occurrence_exceptions: calendar.stores_occurrence_exceptions,
         recurrence: (&row.recurrence_capabilities).into(),
         ends_by_date: row.recurrence_capabilities.ends_by_date,
         reminder_capabilities: (&row.reminder_capabilities).into(),

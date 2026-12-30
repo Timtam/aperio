@@ -18,20 +18,20 @@ import {
   onSavedEventIdChange,
   readErrorMessage,
   readGrouping,
+  rowToOpen,
   say,
-  seriesIdOf,
   shownOf,
   writeErrorMessage,
 } from '@aperio/shared';
 
-import { listCalendars, type CalendarEvent } from '../api/calendar';
+import { type CalendarEvent } from '../api/calendar';
 import { dissolveEventGroup } from '../api/eventGroups';
 import { FormScrollView } from '../components/FormScrollView';
 import { SelectFieldButton } from '../components/SelectFieldButton';
 import { useCancelHeader } from '../components/useCancelHeader';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useCacheReload } from '../state/cacheObserver';
-import { editEventWithScope } from '../state/eventEditScope';
+import { useOpenEditor } from '../state/eventEditors';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { showSaid } from '../a11y/said';
 
@@ -175,27 +175,8 @@ export default function EventGroupModal({
       return t('dialogs.eventGroup.dissolved');
     }, true);
 
-  const open = async (live: CalendarEvent) => {
-    let calendar = null;
-    try {
-      calendar = (await listCalendars()).find((c) => c.id === live.calendar_id) ?? null;
-    } catch (err) {
-      showSaid(setError, readErrorMessage(err, t));
-      return;
-    }
-    // A calendar Aperio cannot write to: the series showing this occurrence,
-    // as from the calendar (review of the read-only view, 2026-11-29).
-    if (calendar?.read_only === true) {
-      editEventWithScope(live, t, (params) => navigation.navigate('EventEditor', params), {
-        calendar,
-      });
-      return;
-    }
-    navigation.navigate('EventEditor', {
-      eventId: seriesIdOf(live),
-      calendarId: live.calendar_id,
-    });
-  };
+  const openEditor = useOpenEditor(navigation);
+  const open = (live: CalendarEvent) => openEditor(rowToOpen(live));
 
   const members = grouping?.members ?? [];
   const candidates = grouping?.candidates ?? [];
@@ -252,7 +233,7 @@ export default function EventGroupModal({
             accessibilityRole="button"
             accessibilityLabel={label}
             accessibilityHint={t('dialogs.eventGroup.memberHint')}
-            onPress={() => void open(live)}
+            onPress={() => open(live)}
             style={({ pressed }) => [styles.memberRow, pressed && styles.memberPressed]}
           >
             <Text style={styles.member}>{label}</Text>

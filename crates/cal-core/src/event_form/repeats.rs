@@ -139,7 +139,13 @@ impl<'a> Form<'a> {
     /// days from the present start on.
     pub(super) fn repeating(&self, change: EventRepeatChange) -> (EventForm, Message) {
         let mut next = self.held.clone();
-        next.repeat = (self.shown_repeat().repeat).with(change, &self.repeat_given());
+        let shown = self.shown_repeat().repeat;
+        let changed = shown.clone().with(change, &self.repeat_given());
+        // The option chosen already.
+        if changed == shown {
+            return (next, Message::default());
+        }
+        next.repeat = changed;
         if let Some(shown) = self.repeating_row().and(self.given.shown()) {
             let [start, _] = (self.held.times).measured(self.held.all_day, self.given.device());
             next.set = start.map_or(

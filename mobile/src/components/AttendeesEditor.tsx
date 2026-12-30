@@ -1,22 +1,30 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
   Pressable,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
+  type TextInputInstance,
 } from 'react-native';
 
 import { enterGuest, guestOffers, OpenQuestion, say } from '@aperio/shared';
-import type { AttendeeNotice, GuestOffer } from '@aperio/shared';
+import type { GuestOffer } from '@aperio/shared';
 
-import { showSaid } from '../a11y/said';
+import { landOn } from '../a11y/landOn';
+import { sayAfterFocusMove, showSaid } from '../a11y/said';
 import { useListFocusManager } from '../a11y/useListFocusManager';
 import { useCacheReload } from '../state/cacheObserver';
-import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
+import { useThemedStyles, type ThemeColors } from '../theme';
 
 // The guests of an event, the phone's counterpart of the desktop's AttendeePicker.
 // Who may be invited, whom a contact stands for, and what is said of it comes from the
@@ -26,69 +34,81 @@ import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 
 const SEARCH_DEBOUNCE_MS = 180;
 
+export interface GuestEntry {
+  /** Enter what is typed. Whether nobody is left in the field: else it says why, and has the
+   *  focus. */
+  settle(): boolean;
+}
+
 export function AttendeesEditor({
   value,
   onChange,
-  notify,
-  onNotifyChange,
-  notice,
-  noticeSentence,
-  addedNote,
   readOnly = false,
-  wayChoice,
+  entryRef,
 }: {
   value: string[];
-  onChange: (next: string[]) => void;
-  notify: boolean;
-  onNotifyChange: (next: boolean) => void;
-  /** The shared rule (`attendeeNotice`): `'offer'` shows the "notify
-   *  attendees" switch, `'always'` the sentence that says who informs them
-   *  (decision 76a), `'none'` neither. */
-  notice: AttendeeNotice;
-  /** The sentence shown for `'always'`. */
-  noticeSentence: string;
-  /** A sentence to say right after "X added" about what the new list means,
-   *  or null: the editor's notice when the first guest makes the provider
-   *  mail them (decision 76a). One announcement, so neither cuts the other
-   *  off. */
-  addedNote?: (next: string[]) => string | null;
+  /** What `tell` is given at once is said together with who came or went. */
+  onChange: (next: string[], tell: (words: string) => void) => void;
   /** A meeting somebody else organizes: the guests are shown, not edited
    *  (decision 77a). The list stays readable; nothing that would write it
    *  is rendered. */
   readOnly?: boolean;
-  /** Who sends the invitations (DESIGN-invitation-file.md, E5): shown under
-   *  the guests and before the notice, as on the desktop. */
-  wayChoice?: ReactNode;
+  /** For a save, which takes along what is typed and not entered yet. */
+  entryRef?: Ref<GuestEntry>;
 }) {
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const { colors } = useTheme();
   const [input, setInput] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<GuestOffer[]>([]);
+  const inputRef = useRef<TextInputInstance>(null);
   // Move SR focus to the new/sibling row after add/remove (RN won't on its own).
   const { registerRow, registerAdd, onAdd, onRemove } = useListFocusManager(value.length);
 
-  /** Invite who was typed or picked. What invites nobody stays in the field. */
-  const enter = (entry: string) => {
-    if (entry.trim() === '') return;
+  /** Other guests, `said` with what follows from that. */
+  const change = (next: string[], said: string) => {
+    const words = [said];
+    let isAtOnce = true;
+    onChange(next, (more) => {
+      if (isAtOnce) words.push(more);
+      else AccessibilityInfo.announceForAccessibility(more);
+    });
+    isAtOnce = false;
+    AccessibilityInfo.announceForAccessibility(words.join(' '));
+  };
+
+  /** Invite who was typed or picked. What invites nobody stays in the field: the answer is
+   *  why. */
+  const invite = (entry: string): string | null => {
+    if (entry.trim() === '') return null;
     const { guests, said, is_refused } = enterGuest(value, entry);
     const words = say(said, t, i18n.language);
-    if (is_refused) {
-      showSaid(setError, words);
-      return;
-    }
-    const isNew = guests.length > value.length;
-    if (isNew) {
+    if (is_refused) return words;
+    if (guests.length > value.length) {
       onAdd();
-      onChange(guests);
+      change(guests, words);
+    } else {
+      AccessibilityInfo.announceForAccessibility(words);
     }
-    const note = isNew ? addedNote?.(guests) : null;
-    AccessibilityInfo.announceForAccessibility(note ? `${words} ${note}` : words);
     setError(null);
     setInput('');
     setSuggestions([]);
+    return null;
   };
+  const enter = (entry: string) => {
+    const why = invite(entry);
+    if (why !== null) showSaid(setError, why);
+  };
+  useImperativeHandle(entryRef, () => ({
+    settle() {
+      const why = invite(input);
+      if (why === null) return true;
+      setError(why);
+      landOn(inputRef.current);
+      sayAfterFocusMove(why);
+      return false;
+    },
+  }));
 
   // The contacts that match, looked for once typing pauses. How many there are is said
   // politely, so it does not interrupt it.
@@ -138,20 +158,15 @@ export function AttendeesEditor({
     onRemove(i);
     const out = value.slice();
     out.splice(i, 1);
-    onChange(out);
-    AccessibilityInfo.announceForAccessibility(
-      t('dialogs.event.attendees.removed', { name: removed }),
-    );
+    change(out, t('dialogs.event.attendees.removed', { name: removed }));
   };
 
+  if (readOnly && value.length === 0) return null;
   return (
     <View style={styles.field}>
       {/* A heading over the attendee list and its input, as the task editor's
           date blocks. */}
-      <Text
-        style={styles.label}
-        accessibilityRole={readOnly && value.length === 0 ? undefined : 'header'}
-      >
+      <Text style={styles.label} accessibilityRole="header">
         {t('dialogs.event.fields.attendees')}
       </Text>
 
@@ -192,6 +207,7 @@ export function AttendeesEditor({
       {!readOnly && (
       <View style={styles.addRow}>
         <TextInput
+          ref={inputRef}
           style={styles.input}
           value={input}
           onChangeText={(next) => {
@@ -251,36 +267,6 @@ export function AttendeesEditor({
         <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="assertive">
           {error}
         </Text>
-      )}
-
-      {wayChoice}
-
-      {(notice === 'always' || notice === 'silent') && (
-        <Text style={styles.switchLabel} accessible accessibilityRole="text">
-          {noticeSentence}
-        </Text>
-      )}
-
-      {notice === 'offer' && (
-        <Pressable
-          accessibilityRole="switch"
-          accessibilityState={{ checked: notify }}
-          accessibilityLabel={t('dialogs.event.fields.notifyAttendees')}
-          onPress={() => onNotifyChange(!notify)}
-          style={({ pressed }) => [styles.switchRow, pressed && styles.pressed]}
-        >
-          <Text style={styles.switchLabel} importantForAccessibility="no">
-            {t('dialogs.event.fields.notifyAttendees')}
-          </Text>
-          <View pointerEvents="none">
-            <Switch
-              value={notify}
-              trackColor={{ false: colors.border, true: colors.accent }}
-              importantForAccessibility="no"
-              accessibilityElementsHidden
-            />
-          </View>
-        </Pressable>
       )}
     </View>
   );
@@ -344,19 +330,6 @@ const makeStyles = (c: ThemeColors) =>
       backgroundColor: c.dangerBg,
     },
     removeButtonText: { fontSize: 14, fontWeight: '600', color: c.danger },
-    switchRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: 12,
-      paddingVertical: 10,
-      paddingHorizontal: 14,
-      borderRadius: 10,
-      borderWidth: 1,
-      borderColor: c.border,
-      backgroundColor: c.surface,
-    },
-    switchLabel: { flex: 1, fontSize: 16, color: c.textPrimary },
     error: { fontSize: 14, fontWeight: '600', color: c.danger },
     pressed: { opacity: 0.7 },
   });

@@ -6,17 +6,17 @@ import { Platform } from 'react-native';
 
 import CalFfi from '../../modules/cal-ffi';
 import { logLine } from '../api/logs';
-import { newTapToken } from '../navigation/importRouteId';
 import {
   navigateNested,
   openPendingChanges,
   whenNavigationReady,
 } from '../navigation/navigationRef';
+import { newTapToken } from '../navigation/routeTokens';
 import { useAppLockLocked } from '../state/appLockContext';
 import i18n from '../../i18n';
 import { announceAround } from '../a11y/speechHold';
 import { closeDayStartReview, requestDayStartReview } from '../state/dayStartRequest';
-import { openingParams } from './openingParams';
+import { readEditor, tellWhyNot } from '../state/eventEditors';
 
 /**
  * Open what a tapped notification is about. `'locked'` when the lock came up
@@ -42,9 +42,14 @@ async function openTap(tap: Tap, isLocked: () => boolean): Promise<'opened' | 'l
     open = () =>
       navigateNested('TasksTab', 'TaskEditor', { taskId, listId, tapToken: newTapToken() });
   } else {
-    const params = openingParams(opens);
-    open = () =>
-      navigateNested('CalendarTab', 'EventEditor', { ...params, tapToken: newTapToken() });
+    const row = { ...opens, opens: 'row' as const };
+    const t = (key: string, vars?: Record<string, unknown>) => i18n.t(key, vars);
+    const editor = await readEditor(row, { t, language: i18n.language });
+    if (editor === null) return 'opened';
+    open =
+      'why' in editor
+        ? () => void tellWhyNot(row, editor.why, t)
+        : () => navigateNested('CalendarTab', 'EventEditor', editor.params);
   }
   // The reads take a moment, and the app can be covered again by then.
   if (isLocked()) return 'locked';

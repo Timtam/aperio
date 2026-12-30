@@ -39,6 +39,7 @@ import {
 import { isReordered, pendingFocusAfter } from '../state/pendingFocus';
 import { whenAlertCanShow } from '../state/whenAlertCanShow';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { useOpenEditor } from '../state/eventEditors';
 
 // Settings → Pending changes: what has not reached its provider yet, what needs
 // your decision, and the last changes that arrived. The phone's twin of the
@@ -231,11 +232,12 @@ export default function PendingChangesScreen({
       const said = inWords(await decidePendingChange(entry.id, mine));
       return () => said;
     });
+  const openEditor = useOpenEditor(navigation);
   const open = (item: OpensItem) => {
     if (item.of === 'contact') {
       navigation.navigate('ContactEditor', { contactId: item.id, listId: item.list_id });
     } else if (item.of === 'event') {
-      navigation.navigate('EventEditor', { eventId: item.id, calendarId: item.calendar_id });
+      openEditor({ opens: 'row', id: item.id, calendar_id: item.calendar_id });
     } else {
       navigation.navigate('TaskEditor', { taskId: item.id, listId: item.list_id });
     }

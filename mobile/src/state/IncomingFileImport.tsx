@@ -30,7 +30,7 @@ export function IncomingFileImport() {
     const show = async (read: () => Promise<OpenedFile>) => {
       await whenNavigationReady();
       const open: OpenScreen = (screen, params) => navigateNested('CalendarTab', screen, params);
-      await showFile(await read(), t, open);
+      await showFile(await read(), { t, language: i18n.language }, open);
     };
     const present = ({ path, name }: { path: string; name: string }) =>
       show(() => openCalendarFile({ name, from: { path } }, t, i18n.language));
