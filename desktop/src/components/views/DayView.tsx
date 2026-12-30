@@ -337,7 +337,7 @@ export function DayView() {
         startMin: dayStartMin,
         endMin: dayEndMin,
       }),
-    [timedItems, view, dayKey, dayStartMin, dayEndMin],
+    [timedItems, dayStartMin, dayEndMin],
   );
 
   // Items ENTIRELY outside the visible window (placement 'before' / 'after')
@@ -1390,7 +1390,7 @@ function DayUntimedTasks({
   onContextMenu,
 }: {
   variant: 'band' | 'section';
-  entries: DayTaskEntry[];
+  entries: readonly DayTaskEntry[];
   fmt: ReturnType<typeof useDateFormat>;
   t: ReturnType<typeof useTranslation>['t'];
   taskListById: Map<string, TaskList>;
