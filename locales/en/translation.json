@@ -791,6 +791,7 @@
       "detached": "“{{title}}” was changed at the provider since it became an event of its own. Should it be deleted anyway?",
       "create": "It is unclear whether “{{title}}” arrived at the provider. By now there is something by that name, but it does not look exactly like yours. Should Aperio create yours anyway?",
       "createUnclear": "It is unclear whether “{{title}}” was created at the provider, and Aperio cannot look for it there itself. It is best to check there. Should Aperio create it once more?",
+      "seriesGone": "Since you moved the series “{{title}}”, it has disappeared from its old calendar. Should Aperio create it in the new calendar anyway?",
       "seriesCancelled": "“{{title}}” was cancelled in its old calendar after you moved it. Should it move anyway?",
       "seriesTimes": "Since you moved the series “{{title}}”, its times or its repetition were changed in the old calendar. Aperio cannot take that along, nor what was changed about single dates there since. Should the series still move the way you moved it?",
       "seriesDates_one": "Since you moved the series “{{title}}”, one of its dates was changed or deleted in the old calendar. Aperio cannot take that along. Should the series move anyway?",

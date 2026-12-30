@@ -149,6 +149,7 @@
   "locale-keys|locales/de/translation.json|pendingChanges.question.seriesCancelled",
   "locale-keys|locales/de/translation.json|pendingChanges.question.seriesDates_one",
   "locale-keys|locales/de/translation.json|pendingChanges.question.seriesDates_other",
+  "locale-keys|locales/de/translation.json|pendingChanges.question.seriesGone",
   "locale-keys|locales/de/translation.json|pendingChanges.question.seriesTimes",
   "locale-keys|locales/de/translation.json|pendingChanges.question.splitCancelled",
   "locale-keys|locales/de/translation.json|pendingChanges.question.splitDates_one",
