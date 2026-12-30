@@ -4,7 +4,7 @@ use host_core::account_gate::AccountGates;
 use super::*;
 
 /// A calendar account that knows whose it is.
-struct Mailbox;
+pub(super) struct Mailbox;
 
 #[async_trait::async_trait]
 impl CalendarFeature for Mailbox {

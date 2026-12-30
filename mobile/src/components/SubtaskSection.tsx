@@ -1,5 +1,7 @@
 import {
+  type Dispatch,
   type RefObject,
+  type SetStateAction,
   useCallback,
   useEffect,
   useMemo,
@@ -94,7 +96,7 @@ export function SubtaskSection({
   endWatchRef?: RefObject<(() => void) | null>;
   /** The title typed for another subtask, which the editor asks about when it is left. */
   newTitle: string;
-  onNewTitle: (title: string) => void;
+  onNewTitle: Dispatch<SetStateAction<string>>;
 }) {
   const { t } = useTranslation();
   const { addSubtask, begin, change, press, remove } = useTaskActions();
@@ -182,10 +184,12 @@ export function SubtaskSection({
     goneWatch.current = null;
     setBusy(true);
     setError(null);
+    // Out of the field at once, and nothing a save would create again. One that
+    // stands in part stays out, so adding again does not make it twice (decision
+    // 277).
+    onNewTitle('');
     const { said, stands } = await addSubtask(parentTask, title);
-    // One that stands in part leaves the field too, so adding again does not
-    // make it twice (decision 277).
-    if (stands !== 'nothing') onNewTitle('');
+    if (stands === 'nothing') onNewTitle((next) => (next === '' ? title : next));
     // Focus on its row would be read over what is missing.
     if (stands === 'whole') onAdd();
     await reload();

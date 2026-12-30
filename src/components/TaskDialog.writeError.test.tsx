@@ -210,9 +210,9 @@ describe('TaskDialog → a save', () => {
     expect([first.task, first.form.title, first.subtasks]).toEqual([
       null,
       'Einkaufen',
-      ['Milch', 'Brot'],
+      ['Milch', 'Brot', ''],
     ]);
-    expect([was, form.title, subtasks]).toEqual([task, 'Einkaufen Samstag', ['Brot']]);
+    expect([was, form.title, subtasks]).toEqual([task, 'Einkaufen Samstag', ['Brot', '']]);
     // The day the create stored is kept, though you never typed it.
     expect(form.planned.day).toBe('2026-10-24');
   });
@@ -239,10 +239,25 @@ describe('TaskDialog → a save', () => {
     }
     // Never under the original, which may be left behind.
     expect(saves().map(({ task, subtasks }) => [task?.id, subtasks])).toEqual([
-      [undefined, ['Brot']],
-      ['t-1', ['Brot']],
-      ['t-9', ['Brot']],
+      [undefined, ['Brot', '']],
+      ['t-1', ['Brot', '']],
+      ['t-9', ['Brot', '']],
     ]);
+  });
+
+  it('takes along a subtask that is typed and was not added, once', async () => {
+    answers.save_task = [
+      standsWithout(created('t-1', 'Einkaufen'), 'Brot'),
+      () => Promise.resolve(isDone('Gespeichert.')),
+    ];
+    await openNew();
+    fireEvent.change(screen.getByLabelText('Titel der neuen Unteraufgabe'), {
+      target: { value: 'Brot' },
+    });
+    create();
+    fireEvent.click(await screen.findByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(saves()).toHaveLength(2));
+    expect(saves().map(({ subtasks }) => subtasks)).toEqual([['Brot'], ['Brot', '']]);
   });
 
   it('says so where the drafts left would go to a list without subtasks', async () => {
@@ -343,6 +358,30 @@ describe('TaskDialog → closed without saving', () => {
     await waitFor(() => expect(screen.getByLabelText('Status')).toHaveValue('completed'));
     press('Abbrechen');
     expect(onClose).toHaveBeenCalledTimes(1);
+
+    // Open again is what it was opened with, and not what is stored by now.
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'open' } });
+    press('Abbrechen');
+    await asked();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for a day whose year was typed with two digits', async () => {
+    render(<TaskDialog isOpen onClose={() => {}} task={created('p1', 'Umzug')} />);
+    const day = document.querySelector<HTMLInputElement>('input[type="date"]')!;
+    fireEvent.change(day, { target: { value: '0027-12-31' } });
+    fireEvent.keyDown(day, { key: 'Escape' });
+    await asked();
+    expect(day.value).toBe('2027-12-31');
+  });
+
+  it('asks for a subtask that is staged', async () => {
+    const onClose = vi.fn();
+    render(<TaskDialog isOpen onClose={onClose} task={null} defaultListId="L1" />);
+    addDraft('Milch');
+    press('Abbrechen');
+    await asked();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('asks where something was typed', async () => {

@@ -776,7 +776,7 @@ fn another_part_of_it_is_no_change() {
     (nights.tzid, nights.end_tzid) = (None, None);
     let given = at_slot(&nights, MONDAY_IN_WINTER);
     let form = opened(&given, ONLY);
-    let there = |now: &EventForm| event_form_changed(now, &form, &given);
+    let there = |now: &EventForm| event_form_changed(now, &form, &given, false);
     let whole = scoped(&form, WHOLE, &given).form;
     assert_ne!(whole.times, form.times);
     assert!(!there(&whole).is_changed);

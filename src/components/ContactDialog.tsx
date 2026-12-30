@@ -305,7 +305,9 @@ export function ContactDialog({
   const close = () => {
     if (submitting) return;
     const opened = appliedBaselineRef.current;
-    const isChanged = photoChange !== null || (opened !== null && contactFormChanged(form, opened));
+    // The one of now: a day may have settled in it with the key that closes.
+    const isTyped = opened !== null && contactFormChanged(formRef.current, opened);
+    const isChanged = photoChange !== null || isTyped;
     closeEditor(isChanged, begin, onClose);
   };
 

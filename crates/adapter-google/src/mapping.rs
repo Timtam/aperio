@@ -2111,8 +2111,12 @@ mod tests {
             let entry = serde_json::from_str(entry).unwrap();
             map_calendar(entry).organized_by_account
         };
-        assert!(is_own(r#"{"id":"me@example.com","summary":"Me","primary":true}"#));
-        assert!(!is_own(r#"{"id":"x@group.example.com","summary":"Family"}"#));
+        assert!(is_own(
+            r#"{"id":"me@example.com","summary":"Me","primary":true}"#
+        ));
+        assert!(!is_own(
+            r#"{"id":"x@group.example.com","summary":"Family"}"#
+        ));
     }
 
     #[test]

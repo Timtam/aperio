@@ -251,6 +251,15 @@ describe('closing a contact without saving', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
+  it('asks for a birthday whose year was typed with two digits', async () => {
+    const onClose = open(aContact());
+    const day = screen.getByLabelText('Geburtstag');
+    fireEvent.change(day, { target: { value: '0084-12-31' } });
+    fireEvent.keyDown(day, { key: 'Escape' });
+    await asked();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('asks for a photo that was chosen', async () => {
     const onClose = open(aContact());
     await choosePhoto();
