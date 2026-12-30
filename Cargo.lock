@@ -2617,6 +2617,7 @@ version = "0.3.0"
 dependencies = [
  "adapter-checks",
  "plugin-sdk",
+ "serde",
  "serde_json",
 ]
 
