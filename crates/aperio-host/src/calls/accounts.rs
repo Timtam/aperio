@@ -114,6 +114,7 @@ pub enum SignInTo {
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "step", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)]
 pub enum SignInStep {
     /// Open this page, and hand over what comes back from it.
     Open(SignInPage),
