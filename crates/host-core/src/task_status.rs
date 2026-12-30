@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use cal_core::operation::{Asked, SavedBy};
+use cal_core::operation::{Asked, SavedBy, Subject};
 use cal_core::settings::Settings;
 use cal_core::task_assignment::{self_assign_on_status_change, SelfAssignOutcome};
 use cal_core::task_cascade::{

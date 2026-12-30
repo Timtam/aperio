@@ -12,7 +12,6 @@ use host_core::cache::Lookup;
 use host_core::calendar_settings::{
     each_once, used_address_write, used_addresses, CalendarSettings,
 };
-use host_core::registry::LOCAL_ID;
 use plugin_core::FALLBACK_LANG;
 use serde::Serialize;
 

@@ -27,6 +27,7 @@ import {
   DONE_GROUP_ID,
   effortSizeModifier,
   effortSuffix,
+  ownPeople,
   pendingSuffix,
   prioritySuffix,
   resolveTaskColor,

@@ -20,6 +20,7 @@ import {
   idsNow,
   labelsLookup,
   lastingKey,
+  ownPeople,
   pendingSuffix,
   priorityMarker,
   type PriorityScale,
