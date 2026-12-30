@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 
-import type { TaskActions, TaskTold } from '@aperio/shared';
+import type { TaskTold } from '@aperio/shared';
 import { aTask } from '@aperio/shared/testing/items';
 
 /** A press on a check box of the phone. */
