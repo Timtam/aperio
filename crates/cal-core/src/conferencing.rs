@@ -972,6 +972,50 @@ mod tests {
         Besprechungs-ID: 27401156686\n\
         Passwort: PteT3RSYi92\n";
 
+    /// What an editor shows of a meeting, line by line.
+    fn lines(location: &str, description: &str) -> Vec<String> {
+        let shown = conference_shown(location, description).expect("detected");
+        let line = |row: ConferenceRow| crate::message::spoken::say("de", &row.line.into());
+        shown.details.into_iter().map(line).collect()
+    }
+
+    #[test]
+    fn an_editor_shows_how_it_is_joined_and_what_the_invitation_names() {
+        let shown = conference_shown("", GERMAN_EXCHANGE_INVITATION).unwrap();
+        let join = crate::message::spoken::say("de", &shown.join.into());
+        assert_eq!(join, "Webex-Meeting beitreten");
+        assert_eq!(
+            lines("", GERMAN_EXCHANGE_INVITATION),
+            ["Besprechungs-ID: 27401156686", "Passwort: PteT3RSYi92"]
+        );
+        assert_eq!(conference_shown("Raum 4", "Agenda"), None);
+        assert!(lines("https://meet.jit.si/Aperio", "").is_empty());
+    }
+
+    /// A value out of the tones of a phone link may be wrong, and only beside what the sender
+    /// wrote does anybody notice.
+    #[test]
+    fn what_the_tones_of_a_phone_link_say_comes_first_and_only_once() {
+        let shown = |number: &str| {
+            let mut lines = lines(
+                "",
+                &format!(
+                    "https://example.webex.com/e/j.php?MTID=m1\n\
+                     Einwahl: tel:+49-555-0100,,*01*25503113955%23626114%23*01*\n\n\
+                     Besprechungs-ID: {number}\nPasswort: PteT3RSYi92\n"
+                ),
+            );
+            lines.retain(|line| !line.starts_with("Einwahl"));
+            lines
+        };
+        let tones = ["Besprechungsnummer: 25503113955", "Passwort: 626114"];
+        let typed = "Passwort: PteT3RSYi92";
+        assert_eq!(shown("25503113955"), [tones[0], tones[1], typed]);
+        // Written with blanks it is another claim: which one dials is what somebody needs to see.
+        let spaced = "Besprechungs-ID: 2550 311 3955";
+        assert_eq!(shown("2550 311 3955"), [tones[0], tones[1], spaced, typed]);
+    }
+
     #[test]
     fn the_real_german_invitation_is_recognised_with_an_empty_location() {
         let found = detect_conference(&ConferenceSources {

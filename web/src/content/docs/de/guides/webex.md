@@ -103,6 +103,9 @@ Ist ein neuer Termin noch nicht bei seinem Anbieter angekommen, zum Beispiel
 weil du ohne Verbindung bist, steht statt der Knöpfe ein Hinweis. Sobald er
 dort steht, öffnest du ihn wieder und erzeugst das Meeting.
 
+Legen mehrere deiner Konten Meetings an, wählst du unter **Konto für das
+Meeting**, welches davon dieses übernimmt.
+
 Der Block enthält alles, was Webex herausgibt, je Angabe eine beschriftete
 Zeile:
 

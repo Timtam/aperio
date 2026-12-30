@@ -100,6 +100,9 @@ If a new event has not reached its provider yet, for example because you are
 without a connection, a note stands in place of the buttons. Once the event is
 there, open it again and create the meeting.
 
+If several of your accounts can create meetings, choose the one for this
+meeting under **Account for the meeting**.
+
 The block carries everything Webex will tell us, one labelled line each:
 
 ```

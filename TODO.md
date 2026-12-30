@@ -277,13 +277,13 @@ Siehe DESIGN §4.2.
     - [x] 4-3: die Erinnerungen in den Formularen.
     - [x] 4-4: das Formular eines Kontos, und was man mit Konten macht.
     - [x] 4-5: die Seite der Synchronisation.
-    - [ ] 4-6: das Formular eines Termins.
+    - [x] 4-6: das Formular eines Termins.
       - [x] 4-6a: die Felder der Wiederholung.
       - [x] 4-6b: die Gäste.
       - [x] 4-6c: das Formular selbst, Öffnen und Speichern.
       - [x] 4-6d: die Einladung als Datei.
       - [x] 4-6e: Einladungen beantworten.
-      - [ ] 4-6f: Meetings.
+      - [x] 4-6f: Meetings.
     - [ ] 4-7: zwei Antworten von Toni (2026-12-30), auf beiden Apps
       zugleich. Ein geändertes Formular (Termin, Aufgabe, Kontakt) fragt,
       bevor es ungespeichert schließt, am Handy auch bei der Zurück-Geste;
