@@ -167,6 +167,36 @@ describe('the focus in the review', () => {
     expect(document.activeElement).toBe(title);
   });
 
+  it('goes to the next task where another device took the one it was at', async () => {
+    const { changes } = await open(slipped('Müll', 'Post'));
+    buttons('Heute')[0].focus();
+    await changes(slipped('Post'));
+    expect(document.activeElement).toBe(buttons('Heute')[0]);
+  });
+
+  it('stays at the way out, also once something was decided', async () => {
+    decided = async () => GONE;
+    const { dialog, changes } = await open(slipped('Müll', 'Post', 'Bad'));
+    fireEvent.click(buttons('Heute')[0]);
+    await waitFor(() => expect(dialogs.invalidateData).toHaveBeenCalled());
+    await changes(slipped('Post', 'Bad'));
+    const close = within(dialog).getByRole('button', { name: 'Dialog schließen' });
+    close.focus();
+    await changes(slipped('Post'));
+    expect(document.activeElement).toBe(close);
+  });
+
+  it('stays at a task you are reminded of as there come to be more', async () => {
+    const { changes } = await open(reviewOf({ reminders: REMINDERS }));
+    const bread = screen.getByRole('button', { name: 'Brot, heute' });
+    bread.focus();
+    const rows = [...REMINDERS[0].rows, row('Milch', 'heute')];
+    const more = { ...REMINDERS[0], summary: [{ words: 'Zwei für heute' }], rows };
+    await changes(reviewOf({ reminders: [more] }));
+    expect(screen.getByText('Zwei für heute')).toBeTruthy();
+    expect(document.activeElement).toBe(bread);
+  });
+
   it('is left to a question, and comes back where its row has gone meanwhile', async () => {
     const { changes } = await open(slipped('Müll', 'Post', 'Bad'));
     const [remove] = buttons('Löschen');

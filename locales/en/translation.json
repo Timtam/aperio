@@ -1300,6 +1300,7 @@
     "save": "Save",
     "create": "Create",
     "close": "Close",
+    "closeDialog": "Close dialog",
     "settings": {
       "title": "Settings",
       "notSaved": "The setting could not be saved: {{reason}}",

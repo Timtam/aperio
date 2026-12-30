@@ -5,8 +5,8 @@ use tokio::sync::Semaphore;
 use super::*;
 
 /// Aperio's own calendars and lists, with an hour that is on in each calendar and a task
-/// for today in the list.
-fn a_day(host: &Opened) -> [String; 2] {
+/// for the day `in_days` from today in the list.
+fn a_day(host: &Opened, in_days: i64) -> [String; 2] {
     let now = Utc::now();
     let calendars = ["Shown", "Hidden"].map(|name| {
         let calendar = make(host, "calendars", name);
@@ -18,7 +18,7 @@ fn a_day(host: &Opened) -> [String; 2] {
     });
     let list = make(host, "tasks", "List");
     let mut task = tasks::new_task("Task");
-    task["scheduled_date"] = json!(now.date_naive());
+    task["scheduled_date"] = json!((now + Duration::days(in_days)).date_naive());
     let task = json!({ "list_id": list, "task": task, "asked": { "by": "you" } });
     host.ask("create_task", task).unwrap();
     calendars
@@ -27,7 +27,8 @@ fn a_day(host: &Opened) -> [String; 2] {
 #[test]
 fn what_comes_next_leaves_out_the_calendars_hidden_here() {
     let (_dir, host) = open_host();
-    let [_, hidden] = a_day(&host);
+    // Tomorrow's: the hour that is on may end after midnight, and so after a task of today.
+    let [_, hidden] = a_day(&host, 1);
     let titles = |limit: usize| {
         let asked = json!({
             "days": 7,
@@ -49,7 +50,7 @@ fn what_comes_next_leaves_out_the_calendars_hidden_here() {
 #[test]
 fn what_is_left_today_counts_every_calendar_and_list() {
     let (_dir, host) = open_host();
-    a_day(&host);
+    a_day(&host, 0);
     let left = host.ask("left_today", json!({ "device": "UTC" })).unwrap();
     assert_eq!(left, json!(3));
 }

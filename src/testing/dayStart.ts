@@ -24,7 +24,7 @@ export const slipped = (...titles: string[]): DayStartReview =>
   reviewOf({ slipped: titles.map((title) => row(title)) });
 
 export const REMINDERS: ReviewReminders[] = [
-  { summary: words('Für heute geplant'), rows: [row('Brot', 'heute')] },
+  { of: 'planned_today', summary: words('Für heute geplant'), rows: [row('Brot', 'heute')] },
 ];
 
 export const dayBegun = (some: Partial<DayBegun> = {}): DayBegun => ({
