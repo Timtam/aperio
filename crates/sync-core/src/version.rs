@@ -46,7 +46,6 @@ use crate::error::{SyncError, SyncResult};
 /// modal or a forward-warning chip.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub enum Compatibility {
     /// The running version is at least `min_app_version` and the
     /// remote schema version is one this build understands. Sync
