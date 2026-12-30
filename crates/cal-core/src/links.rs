@@ -162,7 +162,7 @@ pub(crate) fn web_at(text: &str) -> Option<&str> {
     let begin = text.len() - behind_scheme.len();
     // An address of numbers stands in brackets: `[::1]`.
     let numbers = match behind_scheme.starts_with('[') {
-        true => behind_scheme.find(']')? + 1,
+        true => word_at(behind_scheme).find(']')? + 1,
         false => 0,
     };
     let ends = |c: char| c.is_whitespace() || (c.is_ascii_punctuation() && !"-._~%:@".contains(c));
@@ -468,6 +468,7 @@ mod tests {
             "https://a.de,",
             "https://a.de/x)",
             "https://a.de/(",
+            "https://[ ",
             "tel:1 ",
             "'",
         ] {
