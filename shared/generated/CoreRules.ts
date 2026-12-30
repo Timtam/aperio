@@ -6,6 +6,7 @@ import type { BacklogTask } from "./BacklogTask";
 import type { CalendarEvent } from "./CalendarEvent";
 import type { CalendarWeeksInput } from "./CalendarWeeksInput";
 import type { Carried } from "./Carried";
+import type { ChosenSection } from "./ChosenSection";
 import type { ColorLabel } from "./ColorLabel";
 import type { ColorSources } from "./ColorSources";
 import type { ConferenceShown } from "./ConferenceShown";
@@ -77,6 +78,7 @@ import type { TaskI18nKeys } from "./TaskI18nKeys";
 import type { TaskOffer } from "./TaskOffer";
 import type { TaskPriority } from "./TaskPriority";
 import type { TaskRowFacts } from "./TaskRowFacts";
+import type { TypedTime } from "./TypedTime";
 import type { ViewDays } from "./ViewDays";
 import type { Visibility } from "./Visibility";
 import type { ZonePicker } from "./ZonePicker";
@@ -168,6 +170,10 @@ task_form_filled: RuleShape<[TaskForm, Task, boolean, Array<NamedHome>], TaskFor
  */
 task_form_changed: RuleShape<[TaskForm, TaskForm, Array<string>], boolean>, 
 /**
+ * Whether the section chosen for a task is not in its list any more.
+ */
+section_is_gone: RuleShape<[ChosenSection], boolean>, 
+/**
  * What an editor shows of the form.
  */
 task_form_shown: RuleShape<[TaskForm, TaskFormGiven], TaskFormShown>, 
@@ -228,6 +234,10 @@ subtask_progress: RuleShape<[SubtaskProgressInput], { [key in string]: SubtaskPr
  * keeps none, or not this one.
  */
 zone_of_new: RuleShape<[EventZoneCalendar, string | null], string | null>, 
+/**
+ * When something new begins on `day`, or without one: soon, or at nine on another day.
+ */
+first_start: RuleShape<[string | null, string, string | null], TypedTime>, 
 /**
  * The reminders of a form, as they are shown.
  */

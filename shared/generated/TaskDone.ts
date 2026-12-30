@@ -18,10 +18,6 @@ task: Task | null,
  */
 to_create: Array<string>, 
 /**
- * An account was asked for it who you are there, and it is known since.
- */
-person_found: boolean, 
-/**
  * What to say of it; nothing where there was nothing to do.
  */
 said: Message, stands: Stands, };

@@ -605,10 +605,15 @@ known_reply_addresses: CallShape<Record<symbol, never>, Array<string>>,
  */
 task_list_members: CallShape<{ list_id: string, }, Array<TaskUser>>, 
 /**
- * Who you are at the account of this list. `opened` where you opened a task
- * or changed one yourself: then it is asked even while the account is held.
+ * Who you are at the account of this list, for a task you opened: it is asked even
+ * while the account is held, where nobody is noted.
  */
-task_current_user: CallShape<{ list_id: string, opened: boolean, }, TaskUser | null>, 
+task_current_user: CallShape<{ list_id: string, }, TaskUser | null>, 
+/**
+ * Who you are, by the id of each task list, as far as it is known. A list is told of
+ * as one that was updated once its account has said it.
+ */
+own_people: CallShape<Record<symbol, never>, { [key in string]: TaskUser }>, 
 /**
  * With whom this list is shared, and what they may do.
  */
