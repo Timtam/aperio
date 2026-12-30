@@ -300,6 +300,22 @@ pub fn repeat_days(rrule: &str, start: &str) -> Option<Message> {
     Some(said.with("every", every.said()).into())
 }
 
+/// The day of its month or its year `rrule` falls on: "on the third Wednesday". None where
+/// it has no such words.
+#[cfg(feature = "zones")]
+pub(crate) fn repeat_day_words(rrule: &str) -> Option<Message> {
+    let question = RecurrenceSummaryQuestion {
+        rrule: rrule.to_owned(),
+        // For what it leaves to its start.
+        start: "2000-01-01".to_owned(),
+        last_day: None,
+    };
+    match describe_recurrence(&question) {
+        RecurrenceSummary::Described { on, .. } => Some(on?.said().into()),
+        RecurrenceSummary::None | RecurrenceSummary::Undescribed { .. } => None,
+    }
+}
+
 fn named(word: &str) -> Sentence {
     key(format!("{KEY_PREFIX}{word}"))
 }

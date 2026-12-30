@@ -56,6 +56,9 @@ pub mod event_group;
 pub mod event_group_fold;
 pub mod event_local_reminders;
 pub mod event_removal;
+// Counts the turns of a rule, and ends it on a zone's clock.
+#[cfg(feature = "zones")]
+pub mod event_repeat;
 // The zone part of an event's form (stage 2, H7). It reads no tzdata: a save
 // judges the instants the shell's fields name, so it is in every build.
 pub mod event_zone_form;

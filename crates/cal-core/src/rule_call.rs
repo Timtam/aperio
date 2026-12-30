@@ -39,6 +39,10 @@ use crate::container::{
 };
 use crate::day_grid::{day_grid, drop_minute, DayWindow, GridItem, GridSlot};
 #[cfg(feature = "zones")]
+use crate::event_repeat::{
+    EndClock, EventRepeat, EventRepeatChange, EventRepeatShown, RepeatGiven,
+};
+#[cfg(feature = "zones")]
 use crate::expansion::{GivenRow, GivenSeries};
 use crate::failure_words::{
     event_write_failed, failure_words, read_failed, read_failed_in, read_refused, write_failed,
@@ -186,6 +190,21 @@ rules! {
     /// one that is too big.
     number_typed(text: String, least: u32, most: u32) -> Option<u32> =
         Ok(number_typed(&text, least, most));
+    /// How an event repeats, as an editor holds it. `clock` is that of a series that is stored.
+    #[cfg(feature = "zones")]
+    event_repeat(rrule: Option<String>, clock: Option<EndClock>) -> EventRepeat =
+        Ok(EventRepeat::of(rrule.as_deref(), clock.as_ref()));
+    /// The repeat after a change.
+    #[cfg(feature = "zones")]
+    event_repeat_with(
+        repeat: EventRepeat,
+        change: EventRepeatChange,
+        given: RepeatGiven,
+    ) -> EventRepeat = Ok(repeat.with(change, &given));
+    /// What an editor shows of the repeat.
+    #[cfg(feature = "zones")]
+    event_repeat_shown(repeat: EventRepeat, given: RepeatGiven) -> EventRepeatShown =
+        Ok(repeat.shown(&given));
     /// The form of a task that is opened, or of a new one.
     task_form(on: TaskFormOn) -> TaskForm = Ok(task_form(on));
     /// The form after a change that takes other fields along.
