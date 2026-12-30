@@ -838,18 +838,16 @@ appointment, Aperio asks: "“…” is deleted. Send the 3 attendees a
 cancellation?" When you skip a single occurrence of a series, Aperio offers
 the cancellation of that occurrence alone, to its guests; their calendars
 then take out just that appointment. Aperio does not offer anything yet
-in a few cases: when "this and all following" splits the series, when
-Exchange turns an occurrence into an appointment of its own, and when you
+in two cases: when "this and all following" splits the series, and when you
 move an appointment by dragging it. Send it with **Send invitation…** in the
 editor then.
 
 When you invite a guest to a single occurrence only, they get a mail of their
 own with just that occurrence, as the series' invitation would put every
-appointment of the series into their calendar. The send dialog names them,
+appointment of the series into their calendar. Aperio asks before it sends,
 for example "Also an invitation of their own to Bo, for the appointment on
-December 8, 2026 at 10:00 AM only"; the first press of **Send** says so,
-the second sends. After the mail to the series' guests Aperio opens the one
-to them. Each occurrence gets one mail, shared by its guests; someone invited
+December 8, 2026 at 10:00 AM only." After the mail to the series' guests it
+opens the one to them. Each occurrence gets one mail, shared by its guests; someone invited
 to two occurrences gets two. Afterwards Aperio says what became of each
 mail. On the phone, an alert before each of these mails says whom it goes to
 and, for a single occurrence, which appointment; you open it or skip it.
@@ -857,12 +855,11 @@ and, for a single occurrence, which appointment; you open it or skip it.
 When you take a guest of the series off a single occurrence, they first get
 the cancellation of that appointment, and with the update their own version
 of the series, in which that appointment is missing. So no later update
-brings it back either. The dialog names it beforehand, for example "Ana
+brings it back either. Aperio names it beforehand, for example "Ana
 gets their own version of the series, without the appointment on
 December 21, 2026 at 10:00 AM". When you delete the series or "this and all
 following", guests of single occurrences only get their cancellation in the
-same send; if those occurrences cannot be read beforehand, the dialog says
-so.
+same send; if those occurrences cannot be read beforehand, Aperio says so.
 
 **Replies.** Guests reply by mail to the address under **Reply to**, with a
 reply file attached. Open it in Aperio like any calendar file (see

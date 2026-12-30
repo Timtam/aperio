@@ -904,18 +904,16 @@ alten Stand. Wer nicht mehr eingeladen ist, bekommt eine eigene Absage. Löschst
 du den Termin, fragt Aperio: „‚…‘ ist gelöscht. Den 3 Teilnehmern eine Absage
 verschicken?“ Lässt du ein einzelnes Vorkommen einer Serie aus, bietet Aperio
 an, seinen Gästen eine Absage nur dieses Vorkommens zu schicken; ihre
-Kalender nehmen dann nur diesen Termin heraus. Für einige Fälle bietet Aperio
-noch nichts an: wenn „dieses und alle folgenden“ die Serie teilt, wenn
-Exchange ein Vorkommen als eigenen Termin herauslöst, und wenn du einen Termin
-durch Ziehen verschiebst. Verschicke dann über **Einladung verschicken …** im
+Kalender nehmen dann nur diesen Termin heraus. In zwei Fällen bietet Aperio
+noch nichts an: wenn „dieses und alle folgenden“ die Serie teilt, und wenn du
+einen Termin durch Ziehen verschiebst. Verschicke dann über **Einladung verschicken …** im
 Editor.
 
 Lädst du einen Gast nur zu einem einzelnen Vorkommen ein, bekommt er eine
 eigene Mail mit nur diesem Vorkommen, denn die Einladung der Serie trüge ihm
-jeden Termin der Serie ein. Der Sende-Dialog nennt ihn, etwa „Dazu eine
-eigene Einladung an Bo, nur für den Termin am 8. Dezember 2026 um 10:00“;
-der erste Druck auf **Verschicken** sagt das an, der zweite verschickt. Nach
-der Mail an die Gäste der Serie öffnet Aperio die Mail an ihn. Je Vorkommen
+jeden Termin der Serie ein. Aperio fragt vor dem Verschicken nach, etwa „Dazu
+eine eigene Einladung an Bo, nur für den Termin am 8. Dezember 2026 um
+10:00.“ Nach der Mail an die Gäste der Serie öffnet Aperio die Mail an ihn. Je Vorkommen
 geht eine Mail, die sich seine Gäste teilen; wer zu zwei Vorkommen
 eingeladen ist, bekommt zwei. Danach sagt Aperio zu jeder Mail, was aus ihr
 wurde. Am Handy nennt Aperio vor jeder dieser Mails in einem Hinweis, an wen
@@ -925,11 +923,11 @@ sie oder überspringst sie.
 Nimmst du einen Gast der Serie aus einem einzelnen Vorkommen heraus, bekommt
 er zuerst die Absage dieses Termins und mit der Aktualisierung eine eigene
 Fassung der Serie, in der dieser Termin fehlt. So bringt ihn auch keine
-spätere Aktualisierung zurück. Der Dialog nennt sie vorher, etwa „Ana
+spätere Aktualisierung zurück. Aperio nennt sie vorher, etwa „Ana
 bekommt eine eigene Fassung der Serie, ohne den Termin am 21. Dezember 2026
 um 10:00“. Löschst du die Serie oder „dieses und alle folgenden“, bekommen
 Gäste nur einzelner Vorkommen im selben Versand deren Absage; lassen sich
-diese Vorkommen vorher nicht lesen, sagt der Dialog das.
+diese Vorkommen vorher nicht lesen, sagt Aperio das.
 
 **Antworten.** Die Gäste antworten per Mail an die Adresse unter **Antworten
 an**, mit einer Antwortdatei im Anhang. Öffne sie in Aperio wie jede
