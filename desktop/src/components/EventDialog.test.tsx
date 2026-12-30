@@ -37,6 +37,7 @@ beforeEach(() => {
   h.invoke.mockReset().mockImplementation(async (command: string) => {
     if (command === 'earlier_events') return h.earlier;
     if (command === 'event_answers') return h.answers;
+    if (command === 'answer_invitation') return { said: words('Zugesagt.'), stands: 'whole' };
     return ['list_accounts', 'guest_offers'].includes(command) ? [] : null;
   });
 });
@@ -158,6 +159,23 @@ describe('the answers to an invitation', () => {
     expect(guests).toHaveValue('Ada: zugesagt');
     expect(guests).toHaveAttribute('aria-readonly', 'true');
     expect(screen.queryByRole('group', { name: 'Deine Antwort' })).toBeNull();
+  });
+
+  it('close it where nothing else is to be saved', async () => {
+    h.answers = { guests: null, yours: YOURS };
+    const accepts = async () => {
+      const told = await showEditor(anEditor(aMonday(), { on: stored(aMonday(), OCCURRENCE) }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Zusagen' }));
+      return told;
+    };
+    const told = await accepts();
+    await waitFor(() => expect(told.closed).toBe(1));
+    cleanup();
+    const stays = accepts();
+    fireEvent.change(field('Ort'), { target: { value: 'Raum 3' } });
+    const { closed } = await stays;
+    await screen.findByRole('button', { name: 'Zusagen', pressed: true });
+    expect([closed, field('Ort').value]).toEqual([0, 'Raum 3']);
   });
 });
 
