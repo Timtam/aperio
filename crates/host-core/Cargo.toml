@@ -123,7 +123,6 @@ ts-export = [
     "dep:ts-rs",
     "cal-core/ts-export",
     "plugin-core/ts-export",
-    "sync-core/ts-export",
     "sync-engine/ts-export",
     "vc-core/ts-export",
 ]

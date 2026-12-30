@@ -25,7 +25,7 @@ use cal_core::{
     Reminder, WriteError, WriteRefusal, OVERRIDE_ID_MARKER,
 };
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::cache::series_rows;
 use crate::calendar_facts::give_colour;
@@ -43,49 +43,36 @@ use crate::series_read::{KeptSeries, WholeSeries};
 use crate::waiting_words::{SavedItem, WaitingFacts};
 
 /// An event an editor is to save.
-#[derive(Clone, Debug, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
+#[derive(Clone, Debug)]
 pub struct EventToSave {
     /// What was opened; `None` for a new event.
-    #[serde(default)]
     pub opened: Option<OpenedEvent>,
     pub edited: EditedEvent,
     /// Nobody chose reminders for it, so its calendar gives it its own.
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<bool>", optional))]
     pub use_calendar_defaults: bool,
     /// Its reminders that only Aperio knows; `None` where they could not be read.
-    #[serde(default)]
     pub private_reminders: Option<Vec<Reminder>>,
     /// Its calendar cannot store the zone of this device, so it goes on UTC.
-    #[serde(default)]
     pub on_utc: Option<OnUtc>,
     /// The file it comes from.
-    #[serde(default)]
     pub from_file: Option<FromFile>,
     /// The time zone of this device.
-    #[serde(default)]
     pub device: Option<String>,
     /// The language calendars are named in.
     pub language: String,
 }
 
 /// What an editor was opened with.
-#[derive(Clone, Debug, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
+#[derive(Clone, Debug)]
 pub struct OpenedEvent {
     /// The row its fields were filled from: an event, a series, or an occurrence of one,
     /// changed on its own or not.
     pub shown: Event,
     /// The place that occurrence has in its series.
-    #[serde(default)]
     pub occurrence: Option<DateTime<Utc>>,
     /// The series of that occurrence, as the editor read it.
-    #[serde(default)]
     pub series: Option<Event>,
     /// How much of the series is meant.
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(as = "Option<EditScope>", optional))]
     pub scope: EditScope,
 }
 

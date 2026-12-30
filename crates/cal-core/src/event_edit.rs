@@ -27,8 +27,7 @@ use crate::{
 };
 
 /// An event as an editor leaves it.
-#[derive(Clone, Debug, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
+#[derive(Clone, Debug)]
 pub struct EditedEvent {
     /// The calendar chosen for it.
     pub calendar_id: String,
@@ -39,15 +38,11 @@ pub struct EditedEvent {
     pub end: DateTime<Utc>,
     pub all_day: bool,
     /// The zones its start and its end are saved in.
-    #[serde(default)]
     pub tzid: Option<String>,
-    #[serde(default)]
     pub end_tzid: Option<String>,
     /// The zone its start was typed in; `None` for that of this device.
-    #[serde(default)]
     pub typed_in: Option<String>,
     pub repeat: EditedRepeat,
-    #[serde(default)]
     pub color_label: Option<ColorLabelId>,
     /// The reminders that go to its calendar.
     pub reminders: Vec<Reminder>,
@@ -104,26 +99,19 @@ fn text(typed: &str) -> Option<String> {
 }
 
 /// How an edited event repeats.
-#[derive(Clone, Debug, Default, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
+#[derive(Clone, Debug, Default)]
 pub struct EditedRepeat {
     /// What the repeat field says; `None` for an event that does not repeat.
-    #[serde(default)]
     pub rrule: Option<String>,
     /// Where you set that, if you did.
-    #[serde(default)]
     pub set: Option<RuleSet>,
     /// What is deleted of it, where the editor holds that: a change of zone moved it.
-    #[serde(default)]
     pub exceptions: Option<Vec<DateTime<Utc>>>,
     /// The zone it repeats in from now on, where that is another one.
-    #[serde(default)]
     pub clock: Option<PickedZone>,
     /// What it became there. `None` where every occurrence keeps its moment.
-    #[serde(default)]
     pub answer: Option<ZoneAnswer>,
     /// When the open occurrence begins since then.
-    #[serde(default)]
     pub occurrence_start: Option<DateTime<Utc>>,
 }
 
@@ -136,14 +124,8 @@ pub struct RuleSet {
 }
 
 /// What a series became in another zone.
-#[derive(Clone, Debug, Deserialize)]
-#[cfg_attr(
-    feature = "ts-export",
-    derive(ts_rs::TS),
-    ts(export, rename = "SeriesZoneAnswer")
-)]
+#[derive(Clone, Debug)]
 pub struct ZoneAnswer {
-    #[serde(flatten)]
     pub series: TailZoneAnswer,
     pub exceptions: Vec<DateTime<Utc>>,
 }
