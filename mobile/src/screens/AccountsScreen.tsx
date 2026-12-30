@@ -470,7 +470,7 @@ export default function AccountsScreen() {
     let asksForSecret = false;
     const told = await act(async () => {
       const told = await doing();
-      asksForSecret = told.answer?.needs_client_secret === true && repair === null;
+      asksForSecret = told.answer?.needs_client_secret === true && repair?.id !== account.id;
       // Then the field for it takes the focus, and the reason is said behind that.
       return asksForSecret ? { ...told, stands: 'partly' as const } : told;
     });
@@ -480,7 +480,7 @@ export default function AccountsScreen() {
       sayAfterFocusMove(told.said);
       return;
     }
-    setRepair(null);
+    setRepair((open) => (open?.id === account.id ? null : open));
     pendingFocusId.current = account.id;
     await load();
     sayAfterFocusMoveEverywhere(told.said);

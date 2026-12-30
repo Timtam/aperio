@@ -4,7 +4,9 @@
 //! What is written is in [`crate::account_host`] and [`crate::account_update`]. How the page
 //! of a provider is opened is each frontend's; what comes of it is said here.
 
-use cal_core::failure_words::{write_failed_said, Failure};
+use std::collections::BTreeMap;
+
+use cal_core::failure_words::{write_failed_in, write_failed_said, Failure, Frame};
 use cal_core::message::{key, Message, Sentence};
 use cal_core::outcome::Outcome;
 use cal_core::question::{Choices, Question, Said, Step, Sure};
@@ -318,8 +320,14 @@ impl AccountActions<'_> {
     }
 }
 
+/// The reason alone: no sentence about a change fits an account that cannot be reached.
 fn failed(err: &Error) -> Message {
-    write_failed_said(&Failure::from(err))
+    let frame = Frame {
+        key: "dialogs.event.writeError.failed".into(),
+        reason: "reason".into(),
+        slots: BTreeMap::new(),
+    };
+    write_failed_in(frame, &Failure::from(err))
 }
 
 /// Why a field cannot be taken as it is, but for its name.
