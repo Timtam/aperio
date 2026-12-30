@@ -5,6 +5,11 @@ use crate::message::spoken::say;
 use crate::question::Answers;
 use crate::Reminder;
 
+#[path = "event_form/series_tests.rs"]
+mod of_a_series;
+#[path = "event_form/zones_tests.rs"]
+mod of_its_zones;
+
 const BERLIN: &str = "Europe/Berlin";
 const NEW_YORK: &str = "America/New_York";
 
