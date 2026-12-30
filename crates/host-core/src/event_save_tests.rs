@@ -667,7 +667,7 @@ async fn a_creation_nobody_sends_again_names_no_key() {
 async fn a_new_event_brings_what_may_stand_there() {
     let (store, dav) = served_by(Provider::default());
     let other = Arc::new(Provider::default());
-    store.calendar_account("acc-g", "microsoft_graph", other.clone(), &["cal-g"]);
+    store.calendar_account("acc-g", "mailbox", other.clone(), &["cal-g"]);
     let guests = ["me@example.org", "guest@example.org"].map(str::to_string);
     let meeting = |elsewhere: bool| NewEvent {
         organizer: Some("me@example.org".into()),
@@ -1093,7 +1093,7 @@ async fn a_move_keeps_the_colour_and_the_meeting_of_this_device() {
 async fn a_move_brings_the_changed_occurrences_where_they_are_taken() {
     let (store, dav) = served_by(Provider::default());
     let other = Arc::new(Provider::default());
-    store.calendar_account("acc-g", "microsoft_graph", other.clone(), &["cal-g"]);
+    store.calendar_account("acc-g", "mailbox", other.clone(), &["cal-g"]);
     let moved = |to: &str, elsewhere: bool| EventSave {
         event: Event {
             recurrence: Some(EventRecurrence {

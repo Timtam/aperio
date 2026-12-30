@@ -271,17 +271,21 @@ pub mod feed {
         })
     }
 
-    /// The text of a file is the title of its one event; one that says `broken` is none.
+    /// A file is what is read from it, as JSON (`FileImport`). Any other text is the title of
+    /// its one event, but for `broken`, which is none.
     fn import(file: ImportRequest) -> Result<FileImport, String> {
-        let title = String::from_utf8(file.content).unwrap_or_default();
-        if title == "broken" {
+        let text = String::from_utf8(file.content).unwrap_or_default();
+        if text == "broken" {
             return Err("not a calendar file".into());
         }
-        let event = json!({
-            "title": title, "all_day": false,
-            "start": "2026-11-16T09:00:00Z", "end": "2026-11-16T10:00:00Z",
-        });
-        serde_json::from_value(json!({ "events": [event] })).map_err(|err| err.to_string())
+        let read = match text.starts_with('{') {
+            true => serde_json::from_str(&text),
+            false => serde_json::from_value(json!({ "events": [{
+                "title": text, "all_day": false,
+                "start": "2026-11-16T09:00:00Z", "end": "2026-11-16T10:00:00Z",
+            }] })),
+        };
+        read.map_err(|err| err.to_string())
     }
 
     plugin_sdk::declare_import_file! { handler: import }
@@ -386,6 +390,7 @@ pub mod board {
     static TASKS: TasksVtable = TasksVtable {
         list_task_lists: Some(unreached),
         get_tasks: Some(unreached),
+        current_user: Some(unreached),
         ..TasksVtable::empty()
     };
     static VTABLE: AdapterVtable = AdapterVtable {

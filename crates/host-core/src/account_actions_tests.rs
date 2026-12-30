@@ -64,14 +64,15 @@ async fn the_form_of_a_new_account_starts_with_what_its_adapter_says() {
     assert!(vault.notes.is_empty());
     assert!(form("zoom").is_none());
 
-    // The registration to sign in with is asked for only where this build has none.
+    // The registration to sign in with is asked for where the build brings none, as here:
+    // nobody registered it with a sample.
     let suite = form("suite").unwrap();
     let (_, schema) = device.host().served("suite").unwrap();
-    let is_builtin = has_builtin_client(schema.oauth.as_ref().unwrap());
+    assert!(!has_builtin_client(schema.oauth.as_ref().unwrap()));
     let mut fields = suite.fields.iter();
-    assert_eq!(fields.any(|field| field.key == "client_id"), !is_builtin);
+    assert!(fields.any(|field| field.key == "client_id"));
     assert!(suite.signs_in);
-    assert_eq!(suite.notes.len(), if is_builtin { 1 } else { 2 });
+    assert_eq!(suite.notes.len(), 2);
 }
 
 #[tokio::test]

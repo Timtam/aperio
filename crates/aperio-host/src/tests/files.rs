@@ -9,31 +9,26 @@ use super::events::{an_event, in_june, serve, MovesThrough};
 use super::pending::spoken;
 use super::*;
 
-const CHOIR: &str = "BEGIN:VEVENT\r\nUID:chor@example.org\r\nDTSTAMP:20260601T080000Z\r\n\
-                     DTSTART:20260620T090000Z\r\nDTEND:20260620T100000Z\r\nSUMMARY:Chor\r\n\
-                     END:VEVENT\r\n";
-const REHEARSAL: &str = "BEGIN:VEVENT\r\nUID:probe@example.org\r\nDTSTAMP:20260601T080000Z\r\n\
-                         DTSTART:20260621T090000Z\r\nDTEND:20260621T100000Z\r\n\
-                         SUMMARY:Probe\r\nEND:VEVENT\r\n";
-const SHOPPING: &str = "BEGIN:VTODO\r\nUID:einkauf@example.org\r\nDTSTAMP:20260601T080000Z\r\n\
-                        SUMMARY:Einkaufen\r\nEND:VTODO\r\n";
-
-/// Open a file of these `parts`, called `name`.
-fn open(host: &Opened, dir: &tempfile::TempDir, name: &str, parts: &[&str]) -> Value {
-    open_as(host, dir, name, "", parts)
+fn choir() -> Value {
+    appointment("chor@example.org", "Chor", "2026-06-20")
 }
 
-fn open_as(
-    host: &Opened,
-    dir: &tempfile::TempDir,
-    name: &str,
-    method: &str,
-    parts: &[&str],
-) -> Value {
+/// An event of a file, from eleven to twelve in Berlin.
+fn appointment(uid: &str, title: &str, day: &str) -> Value {
+    json!({
+        "uid": uid, "title": title, "all_day": false,
+        "start": format!("{day}T09:00:00Z"), "end": format!("{day}T10:00:00Z"),
+    })
+}
+
+fn shopping() -> Value {
+    json!([{ "kind": "task", "title": "Einkaufen" }])
+}
+
+/// Open a file called `name` that holds `parts` (`cal_core::FileImport`).
+fn open(host: &Opened, dir: &tempfile::TempDir, name: &str, parts: Value) -> Value {
     let path = dir.path().join(name);
-    let head = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//DE\r\n";
-    let whole = format!("{head}{method}{}END:VCALENDAR\r\n", parts.concat());
-    std::fs::write(&path, whole).unwrap();
+    std::fs::write(&path, parts.to_string()).unwrap();
     let file = json!({ "from": { "path": path.to_string_lossy() } });
     host.ask("open_calendar_file", json!({ "file": file }))
         .unwrap()
@@ -58,7 +53,9 @@ fn import(host: &Opened, calendar: &str, events: &[Value]) -> Value {
 fn a_file_is_opened_and_its_events_go_into_a_calendar() {
     let (dir, host) = open_host();
     let calendar = make_calendar(&host);
-    let opened = open(&host, &dir, "Chor.ics", &[CHOIR, REHEARSAL, SHOPPING]);
+    let rehearsal = appointment("probe@example.org", "Probe", "2026-06-21");
+    let parts = json!({ "events": [choir(), rehearsal], "skipped": shopping() });
+    let opened = open(&host, &dir, "Chor.ics", parts);
     assert_eq!(
         spoken(&opened["said"]),
         "In „Chor.ics“ stehen 2 Termine. Nicht übernommen: die Aufgabe „Einkaufen“."
@@ -86,7 +83,7 @@ fn a_file_is_opened_and_its_events_go_into_a_calendar() {
 fn one_event_is_named_by_the_editor_alone() {
     let (dir, host) = open_host();
     make_calendar(&host);
-    let opened = open(&host, &dir, "Chor.ics", &[CHOIR]);
+    let opened = open(&host, &dir, "Chor.ics", json!({ "events": [choir()] }));
     assert_eq!(opened["said"], json!([]));
     assert_eq!(opened["events"].as_array().unwrap().len(), 1);
 }
@@ -95,7 +92,7 @@ fn one_event_is_named_by_the_editor_alone() {
 fn a_file_without_an_event_says_why() {
     let (dir, host) = open_host();
     make_calendar(&host);
-    let opened = open(&host, &dir, "Liste.ics", &[SHOPPING]);
+    let opened = open(&host, &dir, "Liste.ics", json!({ "skipped": shopping() }));
     assert_eq!(opened["in_vain"], true);
     assert_eq!(
         spoken(&opened["said"]),
@@ -129,11 +126,11 @@ fn a_file_without_an_event_says_why() {
 fn the_answers_in_a_file_are_entered_and_said() {
     let (dir, host) = open_host();
     let calendar = make_calendar(&host);
-    let reply = "BEGIN:VEVENT\r\nUID:jf@example.org\r\nDTSTAMP:20260601T080000Z\r\n\
-                 DTSTART:20260620T090000Z\r\nSUMMARY:Jour fixe\r\n\
-                 ORGANIZER:mailto:me@example.org\r\n\
-                 ATTENDEE;CN=Lea;PARTSTAT=ACCEPTED:mailto:lea@example.org\r\nEND:VEVENT\r\n";
-    let opened = open_as(&host, &dir, "Antwort.ics", "METHOD:REPLY\r\n", &[reply]);
+    let reply = json!({
+        "uid": "jf@example.org", "title": "Jour fixe", "status": "accepted",
+        "name": "Lea", "address": "lea@example.org", "stamp": "2026-06-01T08:00:00Z",
+    });
+    let opened = open(&host, &dir, "Antwort.ics", json!({ "replies": [reply] }));
     let said = spoken(&opened["said"]);
     assert!(
         said.starts_with("Zur Antwort von Lea („Jour fixe“) steht kein Termin"),
@@ -163,10 +160,11 @@ fn a_guests_answer_has_the_calendar_it_was_written_to_read_again() {
     host.cache
         .replace_calendar_events("acc-x", "cal-x", unbounded_window(), &[meeting])
         .unwrap();
-    let answer = "BEGIN:VEVENT\r\nUID:meeting@example.org\r\nDTSTAMP:20260601T080000Z\r\n\
-                  DTSTART:20260615T080000Z\r\nORGANIZER:mailto:me@example.org\r\n\
-                  ATTENDEE;PARTSTAT=ACCEPTED:mailto:ana@example.org\r\nEND:VEVENT\r\n";
+    let answer = json!({
+        "uid": "meeting@example.org", "status": "accepted",
+        "address": "ana@example.org", "stamp": "2026-06-01T08:00:00Z",
+    });
     host.noticed();
-    let opened = open_as(&host, &dir, "Antwort.ics", "METHOD:REPLY\r\n", &[answer]);
+    let opened = open(&host, &dir, "Antwort.ics", json!({ "replies": [answer] }));
     assert_eq!(host.noticed(), ["calendar", "changed"], "{opened}");
 }

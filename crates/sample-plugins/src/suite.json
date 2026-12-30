@@ -40,7 +40,10 @@
     "task_recurrence": false,
     "supports_in_progress": false,
     "create_lists": true,
-    "delete_lists": true
+    "delete_lists": true,
+    "sections": true,
+    "manageable_sections": true,
+    "deletes_tasks_with_section": true
   },
   "account": {
     "privacy_policy": {

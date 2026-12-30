@@ -74,11 +74,13 @@ code-verified list of what is still open.
 ## Building from source
 
 This repository is the core: the engine and what the apps share. Each app is a repository of
-its own, with this one in it as the submodule `core/`, and its readme says how to build it.
-Each adapter is one too (`aperio-cal/<name>`), and an app names those it brings:
+its own, with this one in it as the submodule `core/`, and its readme says how to build it:
 
 - [aperio-cal/desktop](https://github.com/aperio-cal/desktop): Windows, macOS and Linux
 - [aperio-cal/mobile](https://github.com/aperio-cal/mobile): iOS and Android
+
+Each adapter has its own repository as well (`aperio-cal/<name>`), and an app names the ones
+it brings.
 
 The core itself needs Rust 1.90 or later, and Node.js 20 or later with
 [wasm-pack](https://rustwasm.github.io/wasm-pack/) for what is written in TypeScript:
@@ -112,9 +114,10 @@ aperio/
 │   ├── vc-core/            # Video-conferencing trait surface
 │   ├── plugin-core/        # Plugin C ABI + manager
 │   ├── plugin-sdk/         # Rust SDK for plugin authors
-│   └── adapter-*/          # One crate per provider, whatever it serves —
-│                           #   calendars, tasks, contacts, storage, meetings
-│                           #   (+ the -plugin and -cdylib crates around it)
+│   ├── adapter-local/      # Aperio's own calendars, lists and contacts
+│   ├── adapter-device-calendar/  # The calendars of the phone
+│   ├── adapter-checks/     # What every adapter is asked, as tests it runs itself
+│   └── sample-plugins/     # Adapters of nobody, for the core's own tests
 ├── shared/                 # TypeScript both apps use, some of it generated from the Rust
 ├── locales/                # The words of the apps, in German and English
 └── web/                    # Astro Starlight site: landing + docs (user de/en, dev, plugin)

@@ -27,9 +27,11 @@ npm ci
 ```
 
 The phone's app is [aperio-cal/mobile](https://github.com/aperio-cal/mobile); its readme
-says how to build it. Whoever works on the core alone (the engine, an adapter, the
-plugins, this documentation) clones <https://github.com/Timtam/aperio> and needs no
-app. The commands below are the desktop's, in its main folder.
+says how to build it. Whoever works on the core alone (the engine, the plugin SDK,
+this documentation) clones <https://github.com/Timtam/aperio> and needs no app. An
+adapter is a repository of its own as well, `aperio-cal/<name>`; its readme says how
+to build it, and how to try it with a changed core. The commands below are the
+desktop's, in its main folder.
 
 ## Run a development build
 

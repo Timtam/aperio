@@ -565,7 +565,7 @@ fn a_task_is_deleted_once_you_said_so() {
 #[test]
 fn a_task_of_a_list_only_to_read_stays() {
     let (_dir, host) = open_host();
-    let shared = Lists::at(&host, "todoist", &["T1"], true);
+    let shared = Lists::at(&host, "board", &["T1"], true);
     let deletion = deletion_of(&a_task("t-1", "T1"));
     for (answers, go) in [(&[][..], false), (SURE, true)] {
         let refused = answer(&host, "delete_task", "deletion", &deletion, answers, go);
@@ -580,7 +580,7 @@ fn a_task_of_a_list_only_to_read_stays() {
 #[test]
 fn a_task_of_a_list_only_to_read_takes_no_change() {
     let (_dir, host) = open_host();
-    let shared = Lists::at(&host, "todoist", &["T1"], true);
+    let shared = Lists::at(&host, "board", &["T1"], true);
     let inbox = make_list(&host, "Inbox");
     let (task, today) = (a_task("t-1", "T1"), "2026-06-01");
     let target = json!({ "list_id": inbox, "section_id": null });

@@ -2,13 +2,14 @@
 // Scout for code that may no longer be needed. Read-only, no dependencies.
 //
 //   node scripts/scout-unused.mjs [--out <dir>] [--keep <file>]
-//        [--desktop <dir>] [--mobile <dir>]
+//        [--desktop <dir>] [--mobile <dir>] [--adapters <dir>]
 //   (also --out=<dir> and so on; npm run scout:unused -- …)
 //
 // What the apps use of the core is seen only with their repositories at hand
 // (aperio-cal/desktop, aperio-cal/mobile): `--desktop` and `--mobile` name a checkout of
 // each, whose files are read as if they stood in a folder of that name. Without them much of
-// `shared/`, of the texts and of the host's calls looks unused.
+// `shared/`, of the texts and of the host's calls looks unused. What the adapters use is seen
+// the same way: `--adapters` names a folder that holds a checkout of each (aperio-cal/<name>).
 //
 // A crude name search over the tracked files: it lists CANDIDATES, never
 // verdicts. Every hit still needs a look (platform files, wasm/UniFFI names in
@@ -24,19 +25,19 @@
 // `scripts/scout-unused.keep.json`.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const fail = (message) => {
-  console.error(`${message}\nusage: node scripts/scout-unused.mjs [--out <dir>] [--keep <file>] [--desktop <dir>] [--mobile <dir>]`);
+  console.error(`${message}\nusage: node scripts/scout-unused.mjs [--out <dir>] [--keep <file>] [--desktop <dir>] [--mobile <dir>] [--adapters <dir>]`);
   process.exit(2);
 };
 const options = {};
 const args = process.argv.slice(2);
 for (let i = 0; i < args.length; i++) {
-  const m = args[i].match(/^--(out|keep|desktop|mobile)(?:=(.*))?$/);
+  const m = args[i].match(/^--(out|keep|desktop|mobile|adapters)(?:=(.*))?$/);
   if (!m) fail(`unknown argument: ${args[i]}`);
   const value = m[2] ?? args[++i];
   if (!value || value.startsWith('--')) fail(`--${m[1]} needs a path`);
@@ -54,15 +55,23 @@ const notInput = new Set(['scripts/scout-unused.mjs', 'scripts/scout-unused.keep
 if (KEEP) notInput.add(relative(ROOT, resolve(KEEP)).split(sep).join('/'));
 const tracked = (folder) =>
   execFileSync('git', ['-C', folder, 'ls-files'], { encoding: 'utf8' }).split('\n').filter(Boolean);
-const APPS = ['desktop', 'mobile'];
-for (const app of APPS) {
-  if (!options[app]) console.warn(`without --${app}: what only that app uses is listed too`);
+const ELSEWHERE = ['desktop', 'mobile', 'adapters'];
+for (const it of ELSEWHERE) {
+  if (!options[it]) console.warn(`without --${it}: what is used only there is listed too`);
 }
-const ofApp = (app) => (options[app] ? tracked(options[app]).map((f) => `${app}/${f}`) : []);
-const files = [...tracked(ROOT), ...APPS.flatMap(ofApp)].filter((f) => !notInput.has(f));
+const under = (name, folder) => tracked(folder).map((f) => `${name}/${f}`);
+const adapters = () =>
+  readdirSync(options.adapters)
+    .filter((name) => existsSync(join(options.adapters, name, '.git')))
+    .flatMap((name) => under(`adapters/${name}`, join(options.adapters, name)));
+const files = [
+  ...tracked(ROOT),
+  ...['desktop', 'mobile'].flatMap((app) => (options[app] ? under(app, options[app]) : [])),
+  ...(options.adapters ? adapters() : []),
+].filter((f) => !notInput.has(f));
 const pathOf = (f) => {
-  const app = APPS.find((it) => f.startsWith(`${it}/`));
-  return app ? join(options[app], f.slice(app.length + 1)) : join(ROOT, f);
+  const from = ELSEWHERE.find((it) => f.startsWith(`${it}/`));
+  return from ? join(options[from], f.slice(from.length + 1)) : join(ROOT, f);
 };
 const cache = new Map();
 const read = (f) => {

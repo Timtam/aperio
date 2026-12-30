@@ -933,7 +933,7 @@ Damit gilt:
 
 Damit das ohne Reibung funktioniert, gelten zwei strikte Regeln:
 
-- **Keine Cross-Adapter-Abhängigkeiten:** Adapter dürfen nur von `cal-core` (bzw. `sync-core` / `plugin-sdk`) abhängen, niemals voneinander. Gemeinsame Anbieter-Bibliotheken sind keine Adapter und dürfen geteilt werden: `ical-mapping` (iCalendar für CalDAV, iCal-Abos, Datei-Import und Exchanges Einladungen), `microsoft-zones` (Windows-Zonennamen für Exchange und Microsoft 365, DESIGN-event-time-zone.md, Schritt 3c), `series-steps` (eine neue Serie mit gelöschten Vorkommen in Schritten anlegen; Google und Microsoft 365, Exchange nimmt daraus nur Takt und Fehler), `oauth-loopback` (die Anmeldung im Browser: PKCE, `state` und der Lauscher auf diesem Rechner; Google, Microsoft 365, Dropbox und Webex) und `microsoft-patterns` (welche Wiederholungsregeln Exchange und Microsoft 365 speichern können). Ein ausgekoppelter Adapter braucht dafür eine Pfad-Zeile mehr
+- **Keine Cross-Adapter-Abhängigkeiten:** Adapter dürfen nur von `cal-core` (bzw. `sync-core` / `plugin-sdk`) abhängen, niemals voneinander. Gemeinsame Anbieter-Bibliotheken sind keine Adapter und dürfen geteilt werden: `ical-mapping` (iCalendar für CalDAV, iCal-Abos, Datei-Import und Exchanges Einladungen), `microsoft-zones` (Windows-Zonennamen für Exchange und Microsoft 365, DESIGN-event-time-zone.md, Schritt 3c), `series-steps` (eine neue Serie mit gelöschten Vorkommen in Schritten anlegen; Google und Microsoft 365, Exchange nimmt daraus nur Takt und Fehler), `oauth-loopback` (die Anmeldung im Browser: PKCE, `state` und der Lauscher auf diesem Rechner; Google, Microsoft 365, Dropbox und Webex) und `microsoft-patterns` (welche Wiederholungsregeln Exchange und Microsoft 365 speichern können). Ein Adapter holt sie sich wie `cal-core`, als Git-Abhängigkeit auf dieses Repository
 - **Stabile Trait-Schnittstelle:** Die in `cal-core` definierten Traits werden semantisch versioniert; Breaking Changes nur in Major-Releases
 
 #### Plugin-System bleibt als Erweiterungspunkt erhalten
@@ -1002,7 +1002,7 @@ Ein Adapter implementiert eine beliebige Kombination der drei Feature-Traits. `c
 
 #### Abhängigkeiten je Adapter-Crate
 
-> **Hinweis:** Die Videokonferenz-Adapter sind eigenständige Plugin-Crates im Workspace. Sie sind hier der Vollständigkeit halber aufgeführt; inhaltlich gehören sie zu Abschnitt 11.
+> **Hinweis:** Die Videokonferenz-Adapter liegen wie alle anderen in eigenen Repositorys. Sie sind hier der Vollständigkeit halber aufgeführt; inhaltlich gehören sie zu Abschnitt 11.
 
 | Crate | Externe Abhängigkeiten |
 |---|---|
@@ -4300,16 +4300,14 @@ Log-Kompaktierung: Alte Log-Dateien werden periodisch zu einem Snapshot zusammen
 
 ### 19.5 Sync-Adapter-Architektur
 
-Analog zu den Daten-Adaptern (Abschnitt 6.1) wird jeder Sync-Adapter als **eigenständiges Crate** im Cargo-Workspace entwickelt. Die vollständige Workspace-Struktur inkl. aller Sync-Adapter-Crates ist in Abschnitt 6.1 und 23 dokumentiert.
+Wie die Daten-Adapter (Abschnitt 6.1) hat jeder Sync-Adapter sein **eigenes Repository**. Was sie gemeinsam haben, das Trait und das Ereignisformat, steht im Kern (`crates/sync-core`).
 
-```
-crates/
-├── sync-core/                  # Gemeinsames Trait & Ereignisformat
-├── adapter-webdav/        # WebDAV (verschlüsselt & unverschlüsselt)
-├── adapter-ftp/           # FTPS
-├── adapter-sftp/          # SFTP
-└── adapter-dropbox/       # Dropbox API v2
-```
+| Repository | Ziel |
+|---|---|
+| `aperio-cal/webdav` | WebDAV (verschlüsselt und unverschlüsselt) |
+| `aperio-cal/ftp` | FTPS |
+| `aperio-cal/sftp` | SFTP |
+| `aperio-cal/dropbox` | Dropbox (API v2) |
 
 Google Drive und der Ordner-Spiegel stehen nicht in dieser Liste: Drive ist
 `adapter-google::drive`, der Spiegel ist `adapter-local::mirror`. Ein Adapter
@@ -5807,7 +5805,7 @@ Semantische Versionierung (SemVer): `MAJOR.MINOR.PATCH`
 
 Welche Ordner und Crates es gibt und was darin steht, beschreibt `web/src/content/docs/developers/architecture.md`. In Kürze: `crates/` (Rust), `shared/` (TypeScript, das beide Oberflächen benutzen), `locales/` (die Texte des Kerns und die gemeinsamen), `web/` (Landing Page und Dokumentation). Jede App hat ihr eigenes Repository und darin dieses hier als Submodul `core/`: `aperio-cal/desktop` und `aperio-cal/mobile`. Pfade, die in diesem Dokument mit `desktop/` oder `mobile/` beginnen, liegen dort im Hauptordner.
 
-> **Community-Plugins** (Drittentwickler-Erweiterungen für proprietäre oder Nischen-Systeme, die nicht im Aperio-Kern enthalten sind) liegen in **separaten Repositories** außerhalb dieses Workspace und werden vom Nutzer als `.aperio`-Archiv manuell installiert (siehe Abschnitt 20.7). Alle in diesem Dokument spezifizierten Adapter sind hingegen **Aperio-eigene, gebundelte Adapter** – sie sind Teil dieses Workspaces und werden mit jeder App-Version mitgeliefert.
+> **Community-Plugins** (Drittentwickler-Erweiterungen für proprietäre oder Nischen-Systeme, die nicht im Aperio-Kern enthalten sind) liegen in **separaten Repositories** außerhalb dieses Workspace und werden vom Nutzer als `.aperio`-Archiv manuell installiert (siehe Abschnitt 20.7). Alle in diesem Dokument spezifizierten Adapter sind hingegen **Aperio-eigene Adapter** – sie liegen unter `aperio-cal/<Name>`, und jede App liefert die mit, die sie nennt.
 
 ---
 

@@ -319,7 +319,7 @@ fn a_move_from_an_editor_holding_an_older_id_takes_the_group_along() {
     serve(
         &host,
         "acc-x",
-        "ews",
+        "mailbox",
         &["cal-x", "cal-y"],
         Arc::new(MovesThrough::default()),
     );
@@ -363,21 +363,20 @@ fn a_move_from_an_editor_holding_an_older_id_takes_the_group_along() {
 #[test]
 fn changed_occurrences_go_with_a_series_only_where_they_are_kept() {
     let (_dir, host) = open_host();
-    let (m365, caldav) = <(Arc<MovesThrough>, Arc<MovesThrough>)>::default();
-    let graph = "microsoft_graph";
+    let (without, with) = <(Arc<MovesThrough>, Arc<MovesThrough>)>::default();
     serve(
         &host,
-        "acc-m365",
-        graph,
-        &["cal-m365"],
-        Arc::clone(&m365) as _,
+        "acc-without",
+        "mailbox",
+        &["cal-without"],
+        Arc::clone(&without) as _,
     );
     serve(
         &host,
-        "acc-dav",
+        "acc-with",
         "server",
-        &["cal-dav"],
-        Arc::clone(&caldav) as _,
+        &["cal-with"],
+        Arc::clone(&with) as _,
     );
     let changed = "ev-1::rid::2026-08-10T08:00:00Z";
     let both = |from: &str, to: &str| {
@@ -394,17 +393,17 @@ fn changed_occurrences_go_with_a_series_only_where_they_are_kept() {
     };
 
     let local = make_calendar(&host);
-    for to in ["cal-m365", local.as_str()] {
-        for refused in both("cal-dav", to) {
+    for to in ["cal-without", local.as_str()] {
+        for refused in both("cal-with", to) {
             assert_eq!(refused.unwrap_err(), "invalid_input", "{to}");
         }
     }
-    assert!(m365.created.lock().unwrap().is_empty());
+    assert!(without.created.lock().unwrap().is_empty());
 
-    for stands in both("cal-m365", "cal-dav") {
+    for stands in both("cal-without", "cal-with") {
         stands.unwrap();
     }
-    let created = caldav.created.lock().unwrap();
+    let created = with.created.lock().unwrap();
     let taken: Vec<Vec<&str>> = created
         .iter()
         .map(|new| {

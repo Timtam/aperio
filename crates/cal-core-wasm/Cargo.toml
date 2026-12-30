@@ -26,11 +26,6 @@ wasm-bindgen = "0.2"
 
 [lib]
 # `cdylib` is what `wasm-pack` links into the .wasm module.
-#
-# NOT a plugin shell, despite also being a cdylib: `xtask`'s `discover()` asks
-# for a cdylib that depends on `plugin-sdk`, which this does not. That question
-# is asked positively on purpose, and `a_cdylib_from_a_dependency_is_not_
-# mistaken_for_a_shell` pins it.
 crate-type = ["cdylib"]
 
 [lints]

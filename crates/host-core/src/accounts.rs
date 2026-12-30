@@ -686,7 +686,7 @@ mod tests {
         // build would stop understanding this one's account events — the exact
         // failure this change exists to avoid. `#[serde(transparent)]` is what
         // prevents it, and nothing else would notice if it were dropped.
-        let kind = AdapterKind::new("server");
+        let kind = AdapterKind::new("caldav");
         assert_eq!(serde_json::to_string(&kind).unwrap(), "\"caldav\"");
         let back: AdapterKind = serde_json::from_str("\"caldav\"").unwrap();
         assert_eq!(back, kind);
@@ -695,7 +695,7 @@ mod tests {
         // travels.
         let account = Account {
             id: "a1".into(),
-            adapter_kind: AdapterKind::new("rooms"),
+            adapter_kind: AdapterKind::new("webex"),
             display_name: "Work".into(),
             config_json: "{}".into(),
             created_at: "2026-07-28T00:00:00Z".into(),

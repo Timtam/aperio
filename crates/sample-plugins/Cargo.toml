@@ -16,6 +16,12 @@ serde_json.workspace = true
 
 [dev-dependencies]
 adapter-checks.workspace = true
+tempfile = "3"
+
+# One of them as a library somebody installs: the core's test of what an app loads.
+[[example]]
+name = "loadable"
+crate-type = ["cdylib"]
 
 [lints]
 workspace = true

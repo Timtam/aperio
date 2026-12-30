@@ -907,7 +907,7 @@ async fn an_event_whose_repeat_waits_is_read_as_a_series() {
         no_series: true,
         ..Provider::default()
     };
-    let f = Fixture::new("microsoft_graph", provider);
+    let f = Fixture::new("mailbox", provider);
     f.registry.note_calendar_route(CAL, ACC);
     let cached = [event("ev", 8, 9)];
     f.cache

@@ -562,6 +562,8 @@ mod tests {
             adapter_checks::assigns(manifest, &[]);
             adapter_checks::says_its_gap(manifest, &["it asks nobody"]);
         }
+        let plugins = sample_plugins::with(&sample_plugins::ALL);
+        adapter_checks::together(&plugins, builtin_manifests(), &["de", "en"]);
     }
 
     /// "This device" allows one account per database (decision 183).
