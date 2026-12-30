@@ -10,6 +10,6 @@ export type OccurrenceCalledOff = {
  */
 slot: string, 
 /**
- * As it stood, with the guests it had.
+ * As it stood, with the guests it is off for.
  */
 row: CalendarEvent, };
