@@ -668,14 +668,15 @@ async fn an_editor_shows_the_answers_of_whoever_you_invited_or_your_own() {
 /// where it is meant.
 #[tokio::test]
 async fn an_answer_goes_to_what_is_open() {
-    let slot = Some(at("10T08:00"));
+    let day = at("10T08:00");
+    let slot = Some(day);
     // The editor shows the series at the time of the occurrence, or the row it has.
     let open = |f: &Fixture| {
         let series = f.shown("Standup").unwrap();
         let length = series.end - series.start;
         Event {
-            start: slot.unwrap(),
-            end: slot.unwrap() + length,
+            start: day,
+            end: day + length,
             ..series
         }
     };
