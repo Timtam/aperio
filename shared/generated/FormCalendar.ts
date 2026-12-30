@@ -19,7 +19,11 @@ is_offered: boolean, supports_scheduling: boolean, always_notifies_attendees: bo
 /**
  * It stores the end of a series as a date.
  */
-ends_by_date: boolean, reminder_capabilities: KeepsReminders, 
+ends_by_date: boolean, 
+/**
+ * Who organizes what is made here, where that is known.
+ */
+organizer: string | null, reminder_capabilities: KeepsReminders, 
 /**
  * It stores the colour of an event itself.
  */
