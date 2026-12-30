@@ -10,7 +10,7 @@ use cal_core::outcome::Stands;
 use cal_core::AttendeeResponse;
 
 use super::*;
-use crate::cache::has_snapshot;
+use crate::cache::{has_snapshot, RefreshCoordinator};
 use crate::event_answers::{event_answers, give_answer, AnswerToGive, EventAnswers};
 use crate::event_save::{answer_event, AnswerOutcome, Answered};
 
@@ -593,7 +593,7 @@ fn german(sentence: &Sentence) -> String {
 
 impl Fixture {
     async fn answers_of(&self, row: &Event, slot: Option<DateTime<Utc>>) -> EventAnswers {
-        let coord = Arc::new(RefreshCoordinator::default());
+        let coord = Arc::new(RefreshCoordinator::new());
         event_answers(&self.read_host(&coord), row, slot).await
     }
 
@@ -691,7 +691,8 @@ async fn an_answer_goes_to_what_is_open() {
         (EditScope::Occurrence, format!("answer {TENTH}: Declined")),
         (EditScope::Series, "answer Standup: Declined".to_owned()),
     ] {
-        for shown in [open, own] {
+        let rows: [&dyn Fn(&Fixture) -> Event; 2] = [&open, &own];
+        for shown in rows {
             let f = Fixture::invitations();
             f.diary.asked();
             let row = shown(&f);
