@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { installHost, type Asker, type EventToOpen, type Filled, type Opens } from '@aperio/shared';
+import { installHost, type Asker, type EventToOpen } from '@aperio/shared';
 
 import i18n from '../../i18n';
 import { aMonday, anEditor, opensAs, stored } from '@aperio/shared/testing/eventForm';
