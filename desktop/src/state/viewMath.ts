@@ -1,5 +1,4 @@
 import { type DatedView, otherPeriod } from '@aperio/shared';
-import { startOfDay } from 'date-fns';
 
 /** The desktop's views, and what each of them pages by. */
 
@@ -42,5 +41,7 @@ export function turned(view: ViewId, date: Date, back: boolean): Date {
 
 /** Today, anchored at midnight. */
 export function today(): Date {
-  return startOfDay(new Date());
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+  return now;
 }

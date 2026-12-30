@@ -24,7 +24,7 @@ import {
   type ContextMenuItemRequest,
 } from '../api/client';
 import type { CalendarEvent, Task, TaskPriority, TaskStatus } from '../api/types';
-import { useDateFormat } from '../intl/dateFormat';
+import { useDateWords } from '../intl/dateWords';
 import { useCalendarStore } from './calendarStoreContext';
 import { useDialogState } from './dialogStateContext';
 import { useSettings } from './useSettings';
@@ -122,7 +122,7 @@ export function useChipContextMenu(
   const { requestDelete, requestDuplicate, requestTaskDelete } = options ?? {};
   const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
-  const dateFormat = useDateFormat();
+  const dates = useDateWords();
   // Read without the throwing hook: the task view and the backlog open
   // menus outside a calendar too, and a jump needs the view state only to
   // say the week.
@@ -384,7 +384,7 @@ export function useChipContextMenu(
           calendarWeekOf(localDateKey(viewState.anchor), weekStartsOn).firstDay !==
             targetWeek.firstDay;
         goToDay(currentDay);
-        const date = dateFormat.format(currentDay, 'PPPP');
+        const date = dates.fullDay(currentDay);
         announce(
           otherWeek && targetWeek
             ? t('views.tasks.jumpedToCurrentWeek', {
@@ -396,7 +396,7 @@ export function useChipContextMenu(
       }
       onAfter?.();
     },
-    [t, announce, pick, openTaskDialog, dateFormat, viewState, weekNumbers, weekStartsOn],
+    [t, announce, pick, openTaskDialog, dates, viewState, weekNumbers, weekStartsOn],
   );
 
   return { openForEvent, openForTask, openForTaskProjection };

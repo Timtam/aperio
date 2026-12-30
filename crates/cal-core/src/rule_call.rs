@@ -50,6 +50,7 @@ use crate::failure_words::{
 };
 use crate::guests::{enter_guest, GuestEntered};
 use crate::home::{home_for_new, homes_offered, Home, NamedHome};
+use crate::links::{links_in, may_open, TextLink};
 use crate::message::Message;
 #[cfg(feature = "zones")]
 use crate::new_event::zone_of_new;
@@ -263,6 +264,10 @@ rules! {
     /// The online meeting an event names in its place or its description.
     conference_shown(location: String, description: String) -> Option<ConferenceShown> =
         Ok(conference_shown(&location, &description));
+    /// The links in a plain text, for the bar under a description.
+    links_in(text: String) -> Vec<TextLink> = Ok(links_in(&text));
+    /// Whether a link may be handed to the system, asked right before it is.
+    may_open(url: String) -> bool = Ok(may_open(&url));
 
     /// The accounts with their calendars, task lists and address books, in order.
     #[cfg(feature = "collation")]

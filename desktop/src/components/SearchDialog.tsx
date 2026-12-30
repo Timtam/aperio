@@ -19,7 +19,7 @@ import { useAutoFocus } from '../hooks/useAutoFocus';
 import { search as apiSearch } from '../api/client';
 import type { CalendarEvent, Task, TaskStatus } from '../api/types';
 import { useCalendarStore } from '../state/calendarStoreContext';
-import { useDateFormat } from '../intl/dateFormat';
+import { useDateWords } from '../intl/dateWords';
 import { useDialogState } from '../state/dialogStateContext';
 import { Modal } from './Modal';
 import { PendingGlyph } from './PendingGlyph';
@@ -105,7 +105,7 @@ export function SearchDialog({ isOpen, onClose }: SearchDialogProps) {
     onClose();
   }, [onClose]);
   const { t } = useTranslation();
-  const fmt = useDateFormat();
+  const fmt = useDateWords();
   const { calendars, taskLists } = useCalendarStore();
   const { openEventDialog, openTaskDialog } = useDialogState();
 
@@ -159,7 +159,7 @@ export function SearchDialog({ isOpen, onClose }: SearchDialogProps) {
         id: ev.id,
         title: ev.title,
         secondary: t('dialogs.search.eventSecondary', {
-          date: fmt.format(new Date(ev.start), 'PPP'),
+          date: fmt.longDay(new Date(ev.start)),
           calendar: calendarsById.get(ev.calendar_id)?.name ?? '—',
         }),
         pending: ev.pending,

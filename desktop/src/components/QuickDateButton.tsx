@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { dayOffers, parseDayKey } from '@aperio/shared';
 
-import { useDateFormat } from '../intl/dateFormat';
+import { useDateWords } from '../intl/dateWords';
 import { useSettings } from '../state/useSettings';
 import { Modal } from './Modal';
 
@@ -31,7 +31,7 @@ export function QuickDateButton({
   className?: string;
 }) {
   const { t } = useTranslation();
-  const fmt = useDateFormat();
+  const fmt = useDateWords();
   const { weekStartsOn } = useSettings();
   const [open, setOpen] = useState(false);
 
@@ -65,7 +65,7 @@ export function QuickDateButton({
                 setOpen(false);
               }}
             >
-              {t(`dialogs.quickDate.${name}`, { date: fmt.format(parseDayKey(day)!, 'PPPP') })}
+              {t(`dialogs.quickDate.${name}`, { date: fmt.fullDay(parseDayKey(day)!) })}
             </button>
           ))}
         </div>

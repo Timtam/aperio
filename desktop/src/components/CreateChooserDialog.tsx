@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useDateFormat } from '../intl/dateFormat';
+import { useDateWords } from '../intl/dateWords';
 import { useDialogState } from '../state/dialogStateContext';
 import { Modal } from './Modal';
 
@@ -30,13 +30,13 @@ export function CreateChooserDialog({
   defaultDate?: string;
 }) {
   const { t } = useTranslation();
-  const fmt = useDateFormat();
+  const fmt = useDateWords();
   const { openQuickAdd, openQuickAddTask } = useDialogState();
 
   const dayLabel = (() => {
     if (!defaultDate) return '';
     try {
-      return fmt.format(new Date(`${defaultDate}T00:00:00`), 'PPP');
+      return fmt.longDay(new Date(`${defaultDate}T00:00:00`));
     } catch {
       return defaultDate;
     }

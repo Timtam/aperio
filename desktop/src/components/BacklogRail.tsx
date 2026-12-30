@@ -27,7 +27,7 @@ import {
 } from '@aperio/shared';
 
 import type { Task } from '../api/types';
-import { useDateFormat } from '../intl/dateFormat';
+import { useDateWords } from '../intl/dateWords';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useBacklogLists } from '../state/useBacklogLists';
 import { BacklogListsDialog } from './BacklogListsDialog';
@@ -374,7 +374,7 @@ export function BacklogList({
   const { t } = useTranslation();
   const { duplicate } = useTaskActions();
   const tell = useTellTask();
-  const fmt = useDateFormat();
+  const fmt = useDateWords();
   const { tasks, taskListById } = useTasks();
   const { openTaskDialog, openPlanTask } = useDialogState();
   // A task without a colour of its own takes its section's.
@@ -498,7 +498,7 @@ export function BacklogList({
     const deadline = task.deadline_date
       ? parseDayKey(task.deadline_date)
       : null;
-    const due = deadline ? fmt.format(deadline, 'P') : null;
+    const due = deadline ? fmt.shortDay(deadline) : null;
     const overdue = !!task.deadline_date && task.deadline_date < todayKey;
     const ariaLabel =
       due

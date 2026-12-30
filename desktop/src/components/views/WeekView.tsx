@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { addDays, isSameDay } from 'date-fns';
 
 import { useAnnouncer } from '../../a11y/announcerContext';
 import { useAutoFocus } from '../../hooks/useAutoFocus';
@@ -8,7 +7,7 @@ import { usePageTurnAnnouncement } from '../../hooks/usePageTurnAnnouncement';
 import { useDeferredLoading } from '../../hooks/useDeferredLoading';
 import { useEventTabNavigation } from '../../hooks/useEventTabNavigation';
 import { useDayStepCue } from '../../hooks/useDayStepCue';
-import { useDateFormat } from '../../intl/dateFormat';
+import { useDateWords } from '../../intl/dateWords';
 import { buildAllDayBars } from '../../intl/allDayBars';
 import { DayCheckInButton } from '../DayCheckInButton';
 import { useDayLogSummaries } from '../../state/useDayLogSummaries';
@@ -39,41 +38,43 @@ import { placeOnGrid } from './placeOnGrid';
 import { useEventDrop } from './useEventDrop';
 import { PendingGlyph } from '../PendingGlyph';
 import {
+  addDays,
   assigneeSuffix,
   calendarWeekOf,
+  type DayTaskEntry,
   dropMinute,
   effortSizeModifier,
   effortSuffix,
   eventBlockFactor,
   eventInstanceKey,
   goesBy,
+  type GridSlot,
+  gridSlots,
   groupBadge,
+  isRecurringProjection,
+  isSameDay,
+  itemsOn,
   labelsLookup,
   lastingKey,
   localDateKey,
   MINUTES_PER_DAY,
+  offersOf,
+  parentSuffix,
   pendingSuffix,
-  type GridSlot,
   priorityMarker,
   type PriorityScale,
-  offersOf,
   prioritySuffix,
+  progressSuffix,
+  rangeOf,
   resolveEventColor,
   resolveTaskColor,
   rowOf,
   rowsOn,
+  say,
   statusI18nKey,
   statusMarker,
-  parentSuffix,
-  progressSuffix,
   taskBehind,
-  gridSlots,
-  rangeOf,
   viewDays,
-  say,
-  isRecurringProjection,
-  itemsOn,
-  type DayTaskEntry,
 } from '@aperio/shared';
 
 /** Base block height (rem) a LIST-mode event chip gets at `eventBlockFactor === 1`
@@ -223,7 +224,7 @@ function WeekOutsideBand({
  */
 export function WeekView() {
   const { t, i18n } = useTranslation();
-  const fmt = useDateFormat();
+  const fmt = useDateWords();
   const announce = useAnnouncer();
   const { anchor, setAnchor, goPrev, goNext } = useViewState();
   const { weekStartsOn, weekNumbers } = useSettings();
@@ -380,7 +381,7 @@ export function WeekView() {
           entry = {
             key: `task-${task.id}`,
             item: task,
-            time: t0 ? fmt.format(new Date(`${dayKey}T${t0}`), 'p') : '',
+            time: t0 ? fmt.clock(new Date(`${dayKey}T${t0}`)) : '',
             colorHex:
               resolveTaskColor(task, taskListById, labelById, sectionColorById)
                 .hex ?? undefined,
@@ -478,7 +479,7 @@ export function WeekView() {
     (newDayIdx: number, item: DayItem) => {
       announce(
         t('views.week.tabAnnounce', {
-          day: fmt.format(days[newDayIdx], 'PPPP'),
+          day: fmt.fullDay(days[newDayIdx]),
           title: item.title,
         }),
       );
@@ -871,7 +872,7 @@ export function WeekView() {
         <h2>
           <span aria-hidden="true">
             {weekNumbers && <>{say(week.label, t)} · </>}
-            {fmt.format(days[0], 'PPP')} – {fmt.format(days[6], 'PPP')}
+            {fmt.longDay(days[0])} – {fmt.longDay(days[6])}
           </span>
           <span className="sr-only">
             {weekNumbers ? weekSentence : weekRange}
@@ -933,8 +934,8 @@ export function WeekView() {
                 className="week-grid__col-head"
                 aria-current={isSameDay(day, today) ? 'date' : undefined}
               >
-                <span className="week-grid__dow">{fmt.format(day, 'EEE')}</span>
-                <span className="week-grid__date">{fmt.format(day, 'd')}</span>
+                <span className="week-grid__dow">{fmt.weekdayShort(day)}</span>
+                <span className="week-grid__date">{day.getDate()}</span>
                 {/* Decoration only — see the month twin. The day CELL's
                     accessible name carries the marker names; this column
                     header is not where a screen reader reads them. */}
@@ -1128,7 +1129,7 @@ export function WeekView() {
                         ? 'views.week.dayAnnounceWeek'
                         : 'views.week.dayAnnounce',
                       {
-                        day: fmt.format(day, 'PPPP'),
+                        day: fmt.fullDay(day),
                         week: weekName,
                         // Events + tasks (timed + untimed) — every chip in the cell.
                         count: timedItems.length + untimedTasks.length,
@@ -1288,19 +1289,10 @@ export function WeekView() {
                         const time = timeOnDay
                           ? endOnDay
                             ? t('views.timeRange', {
-                                start: fmt.format(
-                                  new Date(`${dayKey}T${timeOnDay}`),
-                                  'p',
-                                ),
-                                end: fmt.format(
-                                  new Date(`${dayKey}T${endOnDay}`),
-                                  'p',
-                                ),
+                                start: fmt.clock(new Date(`${dayKey}T${timeOnDay}`)),
+                                end: fmt.clock(new Date(`${dayKey}T${endOnDay}`)),
                               })
-                            : fmt.format(
-                              new Date(`${dayKey}T${timeOnDay}`),
-                              'p',
-                            )
+                            : fmt.clock(new Date(`${dayKey}T${timeOnDay}`))
                           : '';
                         const color = resolveTaskColor(
                           task,
@@ -1821,7 +1813,7 @@ function WeekDayTasks({
   onDragEnd: () => void;
 }) {
   const { t } = useTranslation();
-  const fmt = useDateFormat();
+  const fmt = useDateWords();
   const { visualEffortSizing, priorityScale } = useSettings();
   if (entries.length === 0) return null;
   return (
@@ -1850,7 +1842,7 @@ function WeekDayTasks({
         // marker already sits on its own day, so it needs none).
         const deadlineBadge =
           !isDue && task.deadline_date
-            ? fmt.format(new Date(`${task.deadline_date}T00:00:00`), 'P')
+            ? fmt.shortDay(new Date(`${task.deadline_date}T00:00:00`))
             : '';
         const color = resolveTaskColor(
           task,
@@ -1916,10 +1908,7 @@ function WeekDayTasks({
                 t(labelKey, {
                   title: task.title,
                   deadline: task.deadline_date
-                    ? fmt.format(
-                        new Date(`${task.deadline_date}T00:00:00`),
-                        'PPP',
-                      )
+                    ? fmt.longDay(new Date(`${task.deadline_date}T00:00:00`))
                     : '',
                   state,
                   priority: prioritySuffix(t, task.priority, priorityScale),

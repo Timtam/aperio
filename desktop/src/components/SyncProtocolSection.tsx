@@ -11,7 +11,7 @@ import {
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
-import { useDateFormat } from '../intl/dateFormat';
+import { useDateWords } from '../intl/dateWords';
 import { useQuestions } from '../state/useQuestions';
 import { useSyncActions } from '../state/useSyncActions';
 
@@ -28,7 +28,7 @@ export function SyncProtocolSection({ headingId }: SyncProtocolSectionProps) {
   const { t, i18n } = useTranslation();
   const { language } = i18n;
   const announce = useAnnouncer();
-  const fmt = useDateFormat();
+  const fmt = useDateWords();
   const actions = useSyncActions();
   const { begin, questionDialog } = useQuestions();
   /** `null` until they are read. */
@@ -95,7 +95,7 @@ export function SyncProtocolSection({ headingId }: SyncProtocolSectionProps) {
 
   const row = (line: SyncLogLine, index: number) => {
     const { id, success } = line;
-    const time = fmt.format(new Date(line.at), 'PPPp');
+    const time = fmt.dayAndTime(new Date(line.at));
     const trigger = say(line.trigger, t, language);
     const took = line.took ? say(line.took, t, language) : null;
     const summary = say(line.summary, t, language);

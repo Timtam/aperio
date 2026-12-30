@@ -11,7 +11,7 @@ import {
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
-import { useDateFormat } from '../intl/dateFormat';
+import { useDateWords } from '../intl/dateWords';
 import { useDialogState } from '../state/dialogStateContext';
 import { useGoToSettingsTab } from '../state/useGoToSettingsTab';
 import { useQuestions } from '../state/useQuestions';
@@ -36,7 +36,7 @@ type Work = 'compact' | 'passphrase' | 'disable' | 'enable' | 'adopt';
 export function SyncPanel() {
   const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
-  const fmt = useDateFormat();
+  const fmt = useDateWords();
   const { openSyncConflicts } = useDialogState();
   const goToGeneral = useGoToSettingsTab('general');
   const status = useSyncStanding();
@@ -150,7 +150,7 @@ export function SyncPanel() {
 
   const lastSyncedLabel = status?.last_synced_at
     ? t('dialogs.settings.sync.stateLastSynced', {
-        time: fmt.format(new Date(status.last_synced_at), 'PPPp'),
+        time: fmt.dayAndTime(new Date(status.last_synced_at)),
       })
     : t('dialogs.settings.sync.stateNeverSynced');
   /** What this device syncs through, once that is known. */

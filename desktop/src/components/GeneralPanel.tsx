@@ -1,5 +1,4 @@
-import { addDays, format } from 'date-fns';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { settingChoices, type LanguageChoice, type Settings } from '@aperio/shared';
 
@@ -11,7 +10,7 @@ import {
   setUserPref,
   trayAvailable,
 } from '../api/client';
-import { localeFor } from '../intl/dateFormat';
+import { useDateWords } from '../intl/dateWords';
 import { NotificationShortcutSection } from './NotificationShortcutSection';
 import { useThemeMode, type ThemeMode } from '../state/themeMode';
 import {
@@ -42,7 +41,8 @@ const AUTOSTART_MINIMIZED = 'window.autostartMinimized';
  *    gated on `tray_available` so they disable where there's no tray.
  */
 export function GeneralPanel() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const fmt = useDateWords();
   const refreshHintId = useId();
   const settings = useSettings();
   const set = useSetSetting();
@@ -57,16 +57,11 @@ export function GeneralPanel() {
     pct: Math.round(uiScale * 100),
   });
 
-  // Localized weekday names for the week-start picker. 7 Jan 2024 is a
-  // Sunday (date-fns weekStartsOn 0), so option index d maps to that weekday.
-  const weekdayOptions = useMemo(() => {
-    const locale = localeFor(i18n.language);
-    const sundayRef = new Date(2024, 0, 7);
-    return Array.from({ length: 7 }, (_, d) => ({
-      value: d,
-      label: format(addDays(sundayRef, d), 'EEEE', { locale }),
-    }));
-  }, [i18n.language]);
+  // The weekdays for the start of the week, 0 = Sunday: 7 January 2024 is one.
+  const weekdayOptions = Array.from({ length: 7 }, (_, d) => ({
+    value: d,
+    label: fmt.weekday(new Date(2024, 0, 7 + d)),
+  }));
   // `null` = still probing tray availability.
   const [available, setAvailable] = useState<boolean | null>(null);
   const [closeToTray, setCloseToTray] = useState(false);

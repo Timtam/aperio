@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
-import { useDateFormat } from '../intl/dateFormat';
+import { useDateWords } from '../intl/dateWords';
 import { useSyncActions } from '../state/useSyncActions';
 import { Modal } from './Modal';
 
@@ -28,7 +28,7 @@ export function SyncStaleResumeDialog({
   snapshotAt,
 }: SyncStaleResumeDialogProps) {
   const { t } = useTranslation();
-  const fmt = useDateFormat();
+  const fmt = useDateWords();
   const announce = useAnnouncer();
   const actions = useSyncActions();
   const [busy, setBusy] = useState(false);
@@ -36,7 +36,7 @@ export function SyncStaleResumeDialog({
 
   const snapshotLabel = (() => {
     try {
-      return fmt.format(new Date(snapshotAt), 'PPPp');
+      return fmt.dayAndTime(new Date(snapshotAt));
     } catch {
       return snapshotAt;
     }

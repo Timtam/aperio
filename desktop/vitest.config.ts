@@ -17,7 +17,7 @@ export default defineConfig({
       ),
     },
     // Mirror vite.config.ts; the last three only the tests' helpers ask for.
-    dedupe: ['linkify-it', 'i18next', 'typescript', 'vitest'],
+    dedupe: ['i18next', 'typescript', 'vitest'],
   },
   test: {
     environment: 'jsdom',

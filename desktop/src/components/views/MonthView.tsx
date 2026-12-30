@@ -1,10 +1,5 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  addDays,
-  isSameDay,
-  isSameMonth,
-} from 'date-fns';
 
 import { useAnnouncer } from '../../a11y/announcerContext';
 import { useAutoFocus } from '../../hooks/useAutoFocus';
@@ -13,37 +8,40 @@ import { usePageTurnAnnouncement } from '../../hooks/usePageTurnAnnouncement';
 import { useDeferredLoading } from '../../hooks/useDeferredLoading';
 import { useEventTabNavigation } from '../../hooks/useEventTabNavigation';
 import {
+  addDays,
   assigneeSuffix,
   calendarWeeks,
+  type DayTaskEntry,
   effortSizeModifier,
   effortSuffix,
   eventInstanceKey,
   goesBy,
   groupBadge,
+  isRecurringProjection,
+  isSameDay,
+  isSameMonth,
   labelsLookup,
   lastingKey,
   localDateKey,
+  offersOf,
+  parentSuffix,
   pendingSuffix,
   priorityMarker,
-  offersOf,
   prioritySuffix,
+  progressSuffix,
+  rangeOf,
   resolveEventColor,
   resolveTaskColor,
   rowOf,
   rowsOn,
+  say,
   statusI18nKey,
   statusMarker,
-  parentSuffix,
-  progressSuffix,
   taskBehind,
   tasksOn,
-  rangeOf,
   viewDays,
-  say,
-  type DayTaskEntry,
-  isRecurringProjection,
 } from '@aperio/shared';
-import { useDateFormat } from '../../intl/dateFormat';
+import { useDateWords } from '../../intl/dateWords';
 import { buildAllDayBars } from '../../intl/allDayBars';
 import { useSectionColors } from '../../state/useSections';
 import { useSettings } from '../../state/useSettings';
@@ -98,7 +96,7 @@ type MonthDayItem =
 
 export function MonthView() {
   const { t } = useTranslation();
-  const fmt = useDateFormat();
+  const fmt = useDateWords();
   const announce = useAnnouncer();
   const { anchor, setAnchor, goPrev, goNext } = useViewState();
   const { weekStartsOn, weekNumbers } = useSettings();
@@ -226,12 +224,12 @@ export function MonthView() {
       announce(
         crossed
           ? t('views.month.tabAnnounceWeek', {
-              day: fmt.format(cells[newDayIdx], 'PPPP'),
+              day: fmt.fullDay(cells[newDayIdx]),
               week: say(newWeek.name, t),
               title: item.title,
             })
           : t('views.month.tabAnnounce', {
-              day: fmt.format(cells[newDayIdx], 'PPPP'),
+              day: fmt.fullDay(cells[newDayIdx]),
               title: item.title,
             }),
       );
@@ -498,7 +496,7 @@ export function MonthView() {
   const gridRef = useAutoFocus<HTMLDivElement>(!loading);
   // Paged from outside the grid: say the month. In the grid the new cell
   // names its date, and with it the month; so does the check-in button.
-  usePageTurnAnnouncement(fmt.format(anchor, 'MMMM yyyy'), gridRef, {
+  usePageTurnAnnouncement(fmt.month(anchor), gridRef, {
     focusNameSays: true,
   });
   // The cell a step lands on names its week when the step crossed into
@@ -530,7 +528,7 @@ export function MonthView() {
   return (
     <section className="view view--month" aria-label={t('views.month.title')}>
       <header className="view__header">
-        <h2>{fmt.format(anchor, 'MMMM yyyy')}</h2>
+        <h2>{fmt.month(anchor)}</h2>
         {/* The focused cell, so one button serves all thirty-one days. */}
         <DayCheckInButton day={keyOf(cells[focusIndex] ?? anchor)} />
       </header>
@@ -579,7 +577,7 @@ export function MonthView() {
                 role="columnheader"
                 className="month-grid__col-head"
               >
-                {fmt.format(d, 'EEE')}
+                {fmt.weekdayShort(d)}
               </div>
             ))}
           </div>
@@ -751,7 +749,7 @@ export function MonthView() {
                             ? 'views.month.dayAnnounceWeek'
                             : 'views.month.dayAnnounce',
                           {
-                            day: fmt.format(day, 'PPPP'),
+                            day: fmt.fullDay(day),
                             week: activeWeek ? say(activeWeek.name, t) : '',
                             count: dayItems.length,
                           },
@@ -794,7 +792,7 @@ export function MonthView() {
                       onDrop={(e) => void scheduleByDrop(day, e)}
                     >
                       <span className="month-grid__date">
-                        {fmt.format(day, 'd')}
+                        {day.getDate()}
                       </span>
                       {/* Decoration only — the cell's own accessible name
                           already carries the marker NAMES, and a screen
@@ -842,10 +840,7 @@ export function MonthView() {
                           // own day).
                           const deadlineBadge =
                             !item.entry.isDue && task.deadline_date
-                              ? fmt.format(
-                                  new Date(`${task.deadline_date}T00:00:00`),
-                                  'P',
-                                )
+                              ? fmt.shortDay(new Date(`${task.deadline_date}T00:00:00`))
                               : '';
                           // The scheduled chip now announces its deadline too
                           // (the deadline-day duplicate is suppressed), so use
@@ -858,10 +853,7 @@ export function MonthView() {
                               {
                                 title: task.title,
                                 deadline: task.deadline_date
-                                  ? fmt.format(
-                                      new Date(`${task.deadline_date}T00:00:00`),
-                                      'PPP',
-                                    )
+                                  ? fmt.longDay(new Date(`${task.deadline_date}T00:00:00`))
                                   : '',
                                 state: t(statusI18nKey(task.status)),
                                 priority: prioritySuffix(t, task.priority, priorityScale),

@@ -1,20 +1,19 @@
 import { useCallback, useId, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  addMonths,
-  addYears,
-  isSameDay,
-  isSameMonth,
-  setMonth,
-} from 'date-fns';
 
-import { viewDays } from '@aperio/shared';
+import { isSameDay, isSameMonth, otherPeriod, viewDays } from '@aperio/shared';
 
 import { useAutoFocus } from '../../hooks/useAutoFocus';
 import { usePageTurnAnnouncement } from '../../hooks/usePageTurnAnnouncement';
-import { useDateFormat } from '../../intl/dateFormat';
+import { useDateWords } from '../../intl/dateWords';
 import { useSettings } from '../../state/useSettings';
 import { useViewState } from '../../state/viewStateContext';
+
+/** The day of `anchor` in another month of its year; the last one of a month too short for it. */
+function inMonth(anchor: Date, month: number): Date {
+  const last = new Date(anchor.getFullYear(), month + 1, 0).getDate();
+  return new Date(anchor.getFullYear(), month, Math.min(anchor.getDate(), last));
+}
 
 /**
  * Year view — 12 mini-month grids as a listbox.
@@ -31,12 +30,12 @@ import { useViewState } from '../../state/viewStateContext';
  */
 export function YearView() {
   const { t } = useTranslation();
-  const fmt = useDateFormat();
+  const fmt = useDateWords();
   const { anchor, setAnchor, setView } = useViewState();
   const { weekStartsOn } = useSettings();
 
   const months = useMemo(
-    () => Array.from({ length: 12 }, (_, i) => setMonth(anchor, i)),
+    () => Array.from({ length: 12 }, (_, i) => inMonth(anchor, i)),
     [anchor],
   );
   const today = useMemo(() => new Date(), []);
@@ -47,7 +46,7 @@ export function YearView() {
   const listRef = useAutoFocus<HTMLDivElement>();
   // Paged from outside the list: say the year. In the list the focused month
   // names its year.
-  usePageTurnAnnouncement(fmt.format(anchor, 'yyyy'), listRef, {
+  usePageTurnAnnouncement(String(anchor.getFullYear()), listRef, {
     focusNameSays: true,
   });
 
@@ -65,27 +64,27 @@ export function YearView() {
       switch (e.key) {
         case 'ArrowLeft':
           e.preventDefault();
-          setAnchor(addMonths(anchor, -1));
+          setAnchor(otherPeriod('month', anchor, true));
           return;
         case 'ArrowRight':
           e.preventDefault();
-          setAnchor(addMonths(anchor, 1));
+          setAnchor(otherPeriod('month', anchor, false));
           return;
         case 'ArrowUp':
           e.preventDefault();
-          setAnchor(addYears(anchor, -1));
+          setAnchor(otherPeriod('year', anchor, true));
           return;
         case 'ArrowDown':
           e.preventDefault();
-          setAnchor(addYears(anchor, 1));
+          setAnchor(otherPeriod('year', anchor, false));
           return;
         case 'Home':
           e.preventDefault();
-          setAnchor(setMonth(anchor, 0));
+          setAnchor(months[0]);
           return;
         case 'End':
           e.preventDefault();
-          setAnchor(setMonth(anchor, 11));
+          setAnchor(months[11]);
           return;
         case 'Enter':
         case ' ':
@@ -103,7 +102,7 @@ export function YearView() {
   return (
     <section className="view view--year" aria-label={t('views.year.title')}>
       <header className="view__header">
-        <h2>{fmt.format(anchor, 'yyyy')}</h2>
+        <h2>{anchor.getFullYear()}</h2>
       </header>
 
       <div
@@ -128,7 +127,7 @@ export function YearView() {
               aria-selected={focused}
               aria-current={isCurrentMonth ? 'date' : undefined}
               aria-label={t('views.year.monthLabel', {
-                month: fmt.format(month, 'MMMM yyyy'),
+                month: fmt.month(month),
               })}
               className={
                 'year-mini' +
@@ -139,12 +138,12 @@ export function YearView() {
               onDoubleClick={() => openMonth(month)}
             >
               <span className="year-mini__title">
-                {fmt.format(month, 'MMMM')}
+                {fmt.monthName(month)}
               </span>
               <div className="year-mini__grid" aria-hidden="true">
                 {cells.slice(0, 7).map((d) => (
                   <span key={d.toISOString()} className="year-mini__dow">
-                    {fmt.format(d, 'EEEEE')}
+                    {fmt.weekdayLetter(d)}
                   </span>
                 ))}
                 {cells.map((day) => (
@@ -158,7 +157,7 @@ export function YearView() {
                       (isSameDay(day, today) ? ' year-mini__day--today' : '')
                     }
                   >
-                    {fmt.format(day, 'd')}
+                    {day.getDate()}
                   </span>
                 ))}
               </div>

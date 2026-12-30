@@ -7,7 +7,7 @@ import { useAutoFocus } from '../../hooks/useAutoFocus';
 import { useDayStepCue } from '../../hooks/useDayStepCue';
 import { usePageTurnAnnouncement } from '../../hooks/usePageTurnAnnouncement';
 import { useDeferredLoading } from '../../hooks/useDeferredLoading';
-import { useDateFormat } from '../../intl/dateFormat';
+import { useDateWords } from '../../intl/dateWords';
 import {
   type AgendaRow,
   agendaRows,
@@ -56,7 +56,7 @@ export function AgendaView() {
   const announce = useAnnouncer();
   const { anchor } = useViewState();
   const { weekStartsOn, weekNumbers } = useSettings();
-  const fmt = useDateFormat();
+  const fmt = useDateWords();
   const { openEventDialog, openMoveCopy } = useDialogState();
   const { duplicate, duplicateDialog } = useDuplicateEvent();
 
@@ -138,7 +138,7 @@ export function AgendaView() {
   // the same entry first: say where the agenda now starts. Where the focused
   // entry or the check-in button renamed itself, it names the day.
   usePageTurnAnnouncement(
-    t('views.agenda.pageFrom', { day: fmt.format(range.start, 'PPPP') }),
+    t('views.agenda.pageFrom', { day: fmt.fullDay(range.start) }),
     listRef,
     { focusNameSays: true },
   );
@@ -231,7 +231,7 @@ export function AgendaView() {
       <header className="view__header">
         <h2>{t('views.agenda.title')}</h2>
         <span className="view__subtitle">
-          {fmt.format(range.start, 'PPP')} – {fmt.format(range.end, 'PPP')}
+          {fmt.longDay(range.start)} – {fmt.longDay(range.end)}
         </span>
         {/* This view has no focused DAY — its rows are events, and its day
             separators are hidden from the accessibility tree by design — so
@@ -305,7 +305,7 @@ export function AgendaView() {
 interface RenderContext {
   calendarById: Parameters<typeof resolveEventColor>[1];
   labelById: Parameters<typeof resolveEventColor>[2];
-  fmt: ReturnType<typeof useDateFormat>;
+  fmt: ReturnType<typeof useDateWords>;
   t: (key: string, vars?: Record<string, unknown>) => string;
   itemId: (i: number) => string;
   /** Whether the focused entry names its week: the step onto it crossed
@@ -342,7 +342,7 @@ function renderOccurrences(
           aria-hidden="true"
           className="agenda-list__day"
         >
-          {ctx.fmt.format(day, 'PPPP')}
+          {ctx.fmt.fullDay(day)}
           {ctx.weekLabelOnDay.has(dayKey) && ` · ${ctx.weekLabelOnDay.get(dayKey)}`}
         </li>,
       );
@@ -352,10 +352,10 @@ function renderOccurrences(
     const color = resolveEventColor(ev, ctx.calendarById, ctx.labelById);
     const timeLabel = ev.all_day
       ? ctx.t('views.allDay')
-      : `${ctx.fmt.format(new Date(ev.start), 'p')} – ${ctx.fmt.format(new Date(ev.end), 'p')}`;
+      : `${ctx.fmt.clock(new Date(ev.start))} – ${ctx.fmt.clock(new Date(ev.end))}`;
     const week = i === focusIndex && ctx.weekCue ? ctx.weekOf(i) : undefined;
     const ariaBase = ctx.t(week ? 'views.agenda.eventLabelWeek' : 'views.agenda.eventLabel', {
-      day: ctx.fmt.format(day, 'PPPP'),
+      day: ctx.fmt.fullDay(day),
       week: week ? say(week.name, ctx.t) : undefined,
       title: ev.title,
       time: timeLabel,
