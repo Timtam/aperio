@@ -8,7 +8,7 @@ use crate::event_form::EventFormOn;
 use crate::event_zone_form::EditScope;
 use crate::expansion::{occurrence_named, Series};
 use crate::message::{key, Sentence};
-use crate::question::{Ahead, Choices, Question};
+use crate::question::{Choices, Question};
 use crate::{series_master_id, split_override_id, Calendar, Event, Zone};
 
 impl Choices for EditScope {
@@ -27,14 +27,10 @@ impl Choices for EditScope {
 /// How much of the series is meant, before anything of it is shown.
 pub fn ask_scope(title: &str) -> Question {
     let text = |name: &str| key(format!("dialogs.editScope.{name}"));
-    let question = EditScope::ask(text("title"), text("message").with("title", title))
+    EditScope::ask(text("title"), text("message").with("title", title))
         .or(EditScope::Occurrence.choice(text("occurrence")))
         .or(EditScope::ThisAndFuture.choice(text("thisAndFuture")))
-        .or(EditScope::Series.choice(text("series")));
-    Question {
-        then: Some(Ahead::default()),
-        ..question
-    }
+        .or(EditScope::Series.choice(text("series")))
 }
 
 /// `series` at the time of its occurrence `slot`, everything else as it has it.

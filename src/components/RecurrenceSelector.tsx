@@ -1,14 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { eventRepeatShown, repeatGiven, repeatsOfRules, say } from '@aperio/shared';
+import { say } from '@aperio/shared';
 
 import type {
   EventRepeat,
   EventRepeatChange,
-  RepeatEndClock,
+  EventRepeatShown,
   RepeatEnds,
-  RepeatTakes,
   Weekday,
 } from '../api/types';
 import { DayField } from './DayField';
@@ -31,38 +30,22 @@ const END_KEYS: Record<RepeatEnds, string> = {
 };
 
 export interface RecurrenceSelectorProps {
-  /** The rule, without "RRULE:". None where the event does not repeat. */
-  value: string | null;
-  onChange: (rrule: string | null) => void;
-  /** The day the series starts on, `YYYY-MM-DD` as the form holds it. */
-  startDay?: string;
-  /** What its calendar keeps. What it does not stays to be seen, disabled and with a hint. */
-  capabilities?: RepeatTakes;
-  /** For a stored series: the clock its end is read and written on
-   *  (DESIGN-series-time-zone.md, stage 12, part 3). */
-  endClock?: RepeatEndClock | null;
-  /** The name of that clock for the label of the end, where it is not that of this device. */
-  clockName?: string | null;
+  repeat: EventRepeat;
+  /** What its calendar does not keep stays to be seen, disabled and with a hint. */
+  shown: EventRepeatShown;
+  /** The label of the day it ends on. It names the clock where that is not this device's. */
+  untilLabel: string;
+  onChange: (change: EventRepeatChange) => void;
 }
 
 /** How an event repeats (DESIGN-core-frontends.md §3.40). */
 export function RecurrenceSelector({
-  value,
-  onChange,
-  startDay,
-  capabilities,
-  endClock = null,
-  clockName,
+  repeat,
+  shown,
+  untilLabel,
+  onChange: change,
 }: RecurrenceSelectorProps) {
   const { t, i18n } = useTranslation();
-  const [repeats] = useState(repeatsOfRules);
-  const given = useMemo(
-    () => repeatGiven(startDay, endClock, capabilities),
-    [startDay, endClock, capabilities],
-  );
-  const repeat = repeats.of(value, endClock);
-  const shown = useMemo(() => eventRepeatShown(repeat, given), [repeat, given]);
-  const change = (to: EventRepeatChange) => onChange(repeats.with(repeat, to, given));
   // A field that locks once it reads 1 locks when it is left: disabled under
   // the focus, it would drop the keyboard to the page.
   const [isInInterval, setIsInInterval] = useState(false);
@@ -204,11 +187,7 @@ export function RecurrenceSelector({
 
           {repeat.ends === 'on_date' && (
             <label className="form__field">
-              <span className="form__label">
-                {clockName
-                  ? t('dialogs.event.recurrence.untilLabelWithClock', { clock: clockName })
-                  : t('dialogs.event.recurrence.untilLabel')}
-              </span>
+              <span className="form__label">{untilLabel}</span>
               <DayField
                 value={repeat.until}
                 staysFilled

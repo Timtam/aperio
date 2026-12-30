@@ -66,7 +66,7 @@ function EventsOfFile({ isOpen, onClose, file, list }: ImportDialogProps) {
   const { t, i18n } = useTranslation();
   const { language } = i18n;
   const announce = useAnnouncer();
-  const { openEventDialog, invalidateData } = useDialogState();
+  const { openEventEditor, invalidateData } = useDialogState();
   const { calendars, selectedCalendarIds } = useCalendarStore();
   const calendarFieldId = useId();
 
@@ -217,11 +217,10 @@ function EventsOfFile({ isOpen, onClose, file, list }: ImportDialogProps) {
                         aria-disabled={busy || undefined}
                         onClick={() => {
                           if (busy) return;
-                          openEventDialog(null, {
-                            calendarId: calendarId ?? undefined,
-                            importFrom: row.event,
-                            onImported: (it) => list.arrived(new Map([[index, it]])),
-                          });
+                          void openEventEditor(
+                            { opens: 'file', item: row.event, calendar_id: calendarId },
+                            { onImported: (it) => list.arrived(new Map([[index, it]])) },
+                          );
                         }}
                       >
                         {t('fileImport.list.edit')}

@@ -1,8 +1,8 @@
 import { useDialogState } from '../state/dialogStateContext';
+import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { ContactDialog } from './ContactDialog';
 import { CreateChooserDialog } from './CreateChooserDialog';
 import { DayStartReviewDialog } from './DayStartReviewDialog';
-import { EditEventScopeDialog } from './EditEventScopeDialog';
 import { EventDialog } from './EventDialog';
 import { FirstLaunchWizardDialog } from './FirstLaunchWizardDialog';
 import { NotificationShortcutHintDialog } from './NotificationShortcutHintDialog';
@@ -50,25 +50,16 @@ const leadsSaid = new WeakSet<object>();
  * always portal into the same place.
  */
 export function DialogHost() {
-  const { mode, close, invalidateData, chooseEventEditScope, openSendInvitation } =
-    useDialogState();
+  const { mode, close, invalidateData, openSendInvitation } = useDialogState();
 
   switch (mode.kind) {
     case 'event':
       return (
         <EventDialog
-          isOpen
+          // The one that takes the place of another has a form of its own.
+          key={frameKey(mode)}
           onClose={close}
-          event={mode.event}
-          defaultCalendarId={mode.calendarId}
-          defaultDate={mode.defaultDate}
-          defaultTime={mode.defaultTime}
-          defaultTitle={mode.defaultTitle}
-          initialScope={mode.initialScope}
-          shownOccurrence={mode.shownOccurrence}
-          prefillFrom={mode.prefillFrom}
-          targetPinned={mode.targetPinned}
-          importFrom={mode.importFrom}
+          editor={mode.editor}
           importNote={mode.importNote}
           onImported={mode.onImported}
         />
@@ -82,17 +73,13 @@ export function DialogHost() {
           list={mode.list}
         />
       );
-    case 'eventEditScope':
+    case 'notice':
       return (
-        <EditEventScopeDialog
-          isOpen
+        <CloseOnlyNotice
+          title={mode.title}
+          sentence={mode.sentence}
           onClose={close}
-          title={mode.event.title}
-          onOccurrence={() => chooseEventEditScope('occurrence')}
-          onThisAndFuture={() => chooseEventEditScope('this_and_future')}
-          onSeries={() => chooseEventEditScope('series')}
-          seriesLoadFailed={mode.seriesLoadFailed}
-          seriesLoadFailedScope={mode.seriesLoadFailedScope}
+          className="modal--confirm"
         />
       );
     case 'task':

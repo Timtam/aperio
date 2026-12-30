@@ -292,7 +292,7 @@ export function SearchDialog({ isOpen, onClose }: SearchDialogProps) {
       // DialogState owns the restore-focus logic.
       if (hit.kind === 'event') {
         const ev = events.find((e) => e.id === hit.id);
-        openEventDialog(ev ?? null);
+        if (ev) openEventDialog(ev);
       } else {
         const task = tasks.find((tk) => tk.id === hit.id);
         openTaskDialog(task ?? null);

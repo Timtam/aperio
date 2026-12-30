@@ -2,10 +2,12 @@ import {
   useCallback,
   useEffect,
   useId,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type Ref,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -42,23 +44,28 @@ const SEARCH_DEBOUNCE_MS = 180;
 export interface AttendeePickerProps {
   /** Each a mail address, or `Name <address>`. */
   value: string[];
-  onChange: (next: string[]) => void;
+  /** What it says by `tell` at once, that the guests now get mail, say, is said together with
+   *  who was added or removed: neither cuts the other off. */
+  onChange: (next: string[], tell: (words: string) => void) => void;
   /** Optional id used to label the combobox via `aria-labelledby`.
    *  EventDialog wraps the picker inside a labelled fieldset, so
    *  this is normally enough. */
   labelledBy?: string;
-  /** A sentence to say right after "X added" about what the new list
-   *  means, or null. The editor passes the notice that the provider now
-   *  mails the guests (decision 76a): said in the same announcement, so
-   *  neither cuts the other off. */
-  addedNote?: (next: string[]) => string | null;
+  /** For a save, which takes along what is typed and not entered yet. */
+  entryRef?: Ref<GuestEntry>;
+}
+
+export interface GuestEntry {
+  /** Enter what is typed. Whether nobody is left in the field: else it says why, and has the
+   *  focus. */
+  settle(): boolean;
 }
 
 export function AttendeePicker({
   value,
   onChange,
   labelledBy,
-  addedNote,
+  entryRef,
 }: AttendeePickerProps) {
   const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
@@ -151,43 +158,62 @@ export function AttendeePicker({
     [id],
   );
 
+  /** Change the guests, and say so. */
+  const change = useCallback(
+    (next: string[], words: string) => {
+      const said = [words];
+      onChange(next, (note) => said.push(note));
+      announce(said.join(' '));
+    },
+    [onChange, announce],
+  );
+
+  /** Whether it is entered. */
   const addAttendee = useCallback(
-    (entry: string) => {
-      if (!entry.trim()) return;
+    (entry: string): boolean => {
+      if (!entry.trim()) return true;
       const { guests, said, is_refused } = enterGuest(value, entry);
       const words = say(said, t, i18n.language);
       if (is_refused) {
         setRefusal(words);
         announce(words);
-        return;
+        return false;
       }
-      const isNew = guests.length > value.length;
-      if (isNew) onChange(guests);
-      const note = isNew ? addedNote?.(guests) : null;
-      announce(note ? `${words} ${note}` : words);
+      if (guests.length > value.length) change(guests, words);
+      else announce(words);
       setRefusal(null);
       setQuery('');
       setDebouncedQuery('');
       setSuggestions([]);
       setOpen(false);
       setHighlightedIndex(-1);
+      return true;
     },
-    [value, onChange, addedNote, announce, t, i18n.language],
+    [value, change, announce, t, i18n.language],
+  );
+
+  useImperativeHandle(
+    entryRef,
+    () => ({
+      settle() {
+        const isSettled = addAttendee(query);
+        if (!isSettled) inputRef.current?.focus();
+        return isSettled;
+      },
+    }),
+    [addAttendee, query],
   );
 
   const removeAt = useCallback(
     (index: number) => {
       const next = value.slice();
       const [removed] = next.splice(index, 1);
-      onChange(next);
-      if (removed) {
-        announce(t('dialogs.event.attendees.removed', { name: removed }));
-      }
+      if (removed) change(next, t('dialogs.event.attendees.removed', { name: removed }));
       // Focus stays inside the picker — return to the input so the
       // user can keep adding without reaching for the mouse.
       queueMicrotask(() => inputRef.current?.focus());
     },
-    [value, onChange, announce, t],
+    [value, change, t],
   );
 
   /** The highlighted offer, where it answers what is typed by now. */

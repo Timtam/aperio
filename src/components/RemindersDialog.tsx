@@ -37,7 +37,7 @@ export function RemindersDialog({ isOpen, onClose }: RemindersDialogProps) {
   const { t } = useTranslation();
   const fmt = useDateFormat();
   const announce = useAnnouncer();
-  const { openTappedEvent, openTaskDialog } = useDialogState();
+  const { openEventEditor, openTaskDialog } = useDialogState();
 
   const [items, setItems] = useState<UpcomingReminder[]>([]);
   const [hasMore, setHasMore] = useState(false);
@@ -124,7 +124,7 @@ export function RemindersDialog({ isOpen, onClose }: RemindersDialogProps) {
       const opens = await tapOpens(r.tap);
       switch (opens.kind) {
         case 'event':
-          openTappedEvent(opens);
+          await openEventEditor({ ...opens, opens: 'row' });
           return;
         case 'task':
           openTaskDialog(opens.task);
@@ -138,7 +138,7 @@ export function RemindersDialog({ isOpen, onClose }: RemindersDialogProps) {
           return;
       }
     },
-    [openTappedEvent, openTaskDialog, announce, t],
+    [openEventEditor, openTaskDialog, announce, t],
   );
 
   const handleKey = (e: React.KeyboardEvent<HTMLUListElement>) => {

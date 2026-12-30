@@ -3,10 +3,10 @@
 // form are the host's (`aperio_host::calls::event_editor`).
 
 import { acting, type Became } from './acting';
+import { isBirthdayEventId } from './birthdays';
 import { coreRule } from './core';
 import { errorMessage } from './errors';
 import type { Waits } from './eventActions';
-import type { EventEditor } from './generated/EventEditor';
 import type { EventForm } from './generated/EventForm';
 import type { EventFormChange } from './generated/EventFormChange';
 import type { EventFormGiven } from './generated/EventFormGiven';
@@ -28,6 +28,7 @@ import {
   isSeriesOccurrence,
   localTimeZone,
   occurrenceIsoOf,
+  occurrenceOfSeries,
   seriesIdOf,
 } from './recurrence';
 import { say } from './say';
@@ -38,7 +39,6 @@ import type { CalendarEvent } from './types';
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
 export type {
-  EventEditor,
   EventForm,
   EventFormChange,
   EventFormGiven,
@@ -57,11 +57,26 @@ export const rowToOpen = (row: CalendarEvent): EventToOpen => ({
   opens: 'row',
   id: isProviderOverride(row) ? row.id : seriesIdOf(row),
   calendar_id: row.calendar_id,
-  at: isSeriesOccurrence(row) ? occurrenceIsoOf(row) : row.start,
+  at: isSeriesOccurrence(row)
+    ? occurrenceIsoOf(row)
+    : isBirthdayEventId(row.id)
+      ? row.start
+      : null,
 });
 
+/** The row an editor was opened on, as a view has it; `null` for what is not stored yet. */
+export function openedRow(on: EventFormOn): CalendarEvent | null {
+  if (on.opens !== 'stored') return null;
+  const { shown, slot } = on;
+  const isPlace = slot !== null && !isProviderOverride(shown);
+  return isPlace ? occurrenceOfSeries(shown, new Date(slot).toISOString()) : shown;
+}
+
+/** An open editor. A birthday nobody keeps an event for is only shown. */
+export type OpenEditor = { form: OpenForm } | { birthday: CalendarEvent };
+
 /** What an editor opens with, or why there is none. */
-export type Opens = { editor: EventEditor } | { why: string };
+export type Opens = { editor: OpenEditor } | { why: string };
 
 /** Open an editor; `null` where you did not say how much of a series you mean. */
 export async function openEvent(
@@ -77,7 +92,10 @@ export async function openEvent(
       asker,
     );
     if (step === null) return null;
-    return step.step === 'done' ? { editor: step } : { why: say(step.why, t, language) };
+    if (step.step === 'refused') return { why: say(step.why, t, language) };
+    if (step.is === 'birthday') return { editor: { birthday: step.event } };
+    const { form, given, note } = step;
+    return { editor: { form: holdForm({ form, given, note: note && say(note, t, language) }) } };
   } catch (err) {
     return { why: errorMessage(err, t) };
   }
@@ -108,9 +126,9 @@ export interface OpenForm {
   set(fields: PlainFields): void;
   /** A change that takes other fields along, at once unless it has to ask. What is said of
    *  it, or why it cannot be, goes to `tell`. */
-  turn(change: EventFormChange): void;
+  turn(change: EventFormChange, by: FormHost): void;
   /** Fill it from an earlier event; what is said beside that. */
-  fill(earlier: CalendarEvent): string | null;
+  fill(earlier: CalendarEvent, by: Pick<FormHost, 't' | 'language'>): string | null;
   /** A meeting was made or removed beside it, and `saved` came back. */
   link(saved: CalendarEvent, ofSeries: boolean): void;
   /** Whether something was changed since it was opened. */
@@ -128,11 +146,8 @@ export interface FormHost {
   tell(words: string): void;
 }
 
-/** Hold the form an editor opened with. `host` is read anew each time. */
-export function holdForm(
-  opened: { form: EventForm; given: EventFormGiven; note: string | null },
-  host: () => FormHost,
-): OpenForm {
+/** Hold the form an editor opened with. */
+export function holdForm(opened: Omit<FormNow, 'shown'>): OpenForm {
   const listeners = new Set<() => void>();
   let now: FormNow = { ...opened, shown: eventFormShown(opened.form, opened.given) };
   const put = (next: Partial<FormNow>) => {
@@ -140,9 +155,8 @@ export function holdForm(
     if (next.form || next.given) now.shown = eventFormShown(now.form, now.given);
     for (const listener of [...listeners]) listener();
   };
-  const turned = ({ form, said }: EventFormTurn) => {
+  const turned = ({ form, said }: EventFormTurn, { t, language, tell }: FormHost) => {
     put({ form });
-    const { t, language, tell } = host();
     const words = say(said, t, language);
     if (words !== '') tell(words);
   };
@@ -159,15 +173,15 @@ export function holdForm(
       now = { ...now, form: { ...now.form, ...fields } };
       for (const listener of [...listeners]) listener();
     },
-    turn(change) {
+    turn(change, by) {
       if (change.set === 'calendar') put({ note: null });
       // At once: a field that is drawn with its old value first loses what is typed in it.
       const first = ask(change, { answers: {}, go: false });
       if (first.step === 'done') {
-        turned(first);
+        turned(first, by);
         return;
       }
-      const { t, language, begin, tell } = host();
+      const { t, language, begin, tell } = by;
       if (first.step === 'refused') {
         tell(say(first.why, t, language));
         return;
@@ -176,13 +190,12 @@ export function holdForm(
       if (asker === null) return;
       void through((answers, go) => Promise.resolve(ask(change, { answers, go })), asker).then(
         (step) => {
-          if (step?.step === 'done') turned(step);
+          if (step?.step === 'done') turned(step, by);
           else if (step?.step === 'refused') tell(say(step.why, t, language));
         },
       );
     },
-    fill(earlier) {
-      const { t, language } = host();
+    fill(earlier, { t, language }) {
       const filled = coreRule('event_form_filled', now.form, earlier, false, now.given);
       const note = filled.note && say(filled.note, t, language);
       put({ form: filled.form, note });
@@ -200,34 +213,27 @@ export function holdForm(
 /** The question before a save, which names all it loses. */
 export const SAVE_QUESTION = 'save';
 
-/** What became of a form that was to be saved. */
-export interface FormSaved {
-  /** The form as your answers left it, for an editor that stays open. */
-  form: EventForm;
-  /** Why it was not even sent. */
-  why?: string;
-  told?: Became<EventSaved>;
-}
-
-/** Save a form; `null` where you did not agree to what that loses. `held`: what its calendar
- *  was found to have of a file's event already. */
+/** Save an open form; `null` where you did not agree to what that loses. `held`: what its
+ *  calendar was found to have of a file's event already. */
 export async function saveEventForm(
-  form: EventForm,
-  given: EventFormGiven,
+  open: OpenForm,
   held: Held | null,
-  t: Translate,
-  language: string,
-  asker: Asker,
+  { t, language, asker }: { t: Translate; language: string; asker: Asker },
   waits: Waits<EventSaved>,
-): Promise<FormSaved | null> {
+): Promise<Became<EventSaved> | null> {
+  const { form, given } = open.read();
   const checked = await through(
     (answers, go) =>
       Promise.resolve(coreRule('event_form_checked', form, given, { answers, go })),
     asker,
   );
   if (checked === null) return null;
-  if (checked.step === 'refused') return { form, why: say(checked.why, t, language) };
+  if (checked.step === 'refused') {
+    return { said: say(checked.why, t, language), stands: 'nothing', answer: null };
+  }
   const { step: _, ...settled } = checked;
+  // An editor that stays open has the answers in its fields.
+  open.settle(settled);
   const { on, device } = given;
   const shown = on.opens === 'stored' ? on.shown : null;
   const isElsewhere = shown !== null && shown.calendar_id !== settled.calendar_id;
@@ -238,13 +244,12 @@ export async function saveEventForm(
     if (said.go) return waits.write(inSteps, call);
     return readsSeries ? waits.read(call) : call();
   }, asker);
-  if (told === null) return null;
-  const written = told.answer?.written;
+  const written = told?.answer?.written;
   if (written?.part === 'new') noteUsed('calendars', settled.calendar_id);
   if (shown !== null) {
     const isWhole = written?.part === 'whole' || written?.part === 'from_first';
     const { calendar_id } = shown;
     noteSavedEvent({ id: seriesIdOf(shown), calendar_id }, isWhole ? written.saved : written?.head);
   }
-  return { form: settled, told };
+  return told;
 }

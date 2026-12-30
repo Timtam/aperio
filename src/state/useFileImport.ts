@@ -30,18 +30,19 @@ export function useFileImport(): {
 } {
   const { t, i18n } = useTranslation();
   const { language } = i18n;
-  const { openEventDialog, openFileImport } = useDialogState();
+  const { openEventEditor, openFileImport } = useDialogState();
 
   const present = useCallback(
     (file: OpenedFile) => {
       const [only, ...others] = file.events;
       if (only && others.length === 0) {
-        openEventDialog(null, { importFrom: only.event, importNote: file.said || null });
+        const importNote = file.said || null;
+        void openEventEditor({ opens: 'file', item: only.event }, { importNote });
       } else {
         openFileImport(file);
       }
     },
-    [openEventDialog, openFileImport],
+    [openEventEditor, openFileImport],
   );
 
   const importFromDisk = useCallback(async () => {

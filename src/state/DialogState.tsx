@@ -6,38 +6,34 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import {
   followSavedEventId,
   importList,
-  invitationLocked,
-  isProviderOverride,
-  isSeriesOccurrence,
-  occurrenceIsoOf,
-  occurrenceOfSeries,
+  onInvitationSendOffer,
   onSavedEventIdChange,
-  seriesIdOf,
+  openEvent,
+  rowToOpen,
+  waitingWhenSlow,
   type ReadWait,
   type StepWriteWait,
-  waitingWhenSlow,
-  onInvitationSendOffer,
 } from '@aperio/shared';
 import type {
   CameIn,
-  EventOpening,
+  EventToOpen,
   ImportList,
   InvitationOffer,
   InvitationSendOffer,
   OccurrenceCancel,
+  OpenEditor,
   OpenedFile,
 } from '@aperio/shared';
 
-import { getEventById } from '../api/client';
 import type {
   AccountRow,
   CalendarEvent,
   Contact,
-  ImportedEvent,
   Section,
   Task,
   TaskCapabilities,
@@ -45,11 +41,8 @@ import type {
 import { findMarkedRegionTarget, focusActiveView } from '../a11y/focusView';
 import { isUnderADialog, oweFocus } from '../a11y/openDialog';
 import { DialogStateContext } from './dialogStateContext';
-import { useCalendarStore } from './calendarStoreContext';
+import { useQuestions } from './useQuestions';
 import type { SettingsTabId } from '../components/SettingsDialog';
-
-/** Which slice of a recurring series an edit applies to. */
-export type EventEditScope = 'series' | 'occurrence' | 'this_and_future';
 
 /**
  * Which dialog (if any) is currently open.
@@ -72,55 +65,13 @@ export type MoveCopyTarget =
 
 export type DialogMode =
   | { kind: 'none' }
-  | {
+  | ({
       kind: 'event';
-      event: CalendarEvent | null;
-      calendarId?: string;
-      /** Pre-fill start/end around this date when creating a new event. */
-      defaultDate?: string;
-      /** Pre-fill the start time (HH:mm) when creating — carries the quick-add's
-       *  picked time over the "weitere Details" hand-off. */
-      defaultTime?: string;
-      /** Pre-fill the title when creating (quick-add → "weitere Details"). */
-      defaultTitle?: string;
-      /** When editing a recurring occurrence, the scope the up-front prompt
-       *  resolved to — the editor opens locked to it. Absent ⇒ the editor's
-       *  own default ('occurrence'). */
-      initialScope?: EventEditScope;
-      /** Someone else's meeting opened from a reminder: the series, showing
-       *  this occurrence's times (`EventDialog`). */
-      shownOccurrence?: string;
-      /** An earlier item to fill the editor from — the quick-add hands one in
-       *  when the user picks one of its offers. Create only. */
-      prefillFrom?: CalendarEvent | null;
-      /** The caller chose this calendar deliberately, so a `prefillFrom`
-       *  must not replace it with the older appointment's. The quick-add
-       *  sets it only when its picker was left on something other than the
-       *  default it showed (decision 160). */
-      targetPinned?: boolean;
-      /** An appointment read from a file (DESIGN-file-import.md): the editor
-       *  creates it, its day and its series included. Create only. */
-      importFrom?: ImportedEvent | null;
-      /** What the import says beside it: what the file held that is not
-       *  taken over, an invitation set aside. */
-      importNote?: string | null;
-      /** Told once the imported appointment was created, so the list it came
-       *  from can mark it. */
-      onImported?: (came: CameIn) => void;
-    }
-  | {
-      // Outlook-style "this occurrence vs the whole series?" prompt shown
-      // before the editor opens for a recurring occurrence. Carries the
-      // event so the chosen scope can hand off to the event frame.
-      kind: 'eventEditScope';
-      event: CalendarEvent;
-      /** How often loading the whole series failed. Each failure counts, so
-       *  the prompt announces a failed retry again. */
-      seriesLoadFailed?: number;
-      /** The choice whose load failed — the button focus stays on, which the
-       *  failure then describes. */
-      seriesLoadFailedScope?: EventEditScope;
-    }
+      /** It keeps what was typed, also while another dialog is on top. */
+      editor: OpenEditor;
+    } & ImportedInto)
+  /** Something to read, with only Close: why an event cannot be opened. */
+  | { kind: 'notice'; title: string; sentence: string }
   | {
       kind: 'task';
       task: Task | null;
@@ -227,40 +178,18 @@ export type DialogMode =
    *  takes the dialog's place. */
   | { kind: 'fileImport'; file: OpenedFile; list: ImportList };
 
-/**
- * Optional context the caller can pass when opening a *create* dialog
- * (i.e. when `event` / `task` is null). Editing an existing row never
- * needs these — its fields come from the row itself.
- */
-export interface OpenEventOptions {
-  calendarId?: string;
-  /** Pre-fill start/end around this date (ISO string). */
-  defaultDate?: string;
-  /** Pre-fill the start time (HH:mm) — carries the quick-add's picked time over
-   *  the "weitere Details" hand-off so the editor keeps it instead of
-   *  re-deriving its own default slot. */
-  defaultTime?: string;
-  /** Pre-fill the title when creating — carries the in-progress title over
-   *  from the event quick-add's "weitere Details" hand-off. */
-  defaultTitle?: string;
-  /** An earlier item to fill the editor from — the quick-add's hand-off when
-   *  the user picked one of its offers. Everything but the day travels. */
-  prefillFrom?: CalendarEvent | null;
-  /** The caller chose `calendarId` deliberately, so a `prefillFrom` must not
-   *  replace it with the older appointment's. The quick-add sets it only when
-   *  its own picker was moved off the default. */
-  targetPinned?: boolean;
-  /** An appointment read from a file, which the editor creates as it stands
-   *  — its day and series included (DESIGN-file-import.md). */
-  importFrom?: ImportedEvent | null;
-  /** The import's note beside it. */
+/** What an editor needs to know of the file its event is from. */
+interface ImportedInto {
+  /** What the import says beside it: what the file held that is not taken over, an
+   *  invitation set aside. */
   importNote?: string | null;
-  /** Told once the imported appointment was created. */
+  /** Told once the event was created, so that the list it came from can mark it. */
   onImported?: (came: CameIn) => void;
-  /** Replace the current top dialog frame instead of stacking on top — used by
-   *  the quick-add's "weitere Details" hand-off so the editor inherits the
-   *  quick-add's trigger and focus returns to the original opener (the
-   *  activated calendar grid) when the editor closes. Create hand-off only. */
+}
+
+export interface OpenEditorOptions extends ImportedInto {
+  /** The editor takes the place of the dialog on top, as when a quick add goes on in it: the
+   *  focus returns to where that one was opened from. */
   replace?: boolean;
 }
 
@@ -303,22 +232,10 @@ export interface DialogStateValue {
    *  under the top one (an editor under a write's wait) is still open. Tests
    *  that stub the context may leave it out; readers fall back to `[mode]`. */
   frames?: readonly DialogMode[];
-  openEventDialog: (
-    event?: CalendarEvent | null,
-    options?: OpenEventOptions,
-  ) => void;
-  /** Resolve the recurring-edit scope prompt: swap the top `eventEditScope`
-   *  frame for the event editor locked to `scope` (keeps the opener's
-   *  focus-return). The whole series opens the loaded series itself, and so
-   *  does "this and all following" on a provider-kept occurrence, at its slot
-   *  (126); when the series cannot be loaded the prompt stays, marked
-   *  `seriesLoadFailed` for the choice that failed. No-op if the top frame
-   *  isn't the scope prompt. */
-  chooseEventEditScope: (scope: EventEditScope) => void;
-  /** Open the event a reminder was for, as the core decided (`tapOpens`): nothing is
-   *  asked first, the editor offers the scope of an occurrence as a field. Pushed on top
-   *  of whatever is open. */
-  openTappedEvent: (opening: EventOpening) => void;
+  /** Open an event a view shows. */
+  openEventDialog: (event: CalendarEvent) => void;
+  /** Open an editor. How much of a series is meant is asked before it comes up. */
+  openEventEditor: (open: EventToOpen, options?: OpenEditorOptions) => Promise<void>;
   openTaskDialog: (task?: Task | null, options?: OpenTaskOptions) => void;
   /** Quick-add EVENT. `defaultDate` (YYYY-MM-DD) anchors it to a chosen day
    *  (the day-activation chooser / a calendar day); omit to use the view's
@@ -475,9 +392,9 @@ export interface DialogStateValue {
  * is still there and marks one, else into the active view.
  */
 export function DialogStateProvider({ children }: { children: ReactNode }) {
-  // Which calendar a row came from decides whether its editor is read-only
-  // (77a). The provider sits inside the calendar store, so it can ask.
-  const { calendars } = useCalendarStore();
+  const { t, i18n } = useTranslation();
+  const { language } = i18n;
+  const { begin, questionDialog } = useQuestions();
   const [stack, setStack] = useState<DialogMode[]>([]);
   const [dataVersion, setDataVersion] = useState(0);
   // A group dialog waits under the editor it opened. When the save hands the
@@ -517,16 +434,17 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
   // The F6 region each trigger sat in, read while it is still in the page.
   const triggerRegionsRef = useRef(new WeakMap<HTMLElement, HTMLElement>());
 
-  const captureTrigger = () => {
+  /** What has the focus, to give it back to. */
+  const triggerNow = () => {
     const el = document.activeElement;
     const trigger = el instanceof HTMLElement && el !== document.body ? el : null;
     const region = trigger?.closest<HTMLElement>('[data-region]');
     if (trigger && region) triggerRegionsRef.current.set(trigger, region);
-    triggerStackRef.current.push(trigger);
+    return trigger;
   };
 
-  const push = useCallback((next: DialogMode) => {
-    captureTrigger();
+  const push = useCallback((next: DialogMode, trigger = triggerNow()) => {
+    triggerStackRef.current.push(trigger);
     setStack((s) => [...s, next]);
   }, []);
 
@@ -544,168 +462,35 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
     [stack],
   );
 
-  const openEventDialog = useCallback(
-    (event: CalendarEvent | null = null, options?: OpenEventOptions) => {
-      // Editing one occurrence of a recurring series: ask up front whether the
-      // edit targets this occurrence or the whole series (Outlook-style), then
-      // hand off to the editor locked to that scope. Everything else — creating,
-      // or editing a non-recurring / master row — opens the editor directly.
-      if (event && isSeriesOccurrence(event)) {
-        // Someone else's meeting is read-only apart from the answer and the
-        // reminders (77a): there is nothing to scope, so the editor opens on
-        // the row the view passed in, with the scope it will act on. Without
-        // an explicit scope the editor would show no scope field, and its
-        // Delete would skip one occurrence without asking — a decline to the
-        // organizer from one keypress.
-        const readCalendar = calendars.find((c) => c.id === event.calendar_id);
-        if (invitationLocked(readCalendar, event)) {
-          // A provider override IS the occurrence and is saved by its own id.
-          if (isProviderOverride(event)) {
-            push({ kind: 'event', event, initialScope: 'occurrence' });
-            return;
-          }
-          // Otherwise the editor acts on the series, so it opens the series —
-          // its own start, its own rule — the way the phone does. Showing the
-          // occurrence's date under "Ganze Serie" would name a different
-          // meeting than the one the buttons act on.
-          void getEventById(seriesIdOf(event), event.calendar_id)
-            .catch(() => null)
-            .then((series) => {
-              push({
-                kind: 'event',
-                event: series ?? event,
-                initialScope: 'series',
-              });
-            });
-          return;
-        }
-        // A calendar Aperio cannot write to opens to be read: no scope to
-        // choose, as nothing is saved to the provider. The series shows the
-        // occurrence that was opened (Toni, 2026-11-23).
-        if (readCalendar?.read_only === true) {
-          if (isProviderOverride(event)) {
-            push({ kind: 'event', event, initialScope: 'occurrence' });
-            return;
-          }
-          const occurrence = occurrenceIsoOf(event) ?? undefined;
-          void getEventById(seriesIdOf(event), event.calendar_id)
-            .catch(() => null)
-            .then((series) => {
-              push({
-                kind: 'event',
-                event: series ?? event,
-                initialScope: 'series',
-                shownOccurrence: series ? occurrence : undefined,
-              });
-            });
-          return;
-        }
-        push({ kind: 'eventEditScope', event });
-        return;
-      }
-      const next: DialogMode = {
-        kind: 'event',
-        event,
-        calendarId: options?.calendarId,
-        defaultDate: options?.defaultDate,
-        defaultTime: options?.defaultTime,
-        defaultTitle: options?.defaultTitle,
-        prefillFrom: options?.prefillFrom,
-        targetPinned: options?.targetPinned,
-        importFrom: options?.importFrom,
-        importNote: options?.importNote,
-        onImported: options?.onImported,
-      };
-      // The quick-add "weitere Details" hand-off swaps its own frame for the
-      // editor (no new trigger capture, no close()) so the editor inherits the
-      // grid trigger and focus returns there on close — matching the
-      // createChooser → quick-add and eventEditScope → editor hand-offs.
-      if (options?.replace) replaceTop(next);
-      else push(next);
-    },
-    [push, replaceTop, calendars],
-  );
-  const openTappedEvent = useCallback(
-    ({ event, occurrence, shown_occurrence, scope }: EventOpening) => {
-      push({
-        kind: 'event',
-        // One of a series is opened as the calendar shows it, a changed one by itself.
-        event: occurrence && !scope ? occurrenceOfSeries(event, occurrence) : event,
-        initialScope: scope ?? undefined,
-        shownOccurrence: shown_occurrence ?? undefined,
-      });
-    },
-    [push],
-  );
-  // The prompt frame `chooseEventEditScope` answers, read before its update.
+  // The stack as it is now, for what comes back later.
   const stackRef = useRef(stack);
   stackRef.current = stack;
-  // The prompt whose series is loading. A second press waits for that load:
-  // two loads could land in either order, and a failure landing first
-  // replaced the prompt the success was meant for.
-  const seriesLoadingFor = useRef<DialogMode | null>(null);
-  // The choice made last for that prompt. A second press while the series
-  // loads changes what opens when it lands: the user changed their mind.
-  const seriesLoadScope = useRef<EventEditScope>('series');
-  const chooseEventEditScope = useCallback((scope: EventEditScope) => {
-    const prompt = stackRef.current[stackRef.current.length - 1];
-    if (!prompt || prompt.kind !== 'eventEditScope') return;
-    // Swap the scope-prompt frame in place (no new trigger capture) so the
-    // editor inherits the opener's focus-return target, mirroring the
-    // createChooser → quick-add hand-off. Only while that same prompt is still
-    // on top: it may have been dismissed while the series was loading.
-    const swap = (next: DialogMode) =>
-      setStack((s) =>
-        s[s.length - 1] === prompt ? [...s.slice(0, -1), next] : s,
-      );
-    const { event } = prompt;
-    // "This and all following" on an occurrence the provider keeps as a row
-    // of its own opens the SERIES at that occurrence's slot, as the phone does
-    // (decision 126). The row carries no rule — the repeat field said "does
-    // not repeat" — and its own title and times are that one occurrence's:
-    // saved as the series from here on, they spread to every later one.
-    const slot = isProviderOverride(event) ? occurrenceIsoOf(event) : null;
-    if (scope !== 'series' && !(scope === 'this_and_future' && slot)) {
-      swap({ kind: 'event', event, initialScope: scope });
-      return;
-    }
-    // The whole series opens as the series — its own start and end, its rule
-    // and its exceptions, like a search hit. An occurrence's fields cannot
-    // describe the series: saved as the series, they moved its start to that
-    // occurrence and the earlier occurrences disappeared. When the series
-    // cannot be loaded the prompt stays and says so.
-    seriesLoadScope.current = scope;
-    if (seriesLoadingFor.current === prompt) return;
-    seriesLoadingFor.current = prompt;
-    void getEventById(seriesIdOf(event), event.calendar_id)
-      .catch(() => null)
-      .then((series) => {
-        // Only its own: a load for a prompt that was dismissed meanwhile must
-        // not unblock the prompt that replaced it.
-        const own = seriesLoadingFor.current === prompt;
-        if (own) seriesLoadingFor.current = null;
-        const chosen = own ? seriesLoadScope.current : scope;
-        // The scope rides along, so the editor can name the choice. A series
-        // that no longer repeats opens at the slot all the same: the editor
-        // finds it gone when it loads it, and says so at the save instead of
-        // writing the plain event the series now is (H16, as the phone, H15).
-        swap(
-          series == null
-            ? {
-                ...prompt,
-                seriesLoadFailed: (prompt.seriesLoadFailed ?? 0) + 1,
-                seriesLoadFailedScope: chosen,
-              }
-            : chosen === 'series' || !slot
-              ? { kind: 'event', event: series, initialScope: 'series' }
-              : {
-                  kind: 'event',
-                  event: occurrenceOfSeries(series, slot),
-                  initialScope: 'this_and_future',
-                },
-        );
-      });
-  }, []);
+  const openEventEditor = useCallback(
+    async (open: EventToOpen, { replace = false, ...imported }: OpenEditorOptions = {}) => {
+      // One is asked about already.
+      const asker = begin();
+      if (asker === null) return;
+      const under = stackRef.current.at(-1);
+      const trigger = triggerNow();
+      const opens = await openEvent(open, t, language, asker);
+      if (opens === null) return;
+      const isStillOnTop = stackRef.current.at(-1) === under;
+      if ('why' in opens) {
+        const title = t('dialogs.event.editTitle');
+        push({ kind: 'notice', title, sentence: opens.why });
+        return;
+      }
+      const next: DialogMode = { kind: 'event', editor: opens.editor, ...imported };
+      if (!replace) push(next, isStillOnTop ? trigger : undefined);
+      // Else the dialog it was to go on from has been closed.
+      else if (isStillOnTop) replaceTop(next);
+    },
+    [begin, push, replaceTop, t, language],
+  );
+  const openEventDialog = useCallback(
+    (event: CalendarEvent) => void openEventEditor(rowToOpen(event)),
+    [openEventEditor],
+  );
   const openTaskDialog = useCallback(
     (task: Task | null = null, options?: OpenTaskOptions) => {
       const next: DialogMode = {
@@ -718,7 +503,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
         targetPinned: options?.targetPinned,
       };
       // Quick-add-task "weitere Details" hand-off — replace the frame in place
-      // (see openEventDialog) so focus returns to the original opener on close.
+      // (see `replaceTop`) so focus returns to the original opener on close.
       if (options?.replace) replaceTop(next);
       else push(next);
     },
@@ -999,8 +784,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
       mode,
       frames: stack,
       openEventDialog,
-      openTappedEvent,
-      chooseEventEditScope,
+      openEventEditor,
       openTaskDialog,
       openQuickAdd,
       openQuickAddTask,
@@ -1035,8 +819,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
       mode,
       stack,
       openEventDialog,
-      openTappedEvent,
-      chooseEventEditScope,
+      openEventEditor,
       openTaskDialog,
       openQuickAdd,
       openQuickAddTask,
@@ -1072,6 +855,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
   return (
     <DialogStateContext.Provider value={value}>
       {children}
+      {questionDialog}
     </DialogStateContext.Provider>
   );
 }

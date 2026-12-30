@@ -50,6 +50,9 @@ pub enum EventToOpen {
     /// An event read from a file.
     File {
         item: Box<ImportedEvent>,
+        /// The calendar you chose for what is in the file.
+        #[serde(default)]
+        calendar_id: Option<String>,
     },
     Row(RowOfCalendar),
 }
@@ -239,7 +242,13 @@ impl Host {
         };
         let (new, item) = match open {
             EventToOpen::New(new) => (new, None),
-            EventToOpen::File { item } => (NewToOpen::default(), Some(item)),
+            EventToOpen::File { item, calendar_id } => {
+                let new = NewToOpen {
+                    calendar_id,
+                    ..NewToOpen::default()
+                };
+                (new, Some(item))
+            }
             EventToOpen::Row(row) => return self.open_row(row, calendars, said, given).await,
         };
         let last_used: LastUsed = kept(&self.db.shared(), LAST_USED).unwrap_or_default();

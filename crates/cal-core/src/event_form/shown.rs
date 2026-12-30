@@ -12,6 +12,7 @@ use crate::expansion::Series;
 use crate::message::Sentence;
 use crate::row_offers::sends_by_file;
 use crate::series_master_id;
+use crate::series_times::EventTimes;
 use crate::zone_list::zone_city;
 use crate::zone_picker::ZonesAsked;
 
@@ -36,6 +37,9 @@ pub struct EventFormShown {
     /// What is to say of both times: how they read on this device, and what their zones run
     /// into.
     pub times_notes: Vec<LabelledNote>,
+    /// Its calendar cannot store the zone of this device. Another one can be chosen for the
+    /// start.
+    pub is_zone_refused: bool,
     /// Who can invite the guests, where that is a choice.
     pub ways: Vec<WayOffered>,
     /// Whether the guests are told is a choice.
@@ -46,6 +50,8 @@ pub struct EventFormShown {
     pub sends_invitation: bool,
     /// Its guests can be asked for their free time.
     pub checks_availability: bool,
+    /// When it takes place, as a save would have it. None while a time cannot be read.
+    pub takes_place: Option<EventTimes>,
     /// Its colour can be chosen.
     pub has_color: bool,
     pub repeat: RepeatFieldShown,
@@ -215,12 +221,16 @@ impl Form<'_> {
             start: self.edge_shown(ZoneEdge::Start, view.as_ref()),
             end: self.edge_shown(ZoneEdge::End, view.as_ref()),
             times_notes: self.times_notes(view.as_ref()),
+            is_zone_refused: view
+                .as_ref()
+                .is_some_and(|view| view.calendar_refuses.is_some() && view.start.wait.is_none()),
             ways: self.ways(),
             asks_to_notify: self.notice() == AttendeeNotice::Offer,
             notice: self.notice_words(),
             sends_invitation: !is_to_read && self.sends_invitation(),
             checks_availability: !guests.is_empty()
                 && calendar.is_some_and(|calendar| calendar.supports_scheduling),
+            takes_place: self.takes_place(),
             // It is Aperio's own, but for where the provider stores it: there a guest may
             // not write one.
             has_color: !self.is_as_received()
@@ -232,6 +242,15 @@ impl Form<'_> {
             scope: self.scope_shown(),
             sound_of: self.sound_of(),
         }
+    }
+
+    fn takes_place(&self) -> Option<EventTimes> {
+        let device = self.given.device();
+        let [start, end] = self.held.times.moments(self.held.all_day, device);
+        Some(EventTimes {
+            start: start?,
+            end: end?,
+        })
     }
 
     fn title(&self) -> Sentence {
